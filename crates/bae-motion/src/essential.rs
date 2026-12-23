@@ -5,16 +5,21 @@
 //! The list is described in [`bae_model::essential`]. A pre-comp layer's
 //! Essential Properties are ordinary attributes (`essential:<name>`): the
 //! generic `attr.set_at`, `key.set`, `attr.set_expression` and `attr.clear`
-//! edit and reset them.
+//! edit and reset them; media is replaced with `essential.replace_media`
+//! ([`crate::essential_media`]).
 
+use std::collections::BTreeMap;
+
+use bae_model::commands::move_everywhere;
 use bae_model::essential::{self, FOLDER};
 use bae_model::{
-    Command, CommandError, ModelError, Op, PrimPath, PrimType, Stage, Transaction, Value,
-    ValueType, schema,
+    Command, CommandError, ModelError, PrimPath, PrimType, Stage, Transaction, Value, ValueType,
+    schema,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::effect::delete_everywhere;
 use crate::util::{child, create, ensure_folder, fail, set};
 
 /// The comp holding `path` (the nearest comp among its ancestors).
@@ -30,11 +35,15 @@ pub fn comp_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
 }
 
 /// Whether `attr` of `path` can be published: a number, switch, color,
-/// point, menu or text (not paths or references, as in AE).
+/// point, menu or text (not paths or references, as in AE), or a layer's
+/// media.
 pub fn can_publish(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
     let Some(view) = stage.prim(path) else {
         return false;
     };
+    if attr == essential::MEDIA {
+        return crate::essential_media::is_media(stage, path);
+    }
     let ty = view
         .attr(attr)
         .and_then(|a| {
@@ -150,7 +159,8 @@ pub struct AddProperty;
 pub struct AddPropertyParams {
     /// The prim whose property is published (a layer, effect, mask…).
     pub path: PrimPath,
-    /// Its attribute (e.g. `transform:opacity`, `text:source`, `param:0002`).
+    /// Its attribute (e.g. `transform:opacity`, `text:source`, `param:0002`;
+    /// a footage or pre-comp layer's `source`: replaceable media).
     pub attr: String,
     /// The comp whose list gets it (default: the comp holding `path`).
     #[serde(default)]
@@ -207,6 +217,7 @@ impl Command for AddProperty {
             let layer = layer_of(&p.path);
             let label = attr_label(&p.attr);
             match layer {
+                Some(l) if p.attr == essential::MEDIA => crate::query::display_name_of(stage, &l),
                 Some(l) => format!("{} {label}", crate::query::display_name_of(stage, &l)),
                 None => label,
             }
@@ -384,11 +395,7 @@ impl Command for Move {
             return Err(fail("groups cannot go into groups"));
         }
         let to = child(&parent, p.path.name())?;
-        tx.apply(Op::MovePrim {
-            from: p.path,
-            to: to.clone(),
-            index: Some(p.index),
-        })?;
+        move_everywhere(tx, &p.path, &to, Some(p.index))?;
         Ok(EntryOutput { path: to })
     }
 }
@@ -432,24 +439,97 @@ impl Command for Remove {
             }
             for layer in layers_showing(tx.stage(), &comp) {
                 for attr in &attrs {
-                    if tx
-                        .stage()
-                        .prim(&layer)
-                        .is_some_and(|v| v.attr(attr).is_some())
-                    {
-                        tx.ensure_spec(&layer)?;
-                        tx.apply(Op::SetAttr {
-                            path: layer.clone(),
-                            attr: attr.clone(),
-                            spec: None,
-                        })?;
-                    }
+                    tx.clear_attr(&layer, attr)?;
                 }
             }
-            tx.apply(Op::DeletePrim { path: path.clone() })?;
+            delete_everywhere(tx, std::slice::from_ref(path))?;
         }
         Ok(())
     }
+}
+
+/// The comps with a layer among `paths`, or something in one: those whose
+/// lists [`forget_deleted`] looks at after `paths` are deleted.
+pub(crate) fn comps_around(stage: &Stage, paths: &[PrimPath]) -> Vec<PrimPath> {
+    let mut out: Vec<PrimPath> = Vec::new();
+    for comp in paths.iter().filter_map(|p| comp_of(stage, p)) {
+        if !out.contains(&comp) {
+            out.push(comp);
+        }
+    }
+    out
+}
+
+/// After layers, effects, masks or contents of `comps` were deleted: the
+/// published properties of what is gone go too, with the values pre-comp
+/// layers gave them, as in AE 26.2.1.
+pub(crate) fn forget_deleted(
+    tx: &mut Transaction<'_>,
+    comps: &[PrimPath],
+) -> Result<(), CommandError> {
+    for comp in comps {
+        let stage = tx.stage();
+        let paths: Vec<PrimPath> = essential::properties(stage, comp)
+            .into_iter()
+            .filter(|p| !stage.has_prim(&p.target))
+            .map(|p| p.path)
+            .collect();
+        if !paths.is_empty() {
+            tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths }))?;
+        }
+    }
+    Ok(())
+}
+
+/// Shape contents of a layer went to other places in it (`moved`: old and new
+/// paths, one by one): what is published of them follows.
+pub(crate) fn follow_within(
+    tx: &mut Transaction<'_>,
+    moved: &[(PrimPath, PrimPath)],
+) -> Result<(), CommandError> {
+    let Some(comp) = moved
+        .first()
+        .and_then(|(from, _)| comp_of(tx.stage(), from))
+    else {
+        return Ok(());
+    };
+    for p in essential::properties(tx.stage(), &comp) {
+        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
+        if let Some(target) = new {
+            set(tx, &p.path, "target", Value::PrimRef(target))?;
+        }
+    }
+    Ok(())
+}
+
+/// Layers of `from` moved into the new comp `to` (`moved`: their old and new
+/// paths): their published properties are now `to`'s, in the same order. AE
+/// also publishes them again from `from`, which BAE cannot; the values
+/// layers showing `from` gave them go.
+pub(crate) fn follow_moved(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+    moved: &BTreeMap<PrimPath, PrimPath>,
+) -> Result<(), CommandError> {
+    let mut gone = Vec::new();
+    for p in essential::properties(tx.stage(), from) {
+        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
+        let Some(target) = new else {
+            continue;
+        };
+        let (folder, parent) = entry_parent(tx, to, None)?;
+        let path = child(&parent, &unique_entry(tx.stage(), &folder, "Property"))?;
+        create(tx, &path, PrimType::ESSENTIAL_PROPERTY, None)?;
+        set(tx, &path, "target", Value::PrimRef(target))?;
+        set(tx, &path, "target_attr", Value::String(p.attr))?;
+        set(tx, &path, "name", Value::String(p.name))?;
+        gone.push(p.path);
+    }
+    if !gone.is_empty() {
+        tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths: gone }))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -15,11 +15,11 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 
 static SHADER: Shader = Shader {
     label: "bae.effects.generate.cc",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../effects/surface_lights.wgsl"),
-        include_str!("cc.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("cc.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {
@@ -241,6 +241,11 @@ const SAMPLE_BASE: usize = 169;
 struct GlueGun(EffectDef);
 
 impl Effect for GlueGun {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.0
     }

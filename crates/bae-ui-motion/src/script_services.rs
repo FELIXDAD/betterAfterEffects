@@ -1,5 +1,6 @@
 //! Desktop services for user-run JSX files. Plugin entries have no access to these.
 mod actions;
+mod sockets;
 pub use actions::Requests;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -121,7 +122,9 @@ fn known_folder(name: &str) -> Option<PathBuf> {
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
-        "system" => env("SystemRoot")?,
+        // AE 26 on Windows returns an uppercase final component (FMT starts
+        // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
+        "system" => env("SystemRoot")?.join("SYSTEM32"),
         "startup" => exe?.parent()?.to_path_buf(),
         "appPackage" => {
             let exe = exe?;
@@ -134,6 +137,75 @@ fn known_folder(name: &str) -> Option<PathBuf> {
         }
         _ => return None,
     })
+}
+
+/// `File.encoding = "BINARY"`: a character is one byte (0–255), as AE reads
+/// and writes such files.
+fn binary(args: &Value) -> bool {
+    args["encoding"]
+        .as_str()
+        .is_some_and(|e| e.eq_ignore_ascii_case("BINARY"))
+}
+
+#[cfg(windows)]
+fn code_page(args: &Value) -> u32 {
+    let Some(name) = args["encoding"].as_str() else {
+        return bae_platform::code_page::ansi();
+    };
+    match name.to_ascii_uppercase().as_str() {
+        "GBK" | "CP936" | "GB2312" | "WINDOWS-936" | "GB-2312-80" | "ISO-IR-58" | "CHINESE" => 936,
+        "UTF-8" | "UTF8" => 65001,
+        "ASCII" => 20127,
+        "ISO-8859-1" | "LATIN1" => 28591,
+        _ => bae_platform::code_page::ansi(),
+    }
+}
+
+fn read_text(bytes: &[u8], args: &Value) -> Result<Value> {
+    if binary(args) {
+        return Ok(json!(
+            bytes.iter().map(|&b| char::from(b)).collect::<String>()
+        ));
+    }
+    #[cfg(windows)]
+    {
+        let page = code_page(args);
+        if page == 65001 {
+            return Ok(json!(
+                String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+            ));
+        }
+        if let Some(utf8) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(utf8)}));
+        }
+        // ExtendScript probes the first 2 KiB. A multi-byte character
+        // can straddle the boundary of that sample.
+        let sample = &bytes[..bytes.len().min(2048)];
+        if !sample.is_ascii()
+            && !std::str::from_utf8(sample)
+                .is_err_and(|e| e.error_len().is_some() || bytes.len() == sample.len())
+        {
+            return Ok(json!({"encoding":"UTF-8","text":String::from_utf8_lossy(bytes)}));
+        }
+        let text = bae_platform::code_page::decode(page, bytes).map_err(|e| e.to_string())?;
+        Ok(json!(text))
+    }
+    #[cfg(not(windows))]
+    Ok(json!(
+        String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}')
+    ))
+}
+
+fn encode_text(text: &str, args: &Value) -> Result<Vec<u8>> {
+    if binary(args) {
+        return Ok(text.encode_utf16().map(|c| c as u8).collect());
+    }
+    #[cfg(windows)]
+    {
+        bae_platform::code_page::encode(code_page(args), text).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    Ok(text.as_bytes().to_vec())
 }
 
 fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> Value {
@@ -161,8 +233,29 @@ fn call_system(command: &str) -> Result<Value> {
     Ok(json!(String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Length and time of a file, if it is there.
+type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
+
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
+
+/// The renderer scripts draw with, the layer sources' generation it has and
+/// the project it compiled comps of: the stage's revision, the script run and
+/// how many of its changes ([`Desktop::with_engine`]).
+struct Sampler {
+    engine: crate::gpu_preview::RenderEngine,
+    sources: Option<u64>,
+    project: Option<(u64, u64, usize)>,
+    /// The project's file the engine finds footage from, as it was then: a
+    /// save may put other footage into it.
+    footage: Option<(PathBuf, FileStamp)>,
+}
+
+/// Runs an app action after the current script run ([`Desktop::use_actions`]).
+/// See [`Desktop::use_gpu_source`].
+type GpuSource = Arc<dyn Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync>;
+
+type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
 
 struct State {
     /// The app's preferences (none until the app attaches them: writes
@@ -172,10 +265,30 @@ struct State {
     prefs: Mutex<Weak<bae_prefs::PrefsStore>>,
     /// `Folder.current`, once a script sets it.
     current: Mutex<Option<PathBuf>>,
+    sockets: sockets::Clients,
+    events: Mutex<Vec<(String, String)>>,
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
     project: bae_ui::files::ProjectFile,
+    /// The system's file and folder dialogs for scripts in a session (a CEP
+    /// page's `evalScript`), once the app has a window (`use_file_picker`).
+    picker: Mutex<Option<bae_ui::files::SharedFilePicker>>,
+    /// The app's GPU, once it has one (`use_gpu`), and the renderer that
+    /// draws what scripts' `sampleImage` reads.
+    gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
+    /// Makes one when a script first draws, without a window (`bae mcp`).
+    gpu_source: Mutex<Option<GpuSource>>,
+    /// The renderer scripts draw with.
+    sampler: Mutex<Option<Sampler>>,
+    /// Layer sources (shape layers …) and effects other modules registered,
+    /// as the viewer draws with them.
+    sources: Mutex<Option<Arc<bae_app::Registry<dyn bae_render::SourceProvider>>>>,
+    effects: Mutex<Option<Arc<bae_app::Registry<dyn bae_render::Effect>>>>,
+    /// Runs an action of the app after the current run, once the app has a
+    /// window (`use_actions`): `app.quit()`, `project.close()`, a session's
+    /// menu commands.
+    actions: Mutex<Option<RunAction>>,
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -192,6 +305,8 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder) {
         app.resource::<bae_platform::AppDirs>()
             .map(|d| d.config_file("jsx-settings.json")),
     );
+    *desktop.0.sources.lock().unwrap() = Some(app.registry::<dyn bae_render::SourceProvider>());
+    *desktop.0.effects.lock().unwrap() = Some(app.registry::<dyn bae_render::Effect>());
     app.insert_resource::<Arc<dyn bae_script::ScriptApplication>>(Arc::new(desktop.clone()));
     // The app attaches its preferences (`Desktop::use_preferences`) once loaded.
     app.insert_resource(desktop.clone());
@@ -208,17 +323,189 @@ impl Desktop {
         Self(Arc::new(State {
             prefs: Mutex::default(),
             current: Mutex::default(),
+            sockets: Default::default(),
+            events: Mutex::default(),
             settings: Mutex::new(settings),
             settings_file: file,
             queue,
             project,
+            picker: Mutex::default(),
+            gpu: Mutex::default(),
+            gpu_source: Mutex::default(),
+            sampler: Mutex::default(),
+            sources: Mutex::default(),
+            effects: Mutex::default(),
+            actions: Mutex::default(),
         }))
+    }
+
+    /// Runs `f` with the renderer scripts draw with (`sampleImage`,
+    /// `saveFrameToPng`) on the app's GPU, drawing `stage` as `run` left it:
+    /// the engine drops the comps it compiled that the run changed since it
+    /// last drew, all of them for another run (or without one).
+    fn with_engine(
+        &self,
+        stage: &Stage,
+        run: Option<bae_script::RunChanges<'_>>,
+        f: impl FnOnce(
+            &mut crate::gpu_preview::RenderEngine,
+        ) -> std::result::Result<(), bae_render::RenderError>,
+    ) -> Result<()> {
+        let gpu = self.gpu()?;
+        let mut slot = self.0.sampler.lock().unwrap();
+        let sampler = slot.get_or_insert_with(|| Sampler {
+            engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
+            sources: None,
+            project: None,
+            footage: None,
+        });
+        let engine = &mut sampler.engine;
+        let place = self.0.project.get().map(|path| {
+            let meta = std::fs::metadata(&path).ok();
+            let stamp = meta.map(|m| (m.len(), m.modified().ok()));
+            (path, stamp)
+        });
+        if sampler.footage != place {
+            let path = place.as_ref().map(|(path, _)| path.as_path());
+            engine.anim.set_assets(bae_render::AssetFiles::open(path));
+            sampler.footage = place;
+        }
+        if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
+            && sampler.sources != Some(sources.generation())
+        {
+            for entry in sources.snapshot().iter() {
+                engine
+                    .renderer
+                    .providers_mut()
+                    .register(entry.item().clone());
+            }
+            sampler.sources = Some(sources.generation());
+        }
+        // Without the samples of the last draw: invalidating empties them
+        // (the script's own, still in use).
+        bae_render::CompEvaluator::set_image_samples(&mut engine.anim, None);
+        let seen = sampler
+            .project
+            .zip(run.as_ref())
+            .filter(|((revision, id, _), run)| *revision == stage.revision() && *id == run.run)
+            .map(|((_, _, seen), _)| seen);
+        match (seen, &run) {
+            (Some(seen), Some(run)) => {
+                if seen < run.changes.len() {
+                    bae_render::CompEvaluator::invalidate(
+                        &mut engine.anim,
+                        &bae_model::StageEvent {
+                            origin: bae_model::EventOrigin::Local,
+                            author: None,
+                            sublayers: Vec::new(),
+                            changes: run.changes[seen..].to_vec(),
+                            notes: Vec::new(),
+                        },
+                    );
+                }
+            }
+            _ => engine.anim.clear_compiled(),
+        }
+        sampler.project = run.map(|r| (stage.revision(), r.run, r.changes.len()));
+        if let Some(effects) = self.0.effects.lock().unwrap().as_ref() {
+            engine.renderer.sync_effects(effects);
+        }
+        f(engine).map_err(|e| e.to_string())
+    }
+
+    /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
+    /// 8-bit PNG, without the output module's colour conversion (AE).
+    fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
+        let comp = PrimPath::new(args["comp"].as_str().ok_or("expected a composition")?)
+            .map_err(|e| e.to_string())?;
+        let time = bae_model::Time::from_seconds(args["time"].as_f64().ok_or("expected a time")?);
+        let path = self.output(Path::new(args["path"].as_str().ok_or("expected a file")?));
+        let samples = Arc::new(bae_anim::ImageSamples::new());
+        self.with_engine(stage, None, |engine| {
+            use bae_render::CompEvaluator;
+            engine.anim.set_image_samples(Some(samples.clone()));
+            let mut rc = engine.anim.evaluate(stage, &comp, time)?;
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
+                if !samples.has_requests() {
+                    break;
+                }
+                engine.read_samples(stage, &rc, &samples)?;
+                engine.renderer.wait_samples(&samples)?;
+                rc = engine.anim.evaluate(stage, &comp, time)?;
+            }
+            let request = bae_render::RenderRequest {
+                purpose: bae_render::RenderPurpose::Final,
+                depth: crate::project::render_depth(stage),
+                ..bae_render::RenderRequest::full()
+            };
+            let mut frames = bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut engine.anim,
+            };
+            let frame = engine
+                .renderer
+                .render_frame_with(&rc, &request, Some(&mut frames))?;
+            let image = engine
+                .renderer
+                .read_rgba8(&frame, bae_render::OutputAlpha::Straight)?;
+            bae_render::png_out::write_rgba8(&path, &image)
+        })?;
+        Ok(Value::Null)
+    }
+
+    /// How scripts run the app's actions after their run (`app.quit()`,
+    /// `project.close()`, a session's menu commands).
+    pub fn use_actions(&self, run: impl Fn(bae_ui::Invocation) + Send + Sync + 'static) {
+        *self.0.actions.lock().unwrap() = Some(Arc::new(run));
+    }
+
+    fn post(&self, invocation: bae_ui::Invocation) -> Result<Value> {
+        let run = self.0.actions.lock().unwrap().clone();
+        run.ok_or("the app's commands are unavailable without its window")?(invocation);
+        Ok(Value::Null)
+    }
+
+    /// The GPU made by `make` when a script first draws: for `bae mcp`, whose
+    /// scripts have no window's GPU.
+    pub fn use_gpu_source(
+        &self,
+        make: impl Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync + 'static,
+    ) {
+        *self.0.gpu_source.lock().unwrap() = Some(Arc::new(make));
+    }
+
+    fn gpu(&self) -> Result<Arc<bae_gpu::GpuContext>> {
+        let mut gpu = self.0.gpu.lock().unwrap();
+        if gpu.is_none()
+            && let Some(make) = self.0.gpu_source.lock().unwrap().clone()
+        {
+            *gpu = Some(make()?);
+        }
+        gpu.clone()
+            .ok_or_else(|| "rendering needs the GPU".to_owned())
+    }
+
+    /// The app's GPU: scripts' `sampleImage` draws with it.
+    pub fn use_gpu(&self, gpu: &Arc<bae_gpu::GpuContext>) {
+        *self.0.gpu.lock().unwrap() = Some(gpu.clone());
+        *self.0.sampler.lock().unwrap() = None;
+    }
+
+    /// The file and folder dialogs `Folder.selectDialog` and
+    /// `File.openDialog` show in a script session.
+    pub fn use_file_picker(&self, picker: &bae_ui::files::SharedFilePicker) {
+        *self.0.picker.lock().unwrap() = Some(picker.clone());
     }
 
     /// The preferences [`WRITE_FILES_PREF`] is read from, live: a change in
     /// Preferences applies to the next file a script writes.
     pub fn use_preferences(&self, prefs: &Arc<bae_prefs::PrefsStore>) {
         *self.0.prefs.lock().unwrap() = Arc::downgrade(prefs);
+    }
+
+    /// Events dispatched by PlugPlug in this application since the last frame.
+    pub fn take_cep_events(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.0.events.lock().unwrap())
     }
 
     /// Whether scripts may write files, run commands and use the network.
@@ -288,12 +575,10 @@ impl Desktop {
                 Ok(json!(true))
             }
             "mayWrite" => Ok(json!(self.may_write())),
-            "knownFolder" if args["name"] == "fs" => Ok(json!(if cfg!(windows) {
-                "Windows"
-            } else if cfg!(target_os = "macos") {
-                "Macintosh"
-            } else {
-                "Unix"
+            #[cfg(windows)]
+            "fileEncoding" => Ok(json!(match bae_platform::code_page::ansi() {
+                65001 => "UTF-8".to_owned(),
+                page => format!("CP{page}"),
             })),
             "knownFolder" => Ok(json!(known_folder(
                 args["name"].as_str().ok_or("expected a folder name")?
@@ -352,8 +637,7 @@ impl Desktop {
                         if bytes.len() > READ_LIMIT {
                             return Err("script text file exceeds 16 MiB".into());
                         }
-                        let text = String::from_utf8_lossy(&bytes);
-                        Ok(json!(text.trim_start_matches('\u{feff}')))
+                        read_text(&bytes, args)
                     }
                     // Like AE, opening succeeds without the preference; the
                     // first write is refused.
@@ -372,11 +656,12 @@ impl Desktop {
             "append" => {
                 self.check_write()?;
                 let text = args["text"].as_str().ok_or("expected text")?;
+                let bytes = encode_text(text, args)?;
                 std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
                     .open(self.path(args)?)
-                    .and_then(|mut f| f.write_all(text.as_bytes()))
+                    .and_then(|mut f| f.write_all(&bytes))
                     .map(|()| json!(true))
                     .map_err(io)
             }
@@ -470,10 +755,25 @@ impl Desktop {
     }
 }
 
-fn script_id(native: u32) -> u32 {
+fn script_id(item: &crate::catalog::Item) -> u32 {
+    if item.action == "app.settings" {
+        const PAGES: &[(&str, u32)] = include!(concat!(env!("OUT_DIR"), "/settings_ids.rs"));
+        return PAGES
+            .iter()
+            .find(|(name, _)| *name == item.title)
+            .map_or(0, |(_, id)| *id);
+    }
+    let native = item.ae;
     const IDS: &[(u32, u32)] = include!(concat!(env!("OUT_DIR"), "/script_ids.rs"));
     IDS.binary_search_by_key(&native, |&(key, _)| key)
         .map_or(0, |index| IDS[index].1)
+}
+
+fn menu_command(id: u64) -> Option<crate::catalog::Item> {
+    // AE 26 executes both IDs for Scripting & Expressions. Menu lookup
+    // returns 3216, even when a script invokes the page via 3131.
+    let command = if id == 3131 { 3216 } else { id };
+    menu_item(&|item| u64::from(script_id(item)) == command)
 }
 
 pub(crate) fn menu_item(
@@ -486,7 +786,7 @@ pub(crate) fn menu_item(
         for node in nodes {
             match node {
                 crate::catalog::Node::Item(i)
-                    if script_id(i.ae) != 0 && i.platform.current() && check(i) =>
+                    if script_id(i) != 0 && i.platform.current() && check(i) =>
                 {
                     return Some(*i);
                 }
@@ -510,16 +810,123 @@ pub(crate) fn menu_item(
         })
 }
 
+#[test]
+fn script_commands_open_the_named_preference_page() {
+    for id in [3131, 3216] {
+        let item = menu_command(id).unwrap();
+        assert_eq!(item.action, "app.settings");
+        assert_eq!(item.params, r#"{"page":"scripting_expressions"}"#);
+        assert_eq!(script_id(&item), 3216);
+    }
+    assert_eq!(
+        menu_command(3203).unwrap().params,
+        r#"{"page":"composition"}"#
+    );
+    assert!(menu_command(0).is_none());
+}
+
 impl bae_script::ScriptApplication for Desktop {
-    fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
+    fn locale(&self) -> &'static str {
+        bae_ui::i18n::lang().locale()
+    }
+
+    fn render_samples(
+        &self,
+        stage: &Stage,
+        run: bae_script::RunChanges<'_>,
+        comp: &PrimPath,
+        time: bae_model::Time,
+        samples: &Arc<bae_anim::ImageSamples>,
+    ) -> Result<()> {
+        self.with_engine(stage, Some(run), |engine| {
+            bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
+            let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)?;
+            engine.read_samples(stage, &rc, samples)?;
+            engine.renderer.wait_samples(samples)
+        })
+    }
+
+    fn call(
+        &self,
+        scope: &bae_script::RunScope,
+        stage: &Stage,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value> {
         match op {
+            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
+                if op != "socketClose" {
+                    self.check_write()?;
+                }
+                self.0.sockets.call(Some(scope), op, args)
+            }
+            "dispatchEvent" => {
+                let kind = args["type"].as_str().filter(|s| !s.is_empty()).ok_or("missing event type")?;
+                let data = args["data"].as_str().ok_or("missing event data")?;
+                self.0.events.lock().unwrap().push((kind.to_owned(),data.to_owned()));
+                Ok(Value::Null)
+            }
             "setting" | "saveSetting" => self.setting(op, args),
             "projectFile" => Ok(json!(self.0.project.get())),
+            "saveFrameToPng" => self.save_frame(stage, args),
+            "quit" => self.post(bae_ui::Invocation::new(bae_ui::action::ids::QUIT)),
+            // `project.close(options)`: AE's CloseOptions as Close Project's
+            // `changes` (discard, save or ask).
+            "closeProject" => self.post(bae_ui::Invocation::with_params(
+                bae_ui::action::ids::CLOSE_PROJECT,
+                json!({"changes": args["changes"]}),
+            )),
+            "menuItem" => {
+                let id = args["id"].as_u64().ok_or("expected a menu command id")?;
+                Ok(menu_command(id)
+                    .map_or(Value::Null, |i| json!({"action": i.action, "params": i.params})))
+            }
+            // A script session's Save, Render or menu command (no window to
+            // run it in now): the app runs it right after the run.
+            "post" => match args["op"].as_str() {
+                Some("menu") => {
+                    let id = args["args"]["id"].as_u64().ok_or("expected a menu command id")?;
+                    let item = menu_command(id)
+                        .ok_or("unknown menu command")?;
+                    let params = if item.params.is_empty() {
+                        Value::Null
+                    } else {
+                        serde_json::from_str(item.params).map_err(|e| e.to_string())?
+                    };
+                    self.post(bae_ui::Invocation::with_params(item.action, params))
+                }
+                Some("save") if args["args"]["path"].is_string() => {
+                    Err("a script session saves the project where it is (project.save() without a file)".into())
+                }
+                Some("save") => self.post(bae_ui::Invocation::new(bae_ui::action::ids::SAVE)),
+                Some("render") => self.post(bae_ui::Invocation::new(crate::render_queue::keys::START)),
+                _ => Err("unknown command".into()),
+            },
+            // From a session (`desktopDialog`); interactive runs show them
+            // through their windows (`actions::Actions::perform`).
+            "folder" | "pickFile" => {
+                let picker = self.0.picker.lock().unwrap().clone();
+                let picker = picker.ok_or("file dialogs are unavailable")?;
+                let title = args["title"].as_str();
+                Ok(if op == "folder" {
+                    json!(
+                        picker
+                            .0
+                            .pick_folder(title.unwrap_or(bae_ui::tr("Select a folder")))
+                    )
+                } else {
+                    let request = bae_ui::files::OpenRequest {
+                        title: title.unwrap_or(bae_ui::tr("Open")).into(),
+                        ..Default::default()
+                    };
+                    json!(picker.0.open(&request).into_iter().next())
+                })
+            }
             "menuId" => {
                 let name = args["name"].as_str().ok_or("expected menu title")?;
                 Ok(json!(
                     menu_item(&|i| i.title == name || bae_ui::tr(i.title) == name)
-                        .map_or(0, |i| script_id(i.ae))
+                        .map_or(0, |i| script_id(&i))
                 ))
             }
             "queueRunning" => Ok(json!(self.0.queue.lock().is_running())),
@@ -675,6 +1082,37 @@ mod file_tests {
         assert_eq!(d.resolve("~/x y.txt"), home.join("x y.txt"));
         assert_eq!(d.resolve("~"), home);
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
+        if cfg!(windows) {
+            assert!(known_folder("system").unwrap().ends_with("SYSTEM32"));
+        }
+    }
+
+    /// `encoding = "BINARY"`: each character is one byte, as scripts write
+    /// their PNG icons; text stays UTF-8.
+    #[test]
+    fn binary_files_hold_one_byte_per_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("icon.png");
+        let (d, _prefs) = desktop(true);
+        let png = "\u{89}PNG\r\n\u{1a}\n\u{ff}";
+        d.file("open", &json!({"path": file, "mode": "w"})).unwrap();
+        d.file(
+            "append",
+            &json!({"path": file, "text": png, "encoding": "BINARY"}),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"\x89PNG\r\n\x1a\n\xff");
+        let read = |encoding: &str| {
+            d.file(
+                "open",
+                &json!({"path": file, "mode": "r", "encoding": encoding}),
+            )
+            .unwrap()
+        };
+        assert_eq!(read("binary"), json!(png));
+        std::fs::write(&file, "\u{e9}").unwrap();
+        assert_eq!(read("UTF-8"), json!("\u{e9}"));
+        assert_eq!(read("BINARY"), json!("\u{c3}\u{a9}"));
     }
 
     #[test]

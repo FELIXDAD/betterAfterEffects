@@ -10,9 +10,9 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
 use crate::session::{Pending, SharedSession};
+use bae_ui::widgets::menu_dropdown;
 
 /// Sequence Layers ▸ Transition, in AE's menu order.
 const TRANSITIONS: [(&str, &str); 3] = [
@@ -142,83 +142,64 @@ impl CompFromSelection {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        const LW: f32 = 140.0;
-        ui.set_min_width(380.0);
+        fields::rows(ui);
+        let labels = ["Use Dimensions From:", "Still Duration:"].map(tr);
+        let column = dialog::widest(ui, &labels);
+        let of_overlap = ["Duration:", "Transition:"].map(tr);
+        let inner = 44.0 + dialog::widest(ui, &of_overlap);
+        ui.set_width((column + 228.0).max(inner + 268.0).max(380.0));
         dialog::group(ui, tr("Create"), |ui| {
-            bae_ui::widgets::radio_value(ui, &mut self.multiple, false, tr("Single Composition"));
-            bae_ui::widgets::radio_value(ui, &mut self.multiple, true, tr("Multiple Compositions"));
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (multiple, label) in [
+                (false, "Single Composition"),
+                (true, "Multiple Compositions"),
+            ] {
+                bae_ui::widgets::radio_value(ui, &mut self.multiple, multiple, tr(label));
+            }
         });
         dialog::group(ui, tr("Options"), |ui| {
-            ui.add_enabled_ui(!self.multiple, |ui| {
-                dialog::row(ui, LW, tr("Use Dimensions From:"), |ui| {
-                    let items: Vec<Option<String>> =
-                        self.names.iter().map(|n| Some(n.clone())).collect();
-                    if let Some(i) = menu_field(
-                        ui,
-                        id.with("dims"),
-                        &self.names[self.dims],
-                        &items,
-                        200.0,
-                        tr("Use Dimensions From"),
-                    ) {
+            dialog::enabled_ui(ui, !self.multiple, |ui| {
+                dialog::row(ui, column, labels[0], |ui| {
+                    let items: Vec<Option<&String>> = self.names.iter().map(Some).collect();
+                    let (id, shown) = (id.with("dims"), &self.names[self.dims]);
+                    let label = tr("Use Dimensions From");
+                    if let Some(i) = menu_dropdown(ui, id, shown, &items, 200.0, label) {
                         self.dims = i;
                     }
                 });
             });
-            dialog::row(ui, LW, tr("Still Duration:"), |ui| {
-                let max = (3.0 * 3600.0 * self.fps) as i64;
-                fields::timecode_field(
-                    ui,
-                    id.with("still"),
-                    &mut self.still,
-                    self.fps,
-                    false,
-                    (1, max),
-                    tr("Still Duration"),
-                );
+            dialog::row(ui, column, labels[1], |ui| {
+                let range = (1, (3.0 * 3600.0 * self.fps) as i64);
+                let (id, label) = (id.with("still"), tr("Still Duration"));
+                fields::timecode_edit(ui, id, &mut self.still, self.fps, false, range, label);
+                ui.label(fields::time_note(self.still, self.fps));
             });
             bae_ui::widgets::checkbox(ui, &mut self.queue, tr("Add to Render Queue"));
         });
-        ui.add_enabled_ui(!self.multiple, |ui| {
-            bae_ui::widgets::checkbox(ui, &mut self.sequence, tr("Sequence Layers"));
-            ui.add_enabled_ui(self.sequence, |ui| {
-                ui.indent(id.with("seq"), |ui| {
-                    bae_ui::widgets::checkbox(ui, &mut self.overlap, tr("Overlap"));
-                    ui.add_enabled_ui(self.overlap, |ui| {
-                        dialog::row(ui, LW - 20.0, tr("Duration:"), |ui| {
-                            let max = (3600.0 * self.fps) as i64;
-                            fields::timecode_field(
-                                ui,
-                                id.with("overlap"),
-                                &mut self.overlap_frames,
-                                self.fps,
-                                false,
-                                (1, max),
-                                tr("Duration"),
-                            );
-                        });
-                        dialog::row(ui, LW - 20.0, tr("Transition:"), |ui| {
-                            let items: Vec<Option<String>> = TRANSITIONS
-                                .iter()
-                                .map(|(n, _)| Some(tr(n).to_owned()))
-                                .collect();
-                            if let Some(i) = menu_field(
-                                ui,
-                                id.with("transition"),
-                                tr(TRANSITIONS[self.transition].0),
-                                &items,
-                                240.0,
-                                tr("Transition"),
-                            ) {
-                                self.transition = i;
-                            }
-                        });
+        dialog::enabled_ui(ui, !self.multiple, |ui| {
+            let title = dialog::GroupTitle::Check(tr("Sequence Layers"), &mut self.sequence);
+            dialog::group_box(ui, title, |ui| {
+                bae_ui::widgets::checkbox(ui, &mut self.overlap, tr("Overlap"));
+                dialog::enabled_ui(ui, self.overlap, |ui| {
+                    dialog::row(ui, inner, of_overlap[0], |ui| {
+                        let range = (1, (3600.0 * self.fps) as i64);
+                        let (id, frames) = (id.with("overlap"), &mut self.overlap_frames);
+                        let label = tr("Duration");
+                        fields::timecode_edit(ui, id, frames, self.fps, false, range, label);
+                    });
+                    dialog::row(ui, inner, of_overlap[1], |ui| {
+                        let items: Vec<Option<&str>> =
+                            TRANSITIONS.iter().map(|(n, _)| Some(tr(n))).collect();
+                        let shown = tr(TRANSITIONS[self.transition].0);
+                        let (id, label) = (id.with("transition"), tr("Transition"));
+                        if let Some(i) = menu_dropdown(ui, id, shown, &items, 240.0, label) {
+                            self.transition = i;
+                        }
                     });
                 });
             });
         });
-        ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        fields::buttons(ui, true)
     }
 }
 

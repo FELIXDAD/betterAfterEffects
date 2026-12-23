@@ -51,10 +51,13 @@ pub fn mode(stage: &Stage, tracker: &PrimPath) -> String {
         .unwrap_or_default()
 }
 
-fn count(stage: &Stage, tracker: &PrimPath) -> usize {
+/// How many track points the tracker's type needs. AE works out the fourth
+/// corner of a parallel corner pin.
+pub fn count(stage: &Stage, tracker: &PrimPath) -> usize {
     match mode(stage, tracker).as_str() {
         "parallel" => 3,
         "perspective" => 4,
+        "raw" => 1,
         _ if ["rotation", "scale"]
             .iter()
             .any(|k| setting(stage, tracker, k) == Some(Value::Bool(true))) =>
@@ -132,8 +135,9 @@ pub fn layer_above(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimPat
     layers.get(index.checked_sub(1)?).cloned()
 }
 
-/// Half the width and height of the rectangle multi-point trackers start on.
-const POINT_SPREAD: [f64; 2] = [32.0, 24.0];
+/// How far AE 26 puts a new track point right of and below the first one.
+/// A corner pin's square is twice as wide, with the origin in its middle.
+const POINT_APART: f64 = 50.0;
 
 fn sync_points(
     tx: &mut Transaction<'_>,
@@ -144,8 +148,18 @@ fn sync_points(
         return Err(fail("missing tracker origin"));
     };
     let n = count(tx.stage(), tracker);
+    let point = |i: usize| child(tracker, &format!("point_{}", i + 1));
+    let first = point(0)?;
+    let kept = vector_at(tx.stage(), &first, "feature_center", Time::ZERO).filter(|_| !reset);
+    // A first point still where the track began takes its corner with the
+    // three new ones; one that was moved or tracked stays.
+    let untouched = kept.is_none_or(|c| c == origin)
+        && !tx.stage().has_prim(&point(1)?)
+        && query::attr_spec(tx.stage(), &first, "feature_center")
+            .is_none_or(|a| a.keyframes.is_empty());
+    let square = n > 2 && (reset || untouched);
     for i in 0..if reset { 4 } else { n } {
-        let p = child(tracker, &format!("point_{}", i + 1))?;
+        let p = point(i)?;
         if !tx.stage().has_prim(&p) {
             if i >= n {
                 continue;
@@ -157,20 +171,19 @@ fn sync_points(
                 "Track Point"
             };
             set(tx, &p, "name", format!("{name} {}", i + 1))?;
-        } else if !reset {
+        } else if !reset && !(square && i == 0) {
             continue;
         }
-        // One point sits on the origin; more points take the corners of a
-        // fixed rectangle around it (1 top left, 2 top right, 3 bottom left,
-        // 4 bottom right), wherever the origin is.
-        let [hx, hy] = POINT_SPREAD;
-        let center = match i {
-            0 if n <= 1 => origin,
-            0 => [origin[0] - hx, origin[1] - hy],
-            1 => [origin[0] + hx, origin[1] - hy],
-            2 => [origin[0] - hx, origin[1] + hy],
-            _ => [origin[0] + hx, origin[1] + hy],
-        };
+        // 1 top left, 2 top right, 3 bottom left, 4 bottom right.
+        let corner = [(i % 2) as f64, (i / 2) as f64];
+        let from = kept.unwrap_or(origin);
+        let center = [0, 1].map(|axis| {
+            if square {
+                origin[axis] + (2. * corner[axis] - 1.) * POINT_APART
+            } else {
+                from[axis] + corner[axis] * POINT_APART
+            }
+        });
         initialize_point(tx, &p, center)?;
     }
     if reset {

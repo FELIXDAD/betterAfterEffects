@@ -8,10 +8,16 @@
 //! application's Capabilities under `RegisteredApplications`); it never
 //! writes `UserChoice`, which only the user may change.
 //!
+//! BAE's own project files open in the newest BAE that was started: Windows
+//! registers it (`file_association/registration.rs`), macOS goes by the build
+//! number in `Info.plist`.
+//!
 //! Preferences ▸ Startup & Repair ▸ File Association (BAE's group) shows the
 //! app that opens `.aep` files and changes it when the user asks: on macOS
 //! through LaunchServices (`file_association.m`), on Windows through the
 //! system's "Open with" chooser (the user picks and confirms there).
+
+use std::path::Path;
 
 /// Preferences' Set to BAE.
 pub const SET_BAE: &str = "startup_repair.aep_set_bae";
@@ -157,13 +163,29 @@ mod mac {
     }
 }
 
+#[cfg(any(windows, test))]
+mod registration;
+
 /// The ProgID of `.aep` files opened by BAE.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub const AE_PROG_ID: &str = "BAE.AEProject";
 
-/// Registers BAE as an "Open With" choice for `.aep` files, for the current
-/// user, when it is not registered for this executable yet. Runs on a worker
-/// (a few registry reads at every start).
+/// Windows: the ProgID of `.bae` and `.baez` files.
+#[cfg(any(windows, test))]
+pub const PROJECT_FILE_PROG_ID: &str = "BAE.ProjectFile";
+
+/// Windows: the class of the `.bae` project folders of earlier versions (their
+/// `desktop.ini`, [`mark_project_folder`]); its default verb opens the folder
+/// in BAE.
+#[cfg(any(windows, test))]
+pub const PROJECT_PROG_ID: &str = "BAE.Project";
+
+/// Registers BAE for the current user: as the app of its project files
+/// (`.bae`, `.baez`: a double-click opens them, on a network drive too), as an
+/// "Open With" choice for `.aep` files, and as what opens `.bae` folders
+/// ([`PROJECT_PROG_ID`]). What is registered for a newer BAE, and files that
+/// open in another app, stay as they are. Test copies and debug builds do not
+/// register themselves. Runs on a worker (a few registry reads at every start).
 pub fn register_open_with() {
     #[cfg(windows)]
     {
@@ -171,15 +193,53 @@ pub fn register_open_with() {
             .name("bae-file-association".into())
             .spawn(|| {
                 if let Ok(exe) = std::env::current_exe()
+                    && registration::registers(
+                        &exe,
+                        cfg!(debug_assertions),
+                        std::env::var_os(bae_platform::dirs::HOME_ENV)
+                            .is_some_and(|home| !home.is_empty()),
+                    )
                     && let Err(error) = win::register(&exe)
                 {
-                    tracing::warn!("could not register BAE for .aep files: {error}");
+                    tracing::warn!("could not register BAE for its file types: {error}");
                 }
             });
         if let Err(error) = spawned {
-            tracing::warn!("could not register BAE for .aep files: {error}");
+            tracing::warn!("could not register BAE for its file types: {error}");
         }
     }
+}
+
+/// Windows: makes the `.bae` folder `dir` open in BAE on a double-click in
+/// Explorer, as a `.bae` package does on macOS. Microsoft's per-folder
+/// class: a hidden system `desktop.ini` naming [`PROJECT_PROG_ID`], and the
+/// folder read-only (to Explorer: customized; files in it stay writable).
+/// Ordinary folders keep their behavior, and Open still goes into this one.
+/// Zipping drops the ini's attributes, so every open and save checks it.
+pub fn mark_project_folder(dir: &Path) {
+    #[cfg(windows)]
+    if let Err(error) = std::env::current_exe().and_then(|exe| win::mark(dir, &exe)) {
+        tracing::warn!(
+            "{} will not open in BAE from Explorer: {error}",
+            dir.display()
+        );
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+}
+
+/// The `desktop.ini` of a `.bae` folder ([`mark_project_folder`]), UTF-16
+/// with a byte order mark so any path of BAE fits.
+#[cfg(any(windows, test))]
+pub fn desktop_ini(exe: &Path) -> Vec<u8> {
+    let text = format!(
+        "[.ShellClassInfo]\r\nDirectoryClass={PROJECT_PROG_ID}\r\nIconResource={},0\r\n",
+        exe.display()
+    );
+    [0xFF, 0xFE]
+        .into_iter()
+        .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -189,7 +249,8 @@ mod win {
     use windows::Win32::Foundation::{ERROR_SUCCESS, WIN32_ERROR};
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
-        RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+        RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+        RegSetKeyValueW,
     };
     use windows::Win32::UI::Shell::{
         ASSOCF_NONE, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
@@ -198,12 +259,11 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
+    use super::registration::{Registry, register as register_in};
     use super::{AE_PROG_ID, AepDefault};
 
     /// After Effects' executable.
     const AE_EXE: &str = "afterfx.exe";
-
-    const CAPABILITIES: &str = r"Software\BAE\Capabilities";
 
     fn check(e: WIN32_ERROR) -> std::io::Result<()> {
         if e == ERROR_SUCCESS {
@@ -211,11 +271,6 @@ mod win {
         } else {
             Err(std::io::Error::from_raw_os_error(e.0 as i32))
         }
-    }
-
-    /// `HKCU\<key>`'s value `name` ("" for the default value).
-    fn get(key: &str, name: &str) -> Option<String> {
-        get_in(HKEY_CURRENT_USER, key, name)
     }
 
     /// `<root>\<key>`'s string value `name`.
@@ -241,56 +296,79 @@ mod win {
         })
     }
 
-    /// Sets `HKCU\<key>`'s string value `name` (creating the key).
-    fn set(key: &str, name: &str, value: &str) -> std::io::Result<()> {
-        let (key, name) = (HSTRING::from(key), HSTRING::from(name));
-        let data: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
-        // SAFETY: `data` is a NUL-terminated UTF-16 string of the given byte length.
-        check(unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &name,
-                REG_SZ.0,
-                Some(data.as_ptr().cast()),
-                (data.len() * 2) as u32,
-            )
-        })
+    struct CurrentUser;
+
+    impl Registry for CurrentUser {
+        fn get(&self, key: &str, name: &str) -> Option<String> {
+            get_in(HKEY_CURRENT_USER, key, name)
+        }
+
+        fn set(&self, key: &str, name: &str, value: &str) -> std::io::Result<()> {
+            let (key, name) = (HSTRING::from(key), HSTRING::from(name));
+            let data: Vec<u16> = value.encode_utf16().chain(Some(0)).collect();
+            // SAFETY: `data` is a NUL-terminated UTF-16 string of the given byte length.
+            check(unsafe {
+                RegSetKeyValueW(
+                    HKEY_CURRENT_USER,
+                    &key,
+                    &name,
+                    REG_SZ.0,
+                    Some(data.as_ptr().cast()),
+                    (data.len() * 2) as u32,
+                )
+            })
+        }
+
+        fn remove(&self, key: &str, name: &str) -> std::io::Result<()> {
+            // SAFETY: both strings are NUL-terminated for the call.
+            check(unsafe {
+                RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name))
+            })
+        }
     }
 
     pub(super) fn register(exe: &Path) -> std::io::Result<()> {
-        let class = format!(r"Software\Classes\{AE_PROG_ID}");
-        let command = format!("\"{}\" \"%1\"", exe.display());
-        let open = format!(r"{class}\shell\open\command");
-        if get(&open, "").as_deref() == Some(command.as_str())
-            && get(r"Software\RegisteredApplications", "BAE").is_some()
-        {
-            return Ok(());
+        if register_in(&CurrentUser, exe)? {
+            changed();
+            tracing::info!("registered BAE for its file types ({})", exe.display());
         }
-        set(&class, "", "After Effects Project")?;
-        set(
-            &format!(r"{class}\DefaultIcon"),
-            "",
-            &format!("\"{}\",0", exe.display()),
-        )?;
-        set(&open, "", &command)?;
-        // "Open With" only: the default stays the user's choice.
-        set(r"Software\Classes\.aep\OpenWithProgids", AE_PROG_ID, "")?;
-        set(CAPABILITIES, "ApplicationName", "BAE")?;
-        set(
-            CAPABILITIES,
-            "ApplicationDescription",
-            "BAE motion graphics and visual effects",
-        )?;
-        set(
-            &format!(r"{CAPABILITIES}\FileAssociations"),
-            ".aep",
-            AE_PROG_ID,
-        )?;
-        set(r"Software\RegisteredApplications", "BAE", CAPABILITIES)?;
+        Ok(())
+    }
+
+    /// The shell reads the file types again.
+    fn changed() {
         // SAFETY: no item pointers with SHCNE_ASSOCCHANGED.
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-        tracing::info!("registered BAE for .aep files ({})", exe.display());
+    }
+
+    /// [`super::mark_project_folder`] with `exe` as BAE.
+    pub(super) fn mark(dir: &Path, exe: &Path) -> std::io::Result<()> {
+        use windows::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_SYSTEM,
+            FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW,
+        };
+        let attributes = |path: &Path, value: FILE_FLAGS_AND_ATTRIBUTES| {
+            // SAFETY: a NUL-terminated path for the call.
+            unsafe { SetFileAttributesW(&HSTRING::from(path), value) }
+                .map_err(std::io::Error::other)
+        };
+        let ini = dir.join("desktop.ini");
+        let wanted = super::desktop_ini(exe);
+        match std::fs::read(&ini) {
+            Ok(bytes) if bytes == wanted => {}
+            // A hidden system file is not replaced in place.
+            Ok(_) => {
+                attributes(&ini, FILE_ATTRIBUTE_NORMAL)?;
+                std::fs::write(&ini, &wanted)?;
+            }
+            Err(_) => std::fs::write(&ini, &wanted)?,
+        }
+        attributes(&ini, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)?;
+        let mut permissions = std::fs::metadata(dir)?.permissions();
+        if !permissions.readonly() {
+            permissions.set_readonly(true);
+            std::fs::set_permissions(dir, permissions)?;
+        }
         Ok(())
     }
 
@@ -431,6 +509,24 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `.bae` folder's `desktop.ini`: the class its double-click opens it
+    /// in BAE with, BAE's icon; UTF-16 so any path fits.
+    #[test]
+    fn project_folders_name_their_class() {
+        let ini = desktop_ini(Path::new(r"C:\程序\BAE\bae.exe"));
+        assert_eq!(&ini[..2], &[0xFF, 0xFE]);
+        let units: Vec<u16> = ini[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "[.ShellClassInfo]\r\nDirectoryClass=BAE.Project\r\nIconResource=C:\\程序\\BAE\\bae.exe,0\r\n"
+        );
+    }
 
     /// Set to BAE / Restore to After Effects are greyed when that app is the
     /// default already, Restore without After Effects, Set to BAE when BAE

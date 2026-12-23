@@ -498,15 +498,16 @@ Effect-category name: Stylize (风格化). Conventions as stated at the start of
   | 13 | Cycle (in Revolutions) (循环（旋转次数）) | `ADBE Roughen Edges-0013` | integer slider | 1 | 1…1000 (UNVERIFIED) | revolutions | — |
   | 14 | Random Seed (随机植入) | `ADBE Roughen Edges-0014` | integer slider | 0 | 0…10000 (UNVERIFIED) | — | `-0015` is the group end marker. |
 
+  Types 1 and 2, measured in AE 26.2.1 on 2026-12-22 (alpha ramps, steps and even alphas in 32 bpc):
+
   ```
-  d = distance inside the alpha edge (0 at edge, grows inward), from alpha (e.g. via blur/distance field)
-  n = fractal_noise(p / (scale/100) with stretch, offset, octaves = complexity,
-                    evolution (cycled if Cycle Evolution), seed)   // same family as Fractal Noise, see effects.md [fx-c]
-  rough = clamp((d / border) - fractal_influence * n, ...)  // UNVERIFIED shape
-  alpha' = alpha * sharpen(rough, edge_sharpness)
-  Roughen Color / Rusty Color: band near the edge tinted with Edge Color
-  Cut: binary cut; Spiky: sharp spikes; Photocopy: outline-ish; exact per-type math UNVERIFIED
+  b    = alpha blurred by three equal boxes, standard deviation 0.37 * Border + 0.5 px (less under 3 px)
+  g    = 1 + Edge Sharpness * Scale / 10                      // 11 at 1 and 100 %
+  n    = 0.6 * 4b(1 - b) * Fractal Influence * sum over octaves i of 0.757^i * (noise_i - 0.5)
+  alpha' = clamp(b * (0.5 + g * (b + n - 0.5)), 0, 1)         // 0 more than a pixel outside the input
+  noise_i: Fractal Noise's Spline; cells of layer height * sqrt(2)/100 * Scale/100, each octave 1.75 times as fine
   ```
+  The noise's cells follow the layer's height (a text or shape layer's is the comp's), so the same Scale is coarser on a taller layer. AE's lattice values are not public: the picture differs, its statistics do not. Types 3–8 are matched by eye only.
 - **Priority:** P1 — popular for hand-made/grunge text looks.
 - **Owner:** bae-effects
 - **Notes:** Evolution semantics (revolutions progress forever; Cycle Evolution loops) are shared with Turbulent Displace (AE-FX-355) and Fractal Noise (effects.md [fx-c]). Implementation hint: share one WGSL fractal-noise module across Roughen Edges, Turbulent Displace and Fractal Noise.
@@ -986,19 +987,20 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
   - Wave Type enum: 1 Sine (正弦), 2 Square (正方形), 3 Triangle (三角形), 4 Sawtooth (锯齿), 5 Circle (圆形), 6 Semicircle (半圆形), 7 Uncircle (逆圆形), 8 Noise (杂色), 9 Smooth Noise (平滑杂色)（zh 译名待核）.
   - Pinning enum: 1 None (无), 2 All Edges (全部边缘), 3 Center (中心), [4 separator], 5 Left Edge, 6 Top Edge, 7 Right Edge, 8 Bottom Edge, [9 separator], 10 Horizontal Edges, 11 Vertical Edges（zh 译名待核）.
 
+  Measured in AE 26.2.1 on 2026-12-22 (displacements of 32-bpc ramps; eight directions, six phases, five widths):
+
   ```
   θ = radians(direction)
   dir  = (sin θ, -cos θ)                 // travel direction, y down
   perp = (cos θ,  sin θ)                 // displacement axis (transverse wave); θ=90° → vertical displacement
-  u = dot(p - layer_centre, dir) / width                 // UNVERIFIED origin (layer centre vs layer origin)
-  φ = 2π * (u - speed * t) + radians(phase)              // t = layer-local seconds; wave moves along +dir
-  w(φ) by type, period 2π, range −1…1:
-     Sine: -sin(φ)     // help: phase 0° = midpoint of downward slope, 90° = bottom of trough (sign UNVERIFIED in y-down)
-     Square: sign(-sin φ);  Triangle: triangle wave;  Sawtooth: ramp
-     Circle/Semicircle/Uncircle: circular-arc profiles (exact shapes UNVERIFIED)
-     Noise / Smooth Noise: random per-wavelength values (random, smoothly interpolated for Smooth Noise), seeded per layer (UNVERIFIED)
-  d = height * w(φ) * pin_weight(p)       // pin_weight → 0 at pinned edges/centre, linear ramp (UNVERIFIED)
-  out(p) = sample(in, p - d * perp)
+  step = floor(dot(p, dir) * r - speed * t * 2048 + phase)      // 2048 steps a cycle; a cycle is 2 * width pixels
+         r = 1024 / width, rounded to 1/65536; phase in degrees: one step each, so 360° is not a cycle
+         p from the layer's top left: the right and the top edge of each sample (2, 4 or 6 a side by Antialiasing)
+  w(step) in -1…1: Sine -sin; Square, Triangle, Sawtooth, Circle, Semicircle, Uncircle as in warp.wgsl
+     Noise: the same 256 numbers for every instance, 8 steps each (wave_noise.rs)
+     Smooth Noise: those through a Gaussian of 3.71 numbers
+  d = height * w * pin_weight(p), rounded down to a sample
+  out(p) = the samples of in at p + d * perp, averaged
   ```
   - The auto-animation is a function of layer time, so the effect is deterministic per frame and loops every `1/|speed|` seconds when Phase is constant.
 - **Priority:** P1 — common for flags, water lines, wobbly text.

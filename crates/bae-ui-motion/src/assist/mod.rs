@@ -114,6 +114,11 @@ fn properties(keys: &[KeyRef]) -> Vec<((PrimPath, String), Vec<Time>)> {
     out
 }
 
+/// A setting as AE shows it: "1", "0.5".
+fn trimmed(v: f64) -> String {
+    format!("{}", (v * 100.0).round() / 100.0)
+}
+
 /// A value's numbers (one per dimension).
 fn comps(v: &Value) -> Option<Vec<f64>> {
     Some(match v {

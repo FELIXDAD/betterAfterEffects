@@ -93,7 +93,12 @@ impl Facts {
             layers: comp && !selected.is_empty(),
             keys: comp && !s.selected_keys.is_empty(),
             items: !s.selected_items.is_empty(),
-            clip: s.clipboard.is_some() || !s.layer_clipboard.is_empty(),
+            // Keyframes, layers, layer contents (effects, masks, shapes) or
+            // expressions: Edit ▸ Paste is enabled (and so is its Cmd+V).
+            clip: s.clipboard.is_some()
+                || !s.layer_clipboard.is_empty()
+                || !s.content_clipboard.is_empty()
+                || !s.expression_clipboard.is_empty(),
             switches,
             quality,
         }
@@ -107,7 +112,7 @@ impl Facts {
             return Facts::compute(cx);
         }
         let key = (cx.generation, std::ptr::from_ref(cx.stage) as usize);
-        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = CACHE.lock().unwrap();
         match *cache {
             Some((g, s, facts)) if (g, s) == key => facts,
             _ => {
@@ -361,6 +366,8 @@ impl Builder {
                 Node::Effects => {
                     // One submenu per category, sorted by its localized name like
                     // AE, listing AE's effects (greyed unless BAE implements them).
+                    // Plug-in effects join them as they load.
+                    crate::effects::remember_menu(path, levels, pos.sorted());
                     for category in catalog::effect_categories() {
                         path.push(category);
                         let mut at = levels.to_vec();
@@ -398,6 +405,12 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         .workspace(WORKSPACE)
         .at(levels)
         .mnemonic(catalog::item_mnemonic(item.ae));
+    if path
+        .first()
+        .is_some_and(|menu| catalog::edits_project(menu, item.action))
+    {
+        spec = spec.edits_project();
+    }
     if !item.params.is_empty() {
         spec = spec.params(serde_json::from_str(item.params).expect("catalog params are JSON"));
     }
@@ -583,6 +596,9 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             !crate::text_outlines::selected_texts(cx.stage, &s.selected_layers).is_empty()
         }),
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
+        actions::ids::SAVE_PRESET => spec.enabled_when(|cx| {
+            !crate::presets::effects_to_save(&common::session(cx.resources)).is_empty()
+        }),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {
             let attr = spec_param(item.params, "switch").unwrap_or_default();

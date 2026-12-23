@@ -1090,21 +1090,29 @@ fn layers_copy_cut_and_paste_like_ae() {
     let after = names(&h);
     assert_eq!(after.len(), 5, "{after:?}");
     // Above the topmost selected layer (the text), named like Duplicate, selected.
+    // (AE: a solid named after its source keeps the name, so the new layers
+    // are told by their paths.)
+    let added = |h: &Ui, old: &[PrimPath]| -> Vec<PrimPath> {
+        h.state()
+            .layers()
+            .into_iter()
+            .filter(|l| !old.contains(l))
+            .collect()
+    };
+    let new_names = |h: &Ui, layers: &[PrimPath]| -> Vec<String> {
+        let mut n: Vec<String> = layers.iter().map(|l| h.state().name(l)).collect();
+        n.sort();
+        n
+    };
     let mut d = three_layers();
-    let [drect, _, dsolid]: [PrimPath; 3] = d.state().layers().try_into().unwrap();
+    let originals = d.state().layers();
+    let [drect, _, dsolid]: [PrimPath; 3] = originals.clone().try_into().unwrap();
     select(&d, &[drect, dsolid]);
     key(&mut d, Modifiers::COMMAND, Key::D);
-    let mut dup: Vec<String> = names(&d)
-        .into_iter()
-        .filter(|n| !before.contains(n))
-        .collect();
-    let mut pasted: Vec<String> = after
-        .iter()
-        .filter(|n| !before.contains(n))
-        .cloned()
-        .collect();
-    dup.sort();
-    pasted.sort();
+    let dup = new_names(&d, &added(&d, &originals));
+    let mut pasted_layers = added(&h, &[rect.clone(), text.clone(), solid.clone()]);
+    pasted_layers.sort();
+    let pasted = new_names(&h, &pasted_layers);
     assert_eq!(
         pasted, dup,
         "pasted names differ from Duplicate's: {after:?}"
@@ -1114,16 +1122,10 @@ fn layers_copy_cut_and_paste_like_ae() {
         text_at, 3,
         "the pasted layers are not just above the text layer: {after:?}"
     );
-    let selected: Vec<String> = h
-        .state()
-        .selected_layers()
-        .iter()
-        .map(|l| h.state().name(l))
-        .collect();
-    let mut sel_sorted = selected.clone();
-    sel_sorted.sort();
+    let mut selected = h.state().selected_layers();
+    selected.sort();
     assert_eq!(
-        sel_sorted, pasted,
+        selected, pasted_layers,
         "the pasted layers are not the selection"
     );
     let count = |h: &Ui| h.state().layers().len();

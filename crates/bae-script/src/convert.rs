@@ -3,6 +3,7 @@
 //! times, layer/item paths for references, `{text, fontSize, …}` for a
 //! `TextDocument` and `{vertices, inTangents, outTangents, closed}` for a Shape.
 
+use bae_model::{AutoKern, BaselineDirection, TextJoin};
 use bae_model::{BezierPath, PrimPath, Time, Value, ValueType};
 use serde_json::{Value as Json, json};
 
@@ -33,12 +34,49 @@ pub fn to_js(v: &Value) -> Json {
             "fillColor": &d.style.fill_color[..3],
             "strokeColor": d.style.stroke_color.map(|c| [c[0], c[1], c[2]]),
             "strokeWidth": d.style.stroke_width,
+            "justification": JUSTIFICATIONS.iter().find(|(v, _)| *v == d.paragraph.justification).map(|(_, n)| *n),
+            "boxText": d.box_size.is_some(),
+            "pointText": d.box_size.is_none(),
+            "boxTextSize": d.box_size,
+            "boxTextPos": d.box_size.map(|_| d.box_position.unwrap_or_default()),
             "applyFill": true,
             "applyStroke": d.style.stroke_color.is_some(),
+            "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
+            "lineJoinType": LINE_JOINS.iter().find(|(v, _)| *v == d.style.line_join).map(|(_, n)| *n),
+            "autoKernType": AUTO_KERNS.iter().find(|(v, _)| *v == d.style.auto_kern).map(|(_, n)| *n),
         }),
         Value::Bytes(_) => Json::Null,
     }
 }
+
+/// AE's `BaselineDirection` numbers (AE 26.2): `BASELINE_WITH_STREAM` stands
+/// Latin letters upright; `BASELINE_VERTICAL_ROTATED`, on their side, is what
+/// `resetCharStyle` sets. New text: [`bae_motion::text::new_document`].
+const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
+    (BaselineDirection::UprightRoman, 11612),
+    (BaselineDirection::Default, 11613),
+    (BaselineDirection::TateChuYoko, 11614),
+];
+/// `ParagraphJustification` (AE 26.2), as `ParagraphStyle::justification`.
+const JUSTIFICATIONS: [(&str, u32); 7] = [
+    ("left", 7413),
+    ("right", 7414),
+    ("center", 7415),
+    ("justify_last_left", 7416),
+    ("justify_last_right", 7417),
+    ("justify_last_center", 7418),
+    ("justify_all", 7419),
+];
+const AUTO_KERNS: [(AutoKern, u32); 3] = [
+    (AutoKern::None, 11412),
+    (AutoKern::Metrics, 11413),
+    (AutoKern::Optical, 11414),
+];
+const LINE_JOINS: [(TextJoin, u32); 3] = [
+    (TextJoin::Miter, 11812),
+    (TextJoin::Round, 11813),
+    (TextJoin::Bevel, 11814),
+];
 
 /// A zero value of `ty`, used as the template for effect parameters that have
 /// no default.
@@ -122,6 +160,25 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                     if let Some(t) = o.get("text").and_then(Json::as_str) {
                         doc.set_text(t);
                     }
+                    let pair = |key: &str| match o.get(key).and_then(numbers).as_deref() {
+                        Some([x, y]) => Some([*x, *y]),
+                        _ => None,
+                    };
+                    if o.get("boxText") == Some(&Json::Bool(true))
+                        && let Some(size) = pair("boxTextSize")
+                    {
+                        doc.box_size = Some(size);
+                        if let Some(position) = pair("boxTextPos") {
+                            doc.box_position = Some(position);
+                        }
+                    }
+                    if let Some((v, _)) = o
+                        .get("justification")
+                        .and_then(Json::as_f64)
+                        .and_then(|n| JUSTIFICATIONS.iter().find(|(_, x)| f64::from(*x) == n))
+                    {
+                        doc.edit_paragraphs(0..usize::MAX, |p| p.justification = (*v).to_owned());
+                    }
                     doc.edit_styles(0..usize::MAX, |style| {
                         if let Some(f) = o.get("font").and_then(Json::as_str) {
                             style.font = f.to_owned();
@@ -143,6 +200,22 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                         }
                         if o.get("applyStroke") == Some(&Json::Bool(false)) {
                             style.stroke_color = None;
+                        }
+                        let number = |key: &str| o.get(key).and_then(Json::as_f64);
+                        if let Some((v, _)) = number("baselineDirection").and_then(|n| {
+                            BASELINE_DIRECTIONS.iter().find(|(_, x)| f64::from(*x) == n)
+                        }) {
+                            style.baseline_direction = *v;
+                        }
+                        if let Some((v, _)) = number("lineJoinType")
+                            .and_then(|n| LINE_JOINS.iter().find(|(_, x)| f64::from(*x) == n))
+                        {
+                            style.line_join = *v;
+                        }
+                        if let Some((v, _)) = number("autoKernType")
+                            .and_then(|n| AUTO_KERNS.iter().find(|(_, x)| f64::from(*x) == n))
+                        {
+                            style.auto_kern = *v;
                         }
                     });
                 }

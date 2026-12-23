@@ -309,6 +309,8 @@ enum Kind {
     Vector(usize),
     /// `n` numbers with spatial tangents (position).
     Spatial(usize),
+    /// An orientation: its eases count whole turns from key to key.
+    Turn,
     /// RGBA 0–1.
     Color,
 }
@@ -317,6 +319,7 @@ impl Kind {
     fn dims(self) -> usize {
         match self {
             Kind::Vector(n) | Kind::Spatial(n) => n,
+            Kind::Turn => 3,
             Kind::Color => 4,
             Kind::Plain => 1,
         }
@@ -651,7 +654,7 @@ impl<'a> Exporter<'a> {
                 }
             }
             if let Some(p) = get("ADBE Orientation") {
-                let v = self.animated(&p, clock, Kind::Vector(3), path);
+                let v = self.animated(&p, clock, Kind::Turn, path);
                 ks.insert("or".into(), v);
             }
         } else if let Some(p) = get("ADBE Rotate Z") {
@@ -776,13 +779,47 @@ impl<'a> Exporter<'a> {
                     if gradient {
                         self.gradient(item, &ipath, clock, &mut s);
                     }
-                    if item
-                        .spec
-                        .attrs
-                        .keys()
-                        .any(|k| k.starts_with("ae:ADBE_Vector_Stroke_Dashes"))
+                    let mut dashes = Vec::new();
+                    for (kind, name, mn) in [
+                        ("d", "dash", "ADBE Vector Stroke Dash 1"),
+                        ("g", "gap", "ADBE Vector Stroke Gap 1"),
+                        ("d", "dash2", "ADBE Vector Stroke Dash 2"),
+                        ("g", "gap2", "ADBE Vector Stroke Gap 2"),
+                        ("d", "dash3", "ADBE Vector Stroke Dash 3"),
+                        ("g", "gap3", "ADBE Vector Stroke Gap 3"),
+                        ("o", "offset", "ADBE Vector Stroke Offset"),
+                    ] {
+                        // An offset alone does nothing.
+                        if (kind != "o" || !dashes.is_empty())
+                            && let Some(p) = prop(item, &["ADBE Vector Stroke Dashes", mn])
+                        {
+                            let v = self.animated(&p, clock, Kind::Plain, &ipath);
+                            dashes.push(json!({"n": kind, "nm": name, "v": v}));
+                        }
+                    }
+                    if !dashes.is_empty() {
+                        s.insert("d".into(), Json::Array(dashes));
+                    }
+                    let set = |group: &str, mn: &str| {
+                        prop(item, &[group, mn]).is_some_and(|p| {
+                            crate::import::is_authored(&p)
+                                || p.value.as_ref().and_then(Value::as_f64) != Some(0.0)
+                        })
+                    };
+                    // Lottie has no place for these.
+                    if [
+                        "ADBE Vector Taper Start Length",
+                        "ADBE Vector Taper End Length",
+                        "ADBE Vector Taper StartWidthPx",
+                        "ADBE Vector Taper EndWidthPx",
+                    ]
+                    .iter()
+                    .any(|mn| set("ADBE Vector Stroke Taper", mn))
                     {
-                        self.left_out(&ipath, "stroke dashes");
+                        self.left_out(&ipath, "stroke taper");
+                    }
+                    if set("ADBE Vector Stroke Wave", "ADBE Vector Taper Wave Amount") {
+                        self.left_out(&ipath, "stroke wave");
                     }
                     if gradient {
                         &[
@@ -1137,7 +1174,7 @@ fn value(v: &Value, kind: Kind) -> Json {
                 "o": pts(&b.out_tangents),
             })
         }
-        other => serde_json::to_value(other).unwrap_or(Json::Null),
+        other => serde_json::to_value(other).unwrap(),
     }
 }
 
@@ -1213,7 +1250,9 @@ fn handles(a: &Keyframe, b: &Keyframe, seconds: f64, kind: Kind) -> (Json, Json)
     for d in 0..n {
         let dv = change(d);
         let slope = |speed: f64, influence: f64| {
-            if dv.abs() > 1e-9 {
+            if matches!(kind, Kind::Turn) {
+                speed * influence
+            } else if dv.abs() > 1e-9 {
                 speed * influence * seconds / dv
             } else {
                 influence

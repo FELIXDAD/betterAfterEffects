@@ -22,7 +22,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let dir = tmp.path().join("Film.bae");
     let base = base_snapshots();
     let mut project = Project::from_stage(client_stage(&base));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     (tmp, dir)
 }
 
@@ -526,6 +526,40 @@ fn own_log_is_compacted_and_growth_stays_bounded() {
     assert!(max_log < threshold + 16 * 1024, "{max_log} vs {threshold}");
     // Two clients' logs over two sublayers: a few snapshots' worth, not 3600 records.
     assert!(total < 8 * threshold, "{total}");
+}
+
+/// A shared folder on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188, #1193): our first edit and the compactions of our log, each of
+/// which writes a fresh log through a synced temporary file, still go out,
+/// and the other member gets every edit.
+#[test]
+fn a_share_without_a_full_sync_compacts_the_log() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let (_tmp, dir) = project_dir();
+    let config = DirConfig {
+        compact_min_bytes: 2 * 1024,
+        ..fast()
+    };
+    let mut a = Client::open(&dir, "alice", config.clone(), 5);
+    let mut b = Client::open(&dir, "bob", config, 6);
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    for _ in 0..200 {
+        a.edit();
+        a.pump();
+        b.pump();
+    }
+    let mut clients = vec![a, b];
+    settle(&mut clients);
+    set_full_sync(None);
+    let (a, b) = (&clients[0], &clients[1]);
+    assert!(a.dir.stats().compactions > 0, "no compaction");
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(
+        a.stage.sublayer(&SublayerId::root()).unwrap().version(),
+        b.stage.sublayer(&SublayerId::root()).unwrap().version()
+    );
 }
 
 #[test]
@@ -1515,15 +1549,7 @@ fn the_cleanup_is_off_unless_asked_for() {
 }
 
 /// Clients join, edit, compact and leave in waves while every live one cleans
-/// up: whatever got deleted, a newcomer still gets every op. (No two clients
-/// create the same name here: how the mirror names such twins can depend on
-/// import order, which is the doc model's business, not the folder's.)
-//
-// TODO(#737): back to colliding names (`collide: true`) once the doc-model
-// issue reported on #737 is fixed: prims of the same name created
-// concurrently end up named differently in the mirrors (`to_trees`) of two
-// clients whose Loro version vectors are identical (`shared` on one,
-// `shared_<peer>_<counter>` on the other), in about one run in five.
+/// up: whatever got deleted, a newcomer still gets every op.
 #[test]
 fn clients_coming_and_going_lose_nothing() {
     let (_tmp, dir) = project_dir();
@@ -1540,10 +1566,7 @@ fn clients_coming_and_going_lose_nothing() {
                 absorb_departed: next == 0 || rng.chance(50),
                 ..cleaner()
             };
-            let mut c = Client::open(&dir, &format!("k{next}"), config, 100 + next);
-            // TODO(#737): see above.
-            c.collide = false;
-            live.push(c);
+            live.push(Client::open(&dir, &format!("k{next}"), config, 100 + next));
             next += 1;
         }
         work(&mut live, 8);
@@ -1579,8 +1602,6 @@ fn clients_coming_and_going_lose_nothing() {
         },
         7,
     );
-    // TODO(#737): see above.
-    last.collide = false;
     last.pump();
     last.pump();
     edit_each(&mut last);
@@ -1641,13 +1662,17 @@ struct Pending {
     view: usize,
     rel: PathBuf,
     bytes: Vec<u8>,
+    /// Keep the file's modification time as it was (the data after zeros).
+    keep_time: bool,
 }
 
 /// Every client works on its own copy ("view") of the project directory. This
 /// thread copies each client's logs into the other views after a random delay
 /// (per file in order, like one SMB client's cache) and sometimes shows a
 /// truncated prefix first, as a reader can see a file whose append has not fully
-/// arrived. Overwrites are not atomic either.
+/// arrived, or the whole length with zeros where the new bytes go, the data
+/// coming later with the same length and modification time (macOS's SMB
+/// client, #1242, #1251). Overwrites are not atomic either.
 fn replicate(
     views: Vec<(PathBuf, String)>,
     delay: (Duration, Duration),
@@ -1656,6 +1681,8 @@ fn replicate(
     use std::collections::HashMap;
     let mut rng = Rng::new(4242);
     let mut seen: HashMap<(usize, PathBuf), Vec<u8>> = HashMap::new();
+    // What each view has of each file (for the zeros).
+    let mut shown: HashMap<(usize, PathBuf), usize> = HashMap::new();
     let mut last_at: HashMap<(usize, PathBuf), Instant> = HashMap::new();
     let mut queue: Vec<Pending> = Vec::new();
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1676,21 +1703,41 @@ fn replicate(
                     let wait = delay.0 + Duration::from_millis(rng.next() % (span + 1));
                     let key = (j, rel.clone());
                     let at = (now + wait).max(*last_at.get(&key).unwrap_or(&now));
-                    last_at.insert(key, at);
-                    if rng.chance(30) && bytes.len() > 1 {
+                    let had = shown.get(&(j, rel.clone())).copied().unwrap_or(0);
+                    let mut keep_time = false;
+                    if rng.chance(20) && had > 0 && had < bytes.len() {
+                        let mut zeros = bytes.clone();
+                        zeros[had..].fill(0);
+                        queue.push(Pending {
+                            at,
+                            view: j,
+                            rel: rel.clone(),
+                            bytes: zeros,
+                            keep_time: false,
+                        });
+                        keep_time = true;
+                    } else if rng.chance(30) && bytes.len() > 1 {
                         let cut = 1 + rng.below(bytes.len() - 1);
                         queue.push(Pending {
                             at,
                             view: j,
                             rel: rel.clone(),
                             bytes: bytes[..cut].to_vec(),
+                            keep_time: false,
                         });
                     }
+                    shown.insert((j, rel.clone()), bytes.len());
+                    // Zeros stay a few polls before the data shows.
+                    let after = if keep_time { 100 } else { 1 };
+                    let whole = at + Duration::from_millis(after);
+                    // What is written next arrives after all of this.
+                    last_at.insert(key, whole);
                     queue.push(Pending {
-                        at: at + Duration::from_millis(1),
+                        at: whole,
                         view: j,
                         rel: rel.clone(),
                         bytes: bytes.clone(),
+                        keep_time,
                     });
                 }
             }
@@ -1700,7 +1747,15 @@ fn replicate(
             let p = queue.remove(0);
             let target = views[p.view].0.join(&p.rel);
             fs::create_dir_all(target.parent().unwrap()).unwrap();
+            let before = p
+                .keep_time
+                .then(|| fs::metadata(&target).and_then(|m| m.modified()).ok())
+                .flatten();
             fs::write(&target, &p.bytes).unwrap();
+            if let Some(t) = before {
+                let f = fs::OpenOptions::new().write(true).open(&target).unwrap();
+                f.set_modified(t).unwrap();
+            }
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -1736,8 +1791,11 @@ fn smb_latency(delay: (Duration, Duration), edit_for: Duration, seed: u64) {
         .iter()
         .enumerate()
         .map(|(i, (view, id))| {
+            // No full re-read every so many polls: a tail read as zeros is
+            // read again because the read stopped there, not by chance.
             let config = DirConfig {
                 poll_interval: Duration::from_millis(50),
+                full_check_every: 0,
                 ..fast()
             };
             let dir = DirTransport::open(view, ClientId::new(id).unwrap(), config).unwrap();
@@ -1901,4 +1959,218 @@ fn a_stalled_log_is_not_snapshotted_on_every_pump() {
     b.pump();
     b.pump();
     assert_eq!(fingerprint(&b.stage), fingerprint(&a.stage));
+}
+
+/// What `DirTransport` says it does not write, or does not compact, reaches
+/// a `ThreadedTransport`'s notes, as the app and the hub read them (the
+/// record limit lowered to 64 KiB): a log that lacks an update larger than a
+/// log record, too large at once (its snapshot holds that update), cleared
+/// by a snapshot that fits after all; a log being rewritten from a snapshot
+/// after it was deleted underneath us, cleared once the snapshot is
+/// written; a log not compacted because its snapshot is too large, cleared
+/// by one that fits; and one whose snapshot is too large again, cleared by
+/// one that fits, and otherwise staying and making closing fail. The notes
+/// are copied only when `notes_seq` moved, so every change has to move it.
+#[test]
+fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
+    use bae_model::loro::{ExportMode, LoroDoc, VersionVector};
+    use bae_sync::{LinkNotes, NotWritten};
+
+    const LIMIT: usize = 64 << 10;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = DirConfig {
+        record_limit: LIMIT,
+        ..fast()
+    };
+    let dir = DirTransport::open(tmp.path(), ClientId::new("a").unwrap(), config).unwrap();
+    let log = dir.log_path(&DocKey::parse("root").unwrap());
+    let mut t = ThreadedTransport::spawn(dir, Duration::from_millis(1), || {});
+    let doc = DocKey::parse("root").unwrap();
+    let loro = LoroDoc::new();
+    // An edit: its version, and a snapshot of it that fits. Each update
+    // over the limit holds an edit of its own (one holding only what the
+    // log holds already is not rewritten).
+    let mut edits = 0;
+    let mut edit = || {
+        edits += 1;
+        loro.get_map("m").insert("a", edits).unwrap();
+        loro.commit();
+        (loro.oplog_vv(), loro.export(ExportMode::Snapshot).unwrap())
+    };
+    let message = |snapshot: bool, version: &VersionVector, data: Vec<u8>| {
+        let (doc, version) = (doc.clone(), version.clone());
+        if snapshot {
+            Message::Snapshot { doc, version, data }
+        } else {
+            Message::Updates { doc, version, data }
+        }
+    };
+    // Waits for the notes to be as `want` says, taking what the link
+    // receives.
+    let wait_until = |t: &mut ThreadedTransport, what: &str, want: &dyn Fn(&LinkNotes) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !want(&t.notes()) {
+            assert!(Instant::now() < deadline, "{what}: {:?}", t.notes());
+            while t.recv().unwrap().is_some() {}
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let wait_for = |t: &mut ThreadedTransport, want: &[(DocKey, NotWritten)]| {
+        wait_until(t, &format!("{want:?}"), &|n| n.not_written == want);
+    };
+    let rewriting = [(doc.clone(), NotWritten::Rewriting)];
+    let too_large = |msg: &Message| {
+        let size = msg.encoded_len() as u64;
+        [(doc.clone(), NotWritten::TooLarge { size })]
+    };
+    let (version, fits) = edit();
+    let over = message(false, &version, vec![7; LIMIT]);
+    let want = too_large(&over);
+    t.send(over).unwrap();
+    wait_for(&mut t, &want);
+    t.send(message(true, &version, fits.clone())).unwrap();
+    wait_for(&mut t, &[]);
+    assert!(log.exists());
+
+    // Deleted underneath us: no `last_error` is set, only the list changes.
+    std::fs::remove_file(&log).unwrap();
+    t.send(message(false, &version, vec![7; 10])).unwrap();
+    wait_for(&mut t, &rewriting);
+    t.send(message(true, &version, fits.clone())).unwrap();
+    wait_for(&mut t, &[]);
+    assert!(log.exists());
+
+    // Our log is intact: a snapshot over the limit leaves it not compacted.
+    t.send(message(true, &version, vec![7; LIMIT])).unwrap();
+    wait_until(&mut t, "not compacted", &|n| {
+        n.not_compacted == [doc.clone()] && n.not_written.is_empty()
+    });
+    t.send(message(true, &version, fits)).unwrap();
+    wait_until(&mut t, "compacted", &|n| n.not_compacted.is_empty());
+
+    for last in [false, true] {
+        let (version, fits) = edit();
+        let over = message(false, &version, vec![7; LIMIT + 1]);
+        let want = too_large(&over);
+        t.send(over).unwrap();
+        wait_for(&mut t, &want);
+        let big = message(true, &version, vec![7; LIMIT]);
+        let size = big.encoded_len() as u64;
+        t.send(big).unwrap();
+        wait_for(&mut t, &[(doc.clone(), NotWritten::TooLarge { size })]);
+        if !last {
+            t.send(message(true, &version, fits)).unwrap();
+            wait_for(&mut t, &[]);
+        }
+    }
+    let e = t.close().unwrap_err();
+    assert!(e.to_string().contains("larger than a log record"), "{e}");
+}
+
+/// A document whose snapshot is larger than a log record (lowered to 8 KiB)
+/// while each of its edits fits, edited between every two pumps: the log
+/// asks for a snapshot to compact with when a write makes it long enough,
+/// and the session answers it in the next pump, after the next edit. The
+/// session sends that edit as an update before the snapshot, so the
+/// snapshot the folder does not write holds nothing that is in no log: a
+/// second client reading the folder gets every edit, the document is only
+/// listed as not compacted, nothing is unsynced, and closing succeeds.
+/// (The session used to count the edit as sent with the snapshot: it was in
+/// no file, and every later record claimed it, so readers stopped there.)
+#[test]
+fn edits_made_before_a_compaction_snapshot_over_the_limit_are_not_lost() {
+    use bae_model::loro::{ExportMode, LoroDoc};
+    use bae_sync::MemDocs;
+
+    const LIMIT: usize = 8 << 10;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = DirConfig {
+        record_limit: LIMIT,
+        compact_min_bytes: 4 << 10,
+        ..fast()
+    };
+    let root = DocKey::parse("root").unwrap();
+    let author = LoroDoc::new();
+    author.set_peer_id(1).unwrap();
+    let text = author.get_text("t");
+    let mut rng = Rng::new(7);
+    let mut docs = MemDocs::new();
+    let mut a = session("a");
+    let mut dir =
+        DirTransport::open(tmp.path(), ClientId::new("a").unwrap(), config.clone()).unwrap();
+    let mut not_compacted_at = None;
+    for i in 0..30 {
+        let before = author.oplog_vv();
+        let s: String = (0..1024)
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect();
+        text.insert(text.len_unicode(), &s).unwrap();
+        author.commit();
+        docs.load(
+            root.clone(),
+            &author.export(ExportMode::updates(&before)).unwrap(),
+        )
+        .unwrap();
+        let out = a.pump(&mut docs, &mut dir).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        if not_compacted_at.is_none() && !dir.notes().not_compacted.is_empty() {
+            not_compacted_at = Some(i);
+        }
+    }
+    a.flush(&docs, &mut dir).unwrap();
+    assert!(
+        not_compacted_at.is_some_and(|i| i < 25),
+        "{not_compacted_at:?}"
+    );
+    let notes = dir.notes();
+    assert_eq!(notes.not_written, []);
+    assert_eq!(notes.not_compacted, std::slice::from_ref(&root));
+    assert!(a.unsynced(&docs).is_empty());
+    dir.close().unwrap();
+
+    let mut reader = MemDocs::new();
+    let mut b = session("b");
+    let mut bdir = DirTransport::open(tmp.path(), ClientId::new("b").unwrap(), config).unwrap();
+    for _ in 0..5 {
+        b.pump(&mut reader, &mut bdir).unwrap();
+    }
+    assert_eq!(reader.version(&root), Some(author.oplog_vv()));
+}
+
+/// With `watch`, a folder made after the link opened (`branches/`, made with
+/// the first branch saved) is watched too: a file written in it wakes the
+/// reader. It used to be watched only if it was there when the link opened,
+/// so a new branch's base snapshot was read only every poll interval.
+#[cfg(feature = "watch")]
+#[test]
+fn a_folder_made_later_is_watched_too() {
+    let (_tmp, dir) = project_dir();
+    let slow = DirConfig {
+        poll_interval: Duration::from_secs(3600),
+        watch: true,
+        ..DirConfig::default()
+    };
+    let mut b = Client::open(&dir, "b", slow, 2);
+    b.pump();
+    b.pump();
+    let branches = dir.join(bae_sync::BRANCHES_DIR);
+    assert!(!branches.exists());
+    // Let the watcher settle so the first scan's own events are behind us.
+    std::thread::sleep(Duration::from_millis(300));
+    b.pump();
+    let woken = |b: &mut Client, what: &str| {
+        let polls = b.dir.stats().polls;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while b.dir.stats().polls == polls {
+            b.pump();
+            assert!(Instant::now() < deadline, "no wake-up from {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    fs::create_dir_all(branches.join("0".repeat(32))).unwrap();
+    woken(&mut b, "making branches/");
+    std::thread::sleep(Duration::from_millis(300));
+    b.pump();
+    fs::write(branches.join("0".repeat(32)).join("root.loro"), b"x").unwrap();
+    woken(&mut b, "a file in branches/");
 }

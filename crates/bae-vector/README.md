@@ -37,7 +37,7 @@ bae-anim EvaluatedLayer.contents ──► ShapeGroup（类型化的形状树）
 
 ### 路径操作器与添加菜单
 
-在目标组下用 `prim.create` 创建 `ShapeOperator`，传入 `index` 指定时间轴位置（0 为最上方）。用 `attr.set` 将 `match_name` 设为字符串，例如 `ADBE Vector Filter - Offset`。八种操作器的后缀依次是 `Merge`、`Offset`、`PB`、`Repeater`、`RC`、`Twist`、`Roughen`、`Zigzag`。添加菜单按选择位置创建填充和描边的逻辑归界面工作流。
+在目标组下用 `prim.create` 创建 `ShapeOperator`，传入 `index` 指定时间轴位置（0 为最上方）。用 `attr.set` 将 `match_name` 设为字符串，例如 `ADBE Vector Filter - Offset`。九种操作器的后缀依次是 `Merge`、`Offset`、`PB`、`Repeater`、`RC`、`Twist`、`Roughen`（摆动路径）、`Wiggler`（摆动变换）、`Zigzag`。添加菜单按选择位置创建填充和描边的逻辑归界面工作流。
 
 参数沿用 AE 导出桥的属性名。把 AE 参数 matchName 传给 `bae_vector::operators::parameter_attr` 即可得到 `attr.set`、`key.set`、`attr.set_expression` 的 `attr`。例如 `ADBE Vector Offset Amount` 对应 `ae:ADBE_Vector_Offset_Amount`；中继器变换下的子属性带 `ae:ADBE_Vector_Repeater_Transform:` 前缀。二维值使用 `vec2`，菜单使用 AE 从 1 开始的数值，角度使用度数，不透明度使用百分数。已有工程的 `operator` 枚举和旧参数键仍可读取。
 
@@ -66,7 +66,6 @@ bae-anim EvaluatedLayer.contents ──► ShapeGroup（类型化的形状树）
 
 - 硬件适配器：Vello GPU（默认，最快）。
 - 软件适配器：`vello_cpu` 在 CPU 上栅格化，结果（预乘 `Rgba8Unorm`）上传成纹理交给合成器；**根本不创建 Vello 的 GPU 管线**。文字走 skrifa 字形轮廓 + `vello_cpu` 填充/描边，仿粗体、仿斜体、逐字符描边顺序与 GPU 路径一致。启动时打一条 `warn` 日志说明在用 CPU 栅格化。
-- 环境变量 `BAE_VECTOR_RENDERER=cpu|gpu` 强制选择（`gpu` 用于在软件适配器上复现驱动问题）。
 
 `vello_cpu` 0.1.0 本来就随 egui 的 epaint 链接进应用，不新增 crate。两个后端在同一画面上的差异只在抗锯齿边缘：`tests/cpu.rs` 在硬件适配器上逐像素对比（平均差 < 1%），在 WARP 上只跑 CPU 路径。
 
@@ -106,8 +105,8 @@ cargo test -p bae-vector          # 单元测试 + GPU 测试（没有 GPU 时�
 | 中继器 | 几何与已绘制内容，3.5 个副本，锚点、非等比缩放、旋转、透明度 | 0.44% |
 | 锯齿（Z 字形） | 矩形和椭圆，边角和平滑 | 0.77% |
 | 扭转 | 80 × 40 矩形，90° / 180° | 0.85% / 2.62% |
-| 摆动路径 | 同一矩形，默认参数，0.5 秒 | 22.81% |
+| 摆动路径 | 同一矩形，默认参数，0.5 秒 | 小于 1% |
 
-摆动路径使用可复现的 BAE 噪声。用同一植入值可以重现 BAE 的轨迹，和 AE 的顶点位置有差异。直线长度 20–180 px 的探针显示，详细信息决定每段新增点数，点间距随边长变化。扭转中心以输入轮廓的包围盒中心为基准。探针中长边的细分密度随角度分段增加，BAE 对变换后的曲线手柄使用近似拟合；1 px 开放直线、90° 扭转的六档边长（20、40、41、60、80、120 px）中，20 和 40 px 的二值轮廓重合，60 px 的差异最大，轮廓双向最近距离均值 2.02 px，最大 8.95 px（Alpha > 64/255）。可用 `tests/ae/sampling.jsx` 重跑角度、边长和详细信息网格。
+摆动路径的数值和 AE 一样（`docs/spec/ae/shapes.md` AE-SHP-038）。直线长度 20–180 px 的探针显示，详细信息决定每段新增点数，点间距随边长变化。扭转中心以输入轮廓的包围盒中心为基准。探针中长边的细分密度随角度分段增加，BAE 对变换后的曲线手柄使用近似拟合；1 px 开放直线、90° 扭转的六档边长（20、40、41、60、80、120 px）中，20 和 40 px 的二值轮廓重合，60 px 的差异最大，轮廓双向最近距离均值 2.02 px，最大 8.95 px（Alpha > 64/255）。可用 `tests/ae/sampling.jsx` 重跑角度、边长和详细信息网格。
 
 中继器合成值 1 把新副本放在之前的副本下面。实际起止透明度的插值分母为向上取整后的副本数。3.5 个副本、起止 80% / 20% 时，四份实测 Alpha 峰值分别是 204、166、128、45（8 位）。绘画位于中继器下方时，只绘制一次复合路径。

@@ -28,6 +28,8 @@ wgpu-types = { workspace = true, features = ["serde"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 wgpu-hal = { workspace = true, features = ["metal"] }
+# Buffers over memory another process maps (`external`); wgpu-hal links them already.
+objc2-metal = { workspace = true, features = ["MTLAllocation", "MTLBuffer", "MTLDevice", "MTLResource", "block2"] }
 # Warm-up thread QoS (`warm_up::lower_priority`).
 libc.workspace = true
 
@@ -36,10 +38,25 @@ wgpu-hal = { workspace = true, features = ["dx12"] }
 # `windows::core::Interface::as_raw` for D3D12 handles (same 0.62 line as wgpu-hal).
 # Also the warm-up thread priority (`warm_up::lower_priority`) and the device
 # removed reason (`GpuContext::removed_reason`).
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_System_Threading"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common", "Win32_System_Threading"] }
 
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
 wgpu-hal.workspace = true
 
+[dev-dependencies]
+# wgsl_text test: the minified WGSL parses to the same module (the naga wgpu links).
+naga.workspace = true
+
 [lints]
 workspace = true
+
+# surface_callbacks test: a layer to configure.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2.workspace = true
+objc2-quartz-core = { workspace = true, features = ["CALayer", "CAMetalLayer"] }
+
+# shipped_shaders test.
+[target.'cfg(windows)'.dev-dependencies]
+tempfile.workspace = true
+# surface_callbacks test: a window to configure.
+windows = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }

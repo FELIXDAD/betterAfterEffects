@@ -59,13 +59,15 @@ pub(crate) const XRAY: &str = "motion.viewer.xray";
 pub(crate) const FAST_PREVIEWS: &str = "motion.viewer.fast_previews";
 
 /// Fast Previews (AE's viewer bar): what the viewer does while something is
-/// dragged.
+/// dragged. Adaptive Resolution unless the viewer saved another choice, as
+/// in AE.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Fast {
     /// Off (Final Quality).
-    #[default]
     Off,
-    /// A lower resolution while dragging (at most ¼).
+    /// A lower resolution while dragging, down to the limit in Preferences
+    /// ▸ Previews.
+    #[default]
     Adaptive,
     /// Layer outlines while dragging.
     Wireframe,
@@ -85,6 +87,15 @@ impl Fast {
             "wireframe" => Fast::Wireframe,
             _ => return None,
         })
+    }
+
+    /// The mode's name ([`Fast::parse`]'s, [`FAST_PREVIEWS`]' parameter).
+    pub fn mode(self) -> &'static str {
+        match self {
+            Fast::Off => "off",
+            Fast::Adaptive => "adaptive_resolution",
+            Fast::Wireframe => "wireframe",
+        }
     }
 }
 
@@ -111,6 +122,14 @@ pub(crate) fn draft_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> 
         .prim(comp)
         .and_then(|v| v.value("draft_3d").and_then(|v| v.as_bool()))
         .unwrap_or(false)
+}
+
+/// The comp renders 3D with Advanced 3D.
+pub(crate) fn advanced_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("renderer"))
+        .is_some_and(|v| v.as_str() == Some("advanced_3d"))
 }
 
 /// Turn `comp`'s Draft 3D on or off (one undo step, like the Timeline's
@@ -250,6 +269,9 @@ pub(super) struct Display {
     pub colorize: bool,
     /// Stops.
     pub exposure: f32,
+    /// The exposure Reset Exposure set back to 0, which a second click
+    /// restores (AE).
+    pub reset_exposure: f32,
     pub roi_on: bool,
     /// The region, comp pixels.
     pub roi: Option<IRect>,
@@ -272,6 +294,16 @@ impl Display {
             (self.channel, self.colorize) = (0, false);
         } else {
             (self.channel, self.colorize) = (channel, colorize);
+        }
+    }
+
+    /// The Reset Exposure button: 0, then back to the value it reset (AE).
+    pub fn toggle_exposure(&mut self) {
+        if self.exposure != 0.0 {
+            self.reset_exposure = self.exposure;
+            self.exposure = 0.0;
+        } else {
+            self.exposure = self.reset_exposure;
         }
     }
 

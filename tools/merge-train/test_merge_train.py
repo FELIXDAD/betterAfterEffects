@@ -99,6 +99,12 @@ class TomlTest(unittest.TestCase):
         self.assertIn(leaders["default"], leaders["leaders"])
         for rule in leaders.get("rules", []):
             self.assertIn(rule["leader"], leaders["leaders"])
+        # Leaders who are told things must be reachable from the merge-train machine:
+        # local (no `on`) or on one of its paired servers.
+        for key in [leaders["default"]] + leaders.get("pause_notify", []):
+            self.assertIn(key, leaders["leaders"])
+            on = leaders["leaders"][key].get("on")
+            self.assertTrue(on is None or on in cfg["orca_environments"], (key, on))
 
 
 class OverlapTest(Base):
@@ -282,14 +288,104 @@ class ProcessTest(Base):
         sh.assert_not_called()
 
     def test_leader_rules(self):
-        milan = {"host": "米兰Mac", "name": "bae-13-ui-design"}
+        remote = {"host": "MacMiniM4", "name": "bae-13-ui-design"}
         local12 = {"host": "local", "name": "bae-12-menus"}
         # One leader since 2026-11-24: no routing rules, everything goes to the default.
         lead = mt.LEADERS["default"]
-        self.assertEqual(mt.leader_for(pr(headRefName="ui/design"), milan), lead)
+        self.assertEqual(mt.leader_for(pr(headRefName="ui/design"), remote), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="fix/226"), local12), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="ui/x"), None), lead)
         self.assertEqual(mt.leader_for(pr(headRefName="core/x"), None), lead)
+
+
+class OrcaTest(Base):
+    @staticmethod
+    def ps(*worktrees):
+        return mt.json.dumps({"result": {"worktrees": list(worktrees)}})
+
+    @staticmethod
+    def wt(repo, branch, archived=False):
+        return {"repo": repo, "displayName": branch, "branch": "refs/heads/" + branch,
+                "isArchived": archived, "agents": [{"orcaSessionId": "s-" + branch, "updatedAt": 1}]}
+
+    def test_worktrees_match_every_repo_name_on_every_host(self):
+        # This Mac calls the repo betterAfterEffects; the paired servers betterAfterEffect.
+        out = {
+            (): self.ps(self.wt("betterAfterEffects", "core/a"), self.wt("M6日常维护", "x")),
+            ("--environment", "5090D2"): self.ps(self.wt("betterAfterEffect", "win/b"),
+                                                 self.wt("分光镜制作系统", "y"),
+                                                 self.wt("betterAfterEffect", "old", archived=True)),
+            ("--environment", "MacMiniM4"): self.ps(self.wt("betterAfterEffect", "fx/c")),
+        }
+        timeouts = []
+
+        def fake_sh(cmd, **kw):
+            timeouts.append(kw.get("timeout"))
+            return out[tuple(cmd[4:])]
+        with mock.patch.dict(mt.CFG, {"orca_repo": ["betterAfterEffects", "betterAfterEffect"],
+                                      "orca_environments": ["5090D2", "MacMiniM4"]}), \
+                mock.patch.object(mt, "sh", side_effect=fake_sh):
+            got = mt.orca_worktrees()
+        self.assertEqual([(w["host"], w["branch"]) for w in got],
+                         [("local", "core/a"), ("5090D2", "win/b"), ("MacMiniM4", "fx/c")])
+        self.assertTrue(all(timeouts), timeouts)  # every orca call is bounded
+        wt, agent = mt.find_owner("fx/c", got)
+        self.assertEqual(mt.owner_address(agent, wt), ("orca_session_id:s-fx/c", "MacMiniM4"))
+
+    def test_single_repo_name_still_works(self):
+        with mock.patch.dict(mt.CFG, {"orca_repo": "betterAfterEffect", "orca_environments": []}), \
+                mock.patch.object(mt, "sh", return_value=self.ps(
+                    self.wt("betterAfterEffect", "a"), self.wt("betterAfterEffects", "b"))):
+            self.assertEqual([w["branch"] for w in mt.orca_worktrees()], ["a"])
+
+    def test_unreachable_host_is_skipped(self):
+        def fake_sh(cmd, **kw):
+            if "MacMiniM4" in cmd:
+                raise RuntimeError("orca worktree ps timed out after 60s")
+            return self.ps(self.wt("betterAfterEffects", "core/a"))
+        with mock.patch.dict(mt.CFG, {"orca_environments": ["MacMiniM4"]}), \
+                mock.patch.object(mt, "sh", side_effect=fake_sh):
+            self.assertEqual([w["branch"] for w in mt.orca_worktrees()], ["core/a"])
+
+    def test_sh_timeout(self):
+        cmd = ["/bin/sleep", "5"]
+        self.assertEqual(mt.sh(cmd, check=False, timeout=0.2)[0], 124)
+        with self.assertRaises(RuntimeError):
+            mt.sh(cmd, timeout=0.2)
+
+
+class InstallTest(unittest.TestCase):
+    def test_launchd_path_comes_from_where_the_tools_are(self):
+        # e.g. Homebrew in ~/homebrew instead of /opt/homebrew: gh must still be found.
+        tmp = tempfile.mkdtemp(prefix="mt-path-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        bindir = os.path.join(tmp, "my homebrew", "bin")
+        os.makedirs(bindir)
+        for tool in ("gh", "orca", "cargo"):
+            p = os.path.join(bindir, tool)
+            with open(p, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(p, 0o755)
+        env = {"HOME": tmp, "PATH": bindir + ":/usr/bin:/bin"}
+        out = subprocess.run(["/bin/bash", os.path.join(HERE, "install.sh"), "--print-path"],
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, check=True).stdout.splitlines()
+        parts = out[0].split(":")
+        self.assertEqual(parts[0], bindir)
+        self.assertEqual(len(parts), len(set(parts)))  # no duplicates
+        for d in ("/usr/bin", "/bin", tmp + "/.cargo/bin"):
+            self.assertIn(d, parts)
+        self.assertIn("  gh: %s/gh" % bindir, out)
+
+    def test_templates_only_use_placeholders_install_fills(self):
+        with open(os.path.join(HERE, "install.sh"), encoding="utf-8") as f:
+            install = f.read()
+        for name in ("com.bae.merge-train.plist", "com.bae.progress-board.plist"):
+            with open(os.path.join(HERE, "launchd", name), encoding="utf-8") as f:
+                body = mt.re.sub(r"<!--.*?-->", "", f.read(), flags=mt.re.S)
+            for ph in set(mt.re.findall(r"__[A-Z_]+__", body)):
+                self.assertIn('replace("%s"' % ph, install, (name, ph))
+            self.assertIn("<string>__PATH__</string>", body)
 
 
 class ConflictRepairTest(Base):
@@ -342,6 +438,168 @@ class ConflictRepairTest(Base):
             ok, msg = mt.try_conflict_repair(pr(headRefName="feat", headRefOid=head))
         self.assertFalse(ok)
         self.assertIn("a.txt", msg)
+
+
+class ProgressDocUnionTest(Base):
+    """Both sides added to a progress document (docs/workstreams/*.md): the train keeps
+    both, dev's first; anything else there is still a conflict."""
+    DOC = "docs/workstreams/09-sync.md"
+    BASE = "# 09\n\n## 进度\n\n### old\n\n- done\n\n## 请求\n\n- none\n"
+
+    def branches(self, pr_files, dev_files):
+        repo = self.make_repo()
+        self.commit(repo, {self.DOC: self.BASE}, "doc")
+        run(repo, "git", "push", "-q", "origin", "HEAD:dev")
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, pr_files, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        run(repo, "git", "checkout", "-q", "dev")
+        self.commit(repo, dev_files, "dev")
+        run(repo, "git", "push", "-q", "origin", "dev")
+        return repo, head
+
+    def repair(self, repo, head, sh=None):
+        patches = [mock.patch.object(mt, "fetch_pr_head",
+                                     side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin"))]
+        if sh:
+            patches.append(mock.patch.object(mt, "sh", side_effect=sh))
+        for p in patches:
+            p.start()
+        try:
+            return mt.try_conflict_repair(pr(headRefName="feat", headRefOid=head))
+        finally:
+            for p in patches:
+                p.stop()
+
+    def entry(self, name):
+        return self.BASE.replace("## 请求", "### %s\n\n- %s\n\n## 请求" % (name, name))
+
+    def test_both_added_entries_are_kept_dev_first(self):
+        repo, head = self.branches({self.DOC: self.entry("pr")}, {self.DOC: self.entry("dev")})
+        ok, msg = self.repair(repo, head)
+        self.assertTrue(ok, msg)
+        self.assertIn(self.DOC, msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        merged = run(repo, "git", "show", "origin/feat:" + self.DOC)
+        self.assertNotIn("<<<<<<<", merged)
+        self.assertNotIn(">>>>>>>", merged)
+        self.assertLess(merged.index("### dev"), merged.index("### pr"))
+        self.assertIn("### old", merged)
+        self.assertTrue(merged.rstrip().endswith("- none"))
+        subject = run(repo, "git", "log", "-1", "--format=%s", "origin/feat")
+        self.assertIn("keep both sides' additions to " + self.DOC, subject)
+        self.assertEqual(len(run(repo, "git", "log", "-1", "--format=%P", "origin/feat").split()), 2)
+
+    def test_a_line_changed_on_both_sides_is_still_a_conflict(self):
+        repo, head = self.branches({self.DOC: self.BASE.replace("- done", "- done (pr)")},
+                                   {self.DOC: self.BASE.replace("- done", "- done (dev)")})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn(self.DOC, msg)
+        self.assertIn("两边改了同样的行", msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat"), head, "nothing pushed")
+
+    def test_an_addition_next_to_a_change_is_still_a_conflict(self):
+        # The PR changes a line, dev adds right after it: not only additions on both sides.
+        repo, head = self.branches({self.DOC: self.BASE.replace("- done", "- done, really")},
+                                   {self.DOC: self.BASE.replace("- done", "- done\n- more")})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn(self.DOC, msg)
+
+    def test_with_cargo_lock_both_are_resolved(self):
+        repo, head = self.branches({self.DOC: self.entry("pr"), "Cargo.lock": "lock-pr\n"},
+                                   {self.DOC: self.entry("dev"), "Cargo.lock": "lock-dev\n"})
+        real_sh = mt.sh
+
+        def fake_sh(cmd, **kw):
+            if cmd[:2] == ["cargo", "metadata"]:
+                with open(os.path.join(kw["cwd"], "Cargo.lock"), "a") as f:
+                    f.write("regenerated\n")
+                return (0, "{}", "")
+            return real_sh(cmd, **kw)
+        ok, msg = self.repair(repo, head, sh=fake_sh)
+        self.assertTrue(ok, msg)
+        self.assertIn("regenerate Cargo.lock", msg)
+        self.assertIn(self.DOC, msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "show", "origin/feat:Cargo.lock"), "lock-dev\nregenerated")
+        merged = run(repo, "git", "show", "origin/feat:" + self.DOC)
+        self.assertLess(merged.index("### dev"), merged.index("### pr"))
+
+    def test_with_another_conflict_nothing_is_resolved(self):
+        repo, head = self.branches({self.DOC: self.entry("pr"), "a.txt": "pr\n"},
+                                   {self.DOC: self.entry("dev"), "a.txt": "dev\n"})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn("a.txt", msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat"), head, "nothing pushed")
+
+
+class CommitIdentityTest(Base):
+    """The train's own commits name config.toml's identity even on a machine whose git
+    has none, globally or in the runner clone (git would otherwise invent user@host)."""
+
+    def setUp(self):
+        super().setUp()
+        gitconfig = os.path.join(self.tmp, "global-gitconfig")
+        with open(gitconfig, "w") as f:
+            f.write("[user]\n\tuseConfigOnly = true\n")  # no identity, and none made up
+        env = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": gitconfig, "GIT_CONFIG_NOSYSTEM": "1"})
+        env.start()
+        self.addCleanup(env.stop)  # also restores the variables popped below
+        for k in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
+                  "GIT_COMMITTER_EMAIL", "EMAIL"):
+            os.environ.pop(k, None)
+        self.want = "%s <%s>" % (mt.CFG["commit_name"], mt.CFG["commit_email"])
+
+    def forget_identity(self, repo):
+        run(repo, "git", "config", "--unset", "user.name")
+        run(repo, "git", "config", "--unset", "user.email")
+        with self.assertRaises(subprocess.CalledProcessError):  # git has no identity now
+            run(repo, "git", "commit", "-q", "--allow-empty", "-m", "x")
+
+    def pushed_ident(self, repo, ref):
+        run(repo, "git", "fetch", "-q", "origin")
+        return run(repo, "git", "log", "-1", "--format=%an <%ae>|%cn <%ce>", ref).split("|")
+
+    def test_config_names_the_noreply_identity(self):
+        self.assertEqual(self.want, "FELIXDAD <72555794+FELIXDAD@users.noreply.github.com>")
+
+    def test_empty_ci_commit_uses_configured_identity(self):
+        repo = self.make_repo()
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, {"c.txt": "pr\n"}, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        self.forget_identity(repo)
+        with mock.patch.object(mt, "fetch_pr_head", side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin")):
+            mt.nudge_ci(pr(headRefName="feat", headRefOid=head), {})
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat^"), head)
+        self.assertEqual(self.pushed_ident(repo, "origin/feat"), [self.want, self.want])
+
+    def test_cargo_lock_merge_commit_uses_configured_identity(self):
+        repo = self.make_repo()
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, {"Cargo.lock": "lock-pr\n"}, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        run(repo, "git", "checkout", "-q", "dev")
+        self.commit(repo, {"Cargo.lock": "lock-dev\n"}, "dev")
+        run(repo, "git", "push", "-q", "origin", "dev")
+        self.forget_identity(repo)
+        real_sh = mt.sh
+
+        def fake_sh(cmd, **kw):
+            if cmd[:2] == ["cargo", "metadata"]:
+                return (0, "{}", "")
+            return real_sh(cmd, **kw)
+        with mock.patch.object(mt, "sh", side_effect=fake_sh), \
+                mock.patch.object(mt, "fetch_pr_head", side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin")):
+            ok, msg = mt.try_conflict_repair(pr(headRefName="feat", headRefOid=head))
+        self.assertTrue(ok, msg)
+        self.assertEqual(len(run(repo, "git", "log", "-1", "--format=%P", "origin/feat").split()), 2)
+        self.assertEqual(self.pushed_ident(repo, "origin/feat"), [self.want, self.want])
 
 
 class UnstickTest(Base):
@@ -758,6 +1016,68 @@ class AutoResumeTest(Base):
         self.assertEqual([c[0][0] for c in send.call_args_list], mt.LEADERS["pause_notify"])
         self.assertIn("自动恢复", send.call_args[0][1])
         self.assertIn(green[:7], send.call_args[0][1])
+
+    def test_cancelled_newest_run_falls_back_to_newest_finished_one(self):
+        st = {}
+        red, older, newest = "a" * 40, "b" * 40, "c" * 40
+        self.check(st, red, self.latest("failure"))
+        runs = {newest: self.latest("cancelled"), older: self.latest("success")}
+
+        def git(*args):
+            return (older + "\n") if args[0] == "rev-list" else (newest + "\n")
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send") as send:
+            mt.check_dev_red(st)
+        self.assertFalse(os.path.exists(mt.pause_file()))
+        self.assertIn(older[:7], send.call_args[0][1])
+        # an older finished run that is red keeps the pause
+        st = {}
+        self.check(st, "d" * 40, self.latest("failure"))
+        runs[older] = self.latest("failure")
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send"):
+            mt.check_dev_red(st)
+        self.assertTrue(os.path.exists(mt.pause_file()))
+
+    def test_each_full_check_counts_its_newest_finished_result(self):
+        # macOS finished on the newest commit, Windows only on an older one (its newer
+        # run timed out): together they prove dev green.
+        st = {}
+        red, older, newest = "a" * 40, "b" * 40, "c" * 40
+        self.check(st, red, self.latest("failure"))
+        mac, win = mt.CFG["checks"]["full"][0], mt.CFG["checks"]["full"][-1]
+        newest_runs = self.latest("success")
+        newest_runs[win]["conclusion"] = "cancelled"
+        older_runs = self.latest("success")
+        older_runs[mac]["conclusion"] = "cancelled"
+        runs = {newest: newest_runs, older: older_runs}
+
+        def git(*args):
+            return (older + "\n") if args[0] == "rev-list" else (newest + "\n")
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send"):
+            mt.check_dev_red(st)
+        self.assertFalse(os.path.exists(mt.pause_file()))
+        # a red newest result for one check keeps the pause
+        st = {}
+        self.check(st, "d" * 40, self.latest("failure"))
+        older_runs[win]["conclusion"] = "failure"
+        with mock.patch.object(mt, "git", side_effect=git), \
+                mock.patch.object(mt, "check_runs", side_effect=lambda c: runs[c]), \
+                mock.patch.object(mt, "board_issue_number", return_value=250), \
+                mock.patch.object(mt, "sh", return_value=(0, "", "")), \
+                mock.patch.object(mt, "send"):
+            mt.check_dev_red(st)
+        self.assertTrue(os.path.exists(mt.pause_file()))
 
     def test_manual_pause_is_not_lifted(self):
         mt.ARGS.reason = "等 #123"

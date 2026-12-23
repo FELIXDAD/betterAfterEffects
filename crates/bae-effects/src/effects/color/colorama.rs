@@ -11,6 +11,32 @@ use std::sync::Arc;
 pub(super) const BYTES: usize = 192 + 64 * 32;
 struct Colorama(EffectDef);
 
+/// Colorama's Output Cycle: `[phase, r, g, b, a]` stops (phase a fraction of
+/// a turn, clockwise from the top of AE's wheel), the custom ones in
+/// `custom` (param 12, JSON) when the preset (param 10) is [none], otherwise
+/// the preset's.
+pub fn output_cycle(preset: i64, custom: Option<&Value>) -> Vec<[f32; 5]> {
+    if let Some(Value::Bytes(bytes)) = custom
+        && preset == 1
+        && let Ok(stops) = serde_json::from_slice::<Vec<[f32; 5]>>(bytes)
+        && !stops.is_empty()
+    {
+        return stops;
+    }
+    super::colorama_palettes::palette(preset)
+        .iter()
+        .map(|&(phase, rgba)| {
+            let [r, g, b, a] = rgba.to_be_bytes().map(|v| f32::from(v) / 255.);
+            [f32::from(phase) / 65536., r, g, b, a]
+        })
+        .collect()
+}
+
+/// The Output Cycle parameter's value for `stops`.
+pub fn output_cycle_value(stops: &[[f32; 5]]) -> Value {
+    Value::Bytes(serde_json::to_vec(stops).expect("plain numbers"))
+}
+
 pub(crate) fn builtin() -> Builtin {
     let (def, names) = super::colorama_definition::definition();
     rust_builtin(
@@ -100,23 +126,7 @@ impl TargetEffect for Colorama {
             .u32(172, flags)
             .f32(176, (v.f(36) / 100.) as f32);
         // Custom wheel stops are JSON [phase,r,g,b,a] tuples in cyclic order.
-        let preset = v.popup(10);
-        let custom = match v.value(12) {
-            Some(Value::Bytes(bytes)) if preset == 1 && !bytes.is_empty() => Some(
-                serde_json::from_slice::<Vec<[f32; 5]>>(bytes)
-                    .map_err(|e| RenderError::Other(e.to_string()))?,
-            ),
-            _ => None,
-        };
-        let stops = custom.unwrap_or_else(|| {
-            super::colorama_palettes::palette(preset)
-                .iter()
-                .map(|&(phase, rgba)| {
-                    let [r, g, b, a] = rgba.to_be_bytes().map(|v| f32::from(v) / 255.);
-                    [f32::from(phase) / 65536., r, g, b, a]
-                })
-                .collect()
-        });
+        let stops = output_cycle(v.popup(10), v.value(12));
         if stops.is_empty() || stops.len() > 64 {
             return Err(RenderError::Other(
                 "Colorama requires 1–64 palette stops".into(),

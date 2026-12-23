@@ -1,0 +1,48 @@
+[package]
+name = "bae-aex-runner"
+description = "Runs After Effects effect plug-ins (.aex / .plugin) for BAE in a process of their own, so a crashing plug-in cannot take BAE down."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The only crate that knows AE's binary interface: it comes from
+# `after-effects-sys`, bindings generated from the AE SDK that the crate ships
+# (no SDK download; docs/spec/aex-compat.md §7.11). BAE itself never links
+# this crate: it starts the runner executable.
+
+[dependencies]
+after-effects-sys.workspace = true
+bae-aex-host.workspace = true
+bae-anim.workspace = true
+bae-ipc.workspace = true
+bae-model.workspace = true
+libloading.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_GdiPlus",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-metal = { workspace = true, features = [
+    "MTLAllocation",
+    "MTLBuffer",
+    "MTLCommandBuffer",
+    "MTLCommandQueue",
+    "MTLDevice",
+    "MTLResource",
+] }
+
+[dev-dependencies]
+bae-aex-host = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

@@ -1,3 +1,4 @@
+use super::curve_settings::{CHANNELS, CurveSettings};
 use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::target::{EffectTarget, TargetEffect};
@@ -95,7 +96,7 @@ impl TargetEffect for Curves {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
             self.encode_texels(target, p, input, roi)
         })
     }
@@ -110,32 +111,24 @@ impl Curves {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
-        let Some(Value::FloatList(points)) = p.value(1) else {
-            return Ok(input.clone());
-        };
-        if points.is_empty() || roi.is_empty() {
+        let settings = CurveSettings::from_value(p.value(1));
+        let changed: Vec<usize> = (0..CHANNELS)
+            .filter(|&ch| !settings.is_identity(ch))
+            .collect();
+        if changed.is_empty() || roi.is_empty() {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
         let out = target.allocate(roi, input.pixel_scale)?;
-        let mut channels: [Vec<[f64; 2]>; 5] = Default::default();
-        for &[ch, x, y] in points.as_chunks::<3>().0 {
-            if (0.0..=4.0).contains(&ch) && ch.fract() == 0.0 {
-                channels[ch as usize].push([x, y]);
-            }
-        }
         // Two 16-bit samples per word keep all five 1024-entry curves inside
         // the portable 16 KiB uniform limit. No image pixels leave the GPU.
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
             .u32(8, u32::from(p.float));
         let mut active = 0;
-        for (ch, points) in channels.iter_mut().enumerate() {
-            if points.is_empty() {
-                continue;
-            }
+        for ch in changed {
             active |= 1 << ch;
-            for (i, pair) in samples(points).as_chunks::<2>().0.iter().enumerate() {
+            for (i, pair) in settings.samples(ch).as_chunks::<2>().0.iter().enumerate() {
                 let pack = |x: f64| (x.clamp(0., 1.) * 65535.).round() as u32;
                 u.u32(16 + ch * 2048 + i * 4, pack(pair[0]) | pack(pair[1]) << 16);
             }

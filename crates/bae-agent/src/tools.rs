@@ -38,6 +38,13 @@ pub const HISTORY_LIST: &str = "history.list";
 pub const HISTORY_CHECKPOINT: &str = "history.checkpoint";
 pub const HISTORY_DIFF: &str = "history.diff";
 pub const HISTORY_REVERT: &str = "history.revert";
+pub const BRANCH_LIST: &str = "branch.list";
+pub const BRANCH_CREATE: &str = "branch.create";
+pub const BRANCH_SWITCH: &str = "branch.switch";
+pub const BRANCH_MERGE: &str = "branch.merge";
+
+/// The branch tools: only in the BAE app, which keeps the project's lines.
+pub const BRANCH_TOOLS: [&str; 4] = [BRANCH_LIST, BRANCH_CREATE, BRANCH_SWITCH, BRANCH_MERGE];
 
 /// MCP tool name for a canonical ID: `.` → `_`.
 pub fn tool_name(id: &str) -> String {
@@ -142,6 +149,49 @@ pub struct ContactSheetParams {
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchCreateParams {
+    /// Name of the branch, e.g. "Client A".
+    pub name: String,
+    /// What the branch is for.
+    #[serde(default)]
+    pub note: String,
+    /// Branch from this named version or automatic snapshot (ID from
+    /// history_list); omitted branches the line being edited as it is now.
+    #[serde(default)]
+    pub from: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchSwitchParams {
+    /// Branch ID from branch_list; "" for the main line.
+    pub line: String,
+}
+
+/// Which side stays where both lines changed the same thing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    /// The line merged in (default).
+    #[default]
+    Source,
+    /// The line merged into.
+    Target,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct BranchMergeParams {
+    /// The line to merge: a branch ID from branch_list, or "" for the main line.
+    pub source: String,
+    /// The line to merge into ("" the main line); omitted: the line the
+    /// source branched from.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// source (default) | target: whose change stays where both changed the same thing.
+    #[serde(default)]
+    pub keep: Keep,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct CheckpointParams {
     /// Short name of the version, e.g. "title_in v1".
     pub name: String,
@@ -237,7 +287,7 @@ pub fn input_schema(schema: &Json) -> Arc<serde_json::Map<String, Json>> {
 }
 
 fn schema_of<T: JsonSchema>() -> Arc<serde_json::Map<String, Json>> {
-    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap_or(Json::Null);
+    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
     input_schema(&schema)
 }
 
@@ -272,7 +322,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             PRIM_GET,
             "Get Prim",
-            "Read one prim as JSON: type, which sublayers have opinions about it, every authored attribute (static value, keyframes with key_frames in frames, expression) with the sublayer the value comes from and the weaker ones it overrides, references, children, and the enclosing comp's size and frame rate. include_defaults also lists unauthored schema attributes.",
+            "Read one prim as JSON: type, which sublayers have opinions about it, every authored attribute (static value, keyframes with key_frames in frames, expression) with the sublayer the value comes from and the weaker ones it overrides, references, children, and the enclosing comp's size and frame rate. On effects, Puppet pins and paint strokes, point_space is composition for shape and text layers or layer for other layers. Point values are full-resolution pixels. include_defaults also lists unauthored schema attributes.",
             true,
             schema_of::<PrimGetParams>(),
         ),
@@ -356,7 +406,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             HISTORY_LIST,
             "List Versions",
-            "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version.",
+            "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version. history_error: the saved versions cannot be read right now; the list may lack versions saved there.",
             true,
             schema_of::<HistoryListParams>(),
         ),
@@ -370,9 +420,37 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             HISTORY_CHECKPOINT,
             "Save Version",
-            "Name the project's current state (a checkpoint everyone can see and go back to). Does not change the project.",
+            "Name the project's current state (a checkpoint everyone can see and go back to). Does not change the project. saved: true, or why the version is only in memory (tell the user).",
             false,
             schema_of::<CheckpointParams>(),
+        ),
+        builtin(
+            BRANCH_LIST,
+            "List Branches",
+            "The project's lines: the main line and its branches (id, name, note, who made it and when, which line and version it came from), which one the user edits, and the merges so far.",
+            true,
+            schema_of::<NoParams>(),
+        ),
+        builtin(
+            BRANCH_CREATE,
+            "New Branch",
+            "Make a branch of the line being edited (or of a named version) and switch to it: later edits go to the branch, the main line stays as it is. The user sees the switch.",
+            false,
+            schema_of::<BranchCreateParams>(),
+        ),
+        builtin(
+            BRANCH_SWITCH,
+            "Switch Branch",
+            "Edit another line of the project (a branch, or \"\" for the main line). The user's view switches too.",
+            false,
+            schema_of::<BranchSwitchParams>(),
+        ),
+        builtin(
+            BRANCH_MERGE,
+            "Merge Branch",
+            "Merge one line into another and switch to the one merged into. Where both changed the same thing, keep decides (source by default); the reply lists those conflicts and how many prims changed. The user can take it back with Edit > Undo.",
+            false,
+            schema_of::<BranchMergeParams>(),
         ),
         builtin(
             HISTORY_REVERT,
@@ -421,7 +499,7 @@ pub fn note_project_default(schema: &mut serde_json::Map<String, Json>) {
     {
         p.insert(
             "description".into(),
-            "Project location (.bae folder or .baez file). Omit it: the server fills in the open project.".into(),
+            "Project location (its .bae or .baez file). Omit it: the server fills in the open project.".into(),
         );
     }
 }
@@ -429,7 +507,7 @@ pub fn note_project_default(schema: &mut serde_json::Map<String, Json>) {
 /// Every tool offered to an agent with `permission`: built-ins first, then the
 /// registry's commands. Read-only agents only see read-only tools.
 pub fn catalog(registry: &CommandRegistry, permission: Permission) -> Vec<ToolEntry> {
-    let mut tools = builtin_tools();
+    let mut tools = BUILTINS.clone();
     for info in registry.infos() {
         let entry = command_entry(info);
         if tools.iter().any(|t| t.name == entry.name) {
@@ -448,11 +526,29 @@ pub fn catalog(registry: &CommandRegistry, permission: Permission) -> Vec<ToolEn
     tools
 }
 
-/// Find a tool by MCP name or canonical ID.
+/// The built-in tools, made once: their schemas never change.
+static BUILTINS: std::sync::LazyLock<Vec<ToolEntry>> = std::sync::LazyLock::new(builtin_tools);
+
+/// Find a tool by MCP name or canonical ID: the one [`catalog`] lists under
+/// it, made alone (every call resolves its tool; the whole catalog took
+/// milliseconds to build).
 pub fn resolve(registry: &CommandRegistry, name: &str) -> Option<ToolEntry> {
-    catalog(registry, Permission::AnyLayer)
-        .into_iter()
-        .find(|t| t.name == name || t.id == name)
+    if let Some(tool) = BUILTINS.iter().find(|t| t.name == name || t.id == name) {
+        return Some(tool.clone());
+    }
+    let mut taken: std::collections::HashSet<String> =
+        BUILTINS.iter().map(|t| t.name.clone()).collect();
+    for info in registry.infos() {
+        let tool = tool_name(&info.id);
+        if taken.contains(&tool) {
+            continue;
+        }
+        if tool == name || info.id == name {
+            return Some(command_entry(info));
+        }
+        taken.insert(tool);
+    }
+    None
 }
 
 /// Command ID for a batch step given as an ID or a tool name.
@@ -514,6 +610,14 @@ mod tests {
     #[test]
     fn resolves_names_and_ids() {
         let r = registry();
+        // The tool the catalog lists under each name and ID.
+        for t in catalog(&r, Permission::AnyLayer) {
+            for key in [&t.name, &t.id] {
+                let found = resolve(&r, key).unwrap();
+                assert_eq!((found.name, found.id), (t.name.clone(), t.id.clone()));
+            }
+        }
+        assert!(resolve(&r, "no_such_tool").is_none());
         assert_eq!(resolve(&r, "attr_set").unwrap().id, "attr.set");
         assert_eq!(
             resolve(&r, "stage.describe").unwrap().name,

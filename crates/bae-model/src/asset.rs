@@ -9,6 +9,7 @@
 //!
 //! All stored paths use `/` separators; Windows drive letters stay (`Z:/footage`).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -21,6 +22,9 @@ use crate::op::Op;
 use crate::path::PrimPath;
 use crate::time::Time;
 use crate::value::Value;
+
+mod places;
+pub use places::{Place, keep_in, known, named, project_is_at, shown};
 
 /// Attribute names on `Asset` prims.
 pub mod attrs {
@@ -49,7 +53,10 @@ pub struct AssetFile {
     /// the same volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
-    /// Absolute path when the asset was imported (`/`-separated).
+    /// Absolute path when the asset was imported (`/`-separated). The project
+    /// may not say it ([`known`]): then what stands for it there
+    /// (`local:<key>/<name>`), on a computer that does not know it. Only the
+    /// file's name in a project packed for somebody else.
     pub original: String,
     /// File size in bytes.
     pub size: u64,
@@ -77,21 +84,28 @@ impl AssetFile {
     ) -> std::io::Result<Self> {
         let abs = fs::canonicalize(file)?;
         let meta = fs::metadata(&abs)?;
-        let relative = base_dir
-            .and_then(|b| fs::canonicalize(b).ok())
-            .and_then(|b| relative_path(&b, &abs));
+        let base = base_dir.and_then(|b| fs::canonicalize(b).ok());
         Ok(AssetFile {
-            relative,
-            original: to_slash(&abs),
-            size: meta.len(),
-            mtime_ms: mtime_ms(&meta),
             hash: if with_hash {
                 Some(hash_file(&abs)?)
             } else {
                 None
             },
-            trim_start: None,
+            ..Self::from_metadata(&abs, base.as_deref(), &meta)
         })
+    }
+
+    /// The file `file` as the disk described it already; `file` and `base_dir`
+    /// are real paths ([`fs::canonicalize`]).
+    pub fn from_metadata(file: &Path, base_dir: Option<&Path>, meta: &fs::Metadata) -> Self {
+        AssetFile {
+            relative: base_dir.and_then(|b| relative_path(b, file)),
+            original: to_slash(file),
+            size: meta.len(),
+            mtime_ms: mtime_ms(meta),
+            hash: None,
+            trim_start: None,
+        }
     }
 
     /// Read from an `Asset` prim's attributes.
@@ -103,7 +117,7 @@ impl AssetFile {
         };
         Some(AssetFile {
             relative: s(attrs::RELATIVE),
-            original: s(attrs::ORIGINAL)?,
+            original: known(prim.value(attrs::ORIGINAL)?.as_str()?).into_owned(),
             size: i(attrs::SIZE).unwrap_or(0).max(0) as u64,
             mtime_ms: i(attrs::MTIME),
             hash: s(attrs::HASH),
@@ -111,8 +125,22 @@ impl AssetFile {
         })
     }
 
-    /// Ops that write this reference onto the asset prim at `path`.
+    /// The file is one of those embedded in the project.
+    pub fn is_embedded(&self) -> bool {
+        self.relative
+            .as_deref()
+            .is_some_and(|r| r.starts_with("assets/"))
+    }
+
+    /// Ops that write this reference onto the asset prim at `path`, saying no
+    /// more about this computer than the open project needs ([`known`]).
     pub fn to_ops(&self, path: &PrimPath) -> Vec<Op> {
+        self.stored().to_ops_as_is(path)
+    }
+
+    /// [`AssetFile::to_ops`] for a reference that is as it is to be stored
+    /// ([`AssetFile::stored_at`]).
+    pub fn to_ops_as_is(&self, path: &PrimPath) -> Vec<Op> {
         let set = |attr: &str, value: Option<Value>| Op::SetValue {
             path: path.clone(),
             attr: attr.to_owned(),
@@ -213,8 +241,27 @@ impl AssetResolver {
     }
 
     pub fn resolve(&self, file: &AssetFile) -> Resolution {
+        let linked = self.resolve_recorded(file);
+        if !linked.is_missing() {
+            return linked;
+        }
+        self.search(&|| false, |entry| {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(file.file_name())
+            {
+                return false;
+            }
+            matches(&entry.path(), file, &|| false)
+        })
+        .map_or(Resolution::Missing, Resolution::Searched)
+    }
+
+    /// Check the recorded reference and team mappings without walking a directory.
+    pub fn resolve_recorded(&self, file: &AssetFile) -> Resolution {
         if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative) {
-            let p = base.join(from_slash(rel));
+            let p = join_relative(base, rel);
             if p.is_file() {
                 return Resolution::Relative(p);
             }
@@ -222,7 +269,7 @@ impl AssetResolver {
         // A trimmed copy's `original` is the untrimmed source: its times differ,
         // so only the copy itself (relative path, or its name and size) will do.
         let original = original_path(&file.original);
-        if file.trim_start.is_none() && original.is_file() {
+        if file.trim_start.is_none() && is_absolute(&file.original) && original.is_file() {
             return Resolution::Original(original);
         }
         for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
@@ -233,14 +280,55 @@ impl AssetResolver {
                 }
             }
         }
-        let dirs = self.base_dir.iter().chain(&self.search_dirs);
-        let mut budget = 20_000usize;
-        for dir in dirs {
-            if let Some(p) = search(dir, file, self.search_depth, &mut budget) {
-                return Resolution::Searched(p);
-            }
-        }
         Resolution::Missing
+    }
+
+    /// Which otherwise unlinked items the ordinary name/fingerprint search
+    /// already resolves. Walk the same bounded directories once for the batch.
+    pub fn search_many<'a>(
+        &self,
+        files: impl Iterator<Item = (&'a PrimPath, &'a AssetFile)>,
+        cancelled: impl Fn() -> bool,
+    ) -> HashSet<PrimPath> {
+        let mut names = HashMap::<String, Vec<_>>::new();
+        for (item, file) in files {
+            names
+                .entry(file.file_name().to_ascii_lowercase())
+                .or_default()
+                .push((item, file));
+        }
+        let mut found = HashSet::new();
+        if !names.is_empty() {
+            self.search(&cancelled, |entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if let Some(items) = names.get_mut(&name) {
+                    items.retain(|(item, file)| {
+                        if !matches(&entry.path(), file, &cancelled) {
+                            return true;
+                        }
+                        found.insert((*item).clone());
+                        false
+                    });
+                    if items.is_empty() {
+                        names.remove(&name);
+                    }
+                }
+                names.is_empty()
+            });
+        }
+        found
+    }
+
+    fn search(
+        &self,
+        cancelled: &impl Fn() -> bool,
+        mut visit: impl FnMut(&fs::DirEntry) -> bool,
+    ) -> Option<PathBuf> {
+        let mut budget = 20_000;
+        self.base_dir
+            .iter()
+            .chain(&self.search_dirs)
+            .find_map(|dir| search(dir, self.search_depth, &mut budget, cancelled, &mut visit))
     }
 }
 
@@ -265,11 +353,20 @@ pub fn infer_mapping(original: &str, found: &Path) -> Option<PathMapping> {
     Some(PathMapping { from, to })
 }
 
-fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Option<PathBuf> {
+fn search(
+    dir: &Path,
+    depth: usize,
+    budget: &mut usize,
+    cancelled: &impl Fn() -> bool,
+    visit: &mut impl FnMut(&fs::DirEntry) -> bool,
+) -> Option<PathBuf> {
+    if *budget == 0 || cancelled() {
+        return None;
+    }
     let entries = fs::read_dir(dir).ok()?;
     let mut subdirs = Vec::new();
     for entry in entries.flatten() {
-        if *budget == 0 {
+        if *budget == 0 || cancelled() {
             return None;
         }
         *budget -= 1;
@@ -279,12 +376,7 @@ fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Opt
         };
         if kind.is_dir() {
             subdirs.push(path);
-        } else if entry
-            .file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(file.file_name())
-            && matches(&path, file)
-        {
+        } else if visit(&entry) {
             return Some(path);
         }
     }
@@ -294,19 +386,19 @@ fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Opt
     subdirs.sort();
     subdirs
         .into_iter()
-        .find_map(|d| search(&d, file, depth - 1, budget))
+        .find_map(|d| search(&d, depth - 1, budget, cancelled, visit))
 }
 
 /// Fingerprint check: size must match; the hash too when recorded.
-fn matches(path: &Path, file: &AssetFile) -> bool {
+fn matches(path: &Path, file: &AssetFile, cancelled: &impl Fn() -> bool) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
-    if meta.len() != file.size {
+    if !meta.is_file() || meta.len() != file.size {
         return false;
     }
     match &file.hash {
-        Some(h) => hash_file(path).is_ok_and(|x| &x == h),
+        Some(h) => hash_file_cancellable(path, cancelled).is_ok_and(|x| &x == h),
         None => true,
     }
 }
@@ -316,11 +408,45 @@ fn mtime_ms(meta: &fs::Metadata) -> Option<i64> {
     i64::try_from(d.as_millis()).ok()
 }
 
+/// Whether `path`, as stored (of whatever system), says where a file is: a
+/// packed project only keeps names ([`AssetFile::original`]), which are not
+/// to be looked for in whatever folder the program happens to run in.
+pub fn is_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    drive || path.starts_with('/') || path.starts_with(r"\\")
+}
+
+/// The last part of `path`, as stored on whatever system.
+pub fn name_of(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
 /// BLAKE3 of a file, hex.
 pub fn hash_file(path: &Path) -> std::io::Result<String> {
+    hash_file_cancellable(path, || false)
+}
+
+/// Read large media in chunks so cancelling a locate can stop network I/O.
+pub fn hash_file_cancellable(path: &Path, cancelled: impl Fn() -> bool) -> std::io::Result<String> {
+    use std::io::{BufRead, BufReader, ErrorKind};
     let mut hasher = blake3::Hasher::new();
-    let mut f = fs::File::open(path)?;
-    std::io::copy(&mut f, &mut hasher)?;
+    let mut reader = BufReader::with_capacity(64 * 1024, fs::File::open(path)?);
+    loop {
+        if cancelled() {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        hasher.update(chunk);
+        let n = chunk.len();
+        reader.consume(n);
+    }
     Ok(hasher.finalize().to_hex().to_string())
 }
 
@@ -354,6 +480,29 @@ fn from_slash(s: &str) -> String {
     }
 }
 
+/// `relative` (`/`-separated) from the project's base ([`crate::project::base_dir`]).
+/// `..` is taken off by name: the base may be the project file itself, which
+/// no file system looks into.
+pub fn join_relative(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_owned();
+    let relative = PathBuf::from(from_slash(relative));
+    for part in relative.components() {
+        match part {
+            std::path::Component::ParentDir
+                if !matches!(
+                    path.components().next_back(),
+                    None | Some(std::path::Component::ParentDir)
+                ) =>
+            {
+                path.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    path
+}
+
 fn relative_path(base: &Path, path: &Path) -> Option<String> {
     let base: Vec<_> = base.components().collect();
     let path_c: Vec<_> = path.components().collect();
@@ -374,7 +523,7 @@ fn relative_path(base: &Path, path: &Path) -> Option<String> {
 
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     let prefix = prefix.trim_end_matches('/');
-    if s.len() < prefix.len() || !s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if !s.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
         return None;
     }
     let rest = &s[prefix.len()..];

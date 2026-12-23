@@ -10,7 +10,7 @@ use bae_app::Resources;
 use bae_model::{AuthorId, BezierPath, CommandRegistry, PrimPath, Stage, Value};
 use bae_motion::query;
 use bae_ui::{Invocation, Panel, PanelContext, PanelId, PanelRequests};
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use serde_json::json;
 
 struct H {
@@ -27,6 +27,11 @@ struct H {
     shapes: Vec<egui::epaint::ClippedShape>,
     /// The accessibility tree of the last frame (menus are found by label).
     access: Option<egui::accesskit::TreeUpdate>,
+    /// Another panel drawn right of the viewer in the same frames (the
+    /// viewer then gets the left 900 points).
+    side: Option<Box<dyn Panel>>,
+    /// Draw `side` before the viewer (the dock's order varies).
+    side_first: bool,
 }
 
 fn path(v: &serde_json::Value) -> PrimPath {
@@ -55,8 +60,12 @@ impl H {
             mods: Modifiers::NONE,
             access: None,
             shapes: Vec::new(),
+            side: None,
+            side_first: false,
         };
         h.ctx.enable_accesskit();
+        // Clicks are counted as the app counts them.
+        bae_ui::clicks::configure(&h.ctx, None);
         h.comp = path(&h.run("comp.create", json!({"width": 640, "height": 360}))["path"]);
         h.session().lock().open_comp(&h.comp);
         h.frame(Vec::new(), Modifiers::NONE);
@@ -104,11 +113,38 @@ impl H {
         };
         let (stage, author, resources) = (&self.stage, &self.author, &self.resources);
         let viewer = &mut self.viewer;
+        let side = &mut self.side;
+        let side_first = self.side_first;
         let mut out = self.ctx.run_ui(raw, |ui| {
-            let mut cx =
-                PanelContext::new(&id, "Composition", stage, author, resources, &mut requests);
-            cx.focused = true;
-            viewer.ui(ui, &mut cx);
+            let full = ui.max_rect();
+            let split = side.as_ref().map(|_| full.left() + 900.0);
+            let mut draw_side = |ui: &mut egui::Ui, requests: &mut PanelRequests| {
+                if let (Some(panel), Some(x)) = (side.as_mut(), split) {
+                    let side_id = PanelId::new("side");
+                    let mut right = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(Rect::from_min_max(pos2(x, full.min.y), full.max)),
+                    );
+                    let mut cx =
+                        PanelContext::new(&side_id, "side", stage, author, resources, requests);
+                    panel.ui(&mut right, &mut cx);
+                }
+            };
+            if side_first {
+                draw_side(ui, &mut requests);
+            }
+            let mut left = ui.new_child(egui::UiBuilder::new().max_rect(
+                split.map_or(full, |x| Rect::from_min_max(full.min, pos2(x, full.max.y))),
+            ));
+            {
+                let mut cx =
+                    PanelContext::new(&id, "Composition", stage, author, resources, &mut requests);
+                cx.focused = true;
+                viewer.ui(&mut left, &mut cx);
+            }
+            if !side_first {
+                draw_side(ui, &mut requests);
+            }
         });
         out.textures_delta.clear();
         self.access = out.platform_output.accesskit_update.take();
@@ -398,6 +434,33 @@ impl H {
         match self.value(layer, "text:source") {
             Some(Value::TextDocument(d)) => *d,
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// Waits for the font scan: the type tool places the insertion point by
+    /// the laid out text.
+    fn fonts(&self) {
+        self.layout(&bae_model::TextDocument::new(
+            "A",
+            bae_motion::text::DEFAULT_FONT,
+            12.,
+        ));
+    }
+
+    /// `doc` laid out as the viewer does (the shared fonts can be busy for a
+    /// moment: other tests lay out too).
+    fn layout(&self, doc: &bae_model::TextDocument) -> bae_text::TextLayout {
+        crate::ae_panels::character::prewarm();
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(l) = crate::ae_panels::character::hit_layout(doc) {
+                return l;
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "font scan"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
 }

@@ -85,6 +85,25 @@ pub fn static_value(view: &PrimView<'_>, attr: &str) -> Option<Value> {
     })
 }
 
+/// The flag of `attr`'s Constrain Proportions chain (`<attr>_unlinked`, AE's
+/// chain beside Scale and Size), when the prim has one.
+pub fn chain_attr(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let flag = format!("{attr}_unlinked");
+    let view = stage.prim(path)?;
+    attr_def(view.prim_type()?, &flag).map(|_| flag)
+}
+
+/// Whether `attr` keeps its proportions (its chain is on, AE's default).
+pub fn constrained(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
+    chain_attr(stage, path, attr).is_some_and(|flag| {
+        stage
+            .prim(path)
+            .and_then(|v| static_value(&v, &flag))
+            .and_then(|v| v.as_bool())
+            != Some(true)
+    })
+}
+
 /// The winning attribute opinion (value, keyframes, expression) of `attr`.
 pub fn attr_spec<'a>(stage: &'a Stage, path: &PrimPath, attr: &str) -> Option<&'a AttrSpec> {
     stage.prim(path)?.attr(attr)
@@ -194,11 +213,21 @@ pub fn precomp_source(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .then(|| source.clone())
 }
 
-/// The composition source of each pre-comp layer, in layer order.
+/// The composition source of each pre-comp layer, in layer order, each
+/// followed by the comps the layer shows in it instead of its own media
+/// ([`bae_model::essential`]).
 pub fn child_comps<'a>(stage: &'a Stage, comp: &PrimPath) -> impl Iterator<Item = PrimPath> + 'a {
-    comp_layers(stage, comp)
-        .into_iter()
-        .filter_map(|layer| precomp_source(stage, &layer))
+    comp_layers(stage, comp).into_iter().flat_map(|layer| {
+        let source = precomp_source(stage, &layer);
+        // Only a pre-comp layer has a comp to show other media in.
+        let replaced = match &source {
+            Some(_) => bae_model::essential::replaced_media(stage, &layer),
+            None => Vec::new(),
+        };
+        let comps = replaced.into_iter().map(|(_, item)| item);
+        let is_comp = |item: &PrimPath| stage.prim(item).is_some_and(|v| v.is_a(&PrimType::COMP));
+        source.into_iter().chain(comps.filter(is_comp))
+    })
 }
 
 /// Whether using `source` inside `parent` would close a composition cycle.
@@ -313,6 +342,13 @@ pub fn key_timing(stage: &Stage, path: &PrimPath) -> LayerTiming {
     }
 }
 
+/// Where the frame a layer showed at comp time `t` is after its placement
+/// changed from `then` to `now`.
+pub fn moved_time(t: Time, then: &LayerTiming, now: &LayerTiming) -> Time {
+    let speed = now.stretch_percent() / then.stretch_percent();
+    now.start_time + Time(((t - then.start_time).0 as f64 * speed).round() as i64)
+}
+
 /// Comp time → keyframe time of `path` (see [`key_timing`]).
 pub fn to_key_time(stage: &Stage, path: &PrimPath, comp_time: Time) -> Time {
     key_timing(stage, path).layer_time(comp_time)
@@ -330,9 +366,15 @@ pub fn layer_kind(stage: &Stage, layer: &PrimPath) -> Option<String> {
 }
 
 /// A prim name derived from a display name: characters other than letters, digits,
-/// `_` and `-` become `_`; empty names become `item`.
+/// `_` and `-` become `_`; empty names become `item`. A default name in Chinese
+/// gives the English default's segment ("矩形 1" → `Rectangle_1`,
+/// [`crate::names::english_default`]), so paths do not depend on the UI
+/// language.
 pub fn sanitize_name(display: &str) -> String {
-    let mut s: String = display
+    let english = crate::names::english_default(display);
+    let mut s: String = english
+        .as_deref()
+        .unwrap_or(display)
         .trim()
         .chars()
         .map(|c| {
@@ -349,45 +391,73 @@ pub fn sanitize_name(display: &str) -> String {
     if s.is_empty() { "item".to_owned() } else { s }
 }
 
-/// A child name of `parent` based on `base` that no sublayer uses yet
-/// (`base`, `base_2`, `base_3` …).
+/// A name for a new child of `parent`, based on `base`, that no sublayer uses
+/// yet (`base`, `base_2`, `base_3` …), nor anybody who edits the project at
+/// the same time ([`Stage::name_tag`]).
 pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
+    free_child_name(stage, parent, &own_name(stage, base))
+}
+
+/// What [`unique_child_name`] starts from.
+pub(crate) fn own_name(stage: &Stage, base: &str) -> String {
     let base = sanitize_name(base);
-    let taken = |name: &str| {
-        parent
-            .child(name)
-            .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
-    };
-    if !taken(&base) {
-        return base;
+    match stage.name_tag() {
+        Some(tag) => format!("{base}_{tag}"),
+        None => base,
     }
-    (2..)
-        .map(|i| format!("{base}_{i}"))
-        .find(|n| !taken(n))
-        .expect("unbounded")
+}
+
+/// [`unique_child_name`] for a prim that comes from elsewhere with its name.
+pub(crate) fn free_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
+    next_child_name(&sanitize_name(base), &mut 0, |name| {
+        child_name_is_free(stage, parent, name)
+    })
+}
+
+/// Whether no sublayer has a child `name` of `parent`.
+pub(crate) fn child_name_is_free(stage: &Stage, parent: &PrimPath, name: &str) -> bool {
+    !(parent.child(name))
+        .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
+}
+
+/// The first of `base`, `base_2`, `base_3` … after the `last` one given that is
+/// `free`.
+pub(crate) fn next_child_name(base: &str, last: &mut u32, free: impl Fn(&str) -> bool) -> String {
+    loop {
+        *last += 1;
+        let name = match *last {
+            1 => base.to_owned(),
+            n => format!("{base}_{n}"),
+        };
+        if free(&name) {
+            return name;
+        }
+    }
 }
 
 /// AE-style next default name: `"<base> N"` where N is one more than the highest
 /// number already used by siblings named `"<base> n"` (e.g. "Shape Layer 3").
+/// Commands use [`crate::names::next_numbered`].
 pub fn next_numbered_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
     let max = stage
         .children(parent)
         .iter()
-        .filter_map(|p| {
-            let name = display_name_of(stage, p);
-            let rest = name.strip_prefix(base)?.trim_start();
-            rest.parse::<u32>().ok()
-        })
+        .filter_map(|p| name_number(&display_name_of(stage, p), base))
         .max()
         .unwrap_or(0);
     format!("{base} {}", max + 1)
 }
 
+/// `n` of a name `"<base> n"`.
+pub(crate) fn name_number(name: &str, base: &str) -> Option<u32> {
+    name.strip_prefix(base)?.trim_start().parse().ok()
+}
+
 /// Number of interpolated dimensions of an attribute's values (used for per-dimension
-/// ease arrays). Spatial properties (position, anchor point) have one.
+/// ease arrays). Spatial properties (position, anchor point) and Orientation have one.
 pub fn ease_dimensions(attr: &str, spec: &AttrSpec, value: &Value) -> usize {
     match bae_anim::schema::curve_kind(attr, spec) {
-        bae_anim::CurveKind::Spatial => 1,
+        bae_anim::CurveKind::Spatial | bae_anim::CurveKind::Turn => 1,
         bae_anim::CurveKind::PerDimension => value.dimensions().max(1),
     }
 }
@@ -398,8 +468,7 @@ pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Optio
     let view = stage.prim(path)?;
     match view.attr(attr) {
         Some(spec) if spec.is_animated() => {
-            let curve =
-                bae_anim::Curve::new(&spec.keyframes, bae_anim::schema::curve_kind(attr, spec))?;
+            let curve = bae_anim::curve_of(&view, attr, spec)?;
             Some(curve.sample(t))
         }
         None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
@@ -426,7 +495,9 @@ mod tests {
     #[test]
     fn sanitize() {
         assert_eq!(sanitize_name("Shape Layer 1"), "Shape_Layer_1");
-        assert_eq!(sanitize_name("形状图层 1"), "形状图层_1");
+        // A Chinese default name gives the English segment; other names stay.
+        assert_eq!(sanitize_name("形状图层 1"), "Shape_Layer_1");
+        assert_eq!(sanitize_name("标题 1"), "标题_1");
         assert_eq!(sanitize_name("--a.b"), "a_b");
         assert_eq!(sanitize_name("  "), "item");
     }

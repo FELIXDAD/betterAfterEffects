@@ -11,7 +11,8 @@
 //! parallel sequence writer behind it, `bae render` overlaps all stages:
 //!
 //! ```text
-//! main thread  eval N ─ render N ─ convert+copy N ─ collect N−2 (copy out) ─► encoder queue
+//! evaluators   eval N, eval N+1, eval N+2 (bounded, ordered handoff)
+//! main thread          render N ─ convert+copy N ─ collect N−2 (copy out) ─► encoder queue
 //! GPU                    … frame N−1 … frame N …
 //! encoders     compress + write N−3, N−4, … on every core (bounded queue)
 //! ```
@@ -37,26 +38,28 @@ use crate::request::BitDepth;
 use crate::request::RenderRequest;
 use crate::source::GpuImage;
 
-/// Rounds of `sampleImage` read-backs per exported frame (samples of layers
-/// whose own pixels come from samples need one more each).
-const MAX_SAMPLE_ROUNDS: usize = 4;
-
 #[cfg(feature = "media")]
 mod audio_blocks;
+mod prepare;
+mod replaced;
 #[cfg(feature = "media")]
 use audio_blocks::ExportAudio;
+pub use replaced::existing_files;
 
 #[cfg(feature = "media")]
 fn export_wav(
+    evaluator: &dyn CompEvaluator,
     job: &ExportJob<'_>,
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
     let mut report = ExportReport::default();
-    let mut audio = ExportAudio::new(job);
-    let io_error =
-        |e: std::io::Error| RenderError::Other(format!("{}: {e}", job.settings.path.display()));
+    let mut audio = ExportAudio::new(job, evaluator);
+    let io_error = |source: std::io::Error| RenderError::Write {
+        path: job.settings.path.clone(),
+        source,
+    };
     let format = job.settings.audio;
     let pcm = bae_media::pcm::Pcm::from_bits(format.bits).unwrap_or(bae_media::pcm::Pcm::Int16);
     let mut wav = bae_media::wav::WavWriter::create_with(
@@ -303,6 +306,27 @@ struct Target {
     size: [u32; 2],
 }
 
+/// The conversion of `stage`'s rendered frames into output files, as AE's
+/// default output module colour settings (Output Profile "Working Space",
+/// Convert To Linear Light "On for 32 bpc"): files with integer channels get
+/// the working space's curve (a linearized project's linear 0.5 is written
+/// as 188 of 255 in sRGB), `float` ones (EXR, 32-bit TIFF) its linear form
+/// (sRGB 0.5 is written as 0.2140). `None` when unmanaged or the buffers
+/// already hold the output's values.
+pub fn output_color(stage: &Stage, float: bool) -> Option<bae_color::ColorTransform> {
+    let context = bae_color::ColorContext::new(crate::input::project_working_space(stage));
+    let space = context.default_output_space()?;
+    let output = if float {
+        space.linearized().unwrap_or(space)
+    } else {
+        space
+    };
+    context
+        .output_transform(&output)
+        .ok()
+        .filter(|t| !t.is_identity())
+}
+
 /// Asynchronous readback of rendered frames for export, with reused output
 /// targets and staging buffers. Frames come out in submission order.
 pub struct ExportReadback {
@@ -320,6 +344,64 @@ pub struct ExportReadback {
     resize: Option<ExportResize>,
     crop: [i32; 4],
     resampler: Option<Resampler>,
+    /// [`Self::set_output_color`].
+    color: Option<OutputColor>,
+}
+
+/// Frames converted from the buffers' colour space to the output's.
+struct OutputColor {
+    prepared: crate::color_pass::Prepared,
+    passes: Arc<crate::color_pass::ColorPasses>,
+    /// The converted frame (reused while frames keep their size).
+    target: Option<GpuImage>,
+}
+
+impl OutputColor {
+    fn convert(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        image: &GpuImage,
+    ) -> GpuImage {
+        let [w, h] = image.texel_size();
+        let format = image.texture.format();
+        if !self
+            .target
+            .as_ref()
+            .is_some_and(|t| t.texture_size() == [w, h] && t.texture.format() == format)
+        {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae-render.export.color"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.target = Some(GpuImage::new(
+                texture,
+                view,
+                image.rect,
+                image.alpha,
+                image.pixel_scale,
+            ));
+        }
+        let mut out = self.target.clone().expect("just made");
+        out.rect = image.rect;
+        out.alpha = image.alpha;
+        out.pixel_scale = image.pixel_scale;
+        self.passes
+            .convert_into(device, encoder, image, &out, &self.prepared);
+        out
+    }
 }
 
 impl std::fmt::Debug for ExportReadback {
@@ -355,7 +437,18 @@ impl ExportReadback {
             resize: None,
             crop: [0; 4],
             resampler: None,
+            color: None,
         }
+    }
+
+    /// Frames are converted with `transform` from the buffers' colour space
+    /// to the output's (`None`: written as they are).
+    pub fn set_output_color(&mut self, transform: Option<&bae_color::ColorTransform>) {
+        self.color = transform.map(|t| OutputColor {
+            prepared: crate::color_pass::Prepared::new(self.gpu.device(), self.gpu.queue(), t),
+            passes: crate::gpu::Shared::get(&self.gpu).input_color.clone(),
+            target: None,
+        });
     }
 
     /// Frames are scaled to `resize` (when set), then `crop` ([top, left,
@@ -393,7 +486,7 @@ impl ExportReadback {
         alpha: OutputAlpha,
         format: ReadbackFormat,
         tag: u64,
-    ) -> Result<(), RenderError> {
+    ) {
         let device = self.gpu.device();
         let rendered = frame.image.texel_size();
         let resize = self
@@ -474,6 +567,10 @@ impl ExportReadback {
             }
             None => frame.image.clone(),
         };
+        let image = match &mut self.color {
+            Some(color) => color.convert(device, &mut encoder, &image),
+            None => image,
+        };
         let target = self.target.as_ref().expect("just ensured");
         renderer.record_output(
             &mut encoder,
@@ -522,7 +619,6 @@ impl ExportReadback {
             alpha,
             tag,
         });
-        Ok(())
     }
 
     /// The oldest frame if its copy has finished (polls the device without
@@ -592,6 +688,71 @@ pub(crate) struct EncoderThread {
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
 }
 
+/// Preferences ▸ Output ▸ Segment Video-Only Movies At
+/// ([`ExportSettings::segment_bytes`]): when the movie's file is full, the
+/// next one's encoder.
+#[cfg(feature = "media")]
+struct Segments {
+    limit: u64,
+    encoders: bae_media::MediaEncoders,
+    /// The first file's settings.
+    settings: bae_media::EncodeSettings,
+    /// Number of the next file (AE starts at 2: `name (2).mov`).
+    next: u32,
+}
+
+#[cfg(feature = "media")]
+impl Segments {
+    /// The next file's encoder when `current` has frames and its file has
+    /// reached the limit (a frame is never split, as in AE).
+    fn next_after(
+        &mut self,
+        current: &dyn bae_media::Encoder,
+    ) -> Option<Result<Box<dyn bae_media::Encoder>, RenderError>> {
+        if current.frames_written() == 0 || current.bytes_written() < self.limit {
+            return None;
+        }
+        let first = &self.settings.path;
+        let stem = first.file_stem().unwrap_or_default().to_string_lossy();
+        let mut name = format!("{stem} ({})", self.next);
+        if let Some(ext) = first.extension() {
+            name.push('.');
+            name.push_str(&ext.to_string_lossy());
+        }
+        self.next += 1;
+        // The next file goes on where this one stops.
+        let done = current.frames_written();
+        let rate = self.settings.frame_rate;
+        if let Some(start) = &mut self.settings.start_timecode {
+            let frame = start.to_frame_number(rate) + done;
+            *start = bae_media::time::Timecode::from_frame_number(frame, rate, start.drop_frame);
+        }
+        self.settings.frames = self.settings.frames.map(|n| n.saturating_sub(done));
+        let settings = bae_media::EncodeSettings {
+            path: first.with_file_name(name),
+            ..self.settings.clone()
+        };
+        Some(self.encoders.create(&settings).map_err(media_error))
+    }
+}
+
+/// `later` written after `earlier` (the files of a segmented movie).
+#[cfg(feature = "media")]
+fn merged(
+    earlier: Option<bae_media::EncodeOutput>,
+    mut later: bae_media::EncodeOutput,
+) -> bae_media::EncodeOutput {
+    let Some(mut out) = earlier else {
+        return later;
+    };
+    out.files.append(&mut later.files);
+    out.frames += later.frames;
+    out.stats.encode += later.stats.encode;
+    out.stats.write += later.stats.write;
+    out.stats.bytes += later.stats.bytes;
+    out
+}
+
 /// What the encoder thread did.
 #[cfg(feature = "media")]
 pub(crate) struct EncoderOutput {
@@ -613,13 +774,21 @@ impl EncoderThread {
     fn spawn(
         mut encoder: Box<dyn bae_media::Encoder>,
         mut audio: Option<ExportAudio>,
+        mut segments: Option<Segments>,
     ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
             .spawn(move || {
                 let mut copy = Duration::ZERO;
+                let mut written: Option<bae_media::EncodeOutput> = None;
                 for (index, mapped) in receiver.iter().enumerate() {
+                    // A full movie segment: the frame starts the next file.
+                    if let Some(next) = segments.as_mut().and_then(|s| s.next_after(&*encoder)) {
+                        let full = std::mem::replace(&mut encoder, next?);
+                        let done = full.finish().map_err(media_error)?;
+                        written = Some(merged(written, done));
+                    }
                     // The audio leads the video it accompanies (#793).
                     let pushed = match &mut audio {
                         Some(track) => track.push_ahead_of(index, &mut *encoder),
@@ -633,7 +802,7 @@ impl EncoderThread {
                         return Err(error);
                     }
                 }
-                let output = encoder.finish().map_err(media_error)?;
+                let output = merged(written, encoder.finish().map_err(media_error)?);
                 Ok(EncoderOutput { output, copy })
             })
             .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
@@ -702,6 +871,8 @@ pub enum ExportFormat {
     Png,
     /// TIFF sequence (8 or 16 bit; uncompressed by default, as AE).
     Tiff,
+    /// JPEG sequence (8 bit, no alpha).
+    Jpeg,
     /// OpenEXR sequence (half or float, premultiplied).
     Exr,
     /// Stereo 48 kHz PCM WAV.
@@ -725,11 +896,16 @@ pub enum ExportFormat {
     QuickTimeAnimation,
 }
 
+/// The quality JPEG files are written with when none is given.
+#[cfg_attr(not(feature = "media"), allow(dead_code))]
+const JPEG_QUALITY: u8 = 90;
+
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 12] = [
+    pub const NAMES: [&'static str; 13] = [
         "png",
         "tiff",
+        "jpeg",
         "exr",
         "h264",
         "hevc",
@@ -748,6 +924,7 @@ impl ExportFormat {
             "wav" => Self::Wav,
             "png" => Self::Png,
             "tiff" | "tif" => Self::Tiff,
+            "jpeg" | "jpg" => Self::Jpeg,
             "exr" => Self::Exr,
             "h264" | "mp4" => Self::H264,
             "hevc" => Self::Hevc,
@@ -773,6 +950,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tiff",
+            Self::Jpeg => "jpeg",
             Self::Exr => "exr",
             Self::H264 => "h264",
             Self::Hevc => "hevc",
@@ -791,6 +969,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tif",
+            Self::Jpeg => "jpg",
             Self::Exr => "exr",
             Self::H264 | Self::Hevc => "mp4",
             Self::ProRes
@@ -802,6 +981,27 @@ impl ExportFormat {
         }
     }
 
+    /// Whether the output can carry alpha (the output module offers RGB +
+    /// Alpha). MP4 cannot: AE 26's H.264 output is RGB only (measured), and
+    /// AVFoundation puts HEVC with alpha only into QuickTime movies.
+    pub fn carries_alpha(self) -> bool {
+        match self {
+            #[cfg(feature = "media")]
+            Self::QuickTimeHevc => bae_media::VideoCodec::Hevc.supports_alpha(),
+            // Without the media feature nothing writes movies.
+            #[cfg(not(feature = "media"))]
+            Self::QuickTimeHevc => false,
+            Self::Wav
+            | Self::Jpeg
+            | Self::H264
+            | Self::Hevc
+            | Self::QuickTimeH264
+            | Self::ProRes422
+            | Self::ProRes => false,
+            _ => true,
+        }
+    }
+
     /// The output module writes a QuickTime container.
     pub fn is_quicktime(self) -> bool {
         self.extension() == "mov"
@@ -809,7 +1009,7 @@ impl ExportFormat {
 
     /// One file per frame.
     pub fn is_image(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Exr)
+        matches!(self, Self::Png | Self::Tiff | Self::Jpeg | Self::Exr)
     }
 
     /// The compression used when none is given.
@@ -817,6 +1017,7 @@ impl ExportFormat {
         match self {
             Self::Png => "fast",
             Self::Tiff => "none",
+            Self::Jpeg => "90",
             Self::Exr => "zip",
             _ => "default",
         }
@@ -854,7 +1055,7 @@ impl Resampler {
         let [dw, dh] = resize.size;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.export.resample"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("gpu/resample.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("gpu/resample.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.export.resample"),
@@ -1093,7 +1294,7 @@ pub struct ExportSettings {
     /// `_####` is added.
     pub path: PathBuf,
     /// Format-specific compression: png `none | fastest | fast | balanced |
-    /// high | 0-9`, tiff `none | lzw | deflate`, exr `none | rle | zips | zip |
+    /// high | 0-9`, tiff `none | lzw | deflate`, jpeg its quality `1-100`, exr `none | rle | zips | zip |
     /// piz | pxr24 | b44 | b44a | dwaa | dwab`. `None`:
     /// [`ExportFormat::default_compression`].
     pub compression: Option<String>,
@@ -1124,6 +1325,14 @@ pub struct ExportSettings {
     pub crop: [i32; 4],
     /// Duration mixed at a time for movie sound and standalone WAV.
     pub audio_block: Time,
+    /// ProRes in the media engine where there is one (Preferences ▸ Export
+    /// ▸ Enable Hardware Accelerated Encoding for ProRes).
+    pub hardware_prores: bool,
+    /// Preferences ▸ Output ▸ Segment Video-Only Movies At: a movie without
+    /// sound goes on in a new file once its file reaches this many bytes
+    /// (AE's names: `name.mov`, `name (2).mov`, `name (3).mov` …). Movies
+    /// with sound are not split (AE).
+    pub segment_bytes: Option<u64>,
 }
 
 impl ExportSettings {
@@ -1151,14 +1360,39 @@ impl ExportSettings {
             resize: None,
             crop: [0; 4],
             audio_block: Time::ONE_SECOND,
+            hardware_prores: false,
+            segment_bytes: None,
         }
+    }
+
+    /// The crop applied to frames rendered at `rendered` pixels: the output
+    /// module's, and for H.264 and HEVC, which need even sizes, the last
+    /// column or row of an odd one (AE writes 641 × 359 as 640 × 358).
+    fn final_crop(&self, rendered: [u32; 2]) -> [i32; 4] {
+        let [w, h] = self.resize.map_or(rendered, |r| r.size);
+        let [top, left, mut bottom, mut right] = self.crop;
+        if matches!(
+            self.format,
+            ExportFormat::H264
+                | ExportFormat::Hevc
+                | ExportFormat::QuickTimeH264
+                | ExportFormat::QuickTimeHevc
+        ) {
+            let odd = |size: u32, crop: [i32; 2]| {
+                let left = i64::from(size) - i64::from(crop[0]) - i64::from(crop[1]);
+                i32::from(left > 1 && left % 2 == 1)
+            };
+            bottom += odd(h, [top, bottom]);
+            right += odd(w, [left, right]);
+        }
+        [top, left, bottom, right]
     }
 
     /// The size written for frames rendered at `rendered` pixels: resized,
     /// then cropped (AE's Final Size); `None` when the crop leaves nothing.
     pub fn final_size(&self, rendered: [u32; 2]) -> Option<[u32; 2]> {
         let [w, h] = self.resize.map_or(rendered, |r| r.size);
-        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let [top, left, bottom, right] = self.final_crop(rendered).map(i64::from);
         let w = i64::from(w) - left - right;
         let h = i64::from(h) - top - bottom;
         let ok = |v: i64| (1..=1 << 15).contains(&v);
@@ -1282,9 +1516,23 @@ pub type Encoders = bae_media::MediaEncoders;
 #[cfg(not(feature = "media"))]
 pub type Encoders = ();
 
+/// A bae-media error as a render error: failed writes keep their I/O error
+/// ([`RenderError::Write`]), everything else its message.
 #[cfg(feature = "media")]
 fn media_error(error: bae_media::MediaError) -> RenderError {
-    RenderError::Other(error.to_string())
+    match error {
+        bae_media::MediaError::Write { path, source } => RenderError::Write { path, source },
+        bae_media::MediaError::Unanswered { path } => RenderError::Unanswered { path },
+        bae_media::MediaError::EncodeSize {
+            codec,
+            width,
+            height,
+        } => RenderError::EncodeSize {
+            codec,
+            size: [width, height],
+        },
+        error => RenderError::Other(error.to_string()),
+    }
 }
 
 /// bae-media encoder settings for `settings` writing `size` frames to `path`.
@@ -1318,6 +1566,13 @@ fn encode_settings(
             Some("deflate" | "zip") => TiffCompression::Deflate,
             Some(_) => return Err(bad("tiff (none | lzw | deflate)")),
         }),
+        ExportFormat::Jpeg => VideoCodec::Jpeg(
+            level
+                .map_or(Some(JPEG_QUALITY), |l| {
+                    l.parse().ok().filter(|q| (1..=100).contains(q))
+                })
+                .ok_or_else(|| bad("jpeg (quality 1-100)"))?,
+        ),
         ExportFormat::Exr => VideoCodec::Exr(match level {
             None => ExrCompression::default(),
             Some("none") => ExrCompression::None,
@@ -1344,6 +1599,7 @@ fn encode_settings(
         ExportFormat::QuickTimeAnimation => VideoCodec::Animation,
     };
     let mut encode = EncodeSettings::new(path, codec, size[0], size[1], rate);
+    encode.hardware_prores = settings.hardware_prores;
     match (format, level) {
         (ExportFormat::Png, Some(level)) => {
             encode.png_compression =
@@ -1360,7 +1616,7 @@ fn encode_settings(
         }
         (format, Some(_)) if !format.is_image() => {
             return Err(RenderError::Other(
-                "compression applies to png, tiff and exr".into(),
+                "compression applies to png, tiff, jpeg and exr".into(),
             ));
         }
         _ => {}
@@ -1377,7 +1633,7 @@ fn encode_settings(
             AlphaMode::Opaque
         }
     };
-    if encode.has_alpha() && !codec.supports_alpha() {
+    if encode.has_alpha() && !format.carries_alpha() {
         // RGB output shows the comp background, like AE.
         encode.alpha = AlphaMode::Opaque;
     }
@@ -1442,10 +1698,28 @@ struct SinkReport {
     copy: Duration,
 }
 
+/// The timecode the composition shows at the first frame of `job`, which a
+/// QuickTime movie starts with (AE).
+#[cfg(feature = "media")]
+fn start_timecode(job: &ExportJob<'_>) -> Option<bae_media::time::Timecode> {
+    let comp = job.stage.prim(job.comp)?;
+    let shown = |attr| comp.value(attr).cloned();
+    let start = shown("display_start_time").and_then(|v| v.as_time());
+    let frame = job
+        .rate
+        .time_to_frame(start.unwrap_or(Time::ZERO) + job.times.first()?.1);
+    Some(bae_media::time::Timecode::from_frame_number(
+        u64::try_from(frame).unwrap_or(0),
+        job.rate,
+        shown("drop_frame").and_then(|v| v.as_bool()) == Some(true),
+    ))
+}
+
 impl Sink {
     /// The sink for frames of `size` (texels) whose first file is numbered
     /// `first`.
     fn create(
+        evaluator: &dyn CompEvaluator,
         job: &ExportJob<'_>,
         sequence: bool,
         size: [u32; 2],
@@ -1503,12 +1777,16 @@ impl Sink {
             };
             let mut encode =
                 encode_settings(settings, float_project, &path, size, job.rate, first)?;
+            if settings.format.is_quicktime() {
+                encode.start_timecode = start_timecode(job);
+                encode.frames = Some(job.times.len() as u64);
+            }
             let output = settings.audio.output;
             let audio = if settings.format.is_image() || output == AudioOutput::Off {
                 None
             } else {
                 // On: a silent track when the comp has no audio.
-                let track = ExportAudio::new(job);
+                let track = ExportAudio::new(job, evaluator);
                 (output == AudioOutput::On || !track.is_empty()).then_some(track)
             };
             if audio.is_some() {
@@ -1542,12 +1820,21 @@ impl Sink {
             let format = encoder
                 .input_format()
                 .map_or(ReadbackFormat::Rgba8, |(format, _)| readback(format));
+            let segments = settings
+                .segment_bytes
+                .filter(|_| !settings.format.is_image() && audio.is_none())
+                .map(|limit| Segments {
+                    limit,
+                    encoders: encoders.clone(),
+                    settings: encode.clone(),
+                    next: 2,
+                });
             Ok(Sink::Encoder {
                 pattern: settings
                     .format
                     .is_image()
                     .then(|| bae_media::export::SequencePattern::parse(&path)),
-                thread: EncoderThread::spawn(encoder, audio)?,
+                thread: EncoderThread::spawn(encoder, audio, segments)?,
                 alpha: alpha_for(&encode),
                 settings: encode,
                 format,
@@ -1555,7 +1842,7 @@ impl Sink {
         }
         #[cfg(not(feature = "media"))]
         {
-            let _ = (size, first, float_work);
+            let _ = (evaluator, size, first, float_work);
             settings.validate(job.rate, job.request)?;
             Ok(Sink::Png {
                 pattern: settings.path.clone(),
@@ -1657,8 +1944,13 @@ impl Sink {
                     data: frame.data,
                 };
                 files.push(file.to_owned());
-                crate::png_out::write_rgba8(file, &image)
-                    .map_err(|e| RenderError::Other(format!("{}: {e}", file.display())))?;
+                crate::png_out::write_rgba8(file, &image).map_err(|e| match e {
+                    RenderError::Io(source) => RenderError::Write {
+                        path: file.to_owned(),
+                        source,
+                    },
+                    e => RenderError::Other(format!("{}: {e}", file.display())),
+                })?;
                 *encode += started.elapsed();
                 *bytes += std::fs::metadata(file).map_or(0, |m| m.len());
                 Ok((Duration::ZERO, copy))
@@ -1771,6 +2063,12 @@ fn cpu_frame(frame: ReadFrame, settings: &bae_media::EncodeSettings) -> bae_medi
 
 // ---- the export loop --------------------------------------------------------------
 
+/// How often [`ExportJob::preview`] gets a picture.
+pub const PREVIEW_INTERVAL: Duration = Duration::from_millis(33);
+
+/// [`ExportJob::preview`]: a frame's time and an 8-bit picture of it.
+pub type ExportPreview<'a> = dyn Fn(Time, &crate::OutputTarget) + Sync + 'a;
+
 /// What to export.
 #[derive(Clone, Copy)]
 pub struct ExportJob<'a> {
@@ -1789,6 +2087,10 @@ pub struct ExportJob<'a> {
     pub settings: &'a ExportSettings,
     /// Encoders (the app's registry); `None`: bae-media's built-in ones.
     pub encoders: Option<&'a Encoders>,
+    /// Preview Output During Render Queue Output (AE): called at most every
+    /// [`PREVIEW_INTERVAL`] with a frame's time and an 8-bit picture of it,
+    /// always the same target, drawn again in place.
+    pub preview: Option<&'a ExportPreview<'a>>,
 }
 
 /// A frame handed to the encoder.
@@ -1806,7 +2108,8 @@ pub struct ExportedFrame {
     pub width: u32,
     /// Size in pixels.
     pub height: u32,
-    /// Evaluation time.
+    /// Time the submitting thread spent evaluating or waiting for a
+    /// prepared frame, including synchronous image sampling.
     pub eval: Duration,
     /// Graph build and GPU command encoding (CPU).
     pub render: Duration,
@@ -1859,9 +2162,135 @@ pub struct ExportReport {
     pub stats: ExportStats,
     /// Things not rendered faithfully (deduplicated).
     pub warnings: Vec<String>,
+    /// Effects that could not render some frames and were left out of them
+    /// (an AE plug-in that failed or crashed): those frames show the layer
+    /// without the effect. Each is also among the warnings.
+    pub failed_effects: Vec<FailedEffect>,
+    /// Effects that drew some frames with fewer pictures than their settings
+    /// ask for, as GPU memory has no room for more. Each is also among the
+    /// warnings.
+    pub short_effects: Vec<ShortEffect>,
+    /// Footage that could not be read in some frames and was drawn as colour
+    /// bars (a missing file, a codec the system lacks, a frame the decoder
+    /// failed on). Each is also among the warnings.
+    pub failed_footage: Vec<FailedFootage>,
     /// Stopped through the cancel flag: `frames` are the ones rendered before
     /// (all written), the rest of the range was not rendered.
     pub stopped: bool,
+}
+
+/// An effect left out of some frames of an export ([`ExportReport`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FailedEffect {
+    /// The effect's name.
+    pub effect: String,
+    /// What went wrong.
+    pub message: String,
+    /// The frames (frame numbers, or positions in the export when it has
+    /// none) that show the layer without it.
+    pub frames: Vec<i64>,
+}
+
+impl FailedEffect {
+    /// The warning that says so: `effect “Swarm” could not render frames
+    /// 0–2, 15 and was left out of them: SMART_RENDER failed (515)`.
+    pub fn warning(&self) -> String {
+        format!(
+            "effect “{}” could not render {} and was left out of them: {}",
+            self.effect,
+            frames_text(&self.frames),
+            self.message
+        )
+    }
+}
+
+/// An effect that drew some frames of an export with fewer pictures than its
+/// settings ask for ([`ExportReport`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortEffect {
+    /// The effect, the fewest pictures it had in a frame and the most it
+    /// asked for.
+    pub shortage: crate::effect::EffectShortage,
+    /// The frames (frame numbers, or positions in the export).
+    pub frames: Vec<i64>,
+}
+
+impl ShortEffect {
+    /// The warning that says so: `effect “Echo” used 43 of the 60
+    /// pictures its settings ask for on frames 0–2: GPU memory has no room
+    /// for more`.
+    pub fn warning(&self) -> String {
+        format!(
+            "effect “{}” used {} of the {} pictures its settings ask for on {}: GPU memory has \
+             no room for more",
+            self.shortage.name,
+            self.shortage.used,
+            self.shortage.asked,
+            frames_text(&self.frames)
+        )
+    }
+}
+
+/// `frame 3`, `frames 0–2, 15`: runs of frames as spans.
+fn frames_text(frames: &[i64]) -> String {
+    let noun = if frames.len() == 1 { "frame" } else { "frames" };
+    format!("{noun} {}", frame_spans(frames))
+}
+
+/// `0–2, 15`: runs of frames as spans.
+pub fn frame_spans(frames: &[i64]) -> String {
+    let mut spans: Vec<(i64, i64)> = Vec::new();
+    for &f in frames {
+        match spans.last_mut() {
+            Some((_, end)) if *end + 1 == f => *end = f,
+            _ => spans.push((f, f)),
+        }
+    }
+    spans
+        .iter()
+        .map(|&(a, b)| {
+            if a == b {
+                a.to_string()
+            } else {
+                format!("{a}–{b}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Footage drawn as colour bars in some frames of an export
+/// ([`ExportReport`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FailedFootage {
+    /// The file (or the footage item's name when it has no file).
+    pub file: String,
+    /// The layers it was drawn for.
+    pub layers: Vec<PrimPath>,
+    /// What went wrong (the decoder's reason).
+    pub message: String,
+    /// The frames (frame numbers, or positions in the export) that show
+    /// the bars.
+    pub frames: Vec<i64>,
+}
+
+impl FailedFootage {
+    /// The warning that says so: `footage “clip.mov” (layer /comps/A/layers/B)
+    /// could not be read on frames 0–2, 15 and colour bars were drawn: …`.
+    pub fn warning(&self) -> String {
+        let layers = if self.layers.is_empty() {
+            String::new()
+        } else {
+            let names: Vec<&str> = self.layers.iter().map(PrimPath::as_str).collect();
+            format!(" (layer {})", names.join(", "))
+        };
+        format!(
+            "footage “{}”{layers} could not be read on {} and colour bars were drawn: {}",
+            self.file,
+            frames_text(&self.frames),
+            self.message
+        )
+    }
 }
 
 /// A frame submitted for readback, not yet handed to the sink.
@@ -1942,6 +2371,97 @@ impl Run<'_> {
     }
 }
 
+/// How long an export waits for what a frame lacks.
+const UNFINISHED: Duration = Duration::from_secs(60);
+
+/// A frame with everything in it. The preview shows a frame before a shader
+/// is compiled or a file is open and draws it again; an export writes it
+/// once, so it draws until nothing is missing, or fails.
+fn complete_frame(
+    mut render: impl FnMut() -> Result<RenderedFrame, RenderError>,
+) -> Result<RenderedFrame, RenderError> {
+    let started = Instant::now();
+    loop {
+        let frame = render()?;
+        if !frame.incomplete {
+            return Ok(frame);
+        }
+        if started.elapsed() > UNFINISHED {
+            return Err(RenderError::Other(
+                "a part of the picture did not get ready".into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Frames effects may render ahead of the one being rendered.
+const MAX_AHEAD: usize = 8;
+
+/// The export's other frames: the evaluator's, and the times it renders
+/// next ([`crate::graph::CompFrames::next_times`]).
+struct Ahead<'a> {
+    inner: crate::eval::EvaluatorFrames<'a>,
+    next: Vec<Time>,
+}
+
+impl crate::graph::CompFrames for Ahead<'_> {
+    fn parameter_keys(&self, effect: &PrimPath, ids: &[u32]) -> Vec<crate::effect::ParameterKeys> {
+        self.inner.parameter_keys(effect, ids)
+    }
+
+    fn document(&self) -> u64 {
+        self.inner.document()
+    }
+
+    fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        self.inner.comp_facts(comp)
+    }
+
+    fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
+        self.inner.layer_properties(layer, time)
+    }
+
+    fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
+        self.inner.ae_id(layer)
+    }
+
+    fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
+        self.inner.animated_controls(effect, ids)
+    }
+
+    fn parameters_at(
+        &mut self,
+        effect: &crate::RenderEffect,
+        ids: &[u32],
+        frame: &crate::graph::EffectFrame,
+        times: &[Time],
+    ) -> Vec<crate::effect::ParameterSample> {
+        self.inner.parameters_at(effect, ids, frame, times)
+    }
+
+    fn scalar_track(
+        &mut self,
+        effect: &PrimPath,
+        id: u32,
+        frame: &crate::graph::EffectFrame,
+    ) -> Option<Arc<crate::effect::ScalarTrack>> {
+        self.inner.scalar_track(effect, id, frame)
+    }
+
+    fn comp_at(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<Option<crate::RenderComp>, RenderError> {
+        self.inner.comp_at(comp, time)
+    }
+
+    fn next_times(&self) -> &[Time] {
+        &self.next
+    }
+}
+
 /// Exports `job`: evaluates and renders each frame, reads it back
 /// asynchronously ([`ExportReadback`], [`READBACK_DEPTH`] in flight) and hands
 /// it to the encoder on its own thread (bae-media's sequence writer compresses
@@ -1958,11 +2478,25 @@ pub fn export_frames(
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
+    renderer.set_continuous(true);
+    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    renderer.set_continuous(false);
+    report
+}
+
+fn export_continuous(
+    renderer: &mut Renderer,
+    evaluator: &mut dyn CompEvaluator,
+    job: &ExportJob<'_>,
+    cancel: Option<&AtomicBool>,
+    on_frame: &mut dyn FnMut(&ExportedFrame),
+) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
+    replaced::check_sources(&*evaluator, job)?;
     #[cfg(feature = "media")]
     if job.settings.format == ExportFormat::Wav {
         job.settings.validate(job.rate, job.request)?;
-        return export_wav(job, cancel, on_frame);
+        return export_wav(&*evaluator, job, cancel, on_frame);
     }
     // More than one frame, or one comp frame whose image file name has a `#`
     // run (AE numbers it too, #207); otherwise a single still image.
@@ -1973,7 +2507,9 @@ pub fn export_frames(
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
     let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
-    readback.set_geometry(job.settings.resize, job.settings.crop);
+    let float_output = job.settings.format == ExportFormat::Exr
+        || (job.settings.format == ExportFormat::Tiff && job.settings.bits == Some(32));
+    readback.set_output_color(output_color(job.stage, float_output).as_ref());
     let mut run = Run {
         start_number: job.settings.start_number,
         readback,
@@ -1984,11 +2520,26 @@ pub fn export_frames(
         on_frame,
     };
     let mut warnings: Vec<String> = Vec::new();
+    let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
+        std::collections::BTreeMap::new();
+    let mut short_effects: Vec<ShortEffect> = Vec::new();
+    // By file and reason: the layers and the frames.
+    let mut footage_failures: std::collections::BTreeMap<
+        (String, String),
+        (Vec<PrimPath>, Vec<i64>),
+    > = std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
-    let samples = Arc::new(bae_anim::ImageSamples::new());
+    let mut samples = Arc::new(bae_anim::ImageSamples::new());
     evaluator.set_image_samples(Some(samples.clone()));
-    let result = (|| -> Result<(), RenderError> {
+    let result = std::thread::scope(|scope| -> Result<(), RenderError> {
+        if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            stopped = true;
+            return Ok(());
+        }
+        let prepared = prepare::workers(scope, evaluator, job, depth)?;
+        let mut preview_target = None;
+        let mut previewed: Option<Instant> = None;
         for (index, (frame, time)) in job.times.iter().enumerate() {
             if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
                 stopped = true;
@@ -1999,10 +2550,22 @@ pub fn export_frames(
                 None => error,
             };
             let t0 = Instant::now();
-            let mut rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
+            let mut early_warnings = Vec::new();
+            let mut rc = if prepared.is_empty() {
+                evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?
+            } else {
+                let next = prepared[index % prepared.len()]
+                    .recv()
+                    .map_err(|_| at(RenderError::Other("frame worker stopped".into())))?
+                    .map_err(at)?;
+                samples = next.samples;
+                evaluator.set_image_samples(Some(samples.clone()));
+                early_warnings = next.warnings;
+                next.comp
+            };
             // Layers sampled by expressions: drawn, read back, evaluated again (a
             // few rounds for samples of layers whose own pixels use samples).
-            for _ in 0..MAX_SAMPLE_ROUNDS {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }
@@ -2017,21 +2580,82 @@ pub fn export_frames(
                 rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
             }
             let eval = t0.elapsed();
+            // Back-pressure belongs before submitting the next frame. A full
+            // staging ring already represents the requested in-flight limit.
+            if run.readback.is_full() {
+                run.wait_one()?;
+            }
             let t1 = Instant::now();
-            // Effects reading other frames evaluate them with the same evaluator.
-            let mut frames = crate::eval::EvaluatorFrames {
-                stage: job.stage,
-                evaluator: &mut *evaluator,
+            // Effects reading other frames evaluate them with the same
+            // evaluator; effects that render ahead see the frames to come.
+            let mut frames = Ahead {
+                inner: crate::eval::EvaluatorFrames {
+                    stage: job.stage,
+                    evaluator: &mut *evaluator,
+                },
+                next: job.times[index + 1..]
+                    .iter()
+                    .take(MAX_AHEAD)
+                    .map(|(_, t)| *t)
+                    .collect(),
             };
-            let rendered = renderer
-                .render_frame_with(&rc, job.request, Some(&mut frames))
-                .map_err(at)?;
+            let rendered =
+                complete_frame(|| renderer.render_frame_with(&rc, job.request, Some(&mut frames)))
+                    .map_err(at)?;
+            for f in &rendered.effect_failures {
+                failures
+                    .entry(f.clone())
+                    .or_default()
+                    .push(frame.unwrap_or(index as i64));
+            }
+            let number = frame.unwrap_or(index as i64);
+            for s in &rendered.effect_shortages {
+                let known = short_effects.iter_mut().find(|e| e.shortage.path == s.path);
+                match known {
+                    Some(e) => {
+                        e.shortage.used = e.shortage.used.min(s.used);
+                        e.shortage.asked = e.shortage.asked.max(s.asked);
+                        if e.frames.last() != Some(&number) {
+                            e.frames.push(number);
+                        }
+                    }
+                    None => short_effects.push(ShortEffect {
+                        shortage: s.clone(),
+                        frames: vec![number],
+                    }),
+                }
+            }
+            for f in &rendered.footage_failures {
+                let (layers, frames) = footage_failures
+                    .entry((f.file.clone(), f.message.clone()))
+                    .or_default();
+                if let Some(layer) = &f.layer
+                    && !layers.contains(layer)
+                {
+                    layers.push(layer.clone());
+                }
+                if frames.last() != Some(&number) {
+                    frames.push(number);
+                }
+            }
             let render = t1.elapsed();
             run.stats.eval += eval;
             run.stats.render += render;
-            for w in evaluator
-                .take_warnings()
+            if let Some(preview) = job.preview
+                && previewed.is_none_or(|t| t.elapsed() >= PREVIEW_INTERVAL)
+            {
+                let target = renderer.output_texture(
+                    &rendered,
+                    OutputAlpha::Premultiplied,
+                    preview_target.take(),
+                );
+                preview(*time, &target);
+                preview_target = Some(target);
+                previewed = Some(Instant::now());
+            }
+            for w in early_warnings
                 .into_iter()
+                .chain(evaluator.take_warnings())
                 .chain(rendered.warnings.iter().cloned())
             {
                 if !warnings.contains(&w) {
@@ -2039,13 +2663,14 @@ pub fn export_frames(
                 }
             }
             if run.sink.is_none() {
-                let size = job
-                    .settings
-                    .final_size(rendered.image.texel_size())
-                    .ok_or_else(|| {
-                        RenderError::Other("the output module's crop leaves no pixels".into())
-                    })?;
+                let rendered_size = rendered.image.texel_size();
+                run.readback
+                    .set_geometry(job.settings.resize, job.settings.final_crop(rendered_size));
+                let size = job.settings.final_size(rendered_size).ok_or_else(|| {
+                    RenderError::Other("the output module's crop leaves no pixels".into())
+                })?;
                 run.sink = Some(Sink::create(
+                    &*evaluator,
                     job,
                     sequence,
                     size,
@@ -2055,14 +2680,10 @@ pub fn export_frames(
                     float_work,
                 )?);
             }
-            // Every staging buffer busy: collect the oldest frame first.
-            if run.readback.is_full() {
-                run.wait_one()?;
-            }
             let sink = run.sink.as_ref().expect("created");
             let (format, alpha) = (sink.readback_format(), sink.alpha().output(rc.background));
             run.readback
-                .submit(renderer, &rendered, alpha, format, index as u64)?;
+                .submit(renderer, &rendered, alpha, format, index as u64);
             run.pending.push_back(Pending {
                 index,
                 frame: *frame,
@@ -2082,7 +2703,7 @@ pub fn export_frames(
         // Frames already rendered (in flight on the GPU) are written too.
         while run.wait_one()? {}
         Ok(())
-    })();
+    });
     if let Err(error) = result {
         if let Some(sink) = run.sink.take() {
             sink.close();
@@ -2104,10 +2725,36 @@ pub fn export_frames(
     stats.bytes = written.bytes;
     stats.encoder_threads = written.threads;
     stats.wall = started.elapsed();
+    let failed_effects: Vec<FailedEffect> = failures
+        .into_iter()
+        .map(|(f, frames)| FailedEffect {
+            effect: f.effect,
+            message: f.message,
+            frames,
+        })
+        .collect();
+    warnings.extend(failed_effects.iter().map(FailedEffect::warning));
+    warnings.extend(short_effects.iter().map(ShortEffect::warning));
+    let failed_footage: Vec<FailedFootage> = footage_failures
+        .into_iter()
+        .map(|((file, message), (layers, frames))| FailedFootage {
+            file,
+            layers,
+            message,
+            frames,
+        })
+        .collect();
+    // The per-frame sentences of the bars say it again: the summary replaces
+    // them.
+    warnings.retain(|w| !w.contains("colour bars are drawn"));
+    warnings.extend(failed_footage.iter().map(FailedFootage::warning));
     Ok(ExportReport {
         frames: run.frames,
         stats,
         warnings,
+        failed_effects,
+        short_effects,
+        failed_footage,
         stopped,
     })
 }

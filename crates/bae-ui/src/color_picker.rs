@@ -7,6 +7,9 @@
 //!   properties in the timeline and Effect Controls, Character panel …).
 //! - [`picker`]: the dialog itself, for callers that open it some other way.
 //! - [`eyedropper_button`]: the stand-alone eyedropper next to a swatch.
+//! - [`set_system_picker`]: Preferences ▸ Appearance ▸ Use System Color
+//!   Picker: the system's picker (macOS colour panel, Windows colour dialog)
+//!   instead of the dialog.
 //!
 //! Colors are straight RGB(A) 0–1, as stored in the project. The numeric
 //! fields show 8-bit values (0–255), hue in degrees, saturation and brightness
@@ -17,9 +20,7 @@
 //! the `Event::Screenshot` reply. Backends without screenshots leave the
 //! color unchanged.
 
-use egui::{
-    Color32, CursorIcon, Id, Key, Mesh, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
-};
+use egui::{Color32, CursorIcon, Id, Key, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 use crate::a11y::Accessible as _;
 use crate::dialog::{self, Outcome};
@@ -299,12 +300,95 @@ pub fn open_last_pass(ctx: &egui::Context) -> bool {
         .is_some_and(|p| p + 1 >= pass)
 }
 
+/// The system's colour picker, provided by the app shell.
+pub trait SystemPicker: Send + Sync {
+    /// Shows it on `rgb` (sRGB 0–1), titled `title`.
+    fn open(&self, rgb: [f64; 3], title: &str);
+    /// Its colour now, and whether it is still open.
+    fn poll(&self) -> ([f64; 3], bool);
+}
+
+/// The system picker every [`picker`] uses while Use System Color Picker is
+/// on (`None`: the dialog). The app sets it each frame.
+pub fn set_system_picker(ctx: &egui::Context, picker: Option<std::sync::Arc<dyn SystemPicker>>) {
+    ctx.data_mut(|d| {
+        if let Some(p) = picker {
+            d.insert_temp(system_id(), SystemSlot(p));
+        } else {
+            d.remove::<SystemSlot>(system_id());
+        }
+    });
+}
+
+#[derive(Clone)]
+struct SystemSlot(std::sync::Arc<dyn SystemPicker>);
+
+fn system_id() -> Id {
+    Id::new("bae-ui.color-picker.system")
+}
+
+/// A picker shown by the system: the colour it started from and the last one
+/// reported.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SystemState {
+    original: [f64; 4],
+    last: [f64; 3],
+}
+
+/// [`picker`] through the system's picker: every change previews (the macOS
+/// panel has no OK); closing it commits the colour, or cancels when it is
+/// the one it opened on (the Windows dialog's Cancel).
+fn system_picker(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    color: [f64; 4],
+    system: &dyn SystemPicker,
+) -> ColorEdit {
+    let rgb = [color[0], color[1], color[2]];
+    let Some(mut st) = ctx.data(|d| d.get_temp::<SystemState>(id)) else {
+        system.open(rgb, title);
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                SystemState {
+                    original: color,
+                    last: rgb,
+                },
+            )
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        return ColorEdit::None;
+    };
+    let (now, open) = system.poll();
+    let rgba = [now[0], now[1], now[2], st.original[3]];
+    if !open {
+        ctx.data_mut(|d| d.remove::<SystemState>(id));
+        let [r, g, b, _] = st.original;
+        return if now == [r, g, b] {
+            ColorEdit::Cancel
+        } else {
+            ColorEdit::Commit(rgba)
+        };
+    }
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    if now == st.last {
+        return ColorEdit::None;
+    }
+    st.last = now;
+    ctx.data_mut(|d| d.insert_temp(id, st));
+    ColorEdit::Live(rgba)
+}
+
 /// The Color Picker dialog titled `title` (translated by the caller), opened on
 /// `color`. Call it every frame while it is open; the state lives under `id`
 /// and is dropped when it returns `Commit` or `Cancel`.
 pub fn picker(ctx: &egui::Context, id: Id, title: &str, color: [f64; 4]) -> ColorEdit {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(open_flag_id(), pass));
+    if let Some(SystemSlot(system)) = ctx.data(|d| d.get_temp::<SystemSlot>(system_id())) {
+        return system_picker(ctx, id, title, color, &*system);
+    }
     let mut st: PickerState = ctx.data(|d| d.get_temp(id)).unwrap_or_else(|| PickerState {
         original: color,
         color: PickerColor::from_rgb([color[0], color[1], color[2]]),
@@ -392,10 +476,11 @@ fn picker_body(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel)
             let top = Rect::from_min_size(sw.min, vec2(sw.width(), half));
             let bottom = Rect::from_min_size(sw.min + vec2(0.0, half), vec2(sw.width(), half));
             let p = ui.painter();
-            p.rect_filled(top, 0.0, color32(st.color.rgb));
-            p.rect_filled(
+            // Content colors: as they are, whatever the skin.
+            crate::theme::paint_true_color(p, top, color32(st.color.rgb));
+            crate::theme::paint_true_color(
+                p,
                 bottom,
-                0.0,
                 color32([st.original[0], st.original[1], st.original[2]]),
             );
             p.rect_stroke(
@@ -580,12 +665,11 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 5.5;
                 let (sw, _) = ui.allocate_exact_size(vec2(61.0, 67.0), Sense::hover());
-                let shown = if enabled {
-                    color32(st.color.rgb)
+                if enabled {
+                    crate::theme::paint_true_color(ui.painter(), sw, color32(st.color.rgb));
                 } else {
-                    color::FIELD
-                };
-                ui.painter().rect_filled(sw, 0.0, shown);
+                    ui.painter().rect_filled(sw, 0.0, color::FIELD);
+                }
                 ui.painter().rect_stroke(
                     sw,
                     0.0,
@@ -636,7 +720,8 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
 const GRID: usize = 24;
 
 fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
-    let mut mesh = Mesh::default();
+    // Content colors: as they are, whatever the skin.
+    let mut mesh = crate::theme::true_color_mesh(ui.ctx());
     for j in 0..=GRID {
         for i in 0..=GRID {
             let x = i as f64 / GRID as f64;
@@ -646,7 +731,8 @@ fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
                 rect.left() + x as f32 * rect.width(),
                 rect.bottom() - y as f32 * rect.height(),
             );
-            mesh.colored_vertex(pos, color32(rgb));
+            mesh.vertices
+                .push(crate::theme::true_color_vertex(pos, color32(rgb)));
         }
     }
     let row = (GRID + 1) as u32;
@@ -679,14 +765,16 @@ fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
 }
 
 fn paint_slider(ui: &Ui, bar: Rect, c: &PickerColor, channel: Channel) {
-    let mut mesh = Mesh::default();
+    let mut mesh = crate::theme::true_color_mesh(ui.ctx());
     let steps = if channel == Channel::Hue { 36 } else { 12 };
     for k in 0..=steps {
         let t = k as f64 / steps as f64;
         let y = bar.bottom() - t as f32 * bar.height();
         let col = color32(c.slider_color(channel, t));
-        mesh.colored_vertex(pos2(bar.left(), y), col);
-        mesh.colored_vertex(pos2(bar.right(), y), col);
+        mesh.vertices
+            .push(crate::theme::true_color_vertex(pos2(bar.left(), y), col));
+        mesh.vertices
+            .push(crate::theme::true_color_vertex(pos2(bar.right(), y), col));
     }
     for k in 0..steps as u32 {
         let a = k * 2;
@@ -736,7 +824,8 @@ pub fn color_button(
     let resp = resp.labeled_value(egui::WidgetType::ColorButton, label, &hex);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        p.rect_filled(rect, 1.0, color32([rgba[0], rgba[1], rgba[2]]));
+        // The color as it is, whatever the skin.
+        crate::theme::paint_true_color(p, rect, color32([rgba[0], rgba[1], rgba[2]]));
         let stroke = if resp.hovered() {
             color::TEXT_STRONG
         } else {
@@ -913,6 +1002,46 @@ mod tests {
 
     fn close(a: [f64; 3], b: [f64; 3]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    }
+
+    /// Use System Color Picker: the system's picker opens on the colour,
+    /// its changes preview and closing it commits.
+    #[test]
+    fn the_system_picker_previews_and_commits_on_close() {
+        use std::sync::{Arc, Mutex};
+        #[derive(Default)]
+        struct Fake(Mutex<([f64; 3], bool, u32)>);
+        impl SystemPicker for Fake {
+            fn open(&self, rgb: [f64; 3], _: &str) {
+                let mut s = self.0.lock().unwrap();
+                *s = (rgb, true, s.2 + 1);
+            }
+            fn poll(&self) -> ([f64; 3], bool) {
+                let s = self.0.lock().unwrap();
+                (s.0, s.1)
+            }
+        }
+        let fake = Arc::new(Fake::default());
+        let ctx = egui::Context::default();
+        let id = Id::new("system picker test");
+        // The system picker draws nothing: no pass is needed.
+        set_system_picker(&ctx, Some(fake.clone()));
+        let run = || picker(&ctx, id, "Color", [0.2, 0.4, 0.6, 0.5]);
+        assert_eq!(run(), ColorEdit::None);
+        assert_eq!(*fake.0.lock().unwrap(), ([0.2, 0.4, 0.6], true, 1));
+        assert_eq!(run(), ColorEdit::None);
+        fake.0.lock().unwrap().0 = [1.0, 0.0, 0.0];
+        assert_eq!(run(), ColorEdit::Live([1.0, 0.0, 0.0, 0.5]));
+        assert_eq!(run(), ColorEdit::None);
+        fake.0.lock().unwrap().1 = false;
+        assert_eq!(run(), ColorEdit::Commit([1.0, 0.0, 0.0, 0.5]));
+        // Opened once; a later picker opens it again, and closing it on
+        // the colour it opened on cancels.
+        assert_eq!(fake.0.lock().unwrap().2, 1);
+        assert_eq!(run(), ColorEdit::None);
+        assert_eq!(fake.0.lock().unwrap().2, 2);
+        fake.0.lock().unwrap().1 = false;
+        assert_eq!(run(), ColorEdit::Cancel);
     }
 
     #[test]

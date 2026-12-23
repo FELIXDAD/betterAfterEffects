@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bae-platform.workspace = true
+libloading.workspace = true
 bae-interop-psd.workspace = true
 tempfile.workspace = true
 bae-app.workspace = true
@@ -20,9 +22,11 @@ bae-gpu.workspace = true
 bae-model.workspace = true
 bytemuck.workspace = true
 exr.workspace = true
+flate2.workspace = true
 half.workspace = true
-# WebP only (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
-image = { workspace = true, features = ["webp"] }
+# Radiance HDR, WebP (image-webp) and writing JPEG; PNG / EXR use png / exr
+# directly, reading JPEG zune-jpeg.
+image = { workspace = true, features = ["webp", "hdr", "jpeg"] }
 parking_lot.workspace = true
 png.workspace = true
 serde.workspace = true
@@ -36,6 +40,8 @@ tracing.workspace = true
 zune-jpeg.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+zip.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
 windows = { workspace = true, features = [
     "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
@@ -51,12 +57,12 @@ windows = { workspace = true, features = [
 objc2.workspace = true
 objc2-core-audio-types = { workspace = true, features = ["CoreAudioBaseTypes"] }
 objc2-avf-audio = { workspace = true, features = ["AVAudioSettings"] }
-objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSError", "NSObjCRuntime", "NSString", "NSURL", "NSValue"] }
 objc2-core-foundation = { workspace = true, features = ["CFBase", "CFDictionary", "CFNumber", "CFString"] }
 objc2-av-foundation = { workspace = true, features = ["AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetTrackSegment", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVSampleCursor", "AVTime", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
 objc2-core-media = { workspace = true, features = ["CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-audio-types", "CMTime", "CMTimeRange", "objc2-core-video"] }
 objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVMetalTexture", "CVMetalTextureCache", "CVPixelBuffer", "CVPixelBufferPool", "CVPixelFormatDescription", "CVReturn", "objc2-metal"] }
-objc2-video-toolbox = { workspace = true, features = ["VTCompressionProperties", "VTCompressionSession", "VTErrors", "objc2-core-media"] }
+objc2-video-toolbox = { workspace = true, features = ["VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
 objc2-metal = { workspace = true, features = ["MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
 
 # Test fixtures: movies are written with AVAssetWriter (no binary files in git).

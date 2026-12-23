@@ -199,7 +199,6 @@ const WGSL_RESERVED: &[&str] = &[
     "type",
     "mod",
     "match",
-    "loop",
     "in",
     "out",
     "inout",

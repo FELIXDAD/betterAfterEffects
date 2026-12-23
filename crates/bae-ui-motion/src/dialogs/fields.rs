@@ -1,12 +1,12 @@
-//! Controls shared by the motion dialogs: AE's blue timecode hot text, typed
-//! timecode parsing (drop-frame aware) and a labeled hot number.
+//! Controls shared by the motion dialogs: timecodes (drop-frame aware,
+//! [`TimeFormat`]), numbers with their units and the rows of buttons.
 
 use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::theme::{self, color};
+use bae_ui::theme::color;
 use bae_ui::tr;
-use bae_ui::widgets::HotNumber;
-use egui::{CursorIcon, Id, Key, Response, Sense, TextEdit, Ui, vec2};
+use bae_ui::widgets::{HotNumber, TimeFormat};
+use egui::{Id, Key, Response, TextEdit, Ui, vec2};
 
 /// AE's pixel aspect ratios (English name, value), the same menu in
 /// Composition Settings, Solid Settings and Interpret Footage. The values are
@@ -22,112 +22,10 @@ pub(crate) const PIXEL_ASPECTS: &[(&str, f64)] = &[
     ("Anamorphic 2:1 (2)", 2.0),
 ];
 
-/// Frames per second used for timecode digits (30 for 29.97).
-pub(crate) fn timecode_base(fps: f64) -> i64 {
-    (fps.round() as i64).max(1)
-}
-
-/// Whether a rate can use drop-frame timecode (29.97, 59.94).
-pub(crate) fn supports_drop_frame(fps: f64) -> bool {
-    let base = fps.round();
-    (base == 30.0 || base == 60.0)
-        && (fps - base).abs() > 1e-3
-        && (fps - base * 1000.0 / 1001.0).abs() < 1e-2
-}
-
-/// Frames dropped per minute (2 at 29.97, 4 at 59.94).
-fn dropped_per_minute(fps: f64) -> i64 {
-    timecode_base(fps) / 15
-}
-
-/// `0:00:10:00`, or `0;00;10;00` for drop-frame (AE's display).
-pub(crate) fn format_timecode(frames: i64, fps: f64, drop_frame: bool) -> String {
-    let base = timecode_base(fps);
-    let neg = frames < 0;
-    let mut f = frames.abs();
-    let drop = drop_frame && supports_drop_frame(fps);
-    if drop {
-        let d = dropped_per_minute(fps);
-        let per_min = base * 60 - d;
-        let per_10 = per_min * 10 + d;
-        let tens = f / per_10;
-        let rem = f % per_10;
-        f += 9 * d * tens;
-        if rem > d {
-            f += d * ((rem - d) / per_min);
-        }
-    }
-    let ff = f % base;
-    let total_s = f / base;
-    let sep = if drop { ';' } else { ':' };
-    format!(
-        "{}{}{sep}{:02}{sep}{:02}{sep}{:02}",
-        if neg { "-" } else { "" },
-        total_s / 3600,
-        (total_s / 60) % 60,
-        total_s % 60,
-        ff
-    )
-}
-
-/// Parse a typed timecode into frames: `0:00:10:00`, `10:00`, `10.00`, or digits
-/// only (`1000` = 10 seconds 00 frames: pairs of digits from the right, like
-/// AE). Drop-frame timecodes skip the dropped frame numbers.
-pub(crate) fn parse_timecode(text: &str, fps: f64, drop_frame: bool) -> Option<i64> {
-    let t = text.trim();
-    let (neg, t) = match t.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, t.strip_prefix('+').unwrap_or(t)),
-    };
-    if t.is_empty() {
-        return None;
-    }
-    let mut parts: Vec<i64> = Vec::new();
-    if t.chars().all(|c| c.is_ascii_digit()) {
-        // Digits only: pairs from the right are frames, seconds, minutes, hours.
-        let digits: Vec<char> = t.chars().collect();
-        let mut end = digits.len();
-        while end > 0 {
-            let start = end.saturating_sub(2);
-            let s: String = digits[start..end].iter().collect();
-            parts.push(s.parse().ok()?);
-            end = start;
-        }
-    } else {
-        for p in t.split([':', ';', '.']).rev() {
-            if p.is_empty() {
-                parts.push(0);
-            } else {
-                parts.push(p.parse().ok()?);
-            }
-        }
-    }
-    if parts.len() > 4 {
-        return None;
-    }
-    let get = |i: usize| parts.get(i).copied().unwrap_or(0);
-    let base = timecode_base(fps);
-    let (ff, ss, mm, hh) = (get(0), get(1), get(2), get(3));
-    let minutes = hh * 60 + mm;
-    let mut frames = (minutes * 60 + ss) * base + ff;
-    if drop_frame && supports_drop_frame(fps) {
-        let d = dropped_per_minute(fps);
-        frames -= d * (minutes - minutes / 10);
-    }
-    Some(if neg { -frames } else { frames })
-}
-
-#[derive(Clone, Default)]
-struct TimecodeState {
-    editing: Option<String>,
-    /// Focus the text field in the frame it first appears.
-    focus: bool,
-    carry: f64,
-}
-
-/// Blue timecode hot text in frames: drag to scrub (Shift ×10), click to type.
-/// `min` / `max` clamp the value.
-pub(crate) fn timecode_field(
+/// A timecode typed in a text field (AE's Composition Settings): the text
+/// counts when the field is left or Enter is pressed, and what is no timecode
+/// brings the old one back. Entering the field selects all of it.
+pub(crate) fn timecode_edit(
     ui: &mut Ui,
     id: Id,
     frames: &mut i64,
@@ -136,81 +34,54 @@ pub(crate) fn timecode_field(
     range: (i64, i64),
     label: &str,
 ) -> Response {
-    let mut state: TimecodeState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let text = format_timecode(*frames, fps, drop_frame);
-    if let Some(mut buf) = state.editing.take() {
-        let mut resp = ui.add(
-            TextEdit::singleline(&mut buf)
-                .id(id.with("edit"))
-                .desired_width(84.0)
-                .text_color(color::TEXT_STRONG),
-        );
-        resp = resp.labeled(egui::WidgetType::TextEdit, label);
-        if std::mem::take(&mut state.focus) {
-            resp.request_focus();
-        }
-        let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if escape {
-            ui.data_mut(|d| d.insert_temp(id, TimecodeState::default()));
-        } else if enter || resp.lost_focus() {
-            if let Some(v) = parse_timecode(&buf, fps, drop_frame) {
-                let v = v.clamp(range.0, range.1);
-                if v != *frames {
-                    *frames = v;
-                    resp.mark_changed();
-                }
-            }
-            ui.data_mut(|d| d.insert_temp(id, TimecodeState::default()));
-        } else {
-            state.editing = Some(buf);
-            ui.data_mut(|d| d.insert_temp(id, state));
-        }
-        return resp;
+    #[derive(Clone, Default)]
+    struct Editing {
+        text: Option<String>,
+        /// Select all once the button that entered the field is up.
+        select: bool,
     }
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.clone(), theme::body(), color::ACCENT);
-    let size = vec2(galley.size().x + 3.0, ui.spacing().interact_size.y);
-    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    resp = resp.labeled_value(egui::WidgetType::DragValue, label, &text);
-    let hot = resp.hovered() || resp.dragged();
-    if hot {
-        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+    let mut state: Editing = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let format = TimeFormat::timecode_drop(fps, drop_frame);
+    let mut text = state.text.take().unwrap_or_else(|| format.format(*frames));
+    let mut resp = ui
+        .add(dialog::text_edit(&mut text, 80.0).id(id.with("edit")))
+        .labeled(egui::WidgetType::TextEdit, label);
+    if resp.gained_focus() {
+        state.select = true;
     }
-    if resp.dragged() {
-        let factor = if ui.input(|i| i.modifiers.shift) {
-            10.0
-        } else {
-            1.0
-        };
-        let raw = state.carry + f64::from(resp.drag_delta().x) * 0.5 * factor;
-        let step = raw.trunc();
-        state.carry = raw - step;
-        if step != 0.0 {
-            let v = (*frames + step as i64).clamp(range.0, range.1);
+    if state.select && !ui.input(|i| i.pointer.any_down()) {
+        state.select = false;
+        dialog::select_all(ui.ctx(), resp.id, &text);
+    }
+    if resp.has_focus() {
+        state.text = Some(text);
+    } else if resp.lost_focus() {
+        state = Editing::default();
+        let escaped = ui.input(|i| i.key_pressed(Key::Escape));
+        if let Some(v) = format.parse(&text).filter(|_| !escaped) {
+            let v = v.clamp(range.0, range.1);
             if v != *frames {
                 *frames = v;
                 resp.mark_changed();
             }
         }
     }
-    if resp.clicked() {
-        state.editing = Some(text);
-        state.focus = true;
-        ui.ctx().request_repaint();
-    }
     ui.data_mut(|d| d.insert_temp(id, state));
-    let c = if hot {
-        color::ACCENT_HOVER
-    } else {
-        color::ACCENT
-    };
-    ui.painter().galley_with_override_text_color(
-        egui::pos2(rect.left() + 1.5, rect.center().y - galley.size().y / 2.0),
-        galley,
-        c,
-    );
     resp
+}
+
+/// A number of a [`dialog::tall`] dialog with its unit (" px"), without the
+/// panels' underline (AE).
+pub(crate) fn plain(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+) -> Response {
+    let number = HotNumber::new(value).range(range).decimals(decimals);
+    ui.add(number.suffix(unit).label(label))
 }
 
 /// A hot number with a unit label after it ("1920 px").
@@ -235,25 +106,12 @@ pub(crate) fn number(
     r
 }
 
-/// AE's number in a value dialog: whole numbers without decimals ("960"),
-/// others with up to `decimals` ("960.5"), then the unit ("960 px"). `first`:
-/// the dialog's first value, which opens edited with its text selected (AE);
-/// cleared once drawn.
-pub(crate) fn value(
-    ui: &mut Ui,
-    value: &mut f64,
-    range: std::ops::RangeInclusive<f64>,
-    decimals: usize,
-    unit: &str,
-    label: &str,
-    first: &mut bool,
-) -> Response {
-    value_sized(ui, value, range, decimals, unit, label, first, 72.0)
-}
-
-/// [`value`] with a field `width` pt wide (short values: Auto-trace's).
+/// AE's number in a value dialog, in `width` pt: whole numbers without
+/// decimals ("960"), others with up to `decimals` ("960.5"), then the unit
+/// (" px"). `first`: the dialog's first value, which opens edited with its
+/// text selected (AE); cleared once drawn.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn value_sized(
+pub(crate) fn value(
     ui: &mut Ui,
     value: &mut f64,
     range: std::ops::RangeInclusive<f64>,
@@ -265,19 +123,81 @@ pub(crate) fn value_sized(
 ) -> Response {
     let display = move |v: f64| trimmed(v, decimals);
     let parse = |t: &str| bae_ui::widgets::eval(t);
-    let r = ui.add(
+    ui.add(
         HotNumber::new(value)
             .range(range)
             .decimals(decimals)
             .text(&display, &parse)
-            .field_width(width)
+            .suffix(unit)
+            .boxed(width)
             .label(label)
             .edit_now(std::mem::take(first)),
-    );
-    if !unit.is_empty() {
-        ui.label(egui::RichText::new(unit).color(color::TEXT));
+    )
+}
+
+/// A timecode typed beside other controls: AE's fields for them are lower than
+/// the others, 80 pt wide.
+pub(crate) fn time_text(text: &mut String) -> TextEdit<'_> {
+    dialog::text_edit(text, 82.0).margin(vec2(9.0, 3.5))
+}
+
+/// "is 0:00:05:00  Base 30" beside a duration of `frames`.
+pub(crate) fn time_note(frames: i64, fps: f64) -> String {
+    tr("is {time}  Base {base}")
+        .replace("{time}", &TimeFormat::timecode(fps).format(frames))
+        .replace("{base}", &bae_ui::widgets::timecode_base(fps).to_string())
+}
+
+/// AE's Custom Resolution box: every how many pixels across and down. The
+/// first number opens edited.
+pub(crate) fn custom_resolution(ctx: &egui::Context, id: Id, steps: &mut [f64; 2]) -> Outcome {
+    // Not shown in the previous pass: opened now.
+    let pass = ctx.cumulative_pass_nr();
+    let last = ctx.data(|d| d.get_temp::<u64>(id));
+    ctx.data_mut(|d| d.insert_temp(id, pass));
+    let mut first = last.is_none_or(|last| last + 1 < pass);
+    let shown = dialog::window(ctx, id, tr("Custom Resolution"), |ui| {
+        dialog::tall(ui);
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let every = tr("Render every");
+        let texts = ["pixel(s) horizontally.", "pixel(s) vertically."].map(tr);
+        let field = dialog::widest(ui, &[every]) + dialog::LABEL_GAP;
+        ui.set_width(field + 61.0 + dialog::widest(ui, &texts).max(96.0));
+        for (step, text) in steps.iter_mut().zip(texts) {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                ui.label(every);
+                dialog::at_x(ui, field);
+                value(ui, step, 1.0..=99.0, 0, "", text, &mut first, 51.0);
+                dialog::at_x(ui, field + 61.0);
+                ui.label(text);
+            });
+        }
+        buttons(ui, true)
+    });
+    match shown {
+        Some(outcome) => outcome,
+        None if dialog::closed_by_title_bar(ctx, id) => Outcome::Cancel,
+        None => Outcome::None,
     }
-    r
+}
+
+/// The rows of a value dialog as AE spaces them: 24 pt high, 12 between.
+pub(crate) fn rows(ui: &mut Ui) {
+    dialog::tall(ui);
+    ui.spacing_mut().item_spacing.y = 12.0;
+}
+
+/// The width of a value dialog's contents: AE's 178 pt, or what the row of
+/// Preview, Cancel and OK takes in this language.
+pub(crate) fn value_width(ui: &Ui) -> f32 {
+    let button = |label: &str| (dialog::widest(ui, &[label]) + 26.0).max(53.0);
+    let preview = 22.0 + dialog::widest(ui, &[tr("Preview")]) + 12.0;
+    (preview + button(tr("Cancel")) + 8.0 + button(tr("OK"))).max(178.0)
+}
+
+/// OK and Cancel 12 pt below the last of [`rows`] (AE), not the usual 21.
+pub(crate) fn buttons(ui: &mut Ui, ok_enabled: bool) -> Outcome {
+    dialog::button_row(ui, ok_enabled, tr("OK"), tr("Cancel"))
 }
 
 /// `v` with up to `decimals` decimals and no trailing zeros ("960", "12.5").
@@ -295,24 +215,36 @@ pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
     }
 }
 
-/// AE's last row of a value dialog: Preview at the left (live preview is not
-/// implemented yet: shown checked and greyed), OK and Cancel at the right.
+/// AE's last row of a value dialog: Preview at the left (the project shows
+/// the values while it is checked, [`super::live`]), OK and Cancel at the
+/// right.
 pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: bool) -> Outcome {
+    preview_row(ui, preview, true, ok_enabled, tr("OK"))
+}
+
+/// [`preview_and_buttons`] with Preview greyed unless `can_preview` (a new
+/// layer has nothing to preview) and OK called `ok`.
+pub(crate) fn preview_row(
+    ui: &mut Ui,
+    preview: &mut bool,
+    can_preview: bool,
+    ok_enabled: bool,
+    ok: &str,
+) -> Outcome {
     let mut out = Outcome::None;
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(false, |ui| {
+        dialog::enabled_ui(ui, can_preview, |ui| {
             bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            out = dialog::buttons(ui, ok_enabled);
+            out = dialog::button_row(ui, ok_enabled, ok, tr("Cancel"));
         });
     });
     out
 }
 
-/// A dialog's name field. The first time it is drawn it takes the focus with
-/// its text selected, so typing replaces the default name (AE); `focused`
-/// remembers that this happened.
+/// [`dialog::name_field`], or its lower form in a dialog whose controls are
+/// not [`dialog::tall`] yet.
 pub(crate) fn name_field(
     ui: &mut Ui,
     id: Id,
@@ -321,6 +253,9 @@ pub(crate) fn name_field(
     label: &str,
     focused: &mut bool,
 ) -> Response {
+    if ui.spacing().interact_size.y >= dialog::CONTROL_H {
+        return dialog::name_field(ui, id, name, width, label, focused);
+    }
     let r = ui
         .add(
             TextEdit::singleline(name)
@@ -331,54 +266,8 @@ pub(crate) fn name_field(
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        if let Some(mut state) = TextEdit::load_state(ui.ctx(), r.id) {
-            let end = egui::text::CCursor::new(name.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    end,
-                )));
-            state.store(ui.ctx(), r.id);
-        }
+        dialog::select_all(ui.ctx(), r.id, name);
         *focused = true;
     }
     r
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn timecodes_format_and_parse() {
-        assert_eq!(format_timecode(300, 30.0, false), "0:00:10:00");
-        assert_eq!(format_timecode(30 * 3600 + 15, 30.0, false), "1:00:00:15");
-        assert_eq!(parse_timecode("0:00:10:00", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("10:00", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("1000", 30.0, false), Some(300));
-        assert_eq!(parse_timecode("5", 25.0, false), Some(5));
-        assert_eq!(parse_timecode("1.12", 24.0, false), Some(36));
-        assert_eq!(parse_timecode("abc", 30.0, false), None);
-        assert_eq!(parse_timecode("1:2:3:4:5", 30.0, false), None);
-    }
-
-    #[test]
-    fn drop_frame_timecode_skips_frame_numbers() {
-        let fps = 30000.0 / 1001.0;
-        assert!(supports_drop_frame(fps));
-        assert!(!supports_drop_frame(30.0));
-        assert!(!supports_drop_frame(25.0));
-        // Minute 1 starts at ;02 (frames 00 and 01 are dropped).
-        assert_eq!(format_timecode(1800, fps, true), "0;01;00;02");
-        assert_eq!(format_timecode(1799, fps, true), "0;00;59;29");
-        // Every tenth minute keeps them.
-        assert_eq!(format_timecode(17982, fps, true), "0;10;00;00");
-        for f in [0, 1799, 1800, 17982, 107892, 123456] {
-            let tc = format_timecode(f, fps, true);
-            assert_eq!(parse_timecode(&tc, fps, true), Some(f), "{tc}");
-        }
-        // Non-drop at 29.97 counts 30 per second.
-        assert_eq!(format_timecode(1800, fps, false), "0:01:00:00");
-    }
 }

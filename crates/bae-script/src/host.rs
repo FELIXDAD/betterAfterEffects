@@ -6,7 +6,11 @@
 //! Times are seconds of comp time, as in AE; keyframe times are converted with
 //! `bae_motion::query::{to_key_time, to_comp_time}`.
 
-use bae_model::{PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
+use std::sync::Arc;
+
+use bae_model::effect::param_attr;
+use bae_model::layer_styles;
+use bae_model::{Change, PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
 use bae_motion::query;
 use serde_json::{Value as Json, json};
 
@@ -15,16 +19,37 @@ use crate::{ScriptEnv, ScriptReport};
 
 /// State of one run, reachable from the host function.
 pub(crate) struct RunState<'a, 'e, 't> {
+    pub sessions: Option<&'a crate::ScriptSessions>,
+    pub engine_name: Option<&'a str>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
+    /// The engine's; that of the window or session the run goes on in.
+    pub scope: std::sync::Arc<crate::RunScope>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
     pub access: crate::ProjectAccess,
     /// Selected layers (`layer.selected = …` changes it for the rest of the run).
     pub selected: Vec<PrimPath>,
+    /// Properties (`path`, `attr`) and keyframes selected in the Timeline;
+    /// `prop.selected = …` and `setSelectedAtKey` change them for the rest
+    /// of the run.
+    pub selected_props: Vec<(PrimPath, String)>,
+    /// Layer contents selected (`group.selected = …`).
+    pub selected_groups: Vec<PrimPath>,
+    pub selected_keys: Vec<bae_motion::keys::KeyRef>,
+    /// The run changed the selection: the view gets it when the run ends.
+    pub selection_changed: bool,
+    /// The installed effects (`app.effects`).
+    pub effect_defs: Option<std::sync::Arc<bae_app::Registry<bae_model::EffectDef>>>,
+    /// The comp `comp.openInViewer()` opened (`app.project.activeItem`).
+    pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
     pub generation: u32,
     pub playheads: std::collections::BTreeMap<PrimPath, Time>,
     pub evaluator: bae_anim::Evaluator,
+    /// The run's changes as evaluators see them.
+    pub(crate) seen: Seen,
+    /// How many of them `evaluator` has.
+    pub(crate) evaluated: usize,
     pub output_bytes: usize,
     pub report: ScriptReport,
     /// `app.beginUndoGroup` / `endUndoGroup` state, kept across the parts of
@@ -161,6 +186,12 @@ fn item_kind(v: &PrimView<'_>) -> Option<&'static str> {
     }
 }
 
+/// The top-level folders the model keeps comps and footage in: no project
+/// items (the Project panel shows their contents at the top level).
+fn is_container(path: &PrimPath) -> bool {
+    path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets")
+}
+
 fn items(stage: &Stage) -> Vec<Json> {
     let mut rows = Vec::new();
     let mut stack: Vec<_> = stage
@@ -172,13 +203,14 @@ fn items(stage: &Stage) -> Vec<Json> {
     while let Some((path, parent)) = stack.pop() {
         let Some(v) = stage.prim(&path) else { continue };
         let kind = item_kind(&v);
-        if let Some(kind) = kind {
+        let container = is_container(&path);
+        if let Some(kind) = kind.filter(|_| !container) {
             rows.push(json!({ "path": path, "type": kind, "name": query::display_name(&v), "parent": parent }));
         }
         if kind == Some("comp") || v.is_a(&PrimType::LAYER) {
             continue;
         }
-        let folder = (kind == Some("folder")).then_some(&path);
+        let folder = (kind == Some("folder") && !container).then_some(&path);
         stack.extend(
             stage
                 .children(&path)
@@ -192,7 +224,7 @@ fn items(stage: &Stage) -> Vec<Json> {
 
 fn parent_folder(stage: &Stage, path: &PrimPath) -> Json {
     path.parent()
-        .filter(|p| item_type(stage, p) == Some("folder"))
+        .filter(|p| item_type(stage, p) == Some("folder") && !is_container(p))
         .map_or(Json::Null, |p| json!(p.as_str()))
 }
 
@@ -223,6 +255,27 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "displayStartTime": secs(c.display_start),
                 "bgColor": [c.bg_color[0], c.bg_color[1], c.bg_color[2]],
                 "layers": layers,
+            });
+            merge(&mut out, o);
+            let at = |a: &str| query::static_value(&v, a);
+            let num = |a: &str, default: f64| at(a).and_then(|x| x.as_f64()).unwrap_or(default);
+            let on = |a: &str| at(a).and_then(|x| x.as_bool()).unwrap_or(false);
+            let resolution = match at("resolution") {
+                Some(Value::Vec2([h, v])) => [h, v],
+                _ => [1.0, 1.0],
+            };
+            let o = json!({
+                "resolutionFactor": resolution,
+                "shutterAngle": num("shutter_angle", 180.0),
+                "shutterPhase": num("shutter_phase", -90.0),
+                "motionBlurSamplesPerFrame": num("motion_blur_samples", 16.0),
+                "motionBlurAdaptiveSampleLimit": num("motion_blur_adaptive_limit", 128.0),
+                "motionBlur": on("motion_blur"),
+                "frameBlending": on("frame_blending"),
+                "draft3d": on("draft_3d"),
+                "hideShyLayers": on("hide_shy_layers"),
+                "preserveNestedResolution": on("preserve_resolution"),
+                "dropFrame": on("drop_frame"),
             });
             merge(&mut out, o);
         }
@@ -285,11 +338,17 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "solo": bool_attr(&v, "solo", false),
         "shy": bool_attr(&v, "shy", false),
         "locked": query::is_locked(stage, path),
+        "comment": enum_attr("comment"),
         "threeD": bool_attr(&v, "three_d", false),
         "adjustment": bool_attr(&v, "adjustment_layer", false),
         "motionBlur": bool_attr(&v, "motion_blur", false),
+        "collapseTransformation": bool_attr(&v, "collapse_transformation", false),
+        "effectsActive": bool_attr(&v, "effects_enabled", true),
+        "preserveTransparency": bool_attr(&v, "preserve_transparency", false),
+        "guideLayer": bool_attr(&v, "guide", false),
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
         "blendingMode": enum_attr("blend_mode"),
+        "autoOrient": enum_attr("auto_orient"),
         "quality": enum_attr("quality"),
         "parent": prim_ref(&v, "parent"),
         "source": prim_ref(&v, "source"),
@@ -321,6 +380,61 @@ fn path_info(stage: &Stage, path: &PrimPath) -> R {
     Ok(
         json!({"layer": layer, "mask": mask, "indices": indices, "name": query::display_name(&prim)}),
     )
+}
+
+/// How a script sees a mapped attribute's values, when not as stored: AE's
+/// popup menu numbers and 0/1 checkboxes ([`bae_interop_ae::mapping`]).
+fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae::mapping::Conv> {
+    use bae_interop_ae::mapping::{Conv, property_of_attr};
+    let view = stage.prim(path)?;
+    let conv = property_of_attr(view.prim_type()?.as_str(), attr)?.conv;
+    matches!(conv, Conv::Menu(_) | Conv::Bool | Conv::Int).then_some(conv)
+}
+
+/// A stored value as the script sees it.
+fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
+    if let Value::PrimRef(layer) = v
+        && query::is_layer(stage, layer)
+    {
+        // AE's LAYER_INDEX.
+        return json!(
+            query::owning_comp(stage, layer)
+                .and_then(|c| query::comp_layers(stage, &c)
+                    .iter()
+                    .position(|l| l == layer))
+                .map_or(0, |i| i + 1)
+        );
+    }
+    match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
+        Some(ae) => to_js(&ae),
+        None => to_js(v),
+    }
+}
+
+/// AE's shape contents, text animators and selectors: the items under
+/// `parent` with their AE matchNames and the attributes they have.
+fn ae_items(stage: &Stage, parent: &PrimPath) -> Vec<Json> {
+    stage
+        .children(parent)
+        .into_iter()
+        .filter_map(|c| {
+            let v = stage.prim(&c)?;
+            let ty = v.prim_type()?.as_str().to_owned();
+            let own = v
+                .value("match_name")
+                .and_then(|m| m.as_str().map(str::to_owned));
+            let token =
+                |a: &str| query::static_value(&v, a).and_then(|x| x.as_str().map(str::to_owned));
+            let match_name = own.or_else(|| bae_interop_ae::export::ae_match_name(&ty, token))?;
+            Some(json!({
+                "path": c.as_str(),
+                "type": ty,
+                "name": query::display_name(&v),
+                "matchName": match_name,
+                "attrs": v.attr_names(),
+            }))
+        })
+        .collect()
 }
 
 fn children_of_type(stage: &Stage, parent: &PrimPath, folder: &str, ty: &PrimType) -> Vec<Json> {
@@ -372,7 +486,6 @@ impl RunState<'_, '_, '_> {
             ));
         }
         self.generation += 1;
-        self.evaluator.clear();
         cmd.run_json(self.tx, params).map_err(|e| e.to_string())
     }
 
@@ -400,14 +513,208 @@ impl RunState<'_, '_, '_> {
 
     /// The effect parameter definition behind `param:NNNN` on an effect prim.
     fn effect_default(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        self.effect_param(path, attr, |p| {
+            let layer = bae_motion::effect::layer_of_effect(path)?;
+            bae_motion::effect::instance_default(self.stage(), &layer, p)
+                .or_else(|| p.kind.value_type().and_then(zero_of))
+        })
+        .flatten()
+    }
+
+    fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
+        if attr == "light:source" {
+            return query::layer_kind(self.stage(), path).as_deref() == Some("light");
+        }
+        self.effect_param(path, attr, |p| {
+            matches!(p.kind, bae_model::ParamKind::Layer)
+        })
+        .unwrap_or(false)
+    }
+
+    /// `f` of the definition of `attr` when `path` is an effect.
+    fn effect_param<T>(
+        &self,
+        path: &PrimPath,
+        attr: &str,
+        f: impl FnOnce(&bae_model::effect::EffectParamDef) -> T,
+    ) -> Option<T> {
         let id = bae_model::effect::param_id(attr)?;
         let v = self.stage().prim(path)?;
         let match_name = v.value("match_name")?.as_str()?.to_owned();
         let def = (self.env.effects)(&match_name)?;
-        let p = def.param(id)?;
-        p.default
-            .clone()
-            .or_else(|| p.kind.value_type().and_then(zero_of))
+        def.param(id).map(f)
+    }
+
+    /// Edit ▸ Copy, Cut, Paste or Duplicate on the run's selection (layer
+    /// contents, else layers) through the app's clipboard; `false` for
+    /// another action.
+    fn edit_command(&mut self, action: &str) -> R {
+        let Some(view) = self.env.view else {
+            return Ok(json!(false));
+        };
+        let stage = self.tx.stage();
+        let groups: Vec<PrimPath> = self
+            .selected_groups
+            .iter()
+            .filter(|g| stage.has_prim(g))
+            .cloned()
+            .collect();
+        // A shape group's or layer's Contents: Paste goes inside it.
+        let is_contents = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::FOLDER));
+        let items: Vec<PrimPath> = groups.iter().filter(|g| !is_contents(g)).cloned().collect();
+        let layers = self.selection(self.active_comp());
+        match action {
+            "edit.copy" | "edit.cut" => {
+                let clipboard = if !items.is_empty() {
+                    crate::ScriptClipboard::Content(bae_motion::copy_content(stage, &items))
+                } else if !layers.is_empty() {
+                    crate::ScriptClipboard::Layers(bae_motion::copy_layers(
+                        stage,
+                        &layers,
+                        Time::ZERO,
+                    ))
+                } else {
+                    return Ok(json!(true));
+                };
+                view.set_clipboard(clipboard);
+                if action == "edit.cut" {
+                    if items.is_empty() {
+                        self.invoke("layer.delete", json!({"layers": layers}))?;
+                    } else {
+                        self.invoke("content.delete", json!({"prims": items}))?;
+                    }
+                }
+            }
+            "edit.paste" => match view.clipboard() {
+                crate::ScriptClipboard::Content(items) => {
+                    let targets: Vec<(PrimPath, Option<PrimPath>)> = match groups.last() {
+                        Some(g) if is_contents(g) => vec![(g.clone(), None)],
+                        Some(g) => g
+                            .parent()
+                            .map(|p| vec![(p, Some(g.clone()))])
+                            .unwrap_or_default(),
+                        None => layers
+                            .iter()
+                            .filter_map(|l| {
+                                bae_motion::content::content_container(stage, l, &items[0].path)
+                            })
+                            .map(|c| (c, None))
+                            .collect(),
+                    };
+                    let mut pasted = Vec::new();
+                    for (parent, at) in targets {
+                        let out = self.invoke(
+                            "content.paste",
+                            json!({"parent": parent, "items": items, "at": at}),
+                        )?;
+                        pasted.extend(
+                            serde_json::from_value::<Vec<PrimPath>>(out["prims"].clone())
+                                .map_err(|e| e.to_string())?,
+                        );
+                    }
+                    // AE selects what it pasted.
+                    self.selected_groups = pasted;
+                    self.selection_changed = true;
+                    self.generation += 1;
+                }
+                crate::ScriptClipboard::Layers(copied) => {
+                    let comp = self
+                        .opened
+                        .clone()
+                        .or_else(|| self.env.active_comp.clone())
+                        .ok_or("Paste needs an active composition")?;
+                    let out =
+                        self.invoke("layer.paste", json!({"comp": comp, "layers": copied}))?;
+                    self.select_in_comp(
+                        serde_json::from_value(out["paths"].clone()).map_err(|e| e.to_string())?,
+                    );
+                }
+                crate::ScriptClipboard::Empty => {}
+            },
+            "motion.duplicate" => {
+                if items.is_empty() {
+                    self.invoke("layer.duplicate", json!({"layers": layers}))?;
+                } else {
+                    self.invoke("content.duplicate", json!({"prims": items}))?;
+                }
+            }
+            _ => return Ok(json!(false)),
+        }
+        Ok(json!(true))
+    }
+
+    /// The value of `attr` at comp time `t` with its expression. The layers
+    /// its `sampleImage` calls read are drawn by the app and the value is
+    /// evaluated again (rounds: a sampled layer's own expressions may sample
+    /// too); without the app, samples read as transparent black.
+    fn evaluate(&mut self, path: &PrimPath, attr: &str, t: f64) -> Result<Option<Value>, String> {
+        self.catch_up();
+        let samples = self.image_samples();
+        let comp = query::owning_comp(self.stage(), path);
+        let mut value = self
+            .evaluator
+            .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
+        for _ in 0..bae_anim::SAMPLE_ROUNDS {
+            let (Some(app), Some(comp)) = (self.application, &comp) else {
+                break;
+            };
+            if !samples.has_requests() {
+                break;
+            }
+            let run = crate::RunChanges {
+                run: self.seen.run,
+                changes: &self.seen.changes,
+            };
+            app.render_samples(self.tx.stage(), run, comp, flicks(t), &samples)?;
+            value = self
+                .evaluator
+                .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
+        }
+        Ok(value.ok().or_else(|| self.effect_default(path, attr)))
+    }
+
+    /// The evaluator's `sampleImage` cache (invalidating the evaluator
+    /// empties it).
+    fn image_samples(&mut self) -> Arc<bae_anim::ImageSamples> {
+        match self.evaluator.image_samples() {
+            Some(samples) => samples.clone(),
+            None => {
+                let samples = Arc::new(bae_anim::ImageSamples::new());
+                self.evaluator.set_image_samples(Some(samples.clone()));
+                samples
+            }
+        }
+    }
+
+    /// Tells the evaluator what the run changed since it last evaluated
+    /// (everything is new to it in another run).
+    pub(crate) fn catch_up(&mut self) {
+        let run = self.tx.memo::<RunMark>().0;
+        let fresh = run != self.seen.run;
+        if fresh {
+            self.seen = Seen {
+                run,
+                ..Seen::default()
+            };
+        }
+        let raw = self.tx.changes().len();
+        if self.seen.raw < raw {
+            let more = self.tx.changes_through_references(self.seen.raw);
+            self.seen.changes.extend(more);
+            self.seen.raw = raw;
+        }
+        if fresh {
+            self.evaluator.clear();
+        } else if self.evaluated < self.seen.changes.len() {
+            self.evaluator.invalidate(&bae_model::StageEvent {
+                origin: bae_model::EventOrigin::Local,
+                author: None,
+                sublayers: Vec::new(),
+                changes: self.seen.changes[self.evaluated..].to_vec(),
+                notes: Vec::new(),
+            });
+        }
+        self.evaluated = self.seen.changes.len();
     }
 
     /// The value of `attr` at comp time `t` (keyframes, no expressions).
@@ -424,16 +731,34 @@ impl RunState<'_, '_, '_> {
 
     fn prop(&self, path: &PrimPath, attr: &str) -> R {
         let stage = self.stage();
-        view(stage, path)?;
+        // A layer's style values before it has styles: AE's are there all
+        // the same, unanimated.
+        let styles = path.name() == layer_styles::PRIM;
+        if !(styles && path.parent().is_some_and(|l| query::is_layer(stage, &l))) {
+            view(stage, path)?;
+        }
         let spec = query::attr_spec(stage, path, attr);
         let keys: Vec<Json> = spec
             .map(|s| {
                 s.keyframes
                     .iter()
                     .map(|(t, k)| {
+                        let selected = self
+                            .selected_keys
+                            .iter()
+                            .any(|key| key.path == *path && key.attr == attr && key.time == *t);
+                        let f = k.flags;
                         json!({
+                            "selected": selected,
+                            "temporal_continuous": f.temporal_continuous,
+                            "temporal_auto_bezier": f.temporal_auto_bezier,
+                            "spatial_continuous": f.spatial_continuous,
+                            "spatial_auto_bezier": f.spatial_auto_bezier,
+                            "roving": f.roving,
+                            "spatial_in": k.spatial_in, "spatial_out": k.spatial_out,
+                            "label": k.label,
                             "time": secs(query::to_comp_time(stage, path, *t)),
-                            "value": to_js(&k.value),
+                            "value": to_script(stage, path, attr, &k.value),
                             "interp_in": k.interp_in, "interp_out": k.interp_out,
                             "ease_in": k.ease_in, "ease_out": k.ease_out,
                             "dimensions": query::ease_dimensions(attr, s, &k.value),
@@ -443,8 +768,39 @@ impl RunState<'_, '_, '_> {
             })
             .unwrap_or_default();
         let expr = spec.and_then(|s| s.expression.as_ref());
+        let selected = self
+            .selected_props
+            .iter()
+            .any(|(p, a)| p == path && a == attr);
+        let spatial = spec.is_some_and(|s| {
+            bae_anim::schema::curve_kind(attr, s) != bae_anim::CurveKind::PerDimension
+        });
+        // AE's PropertyValueType, and whether values interpolate (else only
+        // Hold keyframes are valid).
+        let sampled = query::sample_attr(stage, path, attr, Time::ZERO).or_else(|| {
+            styles
+                .then(|| style_field(attr).ok().map(layer_styles::Field::initial))
+                .flatten()
+        });
+        let (value_type, interpolates) = match sampled {
+            None if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
+            None => ("NO_VALUE", false),
+            Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
+            Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
+            Some(Value::Vec2(_)) => (if spatial { "TwoD_SPATIAL" } else { "TwoD" }, true),
+            Some(Value::Vec3(_)) => (if spatial { "ThreeD_SPATIAL" } else { "ThreeD" }, true),
+            Some(Value::Color(_)) => ("COLOR", true),
+            Some(Value::Bezier(_)) => ("SHAPE", true),
+            Some(Value::TextDocument(_)) => ("TEXT_DOCUMENT", false),
+            Some(Value::PrimRef(_)) => ("LAYER_INDEX", false),
+            Some(_) => ("CUSTOM_VALUE", false),
+        };
         Ok(json!({
             "keys": keys,
+            "selected": selected,
+            "spatial": spatial,
+            "valueType": value_type,
+            "interpolates": interpolates,
             "expression": expr.map_or("", |e| e.source.as_str()),
             "expressionEnabled": expr.is_some_and(|e| e.enabled),
         }))
@@ -470,9 +826,39 @@ impl RunState<'_, '_, '_> {
         if attr == "text:source" && value.is_string() && !key {
             // Characters only, the way the Type tool edits them.
             self.invoke("text.set_text", json!({ "layer": path, "text": value }))?;
+        } else if self.is_layer_param(&path, &attr) {
+            // AE's LAYER_INDEX: a layer of the comp by its index, 0 for none.
+            let index = value.as_u64().ok_or("expected a layer index")?;
+            if index == 0 {
+                self.invoke("attr.clear", json!({ "path": path, "attr": attr }))?;
+            } else {
+                let stage = self.stage();
+                let layer = query::owning_comp(stage, &path)
+                    .and_then(|c| {
+                        query::comp_layers(stage, &c)
+                            .get(index as usize - 1)
+                            .cloned()
+                    })
+                    .ok_or_else(|| format!("{index} is not a layer of the composition"))?;
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": Value::PrimRef(layer) }),
+                )?;
+            }
         } else {
             let template = self.sample(&path, &attr, t);
-            let v = from_js(template.as_ref(), value)?;
+            let v = match ae_conv(self.stage(), &path, &attr) {
+                // AE's menu number or 0/1.
+                Some(conv) => {
+                    let n = value
+                        .as_f64()
+                        .or_else(|| value.as_bool().map(|b| f64::from(u8::from(b))))
+                        .ok_or("expected a number")?;
+                    conv.import(&Value::Float(n))
+                        .ok_or_else(|| format!("{n} is not a value of this property"))?
+                }
+                None => from_js(template.as_ref(), value)?,
+            };
             self.invoke(
                 "attr.set_at",
                 json!({ "path": path, "attr": attr, "time": kt, "value": v }),
@@ -541,14 +927,22 @@ impl RunState<'_, '_, '_> {
         let value = args.get("value").cloned().unwrap_or(Json::Null);
         let switch = |attr: &str| json!({ "layers": [&path], "attr": attr, "value": {"type": "bool", "value": value.as_bool().unwrap_or(false)} });
         match field.as_str() {
-            "name" => self.invoke(
+            "name" | "comment" => self.invoke(
                 "attr.set",
-                json!({ "path": path, "attr": "name", "value": {"type": "string", "value": value.as_str().unwrap_or_default()} }),
+                json!({ "path": path, "attr": field, "value": {"type": "string", "value": string(args, "value")?} }),
             ),
             "enabled" | "solo" | "shy" | "locked" => self.invoke("layer.set_attr", switch(&field)),
             "threeD" => self.invoke("layer.set_attr", switch("three_d")),
             "adjustment" => self.invoke("layer.set_attr", switch("adjustment_layer")),
             "motionBlur" => self.invoke("layer.set_attr", switch("motion_blur")),
+            "collapseTransformation" => {
+                self.invoke("layer.set_attr", switch("collapse_transformation"))
+            }
+            "effectsActive" => self.invoke("layer.set_attr", switch("effects_enabled")),
+            "preserveTransparency" => {
+                self.invoke("layer.set_attr", switch("preserve_transparency"))
+            }
+            "guideLayer" => self.invoke("layer.set_attr", switch("guide")),
             "label" => self.invoke(
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "label", "value": {"type": "int", "value": value.as_f64().unwrap_or(0.0) as i64} }),
@@ -579,6 +973,7 @@ impl RunState<'_, '_, '_> {
             }
             "selected" => {
                 self.generation += 1;
+                self.selection_changed = true;
                 self.selected.retain(|l| *l != path);
                 if value.as_bool() == Some(true) {
                     self.selected.push(path);
@@ -596,6 +991,7 @@ impl RunState<'_, '_, '_> {
             ("name", "name"),
             ("text", "text"),
             ("pixelAspect", "pixel_aspect"),
+            ("position", "position"),
             ("source", "source"),
         ] {
             if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
@@ -620,15 +1016,53 @@ impl RunState<'_, '_, '_> {
             .and_then(Json::as_str)
             .ok_or("layer.create returned no path")?
             .to_owned();
+        let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
         if let Some(d) = seconds(args, "duration").filter(|d| *d > 0.0) {
-            let lp = PrimPath::new(&layer).map_err(|e| e.to_string())?;
             let start = query::layer_timing(self.stage(), &lp).in_point;
             self.invoke(
                 "layer.trim",
                 json!({ "layers": [&lp], "out_point": Time(start.0 + flicks(d).0) }),
             )?;
         }
+        self.select_only(lp);
         Ok(json!(layer))
+    }
+
+    /// AE 26.2.1 selects a layer a script adds (`layers.add*`, the pre-comp
+    /// layer of `precompose`, the solid `applyPreset` makes), and only it.
+    fn select_only(&mut self, layer: PrimPath) {
+        self.select_in_comp(vec![layer]);
+    }
+
+    /// Selects `layers` (of one comp) and nothing else in their comp. Every
+    /// comp has a selection of its own (AE 26.2.1): a layer added to another
+    /// comp leaves the active comp's as it is.
+    fn select_in_comp(&mut self, layers: Vec<PrimPath>) {
+        let stage = self.tx.stage();
+        let comp = layers.first().and_then(|l| query::owning_comp(stage, l));
+        self.selected
+            .retain(|l| stage.has_prim(l) && query::owning_comp(stage, l) != comp);
+        self.selected.extend(layers);
+        self.selection_changed = true;
+        self.generation += 1;
+    }
+
+    /// The selected layers still there; `comp`: only its.
+    pub(crate) fn selection(&self, comp: Option<&PrimPath>) -> Vec<PrimPath> {
+        let stage = self.tx.stage();
+        self.selected
+            .iter()
+            .filter(|l| {
+                stage.has_prim(l)
+                    && comp.is_none_or(|c| query::owning_comp(stage, l).as_ref() == Some(c))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The comp `app.project.activeItem` returns.
+    pub(crate) fn active_comp(&self) -> Option<&PrimPath> {
+        self.opened.as_ref().or(self.env.active_comp.as_ref())
     }
 
     fn set_comp(&mut self, args: &Json) -> R {
@@ -638,8 +1072,10 @@ impl RunState<'_, '_, '_> {
         let mut params = json!({ "comp": comp });
         match field.as_str() {
             "name" => params["name"] = value.clone(),
+            // Unlike Composition Settings, AE leaves the layers where they are.
             "width" | "height" => {
-                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32)
+                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32);
+                params["anchor"] = json!("top_left");
             }
             "pixelAspect" => params["pixel_aspect"] = value.clone(),
             "frameRate" => params["fps"] = value.clone(),
@@ -666,6 +1102,55 @@ impl RunState<'_, '_, '_> {
                 let [r, g, b] = [0, 1, 2].map(|i| n.get(i).copied().unwrap_or(0.0));
                 params["bg_color"] = json!([r, g, b, 1.0]);
             }
+            "displayStartTime" => {
+                params["start_timecode"] = json!(flicks(value.as_f64().ok_or("expected seconds")?))
+            }
+            "resolutionFactor" => {
+                let n: Vec<u32> = value
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Json::as_u64)
+                            .map(|x| x as u32)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let [h, v] = [n.first(), n.get(1)].map(|x| x.copied().unwrap_or(0));
+                params["resolution"] = json!([h, v]);
+            }
+            "shutterAngle" => params["shutter_angle"] = value.clone(),
+            "shutterPhase" => params["shutter_phase"] = value.clone(),
+            "motionBlurSamplesPerFrame" => params["samples_per_frame"] = value.clone(),
+            "motionBlurAdaptiveSampleLimit" => params["adaptive_sample_limit"] = value.clone(),
+            "preserveNestedResolution" => params["preserve_resolution"] = value.clone(),
+            "dropFrame" => params["drop_frame"] = value.clone(),
+            "workAreaStart" | "workAreaDuration" => {
+                let info = query::comp_info(self.stage(), &comp).ok_or("expected composition")?;
+                let t = flicks(value.as_f64().ok_or("expected seconds")?);
+                let span = info.work_area.end - info.work_area.start;
+                let (start, end) = if field == "workAreaStart" {
+                    (t, t + span)
+                } else {
+                    (info.work_area.start, info.work_area.start + t)
+                };
+                return self.invoke(
+                    "comp.set_work_area",
+                    json!({ "comp": comp, "start": start, "end": end }),
+                );
+            }
+            "motionBlur" | "frameBlending" | "draft3d" | "hideShyLayers" => {
+                let attr = match field.as_str() {
+                    "motionBlur" => "motion_blur",
+                    "frameBlending" => "frame_blending",
+                    "draft3d" => "draft_3d",
+                    _ => "hide_shy_layers",
+                };
+                let on = value.as_bool().ok_or("expected a boolean")?;
+                return self.invoke(
+                    "attr.set",
+                    json!({ "path": comp, "attr": attr, "value": Value::Bool(on) }),
+                );
+            }
             other => return Err(format!("comp.{other} cannot be set from a script")),
         }
         self.invoke("comp.set_settings", params)
@@ -680,9 +1165,12 @@ impl RunState<'_, '_, '_> {
             .unwrap_or_default()
             .to_owned();
         let params: Vec<Json> = match (self.env.effects)(&match_name) {
+            // As AE numbers them (and expressions do): without BAE's own
+            // helpers, the Input Stage menu beside a layer parameter.
             Some(def) => def
                 .params
                 .iter()
+                .filter(|p| def.plugin.is_some() || p.match_name.is_some() || !p.flags.hidden)
                 .map(|p| {
                     json!({
                         "name": p.name,
@@ -709,25 +1197,223 @@ impl RunState<'_, '_, '_> {
             "matchName": match_name,
             "enabled": bool_attr(&v, "enabled", true),
             "params": params,
+            "pointSpace": bae_model::effect::point_space(stage, path),
         }))
     }
 }
 
+/// A run's changes as its evaluators see them ([`RunState::catch_up`]).
+#[derive(Default)]
+pub(crate) struct Seen {
+    /// The [`RunMark`] they belong to (0: none yet).
+    run: u64,
+    changes: Vec<Change>,
+    /// How many of the transaction's changes `changes` covers.
+    raw: usize,
+}
+
+/// Identifies the run, kept in its transaction: a layer stack edit drops it
+/// (that edit changes the project without changes), and the run counts as a
+/// new one whose evaluators start over.
+struct RunMark(u64);
+
+impl Default for RunMark {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+/// Prims this transaction moved (`from`, `to`), oldest first, as of `seen`
+/// of its changes ([`Transaction::memo`]).
+#[derive(Default)]
+struct Moves {
+    seen: usize,
+    list: Vec<(PrimPath, PrimPath)>,
+}
+
+/// `args` with the paths of prims that a command of this run moved since the
+/// script got them (`comp.parentFolder = …` moves the comp and its layers)
+/// forwarded to where the prims are now: AE's objects stay valid when their
+/// item moves. Layers a precompose moved are not followed: AE's objects of
+/// them become invalid. `None` when nothing needs forwarding.
+fn forward_moves(s: &mut RunState<'_, '_, '_>, args: &Json) -> Option<Json> {
+    let mut moves = std::mem::take(s.tx.memo::<Moves>());
+    for change in &s.tx.changes()[moves.seen..] {
+        if let Change::PrimMoved { from, to } = change
+            && from != to
+            && !query::is_layer(s.tx.stage(), to)
+        {
+            moves.list.push((from.clone(), to.clone()));
+        }
+    }
+    moves.seen = s.tx.changes().len();
+    let stage = s.tx.stage();
+    let out = (!moves.list.is_empty() && holds_moved(stage, &moves.list, args)).then(|| {
+        let mut args = args.clone();
+        forward(stage, &moves.list, &mut args);
+        args
+    });
+    *s.tx.memo::<Moves>() = moves;
+    out
+}
+
+/// Where the prim `text` names is now, when a move left `text` behind.
+fn moved(stage: &Stage, moves: &[(PrimPath, PrimPath)], text: &str) -> Option<PrimPath> {
+    let path = PrimPath::new(text).ok()?;
+    if !moves.iter().any(|(from, _)| from.is_prefix_of(&path)) || stage.has_prim(&path) {
+        return None;
+    }
+    Some(
+        moves
+            .iter()
+            .fold(path, |p, (from, to)| p.reparent(from, to).unwrap_or(p)),
+    )
+}
+
+fn holds_moved(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &Json) -> bool {
+    match v {
+        Json::String(text) => text.starts_with('/') && moved(stage, moves, text).is_some(),
+        Json::Array(items) => items.iter().any(|v| holds_moved(stage, moves, v)),
+        Json::Object(map) => map.values().any(|v| holds_moved(stage, moves, v)),
+        _ => false,
+    }
+}
+
+fn forward(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &mut Json) {
+    match v {
+        Json::String(text) if text.starts_with('/') => {
+            if let Some(p) = moved(stage, moves, text) {
+                *text = p.as_str().to_owned();
+            }
+        }
+        Json::Array(items) => items.iter_mut().for_each(|v| forward(stage, moves, v)),
+        Json::Object(map) => map.values_mut().for_each(|v| forward(stage, moves, v)),
+        _ => {}
+    }
+}
+
+/// The Layer Styles tree scripts build: Blending Options (its Advanced
+/// Blending nested, as in AE) and each style with its values.
+fn style_table() -> Json {
+    let field = |f: &layer_styles::Field| json!({"attr": param_attr(f.id), "matchName": f.match_name, "name": f.name});
+    let (light, advanced): (Vec<_>, Vec<_>) = layer_styles::GROUPS[0]
+        .fields
+        .iter()
+        .partition(|f| f.match_name.starts_with("ADBE Global"));
+    json!({
+        "blending": {
+            "top": light.into_iter().map(field).collect::<Vec<_>>(),
+            "advanced": advanced.into_iter().map(field).collect::<Vec<_>>(),
+        },
+        "styles": layer_styles::GROUPS[1..]
+            .iter()
+            .map(|g| json!({"token": g.token, "name": g.name, "fields": g.fields.iter().map(field).collect::<Vec<_>>()}))
+            .collect::<Vec<_>>(),
+    })
+}
+
+fn style_field(attr: &str) -> Result<&'static layer_styles::Field, String> {
+    bae_model::effect::param_id(attr)
+        .and_then(layer_styles::field_by_id)
+        .ok_or_else(|| format!("{attr} is not a layer style value"))
+}
+
+/// A style value as AE scripts read it: switches 0/1, menus numbers.
+fn style_to_script(field: &layer_styles::Field, value: &Value) -> Json {
+    match (field.kind, value) {
+        (layer_styles::Control::Switch(_), v) => json!(u8::from(v.as_bool() == Some(true))),
+        (_, v) => to_js(v),
+    }
+}
+
+fn style_from_script(field: &layer_styles::Field, js: &Json) -> Result<Value, String> {
+    use layer_styles::Control;
+    let number = || {
+        js.as_f64()
+            .ok_or_else(|| format!("expected a number, got {js}"))
+    };
+    Ok(match field.kind {
+        Control::Switch(_) => Value::Bool(
+            js.as_bool()
+                .map_or_else(|| number().map(|n| n != 0.0), Ok)?,
+        ),
+        Control::Menu(..) => Value::Int(number()? as i64),
+        Control::Number(..) | Control::Angle(_) => Value::Float(number()?),
+        _ => from_js(Some(&field.initial()), js)?,
+    })
+}
+
+/// AE's integer id of an item or layer (`item.id`, `itemByID`,
+/// `Layer.id`): the same as plug-ins see ([`Stage::persistent_id`]).
+fn prim_id(stage: &Stage, path: &PrimPath) -> u64 {
+    stage.persistent_id(path) as u64
+}
+
+/// The effective track matte of a layer (`track_matte_layer`, else the layer
+/// above), when its type is not `none`.
+fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
+    let v = stage.prim(layer)?;
+    if query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(|t| t == "none"))
+        != Some(false)
+    {
+        return None;
+    }
+    v.value("track_matte_layer")
+        .and_then(Value::as_prim_ref)
+        .cloned()
+        .or_else(|| {
+            let i = layers.iter().position(|l| l == layer)?;
+            layers.get(i.checked_sub(1)?).cloned()
+        })
+}
+
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
+    let forwarded = forward_moves(s, args);
+    let args = forwarded.as_ref().unwrap_or(args);
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
-            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes" | "locale" | "os"
         )
     {
         return Err("this plugin has no project access".into());
     }
     match method {
+        // The system's file and folder dialogs from a session (`__uiWait`
+        // has no ScriptUI there).
+        "desktopDialog" => {
+            let desktop = s.application.ok_or("application services are unavailable for this script")?;
+            let op = string(args, "op")?;
+            match op.as_str() {
+                "folder" | "pickFile" => desktop.call(&s.scope, s.stage(), &op, &args["args"]),
+                // Menu commands, Save and Render need the app's window: they
+                // run right after this run of the session.
+                "menu" | "save" | "render" => desktop.call(
+                    &s.scope,
+                    s.stage(),
+                    "post",
+                    &json!({"op": op, "args": args["args"].clone()}),
+                ),
+                _ => Err(format!("{op} is not available in a script session")),
+            }
+        }
+        // File.fs and Folder.fs are also available to scripts without a
+        // desktop, e.g. a preset with an absolute path.
+        "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
+            Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            }))
+        }
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(s.stage(), &op, &args["args"])?;
+            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
             if op != "import" {
                 return Ok(value);
             }
@@ -735,19 +1421,30 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
             let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
             s.generation += 1;
-            s.evaluator.clear();
             Ok(out["items"][0].clone())
         }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
+        "os" => Ok(json!(match std::env::consts::OS {
+            "windows" => "Windows",
+            "macos" => "Mac OS",
+            os => os,
+        })),
+        "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
-            "activeComp": s.env.active_comp.as_ref().map(PrimPath::as_str),
-            "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+            "activeComp": s.active_comp().map(PrimPath::as_str),
+            "selected": s.selection(None).iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+            "selectedProps": s.selected_props.iter().map(|(p, a)| json!([p, a])).collect::<Vec<_>>(),
+            "selectedGroups": s.selected_groups.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
         })),
         // `$.evalFile` / `#include`: a script file's text as JavaScript
         // (JSXBIN decoded in memory).
         "scriptText" => Ok(json!(crate::engine::script_text(&string(args, "source")?)?)),
+        "clearOutput" => {
+            s.report.log.clear();
+            Ok(Json::Null)
+        }
         "log" | "alert" => {
             const MAX_ENTRIES: usize = 256;
             const MAX_BYTES: usize = 64 * 1024;
@@ -763,6 +1460,15 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 }
             }
             Ok(Json::Null)
+        }
+        "scheduleTask" | "cancelTask" if s.application.is_some() => {
+            let sessions = s.sessions.ok_or("script sessions are unavailable")?;
+            if method == "scheduleTask" {
+                sessions.schedule(args, s.engine_name.unwrap_or("main"), s.file.as_deref())
+            } else {
+                sessions.cancel(args["id"].as_u64().ok_or("invalid task id")?);
+                Ok(Json::Null)
+            }
         }
         "undoGroup" => {
             let name = string(args, "name").unwrap_or_default();
@@ -784,6 +1490,74 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "items" => Ok(Json::Array(items(s.stage()))),
         "item" => item(s.stage(), &path(args, "path")?),
+        "primId" => Ok(json!(prim_id(s.stage(), &path(args, "path")?))),
+        "primById" => {
+            let id = args["id"].as_u64().ok_or("expected an id")?;
+            let stage = s.stage();
+            Ok(stage
+                .traverse()
+                .into_iter()
+                .find(|p| prim_id(stage, p) == id)
+                .map_or(Json::Null, |p| json!(p.as_str())))
+        }
+        // `app.project.bitsPerChannel = …` (checked by the prelude as AE
+        // does); a working space BAE does not offer is None, as AE sets an
+        // unknown name.
+        "setProjectSettings" => {
+            let space = args["workingSpace"].as_str().map(|n| {
+                let known = bae_motion::project_settings::WORKING_SPACES.contains(&n);
+                if known { n } else { "" }
+            });
+            s.invoke(
+                "project.set_settings",
+                json!({
+                    "bit_depth": args["bitsPerChannel"].as_u64().map(|b| b.to_string()),
+                    "blend_colors_using_gamma_1": args["linearBlending"].as_bool(),
+                    "working_space": space,
+                    "linearize": args["linearizeWorkingSpace"].as_bool(),
+                }),
+            )
+        }
+        // `trackMatteType`, `trackMatteLayer`, `isTrackMatte` (AE 2023+).
+        "trackMatte" => {
+            let layer = path(args, "path")?;
+            let v = view(s.stage(), &layer)?;
+            let comp = query::owning_comp(s.stage(), &layer).ok_or("the layer is not in a comp")?;
+            let layers = query::comp_layers(s.stage(), &comp);
+            Ok(json!({
+                "type": query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(str::to_owned)),
+                "layer": matte_of(s.stage(), &layers, &layer),
+                "isMatte": layers.iter().any(|l| matte_of(s.stage(), &layers, l).as_ref() == Some(&layer)),
+            }))
+        }
+        // `app.project.bitsPerChannel` …
+        "projectSettings" => {
+            let project = PrimPath::new(bae_motion::project_settings::PROJECT).expect("valid");
+            let value = |attr: &str| {
+                s.stage()
+                    .prim(&project)
+                    .and_then(|v| query::static_value(&v, attr))
+                    .or_else(|| {
+                        bae_model::schema::attr_def(&PrimType::PROJECT, attr)
+                            .and_then(|d| d.default.to_value())
+                    })
+            };
+            let flag = |attr: &str| value(attr).and_then(|v| v.as_bool()).unwrap_or(false);
+            let space = value("working_space")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .filter(|v| !v.is_empty());
+            Ok(json!({
+                "bitsPerChannel": bae_motion::project_settings::bit_depth(s.stage()),
+                "linearBlending": flag("blend_colors_using_gamma_1"),
+                "workingSpace": space.as_deref().unwrap_or("None"),
+                "linearizeWorkingSpace": flag("linearize"),
+            }))
+        }
+        // Null once a later edit removed it.
+        "nameOf" => Ok(s
+            .stage()
+            .prim(&path(args, "path")?)
+            .map_or(Json::Null, |v| json!(query::display_name(&v)))),
         "pathInfo" => path_info(s.stage(), &path(args, "path")?),
         "copyLayersToComp" => {
             let layers: Vec<PrimPath> = serde_json::from_value(arg(args, "layers")?.clone())
@@ -793,12 +1567,122 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 || layers.iter().any(|p| !query::is_layer(s.stage(), p)) {
                 return Err("expected layers and a destination composition".into());
             }
-            let copied = bae_motion::layer::copy_layers(s.stage(), &layers);
+            let names: Vec<String> =
+                layers.iter().map(|l| query::display_name_of(s.stage(), l)).collect();
+            let copied = bae_motion::layer::copy_layers(s.stage(), &layers, Time::ZERO);
             let out = s.invoke("layer.paste", json!({"layers": copied, "comp":comp}))?;
+            // `Layer.copyToComp` keeps the names, unlike a paste (AE 26.2).
+            if args["keepNames"].as_bool() == Some(true) {
+                for (path, name) in out["paths"].as_array().into_iter().flatten().zip(names) {
+                    let value = Value::String(name);
+                    s.invoke("attr.set", json!({"path": path, "attr": "name", "value": value}))?;
+                }
+            }
             Ok(out["paths"].clone())
         }
         "layer" => layer(s.stage(), &path(args, "path")?),
         "prop" => s.prop(&path(args, "path")?, &string(args, "attr")?),
+        "selectProp" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.generation += 1;
+            s.selection_changed = true;
+            s.selected_props.retain(|(q, a)| *q != p || *a != attr);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_props.push((p, attr));
+            }
+            Ok(Json::Null)
+        }
+        "selectGroup" => {
+            let p = path(args, "path")?;
+            s.generation += 1;
+            s.selection_changed = true;
+            s.selected_groups.retain(|q| *q != p);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_groups.push(p);
+            }
+            Ok(Json::Null)
+        }
+        // `app.executeCommand(id)`: Edit's Copy, Cut, Paste and Duplicate run
+        // here, in the run's transaction (a CEP session's too), so the script
+        // reads the result at once; `false` for every other command.
+        "scriptCommand" => {
+            let Some(desktop) = s.application else {
+                return Ok(json!(false));
+            };
+            let item = desktop.call(&s.scope, s.stage(), "menuItem", args)?;
+            s.edit_command(item["action"].as_str().unwrap_or_default())
+        }
+        "selectKey" => {
+            let (p, attr, time) = s.key_at(args)?;
+            let key = bae_motion::keys::KeyRef::new(p, attr, time);
+            s.generation += 1;
+            s.selection_changed = true;
+            s.selected_keys.retain(|k| *k != key);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_keys.push(key);
+            }
+            Ok(Json::Null)
+        }
+        // `layer.sourceRectAtTime(t, extents)`: [left, top, width, height].
+        "sourceRect" => {
+            let p = path(args, "path")?;
+            let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
+            let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            s.catch_up();
+            let evaluated = s
+                .evaluator
+                .evaluate_comp(s.tx.stage(), &comp, flicks(t))
+                .map_err(|e| e.to_string())?;
+            let layer = evaluated
+                .layers
+                .iter()
+                .find(|l| l.path == p)
+                .ok_or("the layer is not in its comp")?;
+            let extents = args["extents"].as_bool() == Some(true);
+            Ok(json!(bae_anim::layer_source_rect(&evaluated, layer, extents)))
+        }
+        // `layer.sourcePointToComp(point)` (`toComp`) and `compPointToSource`.
+        "layerPoint" => {
+            let p = path(args, "path")?;
+            let comp = query::owning_comp(s.stage(), &p).ok_or("the layer is in no comp")?;
+            let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
+            s.catch_up();
+            let evaluated = s
+                .evaluator
+                .evaluate_comp(s.tx.stage(), &comp, flicks(t))
+                .map_err(|e| e.to_string())?;
+            let layer = evaluated
+                .layers
+                .iter()
+                .find(|l| l.path == p)
+                .ok_or("the layer is not in its comp")?;
+            let point = arg(args, "point")?.as_array().ok_or("expected a point")?;
+            let c = |i: usize| point.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            let m = if args["toComp"].as_bool() == Some(true) {
+                layer.world_matrix
+            } else {
+                layer.world_matrix.inverse()
+            };
+            let v = m.transform_point3(bae_anim::glam::DVec3::new(c(0), c(1), c(2)));
+            Ok(if point.len() > 2 { json!([v.x, v.y, v.z]) } else { json!([v.x, v.y]) })
+        }
+        // `comp.openInViewer()`.
+        "openComp" => {
+            let comp = path(args, "path")?;
+            if let Some(view) = s.env.view {
+                view.open_comp(&comp);
+            }
+            // The selection belongs to the comp that was active (the
+            // Timeline clears it too).
+            if s.opened.as_ref().or(s.env.active_comp.as_ref()) != Some(&comp) {
+                s.selected.clear();
+                s.selected_props.clear();
+                s.selected_keys.clear();
+            }
+            s.generation += 1;
+            s.opened = Some(comp);
+            Ok(Json::Null)
+        }
         "sample" => {
             let p = path(args, "path")?;
             view(s.stage(), &p)?;
@@ -807,10 +1691,14 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let value = if args["preExpression"].as_bool() == Some(true) {
                 s.sample(&p, &attr, t)
             } else {
-                s.evaluator.evaluate_attribute(s.tx.stage(), &p, &attr, flicks(t))
-                    .ok().or_else(|| s.effect_default(&p, &attr))
+                s.evaluate(&p, &attr, t)?
             };
-            Ok(value.map_or(Json::Null, |v| to_js(&v)))
+            Ok(match value {
+                Some(v) => to_script(s.stage(), &p, &attr, &v),
+                // No layer chosen.
+                None if s.is_layer_param(&p, &attr) => json!(0),
+                None => Json::Null,
+            })
         }
         "effects" => Ok(Json::Array(children_of_type(
             s.stage(),
@@ -826,6 +1714,41 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         ))),
         "effect" => s.effect(&path(args, "path")?),
         "set" => s.set(args),
+        "aeItems" => Ok(Json::Array(ae_items(s.stage(), &path(args, "path")?))),
+        // `app.effects`: AE's list of installed effects.
+        "effectList" => Ok(Json::Array(s.effect_defs.as_ref().map_or_else(Vec::new, |defs| {
+            defs.snapshot()
+                .iter()
+                .map(|e| {
+                    let d = e.item();
+                    json!({"displayName": d.name, "matchName": d.match_name, "category": d.category, "version": ""})
+                })
+                .collect()
+        }))),
+        // The AE properties of a prim type: matchName paths and attributes.
+        "aeProps" => {
+            let ty = string(args, "type")?;
+            let props = bae_interop_ae::mapping::PROPERTIES
+                .iter()
+                .filter(|m| m.prim == ty)
+                .map(|m| json!({"ae": m.ae, "attr": m.attr}));
+            Ok(Json::Array(props.collect()))
+        }
+        // `addProperty("ADBE Text Animator")`: an animator with no selector,
+        // as AE adds it.
+        "addTextAnimator" => {
+            let layer = path(args, "layer")?;
+            let folder = layer.child(bae_motion::text_animators::ANIMATORS).map_err(|e| e.to_string())?;
+            let n = bae_motion::text_animators::animators_of(s.stage(), &layer).len() + 1;
+            let name = query::unique_child_name(s.stage(), &folder, &format!("animator_{n}"));
+            let created = s.invoke("text.create_animator", json!({"layer": layer, "name": name}))?;
+            let animator = PrimPath::new(created["path"].as_str().ok_or("no animator")?).map_err(|e| e.to_string())?;
+            for selector in bae_motion::text_animators::selectors_of(s.stage(), &animator) {
+                s.invoke("prim.delete", json!({"path": selector}))?;
+            }
+            s.invoke("attr.set", json!({"path": animator, "attr": "name", "value": {"type": "string", "value": format!("Animator {n}")}}))?;
+            Ok(json!(animator))
+        }
         "addKey" => s.add_key(args),
         "editKey" => {
             let (p, attr, time) = s.key_at(args)?;
@@ -882,6 +1805,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "keys": [{ "path": p, "attr": attr, "time": t }],
                     "interp_in": args.get("in"),
                     "interp_out": args.get("out"),
+                    "keep_curve": true,
                 }),
             )
         }
@@ -960,7 +1884,117 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             )?;
             Ok(out["effects"].get(0).cloned().unwrap_or(Json::Null))
         }
+        // AE: the preset goes onto the selected layers of the layer's comp,
+        // or onto a new solid (shape layer for a preset with shapes) when none
+        // is selected.
+        "applyPreset" => {
+            let layer = path(args, "layer")?;
+            let file = string(args, "path")?;
+            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
+                .map_err(|e| format!("{file}: {e}"))?;
+            let comp = query::owning_comp(s.stage(), &layer)
+                .ok_or_else(|| format!("{layer} is not in a composition"))?;
+            let mut layers: Vec<PrimPath> = s
+                .selected
+                .iter()
+                .filter(|l| query::owning_comp(s.stage(), l).as_ref() == Some(&comp))
+                .cloned()
+                .collect();
+            if layers.is_empty() {
+                let shapes = preset.contents.iter().any(|c| c.container == query::CONTENTS);
+                let kind = if shapes { "shape" } else { "solid" };
+                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": kind }))?;
+                let new = out["path"]
+                    .as_str()
+                    .and_then(|p| PrimPath::new(p).ok())
+                    .ok_or("no layer was made")?;
+                s.select_only(new.clone());
+                layers.push(new);
+            }
+            let time = s.comp_time(&comp);
+            s.invoke(
+                "effect.apply_preset",
+                json!({
+                    "layers": layers,
+                    "effects": preset.effects,
+                    "properties": preset.properties,
+                    "styles": preset.styles,
+                    "contents": preset.contents,
+                    "time": time,
+                }),
+            )?;
+            Ok(Json::Null)
+        }
         "removeEffect" => s.invoke("effect.remove", json!({ "effects": [path(args, "path")?] })),
+        // Layer ▸ Layer Styles as AE's "ADBE Layer Styles" group.
+        "layerStyleTable" => Ok(style_table()),
+        "layerStyles" => {
+            let layer = path(args, "layer")?;
+            let stage = s.stage();
+            let prim = layer_styles::effective_styles(stage, &layer).and_then(|p| stage.prim(&p));
+            let on = |attr: &str| {
+                prim.as_ref()
+                    .and_then(|v| query::static_value(v, attr))
+                    .and_then(|v| v.as_bool())
+            };
+            let groups: serde_json::Map<String, Json> = layer_styles::GROUPS[1..]
+                .iter()
+                .map(|g| (g.token.to_owned(), json!(on(&param_attr(g.enabled)) == Some(true))))
+                .collect();
+            Ok(json!({
+                "enabled": prim.is_some() && on("enabled") != Some(false),
+                "on": groups,
+            }))
+        }
+        "layerStyleField" => {
+            let layer = path(args, "layer")?;
+            let attr = string(args, "attr")?;
+            let field = style_field(&attr)?;
+            let value = layer_styles::effective_styles(s.stage(), &layer)
+                .and_then(|prim| s.sample(&prim, &attr, s.now(&layer)))
+                .unwrap_or_else(|| field.initial());
+            Ok(style_to_script(field, &value))
+        }
+        "setLayerStyleField" => {
+            let layer = path(args, "layer")?;
+            let attr = string(args, "attr")?;
+            let field = style_field(&attr)?;
+            let value = style_from_script(field, &args["value"])?;
+            let own = layer.child(layer_styles::PRIM).map_err(|e| e.to_string())?;
+            if s.stage().prim(&own).and_then(|v| v.attr(&attr).cloned()).is_none() {
+                // AE's styles always have every value: BAE adds them, off.
+                s.invoke("layer.styles", json!({"layers": [&layer], "operation": "show_all"}))?;
+            }
+            s.invoke("attr.set", json!({"path": own, "attr": attr, "value": value}))
+        }
+        "setLayerStyles" => {
+            let layer = path(args, "layer")?;
+            let own = layer.child(layer_styles::PRIM).map_err(|e| e.to_string())?;
+            if let Some(style) = args["style"].as_str() {
+                let group = layer_styles::group(style).ok_or("unknown layer style")?;
+                if args["on"].as_bool() == Some(true) {
+                    return s.invoke(
+                        "layer.styles",
+                        json!({"layers": [&layer], "operation": "add", "style": style}),
+                    );
+                }
+                let attr = param_attr(group.enabled);
+                if s.stage().prim(&own).and_then(|v| v.attr(&attr).cloned()).is_none() {
+                    return Ok(Json::Null);
+                }
+                return s.invoke("attr.set", json!({"path": own, "attr": attr, "value": Value::Bool(false)}));
+            }
+            if layer_styles::effective_styles(s.stage(), &layer).is_none() {
+                return Ok(Json::Null);
+            }
+            if !s.stage().has_prim(&own) {
+                s.invoke("layer.styles", json!({"layers": [&layer], "operation": "convert"}))?;
+            }
+            // The styles prim's switch, as the renderer reads it.
+            let on = Value::Bool(args["enabled"].as_bool() == Some(true));
+            s.invoke("attr.set", json!({"path": own, "attr": "enabled", "value": on}))
+        }
         "setEffectEnabled" => s.invoke(
             "effect.set_enabled",
             json!({ "effects": [path(args, "path")?], "enabled": args.get("value").and_then(Json::as_bool).unwrap_or(true) }),
@@ -968,7 +2002,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "invoke" => {
             let id = string(args, "id")?;
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            s.invoke(&id, params)
+            let out = s.invoke(&id, params)?;
+            if id == "layer.precompose"
+                && let Some(layer) = out["layer"].as_str().and_then(|p| PrimPath::new(p).ok())
+            {
+                s.select_only(layer);
+            }
+            Ok(out)
         }
         other => Err(format!("unknown host method `{other}`")),
     }

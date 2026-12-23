@@ -69,7 +69,10 @@ impl FromStr for Permission {
 pub struct InvalidAgentName(pub String);
 
 /// An agent collaborator: its name, author ID (`agent:<name>`, used for undo and
-/// history) and proposal sublayer (`agent/<name>`).
+/// history) and proposal sublayer (`agent/<name>` in lower case: `Claude` and
+/// `claude` would be one folder on macOS and Windows anyway, so two machines
+/// naming their agent either way share one proposal layer instead of making
+/// two whose files clash; `docs/spec/sync.md` 4.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentIdentity {
     name: String,
@@ -94,7 +97,8 @@ impl AgentIdentity {
         Ok(AgentIdentity {
             name: name.to_owned(),
             author: AuthorId::new(&format!("agent:{name}")).map_err(|_| bad())?,
-            proposal_layer: SublayerId::new(&format!("agent/{name}")).map_err(|_| bad())?,
+            proposal_layer: SublayerId::new(&format!("agent/{}", name.to_ascii_lowercase()))
+                .map_err(|_| bad())?,
         })
     }
 
@@ -130,14 +134,15 @@ impl AgentIdentity {
         &self.proposal_layer
     }
 
-    /// Whether `id` is one of this agent's own sublayers (`agent/<name>` or below).
+    /// Whether `id` is one of this agent's own sublayers (`agent/<name>` or
+    /// below), whatever the case of the name: an earlier version made
+    /// `agent/Claude` for an agent named `Claude`.
     pub fn owns(&self, id: &SublayerId) -> bool {
         let own = self.proposal_layer.as_str();
-        id.as_str() == own
-            || id
-                .as_str()
-                .strip_prefix(own)
-                .is_some_and(|rest| rest.starts_with('/'))
+        let id = id.as_str();
+        id.get(..own.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(own))
+            && (id.len() == own.len() || id.as_bytes()[own.len()] == b'/')
     }
 }
 
@@ -162,6 +167,26 @@ mod tests {
             "codex-mcp-client"
         );
         assert_eq!(AgentIdentity::from_client_name("你好").name(), "agent");
+    }
+
+    #[test]
+    fn a_name_with_capitals_keeps_them_but_its_proposal_layer_is_lower_case() {
+        let a = AgentIdentity::new("Claude").unwrap();
+        assert_eq!(a.name(), "Claude");
+        assert_eq!(a.author().as_str(), "agent:Claude");
+        assert_eq!(a.proposal_layer().as_str(), "agent/claude");
+        let id = |s: &str| SublayerId::new(s).unwrap();
+        // Its layer from an earlier version, and the one of an agent named
+        // `claude`: one folder on macOS and Windows, so one layer for both.
+        for own in ["agent/Claude", "agent/claude", "agent/CLAUDE/shot010"] {
+            assert!(a.owns(&id(own)), "{own}");
+            assert!(
+                AgentIdentity::new("claude").unwrap().owns(&id(own)),
+                "{own}"
+            );
+        }
+        assert!(!a.owns(&id("agent/claude2")));
+        assert!(!a.owns(&id("agent/clau")));
     }
 
     #[test]

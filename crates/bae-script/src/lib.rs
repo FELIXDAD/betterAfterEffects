@@ -32,9 +32,12 @@ mod engine;
 mod host;
 mod interactive;
 pub mod jsxbin;
+mod native;
 mod panel_program;
+mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};
 pub use panel_program::PanelProgram;
+pub use sessions::{ScriptSessions, target_engine};
 
 pub use engine::{CompiledModule, prepare_module, prewarm};
 
@@ -132,6 +135,12 @@ pub enum ProjectAccess {
 pub struct ScriptSelection {
     pub comp: Option<PrimPath>,
     pub layers: Vec<PrimPath>,
+    /// Layer contents selected in the Timeline (shape items, masks, effects,
+    /// text animators and selectors).
+    pub groups: Vec<PrimPath>,
+    /// Properties selected in the Timeline (`path`, `attr`).
+    pub props: Vec<(PrimPath, String)>,
+    pub keys: Vec<bae_motion::keys::KeyRef>,
     pub time: Time,
 }
 
@@ -140,17 +149,111 @@ pub trait ScriptView: std::fmt::Debug + Send + Sync {
     fn selection(&self) -> ScriptSelection;
     fn time(&self, comp: &PrimPath) -> Time;
     fn set_time(&self, comp: &bae_motion::query::CompInfo, time: Time);
+    /// `comp.openInViewer()`: makes `comp` the active comp, in the viewer
+    /// and the Timeline.
+    fn open_comp(&self, comp: &PrimPath);
+    /// A script changed the selection (`layer.selected`, `prop.selected`,
+    /// `setSelectedAtKey`): the Timeline shows it, as in AE, and the next
+    /// run (a CEP panel's next evalScript) reads it.
+    fn set_selection(&self, selection: ScriptSelection);
+    /// The app's clipboard of layers and layer contents (Edit ▸ Copy):
+    /// `app.executeCommand` copies and pastes through it, as the menu does.
+    fn clipboard(&self) -> ScriptClipboard;
+    fn set_clipboard(&self, clipboard: ScriptClipboard);
+}
+
+/// What Edit ▸ Copy put on the app's clipboard, as scripts paste it.
+#[derive(Clone, Debug, Default)]
+pub enum ScriptClipboard {
+    #[default]
+    Empty,
+    Content(Vec<bae_motion::CopiedContent>),
+    Layers(Vec<bae_motion::CopiedLayer>),
 }
 
 /// Desktop services available to user-run JSX files, including the live queue
 /// and the directory the user selected for script file I/O.
 pub trait ScriptApplication: Send + Sync {
+    /// The current UI language, including changes between script runs.
+    fn locale(&self) -> &'static str;
+
+    /// `scope`: the run, to let go of what the script opens when it ends.
     fn call(
         &self,
+        scope: &RunScope,
         stage: &Stage,
         operation: &str,
         args: &serde_json::Value,
     ) -> Result<serde_json::Value, String>;
+
+    /// Draws the layers whose pixels `sampleImage` asked for while a script
+    /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
+    /// and stores them in `samples`: the app's renderer serves them as it
+    /// does for the viewer and the render queue. `stage` is the running
+    /// transaction's.
+    fn render_samples(
+        &self,
+        stage: &Stage,
+        run: RunChanges<'_>,
+        comp: &PrimPath,
+        time: Time,
+        samples: &Arc<bae_anim::ImageSamples>,
+    ) -> Result<(), String>;
+}
+
+/// As long as a script's engine: a run, with its windows; a panel until it is
+/// closed; a session. Dropped when that ends, however it does.
+pub struct RunScope {
+    id: u64,
+    ended: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl RunScope {
+    /// Its own among all runs of this process.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Calls `f` when the engine ends.
+    pub fn on_end(&self, f: impl FnOnce() + Send + 'static) {
+        self.ended.lock().unwrap().push(Box::new(f));
+    }
+}
+
+impl Default for RunScope {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        RunScope {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ended: Mutex::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for RunScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunScope")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for RunScope {
+    fn drop(&mut self) {
+        let ended = self.ended.get_mut().unwrap_or_else(|e| e.into_inner());
+        for f in ended.drain(..) {
+            f();
+        }
+    }
+}
+
+/// What a script run has changed so far ([`ScriptApplication::render_samples`]).
+pub struct RunChanges<'a> {
+    /// Identifies the run: another one may have edited the project, or this
+    /// one edited its layer stack, which has no changes.
+    pub run: u64,
+    /// The run's changes, oldest first, with those prims referencing them see.
+    pub changes: &'a [bae_model::Change],
 }
 
 /// An exported function of an installed ES module.
@@ -197,11 +300,22 @@ fn new_state<'a, 'e, 't>(
         tx,
         env,
         access,
+        sessions: None,
+        engine_name: None,
         application: None,
+        scope: Arc::default(),
         selected: env.selected_layers.clone(),
+        selected_props: Vec::new(),
+        selected_groups: Vec::new(),
+        selected_keys: Vec::new(),
+        selection_changed: false,
+        effect_defs: None,
+        opened: None,
         generation: 0,
         playheads: Default::default(),
         evaluator: bae_anim::Evaluator::new(),
+        seen: Default::default(),
+        evaluated: 0,
         output_bytes: 0,
         report: ScriptReport {
             name: name.to_owned(),
@@ -270,11 +384,11 @@ pub struct ScriptConsole(Arc<Mutex<Option<ScriptReport>>>);
 impl ScriptConsole {
     /// Takes the last report.
     pub fn take(&self) -> Option<ScriptReport> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.0.lock().unwrap().take()
     }
 
     fn put(&self, report: ScriptReport) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(report);
+        *self.0.lock().unwrap() = Some(report);
     }
 }
 
@@ -293,6 +407,11 @@ pub struct RunScriptParams {
     /// Resume a waiting ScriptUI window with a control event.
     pub window: Option<u64>,
     pub event: Option<serde_json::Value>,
+    /// Run in this persistent session (CEP panels' `evalScript`): what the
+    /// script defines stays for the session's next run. AE's scripts share
+    /// "main"; see [`target_engine`].
+    #[serde(default)]
+    pub session: Option<String>,
     /// Script name for messages, e.g. the file name.
     #[serde(default)]
     pub name: Option<String>,
@@ -309,6 +428,9 @@ pub struct RunScriptParams {
     /// Composition time in seconds. Defaults to its playhead, or zero without a view.
     #[serde(default)]
     pub time: Option<f64>,
+    /// How long the run may take, in seconds (default [`TIME_LIMIT`]).
+    #[serde(default)]
+    pub time_limit: Option<f64>,
 }
 
 /// `script.run`: runs a script as one undo step. The report (log, alerts, the
@@ -317,6 +439,7 @@ pub struct RunScriptParams {
 pub struct RunScript {
     application: Option<Arc<dyn ScriptApplication>>,
     windows: Option<ScriptWindows>,
+    sessions: ScriptSessions,
     commands: ScriptRegistry,
     defs: Arc<Registry<EffectDef>>,
     console: ScriptConsole,
@@ -334,6 +457,7 @@ impl RunScript {
         RunScript {
             application: None,
             windows: None,
+            sessions: ScriptSessions::default(),
             commands: ScriptRegistry::Standalone(standard_commands(defs.clone())),
             defs,
             console: ScriptConsole::default(),
@@ -375,6 +499,7 @@ impl bae_model::Command for RunScript {
             .map(|v| v.selection())
             .unwrap_or_default();
         let comp = p.active_comp.or(selection.comp.clone());
+        let same_comp = comp == selection.comp;
         let time = if let Some(t) = p.time {
             Time::from_seconds(t)
         } else if comp == selection.comp {
@@ -397,13 +522,23 @@ impl bae_model::Command for RunScript {
             active_comp: comp,
             time,
             view: self.view.as_deref(),
-            time_limit: None,
+            time_limit: p.time_limit.map(std::time::Duration::from_secs_f64),
         };
         let name = p.name.unwrap_or_else(|| "script".to_owned());
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
+        if same_comp {
+            state.selected_props = selection.props;
+            state.selected_groups = selection.groups;
+            state.selected_keys = selection.keys;
+        }
         state.application = self.application.as_deref();
+        state.sessions = Some(&self.sessions);
+        state.engine_name = p.session.as_deref();
+        state.effect_defs = Some(self.defs.clone());
         state.file = p.file;
-        let result = if let Some(windows) = self
+        let result = if let Some(session) = &p.session {
+            self.sessions.run(&mut state, session, p.source)
+        } else if let Some(windows) = self
             .windows
             .as_ref()
             .filter(|_| p.interactive || p.window.is_some())
@@ -419,6 +554,19 @@ impl bae_model::Command for RunScript {
         match result {
             Ok(v) => state.report.result = v,
             Err(e) => state.report.error = Some(e),
+        }
+        if state.selection_changed
+            && let Some(view) = &self.view
+        {
+            let comp = state.active_comp().cloned();
+            view.set_selection(ScriptSelection {
+                layers: state.selection(comp.as_ref()),
+                comp,
+                props: state.selected_props,
+                groups: state.selected_groups,
+                keys: state.selected_keys,
+                time: env.time,
+            });
         }
         let report = state.report;
         self.console.put(report.clone());
@@ -441,6 +589,9 @@ impl AppModule for ScriptModule {
         if app.resource::<ScriptConsole>().is_none() {
             app.insert_resource(ScriptConsole::default());
         }
+        if app.resource::<ScriptSessions>().is_none() {
+            app.insert_resource(ScriptSessions::default());
+        }
     }
 
     fn finish(&self, app: &mut AppBuilder) {
@@ -457,6 +608,10 @@ impl AppModule for ScriptModule {
         let run = RunScript {
             application: app.resource::<Arc<dyn ScriptApplication>>().cloned(),
             windows: app.resource::<ScriptWindows>().cloned(),
+            sessions: app
+                .resource::<ScriptSessions>()
+                .expect("script sessions")
+                .clone(),
             commands: ScriptRegistry::Application(Arc::downgrade(&commands)),
             defs,
             console,

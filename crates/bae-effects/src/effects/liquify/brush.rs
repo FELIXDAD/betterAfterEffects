@@ -26,7 +26,7 @@ pub(super) fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
             Ok(KernelSource {
                 label: LABEL,
                 entry: "brush",
-                wgsl: include_str!("brush.wgsl").into(),
+                wgsl: bae_gpu::wgsl!("brush.wgsl").into(),
                 bindings: vec![
                     (0, Binding::Uniform(64)),
                     (1, Binding::ReadBuffer),
@@ -168,7 +168,7 @@ impl BrushStroke {
         let staging = create(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
         let mut enc = rt.device.create_command_encoder(&Default::default());
         enc.copy_buffer_to_buffer(&original, 0, &current, 0, original.size());
-        rt.queue.submit([enc.finish()]);
+        rt.submit(enc.finish());
         Ok(Self {
             rt,
             kernel,
@@ -235,7 +235,7 @@ impl BrushStroke {
             self.texture.as_image_copy(),
             self.texture.size(),
         );
-        self.rt.queue.submit([enc.finish()]);
+        self.rt.submit(enc.finish());
         std::mem::swap(&mut self.current, &mut self.next);
         if self.ticket == 0 {
             let id = TICKET.fetch_add(1, Ordering::Relaxed).max(1);
@@ -292,7 +292,7 @@ impl BrushStroke {
         {
             let mut enc = self.rt.device.create_command_encoder(&Default::default());
             enc.copy_buffer_to_buffer(&self.current, 0, &self.staging, 0, self.current.size());
-            self.rt.queue.submit([enc.finish()]);
+            self.rt.submit(enc.finish());
             let (tx, rx) = mpsc::channel();
             self.staging.map_async(wgpu::MapMode::Read, .., move |r| {
                 let _ = tx.send(r);

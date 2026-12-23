@@ -45,7 +45,7 @@ pub mod package;
 pub mod scripts;
 pub mod wgsl;
 
-pub use bae_plugin_sdk::{ApiVersion, ContributionKind, Implementation};
+pub use bae_plugin_sdk::ApiVersion;
 pub use declarative::DeclarativeEffect;
 pub use diag::{Diagnostic, Severity};
 pub use host::{

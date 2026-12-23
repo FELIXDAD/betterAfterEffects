@@ -17,20 +17,20 @@ pub enum Lang {
 }
 
 impl Lang {
+    /// Locale exposed to CEP and ExtendScript.
+    pub fn locale(self) -> &'static str {
+        match self {
+            Lang::En => "en_US",
+            Lang::Zh => "zh_CN",
+        }
+    }
+
     /// Pick the language from a locale string such as `zh_CN.UTF-8` or `zh-Hans`.
     pub fn from_locale(locale: &str) -> Lang {
         if locale.to_ascii_lowercase().starts_with("zh") {
             Lang::Zh
         } else {
             Lang::En
-        }
-    }
-
-    /// Name of the language in that language, for a language picker.
-    pub fn native_name(self) -> &'static str {
-        match self {
-            Lang::En => "English",
-            Lang::Zh => "简体中文",
         }
     }
 }
@@ -84,7 +84,7 @@ pub fn lang_for_setting(value: &str) -> Lang {
 
 /// Add (English, Chinese) pairs. Later registrations override earlier ones.
 pub fn register(pairs: &[(&'static str, &'static str)]) {
-    let mut t = tables().write().unwrap_or_else(|e| e.into_inner());
+    let mut t = tables().write().unwrap();
     t.extend(pairs.iter().copied());
 }
 
@@ -93,7 +93,7 @@ pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {
         return en;
     }
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.get(en).copied().unwrap_or(en)
 }
 
@@ -101,20 +101,20 @@ pub fn tr(en: &str) -> &str {
 /// current language (for tests that check coverage without switching the global
 /// language under other tests).
 pub fn has_translation(en: &str) -> bool {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.contains_key(en)
 }
 
 /// The Chinese for `en`, whatever the current language (`None` when there is none).
 /// For tests and tools that check translations without switching the global language.
 pub fn translation(en: &str) -> Option<&'static str> {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.get(en).copied()
 }
 
 /// Every registered (English, Chinese) pair, sorted by the English key.
 pub fn all_pairs() -> Vec<(&'static str, &'static str)> {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     let mut pairs: Vec<_> = t.iter().map(|(en, zh)| (*en, *zh)).collect();
     pairs.sort_unstable();
     pairs
@@ -131,6 +131,14 @@ macro_rules! tr {
 /// Shell strings. Keep in sync with docs/glossary.md.
 const ZH: &[(&str, &str)] = &[
     ("Theme name", "主题名称"),
+    (
+        crate::read_only::READ_ONLY,
+        "此共享项目只能查看：你对它只有只读权限。",
+    ),
+    (
+        crate::read_only::LAYER_LOCKED,
+        "图层“{name}”已锁定，请先解锁。",
+    ),
     (
         "Drop files here to import footage.",
         "将文件拖到这里即可导入素材。",
@@ -170,6 +178,7 @@ const ZH: &[(&str, &str)] = &[
     ("Close Other Panels", "关闭其他面板"),
     ("Close Other Similar Panels", "关闭其他类似面板"),
     ("Panel Group Settings", "面板组设置"),
+    ("Panel Group", "面板组"),
     ("Close Panel Group", "关闭面板组"),
     ("Undock Panel Group", "浮动面板组"),
     // AE 26: $$$/AE/KB/S/GeneralPanel/Window/ToggleTabPanelMaximize.
@@ -205,13 +214,19 @@ const ZH: &[(&str, &str)] = &[
     ("Edit Workspaces...", "编辑工作区..."),
     ("Edit Workspaces", "编辑工作区"),
     ("Save as New Workspace...", "另存为新工作区..."),
-    ("New Workspace", "新工作区"),
+    ("New Workspace", "新建工作区"),
     (
         "Assign Shortcut to “{name}” Workspace",
         "将快捷键分配给“{name}”工作区",
     ),
     ("{key} (replaces “{name}”)", "{key}（替换“{name}”）"),
-    ("Show in Bar", "显示在工作区栏"),
+    ("Untitled Workspace", "未命名工作区"),
+    ("Bar:", "栏:"),
+    ("Not in the Bar:", "不在栏中:"),
+    (
+        "Drag the workspaces into the order you want. Those in the second group are only in the Window menu.",
+        "拖动工作区来调整顺序。第二组里的工作区只在“窗口”菜单里显示。",
+    ),
     ("Delete", "删除"),
     ("Name", "名称"),
     (
@@ -241,6 +256,7 @@ const ZH: &[(&str, &str)] = &[
     ("Keyboard Shortcuts", "键盘快捷键"),
     ("New Project", "新建项目"),
     ("Open Project...", "打开项目..."),
+    ("Open Most Recent Project", "打开最近的项目"),
     ("Close Project", "关闭项目"),
     ("Save", "保存"),
     ("Save As...", "另存为..."),
@@ -267,11 +283,16 @@ const ZH: &[(&str, &str)] = &[
     ("No proposals.", "没有提案。"),
     ("prims", "个节点"),
     ("Accept All", "全部接受"),
+    ("Taken Over by You", "已由你接手"),
+    ("Changed After Proposal", "提议后被改过"),
+    ("Use Proposed", "用提议的值"),
+    ("Keep Current", "保留现在的值"),
     ("Reject All", "全部拒绝"),
     ("Accept", "接受"),
     // Proposal commands (bae-agent), shown in Undo, History and Keyboard Shortcuts.
     ("Accept Proposal", "接受提案"),
     ("Reject Proposal", "拒绝提案"),
+    ("Use Proposed Value", "用提议的值"),
     ("Reject", "拒绝"),
     ("New", "新建"),
     ("Changed", "已修改"),
@@ -290,6 +311,7 @@ const ZH: &[(&str, &str)] = &[
     ("Add Group", "添加组"),
     ("Add Comment", "添加注释"),
     ("Rename Essential Property", "重命名基本属性"),
+    ("Replace Media", "替换媒体"),
     ("Reorder Essential Properties", "将基本属性重新排序"),
     ("Remove Essential Property", "移除基本属性"),
     // bae-model built-in command titles
@@ -307,6 +329,7 @@ const ZH: &[(&str, &str)] = &[
     ("New Sublayer", "新建工程层"),
     ("Set Edit Target", "设置编辑目标"),
     ("Push Down Overrides", "下推覆盖"),
+    ("Edit in That Layer", "改在那一层"),
     ("Merge Sublayer", "合并工程层"),
     ("Relink Asset", "重新链接素材"),
     ("This panel is not available.", "此面板不可用。"),
@@ -389,6 +412,36 @@ const ZH: &[(&str, &str)] = &[
     ("Green", "绿色"),
     ("Blue", "蓝色"),
     ("Value", "值"),
+    // Preferences ▸ Appearance ▸ Skin (`settings::skins`, docs/ui/skins.md).
+    ("Duplicate as Custom Skin", "复制为自定义皮肤"),
+    ("Import Skin...", "导入皮肤..."),
+    ("Export Skin...", "导出皮肤..."),
+    ("Delete Skin", "删除皮肤"),
+    ("Skin Name:", "皮肤名称:"),
+    ("{name} Copy", "{name} 副本"),
+    ("Imported Skin", "导入的皮肤"),
+    ("Accent Color", "强调色"),
+    ("Background Color", "背景颜色"),
+    ("Text Color", "文本颜色"),
+    ("Current Time Indicator", "当前时间指示器"),
+    (
+        "Color Theme applies to the Adobe skin.",
+        "颜色主题只用于 Adobe 皮肤。",
+    ),
+    (
+        "Text contrast: body {body}:1, secondary {secondary}:1",
+        "文字对比度：正文 {body}:1，次要文字 {secondary}:1",
+    ),
+    ("Below WCAG AA (4.5:1)", "低于 WCAG AA（4.5:1）"),
+    ("BAE Skin", "BAE 皮肤"),
+    (
+        "Could not import the skin: {error}",
+        "无法导入皮肤：{error}",
+    ),
+    (
+        "Could not export the skin: {error}",
+        "无法导出皮肤：{error}",
+    ),
 ];
 
 #[cfg(test)]

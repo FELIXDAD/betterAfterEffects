@@ -66,6 +66,7 @@ impl Command for LiftWorkArea {
         let mut deleted = Vec::new();
         let mut moved = Vec::new();
         let mut pieces = Vec::new();
+        let mut names = None;
         for l in &layers {
             let t = query::layer_timing(tx.stage(), l);
             let (lo, hi) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
@@ -77,7 +78,7 @@ impl Command for LiftWorkArea {
             } else if lo >= a && hi <= b {
                 deleted.push(l.clone());
             } else if lo < a && hi > b {
-                let new = crate::layer::duplicate_layer_at(tx, l, !p.above)?;
+                let new = crate::layer::duplicate_layer_at(tx, &mut names, l, !p.above)?;
                 set(tx, l, "out_point", Value::Time(a))?;
                 set(tx, &new, "in_point", Value::Time(b))?;
                 // Split at the work area end: its markers from there on go
@@ -99,7 +100,9 @@ impl Command for LiftWorkArea {
             }
         }
         if !deleted.is_empty() {
+            let comps = crate::essential::comps_around(tx.stage(), &deleted);
             crate::layer::delete_prims(tx, &deleted, a)?;
+            crate::essential::forget_deleted(tx, &comps)?;
         }
         Ok(LayersOutput { paths: pieces })
     }

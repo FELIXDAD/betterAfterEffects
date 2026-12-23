@@ -173,7 +173,7 @@ fn memory_effect(manifest: &str, shader: &str) -> Arc<DeclarativeEffect> {
             .with_file("fx.wgsl", shader),
     )
     .unwrap_or_else(|d| panic!("{d:#?}"));
-    DeclarativeEffect::from_package(&pkg).unwrap().remove(0)
+    DeclarativeEffect::from_package(&pkg).remove(0)
 }
 
 const TINT_MANIFEST: &str = r#"schema_version = 1
@@ -229,6 +229,40 @@ fn tint(c: vec4<f32>, px: BaePixel) -> vec4<f32> {
     return r + vec4<f32>(params.offset.x / 1000.0, 0.0, 0.0, 0.0);
 }
 ";
+
+#[test]
+fn interactive_cold_program_defers_then_renders_the_same_pixels() {
+    let Some(gpu) = context() else { return };
+    let fx = memory_effect(TINT_MANIFEST, TINT_SHADER);
+    let inst = instance("com.example.tint/tint", vec![]);
+    let rect = IRect::from_size(8, 8);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.0]);
+    let expected = Pixels::new(rect, |_, _| [0.5, 0.25, 0.125, 1.0]);
+    for (i, format) in [F16, F32].into_iter().enumerate() {
+        let input = src.upload(&gpu, format);
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        bae_render::set_interactive_thread(true);
+        let first = fx.render_with(
+            &gpu,
+            &mut encoder,
+            format,
+            &mut |rect, scale, f| create_image(&gpu, rect, scale, f),
+            &EffectParams::new(&inst),
+            &input,
+            rect,
+        );
+        bae_render::set_interactive_thread(false);
+        assert!(matches!(first, Err(RenderError::WarmingUp(_))));
+        // An export racing the worker must get the completed program.
+        let export = run(&gpu, &fx, &inst, 1.0, &input, rect, format);
+        assert_close(&Pixels::download(&gpu, &export), &expected, 1e-6);
+        bae_render::set_interactive_thread(true);
+        let preview = run(&gpu, &fx, &inst, 1.0, &input, rect, format);
+        bae_render::set_interactive_thread(false);
+        assert_close(&Pixels::download(&gpu, &preview), &expected, 1e-6);
+        assert_eq!(fx.compiled_formats(), i + 1);
+    }
+}
 
 #[test]
 fn pixel_effect_matches_cpu_reference() {
@@ -306,7 +340,7 @@ fn example(dir: &str) -> Arc<DeclarativeEffect> {
         .join("../../plugins/examples")
         .join(dir);
     let pkg = Package::load(&DirSource::new(root)).unwrap_or_else(|d| panic!("{d:#?}"));
-    DeclarativeEffect::from_package(&pkg).unwrap().remove(0)
+    DeclarativeEffect::from_package(&pkg).remove(0)
 }
 
 /// CPU box blur with transparent edges: horizontal over `x ± n`, then vertical.

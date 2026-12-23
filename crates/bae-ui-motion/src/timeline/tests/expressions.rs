@@ -159,15 +159,61 @@ fn typing_and_accepting_an_expression_completion_edits_the_draft() {
         tl.expr_edit.as_ref().map(|e| e.2.as_str()),
         Some("wiggle(2, 10)")
     );
-    assert_ne!(
+    // The first Escape dismisses the signature, the second cancels the draft.
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(r.invocations.is_empty());
+    assert_eq!(
+        tl.expr_edit.as_ref().map(|e| e.2.as_str()),
+        Some("wiggle(2, 10)")
+    );
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(tl.expr_edit.is_none());
+    assert!(r.invocations.is_empty());
+    assert_eq!(
         query::attr_spec(&h.stage, &layer, POS)
             .unwrap()
             .expression
             .as_ref()
             .unwrap()
             .source,
-        "wiggle(2, 10)"
+        "transform.position"
     );
+}
+
+#[test]
+fn escape_cancels_graph_expression_but_clicking_away_commits() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.run(
+        "attr.set_expression",
+        json!({"path": layer, "attr": POS, "source": "value"}),
+    );
+    let mut tl = h.graph();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    tl.graph.settings.show_expression_editor = true;
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    let field = h
+        .painted_text
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(s, _)| s == "value")
+        .unwrap()
+        .1
+        .center();
+    let edit = |h: &mut H, tl: &mut TimelinePanel| {
+        h.click(tl, field, Modifiers::NONE);
+        h.frame(tl, vec![Event::Text("1".into())], Modifiers::NONE);
+        assert!(h.ctx.text_edit_focused());
+    };
+    edit(&mut h, &mut tl);
+    let r = h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    assert!(r.invocations.is_empty());
+    assert!(!h.ctx.text_edit_focused());
+    edit(&mut h, &mut tl);
+    let r = h.click(&mut tl, field - vec2(0.0, 60.0), Modifiers::NONE);
+    assert!(r.invocations.iter().any(|i| i.id == "attr.set_expression"));
 }
 
 #[test]
@@ -889,4 +935,97 @@ fn null_controllers_drive_text_animator_points() {
                "value": {"type": "vec3", "value": [20.0, 10.0, 0.0]}}),
     );
     assert!(near(value(&h), [20.0, 10.0]), "{:?}", value(&h));
+}
+
+/// AE: Copy on a selected property that has keyframes and an expression,
+/// then Paste on another layer: both come along (one undo step).
+#[test]
+fn a_copied_property_brings_its_expression_with_its_keys() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    h.keys(ROT, &[(0.0, float(0.0)), (1.0, float(90.0))]);
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": ROT, "source": "value * 2"}),
+    );
+    let mut tl = h.bars();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![a.clone()];
+        s.selected_props = vec![(a.clone(), ROT.to_owned())];
+        s.selected_keys = vec![h.key(ROT, 0.0), h.key(ROT, 1.0)];
+    }
+    h.action(&mut tl, Invocation::new(ids::COPY));
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![b.clone()];
+        s.selected_props.clear();
+        s.selected_keys.clear();
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    h.apply(&r);
+    let spec = query::attr_spec(&h.stage, &b, ROT).cloned().unwrap();
+    assert_eq!(spec.keyframes.len(), 2);
+    assert_eq!(
+        spec.expression.map(|e| e.source),
+        Some("value * 2".to_owned())
+    );
+    h.undo();
+    assert!(
+        query::attr_spec(&h.stage, &b, ROT)
+            .is_none_or(|s| s.expression.is_none() && s.keyframes.is_empty())
+    );
+}
+
+#[test]
+fn a_text_effect_point_follows_a_null_in_composition_space() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.build().registry::<bae_model::EffectDef>(),
+    );
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Control","position":[105.,42.]}),
+        )["path"],
+    );
+    h.run(
+        "attr.set",
+        json!({"path":text,"attr":"transform:rotation","value":Value::Float(32.)}),
+    );
+    let fx = path(
+        &h.run(
+            "effect.apply",
+            json!({"layers":[text],"match_name":"ADBE Twirl"}),
+        )["effects"][0],
+    );
+    let attr = "param:0003";
+    h.run(
+        "attr.set",
+        json!({"path":fx,"attr":attr,"value":Value::Vec2([134.,72.])}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(fx.clone(), attr.to_owned())];
+    let request = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(
+        request.invocations[0].params["points"][0]["position"],
+        json!([134., 72., 0.])
+    );
+    h.apply(&request);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    h.run(
+        "attr.set",
+        json!({"path":controller,"attr":POS,"value":Value::Vec3([213.,118.,0.])}),
+    );
+    let mut evaluator = bae_anim::Evaluator::new();
+    let point = crate::common::current_value(&mut evaluator, &h.stage, &fx, attr, Time::ZERO);
+    assert_eq!(point, Some(Value::Vec2([213., 118.])));
 }

@@ -106,11 +106,6 @@ impl AssetEntry {
     pub fn is_used(&self) -> bool {
         !self.users.is_empty()
     }
-
-    /// Whether the asset is backed by files (footage, sequences, plugin kinds).
-    pub fn has_file(&self) -> bool {
-        self.file.is_some()
-    }
 }
 
 /// A font used by text layers.
@@ -173,6 +168,16 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
             assets.push(AssetEntry::from_prim(&view));
         }
     }
+    // Masks that take their pixels from a Photoshop file name it themselves.
+    let masks = all.iter().filter(|path| !asset_index.contains_key(*path));
+    let masks = masks.filter_map(|path| {
+        let mut mask = AssetEntry::from_prim(&stage.prim(path)?);
+        mask.file.as_ref()?;
+        mask.kind = AssetKind::Other;
+        mask.users = vec![path.clone()];
+        Some(mask)
+    });
+    assets.extend(masks);
 
     let mut fonts: BTreeMap<String, Vec<PrimPath>> = BTreeMap::new();
     let mut external: Vec<String> = Vec::new();

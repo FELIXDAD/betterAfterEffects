@@ -17,11 +17,12 @@
 //! Tests that need the global UI language (`BAE_LANG=zh`) or a different `PATH`
 //! re-run themselves in a child process ([`in_child`]) so they cannot disturb
 //! the other tests of this binary.
-// The suites run on macOS (0.0.1 acceptance); the AE shortcut sweep runs on
-// both platforms, so off macOS most helpers are unused.
+// Some helpers are only used by suites that still run on macOS alone.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
+mod a11y_focus;
 mod ae_import;
+mod ae_moves;
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
@@ -30,15 +31,20 @@ mod audio_stop;
 mod builtin_scripts;
 mod camera_preferences;
 mod camera_tracker;
+mod cep;
 mod classic_effects;
+mod collab_faces;
 mod comp_navigation;
+mod corpus;
 #[cfg(target_os = "macos")]
 mod dialogs;
 mod essential_graphics;
 mod export_preferences;
+mod expression_coverage;
 mod expression_preferences;
 #[cfg(target_os = "macos")]
 mod files_flow;
+mod first_use;
 #[cfg(target_os = "macos")]
 mod i18n_retest;
 #[cfg(target_os = "macos")]
@@ -47,19 +53,22 @@ mod import_preferences;
 mod layer_creation_preferences;
 #[cfg(target_os = "macos")]
 mod layers;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod layout;
 mod liquify;
 mod marker_label_preferences;
 mod media_panels;
 mod memory_preferences;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod menus;
+mod modal_text_edit;
+mod monkey;
 mod panel_parity;
 mod preference_controls;
 mod preview_preferences;
 mod preview_properties;
 mod preview_switches;
+mod project_playback;
 mod project_preferences;
 #[cfg(target_os = "macos")]
 mod release_001;
@@ -67,24 +76,32 @@ mod render_autosave;
 #[cfg(target_os = "macos")]
 mod render_queue;
 mod render_templates;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod responsiveness;
 mod script_services;
 mod settings;
 mod shape_anchor;
+#[cfg(feature = "profile-sync")]
+mod shared_playback;
 mod shortcut_sweep;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
+#[cfg(target_os = "macos")]
+mod soak;
 #[cfg(target_os = "macos")]
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
+mod switches_respond;
 mod text_orientation;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod timeline;
+#[cfg(any(target_os = "macos", windows))]
+mod timeline_marquee;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;
+mod version_history;
 mod viewer_clicks;
 mod vision;
 mod window_workspaces;
@@ -121,7 +138,8 @@ pub(crate) fn build_app() -> App {
         .add_module(bae_motion::MotionModule)
         .add_module(bae_plugin::PluginModule)
         .add_module(crate::shell::ShellModule)
-        .add_module(bae_ui_motion::MotionUiModule);
+        .add_module(bae_ui_motion::MotionUiModule)
+        .add_module(bae_ui_collab::CollabUiModule);
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_vector::SHAPE_PROVIDER,
         Arc::new(bae_vector::render::ShapeProvider::new()),
@@ -158,6 +176,8 @@ pub(crate) struct Script {
     pub asked_replace: Vec<String>,
     /// Dialogs that were shown with nothing scripted (a test bug or a surprise).
     pub unexpected: Vec<String>,
+    /// Answers for the question before a render is stopped.
+    pub stop_rendering: VecDeque<bool>,
 }
 
 impl FileDialogs for Script {
@@ -192,6 +212,14 @@ impl FileDialogs for Script {
         })
     }
 
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        self.stop_rendering.pop_front().unwrap_or_else(|| {
+            self.unexpected
+                .push(format!("question about the render of {comp}"));
+            false
+        })
+    }
+
     fn error(&mut self, message: &str) {
         self.errors.push(message.to_owned());
     }
@@ -212,6 +240,8 @@ pub(crate) struct Gui {
     pub dispatched: Vec<Invocation>,
     /// Document outcomes of model commands: `(id, outcome)`.
     pub outcomes: Vec<(String, String)>,
+    /// The merge dialog's preview being worked out (as the shell's).
+    merge_preview: Option<crate::collab::MergeJob>,
     /// Quit went through (the window would close).
     pub quit: bool,
     /// Ask the questions and show the errors in AE-style alerts, as the shell
@@ -232,14 +262,23 @@ impl Gui {
 
     fn with_app(mut app: App) -> Self {
         let mut doc = Document::new(app.resource::<Arc<bae_ui::history::HistoryLog>>().cloned());
+        // As the shell: the Version History panel reads the versions.
+        app.insert_resource(doc.versions().clone());
         doc.add_module_commands(&app);
         // Preferences in memory (as the shell's store, never written). Applied
         // after a change only: the stress tests keep the model's deep undo stack
         // (the app starts with Levels of Undo, AE's 99 at most).
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
+        // The machine's RAM sets the default reserve, as in the shell: with the
+        // 16 GB machine's 6 GB on a 7 GB CI runner, previews had no RAM once
+        // the test process held 0.75 GB (no frame was ever cached).
+        prefs.update_capacity(bae_platform::memory::total_bytes(), None);
         app.insert_resource(prefs.clone());
         if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
             desktop.use_preferences(&prefs);
+            if let Some(picker) = app.resource::<bae_ui::files::SharedFilePicker>() {
+                desktop.use_file_picker(picker);
+            }
         }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
@@ -258,6 +297,7 @@ impl Gui {
             themed: false,
             dispatched: Vec::new(),
             outcomes: Vec::new(),
+            merge_preview: None,
             quit: false,
             alerts: false,
         }
@@ -283,6 +323,7 @@ impl Gui {
             // it with the fonts, as the app's first frame has them (`create_view`
             // themes the context before it). kittest's first frame has no input.
             bae_ui::theme::apply(ui.ctx());
+            bae_ui::clicks::split_passes(ui.ctx());
             self.themed = true;
             ui.ctx().request_discard("bae: UI fonts installed");
             return;
@@ -312,6 +353,19 @@ impl Gui {
             result.expect("workbench auto-save");
         }
         self.passes += 1;
+        // As `Shell::preview_merge` (the dialog repaints while it waits).
+        if self
+            .merge_preview
+            .as_ref()
+            .is_some_and(|job| job.deliver(&self.doc))
+        {
+            self.merge_preview = None;
+        }
+        if let Some(job) =
+            crate::collab::start_merge_preview(&self.doc, self.merge_preview.as_ref(), || {})
+        {
+            self.merge_preview = Some(job);
+        }
         // As `Shell::sync_prefs`.
         let prefs = self.prefs.clone();
         if prefs.generation() != self.prefs_generation {
@@ -347,7 +401,7 @@ impl Gui {
                 } else {
                     crate::view_state::confirm_quit(app, doc, workspace, dialogs)
                 };
-                self.quit |= quit;
+                self.quit |= quit == files::Discard::Go;
             }
             ids::ABOUT => self.workspace.show_about(),
             bae_ui::settings::ACTION => self
@@ -362,17 +416,73 @@ impl Gui {
                     dialogs,
                     ..
                 } = self;
-                if self.alerts {
+                let outcome = if self.alerts {
                     let mut asking = files::Asking::new(dialogs, &inv);
-                    crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
+                    let outcome =
+                        crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
                     for alert in asking.alerts(&inv) {
                         workspace.alert(alert);
                     }
+                    outcome
                 } else {
-                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv);
+                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv)
+                };
+                // As `Shell::start_read` and `finish_read`, read at once.
+                if let Some(files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(app.resources());
+                    match files::read_project(&path, &lookup) {
+                        Ok((opened, report)) => crate::view_state::open_read_project(
+                            app,
+                            doc,
+                            workspace,
+                            &path,
+                            opened,
+                            report.map(|(source, _)| source),
+                        ),
+                        Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                files::open_error(&path, &error),
+                            ),
+                        )),
+                        Err(error) => {
+                            files::FileDialogs::error(dialogs, &files::open_error(&path, &error))
+                        }
+                    }
                 }
             }
             ids::HELP => {}
+            ids::NOTICE => {
+                self.status.notice = inv.params["text"].as_str().unwrap_or_default().to_owned();
+                self.status.notice_action = None;
+            }
+            // Sharing needs the shell's event loop to wake it; the document's
+            // tests share projects through a folder.
+            id if crate::collab::is_command(id) => {}
+            // As `Shell::run_version`.
+            id if crate::collab::is_version_command(id) => {
+                let ran = crate::collab::run_version(&mut self.doc, &inv);
+                // A rollback is applied once its version is made (as
+                // `Shell::poll_restore`, on the next turn of its loop).
+                let ran = match ran {
+                    Ok(_) if self.doc.restoring() => self.doc.finish_restore().map(|changed| {
+                        if changed {
+                            crate::collab::VersionDone::Changed
+                        } else {
+                            crate::collab::VersionDone::Nothing
+                        }
+                    }),
+                    ran => ran,
+                };
+                let outcome = match ran {
+                    Ok(done) => format!("{done:?}"),
+                    Err(error) => {
+                        self.status.notice = crate::collab::version_error(&error);
+                        format!("failed: {error}")
+                    }
+                };
+                self.outcomes.push((inv.id.clone(), outcome));
+            }
             // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());
@@ -388,13 +498,23 @@ impl Gui {
                 // until the next change.
                 let outcome = match self.doc.run(&inv) {
                     Outcome::Changed => {
-                        self.status.notice.clear();
+                        // What the step tells its author (a take-over, a
+                        // hidden edit), else nothing.
+                        let notes = self.doc.take_edit_notes();
+                        self.status.notice = crate::ui::edit_notice(self.doc.stage(), &notes);
+                        self.status.notice_action = crate::ui::edit_notice_action(
+                            self.doc.stage(),
+                            &notes,
+                            !self.doc.read_only(),
+                        );
                         "changed".to_owned()
                     }
                     Outcome::Unchanged => "unchanged".to_owned(),
                     Outcome::Unknown => "unknown".to_owned(),
+                    Outcome::ReadOnly => "read-only".to_owned(),
                     Outcome::Failed(error) => {
                         self.status.notice = crate::ui::failure_notice(&error);
+                        self.status.notice_action = None;
                         format!("failed: {error}")
                     }
                 };
@@ -612,8 +732,27 @@ pub(crate) fn pump(h: &mut Ui) {
 
 /// One step of the harness (a frame per queued event) and the dispatch after it.
 pub(crate) fn frame(h: &mut Ui) {
+    let (began, had) = (std::time::Instant::now(), cpu_time());
     h.step();
     pump(h);
+    let took = began.elapsed();
+    if took >= SLOW {
+        SLOW_FRAMES.with_borrow_mut(|all| all.push((took, cpu_time().saturating_sub(had))));
+    }
+}
+
+/// The interface stands still for longer than this: the user notices.
+pub(crate) const SLOW: std::time::Duration = std::time::Duration::from_millis(100);
+
+thread_local! {
+    /// Frames of this thread that took longer than [`SLOW`], and how much of it
+    /// was work of its own: the rest it waited, or other programs ran.
+    pub(crate) static SLOW_FRAMES: std::cell::RefCell<Vec<(std::time::Duration, std::time::Duration)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn cpu_time() -> std::time::Duration {
+    bae_platform::process::thread_cpu_time().unwrap_or_default()
 }
 
 /// A few frames: enough for commands to run and the session to pick up what
@@ -636,6 +775,37 @@ pub(crate) fn to_front(h: &mut Ui, panel: &str) {
 
 /// One input event in its own frame, then the dispatch: what the shell does
 /// for an event that arrives on its own (`about_to_wait` after each redraw).
+/// A native menu click on the contributed item `registry_id` as
+/// `shell::Shell` takes it (`UserEvent::Menu`): Cut, Copy, Paste, Select
+/// All, Undo and Redo go to a focused text field, also in a modal dialog
+/// (`shell::menu::native_menu_runs`); anything else is queued unless a modal
+/// dialog holds it, as [`Gui::menu`]. `clipboard`: the text Paste pastes.
+/// `false`: the command did not run.
+pub(crate) fn native_menu(h: &mut Ui, registry_id: &str, clipboard: &str) -> bool {
+    use crate::shell::menu;
+    let focused = h.ctx.text_edit_focused();
+    let item = h.state().menu_item(registry_id);
+    let id = item.invocation.id.clone();
+    let text = focused && menu::TEXT_EDIT_ACTIONS.contains(&id.as_str());
+    // `AppMenu::sync` keeps these enabled while a text field has the keyboard.
+    if !item.enabled && !text {
+        return false;
+    }
+    let g = h.state_mut();
+    if !menu::native_menu_runs(&id, focused, || {
+        g.workspace
+            .accepts_native_menu(g.app.resources(), &item.invocation)
+    }) {
+        return false;
+    }
+    if text {
+        send(h, menu::text_edit_event(&id, || clipboard.to_owned()));
+    } else {
+        h.state_mut().pending.push(item.invocation);
+    }
+    true
+}
+
 pub(crate) fn send(h: &mut Ui, event: Event) {
     h.input_mut().events.push(event);
     frame(h);

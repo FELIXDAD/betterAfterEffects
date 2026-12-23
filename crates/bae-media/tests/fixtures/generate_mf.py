@@ -46,3 +46,51 @@ for codec, encoder in [("h264", "libx264"), ("hevc", "libx265"), ("hevc10", "lib
             check=True,
         )
         raw.unlink()
+
+# One frame is enough to test format detection before decoding.
+if args.size == "192x128":
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=size=192x128:rate=25",
+        "-frames:v", "1", "-c:v", "libx264", "-profile:v", "high422",
+        "-pix_fmt", "yuv422p10le", "-threads", "1", str(args.out / "h264-422-10.mp4"),
+    ], check=True)
+
+# Red and blue rows by turns, which only full chroma rows keep apart.
+if args.size == "192x128":
+    rows = ("color=black:s=128x64:r=25:d=0.12,format=gbrp,"
+            "geq=r='if(mod(Y,2),0,255)':g=0:b='if(mod(Y,2),255,0)',"
+            "scale=out_color_matrix=bt709:out_range=tv,format=")
+    for name, pixels, codec in [
+        ("h264-422-10-rows", "yuv422p10le",
+         ["libx264", "-profile:v", "high422", "-bsf:v", "filter_units=remove_types=6"]),
+        ("hevc-444-10-rows", "yuv444p10le",
+         ["libx265", "-profile:v", "main444-10", "-tag:v", "hvc1",
+          "-x265-params", "log-level=error:info=0"]),
+    ]:
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", rows + pixels,
+            "-c:v", *codec, "-crf", "6", "-threads", "1",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-color_range", "tv", "-map_metadata", "-1", "-fflags", "+bitexact",
+            str(args.out / f"{name}.mp4"),
+        ], check=True)
+
+# An open GOP with pictures 18 and 19 presented before the CRA at 20.
+# The luma ramp identifies the displayed frame, including the last GOP.
+if args.size == "192x128":
+    for codec, pixels in [("hevc", "yuv420p"), ("hevc10", "yuv420p10le")]:
+        with subprocess.Popen([
+            "ffmpeg", "-v", "error", "-y", "-filter_threads", "2",
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "320x180", "-r", "30", "-i", "-",
+            "-c:v", "libx265", "-g", "10", "-pix_fmt", pixels,
+            "-x265-params", "log-level=error:pools=2:scenecut=0:open-gop=1:bframes=4",
+            "-tag:v", "hvc1", "-crf", "10", "-threads", "2",
+            str(args.out / f"{codec}-open-gop.mp4"),
+        ], stdin=subprocess.PIPE) as proc:
+            for i in range(30):
+                gray = bytes([24 + 7 * i] * 3 + [255])
+                row = gray * 220 + bytes([200, 90, 28, 255]) * 100
+                proc.stdin.write(row * 40 + gray * (320 * 140))
+            proc.stdin.close()
+            if proc.wait():
+                raise SystemExit("open GOP encoding failed")

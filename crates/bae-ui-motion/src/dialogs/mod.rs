@@ -13,11 +13,12 @@ mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod delete_items;
 pub(crate) mod fields;
-mod go_to_time;
+pub(crate) mod go_to_time;
 pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
 mod layer_time;
 mod light_settings;
+mod live;
 mod mask_value;
 pub mod memory;
 pub(crate) mod package_project;
@@ -28,9 +29,12 @@ mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
+mod slider_value;
 mod solid_settings;
 mod transform_value;
+pub(crate) mod unlabeled_alpha;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -41,9 +45,11 @@ use bae_ui::PanelContext;
 
 pub use camera_settings::{CameraSettings, CameraSettingsMemory, CameraValues, FilmUnits};
 pub use comp_settings::{CompSettings, CompSettingsMemory};
+pub(crate) use comp_settings::{fps_text, menu_button};
 pub use light_settings::{LightSettings, LightSettingsMemory, LightValues};
 pub use mask_value::{Kind as MaskKind, MaskValue};
 pub use precompose::{PrecomposeDialog, PrecomposeMemory};
+pub use slider_value::SliderValue;
 pub use solid_settings::{SolidSettings, SolidSettingsMemory, Units};
 pub use transform_value::{Kind as TransformKind, TransformValue};
 
@@ -52,6 +58,7 @@ use crate::session::SharedSession;
 /// The dialog that is open.
 #[derive(Clone, Debug)]
 pub enum Dialog {
+    Decoder(Box<crate::import::DecoderDialog>),
     Photoshop(Box<photoshop::PhotoshopDialog>),
     /// Analysis of the composition work area for the Keyframe Assistant.
     AudioAnalysis(crate::audio_analysis::Analysis),
@@ -70,6 +77,7 @@ pub enum Dialog {
     Precompose(Box<PrecomposeDialog>),
     /// File > Interpret Footage > Main (Cmd/Ctrl+Alt+G).
     InterpretFootage(Box<interpret_footage::InterpretFootage>),
+    UnlabeledAlpha(Box<unlabeled_alpha::UnlabeledAlpha>),
     /// Layer > Time > Time Stretch.
     TimeStretch(Box<layer_time::TimeStretch>),
     /// Layer > Transform > Auto-Orient (Cmd/Ctrl+Alt+O).
@@ -86,6 +94,8 @@ pub enum Dialog {
     TransformValue(Box<TransformValue>),
     /// Layer ▸ Mask ▸ Mask Shape… / Feather… / Opacity… / Expansion….
     MaskValue(Box<MaskValue>),
+    /// Edit Value… on an effect's slider.
+    SliderValue(Box<SliderValue>),
     /// A gradient fill's or stroke's Colors (Edit Gradient...).
     GradientEditor(Box<gradient_editor::GradientEditor>),
     /// A Render Queue item's Render Settings.
@@ -124,6 +134,8 @@ pub enum Dialog {
     PackageProject(Box<package_project::PackageProjectDialog>),
     /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
+    /// Render's question for files that are already there.
+    ReplaceFiles(replace_files::ReplaceFiles),
     /// Delete's question for project items in use (Project panel, Flowchart).
     DeleteItems(Box<delete_items::DeleteItems>),
     /// AE's warning after a paint or Roto Brush drag in the Composition panel
@@ -139,7 +151,10 @@ pub struct Dialogs {
     pub open: Option<Dialog>,
     pending_fonts: Vec<String>,
     recent_fonts: Vec<String>,
+    pub(crate) decoder_queue: std::collections::VecDeque<crate::import::DecoderDialog>,
     pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
+    /// Files File ▸ Import asks about (unlabeled alpha, Ask User).
+    pub(crate) unlabeled_queue: std::collections::VecDeque<unlabeled_alpha::UnlabeledAlpha>,
     pub(crate) frame_checks: crate::import::FrameChecks,
     /// Settings of the last comp created through the dialog (AE starts the next
     /// New Composition from them).
@@ -180,13 +195,16 @@ impl SharedDialogs {
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Dialogs> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// Whether a motion dialog is open.
     pub fn is_open(&self) -> bool {
         let d = self.lock();
-        d.open.is_some() || !d.photoshop_queue.is_empty()
+        d.open.is_some()
+            || !d.decoder_queue.is_empty()
+            || !d.photoshop_queue.is_empty()
+            || !d.unlabeled_queue.is_empty()
     }
 }
 
@@ -332,6 +350,19 @@ pub(crate) fn open(resources: &Resources, dialog: Dialog) {
     if d.open.is_none() {
         d.open = Some(dialog);
     }
+}
+
+/// Packing for somebody else ([`bae_model::Stage::without_history`]).
+pub(crate) const NO_HISTORY: &str =
+    "Without the edit history, and without the folder paths of this computer.";
+
+/// [`NO_HISTORY`], in a dialog that packs the project.
+pub(crate) fn no_history_note(ui: &mut egui::Ui) {
+    ui.label(
+        egui::RichText::new(bae_ui::tr(NO_HISTORY))
+            .small()
+            .color(bae_ui::theme::color::TEXT_DIM),
+    );
 }
 
 /// Show an alert (AE's error dialogs): `message` and OK. Waits for the open
@@ -582,6 +613,25 @@ pub(crate) fn transform_value(
     }
 }
 
+/// Edit Value… on the slider `param` of `effect`, titled `title` (the
+/// property's name).
+pub(crate) fn slider_value(
+    cx: &PanelContext<'_>,
+    effect: &PrimPath,
+    param: &bae_model::effect::EffectParamDef,
+    title: String,
+    now: bae_model::Time,
+) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = SliderValue::new(cx.stage, effect, param, title, now) {
+        d.open = Some(Dialog::SliderValue(Box::new(v)));
+    }
+}
+
 /// File ▸ New Comp from Selection… for `items` (Project panel selection, or
 /// items dropped on the Project panel's New Composition button). One item makes
 /// its comp at once; several open the dialog (AE).
@@ -653,11 +703,13 @@ pub(crate) fn strings() -> Vec<&'static str> {
         precompose::STRINGS,
         placeholder::STRINGS,
         interpret_footage::STRINGS,
+        unlabeled_alpha::STRINGS,
         layer_time::STRINGS,
         go_to_time::STRINGS,
         project_settings::STRINGS,
         transform_value::STRINGS,
         mask_value::STRINGS,
+        slider_value::STRINGS,
         gradient_editor::STRINGS,
         render_output::STRINGS,
         comp_from_selection::STRINGS,
@@ -675,10 +727,18 @@ impl bae_ui::DialogHost for MotionDialogs {
         let s = session.lock();
         // The Timeline's keyframe and marker dialogs are modal too: Return
         // and Esc are theirs, never a shortcut of the panel under them.
-        shared(resources).is_open() || s.loading_lut.is_some() || s.key_dialog.is_some()
+        shared(resources).is_open()
+            || s.loading_lut.is_some()
+            || s.locating.is_some()
+            || s.key_dialog.is_some()
+            || s.mini_flow.is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        if crate::import::locate::poll(ctx, cx) {
+            return;
+        }
+        crate::timeline::navigation::show(ctx, &crate::common::session(cx.resources));
         crate::import::auto_reload::on_focus(ctx, cx);
         if crate::effects::lut::poll(ctx, cx) {
             return;
@@ -705,14 +765,25 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
                 .or_else(|| ae_import::ready(&mut d.ae_report))
                 .or_else(|| {
+                    d.decoder_queue
+                        .pop_front()
+                        .map(|d| Dialog::Decoder(Box::new(d)))
+                })
+                .or_else(|| {
                     d.photoshop_queue
                         .pop_front()
                         .map(|job| Dialog::Photoshop(Box::new(job)))
+                })
+                .or_else(|| {
+                    d.unlabeled_queue
+                        .pop_front()
+                        .map(|job| Dialog::UnlabeledAlpha(Box::new(job)))
                 })
         };
         let Some(mut open) = open else { return };
         let session = crate::common::session(cx.resources);
         let keep = match &mut open {
+            Dialog::Decoder(d) => d.ui(ctx, cx),
             Dialog::Photoshop(d) => d.ui(ctx, cx),
             Dialog::AudioAnalysis(d) => d.ui(ctx, cx),
             Dialog::AudioOptions(d) => d.ui(ctx),
@@ -723,6 +794,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::Precompose(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::NewPlaceholder(d) => d.ui(ctx, cx),
             Dialog::InterpretFootage(d) => d.ui(ctx, cx),
+            Dialog::UnlabeledAlpha(d) => d.ui(ctx, cx),
             Dialog::TimeStretch(d) => d.ui(ctx, cx),
             Dialog::AutoOrient(d) => d.ui(ctx, cx),
             Dialog::GoToTime(d) => d.ui(ctx, cx, &session),
@@ -730,6 +802,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::EffectManager(d) => d.ui(ctx, cx),
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
+            Dialog::SliderValue(d) => d.ui(ctx, cx),
             Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
@@ -751,6 +824,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::PackageProject(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
             Dialog::DeleteItems(d) => d.ui(ctx, cx),
+            Dialog::ReplaceFiles(d) => d.ui(ctx, cx),
             Dialog::LayerPanelTools { never } => layer_panel_tools_ui(ctx, never, &dialogs),
         };
         let mut lock = dialogs.lock();
@@ -772,4 +846,5 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(collect_files::ZH);
     bae_ui::i18n::register(package_project::ZH);
     bae_ui::i18n::register(delete_items::ZH);
+    bae_ui::i18n::register(replace_files::ZH);
 }

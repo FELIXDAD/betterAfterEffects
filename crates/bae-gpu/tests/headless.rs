@@ -225,6 +225,40 @@ fn upload_readback_round_trip() {
     assert_eq!(ctx.uncaptured_error_count(), 0);
 }
 
+/// Pictures of a size worth copying outside the queue, with rows that need
+/// padding and rows that do not, whole and in part.
+#[test]
+fn large_uploads_arrive_whole() {
+    let Some(ctx) = context() else { return };
+    for (width, height) in [(1000u32, 700u32), (1024, 600)] {
+        let usage = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let tex = texture(&ctx, width, height, format, usage);
+        let pixels = |seed: u32, w: u32, h: u32| -> Vec<u8> {
+            (0..w * h * 4)
+                .map(|i| (i.wrapping_mul(31) ^ (i >> 9) ^ seed) as u8)
+                .collect()
+        };
+        let whole = pixels(1, width, height);
+        transfer::upload_texture(&ctx, &tex, TextureRegion::full(&tex), &whole).unwrap();
+        let read = |tex: &wgpu::Texture| {
+            let pending = TextureReadback::start(&ctx, tex).unwrap();
+            pending.wait(&ctx).unwrap().data
+        };
+        assert!(read(&tex) == whole, "{width}x{height}");
+        // All rows but the first ten, over what is there.
+        let part = pixels(7, width, height - 10);
+        let mut region = TextureRegion::full(&tex);
+        region.origin.y = 10;
+        region.size.height -= 10;
+        transfer::upload_texture(&ctx, &tex, region, &part).unwrap();
+        let kept = (width * 40) as usize;
+        let now = read(&tex);
+        assert!(now[..kept] == whole[..kept] && now[kept..] == part);
+    }
+    assert_eq!(ctx.uncaptured_error_count(), 0);
+}
+
 #[test]
 fn async_readback_completes_by_polling() {
     let Some(ctx) = context() else { return };
@@ -248,6 +282,55 @@ fn async_readback_completes_by_polling() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     };
     assert!(image.data.iter().all(|&b| b == 42));
+}
+
+/// A frame clock measures the GPU work between its stamps and reports it on
+/// a later poll, without the caller waiting.
+#[test]
+fn frame_clock_reports_the_work_between_its_stamps() {
+    let Some(ctx) = context() else { return };
+    let reported = Arc::new(parking_lot::Mutex::new(None));
+    let Some(clock) = bae_gpu::timer::FrameClock::start(&ctx) else {
+        eprintln!("skipping: no timestamp queries on {}", ctx.summary());
+        return;
+    };
+    let target = texture(
+        &ctx,
+        1024,
+        1024,
+        wgpu::TextureFormat::Rgba16Float,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
+    let view = target.create_view(&Default::default());
+    let mut encoder = ctx.device().create_command_encoder(&Default::default());
+    for _ in 0..8 {
+        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+    }
+    ctx.queue().submit([encoder.finish()]);
+    let sink = reported.clone();
+    clock.stop(&ctx, move |took| *sink.lock() = Some(took));
+    let mut spins = 0;
+    let took = loop {
+        ctx.poll();
+        if let Some(took) = *reported.lock() {
+            break took;
+        }
+        spins += 1;
+        assert!(spins < 10_000, "the clock never reported");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
 }
 
 #[test]

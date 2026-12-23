@@ -158,3 +158,34 @@ fn nulls_and_layer_parts_on_the_pasteboard_are_dotted() {
     h.frame(Vec::new(), Modifiers::NONE);
     assert_eq!(dotted(&h), 0);
 }
+
+/// AE 26: the layer whose Timeline row the pointer is on shows its corners
+/// in the viewer, unless it is selected, locked or hidden; Alt keeps them.
+#[test]
+fn the_layer_hovered_in_the_timeline_shows_its_corners() {
+    let mut h = H::new();
+    let a = h.solid([200.0, 100.0], [200.0, 180.0]);
+    let away = h.screen(560.0, 330.0);
+    let shown = |h: &mut H, m| hover(h, away, m);
+    assert_eq!(shown(&mut h, Modifiers::NONE), 0, "nothing hovered");
+    h.session().lock().timeline_hover = Some(a.clone());
+    assert_eq!(shown(&mut h, Modifiers::NONE), 1);
+    assert_eq!(shown(&mut h, Modifiers::ALT), 1, "Alt keeps them");
+    h.select(&[&a]);
+    assert_eq!(shown(&mut h, Modifiers::NONE), 0, "selected");
+    h.select(&[]);
+    h.run(
+        "attr.set",
+        json!({"path": a, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    assert_eq!(shown(&mut h, Modifiers::NONE), 0, "locked");
+    h.run(
+        "attr.set",
+        json!({"path": a, "attr": "locked", "value": {"type": "bool", "value": false}}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": a, "attr": "enabled", "value": {"type": "bool", "value": false}}),
+    );
+    assert_eq!(shown(&mut h, Modifiers::NONE), 0, "hidden");
+}

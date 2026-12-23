@@ -6,13 +6,13 @@
 //! pre-comps are drawn as vector meshes in comp space. No effects, masks, mattes,
 //! blend modes or 3D perspective (3D layers are drawn orthographically).
 
-pub(crate) mod vertical_text;
+pub(crate) mod text_preview;
 
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_anim::{EvaluatedComp, EvaluatedLayer, EvaluatedPrim, LayerSource};
 use bae_model::{BezierPath, LayerKind, PrimType, Value};
-use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
-use egui::{Color32, FontId, Pos2, Rect, Shape, Stroke, pos2};
+use egui::epaint::{Mesh, PathShape, PathStroke};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, pos2};
 
 /// Comp space → screen.
 #[derive(Clone, Copy, Debug)]
@@ -76,11 +76,6 @@ impl Affine {
         let a = self.m.x_axis;
         let b = self.m.y_axis;
         (a.x * b.y - a.y * b.x).abs().sqrt()
-    }
-
-    /// Rotation angle in radians.
-    pub fn angle(&self) -> f64 {
-        self.m.x_axis.y.atan2(self.m.x_axis.x)
     }
 
     pub fn then(&self, inner: &DMat4) -> Affine {
@@ -333,6 +328,21 @@ pub(crate) fn shape_draws(layer: &EvaluatedLayer) -> Vec<Draw> {
     shape_items(&layer.contents, &DMat4::IDENTITY, 1.0).1
 }
 
+/// Full-resolution effect input, independent of the viewer zoom or ROI.
+pub(crate) fn effect_bounds(
+    comp: &EvaluatedComp,
+    layer: &EvaluatedLayer,
+) -> Option<(DVec2, DVec2)> {
+    if layer.effects_in_comp_space() {
+        Some((
+            DVec2::ZERO,
+            DVec2::new(comp.width.into(), comp.height.into()),
+        ))
+    } else {
+        layer_bounds(layer)
+    }
+}
+
 /// Bounds of a layer's content in layer space (for selection and hit testing).
 pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
     match &layer.source {
@@ -375,44 +385,145 @@ pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
             }
             (min.x <= max.x).then_some((min, max))
         }
-        LayerKind::Text => layer.text.as_ref().and_then(|t| {
-            if let Some(rect) = bae_text::layout::box_rect(t) {
-                return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
-            }
-            if t.line_orientation == bae_model::LineOrientation::Vertical {
-                let layout = crate::ae_panels::character::hit_layout(t)?;
-                let r = layout
-                    .lines
-                    .iter()
-                    .map(|line| layout.line_rect(line))
-                    .reduce(|a, b| a.union(b))?;
-                return Some((DVec2::new(r.x0, r.y0), DVec2::new(r.x1, r.y1)));
-            }
-            let w = if t.runs.is_empty() {
-                t.style.font_size * 0.55 * t.text.chars().count().max(1) as f64
-            } else {
-                t.text
-                    .chars()
-                    .enumerate()
-                    .map(|(i, _)| {
-                        let style = t.style_at(i);
-                        style.font_size * (0.55 + style.tracking / 1000.)
-                    })
-                    .sum()
-            };
-            let x0 = match t.paragraph.justification.as_str() {
-                "center" => -w / 2.0,
-                "right" => -w,
-                _ => 0.0,
-            };
-            Some((
-                DVec2::new(x0, -t.style.font_size * 0.8),
-                DVec2::new(x0 + w, t.style.font_size * 0.25),
-            ))
-        }),
+        LayerKind::Text => layer.text.as_ref().and_then(|t| text_bounds(t)),
         LayerKind::Null => Some((DVec2::ZERO, DVec2::splat(100.0))),
         _ => None,
     }
+}
+
+/// Set when a text layer's bounds were estimated because the fonts were
+/// busy or not scanned yet ([`take_estimated_text`]).
+static ESTIMATED_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a text layer's bounds were estimated since the last call: the
+/// viewer then draws again shortly, with the laid out text.
+pub(crate) fn take_estimated_text() -> bool {
+    ESTIMATED_TEXT.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A text layer's bounds in layer space: its paragraph box, else its
+/// characters as laid out (AE: the box hugs the glyphs, wide CJK ones too, and
+/// follows every edit). While the fonts are busy, an estimate.
+fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
+    type Bounds = Option<(DVec2, DVec2)>;
+    if let Some(rect) = bae_text::layout::box_rect(t) {
+        return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
+    }
+    // The viewer asks every frame for every layer (hit tests, handles,
+    // snapping): each document is laid out once. Documents are found by
+    // their text first (a few with the same text compare whole), so a comp
+    // with hundreds of text layers neither scans a long list nor lays out
+    // again what fell out of a short one.
+    static KNOWN: std::sync::Mutex<Option<TextCache<Bounds>>> = std::sync::Mutex::new(None);
+    let mut known = KNOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let known = known.get_or_insert_with(|| TextCache::new(4096));
+    if let Some(bounds) = known.get(t) {
+        return *bounds;
+    }
+    let vertical = t.line_orientation == bae_model::LineOrientation::Vertical;
+    let Some(layout) = crate::ae_panels::character::hit_layout(t) else {
+        ESTIMATED_TEXT.store(true, std::sync::atomic::Ordering::Relaxed);
+        return (!vertical).then(|| estimated_text_bounds(t));
+    };
+    let lines = layout
+        .lines
+        .iter()
+        .map(|line| layout.line_rect(line))
+        .reduce(|a, b| a.union(b));
+    let r = if vertical {
+        lines
+    } else {
+        // Spaces alone draw nothing: their lines; no text at all: the estimate.
+        layout.bounds(false).or(lines.filter(|r| r.width() > 0.0))
+    };
+    let bounds = match r {
+        Some(r) => Some((DVec2::new(r.x0, r.y0), DVec2::new(r.x1, r.y1))),
+        None => (!vertical).then(|| estimated_text_bounds(t)),
+    };
+    known.insert(t, bounds);
+    bounds
+}
+
+/// Something worked out per text document, found by the document's text
+/// first and then compared whole; emptied when it holds `capacity`.
+pub(crate) struct TextCache<T> {
+    by_text: std::collections::HashMap<String, Vec<(bae_model::TextDocument, T)>>,
+    len: usize,
+    capacity: usize,
+}
+
+impl<T> TextCache<T> {
+    pub(crate) fn new(capacity: usize) -> Self {
+        TextCache {
+            by_text: std::collections::HashMap::new(),
+            len: 0,
+            capacity,
+        }
+    }
+
+    pub(crate) fn get(&self, doc: &bae_model::TextDocument) -> Option<&T> {
+        self.by_text
+            .get(&doc.text)?
+            .iter()
+            .find(|(d, _)| d == doc)
+            .map(|(_, v)| v)
+    }
+
+    pub(crate) fn insert(&mut self, doc: &bae_model::TextDocument, value: T) {
+        if self.len >= self.capacity {
+            self.by_text.clear();
+            self.len = 0;
+        }
+        self.by_text
+            .entry(doc.text.clone())
+            .or_default()
+            .push((doc.clone(), value));
+        self.len += 1;
+    }
+}
+
+/// Horizontal text's bounds without its layout: about 0.55 em a character, a
+/// wide one (CJK, full-width forms) 1 em.
+fn estimated_text_bounds(t: &bae_model::TextDocument) -> (DVec2, DVec2) {
+    let w: f64 = t
+        .text
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let style = t.style_at(i);
+            let em = if is_wide(c) { 1.0 } else { 0.55 };
+            style.font_size * (em + style.tracking / 1000.)
+        })
+        .sum::<f64>()
+        .max(t.style.font_size * 0.55);
+    let x0 = match t.paragraph.justification.as_str() {
+        "center" => -w / 2.0,
+        "right" => -w,
+        _ => 0.0,
+    };
+    (
+        DVec2::new(x0, -t.style.font_size * 0.8),
+        DVec2::new(x0 + w, t.style.font_size * 0.25),
+    )
+}
+
+/// East Asian wide and full-width characters (one em each).
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F
+        | 0x2E80..=0x303E
+        | 0x3041..=0x33FF
+        | 0x3400..=0x4DBF
+        | 0x4E00..=0x9FFF
+        | 0xA000..=0xA4CF
+        | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFF60
+        | 0xFFE0..=0xFFE6
+        | 0x20000..=0x3FFFD)
 }
 
 /// Ear-clipping triangulation of a simple polygon (no holes).
@@ -494,7 +605,6 @@ pub(crate) fn paint_comp(
     outer: Affine,
     opacity: f64,
     view_scale: f64,
-    font: &dyn Fn(f32) -> FontId,
     shapes: &mut Vec<Shape>,
 ) {
     let solo = comp.has_solo();
@@ -536,9 +646,7 @@ pub(crate) fn paint_comp(
             LayerSource::Comp {
                 nested: Some(nested),
                 ..
-            } => paint_comp(
-                nested, painter, to_screen, xf, alpha, view_scale, font, shapes,
-            ),
+            } => paint_comp(nested, painter, to_screen, xf, alpha, view_scale, shapes),
             _ => {}
         }
         match layer.kind {
@@ -571,110 +679,26 @@ pub(crate) fn paint_comp(
                     }
                 }
             }
+            // The renderer's glyphs, rasterized off the UI thread.
             LayerKind::Text => {
                 if let Some(t) = &layer.text
                     && alpha > 0.
                 {
-                    if t.line_orientation == bae_model::LineOrientation::Vertical {
-                        let scale =
-                            (xf.scale() * view_scale) as f32 * painter.ctx().pixels_per_point();
-                        if let Some(preview) = vertical_text::Preview::get(
-                            painter,
-                            egui::Id::new(("vertical preview", &layer.path)),
-                            t,
-                            scale,
-                        ) {
-                            shapes.push(
-                                preview.shape(|p| screen(DVec2::from_array(p)), alpha as f32),
-                            );
-                        }
-                        continue;
-                    }
-                    shapes.push(text_shape(
+                    let scale = (xf.scale() * view_scale) as f32 * painter.ctx().pixels_per_point();
+                    if let Some(preview) = text_preview::Preview::get(
                         painter,
+                        egui::Id::new(("text preview", &layer.path)),
                         t,
-                        (xf.scale() * view_scale) as f32,
-                        alpha,
-                        xf,
-                        &screen,
-                        font,
-                    ));
+                        scale,
+                        true,
+                    ) {
+                        shapes.push(preview.shape(|p| screen(DVec2::from_array(p)), alpha as f32));
+                    }
                 }
             }
             _ => {}
         }
     }
-}
-
-/// TextEdit and the lightweight viewer use the same character advances for hit testing.
-pub(crate) fn text_job(
-    doc: &bae_model::TextDocument,
-    scale: f32,
-    alpha: f64,
-    font: &dyn Fn(f32) -> FontId,
-) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
-    let mut chars = doc.text.char_indices().peekable();
-    let mut start = 0;
-    for (style, end) in std::iter::once(&doc.style)
-        .chain(doc.runs.iter().map(|r| &r.style))
-        .zip(
-            doc.runs
-                .iter()
-                .map(|r| r.start)
-                .chain(std::iter::once(usize::MAX)),
-        )
-    {
-        let from = chars.peek().map_or(doc.text.len(), |(i, _)| *i);
-        let n = chars.by_ref().take(end.saturating_sub(start)).count();
-        let to = chars.peek().map_or(doc.text.len(), |(i, _)| *i);
-        let size = style.font_size as f32 * scale;
-        let (factor, valign) = match style.baseline_option {
-            bae_model::BaselineOption::Normal => (1., egui::Align::BOTTOM),
-            bae_model::BaselineOption::Superscript => (0.6, egui::Align::TOP),
-            bae_model::BaselineOption::Subscript => (0.6, egui::Align::BOTTOM),
-        };
-        let mut format = egui::TextFormat::simple(
-            font((size * factor).max(1.)),
-            color32(style.fill_color, alpha),
-        );
-        format.italics = style.faux_italic;
-        format.valign = valign;
-        format.extra_letter_spacing = style.tracking as f32 / 1000. * size;
-        format.line_height = style.leading.map(|v| v as f32 * scale);
-        job.append(&doc.text[from..to], 0., format);
-        start += n;
-    }
-    job
-}
-
-fn text_shape(
-    painter: &egui::Painter,
-    t: &bae_model::TextDocument,
-    scale: f32,
-    alpha: f64,
-    xf: Affine,
-    screen: &dyn Fn(DVec2) -> Pos2,
-    font: &dyn Fn(f32) -> FontId,
-) -> Shape {
-    let size = t.style.font_size as f32 * scale;
-    let galley = painter.layout_job(text_job(t, scale, alpha, font));
-    let ascent = galley
-        .rows
-        .first()
-        .map_or(size * 0.8, |r| r.row.height() * 0.78);
-    let w = galley.size().x;
-    let dx = match t.paragraph.justification.as_str() {
-        "center" => -w / 2.0,
-        "right" => -w,
-        _ => 0.0,
-    };
-    // Baseline at the layer origin, rotated with the layer.
-    let angle = xf.angle() as f32;
-    let (sin, cos) = angle.sin_cos();
-    let off = egui::vec2(dx * cos + ascent * sin, dx * sin - ascent * cos);
-    let pos = screen(DVec2::ZERO) + off;
-    Shape::Text(TextShape::new(pos, galley, Color32::WHITE).with_angle(angle))
 }
 
 /// Screen-space quad of a layer's bounds (for selection outlines).

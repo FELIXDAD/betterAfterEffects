@@ -124,10 +124,15 @@ impl Waveforms {
         tint: egui::Color32,
         rectified: bool,
     ) {
-        let Some(file) = bae_media::audio::layer_file(stage, layer) else {
+        let files = crate::footage_status::FootageStatus::shared(ui.ctx()).latest();
+        let file = bae_media::audio::layer_footage(stage, layer).and_then(|asset| {
+            let file = files.file(&asset);
+            file.or_else(|| bae_media::audio::imported_from(&asset))
+        });
+        let Some(file) = file else {
             return;
         };
-        let levels = self.levels(ui.ctx(), file.to_owned(), Instant::now());
+        let levels = self.levels(ui.ctx(), file, Instant::now());
         let Some(fine) = levels.first() else { return };
         let timing = query::layer_timing(stage, layer);
         let start = rect

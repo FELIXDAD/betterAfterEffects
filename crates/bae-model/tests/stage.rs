@@ -202,6 +202,20 @@ fn undo_is_per_author() {
     assert!(stage.undo(&author("user:nobody")).is_none());
 }
 
+/// A merge that brought nothing: Undo takes back the last thing that did.
+#[test]
+fn a_step_without_edits_is_no_step() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let alice = author("user:alice");
+    let title = "/comps/main/layers/title";
+    let set = json!({"path": title, "attr": "opacity", "value": {"type": "float", "value": 7.0}});
+    run(&reg, &mut stage, "user:alice", "attr.set", set);
+    let label = stage.undo_label(&alice).map(str::to_owned);
+    stage.push_undo(&alice, "Merge", Vec::new());
+    assert_eq!(stage.undo_label(&alice).map(str::to_owned), label);
+}
+
 /// AE: Preferences > General > Levels of Undo.
 #[test]
 fn undo_limit_drops_the_oldest_steps() {
@@ -281,6 +295,71 @@ fn delete_and_undo_restore_the_whole_subtree() {
     );
     stage.redo(&author("user:a")).unwrap();
     assert!(!stage.has_prim(&p("/comps/main")));
+}
+
+/// Up and down the whole history again and again: each step leads to the same
+/// state every time. What a step brings back is another node than before, and
+/// the steps around it still find it.
+#[test]
+fn undo_and_redo_lead_through_the_same_states_every_time() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let layers = "/comps/main/layers";
+    let steps = [
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg"), "prim_type": "Layer"}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects"), "prim_type": "Folder"}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects/blur"), "prim_type": "Effect"}),
+        ),
+        (
+            "attr.set",
+            json!({"path": format!("{layers}/bg/effects/blur"), "attr": "name",
+                   "value": {"type": "string", "value": "Blur"}}),
+        ),
+        (
+            "prim.delete",
+            json!({"path": format!("{layers}/bg/effects/blur")}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects/blur"), "prim_type": "Effect"}),
+        ),
+        (
+            "prim.rename",
+            json!({"path": format!("{layers}/bg"), "name": "back"}),
+        ),
+        (
+            "prim.delete",
+            json!({"path": format!("{layers}/back/effects/blur")}),
+        ),
+        ("prim.delete", json!({"path": format!("{layers}/back")})),
+        ("prim.delete", json!({"path": "/comps/main"})),
+    ];
+    let who = author("user:a");
+    let state = |stage: &Stage| trees_json(stage, &SublayerId::root());
+    let mut states = vec![state(&stage)];
+    for (id, params) in steps {
+        run(&reg, &mut stage, "user:a", id, params);
+        states.push(state(&stage));
+    }
+    let last = states.len() - 1;
+    for round in 0..3 {
+        for at in (0..last).rev() {
+            stage.undo(&who).unwrap();
+            assert_eq!(state(&stage), states[at], "round {round}, back to {at}");
+        }
+        for (at, there) in states.iter().enumerate().skip(1) {
+            stage.redo(&who).unwrap();
+            assert_eq!(&state(&stage), there, "round {round}, on to {at}");
+        }
+    }
 }
 
 #[test]
@@ -850,4 +929,378 @@ fn an_undo_group_joins_transactions_into_one_step() {
     // Without a group a label still names the step.
     set(&mut stage, None, Some("Named"), 70.0);
     assert_eq!(stage.undo_label(&a), Some("Named"));
+}
+
+/// The commands of a dialog's OK carry one `undo_group`: one step.
+#[test]
+fn commands_of_one_undo_group_are_one_step() {
+    use bae_model::{UNDO_GROUP, UndoGroup};
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let a = author("user:a");
+    let before = stage.undo_label(&a).map(str::to_owned);
+    let ok = UndoGroup::new();
+    for v in [10.0, 20.0, 30.0] {
+        let mut params = opacity(v);
+        params[UNDO_GROUP] = json!(ok);
+        reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+    }
+    stage.undo(&a).unwrap();
+    assert_eq!(title_opacity(&stage), Some(100.0));
+    assert_eq!(stage.undo_label(&a).map(str::to_owned), before);
+}
+
+fn opacity(v: f64) -> serde_json::Value {
+    json!({"path": "/comps/main/layers/title", "attr": "opacity", "value": {"type": "float", "value": v}})
+}
+
+fn title_opacity(stage: &Stage) -> Option<f64> {
+    float(stage, "/comps/main/layers/title", "opacity")
+}
+
+/// A dialog's live preview shows its values and leaves no trace: nothing in
+/// the documents (what is saved and synced), no step to undo, and what could
+/// be redone still can.
+#[test]
+fn a_preview_is_shown_but_not_in_the_project() {
+    use bae_model::PREVIEW;
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let a = author("user:a");
+    run(&reg, &mut stage, "user:a", "attr.set", opacity(80.0));
+    stage.undo(&a).unwrap();
+    let root = SublayerId::root();
+    let saved = |stage: &Stage| {
+        let layer = stage.sublayer(&root).unwrap();
+        let mirror: serde_json::Value = serde_json::from_slice(&layer.export_mirror()).unwrap();
+        let mut nodes = mirror["nodes"].as_array().unwrap().clone();
+        nodes.sort_by_key(|n| n["path"].to_string());
+        (layer.version(), nodes)
+    };
+    let (before, undo) = (saved(&stage), stage.undo_label(&a).map(str::to_owned));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    stage.subscribe(move |e| seen.lock().unwrap().push(e.origin));
+
+    for v in [10.0, 20.0] {
+        let mut params = opacity(v);
+        params[PREVIEW] = json!(true);
+        reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+        assert!(stage.has_preview());
+        assert_eq!(title_opacity(&stage), Some(v));
+        assert!(saved(&stage) == before, "written to the document");
+    }
+    let edition = stage.sublayer(&root).unwrap().preview_edition();
+    assert!(edition.is_some());
+    let back = stage.end_preview().unwrap();
+    assert!(back.touches(&p("/comps/main/layers/title")));
+    assert_eq!(title_opacity(&stage), Some(100.0));
+    assert!(!stage.has_preview() && stage.end_preview().is_none());
+    assert_eq!(stage.sublayer(&root).unwrap().preview_edition(), None);
+    assert_eq!(*events.lock().unwrap(), [EventOrigin::Preview; 3]);
+    assert!(saved(&stage) == before);
+    assert_eq!(stage.undo_label(&a).map(str::to_owned), undo);
+    assert!(stage.can_redo(&a), "a preview is no step");
+
+    // A real step takes an open preview back first.
+    let mut params = opacity(5.0);
+    params[PREVIEW] = json!(true);
+    reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "attr.set",
+        json!({"path": "/comps/main", "attr": "name", "value": {"type": "string", "value": "Main"}}),
+    );
+    assert_eq!(title_opacity(&stage), Some(100.0));
+}
+
+/// What a preview shows is what the same edits come to for real, for every
+/// kind of edit, and taking it back shows what was there, order included.
+#[test]
+fn a_preview_shows_what_the_edits_come_to() {
+    let reg = CommandRegistry::with_builtins();
+    let build = || {
+        let mut stage = base_stage(&reg);
+        for name in ["one", "two", "three"] {
+            let path = format!("/comps/main/layers/{name}");
+            let params = json!({"path": path, "prim_type": "Layer"});
+            run(&reg, &mut stage, "user:a", "prim.create", params);
+        }
+        stage
+    };
+    let layer = |name: &str| p("/comps/main/layers").child(name).unwrap();
+    let key = |v: f64| Keyframe::linear(Value::Float(v));
+    let second = Time::from_seconds(1.0);
+    let attr = |name: &str| (layer(name), "opacity".to_owned());
+    let edits = |tx: &mut bae_model::Transaction<'_>| -> Result<(), ModelError> {
+        let (path, attr) = attr("one");
+        for time in [Time::ZERO, second] {
+            tx.apply(Op::SetKeyframe {
+                path: path.clone(),
+                attr: attr.clone(),
+                time,
+                keyframe: key(time.as_seconds()),
+            })?;
+        }
+        tx.apply(Op::RemoveKeyframe {
+            path,
+            attr,
+            time: Time::ZERO,
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("three"),
+            to: layer("first"),
+            index: Some(0),
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("one"),
+            to: layer("one"),
+            index: Some(2),
+        })?;
+        tx.apply(Op::CreatePrim {
+            path: layer("new"),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::LAYER),
+            index: Some(1),
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("title"),
+            to: layer("new").child("title").unwrap(),
+            index: None,
+        })?;
+        tx.apply(Op::DeletePrim { path: layer("two") })?;
+        tx.apply(Op::SetPrimType {
+            path: layer("one"),
+            prim_type: None,
+        })?;
+        tx.apply(Op::SetMeta {
+            key: "note".into(),
+            value: Some("x".into()),
+        })
+    };
+    let shown = |stage: &Stage| {
+        let root = stage.sublayer(&SublayerId::root()).unwrap();
+        (root.to_trees(), root.meta("note").map(str::to_owned))
+    };
+    let a = author("user:a");
+    let mut real = build();
+    real.transact(&a, "edits", edits).unwrap();
+    let mut stage = build();
+    let before = shown(&stage);
+    stage.preview(&a, &|_| true, edits).unwrap();
+    assert_eq!(shown(&stage), shown(&real));
+    stage.end_preview().unwrap();
+    assert_eq!(shown(&stage), before);
+    // The documents were left alone: the same edits still work for real.
+    stage.transact(&a, "edits", edits).unwrap();
+    assert_eq!(shown(&stage), shown(&real));
+}
+
+/// A collaborator's edit that arrives while a preview is shown takes the
+/// preview back (the dialog shows it again) and is kept; one that fails
+/// half way leaves the preview as it was.
+#[test]
+fn imports_and_failures_during_a_preview() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let root = SublayerId::root();
+    let layer = stage.sublayer(&root).unwrap();
+    let copy = layer.export_snapshot().unwrap();
+    let since = layer.version();
+    let mut other = Stage::from_sublayers(vec![
+        bae_model::Sublayer::from_snapshot(root.clone(), &copy).unwrap(),
+    ])
+    .unwrap();
+    run(&reg, &mut other, "user:b", "attr.set", opacity(40.0));
+    let update = other
+        .sublayer(&root)
+        .unwrap()
+        .export_updates(&since)
+        .unwrap();
+
+    let a = author("user:a");
+    let set = |tx: &mut bae_model::Transaction<'_>, v: f64| {
+        tx.apply(Op::SetValue {
+            path: p("/comps/main/layers/title"),
+            attr: "opacity".into(),
+            value: Some(Value::Float(v)),
+        })
+    };
+    stage.preview(&a, &|_| true, |tx| set(tx, 10.0)).unwrap();
+    let failed = stage.preview(&a, &|_| true, |tx| {
+        set(tx, 20.0)?;
+        tx.apply(Op::DeletePrim { path: p("/none") })
+    });
+    assert!(failed.is_err());
+    assert_eq!(title_opacity(&stage), Some(10.0));
+    stage.import_updates(&root, &update).unwrap();
+    assert!(!stage.has_preview());
+    assert_eq!(title_opacity(&stage), Some(40.0));
+    // Nothing of the preview reaches them.
+    let back = stage.sublayer(&root).unwrap();
+    assert_eq!(back.version(), other.sublayer(&root).unwrap().version());
+}
+
+/// A step that adds a layer in an agent's proposal (with the `over` specs
+/// it makes there for the comp above) and turns back to root at the end
+/// leaves the AE ids of what was there alone, even two comps that carry
+/// one id after a merge (the reader tells them apart): only what the step
+/// made is numbered (#1249).
+#[test]
+fn adding_in_a_proposal_leaves_existing_ae_ids_alone() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/second", "prim_type": "Comp"}),
+    );
+    let stored =
+        |stage: &Stage, path: &str| stage.prim(&p(path)).and_then(|v| v.value("ae_id").cloned());
+    // Two comps with one id, as comps made on two machines at once merge.
+    stage
+        .transact(&author("user:a"), "merged", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/second"),
+                attr: "ae_id".into(),
+                value: Some(Value::Int(1)),
+            })
+        })
+        .unwrap();
+    stage.create_sublayer(sl("agent/x"), 0).unwrap();
+    let before: Vec<_> = ["/comps/main", "/comps/main/layers/title", "/comps/second"]
+        .iter()
+        .map(|path| stored(&stage, path))
+        .collect();
+    let create = reg.get("prim.create").unwrap().clone();
+    let event = stage
+        .transact(
+            &author("agent:x"),
+            "add",
+            |tx| -> Result<(), CommandError> {
+                tx.set_edit_target(&sl("agent/x"))?;
+                create.run_json(
+                    tx,
+                    json!({"path": "/comps/main/layers/new", "prim_type": "Layer"}),
+                )?;
+                tx.set_edit_target(&SublayerId::root())?;
+                Ok(())
+            },
+        )
+        .unwrap()
+        .1;
+    let after: Vec<_> = ["/comps/main", "/comps/main/layers/title", "/comps/second"]
+        .iter()
+        .map(|path| stored(&stage, path))
+        .collect();
+    assert_eq!(after, before);
+    assert!(
+        !event.sublayers.contains(&SublayerId::root()),
+        "root written: {event:?}"
+    );
+    // The new layer has an id of its own, in the proposal, after every id
+    // scripts see.
+    let Some(Value::Int(new)) = stored(&stage, "/comps/main/layers/new") else {
+        panic!("no id")
+    };
+    let ids = stage.ae_ids();
+    assert!(
+        ids.values().filter(|id| **id == new).count() == 1,
+        "{ids:?}"
+    );
+}
+
+/// AE's layer ids (`ae_id`): new layers count up from 1, a deleted layer
+/// brought back by undo keeps its id, and a new layer after that takes the
+/// next one.
+#[test]
+fn layers_and_items_get_ae_ids() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let id = |stage: &Stage, path: &str| match stage
+        .prim(&p(path))
+        .and_then(|v| v.value("ae_id").cloned())
+    {
+        Some(Value::Int(i)) => i,
+        other => panic!("{path}: {other:?}"),
+    };
+    // One count for project items and layers, as in AE; the model's
+    // top-level containers are not items.
+    let title = "/comps/main/layers/title";
+    assert_eq!(id(&stage, "/comps/main"), 1);
+    assert_eq!(id(&stage, title), 2);
+    assert!(stage.prim(&p("/comps")).unwrap().value("ae_id").is_none());
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/bg", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/bg"), 3);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.delete",
+        json!({"path": title}),
+    );
+    stage.undo(&author("user:a")).unwrap();
+    assert_eq!(id(&stage, title), 2);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/main/layers/fx", "prim_type": "Layer"}),
+    );
+    assert_eq!(id(&stage, "/comps/main/layers/fx"), 4);
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "prim.create",
+        json!({"path": "/comps/second", "prim_type": "Comp"}),
+    );
+    assert_eq!(id(&stage, "/comps/second"), 5);
+    // What scripts and plug-ins see; a prim with no AE id by a stable hash.
+    assert_eq!(stage.persistent_id(&p("/comps/second")), 5);
+    let hash = stage.persistent_id(&p("/comps"));
+    assert!((1..1 << 31).contains(&hash));
+    assert_eq!(stage.persistent_id(&p("/comps")), hash);
+}
+
+/// The ids are worked out again when a prim comes, goes or is numbered, not
+/// when something else is set, as on every step of a drag.
+#[test]
+fn ae_ids_stay_worked_out_while_other_attributes_change() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let title = "/comps/main/layers/title";
+    let set = |stage: &mut Stage, attr: &str, value: Value| {
+        let params = json!({"path": title, "attr": attr, "value": value});
+        run(&reg, stage, "user:a", "attr.set", params);
+    };
+    let before = stage.ae_ids();
+    set(&mut stage, "opacity", Value::Float(40.0));
+    stage.undo(&author("user:a")).unwrap();
+    assert!(Arc::ptr_eq(&before, &stage.ae_ids()));
+    set(&mut stage, "ae_id", Value::Int(70));
+    assert_eq!(stage.ae_id(&p(title)), Some(70));
+    // A step reads them half way and fails: they are as before it.
+    let failed = stage.transact(&author("user:a"), "fails", |tx| {
+        tx.apply(Op::DeletePrim { path: p(title) })?;
+        assert_eq!(tx.stage().ae_id(&p(title)), None);
+        Err::<(), _>(ModelError::RootNotEditable)
+    });
+    assert!(failed.is_err());
+    assert_eq!(stage.ae_id(&p(title)), Some(70));
+    let renamed = json!({"path": title, "name": "heading"});
+    run(&reg, &mut stage, "user:a", "prim.rename", renamed);
+    assert_eq!(stage.ae_id(&p("/comps/main/layers/heading")), Some(70));
+    assert_eq!(stage.ae_id(&p(title)), None);
 }

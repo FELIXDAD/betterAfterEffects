@@ -10,12 +10,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::asset::AssetFile;
 use crate::attr::{Expression, Keyframe};
+use crate::child_order::Place;
 use crate::command::{Command, CommandError, CommandRegistry};
 use crate::error::ModelError;
 use crate::ids::SublayerId;
 use crate::op::Op;
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Reference, Specifier};
+use crate::proposal_meta;
 use crate::stage::Transaction;
 use crate::time::Time;
 use crate::value::Value;
@@ -37,6 +39,7 @@ pub fn register_builtins(r: &mut CommandRegistry) {
         r.register(CreateSublayer),
         r.register(SetEditTarget),
         r.register(MoveOpinions),
+        r.register(MoveOpinionsUp),
         r.register(FlattenSublayer),
         r.register(SetAssetFile),
     ];
@@ -139,6 +142,7 @@ impl Command for CreatePrim {
             prim_type: Some(p.prim_type),
             index: p.index,
         })?;
+        tx.place_child(&p.path, p.index.map_or(Place::Last, Place::At));
         Ok(PathOutput { path: p.path })
     }
 }
@@ -238,7 +242,9 @@ pub struct MovePrimParams {
     pub index: Option<usize>,
 }
 
-fn move_everywhere(
+/// Moves `from` in every sublayer that has something there, so overrides and
+/// agents' proposals follow their prim, with what is noted about them.
+pub fn move_everywhere(
     tx: &mut Transaction<'_>,
     from: &PrimPath,
     to: &PrimPath,
@@ -264,6 +270,39 @@ fn move_everywhere(
                 index,
             },
         )?;
+        if from != to && id.is_agent_proposal() {
+            move_notes(tx, &id, from, to)?;
+        }
+    }
+    if from != to {
+        tx.forget_place(from);
+    }
+    if let Some(index) = index {
+        tx.place_child(to, Place::At(index));
+    }
+    Ok(())
+}
+
+/// What `proposal` noted about the attributes of `from` and below is about those
+/// of `to` now.
+fn move_notes(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    from: &PrimPath,
+    to: &PrimPath,
+) -> Result<(), CommandError> {
+    for prefix in [proposal_meta::COVER, proposal_meta::KEPT] {
+        let layer = tx.stage().sublayer(proposal).expect("in the stack");
+        let mut notes = Vec::new();
+        for (key, path, attr) in proposal_meta::entries_under(layer, prefix, Some(from)) {
+            let new = path.reparent(from, to).expect("below it");
+            let value = layer.meta(&key).map(str::to_owned);
+            notes.push((proposal_meta::key(prefix, &new, &attr), value));
+            notes.push((key, None));
+        }
+        for (key, value) in notes {
+            tx.apply_to(proposal, Op::SetMeta { key, value })?;
+        }
     }
     Ok(())
 }
@@ -306,6 +345,37 @@ impl Command for RenamePrim {
     }
 }
 
+/// What a rename made with `attr.set` brings along in the same command:
+/// AE rewrites the expressions that named the old name. The model reads no
+/// expressions, so the app installs it ([`set_rename_follower`]).
+pub trait RenameFollower: Send + Sync {
+    /// `path` was renamed from `old` to `new` in `tx`.
+    fn renamed(
+        &self,
+        tx: &mut Transaction<'_>,
+        path: &PrimPath,
+        old: &str,
+        new: &str,
+    ) -> Result<(), CommandError>;
+}
+
+static RENAME_FOLLOWER: std::sync::RwLock<Option<std::sync::Arc<dyn RenameFollower>>> =
+    std::sync::RwLock::new(None);
+
+/// Installs what follows a rename made with `attr.set` (process-wide).
+pub fn set_rename_follower(follower: std::sync::Arc<dyn RenameFollower>) {
+    *RENAME_FOLLOWER.write().unwrap_or_else(|e| e.into_inner()) = Some(follower);
+}
+
+/// A prim's name as expressions see it: its `name`, else its path name.
+fn shown_name(tx: &Transaction<'_>, path: &PrimPath) -> String {
+    tx.stage()
+        .prim(path)
+        .and_then(|v| v.value("name").and_then(Value::as_str).map(str::to_owned))
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| path.name().to_owned())
+}
+
 pub struct SetAttr;
 
 #[derive(Deserialize, JsonSchema)]
@@ -328,12 +398,25 @@ impl Command for SetAttr {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         require_prim(tx, &p.path)?;
         check_attr(tx, &p.path, &p.attr, Some(&p.value), false)?;
+        let rename = match (&p.value, p.attr == "name") {
+            (Value::String(new), true) => Some((shown_name(tx, &p.path), new.clone())),
+            _ => None,
+        };
         tx.ensure_spec(&p.path)?;
         tx.apply(Op::SetValue {
-            path: p.path,
+            path: p.path.clone(),
             attr: p.attr,
             value: Some(p.value),
         })?;
+        let follower = RENAME_FOLLOWER
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let (Some((old, new)), Some(follower)) = (rename, follower)
+            && old != new
+        {
+            follower.renamed(tx, &p.path, &old, &new)?;
+        }
         Ok(())
     }
 }
@@ -351,7 +434,7 @@ impl Command for ClearAttr {
     type Output = ();
     const ID: &'static str = "attr.clear";
     const TITLE: &'static str = "Clear Attribute";
-    const DESCRIPTION: &'static str = "Remove the edit target's opinion (value, keyframes, expression) about an attribute, revealing weaker sublayers.";
+    const DESCRIPTION: &'static str = "Remove the edit target's opinion (value, keyframes, expression) about an attribute, revealing weaker sublayers. For a person without one: what an agent proposes there.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         require_prim(tx, &p.path)?;
@@ -366,6 +449,9 @@ impl Command for ClearAttr {
                 attr: p.attr,
                 spec: None,
             })?;
+        } else {
+            // A person can only mean what an agent proposes.
+            tx.clear_attr(&p.path, &p.attr)?;
         }
         Ok(())
     }
@@ -572,6 +658,9 @@ pub fn move_opinions(
             path: path.clone(),
         })?
         .clone();
+    if remove && tx.stage().sublayer(to).is_some_and(|s| s.has_spec(path)) {
+        tx.preserve_position(to, path);
+    }
     tx.ensure_spec_in(to, path)?;
     let names: Vec<String> = match attr {
         Some(a) if spec.attrs.contains_key(a) => vec![a.to_owned()],
@@ -669,33 +758,13 @@ pub fn move_opinions(
     Ok(())
 }
 
-/// Delete `path` and then its ancestors from `sublayer` while they are empty `over`
-/// specs without children.
+/// [`Transaction::prune_empty_specs`].
 fn prune_empty_specs(
     tx: &mut Transaction<'_>,
     sublayer: &SublayerId,
     path: &PrimPath,
 ) -> Result<(), CommandError> {
-    let mut cur = Some(path.clone());
-    while let Some(p) = cur {
-        if p.is_root() {
-            break;
-        }
-        let empty = tx.stage().sublayer(sublayer).is_some_and(|s| {
-            s.spec(&p).is_some_and(|spec| {
-                spec.specifier == Specifier::Over
-                    && spec.attrs.is_empty()
-                    && spec.references.is_empty()
-                    && spec.prim_type.is_none()
-            }) && s.children(&p).is_empty()
-        });
-        if !empty {
-            break;
-        }
-        tx.apply_to(sublayer, Op::DeletePrim { path: p.clone() })?;
-        cur = p.parent();
-    }
-    Ok(())
+    Ok(tx.prune_empty_specs(sublayer, path)?)
 }
 
 pub struct MoveOpinions;
@@ -727,6 +796,72 @@ impl Command for MoveOpinions {
     }
 }
 
+pub struct MoveOpinionsUp;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MoveOpinionsUpParams {
+    /// The opinions to move, each into the sublayer that hides it.
+    pub moves: Vec<MoveUp>,
+}
+
+/// One attribute's opinion to move up.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct MoveUp {
+    pub path: PrimPath,
+    pub attr: String,
+    /// Sublayer the opinion is in (where the edit went, hidden).
+    pub from: SublayerId,
+    /// The stronger sublayer that hides it.
+    pub to: SublayerId,
+}
+
+impl Command for MoveOpinionsUp {
+    type Params = MoveOpinionsUpParams;
+    type Output = ();
+    const ID: &'static str = "opinion.move_up";
+    const TITLE: &'static str = "Edit in That Layer";
+    const DESCRIPTION: &'static str = "Move attribute opinions that a stronger sublayer hides up into that sublayer, as edits made there: agents' proposals above it are taken over as when editing (docs/spec/data-model.md section 5). All in one undo step.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        for m in p.moves {
+            let spec = tx
+                .stage()
+                .sublayer(&m.from)
+                .ok_or_else(|| ModelError::UnknownSublayer(m.from.clone()))?
+                .attr(&m.path, &m.attr)
+                .cloned()
+                .ok_or_else(|| {
+                    CommandError::Failed(format!(
+                        "{} has no opinion on {} {}",
+                        m.from, m.path, m.attr
+                    ))
+                })?;
+            tx.stage()
+                .sublayer(&m.to)
+                .ok_or_else(|| ModelError::UnknownSublayer(m.to.clone()))?;
+            tx.ensure_spec_in(&m.to, &m.path)?;
+            tx.apply_edit_to(
+                &m.to,
+                Op::SetAttr {
+                    path: m.path.clone(),
+                    attr: m.attr.clone(),
+                    spec: Some(spec),
+                },
+            )?;
+            tx.apply_to(
+                &m.from,
+                Op::SetAttr {
+                    path: m.path.clone(),
+                    attr: m.attr,
+                    spec: None,
+                },
+            )?;
+            prune_empty_specs(tx, &m.from, &m.path)?;
+        }
+        Ok(())
+    }
+}
+
 pub struct FlattenSublayer;
 
 #[derive(Deserialize, JsonSchema)]
@@ -753,8 +888,7 @@ impl Command for FlattenSublayer {
             .sublayer(&p.from)
             .ok_or_else(|| ModelError::UnknownSublayer(p.from.clone()))?;
         // Parents before children so `def`s land before their descendants.
-        let mut paths: Vec<PrimPath> = layer.paths().cloned().collect();
-        paths.sort_by_key(|a| a.depth());
+        let paths = layer.ordered_paths(None);
         tx.stage()
             .sublayer(&p.into)
             .ok_or_else(|| ModelError::UnknownSublayer(p.into.clone()))?;

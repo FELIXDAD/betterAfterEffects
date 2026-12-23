@@ -3,7 +3,7 @@
 pub(crate) mod lights;
 use super::{image_grid, layer_input};
 use crate::{
-    EffectTarget, TargetEffect,
+    EffectTarget, TargetEffect, common,
     gpu::{self, Resource, UniformWriter},
     params::Params,
 };
@@ -19,7 +19,10 @@ const BYTES: u32 = (HEADER + SLOTS * 16) as u32;
 
 pub(crate) struct Shader {
     pub label: &'static str,
-    pub source: &'static str,
+    /// The WGSL in parts, joined when the kernel is first built: shared files
+    /// (`sampled.wgsl`, `generated_blend.wgsl`, …) are then embedded once
+    /// instead of once per shader that `concat!`s them.
+    pub source: &'static [&'static str],
 }
 
 impl Shader {
@@ -138,13 +141,8 @@ impl Shader {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(self.label),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], roi.size());
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
         Ok(out)
     }
 }
@@ -195,6 +193,9 @@ impl Effect for Sampled {
             .filter_map(|&(id, own)| layer_input::dependency(p, id, own))
             .collect()
     }
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        self.def.match_name == "ADBE Set Matte3"
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -233,7 +234,69 @@ impl TargetEffect for Sampled {
             roi,
             input,
             aux,
-            [self.mode, 0],
+            [self.mode, u32::from(p.aligned_layer_roi)],
         )
+    }
+}
+
+/// The CC effects with a bumpy surface: the layer in parameter 2 is the bump, and
+/// arrives blurred by Softness (4), for the slopes to be found in one pass.
+pub(crate) struct Bumped(pub Sampled);
+
+impl Effect for Bumped {
+    fn def(&self) -> &EffectDef {
+        self.0.def()
+    }
+    fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
+        self.0.uses_scene(p)
+    }
+    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
+        self.0.scene_lights(p)
+    }
+    fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
+        self.0.input_roi(p, roi)
+    }
+    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
+        self.0.output_bounds(p, input)
+    }
+    fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
+        self.0.layer_dependencies(p)
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.encode(ctx, p, input, roi)
+    }
+}
+
+impl TargetEffect for Bumped {
+    fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if roi.is_empty() {
+            return Ok(input.clone());
+        }
+        let s = &self.0;
+        let bump = layer_input::dependency(p, 2, true).and_then(|dep| {
+            target.effect_layer(&dep).cloned().or_else(|| {
+                (p.layer_bounds.is_empty() && p.value(2).is_none()).then(|| input.clone())
+            })
+        });
+        let v = Params::new(&s.def, p);
+        // A Gaussian of 3/8 of Softness, as AE's plug-ins leave of a wave.
+        let radius = v.f(4) * p.scale * 0.75;
+        let bump = bump
+            .map(|b| common::blurred(target, &b, radius))
+            .transpose()?;
+        s.shader
+            .dispatch(target, v, roi, input, [bump.as_ref()], [s.mode, 0])
     }
 }

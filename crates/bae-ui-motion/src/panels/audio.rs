@@ -1,6 +1,7 @@
 //! Stereo output meters and the linked master fader.
 use super::*;
-use egui::Color32;
+use bae_ui::widgets::HotNumber;
+use egui::{Color32, Stroke};
 
 use bae_ui::dialog::{self, Outcome};
 use serde::{Deserialize, Serialize};
@@ -60,42 +61,41 @@ impl AudioOptionsDialog {
             egui::Id::new("audio-options"),
             tr("Audio Options"),
             |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(tr("Units"));
-                    egui::ComboBox::from_id_salt("units")
-                        .selected_text(if self.draft.percentage {
-                            tr("Percentage")
-                        } else {
-                            tr("Decibels (dB)")
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.draft.percentage,
-                                false,
-                                tr("Decibels (dB)"),
-                            );
-                            ui.selectable_value(&mut self.draft.percentage, true, tr("Percentage"));
-                        });
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("Slider Minimum"));
-                    egui::ComboBox::from_id_salt("minimum")
-                        .selected_text(format!("{} dB", self.draft.minimum_db))
-                        .show_ui(ui, |ui| {
-                            for db in MINIMUMS {
-                                ui.selectable_value(
-                                    &mut self.draft.minimum_db,
-                                    db,
-                                    format!("{db} dB"),
-                                );
-                            }
-                        });
-                });
+                ui.set_width(290.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                let labels = [tr("Units"), tr("Slider Minimum")];
+                let units = [tr("Decibels (dB)"), tr("Percentage")];
+                let label = labels
+                    .iter()
+                    .map(|l| {
+                        let font = theme::body();
+                        let galley = ui.painter().layout_no_wrap((*l).into(), font, color::TEXT);
+                        galley.size().x
+                    })
+                    .fold(0.0, f32::max);
+                let width = 290.0 - label - 8.0;
+                let choose = |ui: &mut Ui, text: &str, id: &str, i: &mut usize, names: &[&str]| {
+                    dialog::line(ui, dialog::CONTROL_H, |ui| {
+                        dialog::label_to(ui, label, text);
+                        dialog::at_x(ui, label + 8.0);
+                        let items: Vec<_> = names.iter().map(|n| dialog::Choice::Item(n)).collect();
+                        dialog::dropdown(ui, id, i, &items, width);
+                    });
+                };
+                let mut unit = usize::from(self.draft.percentage);
+                choose(ui, labels[0], "units", &mut unit, &units);
+                self.draft.percentage = unit == 1;
+                let texts = MINIMUMS.map(|db| format!("{db} dB"));
+                let names: Vec<&str> = texts.iter().map(String::as_str).collect();
+                let current = self.draft.minimum_db;
+                let mut i = MINIMUMS.iter().position(|m| *m == current).unwrap_or(4);
+                choose(ui, labels[1], "minimum", &mut i, &names);
+                self.draft.minimum_db = MINIMUMS[i];
                 dialog::buttons(ui, true)
             },
         );
         if outcome == Some(Outcome::Ok) {
-            *self.current.lock().unwrap_or_else(|e| e.into_inner()) = self.draft;
+            *self.current.lock().unwrap() = self.draft;
         }
         !matches!(outcome, Some(Outcome::Ok | Outcome::Cancel))
     }
@@ -119,7 +119,7 @@ impl AudioPanel {
     }
 
     fn options(&self) -> Options {
-        *self.options.lock().unwrap_or_else(|e| e.into_inner())
+        *self.options.lock().unwrap()
     }
 }
 
@@ -163,89 +163,187 @@ impl Panel for AudioPanel {
                 (20.0 * p[channel].log10()).max(*level - decay).max(minimum)
             });
         }
-        let height = (ui.available_height() - 22.0).max(48.0);
-        ui.horizontal_top(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(57.0, height), Sense::hover());
-            let y = |db: f32| {
-                r.bottom() - ((db.clamp(minimum, 12.0) - minimum) / (12.0 - minimum)) * r.height()
-            };
-            for (i, label) in ["Left output level", "Right output level"]
-                .into_iter()
-                .enumerate()
-            {
-                let bar =
-                    Rect::from_min_size(r.min + vec2(13.0 * i as f32, 0.0), vec2(10.0, height));
-                ui.painter().rect_filled(bar, 0.0, color::FIELD);
-                for (low, high, color) in [
-                    (minimum, -6.0, Color32::from_rgb(75, 175, 86)),
-                    (-6.0, 0.0, Color32::from_rgb(226, 187, 68)),
-                    (0.0, 12.0, Color32::LIGHT_RED),
-                ] {
-                    let level = self.levels[i].min(high);
-                    if level > low {
-                        ui.painter().rect_filled(
-                            Rect::from_min_max(
-                                pos2(bar.left(), y(level)),
-                                pos2(bar.right(), y(low)),
-                            ),
-                            0.0,
-                            color,
-                        );
-                    }
-                }
-                ui.interact(bar, ui.id().with(i), Sense::hover())
-                    .on_hover_text(format!(
-                        "{}  {}",
-                        tr(label),
-                        options.display(self.levels[i].into())
-                    ));
+        // AE 26: the meters at the left with their scale, the slider with its
+        // own after them, its value under it.
+        let area = ui.available_rect_before_wrap();
+        let height = (ui.available_height() - 38.0).max(48.0);
+        let top = area.top() + 14.0;
+        let meters = Rect::from_min_size(pos2(area.left() + 13.0, top), vec2(19.0, height));
+        let marks = marks(options, height);
+        meter_bars(ui, meters, self.levels, options);
+        scale(
+            ui,
+            meters,
+            meters.center().x + 30.0,
+            Align2::CENTER_CENTER,
+            &marks.meters,
+        );
+        let line = area.left() + 100.0;
+        let slide = Rect::from_min_size(pos2(line - 9.0, top), vec2(18.0, height));
+        let before = master_db;
+        volume_slider(ui, slide, &mut master_db, minimum..=12.0);
+        scale(ui, slide, line + 14.0, Align2::LEFT_CENTER, &marks.slider);
+        let value = Rect::from_center_size(pos2(line, slide.bottom() + 14.0), vec2(64.0, 18.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(value).layout(
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        ));
+        let display = move |db: f64| options.display(db);
+        let parse = move |text: &str| options.parse(text);
+        let mut db = f64::from(master_db);
+        child.add(
+            HotNumber::new(&mut db)
+                .label(tr("Master Volume"))
+                .range(f64::from(minimum)..=12.0)
+                .speed(0.1)
+                .decimals(1)
+                .text(&display, &parse),
+        );
+        master_db = db as f32;
+        ui.advance_cursor_after_rect(Rect::from_min_max(area.min, value.max));
+        if master_db != before {
+            let mut s = session.lock();
+            s.master_db = master_db;
+            if let Some(output) = &s.output {
+                output.set_gain(10.0_f32.powf(master_db / 20.0));
             }
-            for db in
-                std::iter::once(12).chain((i32::from(options.minimum_db)..=0).rev().step_by(12))
-            {
-                let db = db as f32;
-                ui.painter().text(
-                    pos2(
-                        r.left() + 28.0,
-                        y(db).clamp(r.top() + 6.0, r.bottom() - 6.0),
-                    ),
-                    Align2::LEFT_CENTER,
-                    if options.percentage {
-                        format!("{:.0}%", 100.0 * 10.0_f32.powf(db / 20.0))
-                    } else {
-                        format!("{db:.0}")
-                    },
-                    theme::small(),
-                    color::TEXT_DIM,
-                );
-            }
-            ui.vertical(|ui| {
-                ui.spacing_mut().slider_width = height;
-                if ui
-                    .add(
-                        egui::Slider::new(&mut master_db, minimum..=12.0)
-                            .vertical()
-                            .step_by(0.1)
-                            .clamping(egui::SliderClamping::Edits)
-                            .custom_formatter(move |db, _| options.display(db))
-                            .custom_parser(move |text| options.parse(text))
-                            .text(tr("Master Volume")),
-                    )
-                    .changed()
-                {
-                    let mut s = session.lock();
-                    s.master_db = master_db;
-                    if let Some(output) = &s.output {
-                        output.set_gain(10.0_f32.powf(master_db / 20.0));
-                    }
-                }
-            });
-        });
+        }
         if monitoring || self.levels.iter().any(|level| *level > minimum) {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(33));
         }
     }
+}
+
+/// A scale: text and how far down it is, 0 to 1.
+type Marks = Vec<(f32, String)>;
+
+struct Scales {
+    /// From the slider minimum to 0 dB.
+    meters: Marks,
+    /// From the slider minimum to +12 dB.
+    slider: Marks,
+}
+
+/// The two scales with as many steps as `height` has room for.
+fn marks(options: Options, height: f32) -> Scales {
+    let minimum = i32::from(options.minimum_db);
+    let scale = |top: i32| {
+        let span = (top - minimum) as f32;
+        // Half decibels: 1.5 dB apart where the panel is high enough (AE).
+        let step = [3, 6, 12, 24, 48]
+            .into_iter()
+            .find(|half| height / (span * 2.0) * *half as f32 >= 15.0)
+            .unwrap_or(48);
+        (minimum * 2..=top * 2)
+            .rev()
+            .filter(|half| half % step == 0)
+            .map(|half| {
+                let db = half as f32 / 2.0;
+                let text = if options.percentage {
+                    format!("{:.0}%", 100.0 * 10.0_f32.powf(db / 20.0))
+                } else if step == 3 {
+                    format!("{db:.1}")
+                } else {
+                    format!("{db:.0}")
+                };
+                ((top as f32 - db) / span, text)
+            })
+            .collect()
+    };
+    Scales {
+        meters: scale(0),
+        slider: scale(12),
+    }
+}
+
+fn scale(ui: &Ui, beside: Rect, x: f32, align: Align2, marks: &Marks) {
+    for (down, text) in marks {
+        let y = egui::lerp(beside.top()..=beside.bottom(), *down);
+        ui.painter()
+            .text(pos2(x, y), align, text, theme::small(), color::TEXT);
+    }
+}
+
+/// The left and right output meters: green, yellow from −6 dB, with a box on
+/// top that turns red above 0 dB.
+fn meter_bars(ui: &Ui, at: Rect, levels: [f32; 2], options: Options) {
+    let minimum = f32::from(options.minimum_db);
+    let y = |db: f32| at.bottom() - (db.clamp(minimum, 0.0) - minimum) / -minimum * at.height();
+    let p = ui.painter();
+    for (i, label) in ["Left output level", "Right output level"]
+        .into_iter()
+        .enumerate()
+    {
+        let left = at.left() + 10.0 * i as f32;
+        let bar = Rect::from_min_size(pos2(left, at.top()), vec2(9.0, at.height()));
+        p.rect_filled(bar, 0.0, color::FIELD);
+        let clip = Rect::from_min_size(pos2(left, at.top() - 9.0), vec2(9.0, 8.0));
+        let over = levels[i] > 0.0;
+        p.rect_filled(
+            clip,
+            0.0,
+            if over {
+                Color32::LIGHT_RED
+            } else {
+                color::FIELD
+            },
+        );
+        for (low, high, color) in [
+            (minimum, -6.0, Color32::from_rgb(75, 175, 86)),
+            (-6.0, 0.0, Color32::from_rgb(226, 187, 68)),
+        ] {
+            let level = levels[i].min(high);
+            if level > low {
+                let part = Rect::from_x_y_ranges(bar.x_range(), y(level)..=y(low));
+                p.rect_filled(part, 0.0, color);
+            }
+        }
+        ui.interact(bar.union(clip), ui.id().with(i), Sense::hover())
+            .on_hover_text(format!(
+                "{}  {}",
+                tr(label),
+                options.display(levels[i].into())
+            ));
+    }
+}
+
+/// AE's upright slider: a thin line with a ring on it. A double click sets it
+/// back to 0 dB.
+fn volume_slider(ui: &Ui, at: Rect, db: &mut f32, range: std::ops::RangeInclusive<f32>) {
+    const RADIUS: f32 = 6.5;
+    let span = range.end() - range.start();
+    let resp = ui.interact(at, ui.id().with("master_volume"), Sense::click_and_drag());
+    if bae_ui::clicks::double_clicked(&resp) {
+        *db = 0.0;
+    } else if let Some(p) = resp.interact_pointer_pos()
+        && resp.is_pointer_button_down_on()
+        && ui.input(|i| i.pointer.primary_down())
+    {
+        let up = ((at.bottom() - p.y) / at.height()).clamp(0.0, 1.0);
+        *db = ((range.start() + up * span) * 10.0).round() / 10.0;
+    }
+    let up = ((*db - range.start()) / span).clamp(0.0, 1.0);
+    let knob = pos2(at.center().x, at.bottom() - up * at.height());
+    let p = ui.painter();
+    let line = Stroke::new(1.5, color::NAVIGATOR);
+    let gap = RADIUS + 3.0;
+    if knob.y - gap > at.top() {
+        p.vline(knob.x, at.top()..=knob.y - gap, line);
+    }
+    if knob.y + gap < at.bottom() {
+        p.vline(knob.x, knob.y + gap..=at.bottom(), line);
+    }
+    let ring = if resp.hovered() || resp.dragged() {
+        Color32::WHITE
+    } else {
+        color::TEXT_STRONG
+    };
+    p.circle_stroke(knob, RADIUS - 1.0, Stroke::new(2.0, ring));
+    resp.labeled_value(
+        egui::WidgetType::Slider,
+        tr("Master Volume"),
+        &format!("{db:.1} dB"),
+    );
 }
 
 #[cfg(test)]

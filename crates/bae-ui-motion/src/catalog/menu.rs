@@ -175,7 +175,7 @@ const FILE: &[Node] = &[
     sub(
         "Open Recent",
         &[
-            it(0, "(recent projects)", "motion.file.open_recent", "", B, Dynamic),
+            it(0, "(recent projects)", "file.open_recent", "", B, Dynamic),
         ],
     ),
     it(131076, "Browse in Bridge...", "motion.file.browse_in_bridge", "", B, Adobe),
@@ -492,7 +492,7 @@ const COMPOSITION: &[Node] = &[
             it(15335428, "ProEXR...", "motion.comp.save_frame_as_proexr", "", B, Adobe),
         ],
     ),
-    it(327695, "Pre-render...", "motion.comp.pre_render", "", B, Later),
+    it(327695, "Pre-render...", "motion.comp.pre_render", "", B, Done),
     it(327696, "Save Current Preview...", "motion.comp.save_current_preview", "", B, Done),
     SEP,
     it(327698, "Open in Essential Graphics", "motion.comp.open_in_essential_graphics", "", E, Done),

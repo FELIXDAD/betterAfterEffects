@@ -23,6 +23,14 @@ const SMOKE_SIZE: [u32; 2] = [1280, 720];
 /// When set, the headless smoke test writes its last frame to this path (BMP), for
 /// screenshots in PRs and CI artifacts.
 const SCREENSHOT_ENV: &str = "BAE_SMOKE_SCREENSHOT";
+/// `BAE_SMOKE_SIZE=<width>x<height>`: the offscreen window's size in points.
+const SIZE_ENV: &str = "BAE_SMOKE_SIZE";
+/// `BAE_SMOKE_SCALE=1.5`: the display scale the UI is drawn at.
+const SCALE_ENV: &str = "BAE_SMOKE_SCALE";
+/// `BAE_SMOKE_PANELS=<panel>@<width>x<height>[,…]`: draw these panels side by
+/// side, each at its own size, instead of the workbench (screenshots of a
+/// panel's layout at several widths).
+const PANELS_ENV: &str = "BAE_SMOKE_PANELS";
 
 /// Runs headless mode.
 pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
@@ -50,6 +58,9 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
     };
     crash::set_context("gpu", gpu.summary());
     app.insert_resource(gpu.clone());
+    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        desktop.use_gpu(&gpu);
+    }
 
     let project = global.open.first().map(std::path::PathBuf::as_path);
     if global.open.len() > 1 {
@@ -60,7 +71,7 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
     }
     if let Some(path) = project {
         let mut document = Document::new(None);
-        return match document.open(path) {
+        return match document.open_with_logs(path) {
             Ok(()) => {
                 let stage = document.stage();
                 println!(
@@ -110,7 +121,18 @@ fn render_offscreen(
     frames: u32,
     project: Option<&std::path::Path>,
 ) -> anyhow::Result<String> {
-    let [width, height] = SMOKE_SIZE;
+    let scale: f32 = std::env::var(SCALE_ENV)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .filter(|s| (0.5..=4.0).contains(s))
+        .unwrap_or(1.0);
+    let points = std::env::var(SIZE_ENV)
+        .ok()
+        .and_then(|s| parse_size(&s))
+        .unwrap_or(SMOKE_SIZE.map(|v| v as f32));
+    let size = points.map(|v| (v * scale).round().max(1.0) as u32);
+    let [width, height] = size;
+    let sheet = parse_panels(&std::env::var(PANELS_ENV).unwrap_or_default());
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("bae.smoke-test"),
@@ -136,6 +158,14 @@ fn render_offscreen(
     }
     let egui_ctx = egui::Context::default();
     bae_ui::theme::apply(&egui_ctx);
+    // `BAE_SMOKE_SKIN=<id>`: Preferences ▸ Appearance ▸ Skin (screenshots),
+    // in default preferences that are not saved.
+    if let Ok(skin) = std::env::var("BAE_SMOKE_SKIN") {
+        let mut prefs = bae_prefs::Preferences::default();
+        prefs.set(bae_prefs::keys::SKIN, skin);
+        bae_ui::settings::apply(&prefs);
+        app.insert_resource(Arc::new(bae_prefs::PrefsStore::new(prefs)));
+    }
     let mut renderer = UiRenderer::new(gpu, format);
     // Always the default layout: smoke tests never read or write user state.
     let mut workspace = Workspace::new(app, bae_ui::WorkbenchState::default());
@@ -144,7 +174,7 @@ fn render_offscreen(
     document.add_module_commands(app);
     if let Some(path) = project {
         document
-            .open(path)
+            .open_with_logs(path)
             .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(path, &error)))?;
         crate::view_state::restore(app, &document);
     }
@@ -159,27 +189,41 @@ fn render_offscreen(
         bae_ui_motion::demo::open(app.resources(), document.stage());
     }
     let mut status = StatusInfo {
-        size_px: SMOKE_SIZE,
-        pixels_per_point: 1.0,
+        size_px: size,
+        pixels_per_point: scale,
         ..StatusInfo::default()
     };
 
+    let pointer = std::env::var("BAE_SMOKE_POINTER").unwrap_or_default();
     let start = Instant::now();
     for frame in 0..frames {
         let frame_start = Instant::now();
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(width as f32, height as f32),
+                egui::Vec2::from(points),
             )),
+            viewports: std::iter::once((
+                egui::ViewportId::ROOT,
+                egui::ViewportInfo {
+                    native_pixels_per_point: Some(scale),
+                    ..Default::default()
+                },
+            ))
+            .collect(),
             time: Some(start.elapsed().as_secs_f64()),
             max_texture_side: Some(gpu.limits().max_texture_dimension_2d as usize),
+            events: smoke_pointer(&pointer, frame),
             ..Default::default()
         };
         let mut invocations = Vec::new();
         let resources = app.resources();
         let output = egui_ctx.run_ui(input, |ui| {
-            invocations = workspace.ui(ui, &status, &document, resources);
+            invocations = if sheet.is_empty() {
+                workspace.ui(ui, &status, &document, resources)
+            } else {
+                workspace.panel_sheet(ui, &sheet, &document, resources)
+            };
         });
         // `BAE_SMOKE_INVOKE=<action>[,<action>…][|<action>…]`: run actions after
         // the first frame (screenshots of dialogs, e.g.
@@ -215,7 +259,23 @@ fn render_offscreen(
                 workspace.show_settings(inv.params.get("page").and_then(|p| p.as_str()));
                 continue;
             }
-            // `smoke.select{"layers":[...],"items":[...]}`: the selection a
+            // `smoke.time{"frame":n}`: the active comp's current time at frame
+            // `n` (screenshots of a given moment).
+            if inv.id == "smoke.time" {
+                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
+                    let comp = session.lock().active_comp.clone();
+                    if let Some(comp) = comp
+                        && let Some(info) = bae_motion::query::comp_info(document.stage(), &comp)
+                    {
+                        let f = inv.params["frame"].as_i64().unwrap_or(0);
+                        session
+                            .lock()
+                            .set_time(&info, info.frame_rate.frame_to_time(f));
+                    }
+                }
+                continue;
+            }
+            // `smoke.select{"layers":[...],"keys":"...","items":[...]}`: the selection a
             // dialog works on (screenshots of Layer Settings and the like).
             if inv.id == "smoke.select" {
                 if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
@@ -240,8 +300,23 @@ fn render_offscreen(
                             }
                         }
                     }
+                    // `"keys":"transform:position"`: that property's keyframes
+                    // on the layers (the keyframe dialogs).
+                    let mut keys = Vec::new();
+                    if let Some(attr) = inv.params["keys"].as_str() {
+                        for layer in &layers {
+                            let spec = bae_motion::query::attr_spec(document.stage(), layer, attr);
+                            let times = spec.iter().flat_map(|spec| spec.keyframes.keys());
+                            keys.extend(times.map(|time| bae_motion::KeyRef {
+                                path: layer.clone(),
+                                attr: attr.to_owned(),
+                                time: *time,
+                            }));
+                        }
+                    }
                     let mut s = session.lock();
                     s.selected_layers = layers;
+                    s.selected_keys = keys;
                     s.selected_items = paths("items");
                 }
                 continue;
@@ -254,9 +329,23 @@ fn render_offscreen(
             if crate::files::is_file_command(&rest.id) {
                 let mut none = crate::files::NoDialogs;
                 let mut asking = crate::files::Asking::new(&mut none, &rest);
-                crate::files::run(&mut document, &mut asking, &rest, None);
+                let outcome = crate::files::run(&mut document, &mut asking, &rest, None);
                 for alert in asking.alerts(&rest) {
                     workspace.alert(alert);
+                }
+                // As the shell, read at once (no worker).
+                if let Some(crate::files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(resources);
+                    match crate::files::read_project(&path, &lookup) {
+                        Ok((opened, Some((source, _)))) => document.replace_from_ae(opened, source),
+                        Ok((opened, None)) => document.replace(opened),
+                        Err(error) => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                crate::files::open_error(&path, &error),
+                            ),
+                        )),
+                    }
                 }
                 continue;
             }
@@ -280,7 +369,7 @@ fn render_offscreen(
                 pixels_per_point: output.pixels_per_point,
             },
             &view,
-            SMOKE_SIZE,
+            size,
             background,
         );
         gpu.poll();
@@ -352,8 +441,69 @@ pub fn recovery_dir(app: &App) -> std::path::PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// `300x420` as a width and a height.
+fn parse_size(text: &str) -> Option<[f32; 2]> {
+    let (w, h) = text.trim().split_once('x')?;
+    Some([w.parse().ok()?, h.parse().ok()?])
+}
+
+/// [`PANELS_ENV`]'s panels with their sizes.
+fn parse_panels(text: &str) -> Vec<(bae_ui::PanelId, egui::Vec2)> {
+    text.split(',')
+        .filter_map(|p| {
+            let (id, size) = p.trim().split_once('@')?;
+            Some((bae_ui::PanelId::new(id), parse_size(size)?.into()))
+        })
+        .collect()
+}
+
 /// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON
 /// parameters do not split.
+/// `BAE_SMOKE_POINTER=<x>,<y>[,down|up][,cmd]|…`: one pointer step per frame
+/// from frame 1 on (screenshots of a drag in progress, e.g. a panel tab
+/// dragged over a drop zone). `cmd` holds Command (macOS) / Ctrl.
+fn smoke_pointer(script: &str, frame: u32) -> Vec<egui::Event> {
+    let Some(step) = smoke_step(script, frame) else {
+        return Vec::new();
+    };
+    let mut parts = step.split(',').map(str::trim);
+    let (Some(Ok(x)), Some(Ok(y))) = (
+        parts.next().map(str::parse::<f32>),
+        parts.next().map(str::parse::<f32>),
+    ) else {
+        return Vec::new();
+    };
+    let pos = egui::pos2(x, y);
+    let modifiers = if parts.clone().any(|p| p == "cmd") {
+        egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::NONE
+    };
+    let mut events = vec![
+        egui::Event::ModifiersChanged(modifiers),
+        egui::Event::PointerMoved(pos),
+    ];
+    for part in parts {
+        if let pressed @ ("down" | "up") = part {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: pressed == "down",
+                modifiers,
+            });
+        }
+    }
+    events
+}
+
+fn smoke_step(script: &str, frame: u32) -> Option<&str> {
+    let index = (frame as usize).checked_sub(1)?;
+    script
+        .split('|')
+        .nth(index)
+        .filter(|s| !s.trim().is_empty())
+}
+
 fn split_actions(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start) = (0i32, 0);

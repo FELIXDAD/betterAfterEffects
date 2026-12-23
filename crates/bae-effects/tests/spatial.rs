@@ -214,7 +214,13 @@ fn all_spatial_filters_render_consistent_tiles() {
         let crop = Pixels::new(read, |x, y| input.get(x, y));
         let full = run_depth(&gpu, F32, fx, params.clone(), &input, rect, 1., false);
         let part = run_depth(&gpu, F32, fx, params, &crop, tile, 1., false);
-        assert_close(&part, &full, tile, 0.00001, name);
+        // These two read between pixels with the hardware's filter, whose
+        // weights have 8 bits on D3D: half a level of 255.
+        let tolerance = match name {
+            "ADBE Motion Blur" | "ADBE Radial Blur" => 0.002,
+            _ => 0.00001,
+        };
+        assert_close(&part, &full, tile, tolerance, name);
         assert!(
             full.data
                 .iter()
@@ -334,6 +340,19 @@ fn roughen_cycle_and_cartoon_use_the_same_pixels_in_cropped_roi() {
             [0.2, 0.7, 0.3, 1.]
         }
     });
+    // Roughen Edges' noise follows the layer's height, not the crop's.
+    let run = |fx: &bae_effects::Builtin, params: Vec<(u32, Value)>, input: &Pixels, roi: IRect| {
+        let inst = instance(&fx.info.match_name, params);
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+        let image = input.upload(&gpu, F16);
+        let out = fx.render(&mut target, &p, &image, roi).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
     for (name, params) in [
         (
             "ADBE Roughen Edges",
@@ -348,31 +367,79 @@ fn roughen_cycle_and_cartoon_use_the_same_pixels_in_cropped_roi() {
             .input_roi(&EffectParams::new(&inst), roi)
             .intersect(&rect);
         let cropped = Pixels::new(read, |x, y| input.get(x, y));
-        let full = run(&gpu, F16, fx, params.clone(), &input, rect, 1.);
-        let tile = run(&gpu, F16, fx, params.clone(), &cropped, roi, 1.);
+        let full = run(fx, params.clone(), &input, rect);
+        let tile = run(fx, params.clone(), &cropped, roi);
         assert_close(&full, &tile, roi, 0.002, name);
         if name == "ADBE Roughen Edges" {
             let looped = run(
-                &gpu,
-                F16,
                 fx,
                 vec![(9, Value::Float(435.)), (12, Value::Bool(true))],
                 &input,
                 rect,
-                1.,
             );
             assert_close(&full, &looped, rect, 0.002, "roughen one revolution");
             let later = run(
-                &gpu,
-                F16,
                 fx,
                 vec![(9, Value::Float(150.)), (12, Value::Bool(true))],
                 &input,
                 rect,
-                1.,
             );
             assert!(max_diff(&full, &later, rect).0 > 0.05);
         }
+    }
+}
+
+/// Roughen Edges as measured in AE 26.2.1: over an even alpha b, what it
+/// gives is b(0.5 + g(b + n - 0.5)) with g = 1 + Sharpness × Scale / 10; the
+/// noise n follows the layer's height and is strongest at b = 0.5.
+#[test]
+fn roughen_edges_follow_the_measured_curve() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(0, 0, 160, 120);
+    let inner = IRect::new(40, 40, 120, 80);
+    let fx = builtin("ADBE Roughen Edges");
+    let alphas = |b: f32, sharpness: f64, scale: f64, influence: f64| -> Vec<f32> {
+        let input = Pixels::new(rect, |_, _| [b; 4]);
+        let params = vec![
+            (3, Value::Float(sharpness)),
+            (4, Value::Float(influence)),
+            (5, Value::Float(scale)),
+            (8, Value::Float(1.)),
+        ];
+        let got = run(&gpu, F16, fx, params, &input, rect, 1.);
+        let mut out = Vec::new();
+        for y in inner.y0..inner.y1 {
+            out.extend((inner.x0..inner.x1).map(|x| got.get(x, y)[3]));
+        }
+        out
+    };
+    for (b, sharpness, scale, want) in [
+        (0.517, 0.3, 100., 0.2929),
+        (0.567, 0.6, 100., 0.5494),
+        (0.317, 0., 100., 0.1005),
+        (0.7, 1., 22., 0.798),
+        (0.467, 1.5, 100., 0.),
+        (0.617, 1., 100., 1.),
+    ] {
+        for a in alphas(b, sharpness, scale, 0.) {
+            // Two passes in half floats, times the slope.
+            assert!(
+                (a - want).abs() < 0.008,
+                "{b} {sharpness} {scale}: {a}, AE {want}"
+            );
+        }
+    }
+    // The noise's deviation at 0 Sharpness: 0.0845 at b = 0.5, 0.049 at 0.187.
+    for (b, want) in [(0.5, 0.0845), (0.187, 0.0514)] {
+        let noise: Vec<f32> = alphas(b, 0., 10., 1.).iter().map(|a| a / b - b).collect();
+        let n = noise.len() as f32;
+        let mean = noise.iter().sum::<f32>() / n;
+        let deviation = (noise.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / n).sqrt();
+        assert!(mean.abs() < 0.01, "mean {mean}");
+        assert!(
+            (deviation / want - 1.).abs() < 0.1,
+            "{b}: {deviation}, AE {want}"
+        );
     }
 }
 
@@ -451,4 +518,78 @@ fn radial_shadow_resize_preserves_projection_outside_the_layer() {
     let got = run(&gpu, F32, fx, params, &input, ray, 1.);
     let shadow = Pixels::new(ray, |_, _| [0., 0., 0., 127. / 255.]);
     assert_close(&got, &shadow, ray, 0.001, "projected outside source bounds");
+}
+
+/// Blurs that read the picture between its pixels: the same at both depths,
+/// wherever the layer and the part asked for are, and past the layer's edges.
+#[test]
+fn sampled_blurs_are_the_same_in_part_as_in_whole() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-47, 23, 270, 212);
+    let input = Pixels::new(rect, |x, y| {
+        let a = if (x + y) & 1 == 0 { 1. } else { 0. };
+        [a, if x > 0 { a } else { 0. }, 0., a]
+    });
+    let (f, i) = (Value::Float, Value::Int);
+    let center = Value::Vec2([28.5, 94.5]);
+    for (name, params, part) in [
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(200.)), (2, center.clone()), (3, i(1)), (4, i(1))],
+            [3, 5],
+        ),
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(6.)), (2, center.clone()), (3, i(1)), (4, i(2))],
+            [3, 5],
+        ),
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(124.)), (2, center.clone()), (3, i(2)), (4, i(2))],
+            [3, 5],
+        ),
+        (
+            "CC Radial Blur",
+            vec![(1, i(2)), (2, f(60.)), (3, f(100.)), (4, center.clone())],
+            [3, 5],
+        ),
+        (
+            "CC Radial Blur",
+            vec![(1, i(7)), (2, f(-90.)), (3, f(60.)), (4, center)],
+            [3, 5],
+        ),
+        (
+            "ADBE Motion Blur",
+            vec![(1, f(35.)), (2, f(12.))],
+            [-20, -20],
+        ),
+        (
+            "CS CrossBlur",
+            vec![(1, f(9.)), (2, f(4.)), (4, Value::Bool(true))],
+            [3, 5],
+        ),
+    ] {
+        let part = IRect::new(
+            rect.x0 + part[0],
+            rect.y0 + part[1],
+            rect.x1 - 9,
+            rect.y1 - 6,
+        );
+        let whole = IRect::new(rect.x0 - 20, rect.y0 - 20, rect.x1, rect.y1);
+        let render = |format, roi| {
+            run_depth(
+                &gpu,
+                format,
+                builtin(name),
+                params.clone(),
+                &input,
+                roi,
+                1.,
+                false,
+            )
+        };
+        let full = render(F32, whole);
+        let what = format!("{name} {params:?}");
+        assert_close(&render(F16, part), &full, part, 2. / 255., &what);
+    }
 }

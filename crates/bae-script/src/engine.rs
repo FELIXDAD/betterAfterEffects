@@ -12,13 +12,46 @@ use serde_json::Value as Json;
 
 use crate::host::{self, RunState};
 
-const PRELUDE: &str = concat!(
-    include_str!("prelude.js"),
-    "\n",
-    include_str!("scriptui.js"),
-    "\n",
-    include_str!("project_services.js")
+/// The AE object model (host code, shared with the native engine):
+/// prelude.js, scriptui.js and project_services.js, kept deflated in the
+/// executable (`build.rs`) and inflated the first time a script runs.
+pub(crate) fn host_js() -> &'static str {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    TEXT.get_or_init(|| inflate(include_bytes!(concat!(env!("OUT_DIR"), "/host.js.deflate"))))
+}
+
+/// A script `build.rs` deflated into `$OUT_DIR`, inflated (once per caller's
+/// `OnceLock`).
+fn inflate(deflated: &[u8]) -> String {
+    use std::io::Read as _;
+    let mut text = String::new();
+    flate2::read::DeflateDecoder::new(deflated)
+        .read_to_string(&mut text)
+        .expect("build.rs deflates UTF-8 scripts");
+    text
+}
+
+/// Before [`host_js`] in the host module: `__lib.indexed` (the native
+/// engine's 1-based collections) as a Proxy.
+const PRELUDE_HEAD: &str = concat!(
+    "var __lib = { indexed: function (base, at) { return new Proxy(base, { get: function (t, k) {",
+    " return typeof k === 'string' && /^[0-9]+$/.test(k) ? at(Number(k)) : t[k]; } }); } };\n",
 );
+
+/// After [`host_js`] in the host module: the exports plugins import from "bae".
+const PRELUDE_EXPORTS: &str = concat!(
+    "\nexport const {\n",
+    "  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
+    "  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup, MaskPropertyGroup,\n",
+    "  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,\n",
+    "} = globalThis;\n"
+);
+
+/// The host code as a QuickJS module, put together when it is compiled
+/// (once per process) so the executable holds [`host_js`] only once.
+fn prelude() -> String {
+    [PRELUDE_HEAD, host_js(), PRELUDE_EXPORTS].concat()
+}
 
 /// File name of the user's script in QuickJS stack traces (to find the line).
 const SCRIPT_FILE: &str = "script";
@@ -35,10 +68,10 @@ thread_local! {
 }
 
 /// Clears [`CURRENT`] when the run ends, also on panic.
-struct Current;
+pub(crate) struct Current;
 
 impl Current {
-    fn set(state: &mut RunState<'_, '_, '_>) -> Current {
+    pub(crate) fn set(state: &mut RunState<'_, '_, '_>) -> Current {
         CURRENT.with(|c| c.set(std::ptr::from_mut(state).cast()));
         Current
     }
@@ -50,7 +83,7 @@ impl Drop for Current {
     }
 }
 
-fn with_state<T>(f: impl FnOnce(&mut RunState<'_, '_, '_>) -> T) -> Option<T> {
+pub(crate) fn with_state<T>(f: impl FnOnce(&mut RunState<'_, '_, '_>) -> T) -> Option<T> {
     let ptr = CURRENT.with(Cell::get);
     if ptr.is_null() {
         return None;
@@ -92,6 +125,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
 /// `$._include`, on the same line.
 fn strip_directives(source: &str) -> String {
     source
+        .trim_start_matches('\u{feff}')
         .lines()
         .map(|l| {
             let t = l.trim_start();
@@ -184,7 +218,7 @@ fn host_code() -> Result<&'static HostCode, String> {
         rt.set_max_stack_size(JS_STACK);
         Context::full(&rt).map_err(|e| e.to_string())?.with(|ctx| {
             let compile = || -> rquickjs::Result<HostCode> {
-                let api = Module::declare(ctx.clone(), "bae", PRELUDE)?;
+                let api = Module::declare(ctx.clone(), "bae", prelude())?;
                 // The caller imports the actual plugin in each invocation's runtime.
                 // Wrapping its namespace also keeps an export named "then" callable.
                 Module::declare(ctx.clone(), SCRIPT_FILE, "")?;
@@ -284,7 +318,9 @@ pub(crate) fn panel_source(source: &str) -> Result<String, String> {
 /// `eval("@JSXBIN@…")` calls of a `.jsx` expanded, preprocessor lines blanked.
 pub(crate) fn script_text(source: &str) -> Result<String, String> {
     if crate::jsxbin::is_jsxbin(source) {
-        return crate::jsxbin::decode(source);
+        // Compiled panels can themselves evaluate a JSXBIN literal.
+        let js = crate::jsxbin::decode(source)?;
+        return Ok(crate::jsxbin::expand_embedded(&js).unwrap_or(js));
     }
     let expanded = crate::jsxbin::expand_embedded(source);
     Ok(strip_directives(expanded.as_deref().unwrap_or(source)))
@@ -296,7 +332,10 @@ pub(crate) fn interactive_file(
     limit: Duration,
 ) -> Result<Json, String> {
     use crate::interactive::Request;
-    use std::sync::{Arc, Mutex, mpsc};
+    use std::sync::{Arc, Mutex};
+    if crate::native::enabled() {
+        return crate::native::interactive(source, endpoint, limit);
+    }
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(MEMORY_LIMIT);
     rt.set_max_stack_size(JS_STACK);
@@ -308,23 +347,8 @@ pub(crate) fn interactive_file(
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let generation = std::rc::Rc::new(Cell::new(0_u64));
-        let epoch = generation.clone();
-        let host_epoch = generation.clone();
-        let requests = endpoint.requests.clone();
         let run = || -> rquickjs::Result<Json> {
-            ctx.globals().set("__generation", Function::new(ctx.clone(), move || epoch.get())?)?;
-            ctx.globals().set("__host", Function::new(ctx.clone(), move |ctx: Ctx<'_>, method: String, args: String| {
-                let (reply, receive) = mpsc::sync_channel(0);
-                let args = serde_json::from_str(&args).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
-                if requests.send(Request::Host(method, args, reply)).is_err() { return throw(&ctx, "script closed"); }
-                match receive.recv() {
-                    Ok((result, n)) => {
-                        host_epoch.set((host_epoch.get() & !0xffff_ffff) | u64::from(n));
-                        result.map(|v| v.to_string()).map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
-                    }
-                    Err(_) => throw(&ctx, "script closed")
-                }
-            })?)?;
+            host_bridge(&ctx, endpoint.requests.clone(), generation.clone())?;
             ctx.globals().set("__uiWait", Function::new(ctx.clone(), move |ctx: Ctx<'_>, tree: String| {
                 let tree = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
                 if endpoint.requests.send(Request::Display(tree)).is_err() {return throw(&ctx, "script closed");}
@@ -337,11 +361,11 @@ pub(crate) fn interactive_file(
             host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
             // `alert` keeps the prelude's report entry: it returns nothing, so it never suspends
             // the run and splits its undo step.
-            ctx.eval::<(), _>("globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);")?;
+            ctx.eval::<(), _>("globalThis.__interactive = true; globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);")?;
             let dock = matches!(&source, crate::panel_program::InteractiveSource::Panel(_));
             let result = match source {
                 crate::panel_program::InteractiveSource::Panel(program) => program.eval(&ctx)?,
-                crate::panel_program::InteractiveSource::Text(source) => {
+                crate::panel_program::InteractiveSource::Text(source, _) => {
                     Program::File(&source).eval(&ctx, host)?
                 }
             };
@@ -354,12 +378,161 @@ pub(crate) fn interactive_file(
     })
 }
 
+/// `__generation` and `__host` of a script running on its own thread: host
+/// calls go to the thread serving its command ([`crate::interactive::Request`]).
+fn host_bridge<'js>(
+    ctx: &Ctx<'js>,
+    requests: std::sync::mpsc::SyncSender<crate::interactive::Request>,
+    generation: std::rc::Rc<Cell<u64>>,
+) -> rquickjs::Result<()> {
+    use crate::interactive::Request;
+    use std::sync::mpsc;
+    let epoch = generation.clone();
+    ctx.globals().set(
+        "__generation",
+        Function::new(ctx.clone(), move || epoch.get())?,
+    )?;
+    ctx.globals().set(
+        "__host",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'_>, method: String, args: String| {
+                let (reply, receive) = mpsc::sync_channel(0);
+                let args = serde_json::from_str(&args)
+                    .map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
+                if requests.send(Request::Host(method, args, reply)).is_err() {
+                    return throw(&ctx, "script closed");
+                }
+                match receive.recv() {
+                    Ok((result, n)) => {
+                        generation.set((generation.get() & !0xffff_ffff) | u64::from(n));
+                        result
+                            .map(|v| v.to_string())
+                            .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
+                    }
+                    Err(_) => throw(&ctx, "script closed"),
+                }
+            },
+        )?,
+    )
+}
+
+/// A persistent session ([`crate::ScriptSessions`]): each source received
+/// runs in the same context, one after another; each ends with
+/// [`crate::interactive::Request::Done`].
+pub(crate) fn session(
+    code: std::sync::mpsc::Receiver<String>,
+    requests: std::sync::mpsc::SyncSender<crate::interactive::Request>,
+    limit: Duration,
+) {
+    use crate::interactive::Request;
+    use std::sync::{Arc, Mutex};
+    if crate::native::enabled() {
+        return crate::native::session(code, requests, limit);
+    }
+    let fail = |e: String| {
+        let _ = requests.send(Request::Done(Err(e)));
+    };
+    let rt = match Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => return fail(e.to_string()),
+    };
+    rt.set_memory_limit(MEMORY_LIMIT);
+    rt.set_max_stack_size(JS_STACK);
+    let deadline = Arc::new(Mutex::new(Instant::now() + limit));
+    let timer = deadline.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || {
+        Instant::now() >= *timer.lock().unwrap()
+    })));
+    let context = match Context::full(&rt) {
+        Ok(context) => context,
+        Err(e) => return fail(e.to_string()),
+    };
+    context.with(|ctx| {
+        let generation = std::rc::Rc::new(Cell::new(0_u64));
+        let setup = || -> rquickjs::Result<&'static HostCode> {
+            host_bridge(&ctx, requests.clone(), generation.clone())?;
+            // A session (a CEP page's `evalScript`) has no ScriptUI windows,
+            // but the system's file and folder dialogs open, as in AE: the
+            // thread waiting for the session shows them (`desktopDialog`).
+            let dialogs = requests.clone();
+            ctx.globals().set(
+                "__uiWait",
+                Function::new(
+                    ctx.clone(),
+                    move |ctx: Ctx<'_>, tree: String| -> rquickjs::Result<String> {
+                        let tree: Json = serde_json::from_str(&tree).map_err(|e| {
+                            rquickjs::Exception::throw_message(&ctx, &e.to_string())
+                        })?;
+                        if tree["type"] != "application" {
+                            return throw(
+                                &ctx,
+                                "ScriptUI windows are not available in this script session",
+                            );
+                        }
+                        let (reply, receive) = std::sync::mpsc::sync_channel(0);
+                        let args = serde_json::json!({ "op": tree["op"], "args": tree["args"] });
+                        if dialogs
+                            .send(crate::interactive::Request::Host(
+                                "desktopDialog".into(),
+                                args,
+                                reply,
+                            ))
+                            .is_err()
+                        {
+                            return throw(&ctx, "script closed");
+                        }
+                        let answer = match receive.recv() {
+                            Ok((Ok(value), _)) => serde_json::json!({ "value": value }),
+                            Ok((Err(error), _)) => serde_json::json!({ "error": error }),
+                            Err(_) => return throw(&ctx, "script closed"),
+                        };
+                        Ok(answer.to_string())
+                    },
+                )?,
+            )?;
+            let host = host_code().map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))?;
+            host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
+            Ok(host)
+        };
+        let host = match setup().catch(&ctx) {
+            Ok(host) => host,
+            Err(e) => return fail(describe(e, None)),
+        };
+        for source in code {
+            *deadline.lock().unwrap() = Instant::now() + limit;
+            // A new run: the prelude's caches start over.
+            generation.set((generation.get() & !0xffff_ffff) + (1 << 32));
+            let run = || -> rquickjs::Result<Json> {
+                let result = Program::File(&source).eval(&ctx, host)?;
+                if result.is_object() {
+                    return Ok(Json::Null);
+                }
+                let text = ctx
+                    .json_stringify(result)?
+                    .map(|s| s.to_string())
+                    .transpose()?;
+                Ok(serde_json::from_str(text.as_deref().unwrap_or("null")).unwrap_or(Json::Null))
+            };
+            let result = run().catch(&ctx).map_err(|e| describe(e, None));
+            if requests.send(Request::Done(result)).is_err() {
+                return;
+            }
+        }
+    });
+}
+
 pub(crate) fn execute(
     state: &mut RunState<'_, '_, '_>,
     program: Program<'_>,
 ) -> Result<Json, String> {
     if !CURRENT.with(Cell::get).is_null() {
         return Err("a script cannot run another script".into());
+    }
+    if let Program::File(source) = program
+        && crate::native::enabled()
+    {
+        return crate::native::execute(state, source);
     }
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(match &program {
@@ -399,7 +572,7 @@ mod directive_tests {
     fn include_lines_run_the_file_and_other_directives_are_blank() {
         assert_eq!(
             super::strip_directives(
-                "#target aftereffects\n  #include \"lib/a b.jsx\"\n//@include 'c.jsx'\nx();"
+                "\u{feff}#target aftereffects\n  #include \"lib/a b.jsx\"\n//@include 'c.jsx'\nx();"
             ),
             "\n$._include(\"lib/a b.jsx\");\n$._include(\"c.jsx\");\nx();"
         );

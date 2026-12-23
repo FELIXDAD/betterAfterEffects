@@ -77,15 +77,17 @@ fn layout_problems(h: &Ui) -> Vec<String> {
         let mut nodes = Vec::new();
         widgets(pane, &mut nodes);
         let ppp = h.ctx.pixels_per_point();
-        // Expanded output modules can be taller than the Timeline frame. Only
-        // a vertical scrollbar inside the queue makes that extra height reachable.
+        // Expanded output modules and preview options can be taller than
+        // their frames. Require an actual scrollbar inside the panel.
         let inside = a.rect.expand(1.0);
-        let queue_scrolls = panel == "render_queue"
+        let scrolls = matches!(panel, "render_queue" | "preview")
             && nodes.iter().any(|n| {
                 let r = rect_of(n, ppp);
                 n.role() == Role::ScrollBar && r.height() > r.width() && inside.contains_rect(r)
             });
-        if a.overflows() && (!queue_scrolls || a.content.x > a.rect.width() + 0.5) {
+        if a.overflows()
+            && (panel != "render_queue" || !scrolls || a.content.x > a.rect.width() + 0.5)
+        {
             out.push(format!(
                 "{panel}: needs {:.0}×{:.0}, has {:.0}×{:.0}",
                 a.content.x,
@@ -97,12 +99,17 @@ fn layout_problems(h: &Ui) -> Vec<String> {
         for n in nodes {
             let r = rect_of(&n, ppp);
             let mut bounds = inside;
-            if queue_scrolls
-                && std::iter::successors(n.parent(), |p| p.parent())
+            if scrolls
+                && let Some(view) = std::iter::successors(n.parent(), |p| p.parent())
                     .take_while(|p| p.role() != Role::Pane)
-                    .any(|p| p.role() == Role::ScrollView)
+                    .find(|p| p.role() == Role::ScrollView)
             {
-                bounds.max.y = bounds.max.y.max(a.rect.top() + a.content.y + 1.0);
+                // Only the options below Preview's fixed controls can scroll.
+                if panel == "preview" {
+                    bounds.max.y += view.scroll_y_max().expect("preview scroll range") as f32;
+                } else {
+                    bounds.max.y = bounds.max.y.max(a.rect.top() + a.content.y + 1.0);
+                }
             }
             if r.width() <= 0.0 || r.height() <= 0.0 || bounds.contains_rect(r) {
                 continue;
@@ -218,6 +225,7 @@ fn check_default_workspace_at(screen: &str, size: [f32; 2], ppp: f32) -> Vec<Str
                 files: 30,
                 first: tmp.clone(),
                 seconds: 1.4,
+                warnings: Vec::new(),
             },
         ),
         (
@@ -271,6 +279,21 @@ fn default_workspace_fits_common_screens_in_chinese() {
     let problems: Vec<String> = WINDOWS
         .iter()
         .flat_map(|(screen, size)| check_default_workspace(screen, *size))
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Exercise fractional scaling itself, not just a smaller logical window.
+#[test]
+fn default_workspace_fits_scaled_windows_displays() {
+    let screens = [
+        ("2560×1440 @125%", [2048.0, 1113.0], 1.25),
+        ("3840×2160 @150%", [2560.0, 1369.0], 1.5),
+        ("2160×3840 @150%", [1440.0, 2489.0], 1.5),
+    ];
+    let problems: Vec<_> = screens
+        .into_iter()
+        .flat_map(|(screen, size, scale)| check_default_workspace_at(screen, size, scale))
         .collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

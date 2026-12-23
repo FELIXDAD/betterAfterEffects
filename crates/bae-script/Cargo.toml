@@ -14,7 +14,10 @@ workspace = true
 # No GPU, window or platform dependencies (ARCHITECTURE §2 rule 2): scripts run in
 # the app, in `bae --headless` and through MCP alike.
 [dependencies]
+flate2.workspace = true
 bae-anim.workspace = true
+bae-extendscript.workspace = true
+bae-interop-ae.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
@@ -24,3 +27,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[build-dependencies]
+# build.rs deflates the embedded scripts (inflated once at run time).
+flate2.workspace = true

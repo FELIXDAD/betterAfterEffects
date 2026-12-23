@@ -47,7 +47,7 @@
 | New ▸ Adobe Photoshop File... | 16187395 | `motion.file.adobe_photoshop_file` |  |  |  | B | Ⓐ |
 | New ▸ Maxon Cinema 4D File... | 16187396 | `motion.file.maxon_cinema_4d_file` |  |  |  | B | Ⓐ |
 | Open Project... | 131074 | `file.open_project` |  | Ctrl+O | Cmd+O | B | ✅ |
-| Open Recent ▸ (recent projects) |  | `motion.file.open_recent` |  | Ctrl+Alt+Shift+P | Cmd+Opt+Shift+P | B | ⋯ |
+| Open Recent ▸ (recent projects) |  | `file.open_recent` |  | Ctrl+Alt+Shift+P | Cmd+Opt+Shift+P | B | ⋯ |
 | Browse in Bridge... | 131076 | `motion.file.browse_in_bridge` |  | Ctrl+Alt+Shift+O | Cmd+Opt+Shift+O | B | Ⓐ |
 | Close | 131078 | `window.close_panel` |  | Ctrl+W | Cmd+W | B | ✅ |
 | Close Project | 131079 | `file.close_project` |  |  |  | B | ✅ |
@@ -219,7 +219,7 @@
 | Save Frame As ▸ File... | 15335425 | `motion.comp.save_frame_as_file` |  | Ctrl+Alt+S | Cmd+Opt+S | B | ✅ |
 | Save Frame As ▸ Photoshop Layers... | 15335427 | `motion.comp.save_frame_as_photoshop_layers` |  |  |  | B | ✅ |
 | Save Frame As ▸ ProEXR... | 15335428 | `motion.comp.save_frame_as_proexr` |  |  |  | B | Ⓐ |
-| Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
+| Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ✅ |
 | Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ✅ |
 | Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ✅ |
 | Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ✅ |
@@ -1066,8 +1066,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 |---|---|---|---|---|---|---|---|
 | `FitItemView` | `viewer.fit` |  | Shift+/ | Shift+/ | composition | A | ✅ |
 | `FitItemViewUpTo100` | `motion.viewer.fit_up_to_100` |  | Alt+/ | Opt+/ | composition | A | ✅ |
-| `SelectNextMask` | `motion.layer.select_next_mask` |  | Alt+\` | Opt+\` | composition | A | ⏸ |
-| `SelectPreviousMask` | `motion.layer.select_previous_mask` |  | Alt+Shift+\` | Opt+Shift+\` | composition | A | ⏸ |
+| `SelectNextMask` | `motion.layer.select_next_mask` |  | Alt+\` | Opt+\` | composition | A | ✅ |
+| `SelectPreviousMask` | `motion.layer.select_previous_mask` |  | Alt+Shift+\` | Opt+Shift+\` | composition | A | ✅ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | composition | A | ✅ |
 | `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | composition | A | ✅ |
 | `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | composition | A | ✅ |

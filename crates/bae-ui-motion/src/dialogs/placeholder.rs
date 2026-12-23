@@ -5,7 +5,6 @@
 
 use bae_model::Time;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::theme::color;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
@@ -77,72 +76,46 @@ impl NewPlaceholder {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        const LW: f32 = 90.0;
-        ui.set_min_width(340.0);
-        dialog::row(ui, 50.0, tr("Name:"), |ui| {
-            fields::name_field(
-                ui,
-                id.with("name"),
-                &mut self.name,
-                240.0,
-                tr("Name"),
-                &mut self.name_focused,
-            );
+        fields::rows(ui);
+        let labels = ["Width:", "Height:", "Frame Rate:", "Duration:"].map(tr);
+        let [width, height, rate, duration] = labels;
+        let column = dialog::widest(ui, &labels).max(51.0);
+        ui.set_width(318.0 + column);
+        dialog::row(ui, column + 10.0, tr("Name:"), |ui| {
+            let (focused, w) = (&mut self.name_focused, ui.available_width());
+            fields::name_field(ui, id.with("name"), &mut self.name, w, tr("Name"), focused);
         });
+        let none = &mut false;
         dialog::group(ui, tr("Size"), |ui| {
-            dialog::row(ui, LW, tr("Width:"), |ui| {
-                fields::number(ui, &mut self.width, 4.0..=30000.0, 0, tr("px"), tr("Width"));
-            });
-            dialog::row(ui, LW, tr("Height:"), |ui| {
-                fields::number(
-                    ui,
-                    &mut self.height,
-                    4.0..=30000.0,
-                    0,
-                    tr("px"),
-                    tr("Height"),
-                );
-            });
+            ui.add_space(1.0);
+            let px = format!(" {}", tr("px"));
+            for (label, name, value) in [
+                (width, tr("Width"), &mut self.width),
+                (height, tr("Height"), &mut self.height),
+            ] {
+                dialog::row(ui, column, label, |ui| {
+                    fields::value(ui, value, 4.0..=30000.0, 0, &px, name, none, 74.0);
+                });
+            }
         });
         dialog::group(ui, tr("Time"), |ui| {
-            dialog::row(ui, LW, tr("Frame Rate:"), |ui| {
+            ui.add_space(1.0);
+            dialog::row(ui, column, rate, |ui| {
                 let seconds = self.frames as f64 / self.fps;
-                if fields::number(
-                    ui,
-                    &mut self.fps,
-                    1.0..=999.0,
-                    2,
-                    tr("fps"),
-                    tr("Frame Rate"),
-                )
-                .changed()
-                {
+                let (fps, name) = (&mut self.fps, tr("Frame Rate"));
+                if fields::value(ui, fps, 1.0..=999.0, 2, "", name, none, 81.0).changed() {
                     // The duration keeps its length in seconds.
                     self.frames = (seconds * self.fps).round().max(1.0) as i64;
                 }
             });
-            dialog::row(ui, LW, tr("Duration:"), |ui| {
+            dialog::row(ui, column, duration, |ui| {
                 let max = (3.0 * 3600.0 * self.fps) as i64;
-                fields::timecode_field(
-                    ui,
-                    id.with("duration"),
-                    &mut self.frames,
-                    self.fps,
-                    false,
-                    (1, max),
-                    tr("Duration"),
-                );
-                let note = tr("is {time}  Base {base}")
-                    .replace(
-                        "{time}",
-                        &fields::format_timecode(self.frames, self.fps, false),
-                    )
-                    .replace("{base}", &fields::timecode_base(self.fps).to_string());
-                ui.label(egui::RichText::new(note).color(color::TEXT_DIM));
+                let (id, frames, fps) = (id.with("duration"), &mut self.frames, self.fps);
+                fields::timecode_edit(ui, id, frames, fps, false, (1, max), tr("Duration"));
+                ui.label(fields::time_note(self.frames, self.fps));
             });
         });
-        ui.add_space(6.0);
-        dialog::buttons(ui, !self.name.trim().is_empty())
+        fields::buttons(ui, !self.name.trim().is_empty())
     }
 }
 
@@ -162,7 +135,6 @@ pub(crate) const STRINGS: &[&str] = &[
     "Time",
     "Frame Rate:",
     "Frame Rate",
-    "fps",
     "Duration:",
     "Duration",
 ];

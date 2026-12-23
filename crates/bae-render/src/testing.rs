@@ -28,6 +28,109 @@ use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequ
 /// The working format of tests (the renderer's default).
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
+thread_local! {
+    static WRITABLE_INPUTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Runs `f` with no effect allowed to overwrite an input
+/// ([`EncodeContext::writable_effect_layer`] is always `None` on this
+/// thread): to compare an effect's in-place path with the copy it saves.
+pub fn without_writable_inputs<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WRITABLE_INPUTS.with(|w| w.set(self.0));
+        }
+    }
+    let _restore = Restore(WRITABLE_INPUTS.with(|w| w.replace(false)));
+    f()
+}
+
+/// Whether effects may be given inputs to overwrite (see
+/// [`without_writable_inputs`]).
+pub(crate) fn writable_inputs_allowed() -> bool {
+    WRITABLE_INPUTS.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    static DRAWN_ONTO: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Composites this thread drew onto the image their first op only copies
+/// (instead of drawing it into a texture of their own) since the last call.
+pub fn take_drawn_onto() -> u32 {
+    DRAWN_ONTO.with(|n| n.replace(0))
+}
+
+pub(crate) fn count_drawn_onto() {
+    DRAWN_ONTO.with(|n| n.set(n.get() + 1));
+}
+
+thread_local! {
+    static LEFTOVERS: std::cell::RefCell<Option<Leftovers>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// What [`with_leftovers`] puts into textures.
+#[derive(Clone)]
+pub(crate) struct Leftovers {
+    queue: wgpu::Queue,
+    garbage: bool,
+}
+
+/// Runs `f` with every image in a new texture that holds something from before:
+/// NaN and 1000 in turns with `garbage`, else zeros. In a preview
+/// ([`crate::Renderer::set_continuous_preview`]) the textures are larger than
+/// they would be. The same picture both ways means that nothing reads texels
+/// that nobody wrote for the image.
+pub fn with_leftovers<R>(gpu: &GpuContext, garbage: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LEFTOVERS.with(|l| l.replace(None));
+        }
+    }
+    let queue = gpu.queue().clone();
+    LEFTOVERS.with(|l| l.replace(Some(Leftovers { queue, garbage })));
+    let _restore = Restore;
+    f()
+}
+
+pub(crate) fn leftovers() -> Option<Leftovers> {
+    LEFTOVERS.with(|l| l.borrow().clone())
+}
+
+impl Leftovers {
+    /// Fills `texture`, before anything recorded so far runs: it has to be new.
+    pub fn fill(&self, texture: &wgpu::Texture) {
+        let format = texture.format();
+        let texel = format.block_copy_size(None).unwrap_or(8) as usize;
+        let channels = usize::from(format.components());
+        // Little-endian, half and single precision.
+        let values: [&[u8]; 2] = match texel / channels {
+            _ if !self.garbage => [&[0], &[0]],
+            2 => [&[0x00, 0x7E], &[0xD0, 0x63]],
+            4 => [&[0, 0, 0xC0, 0x7F], &[0, 0, 0x7A, 0x44]],
+            _ => [&[0xFF], &[0x7F]],
+        };
+        let [w, h] = [texture.width(), texture.height()];
+        let data: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x + y) as usize % 2))
+            .flat_map(|i| values[i].iter().copied().cycle().take(texel))
+            .collect();
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            &data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * texel as u32),
+                rows_per_image: None,
+            },
+            texture.size(),
+        );
+    }
+}
+
 struct Allocator {
     pool: TexturePool,
     gpu: Arc<GpuContext>,
@@ -70,10 +173,15 @@ pub fn with_encode_context<R>(
             allocator: &mut alloc,
             intermediates: None,
             effect_inputs: &[],
+            writable_inputs: &[],
             effect_masks: &[],
+            compute: None,
+            before: None,
+            late: false,
         };
         f(&mut ctx)
     };
+    gpu.flush_writes();
     gpu.queue().submit([encoder.finish()]);
     result
 }
@@ -209,27 +317,28 @@ mod tests {
             req: &SourceRequest,
         ) -> Result<GpuImage, RenderError> {
             let image = ctx.allocate(req.roi, 1.0 / req.scale)?;
-            ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &image.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.5,
-                            g: 0.25,
-                            b: 0.0,
-                            a: 0.5,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            ctx.encoder()
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &image.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.5,
+                                g: 0.25,
+                                b: 0.0,
+                                a: 0.5,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
             Ok(image)
         }
     }

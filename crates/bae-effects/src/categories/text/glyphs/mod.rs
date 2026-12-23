@@ -22,7 +22,7 @@ const BYTES: u32 = 144 + 32 * 16;
 const LABEL: &str = "bae.effects.numeric-display";
 
 fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Kernel>, RenderError> {
-    image_grid::kernel_with_inputs(rt, format, LABEL, include_str!("glyphs.wgsl"), BYTES, 1)
+    image_grid::kernel_with_inputs(rt, format, LABEL, bae_gpu::wgsl!("glyphs.wgsl"), BYTES, 1)
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel(rt, format)?;
@@ -81,6 +81,11 @@ fn glyph(c: char) -> u32 {
 }
 
 impl Effect for Counter {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

@@ -99,6 +99,9 @@ fn usage(stage: &Stage, item: &PrimPath) -> (usize, usize) {
                     .and_then(|v| v.as_prim_ref().cloned())
                     .as_ref()
                     == Some(item)
+                    || bae_model::essential::replaced_media(stage, l)
+                        .iter()
+                        .any(|(_, shown)| shown == item)
             })
             .count();
         uses += n;

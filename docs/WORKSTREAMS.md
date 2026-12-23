@@ -61,9 +61,9 @@ P3   13 ui/design（框架）◄── 05、11                              │
      14 ui/edit（框架） ◄── 04、08、11 ◄──────────────────────────┘
 ```
 
-## 怎么领取一个工作流
+## 接到任务以后
 
-1. 在 Orca 里打开对应的工作区（已经切到对应分支），在里面启动 Agent，让它先读 `AGENTS.md` 和自己的任务书。
+1. 任务由领导通过 Orca 派发（`orca orchestration`），派发时给出工作树、分支和任务说明。先读 `AGENTS.md`、任务说明，以及任务涉及的工作流的任务书（按要改的目录，在上面总表的“负责目录”一栏里找）。
 2. 开始后把 Orca 工作区状态改成 `in-progress`，备注写当前进度：
    `orca worktree set --worktree active --workspace-status in-progress --comment "..." --json`
 3. 小步提交，经常 `git fetch origin && git rebase origin/dev`。
@@ -73,14 +73,15 @@ P3   13 ui/design（框架）◄── 05、11                              │
 ## 合并规则
 
 - 功能分支 → PR → `dev`。到达里程碑时再把 `dev` 合并到 `main`。
-- PR 合并前：CI 通过，体积预算通过。
+- PR 合并前：快速检查（`CI fast`）通过。体积预算不在 PR 上检查，而是在 `dev`、`main` 和版本标签的完整 CI（`CI full`）里检查；加依赖的 PR 按 `AGENTS.md` 的要求，在描述里写 `cargo xtask size` 的结果。
 - 只改自己负责的目录。确实需要改别人的目录时，改动尽量小并在 PR 里说明；或者在对方任务书末尾的"请求"一节留言。
 - 根 `Cargo.toml` 的成员用通配（`apps/*`、`crates/*`、`services/*`），新增 crate 不需要改它；只有新增 workspace 依赖时才改。
 
 ## 协同流程（2026-11-23 起）
 
 - **合并**：领导审完 PR 后打 `merge-ready` 标签，由合并脚本（`tools/merge-train/`，launchd 常驻）按打标签的先后一个一个合进 `dev`。合什么由领导决定，脚本只负责执行。CI 失败、有冲突时，脚本会去掉标签，评论原因，并通知负责 agent 和领导。dev CI 变红时整个队列暂停。具体规则见 `tools/merge-train/README.md`。
-- **进度**：看置顶 issue「BAE 进度看板」，它每 10 分钟根据 GitHub 和 orca 的数据自动更新。领导每一轮在里面写“交接快照”。
+- **派发**：任务由领导通过 Orca 派发（`orca orchestration`），worker 在派给它的工作树和分支里做，做完发 `worker_done`。
+- **进度**：看置顶 issue「BAE 进度看板」，它每 10 分钟根据 GitHub 和 orca 的数据自动更新。领导每一轮更新正文最上面的“进度总览”（`handoff` 标记之间的一段，脚本改写时保留）。
 - **消息只用来做决定**：进度、合并、CI 结果看看板和脚本通知，不要用消息互相报告。
 - **省额度**：
   - 等 CI、合进 dev、没有冲突的 rebase 这类机械活，交给脚本，或者用 Sonnet；Opus xhigh 只用于设计和写代码。

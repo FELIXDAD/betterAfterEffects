@@ -70,6 +70,35 @@ pub enum ValueType {
 }
 
 impl Value {
+    /// Scales a point or path: x by the first factor, y and z by the second
+    /// (to a billionth, so that 150 of 300 is 250 of 500). Other values stay.
+    pub fn scale_points(&mut self, [sx, sy]: [f64; 2]) {
+        let scale = |v: &mut f64, by: f64| *v = (*v * by * 1e9).round() / 1e9;
+        match self {
+            Value::Vec2([x, y]) => {
+                scale(x, sx);
+                scale(y, sy);
+            }
+            Value::Vec3([x, y, z]) => {
+                scale(x, sx);
+                scale(y, sy);
+                scale(z, sy);
+            }
+            Value::Bezier(path) => {
+                for [x, y] in path
+                    .vertices
+                    .iter_mut()
+                    .chain(&mut path.in_tangents)
+                    .chain(&mut path.out_tangents)
+                {
+                    scale(x, sx);
+                    scale(y, sy);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn value_type(&self) -> ValueType {
         match self {
             Value::Float(_) => ValueType::Float,
@@ -177,6 +206,18 @@ impl From<[f64; 3]> for Value {
     }
 }
 
+/// `v` as a coordinate that can be drawn. In a damaged project, or out of an
+/// expression, one can be infinite or 1e200, and cutting a curve of that
+/// length into lines takes more memory than there is.
+pub fn drawable(v: f64) -> f64 {
+    const FARTHEST: f64 = 1e7;
+    if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(-FARTHEST, FARTHEST)
+    }
+}
+
 /// A cubic Bezier path in AE's vertex + tangent form. Tangents are relative to their
 /// vertex, as in AE `Shape.inTangents` / `outTangents`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -221,12 +262,23 @@ impl BezierPath {
     }
 }
 
-mod base64_bytes {
+pub mod base64_bytes {
     //! Minimal standard base64 (RFC 4648, padded) so `Bytes` values stay readable in JSON
     //! without another dependency.
     use serde::{Deserialize, Deserializer, Serializer};
 
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    /// The value of each character, 64 for the others.
+    const VALUES: [u8; 256] = {
+        let mut values = [64; 256];
+        let mut i = 0;
+        while i < 64 {
+            values[ALPHABET[i] as usize] = i as u8;
+            i += 1;
+        }
+        values
+    };
 
     pub fn encode(data: &[u8]) -> String {
         let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
@@ -254,11 +306,11 @@ mod base64_bytes {
         let mut acc = 0u32;
         let mut bits = 0;
         for c in s.bytes() {
-            let v = ALPHABET
-                .iter()
-                .position(|&a| a == c)
-                .ok_or("invalid base64")? as u32;
-            acc = (acc << 6) | v;
+            let v = VALUES[usize::from(c)];
+            if v == 64 {
+                return Err("invalid base64");
+            }
+            acc = (acc << 6) | u32::from(v);
             bits += 6;
             if bits >= 8 {
                 bits -= 8;

@@ -12,8 +12,8 @@
 use std::collections::BTreeMap;
 
 use bae_model::{
-    AttrSpec, BezierPath, Command, CommandError, Keyframe, LayerKind, Op, PrimPath, PrimSpec,
-    PrimTree, PrimType, Specifier, Time, Transaction, Value,
+    AttrSpec, BezierPath, Command, CommandError, Keyframe, LayerKind, Op, Place, PrimPath,
+    PrimSpec, PrimTree, PrimType, Specifier, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -182,6 +182,7 @@ impl Command for AutoTrace {
                 },
                 index: None,
             })?;
+            tx.place_child(&path, Place::Last);
             write_attr(tx, &path, "path", shape)?;
             masks.push(path);
         }

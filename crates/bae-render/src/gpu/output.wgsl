@@ -15,6 +15,8 @@ struct Params {
     // Export Crop: xy is added to the output pixel to find the source pixel;
     // zw > 0: the source size, pixels outside it are transparent.
     src: vec4<i32>,
+    // Independent preview steps and origin, in working texels. Zero for exact copies.
+    sampling: vec4f,
 }
 
 @group(0) @binding(0) var t_in: texture_2d<f32>;
@@ -35,10 +37,25 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         size = min(size, params.src.zw);
     }
     var c = vec4<f32>(0.0);
-    if all(p >= vec2<i32>(0)) && all(p < size) {
+    if params.sampling.x > 0.0 {
+        let lo = floor(pos.xy) * params.sampling.xy + params.sampling.zw;
+        let hi = lo + params.sampling.xy;
+        let start = max(vec2i(floor(lo)), vec2i(0));
+        let end = min(vec2i(ceil(hi)), size);
+        for (var y = start.y; y < end.y; y++) {
+            let wy = min(hi.y, f32(y + 1)) - max(lo.y, f32(y));
+            for (var x = start.x; x < end.x; x++) {
+                let wx = min(hi.x, f32(x + 1)) - max(lo.x, f32(x));
+                c += wx * wy * textureLoad(t_in, vec2i(x, y), 0);
+            }
+        }
+        c /= params.sampling.x * params.sampling.y;
+    } else if all(p >= vec2<i32>(0)) && all(p < size) {
         c = textureLoad(t_in, p, 0);
     }
-    c.a = clamp(c.a, 0.0, 1.0);
+    if params.mode.y == 0u {
+        c.a = clamp(c.a, 0.0, 1.0);
+    }
     // Viewer display (AE Exposure, Show Channel): never in exports.
     if params.bg.w != 0.0 {
         c = vec4<f32>(c.rgb * exp2(params.bg.w), c.a);
@@ -65,9 +82,7 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ch == 0u || ch == 5u {
         c = display_color(c);
     }
-    if params.mode.y == 0u {
-        c = vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(c.a)), c.a);
-    }
+    // Clamp after alpha conversion. A premultiplied HDR highlight can exceed alpha.
     switch params.mode.x {
         case 1u: {
             if c.a > 0.0 {

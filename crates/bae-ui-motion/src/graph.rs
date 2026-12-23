@@ -36,7 +36,7 @@ use serde_json::json;
 
 use crate::actions::{self, ids};
 use crate::session::SharedSession;
-use crate::timeline::TimeAxis;
+use crate::timeline::{MarqueeMode, TimeAxis};
 
 /// Height of the button bar at the bottom of the Graph Editor.
 pub(crate) const BAR_H: f32 = 24.0;
@@ -150,13 +150,14 @@ enum GDrag {
         anchor: egui::Vec2,
     },
     /// The transform box's anchor point follows the pointer.
-    Anchor {
-        bounds: Rect,
-        keys: Vec<KeyRef>,
-    },
+    Anchor { bounds: Rect, keys: Vec<KeyRef> },
+    /// `base`: the keyframes (and their picked dimensions) selected when the
+    /// box started; every frame applies the box to them afresh.
     Marquee {
         origin: Pos2,
-        additive: bool,
+        mode: MarqueeMode,
+        base: Vec<KeyRef>,
+        base_dims: HashSet<(KeyRef, usize)>,
     },
 }
 
@@ -198,6 +199,8 @@ pub(crate) struct TestGeometry {
     pub buttons: Vec<(String, Rect)>,
     /// Layer markers drawn (x).
     pub markers: Vec<f32>,
+    /// The marquee box painted.
+    pub marquee: Option<Rect>,
 }
 
 // ---------------------------------------------------------------------------
@@ -217,6 +220,9 @@ pub(crate) struct Prop {
     pub dims: usize,
     /// Colours: one shared ease, no per-channel handles.
     pub shared: bool,
+    /// Orientation: one ease of a turn, no handles; its speed graph is the
+    /// angle per second.
+    pub turn: bool,
     /// Drawn as a speed graph.
     pub speed: bool,
     pub clamp: Option<(f64, f64)>,
@@ -253,10 +259,10 @@ impl Prop {
     }
 
     fn curve(&self) -> Option<Curve> {
-        let kind = if self.spatial {
-            CurveKind::Spatial
-        } else {
-            CurveKind::PerDimension
+        let kind = match self.turn {
+            true => CurveKind::Turn,
+            false if self.spatial => CurveKind::Spatial,
+            false => CurveKind::PerDimension,
         };
         let c = Curve::new(&self.spec.keyframes, kind)?;
         Some(match self.clamp {
@@ -265,9 +271,14 @@ impl Prop {
         })
     }
 
-    /// Stored ease entries per side (1 for spatial properties and colours).
+    /// Whether one ease moves the whole value.
+    fn one_ease(&self) -> bool {
+        self.spatial || self.shared || self.turn
+    }
+
+    /// Stored ease entries per side.
     fn ease_dims(&self) -> usize {
-        if self.spatial || self.shared {
+        if self.one_ease() {
             1
         } else {
             self.spec
@@ -280,12 +291,12 @@ impl Prop {
 
     /// Whether handles of this property can be edited in the current graph.
     fn has_handles(&self) -> bool {
-        !self.shared && (self.speed || !self.spatial)
+        !self.shared && !self.turn && (self.speed || !self.spatial)
     }
 
     /// Number of curves drawn for the current graph type.
     fn curves(&self) -> usize {
-        if self.speed && (self.spatial || self.shared) {
+        if self.speed && self.one_ease() {
             1
         } else {
             self.dims
@@ -420,7 +431,8 @@ fn make_prop(
     let spec = query::attr_spec(stage, path, attr)?.clone();
     let first = spec.keyframes.values().next()?;
     let n = comps(&first.value)?.len();
-    let spatial = bae_anim::schema::curve_kind(attr, &spec) == CurveKind::Spatial;
+    let kind = bae_anim::schema::curve_kind(attr, &spec);
+    let spatial = kind == CurveKind::Spatial;
     let shared = matches!(first.value, Value::Color(_));
     let three_d = crate::common::is_3d(stage, layer);
     let dims = if n == 3 && !three_d && attr.starts_with("transform:") {
@@ -441,6 +453,7 @@ fn make_prop(
         spatial,
         dims,
         shared,
+        turn: kind == CurveKind::Turn && n == 3,
         speed,
         clamp: bae_anim::schema::clamp_range(ty.as_ref(), attr),
         timing: query::key_timing(stage, path),
@@ -535,7 +548,11 @@ fn speed_at(p: &Prop, curve: &Curve, t: Time, ta: Time, tb: Time) -> Vec<f64> {
     let a = value_at(curve, lo, p.dims);
     let b = value_at(curve, hi, p.dims);
     let rate = p.rate();
-    if p.spatial || p.shared {
+    if p.turn {
+        let of = |v: &[f64]| [v[0], v[1], v[2]];
+        let turned = bae_anim::turn_angle(of(&a), of(&b));
+        vec![turned / dt * rate]
+    } else if p.spatial || p.shared {
         let d: f64 = (0..p.dims.min(a.len()))
             .map(|i| {
                 let k = if p.shared { 255.0 } else { 1.0 };
@@ -742,11 +759,7 @@ fn ease_of(k: &Keyframe, side: Side, d: usize) -> Ease {
 /// speed leaving the key, arriving for the last key, 0 next to Hold).
 fn key_values(p: &Prop, curve: &Curve, speed: bool) -> Vec<(Time, Vec<f64>)> {
     let keys: Vec<(Time, &Keyframe)> = p.spec.keyframes.iter().map(|(t, k)| (*t, k)).collect();
-    let n = if speed && (p.spatial || p.shared) {
-        1
-    } else {
-        p.dims
-    };
+    let n = if speed && p.one_ease() { 1 } else { p.dims };
     let mut out = Vec::with_capacity(keys.len());
     for (i, (t, k)) in keys.iter().enumerate() {
         let ys: Vec<f64> = if speed {
@@ -1734,7 +1747,14 @@ impl GraphEditor {
         if let Some(y) = hline {
             p.hline(area.x_range(), y, Stroke::new(1.0, SNAP));
         }
-        if let (Some(GDrag::Marquee { origin, .. }), Some(ptr)) = (&self.drag, pointer) {
+        #[cfg(test)]
+        {
+            self.last.marquee = None;
+        }
+        // Not on the release frame: nothing would repaint to take it away.
+        if let (Some(GDrag::Marquee { origin, .. }), Some(ptr), false) =
+            (&self.drag, pointer, released)
+        {
             let r = Rect::from_two_pos(*origin, ptr).intersect(area);
             p.rect(
                 r,
@@ -1743,6 +1763,10 @@ impl GraphEditor {
                 Stroke::new(1.0, color::ACCENT),
                 egui::StrokeKind::Inside,
             );
+            #[cfg(test)]
+            {
+                self.last.marquee = Some(r);
+            }
         }
 
         // Hover: cursor and tooltip.
@@ -1960,31 +1984,64 @@ impl GraphEditor {
                         dim: kp.dim,
                         keys: shown_selected.clone(),
                     }),
+                // AE 26.2.1's Graph Editor: Shift toggles, Cmd/Ctrl adds.
                 _ => Some(GDrag::Marquee {
                     origin,
-                    additive: mods.shift,
+                    mode: if mods.shift {
+                        MarqueeMode::Toggle
+                    } else if mods.command {
+                        MarqueeMode::Add
+                    } else {
+                        MarqueeMode::Replace
+                    },
+                    base: session.lock().selected_keys.clone(),
+                    base_dims: self.sel_dims.clone(),
                 }),
             };
         }
         // Marquee selects the key points inside.
-        if let (Some(GDrag::Marquee { origin, additive }), Some(ptr)) = (&self.drag, pointer) {
+        if let (
+            Some(GDrag::Marquee {
+                origin,
+                mode,
+                base,
+                base_dims,
+            }),
+            Some(ptr),
+        ) = (&self.drag, pointer)
+        {
             let r = Rect::from_two_pos(*origin, ptr);
             let inside: Vec<&KeyPt> = frame
                 .keys
                 .iter()
                 .filter(|k| r.contains(k.pos) && editable(&frame.props[k.prop]))
                 .collect();
-            let mut s = session.lock();
-            if !*additive {
-                s.selected_keys.clear();
-                self.sel_dims.clear();
-            }
-            for k in inside {
-                if !s.selected_keys.contains(&k.key) {
-                    s.selected_keys.push(k.key.clone());
+            let mut keys: Vec<KeyRef> = Vec::new();
+            for k in &inside {
+                if !keys.contains(&k.key) {
+                    keys.push(k.key.clone());
                 }
-                self.sel_dims.insert((k.key.clone(), k.dim));
             }
+            let selected = mode.apply(base, keys);
+            let mut dims = if *mode == MarqueeMode::Replace {
+                HashSet::new()
+            } else {
+                base_dims.clone()
+            };
+            dims.retain(|(k, _)| selected.contains(k));
+            for k in inside {
+                // A key the box toggled off stays off; the others get the
+                // dimensions it covers, unless all of a key's dimensions
+                // were selected already (no entries).
+                let narrowed = *mode != MarqueeMode::Replace
+                    && base.contains(&k.key)
+                    && !base_dims.iter().any(|(b, _)| *b == k.key);
+                if selected.contains(&k.key) && !narrowed {
+                    dims.insert((k.key.clone(), k.dim));
+                }
+            }
+            session.lock().selected_keys = selected;
+            self.sel_dims = dims;
         }
         // Release: one key.edit for the whole drag.
         if released
@@ -3103,12 +3160,7 @@ impl GraphEditor {
         }
         if r.lost_focus() {
             self.expr_buf = None;
-            if buf != expr.source {
-                cx.invoke_with(
-                    "attr.set_expression",
-                    json!({"path": path, "attr": attr, "source": buf, "enabled": expr.enabled}),
-                );
-            }
+            crate::expr_menu::finish_edit(ui, cx, &path, &attr, &expr, buf);
         }
         field.top()
     }
@@ -3203,6 +3255,7 @@ mod tests {
             spatial,
             dims,
             shared: false,
+            turn: false,
             speed,
             clamp: None,
             timing: LayerTiming::default(),

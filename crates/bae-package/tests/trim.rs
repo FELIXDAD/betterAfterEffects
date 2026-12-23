@@ -66,6 +66,7 @@ impl Fx {
         let mut registry = CommandRegistry::with_builtins();
         bae_package::register_commands(&mut registry);
         let mut project = Project::new();
+        fs::create_dir_all(root.join("work")).unwrap();
         project.save_as(root.join("work/Film.bae")).unwrap();
         let mut fx = Fx {
             _tmp: tmp,
@@ -250,23 +251,36 @@ fn movies_are_cut_to_the_hull_of_their_uses() {
     assert_eq!(trim_start(&fx.project, "/assets/plate"), None);
 
     // Handles (frames of the item's rate, 30 fps by default) widen the range.
+    fx.set_time("/assets/plate", "duration", t(10.0));
     let trimmer = FakeTrimmer::default();
     let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
-    scan(&source, &Fx::options(15)).unwrap();
+    let scanned = scan(&source, &Fx::options(15)).unwrap().stats;
+    // What the dialog says: 4.1 of the plate's 10 seconds, and all of the
+    // other one, whose length is not known.
+    assert_eq!(scanned.asset_bytes, 150_000);
+    assert!(
+        (80_000..100_000).contains(&scanned.expected_bytes),
+        "{scanned:?}"
+    );
     assert!(
         trimmer.requests.lock().unwrap().is_empty(),
         "a scan cuts nothing"
     );
-    collect_files(&source, &fx.root.join("Collected.bae"), &Fx::options(15)).unwrap();
+    collect_files(
+        &source,
+        &fx.root.join("collected/Film.bae"),
+        &Fx::options(15),
+    )
+    .unwrap();
     let requests = trimmer.requests.lock().unwrap().clone();
     let plate = requests.iter().find(|r| r.0 == movie).unwrap();
     assert_eq!(plate.1, t(0.5) - f30(2));
     assert_eq!(plate.2, t(4.5) + f30(2));
     assert_eq!(
-        fs::read(fx.root.join("Collected.bae/assets/plate.mov")).unwrap(),
+        fs::read(fx.root.join("collected/assets/plate.mov")).unwrap(),
         b"clip"
     );
-    let collected = open_project(fx.root.join("Collected.bae")).unwrap();
+    let collected = open_project(fx.root.join("collected/Film.bae")).unwrap();
     assert!(collected.missing().is_empty());
     assert_eq!(snapshot(&[&movie, &other]), before);
 }
@@ -482,9 +496,9 @@ fn trimmed_references_never_fall_back_to_the_untrimmed_original() {
     fx.project.save().unwrap();
     let trimmer = FakeTrimmer::default();
     let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
-    let out = fx.root.join("Collected.bae");
+    let out = fx.root.join("collected/Film.bae");
     collect_files(&source, &out, &Fx::options(0)).unwrap();
-    fs::remove_file(out.join("assets/plate.mov")).unwrap();
+    fs::remove_file(fx.root.join("collected/assets/plate.mov")).unwrap();
     // The original is still at `file:original`, but its times differ.
     let opened = open_project(&out).unwrap();
     assert_eq!(opened.missing(), [p("/assets/plate")]);

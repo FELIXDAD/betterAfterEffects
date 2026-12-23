@@ -75,17 +75,17 @@ bae render | mcp …          其他工作流实现
 | 命令 | 快捷键（同 AE） | 行为 |
 |---|---|---|
 | `file.new_project` 新建项目 | Cmd/Ctrl+Alt+N | 有未保存的修改时先问；换成未命名的空工程 |
-| `file.open_project` 打开项目… | Cmd/Ctrl+O | 原生打开对话框；先读文件（坏文件直接报错，不动当前工程），再问未保存的修改，再切换。参数 `{"path": …}` 跳过对话框 |
+| `file.open_project` 打开项目… | Cmd/Ctrl+O | 原生打开对话框；照 AE 的顺序，先问未保存的修改（保存 / 不保存 / 取消），再在工作线程上读（读的时候显示「打开项目」进度窗口，界面照常绘制），读完才替换当前工程；打不开时报错，当前工程原样保留（包括没保存的修改）。`.aep` 也一样，打开成未命名工程。参数 `{"path": …}` 跳过对话框 |
 | `file.close_project` 关闭项目 | 无（AE 没有默认快捷键） | 先问；留下一个未命名的空工程（同 AE） |
 | `file.save` 保存 | Cmd/Ctrl+S | 写回原位置；未命名工程走"另存为" |
-| `file.save_as` 另存为… | Cmd/Ctrl+Shift+S | 原生保存对话框，格式可选 `.bae`（目录）或 `.baez`（单文件） |
+| `file.save_as` 另存为… | Cmd/Ctrl+Shift+S | 原生保存对话框，格式可选 `.bae` 或 `.baez`，都是单个文件 |
 
-- 打开：`.bae` 目录、`.baez` 文件，或 `.bae` 目录里的 `project.json`，都经过 `bae_package::open_project`，`.baez` 里的素材原地读取（`AssetLocator`）。macOS 的打开面板可以直接选 `.bae` 目录；Windows 的对话框只能选文件或只能选目录，所以选 `.baez` 或 `project.json`。
-- 保存只是序列化（`Project::save_as` / `write_baez`），不改工程数据。从 `.baez` 打开的工程，保存时包里的素材原样保留（同名 `assets/…`）；另存为 `.bae` 目录时这些素材解到目录的 `assets/` 下，相对路径仍然有效。
+- 打开：`.bae`、`.baez` 文件，旧版本的 `.bae` 目录，或目录里的 `project.json`，都经过 `bae_package::open_project`，文件里的素材原地读取（`AssetLocator`）。macOS 的打开面板可以直接选 `.bae` 目录；Windows 的对话框只能选文件或只能选目录，所以旧目录要选里面的 `project.json`。
+- 保存只是序列化，不改工程数据，在另一个线程上做（`document/saving.rs`，`Document::save_on_worker`）：界面线程只取各个文档的句柄，接着就能编辑；写完由 `Shell::poll_save` 收尾（最近工程、连上协作、失败时弹提示），超过 0.4 秒状态栏显示“正在保存项目…”。保存期间的修改仍算未保存；连按两次保存就接着再写一次。关闭、打开、退出时选“保存”，等写完再接着做（`FileOutcome::Saving`）。命令行和测试里原地写完。文件里的素材保存时原样保留（同名 `assets/…`）。
 - 未保存的修改不另外记标志：比较每个工程层的 Loro 版本向量和层叠顺序与上次打开 / 保存时是否相同（命令、撤销、重做、远程导入都会推进版本）。保存后撤销算作新的修改。窗口标题在有修改时加 ` *`（AE 的写法），macOS 同时设置窗口的"已编辑"状态。
 - 关闭工程、新建、打开、退出（菜单、Cmd/Ctrl+Q、关闭窗口）前，有修改时弹原生提示：保存 / 不保存 / 取消。macOS 是 NSAlert（保存是默认按钮）；Windows 是 MessageBox 的 是 / 否 / 取消（自定义按钮文字需要 comctl32 v6 清单，可执行文件目前没有）。"保存"失败或取消保存对话框时不关闭。
 - 顺序（`files::CommitGate`）：文件命令和退出总在它们之前的编辑之后执行。同一帧里快捷键先于面板的提交被读到（输入数值、回车、Cmd/Ctrl+S 连按时是 `[file.save, attr.set_at]`），外壳把这一批的其他命令先跑；macOS 菜单和快捷键也排在上一帧的编辑后面。正在输入数值时按保存 / 退出，外壳先结束输入（字段失去焦点时提交，同 AE 的点别处），下一帧提交后再执行；窗口 300 ms 内不重绘（例如最小化）就不再等。
-- 另存为到已有的 `.bae` 工程（#126）：`.bae` 在 Windows（以及不在 BAE.app 里运行的 macOS 程序）上是普通文件夹，保存对话框会走进去。选中的路径如果本身是 `.bae` 工程目录，或者在某个 `.bae` 工程里面（取最外层），就当作替换这个工程，绝不在工程里再嵌套一个工程；先问「“…”已存在。要替换它吗？」（BAE.app 里 `.bae` 是包，保存面板自己已经问过，就不再问）。替换先写到旁边的临时文件夹，成功后再换上，失败时原工程不动。路径落在当前工程自己的文件夹里时直接原位保存；名字像工程、但不是工程的非空文件夹拒绝写入。
+- 另存为到已有的旧 `.bae` 目录（#126；已有的文件由系统的保存对话框自己问）：`.bae` 目录在 Windows（以及不在 BAE.app 里运行的 macOS 程序）上是普通文件夹，保存对话框会走进去。选中的路径如果本身是 `.bae` 工程目录，或者在某个 `.bae` 工程里面（取最外层），就当作替换这个工程，绝不在工程里再嵌套一个工程；先问「“…”已存在。要替换它吗？」（BAE.app 里 `.bae` 是包，保存面板自己已经问过，就不再问）。替换先写成旁边的临时文件，成功后再换上，失败时原工程不动。路径落在当前工程自己的文件夹里时直接原位保存；名字像工程、但不是工程的非空文件夹拒绝写入。
 - Windows 的另存为对话框不用 rfd，而是我们自己调 IFileSaveDialog，并注册 IFileDialogEvents（`shell::win_save`）。判断逻辑在 `shell::save_guard`，不依赖 Win32，所有平台都测：
   - 在对话框里选中 `proj.bae` 点保存、双击它，或者在对话框打开后用任何方式进入一个 `.bae` 工程目录：`OnFolderChanging` 拒绝进入，关掉对话框，返回这个工程的路径，再走上面的「要替换它吗？」。
   - 对话框打开时自己导航到起始文件夹，这一步不拦截（起始文件夹可能是系统记住的、在某个工程里面的位置）。
@@ -94,10 +94,16 @@ bae render | mcp …          其他工作流实现
   - `OnOverwrite` 遇到工程目录时直接接受，不弹系统的覆盖提示（我们自己会问）；已有的 `.baez` 文件仍然由系统提示覆盖。
   - macOS 保持用 rfd。
 - 对话框都在 `files::FileDialogs` trait 后面：外壳用 `shell::dialogs::Native`（rfd），冒烟测试用 `files::NoDialogs`（从不阻塞），测试注入路径和回答。
+- 单实例（AE 的做法）：同一用户只运行一个 BAE。再次启动（资源管理器 / 访达里双击 `.bae`、`.baez`、`.aep`，命令行 `bae <工程>`，或者不带参数再开一次）时，新进程把路径交给正在运行的实例后退出：macOS / Linux 走状态目录里的 `bae-gui.sock`，Windows 走当前会话的命名管道（按状态目录区分，`BAE_HOME` 不同的实例互不相干），见 `bae_platform::single_instance`。正在运行的实例把窗口提到前面（Windows 上新进程先 `AllowSetForegroundWindow`），再走下面的 `file.open_project`。
+- 所有入口都走同一个打开：菜单「打开项目…」、文件 ▸ 打开最近的文件 ▸（列出主屏幕同一份最近工程）、主屏幕、拖到窗口上（`.bae` / `.baez` 在哪里放下都打开；`.aep` 放在项目面板里是导入，放在别处是打开，同 AE）、拖到程序坞图标、访达 / 资源管理器双击、命令行，都变成 `file.open_project`，开始打开时调用 `Workspace::project_opening`（主屏幕让开）。
 - 命令行：`bae <工程>` 启动时打开；打不开时窗口出来后弹错误提示，`--smoke-test` 时直接以 1 退出。`bae --headless <工程>` 打开并打印一行摘要；`bae --headless --smoke-test N <工程>` 带着这个工程渲染界面。
 - 打开另一个工程时清空历史记录面板，并重置动效工作区的会话状态（选择、播放）。打开的合成按 AE 的做法恢复：保存时把打开着的合成和各自的当前时间记在 `project.json` 的 `view` 里（`view_state.rs`），打开时恢复；没有记录（或记录里的合成都不在了）就打开第一个合成。
 - 打不开的工程（`open_error.rs`）：提示写明是哪个文件、出了什么问题——不存在、文件夹里没有 project.json、不是 BAE 项目、.baez 已损坏、project.json 已损坏、更新版本保存的、工程层数据缺失或损坏、没有读取权限——中英文都有，下面一行是技术原因。打开对话框、`bae <工程>`、`bae --headless <工程>`、`bae export-json`、`bae pack`、`bae mcp` 都用它；`bae render`（在 bae-render 里打开工程）通过应用放进去的 `bae_platform::cli::ProjectOpenError` 资源用同一套说法。`acceptance_cli::every_entry_point_explains_open_failures_the_same_way` 逐个入口检查。
-- 从访达打开（macOS）：`BAE.app` 的 Info.plist 声明了 `.bae`（UTI `io.github.felixdad.bae.project`，作为包显示成一个文档）和 `.baez`（`io.github.felixdad.bae.package`）两种文档类型，见 `xtask/src/dist.rs`。双击、拖到程序坞图标、`open 工程.bae` 都不是命令行参数，而是 Apple 事件，由 `NSApplication` 交给代理的 `application:openURLs:`。winit 0.30 的代理（`WinitApplicationDelegate`）没有实现这个方法，`shell::open_documents` 在事件循环创建后、`run_app` 之前把它加到这个类上（winit 自己也是这样替换 `sendEvent:` 的），所以双击工程启动 BAE 的那一次也收得到。路径变成 `UserEvent::OpenFiles`，再变成普通的 `file.open_project`（经 `view_state::run_file_command`）：未保存的修改照常先问，坏文件照常报错（`open_error.rs`），打开后恢复上次打开的合成，一次只开第一个。BAE 已经在运行时，macOS 把事件发给正在运行的实例。Windows 的双击打开要靠安装器写文件关联，0.0.1 没有安装器，暂时只能在 BAE 里打开或用 `bae <工程>`。
+- 从访达打开（macOS）：`BAE.app` 的 Info.plist 声明了 `.bae` 文件（UTI `io.github.felixdad.bae.project-file`）、旧的 `.bae` 目录（`io.github.felixdad.bae.project`，作为包显示成一个文档）和 `.baez`（`io.github.felixdad.bae.package`）三种文档类型，同一个扩展名按是文件还是目录区分（和 Keynote 一样），见 `xtask/src/dist.rs`。双击、拖到程序坞图标、`open 工程.bae` 都不是命令行参数，而是 Apple 事件，由 `NSApplication` 交给代理的 `application:openURLs:`。winit 0.30 的代理（`WinitApplicationDelegate`）没有实现这个方法，`shell::open_documents` 在事件循环创建后、`run_app` 之前把它加到这个类上（winit 自己也是这样替换 `sendEvent:` 的），所以双击工程启动 BAE 的那一次也收得到。路径变成 `UserEvent::OpenFiles`，再变成普通的 `file.open_project`（经 `view_state::run_file_command`）：未保存的修改照常先问，坏文件照常报错（`open_error.rs`），打开后恢复上次打开的合成，一次只开第一个。BAE 已经在运行时，macOS 把事件发给正在运行的实例；Windows 的双击由新进程交给正在运行的实例（见上面的单实例）。
+- 从资源管理器打开（Windows）：启动时在 HKCU 把 `.bae`、`.baez` 关联到 `BAE.ProjectFile`（双击用 BAE 打开，图标是 BAE 的），本机和网络盘都一样。旧的 `.bae` 是文件夹，资源管理器双击文件夹本来是进入它。BAE 用微软给单个文件夹定制动词的做法（Custom Verbs for Folders through Desktop.ini）：
+  - 启动时在 HKCU 注册类 `BAE.Project`（`file_association::register_open_with`）。它带 `CanUseForDirectory`，默认动词是 `baeopen`「用 BAE 打开」，命令是 `"<bae.exe>" "%1"`。路径用反斜杠，正斜杠时默认动词报拒绝访问。
+  - 每次保存和打开旧的 `.bae` 文件夹时（`file_association::mark_project_folder`）：在文件夹里写入或补写隐藏、系统属性的 `desktop.ini`（`[.ShellClassInfo] DirectoryClass=BAE.Project`，`IconResource` 是 bae.exe 的图标），并把文件夹设成只读。对文件夹来说，只读只是资源管理器的「已定制」标记，里面的文件照常可写。压缩成 zip 再解压会丢掉 `desktop.ini` 的属性，所以每次打开都要检查。
+  - 效果：双击和回车用 BAE 打开，经单实例交给正在运行的 BAE；右键 ▸ 打开仍然进入文件夹；图标是 BAE 的。没有 `desktop.ini` 的文件夹和普通文件夹不受影响。没装 BAE 的机器上没有这个类，这样的文件夹就是普通文件夹。5090 实测过这些行为，包括复制到桌面、搜索结果、中文名和打开对话框里进入。
 
 ### 设备丢失
 

@@ -44,14 +44,6 @@ pub enum ModelGap {
     /// `CANNOT_INTERP` (keyframes always hold) has no flag; numeric params
     /// would interpolate in BAE.
     HoldOnlyFlag,
-    /// Point defaults are a fraction of the layer size; left empty and
-    /// resolved against the layer bounds by the compat host.
-    RelativePointDefault,
-    /// A layer param defaulting to "this layer" cannot be told apart from
-    /// "none" in the definition.
-    LayerDefaultSelf,
-    /// A mask param with a non-zero default mask index.
-    MaskDefaultIndex,
     /// `USE_VALUE_FOR_OLD_PROJECTS`: projects saved before the param existed
     /// load a different value than new instances get.
     OldProjectValue,
@@ -87,9 +79,6 @@ impl ModelGap {
         match self {
             ModelGap::NoDataKind => (GapClass::ReserveNow, "R02-01"),
             ModelGap::HoldOnlyFlag => (GapClass::ReserveNow, "R02-01"),
-            ModelGap::RelativePointDefault => (GapClass::ReserveNow, "19:R02-9"),
-            ModelGap::LayerDefaultSelf => (GapClass::ReserveNow, "R02-07"),
-            ModelGap::MaskDefaultIndex => (GapClass::Later, "R02-07"),
             ModelGap::OldProjectValue => (GapClass::ReserveNow, "R02-01"),
             ModelGap::UiOnlyControl => (GapClass::Later, "R02-05"),
             ModelGap::CustomUiSize => (GapClass::Later, "R12-01"),
@@ -121,13 +110,13 @@ fn slider_display(d: ValueDisplay) -> String {
 /// Convert one AE param definition.
 pub fn param_def(p: &ParamDescriptor) -> ModelParam {
     let mut gaps = Vec::new();
+    let default_ref = match &p.kind {
+        ParamKind::Layer { default_self: true } => bae_model::effect::OWN_LAYER,
+        ParamKind::Path { default_mask } => i32::try_from(*default_mask).unwrap_or(0),
+        _ => 0,
+    };
     let (kind, default) = match &p.kind {
-        ParamKind::Layer { default_self } => {
-            if *default_self {
-                gaps.push(ModelGap::LayerDefaultSelf);
-            }
-            (ModelKind::Layer, None)
-        }
+        ParamKind::Layer { .. } => (ModelKind::Layer, None),
         ParamKind::IntSlider {
             valid,
             slider,
@@ -158,7 +147,13 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
                 slider_max: slider.1.to_f64(),
                 precision: (*precision).min(u8::MAX.into()) as u8,
                 integer: false,
-                display: slider_display(*display),
+                // AE shows a fixed slider's percent as its share of the valid
+                // range.
+                display: if display.percent {
+                    "fraction".to_owned()
+                } else {
+                    slider_display(*display)
+                },
             },
             Some(Value::Float(default.to_f64())),
         ),
@@ -197,14 +192,17 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
                 Some(Value::Color([c[0], c[1], c[2], 1.0])),
             )
         }
-        ParamKind::Point { .. } => {
-            gaps.push(ModelGap::RelativePointDefault);
-            (ModelKind::Point, None)
-        }
-        ParamKind::Point3D { .. } => {
-            gaps.push(ModelGap::RelativePointDefault);
-            (ModelKind::Point3d, None)
-        }
+        // AE gives point defaults in percent of the layer size (z in
+        // pixels): stored as fractions with `relative_default`, which
+        // `effect.apply` turns into layer pixels for the target layer.
+        ParamKind::Point {
+            default_percent: (x, y),
+            ..
+        } => (ModelKind::Point, Some(Value::Vec2([x / 100.0, y / 100.0]))),
+        ParamKind::Point3D { default: [x, y, z] } => (
+            ModelKind::Point3d,
+            Some(Value::Vec3([x / 100.0, y / 100.0, *z])),
+        ),
         ParamKind::Popup { choices, default } => (
             ModelKind::Popup {
                 options: choices
@@ -221,12 +219,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
             ModelKind::ArbitraryData,
             Some(Value::Bytes(default_flat.clone())),
         ),
-        ParamKind::Path { default_mask } => {
-            if *default_mask != 0 {
-                gaps.push(ModelGap::MaskDefaultIndex);
-            }
-            (ModelKind::Path, None)
-        }
+        ParamKind::Path { .. } => (ModelKind::Path, None),
         ParamKind::GroupStart => (ModelKind::GroupStart, None),
         ParamKind::GroupEnd => (ModelKind::GroupEnd, None),
         ParamKind::Button { label } => {
@@ -245,15 +238,22 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
     let ui = &p.ui;
     let custom_ui = ui.topic || ui.control || matches!(p.kind, ParamKind::NoData);
     let flags = ModelFlags {
+        default_ref,
         reference_point_default: false,
         hidden: ui.invisible,
         disabled: ui.disabled,
-        supervise: f.supervise || matches!(p.kind, ParamKind::Button { .. }),
+        supervise: f.supervise,
         cannot_animate: f.cannot_time_vary || ui.std_control_only,
         cannot_time_vary: f.cannot_time_vary,
-        collapsed: f.start_collapsed,
+        // AE starts a slider closed whatever the flag (it opens one only when
+        // the effect redefines it while running); an angle's dial and a group
+        // follow the flag (groups also need the module flag, see `effect_def`).
+        collapsed: f.start_collapsed || matches!(kind, ModelKind::Slider { .. }),
         custom_ui,
-        relative_default: false,
+        relative_default: matches!(p.kind, ParamKind::Point { .. } | ParamKind::Point3D { .. }),
+        // What the plug-in declared, for an .aep: a fixed slider is not a
+        // float one, a no-data parameter not a button.
+        ae_type: Some(pf_param_type(&p.kind)),
     };
     // Checkboxes, popups and references hold in BAE anyway; only numeric
     // params lose the hold-only behaviour.
@@ -292,8 +292,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         def: EffectParamDef {
             id: p.disk_id.0,
             name: p.name.as_str().to_owned(),
-            // The param match name is derived from the effect match name by
-            // the importer (15); the definition does not need it.
+            // Set by `effect_def`, which knows the effect's match name.
             match_name: None,
             kind,
             default,
@@ -301,6 +300,13 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         },
         gaps,
     }
+}
+
+/// A parameter's match name as AE gives it to scripts: the effect's, `-`
+/// and the parameter's id in four digits (C's `%04d`, so `-042` for -42),
+/// e.g. `com.rimlight.glyph-flow-0006`.
+pub fn param_match_name(effect: &str, id: u32) -> String {
+    format!("{effect}-{:04}", id as i32)
 }
 
 /// `major.minor.bug[-stage].build` as a semver-like string for `PluginRef`.
@@ -323,6 +329,29 @@ pub struct ModelEffect {
     pub gaps: Vec<(DiskId, ModelGap)>,
 }
 
+/// The SDK's `PF_Param_*` of a parameter of kind `kind`, as an .aep says
+/// it (`pard` byte 15).
+pub fn pf_param_type(kind: &ParamKind) -> u8 {
+    match kind {
+        ParamKind::Layer { .. } => 0,
+        ParamKind::IntSlider { .. } => 1,
+        ParamKind::FixedSlider { .. } => 2,
+        ParamKind::Angle { .. } => 3,
+        ParamKind::Checkbox { .. } => 4,
+        ParamKind::Color { .. } => 5,
+        ParamKind::Point { .. } => 6,
+        ParamKind::Popup { .. } => 7,
+        ParamKind::NoData => 9,
+        ParamKind::FloatSlider { .. } => 10,
+        ParamKind::ArbitraryData { .. } => 11,
+        ParamKind::Path { .. } => 12,
+        ParamKind::GroupStart => 13,
+        ParamKind::GroupEnd => 14,
+        ParamKind::Button { .. } => 15,
+        ParamKind::Point3D { .. } => 18,
+    }
+}
+
 /// Convert a described and parameterised AE effect. The param list is
 /// validated first (dense indices, unique disk ids, balanced groups).
 pub fn effect_def(
@@ -334,8 +363,14 @@ pub fn effect_def(
     let mut defs = Vec::with_capacity(params.len());
     let mut gaps = Vec::new();
     for p in params {
-        let m = param_def(p);
+        let mut m = param_def(p);
         gaps.extend(m.gaps.into_iter().map(|g| (p.disk_id, g)));
+        m.def.match_name = Some(param_match_name(desc.match_name.as_str(), p.disk_id.0));
+        // AE honours START_COLLAPSED only for effects that set
+        // `PARAM_GROUP_START_COLLAPSED_FLAG`; the others' groups start closed.
+        if matches!(m.def.kind, ModelKind::GroupStart) && !caps.param_group_start_collapsed {
+            m.def.flags.collapsed = true;
+        }
         defs.push(m.def);
     }
     let req = caps.requirements();
@@ -466,6 +501,91 @@ mod tests {
         ]
     }
 
+    /// Each parameter keeps the type the plug-in declared (`PF_Param_*`),
+    /// for an .aep: a fixed slider is not a float one, a parameter without
+    /// data not a button, though BAE shows them alike.
+    #[test]
+    fn button_flags_are_independent() {
+        let mut button = p(
+            1,
+            ParamKind::Button {
+                label: "Launch".into(),
+            },
+        );
+        for supervise in [false, true] {
+            for disabled in [false, true] {
+                button.flags.supervise = supervise;
+                button.ui.disabled = disabled;
+                let flags = param_def(&button).def.flags;
+                assert_eq!(flags.supervise, supervise);
+                assert_eq!(flags.disabled, disabled);
+            }
+        }
+    }
+
+    #[test]
+    fn parameters_keep_the_type_the_plugin_declared() {
+        let mut kinds = all_kinds();
+        kinds.push(ParamKind::NoData);
+        kinds.push(ParamKind::Point {
+            default_percent: (50.0, 50.0),
+            restrict_bounds: false,
+        });
+        kinds.push(ParamKind::Point3D {
+            default: [0.5, 0.5, 0.0],
+        });
+        for (i, k) in kinds.into_iter().enumerate() {
+            let want = match &k {
+                ParamKind::Layer { .. } => 0,
+                ParamKind::IntSlider { .. } => 1,
+                ParamKind::FixedSlider { .. } => 2,
+                ParamKind::Angle { .. } => 3,
+                ParamKind::Checkbox { .. } => 4,
+                ParamKind::Color { .. } => 5,
+                ParamKind::Point { .. } => 6,
+                ParamKind::Popup { .. } => 7,
+                ParamKind::NoData => 9,
+                ParamKind::FloatSlider { .. } => 10,
+                ParamKind::ArbitraryData { .. } => 11,
+                ParamKind::Path { .. } => 12,
+                ParamKind::GroupStart => 13,
+                ParamKind::GroupEnd => 14,
+                ParamKind::Button { .. } => 15,
+                ParamKind::Point3D { .. } => 18,
+            };
+            let m = param_def(&p(i as u32 + 1, k));
+            assert_eq!(m.def.flags.ae_type, Some(want), "{:?}", m.def.kind);
+        }
+        // A fixed and a float slider look the same to BAE.
+        let fixed = param_def(&p(
+            1,
+            ParamKind::FixedSlider {
+                valid: (Fixed(0), Fixed(100 << 16)),
+                slider: (Fixed(0), Fixed(100 << 16)),
+                default: Fixed(50 << 16),
+                precision: 1,
+                display: ValueDisplay::default(),
+            },
+        ));
+        let float = param_def(&p(
+            2,
+            ParamKind::FloatSlider {
+                valid: (0.0, 100.0),
+                slider: (0.0, 100.0),
+                default: 50.0,
+                precision: 1,
+                display: ValueDisplay::default(),
+                want_phase: false,
+                curve_tolerance: 0.0,
+            },
+        ));
+        assert_eq!(fixed.def.kind, float.def.kind);
+        assert_eq!(
+            (fixed.def.flags.ae_type, float.def.flags.ae_type),
+            (Some(2), Some(10))
+        );
+    }
+
     #[test]
     fn exact_kinds_convert_without_gaps() {
         for (i, k) in all_kinds().into_iter().enumerate() {
@@ -531,10 +651,11 @@ mod tests {
         );
         d.flags.use_value_for_old_projects = true;
         let m = param_def(&d);
-        assert_eq!(
-            m.gaps,
-            vec![ModelGap::RelativePointDefault, ModelGap::OldProjectValue]
-        );
+        assert_eq!(m.gaps, vec![ModelGap::OldProjectValue]);
+        // AE's percent of the layer size, as a fraction `effect.apply`
+        // resolves against the layer.
+        assert_eq!(m.def.default, Some(Value::Vec2([0.5, 0.5])));
+        assert!(m.def.flags.relative_default);
         let mut s = p(
             2,
             ParamKind::FloatSlider {
@@ -555,9 +676,6 @@ mod tests {
         for g in [
             ModelGap::NoDataKind,
             ModelGap::HoldOnlyFlag,
-            ModelGap::RelativePointDefault,
-            ModelGap::LayerDefaultSelf,
-            ModelGap::MaskDefaultIndex,
             ModelGap::OldProjectValue,
             ModelGap::UiOnlyControl,
             ModelGap::CustomUiSize,
@@ -579,5 +697,15 @@ mod tests {
             build: 7,
         };
         assert_eq!(version_string(v), "2.1.0-beta+7");
+    }
+
+    #[test]
+    fn parameters_have_ae_match_names() {
+        assert_eq!(
+            param_match_name("com.rimlight.glyph-flow", 6),
+            "com.rimlight.glyph-flow-0006"
+        );
+        assert_eq!(param_match_name("FMT Fluid", 215), "FMT Fluid-0215");
+        assert_eq!(param_match_name("PEDG2", (-42i32) as u32), "PEDG2--042");
     }
 }

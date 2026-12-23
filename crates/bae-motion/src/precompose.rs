@@ -15,7 +15,8 @@
 
 use std::collections::BTreeMap;
 
-use bae_model::{Command, CommandError, LayerKind, Op, PrimPath, Stage, Time, Transaction, Value};
+use bae_model::commands::move_everywhere;
+use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -370,6 +371,8 @@ impl Command for Precompose {
         // parent at [300,200], child at [100,50] → [300,150] inside).
         let moving: Vec<PrimPath> = layers.iter().map(|(_, l)| l.clone()).collect();
         let time = p.time.unwrap_or(Time::ZERO);
+        // The children of a layer that moves alone get the new layer (AE).
+        let mut children = Vec::new();
         for l in query::comp_layers(tx.stage(), &comp) {
             let parent = match tx
                 .stage()
@@ -380,6 +383,9 @@ impl Command for Precompose {
                 _ => continue,
             };
             if moving.contains(&l) != moving.contains(&parent) {
+                if moving == [parent] {
+                    children.push(l.clone());
+                }
                 tx.allow_locked(|tx| {
                     SetParent.run(
                         tx,
@@ -415,18 +421,10 @@ impl Command for Precompose {
                 .layers
                 .child(layer.name())
                 .map_err(|e| fail(e.to_string()))?;
-            tx.apply(Op::MovePrim {
-                from: layer.clone(),
-                to: to.clone(),
-                index: Some(i),
-            })?;
-            if tx.stage().has_prim(layer) {
-                return Err(fail(format!(
-                    "{layer} has opinions in another sublayer and cannot move"
-                )));
-            }
+            move_everywhere(tx, layer, &to, Some(i))?;
             moved.insert(layer.clone(), to);
         }
+        crate::essential::follow_moved(tx, &comp, &created.path, &moved)?;
         let affected: Vec<PrimPath> = moved.keys().cloned().collect();
         // Links inside the new comp follow their targets; links across the
         // boundary are removed (both directions).
@@ -457,6 +455,10 @@ impl Command for Precompose {
         params.index = Some(top);
         params.name = Some(name);
         let out = CreateLayer.run(tx, params)?;
+        // It lies like the comp: they stay where they are.
+        for l in &children {
+            tx.allow_locked(|tx| set(tx, l, "parent", Value::PrimRef(out.path.clone())))?;
+        }
         Ok(PrecomposeOutput {
             comp: created.path,
             layer: out.path,

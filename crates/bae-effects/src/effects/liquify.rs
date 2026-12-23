@@ -438,7 +438,7 @@ fn upload_belt(rt: &gpu::Runtime) -> &parking_lot::Mutex<wgpu::util::StagingBelt
         );
         let warmup = rt.device.create_command_encoder(&Default::default());
         belt.finish_and_recall_on_submit(&warmup);
-        rt.queue.submit([warmup.finish()]);
+        rt.submit(warmup.finish());
         parking_lot::Mutex::new(belt)
     })
 }
@@ -462,8 +462,8 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
-                    include_str!("../shaders/image_grid.wgsl"),
-                    include_str!("liquify.wgsl"),
+                    bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("liquify.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

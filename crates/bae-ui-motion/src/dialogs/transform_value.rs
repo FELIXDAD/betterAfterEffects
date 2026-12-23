@@ -9,12 +9,13 @@ use bae_anim::glam::DVec3;
 use bae_model::{PrimPath, Stage, Time, Value};
 use bae_motion::query;
 use bae_ui::dialog::{self, Outcome};
+use bae_ui::theme::color;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
+use bae_ui::widgets::menu_dropdown;
 
 /// Which transform property the dialog edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,9 +164,11 @@ pub struct TransformValue {
     unit: Unit,
     preserve: Preserve,
     include_par: bool,
-    /// The first value opens edited (AE); Preview (live preview not yet).
+    /// The first value opens edited (AE); Preview: the project shows the
+    /// values while the dialog is open.
     first: bool,
     preview: bool,
+    live: super::live::LivePreview,
     /// Source size of the first target (pixels), comp size and pixel aspect.
     source: [f64; 2],
     comp: [f64; 2],
@@ -244,7 +247,7 @@ impl TransformValue {
         if targets.is_empty() {
             return None;
         }
-        Some(TransformValue {
+        let mut dialog = TransformValue {
             kind,
             targets,
             three_d,
@@ -260,26 +263,43 @@ impl TransformValue {
             include_par: false,
             first: true,
             preview: true,
+            live: Default::default(),
             source: size,
             comp: [f64::from(info.width), f64::from(info.height)],
             par: info.pixel_aspect,
-        })
+        };
+        dialog.live = super::live::LivePreview::opened_with(dialog.commands(stage));
+        Some(dialog)
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.transform-value");
         let shown = dialog::window(ctx, id, tr(self.kind.title()), |ui| self.body(ui, id));
-        match shown {
+        let commands = self.commands(cx.stage);
+        let open = match shown {
             Some(Outcome::Ok) => {
-                let edits = self.edits(cx.stage);
-                if !edits.is_empty() {
-                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                }
-                false
+                self.live.finish(cx, commands);
+                return false;
             }
             Some(Outcome::Cancel) => false,
             Some(Outcome::None) => true,
             None => !dialog::closed_by_title_bar(ctx, id),
+        };
+        if open && self.preview {
+            self.live.show(cx, commands);
+        } else {
+            self.live.revert(cx);
+        }
+        open
+    }
+
+    /// The command the values come to (none when no target changes).
+    fn commands(&self, stage: &Stage) -> super::live::Commands {
+        let edits = self.edits(stage);
+        if edits.is_empty() {
+            Vec::new()
+        } else {
+            vec![("attr.set_many", json!({ "edits": edits }))]
         }
     }
 
@@ -321,79 +341,72 @@ impl TransformValue {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_min_width(220.0);
-        const LW: f32 = 70.0;
+        fields::rows(ui);
+        ui.set_width(match self.kind {
+            Kind::Scale => 251.0,
+            _ => fields::value_width(ui),
+        });
         let mut first_value = std::mem::take(&mut self.first);
         let first = &mut first_value;
+        let n = if self.three_d { 3 } else { 2 };
+        // The unit after a value; pixels where the unit is of an area.
+        let unit = |i: usize, other: &str| match i {
+            0 | 1 => format!(" {}", tr(self.unit.suffix())),
+            _ => other.to_owned(),
+        };
+        let units = [unit(0, ""), unit(1, ""), unit(2, "")];
         match self.kind {
             Kind::AnchorPoint | Kind::Position => {
-                let n = if self.three_d { 3 } else { 2 };
-                let suffix = tr(self.unit.suffix()).to_owned();
+                let pixels = format!(" {}", tr("px"));
                 for (i, label) in ["X:", "Y:", "Z:"].into_iter().enumerate().take(n) {
                     let k = self.per_unit(i);
-                    let unit = if i < 2 { suffix.as_str() } else { "px" };
+                    let unit = if i < 2 { &units[i] } else { &pixels };
                     let mut shown = self.values[i] / k;
-                    dialog::row(ui, LW, tr(label), |ui| {
-                        if fields::value(
-                            ui,
-                            &mut shown,
-                            -1e6..=1e6,
-                            2,
-                            unit,
-                            tr(&label[..1]),
-                            first,
-                        )
-                        .changed()
+                    let (range, name) = (-1e6..=1e6, tr(&label[..1]));
+                    dialog::row(ui, 48.0, tr(label), |ui| {
+                        if fields::value(ui, &mut shown, range, 2, unit, name, first, 86.0)
+                            .changed()
                         {
                             self.values[i] = shown * k;
                         }
                     });
                 }
-                self.units_row(ui, id, LW);
+                self.units_row(ui, id, 55.0, 86.0);
             }
             Kind::Scale => {
-                let n = if self.three_d { 3 } else { 2 };
                 let old = self.values;
-                let suffix = tr(self.unit.suffix()).to_owned();
-                for (i, label) in ["Width:", "Height:", "Depth:"]
-                    .into_iter()
-                    .enumerate()
-                    .take(n)
-                {
+                let labels = ["Width:", "Height:", "Depth:"];
+                let more = ["Units:", "Preserve:"];
+                let all: Vec<&str> = labels.iter().chain(&more).map(|l| tr(l)).collect();
+                let column = dialog::widest(ui, &all).max(27.0);
+                let top = ui.cursor().top();
+                for (i, label) in labels.into_iter().enumerate().take(n) {
                     let k = self.scale_unit(i);
                     let mut shown = self.values[i] * k;
-                    let unit = if i < 2 { suffix.as_str() } else { "%" };
-                    dialog::row(ui, LW, tr(label), |ui| {
-                        let name = label.trim_end_matches(':');
-                        if fields::value(ui, &mut shown, -1e6..=1e6, 2, unit, tr(name), first)
+                    let unit = if i < 2 { &units[i] } else { " %" };
+                    let (range, name) = (-1e6..=1e6, tr(label.trim_end_matches(':')));
+                    if i == 1 {
+                        // Room for the link (AE: the rows 48 pt apart).
+                        ui.add_space(12.0);
+                    }
+                    dialog::row(ui, column, tr(label), |ui| {
+                        if fields::value(ui, &mut shown, range, 2, unit, name, first, 102.0)
                             .changed()
                         {
                             self.values[i] = shown / k.max(1e-9);
                         }
                         // AE: the scale in percent of the source beside it.
-                        ui.add_space(16.0);
-                        ui.label(format!("{:.1} %", self.values[i]));
-                        if i == 0 {
-                            ui.label(tr("of source"));
-                        }
+                        ui.add_space(8.0);
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(50.0, 24.0), egui::Sense::hover());
+                        let text = format!("{:.1}", self.values[i]);
+                        let (at, font) = (rect.left_center(), bae_ui::theme::body());
+                        let align = egui::Align2::LEFT_CENTER;
+                        ui.painter().text(at, align, text, font, color::TEXT);
+                        ui.label("%");
                     });
-                    // The link between Width and Height (Preserve).
-                    if i == 0 {
-                        dialog::row(ui, LW, "", |ui| {
-                            let linked = self.preserve != Preserve::None;
-                            if bae_ui::icons::button(ui, bae_ui::icons::Icon::Link, 18.0, linked)
-                                .on_hover_text(tr("Constrain Proportions"))
-                                .clicked()
-                            {
-                                self.preserve = match (linked, self.three_d) {
-                                    (true, _) => Preserve::None,
-                                    (false, true) => Preserve::Xyz,
-                                    (false, false) => Preserve::Xy,
-                                };
-                            }
-                        });
-                    }
                 }
+                self.link(ui, column, top + 28.0);
                 // Preserve the aspect ratio: the other values follow the one
                 // that changed.
                 let n_keep = match self.preserve {
@@ -409,117 +422,142 @@ impl TransformValue {
                         self.values[i] = old[i] * f;
                     }
                 }
-                self.units_row(ui, id, LW);
-                dialog::row(ui, LW, tr("Preserve:"), |ui| {
-                    let all: &[Preserve] = if self.three_d {
-                        &[Preserve::None, Preserve::Xy, Preserve::Xyz]
-                    } else {
-                        &[Preserve::None, Preserve::Xy]
-                    };
-                    let name = |p: Preserve| match p {
-                        Preserve::None => tr("None"),
-                        Preserve::Xy => tr("Current Aspect Ratio (xy)"),
-                        Preserve::Xyz => tr("Current Aspect Ratio (xyz)"),
-                    };
-                    let items: Vec<Option<String>> =
-                        all.iter().map(|p| Some(name(*p).to_owned())).collect();
-                    if let Some(i) = menu_field(
-                        ui,
-                        id.with("preserve"),
-                        name(self.preserve),
-                        &items,
-                        180.0,
-                        tr("Preserve"),
-                    ) {
-                        self.preserve = all[i];
+                let width = ui.available_width() - column - dialog::LABEL_GAP;
+                self.units_row(ui, id, column, width);
+                self.preserve_row(ui, id, column, width);
+                // Pixels across depend on the pixel aspect ratio. AE keeps the
+                // row for it.
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    if self.unit == Unit::Pixels {
+                        dialog::at_x(ui, column + dialog::LABEL_GAP);
+                        let label = tr("Include Pixel Aspect Ratio");
+                        bae_ui::widgets::checkbox(ui, &mut self.include_par, label);
                     }
                 });
-                // Pixels across depend on the pixel aspect ratio.
-                if self.unit == Unit::Pixels {
-                    bae_ui::widgets::checkbox(
-                        ui,
-                        &mut self.include_par,
-                        tr("Include Pixel Aspect Ratio"),
-                    );
-                }
             }
             Kind::Orientation => {
                 for (i, label) in ["X:", "Y:", "Z:"].into_iter().enumerate() {
-                    dialog::row(ui, LW, tr(label), |ui| {
-                        fields::value(ui, &mut self.values[i], -1e6..=1e6, 2, "°", label, first);
+                    let value = &mut self.values[i];
+                    dialog::row(ui, 48.0, tr(label), |ui| {
+                        fields::value(ui, value, -1e6..=1e6, 2, "°", label, first, 86.0);
                     });
                 }
             }
-            Kind::Rotation => {
-                let names = ["X", "Y", "Z"];
-                let several = self.axes.len() > 1;
-                const RW: f32 = 84.0;
-                for (i, attr) in self.axes.clone().into_iter().enumerate() {
-                    let axis = match attr {
-                        "transform:rotation_x" => names[0],
-                        "transform:rotation_y" => names[1],
-                        _ => names[2],
-                    };
-                    // AE: "Revolutions: 0 x" above "+ Degrees: 30", whole turns
-                    // and the rest.
-                    let v = self.values[i];
-                    let mut turns = (v / 360.0).trunc();
-                    let mut degrees = v - turns * 360.0;
-                    if several {
-                        ui.label(axis);
-                    }
-                    // AE opens + Degrees edited.
-                    let a = dialog::row(ui, RW, tr("Revolutions:"), |ui| {
-                        fields::value(
-                            ui,
-                            &mut turns,
-                            -1e5..=1e5,
-                            0,
-                            "x",
-                            tr("Revolutions"),
-                            &mut false,
-                        )
-                    });
-                    let b = dialog::row(ui, RW, tr("+ Degrees:"), |ui| {
-                        fields::value(ui, &mut degrees, -1e6..=1e6, 2, "", tr("Degrees"), first)
-                    });
-                    if a.changed() || b.changed() {
-                        self.values[i] = turns * 360.0 + degrees;
-                    }
-                }
-                ui.vertical_centered(|ui| ui.label(tr("(positive is clockwise)")));
-            }
+            Kind::Rotation => self.rotation(ui, first),
             Kind::Opacity => {
-                dialog::row(ui, LW, tr("Opacity:"), |ui| {
-                    fields::value(
-                        ui,
-                        &mut self.values[0],
-                        0.0..=100.0,
-                        2,
-                        "",
-                        tr("Opacity"),
-                        first,
-                    );
+                let label = format!("{}:", tr("Opacity"));
+                let column = dialog::widest(ui, &[&label]).max(61.0);
+                let value = &mut self.values[0];
+                dialog::row(ui, column, &label, |ui| {
+                    fields::value(ui, value, 0.0..=100.0, 2, "", tr("Opacity"), first, 100.0);
                 });
             }
         }
-        ui.add_space(6.0);
         fields::preview_and_buttons(ui, &mut self.preview, true)
     }
 
-    fn units_row(&mut self, ui: &mut Ui, id: Id, lw: f32) {
+    /// The link between Width and Height (Preserve), and what the percents at
+    /// the right are of, halfway between the two rows.
+    fn link(&mut self, ui: &mut Ui, column: f32, top: f32) {
+        let left = ui.min_rect().left();
+        let at = |x: f32, w: f32| {
+            egui::Rect::from_min_size(egui::pos2(left + x, top), egui::vec2(w, 16.0))
+        };
+        let linked = self.preserve != Preserve::None;
+        let mut link = ui.new_child(egui::UiBuilder::new().max_rect(at(column + 12.0, 16.0)));
+        if bae_ui::icons::button(&mut link, bae_ui::icons::Icon::Link, 16.0, linked)
+            .on_hover_text(tr("Constrain Proportions"))
+            .clicked()
+        {
+            self.preserve = match (linked, self.three_d) {
+                (true, _) => Preserve::None,
+                (false, true) => Preserve::Xyz,
+                (false, false) => Preserve::Xy,
+            };
+        }
+        let text = tr("of source");
+        let right = dialog::widest(ui, &[text]);
+        let align = egui::Align2::RIGHT_CENTER;
+        let end = (column + 188.0 + right.max(24.0)).min(ui.min_rect().width());
+        let end = at(end, 0.0).left_top() + egui::vec2(0.0, 8.0);
+        ui.painter()
+            .text(end, align, text, bae_ui::theme::body(), color::TEXT);
+    }
+
+    /// AE: "Revolutions: 0 x" above "+ Degrees: 30", whole turns and the rest.
+    fn rotation(&mut self, ui: &mut Ui, first: &mut bool) {
+        let labels = [tr("Revolutions:"), tr("+ Degrees:")];
+        let column = dialog::widest(ui, &labels).max(70.0);
+        for (i, attr) in self.axes.clone().into_iter().enumerate() {
+            let v = self.values[i];
+            let mut turns = (v / 360.0).trunc();
+            let mut degrees = v - turns * 360.0;
+            if self.axes.len() > 1 {
+                ui.label(match attr {
+                    "transform:rotation_x" => "X",
+                    "transform:rotation_y" => "Y",
+                    _ => "Z",
+                });
+            }
+            // AE opens + Degrees edited.
+            let a = dialog::row(ui, column, labels[0], |ui| {
+                let label = tr("Revolutions");
+                fields::value(ui, &mut turns, -1e5..=1e5, 0, " x", label, &mut false, 82.0)
+            });
+            let b = dialog::row(ui, column, labels[1], |ui| {
+                fields::value(
+                    ui,
+                    &mut degrees,
+                    -1e6..=1e6,
+                    2,
+                    "",
+                    tr("Degrees"),
+                    first,
+                    82.0,
+                )
+            });
+            if a.changed() || b.changed() {
+                self.values[i] = turns * 360.0 + degrees;
+            }
+        }
+        dialog::line(ui, 20.0, |ui| {
+            let text = tr("(positive is clockwise)");
+            let space = ui.available_width() - dialog::widest(ui, &[text]);
+            dialog::at_x(ui, (space / 2.0).max(0.0));
+            ui.label(text);
+        });
+    }
+
+    fn preserve_row(&mut self, ui: &mut Ui, id: Id, column: f32, width: f32) {
+        let all: &[Preserve] = if self.three_d {
+            &[Preserve::None, Preserve::Xy, Preserve::Xyz]
+        } else {
+            &[Preserve::None, Preserve::Xy]
+        };
+        let name = |p: Preserve| match p {
+            Preserve::None => tr("None"),
+            Preserve::Xy => tr("Current Aspect Ratio (xy)"),
+            Preserve::Xyz => tr("Current Aspect Ratio (xyz)"),
+        };
+        let items: Vec<Option<String>> = all.iter().map(|p| Some(name(*p).to_owned())).collect();
+        let (id, shown) = (id.with("preserve"), name(self.preserve));
+        dialog::row(ui, column, tr("Preserve:"), |ui| {
+            if let Some(i) = menu_dropdown(ui, id, shown, &items, width, tr("Preserve")) {
+                self.preserve = all[i];
+            }
+        });
+    }
+
+    /// The Units menu, `width` pt wide or as its names need.
+    fn units_row(&mut self, ui: &mut Ui, id: Id, column: f32, width: f32) {
         let all = self.kind.units();
-        dialog::row(ui, lw, tr("Units:"), |ui| {
-            let items: Vec<Option<String>> =
-                all.iter().map(|u| Some(tr(u.name()).to_owned())).collect();
-            if let Some(i) = menu_field(
-                ui,
-                id.with("units"),
-                tr(self.unit.name()),
-                &items,
-                150.0,
-                tr("Units"),
-            ) {
+        let names: Vec<&str> = all.iter().map(|u| tr(u.name())).collect();
+        let items: Vec<Option<String>> = names.iter().map(|n| Some((*n).to_owned())).collect();
+        let shown = tr(self.unit.name());
+        let width = bae_ui::form::dropdown_width(ui, &[shown]).max(width);
+        dialog::row(ui, column, tr("Units:"), |ui| {
+            let id = id.with("units");
+            if let Some(i) = menu_dropdown(ui, id, shown, &items, width, tr("Units")) {
                 self.unit = all[i];
             }
         });
@@ -608,5 +646,4 @@ pub(crate) const STRINGS: &[&str] = &[
     "+ Degrees:",
     "Degrees",
     "(positive is clockwise)",
-    "Opacity:",
 ];

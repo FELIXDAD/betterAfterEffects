@@ -74,12 +74,8 @@ fn output_targets_reuse_only_the_returned_storage() {
     let frame = renderer
         .render_frame(&comp, &RenderRequest::full())
         .unwrap();
-    let target = renderer
-        .output_texture(&frame, OutputAlpha::Over([1.0, 0.0, 0.0]), None)
-        .unwrap();
-    let spare = renderer
-        .output_texture(&frame, OutputAlpha::Straight, None)
-        .unwrap();
+    let target = renderer.output_texture(&frame, OutputAlpha::Over([1.0, 0.0, 0.0]), None);
+    let spare = renderer.output_texture(&frame, OutputAlpha::Straight, None);
     let storage = spare.view().texture().clone();
     let (_, spare) = renderer
         .render_frame_output(
@@ -108,9 +104,7 @@ fn output_targets_reuse_only_the_returned_storage() {
             },
         )
         .unwrap();
-    let resized = renderer
-        .output_texture(&half, OutputAlpha::Straight, Some(spare))
-        .unwrap();
+    let resized = renderer.output_texture(&half, OutputAlpha::Straight, Some(spare));
     assert_eq!(resized.size(), [32, 24]);
     assert_ne!(resized.view().texture(), &storage);
     assert_eq!(renderer.frame_cache().stats().entries, 0);
@@ -185,6 +179,46 @@ fn rotated_layer_coverage_sums_to_its_area() {
         .map(|p| f64::from(p[3]) / 255.0)
         .sum();
     assert!((total - 1600.0).abs() < 8.0, "coverage {total}");
+}
+
+#[test]
+fn screened_precomps_keep_their_individual_bounds_and_opacity() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut sub = RenderComp::new(p("/comps/sub"), 9, 7);
+    sub.layers = vec![solid("tile", [0.5, 0.25, 1., 0.5], [9, 7], [0., 0.])];
+    let sub = Arc::new(sub);
+    let screen = |name: &str, x, opacity| {
+        let mut l = RenderLayer::new(
+            p(&format!("/comps/main/layers/{name}")),
+            LayerContent::Comp(sub.clone()),
+        );
+        l.transform = DAffine2::from_translation(DVec2::new(x, 0.));
+        l.opacity = opacity;
+        l.blend_mode = BlendMode::Screen;
+        l
+    };
+    let mut c = RenderComp::new(p("/comps/main"), 17, 7);
+    c.layers = vec![
+        screen("a", 1., 0.5),
+        screen("b", 7., 1.),
+        solid("back", [0.25, 0., 0.5, 1.], [17, 7], [0., 0.]),
+    ];
+    let img = render(
+        &mut r,
+        &c,
+        &RenderRequest::full(),
+        OutputAlpha::Premultiplied,
+    );
+    for x in 0..17 {
+        let a = if (1..10).contains(&x) { 0.25 } else { 0. };
+        let b = if (7..16).contains(&x) { 0.5 } else { 0. };
+        let expected = 1. - 0.5 * (1. - a) * (1. - b);
+        assert!(
+            (f64::from(img.px(x, 3)[2]) - 255. * expected).abs() <= 1.,
+            "x={x}"
+        );
+    }
 }
 
 #[test]
@@ -450,6 +484,45 @@ fn precomps_half_resolution_roi_and_cache() {
     assert_eq!(r.cached_frames(&p("/comps/main")), vec![Time::ZERO]);
 }
 
+/// AE's Best-quality minification (measured in AE 26.2.1 from 10 to 80 %, off
+/// the pixel grid, rotated, anisotropic): each pixel averages the source over
+/// a box of 1 / scale texels around its centre, texels weighted by the area
+/// it covers. One-pixel stripes nested at 80 % show it: a grid of taps cannot.
+#[test]
+fn minified_layers_average_the_area_under_each_pixel() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut inner = RenderComp::new(p("/comps/inner"), 40, 40);
+    for i in 0..20 {
+        let mut column = solid(&format!("c{i}"), [1.0; 4], [1, 40], [f64::from(2 * i), 0.0]);
+        column.path = p(&format!("/comps/inner/layers/c{i}"));
+        inner.layers.push(column);
+    }
+    let mut comp = RenderComp::new(p("/comps/main"), 64, 64);
+    let mut pre = RenderLayer::new(
+        p("/comps/main/layers/pre"),
+        LayerContent::Comp(Arc::new(inner)),
+    );
+    let (at, scale) = (10.3, 0.8);
+    pre.transform = DAffine2::from_translation(DVec2::new(at, 10.0))
+        * DAffine2::from_scale(DVec2::splat(scale));
+    comp.layers.push(pre);
+    let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+    for x in 12..40u32 {
+        let u = (f64::from(x) + 0.5 - at) / scale;
+        let (a, b) = (u - 0.5 / scale, u + 0.5 / scale);
+        let white: f64 = (0..20)
+            .map(|i| (b.min(f64::from(2 * i + 1)) - a.max(f64::from(2 * i))).max(0.0))
+            .sum();
+        let alpha = (255.0 * white * scale).round() as u8;
+        let got = img.px(x, 20);
+        assert!(
+            close(got, [255, 255, 255, alpha], 1),
+            "x {x}: {got:?}, AE {alpha}"
+        );
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
@@ -494,6 +567,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
             sequence: None,
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         }),
     );
     l.transform = DAffine2::from_translation(DVec2::new(2.0, 1.0));
@@ -512,6 +586,74 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         img.px(5, 2)
     );
     assert_eq!(img.px(1, 1), [0, 0, 0, 0]);
+}
+
+/// A file changed on disk and reloaded (File ▸ Reload Footage, or the
+/// automatic reload when the app comes back: both raise the item's file
+/// revision) is read again by every renderer on the GPU, though they share
+/// one media library: each drops that library's decoders and frames of the
+/// file when it sees the new revision. The window does not drop them itself.
+#[cfg(feature = "media")]
+#[test]
+fn a_reloaded_file_is_read_again_by_every_renderer() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plate.png");
+    let write = |rgba: [u8; 4]| {
+        bae_render::png_out::write_rgba8(
+            &path,
+            &bae_gpu::transfer::ImageData {
+                width: 2,
+                height: 2,
+                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                bytes_per_row: 8,
+                data: rgba.repeat(4),
+            },
+        )
+        .unwrap();
+    };
+    let comp = |revision: i64| {
+        let mut comp = RenderComp::new(p("/comps/main"), 2, 2);
+        comp.layers.push(RenderLayer::new(
+            p("/comps/main/layers/plate"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/plate"),
+                name: "plate".into(),
+                psd_layer: None,
+                file_revision: revision,
+                file: Some(path.clone()),
+                size: None,
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+                color: Default::default(),
+            }),
+        ));
+        comp
+    };
+    let pixel = |r: &mut Renderer, revision: i64| {
+        let frame = r
+            .render_frame(&comp(revision), &RenderRequest::full())
+            .unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap().data[..4].to_vec()
+    };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    write(red);
+    let mut viewer = Renderer::new(gpu.clone());
+    let mut playback = Renderer::new(gpu);
+    assert!(Arc::ptr_eq(
+        viewer.media_library(),
+        playback.media_library()
+    ));
+    assert_eq!(pixel(&mut viewer, 0), red);
+    write(blue);
+    // Not reloaded: the library still has the old frame.
+    assert_eq!(pixel(&mut playback, 0), red);
+    // Reloaded: both read the new file.
+    assert_eq!(pixel(&mut viewer, 1), blue);
+    assert_eq!(pixel(&mut playback, 1), blue);
 }
 
 /// A movie decodes at half size at Half resolution (each texel two layer
@@ -573,6 +715,7 @@ fn movie_footage_decodes_downscaled_at_half_resolution() {
             sequence: None,
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         }),
     ));
     for (resolution, s) in [(Resolution::Full, 1), (Resolution::Half, 2)] {
@@ -656,6 +799,7 @@ fn renderers_on_one_gpu_share_footage_decoders() {
                     sequence: None,
                     blend: None,
                     proxy_of: None,
+                    color: Default::default(),
                 }),
             ));
         }
@@ -711,6 +855,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
             }),
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         })
     };
     comp.layers.push(RenderLayer::new(
@@ -793,6 +938,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
             sequence: Some(fps),
             blend,
             proxy_of: None,
+            color: Default::default(),
         })
     };
     comp.layers
@@ -910,6 +1056,44 @@ fn empty_stencil_clears_layers_below_and_keeps_layers_above() {
                 assert_eq!(img.px(3, 3), [0; 4]);
             }
         }
+    }
+}
+
+/// Blend Colors Using 1.0 Gamma (AE 26.2, sRGB working space): 50 % white
+/// over red blends in gamma 2.2, G = 0.5^(1 / 2.2) = 0.7297; with Linearize
+/// Working Space the buffer numbers blend as they are (0.5).
+#[test]
+fn linear_blending_mixes_in_gamma_2_2() {
+    use bae_color::{WorkingSpace, builtin};
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu.clone());
+    let mut c = RenderComp::new(p("/comps/main"), 2, 2);
+    c.layers = vec![
+        solid("white", [1.; 4], [2, 2], [0., 0.]),
+        solid("red", [1., 0., 0., 1.], [2, 2], [0., 0.]),
+    ];
+    c.layers[0].opacity = 0.5;
+    let req = RenderRequest {
+        depth: BitDepth::Float32,
+        format: bae_render::WorkFormat::Rgba32Float,
+        ..Default::default()
+    };
+    for (working, green) in [
+        (
+            WorkingSpace::managed(builtin::SRGB).blend_gamma_1(true),
+            0.7297,
+        ),
+        (WorkingSpace::unmanaged().blend_gamma_1(true), 0.7297),
+        (WorkingSpace::managed(builtin::SRGB).linearized(true), 0.5),
+        (WorkingSpace::managed(builtin::SRGB), 0.5),
+    ] {
+        c.working_space = working;
+        let image = r.render_frame(&c, &req).unwrap().image;
+        let got = bae_render::testing::read_pixels(&gpu, &image).unwrap()[0];
+        assert!(
+            (got[0] - 1.).abs() < 1e-4 && (got[1] - green).abs() < 1e-4,
+            "{got:?}"
+        );
     }
 }
 
@@ -1053,6 +1237,7 @@ fn bicubic_sampling_matches_ae() {
                 sequence: None,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         );
         l.transform = DAffine2::from_scale(DVec2::splat(10.0));
@@ -1064,20 +1249,6 @@ fn bicubic_sampling_matches_ae() {
             w: img.width,
             data: img.data,
         };
-        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-            let name = if bicubic {
-                "bae_bicubic.png"
-            } else {
-                "bae_bilinear.png"
-            };
-            let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
-            let mut e = png::Encoder::new(f, 80, 40);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         let got: Vec<i32> = (25..35).map(|x| i32::from(img.px(x, 20)[0])).collect();
         for (g, a) in got.iter().zip(ae) {
             assert!(
@@ -1116,6 +1287,7 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
                 sequence: None,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         ));
         let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
@@ -1137,5 +1309,276 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
         // The item's size, not the comp's.
         assert_eq!(img.px(75, 10)[3], 0);
         assert_eq!(img.px(10, 38)[3], 0);
+    }
+}
+
+#[test]
+fn rectangular_preview_cells_preserve_the_origin_and_partial_edge_coverage() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::new(gpu.clone());
+    let mut comp = RenderComp::new(p("/comps/main"), 11, 13);
+    comp.layers
+        .push(solid("red", [1., 0., 0., 1.], [11, 13], [0., 0.]));
+    for (region, steps) in [
+        (IRect::from_size(11, 13), [2, 3]),
+        (IRect::from_size(11, 13), [3, 2]),
+        (IRect::new(5, 4, 11, 13), [3, 2]),
+        (IRect::from_size(11, 13), [1, 99]),
+        (IRect::from_size(11, 13), [99, 1]),
+    ] {
+        let grid = bae_render::DisplayGrid::new(region, steps);
+        let frame = renderer
+            .render_frame(
+                &comp,
+                &RenderRequest {
+                    resolution: Resolution::Custom(steps[0].min(steps[1])),
+                    roi: Some(grid.rect()),
+                    ..RenderRequest::full()
+                },
+            )
+            .unwrap();
+        let target = renderer.output_texture_on_grid(
+            &frame,
+            OutputAlpha::Premultiplied,
+            Default::default(),
+            Some(grid),
+            None,
+        );
+        let rect = target.rect();
+        let [sx, sy] = steps.map(|s| s as i32);
+        assert_eq!(
+            (rect.x0, rect.y0),
+            (region.x0 / sx * sx, region.y0 / sy * sy)
+        );
+        let data = bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap();
+        assert_eq!(
+            target.size(),
+            [rect.width() / steps[0], rect.height() / steps[1]]
+        );
+        for y in 0..data.height {
+            for x in 0..data.width {
+                let px = rect.x0 + x as i32 * sx;
+                let py = rect.y0 + y as i32 * sy;
+                let area = (11 - px).clamp(0, sx) * (13 - py).clamp(0, sy);
+                let alpha = (255. * f64::from(area) / f64::from(sx * sy)).round() as u8;
+                let i = (y * data.bytes_per_row + x * 4) as usize;
+                let got = data.data[i..i + 4].try_into().unwrap();
+                assert!(
+                    close(got, [alpha, 0, 0, alpha], 1),
+                    "{region:?} {steps:?} ({x},{y}) {got:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_custom_resolution_covers_partial_cells_on_the_same_canvas() {
+    for sx in 1..=99i32 {
+        for sy in 1..=99i32 {
+            for region in [IRect::from_size(641, 359), IRect::new(17, 23, 517, 249)] {
+                let rect = bae_render::DisplayGrid::new(region, [sx as u32, sy as u32]).rect();
+                for (lo, hi, start, end, step) in [
+                    (rect.x0, rect.x1, region.x0, region.x1, sx),
+                    (rect.y0, rect.y1, region.y0, region.y1, sy),
+                ] {
+                    assert_eq!(lo % step, 0);
+                    assert_eq!(hi % step, 0);
+                    assert!((0..step).contains(&(start - lo)));
+                    assert!((0..step).contains(&(hi - end)));
+                }
+            }
+        }
+    }
+}
+
+/// Preferences ▸ Video ▸ Enable HDR Previews: a viewer's output in the
+/// display's extended range is a float target that keeps a 32-bpc
+/// super-white above 1 (an 8-bit target holds white).
+#[test]
+fn extended_output_keeps_super_whites() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu.clone());
+    let mut comp = RenderComp::new(p("/comps/main"), 4, 4);
+    // 0.8 + 0.8 in float: 1.6.
+    let mut top = solid("top", [0.8, 0.8, 0.8, 1.0], [4, 4], [0.0, 0.0]);
+    top.blend_mode = BlendMode::Add;
+    comp.layers.push(top);
+    comp.layers
+        .push(solid("bottom", [0.8, 0.8, 0.8, 1.0], [4, 4], [0.0, 0.0]));
+    let request = RenderRequest {
+        depth: BitDepth::Float32,
+        ..RenderRequest::full()
+    };
+    let output = |r: &mut Renderer| {
+        let (_, target) = r
+            .render_frame_output(&comp, &request, None, OutputAlpha::Premultiplied, None)
+            .unwrap();
+        bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap()
+    };
+    let sdr = output(&mut r);
+    assert_eq!(sdr.format, bae_gpu::wgpu::TextureFormat::Rgba8Unorm);
+    assert_eq!(sdr.pixel(1, 1)[0], 255);
+    r.set_extended_output(true);
+    let hdr = output(&mut r);
+    assert_eq!(hdr.format, bae_gpu::wgpu::TextureFormat::Rgba16Float);
+    let px = hdr.pixel(1, 1);
+    let red = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+    assert!((red - 1.6).abs() < 0.01, "{red}");
+}
+
+/// IEEE half to f32 (normal numbers and zero).
+fn half_to_f32(bits: u16) -> f32 {
+    let exp = i32::from((bits >> 10) & 0x1f);
+    let mantissa = f32::from(bits & 0x3ff) / 1024.0;
+    let value = if exp == 0 {
+        mantissa * 2f32.powi(-14)
+    } else {
+        (1.0 + mantissa) * 2f32.powi(exp - 15)
+    };
+    if bits & 0x8000 != 0 { -value } else { value }
+}
+
+/// A collapsed pre-comp's image covers what its layers draw, not all the comp
+/// shows of its surroundings: turned at 10 % of its size that was 22,000
+/// pixels wide (Direct3D 12 allows 16,384), and at 40 % 700 MB in a 4K comp.
+#[test]
+fn collapsed_precomps_take_the_memory_of_what_they_draw() {
+    let Some(gpu) = gpu() else { return };
+    let mut sub = RenderComp::new(p("/comps/sub"), 960, 540);
+    let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+    // One inside its size, one far outside it.
+    sub.layers
+        .push(solid("red", red, [200, 200], [380.0, 170.0]));
+    sub.layers
+        .push(solid("blue", blue, [200, 200], [2380.0, 170.0]));
+    let sub = Arc::new(sub);
+    // Around the middle of the pre-comp, which stays in the comp's.
+    let (middle, center) = (DVec2::new(480.0, 270.0), DVec2::new(960.0, 540.0));
+    for (scale, degrees) in [(0.1, 30.0f64), (0.4, 45.0), (1.0, 90.0)] {
+        let turn = DAffine2::from_scale_angle_translation(
+            DVec2::splat(scale),
+            degrees.to_radians(),
+            center,
+        ) * DAffine2::from_translation(-middle);
+        for masked in [false, true] {
+            let mut r = Renderer::new(gpu.clone());
+            let mut comp = RenderComp::new(p("/comps/main"), 1920, 1080);
+            let mut pre =
+                RenderLayer::new(p("/comps/main/layers/pre"), LayerContent::Comp(sub.clone()));
+            pre.transform = turn;
+            pre.continuous = true;
+            if masked {
+                // Around the red one only.
+                let shape = bae_model::BezierPath {
+                    closed: true,
+                    vertices: vec![[300., 90.], [660., 90.], [660., 450.], [300., 450.]],
+                    in_tangents: vec![[0.0; 2]; 4],
+                    out_tangents: vec![[0.0; 2]; 4],
+                    ..Default::default()
+                };
+                pre.masks.push(bae_render::RenderMask {
+                    path: p("/comps/main/layers/pre/masks/m"),
+                    shape,
+                    mode: bae_render::MaskMode::Add,
+                    inverted: false,
+                    opacity: 1.0,
+                    feather: [0.0, 0.0],
+                    expansion: 0.0,
+                    linear_falloff: false,
+                    motion: Vec::new(),
+                });
+            }
+            comp.layers.push(pre);
+            comp.layers
+                .push(solid("bg", [0.0, 1.0, 0.0, 1.0], [1920, 1080], [0.0, 0.0]));
+            let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+            let name = format!("{scale} at {degrees} degrees, masked {masked}");
+            let at = |x: f64, y: f64| turn.transform_point2(DVec2::new(x, y));
+            let green = [0, 255, 0, 255];
+            let second = if masked { green } else { [0, 0, 255, 255] };
+            for (point, want) in [
+                (at(480.0, 270.0), [255, 0, 0, 255]),
+                (at(395.0, 185.0), [255, 0, 0, 255]),
+                (at(480.0, 100.0), green),
+                (at(2480.0, 270.0), second),
+                (at(2395.0, 355.0), second),
+                (at(2300.0, 270.0), green),
+                (at(1400.0, 270.0), green),
+            ] {
+                let [x, y] = point.floor().to_array();
+                if (0.0..1920.0).contains(&x) && (0.0..1080.0).contains(&y) {
+                    let got = img.px(x as u32, y as u32);
+                    assert!(close(got, want, 1), "{name} ({x}, {y}): {got:?}, {want:?}");
+                }
+            }
+            // The two layers and what lies between them, the comp itself and
+            // the picture read back.
+            let mib = r.pool_stats().bytes >> 20;
+            assert!(mib < 80, "{name}: {mib} MiB");
+        }
+    }
+}
+
+/// A 2D pre-comp with Collapse Transformations on has no frame: a layer of it
+/// outside its size still shows, also under a track matte (AE 26.2.1: a
+/// 160 × 160 pre-comp with an 80 × 80 solid at x 200..280 inside it).
+#[test]
+fn collapsed_2d_precomps_show_what_lies_outside_them() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut sub = RenderComp::new(p("/comps/sub"), 160, 160);
+    sub.layers.push(RenderLayer {
+        path: p("/comps/sub/layers/dot"),
+        ..solid("dot", [1.0, 0.3, 0.1, 1.0], [80, 80], [200.0, 40.0])
+    });
+    let sub = Arc::new(sub);
+    let comp = |collapse: bool, matte: bool| {
+        let mut comp = RenderComp::new(p("/comps/main"), 640, 360);
+        let mut pre =
+            RenderLayer::new(p("/comps/main/layers/pre"), LayerContent::Comp(sub.clone()));
+        pre.transform = DAffine2::from_translation(DVec2::new(240.0, 100.0));
+        pre.continuous = collapse;
+        if matte {
+            let mut window = solid("window", [1.0, 1.0, 1.0, 1.0], [600, 300], [20.0, 30.0]);
+            window.visible = false;
+            comp.layers.push(window);
+            pre.track_matte = Some(TrackMatte {
+                layer: 0,
+                mode: TrackMatteMode::Luma,
+            });
+        }
+        comp.layers.push(pre);
+        comp.layers
+            .push(solid("bg", [0.06, 0.1, 0.18, 1.0], [640, 360], [0.0, 0.0]));
+        comp
+    };
+    let (bg, dot) = ([15, 26, 46, 255], [255, 77, 26, 255]);
+    for (name, collapse, matte, shown) in [
+        ("Flat", false, false, false),
+        ("Collapsed", true, false, true),
+        ("CollapsedLuma", true, true, true),
+    ] {
+        let img = render(
+            &mut r,
+            &comp(collapse, matte),
+            &RenderRequest::full(),
+            OutputAlpha::Straight,
+        );
+        // AE draws the solid at 440..520 × 140..220.
+        let inside = if shown { dot } else { bg };
+        for (x, y, want) in [
+            (440, 140, inside),
+            (519, 219, inside),
+            (480, 180, inside),
+            (439, 180, bg),
+            (520, 180, bg),
+        ] {
+            assert!(
+                close(img.px(x, y), want, 1),
+                "{name} ({x}, {y}): {:?}, AE {want:?}",
+                img.px(x, y)
+            );
+        }
     }
 }

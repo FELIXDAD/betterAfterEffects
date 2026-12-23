@@ -37,6 +37,20 @@ pub enum Problem {
     DamagedLayers,
     /// The user may not read it.
     NoPermission,
+    /// A shared folder with a log of edits saved by a newer BAE
+    /// (`SyncError::NewerLog`).
+    SharedByNewer,
+    /// A shared folder that kept changing while it was read
+    /// (`SyncError::FolderBusy`): reading it again usually works.
+    SharedBusy,
+    /// A Motion Graphics template without an After Effects project
+    /// (`true`: made in Premiere Pro).
+    TemplateWithoutProject(bool),
+    /// A Motion Graphics template that is no readable package.
+    DamagedTemplate,
+    /// The folder next to a template its project is unpacked into cannot be
+    /// written (`true`: the disk is full).
+    TemplateNotUnpacked(bool),
     /// Another file system error (the cause is in the details).
     CannotRead,
     /// Anything else.
@@ -74,6 +88,22 @@ pub fn classify(path: &Path, error: &anyhow::Error) -> Problem {
             Some(PackageError::Model(_)) => return Problem::DamagedLayers,
             _ => {}
         }
+        match cause.downcast_ref::<bae_sync::SyncError>() {
+            Some(bae_sync::SyncError::NewerLog { .. }) => return Problem::SharedByNewer,
+            Some(bae_sync::SyncError::FolderBusy(_)) => return Problem::SharedBusy,
+            _ => {}
+        }
+        if let Some(bae_interop_ae::Error::Template(e)) = cause.downcast_ref() {
+            use bae_interop_ae::mogrt::UnpackError as E;
+            return match e {
+                E::NoProject => Problem::TemplateWithoutProject(false),
+                E::Premiere => Problem::TemplateWithoutProject(true),
+                E::Damaged(_) => Problem::DamagedTemplate,
+                E::Write { source, .. } => {
+                    Problem::TemplateNotUnpacked(source.kind() == ErrorKind::StorageFull)
+                }
+            };
+        }
         if let Some(io) = cause.downcast_ref::<std::io::Error>() {
             return from_io(io);
         }
@@ -84,9 +114,11 @@ pub fn classify(path: &Path, error: &anyhow::Error) -> Problem {
 fn from_project_error(path: &Path, error: &ProjectError) -> Problem {
     match error {
         ProjectError::NotAProject(_) if path.is_dir() => Problem::FolderWithoutManifest,
-        ProjectError::NotAProject(_) if crate::document::is_baez(path) => Problem::DamagedPackage,
-        ProjectError::NotAProject(_) => Problem::NotAProject,
-        ProjectError::Zip(_) => Problem::DamagedPackage,
+        // A file that is not even named like a project.
+        ProjectError::NotAProject(_) | ProjectError::Zip(_) if !named_like_a_project(path) => {
+            Problem::NotAProject
+        }
+        ProjectError::NotAProject(_) | ProjectError::Zip(_) => Problem::DamagedPackage,
         ProjectError::Manifest(_) | ProjectError::Migration { .. } => Problem::DamagedManifest,
         ProjectError::NewerFormat { found, supported } => Problem::NewerFormat {
             found: *found,
@@ -97,8 +129,18 @@ fn from_project_error(path: &Path, error: &ProjectError) -> Problem {
         ProjectError::Model(ModelError::Storage(_)) | ProjectError::Model(_) => {
             Problem::DamagedLayers
         }
-        ProjectError::NoLocation => Problem::Other,
+        ProjectError::NoLocation
+        | ProjectError::OtherProject(_)
+        | ProjectError::FilesGone(_)
+        | ProjectError::Cancelled => Problem::Other,
     }
+}
+
+fn named_like_a_project(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        e.eq_ignore_ascii_case(bae_model::project::BAE_EXTENSION)
+            || e.eq_ignore_ascii_case(bae_model::project::BAEZ_EXTENSION)
+    })
 }
 
 fn from_io(error: &std::io::Error) -> Problem {
@@ -118,11 +160,11 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
             tr("“{file}” is a folder but not a BAE project: it has no project.json.").to_owned()
         }
         Problem::NotAProject => {
-            tr("“{file}” is not a BAE project. Open a .bae project folder or a .baez file.")
+            tr("“{file}” is not a BAE project. Open a .bae or .baez file.")
                 .to_owned()
         }
         Problem::DamagedPackage => {
-            tr("“{file}” is damaged or is not a .baez project package.").to_owned()
+            tr("“{file}” is damaged or was not saved by BAE.").to_owned()
         }
         Problem::DamagedManifest => {
             tr("The project description (project.json) in “{file}” is damaged.").to_owned()
@@ -137,6 +179,32 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
         }
         Problem::DamagedLayers => tr("The sublayer data in “{file}” is damaged.").to_owned(),
         Problem::NoPermission => tr("You don't have permission to open “{file}”.").to_owned(),
+        Problem::SharedByNewer => tr(
+            "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
+        )
+        .to_owned(),
+        Problem::SharedBusy => tr(
+            "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+        )
+        .to_owned(),
+        Problem::TemplateWithoutProject(true) => tr(
+            "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+        )
+        .to_owned(),
+        Problem::TemplateWithoutProject(false) => {
+            tr("There is no After Effects project in “{file}”.").to_owned()
+        }
+        Problem::DamagedTemplate => {
+            tr("“{file}” is damaged or is not a Motion Graphics template.").to_owned()
+        }
+        Problem::TemplateNotUnpacked(true) => tr(
+            "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+        )
+        .to_owned(),
+        Problem::TemplateNotUnpacked(false) => tr(
+            "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
+        )
+        .to_owned(),
         Problem::CannotRead => tr("“{file}” cannot be read.").to_owned(),
         Problem::Other => tr("“{file}” could not be opened.").to_owned(),
     };
@@ -148,21 +216,34 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
 pub fn describe_open(path: &Path, error: &anyhow::Error) -> String {
     let problem = classify(path, error);
     tracing::debug!("cannot open {}: {error:#}", path.display());
-    sentence(path, &problem)
+    let mut text = sentence(path, &problem);
+    if let Some(copy) = saved_copy(path, &problem) {
+        text.push_str("\n\n");
+        text.push_str(&tr(LAST_COPY).replace("{copy}", &copy.display().to_string()));
+    }
+    text
 }
 
-/// Why a save failed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SaveProblem {
-    /// No write permission in the folder (or the file is read-only).
-    NoPermission,
-    /// The folder to save in is gone.
-    FolderMissing,
-    /// The disk is full.
-    DiskFull,
-    /// Anything else (the cause is in the details).
-    Other,
+const LAST_COPY: &str = "The latest auto-saved copy of it is “{copy}”.";
+
+/// The newest auto-saved copy of a project that is damaged, if there is one
+/// where they are unless the preferences say otherwise.
+fn saved_copy(path: &Path, problem: &Problem) -> Option<std::path::PathBuf> {
+    let damaged = matches!(
+        problem,
+        Problem::NotAProject
+            | Problem::DamagedPackage
+            | Problem::DamagedManifest
+            | Problem::Incomplete(_)
+            | Problem::DamagedLayers
+    );
+    let slots = crate::autosave::Slots::of(Some(path), "", &Default::default(), None)?;
+    damaged.then(|| slots.copies().pop())?
 }
+
+/// Why a save failed: the classification the Render Queue uses for the files
+/// it writes too (`bae_platform::disk::WriteProblem`).
+pub type SaveProblem = bae_platform::disk::WriteProblem;
 
 /// Classify why saving to `path` failed.
 pub fn classify_save(error: &anyhow::Error) -> SaveProblem {
@@ -173,7 +254,14 @@ pub fn classify_save(error: &anyhow::Error) -> SaveProblem {
 fn classify_save_chain<'a>(
     causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
 ) -> SaveProblem {
-    let io = causes.into_iter().find_map(|cause| {
+    io_error(causes).map_or(SaveProblem::Other, SaveProblem::from_error)
+}
+
+/// What the system said.
+fn io_error<'a>(
+    mut causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
+) -> Option<&'a std::io::Error> {
+    causes.find_map(|cause| {
         cause
             .downcast_ref::<std::io::Error>()
             .or_else(|| match cause.downcast_ref::<ProjectError>() {
@@ -185,31 +273,50 @@ fn classify_save_chain<'a>(
                 Some(PackageError::Project(ProjectError::Io { source, .. })) => Some(source),
                 _ => None,
             })
-    });
-    match io.map(std::io::Error::kind) {
-        Some(ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem) => {
-            SaveProblem::NoPermission
-        }
-        Some(ErrorKind::NotFound) => SaveProblem::FolderMissing,
-        Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => SaveProblem::DiskFull,
-        _ => SaveProblem::Other,
-    }
+    })
 }
 
 /// The message for a failed save to `path` (the cause goes to the log).
 pub fn describe_save(path: &Path, error: &anyhow::Error) -> String {
     tracing::debug!("cannot save {}: {error:#}", path.display());
-    save_sentence(path, classify_save(error))
+    save_sentence(
+        path,
+        refused_name(path, error.chain()),
+        classify_save(error),
+    )
+}
+
+/// The system refused the file's own name, which is long: more than it, or the
+/// share, takes (255 bytes at most, 143 on an encrypted share of some NAS).
+fn refused_name<'a>(
+    path: &Path,
+    causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
+) -> bool {
+    let long = path.file_name().is_some_and(|n| n.len() > 100);
+    long && io_error(causes).is_some_and(|e| {
+        // ERROR_INVALID_NAME: what Windows says for a name that is too long.
+        SaveProblem::from_error(e) == SaveProblem::PathTooLong
+            || cfg!(windows) && e.raw_os_error() == Some(123)
+    })
 }
 
 /// [`describe_save`] for any error type (the MCP server's autosave).
 pub fn describe_save_error(path: &Path, error: &(dyn std::error::Error + 'static)) -> String {
     tracing::debug!("cannot save {}: {error}", path.display());
     let chain = std::iter::successors(Some(error), |e| e.source());
-    save_sentence(path, classify_save_chain(chain))
+    save_sentence(
+        path,
+        refused_name(path, chain.clone()),
+        classify_save_chain(chain),
+    )
 }
 
-fn save_sentence(path: &Path, problem: SaveProblem) -> String {
+fn save_sentence(path: &Path, long_name: bool, problem: SaveProblem) -> String {
+    if long_name {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return tr("The name “{name}” is too long. Save the project under a shorter name.")
+            .replace("{name}", &name);
+    }
     let file = path.display().to_string();
     let folder = path
         .parent()
@@ -229,6 +336,14 @@ fn save_sentence(path: &Path, problem: SaveProblem) -> String {
         SaveProblem::DiskFull => {
             tr("There is not enough space to save “{file}”.").replace("{file}", &file)
         }
+        SaveProblem::InUse => {
+            tr("“{file}” is in use by another program. Close it there, then save again.")
+                .replace("{file}", &file)
+        }
+        SaveProblem::PathTooLong => tr(
+            "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
+        )
+        .replace("{file}", &file),
         SaveProblem::Other => tr("“{file}” could not be saved.").replace("{file}", &file),
     }
 }
@@ -261,6 +376,7 @@ mod tests {
             ("empty.baez", &b""[..]),
             ("garbage.baez", &b"PK\x03\x04 not really a zip"[..]),
             ("random.baez", &[7u8; 300][..]),
+            ("random.bae", &[7u8; 300][..]),
         ] {
             fs::write(d.join(name), bytes).unwrap();
             assert_eq!(problem_of(&d.join(name)), Problem::DamagedPackage, "{name}");
@@ -308,6 +424,58 @@ mod tests {
         assert_eq!(problem_of(&layers), Problem::DamagedLayers);
     }
 
+    /// Templates say what is wrong with them; one where nothing can be
+    /// written says so.
+    #[test]
+    fn templates_that_do_not_open_are_explained() {
+        use std::io::Write as _;
+        let zip = |name: &str| {
+            let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default();
+            out.start_file(name, options).unwrap();
+            out.write_all(b"x").unwrap();
+            out.finish().unwrap().into_inner()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let problem = |bytes: Vec<u8>| {
+            let path = dir.path().join("Title.mogrt");
+            fs::write(&path, bytes).unwrap();
+            let error = Document::load_ae(&path, &|_| None)
+                .err()
+                .expect("no project");
+            classify(&path, &error)
+        };
+        assert_eq!(
+            problem(zip("project.prgraphic")),
+            Problem::TemplateWithoutProject(true)
+        );
+        assert_eq!(
+            problem(zip("definition.json")),
+            Problem::TemplateWithoutProject(false)
+        );
+        assert_eq!(problem(b"no zip".to_vec()), Problem::DamagedTemplate);
+        assert_eq!(problem(zip("project.aegraphic")), Problem::DamagedTemplate);
+        let path = dir.path().join("Title.mogrt");
+        let write = |kind: ErrorKind| {
+            let source = std::io::Error::from(kind);
+            let path = dir.path().join("Title");
+            bae_interop_ae::Error::Template(bae_interop_ae::mogrt::UnpackError::Write {
+                path,
+                source,
+            })
+        };
+        for (kind, full) in [
+            (ErrorKind::PermissionDenied, false),
+            (ErrorKind::ReadOnlyFilesystem, false),
+            (ErrorKind::StorageFull, true),
+        ] {
+            let error = anyhow::Error::from(write(kind)).context("Title.mogrt");
+            let problem = classify(&path, &error);
+            assert_eq!(problem, Problem::TemplateNotUnpacked(full));
+            assert!(sentence(&path, &problem).contains("Title.mogrt"));
+        }
+    }
+
     #[test]
     fn messages_name_the_file_without_the_raw_cause() {
         let dir = tempfile::tempdir().unwrap();
@@ -321,6 +489,16 @@ mod tests {
         for raw in ["EOCD", "zip:", "Details", "is not a BAE project"] {
             assert!(!message.contains(raw), "raw cause {raw:?} shown: {message}");
         }
+        // With an auto-saved copy the user is told where it is.
+        let copies = dir.path().join(crate::autosave::FOLDER);
+        fs::create_dir_all(&copies).unwrap();
+        let copy = copies.join("坏的 文件.baez auto-save 2.bae");
+        bae_model::Project::new().save_as(&copy).unwrap();
+        let message = describe_open(&path, &error);
+        assert!(
+            message.ends_with(&format!("“{}”.", copy.display())),
+            "{message}"
+        );
         // Any error type (the MCP autosave): our wording, no "os error".
         let io = std::io::Error::from(ErrorKind::PermissionDenied);
         let m = describe_save_error(Path::new("/x/a.bae"), &io);
@@ -384,6 +562,15 @@ mod tests {
             classify_save(&io(ErrorKind::NotFound)),
             SaveProblem::FolderMissing
         );
+        // Another program holds the file (Windows: a sharing violation).
+        assert_eq!(
+            classify_save(&io(ErrorKind::ResourceBusy)),
+            SaveProblem::InUse
+        );
+        assert_eq!(
+            describe_save(Path::new("/x/a.bae"), &io(ErrorKind::ResourceBusy)),
+            "“/x/a.bae” is in use by another program. Close it there, then save again."
+        );
         assert_eq!(
             classify_save(&io(ErrorKind::StorageFull)),
             SaveProblem::DiskFull
@@ -394,14 +581,61 @@ mod tests {
         assert_eq!(first, "You don't have permission to save in “/x”.");
     }
 
+    /// The disk filled up while the project was written into its file: said as
+    /// it is, though the file's format has the first word.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_disk_is_said_when_the_package_is_written() {
+        let full = std::io::Error::from_raw_os_error(libc::ENOSPC);
+        let error = ProjectError::from(zip::result::ZipError::Io(full));
+        assert_eq!(classify_save(&error.into()), SaveProblem::DiskFull);
+        let torn = std::io::Error::from(ErrorKind::UnexpectedEof);
+        let error = ProjectError::from(zip::result::ZipError::Io(torn));
+        assert!(matches!(error, ProjectError::Zip(_)));
+    }
+
+    /// A name the system, or a share, does not take: the message says that it
+    /// is the name.
+    #[test]
+    fn a_name_that_is_too_long_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(format!("{}.bae", "长".repeat(300)));
+        let error = bae_model::Project::new().save_as(&path);
+        let message = describe_save(&path, &error.unwrap_err().into());
+        assert!(message.starts_with("The name “长"), "{message}");
+        assert!(message.ends_with("under a shorter name."), "{message}");
+    }
+
+    /// A shared folder whose logs cannot be read now (sync spec 4.9):
+    /// edits saved by a newer BAE, or a folder that kept changing while it
+    /// was read. The sentence says which, not "could not be opened".
+    #[test]
+    fn shared_folders_that_cannot_be_read_say_why() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Shared.bae");
+        std::fs::create_dir_all(&dir).unwrap();
+        let newer = anyhow::Error::new(bae_sync::SyncError::NewerLog {
+            path: dir.join("updates/root/z.log"),
+            version: 2,
+        });
+        assert_eq!(classify(&dir, &newer), Problem::SharedByNewer);
+        let busy = anyhow::Error::new(bae_sync::SyncError::FolderBusy(dir.clone()));
+        assert_eq!(classify(&dir, &busy), Problem::SharedBusy);
+        let said = describe_open(&dir, &busy);
+        assert!(
+            said.contains("Shared.bae") && said.contains("Try again"),
+            "{said}"
+        );
+    }
+
     #[test]
     fn every_sentence_has_chinese() {
         crate::i18n::register_tables();
         let keys = [
             "“{file}” does not exist.",
             "“{file}” is a folder but not a BAE project: it has no project.json.",
-            "“{file}” is not a BAE project. Open a .bae project folder or a .baez file.",
-            "“{file}” is damaged or is not a .baez project package.",
+            "“{file}” is not a BAE project. Open a .bae or .baez file.",
+            "“{file}” is damaged or was not saved by BAE.",
             "The project description (project.json) in “{file}” is damaged.",
             "“{file}” was saved by a newer version of BAE (format {found}; this version reads up to {supported}). Update BAE to open it.",
             "“{file}” is incomplete: the data of sublayer “{id}” is missing.",
@@ -413,7 +647,18 @@ mod tests {
             "The folder “{folder}” does not exist.",
             "There is not enough space to save “{file}”.",
             "“{file}” could not be saved.",
+            super::LAST_COPY,
+            "“{file}” is in use by another program. Close it there, then save again.",
+            "The name “{name}” is too long. Save the project under a shorter name.",
+            "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
             "“{file}” could not be opened.",
+            "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
+            "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+            "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+            "There is no After Effects project in “{file}”.",
+            "“{file}” is damaged or is not a Motion Graphics template.",
+            "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+            "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
         ];
         let missing: Vec<_> = keys
             .iter()

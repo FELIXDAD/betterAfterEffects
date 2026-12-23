@@ -100,7 +100,7 @@ pub(super) fn lens() -> DefBuilder {
     );
     b = b.checkbox(14, "Invert Blur Map", "反转模糊图", false);
     b.push(15, "Blur Map", "模糊图", ParamKind::GroupEnd, None);
-    b.push(16, "Highlights", "高光", ParamKind::GroupStart, None);
+    b.push(16, "Highlight", "高光", ParamKind::GroupStart, None);
     b = b.slider(
         17,
         "Gain",
@@ -131,8 +131,8 @@ pub(super) fn lens() -> DefBuilder {
         2,
         "none",
     );
-    b.push(20, "Highlights", "高光", ParamKind::GroupEnd, None);
-    b = b.checkbox(21, "Repeat Edge Pixels", "边缘特性", true);
+    b.push(20, "Highlight", "高光", ParamKind::GroupEnd, None);
+    b = b.checkbox(21, "Edge Behavior", "边缘特性", true);
     b = b.checkbox(22, "Use Linear Working Space", "使用“线性”工作空间", true);
     b
 }
@@ -237,7 +237,7 @@ pub(super) fn channel() -> DefBuilder {
         2,
         "none",
     );
-    b = b.checkbox(5, "Repeat Edge Pixels", "边缘特性", true);
+    b = b.checkbox(5, "Edge Behavior", "边缘特性", true);
     b = b.popup(
         6,
         "Blur Dimensions",

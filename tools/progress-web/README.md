@@ -10,7 +10,7 @@
 
 GitHub 同步在有 gh 登录的 Mac 上运行。执行 `./install-sync.sh` 后，launchd 每五分钟从 Application Support 运行独立脚本，只拉取上次同步以来更新的 PR 和 issue，分批通过 env 中的正式地址和写入 token 提交，并更新本机原型；服务器合并增量，不整体替换。各地址的上次同步时间记在 `~/Library/Caches/bae-progress-sync/watermarks.json`，删除该文件即全量重同步（服务器数据库重建后需要这样做）。可在同步机手动运行 `python3 sync.py`。日志位于 `~/Library/Logs/bae-progress-sync.log`。
 
-关闭未合并的 PR（例如被替代）不参与判断。能力在关联 PR 中至少一个已合并、其余未关闭的 PR 也都已合并时计为完成。没有关联 PR 的能力以最近一次经 token 的汇报为准：汇报 `done` 即显示完成（适合直接推 `dev`、不开 PR 的工作）。有关联 PR 时仍只按 PR 状态判断。其余能力只要近两小时收到 doing 汇报、有开放 Draft，或关联 PR 的最近提交在两小时内，就显示“开发中”；其次有开放非 Draft 的 PR 显示“待合并”，其余显示“未开始”。重复 doing 可续期，动态流仍去重。每项列出三类 PR 数量以及最近的汇报者或提交者。合并队列按整个仓库开放且带 merge-ready 标签的 PR 去重统计。worker 报告保留在动态中。PR 正文的 Fixes #编号按 issue 和模块自动关联，也可在 issue 正文写 `能力 ID: text-path` 或用 report.sh 显式关联。
+关闭未合并的 PR（例如被替代）不参与判断。能力在关联 PR 中至少一个已合并、其余未关闭的 PR 也都已合并时计为完成。没有关联 PR 的能力以最近一次经 token 的汇报为准：汇报 `done` 即显示完成（适合直接推 `dev`、不开 PR 的工作）。关联的 PR 都已关闭而没有合并（例如改为直接推 `dev`）、并且汇报过的能力，同样以最近一次汇报为准。其他有关联 PR 的能力只按 PR 状态判断。其余能力只要近两小时收到 doing 汇报、有开放 Draft，或关联 PR 的最近提交在两小时内，就显示“开发中”；其次有开放非 Draft 的 PR 显示“待合并”，其余显示“未开始”。重复 doing 可续期，动态流仍去重。每项列出三类 PR 数量以及最近的汇报者或提交者。合并队列按整个仓库开放且带 merge-ready 标签的 PR 去重统计。worker 报告保留在动态中。PR 正文的 Fixes #编号按 issue 和模块自动关联，也可在 issue 正文写 `能力 ID: text-path` 或用 report.sh 显式关联。
 
 在完整仓库里运行：
 
@@ -45,15 +45,33 @@ python3 server.py
 tools/progress-web/report.sh expr-ui doing 336 '面板已接入，正在验证'
 tools/progress-web/report.sh expr-ui done 336 '验证通过'
 tools/progress-web/report.sh 'fx:ADBE Gaussian Blur 2' done
+tools/progress-web/report.sh --name '表达式面板' --module '新增能力' expr-ui done
 ```
 
 5090 的 Git Bash 可使用相同的路径和命令，会转调 Windows PowerShell。PowerShell 也可直接运行：
 
 ```powershell
 .\tools\progress-web\report.ps1 -Item expr-ui -Status done -Pr 336 -Note '验证通过'
+.\tools\progress-web\report.ps1 -Item expr-ui -Status done -Name '表达式面板' -Module '新增能力'
 ```
 
-macOS/Linux 的 shell 脚本需要 Bash、Python 3、Git。Windows 脚本使用系统 PowerShell 和 Git。只有备注时，Bash 传空的第三参数，PowerShell 使用具名参数 `-Note`。
+macOS/Linux 的 shell 脚本需要 Bash、Python 3、Git。Windows 脚本使用系统 PowerShell 和 Git。只有备注时，Bash 传空的第三参数，PowerShell 使用具名参数 `-Note`。名字和分组可选：Bash 用 `--name`、`--module`，PowerShell 用 `-Name`、`-Module`；不传时和以前一样。
+
+## 换协调机以后
+
+换了协调机，看板服务器和数据都不动，要接上的是汇报配置和 GitHub 同步。
+
+- **汇报配置**：每台要汇报的机器都需要 `~/.config/bae-board/env`（权限 600），内容是 `BAE_BOARD_URL`、`BAE_BOARD_TOKEN`，可选 `BAE_BOARD_AGENT`；查看网页另需 `BAE_BOARD_PASSWORD`，用户名 `bae`。新协调机从旧机或管理员那里私下拿到这个文件，不进仓库、PR、issue 和聊天记录。
+- **GitHub 同步**：PR 和 issue 的状态由 launchd 任务 `com.bae.progress-sync` 每 5 分钟送一次。现在它仍在旧协调机上跑，新协调机不用装。同步只能有一台机器在跑；要搬到新机时，先在旧机 `launchctl bootout gui/$(id -u)/com.bae.progress-sync` 并删掉 `~/Library/LaunchAgents/com.bae.progress-sync.plist`，再在新机（需要 gh 登录和上面的 env）运行 `./install-sync.sh`。
+- **确认同步在跑**：在跑同步的机器上，`launchctl list | grep com.bae.progress-sync` 有一行，第二列（上次退出码）是 0；`tail -n 20 ~/Library/Logs/bae-progress-sync.log` 最后几行是 `{"changed": ...}`，没有报错；`~/Library/Caches/bae-progress-sync/watermarks.json` 里的时间不超过 10 分钟。在别的机器上可以看一个刚合并的 PR：5 分钟内它关联的能力应显示完成。
+- **补任务、改状态**：领导在有 env 的机器上用汇报脚本，`agent` 填 `leader`，备注用一句话写现状：
+
+  ```sh
+  BAE_BOARD_AGENT=leader tools/progress-web/report.sh --name '拖动面板停靠做成和 AE 一样' --module '用户实测 bug' bug-dock-like-ae doing '' '对照 AE 的停靠提示修改'
+  BAE_BOARD_AGENT=leader tools/progress-web/report.sh expr-ui done '' '已直接推到 dev，验证通过'
+  ```
+
+  新 ID 即新任务；已有任务带 `--name`、`--module` 会改名、改分组。当前版本清单（0.2.0 为 `milestones-0.2.0.tsv`）里的任务重启时按清单命名，改了名也要改清单。有关联 PR 的任务按 PR 状态显示，汇报改不了；PR 都已关闭而没有合并的除外。
 
 ## 接口
 
@@ -72,7 +90,7 @@ macOS/Linux 的 shell 脚本需要 Bash、Python 3、Git。Windows 脚本使用�
 
 状态接受 todo、doing、done。相同能力只保留一项，相同 PR 只关联一次。当前状态、agent、备注完全一致且没有新 PR 时，返回 `{"changed":false}`，保留原时间、不追加动态。不同备注或状态会产生新动态。省略备注相当于提交空字符串。提交先前的状态会更新当前状态。并发汇报按 SQLite 事务依次生效。
 
-提交新 ID 即创建能力，可加 `name` 和 `module`（默认为 ID 和“新增能力”）。前缀 `board-` 专用于看板工具自身的交付，放在 Agent 页并独立计数。既有效果使用页面显示的完整 ID。
+提交新 ID 即创建能力，可加 `name` 和 `module`（默认为 ID 和“新增能力”）。已有的能力带上 `name` 或 `module` 时立即改名或改分组，不用重启；只改名字也返回 `{"changed":true}`，不追加动态。效果和 AE 交互对齐的修复项沿用 AE 和 issue 的名字，不改。当前版本清单里的能力在服务重启时按清单重新命名、归组，所以改了名也要同步改清单。前缀 `board-` 专用于看板工具自身的交付，放在 Agent 页并独立计数。既有效果使用页面显示的完整 ID。
 
 ## AWS / systemd 部署
 

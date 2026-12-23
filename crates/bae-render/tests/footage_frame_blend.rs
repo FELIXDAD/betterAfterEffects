@@ -151,6 +151,7 @@ fn stretched_footage_switches_boundaries_and_png_export() {
         },
         settings: &ExportSettings::new(ExportFormat::Png, &path),
         encoders: None,
+        preview: None,
     };
     let out = export_frames(
         &mut renderer,
@@ -254,23 +255,5 @@ fn precomp_switches_blend_the_footage_inside() {
     ] {
         let data = frame(&mut scene, switches);
         assert_eq!(mixed(&data), blends, "{switches:?}");
-        // Shots: the main comp's switch off, the pre-comp's on (after),
-        // and as BAE drew it before, which ignored the pre-comp's switch.
-        let name = match switches {
-            [true, true, false, true] => "precomp-frame-blend-after.png",
-            [true, true, false, false] => "precomp-frame-blend-before.png",
-            _ => continue,
-        };
-        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-            let image = ImageData {
-                width: w as u32,
-                height: h as u32,
-                format: TextureFormat::Rgba8Unorm,
-                bytes_per_row: w as u32 * 4,
-                data,
-            };
-            bae_render::png_out::write_rgba8(&std::path::Path::new(&dir).join(name), &image)
-                .unwrap();
-        }
     }
 }

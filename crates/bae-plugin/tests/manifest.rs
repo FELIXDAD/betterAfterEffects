@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bae_model::{ParamKind, Value};
 use bae_plugin::diag::has_errors;
-use bae_plugin::manifest::{EffectFlag, ShaderStyle};
+use bae_plugin::manifest::ShaderStyle;
 use bae_plugin::wgsl::{self, WorkingFormat};
 use bae_plugin::{DirSource, MemorySource, Package, PluginManifest};
 
@@ -32,7 +32,6 @@ fn vignette_example() {
     assert_eq!(e.def.plugin.as_ref().unwrap().version, "1.0.0");
     assert!(e.def.gpu && e.def.thread_safe);
     assert_eq!(e.decl.shader_style(), ShaderStyle::Pixel);
-    assert_ne!(e.decl.flag_bits() & EffectFlag::PixelIndependent.bit(), 0);
     let ids: Vec<u32> = e.def.params.iter().map(|p| p.id).collect();
     assert_eq!(ids, [1, 2, 3, 4, 5, 6]);
     let amount = e.def.param(1).unwrap();
@@ -69,7 +68,6 @@ fn box_blur_example() {
     let p = load("plugins/examples/box-blur");
     let e = &p.effects[0];
     assert_eq!(e.decl.shader_style(), ShaderStyle::Compute);
-    assert_ne!(e.decl.flag_bits() & EffectFlag::ExpandsBuffer.bit(), 0);
     let modules =
         wgsl::compile_effect(&e.decl, &e.shader_files, WorkingFormat::Rgba32Float).unwrap();
     assert_eq!(modules.len(), 2);

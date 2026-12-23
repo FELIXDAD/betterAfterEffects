@@ -23,7 +23,7 @@ impl AppModule for ModelCliModule {
                         .value_name("PROJECT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("A .bae directory or .baez file"),
+                        .help("The project (.bae or .baez)"),
                 )
                 .arg(
                     Arg::new("sublayer")
@@ -55,7 +55,12 @@ impl AppModule for ModelCliModule {
             .with_run(|ctx| {
                 let m = ctx.matches;
                 let path = m.get_one::<PathBuf>("project").expect("required");
-                let project = Project::open(path).map_err(|error| {
+                let mut project = Project::open(path).map_err(|error| {
+                    anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
+                })?;
+                // A shared folder with everyone's edits since its last save
+                // (sync spec 4.9).
+                crate::collab::read_shared(path, &mut project.stage, None).map_err(|error| {
                     anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
                 })?;
                 let json = match (m.get_one::<String>("sublayer"), m.get_one::<String>("prim")) {
@@ -83,6 +88,20 @@ impl AppModule for ModelCliModule {
         // through this resource.
         app.insert_resource(cli::ProjectOpenError(std::sync::Arc::new(|path, error| {
             crate::file_error::describe_open(path, error)
+        })));
+        // `bae render` (bae-render) opens a shared folder with everyone's edits
+        // since its last save, like export-json, pack and mcp here (sync spec
+        // 4.9).
+        app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(|path| {
+            let mut project = Project::open(path)?;
+            crate::collab::read_shared(path, &mut project.stage, None)?;
+            Ok(project)
+        })));
+        // Subcommands from other crates word their other messages in the UI
+        // language through the app's translation table (`bae render --comp`,
+        // #302).
+        app.insert_resource(cli::Translator(std::sync::Arc::new(|en| {
+            crate::i18n::tr(en).to_owned()
         })));
         if let Err(error) = cli::implement(&registry, app.current_owner(), export) {
             tracing::warn!("export-json not registered: {error}");

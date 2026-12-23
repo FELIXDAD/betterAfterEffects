@@ -16,9 +16,11 @@ use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// Size of the uniform ring. 4 MiB = 16384 slots of 256 bytes: far more than
-/// one frame (or several frames in flight) can use before wrapping.
-const RING_SIZE: u64 = 4 << 20;
+/// Size of the uniform ring. 32 MiB = 131072 slots of 256 bytes. A slot must
+/// not come round again before the commands that read it are submitted: a heavy
+/// frame of an export can wait seconds for the GPU while a preview, which uses
+/// the same ring, goes on writing thousands of slots a second.
+const RING_SIZE: u64 = 32 << 20;
 
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,6 +29,9 @@ pub(crate) enum Binding {
     Uniform(u32),
     /// A sampled float texture (read with `textureLoad`, never filtered).
     Texture,
+    /// A filterable 2D image and its bilinear sampler.
+    FilterableTexture,
+    LinearSampler,
     /// Read-only structured data used by a compute kernel.
     ReadBuffer,
     /// An unfiltered 3D lookup texture.
@@ -79,9 +84,14 @@ pub(crate) struct KernelKey {
 
 /// Kernel-cache discriminator of a texture format.
 pub(crate) fn format_key(format: wgpu::TextureFormat) -> u64 {
-    use std::hash::{Hash, Hasher};
+    hash_key(&format)
+}
+
+/// Kernel-cache discriminator of whatever tells two variants apart.
+pub(crate) fn hash_key(variant: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
     let mut h = rustc_hash::FxHasher::default();
-    format.hash(&mut h);
+    variant.hash(&mut h);
     h.finish()
 }
 
@@ -91,24 +101,29 @@ pub(crate) enum Resource<'a> {
     /// Ring uniform (the dynamic offset is passed at dispatch).
     Uniform,
     View(&'a wgpu::TextureView),
+    LinearSampler,
     Buffer(&'a wgpu::Buffer),
 }
 
-/// Uniform ring: one buffer, slots handed out round-robin and written with
-/// `queue.write_buffer` (ordered before the next submission).
+/// Uniform ring: one buffer, slots handed out round-robin and written together
+/// before the next submission ([`bae_gpu::LaterWrites`]).
 struct UniformRing {
     buffer: wgpu::Buffer,
     align: u64,
     cursor: AtomicU64,
+    later: Arc<bae_gpu::LaterWrites>,
 }
 
 impl UniformRing {
-    fn push(&self, queue: &wgpu::Queue, bytes: &[u8]) -> u32 {
+    fn push(&self, bytes: &[u8]) -> u32 {
         let len = (bytes.len().max(16) as u64).div_ceil(self.align) * self.align;
         loop {
             let at = self.cursor.fetch_add(len, Ordering::Relaxed) % RING_SIZE;
             if at + len <= RING_SIZE {
-                queue.write_buffer(&self.buffer, at, bytes);
+                // The whole slot, so that the next one follows it.
+                let mut slot = bytes.to_vec();
+                slot.resize(len as usize, 0);
+                self.later.push(&self.buffer, at, &slot);
                 return at as u32;
             }
         }
@@ -123,6 +138,7 @@ pub(crate) struct Runtime {
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
     ring: UniformRing,
     placeholder: wgpu::TextureView,
+    linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
     /// Kernels being compiled in the background for the UI thread, and the
     /// ones that failed there.
@@ -154,15 +170,14 @@ pub(crate) fn runtime(gpu: &Arc<GpuContext>) -> Arc<Runtime> {
     {
         return rt.clone();
     }
-    let rt = Arc::new_cyclic(|this| {
-        Runtime::new(gpu.device().clone(), gpu.queue().clone(), this.clone())
-    });
+    let rt = Arc::new_cyclic(|this| Runtime::new(gpu, this.clone()));
     list.push((Arc::downgrade(gpu), rt.clone()));
     rt
 }
 
 impl Runtime {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, this: Weak<Runtime>) -> Self {
+    fn new(gpu: &GpuContext, this: Weak<Runtime>) -> Self {
+        let (device, queue) = (gpu.device().clone(), gpu.queue().clone());
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bae.effects.uniform_ring"),
             size: RING_SIZE,
@@ -199,8 +214,10 @@ impl Runtime {
                 buffer,
                 align,
                 cursor: AtomicU64::new(0),
+                later: gpu.later_writes().clone(),
             },
             placeholder,
+            linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
             pending: Mutex::new(FxHashMap::default()),
             this,
@@ -231,7 +248,13 @@ impl Runtime {
 
     /// Writes `bytes` into a ring slot; returns its dynamic offset.
     pub fn uniform(&self, bytes: &[u8]) -> u32 {
-        self.ring.push(&self.queue, bytes)
+        self.ring.push(bytes)
+    }
+
+    /// Submits commands recorded outside a frame's encoder.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) {
+        self.ring.later.flush(&self.queue);
+        self.queue.submit([commands]);
     }
 
     /// Uniform ring binding for a pipeline with a dynamic viewport offset.
@@ -303,7 +326,9 @@ impl Runtime {
 
     fn build(&self, src: &KernelSource) -> Result<Kernel, RenderError> {
         let dev = &self.device;
-        let scope = dev.push_error_scope(wgpu::ErrorFilter::Validation);
+        let invalid = dev.push_error_scope(wgpu::ErrorFilter::Validation);
+        // What Windows' shader compiler does not take is an internal error.
+        let failed = dev.push_error_scope(wgpu::ErrorFilter::Internal);
         let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(src.label),
             source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
@@ -325,15 +350,22 @@ impl Runtime {
                         view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
-                    Binding::Texture | Binding::Texture3d => wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: if matches!(kind, Binding::Texture3d) {
-                            wgpu::TextureViewDimension::D3
-                        } else {
-                            wgpu::TextureViewDimension::D2
-                        },
-                        multisampled: false,
-                    },
+                    Binding::LinearSampler => {
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
+                    }
+                    Binding::Texture | Binding::FilterableTexture | Binding::Texture3d => {
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float {
+                                filterable: matches!(kind, Binding::FilterableTexture),
+                            },
+                            view_dimension: if matches!(kind, Binding::Texture3d) {
+                                wgpu::TextureViewDimension::D3
+                            } else {
+                                wgpu::TextureViewDimension::D2
+                            },
+                            multisampled: false,
+                        }
+                    }
                     Binding::ReadBuffer | Binding::ReadWriteBuffer => wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage {
                             read_only: matches!(kind, Binding::ReadBuffer),
@@ -372,7 +404,8 @@ impl Runtime {
             },
             cache: None,
         });
-        if let Some(err) = pollster::block_on(scope.pop()) {
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
             return Err(RenderError::Other(format!(
                 "{} ({}): pipeline creation failed: {err}",
                 src.label, src.entry
@@ -397,6 +430,16 @@ impl Runtime {
                 binding,
                 resource: match (kind, res) {
                     (Binding::Uniform(size), _) => self.uniform_binding(u64::from(size)),
+                    (_, Resource::LinearSampler) => {
+                        wgpu::BindingResource::Sampler(self.linear.get_or_init(|| {
+                            self.device.create_sampler(&wgpu::SamplerDescriptor {
+                                label: Some("bae.effects.linear"),
+                                mag_filter: wgpu::FilterMode::Linear,
+                                min_filter: wgpu::FilterMode::Linear,
+                                ..Default::default()
+                            })
+                        }))
+                    }
                     (_, Resource::Buffer(b)) => b.as_entire_binding(),
                     (_, Resource::View(v)) => wgpu::BindingResource::TextureView(v),
                     (_, Resource::Uniform) => wgpu::BindingResource::TextureView(&self.placeholder),
@@ -412,7 +455,7 @@ impl Runtime {
 }
 
 /// Little-endian packing of uniform structs.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct UniformWriter {
     pub bytes: Vec<u8>,
 }

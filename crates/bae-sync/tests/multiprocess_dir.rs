@@ -95,11 +95,7 @@ impl Transport for Counted {
 }
 
 /// Mostly drag steps (one value set again and again: a snapshot of them stays
-/// small, so compaction keeps the logs small), some structural edits. No two
-/// processes create the same name: after that, clients with the same versions
-/// can still name the prims differently in the mirror (a known doc model issue,
-/// see docs/workstreams/09-sync.md), and `settle` would wait for a fingerprint
-/// that never comes.
+/// small, so compaction keeps the logs small), some structural edits.
 fn edit(stage: &mut Stage, who: &AuthorId, rng: &mut Rng, tag: &str, n: &mut u32) {
     if rng.chance(70) {
         stage.set_edit_target(&SublayerId::root()).unwrap();
@@ -114,7 +110,7 @@ fn edit(stage: &mut Stage, who: &AuthorId, rng: &mut Rng, tag: &str, n: &mut u32
             })
             .unwrap();
     } else {
-        random_edit_with(stage, who, rng, tag, n, false);
+        random_edit_with(stage, who, rng, tag, n, true);
     }
 }
 
@@ -263,7 +259,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     let mut project = Project::from_stage(client_stage(&base_snapshots()));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     (tmp, dir)
 }
 

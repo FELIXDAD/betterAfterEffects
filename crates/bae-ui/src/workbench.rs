@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
-use crate::dock::{Dock, Layout, PanelHost, PanelId, TabInfo};
+use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{Chord, Keymap, KeymapBindings, KeymapOverrides};
@@ -94,6 +94,16 @@ pub struct WorkbenchContext<'a> {
     pub title: &'a str,
     /// Unsaved changes (dot in the close button).
     pub dirty: bool,
+}
+
+/// What the host shows in the toolbar, right-aligned against the workspace
+/// bar (BAE: the shared project's connection status and the faces of the
+/// others on it). An app resource, `Arc<dyn ToolbarBadge>`; the tools stop
+/// short of what it draws.
+pub trait ToolbarBadge: Send + Sync {
+    /// Draws into `ui` (the toolbar's height, laid out right to left);
+    /// returns what to run. `stage`: the project, for names.
+    fn ui(&self, ui: &mut Ui, resources: &Resources, stage: &Stage) -> Option<Invocation>;
 }
 
 /// The tools shown in the toolbar of AE-keymap workspaces when no module registers
@@ -163,6 +173,8 @@ pub struct Workbench {
     toolbars_loaded: Vec<String>,
     /// A dialog the host draws (Preferences) is open: shortcuts wait.
     external_modal: bool,
+    /// The host's floating notice has something to click ([`Workbench::set_notice_clickable`]).
+    notice_clickable: bool,
     /// Menu items (`Registry<MenuItemSpec>`): the shortcut editor groups commands by menu.
     menus: Arc<Registry<crate::menu::MenuItemSpec>>,
     /// The state changed in a way the shell should save now (OK in Keyboard Shortcuts).
@@ -228,10 +240,11 @@ impl Workbench {
         self
     }
 
-    /// Whether a modal dialog is open (naming a workspace, a module dialog, or
-    /// one of the host's). Hosts use it to disable the native menu bar, like AE.
+    /// Whether a modal dialog is open (naming or editing workspaces, a module
+    /// dialog, or one of the host's). Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
         self.dialogs.naming_workspace()
+            || self.dialogs.edit_open
             || self.external_modal
             || self.editor.open
             || self
@@ -350,6 +363,7 @@ impl Workbench {
             toolbars: Arc::new(Registry::new()),
             toolbars_loaded: Vec::new(),
             external_modal: false,
+            notice_clickable: false,
             menus: Arc::new(Registry::new()),
             save_requested: false,
             shortcut_presets_dir: None,
@@ -370,6 +384,12 @@ impl Workbench {
     /// picker, it owns the keyboard and no shortcut reaches the workbench.
     pub fn set_external_modal(&mut self, open: bool) {
         self.external_modal = open;
+    }
+
+    /// The notice the host shows has a link: the floating notice takes
+    /// clicks. Otherwise clicks go through it to the panels underneath.
+    pub fn set_notice_clickable(&mut self, clickable: bool) {
+        self.notice_clickable = clickable;
     }
 
     // ---- queries -----------------------------------------------------------------
@@ -715,6 +735,7 @@ impl Workbench {
         self.refresh_registries();
         crate::a11y::install(ui.ctx());
         crate::theme::sync_contrast(ui);
+        crate::theme::sync_skin(ui);
         ime_undo_before(ui.ctx());
         // A modal dialog (the welcome / role picker, an external window such as
         // Preferences, a module dialog) owns the keyboard: no shortcuts and no
@@ -745,11 +766,29 @@ impl Workbench {
             toolbar.y_range(),
             egui::Stroke::new(1.0, color::APP_BG),
         );
+        let mut tools_right = ws_rect.left();
+        if let Some(badge) = cx.resources.get::<Arc<dyn ToolbarBadge>>().cloned() {
+            let area = Rect::from_min_max(
+                pos2(toolbar.center().x, toolbar.top()),
+                pos2(ws_rect.left() - 8.0, toolbar.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            if let Some(inv) = badge.ui(&mut child, cx.resources, cx.stage) {
+                self.requests.invocations.push(inv);
+            }
+            if child.min_rect().width() > 0.0 {
+                tools_right = child.min_rect().left() - 8.0;
+            }
+        }
         let keymap_id = self.keymap_id();
         if let Some(tb) = self.toolbars.get(&keymap_id) {
-            self.module_toolbar(ui, cx, &*tb, &keymap_id, toolbar, ws_rect.left());
+            self.module_toolbar(ui, cx, &*tb, &keymap_id, toolbar, tools_right);
         } else if keymap_id == "ae" {
-            self.tools(ui, toolbar, ws_rect.left());
+            self.tools(ui, toolbar, tools_right);
         }
         self.workspace_bar(ui, ws_rect);
 
@@ -770,7 +809,7 @@ impl Workbench {
             // lower left above the panels.
             egui::Area::new(egui::Id::new("bae-status-notice"))
                 .order(egui::Order::Foreground)
-                .interactable(false)
+                .interactable(self.notice_clickable)
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
                 .show(ui.ctx(), status);
@@ -819,7 +858,9 @@ impl Workbench {
         cx: &WorkbenchContext<'_>,
         panel: PanelId,
     ) -> Vec<Invocation> {
-        self.collect_shortcuts(ui.ctx(), cx.resources);
+        if !self.modal_open(cx.resources) {
+            self.collect_shortcuts(ui.ctx(), cx.resources);
+        }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
             dismissed_coachmarks: None,
@@ -833,6 +874,7 @@ impl Workbench {
         };
         host.ui(ui, &panel);
         self.apply_panel_requests(cx);
+        self.module_dialogs(ui.ctx(), cx);
         std::mem::take(&mut self.requests.invocations)
     }
 
@@ -979,6 +1021,7 @@ impl Workbench {
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
         };
         let mut hits = Vec::new();
+        let mut captured_tab = false;
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
             // with Shift or Alt held too (and sends no key event): those chords
@@ -987,6 +1030,14 @@ impl Workbench {
             // The modifiers as of each event: fast input brings modifiers down,
             // the key and modifiers up in one frame (#279).
             let mut mods = self.held;
+            // A Windows AltGr press can arrive as Ctrl+Alt followed by the
+            // character it produced. Look ahead before dispatching the key.
+            let has_text = cfg!(windows)
+                && typing
+                && input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::Text(s) if !s.is_empty()));
             input.events.retain(|event| match event {
                 Event::ModifiersChanged(m) => {
                     mods = *m;
@@ -1013,16 +1064,22 @@ impl Workbench {
                     physical_key,
                     pressed: true,
                     modifiers,
-                    ..
+                    repeat,
                 } => {
                     let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
-                    if (focus.reserves(&binding.chord) && !own(binding))
-                        || (esc && (popup || esc_focus.reserves(&binding.chord)))
+                    if (focus.reserves(&binding.chord, has_text) && !own(binding))
+                        || (esc && (popup || esc_focus.reserves(&binding.chord, false)))
                     {
                         return true;
+                    }
+                    if *key == Key::Tab && modifiers.is_none() {
+                        captured_tab = true;
+                        if *repeat {
+                            return false;
+                        }
                     }
                     hits.push(binding.invocation());
                     false
@@ -1047,6 +1104,10 @@ impl Workbench {
             });
             mods
         });
+        if captured_tab {
+            // egui scheduled traversal from RawInput before we consumed the shortcut.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         self.held = held;
         self.requests.invocations.extend(hits);
     }
@@ -1084,15 +1145,20 @@ impl Workbench {
     /// beside it in the active workspace's layout, then AE's usual group for
     /// its kind (the Render Queue with the Timeline, viewers with the
     /// Composition viewer, small panels in the stack at the right).
+    /// Whether the active workspace places `id`.
+    fn in_workspace(&self, id: &PanelId) -> bool {
+        self.workspaces
+            .iter()
+            .find(|(w, _)| *w == self.active)
+            .is_some_and(|(_, preset)| preset.layout.frames().iter().any(|f| f.tabs.contains(id)))
+    }
+
     fn home_of(&self, id: &PanelId) -> Vec<PanelId> {
         let mut near: Vec<PanelId> = Vec::new();
-        if let Some((_, preset)) = self.workspaces.iter().find(|(w, _)| *w == self.active) {
-            let mut frames = Vec::new();
-            preset.layout.root.collect_frames(&mut frames);
-            frames.extend(preset.layout.floating.iter().map(|f| &f.frame));
-            if let Some(f) = frames.iter().find(|f| f.tabs.contains(id)) {
-                near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
-            }
+        if let Some((_, preset)) = self.workspaces.iter().find(|(w, _)| *w == self.active)
+            && let Some(f) = preset.layout.frames().iter().find(|f| f.tabs.contains(id))
+        {
+            near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
         }
         // AE 26's Default workspace reopens these there (its frames' ReanimTabs).
         let group: &[&str] = match id.kind() {
@@ -1210,8 +1276,19 @@ impl Workbench {
                         .and_then(|f| self.dock.frame(f))
                         .and_then(|f| f.active_panel())
                         == Some(&id);
+                    // A panel that opens floating the first time (`float`:
+                    // its content size), unless the workspace places it.
+                    let float = inv
+                        .params
+                        .get("float")
+                        .and_then(|v| serde_json::from_value::<[f32; 2]>(v.clone()).ok());
                     if toggle && in_front {
                         self.close_panel(&id, cx);
+                    } else if let Some([w, h]) = float
+                        && !self.in_workspace(&id)
+                    {
+                        self.dock.open_floating(id.clone(), egui::vec2(w, h));
+                        self.dock.focus_panel(&id);
                     } else {
                         self.open_panel(id);
                     }
@@ -1399,17 +1476,17 @@ impl KeyFocus {
     }
 
     /// The focused widget gets this chord instead of the keymap.
-    fn reserves(self, chord: &Chord) -> bool {
+    fn reserves(self, chord: &Chord, has_text: bool) -> bool {
         match self {
             KeyFocus::None => false,
-            KeyFocus::Text => reserved_while_typing(chord),
+            KeyFocus::Text => reserved_while_typing(chord, has_text),
             KeyFocus::Widget => reserved_by_focused_widget(chord),
         }
     }
 }
 
 /// Keys egui widgets use while focused: Space / Enter (either Enter key) press
-/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// buttons and toggle checkboxes, Shift+Tab moves focus, arrows change
 /// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
@@ -1417,15 +1494,16 @@ fn reserved_by_focused_widget(chord: &Chord) -> bool {
         && !chord.alt
         && !chord.mac_ctrl
         && (chord.key == crate::keymap::PAD_ENTER
+            || (chord.key == Tab && chord.shift)
             || matches!(
                 chord.key,
-                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                Space | Enter | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
             ))
 }
 
-fn reserved_while_typing(chord: &Chord) -> bool {
+fn reserved_while_typing(chord: &Chord, has_text: bool) -> bool {
     use Key::*;
-    if chord.is_typing_key() {
+    if chord.is_typing_key() || (has_text && chord.command && chord.alt) {
         return true;
     }
     let editing = matches!(
@@ -1510,9 +1588,39 @@ impl PanelHost for Host<'_, '_> {
         self.with_panel(panel, |p, cx| p.tab(cx))
     }
 
+    fn document_tabs(&mut self, panel: &PanelId) -> Vec<DocumentTab> {
+        self.with_panel(panel, |p, cx| p.document_tabs(cx))
+    }
+
+    fn document_tab_action(&mut self, panel: &PanelId, key: &str, action: DocumentTabAction) {
+        self.with_panel(panel, |p, cx| p.document_tab_action(key, action, cx));
+    }
+
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
         let anchor = ui.max_rect().left_top() + vec2(8.0, 8.0);
-        self.with_panel(panel, |p, cx| p.ui(ui, cx));
+        // A project that may only be read: the values and switches of the
+        // panels that change it are disabled (one switch, `read_only`).
+        let locked = self
+            .kinds
+            .get(panel.kind())
+            .is_some_and(|k| k.edits_project)
+            && crate::ProjectReadOnly::of(self.cx.resources);
+        #[cfg(feature = "profile-panels")]
+        let start = std::time::Instant::now();
+        crate::read_only::with_locked(ui, locked, |ui| {
+            self.with_panel(panel, |p, cx| p.ui(ui, cx));
+        });
+        #[cfg(feature = "profile-panels")]
+        if let Some(probe) = self
+            .cx
+            .resources
+            .get::<std::sync::mpsc::Sender<(String, std::time::Duration)>>()
+        {
+            let _ = probe.send((panel.kind().to_owned(), start.elapsed()));
+        }
+        if crate::read_only::take_refused(ui) {
+            self.with_panel(panel, |_, cx| cx.notice(tr(crate::read_only::READ_ONLY)));
+        }
         let Some(dismissed) = self.dismissed_coachmarks.as_deref_mut() else {
             return;
         };
@@ -2529,12 +2637,12 @@ mod tests {
 
     #[test]
     fn typing_keys_are_left_to_text_fields() {
-        assert!(reserved_while_typing(&Chord::parse("U").unwrap()));
-        assert!(reserved_while_typing(&Chord::parse("Cmd+Z").unwrap()));
-        assert!(reserved_while_typing(
-            &Chord::parse("Shift+ArrowLeft").unwrap()
-        ));
-        assert!(!reserved_while_typing(&Chord::parse("Cmd+S").unwrap()));
-        assert!(!reserved_while_typing(&Chord::parse("F9").unwrap()));
+        let reserved = |keys| reserved_while_typing(&Chord::parse(keys).unwrap(), false);
+        assert!(reserved("U"));
+        assert!(reserved("Cmd+Z"));
+        assert!(reserved("Shift+ArrowLeft"));
+        assert!(!reserved("Cmd+S"));
+        assert!(!reserved("F9"));
+        assert!(!reserved("Cmd+Alt+S"));
     }
 }

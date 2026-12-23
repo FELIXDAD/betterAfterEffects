@@ -33,7 +33,8 @@ struct Frame {
     // Eye (comp space) and light count.
     eye: vec4<f32>,
     // x: display-encode the shading (a non-linear working space), y: opacity.
-    out: vec4<f32>,
+    out: vec4<f32>, // z: metal scale, w: placement parity
+    layer: vec4<f32>, // ambient (-1: unlit), diffuse, specular, roughness scale
     // Comp directions → environment picture directions.
     env_rot: mat4x4<f32>,
     // Environment light colour × intensity and its level count (0: none).
@@ -41,19 +42,7 @@ struct Frame {
     lights: array<Light, 8>,
 }
 
-struct Material {
-    // Linear RGBA.
-    base: vec4<f32>,
-    // Metallic, roughness, textured (1), unused.
-    pbr: vec4<f32>,
-    // Linear emissive colour.
-    emissive: vec4<f32>,
-}
-
 @group(0) @binding(0) var<uniform> f: Frame;
-@group(1) @binding(0) var<uniform> m: Material;
-@group(1) @binding(1) var t_base: texture_2d<f32>;
-@group(1) @binding(2) var s_base: sampler;
 @group(2) @binding(0) var t_env: texture_2d<f32>;
 @group(2) @binding(1) var t_irr: texture_2d<f32>;
 @group(2) @binding(2) var s_env: sampler;
@@ -65,22 +54,37 @@ struct VsIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
+    @location(3) uv1: vec2<f32>,
+    @location(4) tangent: vec4<f32>,
+    @location(5) color: vec4<f32>,
 }
 
+// Shaded once per pixel, inside the triangle also where that covers only part
+// of the pixel; the four samples are for the outline. What is finer than a
+// pixel on the surface itself is averaged by the textures' smaller levels and
+// by `highlight_width`.
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) uv: vec2<f32>,
+    @interpolate(perspective, centroid) @location(0) world: vec3<f32>,
+    @interpolate(perspective, centroid) @location(1) normal: vec3<f32>,
+    @interpolate(perspective, centroid) @location(2) uv: vec4<f32>,
+    @interpolate(perspective, centroid) @location(4) tangent: vec4<f32>,
+    @interpolate(perspective, centroid) @location(5) color: vec4<f32>,
     // Camera depth.
-    @location(3) depth: f32,
+    @interpolate(perspective, centroid) @location(3) depth: f32,
 }
+
+// Samples per pixel of the target.
+override SAMPLES: u32 = 1u;
 
 struct FsOut {
     @location(0) color: vec4<f32>,
     // Camera depth as two halves (hi + lo: a half-float texture keeps it
-    // to ~1e-3 px) and alpha; the planes drawn over the models read them.
+    // to ~1e-3 px), alpha and the fraction of covered samples. Clear
+    // samples contribute zero to all four channels.
     @location(1) depth: vec4<f32>,
+    // The samples a cut-out texture leaves.
+    @builtin(sample_mask) samples: u32,
 }
 
 @vertex
@@ -92,12 +96,10 @@ fn vs_mesh(v: VsIn) -> VsOut {
     o.depth = camera.z;
     o.world = world.xyz;
     o.normal = (f.normal * vec4<f32>(v.normal, 0.0)).xyz;
-    o.uv = v.uv;
+    o.uv = vec4<f32>(v.uv,v.uv1);
+    o.tangent = vec4<f32>((f.model * vec4<f32>(v.tangent.xyz,0.0)).xyz,v.tangent.w * f.out.w);
+    o.color = v.color;
     return o;
-}
-
-fn to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
 
 fn to_display(c: vec3<f32>) -> vec3<f32> {
@@ -147,29 +149,73 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nv: f32) -> vec3<f32> {
     return f0 * ab.x + ab.y;
 }
 
+// The squared GGX width of a light's highlight, widened by how much the surface
+// turns within the pixel (after Tokuyoshi and Kaplanyan 2019): one thinner
+// than a pixel keeps its light instead of breaking up.
+fn highlight_width(rough: f32, normal: vec3<f32>) -> f32 {
+    let n = normalize(normal);
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    // The variance of a step as wide as the pixel is a twelfth of its square,
+    // GGX's is half its squared width, and the two axes are averaged.
+    let turn = min((dot(dx, dx) + dot(dy, dy)) / 12.0, 0.18);
+    return min(rough * rough * rough * rough + turn, 1.0);
+}
+
 @fragment
 fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
-    var base = m.base;
-    if m.pbr.z > 0.5 {
-        let t = textureSample(t_base, s_base, i.uv);
-        base = base * vec4<f32>(to_linear(t.rgb), t.a);
+    let facing = front == (f.out.w > 0.0);
+    let base = albedo(i.uv, i.color);
+    let mr = metal_rough(i.uv);
+    let metallic = clamp(mr.x * f.out.z, 0.0, 1.0);
+    let rough = clamp(mr.y * f.layer.w, 0.04, 1.0);
+    var samples = 15u;
+    var alpha = base.a;
+    if m.surface.x >= 0.0 && SAMPLES == 4u {
+        // The cut's edge through the pixel, from how fast alpha changes.
+        let part = clamp((alpha - m.surface.x) / max(fwidth(alpha), 1e-4) + 0.5, 0.0, 1.0);
+        var some = array<u32, 5>(0u, 1u, 9u, 11u, 15u);
+        samples = some[u32(round(part * 4.0))];
+        alpha = select(0.0, 1.0, samples != 0u);
     }
+    let a = coverage(i.uv, alpha, metallic) * f.out.y;
     var n = normalize(i.normal);
-    if !front { n = -n; }
+    if m.maps[2].y.w > 0.5 {
+        let map = 2.0 * textureSample(t_normal, s_mat, coord(2u,i.uv)).xyz - 1.0;
+        let tangent = i.tangent.xyz - n * dot(n,i.tangent.xyz);
+        if dot(tangent,tangent) > 1e-10 {
+            let t = normalize(tangent);
+            let b = cross(n,t) * i.tangent.w;
+            n = normalize((t * map.x + b * map.y) * m.pbr.z + n * map.z);
+        }
+    }
+    if !facing { n = -n; }
+    var emission = m.emissive.rgb;
+    if m.maps[3].y.w > 0.5 {
+        emission *= textureSample(t_emission, s_mat, coord(3u,i.uv)).rgb;
+    }
+    var ao = 1.0;
+    if m.maps[4].y.w > 0.5 {
+        ao = mix(1.0,textureSample(t_ao, s_mat, coord(4u,i.uv)).r,m.pbr.w);
+    }
+    let a2 = highlight_width(rough, i.normal);
+    if a <= 0.0 || (!facing && m.surface.z < 0.5) { discard; }
     let v = normalize(f.eye.xyz - i.world);
-    let metallic = clamp(m.pbr.x, 0.0, 1.0);
-    let rough = clamp(m.pbr.y, 0.04, 1.0);
-    let a2 = rough * rough * rough * rough;
-    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+    let dielectric = (m.emissive.w - 1.0) / (m.emissive.w + 1.0);
+    let f0 = mix(vec3<f32>(dielectric * dielectric), base.rgb, metallic);
     let nv = max(dot(n, v), 1e-4);
     let kg = (rough + 1.0) * (rough + 1.0) / 8.0;
-    var color = m.emissive.rgb;
+    var color = emission;
     let count = u32(f.eye.w);
     let levels = f.env.w;
-    if count == 0u && levels == 0.0 {
-        color += base.rgb * (0.25 + 0.75 * nv);
+    if f.layer.x < 0.0 {
+        color += base.rgb;
+    } else if count == 0u && levels == 0.0 {
+        let diffuse = base.rgb * (0.25 * ao * f.layer.x + 0.75 * nv * f.layer.y);
+        let studio = base.rgb * (0.2 * ao * f.layer.x + f.layer.z * (0.4 * nv + (1.0 - rough) * pow(nv, 32.0)));
+        color += mix(diffuse, studio, metallic);
     }
-    if levels > 0.0 {
+    if levels > 0.0 && f.layer.x >= 0.0 {
         let irr = textureSampleLevel(t_irr, s_env, equirect((f.env_rot * vec4<f32>(n, 0.0)).xyz), 0.0).rgb;
         let r = reflect(-v, n);
         // The GGX lobe's width in level-0 texels picks the level.
@@ -177,13 +223,13 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
         let lod = clamp(log2(max(rough * rough * width / PI, 1.0)), 0.0, levels - 1.0);
         let pre = textureSampleLevel(t_env, s_env, equirect((f.env_rot * vec4<f32>(r, 0.0)).xyz), lod).rgb;
         let fe = env_brdf(f0, rough, nv);
-        color += ((1.0 - fe) * (1.0 - metallic) * base.rgb * irr + fe * pre) * f.env.rgb;
+        color += ((1.0 - fe) * (1.0 - metallic) * base.rgb * irr * f.layer.y + fe * pre * f.layer.z) * f.env.rgb * ao * f.layer.x;
     }
-    for (var li = 0u; li < count; li++) {
+    for (var li = 0u; li < count && f.layer.x >= 0.0; li++) {
         let l = f.lights[li];
         let kind = u32(l.p.w);
         if kind == 0u {
-            color += base.rgb * (1.0 - metallic) * l.c.rgb;
+            color += base.rgb * (1.0 - metallic) * l.c.rgb * ao * f.layer.x;
             continue;
         }
         var to_light: vec3<f32>;
@@ -220,15 +266,15 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
         let fr = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
         let spec = d * g * fr / (4.0 * nv * nl);
         let kd = (1.0 - fr) * (1.0 - metallic);
-        color += (kd * base.rgb + spec * PI) * l.c.rgb * atten * nl;
+        color += (kd * base.rgb * f.layer.y + spec * PI * f.layer.z) * l.c.rgb * atten * nl;
     }
     if f.out.x > 0.5 {
         color = to_display(color);
     }
-    let a = base.a * f.out.y;
     var o: FsOut;
     o.color = vec4<f32>(color * a, a);
+    o.samples = samples;
     let hi = unpack2x16float(pack2x16float(vec2<f32>(i.depth, 0.0))).x;
-    o.depth = vec4<f32>(hi, i.depth - hi, a, 0.0);
+    o.depth = vec4<f32>(hi, i.depth - hi, a, 1.0);
     return o;
 }

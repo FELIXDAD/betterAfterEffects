@@ -46,7 +46,7 @@ use bae_model::{AuthorId, Stage};
 use egui::Ui;
 
 use crate::action::Invocation;
-use crate::dock::{PanelId, TabInfo};
+use crate::dock::{DocumentTab, DocumentTabAction, PanelId, TabInfo};
 use crate::i18n::tr;
 
 /// The contents of one open panel. Lives on the UI thread (no `Send` bound).
@@ -54,6 +54,19 @@ pub trait Panel: 'static {
     /// What the tab shows (title, label color, lock). Default: the kind's title.
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         TabInfo::new(tr(cx.kind_title))
+    }
+
+    /// Open documents to show in the dock in place of this panel's single tab.
+    fn document_tabs(&self, _cx: &PanelContext<'_>) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(
+        &mut self,
+        _key: &str,
+        _action: DocumentTabAction,
+        _cx: &mut PanelContext<'_>,
+    ) {
     }
 
     /// Draw the panel contents. The `ui` is clipped to the panel.
@@ -155,6 +168,8 @@ pub struct PanelKind {
     /// A "Not implemented yet." stand-in ([`PanelKind::placeholder`]): the menus
     /// show its Window item greyed.
     pub is_placeholder: bool,
+    /// Its values and switches change the project ([`PanelKind::edits_project`]).
+    pub edits_project: bool,
     factory: Box<PanelFactory>,
 }
 
@@ -168,8 +183,17 @@ impl PanelKind {
             multi_instance: false,
             in_window_menu: true,
             is_placeholder: false,
+            edits_project: false,
             factory: Box::new(factory),
         }
+    }
+
+    /// The panel's values and switches change the project (Timeline, Effect
+    /// Controls, Properties): while it may only be read, they are drawn
+    /// disabled ([`crate::read_only`]).
+    pub fn edits_project(mut self) -> Self {
+        self.edits_project = true;
+        self
     }
 
     pub fn multi_instance(mut self) -> Self {
@@ -295,6 +319,15 @@ impl<'a> PanelContext<'a> {
             .push(Invocation::with_params(id, params));
     }
 
+    /// Say `text` (translated) in the status bar after this frame: why what
+    /// the user just did changed nothing. A click never goes unanswered.
+    pub fn notice(&mut self, text: impl Into<String>) {
+        self.invoke_with(
+            crate::action::ids::NOTICE,
+            serde_json::json!({ "text": text.into() }),
+        );
+    }
+
     /// Open (or focus) a panel after this frame.
     pub fn open_panel(&mut self, id: impl Into<PanelId>) {
         self.requests.open.push(id.into());
@@ -312,25 +345,6 @@ impl<'a> PanelContext<'a> {
         self.requests
             .grow
             .push((self.panel.clone(), [delta.x, delta.y]));
-    }
-
-    /// Close this panel after this frame.
-    pub fn close(&mut self) {
-        self.requests.close.push(self.panel.clone());
-    }
-
-    /// Short-lived access to the request queue for nested contexts.
-    pub fn reborrow(&mut self) -> PanelContext<'_> {
-        PanelContext {
-            panel: self.panel,
-            kind_title: self.kind_title,
-            focused: self.focused,
-            focused_panel: self.focused_panel,
-            stage: self.stage,
-            author: self.author,
-            resources: self.resources,
-            requests: self.requests,
-        }
     }
 }
 

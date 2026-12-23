@@ -29,22 +29,28 @@
 //! positive clockwise. Geometry is `f64` until the Vello boundary. Without the
 //! `render` feature this crate has no GPU, window or platform dependencies.
 
+#[cfg(feature = "render")]
+pub mod batch;
 pub mod content;
 pub mod operators;
 pub mod ops;
 pub mod paint;
+#[cfg(feature = "render")]
+pub mod passes;
 pub mod path;
 pub mod primitive;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod scene;
 pub mod trace;
+pub mod variable_stroke;
 
 pub use content::{
     GroupTransform, MergeMode, Operator, PathItem, PathSource, ShapeGroup, ShapeItem, TrimMode,
     TrimPaths,
 };
 pub use kurbo;
+pub use operators::Clock;
 pub use paint::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
     Paint, PaintKind, Rgba, StrokeStyle,
@@ -62,8 +68,11 @@ pub const SHAPE_PROVIDER: &str = "bae.shape";
 /// The display list of a shape layer evaluated by 03. Problems (unsupported
 /// operators or blend modes) are appended to `warnings`.
 pub fn shape_layer_scene(layer: &EvaluatedLayer, warnings: &mut Vec<String>) -> VectorScene {
-    VectorScene::at_time(
+    VectorScene::at(
         &ShapeGroup::from_evaluated(&layer.contents, warnings),
-        layer.layer_time.as_seconds(),
+        Clock {
+            seconds: layer.layer_time.as_seconds(),
+            layer: layer.index,
+        },
     )
 }

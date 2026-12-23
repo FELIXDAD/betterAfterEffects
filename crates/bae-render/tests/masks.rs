@@ -326,6 +326,165 @@ fn expansion_grows_with_round_corners_and_shrinks_with_sharp_ones() {
     assert_alpha(&img, 50, 50, 0.0, 0, "shrunk away");
 }
 
+/// Share (%) of the image's alpha.
+fn white_percent(img: &Image) -> f64 {
+    let n = img.data.len() / 4;
+    let sum: f64 = img.data.chunks(4).map(|px| f64::from(px[3])).sum();
+    100.0 * sum / (255.0 * n as f64)
+}
+
+#[test]
+fn expansion_past_the_curvature_grows_and_shrinks_like_ae() {
+    // A 1920×1080 white solid with a centred 400×200 ellipse mask (Add, no
+    // feather): AE's white share (%) for each Mask Expansion (measured on a
+    // project built from scratch, 2026-12-20). Past the ellipse's smallest
+    // curvature radius (50 px) the inward offset folds over: growing still
+    // fills out to the whole layer, shrinking past the half height (100 px)
+    // leaves nothing.
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let req = RenderRequest::default();
+    for (expansion, ae) in [
+        (0.0, 3.02),
+        (300.0, 30.7),
+        (600.0, 74.5),
+        (1000.0, 100.0),
+        (2000.0, 100.0),
+        (-50.0, 1.07),
+        (-150.0, 0.0),
+        (-300.0, 0.0),
+    ] {
+        let mut m = mask(MaskMode::Add, ellipse_path(760.0, 440.0, 1160.0, 640.0));
+        m.expansion = expansion;
+        let img = render(&mut r, &masked_comp(1920, 1080, vec![m]), &req);
+        let got = white_percent(&img);
+        assert!(
+            (got - ae).abs() < 0.15,
+            "expansion {expansion}: {got:.2} % white, AE {ae} %"
+        );
+        if expansion > 0.0 {
+            assert_alpha(&img, 960, 540, 1.0, 0, "the middle stays covered");
+        }
+    }
+}
+
+#[test]
+fn expansion_follows_the_distance_to_a_concave_path() {
+    // A smooth star (curved arms, tips of a few px radius, round notches):
+    // growing fills its notches round, shrinking past its arms' half width
+    // leaves only the core, then nothing.
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let req = RenderRequest::default();
+    let star: Vec<[f64; 2]> = (0..10)
+        .map(|i| {
+            let a = std::f64::consts::PI * f64::from(i) / 5.0 + 0.1;
+            let radius = if i % 2 == 0 { 80.0 } else { 28.0 };
+            [100.0 + radius * a.cos(), 100.0 + radius * a.sin()]
+        })
+        .collect();
+    let n = star.len();
+    // Catmull-Rom tangents.
+    let out: Vec<[f64; 2]> = (0..n)
+        .map(|i| {
+            let (a, b) = (star[(i + n - 1) % n], star[(i + 1) % n]);
+            [(b[0] - a[0]) / 6.0, (b[1] - a[1]) / 6.0]
+        })
+        .collect();
+    let shape = BezierPath {
+        vertices: star.clone(),
+        in_tangents: out.iter().map(|t| [-t[0], -t[1]]).collect(),
+        out_tangents: out.clone(),
+        closed: true,
+        feather: Vec::new(),
+    };
+    // The reference: the path as a fine polyline.
+    let mut line: Vec<[f64; 2]> = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let p0 = star[i];
+        let p1 = [p0[0] + out[i][0], p0[1] + out[i][1]];
+        let p3 = star[j];
+        let p2 = [p3[0] - out[j][0], p3[1] - out[j][1]];
+        for k in 0..100 {
+            let t = f64::from(k) / 100.0;
+            let c = 1.0 - t;
+            let at = |d: usize| {
+                c * c * c * p0[d]
+                    + 3.0 * c * c * t * p1[d]
+                    + 3.0 * c * t * t * p2[d]
+                    + t * t * t * p3[d]
+            };
+            line.push([at(0), at(1)]);
+        }
+    }
+    let edges: Vec<([f64; 2], [f64; 2])> = (0..line.len())
+        .map(|i| (line[i], line[(i + 1) % line.len()]))
+        .collect();
+    let distance = |p: [f64; 2]| {
+        edges
+            .iter()
+            .map(|(a, b)| {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1])
+                    / (d[0] * d[0] + d[1] * d[1]))
+                    .clamp(0.0, 1.0);
+                (p[0] - a[0] - t * d[0]).hypot(p[1] - a[1] - t * d[1])
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // Nonzero winding of the star at `p`.
+    let inside = |p: [f64; 2]| {
+        let mut w = 0;
+        for (a, b) in &edges {
+            if (a[1] <= p[1]) != (b[1] <= p[1]) {
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                if x > p[0] {
+                    w += if b[1] > a[1] { 1 } else { -1 };
+                }
+            }
+        }
+        w != 0
+    };
+    let field: Vec<(f64, bool)> = (0..200 * 200)
+        .map(|i| {
+            let p = [f64::from(i % 200) + 0.5, f64::from(i / 200) + 0.5];
+            (distance(p), inside(p))
+        })
+        .collect();
+    for expansion in [24.0f32, 60.0, 150.0, -6.0, -16.0, -21.0, -30.0] {
+        let mut m = mask(MaskMode::Add, shape.clone());
+        m.expansion = expansion;
+        let img = render(&mut r, &masked_comp(200, 200, vec![m]), &req);
+        let e = f64::from(expansion.abs());
+        let mut checked = 0;
+        for y in 0..200 {
+            for x in 0..200 {
+                let (d, inside) = field[(y * 200 + x) as usize];
+                // Skip the anti-aliased texels along both boundaries.
+                if (d - e).abs() < 1.0 || d < 1.0 {
+                    continue;
+                }
+                let want = if expansion > 0.0 {
+                    inside || d < e
+                } else {
+                    inside && d > e
+                };
+                assert_alpha(
+                    &img,
+                    x,
+                    y,
+                    if want { 1.0 } else { 0.0 },
+                    1,
+                    &format!("expansion {expansion}"),
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 30_000);
+    }
+}
+
 /// Coverage of a vertical edge at `edge` blurred by a Gaussian of `sigma`, at
 /// pixel centre `x + 0.5` (inside to the left).
 fn feathered_step(x: u32, edge: f64, sigma: f64) -> f64 {
@@ -540,22 +699,23 @@ impl Effect for OpaqueFill {
         );
         let _ = params;
         let out = ctx.allocate(rect, s)?;
-        ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test.opaque"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &out.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.opaque"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
         Ok(out)
     }
 }
@@ -672,11 +832,9 @@ fn many_masked_layers_share_atlases_without_crosstalk() {
         let (x0, y0) = ((i % 4) as u32 * 60, (i / 4) as u32 * 60);
         for y in y0..y0 + 60 {
             for x in x0..x0 + 60 {
+                // A mask's texels do not depend on its place in the atlas.
                 let (a, b) = (img.alpha(x, y), together.alpha(x, y));
-                assert!(
-                    a.abs_diff(b) <= 1,
-                    "layer {i} at ({x}, {y}): alone {a}, together {b}"
-                );
+                assert_eq!(a, b, "layer {i} at ({x}, {y}): alone {a}, together {b}");
             }
         }
     }
@@ -713,7 +871,6 @@ fn feather_falloff_matches_ae_on_a_feather_point() {
             corner_angle: 0.0,
         }],
     };
-    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
     for (linear, ae) in [(false, AE_SMOOTH), (true, AE_LINEAR)] {
         let mut m = mask(MaskMode::Add, shape.clone());
         m.linear_falloff = linear;
@@ -723,20 +880,6 @@ fn feather_falloff_matches_ae_on_a_feather_point() {
             &RenderRequest::full(),
         );
         let got: Vec<i32> = (120..151).map(|x| i32::from(img.alpha(x, 50))).collect();
-        if let Some(dir) = &shots {
-            let f = std::fs::File::create(dir.join(if linear {
-                "bae_linear.png"
-            } else {
-                "bae_smooth.png"
-            }))
-            .unwrap();
-            let mut e = png::Encoder::new(f, 200, 100);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         for (i, (g, a)) in got.iter().zip(ae).enumerate() {
             assert!(
                 (g - a).abs() <= 10,
@@ -757,7 +900,6 @@ fn mask_motion_blur_matches_ae() {
     let mut r = Renderer::new(gpu);
     // Left edge, x 75..85; AE: same for Same As Layer (switch on) and On (off).
     const AE_BLURRED: [i32; 11] = [22, 46, 72, 98, 122, 149, 173, 199, 225, 249, 255];
-    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
     for (mode, layer_switch, blurred) in [
         ("same_as_layer", true, true),
         ("on", false, true),
@@ -799,16 +941,6 @@ fn mask_motion_blur_matches_ae() {
             .evaluate(&stage, &comp, Time::from_seconds(0.12))
             .unwrap();
         let img = render(&mut r, &rc, &RenderRequest::default());
-        if let Some(dir) = &shots {
-            let f =
-                std::fs::File::create(dir.join(format!("bae_{mode}_{layer_switch}.png"))).unwrap();
-            let mut e = png::Encoder::new(f, 200, 100);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         let got: Vec<i32> = (75..86).map(|x| i32::from(img.alpha(x, 50))).collect();
         if blurred {
             for (g, a) in got.iter().zip(AE_BLURRED) {
@@ -824,6 +956,656 @@ fn mask_motion_blur_matches_ae() {
                 "{mode} {layer_switch}: sharp edge at 80: {got:?}"
             );
             assert_eq!(&got[5..], &[255; 6], "{mode} {layer_switch}: {got:?}");
+        }
+    }
+}
+
+/// A renderer drawing every frame: no frame cache, no layered cache.
+fn uncached(gpu: &Arc<GpuContext>) -> Renderer {
+    Renderer::with_config(
+        gpu.clone(),
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..Default::default()
+        },
+    )
+}
+
+/// Renders `comp` and reads the working image back bit for bit.
+fn texels(r: &mut Renderer, comp: &RenderComp) -> (Vec<[u32; 4]>, bae_render::FrameStats) {
+    let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
+    let pixels = bae_render::testing::read_pixels(r.gpu(), &frame.image).unwrap();
+    (
+        pixels.iter().map(|p| p.map(f32::to_bits)).collect(),
+        frame.stats,
+    )
+}
+
+/// Twelve layers, each with a feathered ellipse mask (every other one also a
+/// rectangle in another mode), moved by `offset`.
+fn masked_layers(offset: [f64; 2]) -> RenderComp {
+    let mut comp = RenderComp::new(p("/comps/main"), 260, 200);
+    comp.layers = (0..12)
+        .map(|i| {
+            let x = f64::from(i % 4) * 60.0 + offset[0];
+            let y = f64::from(i / 4) * 60.0 + offset[1];
+            let mut l = solid(&format!("l{i}"), [60, 60], [x, y]);
+            let mut a = mask(MaskMode::Add, ellipse_path(5.0, 8.0, 55.0, 52.0));
+            a.feather = [f64::from(i) as f32 * 3.0 + 2.0, 6.0];
+            a.expansion = if i % 3 == 2 { -4.0 } else { 0.0 };
+            l.masks.push(a);
+            if i % 2 == 0 {
+                let mut b = mask(MODES[i as usize % 6], rect_path(20.0, 20.0, 40.0, 40.0));
+                b.opacity = 0.7;
+                l.masks.push(b);
+            }
+            l
+        })
+        .collect();
+    comp
+}
+
+/// Mask rasters live in layer space: when layers only move, the next frame
+/// draws none of them again, and every frame is the same bit for bit as one
+/// drawn from scratch.
+#[test]
+fn moving_masked_layers_reuse_their_rasters_bit_for_bit() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let rasters = 18;
+    let (first, stats) = texels(&mut r, &masked_layers([0.0, 0.0]));
+    assert_eq!((stats.masks_drawn, stats.masks_reused), (rasters, 0));
+    for offset in [[3.5, 1.25], [-7.0, 4.75], [0.0, 0.0]] {
+        let comp = masked_layers(offset);
+        let (moved, stats) = texels(&mut r, &comp);
+        assert_eq!(
+            (stats.masks_drawn, stats.masks_reused),
+            (0, rasters),
+            "{offset:?}"
+        );
+        let (scratch, stats) = texels(&mut uncached(&gpu), &comp);
+        assert_eq!(stats.masks_drawn, rasters);
+        assert!(moved == scratch, "{offset:?}: differs from a fresh render");
+    }
+    let (again, _) = texels(&mut r, &masked_layers([0.0, 0.0]));
+    assert!(again == first, "the first frame again");
+}
+
+/// A mask whose path, feather or expansion changed is drawn again, alone;
+/// inversion and opacity apply where the raster is read, so they reuse it.
+/// Every frame matches one drawn from scratch.
+#[test]
+fn changed_mask_inputs_draw_the_raster_again() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let rasters = 18;
+    texels(&mut r, &masked_layers([0.0, 0.0]));
+    type Change = fn(&mut RenderMask);
+    let changes: [(&str, Change, Option<usize>); 5] = [
+        // Another shape in the same bounds: the layout stays, one is drawn.
+        (
+            "path",
+            |m| m.shape = rect_path(5.0, 8.0, 55.0, 52.0),
+            Some(1),
+        ),
+        // A larger region moves the others in the atlas: they are copied.
+        ("feather", |m| m.feather[1] += 0.5, Some(1)),
+        ("expansion", |m| m.expansion = 2.0, Some(1)),
+        ("inverted", |m| m.inverted = true, Some(0)),
+        ("opacity", |m| m.opacity = 0.5, Some(0)),
+    ];
+    for (what, change, drawn) in changes {
+        let mut comp = masked_layers([0.0, 0.0]);
+        change(&mut comp.layers[5].masks[0]);
+        let (changed, stats) = texels(&mut r, &comp);
+        match drawn {
+            Some(n) => assert_eq!(
+                (stats.masks_drawn, stats.masks_reused),
+                (n, rasters - n),
+                "{what}"
+            ),
+            None => assert!(stats.masks_drawn >= 1, "{what}: {stats:?}"),
+        }
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(changed == scratch, "{what}: differs from a fresh render");
+        // Back to the original: only what changed is drawn again.
+        let (_, stats) = texels(&mut r, &masked_layers([0.0, 0.0]));
+        if let Some(n) = drawn {
+            assert_eq!(stats.masks_drawn, n, "{what} undone");
+        }
+    }
+}
+
+/// A mask path animating every frame keeps only the latest frame's rasters:
+/// the textures do not grow from frame to frame, whether the path changes
+/// within its bounds (the others are reused in place) or moves (the layout
+/// changes and they are copied).
+#[test]
+fn animated_masks_keep_one_frame() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let frame = |i: u32| {
+        let mut comp = masked_layers([0.0, 0.0]);
+        let m = &mut comp.layers[0].masks[0];
+        let t = f64::from(i);
+        if i <= 6 {
+            // Flatter within the same bounds.
+            let k = 1.0 - 0.04 * t;
+            m.shape
+                .in_tangents
+                .iter_mut()
+                .chain(&mut m.shape.out_tangents)
+                .for_each(|v| {
+                    *v = [v[0] * k, v[1] * k];
+                });
+        } else {
+            m.shape = ellipse_path(5.0 + 0.37 * t, 8.0, 50.0 + 0.37 * t, 52.0);
+        }
+        comp
+    };
+    texels(&mut r, &frame(0));
+    let mut used = r.pool_stats().bytes;
+    for i in 1..12 {
+        let (_, stats) = texels(&mut r, &frame(i));
+        assert_eq!(stats.masks_drawn, 1, "frame {i}: {stats:?}");
+        // The first frame copying to new pages holds the old ones too while
+        // it copies; from then on they take turns.
+        if i == 7 {
+            used = r.pool_stats().bytes;
+        }
+        assert!(
+            r.pool_stats().bytes <= used,
+            "frame {i}: {} > {used}",
+            r.pool_stats().bytes
+        );
+    }
+}
+
+/// While every mask changes every frame, nothing can be reused: after a few
+/// such frames the pages are no longer kept. Once masks repeat they are kept
+/// again, and the frame after reuses them.
+#[test]
+fn mask_pages_are_kept_only_while_they_are_reused() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let frame = |offset: [f64; 2], feather: f32| {
+        let mut comp = masked_layers(offset);
+        for m in comp.layers.iter_mut().flat_map(|l| &mut l.masks) {
+            m.feather[1] += feather;
+        }
+        comp
+    };
+    let (_, stats) = texels(&mut r, &frame([0.0, 0.0], 0.0));
+    assert!(stats.mask_bytes_kept > 0);
+    let mut kept = Vec::new();
+    for i in 1..=5 {
+        let (_, stats) = texels(&mut r, &frame([0.0, 0.0], i as f32 * 0.25));
+        assert_eq!(stats.masks_reused, 0, "frame {i}");
+        kept.push(stats.mask_bytes_kept);
+    }
+    assert!(kept[0] > 0 && kept[1] > 0, "{kept:?}");
+    assert!(kept[2..].iter().all(|b| *b == 0), "{kept:?}");
+    // The same masks again: kept, then reused by the next frame.
+    let (_, stats) = texels(&mut r, &frame([0.0, 0.0], 1.25));
+    assert_eq!(stats.masks_reused, 0);
+    assert!(stats.mask_bytes_kept > 0, "{stats:?}");
+    let (_, stats) = texels(&mut r, &frame([2.0, 1.0], 1.25));
+    assert_eq!((stats.masks_drawn, stats.masks_reused), (0, 18));
+}
+
+/// Export renders frames one after another (continuous): every frame of a
+/// sequence with moving layers and changing masks is the same bit for bit as
+/// one rendered by a fresh renderer.
+#[test]
+fn exported_frames_with_kept_masks_match_fresh_renders() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    r.set_continuous(true);
+    for i in 0..8 {
+        let t = f64::from(i);
+        let mut comp = masked_layers([t * 3.25, -t * 1.5]);
+        // Every third frame one mask changes shape, every fourth one grows.
+        if i % 3 == 1 {
+            comp.layers[4].masks[0].shape = rect_path(5.0, 8.0, 55.0, 52.0);
+        }
+        if i % 4 == 2 {
+            comp.layers[7].masks[0].feather[0] += 4.0;
+        }
+        let (frame, stats) = texels(&mut r, &comp);
+        if i > 0 {
+            assert!(stats.masks_reused >= 16, "frame {i}: {stats:?}");
+        }
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(frame == scratch, "frame {i} differs from a fresh render");
+    }
+    r.set_continuous(false);
+}
+
+/// A layer moving across the view's edge, one pixel a frame: its mask is
+/// drawn only where it shows, in a window snapped to 128 texels of the whole
+/// raster, so it is drawn again only in the frame the window crosses a grid
+/// line. Every frame matches a fresh render.
+#[test]
+fn a_layer_crossing_the_view_edge_redraws_its_mask_only_at_grid_lines() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let comp_at = |x: f64| {
+        let mut comp = RenderComp::new(p("/comps/main"), 200, 100);
+        let mut l = solid("l", [400, 80], [x, 10.0]);
+        let mut m = mask(MaskMode::Add, ellipse_path(0.0, 0.0, 400.0, 80.0));
+        m.feather = [12.0, 12.0];
+        l.masks.push(m);
+        comp.layers.push(l);
+        comp
+    };
+    let mut drawn = Vec::new();
+    // The view cuts the layer at layer x 130 to 161 (and 330 to 361).
+    for i in 0..32 {
+        let x = -130.0 - f64::from(i);
+        let comp = comp_at(x);
+        let (frame, stats) = texels(&mut r, &comp);
+        drawn.push(stats.masks_drawn);
+        let (scratch, _) = texels(&mut uncached(&gpu), &comp);
+        assert!(frame == scratch, "x = {x}: differs from a fresh render");
+    }
+    assert_eq!(drawn[0], 1);
+    assert_eq!(drawn.iter().sum::<usize>(), 2, "{drawn:?}");
+}
+
+/// A white 300 × 200 solid with an ellipse mask (`feather`), placed by
+/// `transform` (layer pixels → comp pixels), in a `w` × `h` comp.
+fn masked_solid(w: u32, h: u32, transform: DAffine2, feather: f32) -> RenderComp {
+    let mut comp = RenderComp::new(p("/comps/main"), w, h);
+    let mut l = RenderLayer::new(
+        p("/comps/main/layers/l"),
+        LayerContent::Solid {
+            color: [1.0, 1.0, 1.0, 1.0],
+            width: 300,
+            height: 200,
+        },
+    );
+    l.transform = transform;
+    let mut m = mask(MaskMode::Add, ellipse_path(10.0, 10.0, 290.0, 190.0));
+    m.feather = [feather; 2];
+    l.masks.push(m);
+    comp.layers.push(l);
+    comp
+}
+
+/// Pixels of `a` (`aw` wide) at `x, y` that differ from those of `b` (`bw`
+/// wide) at `x + dx, y + dy`, over `w` × `h`.
+#[allow(clippy::too_many_arguments)]
+fn differing(
+    a: &[[u32; 4]],
+    aw: u32,
+    b: &[[u32; 4]],
+    bw: u32,
+    [dx, dy]: [u32; 2],
+    w: u32,
+    h: u32,
+) -> usize {
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| a[(y * aw + x) as usize] != b[((y + dy) * bw + x + dx) as usize])
+        .count()
+}
+
+/// A layer the view cuts off shows exactly the mask texels it shows whole:
+/// what shows of it is the same bit for bit as in a view that shows all of
+/// it. Cut by the comp's right and bottom edges (the whole view is a larger
+/// comp): hard and feathered masks at 100 %, scaled down (two layer pixels
+/// per mask texel), scaled up and turned. Cut by the left and top edges
+/// (the layer moved by whole pixels into a larger comp; at 100 % and 50 %
+/// with offsets exact in binary, so the layer's own texel coordinates are the
+/// same in both): hard and feathered.
+#[test]
+fn a_layer_cut_off_by_the_view_shows_the_mask_it_shows_whole() {
+    let Some(gpu) = gpu() else { return };
+    let render = |comp: &RenderComp| texels(&mut uncached(&gpu), comp).0;
+    let cases: [(&str, f64, f64); 4] = [
+        ("100 %", 1.0, 0.0),
+        ("37 %", 0.37, 0.0),
+        ("160 %", 1.6, 0.0),
+        ("80 %, turned 17°", 0.8, 17.0),
+    ];
+    for feather in [0.0f32, 12.0] {
+        for (what, scale, degrees) in cases {
+            // Centred near (240, 160): a 240 × 160 comp shows its top left.
+            let t = DAffine2::from_translation(DVec2::new(240.3, 160.6))
+                * DAffine2::from_angle(degrees.to_radians())
+                * DAffine2::from_scale(DVec2::splat(scale))
+                * DAffine2::from_translation(DVec2::new(-150.0, -100.0));
+            let whole = render(&masked_solid(480, 320, t, feather));
+            let cut = render(&masked_solid(240, 160, t, feather));
+            assert_eq!(
+                differing(&cut, 240, &whole, 480, [0, 0], 240, 160),
+                0,
+                "{what}, feather {feather}"
+            );
+        }
+        // Cut on the left and top in a 240 × 160 comp; whole 128 and 64
+        // pixels further in a 480 × 320 one.
+        for (scale, x, y) in [(1.0, -100.25, -60.75), (0.5, -50.25, -30.75)] {
+            let at = |x: f64, y: f64| {
+                DAffine2::from_translation(DVec2::new(x, y))
+                    * DAffine2::from_scale(DVec2::splat(scale))
+            };
+            let cut = render(&masked_solid(240, 160, at(x, y), feather));
+            let whole = render(&masked_solid(480, 320, at(x + 128.0, y + 64.0), feather));
+            assert_eq!(
+                differing(&cut, 240, &whole, 480, [128, 64], 240, 160),
+                0,
+                "cut on the left and top at {scale}, feather {feather}"
+            );
+        }
+    }
+}
+
+/// A pass-through effect; `submits`: it first submits the frame's encoder (as
+/// effects do to read their work back mid-frame).
+struct PassThrough {
+    def: EffectDef,
+    submits: bool,
+}
+
+impl Effect for PassThrough {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if self.submits {
+            let fresh = ctx
+                .gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+            let done = ctx.replace_encoder(fresh);
+            ctx.gpu.queue().submit([done.finish()]);
+        }
+        Ok(input.clone())
+    }
+}
+
+/// Masked layers with an effect: the masked layer-space composites are
+/// recorded before the effects run. An effect submitting the frame's encoder
+/// mid-frame sees them drawn exactly as one that does not (their records are
+/// uploaded before any effect runs).
+#[test]
+fn an_effect_submitting_mid_frame_sees_what_was_drawn_before_it() {
+    let Some(gpu) = gpu() else { return };
+    let frame = |submits: bool| {
+        let mut r = uncached(&gpu);
+        r.effects_mut().register(Arc::new(PassThrough {
+            def: EffectDef {
+                match_name: "test.pass".into(),
+                name: "Pass".into(),
+                category: String::new(),
+                plugin: None,
+                params: Vec::new(),
+                thread_safe: true,
+                gpu: true,
+            },
+            submits,
+        }));
+        let mut comp = masked_layers([0.0, 0.0]);
+        for (i, l) in comp.layers.iter_mut().enumerate() {
+            l.effects.push(RenderEffect {
+                path: p(&format!("/comps/main/layers/l{i}/effects/fx")),
+                effect: "test.pass".into(),
+                enabled: true,
+                params: Vec::new(),
+            });
+        }
+        texels(&mut r, &comp).0
+    };
+    let quiet = frame(false);
+    assert!(quiet.iter().any(|p| p[3] != 0), "something drawn");
+    assert!(
+        frame(true) == quiet,
+        "an effect submitting mid-frame lost what was drawn before it"
+    );
+}
+
+/// An effect that paints its region one opaque color (on an opaque layer,
+/// what AE's Fill draws).
+struct Paint(EffectDef, wgpu::Color);
+
+impl Effect for Paint {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let s = input.pixel_scale;
+        let px = |v: i32| (f64::from(v) * s).round() as i32;
+        let rect = IRect::new(
+            px(output_roi.x0),
+            px(output_roi.y0),
+            px(output_roi.x1),
+            px(output_roi.y1),
+        );
+        let out = ctx.allocate(rect, s)?;
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.paint"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.1),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        Ok(out)
+    }
+}
+
+/// A mask a text layer runs along and one an effect is limited to do not mask
+/// their layer (AE), but effects still draw along them (Stroke's Path set to
+/// either): they stay in the layer's masks, with mode None. Another mask
+/// keeps its mode.
+#[test]
+fn masks_that_do_not_mask_stay_for_effects_to_draw_along() {
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp("Main", 200, 100, FrameRate::FPS_30, Time::from_seconds(1.0))
+        .unwrap();
+    let text = b.layer(&comp, "Title", "text", None).unwrap();
+    let along = b
+        .mask(&text, "Along", rect_path(-60.0, -30.0, 60.0, 20.0), "add")
+        .unwrap();
+    b.set(&text, "text:path", Value::PrimRef(along)).unwrap();
+    let solid = b
+        .solid_layer(&comp, "Red", [1.0, 0.0, 0.0, 1.0], [200, 100], [0.0, 0.0])
+        .unwrap();
+    let limit = b
+        .mask(&solid, "Limit", rect_path(0.0, 0.0, 100.0, 100.0), "add")
+        .unwrap();
+    b.mask(
+        &solid,
+        "Cut",
+        rect_path(140.0, 40.0, 160.0, 60.0),
+        "subtract",
+    )
+    .unwrap();
+    b.prim(&format!("{}/effects", solid.as_str()), "Folder")
+        .unwrap();
+    let fx = b
+        .prim(&format!("{}/effects/fx", solid.as_str()), "Effect")
+        .unwrap();
+    b.set(&fx, "match_name", Value::String("ADBE Stroke".into()))
+        .unwrap();
+    b.set(&fx, bae_model::effect::MASK_ATTR, Value::PrimRef(limit))
+        .unwrap();
+    let stage = b.into_stage();
+    let rc = AnimEvaluator::new(None)
+        .evaluate(&stage, &comp, Time::ZERO)
+        .unwrap();
+    let modes = |layer: &PrimPath| -> Vec<(String, MaskMode)> {
+        let l = rc.layers.iter().find(|l| l.path == *layer).unwrap();
+        l.masks
+            .iter()
+            .map(|m| (m.path.name().to_owned(), m.mode))
+            .collect()
+    };
+    assert_eq!(modes(&text), [("Along".to_owned(), MaskMode::None)]);
+    assert_eq!(
+        modes(&solid),
+        [
+            ("Limit".to_owned(), MaskMode::None),
+            ("Cut".to_owned(), MaskMode::Subtract)
+        ]
+    );
+}
+
+/// An effect limited to a mask of its layer (Compositing Options > Masks,
+/// `compositing:mask`): its result inside the mask, the layer as it was
+/// before the effect outside, and the mask no longer masks the layer, also
+/// with the effect switched off; another mask still does. The three comps of
+/// bae-interop-ae's t30 (`build_t30.jsx`: a red solid, a Fill in blue
+/// limited to the left half, sharp and feathered 40 px, and a switched-off
+/// Exposure), against the frames AE 26.2.1 drew of them (8-bit, straight,
+/// at y = 50).
+#[test]
+fn an_effect_limited_to_a_mask_works_inside_it_and_the_mask_does_not_cut_the_layer() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    r.effects_mut().register(Arc::new(Paint(
+        EffectDef {
+            match_name: "test.blue".into(),
+            name: "Blue".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        },
+        wgpu::Color::BLUE,
+    )));
+    let rate = FrameRate::FPS_30;
+    let mut b = SceneBuilder::new();
+    let mut comps = Vec::new();
+    for (name, feather) in [("Limited", 0.0), ("Feathered", 40.0), ("Disabled", 40.0)] {
+        let comp = b
+            .comp(name, 200, 100, rate, Time::from_seconds(1.0))
+            .unwrap();
+        let layer = b
+            .solid_layer(
+                &comp,
+                &format!("Red{name}"),
+                [1.0, 0.0, 0.0, 1.0],
+                [200, 100],
+                [0.0, 0.0],
+            )
+            .unwrap();
+        let limit = b
+            .mask(&layer, "Limit", rect_path(0.0, 0.0, 100.0, 100.0), "add")
+            .unwrap();
+        b.set(&limit, "feather", Value::Vec2([feather, feather]))
+            .unwrap();
+        let disabled = name == "Disabled";
+        if !disabled {
+            b.mask(
+                &layer,
+                "Cut",
+                rect_path(140.0, 40.0, 160.0, 60.0),
+                "subtract",
+            )
+            .unwrap();
+        }
+        b.prim(&format!("{}/effects", layer.as_str()), "Folder")
+            .unwrap();
+        let fx = b
+            .prim(&format!("{}/effects/fx", layer.as_str()), "Effect")
+            .unwrap();
+        let effect = if disabled {
+            "ADBE Exposure2"
+        } else {
+            "test.blue"
+        };
+        b.set(&fx, "match_name", Value::String(effect.into()))
+            .unwrap();
+        b.set(&fx, "enabled", Value::Bool(!disabled)).unwrap();
+        b.set(&fx, bae_model::effect::MASK_ATTR, Value::PrimRef(limit))
+            .unwrap();
+        comps.push((comp, name));
+    }
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    // AE's pixels (x, RGBA) and how far BAE may be (8-bit steps): the
+    // feather's falloff is BAE's Gaussian (`feather_is_a_gaussian…`).
+    type Expected<'a> = (&'a [(u32, [u8; 4])], i32);
+    let ae: [Expected<'_>; 3] = [
+        (
+            &[
+                (10, [0, 0, 255, 255]),
+                (99, [0, 0, 255, 255]),
+                (100, [255, 0, 0, 255]),
+                (120, [255, 0, 0, 255]),
+                (150, [0, 0, 0, 0]),
+                (190, [255, 0, 0, 255]),
+            ],
+            1,
+        ),
+        (
+            &[
+                (10, [66, 0, 189, 255]),
+                (50, [0, 0, 255, 255]),
+                (80, [28, 0, 227, 255]),
+                (90, [72, 0, 183, 255]),
+                (100, [132, 0, 123, 255]),
+                (110, [191, 0, 64, 255]),
+                (120, [232, 0, 23, 255]),
+                (130, [250, 0, 5, 255]),
+                (150, [0, 0, 0, 0]),
+                (190, [255, 0, 0, 255]),
+            ],
+            4,
+        ),
+        (
+            &[
+                (10, [255, 0, 0, 255]),
+                (100, [255, 0, 0, 255]),
+                (150, [255, 0, 0, 255]),
+                (190, [255, 0, 0, 255]),
+            ],
+            1,
+        ),
+    ];
+    for ((comp, name), (expected, tolerance)) in comps.iter().zip(ae) {
+        let rc = eval.evaluate(&stage, comp, Time::ZERO).unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        assert!(frame.warnings.is_empty(), "{name}: {:?}", frame.warnings);
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        for &(x, want) in expected {
+            let i = ((50 * img.width + x) * 4) as usize;
+            let got = &img.data[i..i + 4];
+            // A transparent pixel's color means nothing.
+            let channels = if want[3] == 0 { 3..4 } else { 0..4 };
+            let off = channels
+                .map(|c| (i32::from(got[c]) - i32::from(want[c])).abs())
+                .max()
+                .unwrap();
+            assert!(off <= tolerance, "{name} x={x}: BAE {got:?}, AE {want:?}");
         }
     }
 }

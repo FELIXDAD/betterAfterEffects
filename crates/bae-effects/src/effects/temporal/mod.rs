@@ -16,13 +16,13 @@ use crate::{
 };
 
 use super::{image_grid, layer_input};
-use bae_render::effect::LayerStage;
+use bae_render::effect::{LayerStage, effect_short};
 
 pub(crate) mod flow;
 mod timewarp;
 
 const LABEL: &str = "bae.effects.temporal";
-const SHADER: &str = include_str!("time.wgsl");
+const SHADER: &str = bae_gpu::wgsl!("time.wgsl");
 const BYTES: u32 = 160;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -490,8 +490,78 @@ fn held_time(p: &EffectParams<'_>, fps: f64) -> Time {
     local_offset(p, held - seconds)
 }
 
+/// AE keeps Echo Time as an f32 (-2/30 reads back as -0.0666666701), yet
+/// its echoes land on frames, the layer's first included: a time within a
+/// thousandth of a frame of a frame is that frame.
 fn echo_time(p: &EffectParams<'_>, v: Params<'_>, index: i32) -> Time {
-    local_offset(p, f64::from(index) * v.f(1))
+    let time = local_offset(p, f64::from(index) * v.f(1));
+    let step = p.time_step.as_seconds();
+    let frames = time.as_seconds() / step;
+    if (frames - frames.round()).abs() < 1e-3 {
+        return Time::from_seconds(frames.round() * step);
+    }
+    time
+}
+
+/// The echoes Echo draws, nearest first.
+struct Echoes {
+    /// The last one's index.
+    last: i32,
+    /// Frames of the layer they show besides the current one.
+    used: usize,
+    /// Frames as many as Number Of Echoes would show.
+    asked: usize,
+}
+
+/// All echoes, unless GPU memory has no room for the frames they show
+/// ([`EffectParams::pictures`]): then those nearest in time. The decay makes
+/// the farthest the faintest.
+fn echoes(p: &EffectParams<'_>, v: Params<'_>) -> Echoes {
+    let count = v.f(2) as i32;
+    let mut out = Echoes {
+        last: count,
+        used: 0,
+        asked: 0,
+    };
+    if v.f(1) == 0. {
+        return out;
+    }
+    let mut before = p.comp_time;
+    for index in 1..=count {
+        let time = echo_time(p, v, index);
+        if time == before || !has_picture(p, time) {
+            continue;
+        }
+        before = time;
+        out.asked += 1;
+        if out.asked <= p.pictures {
+            out.used = out.asked;
+        } else if out.asked == p.pictures + 1 {
+            out.last = index - 1;
+        }
+    }
+    out
+}
+
+/// The most frames these settings of effect `match_name` ask for at once
+/// (`value`: a parameter's value now); `None` for an effect that never makes
+/// do with fewer ([`effect_short`]).
+pub fn frames_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Option<usize> {
+    match match_name {
+        "ADBE Echo" if value(1) == Some(0.) => Some(0),
+        "ADBE Echo" => Some(value(2)?.max(0.) as usize),
+        "ADBE Time Displacement" => {
+            let steps = 2. * value(2)?.abs() * value(3)?.max(0.) + 2.;
+            Some(steps.min(256.) as usize)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the layer at `time` is a picture of its own: not the effect's
+/// input, and inside the layer's in and out points (AE lets them swap places).
+fn has_picture(p: &EffectParams<'_>, time: Time) -> bool {
+    time != p.comp_time && (p.layer_out <= p.layer_in || (p.layer_in..p.layer_out).contains(&time))
 }
 
 /// The frames (comp times) and weights that Wide Time, Force Motion Blur and
@@ -668,6 +738,37 @@ fn difference_target(p: &EffectParams<'_>, v: Params<'_>) -> Option<LayerDepende
     Some(dep)
 }
 
+/// The steps of Time Displacement ([`displaced_steps`]) and how many frames
+/// they show and would show. Without room for all ([`EffectParams::pictures`])
+/// neighbouring steps show one frame, so every pixel still has a picture.
+struct Displaced {
+    steps: Vec<(Time, [u32; 2])>,
+    used: usize,
+    asked: usize,
+}
+
+fn displaced(p: &EffectParams<'_>, v: Params<'_>) -> Displaced {
+    let mut steps = displaced_steps(p, v);
+    let mut own: Vec<_> = steps
+        .iter_mut()
+        .filter(|(time, _)| has_picture(p, *time))
+        .collect();
+    let asked = own.len();
+    let used = asked.min(p.pictures);
+    if used < asked {
+        let times: Vec<_> = own.iter().map(|(time, _)| *time).collect();
+        for (i, step) in own.iter_mut().enumerate() {
+            // The middle one of the steps that share a frame.
+            let first = (i * used / asked * asked).div_ceil(used);
+            let end = ((i * used / asked + 1) * asked).div_ceil(used);
+            step.0 = times[(first + end - 1) / 2];
+        }
+    }
+    Displaced { steps, used, asked }
+}
+
+/// The time each map level shows, neighbouring levels of the same time
+/// together.
 fn displaced_steps(p: &EffectParams<'_>, v: Params<'_>) -> Vec<(Time, [u32; 2])> {
     let interval = 1. / v.f(3).max(0.009995);
     let max = v.f(2);
@@ -690,6 +791,11 @@ fn displaced_steps(p: &EffectParams<'_>, v: Params<'_>) -> Vec<(Time, [u32; 2])>
 }
 
 impl Effect for Temporal {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -730,7 +836,7 @@ impl Effect for Temporal {
         let v = Params::new(&self.def, p);
         match self.kind {
             Kind::Echo if v.f(1) != 0. => {
-                let mut times: Vec<_> = (1..=v.f(2) as i32)
+                let mut times: Vec<_> = (1..=echoes(p, v).last)
                     .map(|index| echo_time(p, v, index))
                     .filter(|&time| time != p.comp_time)
                     .collect();
@@ -765,14 +871,15 @@ impl Effect for Temporal {
                 let Some(map) = layer_input::dependency(p, 1, true) else {
                     return Vec::new();
                 };
+                let mut times: Vec<_> = displaced(p, v)
+                    .steps
+                    .into_iter()
+                    .map(|(time, _)| time)
+                    .filter(|&time| time != p.comp_time)
+                    .collect();
+                times.dedup();
                 std::iter::once(map)
-                    .chain(displaced_steps(p, v).into_iter().filter_map(|(time, _)| {
-                        if time == p.comp_time {
-                            None
-                        } else {
-                            before_effect(p, time)
-                        }
-                    }))
+                    .chain(times.into_iter().filter_map(|time| before_effect(p, time)))
                     .collect()
             }
         }
@@ -809,7 +916,11 @@ impl TargetEffect for Temporal {
         };
         let pass = Pass { roi, layer, grid };
         match self.kind {
-            Kind::Echo => echo(target, p, v, input, &pass),
+            Kind::Echo => {
+                let Echoes { last, used, asked } = echoes(p, v);
+                effect_short(p, &self.def.name, used, asked);
+                echo(target, p, v, input, &pass, last)
+            }
             Kind::Difference => {
                 let Some(other) = difference_target(p, v)
                     .and_then(|d| target.effect_layer(&d))
@@ -907,7 +1018,8 @@ impl TargetEffect for Temporal {
                 let Some(map) = map else {
                     return Ok(input.clone());
                 };
-                let steps = displaced_steps(p, v);
+                let Displaced { steps, used, asked } = displaced(p, v);
+                effect_short(p, &self.def.name, used, asked);
                 if let [(time, _)] = steps.as_slice() {
                     return Ok(before_effect(p, *time)
                         .and_then(|dep| target.effect_layer(&dep))
@@ -954,12 +1066,12 @@ fn echo(
     v: Params<'_>,
     input: &GpuImage,
     pass: &Pass,
+    last: i32,
 ) -> Result<GpuImage, RenderError> {
-    let count = v.f(2) as i32;
     let operation = v.popup(5) as u32;
     let mut out = input.clone();
     let base = v.f(3);
-    for index in 0..=count {
+    for index in 0..=last {
         let time = echo_time(p, v, index);
         let sampled = if time == p.comp_time {
             input
@@ -1053,4 +1165,74 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     image_grid::kernel_with_inputs(rt, format, LABEL, SHADER, BYTES, 3)?;
     flow::prewarm(rt, format)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{PrimPath, Value};
+    use bae_render::{IRect, RenderEffect};
+
+    /// The frames an effect asks for, in seconds.
+    fn frames(match_name: &str, params: Vec<(u32, Value)>, pictures: usize) -> Vec<f64> {
+        let effect = RenderEffect {
+            path: PrimPath::new("/comps/c/layers/l/effects/e").unwrap(),
+            effect: match_name.into(),
+            enabled: true,
+            params,
+        };
+        let builtin = builtins()
+            .into_iter()
+            .find(|b| b.info.match_name == match_name);
+        let p = EffectParams {
+            comp_time: Time::from_seconds(2.),
+            time: Time::from_seconds(2.),
+            layer_in: Time::from_seconds(0.5),
+            layer_out: Time::from_seconds(10.),
+            layer_bounds: IRect::new(0, 0, 8, 8),
+            pictures,
+            ..EffectParams::new(&effect)
+        };
+        let asked = builtin.unwrap().effect().layer_dependencies(&p);
+        let own = asked.iter().filter(|d| d.layer.as_str().ends_with("/l"));
+        own.map(|d| d.time.as_seconds()).collect()
+    }
+
+    /// Echoes that GPU memory has no room for are left out, the farthest
+    /// (faintest) first; with room for all, none is.
+    #[test]
+    fn echo_keeps_the_nearest_echoes_that_fit() {
+        let echo = |count, pictures| {
+            let params = vec![(1, Value::Float(-0.1)), (2, Value::Int(count))];
+            frames("ADBE Echo", params, pictures)
+        };
+        assert_eq!(echo(4, 4), echo(4, usize::MAX));
+        assert_eq!(echo(4, 4).len(), 4);
+        let near = echo(30000, 4);
+        assert_eq!(near, echo(4, 4));
+        // Echoes before the layer's in point (15 are after it) hold nothing.
+        assert_eq!(echo(20, 15), echo(20, usize::MAX));
+    }
+
+    /// Time Displacement spreads the frames there is room for over its range:
+    /// every step still shows one.
+    #[test]
+    fn time_displacement_shares_the_frames_that_fit() {
+        let displace = |pictures| {
+            let map = PrimPath::new("/comps/c/layers/map").unwrap();
+            let params = vec![
+                (1, Value::PrimRef(map)),
+                (2, Value::Float(1.)),
+                (3, Value::Float(20.)),
+            ];
+            frames("ADBE Time Displacement", params, pictures)
+        };
+        let all = displace(usize::MAX);
+        assert!(all.len() > 30, "{}", all.len());
+        assert_eq!(displace(all.len()), all);
+        let few = displace(5);
+        assert_eq!(few.len(), 5);
+        assert!(few.iter().all(|t| all.contains(t)));
+        assert!(few[0] < 1.3 && few[4] > 2.7, "{few:?}");
+    }
 }

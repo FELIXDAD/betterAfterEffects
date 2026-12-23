@@ -37,6 +37,7 @@ tracing = { workspace = true, optional = true }
 bae-anim.workspace = true
 # Tests always run with the `render` feature (`cargo test -p bae-interop-ai`).
 bae-interop-ai = { path = ".", features = ["render"] }
+glam.workspace = true
 
 [lints]
 workspace = true

@@ -2,8 +2,8 @@
 //! effects of the selected layers drawn as crosshairs in the layer's label
 //! color; the Selection tool drags them (one undo step per drag).
 
-use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
 use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
@@ -12,7 +12,7 @@ use bae_ui::theme;
 use egui::{Color32, CursorIcon, Painter, Pos2, Response, Stroke, Ui, vec2};
 
 use crate::common::{self, Edit};
-use crate::render::View;
+use crate::render::{View, is_3d};
 use crate::session::SharedSession;
 use crate::tools::Tool;
 
@@ -27,8 +27,49 @@ pub(crate) struct PointDrag {
     id: u32,
     /// A 3D point's z (kept while dragging in x / y).
     z: Option<f64>,
-    /// Comp → layer space.
-    to_layer: DMat4,
+    plane: Plane,
+}
+
+/// The input of a layer's effects, in the composition.
+#[derive(Clone, Copy)]
+struct Plane {
+    to_comp: DMat4,
+    /// It is seen through the camera.
+    three_d: bool,
+}
+
+impl Plane {
+    fn of(layer: &EvaluatedLayer) -> Self {
+        Plane {
+            to_comp: layer.effect_to_comp(),
+            three_d: is_3d(layer) && !layer.effects_in_comp_space(),
+        }
+    }
+
+    /// The point `z` deep in it that shows at `at`.
+    fn under(&self, view: &View, at: Pos2, z: f64) -> Option<DVec3> {
+        let p = view.to_comp(at);
+        let inverse = self.to_comp.inverse();
+        let Some((camera, size)) = view.camera.filter(|_| self.three_d) else {
+            return Some(inverse.transform_point3(p.extend(0.0)));
+        };
+        let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
+        let origin = inverse.transform_point3(origin);
+        let dir = inverse.transform_vector3(dir);
+        let distance = (z - origin.z) / dir.z;
+        (distance.is_finite() && distance >= 0.0).then(|| origin + distance * dir)
+    }
+}
+
+/// Where the point `p` of the input of `layer`'s effects is in the composition;
+/// `None` behind the camera.
+pub(super) fn in_comp(layer: &EvaluatedLayer, view: &View, p: DVec3) -> Option<DVec2> {
+    let plane = Plane::of(layer);
+    let world = plane.to_comp.transform_point3(p);
+    match view.camera.filter(|_| plane.three_d) {
+        Some((camera, size)) => camera.project(world, size),
+        None => Some(world.truncate()),
+    }
 }
 
 #[derive(Default)]
@@ -40,7 +81,7 @@ struct Handle {
     effect: PrimPath,
     id: u32,
     z: Option<f64>,
-    world: DMat4,
+    plane: Plane,
     pos: Pos2,
     color: Color32,
 }
@@ -70,7 +111,7 @@ fn handles(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for layer in comp.layers.iter().filter(|l| layers.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, &layers) {
         let label = cx
             .stage
             .prim(&layer.path)
@@ -88,20 +129,29 @@ fn handles(
                 {
                     continue;
                 }
-                let (x, y, z) = match e.param(param.id).or(param.default.as_ref()) {
+                let default;
+                let point = match e.param(param.id) {
+                    Some(value) => Some(value),
+                    None => {
+                        default =
+                            bae_motion::effect::instance_default(cx.stage, &layer.path, param);
+                        default.as_ref()
+                    }
+                };
+                let (x, y, z) = match point {
                     Some(Value::Vec2([x, y])) => (*x, *y, None),
                     Some(Value::Vec3([x, y, z])) => (*x, *y, Some(*z)),
                     _ => continue,
                 };
-                let w = layer
-                    .world_matrix
-                    .transform_point3(DVec3::new(x, y, z.unwrap_or(0.0)));
+                let Some(at) = in_comp(layer, view, DVec3::new(x, y, z.unwrap_or(0.0))) else {
+                    continue;
+                };
                 out.push(Handle {
                     effect: e.path.clone(),
                     id: param.id,
                     z,
-                    world: layer.world_matrix,
-                    pos: view.to_screen(DVec2::new(w.x, w.y)),
+                    plane: Plane::of(layer),
+                    pos: view.to_screen(at),
                     color,
                 });
             }
@@ -144,6 +194,9 @@ pub(crate) fn frame(
             cursor: None,
         };
     }
+    if let Some(hit) = place_point(ui, resp, cx, session, comp, view, now) {
+        return hit;
+    }
     if tool == Tool::Selection
         && let Some(hit) = crypto_pick(ui, resp, cx, session, comp, view, now)
     {
@@ -177,7 +230,7 @@ pub(crate) fn frame(
                 effect: h.effect.clone(),
                 id: h.id,
                 z: h.z,
-                to_layer: h.world.inverse(),
+                plane: h.plane,
             });
         }
     }
@@ -186,13 +239,11 @@ pub(crate) fn frame(
         out.cursor = Some(CursorIcon::Move);
         let attr = param_attr(d.id);
         let released = !ui.input(|i| i.pointer.primary_down());
-        let value = resp.interact_pointer_pos().or(resp.hover_pos()).map(|p| {
-            let c = view.to_comp(p);
-            let l = d.to_layer.transform_point3(DVec3::new(c.x, c.y, 0.0));
-            match d.z {
-                Some(z) => Value::Vec3([l.x, l.y, z]),
-                None => Value::Vec2([l.x, l.y]),
-            }
+        let at = resp.interact_pointer_pos().or(resp.hover_pos());
+        let under = at.and_then(|p| d.plane.under(view, p, d.z.unwrap_or(0.0)));
+        let value = under.map(|l| match d.z {
+            Some(z) => Value::Vec3([l.x, l.y, z]),
+            None => Value::Vec2([l.x, l.y]),
         });
         let moved = resp.dragged() || resp.drag_stopped();
         match (value, released) {
@@ -215,6 +266,55 @@ pub(crate) fn frame(
     out
 }
 
+/// A Point parameter's crosshair button is on (Effect Controls): the next
+/// click puts the point under the pointer (in effect input space); Escape
+/// turns it off.
+fn place_point(
+    ui: &Ui,
+    resp: &Response,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    comp: &EvaluatedComp,
+    view: &View,
+    now: Time,
+) -> Option<PointsFrame> {
+    let (effect, id) = session.lock().point_pick.clone()?;
+    let (layer, instance) = comp
+        .layers
+        .iter()
+        .find_map(|l| l.effects.iter().find(|e| e.path == effect).map(|e| (l, e)))?;
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        session.lock().point_pick = None;
+        return None;
+    }
+    if let Some(p) = resp.hover_pos()
+        && ui.input(|i| i.pointer.primary_pressed())
+        && let z = match instance.param(id) {
+            Some(Value::Vec3([_, _, z])) => *z,
+            _ => 0.0,
+        }
+        && let Some(l) = Plane::of(layer).under(view, p, z)
+    {
+        let value = match instance.param(id) {
+            Some(Value::Vec3([_, _, z])) => Value::Vec3([l.x, l.y, *z]),
+            _ => Value::Vec2([l.x, l.y]),
+        };
+        common::apply_edit(
+            cx,
+            session,
+            &effect,
+            &param_attr(id),
+            now,
+            Edit::Commit(value),
+        );
+        session.lock().point_pick = None;
+    }
+    Some(PointsFrame {
+        owns: true,
+        cursor: Some(CursorIcon::Crosshair),
+    })
+}
+
 /// Pick the first-ranked ID from the displayed frame, then store that ID in
 /// the effect. A moving object keeps its matte when the playhead advances.
 fn crypto_pick(
@@ -228,22 +328,26 @@ fn crypto_pick(
 ) -> Option<PointsFrame> {
     use bae_effects::exr_controls::{self, CryptoSelection};
     let pos = resp.hover_pos()?;
-    let (selected, frame) = {
+    let (selected, effects, frame) = {
         let s = session.lock();
-        (s.selected_layers.clone(), s.channel_frame.clone()?)
+        (
+            s.selected_layers.clone(),
+            s.selected_effects.clone(),
+            s.channel_frame.clone()?,
+        )
     };
     if frame.comp != comp.path || frame.time != now {
         return None;
     }
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, &selected) {
         let Some(info) = frame.layers.get(&layer.path) else {
             continue;
         };
-        let Some(effect) = layer.effects.iter().find(|e| {
-            e.enabled
-                && e.match_name == "Cryptomatte"
-                && matches!(e.param(3), Some(Value::Bool(true) | Value::Int(1)))
-        }) else {
+        let Some(effect) = layer
+            .effects
+            .iter()
+            .find(|e| e.enabled && e.match_name == "Cryptomatte" && effects.contains(&e.path))
+        else {
             continue;
         };
         let mut sel: CryptoSelection = exr_controls::read(effect.param(1));
@@ -253,25 +357,22 @@ fn crypto_pick(
             info.crypto.iter().find(|l| l.name == sel.layer)
         }?;
         if ui.input(|i| i.pointer.primary_pressed()) {
-            let p = view.to_comp(pos);
-            let inverse = layer.world_matrix.inverse();
-            let q = if let Some((camera, size)) = view.camera.filter(|_| layer.switches.three_d) {
-                let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
-                let origin = inverse.transform_point3(origin);
-                let dir = inverse.transform_vector3(dir);
-                let distance = -origin.z / dir.z;
-                if !distance.is_finite() || distance < 0. {
-                    continue;
-                }
-                origin + distance * dir
-            } else {
-                inverse.transform_point3(p.extend(0.))
+            let Some(q) = Plane::of(layer).under(view, pos, 0.0) else {
+                continue;
             };
             if q.is_finite()
                 && let Some(id) = info.pick(group, [q.x.floor() as i32, q.y.floor() as i32])
             {
                 sel.layer = group.name.clone();
-                sel.object = Some(id);
+                let modifiers = ui.input(|i| i.modifiers);
+                if modifiers.alt {
+                    sel.objects.remove(&id);
+                } else {
+                    if !modifiers.shift {
+                        sel.objects.clear();
+                    }
+                    sel.objects.insert(id);
+                }
                 common::apply_edit(
                     cx,
                     session,

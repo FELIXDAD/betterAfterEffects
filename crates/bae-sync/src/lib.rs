@@ -26,6 +26,8 @@
 //!
 //! This crate has no GPU, window or platform dependencies.
 
+pub mod activity;
+mod branch;
 mod client;
 mod commands;
 mod conflicts;
@@ -37,6 +39,8 @@ pub mod history;
 #[cfg(feature = "hub")]
 mod hub;
 mod identity;
+mod lines;
+mod merge;
 mod ops;
 mod presence;
 mod protocol;
@@ -45,8 +49,9 @@ mod session;
 mod threaded;
 mod transport;
 
+pub use branch::{BranchId, Line};
 pub use client::ClientId;
-pub use commands::{RevertOutput, RevertParams, register_commands};
+pub use commands::{REVERT_COMMAND, RevertOutput, RevertParams, register_commands};
 pub use conflicts::{
     CaughtUp, CaughtUpDetached, ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats,
     ConflictTracker, DetachedMerge, Element, ElementValue, MergeSummary, OfflineEdit, OfflinePrim,
@@ -56,19 +61,32 @@ pub use connection::{
     Backoff, Closing, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
     ConnectionStatus, FOLDER_SEND_INTERVAL, Failure, Target,
 };
-pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION};
-pub use docs::{DocSet, Imported, MemDocs};
+#[cfg(feature = "test-nas")]
+pub use dir::test_file_operations;
+pub use dir::{
+    Activity, DirConfig, DirStats, DirTransport, Folded, Kept, LOG_FORMAT, LOG_VERSION, LogsRead,
+    discard, document_of, fold, fold_with, is_open, read_logs,
+};
+pub use docs::{
+    Arrivals, DocSet, Imported, MemDocs, add_arriving_sublayers, arriving_sublayer_index,
+    arriving_sublayer_index_in, follow_layout, places_to_record,
+};
 pub use error::SyncError;
 pub use history::{
-    AutoSnapshotStats, AutoSnapshots, Checkpoint, CheckpointId, CheckpointKind, History,
-    PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention, RetentionTier, RevertScope,
-    VersionJson, VersionView,
+    AutoSnapshotStats, AutoSnapshots, Branch, Checkpoint, CheckpointId, CheckpointKind, History,
+    Layout, MergeRecord, Placement, Placements, PrimChange, PrimDiff, ProjectDocs, ProjectVersion,
+    Retention, RetentionTier, RevertScope, VersionJson, VersionView,
 };
 #[cfg(feature = "hub")]
-pub use hub::{ACCESS_HEADER, HubLimits, HubTransport};
-pub use presence::{PeerPresence, Playhead, PresenceState};
-pub use protocol::{DocKey, Message, PROTOCOL_VERSION};
+pub use hub::{ACCESS_HEADER, HubLimits, HubTransport, MAX_INCOMING_HEADER};
+pub use lines::{BRANCHES_DIR, Lines, Refreshed, fork};
+pub use merge::{
+    ConflictId, ConflictKind, MergeChoices, MergeConflict, MergeReport, Prefer, PreparedMerge,
+    apply_merge, prepare_merge,
+};
+pub use presence::{AgentPresence, PeerPresence, Playhead, PointerPos, PresenceState, PropertyRef};
+pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};
 pub use threaded::ThreadedTransport;
-pub use transport::{Access, LinkNotes, MemoryTransport, Transport};
+pub use transport::{Access, FileNotes, LinkNotes, MemoryTransport, NotWritten, Transport};

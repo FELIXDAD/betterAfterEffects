@@ -464,7 +464,7 @@ id = 57
 key = "match_color_using"
 name = "Match Color Using"
 group = "color_matching"
-choices = ["Off", "(-", "RGB", "Hue", "Chroma", "Brightness", "Red Channel", "Green Channel", "Blue Channel"]
+choices = ["Off", "(-", "RGB", "Hue", "Chroma", "Luminance", "Red Channel", "Green Channel", "Blue Channel"]
 type = "popup"
 default = 3
 
@@ -533,7 +533,7 @@ default = 1
 id = 61
 key = "if_layer_sizes_differ"
 disabled = true
-name = "If Layer Sizes Differ"
+name = "If Mask Size Differs"
 group = "masking_layer"
 choices = ["Center", "Stretch to Fit"]
 type = "popup"

@@ -45,6 +45,202 @@ impl<'a> EffectValues<'a> {
     }
 }
 
+/// A layer of the comp an effect's layer is in, as AE's layer queries see
+/// it ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SceneLayer {
+    /// The `Layer` prim.
+    pub path: PrimPath,
+    /// Comp time of its time 0.
+    pub start_time: Time,
+    /// Its in point (comp time).
+    pub in_point: Time,
+    /// After its last frame (comp time).
+    pub out_point: Time,
+    /// Comp-time seconds per layer-time second.
+    pub time_scale: f64,
+    /// An adjustment layer.
+    pub adjustment: bool,
+    /// A 3D layer.
+    pub three_d: bool,
+    /// What it holds.
+    pub kind: LayerKind,
+    /// Layer pixels to comp pixels at the frame's time.
+    pub world: glam::DMat4,
+    /// Its effects in stack order: the prim and the effect ID.
+    pub effects: Vec<(PrimPath, String)>,
+    /// Its properties at the frame's time, for effects that read layers'
+    /// properties ([`Effect::uses_comp_layers`]).
+    pub properties: Vec<LayerProperty>,
+    /// Its AE id (`Layer.id`), when it has one.
+    pub ae_id: Option<u32>,
+    /// Its blending mode.
+    pub blend_mode: crate::BlendMode,
+    /// Preserve Underlying Transparency.
+    pub preserve_transparency: bool,
+    /// Its track matte: the matte layer and the mode.
+    pub track_matte: Option<(PrimPath, crate::TrackMatteMode)>,
+    /// Video switch.
+    pub visible: bool,
+    /// Within its in and out points at the frame's time, and not left out
+    /// by another layer's solo.
+    pub active: bool,
+    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]).
+    pub facts: Option<Arc<LayerFacts>>,
+    /// Its prims and their properties, for effects that walk them
+    /// ([`Effect::uses_layer_trees`]).
+    pub tree: Option<Arc<TreeNode>>,
+    /// A text layer's character contours in layer pixels, for effects that
+    /// walk layers (AE's text outlines).
+    pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
+}
+
+/// A prim of a layer (the layer itself at the root) as effects that walk
+/// a layer's properties see it: its attributes at the frame's time, whether
+/// each varies, and its child prims.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeNode {
+    /// `Layer`, `Mask`, `Effect`, `ShapeGroup` …
+    pub prim_type: String,
+    pub attrs: Vec<TreeAttr>,
+    pub children: Vec<TreeNode>,
+}
+
+/// An attribute of a [`TreeNode`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeAttr {
+    pub attr: String,
+    pub value: Value,
+    /// Keyframed or driven by an expression.
+    pub animated: bool,
+}
+
+impl TreeNode {
+    /// Hashes the tree (effect caches key on it).
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.prim_type.hash(h);
+        for a in &self.attrs {
+            (&a.attr, a.animated).hash(h);
+            crate::input::hash_value(&a.value, h);
+        }
+        self.children.len().hash(h);
+        for c in &self.children {
+            c.hash_into(h);
+        }
+    }
+}
+
+/// What a layer is besides its pixels, for effects that look at other
+/// layers (AE's Layer and Item suites): its name, switches and source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerFacts {
+    pub name: String,
+    /// The layer's kind (`solid`, `camera`, `light`, `null` …).
+    pub kind: String,
+    pub parent: Option<PrimPath>,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub audio: bool,
+    /// The effects switch (fx).
+    pub effects: bool,
+    pub solo: bool,
+    pub shy: bool,
+    pub locked: bool,
+    pub motion_blur: bool,
+    /// Collapse Transformations / Continuous Rasterization.
+    pub collapse: bool,
+    pub guide: bool,
+    pub environment: bool,
+    pub markers_locked: bool,
+    pub hide_locked_masks: bool,
+    pub time_remap: bool,
+    /// A null object.
+    pub null: bool,
+    /// `off`, `frame_mix`, `pixel_motion`.
+    pub frame_blending: String,
+    /// `off`, `along_path`, `towards_point_of_interest`.
+    pub auto_orient: String,
+    /// `best`, `draft`, `wireframe`.
+    pub quality: String,
+    pub bicubic: bool,
+    pub source: Option<SourceFacts>,
+}
+
+impl LayerFacts {
+    /// Hashes everything an effect sees of these facts (effect caches key
+    /// on them).
+    pub fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        (&self.name, &self.kind, &self.parent, self.label).hash(h);
+        (
+            self.audio,
+            self.effects,
+            self.solo,
+            self.shy,
+            self.locked,
+            self.motion_blur,
+            self.collapse,
+        )
+            .hash(h);
+        (
+            self.guide,
+            self.environment,
+            self.markers_locked,
+            self.hide_locked_masks,
+            self.time_remap,
+            self.null,
+        )
+            .hash(h);
+        (
+            &self.frame_blending,
+            &self.auto_orient,
+            &self.quality,
+            self.bicubic,
+        )
+            .hash(h);
+        if let Some(s) = &self.source {
+            (&s.path, s.ae_id, s.kind, &s.name, s.size, s.duration).hash(h);
+            (
+                s.frame_rate,
+                s.pixel_aspect.to_bits(),
+                s.has_video,
+                s.has_audio,
+            )
+                .hash(h);
+        }
+    }
+}
+
+/// A layer's source item: a comp, footage or a solid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceFacts {
+    pub path: PrimPath,
+    /// Its AE item id.
+    pub ae_id: u32,
+    /// `comp`, `footage` or `solid`.
+    pub kind: &'static str,
+    pub name: String,
+    pub size: [u32; 2],
+    /// Zero for stills.
+    pub duration: Time,
+    pub frame_rate: FrameRate,
+    pub pixel_aspect: f64,
+    pub has_video: bool,
+    pub has_audio: bool,
+}
+
+/// A layer property at the frame's time, before expressions (what AE's
+/// layer streams read).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerProperty {
+    /// The attribute (`transform:position`, `light:intensity` …).
+    pub attr: &'static str,
+    pub value: Value,
+    /// It is keyframed or has an expression.
+    pub animated: bool,
+}
+
 /// Composition projection and lighting for effects with an internal 3D scene.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectScene {
@@ -196,10 +392,148 @@ pub struct ParameterSample {
     pub values: Vec<(u32, Value)>,
 }
 
+/// A control's keyframes and whether an expression drives it, for an effect
+/// that tells plug-ins about them ([`Effect::parameter_keys`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterKeys {
+    /// The control.
+    pub id: u32,
+    /// Its keyframes in time order.
+    pub keys: Vec<ParameterKey>,
+    /// Its keyframes interpolate along a spatial path
+    /// ([`bae_anim::CurveKind::Spatial`]).
+    pub spatial: bool,
+    /// The expression that drives it, if one does.
+    pub expression: Option<String>,
+}
+
+/// One keyframe of a control.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterKey {
+    /// Layer time.
+    pub time: Time,
+    /// Its value, interpolation, eases and spatial tangents: with the
+    /// others, the control's value at every time (`bae_anim::Curve`).
+    pub keyframe: bae_model::Keyframe,
+}
+
+impl ParameterKey {
+    /// Its value holds until the next keyframe.
+    pub fn hold(&self) -> bool {
+        self.keyframe.interp_out == bae_model::Interpolation::Hold
+    }
+}
+
+impl ParameterKeys {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.id.hash(h);
+        self.spatial.hash(h);
+        self.expression.hash(h);
+        let bits = |v: &[f64], h: &mut _| v.iter().for_each(|x| x.to_bits().hash(h));
+        for k in &self.keys {
+            let key = &k.keyframe;
+            k.time.hash(h);
+            crate::input::hash_value(&key.value, h);
+            (key.interp_in, key.interp_out, key.flags).hash(h);
+            for e in key.ease_in.iter().chain(&key.ease_out) {
+                bits(&[e.speed, e.influence], h);
+            }
+            for t in [key.spatial_in, key.spatial_out] {
+                t.is_some().hash(h);
+                bits(&t.unwrap_or_default(), h);
+            }
+        }
+    }
+}
+
+/// The comp an effect's layer is in, as AE's comp queries tell plug-ins
+/// ([`Effect::uses_comp_layers`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompFacts {
+    /// The comp prim.
+    pub path: PrimPath,
+    /// Its AE item id (`Item.id`, AEGP's).
+    pub ae_id: u32,
+    pub name: String,
+    pub size: [u32; 2],
+    pub pixel_aspect: f64,
+    pub frame_rate: FrameRate,
+    pub duration: Time,
+    /// Background colour (RGB).
+    pub background: [f32; 3],
+    /// Work area start and duration.
+    pub work_area: [Time; 2],
+    /// The time its first frame shows as.
+    pub display_start: Time,
+    /// Shutter angle and phase (degrees).
+    pub shutter: [f64; 2],
+    /// Enable Motion Blur (the comp switch).
+    pub motion_blur: bool,
+    pub motion_blur_samples: u32,
+    pub motion_blur_adaptive_limit: u32,
+    /// Enable Frame Blending (the comp switch).
+    pub frame_blending: bool,
+    pub draft_3d: bool,
+    pub hide_shy_layers: bool,
+    /// Preserve resolution when nested.
+    pub preserve_resolution: bool,
+}
+
+impl CompFacts {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        format!("{self:?}").hash(h);
+    }
+}
+
+/// What a layer holds, as AE's layer object types tell plug-ins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model or mesh.
+    Model,
+}
+
+impl LayerKind {
+    /// The corresponding model kind token for the effect coordinate rule.
+    /// AV and model layers have no more specific kind at this point.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Av => "av",
+            Self::Model => "model",
+            Self::Text => "text",
+            Self::Shape => "shape",
+        }
+    }
+
+    /// The kind of a layer with `content`.
+    pub fn of(content: &crate::input::LayerContent) -> Self {
+        use crate::input::LayerContent;
+        match content {
+            LayerContent::Custom(c) if c.provider == crate::anim::TEXT_PROVIDER => LayerKind::Text,
+            LayerContent::Custom(c) if c.provider == crate::anim::SHAPE_PROVIDER => {
+                LayerKind::Shape
+            }
+            LayerContent::Model(_) | LayerContent::Mesh(_) => LayerKind::Model,
+            _ => LayerKind::Av,
+        }
+    }
+}
+
 /// Evaluated parameters of one effect instance plus the frame context an
 /// effect needs (the equivalents of AE's `PF_InData`), with typed accessors.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectParams<'a> {
+    /// The auxiliary source uses the output grid and covers just the requested
+    /// region. Its image rect is a crop, not the size of the source layer.
+    pub aligned_layer_roi: bool,
     /// Previous complete surface selected by a temporal feedback effect.
     pub previous_frame: Option<&'a GpuImage>,
     /// The instance (prim, effect ID, values).
@@ -218,17 +552,38 @@ pub struct EffectParams<'a> {
     pub comp_time: Time,
     /// Comp time at the first visible frame of the effect's layer.
     pub layer_in: Time,
+    /// Comp time after its last visible frame (the layer's out point).
+    pub layer_out: Time,
+    /// The effect's layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The effect's layer is 3D.
+    pub layer_3d: bool,
+    /// What the effect's layer holds.
+    pub layer_kind: LayerKind,
+    /// The background colour of the comp the layer is in (straight RGBA).
+    pub comp_background: [f32; 4],
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
+    /// The layers of the comp the effect's layer is in, top first; empty
+    /// unless [`Effect::uses_comp_layers`].
+    pub comp_layers: &'a [SceneLayer],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
+    /// The layer's placement (its pixels to comp pixels) at each
+    /// [`Self::history`] time, for an effect with a scene
+    /// ([`Effect::uses_scene`]); empty otherwise.
+    pub history_worlds: &'a [glam::DMat4],
+    /// Comp times rendered next, in order (export, RAM preview), when the
+    /// effect is in the rendered comp at its time: an effect may start on
+    /// them now ([`crate::graph::CompFrames::next_times`]).
+    pub ahead: &'a [Time],
     /// Comp-time seconds per layer-time second (AE time stretch).
     pub layer_time_scale: f64,
     /// Resolution scale (0.5 at half resolution): pixel-sized parameters such as a
     /// blur radius must be multiplied by it (AE `downsample_x/y`).
     pub scale: f64,
-    /// The layer's content bounds in layer pixels at full resolution, before any
-    /// effect (AE "layer bounds", `PF_InData::width/height` + origin).
+    /// Full-resolution effect coordinate space. For continuous 2D vectors
+    /// filtered after placement this is the composition rectangle.
     pub layer_bounds: IRect,
     /// Comp frame rate.
     pub frame_rate: FrameRate,
@@ -251,9 +606,27 @@ pub struct EffectParams<'a> {
     pub shutter_angle: f64,
     /// Comp shutter phase in degrees (AE default −90).
     pub shutter_phase: f64,
+    /// The layer is motion blurred: its Motion Blur switch and the comp's
+    /// Enable Motion Blur are both on.
+    pub motion_blur: bool,
     /// Stable per effect instance (hash of the effect prim path): seeds random
     /// generators so noise does not change between frames or renders.
     pub seed: u64,
+    /// Its controls' keyframes, for an effect that asks
+    /// ([`Effect::parameter_keys`]); only animated controls are listed.
+    pub parameter_keys: &'a [ParameterKeys],
+    /// The document state the frame comes from (`Stage::revision`; 0 when
+    /// not known), for an effect that asks ([`Effect::parameter_keys`]):
+    /// the same state, the same inputs at every time.
+    pub document: u64,
+    /// Its comp, for an effect that looks at the comp
+    /// ([`Effect::uses_comp_layers`]).
+    pub comp: Option<&'a CompFacts>,
+    /// How many pictures the size of its input an effect may ask for at once
+    /// ([`Effect::layer_dependencies`]): they are all in GPU memory until it
+    /// has drawn. An effect whose settings ask for more makes do with these
+    /// and says so ([`effect_short`]).
+    pub pictures: usize,
 }
 
 impl<'a> EffectParams<'a> {
@@ -266,6 +639,7 @@ impl<'a> EffectParams<'a> {
         effect.path.hash(&mut h);
         Self {
             effect,
+            aligned_layer_roi: false,
             previous_frame: None,
             translated_values: None,
             parameter_samples: &[],
@@ -274,8 +648,16 @@ impl<'a> EffectParams<'a> {
             time: Time::ZERO,
             comp_time: Time::ZERO,
             layer_in: Time::ZERO,
+            layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
+            layer_kind: LayerKind::Av,
+            comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
+            comp_layers: &[],
             history: &[],
+            history_worlds: &[],
+            ahead: &[],
             layer_time_scale: 1.0,
             scale: 1.0,
             layer_bounds: IRect::EMPTY,
@@ -287,7 +669,12 @@ impl<'a> EffectParams<'a> {
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
+            motion_blur: false,
             seed: h.finish(),
+            parameter_keys: &[],
+            document: 0,
+            comp: None,
+            pictures: usize::MAX,
         }
     }
 }
@@ -460,6 +847,19 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Reads the comp's layer list ([`EffectParams::comp_layers`]): AE
+    /// plug-ins that look other layers up through AEGP.
+    fn uses_comp_layers(&self) -> bool {
+        false
+    }
+
+    /// With the comp's layers, each one's prims and properties
+    /// ([`SceneLayer::tree`]): AE plug-ins that walk layers' properties
+    /// (AEGP's Dynamic Stream suite). Only with [`Effect::uses_comp_layers`].
+    fn uses_layer_trees(&self) -> bool {
+        false
+    }
+
     /// Shades with the comp's lights (AE Lights): its scene carries them
     /// ([`EffectScene::lights`]); only asked when [`Self::uses_scene`].
     fn scene_lights(&self, _params: &EffectParams<'_>) -> bool {
@@ -469,6 +869,19 @@ pub trait Effect: Send + Sync {
     /// A window of parameter values needed to simulate this frame.
     fn parameter_times(&self, _params: &EffectParams<'_>) -> Vec<Time> {
         Vec::new()
+    }
+
+    /// Whether it reads its controls' keyframes and the document state
+    /// ([`EffectParams::parameter_keys`], [`EffectParams::document`]), as
+    /// AE plug-ins can through the Param Utils suite. Default: no.
+    fn parameter_keys(&self) -> bool {
+        false
+    }
+
+    /// Whether it recognises what it reads by [`GpuImage::content_key`], which
+    /// the images of a frame with it have then. Default: no.
+    fn traces_inputs(&self) -> bool {
+        false
     }
 
     /// Controls to sample at parameter_times. Empty selects all authored controls.
@@ -481,14 +894,68 @@ pub trait Effect: Send + Sync {
         &[]
     }
 
+    /// Can filter a tightly cropped, transformed vector raster. This only
+    /// saves the transparent margins on shapes and text: all their effects
+    /// run after placement, with composition-sized `layer_bounds`. Imported
+    /// vector footage retains its opt-in placement when rasterized continuously.
+    fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
+        false
+    }
+
+    /// Whether the effect repeats the pixels at its input's edges and draws
+    /// nothing beyond: its input is then the layer's whole box, whatever its
+    /// masks leave of it.
+    fn repeats_edges(&self, _instance: &RenderEffect) -> bool {
+        false
+    }
+
+    /// Where the effect draws on a shape or text that covers only `ink` of
+    /// the composition-sized surface its effects run on (`layer_bounds`), or
+    /// `None` when it has to see all of that surface. `Some` promises the
+    /// same pixels from an input cropped to `ink` as from the whole surface,
+    /// nothing outside the returned bounds (which may go beyond its
+    /// [`Self::output_bounds`] on the whole surface), and nothing at all for a
+    /// surface without pixels. In render pixels, like those bounds.
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        (self.filters_transformed_vectors(params.effect) && !self.repeats_edges(params.effect))
+            .then(|| self.output_bounds(params, ink))
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
+        false
+    }
+
+    /// Whether the output changes with time by itself, beyond its evaluated
+    /// parameters, its input and the layers it reads (noise that evolves on
+    /// its own, a seed that changes every frame, a wave that travels, a
+    /// simulation, a picture taken at another time). The others are drawn
+    /// once and their picture reused at every time their parameters and
+    /// inputs stay the same (the layered preview cache): animated parameters
+    /// and moving inputs already change what they are keyed by. Effect types
+    /// that read the time themselves must say so. Default: they do not.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
         false
     }
 
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// Frames of [`EffectParams::ahead`] it starts on while it renders this one:
+    /// each time, and the layer before the effect then. It finds the layer in
+    /// the context and its parameters in [`EffectParams::history`]. This frame's
+    /// picture does not depend on them: one that is there already is used again
+    /// at the next times (a layer that stands still), and nothing is started.
+    fn starts_ahead(&self, _params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        Vec::new()
+    }
+
+    /// Can a single equal-sized layer source be sampled at the output pixel
+    /// centers, without a halo? See [`EffectParams::aligned_layer_roi`].
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        false
     }
 
     /// Masks of its own layer this instance reads. Default: none.
@@ -505,6 +972,30 @@ pub trait Effect: Send + Sync {
     /// layer pixels. Available in `EffectParams::history` during rendering.
     fn parameter_sample_times(&self, _params: &EffectParams<'_>) -> Vec<Time> {
         Vec::new()
+    }
+
+    /// Whether this instance, given `input` (its rect, scale and alpha: its
+    /// pixels are not drawn yet), looks at the pixels only through a
+    /// premultiplied copy that reads an image where it sits in a shared
+    /// texture ([`GpuImage::origin`], as `bae_effects`' `premultiplied`
+    /// does), or hands `input` back unchanged. The executor then gives it a
+    /// moving vector layer's raster where it sits in the frame's atlas
+    /// ([`GpuImage::part`]) instead of copying it out first. Default: no.
+    fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
+        false
+    }
+
+    /// The effect is in the comp a viewer shows: get ready to render it in
+    /// the background (an AE plug-in starts its helper process), so its
+    /// first frame does not wait for that. Returns at once and may do
+    /// nothing. Default: nothing to get ready.
+    fn prepare(&self) {}
+
+    /// Whether rendering it can wait on another process for as long as
+    /// that works on the frame (an AE plug-in in its runner): viewers then
+    /// never render it on the UI thread. Default: no.
+    fn may_wait(&self) -> bool {
+        false
     }
 
     /// Encodes the effect: reads `input`, returns an image covering at least
@@ -524,6 +1015,168 @@ impl fmt::Debug for dyn Effect {
             .field("match_name", &self.def().match_name)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether the frame a thread renders is still wanted
+/// ([`with_frame_wanted`]).
+pub type FrameWanted = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+
+thread_local! {
+    static FRAME_WANTED: std::cell::RefCell<Option<FrameWanted>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `render` with `wanted` telling whether its frame is still wanted (a
+/// preview's frame stops being wanted when the parameters, the time or the
+/// comp change, or playback stops). An effect that waits on another process
+/// ([`Effect::may_wait`]) may give a frame nobody wants up
+/// ([`frame_wanted`]); without it (an export) every frame is waited for.
+pub fn with_frame_wanted<T>(wanted: FrameWanted, render: impl FnOnce() -> T) -> T {
+    let before = FRAME_WANTED.with(|w| w.replace(Some(wanted)));
+    let out = render();
+    FRAME_WANTED.with(|w| *w.borrow_mut() = before);
+    out
+}
+
+/// The test of whether the frame this thread renders is still wanted, while
+/// [`with_frame_wanted`] runs.
+pub fn frame_wanted() -> Option<FrameWanted> {
+    FRAME_WANTED.with(|w| w.borrow().clone())
+}
+
+/// Counts the times an effect let go of what [`Effect::prepare`] got ready
+/// (an AE plug-in's runner stopped after it went unused): a viewer the
+/// user comes back to prepares its comp's effects again when it changed.
+static READINESS_LOST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// An effect let go of what [`Effect::prepare`] got ready.
+pub fn readiness_lost() {
+    READINESS_LOST.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
+/// How many times effects let go of what [`Effect::prepare`] got ready.
+pub fn readiness_generation() -> u64 {
+    READINESS_LOST.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// An effect that could not render a frame and handed its input on
+/// instead (an AE plug-in that failed or crashed): the frame shows the
+/// layer without it ([`effect_failed`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EffectFailure {
+    /// The effect's name.
+    pub effect: String,
+    /// What went wrong.
+    pub message: String,
+}
+
+/// More failures than this in one frame are dropped (the same effect
+/// failing again adds nothing).
+const MAX_FAILURES: usize = 64;
+
+thread_local! {
+    static FAILURES: std::cell::RefCell<Vec<EffectFailure>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Effect `effect` could not render the frame this thread renders and
+/// handed its input on (`message`: why): the renderer reports it with the
+/// frame ([`crate::RenderedFrame::effect_failures`]), so an export says
+/// which frames miss the effect instead of passing them as rendered.
+pub fn effect_failed(effect: &str, message: &str) {
+    FAILURES.with(|f| {
+        let mut f = f.borrow_mut();
+        let failure = EffectFailure {
+            effect: effect.to_owned(),
+            message: message.to_owned(),
+        };
+        if f.len() < MAX_FAILURES && !f.contains(&failure) {
+            f.push(failure);
+        }
+    });
+}
+
+/// The failures [`effect_failed`] noted on this thread since the last call.
+pub fn take_effect_failures() -> Vec<EffectFailure> {
+    FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
+}
+
+/// An effect that drew a frame with fewer pictures than its settings ask
+/// for, as GPU memory has no room for more ([`effect_short`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectShortage {
+    /// The effect.
+    pub path: PrimPath,
+    /// Its name.
+    pub name: String,
+    /// Pictures it drew with.
+    pub used: usize,
+    /// Pictures its settings ask for.
+    pub asked: usize,
+}
+
+thread_local! {
+    static SHORTAGES: std::cell::RefCell<Vec<EffectShortage>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// [`pictures_used`].
+static USED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p`, `name`, draws the frame this thread renders with
+/// `used` of the `asked` pictures its settings ask for
+/// ([`EffectParams::pictures`]). An effect that may run short says it at
+/// every frame: that it was not short ends the warning in Effect Controls.
+pub fn effect_short(p: &EffectParams<'_>, name: &str, used: usize, asked: usize) {
+    let mut last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    if used >= asked {
+        last.remove(&p.effect.path);
+        return;
+    }
+    last.insert(p.effect.path.clone(), used);
+    SHORTAGES.with(|s| {
+        s.borrow_mut().push(EffectShortage {
+            path: p.effect.path.clone(),
+            name: name.to_owned(),
+            used,
+            asked,
+        });
+    });
+}
+
+/// The shortages [`effect_short`] noted on this thread since the last call.
+pub fn take_effect_shortages() -> Vec<EffectShortage> {
+    SHORTAGES.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
+/// The pictures `effect` made do with when it last rendered; `None` when it
+/// had all it asked for.
+pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
+    let last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
+/// How many pictures of `bytes` an effect may ask for at once: a quarter of
+/// the GPU memory BAE may use, at least one.
+pub(crate) fn pictures_that_fit(bytes: u64) -> usize {
+    usize::try_from(pictures_room() / bytes.max(1)).map_or(usize::MAX, |n| n.max(1))
+}
+
+/// The GPU's own memory, not what the system would give now: that changes
+/// with what else runs, and every frame of a render has to look the same.
+fn pictures_room() -> u64 {
+    const UNKNOWN: u64 = 1 << 30;
+    #[cfg(feature = "media")]
+    {
+        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let total = TOTAL.get().copied().or_else(|| {
+            let memory = bae_media::memory::gpu_memory()?;
+            Some(*TOTAL.get_or_init(|| memory.total))
+        });
+        total.map_or(UNKNOWN, |total| {
+            total / 400 * u64::from(bae_media::memory::max_percent())
+        })
+    }
+    #[cfg(not(feature = "media"))]
+    UNKNOWN
 }
 
 /// The id of effect `match_name` in the app registries
@@ -640,6 +1293,43 @@ impl fmt::Debug for EffectLibrary {
 
 #[cfg(test)]
 mod tests {
+
+    /// Failures noted while a frame renders come back once, each once.
+    #[test]
+    fn effect_failures_are_taken_once_each() {
+        let _ = take_effect_failures();
+        effect_failed("Swarm", "SMART_RENDER failed (515)");
+        effect_failed("Swarm", "SMART_RENDER failed (515)");
+        effect_failed("Paint", "SMART_PRE_RENDER failed (517)");
+        let failures = take_effect_failures();
+        assert_eq!(failures.len(), 2);
+        assert_eq!(failures[0].effect, "Swarm");
+        assert!(take_effect_failures().is_empty());
+    }
+
+    /// While a frame renders, its thread tells whether it is still wanted;
+    /// before and after, it tells nothing (an export's frames).
+    #[test]
+    fn a_frame_tells_whether_it_is_still_wanted_while_it_renders() {
+        assert!(frame_wanted().is_none());
+        let wanted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let w = wanted.clone();
+        let seen = with_frame_wanted(
+            std::sync::Arc::new(move || w.load(std::sync::atomic::Ordering::Relaxed)),
+            || {
+                let f = frame_wanted().unwrap();
+                let first = f();
+                wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+                // Nested: the inner frame's, then the outer's again.
+                let inner =
+                    with_frame_wanted(std::sync::Arc::new(|| true), || frame_wanted().unwrap()());
+                (first, inner, frame_wanted().unwrap()())
+            },
+        );
+        assert_eq!(seen, (true, true, false));
+        assert!(frame_wanted().is_none());
+    }
+
     use super::*;
 
     #[test]

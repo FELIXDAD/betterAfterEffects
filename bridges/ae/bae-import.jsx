@@ -320,6 +320,11 @@
             this.placeholder(prim, path);
             return;
         }
+        // One layer of a PSD: a script imports a PSD whole, or every layer at once.
+        if (setting(prim, "psd:layer") !== undefined && setting(prim, "psd:layer") !== null) {
+            this.warn("psd_layer", path, "one layer of a PSD (" + (setting(prim, "psd:layer_name") || "") +
+                "): a script cannot import a single layer; the whole file is imported");
+        }
         this.put(item, "name", setting(prim, "name"), path);
         this.itemCommon(item, prim, path);
         this.interpret(item.mainSource, prim, path);
@@ -737,7 +742,30 @@
         if (enabled === false) {
             this.put(added, "enabled", false, path);
         }
+        if (groupAddress[0] === "ADBE Effect Parade") {
+            this.noMasks(added, path);
+        }
         return true;
+    };
+
+    /**
+     * An effect's mask parameters start at None; the document's values are set later. AE
+     * picks the effect's default mask on a layer with masks (Stroke's Path: the first
+     * mask), and BAE writes no value for None.
+     */
+    Importer.prototype.noMasks = function (group, path) {
+        for (var i = 1; i <= group.numProperties; i++) {
+            var p = group.property(i);
+            if (p.propertyType !== PropertyType.PROPERTY) {
+                this.noMasks(p, path);
+            } else if (p.propertyValueType === PropertyValueType.MASK_INDEX && p.value !== 0) {
+                try {
+                    p.setValue(0);
+                } catch (e) {
+                    this.warn("setting_failed", path, p.matchName + ": " + errText(e));
+                }
+            }
+        }
     };
 
     Importer.prototype.contents = function (entry, container, address, path) {
@@ -901,7 +929,10 @@
             var found = this.essentialTarget(setting(e, "target") || "");
             var attr = setting(e, "target_attr") || "";
             var prop = null;
-            if (found) {
+            // Replaceable media: the layer itself is published.
+            if (found && attr === "source" && !found.address.length) {
+                prop = found.entry.layer;
+            } else if (found) {
                 var segments = found.effect && attr.substr(0, 6) === "param:"
                     ? [{name: found.effect + "-" + attr.substr(6), occurrence: 1}]
                     : (isPropertyPath(attr) ? decodePath(attr) : null);
@@ -951,6 +982,16 @@
                     var prop = index >= 0 ? entry.layer.essentialProperty.property(index + 1) : null;
                     if (!prop) {
                         this.warn("property_not_found", lpath, name);
+                        continue;
+                    }
+                    var media = a[name].value;
+                    if (media && media.type === "prim_ref") {
+                        var item = this.items[media.value];
+                        if (item) {
+                            prop.setAlternateSource(item);
+                        } else {
+                            this.warn("layer_source_missing", lpath, name + ": " + media.value);
+                        }
                         continue;
                     }
                     this.applyAttr(prop, a[name], entry);
@@ -1171,6 +1212,9 @@
 
     Importer.prototype.shape = function (b) {
         var s = new Shape();
+        if (!b.vertices.length) {
+            return s;
+        }
         s.vertices = b.vertices;
         s.inTangents = b.in_tangents;
         s.outTangents = b.out_tangents;
@@ -1300,9 +1344,21 @@
                 }
             }
         }
-        td.applyFill = o.apply_fill !== false;
+        // BAE's fill without color is transparent (AE: applyFill off).
+        td.applyFill = o.apply_fill !== false && !(o.fill_color && o.fill_color[3] === 0);
         if (o.fill_color) {
             td.fillColor = rgb(o.fill_color);
+        }
+        if (o.line_join) {
+            try {
+                td.lineJoinType = {
+                    miter: LineJoinType.LINE_JOIN_MITER,
+                    round: LineJoinType.LINE_JOIN_ROUND,
+                    bevel: LineJoinType.LINE_JOIN_BEVEL
+                }[o.line_join];
+            } catch (e6) {
+                // Before AE 24.0: no line join.
+            }
         }
         td.applyStroke = !!o.stroke_color;
         if (o.stroke_color) {

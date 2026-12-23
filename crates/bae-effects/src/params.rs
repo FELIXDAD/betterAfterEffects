@@ -30,6 +30,16 @@ impl<'a> Params<'a> {
         Self { sampled, ..self }
     }
 
+    /// The instance's own value of `id`, without the definition's default
+    /// (to tell data an instance holds from none).
+    pub fn raw(&self, id: u32) -> Option<&'a Value> {
+        self.sampled
+            .iter()
+            .find(|(param, _)| *param == id)
+            .map(|(_, value)| value)
+            .or_else(|| self.p.value(id))
+    }
+
     pub fn value(&self, id: u32) -> Option<&'a Value> {
         self.sampled
             .iter()
@@ -46,7 +56,11 @@ impl<'a> Params<'a> {
         origin: [f64; 2],
         size: [f64; 2],
     ) -> Option<[f64; 2]> {
-        let authored = self.p.point(param.id);
+        let authored = match self.sampled.iter().find(|(id, _)| *id == param.id) {
+            Some((_, Value::Vec2(xy))) => Some(*xy),
+            Some((_, Value::Vec3([x, y, _]))) => Some([*x, *y]),
+            _ => self.p.point(param.id),
+        };
         let space = param.flags.point_default_space();
         if let Some(xy) = authored {
             return Some(xy.map(|v| v * self.p.scale));

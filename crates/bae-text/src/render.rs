@@ -10,12 +10,16 @@ use std::sync::Arc;
 
 use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
-use bae_model::{TextDocument, Time};
+use bae_model::{FillAndStroke, TextDocument, Time};
 use bae_render::{
-    ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
-    SourceProvider, SourceRequest,
+    ContentPlane, CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, LayerSource,
+    RenderError, SourceProvider, SourceRequest,
 };
-use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
+use bae_vector::batch::VectorBatch;
+use bae_vector::render::{
+    RenderMemo, ShapeSource, SourceCache, VectorDraw, VelloRenderer, cpu_paint,
+};
+use bae_vector::variable_stroke::merged;
 use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
 use vello::peniko::{self, Color};
@@ -23,7 +27,7 @@ use vello::{FontEmbolden, Glyph, NormalizedCoord};
 
 use crate::fonts::{FontSystem, SharedFonts};
 use crate::layout::{GlyphRun, PositionedGlyph, TextLayout, TextPaint, layout_text};
-use crate::outline::glyph_outlines;
+use crate::outline::{glyph_outlines, run_of, wider_than_a_contour};
 
 /// Rasterize a family sample for the Character menu during background warm-up.
 pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height: u16) -> Vec<u8> {
@@ -53,9 +57,29 @@ pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height
         .collect()
 }
 
-/// Appends `text` to `scene` with `transform` (layer space → target pixels).
-pub fn encode(scene: &mut vello::Scene, text: &TextLayout, transform: Affine) {
-    encode_clipped(scene, text, transform, None);
+/// The glyph draws of `text` encoded once, in layer space, for text that
+/// draws the same every frame (no per-character styles): each frame appends
+/// them with its transform ([`vello::Scene::append`] multiplies the identity
+/// transform of every glyph run by it, giving what drawing with it encodes)
+/// instead of encoding every character's fill and stroke again. A text with
+/// a fill and a stroke draws each character twice, each a call that parses
+/// the font. `None` with per-character styles or a colour or bitmap font
+/// (Vello bakes the transform into those glyphs' paths).
+fn glyph_fragment(text: &TextLayout) -> Option<vello::Scene> {
+    use skrifa::MetadataProvider as _;
+    use skrifa::raw::TableProvider as _;
+    if !text.styles.is_empty() {
+        return None;
+    }
+    for run in &text.runs {
+        let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+        if (font.colr().is_ok() && font.cpal().is_ok()) || !font.bitmap_strikes().is_empty() {
+            return None;
+        }
+    }
+    let mut scene = vello::Scene::new();
+    encode_clipped(&mut scene, text, Affine::IDENTITY, None);
+    Some(scene)
 }
 
 fn encode_clipped(
@@ -64,27 +88,62 @@ fn encode_clipped(
     transform: Affine,
     mut viewport: Option<Rect>,
 ) {
-    for run in &text.runs {
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                let clip = viewport.get_or_insert_with(|| {
-                    transform
-                        .transform_rect_bbox(text.bounds(true).unwrap_or_default())
-                        .inflate(1.0, 1.0)
-                });
-                scene.push_layer(
-                    peniko::Fill::NonZero,
-                    peniko::Mix::Normal,
-                    opacity,
-                    Affine::IDENTITY,
-                    clip,
-                );
-            }
-            encode_batch(scene, run, matrix, glyphs, paint);
-            if opacity < 1.0 {
-                scene.pop_layer();
-            }
-        });
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for run in &text.runs {
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    return;
+                }
+                if opacity < 1.0 {
+                    let clip = viewport.get_or_insert_with(|| {
+                        transform
+                            .transform_rect_bbox(text.bounds(true).unwrap_or_default())
+                            .inflate(1.0, 1.0)
+                    });
+                    scene.push_layer(
+                        peniko::Fill::NonZero,
+                        peniko::Mix::Normal,
+                        opacity,
+                        Affine::IDENTITY,
+                        clip,
+                    );
+                }
+                encode_batch(scene, run, matrix, glyphs, paint);
+                if opacity < 1.0 {
+                    scene.pop_layer();
+                }
+            });
+        }
+    }
+}
+
+/// What one pass over the glyphs paints: fill and stroke character by
+/// character, or (More Options > Fill & Stroke) every stroke in one pass
+/// and every fill in another.
+#[derive(Clone, Copy)]
+enum Pass {
+    Both,
+    Fills,
+    Strokes,
+}
+
+impl Pass {
+    fn of(order: FillAndStroke) -> &'static [Pass] {
+        match order {
+            FillAndStroke::PerCharacter => &[Pass::Both],
+            FillAndStroke::AllFillsOverAllStrokes => &[Pass::Strokes, Pass::Fills],
+            FillAndStroke::AllStrokesOverAllFills => &[Pass::Fills, Pass::Strokes],
+        }
+    }
+
+    fn keep(self, mut paint: TextPaint) -> TextPaint {
+        match self {
+            Pass::Both => {}
+            Pass::Fills => paint.stroke = None,
+            Pass::Strokes => paint.fill = None,
+        }
+        paint
     }
 }
 
@@ -136,8 +195,7 @@ fn encode_batch(
             join: s.join,
             miter_limit: s.miter_limit,
             ..bae_vector::StrokeStyle::default()
-        }
-        .to_kurbo();
+        };
         (style, peniko::Brush::Solid(Color::new(s.color)))
     });
     match (&fill, &stroke) {
@@ -164,8 +222,11 @@ fn encode_batch(
 
 enum Paint<'a> {
     Fill(&'a peniko::Brush),
-    Stroke(&'a kurbo::Stroke, &'a peniko::Brush),
+    Stroke(&'a bae_vector::StrokeStyle, &'a peniko::Brush),
 }
+
+/// How far a stroke's outline may be from it, in pixels.
+const TOLERANCE: f64 = 0.01;
 
 fn draw(
     scene: &mut vello::Scene,
@@ -173,6 +234,35 @@ fn draw(
     transform: Affine,
     glyphs: &[PositionedGlyph],
     paint: Paint<'_>,
+) {
+    // Strokes wider than a contour of their glyph are filled as outlines.
+    if let Paint::Stroke(style, brush) = &paint
+        && glyphs
+            .iter()
+            .any(|g| wider_than_a_contour(run, g.id, style.width))
+    {
+        let scale = transform.as_coeffs()[..4]
+            .iter()
+            .fold(0.0, |m: f64, c| m.max(c.abs()));
+        for g in glyphs {
+            let path = glyph_outlines(&run_of(run, *g)).pop().flatten();
+            let outline = path.and_then(|path| merged(&path, style, TOLERANCE / scale.max(1e-3)));
+            match outline {
+                Some(o) => scene.fill(peniko::Fill::NonZero, transform, *brush, None, &o),
+                None => draw_run(scene, run, transform, std::slice::from_ref(g), &paint),
+            }
+        }
+        return;
+    }
+    draw_run(scene, run, transform, glyphs, &paint);
+}
+
+fn draw_run(
+    scene: &mut vello::Scene,
+    run: &GlyphRun,
+    transform: Affine,
+    glyphs: &[PositionedGlyph],
+    paint: &Paint<'_>,
 ) {
     // vello's `NormalizedCoord` is the raw F2Dot14 bits.
     let coords: &[NormalizedCoord] = &run.normalized_coords;
@@ -202,8 +292,8 @@ fn draw(
         y: g.y,
     });
     match paint {
-        Paint::Fill(brush) => builder.brush(brush).draw(peniko::Fill::NonZero, glyphs),
-        Paint::Stroke(style, brush) => builder.brush(brush).draw(style, glyphs),
+        Paint::Fill(brush) => builder.brush(*brush).draw(peniko::Fill::NonZero, glyphs),
+        Paint::Stroke(style, brush) => builder.brush(*brush).draw(&style.to_kurbo(), glyphs),
     }
 }
 
@@ -220,7 +310,7 @@ pub fn pixel_bounds(text: &TextLayout) -> IRect {
                 m[1].max(f64::from(s.blur[1])),
             ]
         })
-        .map(|b| (3.0 * b * crate::animator::BLUR_TO_SIGMA).ceil());
+        .map(|b| (3.0 * crate::animator::blur_sigma(b)).ceil());
     match text.bounds(true).map(|r| r.inflate(pad[0], pad[1])) {
         Some(r) if r.is_finite() => {
             let clamp = |v: f64| v.clamp(-f64::from(1 << 24), f64::from(1 << 24));
@@ -242,8 +332,98 @@ pub struct TextSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
+    placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
+    fragment: Arc<Fragment>,
+    /// Characters that blend with each other, drawn as shapes.
+    blended: Option<Arc<ShapeSource>>,
+}
+
+/// The display list of a text whose characters blend with those before them
+/// (More Options > Inter-Character Blending, AE-TXT-050): each with its fill
+/// and stroke as one; with Fill & Stroke in passes only what the upper one
+/// paints, among itself. `None`: they do not blend; neither does BAE blend
+/// blurred characters (AE does).
+fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
+    use bae_vector::{Brush, DrawItem, FillDraw, FillRule, LayerDraw, StrokeDraw, StrokeStyle};
+    if text.blend == bae_vector::BlendMode::Normal || !text.blurs().is_empty() {
+        return None;
+    }
+    let characters = crate::outline::char_outlines(text);
+    let pass = |pass: Pass, blend| -> Vec<DrawItem> {
+        let draw = |c: &crate::CharOutline| {
+            // Its outlines before its own transform, which its stroke takes
+            // too.
+            let style = text.styles.get(c.char_index);
+            let transform = style.map_or(Affine::IDENTITY, |s| s.transform);
+            if transform.determinant() == 0.0 {
+                return None;
+            }
+            let path = transform.inverse() * c.path.clone();
+            let paint = pass.keep(c.paint);
+            let fill = paint.fill.map(|color| {
+                DrawItem::Fill(FillDraw {
+                    path: path.clone(),
+                    transform,
+                    rule: FillRule::NonZero,
+                    brush: Brush::Solid(color),
+                    opacity: 1.0,
+                })
+            });
+            let stroke = paint.stroke.map(|s| {
+                let style = StrokeStyle {
+                    width: s.width,
+                    join: s.join,
+                    miter_limit: s.miter_limit,
+                    ..StrokeStyle::default()
+                };
+                DrawItem::Stroke(StrokeDraw {
+                    outline: merged(&path, &style, TOLERANCE),
+                    path: path.clone(),
+                    transform,
+                    style,
+                    brush: Brush::Solid(s.color),
+                    opacity: 1.0,
+                })
+            });
+            let mut items: Vec<DrawItem> = fill.into_iter().chain(stroke).collect();
+            if !paint.stroke_over_fill {
+                items.reverse();
+            }
+            let opacity = style.map_or(1.0, |s| s.opacity);
+            (!items.is_empty() && opacity > 0.0).then_some(DrawItem::Layer(LayerDraw {
+                opacity,
+                blend,
+                items,
+            }))
+        };
+        characters.iter().filter_map(draw).collect()
+    };
+    let normal = bae_vector::BlendMode::Normal;
+    let items = match *Pass::of(text.fill_and_stroke) {
+        [lower, upper] => {
+            let mut items = pass(lower, normal);
+            items.push(DrawItem::Layer(LayerDraw {
+                opacity: 1.0,
+                blend: normal,
+                items: pass(upper, text.blend),
+            }));
+            items
+        }
+        _ => pass(Pass::Both, text.blend),
+    };
+    Some(bae_vector::VectorScene { items })
+}
+
+/// [`glyph_fragment`] of a source, made on the first draw.
+#[derive(Default)]
+struct Fragment(std::sync::OnceLock<Option<vello::Scene>>);
+
+impl std::fmt::Debug for Fragment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Fragment")
+    }
 }
 
 impl TextSource {
@@ -252,9 +432,12 @@ impl TextSource {
         Self {
             bounds: pixel_bounds(&layout),
             hash: layout.content_hash(),
-            layout,
             memo: RenderMemo::default(),
+            placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
+            fragment: Arc::default(),
+            blended: blended_scene(&layout).map(|s| Arc::new(ShapeSource::new(Arc::new(s)))),
+            layout,
         }
     }
 
@@ -346,7 +529,7 @@ fn render_blurred(
         let Some(ink) = part.bounds(true) else {
             continue;
         };
-        let sigma = value.map(|b| f64::from(b) * crate::animator::BLUR_TO_SIGMA * scale);
+        let sigma = value.map(|b| crate::animator::blur_sigma(f64::from(b) * scale));
         let (gx, gy) = ((3.0 * sigma[0]).ceil() + 1.0, (3.0 * sigma[1]).ceil() + 1.0);
         // The characters and their spread, as far as it can reach the target.
         let region = base
@@ -406,53 +589,65 @@ impl VectorDraw for TextLayout {
 /// order. Colour (COLR/bitmap) glyphs are drawn as their outlines.
 pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform: Affine) {
     ctx.set_fill_rule(peniko::Fill::NonZero);
-    for run in &text.runs {
-        let outlines = glyph_outlines(run);
-        let mut paths = outlines.iter();
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                ctx.push_layer(None, None, Some(opacity), None, None);
-            }
-            ctx.set_transform(matrix);
-            let fill = paint
-                .fill
-                .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
-            let stroke = paint.stroke.map(|s| {
-                let style = bae_vector::StrokeStyle {
-                    width: s.width,
-                    join: s.join,
-                    miter_limit: s.miter_limit,
-                    ..bae_vector::StrokeStyle::default()
+    let outlines: Vec<_> = text.runs.iter().map(glyph_outlines).collect();
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for (run, outlines) in text.runs.iter().zip(&outlines) {
+            let mut paths = outlines.iter();
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paths = paths.by_ref().take(glyphs.len());
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    paths.for_each(drop);
+                    return;
                 }
-                .to_kurbo();
-                (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                if opacity < 1.0 {
+                    ctx.push_layer(None, None, Some(opacity), None, None);
+                }
+                ctx.set_transform(matrix);
+                let fill = paint
+                    .fill
+                    .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
+                let stroke = paint.stroke.map(|s| {
+                    let style = bae_vector::StrokeStyle {
+                        width: s.width,
+                        join: s.join,
+                        miter_limit: s.miter_limit,
+                        ..bae_vector::StrokeStyle::default()
+                    };
+                    (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                });
+                for path in paths.flatten() {
+                    let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some(f) = &fill {
+                            ctx.set_paint(f.clone());
+                            ctx.fill_path(path);
+                        }
+                    };
+                    let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some((style, brush)) = &stroke {
+                            ctx.set_paint(brush.clone());
+                            match merged(path, style, TOLERANCE) {
+                                Some(outline) => ctx.fill_path(&outline),
+                                None => {
+                                    ctx.set_stroke(style.to_kurbo());
+                                    ctx.stroke_path(path);
+                                }
+                            }
+                        }
+                    };
+                    if paint.stroke_over_fill {
+                        paint_fill(ctx);
+                        paint_stroke(ctx);
+                    } else {
+                        paint_stroke(ctx);
+                        paint_fill(ctx);
+                    }
+                }
+                if opacity < 1.0 {
+                    ctx.pop_layer();
+                }
             });
-            for path in paths.by_ref().take(glyphs.len()).flatten() {
-                let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some(f) = &fill {
-                        ctx.set_paint(f.clone());
-                        ctx.fill_path(path);
-                    }
-                };
-                let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some((style, brush)) = &stroke {
-                        ctx.set_paint(brush.clone());
-                        ctx.set_stroke(style.clone());
-                        ctx.stroke_path(path);
-                    }
-                };
-                if paint.stroke_over_fill {
-                    paint_fill(ctx);
-                    paint_stroke(ctx);
-                } else {
-                    paint_stroke(ctx);
-                    paint_fill(ctx);
-                }
-            }
-            if opacity < 1.0 {
-                ctx.pop_layer();
-            }
-        });
+        }
     }
 }
 
@@ -484,6 +679,83 @@ pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu
     Some((rect, image))
 }
 
+/// Glyph outlines in composition coordinates. The final preview grid determines
+/// both the curve coverage and the ROI's texel origin.
+#[derive(Clone, Debug)]
+struct PlacedText {
+    layout: Arc<TextLayout>,
+    transform: Affine,
+    bounds: IRect,
+    hash: u64,
+    memo: Arc<RenderMemo>,
+    /// The source's [`glyph_fragment`].
+    fragment: Arc<Fragment>,
+}
+
+impl VectorDraw for PlacedText {
+    fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        let transform = to_texels * self.transform;
+        match self.fragment.0.get_or_init(|| glyph_fragment(&self.layout)) {
+            Some(fragment) => scene.append(fragment, Some(transform)),
+            None => self.layout.encode(scene, transform, viewport),
+        }
+    }
+
+    fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
+        self.layout.draw_cpu(ctx, to_texels * self.transform);
+    }
+}
+
+impl PlacedText {
+    /// The part of `roi` (composition pixels) it covers, from its bounds' corner.
+    fn local_roi(&self, roi: IRect) -> IRect {
+        let roi = roi.intersect(&self.bounds);
+        IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        )
+    }
+}
+
+impl LayerSource for PlacedText {
+    fn size(&self) -> [u32; 2] {
+        self.bounds.size()
+    }
+    fn bounds(&self) -> IRect {
+        self.bounds
+    }
+    fn content_hash(&self, _: Time) -> u64 {
+        self.hash
+    }
+    /// A text layer that moved or turned is drawn again (at its new
+    /// transform): with the frame's other vector rasters, in one pass.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let gpu = batches.gpu().clone();
+        batches.get::<VectorBatch>().add(
+            &gpu,
+            Arc::new(self.clone()),
+            &self.memo,
+            self.local_roi(request.roi),
+            request.scale,
+        );
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let roi = request.roi.intersect(&self.bounds);
+        let local = self.local_roi(request.roi);
+        let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
+            VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
+        })?;
+        image.rect = roi;
+        Ok(image)
+    }
+}
+
 impl LayerSource for TextSource {
     fn size(&self) -> [u32; 2] {
         [self.bounds.x1.max(0) as u32, self.bounds.y1.max(0) as u32]
@@ -495,8 +767,52 @@ impl LayerSource for TextSource {
         self.bounds
     }
 
+    /// Turned text: around the characters' own turned boxes, as in AE.
+    fn effect_box(&self, matrix: [f64; 6]) -> bae_render::Rect {
+        let matrix = Affine::new(matrix);
+        let r = self.layout.placed_rect(matrix).unwrap_or_else(|| {
+            let b = self.bounds.to_rect();
+            matrix.transform_rect_bbox(kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1))
+        });
+        bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
+    }
+
     fn content_hash(&self, _time: Time) -> u64 {
         self.hash
+    }
+
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        use std::hash::{Hash, Hasher};
+        if self.layout.styles.iter().any(|style| style.blur != [0.; 2]) {
+            return None;
+        }
+        let transform =
+            Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let mut cached = self.placed.lock();
+        if let Some(text) = cached.as_ref()
+            && text.transform == transform
+            && text.bounds == bounds
+        {
+            return Some(text.clone());
+        }
+        let mut h = rustc_hash::FxHasher::default();
+        ("placed glyphs", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
+        // A move by whole render texels only changes where the image is used.
+        let memo = cached
+            .as_ref()
+            .filter(|text| text.transform == transform)
+            .map(|text| text.memo.clone())
+            .unwrap_or_default();
+        let text = Arc::new(PlacedText {
+            layout: self.layout.clone(),
+            transform,
+            bounds,
+            hash: h.finish(),
+            memo,
+            fragment: self.fragment.clone(),
+        });
+        *cached = Some(text.clone());
+        Some(text)
     }
 
     fn render(
@@ -536,14 +852,6 @@ impl TextProvider {
     /// A provider with the system fonts (scanned on first use).
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// A provider using `fonts` (e.g. with project or test fonts registered).
-    pub fn with_fonts(fonts: FontSystem) -> Self {
-        Self {
-            fonts: Arc::new(Mutex::new(Some(fonts))),
-            cache: Mutex::default(),
-        }
     }
 
     /// Expressions' `sourceRectAtTime` measures text and shapes with this
@@ -589,11 +897,7 @@ impl TextProvider {
         }
         if let Some(layer) = content.data.downcast_ref::<EvaluatedLayer>() {
             if layer.text.is_none() {
-                return Ok(Arc::new(TextLayout::empty(TextPaint {
-                    fill: None,
-                    stroke: None,
-                    stroke_over_fill: false,
-                })));
+                return Ok(Arc::new(TextLayout::empty(TextPaint::NONE)));
             }
             let mut fonts = self.render_fonts()?;
             return Ok(Arc::new(crate::outline::layout_layer(
@@ -620,13 +924,6 @@ impl PlaceholderProvider {
         Arc::new(Self {
             fonts: crate::fonts::system_fonts(),
         })
-    }
-
-    /// A provider using `fonts`.
-    pub fn with_fonts(fonts: FontSystem) -> Self {
-        Self {
-            fonts: Arc::new(Mutex::new(Some(fonts))),
-        }
     }
 }
 
@@ -715,8 +1012,19 @@ impl SourceProvider for TextProvider {
         Some(Arc::new(text_outlines(&layout)))
     }
 
+    /// Every drawn character's contours, in text order (AE's text
+    /// outlines for plug-ins).
+    fn paths(&self, content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        let source = self.text_source(content).ok()?;
+        Some(text_paths(&source.layout))
+    }
+
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
-        Ok(self.text_source(content)?)
+        let source = self.text_source(content)?;
+        Ok(match &source.blended {
+            Some(shapes) => shapes.clone(),
+            None => source,
+        })
     }
 
     /// Per-character 3D (AE): the characters that leave the layer's plane
@@ -772,10 +1080,10 @@ impl TextProvider {
 /// provider's fonts, shapes from their geometry (the app registers the
 /// provider with `bae_anim::set_source_bounds`).
 impl bae_anim::SourceBounds for TextProvider {
-    fn text(&self, doc: &TextDocument, include_extents: bool) -> Option<bae_anim::SourceRect> {
+    fn text(&self, text: &bae_anim::SourceText<'_>) -> Option<bae_anim::SourceRect> {
         // Expressions run on the UI thread: never wait for the font warm-up.
         let mut fonts = self.render_fonts().ok()?;
-        let r = layout_text(fonts.as_mut()?, doc).bounds(include_extents)?;
+        let r = crate::outline::layout_source(fonts.as_mut()?, text).source_rect()?;
         Some([r.x0, r.y0, r.width(), r.height()])
     }
 
@@ -786,7 +1094,7 @@ impl bae_anim::SourceBounds for TextProvider {
     ) -> Option<bae_anim::SourceRect> {
         let mut warnings = Vec::new();
         let group = bae_vector::ShapeGroup::from_evaluated(contents, &mut warnings);
-        let r = bae_vector::VectorScene::from_group(&group).bounds(include_extents)?;
+        let r = bae_vector::VectorScene::from_group(&group).source_rect(include_extents)?;
         Some([r.x0, r.y0, r.width(), r.height()])
     }
 }
@@ -863,7 +1171,7 @@ fn text_outlines(text: &TextLayout) -> bae_render::source::Outlines {
                 }
                 let contours = &mut out.fills.last_mut().expect("pushed").contours;
                 for path in batch {
-                    kurbo::flatten(matrix * path, 0.25, |el| match el {
+                    bae_render::mask::flatten(matrix * path, 0.25, |el| match el {
                         kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
                         kurbo::PathEl::LineTo(p) => {
                             if let Some(c) = contours.last_mut() {
@@ -879,9 +1187,38 @@ fn text_outlines(text: &TextLayout) -> bae_render::source::Outlines {
     out
 }
 
+/// Every drawn character's contours as bezier paths, in text order.
+fn text_paths(layout: &TextLayout) -> Arc<[bae_model::BezierPath]> {
+    crate::outline::char_outlines(layout)
+        .iter()
+        .flat_map(|c| bae_vector::path::from_bez_path(&c.path))
+        .collect()
+}
+
 #[cfg(test)]
 mod outline_tests {
     use super::*;
+
+    /// The letter O as bezier paths: its outside and its hole, closed and
+    /// curved.
+    #[test]
+    fn letters_give_their_bezier_paths() {
+        let mut fonts = crate::FontSystem::new();
+        let doc = bae_model::TextDocument::new("O", "ArialMT", 40.0);
+        let layout = crate::layout_text(&mut fonts, &doc);
+        if layout.runs.is_empty() {
+            return; // no font here
+        }
+        let paths = text_paths(&layout);
+        assert_eq!(paths.len(), 2, "outside and hole");
+        for p in paths.iter() {
+            assert!(p.closed);
+            assert!(
+                p.out_tangents.iter().any(|t| t[0] != 0.0 || t[1] != 0.0),
+                "curved"
+            );
+        }
+    }
 
     /// The letter O: its outside and its hole, in layer pixels around the
     /// baseline.
@@ -942,5 +1279,197 @@ mod placeholder_tests {
         // Bars without a provider have no name; with it, the box is black.
         let bars = bae_render::bars::color_bars([640, 360], Some(&label));
         assert_eq!(bars[(45 * 640 + (w - 1)) as usize], [0, 0, 0, 255]);
+    }
+}
+
+#[cfg(test)]
+mod fragment_tests {
+    use super::*;
+    use vello::low_level::vello_encoding::{Encoding, Patch};
+
+    /// Every stream and resource of `e`, floats as bits.
+    fn bits(e: &Encoding) -> String {
+        let t = |t: &vello::low_level::vello_encoding::Transform| {
+            (t.matrix.map(f32::to_bits), t.translation.map(f32::to_bits))
+        };
+        let mut out = format!(
+            "tags {:?}\ndata {:?}\ndraw {:?}\ndraw data {:?}\ntransforms {:?}\nstyles {:?}\n\
+             counts {} {} {} {} {}\nglyphs {:?}\ncoords {:?}\nstops {}\n",
+            e.path_tags.iter().map(|p| p.0).collect::<Vec<_>>(),
+            e.path_data,
+            e.draw_tags.iter().map(|d| d.0).collect::<Vec<_>>(),
+            e.draw_data,
+            e.transforms.iter().map(t).collect::<Vec<_>>(),
+            e.styles,
+            e.n_paths,
+            e.n_path_segments,
+            e.n_clips,
+            e.n_open_clips,
+            e.flags,
+            e.resources
+                .glyphs
+                .iter()
+                .map(|g| (g.id, g.x.to_bits(), g.y.to_bits()))
+                .collect::<Vec<_>>(),
+            e.resources.normalized_coords,
+            e.resources.color_stops.len(),
+        );
+        for run in &e.resources.glyph_runs {
+            out += &format!(
+                "run {} {} {:?} {:?} {:?} {} {:?} {} {:?} {:?} {:?} {:?}\n",
+                run.font.data.id(),
+                run.font.index,
+                t(&run.transform),
+                run.glyph_transform.as_ref().map(t),
+                run.brush_transform.as_ref().map(t),
+                run.font_size.to_bits(),
+                run.font_embolden,
+                run.hint,
+                run.normalized_coords,
+                run.style,
+                run.glyphs,
+                run.stream_offsets,
+            );
+        }
+        for patch in &e.resources.patches {
+            out += &match patch {
+                Patch::GlyphRun { index } => format!("glyph run patch {index}\n"),
+                _ => "other patch\n".to_owned(),
+            };
+        }
+        out
+    }
+
+    /// Appending a text's glyph fragment with a transform encodes what
+    /// drawing the text with it encodes, after other content too: for a
+    /// fill and a stroke drawn character by character (both orders), every
+    /// fill over every stroke, faux bold and italic, Latin and CJK.
+    #[test]
+    fn the_appended_fragment_is_the_drawn_encoding() {
+        let mut fonts = crate::FontSystem::new();
+        let mut docs = Vec::new();
+        for (text, over, bold) in [
+            ("动效预览 Motion 07", false, false),
+            ("Stroke over fill", true, false),
+            ("Faux 粗斜", false, true),
+        ] {
+            let mut doc = TextDocument::new(text, "Arial", 56.0);
+            doc.style.fill_color = [1.0, 0.9, 0.3, 1.0];
+            doc.style.stroke_color = Some([0.1, 0.1, 0.4, 1.0]);
+            doc.style.stroke_width = 4.0;
+            doc.style.stroke_over_fill = over;
+            doc.style.faux_bold = bold;
+            doc.style.faux_italic = bold;
+            docs.push(doc);
+        }
+        let transform = Affine::translate((812.25, 433.5))
+            * Affine::rotate(0.7123)
+            * Affine::scale_non_uniform(1.75, 1.25);
+        let viewport = Rect::new(0.0, 0.0, 3840.0, 2160.0);
+        for doc in &docs {
+            for order in [
+                FillAndStroke::PerCharacter,
+                FillAndStroke::AllFillsOverAllStrokes,
+            ] {
+                let mut layout = crate::layout_text(&mut fonts, doc);
+                layout.fill_and_stroke = order;
+                let fragment = glyph_fragment(&layout).expect("outline fonts");
+                // Something drawn before it.
+                let before = |scene: &mut vello::Scene| {
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        Affine::scale(2.0),
+                        Color::new([0.2, 0.3, 0.4, 1.0]),
+                        None,
+                        &Rect::new(1.0, 2.0, 30.0, 40.0),
+                    );
+                };
+                let mut drawn = vello::Scene::new();
+                before(&mut drawn);
+                encode_clipped(&mut drawn, &layout, transform, Some(viewport));
+                let mut appended = vello::Scene::new();
+                before(&mut appended);
+                appended.append(&fragment, Some(transform));
+                assert!(!drawn.encoding().resources.glyph_runs.is_empty() || layout.is_empty());
+                assert_eq!(
+                    bits(appended.encoding()),
+                    bits(drawn.encoding()),
+                    "{:?} {order:?}",
+                    doc.text
+                );
+            }
+        }
+    }
+
+    /// Inter-Character Blending (AE 26.2.1): each character, fill and stroke
+    /// as one, blends with those before it; with Fill & Stroke in passes the
+    /// lower one is drawn Normal and the upper one's characters blend among
+    /// themselves.
+    #[test]
+    fn characters_blend_with_those_before_them() {
+        use bae_vector::{BlendMode, DrawItem};
+        let mut fonts = FontSystem::new();
+        let mut doc = TextDocument::new("AV", "ArialMT", 60.0);
+        doc.style.stroke_color = Some([0.1, 0.1, 0.4, 1.0]);
+        doc.style.stroke_width = 3.0;
+        let mut layout = layout_text(&mut fonts, &doc);
+        assert!(blended_scene(&layout).is_none());
+        layout.blend = BlendMode::Multiply;
+        // How each item blends and what it holds.
+        fn shape(items: &[DrawItem]) -> String {
+            items
+                .iter()
+                .map(|i| match i {
+                    DrawItem::Fill(_) => "f".to_owned(),
+                    DrawItem::Stroke(_) => "s".to_owned(),
+                    DrawItem::Layer(l) => format!("{:?}({})", l.blend, shape(&l.items)),
+                })
+                .collect()
+        }
+        for (order, over, want) in [
+            (
+                FillAndStroke::PerCharacter,
+                false,
+                "Multiply(sf)Multiply(sf)",
+            ),
+            (
+                FillAndStroke::PerCharacter,
+                true,
+                "Multiply(fs)Multiply(fs)",
+            ),
+            (
+                FillAndStroke::AllFillsOverAllStrokes,
+                false,
+                "Normal(s)Normal(s)Normal(Multiply(f)Multiply(f))",
+            ),
+            (
+                FillAndStroke::AllStrokesOverAllFills,
+                false,
+                "Normal(f)Normal(f)Normal(Multiply(s)Multiply(s))",
+            ),
+        ] {
+            layout.fill_and_stroke = order;
+            for run in &mut layout.runs {
+                run.paint.stroke_over_fill = over;
+            }
+            for c in &mut layout.chars {
+                c.paint.stroke_over_fill = over;
+            }
+            let scene = blended_scene(&layout).unwrap();
+            assert_eq!(shape(&scene.items), want, "{order:?}");
+        }
+    }
+
+    /// Per-character styles (animators) draw anew every frame: no fragment.
+    #[test]
+    fn styled_text_has_no_fragment() {
+        let mut fonts = crate::FontSystem::new();
+        let mut layout = crate::layout_text(&mut fonts, &TextDocument::new("ab", "Arial", 40.0));
+        if layout.is_empty() {
+            return; // no font here
+        }
+        let plain = crate::animator::CharacterStyle::plain(layout.paint);
+        layout.styles = vec![plain; layout.chars.len()];
+        assert!(glyph_fragment(&layout).is_none());
     }
 }

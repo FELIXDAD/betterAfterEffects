@@ -123,15 +123,11 @@ fn save_as_bae_and_baez_round_trip_exactly() {
     let before = export(&h);
     assert!(title(&h).ends_with(" *"), "no unsaved mark: {}", title(&h));
 
-    // Save As without an extension: a `.bae` folder is written.
+    // Save As without an extension: a `.bae` file is written.
     save_as(&mut h, dir.join("动画 工程 v1.2"));
     let bae = dir.join("动画 工程 v1.2.bae");
     no_surprises(&h);
-    assert!(
-        bae.join("project.json").is_file(),
-        "{} not written",
-        bae.display()
-    );
+    assert!(bae.is_file(), "{} not written", bae.display());
     assert_eq!(h.state().doc.location(), Some(bae.as_path()));
     assert_eq!(title(&h), "BAE - 动画 工程 v1.2.bae", "mark not cleared");
     assert_eq!(h.state().dialogs.suggested, ["Untitled Project.bae"]);
@@ -418,6 +414,10 @@ fn finder_open_goes_through_the_open_flow() {
     let notes = dir.join("说明.txt");
     fs::write(&notes, "not a project").unwrap();
     h.state_mut()
+        .dialogs
+        .answers
+        .push_back(UnsavedChoice::DontSave);
+    h.state_mut()
         .invoke(open_files_invocation(std::slice::from_ref(&notes)).unwrap());
     settle(&mut h);
     assert_eq!(
@@ -446,12 +446,7 @@ fn untitled_project_save_at_the_question_asks_where() {
     h.state_mut().dialogs.save.push_back(Some(path.clone()));
     go_away(&mut h, Away::Quit, tmp.path());
     assert!(h.state().quit);
-    assert!(
-        tmp.path()
-            .join("退出 前 保存.bae")
-            .join("project.json")
-            .is_file()
-    );
+    assert!(tmp.path().join("退出 前 保存.bae").is_file());
     // A clean project closes without a question.
     let mut h = gui();
     go_away(&mut h, Away::Close, tmp.path());
@@ -502,19 +497,23 @@ fn read_only_folder_reports_and_keeps_the_changes() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(fs::read_dir(&locked).unwrap().count(), 0);
 
-    // A saved project whose folder became read-only: Cmd+S reports, stays dirty.
-    let path = tmp.path().join("later locked.bae");
+    // A saved project that became read-only (its file, then the folder it is
+    // in): Cmd+S reports, stays dirty.
+    let folder = tmp.path().join("later locked");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("later locked.bae");
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     save_as(&mut h, path.clone());
     new_solid(&mut h);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o555)).unwrap();
-    fs::set_permissions(path.join("project.json"), fs::Permissions::from_mode(0o444)).unwrap();
-    key(&mut h, Modifiers::COMMAND, Key::S);
-    let errors = h.state().dialogs.errors.clone();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(h.state().doc.is_dirty());
+    for (locked, mode, back) in [(&path, 0o444, 0o644), (&folder, 0o555, 0o755)] {
+        fs::set_permissions(locked, fs::Permissions::from_mode(mode)).unwrap();
+        key(&mut h, Modifiers::COMMAND, Key::S);
+        fs::set_permissions(locked, fs::Permissions::from_mode(back)).unwrap();
+        let errors = std::mem::take(&mut h.state_mut().dialogs.errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(h.state().doc.is_dirty());
+    }
 }
 
 #[test]
@@ -530,11 +529,13 @@ fn save_as_over_existing_projects_replaces_them() {
         save_as(&mut h, baez.clone());
         no_surprises(&h);
     }
+    as_old_folder(&bae);
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let mine = export(&h);
-    // A .bae is a folder on Windows (and in a bare binary on macOS): BAE asks
-    // "Replace?" itself (issue #126). For the .baez file the OS save panel asks.
+    // A .bae folder of an earlier version is just a folder on Windows (and in a
+    // bare binary on macOS): BAE asks "Replace?" itself (issue #126). For a
+    // file the OS save panel asks.
     h.state_mut().dialogs.replace.push_back(true);
     save_as(&mut h, bae.clone());
     save_as(&mut h, baez.clone());
@@ -569,6 +570,7 @@ fn save_as_into_an_existing_project_folder_replaces_it_after_asking() {
         save_as(&mut h, existing.clone());
         no_surprises(&h);
     }
+    as_old_folder(&existing);
     let old = export_file(&existing);
     let mut h = gui();
     comp_with(
@@ -595,7 +597,10 @@ fn save_as_into_an_existing_project_folder_replaces_it_after_asking() {
     assert!(!nested.exists(), "a project was nested inside another");
     assert_eq!(h.state().doc.location(), Some(existing.as_path()));
     assert!(!h.state().doc.is_dirty());
-    // Any other name inside it means the same project.
+    // Any other name inside it means the same project (open as a folder).
+    as_old_folder(&existing);
+    h.state_mut().dialogs.open.push_back(Some(existing.clone()));
+    key(&mut h, Modifiers::COMMAND, Key::O);
     new_solid(&mut h);
     let edited = export(&h);
     save_as(&mut h, existing.join("sublayers").join("别的 名字.bae"));
@@ -649,6 +654,7 @@ fn a_failed_replace_leaves_the_existing_project() {
         save_as(&mut h, existing.clone());
         no_surprises(&h);
     }
+    as_old_folder(&existing);
     let old = export_file(&existing);
     // The parent folder becomes read-only: no temporary folder can be made.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
@@ -736,7 +742,12 @@ fn broken_files_are_reported_without_touching_the_open_project() {
     let mine = export(&h);
     let mut report = Vec::new();
     for (label, path) in &cases {
+        // AE asks about the changes before it reads the file.
         h.state_mut().dialogs.open.push_back(Some(path.clone()));
+        h.state_mut()
+            .dialogs
+            .answers
+            .push_back(UnsavedChoice::DontSave);
         key(&mut h, Modifiers::COMMAND, Key::O);
         let g = h.state();
         assert_eq!(g.dialogs.errors.len(), 1, "{label}: {:?}", g.dialogs.errors);
@@ -754,18 +765,16 @@ fn broken_files_are_reported_without_touching_the_open_project() {
         let why = match *label {
             "missing path" => "does not exist",
             "empty .bae folder" => "has no project.json",
-            l if l.ends_with(".baez") => "is damaged or is not a .baez project package",
+            l if l.ends_with(".baez") => "is damaged or was not saved by BAE",
             _ => "(project.json) in",
         };
         assert!(message.contains(why), "{label}: {message}");
-        assert!(
-            g.dialogs.asked.is_empty(),
-            "{label}: asked before reading the file"
-        );
+        assert_eq!(g.dialogs.asked.len(), 1, "{label}: one question");
         assert_eq!(export(&h), mine, "{label}: open project changed");
         assert!(g.doc.is_dirty());
         report.push(format!("{label}: {}", message.replace('\n', " ")));
         h.state_mut().dialogs.errors.clear();
+        h.state_mut().dialogs.asked.clear();
     }
     println!("ERROR MESSAGES\n{}", report.join("\n"));
     // The app still works.
@@ -890,7 +899,7 @@ fn view_changes_do_not_mark_the_project_changed_or_add_undo_steps() {
     );
 }
 
-/// Replace the `view` record in a saved `.bae`'s project.json.
+/// Replace the `view` record in a `.bae` folder's project.json.
 fn set_view(path: &Path, view: Json) {
     let manifest = path.join("project.json");
     let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
@@ -904,6 +913,7 @@ fn a_broken_or_stale_view_record_falls_back_to_the_first_comp() {
     let path = tmp.path().join("视图 记录.bae");
     let mut h = gui();
     let (first, _second, _, _) = two_comps_saved(&mut h, &path);
+    as_old_folder(&path);
     let cases = [
         (
             "comps that no longer exist",
@@ -973,6 +983,7 @@ fn broken_files_are_explained_in_chinese_too() {
         comp_with(&mut h, &["motion.layer.new.solid"]);
         save_as(&mut h, good.clone());
     }
+    as_old_folder(&good);
     let copy = |name: &str| {
         let p = dir.join(name);
         let status = std::process::Command::new("cp")
@@ -991,7 +1002,7 @@ fn broken_files_are_explained_in_chinese_too() {
     cases.push(("empty folder", p, "没有 project.json"));
     let p = dir.join("坏包.baez");
     fs::write(&p, b"PK\x03\x04 nope").unwrap();
-    cases.push(("damaged baez", p, "已损坏，或者不是 .baez 项目包"));
+    cases.push(("damaged baez", p, "已损坏，或者不是 BAE 保存的"));
     let p = copy("新版本.bae");
     let manifest = p.join("project.json");
     let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
@@ -1016,6 +1027,10 @@ fn broken_files_are_explained_in_chinese_too() {
     let mut report = Vec::new();
     for (label, path, why) in &cases {
         h.state_mut().dialogs.open.push_back(Some(path.clone()));
+        h.state_mut()
+            .dialogs
+            .answers
+            .push_back(UnsavedChoice::DontSave);
         key(&mut h, Modifiers::COMMAND, Key::O);
         let errors = std::mem::take(&mut h.state_mut().dialogs.errors);
         assert_eq!(errors.len(), 1, "{label}: {errors:?}");
@@ -1178,12 +1193,25 @@ fn saving_to_a_full_disk_says_so() {
 
 // ---- Retest of #126 (dev 5d82c2a): Save As onto an existing project ----
 
-/// A saved project with one null layer; returns its export.
+/// The project at `path` as an earlier version saved it: a folder.
+fn as_old_folder(path: &Path) {
+    let mut project = bae_model::Project::open(path).unwrap();
+    if path.is_dir() {
+        fs::remove_dir_all(path).unwrap();
+    } else {
+        fs::remove_file(path).unwrap();
+    }
+    project.save_as_folder(path).unwrap();
+}
+
+/// A project with one null layer, in a folder as an earlier version saved it;
+/// returns its export.
 fn existing_project(path: &Path) -> Json {
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.null"]);
     save_as(&mut h, path.to_owned());
     no_surprises(&h);
+    as_old_folder(path);
     export_file(path)
 }
 
@@ -1262,7 +1290,6 @@ fn a_baez_name_or_other_case_inside_an_existing_project_never_nests() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tricky_dir(tmp.path());
     let existing = dir.join("Case 工程.bae");
-    existing_project(&existing);
     for (label, picked) in [
         ("a .baez name inside", existing.join("新的 包.baez")),
         (
@@ -1274,6 +1301,8 @@ fn a_baez_name_or_other_case_inside_an_existing_project_never_nests() {
             dir.join("case 工程.BAE"),
         ),
     ] {
+        let _ = fs::remove_file(&existing);
+        existing_project(&existing);
         let mut h = gui();
         comp_with(&mut h, &["motion.layer.new.solid"]);
         let mine = export(&h);
@@ -1389,8 +1418,9 @@ fn the_mac_save_panels_replace_question_is_not_asked_twice_but_nested_paths_stil
     };
     assert_eq!(files::save_as(&mut doc, &mut d), files::FileOutcome::Saved);
     assert!(d.asked.is_empty(), "asked again after the panel");
-    // A path inside it (the panel did not know it is a project): BAE asks;
-    // declined, nothing changes.
+    // A path inside a project folder (the panel did not know it is a project):
+    // BAE asks; declined, nothing changes.
+    as_old_folder(&existing);
     let mut doc = Document::new(None);
     doc.run(&Invocation::with_params(
         "prim.create",
@@ -1613,4 +1643,299 @@ fn questions_and_errors_are_ae_alerts() {
         "{:?}",
         h.state().dialogs.unexpected
     );
+}
+
+/// Opening another project while one is open, as the shell runs it (the
+/// question is an alert; its buttons run the open again with the answer):
+/// Save saves then opens, Don't Save opens, Cancel keeps the project, and an
+/// unchanged project gives way without a question.
+#[test]
+fn opening_another_project_asks_then_opens_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("Other.bae");
+    {
+        let mut h = gui();
+        comp_with(&mut h, &["motion.layer.new.null"]);
+        save_as(&mut h, other.clone());
+    }
+    let open =
+        || Invocation::with_params(bae_ui::action::ids::OPEN_PROJECT, json!({ "path": other }));
+    for (i, answer) in [Key::D, Key::Enter, Key::Escape].into_iter().enumerate() {
+        let case = format!("{answer:?}");
+        let mut gui = Gui::new();
+        gui.alerts = true;
+        let mut h = gui_with(gui);
+        comp_with(&mut h, &["motion.layer.new.solid"]);
+        let mine = dir.path().join(format!("Mine {i}.bae"));
+        save_as(&mut h, mine.clone());
+        let saved = export_file(&mine);
+        new_solid(&mut h);
+        assert!(h.state().doc.is_dirty(), "{case}");
+        h.state_mut().invoke(open());
+        settle(&mut h);
+        assert!(
+            find_text(
+                &h,
+                &format!("Save changes to “Mine {i}.bae” before closing?")
+            )
+            .is_some(),
+            "{case}: no question"
+        );
+        key(&mut h, Modifiers::NONE, answer);
+        settle(&mut h);
+        assert!(h.state().workspace.current_alert().is_none(), "{case}");
+        if answer == Key::Escape {
+            assert_eq!(h.state().doc.location(), Some(mine.as_path()), "{case}");
+            assert!(h.state().doc.is_dirty(), "{case}");
+            continue;
+        }
+        assert_eq!(h.state().doc.location(), Some(other.as_path()), "{case}");
+        assert!(!h.state().doc.is_dirty(), "{case}");
+        assert!(find_text(&h, "Null 1").is_some(), "{case}: not shown");
+        // Save wrote the edit first; Don't Save left the file as it was.
+        assert_eq!(export_file(&mine) != saved, answer == Key::Enter, "{case}");
+    }
+    // Unchanged: no question.
+    let mut gui = Gui::new();
+    gui.alerts = true;
+    let mut h = gui_with(gui);
+    h.state_mut().invoke(open());
+    settle(&mut h);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert_eq!(h.state().doc.location(), Some(other.as_path()));
+
+    // An After Effects project: the question comes before it is read; it
+    // keeps its file name for Save.
+    let aep = dir.path().join("Film.aep");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/bae-interop-ae/tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(fs::File::open(fixture).unwrap()),
+        &mut bytes,
+    )
+    .unwrap();
+    fs::write(&aep, bytes).unwrap();
+    new_solid(&mut h);
+    assert!(h.state().doc.is_dirty());
+    h.state_mut().invoke(Invocation::with_params(
+        bae_ui::action::ids::OPEN_PROJECT,
+        json!({ "path": aep }),
+    ));
+    settle(&mut h);
+    assert!(find_text(&h, "Save changes to “Other.bae” before closing?").is_some());
+    key(&mut h, Modifiers::NONE, Key::D);
+    settle(&mut h);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert_eq!(h.state().doc.location(), Some(aep.as_path()));
+    assert!(
+        h.state().active_comp().is_some(),
+        "the .aep's comp is not open"
+    );
+}
+
+/// The release smoke list's "AE project" step (#1141): a comp made the way
+/// New Composition makes it (`comp.create` with every setting the dialog
+/// gives, drop-frame and resolution among them), a PNG and a WAV in it, a
+/// keyed layer with Invert, a 3D text layer; saved as `.aep` and opened
+/// again, all of it is there.
+#[test]
+fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
+    use bae_model::{Time, Value};
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15,
+        0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    // Two seconds of silence, 48 kHz mono.
+    let wav_bytes = {
+        let data = 48_000u32 * 2 * 2;
+        let mut out = Vec::new();
+        for chunk in [
+            &b"RIFF"[..],
+            &(36 + data).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &48_000u32.to_le_bytes(),
+            &96_000u32.to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &data.to_le_bytes(),
+        ] {
+            out.extend_from_slice(chunk);
+        }
+        out.resize(out.len() + data as usize, 0);
+        out
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (png, wav) = (dir.path().join("logo.png"), dir.path().join("tone.wav"));
+    fs::write(&png, PNG).unwrap();
+    fs::write(&wav, wav_bytes).unwrap();
+    let mut h = gui();
+    let run = |h: &mut Ui, id: &str, params: Json| {
+        h.state_mut().dispatch(Invocation::with_params(id, params));
+        settle(h);
+        let failed: Vec<_> = h
+            .state()
+            .outcomes
+            .iter()
+            .filter(|(_, o)| o.starts_with("failed"))
+            .collect();
+        assert!(failed.is_empty(), "{id}: {failed:?}");
+    };
+    // What New Composition's OK runs (`comp_settings::Values::params`).
+    run(
+        &mut h,
+        "comp.create",
+        json!({"name": "冒烟", "width": 640, "height": 360, "pixel_aspect": 1.0, "fps": 24.0,
+               "drop_frame": false, "resolution": [1, 1], "start_timecode": Time::ZERO,
+               "duration": Time::from_seconds(2.0), "bg_color": [0.0, 0.0, 0.0, 1.0],
+               "shutter_angle": 180.0, "shutter_phase": 0.0, "samples_per_frame": 16,
+               "adaptive_sample_limit": 128, "preserve_frame_rate": false,
+               "preserve_resolution": false, "renderer": "classic_3d"}),
+    );
+    let comp = bae_motion::query::comps(h.state().stage())[0].clone();
+    run(
+        &mut h,
+        "item.import",
+        json!({"files": [
+            {"path": png, "name": "logo.png", "attrs": {
+                "width": Value::Int(1), "height": Value::Int(1)}},
+            {"path": wav, "name": "tone.wav", "attrs": {
+                "has_audio": Value::Bool(true), "has_video": Value::Bool(false),
+                "duration": Value::Time(Time::from_seconds(2.0))}}]}),
+    );
+    let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+    let asset = |h: &Ui, name: &str| {
+        let s = h.state().stage();
+        s.children(&assets)
+            .into_iter()
+            .find(|a| bae_motion::query::display_name_of(s, a) == name)
+            .unwrap()
+    };
+    let (logo, tone) = (asset(&h, "logo.png"), asset(&h, "tone.wav"));
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "footage", "comp": comp, "source": logo}),
+    );
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "audio", "comp": comp, "source": tone}),
+    );
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "text", "comp": comp, "name": "标题"}),
+    );
+    let layers = bae_motion::query::comp_layers(h.state().stage(), &comp);
+    let named = |h: &Ui, name: &str| {
+        let s = h.state().stage();
+        bae_motion::query::comp_layers(s, &comp)
+            .into_iter()
+            .find(|l| bae_motion::query::display_name_of(s, l) == name)
+            .unwrap_or_else(|| panic!("no layer {name} in {layers:?}"))
+    };
+    let (picture, title) = (named(&h, "logo.png"), named(&h, "标题"));
+    for (frame, x) in [(0, 100.0), (12, 500.0)] {
+        run(
+            &mut h,
+            "key.set",
+            json!({"path": picture, "attr": "transform:position",
+                   "time": Time::from_seconds(f64::from(frame) / 24.0),
+                   "keyframe": bae_model::Keyframe::linear(Value::Vec3([x, 180.0, 0.0]))}),
+        );
+    }
+    run(
+        &mut h,
+        "effect.apply",
+        json!({"layers": [picture], "match_name": "ADBE Invert"}),
+    );
+    run(
+        &mut h,
+        "attr.set",
+        json!({"path": title, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+    // Layer ▸ Layer Styles: Drop Shadow (at 40% opacity) and Stroke.
+    for style in ["dropShadow", "frameFX"] {
+        run(
+            &mut h,
+            "layer.styles",
+            json!({"layers": [picture], "operation": "add", "style": style}),
+        );
+    }
+    let styles = picture.child(bae_model::layer_styles::PRIM).unwrap();
+    run(
+        &mut h,
+        "attr.set",
+        json!({"path": styles, "attr": "param:0103", "value": Value::Float(40.0)}),
+    );
+
+    let aep = dir.path().join("冒烟.aep");
+    save_as(&mut h, aep.clone());
+    no_surprises(&h);
+    // For After Effects to open and save (tools/ae/aep_check --save-copy).
+    if let Some(out) = std::env::var_os("BAE_SMOKE_AEP_OUT") {
+        fs::copy(&aep, out).unwrap();
+    }
+    assert!(
+        aep.exists() && title_of(&h).contains("冒烟.aep"),
+        "{}",
+        title_of(&h)
+    );
+    reopen(&mut h, &aep);
+    let s = h.state().stage();
+    let comps = bae_motion::query::comps(s);
+    assert_eq!(comps.len(), 1);
+    let comp = &comps[0];
+    assert_eq!(bae_motion::query::display_name_of(s, comp), "冒烟");
+    let names: Vec<String> = bae_motion::query::comp_layers(s, comp)
+        .iter()
+        .map(|l| bae_motion::query::display_name_of(s, l))
+        .collect();
+    for name in ["logo.png", "tone.wav", "标题"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    let layer = |name: &str| {
+        bae_motion::query::comp_layers(s, comp)
+            .into_iter()
+            .find(|l| bae_motion::query::display_name_of(s, l) == name)
+            .unwrap()
+    };
+    let keys = bae_motion::query::attr_spec(s, &layer("logo.png"), "transform:position")
+        .expect("position keyed")
+        .keyframes
+        .len();
+    assert_eq!(keys, 2);
+    let effects = bae_motion::effect::effects_of(s, &layer("logo.png"));
+    assert_eq!(effects.len(), 1, "{effects:?}");
+    // The styles come back as BAE's: Drop Shadow (at 40% opacity) and
+    // Stroke, both on.
+    let styles = layer("logo.png")
+        .child(bae_model::layer_styles::PRIM)
+        .unwrap();
+    let param = |id: &str| {
+        s.prim(&styles)
+            .and_then(|v| bae_motion::query::static_value(&v, id))
+            .and_then(|v| v.as_f64().or_else(|| v.as_bool().map(f64::from)))
+    };
+    assert_eq!(param("param:0103"), Some(40.0));
+    assert_eq!(
+        (param("param:0100"), param("param:0900")),
+        (Some(1.0), Some(1.0))
+    );
+    assert_eq!(param("param:0200"), None, "Inner Shadow was not added");
+    let three_d = s
+        .prim(&layer("标题"))
+        .and_then(|v| bae_motion::query::static_value(&v, "three_d"))
+        .and_then(|v| v.as_bool());
+    assert_eq!(three_d, Some(true));
+}
+
+fn title_of(h: &Ui) -> String {
+    title(h)
 }

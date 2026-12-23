@@ -37,6 +37,7 @@ mod text;
 pub struct PropertiesPanel {
     eval: EvalCache,
     text: text::TextState,
+    mixed: MixedCache,
 }
 
 impl Panel for PropertiesPanel {
@@ -60,6 +61,16 @@ impl Panel for PropertiesPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        self.panel_ui(ui, cx);
+        // Pointers on the property rows (others', agents'), this user's
+        // for them.
+        crate::presence::row_pointers(ui, cx, None, None);
+    }
+}
+
+impl PropertiesPanel {
+    /// The panel's own drawing ([`Panel::ui`] adds the pointers after it).
+    fn panel_ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
         let layers: Vec<PrimPath> = session
@@ -80,11 +91,11 @@ impl Panel for PropertiesPanel {
         // not fit (a scroll view of its own would hide that from the dock).
         ui.spacing_mut().item_spacing.y = 0.0;
         self.layer_transform(ui, cx, &session, &layers, now);
-        let kinds: Vec<String> = layers
-            .iter()
-            .map(|l| query::layer_kind(cx.stage, l).unwrap_or_default())
-            .collect();
-        let all = |kind: &str| kinds.iter().all(|k| k == kind);
+        let kind = self
+            .mixed
+            .section(cx.stage, &layers, now)
+            .shared_kind(cx.stage);
+        let all = |k: &str| kind.as_deref() == Some(k);
         if all("shape") {
             self.shape_sections(ui, cx, &session, &layers, now);
         } else if all("text") {
@@ -118,11 +129,8 @@ impl PropertiesPanel {
         now: Time,
     ) {
         let stage = cx.stage;
-        let lead = layers
-            .iter()
-            .find(|l| common::is_3d(stage, l))
-            .unwrap_or(&layers[0])
-            .clone();
+        let section = self.mixed.section(stage, layers, now);
+        let lead = section.first_3d(stage).unwrap_or_else(|| layers[0].clone());
         // AE: the first title right under the panel's title, 4 pt higher
         // than a row would put it. Reset is Layer > Transform > Reset.
         if prop_section_sized(
@@ -137,7 +145,7 @@ impl PropertiesPanel {
         let dims = if three_d { 3 } else { 2 };
         for attr in props::transform_attrs(stage, &lead) {
             let label = common::attr_label(None, attr, three_d);
-            let mixed = mixed(stage, layers, attr, now);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -170,9 +178,10 @@ impl PropertiesPanel {
         prop_section(ui, tr(title), None);
         ui.add_space(6.0);
         let stage = cx.stage;
+        let section = self.mixed.section(stage, layers, now);
         for attr in attrs {
             let label = common::attr_label(Some(&PrimType::LAYER), attr, true);
-            let mixed = mixed(stage, layers, attr, now);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -271,9 +280,10 @@ impl PropertiesPanel {
         now: Time,
     ) {
         let stage = cx.stage;
+        let section = self.mixed.section(stage, groups, now);
         for attr in SHAPE_TRANSFORM {
             let label = common::attr_label(Some(&PrimType::SHAPE_GROUP), attr, false);
-            let mixed = mixed(stage, groups, attr, now);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -311,8 +321,9 @@ impl PropertiesPanel {
             _ => {}
         }
         let stage = cx.stage;
+        let section = self.mixed.section(stage, targets, now);
         let mut row = |ui: &mut Ui, cx: &mut PanelContext<'_>, attr: &str, label: &str| {
-            let mixed = mixed(stage, targets, attr, now);
+            let mixed = section.bits(stage, attr);
             prop_row(
                 ui,
                 cx,
@@ -412,7 +423,7 @@ impl PropertiesPanel {
                     }
                 }
                 common::goto(ui, left + PROP_NAME);
-                name(ui, label, left + PROP_LINK - 4.0);
+                name(ui, label, left + PROP_LINK - 4.0, cx, first, attr);
                 if many {
                     // AE: a group with more than one fill (stroke) shows the
                     // first; the Timeline has the others.
@@ -538,7 +549,8 @@ const TREE_ICON: f32 = 35.5;
 const TREE_NAME: f32 = 48.0;
 const TREE_INDENT: f32 = 24.0;
 /// The light row of a layer whose groups are not picked; its text is dark.
-const TREE_ROOT_SELECTED: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
+/// AE 26's light field behind a selected item's name (skins recolor it).
+const TREE_ROOT_SELECTED: Color32 = color::NAME_FIELD;
 const TREE_ROOT_ICON: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 /// From the tree's well to the next section's rule (with the rule's 4).
 const TREE_GAP: f32 = 7.0;
@@ -563,20 +575,14 @@ fn rule(ui: &mut Ui) {
     ui.add_space(6.0);
 }
 
-/// A row's name in body text, clipped before `end`.
-fn name(ui: &mut Ui, text: &str, end: f32) {
+/// The name of `attr` of `path` in body text, clipped before `end`, with the
+/// marker of a sublayer above the edit target that decides it.
+fn name(ui: &mut Ui, text: &str, end: f32, cx: &PanelContext<'_>, path: &PrimPath, attr: &str) {
     let (r, _) = ui.allocate_exact_size(
         vec2((end - ui.cursor().left()).max(0.0), PROP_ROW_H),
         Sense::hover(),
     );
-    widgets::clipped_text(
-        ui.painter(),
-        pos2(r.left(), r.center().y),
-        text,
-        theme::body(),
-        color::TEXT,
-        r.width(),
-    );
+    crate::origin::name_with_marker(ui, r, text, color::TEXT, cx, path, attr);
 }
 
 /// "ⓘ Multiple path types": an info icon centered at `x` and italic text.
@@ -604,9 +610,114 @@ fn note(ui: &mut Ui, text: &str, x: f32) {
 
 /// Bits of the components of `attr` that differ across `paths` (bit 0 =
 /// X …; a value that is not a number or vector: bit 0).
-fn mixed(stage: &Stage, paths: &[PrimPath], attr: &str, now: Time) -> u8 {
-    let at = |p: &PrimPath| query::sample_attr(stage, p, attr, query::to_key_time(stage, p, now));
-    let Some(first) = paths.first().and_then(at) else {
+/// What [`mixed`] found, kept for one project version and time: a frame
+/// without an edit or a time change does not look every selected layer up
+/// again (every layer of a 1000-layer comp selected: tens of thousands of
+/// lookups a frame).
+#[derive(Default)]
+struct MixedCache {
+    at: Option<(u64, Time)>,
+    sections: Vec<MixedSection>,
+}
+
+/// Row sections a [`MixedCache`] keeps (the selection can change without
+/// an edit).
+const MIXED_SECTIONS: usize = 8;
+
+/// The paths one row section edits, their keyframe times ([`key_times`]),
+/// their first 3D layer and, per attribute, the components that differ.
+struct MixedSection {
+    paths: Vec<PrimPath>,
+    now: Time,
+    times: Option<Vec<Time>>,
+    first_3d: Option<Option<PrimPath>>,
+    shared_kind: Option<Option<String>>,
+    bits: std::collections::HashMap<String, u8>,
+}
+
+impl MixedCache {
+    /// The section of `paths` at comp time `now`.
+    fn section(&mut self, stage: &Stage, paths: &[PrimPath], now: Time) -> &mut MixedSection {
+        let at = Some((stage.revision(), now));
+        if self.at != at {
+            self.at = at;
+            self.sections.clear();
+        }
+        let i = match self.sections.iter().position(|s| s.paths == paths) {
+            Some(i) => i,
+            None => {
+                if self.sections.len() == MIXED_SECTIONS {
+                    self.sections.remove(0);
+                }
+                self.sections.push(MixedSection {
+                    paths: paths.to_vec(),
+                    now,
+                    times: None,
+                    first_3d: None,
+                    shared_kind: None,
+                    bits: Default::default(),
+                });
+                self.sections.len() - 1
+            }
+        };
+        &mut self.sections[i]
+    }
+}
+
+impl MixedSection {
+    /// [`mixed`] for `attr`.
+    fn bits(&mut self, stage: &Stage, attr: &str) -> u8 {
+        if let Some(&bits) = self.bits.get(attr) {
+            return bits;
+        }
+        let times = self
+            .times
+            .get_or_insert_with(|| key_times(stage, &self.paths, self.now));
+        let bits = mixed(stage, &self.paths, times, attr);
+        self.bits.insert(attr.to_owned(), bits);
+        bits
+    }
+
+    /// The layer kind every one of the paths has, if they agree (a path
+    /// that is not a layer has the kind "").
+    fn shared_kind(&mut self, stage: &Stage) -> Option<String> {
+        self.shared_kind
+            .get_or_insert_with(|| {
+                let mut kinds = self
+                    .paths
+                    .iter()
+                    .map(|l| query::layer_kind(stage, l).unwrap_or_default());
+                let first = kinds.next()?;
+                kinds.all(|k| k == first).then_some(first)
+            })
+            .clone()
+    }
+
+    /// The first of the paths that is a 3D layer.
+    fn first_3d(&mut self, stage: &Stage) -> Option<PrimPath> {
+        self.first_3d
+            .get_or_insert_with(|| self.paths.iter().find(|l| common::is_3d(stage, l)).cloned())
+            .clone()
+    }
+}
+
+/// The keyframe time of comp time `now` for each of `paths` ([`mixed`]'s
+/// `times`): looked up once per row section, not once per row and path.
+fn key_times(stage: &Stage, paths: &[PrimPath], now: Time) -> Vec<Time> {
+    paths
+        .iter()
+        .map(|p| query::to_key_time(stage, p, now))
+        .collect()
+}
+
+/// Which components of `attr` differ between `paths` (bit per component),
+/// each sampled at its keyframe time in `times` ([`key_times`]).
+fn mixed(stage: &Stage, paths: &[PrimPath], times: &[Time], attr: &str) -> u8 {
+    let mut values = paths
+        .iter()
+        .zip(times)
+        .map(|(p, &t)| query::sample_attr(stage, p, attr, t));
+    let Some(first) = values.next().flatten() else {
         return 0;
     };
     let parts = |v: &Value| -> Option<Vec<f64>> {
@@ -619,7 +730,7 @@ fn mixed(stage: &Stage, paths: &[PrimPath], attr: &str, now: Time) -> u8 {
         })
     };
     let mut bits = 0u8;
-    for v in paths[1..].iter().filter_map(at) {
+    for v in values.flatten() {
         match (parts(&first), parts(&v)) {
             (Some(a), Some(b)) => {
                 for (i, x) in a.iter().enumerate().take(8) {
@@ -718,7 +829,8 @@ fn count(stage: &Stage, item: &PrimPath, attr: &str, default: usize) -> usize {
 
 /// A gradient's colors left to right, along its midpoints' curves.
 fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
-    let mut mesh = egui::Mesh::default();
+    // The gradient's own colors, whatever the skin.
+    let mut mesh = theme::true_color_mesh(p.ctx());
     let mut ts = g.ramp_positions(15);
     ts.insert(0, 0.0);
     ts.push(1.0);
@@ -728,8 +840,9 @@ fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
         let c = Color32::from_rgb(cr, cg, cb);
         let x = r.left() + r.width() * t as f32;
         let i = mesh.vertices.len() as u32;
-        mesh.colored_vertex(pos2(x, r.top()), c);
-        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        for y in [r.top(), r.bottom()] {
+            mesh.vertices.push(theme::true_color_vertex(pos2(x, y), c));
+        }
         if i >= 2 {
             mesh.add_triangle(i - 2, i - 1, i);
             mesh.add_triangle(i - 1, i, i + 1);
@@ -771,7 +884,7 @@ fn path_row(ui: &mut Ui, cx: &mut PanelContext<'_>, targets: &[PrimPath], now: T
                 }
             }
             common::goto(ui, left + PROP_NAME);
-            name(ui, label, left + PROP_VALUE - 4.0);
+            name(ui, label, left + PROP_VALUE - 4.0, cx, &targets[0], "path");
         },
     );
     row.response
@@ -820,14 +933,7 @@ fn buttons_row(
         common::goto(ui, left + PROP_NAME);
         let (r, _) =
             ui.allocate_exact_size(vec2(PROP_VALUE - PROP_NAME - 4.0, 24.0), Sense::hover());
-        widgets::clipped_text(
-            ui.painter(),
-            pos2(r.left(), r.center().y),
-            tr(label),
-            theme::body(),
-            color::TEXT,
-            r.width(),
-        );
+        crate::origin::name_with_marker(ui, r, tr(label), color::TEXT, cx, &targets[0], attr);
         for (i, (value, icon, tip)) in choices.iter().enumerate() {
             common::goto(ui, left + PROP_VALUE + 25.0 * i as f32);
             let on = same && current == *value;
@@ -890,16 +996,19 @@ fn camera_settings_button(ui: &mut Ui, cx: &mut PanelContext<'_>) {
 /// A light's rows: Light Type, then its options (a falloff's radius and
 /// distance only with a falloff, AE).
 fn light_rows(stage: &Stage, light: &PrimPath) -> Vec<&'static str> {
-    let falloff = stage
-        .prim(light)
-        .and_then(|v| query::static_value(&v, "light:falloff"))
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
+    // Falloff can have keys: with one that is not None.
+    let falls_off = stage.prim(light).is_some_and(|v| {
+        let some = |v: &Value| v.as_str().is_some_and(|t| t != "none");
+        v.attr("light:falloff").is_some_and(|a| {
+            a.value.as_ref().is_some_and(some) || a.keyframes.values().any(|k| some(&k.value))
+        })
+    });
     std::iter::once("light:type")
-        .chain(props::light_options(stage, light).into_iter().filter(|a| {
-            !(matches!(*a, "light:radius" | "light:falloff_distance")
-                && (falloff.is_empty() || falloff == "none"))
-        }))
+        .chain(
+            props::light_options(stage, light)
+                .into_iter()
+                .filter(|a| falls_off || !matches!(*a, "light:radius" | "light:falloff_distance")),
+        )
         .collect()
 }
 
@@ -1199,8 +1308,13 @@ fn tree_row(
     let mut icon_color = color::ICON;
     if row.group.is_none() && selected {
         p.rect_filled(highlight, 3.0, TREE_ROOT_SELECTED);
-        text = color::PANEL_DARK_TEXT;
-        icon_color = TREE_ROOT_ICON;
+        text = color::NAME_TEXT;
+        // AE's dim icon on its light field; a skin's field may be dark.
+        icon_color = if bae_ui::theme::active_skin().is_some() {
+            color::NAME_TEXT
+        } else {
+            TREE_ROOT_ICON
+        };
     } else if selected {
         p.rect_filled(highlight, 3.0, color::ROW_SELECTED);
     } else if row.group.is_none() {
@@ -1332,3 +1446,116 @@ pub(super) const ZH: &[(&str, &str)] = &[
     ("Show more properties", "显示更多属性"),
     ("Show fewer properties", "显示更少的属性"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{AttrSpec, AuthorId, Keyframe, Op};
+
+    fn set(stage: &mut Stage, path: &PrimPath, attr: &str, spec: AttrSpec) {
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "set", |tx| {
+                tx.apply(Op::SetAttr {
+                    path: path.clone(),
+                    attr: attr.into(),
+                    spec: Some(spec),
+                })
+            })
+            .unwrap();
+    }
+
+    /// What the Properties panel keeps for a selection is what working it
+    /// out again gives: at other times, after edits, with a 3D layer.
+    #[test]
+    fn kept_mixed_values_are_the_ones_worked_out_again() {
+        let mut stage = Stage::new();
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let layers: Vec<PrimPath> = ["a", "b", "c"]
+            .iter()
+            .map(|n| p(&format!("/comps/main/layers/{n}")))
+            .collect();
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+                for (path, ty) in [
+                    ("/comps", PrimType::FOLDER),
+                    ("/comps/main", PrimType::COMP),
+                    ("/comps/main/layers", PrimType::FOLDER),
+                ] {
+                    tx.apply(Op::CreatePrim {
+                        path: p(path),
+                        specifier: Default::default(),
+                        prim_type: Some(ty),
+                        index: None,
+                    })?;
+                }
+                for l in &layers {
+                    tx.apply(Op::CreatePrim {
+                        path: l.clone(),
+                        specifier: Default::default(),
+                        prim_type: Some(PrimType::LAYER),
+                        index: None,
+                    })?;
+                    tx.apply(Op::SetAttr {
+                        path: l.clone(),
+                        attr: "kind".into(),
+                        spec: Some(AttrSpec::with_value(Value::Enum("solid".into()))),
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let at = |x: f64, y: f64| AttrSpec::with_value(Value::Vec3([x, y, 0.0]));
+        set(&mut stage, &layers[0], "transform:position", at(0.0, 0.0));
+        set(&mut stage, &layers[1], "transform:position", at(0.0, 5.0));
+        let mut keyed = AttrSpec::default();
+        keyed
+            .keyframes
+            .insert(Time::ZERO, Keyframe::linear(Value::Vec3([0.0; 3])));
+        keyed.keyframes.insert(
+            Time::from_seconds(1.0),
+            Keyframe::linear(Value::Vec3([10.0, 0.0, 0.0])),
+        );
+        set(&mut stage, &layers[2], "transform:position", keyed);
+
+        let mut cache = MixedCache::default();
+        let mut check = |stage: &Stage, now: Time| -> u8 {
+            for attr in [
+                "transform:position",
+                "transform:rotation",
+                "transform:opacity",
+            ] {
+                let fresh = mixed(stage, &layers, &key_times(stage, &layers, now), attr);
+                // Twice: worked out, then kept.
+                for _ in 0..2 {
+                    let kept = cache.section(stage, &layers, now).bits(stage, attr);
+                    assert_eq!(kept, fresh, "{attr} at {now:?}");
+                }
+            }
+            cache
+                .section(stage, &layers, now)
+                .bits(stage, "transform:position")
+        };
+        assert_eq!(check(&stage, Time::ZERO), 0b10, "y differs");
+        assert_eq!(check(&stage, Time::from_seconds(0.5)), 0b11, "x too");
+        set(&mut stage, &layers[1], "transform:position", at(0.0, 0.0));
+        assert_eq!(check(&stage, Time::ZERO), 0, "the same after the edit");
+        assert_eq!(check(&stage, Time::from_seconds(0.5)), 0b01);
+
+        let now = Time::ZERO;
+        assert_eq!(
+            cache.section(&stage, &layers, now).shared_kind(&stage),
+            Some("solid".to_owned())
+        );
+        assert_eq!(cache.section(&stage, &layers, now).first_3d(&stage), None);
+        set(
+            &mut stage,
+            &layers[2],
+            "three_d",
+            AttrSpec::with_value(Value::Bool(true)),
+        );
+        assert_eq!(
+            cache.section(&stage, &layers, now).first_3d(&stage),
+            Some(layers[2].clone())
+        );
+    }
+}

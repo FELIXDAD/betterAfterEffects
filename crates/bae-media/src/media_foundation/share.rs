@@ -53,11 +53,12 @@ pub(super) struct SharedFrames {
     context: ID3D11DeviceContext,
     query: ID3D11Query,
     layout: YuvLayout,
+    d3d12: ID3D12Device,
     slots: Vec<Slot>,
     next: usize,
 }
 
-/// A decoded frame in a shared texture, ready for [`MediaGpu::convert_yuv`].
+/// A decoded frame in a shared texture, ready for `MediaGpu::convert_yuv_submitted`.
 pub(super) struct SharedFrame {
     pub luma: wgpu::TextureView,
     pub chroma: wgpu::TextureView,
@@ -125,14 +126,12 @@ impl SharedFrames {
             )?;
             (context, query.unwrap())
         };
-        let slots = (0..SLOTS)
-            .map(|_| slot(gpu, device, &d3d12, layout))
-            .collect::<Result<_, _>>()?;
         Ok(Self {
             context,
             query,
             layout,
-            slots,
+            d3d12,
+            slots: Vec::with_capacity(SLOTS),
             next: 0,
         })
     }
@@ -150,8 +149,16 @@ impl SharedFrames {
         texture: &ID3D11Texture2D,
         index: u32,
     ) -> Result<SharedFrame, MediaError> {
+        // A new playhead only needs one shared texture to deliver its first
+        // picture. Grow the ring as pictures arrive, then reuse its slots.
+        if self.next == self.slots.len() {
+            // SAFETY: the source texture belongs to this reader's device.
+            let device = unsafe { texture.GetDevice()? };
+            self.slots
+                .push(slot(gpu, &device, &self.d3d12, self.layout)?);
+        }
         let slot = &self.slots[self.next];
-        self.next = (self.next + 1) % self.slots.len();
+        self.next = (self.next + 1) % SLOTS;
         // Its last conversion usually finished long ago (the flag clears
         // when the device is polled); wait for the GPU only when it has not,
         // and only for that conversion.
@@ -242,20 +249,15 @@ impl SharedFrames {
     }
 }
 
-/// A texture on the decoder's D3D11 device, opened on wgpu's D3D12 device.
-fn slot(
-    gpu: &MediaGpu,
-    device: &ID3D11Device,
-    d3d12: &ID3D12Device,
-    layout: YuvLayout,
-) -> Result<Slot, MediaError> {
-    let deep = layout.bits > 8;
-    let desc = D3D11_TEXTURE2D_DESC {
+/// A private copy of a decoded picture. Do not inherit CPU access flags
+/// from a staging surface returned by Media Foundation.
+pub(super) fn picture_desc(layout: YuvLayout) -> D3D11_TEXTURE2D_DESC {
+    D3D11_TEXTURE2D_DESC {
         Width: layout.width,
         Height: layout.height,
         MipLevels: 1,
         ArraySize: 1,
-        Format: if deep {
+        Format: if layout.bits > 8 {
             DXGI_FORMAT_P010
         } else {
             DXGI_FORMAT_NV12
@@ -265,9 +267,21 @@ fn slot(
             Quality: 0,
         },
         Usage: D3D11_USAGE_DEFAULT,
+        ..Default::default()
+    }
+}
+
+/// A texture on the decoder's D3D11 device, opened on wgpu's D3D12 device.
+fn slot(
+    gpu: &MediaGpu,
+    device: &ID3D11Device,
+    d3d12: &ID3D12Device,
+    layout: YuvLayout,
+) -> Result<Slot, MediaError> {
+    let desc = D3D11_TEXTURE2D_DESC {
         BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-        CPUAccessFlags: 0,
         MiscFlags: (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32,
+        ..picture_desc(layout)
     };
     // SAFETY: a shareable texture on a live device; the NT handle is closed
     // once D3D12 opened it (the resource keeps the memory alive).

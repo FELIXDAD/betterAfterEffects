@@ -7,6 +7,7 @@
 //! (`f1.png … f120.png`) may vary in width.
 
 use std::collections::BTreeMap;
+use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,7 +15,74 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind, SequenceInfo};
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index};
-use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
+use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, Time, is_valid_rate};
+
+/// The timeline's actual render order, shared by all sequences in one
+/// presentation. Each layer maps comp offsets to its own source clock.
+#[derive(Clone, Debug)]
+pub struct SequencePlayback {
+    /// Current composition time.
+    pub at: Time,
+    /// Requested presentations per second (zero during a scrub).
+    pub fps: f64,
+    /// Preview clock divided by the composition rate.
+    pub speed: f64,
+    /// Signed composition offsets, in the order the renderer wants them: the
+    /// frames already asked for, then those it will ask for if it goes on
+    /// like this ([`SequencePlayback::AHEAD`] at most).
+    pub upcoming: Vec<Time>,
+}
+
+impl SequencePlayback {
+    /// As many frames as reads can be on their way at once, and a few more.
+    pub const AHEAD: usize = 36;
+}
+
+enum Member {
+    Memory(Vec<u8>),
+    Stream(std::fs::File),
+}
+
+/// One sequence member in transit to a decoder. A member too large for
+/// its reservation keeps the same open handle and streams on demand.
+pub(crate) struct SequenceRead {
+    member: Member,
+}
+
+impl SequenceRead {
+    pub(crate) fn buffered(&self) -> u64 {
+        match &self.member {
+            Member::Memory(bytes) => bytes.capacity() as u64,
+            Member::Stream(_) => 0,
+        }
+    }
+
+    // JPEG entropy decoding reads a byte at a time. Choose the reader
+    // once per frame so those reads can inline into the decoder.
+    pub(crate) fn jpeg(self, path: &Path) -> Result<CpuFrame, MediaError> {
+        match self.member {
+            Member::Memory(bytes) => crate::still::decode_jpeg_from(path, Cursor::new(bytes)),
+            Member::Stream(file) => crate::still::decode_jpeg_from(path, BufReader::new(file)),
+        }
+    }
+
+    fn exr(
+        self,
+        path: &Path,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+        pixels: &mut Vec<u8>,
+    ) -> Result<GpuFrame, MediaError> {
+        match self.member {
+            Member::Memory(bytes) => {
+                crate::still::decode_exr_gpu_from(path, Cursor::new(bytes), request, gpu, pixels)
+            }
+            Member::Stream(file) => {
+                crate::still::decode_exr_gpu_from(path, BufReader::new(file), request, gpu, pixels)
+            }
+        }
+    }
+}
 
 /// A file name split around its frame number.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -165,7 +233,7 @@ fn group_key(name: &NumberedName) -> GroupKey {
 }
 
 /// Whether `candidate` belongs to the same sequence as `reference`.
-fn same_sequence(reference: &NumberedName, candidate: &NumberedName) -> bool {
+pub fn same_sequence(reference: &NumberedName, candidate: &NumberedName) -> bool {
     if reference.prefix != candidate.prefix
         || !reference.suffix.eq_ignore_ascii_case(&candidate.suffix)
     {
@@ -333,10 +401,11 @@ fn item_sort_key(item: &ScannedItem) -> PathBuf {
 /// A [`MediaSource`] over an [`ImageSequence`]: frame index `i` is file number
 /// `first + i`. Each frame is opened with the still-image format of the first
 /// file.
+#[derive(Clone)]
 pub struct ImageSequenceSource {
     format: Arc<dyn MediaFormat>,
-    sequence: ImageSequence,
-    info: MediaInfo,
+    sequence: Arc<ImageSequence>,
+    info: Arc<MediaInfo>,
 }
 
 impl ImageSequenceSource {
@@ -361,8 +430,8 @@ impl ImageSequenceSource {
         }
         Ok(ImageSequenceSource {
             format,
-            sequence,
-            info,
+            sequence: Arc::new(sequence),
+            info: Arc::new(info),
         })
     }
 
@@ -371,14 +440,62 @@ impl ImageSequenceSource {
         &self.sequence
     }
 
-    fn frame_source(&self, index: i64) -> Result<Box<dyn MediaSource>, MediaError> {
+    fn frame_path(&self, index: i64) -> Result<PathBuf, MediaError> {
         check_index(&self.info, index)?;
         let number = self.sequence.first() + index;
         let path = self.sequence.path_for(number);
         if !self.sequence.contains(number) {
             return Err(MediaError::MissingFrame { number, path });
         }
-        self.format.open(&path)
+        Ok(path)
+    }
+
+    pub(crate) fn read_member(
+        &self,
+        index: i64,
+        reserve: impl FnOnce(u64) -> bool,
+        wanted: impl Fn() -> bool,
+    ) -> Result<SequenceRead, MediaError> {
+        let path = self.frame_path(index)?;
+        let io = |e| MediaError::io(&path, e);
+        let mut file = std::fs::File::open(&path).map_err(io)?;
+        let len = file.metadata().map_err(io)?.len();
+        let member = if reserve(len) {
+            let mut bytes = vec![0; len as usize];
+            for chunk in bytes.chunks_mut(1024 * 1024) {
+                if !wanted() {
+                    return Err(MediaError::Canceled);
+                }
+                file.read_exact(chunk).map_err(io)?;
+            }
+            Member::Memory(bytes)
+        } else {
+            Member::Stream(file)
+        };
+        Ok(SequenceRead { member })
+    }
+
+    /// Independent members do not share a read cursor. Preserve per-frame
+    /// colour and auxiliary channels without a separate header open.
+    pub(crate) fn frame_gpu(
+        &self,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+        input: Option<SequenceRead>,
+        pixels: &mut Vec<u8>,
+    ) -> Result<GpuFrame, MediaError> {
+        let path = self.frame_path(request.index)?;
+        let request = FrameRequest {
+            index: 0,
+            ..*request
+        };
+        match (self.format.id(), input) {
+            ("jpeg", Some(input)) => gpu.upload(&input.jpeg(&path)?, &request),
+            ("exr", Some(input)) => input.exr(&path, &request, gpu, pixels),
+            ("jpeg", None) => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
+            ("exr", None) => crate::still::decode_exr_gpu(&path, &request, gpu),
+            _ => self.format.open(&path)?.decode_gpu(&request, gpu),
+        }
     }
 }
 
@@ -388,11 +505,15 @@ impl MediaSource for ImageSequenceSource {
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        let mut source = self.frame_source(request.index)?;
-        source.decode_cpu(&FrameRequest {
-            index: 0,
-            ..*request
-        })
+        let path = self.frame_path(request.index)?;
+        match self.format.id() {
+            "jpeg" => crate::still::decode_jpeg(&path),
+            "exr" => crate::still::decode_exr(&path),
+            _ => self.format.open(&path)?.decode_cpu(&FrameRequest {
+                index: 0,
+                ..*request
+            }),
+        }
     }
 
     fn decode_gpu(
@@ -400,14 +521,7 @@ impl MediaSource for ImageSequenceSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let mut source = self.frame_source(request.index)?;
-        source.decode_gpu(
-            &FrameRequest {
-                index: 0,
-                ..*request
-            },
-            gpu,
-        )
+        self.frame_gpu(request, gpu, None, &mut Vec::new())
     }
 
     fn sync_frames(&mut self) -> Option<Vec<i64>> {

@@ -63,36 +63,39 @@ impl fmt::Display for Time {
     }
 }
 
+// Times stop at the earliest and the latest there is: a number typed much too
+// large must not come out at the other end.
+
 impl Add for Time {
     type Output = Time;
     fn add(self, rhs: Time) -> Time {
-        Time(self.0 + rhs.0)
+        self.saturating_add(rhs)
     }
 }
 
 impl Sub for Time {
     type Output = Time;
     fn sub(self, rhs: Time) -> Time {
-        Time(self.0 - rhs.0)
+        self.saturating_sub(rhs)
     }
 }
 
 impl AddAssign for Time {
     fn add_assign(&mut self, rhs: Time) {
-        self.0 += rhs.0;
+        *self = *self + rhs;
     }
 }
 
 impl SubAssign for Time {
     fn sub_assign(&mut self, rhs: Time) {
-        self.0 -= rhs.0;
+        *self = *self - rhs;
     }
 }
 
 impl Neg for Time {
     type Output = Time;
     fn neg(self) -> Time {
-        Time(-self.0)
+        Time(self.0.saturating_neg())
     }
 }
 
@@ -155,7 +158,7 @@ impl FrameRate {
         let d = self.num as i128;
         // Ceiling division that also works for negative frames.
         let q = n.div_euclid(d) + i128::from(n.rem_euclid(d) != 0);
-        Time(q as i64)
+        Time(q.clamp(i64::MIN.into(), i64::MAX.into()) as i64)
     }
 
     /// The rational rate for a decimal frame rate as AE reports it: 29.97 → 30000/1001,
@@ -294,6 +297,20 @@ mod tests {
         assert_eq!(r.time_to_frame(-half), -1);
         assert_eq!(r.snap(r.frame_to_time(5) + half), r.frame_to_time(5));
         assert_eq!(Time::from_seconds(1.5).flicks(), 1_058_400_000);
+    }
+
+    #[test]
+    fn times_stop_at_their_limits() {
+        let second = Time::ONE_SECOND;
+        assert_eq!(Time::MAX + second, Time::MAX);
+        assert_eq!(Time::MIN - second, Time::MIN);
+        assert_eq!(-Time::MIN, Time::MAX);
+        let mut t = Time::MAX;
+        t += second;
+        t -= Time::MIN;
+        assert_eq!(t, Time::MAX);
+        assert_eq!(FrameRate::FPS_24.frame_to_time(i64::MAX), Time::MAX);
+        assert_eq!(Time::from_seconds(1e40), Time::MAX);
     }
 
     #[test]

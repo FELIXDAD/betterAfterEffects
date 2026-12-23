@@ -133,8 +133,16 @@ pub(crate) struct ShapeDrag {
 }
 
 /// Target layer space → comp space.
-pub(crate) fn target_matrix(info: &CompInfo, comp: &EvaluatedComp, target: &Target) -> DMat4 {
+pub(crate) fn target_matrix(
+    info: &CompInfo,
+    comp: &EvaluatedComp,
+    target: &Target,
+    view: &View,
+) -> DMat4 {
     match target.layer().and_then(|l| comp.layer(l)) {
+        Some(l) if matches!(target, Target::Mask(_)) => {
+            super::overlay::mask_matrix(comp, l, Some(view))
+        }
         Some(l) => l.world_matrix,
         None => DMat4::from_translation(DVec3::new(
             f64::from(info.width) / 2.0,
@@ -218,9 +226,8 @@ impl ShapeDrag {
             }
             (Tool::RoundedRectangle, DragKey::Left) => self.roundness = 0.0,
             (Tool::RoundedRectangle, DragKey::Right) => {
-                if let Some((_, size)) = self.rect_in_target() {
-                    self.roundness = size[0].abs().min(size[1].abs()) / 2.0;
-                }
+                let (_, size) = self.rect_in_target();
+                self.roundness = size[0].abs().min(size[1].abs()) / 2.0;
             }
             (Tool::Polygon | Tool::Star, DragKey::Up) => self.points += 1.0,
             (Tool::Polygon | Tool::Star, DragKey::Down) => {
@@ -242,12 +249,12 @@ impl ShapeDrag {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         DVec2::new(v.x, v.y)
     }
 
     /// Rectangle or ellipse: `(center, size)` in target space.
-    fn rect_in_target(&self) -> Option<(DVec2, [f64; 2])> {
+    fn rect_in_target(&self) -> (DVec2, [f64; 2]) {
         let mut d = self.current - self.start;
         if self.shift {
             let m = d.x.abs().max(d.y.abs());
@@ -260,7 +267,7 @@ impl ShapeDrag {
         };
         let (a, b) = (self.to_target(a), self.to_target(b));
         let size = [(b.x - a.x).abs(), (b.y - a.y).abs()];
-        Some(((a + b) / 2.0, size))
+        ((a + b) / 2.0, size)
     }
 
     /// Polystar: `(outer radius, rotation)` in target space.
@@ -297,7 +304,7 @@ impl ShapeDrag {
             g.outer_roundness = self.outer_roundness;
             g.inner_roundness = self.inner_roundness;
         } else {
-            let (c, size) = self.rect_in_target()?;
+            let (c, size) = self.rect_in_target();
             if size[0] < 0.5 && size[1] < 0.5 {
                 return None;
             }
@@ -368,7 +375,7 @@ pub(crate) fn run(
     outline: Color32,
 ) -> Option<PrimPath> {
     let stage = cx.stage;
-    let mut params = serde_json::to_value(&g).unwrap_or_default();
+    let mut params = serde_json::to_value(&g).unwrap();
     let obj = params.as_object_mut().expect("geometry is an object");
     match target {
         Target::Mask(layer) => {
@@ -384,6 +391,17 @@ pub(crate) fn run(
         }
         Target::Shape(layer) => {
             obj.insert("layer".into(), json!(layer));
+            // AE: above the selected shape or group.
+            let inside = format!("{layer}/{}/", query::CONTENTS);
+            let above = session
+                .lock()
+                .selected_groups
+                .iter()
+                .filter_map(|g| crate::session::group_prim(g))
+                .find(|p| p.as_str().starts_with(&inside));
+            if let Some(above) = above {
+                obj.insert("above".into(), json!(above));
+            }
             add_paint(obj, bezier, options);
             let before = crate::session::shape_groups(stage, layer);
             cx.invoke_with("shape.add", params);
@@ -480,6 +498,7 @@ pub(crate) fn fill_target(
     comp: &EvaluatedComp,
     request: FillRequest,
     tools: &SharedTools,
+    view: &View,
 ) {
     let FillRequest { tool, shift } = request;
     let options = {
@@ -494,7 +513,7 @@ pub(crate) fn fill_target(
     };
     let selected = session.lock().selected_layers.clone();
     let target = Target::of(cx.stage, &info.path, &selected, options.creates_mask);
-    let to_comp = target_matrix(info, comp, &target);
+    let to_comp = target_matrix(info, comp, &target, view);
     let (w, h) = (f64::from(info.width), f64::from(info.height));
     // The frame in target space: a mask uses the layer's pixels when it has them.
     let source = target.layer().and_then(|l| source_size(cx.stage, l));
@@ -502,8 +521,8 @@ pub(crate) fn fill_target(
         (Target::Mask(_), Some([lw, lh])) => (DVec2::new(lw / 2.0, lh / 2.0), [lw, lh]),
         _ => {
             let inv = to_comp.inverse();
-            let a = inv.transform_point3(DVec3::ZERO);
-            let b = inv.transform_point3(DVec3::new(w, h, 0.0));
+            let a = inv.project_point3(DVec3::ZERO);
+            let b = inv.project_point3(DVec3::new(w, h, 0.0));
             (
                 DVec2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
                 [(b.x - a.x).abs(), (b.y - a.y).abs()],
@@ -619,7 +638,7 @@ pub(super) fn frame(
             let options = tools.lock().options.clone();
             let selected = session.lock().selected_layers.clone();
             let target = Target::of(cx.stage, &info.path, &selected, options.creates_mask);
-            let to_comp = target_matrix(info, comp, &target);
+            let to_comp = target_matrix(info, comp, &target, view);
             let alt = ui.input(|i| i.modifiers.alt);
             let color = preview_color(cx, &target, info, start_color);
             session.lock().stop();

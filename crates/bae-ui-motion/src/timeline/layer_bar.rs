@@ -265,7 +265,7 @@ impl TimelinePanel {
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(CursorIcon::Grab);
                     }
-                    if resp.drag_started()
+                    if resp.drag_started_by(egui::PointerButton::Primary)
                         && !locked
                         && let Some(p) = ui
                             .input(|i| i.pointer.press_origin())
@@ -285,6 +285,7 @@ impl TimelinePanel {
         if bar.width() <= 0.0 {
             return;
         }
+        self.bars.push((bar, layer.clone()));
         #[cfg(test)]
         self.last_bars.push((layer.clone(), bar));
         let c = theme::layer_bar_color(label_of(stage, layer), selected);
@@ -300,9 +301,10 @@ impl TimelinePanel {
             Stroke::new(1.0, theme::lerp(c, Color32::BLACK, 0.2)),
         );
         let edge = 5.0;
+        // An edge is caught from just outside the bar, too.
         let resp = ui
             .interact(
-                bar,
+                bar.expand2(vec2(3.0, 0.0)).intersect(graph),
                 ui.id().with(("bar", layer.as_str())),
                 Sense::click_and_drag(),
             )
@@ -349,7 +351,7 @@ impl TimelinePanel {
         }
         // A locked layer's bar does not move or trim (AE). The drag starts where the
         // button went down.
-        if resp.drag_started()
+        if resp.drag_started_by(egui::PointerButton::Primary)
             && !locked
             && let Some(p) = ui
                 .input(|i| i.pointer.press_origin())

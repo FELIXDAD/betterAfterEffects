@@ -15,15 +15,18 @@
 //! - [`time`]: AE's decimal NTSC rates and comp ↔ layer key times.
 //! - [`plan_import`] / [`ImportAe`] (`ae.import`): a file into the open
 //!   project as one undo step, with an [`ImportReport`] of what did not map.
+//! - [`mogrt`]: the project in a Motion Graphics template, unpacked to open.
 //! - [`export`] / [`jsx`]: a project back into the format, and the AE script
 //!   that rebuilds it in AE (File ▸ Export ▸ AE Script).
 //!
 //! The format: `docs/interop/bae-interchange.md`. No GPU, window or platform
 //! dependencies.
 
+mod ae_styles;
 pub mod aep;
 mod aep_text;
 mod command;
+mod disk;
 mod error;
 pub mod export;
 pub mod format;
@@ -31,6 +34,7 @@ mod import;
 pub mod jsx;
 pub mod lottie;
 pub mod mapping;
+pub mod mogrt;
 pub mod names;
 mod relink;
 mod report;
@@ -40,8 +44,8 @@ pub use command::{Effects, ImportAe, ImportAeParams, register_commands};
 pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
-    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, open_project_into, plan_import,
-    preview_import,
+    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, carried_definition,
+    open_document_into, open_project_into, param_value, plan_import, preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 
@@ -52,14 +56,19 @@ pub fn read_project(path: &std::path::Path) -> Result<Interchange, Error> {
         path: path.to_owned(),
         source,
     })?;
-    if aep::is_aep(&bytes) {
+    read_project_bytes(path, &bytes)
+}
+
+/// Decode the exact bytes retained by the file-open worker.
+pub fn read_project_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<Interchange, Error> {
+    if aep::is_aep(bytes) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        return aep::read_aep(&bytes, &name);
+        return aep::read_aep(bytes, &name);
     }
-    Interchange::from_slice(&bytes)
+    Interchange::from_slice(bytes)
 }
 
 /// Whether File ▸ Import should hand `path` to the AE importer: an `.aep`, or

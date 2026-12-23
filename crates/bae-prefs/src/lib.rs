@@ -37,6 +37,9 @@ pub fn automatic_disk_limit_gb(free: u64) -> u64 {
 /// File name in the config directory.
 pub const FILE_NAME: &str = "preferences.json";
 
+/// Where the user's skins are kept in the file (not a schema key).
+const CUSTOM_SKINS: &str = "appearance.custom_skins";
+
 /// Preference values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
@@ -257,14 +260,71 @@ impl Preferences {
         self.values.get(keys::DISK_LIMIT_GB).and_then(Value::as_u64)
     }
 
-    /// Restore factory values, keeping this machine's current measurements.
+    /// RAM Reserved for Other Applications when the user set it (the
+    /// default follows the memory installed).
+    pub fn explicit_ram_reserved_gb(&self) -> Option<i64> {
+        self.values
+            .get(keys::RAM_RESERVED_GB)
+            .and_then(Value::as_i64)
+    }
+
+    /// Restore factory values, keeping this machine's current measurements
+    /// and the skins the user made (Appearance ▸ Skin; not settings but work).
     pub fn factory_defaults(&self) -> Self {
+        let mut extra = Map::new();
+        if let Some(skins) = self.extra.get(CUSTOM_SKINS) {
+            extra.insert(CUSTOM_SKINS.to_owned(), skins.clone());
+        }
         Self {
             ram_default: self.ram_default.clone(),
             disk_default: self.disk_default.clone(),
             ram_max: self.ram_max,
+            extra,
             ..Self::default()
         }
+    }
+
+    /// Skins the user made (Appearance ▸ Skin), by id (`custom-<n>`): each
+    /// the skin as a JSON object (bae-ui reads and writes it).
+    pub fn custom_skins(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.extra
+            .get(CUSTOM_SKINS)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(id, skin)| (id.as_str(), skin))
+    }
+
+    /// The custom skin `id`.
+    pub fn custom_skin(&self, id: &str) -> Option<&Value> {
+        self.extra.get(CUSTOM_SKINS)?.as_object()?.get(id)
+    }
+
+    /// Adds or replaces the custom skin `id`; returns whether it changed.
+    pub fn set_custom_skin(&mut self, id: &str, skin: Value) -> bool {
+        let all = self
+            .extra
+            .entry(CUSTOM_SKINS)
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !all.is_object() {
+            *all = Value::Object(Map::new());
+        }
+        let Some(all) = all.as_object_mut() else {
+            return false;
+        };
+        if all.get(id) == Some(&skin) {
+            return false;
+        }
+        all.insert(id.to_owned(), skin);
+        true
+    }
+
+    /// Deletes the custom skin `id`; returns whether there was one.
+    pub fn remove_custom_skin(&mut self, id: &str) -> bool {
+        self.extra
+            .get_mut(CUSTOM_SKINS)
+            .and_then(Value::as_object_mut)
+            .is_some_and(|all| all.remove(id).is_some())
     }
 
     pub fn bool(&self, key: &str) -> bool {
@@ -378,6 +438,10 @@ pub mod keys {
     pub const LANGUAGE: &str = "appearance.language";
     pub const PATH_POINT_SIZE: &str = "appearance.path_point_and_handle_size";
     pub const COLOR_THEME: &str = "appearance.color_theme";
+    /// BAE: the UI skin, a preset's id (`adobe`, `bae`, `nord`, …) or a custom
+    /// skin's (`custom-<n>`, [`crate::Preferences::custom_skins`]); unknown
+    /// ids draw the Adobe skin.
+    pub const SKIN: &str = "appearance.skin";
     pub const LABEL_HANDLES: &str = "appearance.use_label_color_for_handles_and_paths";
     pub const MOTION_PATH_MODE: &str = "appearance.motion_path_mode";
     // Composition
@@ -406,8 +470,24 @@ pub mod keys {
     pub const AUTO_SAVE_FOLDER: &str = "project.auto_save_folder";
     /// [`AUTO_SAVE_LOCATION`] value for a custom folder.
     pub const CUSTOM_LOCATION: &str = "custom_location";
+    /// BAE: the name collaborators see on a shared project (empty: the
+    /// account name).
+    pub const COLLABORATOR_NAME: &str = "project.collaborator_name";
+    /// BAE: draw the others' mouse pointers on a shared project.
+    pub const SHOW_POINTERS: &str = "project.show_collaborator_pointers";
+    /// BAE: let the others on a shared project see this user's pointer.
+    pub const SHARE_POINTER: &str = "project.share_my_pointer";
+    /// BAE: Window ▸ Version History's automatic snapshots: on, every how
+    /// many minutes, which to keep (`thinned` or `all`).
+    pub const AUTO_SNAPSHOTS: &str = "project.auto_snapshots";
+    pub const AUTO_SNAPSHOT_MINUTES: &str = "project.auto_snapshot_minutes";
+    pub const KEEP_SNAPSHOTS: &str = "project.keep_snapshots";
+    /// BAE: in a team project's folder, delete the logs of collaborators
+    /// away this many days once another log holds everything in them
+    /// (bae-sync spec 4.7); off: keep every log.
+    pub const CLEAN_DEPARTED: &str = "project.clean_departed_logs";
+    pub const DEPARTED_DAYS: &str = "project.departed_after_days";
     // Import
-    pub const STILL_LENGTH: &str = "import.still_footage_duration_mode";
     pub const STILL_DURATION: &str = "import.still_footage_duration_timecode";
     pub const SEQUENCE_FPS: &str = "import.sequence_footage_fps";
     // Scripting & Expressions
@@ -456,26 +536,20 @@ impl PrefsStore {
 
     /// The current values (a cheap snapshot).
     pub fn current(&self) -> Arc<Preferences> {
-        self.current
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.current.read().unwrap().clone()
     }
 
     /// Visual settings for painting the next frame while the dialog is open.
     pub fn display(&self) -> Arc<Preferences> {
         self.display_preview
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .clone()
             .unwrap_or_else(|| self.current())
     }
 
     pub fn preview_display(&self, preview: Option<&Preferences>) {
-        *self
-            .display_preview
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = preview.cloned().map(Arc::new);
+        *self.display_preview.write().unwrap() = preview.cloned().map(Arc::new);
     }
 
     /// Bumped on every change; poll it to refresh cached values.
@@ -485,10 +559,7 @@ impl PrefsStore {
 
     /// Calls `f` with the new values after every change.
     pub fn subscribe(&self, f: impl Fn(&Preferences) + Send + Sync + 'static) {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Box::new(f));
+        self.subscribers.lock().unwrap().push(Box::new(f));
     }
 
     /// Replaces the values (Preferences dialog OK), saves them when the store has a
@@ -517,17 +588,9 @@ impl PrefsStore {
             return false;
         }
         let prefs = Arc::new(prefs);
-        *self
-            .current
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = prefs.clone();
+        *self.current.write().unwrap() = prefs.clone();
         self.generation.fetch_add(1, Ordering::AcqRel);
-        for f in self
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-        {
+        for f in self.subscribers.lock().unwrap().iter() {
             f(&prefs);
         }
         true

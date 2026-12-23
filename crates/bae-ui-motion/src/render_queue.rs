@@ -18,17 +18,21 @@ use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
+use bae_platform::disk::WriteProblem;
 use bae_render::{
     AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
+    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, existing_files,
+    export_frames,
 };
 use bae_ui::Accessible as _;
+use bae_ui::theme::color;
 use bae_ui::{Panel, PanelContext, TabInfo, tr};
 
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use crate::panel_columns::{Column, Columns};
 
 mod chrome;
+mod claims;
 mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
@@ -41,12 +45,13 @@ use templates::{Library, NameDialog, Span, Store, Template};
 pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Png,
     ExportFormat::Tiff,
+    ExportFormat::Jpeg,
     ExportFormat::Exr,
     ExportFormat::H264,
     ExportFormat::Hevc,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     ExportFormat::QuickTimeH264,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     ExportFormat::QuickTimeHevc,
     #[cfg(target_os = "macos")]
     ExportFormat::ProRes422,
@@ -157,6 +162,47 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
     ),
 ];
 
+/// AE's Pre-Render Default output module (Edit ▸ Templates ▸ Output
+/// Module), what Composition ▸ Pre-render… queues: Lossless in AE 26.2.1
+/// (its preferences' "Pre-render OM Index" names 无损, and a Pre-render
+/// item gets that output module).
+const PRE_RENDER_TEMPLATE: &str = "Lossless";
+
+/// What the Pre-Render Default output module writes.
+fn pre_render_settings() -> OmSettings {
+    OM_TEMPLATES
+        .iter()
+        .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
+        .and_then(|(_, settings)| *settings)
+        .expect("Lossless is a built-in template")
+}
+
+/// Composition ▸ Pre-render…: asks where, in AE's Output Movie To dialog
+/// (the comp's name, a QuickTime movie), then queues `comp` with
+/// [`RenderQueue::add_pre_render`]. Cancel queues nothing (AE 26.2.1).
+/// Returns whether it queued.
+pub(crate) fn pre_render(cx: &PanelContext<'_>, comp: &CompInfo) -> bool {
+    let (format, ..) = pre_render_settings();
+    let request = bae_ui::files::SaveRequest {
+        title: tr("Output Movie To").to_owned(),
+        filters: vec![(
+            tr(format_label(format)).to_owned(),
+            vec![format.extension().to_owned()],
+        )],
+        directory: Some(default_output_dir()),
+        file_name: format!("{}.{}", sanitize(&comp.name), format.extension()),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return false;
+    };
+    shared(cx.resources).lock().add_pre_render(comp, &path);
+    true
+}
+
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
     if !item.plain() {
@@ -220,17 +266,20 @@ fn template_menu(
     picked
 }
 
+#[cfg(windows)]
+fn mf_codec(format: ExportFormat) -> Option<bae_media::VideoCodec> {
+    match format {
+        ExportFormat::H264 | ExportFormat::QuickTimeH264 => Some(bae_media::VideoCodec::H264),
+        ExportFormat::Hevc | ExportFormat::QuickTimeHevc => Some(bae_media::VideoCodec::Hevc),
+        _ => None,
+    }
+}
+
 /// Formats the host can encode.
 pub fn format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    match format {
-        ExportFormat::H264 => {
-            return bae_media::media_foundation::encoder_available(bae_media::VideoCodec::H264);
-        }
-        ExportFormat::Hevc => {
-            return bae_media::media_foundation::encoder_available(bae_media::VideoCodec::Hevc);
-        }
-        _ => {}
+    if let Some(codec) = mf_codec(format) {
+        return bae_media::media_foundation::encoder_available(codec);
     }
     // Animation movies are written by BAE itself on every platform.
     format == ExportFormat::Wav
@@ -260,16 +309,8 @@ fn probe_movie_formats() {
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    match format {
-        ExportFormat::H264 | ExportFormat::Hevc => {
-            let codec = if format == ExportFormat::H264 {
-                bae_media::VideoCodec::H264
-            } else {
-                bae_media::VideoCodec::Hevc
-            };
-            return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
-        }
-        _ => {}
+    if let Some(codec) = mf_codec(format) {
+        return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
     }
     format_available(format)
 }
@@ -294,12 +335,14 @@ pub fn default_bits(format: ExportFormat) -> u8 {
 
 /// The depths AE offers for `format` (bits per channel; EXR's Floating
 /// Point is 16 or 32 per its options): Millions of Colors (8), Trillions of
-/// Colors (16), Floating Point (32).
+/// Colors (16), Floating Point (32). HEVC's 10 is its Main 10 profile,
+/// picked in its Format Options (the Depth menu shows Millions of Colors).
 pub fn depths(format: ExportFormat) -> &'static [u8] {
     match format {
         ExportFormat::Png => &[8, 16],
         ExportFormat::Tiff => &[8, 16, 32],
         ExportFormat::Exr => &[16, 32],
+        ExportFormat::Hevc | ExportFormat::QuickTimeHevc => &[8, 10],
         ExportFormat::Wav => &[],
         _ => &[8],
     }
@@ -330,24 +373,22 @@ pub const EXR_COMPRESSIONS: [(&str, &str); 10] = [
     ("DWAB", "dwab"),
 ];
 
+/// A new JPEG output module's quality.
+pub(crate) const DEFAULT_JPEG_QUALITY: f64 = 9.0;
+
+/// The JPEG Options quality, 0 to 10 as AE's, an output module's
+/// `compression` holds (`q7`); `None` for another format's compression.
+pub(crate) fn jpeg_quality(compression: Option<&str>) -> Option<u8> {
+    let quality = compression?.strip_prefix('q')?.parse().ok()?;
+    (quality <= 10).then_some(quality)
+}
+
 /// A new OpenEXR output module's compression (AE: Piz).
 pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
 
 /// Whether `format` can carry an alpha channel.
 pub fn supports_alpha(format: ExportFormat) -> bool {
-    match format {
-        ExportFormat::QuickTimeHevc | ExportFormat::Hevc => {
-            bae_media::VideoCodec::Hevc.supports_alpha()
-        }
-        _ => !matches!(
-            format,
-            ExportFormat::Wav
-                | ExportFormat::H264
-                | ExportFormat::QuickTimeH264
-                | ExportFormat::ProRes422
-                | ExportFormat::ProRes
-        ),
-    }
+    format.carries_alpha()
 }
 
 /// The channels a new output module of `format` starts with: RGB, as AE's
@@ -360,6 +401,14 @@ pub fn default_channels(format: ExportFormat) -> Channels {
         _ => Channels::Rgb,
     }
 }
+
+/// A new output module's format: AE's Movie Default, "H.264 - Match Render
+/// Settings - 15 Mbps" (systems without an H.264 encoder: PNG Sequence).
+pub(crate) const DEFAULT_FORMAT: ExportFormat = if cfg!(any(target_os = "macos", windows)) {
+    ExportFormat::H264
+} else {
+    ExportFormat::Png
+};
 
 /// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE 26's
 /// Movie Default "H.264 - Match Render Settings - 15 Mbps").
@@ -438,6 +487,10 @@ pub enum ItemStatus {
         first: PathBuf,
         /// Wall time.
         seconds: f64,
+        /// What some frames lack: effects left out of them, footage drawn
+        /// as colour bars because it could not be read (shown under the
+        /// item, "Done (with Warnings)").
+        warnings: Vec<String>,
     },
     /// Failed with this message.
     Failed(String),
@@ -452,6 +505,22 @@ pub enum ItemStatus {
     },
 }
 
+/// AE's Post-Render Action: what happens to the rendered file once the
+/// item is Done. Nothing happens after a failed or stopped render (AE
+/// 26.2.1). It acts on the first output module's file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PostRender {
+    #[default]
+    None,
+    /// The output becomes a footage item.
+    Import,
+    /// The output becomes a footage item and the layers using this project
+    /// item (the rendered comp by default) show it instead.
+    ImportReplace(PrimPath),
+    /// The output becomes this project item's proxy.
+    SetProxy(PrimPath),
+}
+
 /// One comp in the queue.
 #[derive(Clone, Debug)]
 pub struct QueueItem {
@@ -463,6 +532,10 @@ pub struct QueueItem {
     pub comp_name: String,
     /// Its frame rate.
     pub rate: FrameRate,
+    /// Render Settings ▸ Frame Rate ▸ Use this frame rate; `None`: the comp's.
+    pub(crate) frame_rate: Option<FrameRate>,
+    /// Render Settings ▸ Skip existing files ([`claims`]).
+    pub(crate) skip_existing: bool,
     /// All destinations, in the order shown under this render item.
     pub outputs: Vec<QueueOutput>,
     log: LogMode,
@@ -476,9 +549,10 @@ pub struct QueueItem {
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
     pub(crate) proxy_use: ProxyUse,
-    /// Post-Render Action ▸ Set Proxy (File ▸ Create Proxy): once rendered,
-    /// the output becomes this item's proxy.
-    pub(crate) set_proxy: Option<PrimPath>,
+    /// Output Module ▸ Post-Render Action, run once the item is Done (File
+    /// ▸ Create Proxy: Set Proxy; Composition ▸ Pre-render…: Import &
+    /// Replace Usage).
+    pub(crate) post_render: PostRender,
     /// Current state.
     pub status: ItemStatus,
     /// The Render column's check box: unchecked items stay in the queue but
@@ -493,9 +567,70 @@ pub struct QueueItem {
 }
 
 impl QueueItem {
-    /// Frames in the range.
+    /// Frames rendered of the range.
     pub fn frame_count(&self) -> usize {
-        (self.end - self.start + 1).max(0) as usize
+        if self.end < self.start {
+            return 0;
+        }
+        self.frames((self.start, self.end)).count as usize
+    }
+
+    /// The frames rendered of the comp frames `range`.
+    fn frames(&self, range: (i64, i64)) -> Frames {
+        Frames::of(self.rate, self.frame_rate, range)
+    }
+}
+
+/// The frames a render item writes of a range of comp frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Frames {
+    rate: FrameRate,
+    /// The time of the first one.
+    from: Time,
+    /// Its number.
+    first: i64,
+    count: i64,
+    /// At the comp's own frame rate.
+    own: bool,
+}
+
+impl Frames {
+    /// Comp frames `start..=end` at `comp` frames per second written at
+    /// `other` (the comp's when `None`). As AE 26.2.1 (measured): from the
+    /// range's start in steps of that rate, the number of frames rounded up,
+    /// numbered from the frame the start has at that rate, rounded down.
+    fn of(comp: FrameRate, other: Option<FrameRate>, (start, end): (i64, i64)) -> Self {
+        let from = comp.frame_to_time(start);
+        match other.filter(|rate| *rate != comp) {
+            None => Self {
+                rate: comp,
+                from,
+                first: start,
+                count: end - start + 1,
+                own: true,
+            },
+            Some(rate) => Self {
+                rate,
+                from,
+                first: rate.time_to_frame(from),
+                count: rate.time_to_frame(comp.frame_to_time(end + 1) - from - Time(1)) + 1,
+                own: false,
+            },
+        }
+    }
+
+    /// Number and comp time of each.
+    fn times(&self) -> Vec<(Option<i64>, Time)> {
+        (0..self.count)
+            .map(|i| {
+                let time = if self.own {
+                    self.rate.frame_to_time(self.first + i)
+                } else {
+                    self.from + self.rate.frame_to_time(i)
+                };
+                (Some(self.first + i), time)
+            })
+            .collect()
     }
 }
 
@@ -527,6 +662,9 @@ pub struct QueueOutput {
     pub geometry: OutputGeometry,
     /// Output Audio, sample rate, bit depth and channels.
     pub audio: QueueAudio,
+    /// The `output` the system's save dialog asked about replacing: Render
+    /// does not ask again.
+    replace_agreed: Option<String>,
 }
 
 /// AE's Output Audio.
@@ -654,7 +792,15 @@ impl QueueOutput {
             start_number: None,
             geometry: OutputGeometry::default(),
             audio: QueueAudio::for_format(format),
+            replace_agreed: None,
         }
+    }
+
+    /// Writes `path`, picked in the system's save dialog (it asks before a
+    /// file is replaced).
+    fn set_picked(&mut self, path: &Path) {
+        self.output = path.to_string_lossy().into_owned();
+        self.replace_agreed = Some(self.output.clone());
     }
 
     /// The Color written: the format's when it fixes one.
@@ -727,10 +873,25 @@ pub struct RenderQueue {
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<[u32; 4]>,
     render_threads: Option<usize>,
+    /// Export ▸ Play Sound When Render Finishes, when the batch started.
+    sound_when_done: bool,
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes, when the
+    /// batch started.
+    hardware_prores: bool,
+    /// Preferences ▸ Output ▸ Segment Video-Only Movies At (bytes), when the
+    /// batch started.
+    movie_segment_bytes: Option<u64>,
+    /// Preferences ▸ Output ▸ Preview Output During Render Queue Output, when
+    /// the batch started.
+    preview_output: bool,
+    /// The frame rendering now, for its comp's viewer.
+    preview: Option<RenderPreview>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
     selected: Vec<u64>,
+    /// Why Render did not start.
+    error: Option<String>,
 }
 
 impl RenderQueue {
@@ -814,6 +975,26 @@ impl RenderQueue {
         self.running
     }
 
+    /// The name of the comp rendering now, or next.
+    pub fn rendering(&self) -> Option<String> {
+        let mut items = self.items.iter().filter(|_| self.running);
+        let now = items
+            .clone()
+            .find(|i| matches!(i.status, ItemStatus::Rendering { .. }));
+        now.or_else(|| items.find(|i| self.batch.contains(&i.id)))
+            .map(|i| i.comp_name.clone())
+    }
+
+    /// Stops the running render; what it wrote is kept.
+    pub fn stop(&mut self) {
+        let now = |i: &&mut QueueItem| matches!(i.status, ItemStatus::Rendering { .. });
+        for item in self.items.iter_mut().filter(now) {
+            item.cancel.store(true, Ordering::Relaxed);
+        }
+        // The rest stays queued.
+        self.batch.clear();
+    }
+
     /// A render started for this document since the last auto-save poll.
     pub fn take_render_start(&mut self) -> bool {
         std::mem::take(&mut self.started_since_autosave)
@@ -822,14 +1003,7 @@ impl RenderQueue {
     /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
-        // (systems without an H.264 encoder: PNG Sequence).
-        let format = if cfg!(any(target_os = "macos", windows)) {
-            ExportFormat::H264
-        } else {
-            ExportFormat::Png
-        };
-        self.add_with_format(comp, output_dir, format)
+        self.add_with_format(comp, output_dir, DEFAULT_FORMAT)
     }
 
     fn add_with_format(&mut self, comp: &CompInfo, output_dir: &Path, format: ExportFormat) -> u64 {
@@ -848,6 +1022,8 @@ impl RenderQueue {
             comp: comp.path.clone(),
             comp_name: comp.name.clone(),
             rate,
+            frame_rate: None,
+            skip_existing: false,
             render_template: None,
             outputs: vec![QueueOutput::new(
                 format,
@@ -860,7 +1036,7 @@ impl RenderQueue {
             end,
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
-            set_proxy: None,
+            post_render: PostRender::None,
             status: ItemStatus::Queued,
             render: true,
             comment: String::new(),
@@ -929,11 +1105,29 @@ impl RenderQueue {
             // Draft Settings: half resolution, Current Settings proxies.
             item.resolution = QueueResolution::Half;
             item.proxy_use = ProxyUse::Current;
-            item.set_proxy = Some(comp.path.clone());
+            item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
-            module.output = output.to_string_lossy().into_owned();
+            module.set_picked(&output);
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
+        }
+        id
+    }
+
+    /// Composition ▸ Pre-render…: `comp` into `output`, the file picked in
+    /// Output Movie To, with AE 26.2.1's Pre-Render Default templates (Best
+    /// Settings, so the work area; the Lossless output module) and
+    /// Post-Render Action ▸ Import & Replace Usage of the comp.
+    pub(crate) fn add_pre_render(&mut self, comp: &CompInfo, output: &Path) -> u64 {
+        let (format, channels, rate) = pre_render_settings();
+        let id = self.add_with_format(comp, output.parent().unwrap_or(Path::new("")), format);
+        if let Some(item) = self.item_mut(id) {
+            let module = &mut item.outputs[0];
+            module.channels = channels;
+            module.bit_rate_mbps = rate;
+            module.set_picked(output);
+            module.naming.pattern = None;
+            item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
         id
     }
@@ -961,7 +1155,7 @@ impl RenderQueue {
             } else {
                 output.to_owned()
             };
-            module.output = output.to_string_lossy().into_owned();
+            module.set_picked(&output);
             module.naming.pattern = None;
         }
         id
@@ -1095,14 +1289,19 @@ impl RenderQueue {
         // A missing comp or a range outside it renders nothing (and fails).
         let total = comp_frames(&item.comp)
             .and_then(|frames| limited_range(item.start, item.end, frames))
-            .map_or(0, |(start, end)| (end - start + 1) as usize);
+            .map_or(0, |range| item.frames(range).count as usize);
         let total = total * item.outputs.len();
         item.status = ItemStatus::Rendering { done: 0, total };
+        for output in &mut item.outputs {
+            output.replace_agreed = None;
+        }
         item.started = Some(std::time::SystemTime::now());
         Some(Job {
             id: item.id,
             comp: item.comp.clone(),
             rate: item.rate,
+            frame_rate: item.frame_rate,
+            skip_existing: item.skip_existing,
             outputs: item.outputs.clone(),
             log: item.log,
             sequence_files_per_folder: self.sequence_files_per_folder,
@@ -1111,6 +1310,9 @@ impl RenderQueue {
                 Time::from_seconds(seconds) + item.rate.frame_to_time(i64::from(frames))
             }),
             render_threads: self.render_threads,
+            hardware_prores: self.hardware_prores,
+            movie_segment_bytes: self.movie_segment_bytes,
+            preview_output: self.preview_output,
             start: item.start,
             end: item.end,
             resolution: item.resolution,
@@ -1129,6 +1331,26 @@ impl RenderQueue {
     }
 }
 
+/// The frame the render queue is rendering now, as an 8-bit picture
+/// (Preview Output During Render Queue Output).
+#[derive(Clone, Debug)]
+pub(crate) struct RenderPreview {
+    pub comp: PrimPath,
+    pub time: Time,
+    pub view: bae_gpu::wgpu::TextureView,
+    pub size: [u32; 2],
+    pub rect: bae_render::IRect,
+}
+
+impl RenderQueue {
+    /// The frame rendering now when it is of `comp`.
+    pub(crate) fn preview_of(&self, comp: &PrimPath) -> Option<RenderPreview> {
+        self.preview
+            .clone()
+            .filter(|p| p.comp == *comp && self.running)
+    }
+}
+
 /// Desktop feedback for a single render batch (including when the window is minimized).
 #[derive(Debug, Clone, Copy)]
 pub enum RenderEvent {
@@ -1138,6 +1360,15 @@ pub enum RenderEvent {
 
 #[derive(Clone)]
 pub struct RenderFeedback(pub Arc<dyn Fn(RenderEvent) + Send + Sync>);
+
+/// The frame the render queue renders now when it is of `comp` and the
+/// queue shows its output (Preview Output During Render Queue Output).
+pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<RenderPreview> {
+    resources
+        .get::<SharedRenderQueue>()?
+        .lock()
+        .preview_of(comp)
+}
 
 /// The active frame counter for the Info and Flowchart panels.
 pub(crate) fn panel_progress(resources: &Resources, stage: &Stage) -> Option<String> {
@@ -1166,7 +1397,7 @@ pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>);
 impl SharedRenderQueue {
     /// Locks the queue.
     pub fn lock(&self) -> MutexGuard<'_, RenderQueue> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 }
 
@@ -1257,12 +1488,19 @@ fn sanitize(name: &str) -> String {
 pub(crate) struct Job {
     id: u64,
     comp: PrimPath,
+    /// The comp's.
     rate: FrameRate,
+    /// Another one to write at.
+    frame_rate: Option<FrameRate>,
+    skip_existing: bool,
     outputs: Vec<QueueOutput>,
     log: LogMode,
     sequence_files_per_folder: Option<usize>,
     audio_block: Option<Time>,
     render_threads: Option<usize>,
+    hardware_prores: bool,
+    movie_segment_bytes: Option<u64>,
+    preview_output: bool,
     start: i64,
     end: i64,
     resolution: QueueResolution,
@@ -1316,6 +1554,8 @@ fn export_settings(
     }
     settings.compression = match job.format {
         ExportFormat::Tiff => job.compression.clone().filter(|c| c == "lzw"),
+        ExportFormat::Jpeg => jpeg_quality(job.compression.as_deref())
+            .map(|quality| (quality * 10).max(1).to_string()),
         ExportFormat::Exr => Some(
             job.compression
                 .clone()
@@ -1388,27 +1628,101 @@ pub(crate) fn limited_range(start: i64, end: i64, frames: i64) -> Option<(i64, i
     (start <= end).then_some((start, end))
 }
 
+/// What the status of a failed render says (#302). A file the render could not
+/// write because of the disk (full, no permission, read-only, a missing folder)
+/// is explained in the UI language, naming the file, never with the system's
+/// or the encoder's text (`os error 28`, `AVAssetWriter: …`); other errors
+/// keep their message (the queue's own are already in the UI language). The
+/// error as reported goes to the render log. `tr` is the UI's translation
+/// (tests pass their own).
+pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'static str) -> String {
+    match error {
+        RenderError::Write { path, source } => {
+            write_failure(path, WriteProblem::from_error(source), tr)
+        }
+        RenderError::OutputIsSource { path } => tr(
+            "The file “{file}” cannot be overwritten because it is used in this render. Choose another file name.",
+        )
+        .replace("{file}", &path.display().to_string()),
+        RenderError::Unanswered { path } => tr(
+            "The system's video encoder stopped answering. What was rendered is in “{file}”, but the end of the movie is missing. Restart BAE before you render again.",
+        )
+        .replace("{file}", &path.display().to_string()),
+        RenderError::EncodeSize { codec, size } => tr(if *codec == "HEVC" {
+            "{codec} could not be encoded at {size}. Choose ProRes, or a smaller size in the output module."
+        } else {
+            "{codec} could not be encoded at {size}. Choose HEVC or ProRes, or a smaller size in the output module."
+        })
+        .replace("{codec}", codec)
+        .replace("{size}", &format!("{} × {}", size[0], size[1])),
+        error => error.to_string(),
+    }
+}
+
+/// The sentences for `path` the render could not write: which file or
+/// folder, why, and what to do about it.
+fn write_failure(
+    path: &Path,
+    problem: WriteProblem,
+    tr: fn(&'static str) -> &'static str,
+) -> String {
+    let file = path.display().to_string();
+    let folder = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map_or_else(|| file.clone(), |p| p.display().to_string());
+    match problem {
+        WriteProblem::DiskFull => tr(
+            "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
+        )
+        .replace("{file}", &file),
+        // An existing file that is read-only, or a folder that is.
+        WriteProblem::NoPermission if path.is_file() => tr(
+            "You don't have permission to replace “{file}”. Choose another file name, or make the file writable.",
+        )
+        .replace("{file}", &file),
+        WriteProblem::NoPermission => tr(
+            "You don't have permission to write to “{folder}”. Choose another output folder.",
+        )
+        .replace("{folder}", &folder),
+        WriteProblem::FolderMissing => {
+            tr("The folder “{folder}” does not exist. Choose another output folder.")
+                .replace("{folder}", &folder)
+        }
+        WriteProblem::InUse => {
+            tr("“{file}” is in use by another program. Close it there, then render again.")
+                .replace("{file}", &file)
+        }
+        WriteProblem::PathTooLong => tr(
+            "The path “{file}” is too long. Choose a shorter output folder or file name.",
+        )
+        .replace("{file}", &file),
+        WriteProblem::Other => tr("“{file}” could not be written. The render log has the details.")
+            .replace("{file}", &file),
+    }
+}
+
 pub(crate) fn render_job(
     renderer: &mut Renderer,
     evaluator: &mut AnimEvaluator,
     stage: &Stage,
     job: &Job,
     progress: &mut dyn FnMut(usize, usize),
+    preview: Option<&bae_render::export::ExportPreview<'_>>,
 ) -> Result<ItemStatus, RenderError> {
     let started = Instant::now();
     evaluator.set_proxy_use(job.proxy_use);
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
-    let Some((start, end)) = limited_range(job.start, job.end, info.frame_count()) else {
+    let Some(range) = limited_range(job.start, job.end, info.frame_count()) else {
         return Err(RenderError::Other(
             tr("The frames are outside the composition (0–{last}).")
                 .replace("{last}", &(info.frame_count() - 1).to_string()),
         ));
     };
-    let times: Vec<(Option<i64>, Time)> = (start..=end)
-        .map(|f| (Some(f), job.rate.frame_to_time(f)))
-        .collect();
+    let frames = Frames::of(job.rate, job.frame_rate, range);
+    let times = frames.times();
     // The progress counts the frames actually rendered (the limited range).
     let total = times.len();
     // A `#` run in the name numbers the frames, one frame too (#207);
@@ -1418,6 +1732,7 @@ pub(crate) fn render_job(
             .resolution
             .resolve(crate::viewer::comp_resolution(stage, &job.comp)),
         purpose: RenderPurpose::Final,
+        depth: crate::project::render_depth(stage),
         ..RenderRequest::default()
     };
     let destinations = job
@@ -1425,8 +1740,11 @@ pub(crate) fn render_job(
         .iter()
         .map(|o| {
             let path = output_path(Path::new(&o.output), o.format, &info.name)?;
-            let settings = export_settings(o, path.clone(), job.render_threads, job.audio_block);
-            settings.validate(job.rate, &request)?;
+            let mut settings =
+                export_settings(o, path.clone(), job.render_threads, job.audio_block);
+            settings.hardware_prores = job.hardware_prores;
+            settings.segment_bytes = job.movie_segment_bytes;
+            settings.validate(frames.rate, &request)?;
             Ok((path, settings))
         })
         .collect::<Result<Vec<_>, RenderError>>()?;
@@ -1443,6 +1761,15 @@ pub(crate) fn render_job(
     let mut first = None;
     let mut done = 0;
     let mut files = 0;
+    let mut warnings: Vec<String> = Vec::new();
+    let gpu = renderer.gpu().clone();
+    if !gpu_runs_work(&gpu) {
+        return Err(gpu_stopped());
+    }
+    // Checked every few seconds while rendering: a render whose frames the
+    // GPU no longer draws stops instead of writing black frames.
+    let mut checked = Instant::now();
+    let gpu_failed = AtomicBool::new(false);
     progress(0, total);
     let per_output = times.len();
     for (path, mut settings) in destinations {
@@ -1456,34 +1783,118 @@ pub(crate) fn render_job(
                 without_frame_run(&pattern.file_stem().unwrap_or_default().to_string_lossy());
             (pattern, stem)
         });
-        for (index, chunk) in times.chunks(segment.unwrap_or(per_output)).enumerate() {
+        // Skip existing files: the frames keep their numbers whichever of
+        // them are left to render.
+        let skip = job.skip_existing && settings.format.is_image();
+        let mut numbered = std::borrow::Cow::Borrowed(&times);
+        if skip {
+            if let Some(start) = settings.start_number.take() {
+                for ((number, _), n) in numbered.to_mut().iter_mut().zip(start..) {
+                    *number = Some(n);
+                }
+            }
+            if per_output > 1 || bae_render::has_frame_run(&settings.path) {
+                settings.path = bae_render::export::explicit_pattern(&settings.path);
+            }
+        } else if job.skip_existing && path.is_file() {
+            // AE: a movie cannot go on in a file that is there.
+            return Err(RenderError::Other(
+                tr("The file “{file}” already exists. Turn off Skip existing files, or choose another file name.")
+                    .replace("{file}", &path.display().to_string()),
+            ));
+        }
+        let start_number = settings.start_number;
+        let chunk_len = segment.unwrap_or(per_output);
+        let mut share = claims::Share::new();
+        for (index, chunk) in numbered.chunks(chunk_len).enumerate() {
             if let Some((pattern, stem)) = &segment_name {
+                // Starting # counts on through the folders.
+                settings.start_number = start_number.map(|n| n + (index * chunk_len) as i64);
                 settings.path = pattern
                     .with_file_name(format!("{stem}_{:04}", index + 1))
                     .join(pattern.file_name().unwrap());
             }
-            let report = export_frames(
-                renderer,
-                evaluator,
-                &ExportJob {
-                    stage,
-                    comp: &job.comp,
-                    times: chunk,
-                    rate: job.rate,
-                    request: &request,
-                    settings: &settings,
-                    encoders: None,
-                },
-                Some(&job.cancel),
-                &mut |frame| progress(done + frame.index + 1, total),
-            )?;
-            if first.is_none() {
-                first = report.frames.first().map(|f| f.file.clone());
-            }
-            done += report.frames.len();
-            files += report.stats.files;
-            if report.stopped {
-                return Ok(ItemStatus::Stopped { done, total, first });
+            let mut left = chunk;
+            while !left.is_empty() {
+                let began = Instant::now();
+                // The files of frames that do not get written go when it
+                // ends.
+                let claimed = skip
+                    .then(|| claims::Claims::take(&settings.path, left, share.frames()))
+                    .transpose()?;
+                let (others, count) = claimed
+                    .as_ref()
+                    .map_or((0, left.len()), |(_, others, taken)| (*others, *taken));
+                // Frames others have count as done.
+                if others > 0 {
+                    done += others;
+                    progress(done, total);
+                    let number = left[0].0.unwrap_or_default();
+                    first.get_or_insert_with(|| bae_render::frame_file(&settings.path, number));
+                }
+                let (part, later) = left[others..].split_at(count);
+                left = later;
+                if part.is_empty() {
+                    if job.cancel.load(Ordering::Relaxed) {
+                        return Ok(ItemStatus::Stopped { done, total, first });
+                    }
+                    continue;
+                }
+                let report = export_frames(
+                    renderer,
+                    evaluator,
+                    &ExportJob {
+                        stage,
+                        comp: &job.comp,
+                        times: part,
+                        rate: frames.rate,
+                        request: &request,
+                        settings: &settings,
+                        encoders: None,
+                        preview,
+                    },
+                    Some(&job.cancel),
+                    &mut |frame| {
+                        progress(done + frame.index + 1, total);
+                        if checked.elapsed() >= GPU_CHECK_INTERVAL {
+                            checked = Instant::now();
+                            if !gpu_runs_work(&gpu) {
+                                gpu_failed.store(true, Ordering::Relaxed);
+                                job.cancel.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    },
+                )?;
+                if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
+                    return Err(gpu_stopped());
+                }
+                if first.is_none() {
+                    first = report.frames.first().map(|f| f.file.clone());
+                }
+                done += report.frames.len();
+                files += report.stats.files;
+                // Frames that lack an effect or show colour bars for footage
+                // that could not be read: not a clean render.
+                for w in report
+                    .failed_effects
+                    .iter()
+                    .map(bae_render::FailedEffect::warning)
+                    .chain(
+                        report
+                            .failed_footage
+                            .iter()
+                            .map(bae_render::FailedFootage::warning),
+                    )
+                    .chain(report.short_effects.iter().map(|e| short_effect(stage, e)))
+                {
+                    if !warnings.contains(&w) {
+                        warnings.push(w);
+                    }
+                }
+                if report.stopped {
+                    return Ok(ItemStatus::Stopped { done, total, first });
+                }
+                share.took(began.elapsed());
             }
         }
     }
@@ -1491,7 +1902,85 @@ pub(crate) fn render_job(
         files,
         first: first.unwrap_or_default(),
         seconds: started.elapsed().as_secs_f64(),
+        warnings,
     })
+}
+
+/// The warning for an effect that drew frames with fewer pictures than its
+/// settings ask for.
+fn short_effect(stage: &Stage, short: &bae_render::ShortEffect) -> String {
+    let shortage = &short.shortage;
+    tr("Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more")
+        .replace("{effect}", &crate::effects::instance_name(stage, &shortage.path))
+        .replace("{used}", &shortage.used.to_string())
+        .replace("{asked}", &shortage.asked.to_string())
+        .replace("{frames}", &bae_render::frame_spans(&short.frames))
+}
+
+/// How often a render checks that the GPU still draws ([`gpu_runs_work`]).
+const GPU_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Whether the GPU still runs the work it is given: one pixel cleared to a
+/// known colour and read back. After a command buffer runs past the GPU's
+/// time limit, macOS ignores every later submission of the process ("Ignored
+/// (for causing prior/excessive GPU errors)") while wgpu reports no loss:
+/// every frame would read back as transparent black.
+fn gpu_runs_work(gpu: &GpuContext) -> bool {
+    use bae_gpu::wgpu;
+    if gpu.is_lost() {
+        return false;
+    }
+    let device = gpu.device();
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("render queue GPU check"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("render queue GPU check"),
+    });
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("render queue GPU check"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color {
+                    r: 1.0,
+                    g: 0.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    }));
+    gpu.queue().submit([encoder.finish()]);
+    bae_gpu::transfer::read_texture(gpu, &texture)
+        .is_ok_and(|image| image.pixel(0, 0) == [255, 0, 255, 255])
+}
+
+/// The render's error when the GPU no longer draws ([`gpu_runs_work`]).
+fn gpu_stopped() -> RenderError {
+    RenderError::Other(
+        tr("The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.")
+            .to_owned(),
+    )
 }
 
 /// The output file to write (AE rules):
@@ -1535,6 +2024,94 @@ fn extension_follows_format(output: &str, format: ExportFormat) -> Option<&'stat
     (typed.extension() != format.extension()).then(|| format.extension())
 }
 
+/// What an output module writes: its file (a pattern for a sequence) and the
+/// numbers of the frames.
+struct Written {
+    format: ExportFormat,
+    path: PathBuf,
+    numbers: std::ops::Range<i64>,
+}
+
+impl Written {
+    /// `None` without an output file.
+    fn of(output: &QueueOutput, comp: &str, frames: Frames) -> Option<Self> {
+        let path = output_path(Path::new(&output.output), output.format, comp).ok()?;
+        let first = output
+            .start_number
+            .filter(|_| output.format.is_image())
+            .unwrap_or(frames.first);
+        Some(Self {
+            format: output.format,
+            path,
+            numbers: first..first + frames.count,
+        })
+    }
+
+    /// Both write the same file (parts of one sequence do not).
+    fn meets(&self, other: &Self) -> bool {
+        output_key(&self.path) == output_key(&other.path)
+            && (!self.format.is_image()
+                || (self.numbers.start < other.numbers.end
+                    && other.numbers.start < self.numbers.end))
+    }
+}
+
+impl RenderQueue {
+    /// The files that are there already and that Render would write over,
+    /// but for those the save dialog asked about.
+    fn existing_files(&self, stage: &Stage) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for item in &self.items {
+            // Skip existing files writes over none.
+            if item.status != ItemStatus::Queued || !item.render || item.skip_existing {
+                continue;
+            }
+            let Some(info) = bae_motion::query::comp_info(stage, &item.comp) else {
+                continue;
+            };
+            let Some(range) = limited_range(item.start, item.end, info.frame_count()) else {
+                continue;
+            };
+            for output in &item.outputs {
+                let Some(w) = Written::of(output, &info.name, item.frames(range)) else {
+                    continue;
+                };
+                let asked = output.replace_agreed.as_deref().map(Path::new);
+                for file in existing_files(w.format, &w.path, w.numbers) {
+                    if asked != Some(file.as_path()) && !found.contains(&file) {
+                        found.push(file);
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Render: as AE, asks first when files would be written over.
+pub(crate) fn render(cx: &PanelContext<'_>) {
+    let existing = {
+        let queue = shared(cx.resources);
+        let queue = queue.lock();
+        if queue.running {
+            return;
+        }
+        queue.existing_files(cx.stage)
+    };
+    if existing.is_empty() {
+        render_now(cx);
+    } else {
+        crate::dialogs::replace_files::ask(cx, &existing);
+    }
+}
+
+/// Starts the queued items; the panel says when that fails.
+pub(crate) fn render_now(cx: &PanelContext<'_>) {
+    let queue = shared(cx.resources);
+    let error = start(&queue, cx.stage, cx.resources).err();
+    queue.lock().error = error;
+}
+
 /// Starts rendering the queued items on a background thread, one after
 /// another. Does nothing when already rendering or nothing is queued.
 pub fn start(
@@ -1564,20 +2141,36 @@ pub fn start(
         queue.sequence_files_per_folder = prefs
             .bool("export.segment_sequences_enabled")
             .then(|| prefs.int("export.segment_sequences_files").clamp(1, 99999) as usize);
+        queue.sound_when_done = prefs.bool("export.play_sound_when_render_finishes");
+        queue.hardware_prores = prefs.bool("export.enable_prores_hardware_encoding");
+        queue.movie_segment_bytes =
+            prefs
+                .bool("export.segment_video_only_movies_enabled")
+                .then(|| {
+                    (prefs
+                        .int("export.segment_video_only_movies_mb")
+                        .clamp(1, 999_999) as u64)
+                        << 20
+                });
+        queue.preview_output = prefs.bool("export.preview_output_during_render_queue");
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
+    let project = crate::common::project_place(resources);
     let worker_queue = queue.clone();
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
+            let mut evaluator = AnimEvaluator::new(None)
+                .with_assets(bae_render::AssetFiles::open(project.as_deref()));
+            evaluator.set_nested_switches(nested_switches);
             run_worker(
                 &worker_queue,
                 &snapshot,
                 gpu,
                 &providers,
                 effects.as_deref(),
-                nested_switches,
+                evaluator,
                 feedback.as_ref(),
             )
         });
@@ -1610,7 +2203,7 @@ pub(crate) fn run_worker(
     gpu: Arc<GpuContext>,
     providers: &[Arc<dyn SourceProvider>],
     effects: Option<&Registry<dyn bae_render::Effect>>,
-    nested_switches: bool,
+    mut evaluator: AnimEvaluator,
     feedback: Option<&RenderFeedback>,
 ) {
     let report = |event| {
@@ -1618,6 +2211,7 @@ pub(crate) fn run_worker(
             (feedback.0)(event);
         }
     };
+    let _awake = bae_platform::KeepAwake::new("BAE renders the render queue");
     let mut last_percent = 0;
     let mut completed = 0usize;
     let mut succeeded = true;
@@ -1628,6 +2222,7 @@ pub(crate) fn run_worker(
         gpu,
         RendererConfig {
             frame_cache_bytes: 0,
+            batch: true,
             ..RendererConfig::default()
         },
     );
@@ -1639,19 +2234,27 @@ pub(crate) fn run_worker(
     if let Some(effects) = effects {
         renderer.sync_effects(effects);
     }
-    let mut evaluator = AnimEvaluator::new(None);
-    evaluator.set_nested_switches(nested_switches);
     let comp_frames = |comp: &PrimPath| {
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
     };
+    // What this render wrote: a later item does not write over it.
+    let mut written: Vec<Written> = Vec::new();
     loop {
         let Some(job) = queue.lock().take_next(&comp_frames) else {
             break;
         };
         let mut log = RenderLog::new(&job);
+        // The error as reported, for the render log when the status words it
+        // differently (#302).
+        let mut cause = None;
         let status = match &stage {
-            Err(error) => ItemStatus::Failed(error.clone()),
+            Err(error) => {
+                cause = Some(error.clone());
+                ItemStatus::Failed(
+                    tr("The project could not be prepared for rendering.").to_owned(),
+                )
+            }
             Ok(stage) => {
                 let mut progress = |done: usize, total: usize| {
                     let percent = ((100 * completed + done.saturating_mul(100) / total.max(1))
@@ -1665,15 +2268,74 @@ pub(crate) fn run_worker(
                     let mut q = queue.lock();
                     q.set_status(job.id, ItemStatus::Rendering { done, total });
                 };
-                match render_job(&mut renderer, &mut evaluator, stage, &job, &mut progress) {
+                // Preview Output During Render Queue Output: the comp's
+                // viewer shows the frames as they render (AE).
+                let comp = job.comp.clone();
+                let show = |time: Time, target: &bae_render::OutputTarget| {
+                    let mut q = queue.lock();
+                    q.preview = Some(RenderPreview {
+                        comp: comp.clone(),
+                        time,
+                        view: target.view().clone(),
+                        size: target.size(),
+                        rect: target.rect(),
+                    });
+                    if let Some(ctx) = &q.repaint {
+                        ctx.request_repaint();
+                    }
+                };
+                let preview = job
+                    .preview_output
+                    .then_some(&show as &bae_render::export::ExportPreview<'_>);
+                let writes: Vec<Written> = bae_motion::query::comp_info(stage, &job.comp)
+                    .and_then(|info| {
+                        let range = limited_range(job.start, job.end, info.frame_count())?;
+                        Some((info.name, Frames::of(job.rate, job.frame_rate, range)))
+                    })
+                    .into_iter()
+                    .flat_map(|(name, frames)| {
+                        job.outputs
+                            .iter()
+                            .filter_map(move |o| Written::of(o, &name, frames))
+                    })
+                    .collect();
+                let taken = writes
+                    .iter()
+                    .filter(|_| !job.skip_existing)
+                    .find(|w| written.iter().any(|o| o.meets(w)));
+                let result = match taken {
+                    Some(taken) => Err(RenderError::Other(
+                        tr("Another item of this render just wrote “{file}”. Choose another file name.")
+                            .replace("{file}", &taken.path.display().to_string()),
+                    )),
+                    None => render_job(
+                        &mut renderer,
+                        &mut evaluator,
+                        stage,
+                        &job,
+                        &mut progress,
+                        preview,
+                    ),
+                };
+                if result.is_ok() {
+                    written.extend(writes);
+                }
+                match result {
                     Ok(status) => status,
-                    Err(error) => ItemStatus::Failed(error.to_string()),
+                    Err(error) => {
+                        let message = failure_message(&error, tr);
+                        cause = Some(error.to_string());
+                        ItemStatus::Failed(message)
+                    }
                 }
             }
         };
         completed += 1;
         succeeded &= matches!(status, ItemStatus::Done { .. });
-        let log_file = log.finish(&job, &status);
+        if let Some(cause) = &cause {
+            tracing::warn!("rendering {} failed: {cause}", job.comp);
+        }
+        let log_file = log.finish(&job, &status, cause.as_deref());
         let mut q = queue.lock();
         if let Some(it) = q.item_mut(job.id) {
             it.log_file = log_file;
@@ -1690,11 +2352,16 @@ pub(crate) fn run_worker(
         q.set_status(job.id, status);
     }
     let mut q = queue.lock();
+    let finished = succeeded && completed == count;
     report(RenderEvent::Finished {
-        succeeded: succeeded && completed == count,
+        succeeded: finished,
     });
+    if finished && q.sound_when_done {
+        bae_platform::alert_sound();
+    }
     q.running = false;
     q.batch.clear();
+    q.preview = None;
     if let Some(ctx) = &q.repaint {
         ctx.request_repaint();
     }
@@ -1712,15 +2379,15 @@ fn reveal_label() -> &'static str {
 }
 
 const COLUMNS: &[Column] = &[
-    Column::new("Render", 54.0, true, false),
-    Column::new("Label", 37.0, true, false),
-    Column::new("#", 28.0, true, false),
-    Column::new("Comp Name", 130.0, true, true),
-    Column::new("Status", 104.0, true, false),
-    Column::new("Started", 90.0, true, false),
-    Column::new("Render Time", 82.0, true, false),
+    Column::new("Render", 69.0, true, false),
+    Column::new("Label", 21.0, true, false),
+    Column::new("#", 24.0, true, false),
+    Column::new("Comp Name", 118.0, true, true),
+    Column::new("Status", 100.0, true, false),
+    Column::new("Started", 131.0, true, false),
+    Column::new("Render Time", 129.0, true, false),
     Column::new("Comment", 132.0, false, false),
-    Column::new("Notify", 56.0, false, false),
+    Column::new("Notify", 78.0, true, false),
     Column::new("Comp Size", 90.0, false, false),
     Column::new("Frames", 54.0, false, false),
     Column::new("Duration", 88.0, false, false),
@@ -1798,20 +2465,11 @@ impl RenderQueuePanel {
         match inv.id.as_str() {
             keys::START => {
                 if !queue.lock().is_running() {
-                    self.error = start(&queue, cx.stage, cx.resources).err();
+                    render(cx);
                 }
             }
             keys::STOP => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             keys::SELECT_NEXT | keys::SELECT_PREVIOUS => {
                 let order: Vec<u64> = queue.lock().items.iter().map(|i| i.id).collect();
@@ -1853,7 +2511,6 @@ pub struct RenderQueuePanel {
     views: std::collections::HashMap<u64, ItemView>,
     /// The Current Render twirl / Info.
     details: bool,
-    error: Option<String>,
     naming: Option<(u64, Option<usize>, NameDialog)>,
     file_editor: Option<filenames::Editor>,
 }
@@ -1953,7 +2610,7 @@ impl Panel for RenderQueuePanel {
                 .item_mut(id)
                 .and_then(|i| i.outputs.get_mut(index))
         {
-            module.output = path.to_string_lossy().into_owned();
+            module.set_picked(&path);
             module.naming = Default::default();
         }
         true
@@ -1964,7 +2621,7 @@ impl Panel for RenderQueuePanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.columns).ok()
+        Some(serde_json::to_value(&self.columns).unwrap())
     }
 
     fn tab(&self, _cx: &PanelContext<'_>) -> TabInfo {
@@ -1995,18 +2652,34 @@ impl RenderQueuePanel {
                 .collect();
             (q.running, q.queued())
         };
-        // Post-Render Action ▸ Set Proxy (File ▸ Create Proxy).
-        let proxies: Vec<(PrimPath, PathBuf)> = queue
+        // Post-Render Action, once per finished item (none after a failed
+        // or stopped render): Set Proxy (File ▸ Create Proxy), Import, and
+        // Import & Replace Usage (Composition ▸ Pre-render…).
+        let finished: Vec<(PostRender, PathBuf, FrameRate, bool)> = queue
             .lock()
             .items
             .iter_mut()
             .filter_map(|i| match &i.status {
-                ItemStatus::Done { first, .. } => i.set_proxy.take().map(|c| (c, first.clone())),
+                ItemStatus::Done { first, .. } if i.post_render != PostRender::None => {
+                    let straight = i.outputs.first().is_some_and(QueueOutput::is_straight);
+                    let action = std::mem::take(&mut i.post_render);
+                    let rate = i.frame_rate.unwrap_or(i.rate);
+                    Some((action, first.clone(), rate, straight))
+                }
                 _ => None,
             })
             .collect();
-        for (item, file) in proxies {
-            crate::import::set_proxy_to(cx, &item, &file);
+        for (action, file, rate, straight) in finished {
+            match action {
+                PostRender::None => {}
+                PostRender::Import => {
+                    crate::import::import_rendered(cx, &file, rate, straight, None)
+                }
+                PostRender::ImportReplace(item) => {
+                    crate::import::import_rendered(cx, &file, rate, straight, Some(&item))
+                }
+                PostRender::SetProxy(item) => crate::import::set_proxy_to(cx, &item, &file),
+            }
         }
         let store = cx.resources.get::<Arc<Store>>();
         let library = store.and_then(|s| s.snapshot());
@@ -2062,19 +2735,10 @@ impl RenderQueuePanel {
         match chrome::current_render(ui, &progress, &mut self.details) {
             // `start` locks the queue itself.
             Some(chrome::BarAction::Render) => {
-                self.error = start(&queue, cx.stage, cx.resources).err();
+                render(cx);
             }
             Some(chrome::BarAction::Stop) => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             None => {}
         }
@@ -2083,7 +2747,8 @@ impl RenderQueuePanel {
         {
             ui.label(format!("{comp}  ·  {done} / {total}"));
         }
-        if let Some(error) = &self.error {
+        let error = queue.lock().error.clone();
+        if let Some(error) = error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let mut open = None;
@@ -2175,7 +2840,7 @@ impl RenderQueuePanel {
         // AE's batch footer, at the bottom of the panel.
         let rest = ui.available_height();
         if rest.is_finite() && rest > 30.0 {
-            ui.add_space(rest - 24.0);
+            ui.add_space(rest - chrome::FOOTER_H - 1.0);
         }
         chrome::rule(ui);
         let started = current
@@ -2198,7 +2863,7 @@ impl RenderQueuePanel {
                 if let Some(store) = store
                     && let Err(e) = store.save("", &Template::DefaultFilename(pattern))
                 {
-                    self.error = Some(e);
+                    queue.lock().error = Some(e);
                 }
             }
             Some((id, QueueLink::Make(module, template))) => {
@@ -2236,6 +2901,8 @@ struct ItemView {
     settings: bool,
     /// Output modules whose twirl is open.
     modules: std::collections::HashSet<usize>,
+    /// Where the longest template name of its rows ends, from the row's left.
+    links_end: f32,
 }
 
 /// The file a finished (or stopped) render wrote first.
@@ -2247,24 +2914,24 @@ fn rendered_file(item: &QueueItem) -> Option<&Path> {
     }
 }
 
-/// Left edge (from the row's left) of the Log / Output To group, as in AE.
-const SECOND_GROUP: f32 = 440.0;
+/// Left edge (from the row's left) of the + and − buttons, as in AE; the Log
+/// and Output To titles come after them.
+const STEP_BOXES: f32 = 336.0;
 
 /// Width of the widest of `titles` (row titles are right-aligned to it).
 fn title_width(ui: &egui::Ui, titles: &[&str]) -> f32 {
-    titles
-        .iter()
-        .map(|t| {
-            ui.painter()
-                .layout_no_wrap((*t).to_owned(), bae_ui::theme::body(), egui::Color32::WHITE)
-                .size()
-                .x
-        })
-        .fold(0.0, f32::max)
-        + 2.0
+    let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+    let width = |title: &&str| {
+        let text = (*title).to_owned();
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, font.clone(), egui::Color32::WHITE);
+        galley.size().x
+    };
+    titles.iter().map(width).fold(0.0, f32::max) + 2.0
 }
 
-/// A Render Settings / Output Module row: 16 pt, a rule under it.
+/// A Render Settings / Output Module row with a rule under it.
 fn sub_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui, f32) -> R) -> R {
     let width = ui.available_width();
     let left = ui.cursor().left();
@@ -2288,7 +2955,10 @@ fn row_title(ui: &mut egui::Ui, text: &str, width: f32) {
     ui.allocate_ui_with_layout(
         egui::vec2(width, chrome::ROW_H),
         egui::Layout::right_to_left(egui::Align::Center),
-        |ui| ui.label(text),
+        |ui| {
+            let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+            ui.label(egui::RichText::new(text).font(font))
+        },
     );
 }
 
@@ -2302,10 +2972,7 @@ fn skip_to(ui: &mut egui::Ui, x: f32, gap: f32) {
 fn details(ui: &mut egui::Ui, indent: f32, text: &str) {
     sub_row(ui, |ui, _| {
         ui.add_space(indent);
-        ui.add(
-            egui::Label::new(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DIM))
-                .truncate(),
-        );
+        ui.add(egui::Label::new(egui::RichText::new(text).color(color::TEXT_DIM)).truncate());
     });
 }
 
@@ -2339,6 +3006,9 @@ fn item_ui(
     let title_w = title_width(ui, &[tr("Render Settings:"), tr("Output Module:")]);
     let right_w = title_width(ui, &[tr("Log:"), tr("Output To:")]);
     let indent = 18.0 + 14.0 + 4.0 + title_w + 4.0;
+    // The second group stays where AE has it unless a template's name is longer.
+    let second = STEP_BOXES.max(view.links_end + 16.0);
+    let mut links_end: f32 = 0.0;
 
     // AE's columns on a gray row; a right click opens the item menu.
     let width = columns
@@ -2353,12 +3023,7 @@ fn item_ui(
         let m = ui.input(|i| i.modifiers);
         *select = Some((item.id, row_resp.clicked() && (m.shift || m.command)));
     }
-    let fill = if view.selected {
-        chrome::ITEM_ROW_SELECTED
-    } else {
-        chrome::ITEM_ROW
-    };
-    ui.painter().rect_filled(row, 0.0, fill);
+    ui.painter().rect_filled(row, 0.0, chrome::ITEM_ROW);
     let mut x = row.left();
     for col in columns {
         let cell = egui::Rect::from_min_size(
@@ -2399,9 +3064,10 @@ fn item_ui(
                 continue;
             }
             "Label" => {
-                ui.add_space(4.0);
+                ui.add_space(3.0);
                 let (r, resp) =
                     ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::click());
+                bae_ui::icons::swatch(ui.painter(), r.center(), 12.0, chrome::SWATCH_BORDER);
                 bae_ui::icons::swatch(
                     ui.painter(),
                     r.center(),
@@ -2431,6 +3097,9 @@ fn item_ui(
                 }
                 ItemStatus::Rendering { done, total } => {
                     format!("{} {done}/{total}", tr("Rendering"))
+                }
+                ItemStatus::Done { warnings, .. } if !warnings.is_empty() => {
+                    tr("Done (with Warnings)").to_owned()
                 }
                 ItemStatus::Done { .. } => tr("Done").to_owned(),
                 ItemStatus::Failed(_) => tr("Failed").to_owned(),
@@ -2484,10 +3153,20 @@ fn item_ui(
                 .map(|c| format!("{} × {}", c.width, c.height))
                 .unwrap_or_default(),
             "Frames" => item.frame_count().to_string(),
-            "Duration" => bae_ui::widgets::timecode(item.frame_count() as i64, item.rate.as_f64()),
+            "Duration" => bae_ui::widgets::timecode(item.end - item.start + 1, item.rate.as_f64()),
             _ => unreachable!(),
         };
-        ui.add_space(7.0);
+        // AE marks a selected item by its name.
+        if view.selected && col.title == "Comp Name" {
+            let field = cell.with_max_x(cell.right() - 1.0);
+            ui.painter().rect_filled(field, 0.0, color::NAME_FIELD);
+            ui.add_space(5.0);
+            let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+            let text = egui::RichText::new(text).font(font);
+            ui.add(egui::Label::new(text.color(color::NAME_TEXT)).truncate());
+            continue;
+        }
+        ui.add_space(5.0);
         ui.add(egui::Label::new(text).truncate());
     }
     chrome::rule(ui);
@@ -2505,6 +3184,11 @@ fn item_ui(
     });
     if let ItemStatus::Failed(message) = &item.status {
         ui.colored_label(ui.visuals().error_fg_color, message);
+    }
+    if let ItemStatus::Done { warnings, .. } = &item.status {
+        for w in warnings {
+            ui.colored_label(ui.visuals().warn_fg_color, w);
+        }
     }
     if view.collapsed {
         return;
@@ -2540,6 +3224,8 @@ fn item_ui(
                     let settings = render.as_ref()?;
                     RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
                         (settings.span == Span::WorkArea
+                            && settings.frame_rate.is_none()
+                            && !settings.skip_existing
                             && *resolution == Some(settings.resolution)
                             && *proxies == settings.proxy_use)
                             .then(|| tr(name))
@@ -2569,6 +3255,8 @@ fn item_ui(
                                 span: Span::WorkArea,
                                 resolution,
                                 proxy_use,
+                                frame_rate: None,
+                                skip_existing: false,
                             }
                             .apply(item, comp);
                             item.render_template = None;
@@ -2583,16 +3271,16 @@ fn item_ui(
                 }
                 None => {}
             }
-            if bae_ui::widgets::link(ui, &render_label)
-                .labeled(egui::WidgetType::Link, &name("Render Settings"))
-                .clicked()
-            {
+            let link = bae_ui::widgets::link(ui, &render_label)
+                .labeled(egui::WidgetType::Link, &name("Render Settings"));
+            links_end = links_end.max(link.rect.right() - left);
+            if link.clicked() {
                 *open = Some((item.id, QueueLink::RenderSettings));
             }
-            skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 16.0);
+            skip_to(ui, left + second + 36.0, 12.0);
             row_title(ui, tr("Log:"), right_w);
             let label = tr(LogMode::ALL.iter().find(|(m, _)| *m == item.log).unwrap().1);
-            chrome::field_menu(ui, 134.0, label, &name("Log"), |ui| {
+            chrome::field_menu(ui, 114.0, label, &name("Log"), |ui| {
                 for (mode, title) in LogMode::ALL {
                     if ui.radio_value(&mut item.log, mode, tr(title)).clicked() {
                         ui.close();
@@ -2607,6 +3295,10 @@ fn item_ui(
             indent,
             &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
         );
+        if let Some(rate) = item.frame_rate {
+            let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
+            details(ui, indent, &format!("{} {rate}", tr("Frame Rate:")));
+        }
     }
     if let Some(path) = &item.log_file {
         let link = ui.link(path.display().to_string());
@@ -2740,23 +3432,16 @@ fn item_ui(
                         }
                     });
                     // AE: + after the last module adds one, − removes this one.
-                    skip_to(ui, left + SECOND_GROUP - right_w - 48.0, 12.0);
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                    if ui
-                        .add_enabled(
-                            index + 1 == count,
-                            egui::Button::new("+").min_size(egui::vec2(18.0, 15.0)),
-                        )
+                    links_end = links_end.max(header.rect.right() - left);
+                    skip_to(ui, left + second, 12.0);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if chrome::step_box(ui, true, index + 1 == count)
                         .labeled(egui::WidgetType::Button, &name("Add Output Module"))
                         .clicked()
                     {
                         *command = Some((id, ItemAction::AddOutput));
                     }
-                    if ui
-                        .add_enabled(
-                            multiple,
-                            egui::Button::new("−").min_size(egui::vec2(18.0, 15.0)),
-                        )
+                    if chrome::step_box(ui, false, multiple)
                         .labeled(egui::WidgetType::Button, &name("Remove Output Module"))
                         .on_hover_text(tr("Remove Output Module"))
                         .clicked()
@@ -2764,7 +3449,7 @@ fn item_ui(
                         remove_output = Some(index);
                     }
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 4.0);
+                    skip_to(ui, left + second + 36.0, 4.0);
                     row_title(ui, tr("Output To:"), right_w);
                     if let Some(comp) = comp {
                         let button =
@@ -2794,7 +3479,7 @@ fn item_ui(
                             egui::Label::new(
                                 egui::RichText::new(tr("Not yet specified"))
                                     .italics()
-                                    .color(bae_ui::theme::color::ACCENT),
+                                    .color(color::ACCENT),
                             )
                             .sense(egui::Sense::click()),
                         )
@@ -2849,6 +3534,10 @@ fn item_ui(
             }
         });
     }
+    if view.links_end != links_end {
+        view.links_end = links_end;
+        ui.ctx().request_repaint();
+    }
     if let Some(i) = remove_output {
         item.outputs.remove(i);
     }
@@ -2859,6 +3548,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Png => "PNG Sequence",
         ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Jpeg => "JPEG Sequence",
         ExportFormat::Wav => "Waveform Audio (WAV)",
         ExportFormat::Exr => "OpenEXR Sequence",
         ExportFormat::H264 => "H.264",
@@ -2973,6 +3663,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Rendering", "正在渲染"),
     ("Queued", "已加入队列"),
     ("Done", "完成"),
+    ("Done (with Warnings)", "完成（有警告）"),
+    (
+        "Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more",
+        "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
+    ),
     ("Failed", "失败"),
     (
         "Stopped ({done}/{total} frames)",
@@ -2994,6 +3689,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "此格式没有 Alpha 通道。",
     ),
     ("ProRes export requires macOS.", "ProRes 导出需要 macOS。"),
+    (
+        "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first.",
+        "Windows 版 BAE 暂时无法解码 H.264 4:2:2 10 位素材。可以先转成 ProRes 或 H.264 4:2:0。",
+    ),
     (
         "HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed.",
         "系统不支持此 HEVC 视频。请检查是否已安装 Windows「HEVC 视频扩展」。",
@@ -3020,6 +3719,67 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "帧范围超出了合成（0–{last}）。",
     ),
     ("The composition no longer exists.", "合成已不存在。"),
+    (
+        "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.",
+        "GPU 已停止绘制，渲染出来的帧会是全黑的。请保存项目、重新启动 BAE 后再渲染。",
+    ),
+    // A render that failed (#302): writing the output, preparing the project.
+    (
+        "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
+        "磁盘空间不足，无法写入“{file}”。请清出一些空间，或者换一个输出文件夹。",
+    ),
+    (
+        "You don't have permission to replace “{file}”. Choose another file name, or make the file writable.",
+        "没有权限替换“{file}”。请换一个文件名，或者把这个文件改成可写。",
+    ),
+    (
+        "You don't have permission to write to “{folder}”. Choose another output folder.",
+        "没有权限写入“{folder}”。请换一个输出文件夹。",
+    ),
+    (
+        "The folder “{folder}” does not exist. Choose another output folder.",
+        "文件夹“{folder}”不存在。请换一个输出文件夹。",
+    ),
+    (
+        "The file “{file}” cannot be overwritten because it is used in this render. Choose another file name.",
+        "由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。",
+    ),
+    (
+        "The system's video encoder stopped answering. What was rendered is in “{file}”, but the end of the movie is missing. Restart BAE before you render again.",
+        "系统的视频编码器没有反应了。已经渲染的部分在“{file}”里，但影片缺少结尾。请先重启 BAE，再重新渲染。",
+    ),
+    (
+        "{codec} could not be encoded at {size}. Choose HEVC or ProRes, or a smaller size in the output module.",
+        "无法用 {codec} 编码 {size} 的画面。请改用 HEVC 或 ProRes，或者在输出模块里把尺寸改小。",
+    ),
+    (
+        "{codec} could not be encoded at {size}. Choose ProRes, or a smaller size in the output module.",
+        "无法用 {codec} 编码 {size} 的画面。请改用 ProRes，或者在输出模块里把尺寸改小。",
+    ),
+    (
+        "Another item of this render just wrote “{file}”. Choose another file name.",
+        "这次渲染里的另一项刚写过“{file}”。请换一个文件名。",
+    ),
+    (
+        "The file “{file}” already exists. Turn off Skip existing files, or choose another file name.",
+        "文件“{file}”已存在。请关掉“跳过现有文件”，或者换一个文件名。",
+    ),
+    (
+        "“{file}” is in use by another program. Close it there, then render again.",
+        "“{file}”正被别的程序占用。请在那个程序里关掉它，再重新渲染。",
+    ),
+    (
+        "The path “{file}” is too long. Choose a shorter output folder or file name.",
+        "路径“{file}”太长。请换一个短一些的输出文件夹或文件名。",
+    ),
+    (
+        "“{file}” could not be written. The render log has the details.",
+        "无法写入“{file}”。详情见渲染日志。",
+    ),
+    (
+        "The project could not be prepared for rendering.",
+        "无法准备要渲染的项目。",
+    ),
     (
         "The file will be saved as .{ext} to match the format.",
         "文件会按格式保存为 .{ext}。",
@@ -3192,6 +3952,32 @@ mod tests {
         );
     }
 
+    /// Composition ▸ Pre-render… (AE 26.2.1): Best Settings over the work
+    /// area, the Pre-Render Default output module (Lossless) into the file
+    /// picked, and Post-Render Action ▸ Import & Replace Usage of the comp;
+    /// Add to Render Queue has none.
+    #[test]
+    fn pre_render_queues_lossless_with_import_and_replace_usage() {
+        let mut q = RenderQueue::default();
+        let comp = comp_info("/comps/a", "Main");
+        let plain = q.add(&comp, Path::new("/renders"));
+        let id = q.add_pre_render(&comp, Path::new("/renders/Main.mov"));
+        assert_eq!(q.item_mut(plain).unwrap().post_render, PostRender::None);
+        let item = q.item_mut(id).unwrap();
+        assert_eq!(
+            item.post_render,
+            PostRender::ImportReplace(comp.path.clone())
+        );
+        assert_eq!(om_template(&item.outputs[0]), Some("Lossless"));
+        assert_eq!((item.start, item.end), (3, 8));
+        assert_eq!(item.resolution, QueueResolution::Full);
+        assert_eq!(item.proxy_use, ProxyUse::None);
+        assert_eq!(
+            Path::new(&item.outputs[0].output),
+            Path::new("/renders/Main.mov")
+        );
+    }
+
     /// Save Frame As ▸ File…: one PNG of the current frame named like AE's;
     /// an Output Module template sets the format, channels and bit rate.
     #[test]
@@ -3229,6 +4015,19 @@ mod tests {
         assert!(columns.visible(status) && columns.visible(name));
         assert!(ZH.contains(&(status.title, "状态")));
         assert!(crate::project::ZH.contains(&("Rename This...", "重命名此项...")));
+    }
+
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes reaches the
+    /// jobs of the batch (and from them the encoder settings).
+    #[test]
+    fn the_prores_hardware_preference_reaches_the_job() {
+        for on in [true, false] {
+            let mut q = RenderQueue::default();
+            q.add(&comp_info("/comps/a", "A"), Path::new("/renders"));
+            q.hardware_prores = on;
+            assert!(q.begin());
+            assert_eq!(q.take_next(&|_| Some(30)).unwrap().hardware_prores, on);
+        }
     }
 
     #[test]
@@ -3342,6 +4141,182 @@ mod tests {
         assert_eq!(sanitize("..."), "comp");
     }
 
+    /// This module's Chinese, without switching the UI language under other
+    /// tests.
+    fn zh(en: &'static str) -> &'static str {
+        ZH.iter()
+            .chain(crate::dialogs::replace_files::ZH)
+            .find(|(key, _)| *key == en)
+            .map_or(en, |(_, zh)| zh)
+    }
+
+    /// #302: a render that could not write its output says why in the UI
+    /// language, naming the file, without the system's or encoder's text.
+    #[test]
+    fn write_failures_are_explained_in_the_ui_language() {
+        use std::io::{Error, ErrorKind};
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("满 盘.mov");
+        let file = movie.display().to_string();
+        let folder = dir.path().display().to_string();
+        let write = |source: Error| RenderError::Write {
+            path: movie.clone(),
+            source,
+        };
+        let disk_full = (
+            format!(
+                "There is not enough disk space to write “{file}”. Free up some space or choose another output folder."
+            ),
+            format!("磁盘空间不足，无法写入“{file}”。请清出一些空间，或者换一个输出文件夹。"),
+        );
+        let no_permission = (
+            format!(
+                "You don't have permission to write to “{folder}”. Choose another output folder."
+            ),
+            format!("没有权限写入“{folder}”。请换一个输出文件夹。"),
+        );
+        let in_use = (
+            format!("“{file}” is in use by another program. Close it there, then render again."),
+            format!("“{file}”正被别的程序占用。请在那个程序里关掉它，再重新渲染。"),
+        );
+        let too_long = (
+            format!("The path “{file}” is too long. Choose a shorter output folder or file name."),
+            format!("路径“{file}”太长。请换一个短一些的输出文件夹或文件名。"),
+        );
+        let mut cases = vec![
+            // How bae-media reports AVAssetWriter's AVErrorDiskFull.
+            (
+                write(Error::new(
+                    ErrorKind::StorageFull,
+                    "AVAssetWriter: cannot append a frame: Disk Full",
+                )),
+                disk_full.clone(),
+            ),
+            (
+                write(Error::from(ErrorKind::QuotaExceeded)),
+                disk_full.clone(),
+            ),
+            (
+                write(Error::from(ErrorKind::PermissionDenied)),
+                no_permission.clone(),
+            ),
+            (
+                write(Error::from(ErrorKind::ReadOnlyFilesystem)),
+                no_permission.clone(),
+            ),
+            (
+                write(Error::from(ErrorKind::NotFound)),
+                (
+                    format!("The folder “{folder}” does not exist. Choose another output folder."),
+                    format!("文件夹“{folder}”不存在。请换一个输出文件夹。"),
+                ),
+            ),
+            (write(Error::from(ErrorKind::ResourceBusy)), in_use.clone()),
+            (
+                write(Error::from(ErrorKind::IsADirectory)),
+                (
+                    format!("“{file}” could not be written. The render log has the details."),
+                    format!("无法写入“{file}”。详情见渲染日志。"),
+                ),
+            ),
+        ];
+        // As Windows reports them, for image sequences and (through
+        // bae-media) for the movies Media Foundation writes.
+        #[cfg(windows)]
+        cases.extend([
+            (write(Error::from_raw_os_error(112)), disk_full.clone()),
+            (write(Error::from_raw_os_error(5)), no_permission.clone()),
+            (write(Error::from_raw_os_error(32)), in_use.clone()),
+            (write(Error::from_raw_os_error(206)), too_long.clone()),
+        ]);
+        // ENAMETOOLONG.
+        #[cfg(target_os = "macos")]
+        cases.push((write(Error::from_raw_os_error(63)), too_long.clone()));
+        #[cfg(target_os = "linux")]
+        cases.push((write(Error::from_raw_os_error(36)), too_long.clone()));
+        for (error, (en, zh_text)) in cases {
+            assert_eq!(failure_message(&error, |s| s), en, "{error}");
+            assert_eq!(failure_message(&error, zh), zh_text, "{error}");
+        }
+        // ENOSPC as the system reports it for image sequences.
+        #[cfg(unix)]
+        {
+            let error = write(Error::from_raw_os_error(28));
+            assert!(error.to_string().contains("os error 28"), "{error}");
+            for message in [failure_message(&error, |s| s), failure_message(&error, zh)] {
+                assert!(message.contains(&file), "{message}");
+                for raw in ["os error", "No space left", "cannot write"] {
+                    assert!(!message.contains(raw), "{raw:?} in {message}");
+                }
+            }
+        }
+        // A read-only file that is already there: replacing it is refused.
+        std::fs::write(&movie, b"x").unwrap();
+        let error = write(Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(
+            failure_message(&error, zh),
+            format!("没有权限替换“{file}”。请换一个文件名，或者把这个文件改成可写。")
+        );
+        // Footage of the render is never written over.
+        let error = RenderError::OutputIsSource {
+            path: movie.clone(),
+        };
+        assert_eq!(
+            failure_message(&error, zh),
+            format!("由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。")
+        );
+        let error = RenderError::Unanswered {
+            path: movie.clone(),
+        };
+        assert!(failure_message(&error, zh).contains(&format!("已经渲染的部分在“{file}”里")));
+        let error = RenderError::EncodeSize {
+            codec: "H.264",
+            size: [9000, 9000],
+        };
+        assert_eq!(
+            failure_message(&error, zh),
+            "无法用 H.264 编码 9000 × 9000 的画面。请改用 HEVC 或 ProRes，或者在输出模块里把尺寸改小。"
+        );
+        // Other errors keep their message (the queue's own are translated).
+        let own = RenderError::Other("Output modules must use different files.".into());
+        assert_eq!(
+            failure_message(&own, zh),
+            "Output modules must use different files."
+        );
+    }
+
+    /// #302: the render log keeps the error as reported when the status
+    /// words it for the user.
+    #[test]
+    fn the_render_log_keeps_the_reported_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut q = RenderQueue::default();
+        q.add_with_format(
+            &comp_info("/comps/main", "Main"),
+            dir.path(),
+            ExportFormat::Png,
+        );
+        assert!(q.begin());
+        let job = q.take_next(&|_| Some(30)).unwrap();
+        let error = RenderError::Write {
+            path: dir.path().join("满 盘.mov"),
+            source: std::io::Error::new(
+                std::io::ErrorKind::StorageFull,
+                "AVAssetWriter: cannot append a frame: Disk Full",
+            ),
+        };
+        let status = ItemStatus::Failed(failure_message(&error, |s| s));
+        let log = RenderLog::new(&job)
+            .finish(&job, &status, Some(&error.to_string()))
+            .expect("a failed render writes its log");
+        let text = std::fs::read_to_string(log).unwrap();
+        assert!(text.contains("There is not enough disk space"), "{text}");
+        assert!(
+            text.contains("AVAssetWriter: cannot append a frame: Disk Full"),
+            "{text}"
+        );
+    }
+
     /// Issue #110: an empty output is refused; a name without the format's
     /// extension gets it; one with an image or movie extension is kept.
     #[test]
@@ -3391,6 +4366,48 @@ mod tests {
         assert_eq!(extension_follows_format("/r/a", ExportFormat::Tiff), None);
     }
 
+    /// Preview Output During Render Queue Output: the render hands out
+    /// pictures of the frames as they render (the first at once, then at
+    /// most every `PREVIEW_INTERVAL`), comp-sized, at their times.
+    #[test]
+    fn rendering_hands_out_preview_pictures() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        q.item_mut(id).unwrap().outputs[0].output =
+            dir.path().join("f_####.png").to_string_lossy().into_owned();
+        q.preview_output = true;
+        assert!(q.begin());
+        let job = q
+            .take_next(&|c| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count()))
+            .unwrap();
+        assert!(job.preview_output);
+        let shown = std::sync::Mutex::new(Vec::new());
+        let show = |time: Time, target: &bae_render::OutputTarget| {
+            shown.lock().unwrap().push((time, target.size()));
+        };
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        render_job(
+            &mut renderer,
+            &mut evaluator,
+            &stage,
+            &job,
+            &mut |_, _| {},
+            Some(&show),
+        )
+        .unwrap();
+        let shown = shown.into_inner().unwrap();
+        assert!(!shown.is_empty());
+        assert_eq!(shown[0], (Time::ZERO, [40, 24]));
+        assert!(shown.iter().all(|(t, _)| *t < Time::ONE_SECOND));
+    }
+
     /// Stop keeps the frames rendered before it (AE): the item shows
     /// "Stopped (N/M frames)" and the N files are on disk.
     #[test]
@@ -3425,6 +4442,7 @@ mod tests {
                     cancel.store(true, Ordering::Relaxed);
                 }
             },
+            None,
         )
         .unwrap();
         let ItemStatus::Stopped { done, total, first } = status else {
@@ -3539,8 +4557,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(
                 matches!(status, ItemStatus::Done { files: 1, .. }),
                 "{status:?}"
@@ -3597,8 +4622,15 @@ mod tests {
         let job = queue.take_next(&|_| Some(info.frame_count())).unwrap();
         let mut renderer = Renderer::new(gpu);
         let mut evaluator = AnimEvaluator::new(None);
-        let status =
-            render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+        let status = render_job(
+            &mut renderer,
+            &mut evaluator,
+            &stage,
+            &job,
+            &mut |_, _| {},
+            None,
+        )
+        .unwrap();
         assert!(
             matches!(status, ItemStatus::Done { files: 1, .. }),
             "{status:?}"
@@ -3624,6 +4656,7 @@ mod tests {
                     cancel.store(true, Ordering::Relaxed);
                 }
             },
+            None,
         )
         .unwrap();
         assert!(matches!(status, ItemStatus::Stopped { .. }));
@@ -3677,7 +4710,12 @@ mod tests {
     fn movie_formats_channels_and_names() {
         for &f in FORMATS {
             #[cfg(windows)]
-            if matches!(f, ExportFormat::H264 | ExportFormat::Hevc) {
+            if let Some(codec) = mf_codec(f) {
+                assert_eq!(
+                    format_available(f),
+                    bae_media::media_foundation::encoder_available(codec)
+                );
+                assert_eq!(ui_format_available(f), format_available(f));
                 continue;
             }
             assert_eq!(
@@ -3810,6 +4848,15 @@ mod tests {
         movie.start_number = Some(5);
         assert_eq!(map(&movie).start_number, None);
         assert_eq!(map(&movie).bits, None);
+        // HEVC: Main (8) or Main 10, with the target bit rate.
+        for format in [ExportFormat::Hevc, ExportFormat::QuickTimeHevc] {
+            let mut hevc = module(format, Channels::Rgb);
+            hevc.bit_rate_mbps = 70.0;
+            assert_eq!(map(&hevc).bits, Some(8));
+            hevc.bits = 10;
+            let hevc = map(&hevc);
+            assert_eq!((hevc.bits, hevc.bit_rate), (Some(10), Some(70_000_000)));
+        }
     }
 
     /// The same queued jobs use the system encoders on both desktops.
@@ -3832,9 +4879,9 @@ mod tests {
             ExportFormat::ProRes4444,
             #[cfg(target_os = "macos")]
             ExportFormat::ProRes422,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeH264,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeHevc,
             ExportFormat::Hevc,
         ]
@@ -3862,8 +4909,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(
                 matches!(status, ItemStatus::Done { .. }),
                 "{:?}: {status:?}",
@@ -3877,6 +4931,70 @@ mod tests {
             let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
             assert!(len > 0, "{} not written", file.display());
         }
+    }
+
+    /// JPEG Sequence: RGB over the background, the quality of JPEG Options.
+    #[test]
+    fn jpeg_sequences_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for (name, quality) in [("high", None), ("low", Some("q1"))] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Jpeg);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = (0, 1);
+                let module = &mut item.outputs[0];
+                assert_eq!(module.channels, Channels::Rgb);
+                assert!(module.output.ends_with("_[####].jpg"), "{}", module.output);
+                module.output = dir
+                    .path()
+                    .join(format!("{name}_[####].jpg"))
+                    .to_string_lossy()
+                    .into();
+                module.compression = quality.map(str::to_owned);
+            }
+            // What is left of another format's options is not a quality.
+            let stale = &mut q.items[0].outputs[0];
+            stale.compression = Some("lzw".into());
+            assert_eq!(
+                export_settings(stale, "a.jpg".into(), None, None).compression,
+                None
+            );
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        for item in queue.lock().items() {
+            assert!(
+                matches!(item.status, ItemStatus::Done { files: 2, .. }),
+                "{:?}",
+                item.status
+            );
+        }
+        let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        for name in ["high_0000.jpg", "high_0001.jpg", "low_0001.jpg"] {
+            assert_eq!(read(name)[..3], [0xFF, 0xD8, 0xFF], "{name}");
+        }
+        assert!(read("low_0001.jpg").len() <= read("high_0001.jpg").len());
+        let mut source = bae_media::MediaFormats::builtin()
+            .open(&dir.path().join("high_0000.jpg"), &Default::default())
+            .unwrap();
+        let frame = source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap();
+        assert_eq!((frame.width, frame.height), (info.width, info.height));
     }
 
     /// #225: a new PNG item writes RGB (opaque, transparent areas over the
@@ -3913,7 +5031,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
         }
         // The fixture's solid covers the top-left 10×10 of a 40×24 comp; the
         // bottom-right corner is empty.
@@ -3985,8 +5111,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let file = |name: &str| dir.path().join(name);
@@ -4143,8 +5276,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let decode = |name: &str| {
@@ -4329,8 +5469,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
@@ -4434,8 +5581,15 @@ mod tests {
         let frames =
             |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
         while let Some(job) = q.take_next(&frames) {
-            let status =
-                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            let status = render_job(
+                &mut renderer,
+                &mut evaluator,
+                &stage,
+                &job,
+                &mut |_, _| {},
+                None,
+            )
+            .unwrap();
             assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
         }
         let has_sound = |name: &str| {
@@ -4551,9 +5705,400 @@ mod tests {
         bae_gpu::testing::shared_context()
     }
 
+    /// A GPU that no longer draws (lost here; on macOS also one that ignores
+    /// the process's work after a GPU timeout): the render fails and says
+    /// why, instead of writing black frames and reporting Done. The device
+    /// is lost in a child process, as the other tests share this one's.
+    #[test]
+    fn a_render_on_a_gpu_that_no_longer_draws_fails() {
+        const CHILD: &str = "BAE_RENDER_QUEUE_LOST_GPU";
+        let Some(gpu) = gpu() else { return };
+        assert!(gpu_runs_work(&gpu));
+        if std::env::var_os(CHILD).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "render_queue::tests::a_render_on_a_gpu_that_no_longer_draws_fails",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        let item = q.item_mut(id).unwrap();
+        item.outputs[0].output = dir.path().join("f_####.png").to_string_lossy().into();
+        (item.start, item.end) = (0, 1);
+        assert!(q.begin());
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        let job = q.take_next(&frames).unwrap();
+        let mut renderer = Renderer::new(gpu.clone());
+        gpu.simulate_device_loss();
+        assert!(!gpu_runs_work(&gpu));
+        let error = render_job(
+            &mut renderer,
+            &mut AnimEvaluator::new(None),
+            &stage,
+            &job,
+            &mut |_, _| {},
+            None,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("GPU stopped drawing"), "{error}");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// Export ▸ Play Sound When Render Finishes: the system's alert sound
+    /// once every item of the batch has rendered, none when it is off.
+    #[test]
+    fn a_finished_render_plays_the_alert_sound() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        for sound in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let queue = SharedRenderQueue::default();
+            {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                item.outputs[0].output = dir.path().join("f_####.png").to_string_lossy().into();
+                (item.start, item.end) = (0, 1);
+                q.sound_when_done = sound;
+                assert!(q.begin());
+            }
+            bae_platform::take_launches();
+            let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+            run_worker(
+                &queue,
+                &snapshot,
+                gpu.clone(),
+                &[],
+                None,
+                AnimEvaluator::new(None),
+                None,
+            );
+            let played = bae_platform::take_launches().contains(&bae_platform::Launch::Sound);
+            assert_eq!(played, sound);
+        }
+    }
+
     /// The worker renders every queued item in order (PNG and TIFF), with
     /// progress; stopped and failing items end canceled / failed without
     /// output, and the queue goes idle.
+    /// Render asks about the files it would write over, but not about the
+    /// one the save dialog asked about; one render never writes a file twice,
+    /// while two parts of one sequence are fine.
+    #[test]
+    fn files_that_are_there_are_asked_about() {
+        use crate::dialogs::replace_files::question;
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in ["a.mov", "f_0002.png", "f_0003.png", "f_0040.png"] {
+            std::fs::write(at(name), b"x").unwrap();
+        }
+        let mut q = RenderQueue::default();
+        let movie = q.add_with_format(&info, dir.path(), ExportFormat::ProRes);
+        let existing = |q: &RenderQueue| q.existing_files(&stage);
+        assert_eq!(existing(&q), Vec::<PathBuf>::new(), "a new file");
+        q.item_mut(movie).unwrap().outputs[0].output = at("a.mov").to_string_lossy().into();
+        assert_eq!(existing(&q), [at("a.mov")]);
+        let text = question(&existing(&q), zh);
+        assert_eq!(
+            text,
+            format!("文件“{}”已存在。是否覆盖？", at("a.mov").display())
+        );
+
+        let sequence = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        let item = q.item_mut(sequence).unwrap();
+        item.outputs[0].output = at("f_[####].png").to_string_lossy().into();
+        assert_eq!(
+            existing(&q),
+            [at("a.mov"), at("f_0002.png"), at("f_0003.png")]
+        );
+        assert!(question(&existing(&q), zh).ends_with("和另外 2 个文件已存在。是否覆盖？"));
+        assert!(question(&existing(&q)[..2], zh).ends_with("和另外 1 个文件已存在。是否覆盖？"));
+        // Unchecked items do not render.
+        q.item_mut(sequence).unwrap().render = false;
+        // Picked in the save dialog, which asked already; for this file only.
+        q.item_mut(movie).unwrap().outputs[0].set_picked(&at("a.mov"));
+        assert!(existing(&q).is_empty());
+        std::fs::write(at("b.mov"), b"x").unwrap();
+        q.item_mut(movie).unwrap().outputs[0].output = at("b.mov").to_string_lossy().into();
+        assert_eq!(existing(&q), [at("b.mov")]);
+
+        let writes = |id: u64, q: &mut RenderQueue, range| {
+            let output = q.item_mut(id).unwrap().outputs[0].clone();
+            let frames = Frames::of(info.frame_rate, None, range);
+            Written::of(&output, "c", frames).unwrap()
+        };
+        let first = writes(sequence, &mut q, (0, 9));
+        assert!(first.meets(&writes(sequence, &mut q, (9, 12))));
+        assert!(!first.meets(&writes(sequence, &mut q, (10, 29))));
+        let movies = [(0, 9), (10, 29)].map(|r| writes(movie, &mut q, r));
+        assert!(movies[0].meets(&movies[1]) && !movies[0].meets(&first));
+    }
+
+    /// Use this frame rate: which frames AE 26.2.1 wrote (their number, the
+    /// first one's number and the time they show).
+    #[test]
+    fn another_frame_rate_takes_the_frames_ae_takes() {
+        let fps = FrameRate::from_fps;
+        for (comp, rate, (start, end), first, count) in [
+            (29.97, 30.0, (0, 89), 0, 91),
+            (29.97, 24.0, (0, 89), 0, 73),
+            (30.0, 25.0, (0, 89), 0, 75),
+            (30.0, 24.0, (0, 9), 0, 8),
+            (30.0, 24.0, (5, 14), 4, 8),
+            (30.0, 29.97, (0, 89), 0, 90),
+            (30.0, 60.0, (7, 17), 14, 22),
+            (25.0, 30.0, (3, 22), 3, 24),
+            (60.0, 24.0, (5, 41), 2, 15),
+            (30.0, 12.0, (1, 8), 0, 4),
+        ] {
+            let frames = Frames::of(fps(comp), Some(fps(rate)), (start, end));
+            assert_eq!(
+                (frames.first, frames.count),
+                (first, count),
+                "{comp} to {rate}"
+            );
+            let times = frames.times();
+            assert_eq!(times.len() as i64, count);
+            for (i, (number, time)) in times.iter().enumerate() {
+                assert_eq!(*number, Some(first + i as i64));
+                let want = start as f64 / fps(comp).as_f64() + i as f64 / fps(rate).as_f64();
+                assert!((time.as_seconds() - want).abs() < 1e-6);
+            }
+        }
+        // The comp's own rate changes nothing.
+        let own = Frames::of(fps(29.97), None, (3, 8));
+        assert_eq!(own, Frames::of(fps(29.97), Some(fps(29.97)), (3, 8)));
+        assert_eq!((own.first, own.count), (3, 6));
+        assert_eq!(own.times()[1].1, fps(29.97).frame_to_time(4));
+    }
+
+    #[test]
+    fn a_render_at_another_frame_rate() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        assert_eq!(
+            (info.frame_rate, info.frame_count()),
+            (FrameRate::FPS_30, 30)
+        );
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for (name, format) in [
+                ("f_[####].png", ExportFormat::Png),
+                ("f.mov", ExportFormat::QuickTimeAnimation),
+                ("f.wav", ExportFormat::Wav),
+            ] {
+                let id = q.add_with_format(&info, dir.path(), format);
+                let item = q.item_mut(id).unwrap();
+                item.frame_rate = Some(FrameRate::FPS_24);
+                item.outputs[0].output = dir.path().join(name).to_string_lossy().into();
+                assert_eq!(item.frame_count(), 24);
+            }
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        for item in queue.lock().items() {
+            assert!(
+                matches!(item.status, ItemStatus::Done { .. }),
+                "{:?}",
+                item.status
+            );
+        }
+        let at = |name: &str| dir.path().join(name);
+        assert!(at("f_0023.png").is_file() && !at("f_0024.png").exists());
+        let movie = bae_media::MediaFormats::builtin()
+            .open(&at("f.mov"), &Default::default())
+            .unwrap();
+        let video = movie.info().video.as_ref().unwrap();
+        assert_eq!(video.frame_count, Some(24));
+        assert_eq!(video.frame_rate, Some(FrameRate::FPS_24));
+        // One second of stereo sound.
+        let wav = std::fs::metadata(at("f.wav")).unwrap().len();
+        assert_eq!((wav - 44) % 48_000, 0, "{wav}");
+    }
+
+    /// Skip existing files, as AE 26.2.1: a frame whose file is there is left
+    /// alone, an empty file too; a movie that is there is an error. Two
+    /// renders of one sequence share its frames.
+    #[test]
+    fn existing_files_are_skipped_and_shared() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("f_0002.png"), b"old").unwrap();
+        std::fs::write(at("f_0005.png"), b"").unwrap();
+        std::fs::write(at("m.mov"), b"old").unwrap();
+        let queues = [(); 2].map(|()| SharedRenderQueue::default());
+        for queue in &queues {
+            let mut q = queue.lock();
+            for (name, format) in [
+                ("f_[####].png", ExportFormat::Png),
+                ("m.mov", ExportFormat::QuickTimeAnimation),
+            ] {
+                let id = q.add_with_format(&info, dir.path(), format);
+                let item = q.item_mut(id).unwrap();
+                item.skip_existing = true;
+                item.outputs[0].output = at(name).to_string_lossy().into();
+            }
+            assert!(q.existing_files(&stage).is_empty(), "nothing to ask");
+            assert!(q.begin());
+        }
+        std::thread::scope(|scope| {
+            for queue in &queues {
+                let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+                let gpu = gpu.clone();
+                scope.spawn(move || {
+                    let evaluator = AnimEvaluator::new(None);
+                    run_worker(queue, &snapshot, gpu, &[], None, evaluator, None);
+                });
+            }
+        });
+        let mut written = 0;
+        for queue in &queues {
+            let q = queue.lock();
+            match &q.items()[0].status {
+                ItemStatus::Done { files, first, .. } => {
+                    written += files;
+                    assert!(first.is_file(), "{first:?}");
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(
+                matches!(&q.items()[1].status, ItemStatus::Failed(m) if m.contains("m.mov")),
+                "{:?}",
+                q.items()[1].status
+            );
+        }
+        assert_eq!(written, 28, "each frame once");
+        // What a render of its own writes.
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            q.item_mut(id).unwrap().outputs[0].output =
+                at("own_[####].png").to_string_lossy().into();
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu.clone(), &[], None, evaluator, None);
+        let own = |n: i32| std::fs::read(at(&format!("own_{n:04}.png"))).unwrap();
+        assert_ne!(own(0), own(29), "the picture moves");
+        for n in 0..30 {
+            let bytes = std::fs::read(at(&format!("f_{n:04}.png")))
+                .unwrap_or_else(|e| panic!("frame {n}: {e}"));
+            match n {
+                2 => assert_eq!(bytes, b"old"),
+                5 => assert!(bytes.is_empty()),
+                _ => assert!(bytes == own(n), "frame {n} shows another one"),
+            }
+        }
+        assert_eq!(std::fs::read(at("m.mov")).unwrap(), b"old");
+        // Starting # goes with the frame: the second of 7, 8, 9 is there.
+        std::fs::write(at("s_0008.png"), b"old").unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let item = q.item_mut(id).unwrap();
+            (item.start, item.end, item.skip_existing) = (0, 2, true);
+            item.outputs[0].output = at("s_[####].png").to_string_lossy().into();
+            item.outputs[0].start_number = Some(7);
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
+        assert!(matches!(
+            queue.lock().items()[0].status,
+            ItemStatus::Done { files: 2, .. }
+        ));
+        assert_eq!(std::fs::read(at("s_0008.png")).unwrap(), b"old");
+        assert!(at("s_0007.png").is_file() && at("s_0009.png").is_file());
+        assert!(!at("s_0010.png").exists() && !at("s_0000.png").exists());
+    }
+
+    #[test]
+    fn a_render_does_not_write_the_same_file_twice() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for range in [(0, 1), (1, 2), (3, 4)] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = range;
+                item.outputs[0].output = dir.path().join("f_[####].png").to_string_lossy().into();
+            }
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        let q = queue.lock();
+        let [a, b, c] = q.items() else {
+            panic!("three items");
+        };
+        assert!(matches!(a.status, ItemStatus::Done { files: 2, .. }));
+        assert!(
+            matches!(&b.status, ItemStatus::Failed(m) if m.contains("f_[####].png")),
+            "{:?}",
+            b.status
+        );
+        assert!(matches!(c.status, ItemStatus::Done { files: 2, .. }));
+    }
+
     #[test]
     fn worker_renders_cancels_and_reports_errors() {
         let Some(gpu) = gpu() else {
@@ -4608,7 +6153,15 @@ mod tests {
         let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
         let (send, received) = std::sync::mpsc::channel();
         let feedback = RenderFeedback(Arc::new(move |event| send.send(event).unwrap()));
-        run_worker(&queue, &snapshot, gpu, &[], None, true, Some(&feedback));
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            Some(&feedback),
+        );
         let events: Vec<_> = received.try_iter().collect();
         assert!(matches!(events.first(), Some(RenderEvent::Progress(0))));
         assert!(matches!(

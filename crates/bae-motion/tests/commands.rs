@@ -212,6 +212,32 @@ fn create_comp_defaults_and_names() {
     assert!(fx.try_run("comp.create", json!({"width": 0})).is_err());
 }
 
+/// A composition's frame rate is 1–999 fps, as in AE 26, whether it is made
+/// or changed (the dialogs, scripts and agents all go through these).
+#[test]
+fn composition_frame_rates_are_1_to_999() {
+    let mut fx = Fx::new();
+    let out = fx.run("comp.create", json!({"fps": 999}));
+    let fast = p(out["path"].as_str().unwrap());
+    let rate = |fx: &Fx| query::comp_info(&fx.stage, &fast).unwrap().frame_rate;
+    assert_eq!(rate(&fx), FrameRate::new(999, 1));
+    for fps in [0.5, 1000.0] {
+        assert!(
+            fx.try_run("comp.create", json!({"fps": fps})).is_err(),
+            "{fps}"
+        );
+        assert!(
+            fx.try_run("comp.set_settings", json!({"comp": fast, "fps": fps}))
+                .is_err(),
+            "{fps}"
+        );
+    }
+    fx.run("comp.set_settings", json!({"comp": fast, "fps": 500}));
+    assert_eq!(rate(&fx), FrameRate::new(500, 1));
+    fx.run("comp.set_settings", json!({"comp": fast, "fps": 1}));
+    assert_eq!(rate(&fx), FrameRate::new(1, 1));
+}
+
 #[test]
 fn layers_are_added_on_top_with_ae_defaults() {
     let mut fx = Fx::new();
@@ -299,12 +325,24 @@ fn reorder_duplicate_split_trim() {
     fx.run("key.set", json!({"path": b, "attr": "transform:opacity", "time": 0, "keyframe": {"value": {"type": "float", "value": 0.0}}}));
     let out = fx.run("layer.duplicate", json!({"layers": [b]}));
     let b2 = p(out["paths"][0].as_str().unwrap());
-    assert_eq!(query::display_name_of(&fx.stage, &b2), "B 2");
+    // AE 26.2: a layer still named after its source (a solid "B") keeps the
+    // name; a renamed one is numbered.
+    assert_eq!(query::display_name_of(&fx.stage, &b2), "B");
     assert_eq!(
         query::comp_layers(&fx.stage, &comp),
         vec![a.clone(), c.clone(), b2.clone(), b.clone()]
     );
     assert_eq!(fx.keys(&b2, "transform:opacity"), vec![0]);
+    // Renamed, it is numbered: Hero → Hero 2 (AE 26.2).
+    fx.run(
+        "attr.set",
+        json!({"path": b2, "attr": "name", "value": {"type": "string", "value": "Hero"}}),
+    );
+    let out = fx.run("layer.duplicate", json!({"layers": [b2]}));
+    let hero2 = p(out["paths"][0].as_str().unwrap());
+    assert_eq!(query::display_name_of(&fx.stage, &hero2), "Hero 2");
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
 
     // Split at 4 s.
     let out = fx.run("layer.split", json!({"layers": [a], "time": 4 * SEC}));
@@ -679,6 +717,46 @@ fn delete_and_batch_edits() {
     assert!(!fx.stage.has_prim(&folder));
     assert!(!fx.stage.has_prim(&comp));
     assert!(fx.stage.has_prim(&item));
+}
+
+/// As AE 26.2.1 does: the layers that show a deleted item are deleted with it,
+/// locked ones and those of an item in a deleted folder too; what they were a
+/// parent of stays, without one. One undo step.
+#[test]
+fn layers_go_with_the_item_they_show() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let folder = fx.run("folder.create", json!({"name": "F"}));
+    let folder = p(folder["path"].as_str().unwrap());
+    let [a, c] = [json!({"name": "A"}), json!({"name": "C", "parent": folder})]
+        .map(|params| p(fx.run("comp.create", params)["path"].as_str().unwrap()));
+    let of =
+        |fx: &mut Fx, source: &PrimPath| fx.layer(&comp, "pre_comp", json!({ "source": source }));
+    let shown = of(&mut fx, &a);
+    let locked = of(&mut fx, &a);
+    let nested = of(&mut fx, &c);
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let child = fx.layer(&comp, "null", json!({}));
+    fx.run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": shown}),
+    );
+    let lock = json!({"path": locked, "attr": "locked", "value": Value::Bool(true)});
+    fx.run("attr.set", lock);
+    let layers = |fx: &Fx| bae_motion::query::comp_layers(&fx.stage, &comp).len();
+    assert_eq!(layers(&fx), 5);
+    fx.run("item.delete", json!({"paths": [a]}));
+    assert!(!fx.stage.has_prim(&shown) && !fx.stage.has_prim(&locked));
+    assert!(fx.stage.has_prim(&nested) && fx.stage.has_prim(&solid));
+    assert_eq!(fx.value(&child, "parent"), None);
+    fx.run("item.delete", json!({"paths": [folder]}));
+    assert!(!fx.stage.has_prim(&nested));
+    assert_eq!(layers(&fx), 2);
+    let author = fx.author.clone();
+    fx.stage.undo(&author);
+    fx.stage.undo(&author);
+    assert_eq!(layers(&fx), 5);
+    assert_eq!(fx.value(&child, "parent"), Some(Value::PrimRef(shown)));
 }
 
 /// Issue #124 (AE): a locked layer, its properties and keyframes cannot be
@@ -1739,6 +1817,51 @@ fn import_creates_footage_items_in_one_step() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file's markers (its XMP metadata) stay on the item; layers made of it
+/// copy them at file time (AE's Create Layer Markers from Footage XMP
+/// Metadata, on by default) unless told not to; Update Markers From Source
+/// copies them again.
+#[test]
+fn footage_markers_reach_new_layers() {
+    let dir = std::env::temp_dir().join(format!("bae-footage-markers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("take.mov");
+    std::fs::write(&file, b"movie").unwrap();
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "item.import",
+        json!({"comp": comp, "files": [{"path": file, "attrs": {
+            "width": {"type": "int", "value": 320}, "height": {"type": "int", "value": 180}},
+            "markers": [{"time": SEC / 2, "duration": SEC * 3 / 10, "comment": "first",
+                "chapter": "cue1", "cue_point_name": "cue1", "url": "https://example.com"}]}]}),
+    );
+    let item = p(out["items"][0].as_str().unwrap());
+    let layer = p(out["layers"][0].as_str().unwrap());
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &item).len(), 1);
+    let marks = bae_motion::markers::markers_of(&fx.stage, &layer);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].1, Time::from_flicks(SEC / 2));
+    assert_eq!(
+        fx.value(&marks[0].0, "comment"),
+        Some(Value::String("first".into()))
+    );
+    assert_eq!(
+        fx.value(&marks[0].0, "url"),
+        Some(Value::String("https://example.com".into()))
+    );
+    // The preference off: no markers; Update Markers From Source adds them.
+    let bare = fx.layer(
+        &comp,
+        "footage",
+        json!({"source": item, "footage_markers": false}),
+    );
+    assert!(bae_motion::markers::markers_of(&fx.stage, &bare).is_empty());
+    fx.run("marker.update_from_source", json!({"layers": [bare]}));
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &bare).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Content-Aware Fill > Create Reference Frame: a one-frame still above the
 /// filled layer, parented to it at the fill's origin and marked as a
 /// reference; one undo step ("Create Reference Frame").
@@ -1939,8 +2062,9 @@ fn paste_layers_same_and_other_comp() {
         "attr.set_animated",
         json!({"path": a, "attr": "transform:opacity", "animated": true, "time": 0}),
     );
-    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&a));
-    // Same comp, above the null (top): Solid 1 → Solid 2.
+    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&a), Time::ZERO);
+    // Same comp, above the null (top): named after its solid, it stays
+    // "Solid 1" (AE 26.2).
     let out = fx.run(
         "layer.paste",
         json!({"comp": comp, "layers": copied, "above": b}),
@@ -1948,7 +2072,7 @@ fn paste_layers_same_and_other_comp() {
     let pasted = p(out["paths"][0].as_str().unwrap());
     let layers = query::comp_layers(&fx.stage, &comp);
     assert_eq!(layers[0], pasted, "{layers:?}");
-    assert_eq!(query::display_name_of(&fx.stage, &pasted), "Solid 2");
+    assert_eq!(query::display_name_of(&fx.stage, &pasted), "Solid 1");
     assert_eq!(
         query::attr_spec(&fx.stage, &pasted, "transform:opacity").map(|s| s.keyframes.len()),
         query::attr_spec(&fx.stage, &a, "transform:opacity").map(|s| s.keyframes.len())
@@ -1970,6 +2094,59 @@ fn paste_layers_same_and_other_comp() {
         query::layer_kind(&fx.stage, &pasted).as_deref(),
         Some("solid")
     );
+}
+
+/// Copies made at once are named as if they were made one after another, and
+/// links between them are the ones the originals had, also when a copy is where
+/// another original was.
+#[test]
+fn many_copies_have_names_and_links_of_their_own() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let text = |fx: &mut Fx, name: &str| fx.layer(&comp, "text", json!({"name": name}));
+    let same: Vec<PrimPath> = (0..3).map(|_| text(&mut fx, "Same")).collect();
+    let names = |fx: &Fx, out: &Json| -> Vec<String> {
+        let paths = out["paths"].as_array().unwrap().iter();
+        paths
+            .map(|l| query::display_name_of(&fx.stage, &p(l.as_str().unwrap())))
+            .collect()
+    };
+    let out = fx.run("layer.duplicate", json!({"layers": same}));
+    assert_eq!(names(&fx, &out), ["Same 2", "Same 3", "Same 4"]);
+    let copied = bae_motion::copy_layers(&fx.stage, &same, Time::ZERO);
+    let out = fx.run("layer.paste", json!({"comp": comp, "layers": copied}));
+    assert_eq!(names(&fx, &out), ["Same 5", "Same 6", "Same 7"]);
+    assert_eq!(query::comp_layers(&fx.stage, &comp).len(), 9);
+
+    // Two layers cut after they swapped names: each is pasted where the other
+    // was. The layers below them keep following the same one.
+    let (one, two) = (text(&mut fx, "One"), text(&mut fx, "Two"));
+    let under_one = text(&mut fx, "Under one");
+    let under_two = text(&mut fx, "Under two");
+    for (layer, name) in [(&one, "Two"), (&two, "One")] {
+        fx.run(
+            "attr.set",
+            json!({"path": layer, "attr": "name", "value": {"type": "string", "value": name}}),
+        );
+    }
+    for (layer, parent) in [(&under_one, &one), (&under_two, &two)] {
+        fx.run(
+            "layer.set_parent",
+            json!({"layers": [layer], "parent": parent}),
+        );
+    }
+    let cut = [one, two, under_one, under_two];
+    let copied = bae_motion::copy_layers(&fx.stage, &cut, Time::ZERO);
+    fx.run("layer.delete", json!({"layers": cut}));
+    let out = fx.run("layer.paste", json!({"comp": comp, "layers": copied}));
+    let new: Vec<PrimPath> = serde_json::from_value(out["paths"].clone()).unwrap();
+    assert_eq!(new[..2], [cut[1].clone(), cut[0].clone()]);
+    let parent = |layer: &PrimPath| {
+        let view = fx.stage.prim(layer).unwrap();
+        view.value("parent").and_then(Value::as_prim_ref).cloned()
+    };
+    assert_eq!(parent(&new[2]).as_ref(), Some(&new[0]));
+    assert_eq!(parent(&new[3]).as_ref(), Some(&new[1]));
 }
 
 #[test]
@@ -2799,6 +2976,298 @@ fn essential_graphics_list_and_overrides() {
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
 
+/// Deleting what a comp publishes takes the published properties with it, and
+/// the values pre-comp layers gave them; the others stay (AE 26.2.1).
+#[test]
+fn deleted_layers_and_effects_leave_essential_graphics() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let (inner, main) = (f.comp(), f.comp());
+    let (a, b) = (
+        f.layer(&inner, "solid", json!({})),
+        f.layer(&inner, "solid", json!({})),
+    );
+    let on = f.layer(&main, "pre_comp", json!({"source": inner}));
+    let fill = b.child("effects").unwrap().child("Fill").unwrap();
+    for (path, ty) in [(&fill.parent().unwrap(), "Folder"), (&fill, "Effect")] {
+        f.run("prim.create", json!({"path": path, "prim_type": ty}));
+    }
+    f.run(
+        "attr.set",
+        json!({"path": fill, "attr": "param:0002", "value": Value::Color([1.0, 0.0, 0.0, 1.0])}),
+    );
+    for (path, attr, name) in [
+        (&a, "transform:opacity", "A"),
+        (&b, "transform:opacity", "B"),
+        (&fill, "param:0002", "Color"),
+    ] {
+        f.run(
+            "essential.add",
+            json!({"path": path, "attr": attr, "name": name}),
+        );
+    }
+    let attrs: Vec<String> = essential::properties(&f.stage, &inner)
+        .iter()
+        .map(|p| p.override_attr())
+        .collect();
+    for attr in &attrs[..2] {
+        f.run(
+            "attr.set",
+            json!({"path": on, "attr": attr, "value": Value::Float(30.0)}),
+        );
+    }
+    // The layer showing the comp may be locked.
+    f.run(
+        "layer.set_attr",
+        json!({"layers": [on], "attr": "locked", "value": Value::Bool(true)}),
+    );
+    let names = |f: &Fx| -> Vec<String> {
+        let list = essential::properties(&f.stage, &inner);
+        list.into_iter().map(|p| p.name).collect()
+    };
+    f.run("content.delete", json!({"prims": [fill]}));
+    assert_eq!(names(&f), ["A", "B"]);
+    f.run("layer.delete", json!({"layers": [b]}));
+    assert_eq!(names(&f), ["A"]);
+    assert_eq!(f.value(&on, &attrs[0]), Some(Value::Float(30.0)));
+    assert_eq!(f.value(&on, &attrs[1]), None);
+    // One undo brings back the layer, its property and the value.
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(names(&f), ["A", "B"]);
+    assert_eq!(f.value(&on, &attrs[1]), Some(Value::Float(30.0)));
+}
+
+/// A published property of a shape stays published when the shape is grouped
+/// and ungrouped; the group's own goes with the group.
+#[test]
+fn grouped_shapes_stay_published() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = f.comp();
+    let shape = f.layer(&comp, "shape", json!({"shape": "rect"}));
+    let contents = shape.child("contents").unwrap();
+    let first = f.stage.children(&contents)[0].clone();
+    let inside = f.stage.children(&first.child("contents").unwrap());
+    let fill = inside
+        .into_iter()
+        .find(|c| f.value(c, "color").is_some())
+        .unwrap();
+    f.run(
+        "essential.add",
+        json!({"path": fill, "attr": "color", "name": "Color"}),
+    );
+    let published = |f: &Fx| -> Vec<(String, bool)> {
+        let list = essential::properties(&f.stage, &comp);
+        list.into_iter()
+            .map(|p| (p.name, f.value(&p.target, &p.attr).is_some()))
+            .collect()
+    };
+    let there = |names: &[&str]| -> Vec<(String, bool)> {
+        names.iter().map(|n| ((*n).to_owned(), true)).collect()
+    };
+    let out = f.run("shape.group", json!({"items": [first]}));
+    assert_eq!(published(&f), there(&["Color"]));
+    let group = p(out["prims"][0].as_str().unwrap());
+    f.run(
+        "essential.add",
+        json!({"path": group, "attr": "transform:position", "name": "Place"}),
+    );
+    f.run("shape.ungroup", json!({"groups": [group]}));
+    assert_eq!(published(&f), there(&["Color"]));
+}
+
+/// Pre-composing a layer takes its published properties into the new comp;
+/// the pre-comp layer showing it can give them values.
+#[test]
+fn precomposing_moves_published_properties() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = f.comp();
+    let (a, b) = (
+        f.layer(&comp, "solid", json!({})),
+        f.layer(&comp, "solid", json!({})),
+    );
+    for (path, name) in [(&a, "A"), (&b, "B")] {
+        f.run(
+            "essential.add",
+            json!({"path": path, "attr": "transform:opacity", "name": name}),
+        );
+    }
+    let out = f.run("layer.precompose", json!({"layers": [b], "mode": "move"}));
+    let (new, layer) = (
+        p(out["comp"].as_str().unwrap()),
+        p(out["layer"].as_str().unwrap()),
+    );
+    let names = |comp: &PrimPath| -> Vec<String> {
+        let list = essential::properties(&f.stage, comp);
+        list.into_iter().map(|p| p.name).collect()
+    };
+    assert_eq!(names(&comp), ["A"]);
+    assert_eq!(names(&new), ["B"]);
+    let moved = &essential::properties(&f.stage, &new)[0];
+    assert!(f.stage.has_prim(&moved.target) && moved.target.as_str().starts_with(new.as_str()));
+    let attr = moved.override_attr();
+    f.run(
+        "attr.set",
+        json!({"path": layer, "attr": attr, "value": Value::Float(25.0)}),
+    );
+    let e = bae_anim::evaluate_comp(&f.stage, &comp, Time::ZERO).unwrap();
+    let shown = e.layers.iter().find(|l| l.path == layer).unwrap();
+    let bae_anim::LayerSource::Comp { nested, .. } = &shown.source else {
+        panic!("not a comp")
+    };
+    assert!((nested.as_ref().unwrap().layers[0].opacity - 0.25).abs() < 1e-9);
+}
+
+/// Replaceable media: a layer's source published, one pre-comp layer shows
+/// another item, in a comp of the media's size that covers it (AE); what is
+/// only shown there counts as used, and the comp cannot end up in itself.
+#[test]
+fn a_pre_comp_layer_shows_other_media() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = |f: &mut Fx, name: &str, w: u32, h: u32| {
+        // Red's length and rate are its own.
+        let (fps, seconds) = if name == "Red" { (12, 3) } else { (25, 6) };
+        let duration = Time::from_seconds(f64::from(seconds));
+        let params =
+            json!({"name": name, "width": w, "height": h, "fps": fps, "duration": duration});
+        p(f.run("comp.create", params)["path"].as_str().unwrap())
+    };
+    let (red, blue) = (comp(&mut f, "Red", 100, 50), comp(&mut f, "Blue", 60, 60));
+    let slot = comp(&mut f, "Slot", 200, 100);
+    let clip = f.layer(&slot, "pre_comp", json!({"source": red, "name": "Clip"}));
+    let main = comp(&mut f, "Main", 400, 300);
+    let other = f.layer(&main, "pre_comp", json!({"source": slot}));
+    let plain = f.layer(&main, "pre_comp", json!({"source": slot}));
+    // Media is footage and comps, not solids; it is listed under the layer's
+    // name.
+    let publish = |l: &PrimPath| json!({"path": l, "attr": "source"});
+    for kind in ["null", "solid"] {
+        let layer = f.layer(&slot, kind, json!({}));
+        assert!(f.try_run("essential.add", publish(&layer)).is_err());
+    }
+    f.run("essential.add", publish(&clip));
+    let listed = essential::properties(&f.stage, &slot);
+    assert_eq!((listed.len(), listed[0].name.as_str()), (1, "Clip"));
+    let attr = listed[0].override_attr();
+    let replace = |item: &PrimPath| json!({"layer": other, "attr": attr, "item": item});
+    let out = f.run("essential.replace_media", replace(&blue));
+    let fitted = p(out["comp"].as_str().unwrap());
+    let info = query::comp_info(&f.stage, &fitted).unwrap();
+    // Of the media's size, length and rate (AE 26.2.1).
+    assert_eq!((info.width, info.height), (100, 50));
+    assert_eq!(info.duration, Time::from_seconds(3.0));
+    assert_eq!(info.frame_rate.as_f64(), 12.0);
+    assert_eq!(info.name, "Clip_Blue");
+    let folder = fitted.parent().unwrap();
+    assert_eq!(
+        query::display_name_of(&f.stage, &folder),
+        "Media Replacement Comps"
+    );
+    let inside = query::comp_layers(&f.stage, &fitted);
+    assert_eq!(
+        f.value(&inside[0], "source"),
+        Some(Value::PrimRef(blue.clone()))
+    );
+    let Some(Value::Vec3(scale)) = f.value(&inside[0], "transform:scale") else {
+        panic!("no scale")
+    };
+    assert!(
+        (scale[0] - 100.0 / 0.6).abs() < 1e-9 && scale[0] == scale[1],
+        "{scale:?}"
+    );
+    assert_eq!(
+        bae_motion::essential_media::shown_item(&f.stage, &fitted),
+        blue
+    );
+    // Only that layer shows it.
+    let shown = |f: &Fx, layer: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&f.stage, &main, Time::ZERO).unwrap();
+        let at = query::comp_layers(&f.stage, &main);
+        let i = at.iter().position(|l| l == layer).unwrap();
+        let LayerSource::Comp { nested, .. } = &e.layers[i].source else {
+            panic!("not a comp")
+        };
+        let nested = nested.as_ref().unwrap();
+        let clip = nested.layers.iter().find(|l| l.path == clip).unwrap();
+        let LayerSource::Comp { comp, .. } = &clip.source else {
+            panic!("not a comp")
+        };
+        comp.clone()
+    };
+    assert_eq!(shown(&f, &other), fitted);
+    assert_eq!(shown(&f, &plain), red);
+    // The same item again makes no second comp.
+    let again = f.run("essential.replace_media", replace(&blue));
+    assert_eq!(again["comp"], out["comp"]);
+    // Reduce Project keeps what only the property shows.
+    let gone = bae_motion::cleanup::unused_by(&f.stage, std::slice::from_ref(&main));
+    assert!(!gone.contains(&fitted) && !gone.contains(&blue), "{gone:?}");
+    // Neither the comp the layer is in nor the one it shows, nor comps
+    // holding them; and those cannot take them in later.
+    for bad in [&main, &slot] {
+        assert!(f.try_run("essential.replace_media", replace(bad)).is_err());
+    }
+    let choices = bae_motion::essential_media::choices(&f.stage, &other);
+    assert!(choices.contains(&blue) && choices.contains(&red) && choices.contains(&fitted));
+    assert!(
+        !choices.contains(&main) && !choices.contains(&slot),
+        "{choices:?}"
+    );
+    let nest = json!({"comp": blue, "kind": "pre_comp", "source": main});
+    assert!(f.try_run("layer.create", nest).is_err());
+    let not_media = json!({"layer": other, "attr": "essential:None", "item": blue});
+    assert!(f.try_run("essential.replace_media", not_media).is_err());
+    // One undo step each; the reset is the generic one.
+    f.run("attr.clear", json!({"path": other, "attr": attr}));
+    assert_eq!(shown(&f, &other), red);
+    let mut g = Fx::new();
+    std::mem::swap(&mut f.stage, &mut g.stage);
+    g.stage.undo(&g.author).unwrap();
+    assert_eq!(shown(&g, &other), fitted);
+}
+
+/// Footage only an Essential Property shows is used: Remove Unused Footage
+/// leaves it, Consolidate All Footage points the property at the first of
+/// two same items.
+#[test]
+fn replaced_media_counts_as_used_footage() {
+    use bae_model::essential;
+    let dir = std::env::temp_dir().join(format!("bae-media-used-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    let mut f = Fx::new();
+    let import = |f: &mut Fx| {
+        let out = f.run("item.import", json!({"files": [{"path": clip}]}));
+        p(out["items"][0].as_str().unwrap())
+    };
+    let (first, second) = (import(&mut f), import(&mut f));
+    let (red, slot, main) = (f.comp(), f.comp(), f.comp());
+    let clip = f.layer(&slot, "pre_comp", json!({"source": red}));
+    let layer = f.layer(&main, "pre_comp", json!({"source": slot}));
+    f.run("essential.add", json!({"path": clip, "attr": "source"}));
+    let attr = essential::properties(&f.stage, &slot)[0].override_attr();
+    // A file can name the footage itself.
+    let value = Value::PrimRef(second.clone());
+    f.run(
+        "attr.set",
+        json!({"path": layer, "attr": attr, "value": value}),
+    );
+    f.run("item.consolidate", json!({}));
+    assert!(!f.stage.has_prim(&second));
+    assert_eq!(f.value(&layer, &attr), Some(Value::PrimRef(first.clone())));
+    let kept = f.run("item.remove_unused", json!({}));
+    assert_eq!(kept["removed"], 0);
+    f.run("attr.clear", json!({"path": layer, "attr": attr}));
+    let gone = f.run("item.remove_unused", json!({}));
+    assert_eq!(gone["removed"], 1);
+    assert!(!f.stage.has_prim(&first));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Layer > Scene Edit Detection's "Apply Detections": markers at the cuts,
 /// the layer split there (each piece marked at its start), the pieces
 /// pre-composed into a "Scene Edit Detection" folder; one undo step.
@@ -2921,4 +3390,1118 @@ fn replace_layer_source() {
     assert!(err.contains("itself"), "{err}");
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
+}
+
+/// Post-Render Action ▸ Import & Replace Usage (Composition ▸ Pre-render…),
+/// as AE 26.2.1 does it: the rendered file becomes a footage item at the
+/// Project panel's root and every layer using the rendered comp, in any
+/// comp, shows it, a locked one too (it stays locked). A layer longer than
+/// the footage ends where the footage ends, its start time kept. One undo
+/// step takes it all back.
+#[test]
+fn import_replace_usage_swaps_every_user_in_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let movie = dir.path().join("A.mov");
+    std::fs::write(&movie, b"rendered").unwrap();
+    let mut fx = Fx::new();
+    let a = fx.comp();
+    let (b, c) = (fx.comp(), fx.comp());
+    let in_b = fx.layer(&b, "pre_comp", json!({"source": a}));
+    let shifted = fx.layer(&b, "pre_comp", json!({"source": a}));
+    fx.run(
+        "layer.shift_time",
+        json!({"layers": [shifted], "delta": SEC / 2}),
+    );
+    let other = fx.layer(&b, "solid", json!({}));
+    let in_c = fx.layer(&c, "pre_comp", json!({"source": a}));
+    fx.run(
+        "attr.set",
+        json!({"path": in_c, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let source = |fx: &Fx, l: &PrimPath| {
+        fx.value(l, "source")
+            .as_ref()
+            .and_then(Value::as_prim_ref)
+            .cloned()
+    };
+    let timing = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        (t.start_time.0, t.in_point.0, t.out_point.0)
+    };
+    let solid = source(&fx, &other);
+    let before = [&in_b, &shifted, &in_c].map(|l| timing(&fx, l));
+    assert!(before.iter().all(|t| t.2 > 2 * SEC), "{before:?}");
+    // The render: one second of the comp (its work area, say).
+    let out = fx.run(
+        "item.import_replace_usage",
+        json!({"file": {"path": movie, "attrs": {
+            "width": {"type": "int", "value": 640}, "height": {"type": "int", "value": 360},
+            "frame_rate": {"type": "frame_rate", "value": [30, 1]},
+            "duration": {"type": "time", "value": SEC}}},
+            "item": a}),
+    );
+    let item = p(out["item"].as_str().unwrap());
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!(item.parent(), Some(p(query::ASSETS_FOLDER)));
+    assert_eq!(query::display_name_of(&fx.stage, &item), "A.mov");
+    // Top layer first, comp by comp.
+    assert_eq!(out["layers"], json!([shifted, in_b, in_c]));
+    for l in [&in_b, &shifted, &in_c] {
+        assert_eq!(source(&fx, l), Some(item.clone()));
+        assert_eq!(query::layer_kind(&fx.stage, l).as_deref(), Some("footage"));
+    }
+    assert!(query::is_locked(&fx.stage, &in_c), "stays locked");
+    assert_eq!(source(&fx, &other), solid);
+    assert_eq!(timing(&fx, &in_b), (0, 0, SEC));
+    assert_eq!(timing(&fx, &shifted), (SEC / 2, SEC / 2, SEC / 2 + SEC));
+    assert_eq!(timing(&fx, &in_c), (0, 0, SEC));
+    let after = [&in_b, &shifted, &in_c].map(|l| (source(&fx, l), timing(&fx, l)));
+    // One undo step: the item goes and the layers show the comp again.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(!fx.stage.has_prim(&item));
+    for l in [&in_b, &shifted, &in_c] {
+        assert_eq!(source(&fx, l), Some(a.clone()));
+        assert_eq!(query::layer_kind(&fx.stage, l).as_deref(), Some("pre_comp"));
+    }
+    assert_eq!([&in_b, &shifted, &in_c].map(|l| timing(&fx, l)), before);
+    fx.stage.redo(&fx.author).unwrap();
+    assert!(fx.stage.has_prim(&item));
+    assert_eq!(
+        [&in_b, &shifted, &in_c].map(|l| (source(&fx, l), timing(&fx, l))),
+        after
+    );
+    // The item to replace must exist.
+    assert!(
+        fx.try_run(
+            "item.import_replace_usage",
+            json!({"file": {"path": movie}, "item": "/comps/nope"}),
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let reg = &fx.reg;
+    let run = |tx: &mut bae_model::Transaction<'_>, id: &str, params: Json| {
+        reg.get(id).unwrap().run_json(tx, params).unwrap()
+    };
+    let null = |tx: &mut bae_model::Transaction<'_>| {
+        let out = run(tx, "layer.create", json!({"comp": comp, "kind": "null"}));
+        let path = p(out["path"].as_str().unwrap());
+        (query::display_name_of(tx.stage(), &path), path)
+    };
+    let rename = |tx: &mut bae_model::Transaction<'_>, path: &PrimPath, name: &str| {
+        run(
+            tx,
+            "attr.set",
+            json!({"path": path, "attr": "name", "value": Value::String(name.into())}),
+        );
+    };
+    let (names, _) = fx
+        .stage
+        .transact(&fx.author, "nulls", |tx| {
+            let (a, _) = null(tx);
+            let (b, b_path) = null(tx);
+            rename(tx, &b_path, "Null 7");
+            let (c, c_path) = null(tx);
+            run(tx, "layer.delete", json!({"layers": [c_path]}));
+            rename(tx, &b_path, "Guide");
+            let (d, _) = null(tx);
+            Ok::<_, bae_model::CommandError>([a, b, c, d])
+        })
+        .unwrap();
+    assert_eq!(names, ["Null 1", "Null 2", "Null 8", "Null 2"]);
+}
+
+/// A new effect that draws along a mask starts on the mask AE starts it on
+/// (Stroke's Path: the layer's first); on a layer with fewer, on none. A
+/// layer parameter is left at its start, whatever that is.
+#[test]
+fn a_path_parameter_starts_on_the_layers_mask() {
+    use bae_model::effect::{EffectDef, EffectParamDef, OWN_LAYER, ParamFlags, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    let param = |id, kind, default_ref| EffectParamDef {
+        id,
+        name: format!("Parameter {id}"),
+        match_name: None,
+        kind,
+        default: None,
+        flags: ParamFlags {
+            default_ref,
+            ..ParamFlags::default()
+        },
+    };
+    let def = EffectDef {
+        match_name: "Along".into(),
+        name: "Along".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(1, ParamKind::Path, 1),
+            param(2, ParamKind::Path, 2),
+            param(3, ParamKind::Path, 0),
+            param(4, ParamKind::Layer, OWN_LAYER),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    defs.register(bae_app::Owner::plugin("test"), "along".to_owned(), def)
+        .unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"color": [1.0, 0.0, 0.0, 1.0]}));
+    let path = bae_model::BezierPath {
+        vertices: vec![[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]],
+        in_tangents: vec![[0.0; 2]; 3],
+        out_tangents: vec![[0.0; 2]; 3],
+        closed: true,
+        feather: Vec::new(),
+    };
+    fx.run(
+        "mask.create",
+        json!({"layer": solid, "kind": "path", "path": path}),
+    );
+    let mask = fx.stage.children(&solid.child("masks").unwrap())[0].clone();
+    let out = fx.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "Along"}),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    let value = |id| fx.value(&effect, &bae_model::effect::param_attr(id));
+    assert_eq!(value(1), Some(Value::PrimRef(mask)));
+    assert_eq!((value(2), value(3), value(4)), (None, None, None));
+}
+
+/// An AE preset's effect the app does not define (a pseudo effect carrying
+/// its definition), renamed, with points as fractions of the layer and an
+/// expression, plus layer properties: one step, keys from the playhead.
+#[test]
+fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs.clone());
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"color": [1.0, 0.0, 0.0, 1.0]}));
+    let param = |id, name: &str, kind| EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    };
+    let def = EffectDef {
+        match_name: "Pseudo/look".into(),
+        name: "Look Controls".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(
+                1,
+                "Mode",
+                ParamKind::Popup {
+                    options: vec!["A".into(), "B".into()],
+                },
+            ),
+            param(2, "Center", ParamKind::Point),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    let key = |t: i64, v: f64| json!([Time(t), bae_model::Keyframe::linear(v)]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid],
+            "time": Time(SEC),
+            "effects": [{
+                "match_name": "Pseudo/look",
+                "name": "Look",
+                "definition": def,
+                "values": {"param:0001": Value::Int(2), "param:0002": Value::Vec2([960.0, 270.0])},
+                "expressions": {"param:0001": "1 + 1"},
+            }],
+            "properties": [
+                {"attr": "transform:opacity", "keys": [key(0, 0.0), key(SEC / 2, 100.0)]},
+                {"attr": "transform:rotation", "value": Value::Float(45.0), "expression": "time * 10"},
+            ],
+        }),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(query::display_name_of(&fx.stage, &effect), "Look");
+    assert_eq!(fx.value(&effect, "param:0001"), Some(Value::Int(2)));
+    assert_eq!(
+        fx.value(&effect, "param:0002"),
+        Some(Value::Vec2([960.0, 270.0]))
+    );
+    let spec = query::attr_spec(&fx.stage, &effect, "param:0001").unwrap();
+    assert_eq!(spec.expression.as_ref().unwrap().source, "1 + 1");
+    // The definition stays with the instance (the app does not know it).
+    let kept = fx.value(&effect, bae_model::effect::DEFINITION_ATTR);
+    let kept: EffectDef = serde_json::from_str(kept.unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(kept.params.len(), 2);
+    assert_eq!(fx.keys(&solid, "transform:opacity"), [SEC, SEC + SEC / 2]);
+    assert_eq!(
+        fx.value(&solid, "transform:rotation"),
+        Some(Value::Float(45.0))
+    );
+    let rotation = query::attr_spec(&fx.stage, &solid, "transform:rotation").unwrap();
+    assert_eq!(rotation.expression.as_ref().unwrap().source, "time * 10");
+    // One undo step.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(bae_motion::effect::effects_of(&fx.stage, &solid).is_empty());
+    assert!(fx.keys(&solid, "transform:opacity").is_empty());
+    // AE's own effects are the app's to define, never a preset's.
+    let err = fx.try_run(
+        "effect.apply_preset",
+        json!({"layers": [solid], "effects": [{
+            "match_name": "ADBE Gaussian Blur 2",
+            "definition": EffectDef { match_name: "ADBE Gaussian Blur 2".into(), ..def },
+        }]}),
+    );
+    assert!(err.unwrap_err().contains("unknown effect"));
+}
+
+/// An AE preset's contents: a mask (in pixels from the layer's middle) and a
+/// text path naming it. On a text layer the path follows the pasted mask; a
+/// solid takes the mask around its middle and has no text path.
+#[test]
+fn preset_contents_paste_into_each_layer_and_references_follow() {
+    use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"size": [200, 100]}));
+    let text = fx.layer(&comp, "text", json!({"text": "Hi"}));
+    let mut spec = PrimSpec::def(PrimType::MASK);
+    spec.attrs.insert(
+        "name".into(),
+        bae_model::AttrSpec::with_value(Value::String("Circle".into())),
+    );
+    let square = BezierPath {
+        vertices: vec![[-30.0, -40.0], [30.0, -40.0], [30.0, 40.0], [-30.0, 40.0]],
+        in_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[5.0, 0.0]; 4],
+        closed: true,
+        ..Default::default()
+    };
+    spec.attrs.insert(
+        "path".into(),
+        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+    );
+    let mask = PrimTree {
+        name: "Circle".into(),
+        spec,
+        children: Vec::new(),
+    };
+    let preset_mask = p(&format!(
+        "{}/masks/Circle",
+        bae_interop_ae::aep::PRESET_LAYER
+    ));
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid, text],
+            "contents": [{"container": "masks", "tree": mask}],
+            "properties": [{"attr": "text:path", "value": Value::PrimRef(preset_mask)}],
+        }),
+    );
+    let masks = |l: &PrimPath| fx.stage.children(&l.child("masks").unwrap());
+    let [solid_mask] = &masks(&solid)[..] else {
+        panic!("{:?}", masks(&solid))
+    };
+    let corner = |mask: &PrimPath| match fx.value(mask, "path") {
+        Some(Value::Bezier(b)) => (b.vertices[2], b.out_tangents[2]),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(corner(solid_mask), ([130.0, 90.0], [5.0, 0.0]));
+    let [text_mask] = &masks(&text)[..] else {
+        panic!("{:?}", masks(&text))
+    };
+    // AE 26.2.1: half a pixel on text and shape layers.
+    assert_eq!(corner(text_mask), ([30.5, 40.5], [5.0, 0.0]));
+    assert_eq!(
+        fx.value(&text, "text:path"),
+        Some(Value::PrimRef(text_mask.clone()))
+    );
+    assert_eq!(fx.value(&solid, "text:path"), None);
+}
+
+#[test]
+fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let mut kinds = Vec::new();
+    for (attr, value) in [
+        ("opacity", Value::Float(50.0)),
+        ("text:reverse_path", Value::Bool(true)),
+    ] {
+        fx.run(
+            "effect.apply_preset",
+            json!({
+                "layers": [],
+                "properties": [{"attr": attr, "value": value}],
+                "new_layer": {"comp": comp, "name": attr},
+            }),
+        );
+        let layers = query::comp_layers(&fx.stage, &comp);
+        kinds.push(query::layer_kind(&fx.stage, &layers[0]).unwrap());
+    }
+    assert_eq!(kinds, ["solid", "text"]);
+}
+
+/// A preset's shapes go into a shape layer that has none yet, and with no
+/// layer into a new shape layer; a solid takes none of them (AE 26.2.1,
+/// "Bullseye": contents 1 on an empty shape layer, a new shape layer with
+/// contents 1 for no selection, nothing on a solid).
+#[test]
+fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
+    use bae_model::{PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let group = PrimTree {
+        name: "Group_1".into(),
+        spec: PrimSpec::def(PrimType::SHAPE_GROUP),
+        children: Vec::new(),
+    };
+    let shape = fx.layer(&comp, "shape", json!({}));
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let contents = json!([{"container": "contents", "tree": &group}]);
+    fx.run(
+        "effect.apply_preset",
+        json!({"layers": [shape, solid], "contents": contents}),
+    );
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [],
+            "contents": contents,
+            "new_layer": {"comp": comp, "name": "Bullseye"},
+        }),
+    );
+    let new = query::comp_layers(&fx.stage, &comp)[0].clone();
+    assert_eq!(query::layer_kind(&fx.stage, &new).as_deref(), Some("shape"));
+    let held = [&shape, &solid, &new].map(|l| {
+        let folder = l.child("contents").unwrap();
+        fx.stage.children(&folder).len()
+    });
+    assert_eq!(held, [1, 0, 1]);
+
+    // So does a group copied from another shape layer.
+    let copied = fx.stage.children(&new.child("contents").unwrap())[0].clone();
+    let [empty, solid] = ["shape", "solid"].map(|kind| fx.layer(&comp, kind, json!({})));
+    let into = |l: &PrimPath| bae_motion::content::content_container(&fx.stage, l, &copied);
+    assert_eq!(into(&solid), None);
+    let parent = into(&empty).unwrap();
+    fx.run(
+        "content.paste",
+        json!({"parent": parent, "items": [{"path": copied, "tree": group}]}),
+    );
+    assert_eq!(fx.stage.children(&parent).len(), 1);
+}
+
+/// Moving a layer in time moves its out point with it, also a layer without
+/// an out point of its own (one that ends with its comp), past the comp's end
+/// if need be. AE 26.2.1 (`layer.startTime`, 4 s comp): a solid +1 s spans
+/// 1–5 s and -1 s spans -1–3 s; a pre-comp layer of a 6 s comp spans 0–6 s
+/// and +1 / -1 s give 1–7 / -1–5 s; of a 2 s comp 1–3 / -1–1 s; the layer of
+/// a pre-compose (4 s) 1–5 s and, at -1.5 s, -1.5–2.5 s.
+#[test]
+fn shifting_a_layer_moves_its_out_point_even_without_one_of_its_own() {
+    let mut fx = Fx::new();
+    let comp = |fx: &mut Fx, secs: i64| {
+        let out = fx.run(
+            "comp.create",
+            json!({"width": 640, "height": 360, "fps": 24, "duration": secs * SEC}),
+        );
+        p(out["path"].as_str().unwrap())
+    };
+    let span = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        [t.start_time.0, t.in_point.0, t.out_point.0].map(|f| f as f64 / SEC as f64)
+    };
+    let shift = |fx: &mut Fx, l: &PrimPath, delta: f64| {
+        fx.run(
+            "layer.shift_time",
+            json!({"layers": [l], "delta": (delta * SEC as f64) as i64}),
+        );
+    };
+    let main = comp(&mut fx, 4);
+    let solid = fx.layer(&main, "solid", json!({}));
+    assert_eq!(fx.value(&solid, "out_point"), None);
+    shift(&mut fx, &solid, 1.);
+    assert_eq!(span(&fx, &solid), [1., 1., 5.]);
+    shift(&mut fx, &solid, -2.);
+    assert_eq!(span(&fx, &solid), [-1., -1., 3.]);
+
+    for (secs, plus, minus) in [
+        (6, [1., 1., 7.], [-1., -1., 5.]),
+        (2, [1., 1., 3.], [-1., -1., 1.]),
+    ] {
+        let inner = comp(&mut fx, secs);
+        let layer = fx.layer(&main, "pre_comp", json!({"source": inner}));
+        assert_eq!(span(&fx, &layer), [0., 0., secs as f64]);
+        shift(&mut fx, &layer, 1.);
+        assert_eq!(span(&fx, &layer), plus, "{secs} s pre-comp");
+        shift(&mut fx, &layer, -2.);
+        assert_eq!(span(&fx, &layer), minus, "{secs} s pre-comp");
+    }
+
+    let moved = fx.layer(&main, "solid", json!({}));
+    let out = fx.run(
+        "layer.precompose",
+        json!({"layers": [moved], "name": "Pre", "mode": "move"}),
+    );
+    let pre = p(out["layer"].as_str().unwrap());
+    assert_eq!(span(&fx, &pre), [0., 0., 4.]);
+    shift(&mut fx, &pre, 1.);
+    assert_eq!(span(&fx, &pre), [1., 1., 5.]);
+    shift(&mut fx, &pre, -2.5);
+    assert_eq!(span(&fx, &pre), [-1.5, -1.5, 2.5]);
+}
+
+/// A puppet pin is pasted into the other layer's Puppet effect, whatever that
+/// is called, and nowhere on a layer that has none. A new Overlap pin brings
+/// its part to the front; a pin can rest elsewhere than where it is.
+#[test]
+fn puppet_pins_go_from_effect_to_effect() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let [a, b, none] = [0; 3].map(|_| fx.layer(&comp, "solid", json!({"size": [200, 100]})));
+    let add = |fx: &mut Fx, layer: &PrimPath, params: Json| {
+        let mut all = json!({"layer": layer, "at": [50.0, 40.0]});
+        all.as_object_mut()
+            .unwrap()
+            .extend(params.as_object().unwrap().clone());
+        let out = fx.run("puppet.add_pin", all);
+        [&out["pin"], &out["effect"]].map(|v| p(v.as_str().unwrap()))
+    };
+    let [pin, _] = add(&mut fx, &a, json!({"rest": [20.0, 30.0]}));
+    let [over, effect] = add(&mut fx, &b, json!({"pin_type": "overlap"}));
+    let value =
+        |fx: &Fx, p: &PrimPath, attr: &str| query::static_value(&fx.stage.prim(p).unwrap(), attr);
+    assert_eq!(value(&fx, &pin, "rest"), Some(Value::Vec2([20.0, 30.0])));
+    assert_eq!(
+        value(&fx, &pin, "position"),
+        Some(Value::Vec2([50.0, 40.0]))
+    );
+    assert_eq!(value(&fx, &over, "in_front"), Some(Value::Float(50.0)));
+    fx.run("prim.rename", json!({"path": effect, "name": "Bones"}));
+    let bones = effect.parent().unwrap().child("Bones").unwrap();
+    let into = |layer: &PrimPath| bae_motion::content::content_container(&fx.stage, layer, &pin);
+    assert_eq!(into(&b), Some(bones));
+    assert_eq!(into(&none), None);
+}
+
+/// What After Effects 26.2.1 makes of a layer's values when it gets a parent:
+/// (parent, child, child under it), each `attribute=numbers`.
+#[test]
+fn a_new_parent_changes_a_layers_values_as_in_ae() {
+    const TILTED: &str = "three_d position=300,200,50 anchor_point=10,20,5 rotation_x=20 \
+        rotation_y=30 rotation=40 orientation=10,0,50";
+    const CHILD: &str = "position=500,400,0 rotation=10 scale=80,120,100";
+    const CHILD_3D: &str = "three_d position=500,400,-30 rotation_x=5 rotation_y=15 rotation=25 \
+        orientation=0,20,0 scale=80,120,100";
+    let three = |scale: &str| format!("{TILTED} scale={scale}");
+    let cases: [(&str, String, &str, &str); 12] = [
+        (
+            "turned and scaled",
+            "position=300,200,0 anchor_point=10,20,0 rotation=30 scale=150,150,100".into(),
+            CHILD,
+            "position=192.1367,68.8034,0 rotation=-20 scale=53.3333,80,100",
+        ),
+        (
+            "slanting",
+            "position=300,200,0 rotation=30 scale=200,50,100".into(),
+            "position=500,400,0 rotation=20",
+            "rotation=-46.5868 scale=107.1026,93.3684,100",
+        ),
+        (
+            "mirrored",
+            "position=300,200,0 rotation=15 scale=-100,100,100".into(),
+            CHILD,
+            "rotation=5 scale=-80,120,100",
+        ),
+        (
+            "mirrored in y",
+            "position=300,200,0 rotation=15 scale=100,-100,100".into(),
+            CHILD,
+            "rotation=-175 scale=-80,120,100",
+        ),
+        (
+            "squashed flat",
+            "position=300,200,0 scale=0,100,100".into(),
+            CHILD,
+            CHILD,
+        ),
+        (
+            "3D",
+            three("150,150,150"),
+            CHILD_3D,
+            "position=122.0707,-136.8853,40.0307 rotation=25 rotation_x=5 rotation_y=15 \
+             orientation=346.4564,359.0639,261.9830 scale=53.3333,80,66.6667",
+        ),
+        (
+            "3D and slanting",
+            three("200,50,100"),
+            CHILD_3D,
+            "position=94.0531,-450.6559,57.5460 rotation=25 \
+             orientation=1.8011,3.1841,266.4403 scale=115.3660,67.2221,123.7888",
+        ),
+        (
+            "3D and mirrored",
+            three("-100,100,100"),
+            CHILD_3D,
+            "orientation=166.4564,359.0639,261.9830 scale=-80,-120,-100",
+        ),
+        (
+            "2D in a 3D one",
+            three("150,150,150"),
+            CHILD,
+            "position=197.8443,36.4342,0 rotation=-30 scale=53.3333,80,100",
+        ),
+        (
+            "3D in a 2D one",
+            "position=300,200,0 anchor_point=10,20,0 rotation=30 scale=150,150,100".into(),
+            CHILD_3D,
+            "position=192.1367,68.8034,-20 orientation=10.3141,17.2294,328.4333 \
+             scale=53.3333,80,66.6667",
+        ),
+        (
+            "a camera that looks at a point",
+            three("150,150,150"),
+            "camera position=500,200,-900 point_of_interest=400,300,0",
+            "position=-28.7006,-438.0072,-450.6539 \
+             point_of_interest=65.8198,-62.1058,16.9494 orientation=0,0,0",
+        ),
+        (
+            "a camera that does not",
+            three("150,150,150"),
+            "camera one_node position=500,200,-900 rotation_y=12",
+            "position=-28.7006,-438.0072,-450.6539 rotation_y=12 \
+             orientation=326.6493,1.8534,262.1432",
+        ),
+    ];
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let make = |fx: &mut Fx, what: &str| {
+        let kind = match what.starts_with("camera") {
+            true => "camera",
+            false => "solid",
+        };
+        let layer = fx.layer(&comp, kind, json!({}));
+        for part in what.split_whitespace() {
+            let (attr, value) = match part.split_once('=') {
+                Some((attr, v)) => {
+                    let n: Vec<f64> = v.split(',').map(|n| n.parse().unwrap()).collect();
+                    let value = match n[..] {
+                        [x, y, z] => Value::Vec3([x, y, z]),
+                        _ => Value::Float(n[0]),
+                    };
+                    (format!("transform:{attr}"), value)
+                }
+                None if part == "three_d" => (part.to_owned(), Value::Bool(true)),
+                None if part == "one_node" => ("auto_orient".to_owned(), Value::Enum("off".into())),
+                None => continue,
+            };
+            fx.run(
+                "attr.set",
+                json!({"path": layer, "attr": attr, "value": value}),
+            );
+        }
+        layer
+    };
+    for (name, parent, child, after) in cases {
+        let (parent, layer) = (make(&mut fx, &parent), make(&mut fx, child));
+        fx.run(
+            "layer.set_parent",
+            json!({"layers": [layer], "parent": parent}),
+        );
+        let want = make(&mut fx, after);
+        for part in after.split_whitespace().filter(|p| p.contains('=')) {
+            let attr = format!("transform:{}", part.split_once('=').unwrap().0);
+            let [got, want] = [&layer, &want].map(|l| match fx.value(l, &attr) {
+                Some(Value::Vec3(v)) => v,
+                Some(Value::Float(v)) => [v, 0.0, 0.0],
+                other => panic!("{name}: {attr} is {other:?}"),
+            });
+            let off = got.iter().zip(want).map(|(a, b)| (a - b).abs());
+            assert!(
+                off.fold(0.0, f64::max) < 2e-3,
+                "{name}: {attr} {got:?}, in AE {want:?}"
+            );
+        }
+    }
+}
+
+/// Keyframes: each scale goes by the rotation at its time, X and Y Position by
+/// each other (AE 26.2.1).
+#[test]
+fn a_new_parent_changes_keyframes_as_in_ae() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let set = |fx: &mut Fx, l: &PrimPath, attr: &str, v: Value| {
+        fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+    };
+    let key = |fx: &mut Fx, l: &PrimPath, attr: &str, t: i64, v: Value| {
+        if t == 0 {
+            let params = json!({"path": l, "attr": attr, "animated": true, "time": 0});
+            fx.run("attr.set_animated", params);
+        }
+        let params = json!({"path": l, "attr": attr, "time": t * SEC, "value": v});
+        fx.run("attr.set_at", params);
+    };
+    let parent = fx.layer(&comp, "null", json!({}));
+    set(
+        &mut fx,
+        &parent,
+        "transform:anchor_point",
+        Value::Vec3([0.0; 3]),
+    );
+    set(
+        &mut fx,
+        &parent,
+        "transform:position",
+        Value::Vec3([300.0, 200.0, 0.0]),
+    );
+    set(&mut fx, &parent, "transform:rotation", Value::Float(30.0));
+    set(
+        &mut fx,
+        &parent,
+        "transform:scale",
+        Value::Vec3([200.0, 50.0, 100.0]),
+    );
+    let l = fx.layer(&comp, "solid", json!({}));
+    for (t, r, s) in [(0, 20.0, [100.0; 3]), (1, 70.0, [80.0, 120.0, 100.0])] {
+        key(&mut fx, &l, "transform:rotation", t, Value::Float(r));
+        key(&mut fx, &l, "transform:scale", t, Value::Vec3(s));
+    }
+    fx.run("layer.set_parent", json!({"layers": [l], "parent": parent}));
+    let keys = |fx: &Fx, l: &PrimPath, attr: &str| -> Vec<Vec<f64>> {
+        let spec = query::attr_spec(&fx.stage, l, attr).unwrap();
+        let values = spec.keyframes.values().map(|k| match &k.value {
+            Value::Vec3(v) => v.to_vec(),
+            v => vec![v.as_f64().unwrap()],
+        });
+        values.collect()
+    };
+    let close = |got: Vec<Vec<f64>>, want: &[&[f64]]| {
+        let same = |a: &Vec<f64>, b: &&[f64]| a.iter().zip(*b).all(|(a, b)| (a - b).abs() < 2e-3);
+        assert!(
+            got.len() == want.len() && got.iter().zip(want).all(|(a, b)| same(a, b)),
+            "{got:?}"
+        );
+    };
+    close(
+        keys(&fx, &l, "transform:rotation"),
+        &[&[-46.5868], &[3.4132]],
+    );
+    close(
+        keys(&fx, &l, "transform:scale"),
+        &[&[107.1026, 93.3684, 100.0], &[75.1536, 127.7385, 100.0]],
+    );
+    // The parent of the first case above; X keyed at 0 and 1 s, Y at 0 and 2 s.
+    set(
+        &mut fx,
+        &parent,
+        "transform:anchor_point",
+        Value::Vec3([10.0, 20.0, 0.0]),
+    );
+    set(
+        &mut fx,
+        &parent,
+        "transform:scale",
+        Value::Vec3([150.0, 150.0, 100.0]),
+    );
+    let l = fx.layer(&comp, "solid", json!({}));
+    fx.run(
+        "transform.separate_dimensions",
+        json!({"layers": [l], "separated": true}),
+    );
+    for (attr, t, v) in [
+        ("x", 0, 500.0),
+        ("x", 1, 100.0),
+        ("y", 0, 400.0),
+        ("y", 2, 50.0),
+    ] {
+        key(
+            &mut fx,
+            &l,
+            &format!("transform:position_{attr}"),
+            t,
+            Value::Float(v),
+        );
+    }
+    fx.run("layer.set_parent", json!({"layers": [l], "parent": parent}));
+    close(
+        keys(&fx, &l, "transform:position_x"),
+        &[&[192.1367], &[-97.1367]],
+    );
+    close(
+        keys(&fx, &l, "transform:position_y"),
+        &[&[68.8034], &[0.0641]],
+    );
+}
+
+/// 3D turned off: what only a 3D layer has is gone (AE 26.2.1), not kept for
+/// the next time.
+#[test]
+fn a_layer_no_longer_3d_loses_its_depth() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let l = fx.layer(&comp, "solid", json!({}));
+    let switch = |fx: &mut Fx, on: bool| {
+        let params = json!({"layers": [l], "attr": "three_d", "value": Value::Bool(on)});
+        fx.run("layer.set_attr", params);
+    };
+    switch(&mut fx, true);
+    for (attr, v) in [
+        ("transform:position", Value::Vec3([500.0, 400.0, -30.0])),
+        ("transform:anchor_point", Value::Vec3([10.0, 20.0, 30.0])),
+        ("transform:scale", Value::Vec3([80.0, 120.0, 70.0])),
+        ("transform:orientation", Value::Vec3([0.0, 20.0, 0.0])),
+        ("transform:rotation_y", Value::Float(15.0)),
+        ("transform:rotation", Value::Float(25.0)),
+        ("material:ambient", Value::Float(40.0)),
+    ] {
+        fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+    }
+    let animated = json!({"path": l, "attr": "transform:rotation_x", "animated": true, "time": 0});
+    fx.run("attr.set_animated", animated);
+    let key = json!({"path": l, "attr": "transform:rotation_x", "time": SEC, "value": Value::Float(50.0)});
+    fx.run("attr.set_at", key);
+    switch(&mut fx, false);
+    switch(&mut fx, true);
+    let vec = |attr: &str| fx.value(&l, attr);
+    assert_eq!(
+        vec("transform:position"),
+        Some(Value::Vec3([500.0, 400.0, 0.0]))
+    );
+    assert_eq!(
+        vec("transform:anchor_point"),
+        Some(Value::Vec3([10.0, 20.0, 0.0]))
+    );
+    assert_eq!(
+        vec("transform:scale"),
+        Some(Value::Vec3([80.0, 120.0, 100.0]))
+    );
+    assert_eq!(vec("transform:rotation"), Some(Value::Float(25.0)));
+    let view = fx.stage.prim(&l).unwrap();
+    for gone in [
+        "transform:orientation",
+        "transform:rotation_x",
+        "transform:rotation_y",
+        "material:ambient",
+    ] {
+        assert!(view.attr(gone).is_none(), "{gone}");
+    }
+}
+
+/// Null P > solid C > solid G, matte M over C: what each command makes of the
+/// links between them, and where the layers are, as in AE 26.2.1.
+#[test]
+fn copies_and_removals_keep_layers_linked_and_in_place_as_in_ae() {
+    struct Chain {
+        fx: Fx,
+        comp: PrimPath,
+        p: PrimPath,
+        c: PrimPath,
+        g: PrimPath,
+    }
+    let chain = || {
+        let mut fx = Fx::new();
+        let comp = fx.comp();
+        let [g, m, c, p] = {
+            let mut make = |kind: &str| fx.layer(&comp, kind, json!({"size": [200, 100]}));
+            let [p, c, m, g] = ["null", "solid", "solid", "solid"].map(&mut make);
+            [g, m, c, p]
+        };
+        let numbers = [
+            (&p, [300.0, 200.0, 0.0], 30.0, [150.0, 150.0, 100.0]),
+            (&c, [500.0, 400.0, 0.0], 10.0, [80.0, 120.0, 100.0]),
+            (&g, [30.0, 40.0, 0.0], 5.0, [100.0; 3]),
+        ];
+        for (l, position, rotation, scale) in numbers {
+            for (attr, v) in [
+                ("position", Value::Vec3(position)),
+                ("rotation", Value::Float(rotation)),
+                ("scale", Value::Vec3(scale)),
+            ] {
+                let attr = format!("transform:{attr}");
+                fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+            }
+        }
+        for (l, parent) in [(&c, &p), (&g, &c)] {
+            let params = json!({"layers": [l], "parent": parent, "keep_transform": false});
+            fx.run("layer.set_parent", params);
+        }
+        let matte = json!({"layers": [c], "matte": "alpha", "source": m});
+        fx.run("layer.set_track_matte", matte);
+        Chain { fx, comp, p, c, g }
+    };
+    let link = |fx: &Fx, l: &PrimPath, attr: &str| match fx.stage.prim(l).unwrap().value(attr) {
+        Some(Value::PrimRef(p)) if fx.stage.has_prim(p) => Some(p.clone()),
+        _ => None,
+    };
+    let world = |fx: &Fx, comp: &PrimPath, l: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&fx.stage, comp, Time::ZERO).unwrap();
+        e.layer(l).unwrap().world_matrix
+    };
+    // Where its anchor point is: what a slant cannot move.
+    let place = |fx: &Fx, comp: &PrimPath, l: &PrimPath| {
+        world(fx, comp, l).transform_point3(DVec3::new(100.0, 50.0, 0.0))
+    };
+    let paths = |out: &Json| -> Vec<PrimPath> {
+        let all = out["paths"].as_array().unwrap().iter();
+        all.map(|v| p(v.as_str().unwrap())).collect()
+    };
+
+    // Duplicated or split together, copies are linked to copies.
+    for (id, extra) in [
+        ("layer.duplicate", json!({})),
+        ("layer.split", json!({"time": SEC})),
+    ] {
+        let Chain { mut fx, p, c, .. } = chain();
+        let m = link(&fx, &c, "track_matte_layer").unwrap();
+        let mut params = json!({"layers": [p, c, m]});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let new = paths(&fx.run(id, params));
+        assert_eq!(link(&fx, &new[1], "parent").as_ref(), Some(&new[0]), "{id}");
+        assert_eq!(
+            link(&fx, &new[1], "track_matte_layer").as_ref(),
+            Some(&new[2]),
+            "{id}"
+        );
+        assert_eq!(link(&fx, &c, "parent"), Some(p), "{id}");
+        // Alone it keeps the original's.
+        let mut params = json!({"layers": [c]});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        if id == "layer.duplicate" {
+            let new = paths(&fx.run(id, params));
+            assert_eq!(link(&fx, &new[0], "parent"), link(&fx, &c, "parent"));
+        }
+    }
+
+    // The layer between them deleted: G goes to P, where it was.
+    let Chain {
+        mut fx,
+        comp,
+        p,
+        c,
+        g,
+    } = chain();
+    let before = place(&fx, &comp, &g);
+    fx.run("layer.delete", json!({"layers": [c]}));
+    assert_eq!(link(&fx, &g, "parent"), Some(p));
+    assert!(place(&fx, &comp, &g).abs_diff_eq(before, 1e-6));
+
+    // Pre-composed alone, C's child gets the new layer.
+    let Chain {
+        mut fx, comp, c, g, ..
+    } = chain();
+    let before = place(&fx, &comp, &g);
+    let out = fx.run("layer.precompose", json!({"layers": [c], "name": "Pre"}));
+    let layer = out["layer"].as_str().map(PrimPath::new).unwrap().unwrap();
+    assert_eq!(link(&fx, &g, "parent"), Some(layer));
+    assert!(place(&fx, &comp, &g).abs_diff_eq(before, 1e-6));
+
+    // Pasted without its parent, in the same comp or another, C has none and
+    // lies where it did.
+    let Chain {
+        mut fx, comp, p, c, ..
+    } = chain();
+    let before = world(&fx, &comp, &c);
+    let other = fx.comp();
+    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&c), Time::ZERO);
+    for into in [&comp, &other] {
+        let new = paths(&fx.run("layer.paste", json!({"comp": into, "layers": copied})));
+        assert_eq!(link(&fx, &new[0], "parent"), None);
+        assert!(world(&fx, into, &new[0]).abs_diff_eq(before, 1e-6));
+        assert_eq!(
+            fx.value(&new[0], "transform:rotation"),
+            Some(Value::Float(40.0))
+        );
+    }
+    // With it, it keeps to the copy.
+    let copied = bae_motion::copy_layers(&fx.stage, &[p, c], Time::ZERO);
+    let new = paths(&fx.run("layer.paste", json!({"comp": other, "layers": copied})));
+    assert_eq!(link(&fx, &new[1], "parent").as_ref(), Some(&new[0]));
+    let position = fx.value(&new[1], "transform:position");
+    assert_eq!(position, Some(Value::Vec3([500.0, 400.0, 0.0])));
+}
+
+/// Two layers of one name are pasted again after one of their copies was
+/// deleted (this failed: the second copy's place was taken), and numbered on.
+#[test]
+fn layers_of_one_name_are_pasted_again() {
+    let paths = |out: &serde_json::Value| -> Vec<PrimPath> {
+        serde_json::from_value(out["paths"].clone()).unwrap()
+    };
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let names = |fx: &Fx, new: &[PrimPath]| -> Vec<String> {
+        let name = |l| query::display_name_of(&fx.stage, l);
+        new.iter().map(name).collect()
+    };
+    for (kind, first, second) in [
+        ("solid", ["Shot 2", "Shot 3"], ["Shot 2", "Shot 4"]),
+        ("null", ["Shot 5", "Shot 6"], ["Shot 5", "Shot 7"]),
+    ] {
+        let two = [0; 2].map(|_| fx.layer(&comp, kind, json!({})));
+        for l in &two {
+            let name = json!({"type": "string", "value": "Shot"});
+            fx.run(
+                "attr.set",
+                json!({"path": l, "attr": "name", "value": name}),
+            );
+        }
+        let copied = bae_motion::copy_layers(&fx.stage, &two, Time::ZERO);
+        let paste = json!({"comp": comp, "layers": copied});
+        let new = paths(&fx.run("layer.paste", paste.clone()));
+        assert_eq!(names(&fx, &new), first);
+        fx.run("layer.delete", json!({"layers": [new[0]]}));
+        let new = paths(&fx.run("layer.paste", paste));
+        assert_eq!(names(&fx, &new), second);
+    }
+    // Still named after their solid, copies keep the name.
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let mut two = paths(&fx.run("layer.duplicate", json!({"layers": [solid]})));
+    two.push(solid);
+    let copied = bae_motion::copy_layers(&fx.stage, &two, Time::ZERO);
+    let paste = json!({"comp": comp, "layers": copied});
+    let new = paths(&fx.run("layer.paste", paste.clone()));
+    fx.run("layer.delete", json!({"layers": [new[0]]}));
+    let new = paths(&fx.run("layer.paste", paste));
+    let name = names(&fx, &two[..1]);
+    assert_eq!(names(&fx, &new), [name.clone(), name].concat());
+}
+
+/// A circle of parents (left by two people editing at once) is deleted like
+/// anything else.
+#[test]
+fn a_circle_of_parents_can_be_deleted() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let [a, b, child] = [0; 3].map(|_| fx.layer(&comp, "null", json!({})));
+    for (layer, parent) in [(&a, &b), (&b, &a), (&child, &a)] {
+        let op = bae_model::Op::SetValue {
+            path: layer.clone(),
+            attr: "parent".into(),
+            value: Some(Value::PrimRef(parent.clone())),
+        };
+        fx.stage
+            .transact(&fx.author, "Parent", |tx| tx.apply(op))
+            .unwrap();
+    }
+    fx.run("layer.delete", json!({"layers": [a, b]}));
+    assert!(!fx.stage.has_prim(&a) && !fx.stage.has_prim(&b));
+    assert_eq!(fx.value(&child, "parent"), None);
+}
+
+/// What a plug-in keeps besides its parameters (`state`) goes wherever its
+/// effect goes: a copy, another layer, both halves of a split layer, a preset,
+/// a saved project. Undo brings it back.
+#[test]
+fn what_a_plug_in_keeps_goes_with_its_effect() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    let def = bae_model::EffectDef {
+        match_name: "Plugin/Scene".into(),
+        name: "Scene".into(),
+        category: String::new(),
+        plugin: None,
+        params: Vec::new(),
+        thread_safe: true,
+        gpu: false,
+    };
+    let owner = bae_app::Owner::plugin("test");
+    defs.register(owner, "plugin/scene".to_owned(), def)
+        .unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let other = fx.layer(&comp, "solid", json!({}));
+    let state = Value::Bytes((0..=255).collect());
+    // As an AE preset brings it.
+    let preset = json!([{"match_name": "Plugin/Scene", "values": {"state": state}}]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [layer], "time": 0, "effects": preset}),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    let keeps = |fx: &Fx, layer: &PrimPath| -> Vec<Option<Value>> {
+        let effects = bae_motion::effect::effects_of(&fx.stage, layer);
+        effects.iter().map(|e| fx.value(e, "state")).collect()
+    };
+    let one = vec![Some(state.clone())];
+    assert_eq!(keeps(&fx, &layer), one);
+
+    fx.run("effect.duplicate", json!({"effects": [effect]}));
+    assert_eq!(keeps(&fx, &layer), [one.clone(), one.clone()].concat());
+    fx.stage.undo(&fx.author).unwrap();
+
+    let sublayer = fx.stage.sublayers().next().unwrap();
+    let tree = sublayer.subtree(&effect).unwrap();
+    fx.run(
+        "effect.paste",
+        json!({"layers": [other], "effects": [tree]}),
+    );
+    assert_eq!(keeps(&fx, &other), one);
+
+    let out = fx.run("layer.duplicate", json!({"layers": [layer]}));
+    assert_eq!(keeps(&fx, &p(out["paths"][0].as_str().unwrap())), one);
+    let out = fx.run("layer.split", json!({"layers": [layer], "time": 4 * SEC}));
+    assert_eq!(keeps(&fx, &p(out["paths"][0].as_str().unwrap())), one);
+    assert_eq!(keeps(&fx, &layer), one);
+
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": "state", "value": {"type": "bytes", "value": "AAA="}}),
+    );
+    assert_ne!(keeps(&fx, &layer), one);
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(keeps(&fx, &layer), one);
+}
+
+/// Footage without a picture (a WAV) makes an audio layer whoever asks for
+/// a footage layer; as footage it would show colour bars.
+#[test]
+fn footage_with_sound_only_is_an_audio_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fx = Fx::new();
+    let comp = p(fx.run("comp.create", json!({}))["path"].as_str().unwrap());
+    let mut kind = |name: &str, video: bool| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, name).unwrap();
+        let out = fx.run(
+            "item.import",
+            json!({"files": [{"path": file, "attrs": {
+                "has_video": {"type": "bool", "value": video},
+                "has_audio": {"type": "bool", "value": true}}}]}),
+        );
+        let layer = fx.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "footage", "source": out["items"][0]}),
+        );
+        fx.value(&p(layer["path"].as_str().unwrap()), "kind")
+    };
+    assert_eq!(kind("beat.wav", false), Some(Value::Enum("audio".into())));
+    assert_eq!(kind("take.mov", true), Some(Value::Enum("footage".into())));
 }

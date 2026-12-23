@@ -18,6 +18,8 @@ struct Frame {
     light: vec4f,
     light_color: vec4f,
     side_size: vec4f, count: u32, interval_count: u32, padding: vec2u, first_interval: BirthInterval,
+    // Texels of the selection maps, in binding order (`selection`).
+    select_sizes: array<vec4f, 5>,
 }
 
 @group(0) @binding(0) var<uniform> cfg: Config;

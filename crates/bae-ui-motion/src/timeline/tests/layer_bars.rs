@@ -104,6 +104,34 @@ fn double_clicking_a_layer_bar_opens_it_in_the_layer_panel() {
     );
 }
 
+/// AE: double-clicking a text layer's bar edits its text in the Composition
+/// panel, all of it selected (no Layer panel).
+#[test]
+fn double_clicking_a_text_layer_bar_edits_its_text() {
+    let mut h = H::new();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [10.0, 50.0]}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    let at = bar_rect(&tl, &text).center();
+    h.click(&mut tl, at, Modifiers::NONE);
+    let r = h.click(&mut tl, at, Modifiers::NONE);
+    assert!(
+        r.open.iter().any(|p| p.kind() == "composition"),
+        "{:?}",
+        r.open
+    );
+    assert_eq!(h.session().lock().layer_panel, None);
+    let tools = crate::tools::shared(&h.resources);
+    let t = tools.lock();
+    assert_eq!(t.edit_text_request.as_ref(), Some(&text));
+    assert!(t.edit_text_select_all);
+}
+
 /// Time Remap: the bar stops at the source end until remapping is on, then
 /// runs past it; the Time Remap row's timecode scrubs live and keys once on
 /// release (AE).
@@ -278,6 +306,43 @@ fn in_out_and_work_area_shortcuts() {
     h.session().lock().set_time(&info, Time::from_seconds(3.0));
     run(&mut h, &mut tl, Invocation::new(ids::STRETCH_OUT));
     assert_eq!(span(&h, &a), (0, 91));
+    // I / O with both: the earliest In point, the latest Out point.
+    h.session().lock().selected_layers = vec![b.clone(), a.clone()];
+    run(&mut h, &mut tl, Invocation::new(ids::GO_IN));
+    assert_eq!(now(&h), Time::ZERO);
+    run(&mut h, &mut tl, Invocation::new(ids::GO_OUT));
+    assert_eq!(now(&h), Time(7 * SEC) - frame);
+    // Ctrl+Alt+B with nothing selected: the whole comp.
+    h.session().lock().selected_layers.clear();
+    run(
+        &mut h,
+        &mut tl,
+        Invocation::new(ids::WORK_AREA_TO_SELECTION),
+    );
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // Double-clicking the work area bar does the same.
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time(3 * SEC), "end": Time(7 * SEC)}),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let bar = tl.last_work_area.unwrap().center();
+    h.click(&mut tl, bar, Modifiers::NONE);
+    let r = h.click(&mut tl, bar, Modifiers::NONE);
+    h.apply(&r);
+    let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+    assert_eq!((wa.start, wa.end), (Time::ZERO, info.duration));
+    // A click shows the work area in the Info panel (AE 26.2's wording).
+    let s = h.session();
+    let lines = crate::ae_panels::info::message_lines(&h.stage, &s.lock());
+    assert_eq!(
+        lines,
+        [
+            "Start: 0:00:03:00, End: 0:00:06:29",
+            "Work Area Duration: 0:00:04:00"
+        ]
+    );
 }
 
 /// #769: Freeze Frame at 2:03 with Time Remapping on shows 0:00:02:03 in the
@@ -340,4 +405,194 @@ fn freeze_frame_shows_the_held_source_time() {
         "row shows {on_row:?}"
     );
     let _ = info;
+}
+
+/// AE's Time Navigator: double-click zooms to frames and back; dragging its
+/// middle scrolls, dragging an end zooms.
+#[test]
+fn the_time_navigator_zooms_and_scrolls() {
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let axis = |tl: &TimelinePanel| tl.last_axis.unwrap();
+    let full = axis(&tl).span;
+    let nav = tl.last_navigator.unwrap();
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.click(&mut tl, nav.center(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let frames = axis(&tl).span;
+    assert!(frames < full, "zoomed to frames: {frames:?} < {full:?}");
+    // Drag the right end out: a wider span, the start stays.
+    let nav = tl.last_navigator.unwrap();
+    let start = axis(&tl).start;
+    h.drag(
+        &mut tl,
+        nav.right_center(),
+        nav.right_center() + vec2(200.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(axis(&tl).span > frames);
+    assert_eq!(axis(&tl).start, start);
+    // Drag the middle: same span, later start.
+    let (span, start) = (axis(&tl).span, axis(&tl).start);
+    let nav = tl.last_navigator.unwrap();
+    h.drag(
+        &mut tl,
+        nav.center(),
+        nav.center() + vec2(100.0, 0.0),
+        Modifiers::NONE,
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert_eq!(axis(&tl).span, span);
+    assert!(axis(&tl).start > start);
+}
+
+/// Each end of the work area bar goes alone, pressed on its blue cap and moved
+/// a point at a time as a mouse does; the middle moves both.
+#[test]
+fn the_work_area_ends_drag_one_at_a_time() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let frame = info.frame_duration();
+    let set = |h: &mut H, start: Time, end: Time| {
+        h.run(
+            "comp.set_work_area",
+            json!({"comp": comp, "start": start, "end": end}),
+        );
+    };
+    let mut tl = h.bars();
+    let mut dragged = |h: &mut H, from: Pos2, dx: f32| {
+        h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+        h.frame(
+            &mut tl,
+            vec![button(from, true, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        let steps = dx.abs().ceil() as i32;
+        for i in 1..=steps {
+            let at = from + vec2(dx * i as f32 / steps as f32, 0.0);
+            let r = h.frame(&mut tl, vec![Event::PointerMoved(at)], Modifiers::NONE);
+            assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+        }
+        let end = from + vec2(dx, 0.0);
+        let r = h.frame(
+            &mut tl,
+            vec![button(end, false, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        h.apply(&r);
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+        (wa.start, wa.end)
+    };
+    let (start, end) = (Time(3 * SEC), Time(7 * SEC));
+    set(&mut h, start, end);
+    let mut probe = h.bars();
+    h.frame(&mut probe, Vec::new(), Modifiers::NONE);
+    let second = x_of(&probe, 1.0) - x_of(&probe, 0.0);
+    let bar = probe.last_work_area.unwrap();
+    let y = bar.center().y;
+    // On the cap, just outside the bar, and just inside it.
+    for off in [-4.0, 0.0, 4.0] {
+        for seconds in [1.0, -1.0] {
+            let moved = Time(seconds as i64 * SEC);
+            set(&mut h, start, end);
+            let got = dragged(&mut h, pos2(bar.left() + off, y), seconds * second);
+            assert_eq!(got, (start + moved, end), "start, {off} pt, {seconds} s");
+            set(&mut h, start, end);
+            let got = dragged(&mut h, pos2(bar.right() + off, y), seconds * second);
+            assert_eq!(got, (start, end + moved), "end, {off} pt, {seconds} s");
+        }
+    }
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), second);
+    assert_eq!(got, (Time(4 * SEC), Time(8 * SEC)), "the middle");
+    // An end stops a frame before the other; all of it stops at the comp's.
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.left(), y), 6.0 * second);
+    assert_eq!(got, (end - frame, end));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.right(), y), -6.0 * second);
+    assert_eq!(got, (start, start + frame));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), -6.0 * second);
+    assert_eq!(got, (Time::ZERO, Time(4 * SEC)));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), 30.0 * second);
+    assert_eq!(got, (info.duration - (end - start), info.duration));
+    // Neither end leaves the comp.
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.left(), y), -6.0 * second);
+    assert_eq!(got, (Time::ZERO, end));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.right(), y), 30.0 * second);
+    assert_eq!(got, (start, info.duration));
+}
+
+/// A paint stroke's row (AE): its eye and blend mode, and its duration bar,
+/// which moves and trims in layer time.
+#[test]
+fn a_paint_strokes_row_switches_mixes_and_drags() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.run(
+        "paint.add_stroke",
+        json!({"layer": layer, "points": [[10.0, 10.0], [50.0, 20.0]], "time": 0}),
+    );
+    let effect = bae_motion::effect::effects_of(&h.stage, &layer).remove(0);
+    let stroke = bae_motion::paint::strokes_of(&h.stage, &effect).remove(0);
+    let span = json!({"stroke": stroke, "in_point": SEC, "out_point": 3 * SEC});
+    h.run("paint.set_span", span);
+    let mut tl = TimelinePanel::default();
+    for id in [
+        layer.to_string(),
+        format!("{layer}#effects"),
+        format!("{layer}#{effect}"),
+        format!("{layer}#{stroke}"),
+        format!("{layer}#{stroke}#options"),
+    ] {
+        tl.expanded.insert(id);
+    }
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let span = |h: &H| {
+        let view = h.stage.prim(&stroke).unwrap();
+        ["in_point", "out_point"].map(|a| view.value(a).and_then(|v| v.as_time()).unwrap())
+    };
+    let bar = bar_rect(&tl, &stroke);
+    assert!((bar.left() - x_of(&tl, 1.0)).abs() < 1.0, "{bar:?}");
+    assert!((bar.right() - x_of(&tl, 3.0)).abs() < 1.0, "{bar:?}");
+    // The body moves both ends, an end trims.
+    let second = vec2(x_of(&tl, 2.0) - x_of(&tl, 1.0), 0.0);
+    let r = h.drag(
+        &mut tl,
+        bar.center(),
+        bar.center() + second,
+        Modifiers::NONE,
+    );
+    assert_eq!(r.invocations[0].id, "paint.set_span");
+    h.apply(&r);
+    assert_eq!(span(&h), [Time(2 * SEC), Time(4 * SEC)]);
+    h.undo();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let end = pos2(bar.right() - 1.0, bar.center().y);
+    let r = h.drag(&mut tl, end, end + second, Modifiers::NONE);
+    h.apply(&r);
+    assert_eq!(span(&h), [Time(SEC), Time(4 * SEC)]);
+    // Clone settings are the Clone Stamp's only; the Brush has a color.
+    let rows = |h: &H| {
+        let props = crate::props::all_props(&h.stage, &layer);
+        let of = props.into_iter().filter(|(p, _)| *p == stroke);
+        of.map(|(_, attr)| attr).collect::<Vec<_>>()
+    };
+    assert!(rows(&h).contains(&"color".to_owned()));
+    assert!(!rows(&h).iter().any(|a| a.starts_with("clone:")));
+    let tool = json!({"path": stroke, "attr": "tool", "value": {"type": "enum", "value": "clone"}});
+    h.run("attr.set", tool);
+    let shown = rows(&h);
+    for attr in ["clone:source", "clone:offset", "clone:time_shift"] {
+        assert!(shown.contains(&attr.to_owned()), "{shown:?}");
+    }
+    assert!(!shown.contains(&"color".to_owned()), "{shown:?}");
 }

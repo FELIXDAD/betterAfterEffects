@@ -18,6 +18,8 @@ Only the Python 3.9 standard library is used (macOS system python3).
 
 import argparse
 import datetime as dt
+import difflib
+import fnmatch
 import hashlib
 import json
 import os
@@ -175,10 +177,17 @@ def local_hm(ts):
     return ts.astimezone().strftime("%m-%d %H:%M")
 
 
-def sh(cmd, cwd=None, check=True, env=None, input_text=None):
-    """Run a command; return stdout (str). Raise RuntimeError on failure when check."""
-    p = subprocess.run(cmd, cwd=cwd, env=env, input=input_text, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, universal_newlines=True)
+def sh(cmd, cwd=None, check=True, env=None, input_text=None, timeout=None):
+    """Run a command; return stdout (str). Raise RuntimeError on failure when check.
+    With check=False return (returncode, stdout, stderr); a timeout returns code 124."""
+    try:
+        p = subprocess.run(cmd, cwd=cwd, env=env, input=input_text, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        msg = "%s timed out after %ds" % (" ".join(cmd[:4]), timeout)
+        if check:
+            raise RuntimeError(msg)
+        return 124, "", msg
     if check and p.returncode != 0:
         raise RuntimeError("%s failed (%d): %s" % (" ".join(cmd[:4]), p.returncode,
                                                     (p.stderr or p.stdout).strip()[:500]))
@@ -282,22 +291,48 @@ def git(*args, cwd=None, check=True):
     return sh(["git"] + list(args), cwd=cwd or repo_git_dir(), check=check)
 
 
+def commit_ident():
+    """`git -c` options naming the author and committer of the train's own commits
+    (commit_name / commit_email in config.toml). A machine without a git identity would
+    otherwise publish a made-up user@hostname on the PR branch."""
+    name, email = CFG.get("commit_name"), CFG.get("commit_email")
+    if not name or not email:
+        return []
+    return ["-c", "user.name=" + name, "-c", "user.email=" + email]
+
+
 # --------------------------------------------------------------------------- orca
+
+
+def orca_repos():
+    """Orca repo names that mean BAE. Each Orca host names its own copy of the repo
+    (betterAfterEffects on one Mac, betterAfterEffect on others), so `orca_repo` may be
+    one name or a list of names."""
+    names = CFG.get("orca_repo") or []
+    return {names} if isinstance(names, str) else set(names)
+
+
+def orca_timeout():
+    """Seconds an orca call may take: a paired server that is switched off must not
+    hang the daemon."""
+    return CFG.get("orca_timeout_seconds", 60)
 
 
 def orca_worktrees():
     """All BAE worktrees on this host and the paired hosts: list of dicts with
     host, name, branch, comment, status, agents (newest last)."""
     hosts = [("local", [])] + [(e, ["--environment", e]) for e in CFG.get("orca_environments", [])]
+    repos = orca_repos()
     out = []
     for host, extra in hosts:
         try:
-            data = json.loads(sh(["orca", "worktree", "ps", "--json"] + extra))
+            data = json.loads(sh(["orca", "worktree", "ps", "--json"] + extra,
+                                 timeout=orca_timeout()))
         except (RuntimeError, ValueError, OSError) as e:
             log("orca worktree ps on %s failed: %s" % (host, e), "orca")
             continue
         for w in data.get("result", {}).get("worktrees", []):
-            if w.get("repo") != CFG.get("orca_repo") or w.get("isArchived"):
+            if w.get("repo") not in repos or w.get("isArchived"):
                 continue
             agents = sorted(w.get("agents") or [], key=lambda a: a.get("updatedAt") or 0)
             out.append({
@@ -356,7 +391,12 @@ def send(leader_or_addr, subject, body, msg_type="status", priority=None, on=Non
         cmd += ["--priority", priority]
     if not mutate("send %s%s: %s" % (addr, " on " + on if on else "", subject)):
         return
-    rc, out, err = sh(cmd, check=False)
+    rc, out, err = sh(cmd, check=False, timeout=orca_timeout())
+    if rc != 0 and msg_type != "status" and "sender_not_assignee" in (err or out):
+        # Orca only lets a Dispatch's own worker send escalations; the train is not one,
+        # so the pause notice went nowhere for a day (12-14). Resend it as status.
+        cmd[cmd.index("--type") + 1] = "status"
+        rc, out, err = sh(cmd, check=False, timeout=orca_timeout())
     if rc != 0:
         log("orca send to %s failed: %s" % (addr, (err or out).strip()[:300]), "orca")
 
@@ -741,7 +781,7 @@ def nudge_ci(pr, ps):
                   % (branch, head[:7])):
         return
     w = scratch_at(head)
-    w("commit", "-q", "--allow-empty", "-m",
+    w(*commit_ident(), "commit", "-q", "--allow-empty", "-m",
       "merge-train: retrigger CI (required checks missing on %s)" % head[:7])
     rc, out, err = w("push", "origin", "HEAD:refs/heads/" + branch, check=False)
     if rc != 0:
@@ -750,24 +790,82 @@ def nudge_ci(pr, ps):
     log("#%d nudge: required checks missing on %s; pushed an empty commit" % (num, head[:7]))
 
 
+# Progress documents every workstream appends to (its "进度" section): two PRs that each
+# add an entry conflict where they meet, though nothing of either is in the way of the
+# other. The train keeps both (try_conflict_repair) when both sides only added lines.
+UNION_DOCS = "docs/workstreams/*.md"
+CONFLICT_MARKS = ("<<<<<<<", "=======", ">>>>>>>")
+
+
+def only_additions(base, side):
+    """Whether `side` is `base` with lines added and none removed or changed."""
+    ops = difflib.SequenceMatcher(None, base.splitlines(True), side.splitlines(True),
+                                  autojunk=False).get_opcodes()
+    return all(tag in ("equal", "insert") for tag, *_ in ops)
+
+
+def union_additions(w, path):
+    """Resolve the conflicted `path` in the scratch worktree by keeping both sides'
+    lines, dev's before the PR's, if both sides only added lines to the merge base (a
+    file both added counts as added to an empty one). Returns (ok, why not)."""
+    work = expand(CFG["work_dir"])
+
+    def stage(n):
+        rc, out, _ = w("show", ":%d:%s" % (n, path), check=False)
+        return out if rc == 0 else None
+    base, pr_side, dev_side = stage(1), stage(2), stage(3)
+    if pr_side is None or dev_side is None:
+        return False, "一边删了这个文件"
+    base = base or ""
+    if not (only_additions(base, pr_side) and only_additions(base, dev_side)):
+        return False, "两边改了同样的行"
+    scratch = os.path.join(os.path.dirname(work), "union")
+    os.makedirs(scratch, exist_ok=True)
+    files = []
+    for name, text in (("dev", dev_side), ("base", base), ("pr", pr_side)):
+        f = os.path.join(scratch, name)
+        with open(f, "w") as out:
+            out.write(text)
+        files.append(f)
+    # --union: where both sides added at the same place, the first file's lines
+    # (dev's) come first, then the second's (the PR's).
+    rc, merged, err = sh(["git", "merge-file", "-p", "--union"] + files, check=False)
+    if rc < 0 or (rc != 0 and not merged):
+        return False, "git merge-file 失败：%s" % err.strip()[:200]
+    if any(line.startswith(CONFLICT_MARKS) for line in merged.splitlines()):
+        return False, "合出来还有冲突标记"
+    with open(os.path.join(work, path), "w") as out:
+        out.write(merged)
+    w("add", path)
+    return True, ""
+
+
 def try_conflict_repair(pr):
-    """Merge dev into the PR head in the scratch worktree. If the only conflict is
-    Cargo.lock, take dev's lock, let cargo regenerate it, push. Returns (ok, message)."""
+    """Merge dev into the PR head in the scratch worktree and resolve what the train
+    knows how to: Cargo.lock (dev's lock, regenerated by cargo) and progress documents
+    both sides only added to (`union_additions`). Push the merge. Returns (ok, message)."""
     num, branch, head = pr["number"], pr["headRefName"], pr["headRefOid"]
     if pr.get("isCrossRepository"):
         return False, "PR 来自 fork，脚本不能推送"
     fetch_pr_head(num)
     w = scratch_at(head)
-    rc, out, err = w("merge", "--no-ff", "--no-commit", "origin/" + CFG["base"], check=False)
+    rc, out, err = w(*commit_ident(), "merge", "--no-ff", "--no-commit", "origin/" + CFG["base"],
+                     check=False)
     conflicts = set(filter(None, w("diff", "--name-only", "--diff-filter=U").splitlines()))
     if rc != 0 and not conflicts:
         w("merge", "--abort", check=False)
         return False, "本地合并 dev 失败：%s" % (err or out).strip()[:200]
     if rc == 0 and w("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)[0] != 0:
         return True, "PR 已经包含最新的 dev，无需推送"
-    if conflicts - {"Cargo.lock"}:
+    docs = sorted(c for c in conflicts if fnmatch.fnmatch(c, UNION_DOCS))
+    if conflicts - {"Cargo.lock"} - set(docs):
         w("merge", "--abort", check=False)
         return False, "和 dev 有冲突：" + ", ".join(sorted(conflicts)[:10])
+    for path in docs:
+        ok, why = union_additions(w, path)
+        if not ok:
+            w("merge", "--abort", check=False)
+            return False, "和 dev 有冲突：%s（%s）" % (path, why)
     if "Cargo.lock" in conflicts:
         w("checkout", "origin/" + CFG["base"], "--", "Cargo.lock")
         env = dict(os.environ, CARGO_TARGET_DIR=expand(CFG["cargo_target_dir"]))
@@ -780,10 +878,12 @@ def try_conflict_repair(pr):
         what = "merge %s into %s, regenerate Cargo.lock" % (CFG["base"], branch)
     else:
         what = "merge %s into %s" % (CFG["base"], branch)
+    if docs:
+        what += ", keep both sides' additions to " + ", ".join(docs)
     if not mutate("commit + push to %s: %s" % (branch, what)):
         w("merge", "--abort", check=False)
         return True, "(dry-run) " + what
-    w("commit", "-q", "-m", "merge-train: " + what)
+    w(*commit_ident(), "commit", "-q", "-m", "merge-train: " + what)
     rc, out, err = w("push", "origin", "HEAD:refs/heads/" + branch, check=False)
     if rc != 0:
         return False, "推送失败：%s" % err.strip()[:200]
@@ -1012,6 +1112,32 @@ def rerun_dev_cancelled(st, sha, latest):
         log("dev %s: %s was cancelled; reran job %d" % (sha[:7], name, r["id"]))
 
 
+def newest_finished_full(sha, red, latest):
+    """The dev commit after `red` that proves the full checks green, or None.
+
+    Busy days push to dev faster than a full run takes, and a slow runner can hit its
+    timeout (reported as cancelled), so one run with every check finished may never
+    come; a pause would then never lift. Each full check counts on its own: walk back
+    from `sha` to that check's newest finished (not cancelled) result. Green when every
+    check's newest result is a success; red as soon as one is not. Returns the oldest
+    of the commits those results came from (all of them are after `red`)."""
+    full = CFG["checks"]["full"]
+    commits = [sha] + git("rev-list", "--max-count=30", "%s..%s~1" % (red, sha)).split()
+    found = {}
+    for i, c in enumerate(commits):
+        runs = latest if i == 0 else check_runs(c)
+        for n in full:
+            r = runs.get(n)
+            if n in found or not r or r["status"] != "completed" or r["conclusion"] == "cancelled":
+                continue
+            if r["conclusion"] != "success":
+                return None
+            found[n] = c
+        if len(found) == len(full):
+            return c
+    return None
+
+
 def auto_resume_if_green(st, sha, latest):
     """Lift a pause the train put on itself for a red dev commit once the newest dev
     commit's full checks are all green. Manual pauses are left alone."""
@@ -1019,10 +1145,10 @@ def auto_resume_if_green(st, sha, latest):
     if not red:
         return False
     full = CFG["checks"]["full"]
-    if not all(n in latest and latest[n]["status"] == "completed"
-               and latest[n]["conclusion"] == "success" for n in full):
+    green = newest_finished_full(sha, red, latest)
+    if not green:
         return False
-    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (sha[:7], red[:7])
+    line = "merge-train 自动恢复：dev %s 的全量 CI 全绿（暂停原因是 dev %s 红了）" % (green[:7], red[:7])
     log(line)
     if not mutate("auto-resume the queue and notify %s" % LEADERS.get("pause_notify")):
         return True
@@ -1364,7 +1490,14 @@ def build_board(st, old_body):
     L = [BOARD_MARKER, "# %s" % CFG["board"]["title"], "",
          "更新于 %s（每 10 分钟自动改写，数据来自 GitHub 和 orca）· %s `%s` CI %s"
          % (dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"), CFG["base"], dev_sha, dev_icon),
-         "", "只改下面“交接快照”一节；其他部分会被脚本覆盖。", ""]
+         ""]
+
+    # the leader's plain-language summary comes first; the generated detail is folded
+    snap = "\n（领导每一轮在这里写：各部分做到哪了、谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
+    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
+        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
+    L += ["## 进度总览", "", HANDOFF_START + snap + HANDOFF_END, "",
+          "<details><summary>技术明细（合并队列、各 Agent、PR，脚本每 10 分钟自动改写）</summary>", ""]
 
     # merge queue
     L += ["## 合并队列", ""]
@@ -1431,11 +1564,7 @@ def build_board(st, old_body):
                 p["number"], cell(p["title"], 50), p["headRefName"], "Draft" if p["isDraft"] else "Ready",
                 ci_summary(p), blocked_reason(p)))
 
-    # handoff snapshot, preserved verbatim
-    snap = "\n（领导每一轮在这里写：谁在做什么、待决定的事。脚本改写看板时原样保留这一节。）\n"
-    if old_body and HANDOFF_START in old_body and HANDOFF_END in old_body:
-        snap = old_body.split(HANDOFF_START, 1)[1].split(HANDOFF_END, 1)[0]
-    L += ["", "## 交接快照", "", HANDOFF_START + snap + HANDOFF_END, ""]
+    L += ["", "</details>", ""]
     return "\n".join(L)
 
 

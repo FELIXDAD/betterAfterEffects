@@ -46,6 +46,9 @@ impl Trimmer for MfTrimmer {
         // Packaging also runs without a usable GPU (remote sessions, CI).
         let mut source = Source::open(&request.source)
             .or_else(|_| Source::open_with_hardware(&request.source, false))?;
+        // A private trim reader feeds the encoder in coded coordinates on
+        // both native YUV and RGB paths. The output keeps the track matrix.
+        let display = std::mem::take(&mut source.display);
         let info = source.info().clone();
         let rate = source.rate;
         let sync = source.sync_frames();
@@ -71,6 +74,9 @@ impl Trimmer for MfTrimmer {
         }
         if !plan.passthrough {
             reencode(&mut source, request, &plan)?;
+        }
+        if display.orientation != crate::Orientation::default() {
+            crate::mp4::preserve_matrix(&request.source, &request.output)?;
         }
         Ok(TrimResult {
             files: vec![request.output.clone()],
@@ -131,7 +137,7 @@ fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Resu
             VideoInput::LimitedNv12 => source
                 .visible_nv12(index, video.width, video.height)
                 .and_then(|bytes| encoder.write_video(&bytes)),
-            VideoInput::Bgra => source
+            VideoInput::Bgra | VideoInput::P010 => source
                 .decode_cpu(&FrameRequest::new(index))
                 .and_then(|frame| encoder.push_frame(&frame)),
         };
@@ -149,12 +155,6 @@ impl Source {
     fn visible_nv12(&mut self, index: i64, width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
         let sample = self.sample(index)?;
         let layout = self.layout;
-        if layout.bits != 8 || width > layout.width || height > layout.height {
-            return Err(MediaError::decode(
-                &self.info.path,
-                "unexpected NV12 frame layout",
-            ));
-        }
         let data = self.pixels(&sample)?;
         if (width, height) == (layout.width, layout.height) {
             return Ok(data);

@@ -36,6 +36,16 @@ pub fn invocation(menu_id: &str) -> Invocation {
 
 /// Prefix of the ids of items modules contribute (`Registry<MenuItemSpec>`).
 const CONTRIBUTED: &str = "bae.menu:";
+/// Prefix of File ▸ Open Recent's items (then their index in the list).
+const RECENT: &str = "bae.recent:";
+/// The File submenu that lists the recent projects.
+const OPEN_RECENT: &str = "Open Recent";
+const RECENT_PRESET: &str = "bae.recent-preset:";
+const RECENT_PRESETS: &str = "Recent Animation Presets";
+/// Prefix of File ▸ Branches ▸ Switch To's items (then their index).
+const LINE: &str = "bae.line:";
+/// The submenu that lists the project's lines.
+const SWITCH_TO: &str = "Switch To";
 
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
@@ -47,6 +57,39 @@ pub const TEXT_EDIT_ACTIONS: &[&str] = &[
     "edit.paste",
     "motion.select_all",
 ];
+
+/// Whether a native menu command `id` runs now. A text field with the
+/// keyboard (`text_focused`) gets [`TEXT_EDIT_ACTIONS`] also while a modal
+/// dialog is open (a hub's token pasted into the hub dialog, a name into
+/// Save Version…, #1159); anything else asks the workspace (`accepts`:
+/// `Workspace::accepts_native_menu`, which holds every command but Quit
+/// while a modal dialog is open).
+pub fn native_menu_runs(id: &str, text_focused: bool, accepts: impl FnOnce() -> bool) -> bool {
+    (text_focused && TEXT_EDIT_ACTIONS.contains(&id)) || accepts()
+}
+
+/// The input a focused text field gets for a [`TEXT_EDIT_ACTIONS`] command
+/// (`clipboard`: the text Paste pastes).
+pub fn text_edit_event(id: &str, clipboard: impl FnOnce() -> String) -> egui::Event {
+    let key = |key: egui::Key, shift: bool| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers {
+            shift,
+            ..egui::Modifiers::COMMAND
+        },
+    };
+    match id {
+        ids::UNDO => key(egui::Key::Z, false),
+        ids::REDO => key(egui::Key::Z, true),
+        "edit.cut" => egui::Event::Cut,
+        "edit.copy" => egui::Event::Copy,
+        "edit.paste" => egui::Event::Paste(clipboard()),
+        _ => key(egui::Key::A, false),
+    }
+}
 
 /// The modifiers of the key press that fired a native key equivalent (`None`
 /// when the menu was used with the mouse). AppKit fires a key equivalent on extra
@@ -106,8 +149,29 @@ pub fn key_press_for_ui(
 
 /// BAE's own entries, beyond AE's menus: the History and Agent panels (a group
 /// after AE's panels in Window) and the Agent workspace (sorted among AE's
-/// workspaces in Window ▸ Workspace).
+/// workspaces in Window ▸ Workspace), and File ▸ Collaborate's panels.
 pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
+    // File ▸ Collaborate, after Revert (File's second group ends at 11).
+    let collab = |title: &str, id: &str, group: i32, order: i32| {
+        MenuItemSpec::new(&["File", "Collaborate"], title, id)
+            .at(vec![MenuPos::new(1, 12), MenuPos::new(group, order)])
+    };
+    let collab_panel = |panel: &str, title: &str, order: i32| {
+        let open = panel.to_owned();
+        collab(title, ids::OPEN_PANEL, 0, order)
+            .params(serde_json::json!({ "id": panel, "toggle": true }))
+            .checked_when(move |cx| cx.panel_open(&open))
+    };
+    // File ▸ Branches, after Save Version….
+    let branch = |title: &str, id: &str, group: i32, order: i32| {
+        MenuItemSpec::new(&["File", "Branches"], title, id)
+            .at(vec![MenuPos::new(1, 14), MenuPos::new(group, order)])
+    };
+    let on_branch = |cx: &MenuContext<'_>| {
+        cx.resources
+            .get::<bae_ui_collab::SharedVersions>()
+            .is_some_and(|v| v.lock().line != bae_sync::Line::Main)
+    };
     let panel = |panel: &str, title: &str, order: i32| {
         let open = panel.to_owned();
         MenuItemSpec::new(&["Window"], title, ids::OPEN_PANEL)
@@ -117,7 +181,88 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             .checked_when(move |cx| cx.panel_open(&open))
     };
     vec![
+        // File ▸ Collaborate: whoever opens a project folder edits it with
+        // the others; what is left here is to look at who and what.
+        (
+            "shell.file.collaborate.collaborators",
+            collab_panel("collaborators", "Collaborators", 1),
+        ),
+        (
+            "shell.file.collaborate.activity_log",
+            collab_panel("activity_log", "Activity Log", 2),
+        ),
+        (
+            "shell.file.collaborate.version_history",
+            collab_panel("version_history", "Version History", 3),
+        ),
         ("shell.window.history", panel("history", "History", 1)),
+        (
+            "shell.window.version_history",
+            panel("version_history", "Version History", 5),
+        ),
+        (
+            "shell.window.activity_log",
+            panel("activity_log", "Activity Log", 6),
+        ),
+        (
+            "shell.file.save_version",
+            MenuItemSpec::new(
+                &["File"],
+                "Save Version...",
+                bae_ui_collab::ids::SAVE_VERSION,
+            )
+            .at(vec![MenuPos::new(1, 13)])
+            .edits_project(),
+        ),
+        (
+            "shell.file.branches.new",
+            branch("New Branch...", bae_ui_collab::ids::NEW_BRANCH, 0, 1).edits_project(),
+        ),
+        (
+            "shell.file.branches.merge",
+            branch("Merge...", bae_ui_collab::ids::MERGE_DIALOG, 0, 2).edits_project(),
+        ),
+        (
+            "shell.file.branches.switch_to",
+            // Filled with the project's lines (`AppMenu::set_lines`).
+            MenuItemSpec::new(
+                &["File", "Branches", SWITCH_TO],
+                "Main Line",
+                bae_ui_collab::ids::SWITCH,
+            )
+            .params(serde_json::json!({ "line": "" }))
+            .at(vec![
+                MenuPos::new(1, 14),
+                MenuPos::new(0, 3),
+                MenuPos::new(0, 0),
+            ]),
+        ),
+        (
+            "shell.file.branches.rename",
+            branch(
+                "Rename Branch...",
+                bae_ui_collab::ids::RENAME_BRANCH_DIALOG,
+                1,
+                3,
+            )
+            .enabled_when(on_branch)
+            .edits_project(),
+        ),
+        (
+            "shell.file.branches.delete",
+            branch(
+                "Delete Branch...",
+                bae_ui_collab::ids::DELETE_BRANCH_DIALOG,
+                1,
+                4,
+            )
+            .enabled_when(on_branch)
+            .edits_project(),
+        ),
+        (
+            "shell.window.collaborators",
+            panel("collaborators", "Collaborators", 4),
+        ),
         (
             "shell.window.agent_activity",
             panel("agent_activity", "Agent Activity", 2),
@@ -134,6 +279,29 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 .checked_when(|cx| cx.workspace == "agent"),
         ),
     ]
+}
+
+/// A registry snapshot shares unchanged specs, including their callbacks.
+#[cfg(windows)]
+fn same_entries(left: &[MenuEntry], right: &[MenuEntry]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(a, b)| match (a, b) {
+            (MenuEntry::Separator, MenuEntry::Separator) => true,
+            (MenuEntry::Item { id: a, spec: x }, MenuEntry::Item { id: b, spec: y }) => {
+                a == b && Arc::ptr_eq(x, y)
+            }
+            (
+                MenuEntry::Submenu {
+                    title: a,
+                    entries: x,
+                },
+                MenuEntry::Submenu {
+                    title: b,
+                    entries: y,
+                },
+            ) => a == b && same_entries(x, y),
+            _ => false,
+        })
 }
 
 /// A native item: plain or with a check mark.
@@ -176,9 +344,56 @@ struct Contributed {
     label: Option<String>,
 }
 
+/// The native window theme for the workbench (`light`:
+/// `bae_ui::theme::is_light`, a light skin or the Light color theme): the
+/// title bar (macOS also shows it at the top of a full-screen window), and
+/// the native menus and dialogs drawn in the window.
+pub(super) fn title_theme(light: bool) -> winit::window::Theme {
+    use winit::window::Theme;
+    if light { Theme::Light } else { Theme::Dark }
+}
+
+/// The native title bar and menu follow the workbench, including live previews.
+#[cfg(windows)]
+pub(super) fn native_themes(light: bool) -> (winit::window::Theme, muda::MenuTheme) {
+    use muda::MenuTheme;
+    use winit::window::Theme;
+    let title = title_theme(light);
+    let menu = match title {
+        Theme::Dark => MenuTheme::Dark,
+        Theme::Light => MenuTheme::Light,
+    };
+    (title, menu)
+}
+
+/// Keeps a macOS window's appearance on the workbench's, including the
+/// Appearance dialog's live preview (checked every frame: one AppKit call).
+#[cfg(target_os = "macos")]
+pub(super) fn sync_title_theme(window: &winit::window::Window) {
+    let theme = title_theme(bae_ui::theme::is_light());
+    if window.theme() != Some(theme) {
+        window.set_theme(Some(theme));
+    }
+}
+
+/// What the native menu's colors depend on: light or dark, Accessibility
+/// Color Contrast, the skin.
+#[cfg(windows)]
+fn native_theme_state() -> (bool, bool, u64) {
+    (
+        bae_ui::theme::is_light(),
+        bae_ui::theme::accessible_contrast(),
+        bae_ui::theme::skin_generation(),
+    )
+}
+
 /// The application menu bar.
 pub struct AppMenu {
     menu: Menu,
+    #[cfg(windows)]
+    tree: MenuTree,
+    #[cfg(windows)]
+    theme: (bool, bool, u64),
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
     contributed: HashMap<String, Contributed>,
@@ -188,6 +403,12 @@ pub struct AppMenu {
     /// Window ▸ Workspace ▸ Reset "<workspace>" to Saved Layout: id and text.
     reset: Option<(String, String)>,
     assign: Option<Submenu>,
+    /// File ▸ Open Recent and the projects it lists.
+    recent: Option<(Submenu, Vec<std::path::PathBuf>)>,
+    /// Animation ▸ Recent Animation Presets and the list generation it shows.
+    recent_presets: Option<(Submenu, Option<u64>)>,
+    /// File ▸ Branches ▸ Switch To and the lines it lists.
+    lines: Option<(Submenu, Vec<MenuLine>)>,
     assign_slots: Vec<(String, &'static str, Chord)>,
     /// Action ids modules handle (`bae_ui::menu::handled_actions`).
     actions: HashSet<String>,
@@ -203,22 +424,22 @@ pub struct AppMenu {
 impl AppMenu {
     /// Builds the menu bar from the registered menus (`contributed`, AE order);
     /// `actions` are the action ids modules handle.
-    pub fn new(contributed: &MenuTree, actions: HashSet<String>) -> muda::Result<Self> {
+    pub fn new(contributed: MenuTree, actions: HashSet<String>) -> muda::Result<Self> {
         let menu = Menu::new();
         let mut items: HashMap<String, Contributed> = HashMap::new();
-        let mut assign = None;
+        let mut special = Special::default();
         for (title, entries) in &contributed.menus {
             if title == APP_MENU {
                 // The macOS application menu, under the application's name.
                 if cfg!(target_os = "macos") {
                     let app = Submenu::new(bae_platform::APP_NAME, true);
-                    append_entries(&app, entries, &mut items, &mut assign)?;
+                    append_entries(&app, entries, &mut items, &mut special)?;
                     menu.append(&app)?;
                 }
                 continue;
             }
             let sub = Submenu::new(menu_text(tr(title), menu_mnemonic(title)), true);
-            append_entries(&sub, entries, &mut items, &mut assign)?;
+            append_entries(&sub, entries, &mut items, &mut special)?;
             #[cfg(target_os = "macos")]
             if title == "View" {
                 sub.append(&PredefinedMenuItem::separator())?;
@@ -226,16 +447,44 @@ impl AppMenu {
             }
             menu.append(&sub)?;
         }
+        let mut bar = Self {
+            menu,
+            #[cfg(windows)]
+            tree: contributed,
+            #[cfg(windows)]
+            theme: native_theme_state(),
+            undo_state: (None, None),
+            contributed: items,
+            undo: None,
+            redo: None,
+            reset: None,
+            assign: special.assign,
+            recent: special.recent.map(|sub| (sub, Vec::new())),
+            recent_presets: special.recent_presets.map(|sub| (sub, None)),
+            lines: special.lines.map(|sub| (sub, Vec::new())),
+            assign_slots: Vec::new(),
+            actions,
+            generation: 0,
+            chords_of: None,
+            #[cfg(windows)]
+            hidden_for_preview: false,
+        };
+        bar.bind_actions();
+        Ok(bar)
+    }
+
+    fn bind_actions(&mut self) {
+        let items = &self.contributed;
         let find = |action: &str| {
             items
                 .iter()
                 .find(|(_, c)| c.spec.action == action)
                 .map(|(id, _)| id.clone())
         };
-        let undo = find(ids::UNDO);
-        let redo = find(ids::REDO);
-        let reset = find(ids::RESET_WORKSPACE).map(|id| (id, String::new()));
-        let assign_slots = items
+        self.undo = find(ids::UNDO);
+        self.redo = find(ids::REDO);
+        self.reset = find(ids::RESET_WORKSPACE).map(|id| (id, String::new()));
+        self.assign_slots = items
             .iter()
             .filter(|(_, c)| c.spec.action == ids::ASSIGN_WORKSPACE_SHORTCUT)
             .filter_map(|(id, c)| {
@@ -244,23 +493,87 @@ impl AppMenu {
                 Some((id.clone(), key, Chord::parse(key).ok()?))
             })
             .collect();
-        let mut menu = Self {
-            menu,
-            undo_state: (Some(String::new()), None),
-            contributed: items,
-            undo,
-            redo,
-            reset,
-            assign,
-            assign_slots,
-            actions,
-            generation: 0,
-            chords_of: None,
-            #[cfg(windows)]
-            hidden_for_preview: false,
-        };
-        menu.set_undo_state((None, None));
-        Ok(menu)
+        self.write_undo_labels();
+    }
+
+    /// Keep the window's HMENU and its top-level buttons attached. Removing the
+    /// bar even briefly resizes the client area and moves every child WebView.
+    #[cfg(windows)]
+    pub fn refresh(
+        &mut self,
+        tree: MenuTree,
+        actions: HashSet<String>,
+        language_changed: bool,
+    ) -> muda::Result<()> {
+        let previous = self
+            .tree
+            .menus
+            .iter()
+            .filter(|(title, _)| title != APP_MENU);
+        let next = tree.menus.iter().filter(|(title, _)| title != APP_MENU);
+        let unchanged: HashSet<_> = previous
+            .zip(next.clone())
+            .filter(|((a, x), (b, y))| !language_changed && a == b && same_entries(x, y))
+            .map(|(_, (title, _))| title.as_str())
+            .collect();
+        // A command may move between menus. Keep its native item while the
+        // registry id is live, even if the containing dropdown has changed.
+        if language_changed {
+            self.contributed.clear();
+        } else {
+            let live: HashSet<_> = tree
+                .items()
+                .into_iter()
+                .filter(|(_, spec)| spec.path.first().is_some_and(|name| name != APP_MENU))
+                .map(|(id, _)| id)
+                .collect();
+            self.contributed.retain(|id, _| live.contains(id.as_str()));
+        }
+        let current = self.menu.items();
+        let mut special = Special::default();
+        let count = next.clone().count();
+        for (at, (title, entries)) in next.enumerate() {
+            if unchanged.contains(title.as_str()) {
+                continue;
+            }
+            let label = menu_text(tr(title), menu_mnemonic(title));
+            let sub = if let Some(muda::MenuItemKind::Submenu(sub)) = current.get(at) {
+                if sub.text() != label {
+                    sub.set_text(label);
+                }
+                while sub.remove_at(0).is_some() {}
+                sub.clone()
+            } else {
+                let sub = Submenu::new(label, true);
+                self.menu.append(&sub)?;
+                sub
+            };
+            append_entries(&sub, entries, &mut self.contributed, &mut special)?;
+        }
+        while self.menu.remove_at(count).is_some() {}
+        if !unchanged.contains("File") {
+            // Reuse the paths already on screen. Looking them up again can
+            // block the UI thread on an offline network share.
+            let recent = self.recent.take().map(|(_, paths)| paths);
+            let lines = self.lines.take().map(|(_, lines)| lines);
+            self.recent = special.recent.map(|sub| (sub, Vec::new()));
+            self.lines = special.lines.map(|sub| (sub, Vec::new()));
+            self.set_recent(recent.unwrap_or_default());
+            self.set_lines(lines.unwrap_or_default());
+        }
+        if !unchanged.contains("Animation") {
+            self.recent_presets = special.recent_presets.map(|sub| (sub, None));
+        }
+        if !unchanged.contains("Window") {
+            self.assign = special.assign;
+        }
+        if !unchanged.contains("Edit") || !unchanged.contains("Window") {
+            self.bind_actions();
+        }
+        self.tree = tree;
+        self.actions = actions;
+        self.chords_of = None;
+        Ok(())
     }
 
     /// A full-screen video preview uses the whole client area. Muda keeps
@@ -290,10 +603,7 @@ impl AppMenu {
                 }
             };
             match changed {
-                Ok(()) => {
-                    self.hidden_for_preview = hide;
-                    tracing::debug!(hidden = hide, "full-screen preview menu visibility");
-                }
+                Ok(()) => self.hidden_for_preview = hide,
                 Err(error) => tracing::warn!("cannot change the native menu visibility: {error}"),
             }
         }
@@ -302,8 +612,88 @@ impl AppMenu {
     /// The invocation of a contributed item (`None` for ids this menu did not
     /// make, which [`invocation`] decodes).
     pub fn contributed_invocation(&self, menu_id: &str) -> Option<Invocation> {
+        if menu_id.starts_with(RECENT) {
+            return recent_invocation(&self.recent.as_ref()?.1, menu_id);
+        }
+        if let Some(index) = menu_id.strip_prefix(RECENT_PRESET) {
+            return Some(Invocation::with_params(
+                bae_ui_motion::effects::LAST_PRESET,
+                serde_json::json!({ "index": index.parse::<usize>().ok()? }),
+            ));
+        }
+        if menu_id.starts_with(LINE) {
+            return line_invocation(&self.lines.as_ref()?.1, menu_id);
+        }
         let id = menu_id.strip_prefix(CONTRIBUTED)?;
         self.contributed.get(id).map(|c| c.spec.invocation())
+    }
+
+    /// File ▸ Open Recent lists `paths` (newest first), greyed when empty.
+    pub fn set_recent(&mut self, paths: Vec<std::path::PathBuf>) {
+        let Some((sub, shown)) = &mut self.recent else {
+            return;
+        };
+        if *shown == paths {
+            return;
+        }
+        while sub.remove_at(0).is_some() {}
+        for (i, path) in paths.iter().enumerate() {
+            let item = MenuItem::with_id(
+                format!("{RECENT}{i}"),
+                native_text(&path.display().to_string()),
+                true,
+                None,
+            );
+            let _ = sub.append(&item);
+        }
+        sub.set_enabled(!paths.is_empty());
+        *shown = paths;
+    }
+
+    /// Animation ▸ Recent Animation Presets lists the presets applied last
+    /// (newest first, greyed when none), refilled when the list changed.
+    pub fn sync_recent_presets(&mut self, resources: &bae_app::Resources) {
+        let (Some(recent), Some((sub, shown))) = (
+            resources.get::<Arc<bae_ui_motion::RecentPresets>>(),
+            &mut self.recent_presets,
+        ) else {
+            return;
+        };
+        let generation = recent.generation();
+        if *shown == Some(generation) {
+            return;
+        }
+        *shown = Some(generation);
+        while sub.remove_at(0).is_some() {}
+        let names = recent.names();
+        for (i, name) in names.iter().enumerate() {
+            let item =
+                MenuItem::with_id(format!("{RECENT_PRESET}{i}"), native_text(name), true, None);
+            let _ = sub.append(&item);
+        }
+        sub.set_enabled(!names.is_empty());
+    }
+
+    /// File ▸ Branches ▸ Switch To lists `lines`, the one edited checked.
+    pub fn set_lines(&mut self, lines: Vec<MenuLine>) {
+        let Some((sub, shown)) = &mut self.lines else {
+            return;
+        };
+        if *shown == lines {
+            return;
+        }
+        while sub.remove_at(0).is_some() {}
+        for (i, line) in lines.iter().enumerate() {
+            let item = CheckMenuItem::with_id(
+                format!("{LINE}{i}"),
+                native_text(&line.name),
+                true,
+                line.current,
+                None,
+            );
+            let _ = sub.append(&item);
+        }
+        *shown = lines;
     }
 
     /// The shortcut shown on a contributed item (its native key equivalent).
@@ -414,40 +804,42 @@ impl AppMenu {
         if state == self.undo_state {
             return;
         }
+        self.undo_state = state;
+        self.write_undo_labels();
+    }
+
+    fn write_undo_labels(&self) {
         for (id, base, label) in [
-            (&self.undo, "Undo", state.0.as_deref()),
-            (&self.redo, "Redo", state.1.as_deref()),
+            (&self.undo, "Undo", self.undo_state.0.as_deref()),
+            (&self.redo, "Redo", self.undo_state.1.as_deref()),
         ] {
             if let Some(c) = id.as_ref().and_then(|id| self.contributed.get(id)) {
                 c.item.set_text(&native_text(&undo_redo_text(base, label)));
             }
         }
-        self.undo_state = state;
     }
 
-    /// Takes the menu bar off before another one replaces it (a language change).
-    pub fn detach(&self, window: &winit::window::Window) {
-        #[cfg(target_os = "macos")]
+    #[cfg(target_os = "macos")]
+    pub fn detach(&self) {
+        self.menu.remove_for_nsapp();
+    }
+
+    /// The Appearance dialog previews its palette before OK and restores it on Cancel.
+    #[cfg(windows)]
+    pub fn sync_theme(&mut self, window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let theme = native_theme_state();
+        if theme != self.theme
+            && let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
         {
-            let _ = window;
-            self.menu.remove_for_nsapp();
-        }
-        #[cfg(windows)]
-        {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(handle) = window.window_handle()
-                && let RawWindowHandle::Win32(win32) = handle.as_raw()
-            {
-                // SAFETY: `hwnd` is the live window this menu was attached to, on
-                // the thread that owns it.
-                if let Err(error) = unsafe { self.menu.remove_for_hwnd(win32.hwnd.get()) } {
-                    tracing::warn!("cannot remove the native menu: {error}");
-                }
+            let (title, menu) = native_themes(theme.0);
+            window.set_theme(Some(title));
+            // SAFETY: this is the attached window, borrowed on its UI thread.
+            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), menu) } {
+                Ok(()) => self.theme = theme,
+                Err(error) => tracing::warn!("cannot change the native menu theme: {error}"),
             }
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let _ = window;
         }
     }
 
@@ -465,10 +857,17 @@ impl AppMenu {
             if let Ok(handle) = window.window_handle()
                 && let RawWindowHandle::Win32(win32) = handle.as_raw()
             {
+                let (_, menu) = native_themes(self.theme.0);
+                let hwnd = win32.hwnd.get();
+                let before = window.inner_size().height;
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
-                if let Err(error) = unsafe { self.menu.init_for_hwnd(win32.hwnd.get()) } {
+                if let Err(error) = unsafe { self.menu.init_for_hwnd_with_theme(hwnd, menu) } {
                     tracing::warn!("native menu unavailable: {error}");
+                } else {
+                    let hwnd = windows::Win32::Foundation::HWND(hwnd as _);
+                    super::win_menu_colors::attach(hwnd);
+                    preserve_client_height(window, hwnd, before);
                 }
             }
         }
@@ -478,6 +877,50 @@ impl AppMenu {
             tracing::debug!("native menu bar not implemented on this platform");
         }
     }
+}
+
+#[cfg(windows)]
+fn preserve_client_height(
+    window: &winit::window::Window,
+    hwnd: windows::Win32::Foundation::HWND,
+    before: u32,
+) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos,
+    };
+    if window.is_maximized() || window.is_minimized() == Some(true) || window.fullscreen().is_some()
+    {
+        return;
+    }
+    // SetMenu consumes part of the restored client area. Measure the actual loss
+    // in physical pixels, including any extra rows when the menu wraps.
+    let outer = window.outer_size();
+    let Some(height) = outer_height_with_menu(outer.height, before, window.inner_size().height)
+    else {
+        return;
+    };
+    // SAFETY: same live HWND and UI thread as the menu attachment above.
+    if let Err(error) = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            outer.width as i32,
+            height,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } {
+        tracing::warn!("cannot restore the client height after adding the menu: {error}");
+    }
+}
+
+#[cfg(windows)]
+fn outer_height_with_menu(outer: u32, before: u32, after: u32) -> Option<i32> {
+    if after == 0 || after >= before {
+        return None;
+    }
+    i32::try_from(outer.checked_add(before - after)?).ok()
 }
 
 /// A title as the native menu needs it: muda reads a single `&` as a mnemonic
@@ -519,8 +962,14 @@ fn mnemonic_text(text: &str, mnemonic: Option<char>, zh: bool) -> String {
     }
 }
 
-fn native_text(text: &str) -> String {
+pub(crate) fn native_text(text: &str) -> String {
     text.replace('&', "&&")
+}
+
+/// The keyboard shortcut a popup's system menu shows next to a line running
+/// `invocation` ([`super::native_menus`]): the menu bar's.
+pub(crate) fn popup_accelerator(keymap: &Keymap, invocation: &Invocation) -> Option<Accelerator> {
+    accelerator(&shell_chord(keymap, invocation)?)
 }
 
 /// The system's own item for a macOS application-menu action, if it has one.
@@ -541,11 +990,59 @@ fn predefined(spec: &MenuItemSpec) -> Option<PredefinedMenuItem> {
 }
 
 /// Appends resolved menu entries (items, separators, submenus) to `menu`.
+/// Open Project on the recent project File ▸ Open Recent's item `menu_id`
+/// stands for.
+fn recent_invocation(paths: &[std::path::PathBuf], menu_id: &str) -> Option<Invocation> {
+    let index = menu_id.strip_prefix(RECENT)?.parse::<usize>().ok()?;
+    crate::shell::open_files_invocation(std::slice::from_ref(paths.get(index)?))
+}
+
+/// Switch to the line File ▸ Branches ▸ Switch To's item `menu_id` stands for.
+fn line_invocation(lines: &[MenuLine], menu_id: &str) -> Option<Invocation> {
+    let line = lines.get(menu_id.strip_prefix(LINE)?.parse::<usize>().ok()?)?;
+    Some(Invocation::with_params(
+        bae_ui_collab::ids::SWITCH,
+        serde_json::json!({ "line": line.id }),
+    ))
+}
+
+/// Submenus the menu bar fills itself.
+#[derive(Default)]
+struct Special {
+    assign: Option<Submenu>,
+    recent: Option<Submenu>,
+    recent_presets: Option<Submenu>,
+    lines: Option<Submenu>,
+}
+
+/// File ▸ Branches ▸ Switch To: the main line, then the branches.
+pub fn menu_lines(v: &bae_ui_collab::Versions) -> Vec<MenuLine> {
+    v.history
+        .lines()
+        .into_iter()
+        .map(|line| MenuLine {
+            id: line.branch().map_or_else(String::new, ToString::to_string),
+            name: bae_ui_collab::line_name(&v.history, &line),
+            current: line == v.line,
+        })
+        .collect()
+}
+
+/// One line in File ▸ Branches ▸ Switch To.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuLine {
+    /// The branch ID (`""`: the main line), as `branch.switch` takes it.
+    pub id: String,
+    pub name: String,
+    /// The line being edited.
+    pub current: bool,
+}
+
 fn append_entries(
     menu: &Submenu,
     entries: &[MenuEntry],
     items: &mut HashMap<String, Contributed>,
-    assign: &mut Option<Submenu>,
+    special: &mut Special,
 ) -> muda::Result<()> {
     for e in entries {
         match e {
@@ -553,6 +1050,23 @@ fn append_entries(
             MenuEntry::Item { id, spec } => {
                 if let Some(item) = predefined(spec) {
                     menu.append(&item)?;
+                    continue;
+                }
+                // WM_COMMAND uses 16-bit ids. Reallocating every effect on
+                // each scan update can wrap the allocator in a single scan.
+                #[cfg(windows)]
+                if let Some(c) = items.get_mut(id)
+                    && c.spec.is_checkable() == spec.is_checkable()
+                    && c.spec.title == spec.title
+                    && c.spec.title_zh == spec.title_zh
+                    && c.spec.mnemonic == spec.mnemonic
+                    && c.label.is_none()
+                {
+                    match &c.item {
+                        Native::Plain(item) => menu.append(item)?,
+                        Native::Check(item) => menu.append(item)?,
+                    }
+                    c.spec = spec.clone();
                     continue;
                 }
                 let menu_id = format!("{CONTRIBUTED}{id}");
@@ -595,9 +1109,20 @@ fn append_entries(
                     !entries.is_empty(),
                 );
                 if title == "Assign Shortcut to Workspace" {
-                    *assign = Some(sub.clone());
+                    special.assign = Some(sub.clone());
                 }
-                append_entries(&sub, entries, items, assign)?;
+                if title == OPEN_RECENT {
+                    // Its items are the recent projects (AppMenu::set_recent).
+                    special.recent = Some(sub.clone());
+                } else if title == RECENT_PRESETS {
+                    // AppMenu::sync_recent_presets fills it.
+                    special.recent_presets = Some(sub.clone());
+                } else if title == SWITCH_TO {
+                    // Its items are the project's lines (AppMenu::set_lines).
+                    special.lines = Some(sub.clone());
+                } else {
+                    append_entries(&sub, entries, items, special)?;
+                }
                 menu.append(&sub)?;
             }
         }
@@ -606,11 +1131,13 @@ fn append_entries(
 }
 
 /// The chord an item shows: what the keymap binds to its command (plain typing
-/// keys never: the menu would take them from text fields).
+/// keys never: the menu would take them from text fields; nor a plain Esc: the
+/// menu would take it before an open menu or popup, a text field or a drag
+/// sees it; the keymap still runs the command when nothing else wants Esc).
 fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
     keymap
         .chord_for_invocation(invocation)
-        .filter(|ch| !ch.is_typing_key())
+        .filter(|ch| !ch.is_typing_key() && **ch != Chord::key(egui::Key::Escape))
         .cloned()
 }
 
@@ -785,6 +1312,155 @@ pub(crate) fn undo_redo_text(base: &str, label: Option<&str>) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn menu_attachment_preserves_the_saved_client_height_on_every_launch() {
+        // Repeat the save/restore cycle at different scales and with a wrapped bar.
+        for bar in [20, 30, 60] {
+            let mut saved = 1320;
+            for _ in 0..6 {
+                let outer = saved + 48;
+                let after = saved - bar;
+                let resized = outer_height_with_menu(outer, saved, after).unwrap_or(outer as i32);
+                saved = resized as u32 - 48 - bar;
+                assert_eq!(saved, 1320);
+            }
+        }
+        assert_eq!(outer_height_with_menu(1368, 1320, 1320), None);
+    }
+
+    #[test]
+    fn the_title_bar_follows_light_and_dark_workbenches() {
+        use winit::window::Theme;
+
+        assert_eq!(title_theme(false), Theme::Dark);
+        assert_eq!(title_theme(true), Theme::Light);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn title_and_menu_follow_light_and_dark_workbenches() {
+        use muda::MenuTheme;
+        use winit::window::Theme;
+
+        assert_eq!(native_themes(false), (Theme::Dark, MenuTheme::Dark));
+        assert_eq!(native_themes(true), (Theme::Light, MenuTheme::Light));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn plugin_updates_keep_the_menu_bar_and_other_dropdowns() {
+        let tree = app_menu_tree();
+        let mut bar = AppMenu::new(tree.clone(), HashSet::new()).unwrap();
+        let root = bar.menu.id().clone();
+        let buttons = |bar: &AppMenu| {
+            bar.menu
+                .items()
+                .iter()
+                .map(|item| item.id().clone())
+                .collect::<Vec<_>>()
+        };
+        let original = buttons(&bar);
+        let path = std::path::PathBuf::from("Example.aep");
+        bar.set_recent(vec![path.clone()]);
+        bar.set_lines(vec![MenuLine {
+            id: "client".into(),
+            name: "Client".into(),
+            current: true,
+        }]);
+        let recent = bar.recent.as_ref().unwrap().0.id().clone();
+        let mut loaded = tree.clone();
+        let (_, entries) = loaded
+            .menus
+            .iter_mut()
+            .find(|(title, _)| title == "Effect")
+            .unwrap();
+        entries.push(MenuEntry::Submenu {
+            title: "Vendor".into(),
+            entries: vec![MenuEntry::Item {
+                id: "vendor.glow".into(),
+                spec: Arc::new(MenuItemSpec::new(
+                    &["Effect", "Vendor"],
+                    "Glow",
+                    "apply.glow",
+                )),
+            }],
+        });
+        bar.refresh(loaded, HashSet::new(), false).unwrap();
+        assert_eq!(
+            bar.contributed_invocation("bae.menu:vendor.glow")
+                .unwrap()
+                .id,
+            "apply.glow"
+        );
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        assert!(bar.contributed_invocation("bae.menu:vendor.glow").is_none());
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        assert_eq!(bar.recent.as_ref().unwrap().0.id(), &recent);
+        // A language change refreshes even unchanged specs, including File.
+        bar.refresh(tree, HashSet::new(), true).unwrap();
+        assert_eq!(bar.menu.id(), &root);
+        assert_eq!(buttons(&bar), original);
+        assert_ne!(bar.recent.as_ref().unwrap().0.id(), &recent);
+        assert_eq!(
+            bar.contributed_invocation("bae.recent:0"),
+            recent_invocation(&[path], "bae.recent:0")
+        );
+        let switch = bar.contributed_invocation("bae.line:0").unwrap();
+        assert_eq!(switch.params["line"], "client");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn moving_a_command_keeps_its_shortcut_and_removes_stale_bindings() {
+        let mut tree = MenuTree::default();
+        let entry = |title: &str, action: &str| MenuEntry::Item {
+            id: "moving".into(),
+            spec: Arc::new(MenuItemSpec::new(&[title], "Command", action)),
+        };
+        tree.menus.push(("File".into(), Vec::new()));
+        tree.menus
+            .push(("Window".into(), vec![entry("Window", ids::OPEN_PROJECT)]));
+        let mut bar = AppMenu::new(tree.clone(), HashSet::new()).unwrap();
+        let stage = bae_model::Stage::new();
+        let resources = bae_app::Resources::new();
+        let cx = MenuContext::new(&stage, &resources, "motion");
+        let keys = bae_ui::presets::ae_keymap();
+        bar.sync(&keys, &cx, false);
+        let open = bar.contributed_chord("bae.menu:moving").unwrap();
+        let Native::Plain(item) = &bar.contributed["moving"].item else {
+            panic!("expected a plain command");
+        };
+        let original = item.clone();
+        tree.menus[1].1.clear();
+        tree.menus.insert(
+            1,
+            ("Vendor".into(), vec![entry("Vendor", ids::OPEN_PROJECT)]),
+        );
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        bar.sync(&keys, &cx, false);
+        assert_eq!(bar.contributed_chord("bae.menu:moving"), Some(open));
+        assert_eq!(bar.menu.items().len(), 3);
+        tree.menus[1].1[0] = entry("Vendor", "plugin.no_shortcut");
+        bar.refresh(tree.clone(), HashSet::new(), false).unwrap();
+        bar.sync(&keys, &cx, false);
+        assert!(bar.contributed_chord("bae.menu:moving").is_none());
+        // The original native item now dispatches the replacement action.
+        bar.contributed["moving"].item.set_text("Updated");
+        assert_eq!(original.text(), "Updated");
+        assert_eq!(
+            bar.contributed_invocation("bae.menu:moving").unwrap().id,
+            "plugin.no_shortcut"
+        );
+        tree.menus.remove(1);
+        bar.refresh(tree, HashSet::new(), false).unwrap();
+        assert_eq!(bar.menu.items().len(), 2);
+        assert!(bar.contributed_invocation("bae.menu:moving").is_none());
+    }
+
     #[test]
     fn menu_ids_map_to_invocations() {
         assert_eq!(invocation("edit.undo"), Invocation::new("edit.undo"));
@@ -796,7 +1472,11 @@ mod tests {
     /// The menu bar the app's modules register, as `AppMenu::new` gets it.
     fn app_menu_tree() -> MenuTree {
         let mut app = crate::app_builder().build();
-        let tree = bae_ui::menu::build_menus(&app.registry::<MenuItemSpec>().snapshot(), "motion");
+        let tree = bae_ui::menu::build_menus_localized(
+            &app.registry::<MenuItemSpec>().snapshot(),
+            "motion",
+            &|t| t.to_owned(),
+        );
         assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
         tree
     }
@@ -843,6 +1523,65 @@ mod tests {
             parse("F3")
         );
         assert_eq!(shown(ids::OPEN_PANEL, panel("timeline")), None);
+        // Esc (Switch to Last 3D View) is no menu key: the menu would take it
+        // before open menus and popups, fields and drags (the keymap runs it).
+        assert_eq!(
+            shown(
+                "motion.view.switch_to_last_3d_view",
+                serde_json::Value::Null
+            ),
+            None
+        );
+    }
+
+    /// File ▸ Open Recent's items open their project like File ▸ Open
+    /// Project (the same command, so the same unsaved-changes question).
+    #[test]
+    fn switch_to_items_switch_to_their_line() {
+        let mut v = bae_ui_collab::Versions::default();
+        let stage = bae_model::Stage::new();
+        let b = v
+            .history
+            .create_branch(
+                &bae_model::AuthorId::system(),
+                "Client A",
+                "",
+                &bae_sync::Line::Main,
+                None,
+                &bae_sync::ProjectVersion::current(&stage),
+                stage.layer_stack(),
+            )
+            .unwrap();
+        v.line = bae_sync::Line::Branch(b.id.clone());
+        let lines = menu_lines(&v);
+        assert_eq!(
+            lines
+                .iter()
+                .map(|l| (l.name.as_str(), l.current))
+                .collect::<Vec<_>>(),
+            [("Main Line", false), ("Client A", true)]
+        );
+        let inv = line_invocation(&lines, &format!("{LINE}1")).unwrap();
+        assert_eq!(inv.id, bae_ui_collab::ids::SWITCH);
+        assert_eq!(inv.params["line"], b.id.as_str());
+        assert_eq!(
+            line_invocation(&lines, &format!("{LINE}0")).unwrap().params["line"],
+            ""
+        );
+        assert!(line_invocation(&lines, &format!("{LINE}2")).is_none());
+    }
+
+    #[test]
+    fn open_recent_items_open_their_project() {
+        let paths = [
+            std::path::PathBuf::from("/work/新片.bae"),
+            std::path::PathBuf::from("/work/Film.aep"),
+        ];
+        let inv = recent_invocation(&paths, &format!("{RECENT}1")).unwrap();
+        assert_eq!(inv.id, ids::OPEN_PROJECT);
+        assert_eq!(inv.params["path"], "/work/Film.aep");
+        assert!(recent_invocation(&paths, &format!("{RECENT}2")).is_none());
+        assert!(recent_invocation(&paths, "bae.menu:x").is_none());
     }
 
     /// The File menu is AE's (New ▸, Open Project…, Open Recent ▸ …) with AE's
@@ -890,8 +1629,16 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 4..],
-            ["---", "History", "Agent Activity", "Proposals"]
+            window[window.len() - 7..],
+            [
+                "---",
+                "History",
+                "Agent Activity",
+                "Proposals",
+                "Collaborators",
+                "Version History",
+                "Activity Log"
+            ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {
             panic!("Window ▸ Workspace");

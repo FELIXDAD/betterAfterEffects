@@ -1,7 +1,10 @@
 // ExtendScript file and project services supplied by the application.
 (function (g) {
   "use strict";
-  function host(op, args) { return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}}))); }
+  function host(op, args) {
+    if (typeof __hostValue === "function") return __hostValue("application", {op:op,args:args || {}});
+    return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}})));
+  }
   function desktop(op, args) {
     if (typeof __uiWait !== "function") throw new Error(op + " requires the application window");
     var result = JSON.parse(__uiWait(JSON.stringify({type:"application", op:op, args:args || {}})));
@@ -15,10 +18,29 @@
   function homeDir() { if (home === null) home = host("knownFolder",{name:"home"}) || ""; return home; }
   function decode(s) { try { return decodeURI(s); } catch (e) { return s; } }
   function absolute(path) {
-    var s = decode(String(path));
+    var s = String(path);
+    if (File.fs === "Windows") {
+      s = s.replace(/\\/g,"/").replace(/^file:\/\/\//i,"/");
+      try { s = decodeURIComponent(s); } catch (e) { /* A literal percent in a native filename. */ }
+      s = s.replace(/^\/([A-Za-z]):?(?=\/|$)/, "$1:");
+      if (/^[A-Za-z]:($|\/)/.test(s)) {
+        s = s[0].toUpperCase() + ":" + (s.slice(2) || "/");
+      }
+      if (/^[A-Z]:\//.test(s) && !/(^|\/)\.\.?(\/|$)/.test(s)) {
+        s = s.replace(/\/+/g,"\\");
+        return s.length > 3 ? s.replace(/\\$/,"") : s;
+      }
+      return host("absolute", {path:s.replace(/\//g,"\\")});
+    }
+    s = decode(s);
     return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(s) && !/(^|[\\/])\.\.?([\\/]|$)/.test(s) ? s : host("absolute", {path:s});
   }
-  function tilde(p) {
+  function fullName(p) {
+    p = p.replace(/\\/g,"/");
+    if (File.fs === "Windows") {
+      if (/^[A-Za-z]:\//.test(p)) p = "/" + p[0].toLowerCase() + (p.length === 3 ? "" : p.slice(2));
+      return encode(p);
+    }
     var h = homeDir().replace(/\\/g,"/");
     return h && (p === h || p.indexOf(h + "/") === 0) ? "~" + p.slice(h.length) : p;
   }
@@ -33,12 +55,24 @@
   function File(path) {
     if (!(this instanceof File)) return new File(path);
     this.fsName = absolute(path === undefined ? "" : path);
-    this.encoding = "UTF-8";
-    this.lineFeed = "Unix";
+    this._encoding = null;
+    this.lineFeed = File.fs === "Windows" ? "Windows" : "Unix";
     this.error = "";
     this._mode = null;
     this._pos = 0;
   }
+  // Reading a preset by its absolute path also works outside the desktop.
+  // Ask for the ANSI code page only when a script needs text I/O.
+  var defaultEncoding = null;
+  function systemEncoding() {
+    if (defaultEncoding === null)
+      defaultEncoding = File.fs === "Windows" ? host("fileEncoding") : "UTF-8";
+    return defaultEncoding;
+  }
+  Object.defineProperty(File.prototype, "encoding", {
+    get:function () {return this._encoding === null ? systemEncoding() : this._encoding;},
+    set:function (name) {this._encoding = String(name);}
+  });
   function Folder(path) {
     if (!(this instanceof Folder)) return new Folder(path);
     this.fsName = absolute(path === undefined ? "" : path);
@@ -48,8 +82,8 @@
     var proto = ctor.prototype;
     proto.toString = function () {return this.absoluteURI;};
     Object.defineProperties(proto, {
-      fullName: {get:function () {return tilde(this.fsName.replace(/\\/g,"/"));}},
-      absoluteURI: {get:function () {return encode(this.fullName);}},
+      fullName: {get:function () {return fullName(this.fsName);}},
+      absoluteURI: {get:function () {return File.fs === "Windows" ? this.fullName : encode(this.fullName);}},
       name: {get:function () {return encode(this.displayName);}},
       displayName: {get:function () {return this.fsName.replace(/\\/g,"/").split("/").pop();}},
       path: {get:function () {var p = this.parent;return p ? p.absoluteURI : "";}},
@@ -71,7 +105,12 @@
     proto.getRelativeURI = function () {return this.absoluteURI;};
     ctor.encode = function (s) {return encodeURIComponent(String(s));};
     ctor.decode = function (s) {return decode(String(s)).replace(/%2F/gi,"/");};
-    ctor.isEncodingAvailable = function (name) {return /^(utf-?8|binary|ascii|iso-8859-1|latin1)$/i.test(String(name));};
+    ctor.isEncodingAvailable = function (name) {
+      name = String(name).toUpperCase();
+      return /^(UTF-?8|BINARY|ASCII|ISO-8859-1|LATIN1)$/.test(name) ||
+        File.fs === "Windows" && (/^(GBK|CP936|GB2312|WINDOWS-936|GB-2312-80|ISO-IR-58|CHINESE)$/.test(name) ||
+          name === systemEncoding());
+    };
   });
   var fs = null;
   [File, Folder].forEach(function (ctor) {
@@ -116,10 +155,14 @@
     mode = String(mode || "r").toLowerCase();
     if (mode === "e") mode = "a";
     if (!/^[rwa]$/.test(mode)) throw new Error("unknown file mode");
-    var value = host("open",{path:this.fsName,mode:mode});
+    var value = host("open",{path:this.fsName,mode:mode,encoding:String(this.encoding)});
     if (value === null) {this.error = "File or folder does not exist"; return false;}
     this.error = "";
     this._mode = mode;
+    if (mode === "r" && typeof value === "object") {
+      this.encoding = value.encoding;
+      value = value.text;
+    }
     this._text = mode === "r" ? value : "";
     this._pos = 0;
     return true;
@@ -146,17 +189,99 @@
   Object.defineProperty(File.prototype,"eof",{get:function () {return this._mode !== "r" || this._pos >= this._text.length;}});
   File.prototype.write = function () {
     if (this._mode !== "w" && this._mode !== "a") throw new Error("file is not open for writing");
-    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,"")});
+    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,""),encoding:String(this.encoding)});
   };
   File.prototype.writeln = function () {
     return this.write(Array.prototype.join.call(arguments,""),this.lineFeed === "Windows" ? "\r\n" : this.lineFeed === "Macintosh" ? "\r" : "\n");
   };
+  // PlugPlug is implemented by the host. Never load a native library from
+  // a script path. Unsupported external objects remain explicit errors.
+  function CSXSEvent() {
+    this.type = "";
+    this.data = "";
+  }
+  CSXSEvent.prototype.dispatch = function () {
+    host("dispatchEvent", {type:String(this.type), data:String(this.data)});
+  };
+  function ExternalObject(specifier) {
+    if (!/^lib:PlugPlugExternalObject(?:\.dll)?$/i.test(specifier))
+      throw new Error("Unsupported external object: " + specifier);
+    g.CSXSEvent = CSXSEvent;
+  }
+  g.ExternalObject = ExternalObject;
+
+  function Socket() {
+    this.connected = false;
+    this.eof = false;
+    this.timeout = 10;
+    this.encoding = "ASCII";
+    this.error = "";
+  }
+  // In a run with windows only what is done at once is done here: for the
+  // rest the script waits as it does for a save, and the windows go on.
+  function socketCall(client, op, args) {
+    if (op !== "socketOpen") args.id = client._id;
+    args.timeout = Math.floor(client.timeout * 1000);
+    args.binary = /^(binary|ascii)$/i.test(client.encoding);
+    args.now = g.__interactive === true;
+    client.error = "";
+    try {
+      var result = host(op, args);
+      if (result && result.waits) {
+        args.now = false;
+        // It is in the client's hands already.
+        delete args.text;
+        if (result.id) args.id = result.id;
+        result = desktop(op, args);
+      }
+      return result;
+    } catch (e) { client.error = e.message; return null; }
+  }
+  Socket.prototype.open = function (address, encoding) {
+    if (this.connected) this.close();
+    this.encoding = encoding || "ASCII";
+    this.eof = false;
+    this._id = socketCall(this, "socketOpen", {address:String(address)});
+    this.connected = this._id !== null;
+    return this.connected;
+  };
+  Socket.prototype.close = function () {
+    if (!this.connected) return false;
+    this.connected = false;
+    return socketCall(this, "socketClose", {}) === true;
+  };
+  Socket.prototype.write = function (text) {
+    return socketCall(this, "socketWrite", {text:String(text)}) === true;
+  };
+  Socket.prototype.writeln = function (text) { return this.write(String(text) + "\n"); };
+  function socketRead(client, limit, line) {
+    var result = socketCall(client, "socketRead", {limit:limit === undefined ? 1048576 : Number(limit), line:line});
+    if (!result) return "";
+    client.eof = result.eof;
+    return line ? result.text.replace(/\r?\n$/, "") : result.text;
+  }
+  Socket.prototype.read = function (limit) { return socketRead(this, limit, false); };
+  Socket.prototype.readln = function (limit) { return socketRead(this, limit, true); };
+  g.Socket = Socket;
+
   // system.callSystem: runs a shell command and returns its output; needs the
   // same preference as writing files.
   g.system = g.system || {};
+  // AE leaves system.osName blank on modern Windows, while $.os names the OS.
+  Object.defineProperty(g.system, "osName", {get:function () {return File.fs === "Windows" ? "" : g.$.os;}});
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   function ImportOptions(file) {this.file = file || null; this.sequence = false;}
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;
+  // The native engine reads OS paths. A File stringifies as an escaped
+  // URI, while relative strings use the engine's script search path.
+  if (typeof __hostValue === "function") {
+    var evalFile = g.$.evalFile;
+    g.$.evalFile = function (file) {
+      if (file instanceof File) return evalFile(file.fsName);
+      var path = String(file);
+      return evalFile(File.fs === "Windows" && /^(?:file:|\/|~)/i.test(path) ? absolute(path) : path);
+    };
+  }
   var project = g.app.project;
   Object.defineProperty(g.app,"activeItem",{get:function () {return project.activeItem;}});
   project.importFile = function (options) {
@@ -204,24 +329,42 @@
     saveToDisk:function() {}
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
-  g.app.executeCommand = function (id) { desktop("menu",{id:Number(id)}); };
+  // Edit's Copy, Cut, Paste and Duplicate run in this run's transaction (the
+  // script reads the result at once); other commands in the app.
+  g.app.executeCommand = function (id) {
+    var args = {id:Number(id)};
+    var done = typeof __hostValue === "function" ? __hostValue("scriptCommand", args)
+      : JSON.parse(__host("scriptCommand", JSON.stringify(args)));
+    if (!done) desktop("menu", args);
+  };
+  g.CompItem.prototype.saveFrameToPng = function (time, file) {
+    host("saveFrameToPng", {comp:this._p, time:Number(time), path:file.fsName || String(file)});
+  };
+  // As the Quit command: the app asks about unsaved changes (AE 26.2 too).
+  g.app.quit = function () { host("quit"); };
   function row(id) {
     var data=host("queueItems").find(function (r) {return r.id === id;});
     if (!data) throw Error("render queue item was removed");return data;
   }
+  function RenderQueue() {}
+  function RenderQueueItem() {}
+  function OutputModule() {}
+  g.RenderQueue = RenderQueue;
+  g.RenderQueueItem = RenderQueueItem;
+  g.OutputModule = OutputModule;
   function queueItem(id) {
-    return {
+    return Object.setPrototypeOf({
       get comp() {return new CompItem(row(id).comp);},
       get render() {return row(id).render;},
       set render(v) {host("queueSet",{id:id,render:!!v});},
       get numOutputModules() {return row(id).outputs.length;},
       outputModule:function (i) {
         if (!Number.isInteger(i) || i < 1 || i > this.numOutputModules) throw RangeError("invalid output module index");
-        return {get file() {var p=row(id).outputs[i-1];return p ? new File(p) : null;},
-          set file(v) {host("queueSet",{id:id,module:i-1,path:v.fsName});}};
+        return Object.setPrototypeOf({get file() {var p=row(id).outputs[i-1];return p ? new File(p) : null;},
+          set file(v) {host("queueSet",{id:id,module:i-1,path:v.fsName});}}, OutputModule.prototype);
       },
       remove:function () {host("queueRemove",{id:id});}
-    };
+    }, RenderQueueItem.prototype);
   }
   var queue = {
     get rendering() {return host("queueRunning");},
@@ -229,9 +372,10 @@
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {
-      return new Proxy({add:function (comp) {return queueItem(host("queueAdd",{comp:comp.id}));},
-        get length() {return queue.numItems;}},{get:function (t,k) {return typeof k === "string" && /^[0-9]+$/.test(k) ? queue.item(Number(k)) : t[k];}});
+      return __lib.indexed({add:function (comp) {return queueItem(host("queueAdd",{comp:comp._p}));},
+        get length() {return queue.numItems;}},function (i) {return queue.item(i);});
     }
   };
+  Object.setPrototypeOf(queue, RenderQueue.prototype);
   project.renderQueue = queue;
 })(globalThis);

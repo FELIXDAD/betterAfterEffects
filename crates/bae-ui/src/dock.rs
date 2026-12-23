@@ -6,16 +6,29 @@
 //! one panel expanded (AE's stacked panel groups). Panels are identified by a
 //! [`PanelId`]; their titles and contents come from a [`PanelHost`].
 //!
-//! Tabs can be dragged onto another frame (center = add as a tab, edge =
-//! split), or out of the window to float. The serializable part of the dock is
-//! [`Layout`], which is what workspaces save and restore.
+//! Dragging a tab moves one panel, dragging the empty part of a tab row (the
+//! group gripper) moves the whole group, as in AE. While dragging, the group
+//! under the pointer shows AE's drop zones ([`zones`]): its center and tab
+//! row group the panel with it, its sides dock the panel beside it, and the
+//! edges of a window dock it along the whole edge. Command (macOS) / Ctrl
+//! held, or a release outside the app window, makes a floating window. A
+//! floating window holds panel groups like the main window and is a drop
+//! target too; dragging all it holds moves the window itself, translucent,
+//! with the pointer. The serializable part of the dock is [`Layout`], which
+//! is what workspaces save and restore.
+
+mod native_drag;
+mod zones;
+
+pub use native_drag::{ScreenPointer, dragging, set_pointer, translucent_window};
 
 use egui::{
-    Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
-    ViewportBuilder, ViewportClass, ViewportId, pos2, vec2,
+    Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, Response, Sense, Stroke, StrokeKind,
+    Ui, UiBuilder, Vec2, ViewportBuilder, ViewportClass, ViewportId, pos2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
+use self::zones::{FrameZones, Hit, ae};
 use crate::a11y::Accessible as _;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
@@ -389,12 +402,72 @@ impl Node {
     }
 }
 
-/// A frame floating in its own OS window.
+/// A floating window. Like AE's, it holds panel groups split like the main
+/// window's: panels dock and group in it the same way.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(from = "FloatingRepr")]
 pub struct FloatingFrame {
-    pub frame: Frame,
+    pub root: Node,
+    /// The window's top left corner: in points of the app window when the
+    /// floating windows are drawn inside it, else on the screen. `None`:
+    /// placed when it opens.
     pub pos: Option<[f32; 2]>,
+    /// The size of the window's panel area (below its title bar).
     pub size: [f32; 2],
+    /// Identifies the open window (its egui area or viewport).
+    #[serde(skip)]
+    window: u32,
+}
+
+impl FloatingFrame {
+    /// A floating window holding one panel group.
+    pub fn new(frame: Frame, pos: Option<[f32; 2]>, size: [f32; 2]) -> Self {
+        FloatingFrame {
+            root: Node::Frame(frame),
+            pos,
+            size,
+            window: 0,
+        }
+    }
+}
+
+/// What layouts store for a floating window; layouts saved before floating
+/// windows could be split hold one `frame`.
+#[derive(Deserialize)]
+struct FloatingRepr {
+    #[serde(default)]
+    root: Option<Node>,
+    #[serde(default)]
+    frame: Option<Frame>,
+    #[serde(default)]
+    pos: Option<[f32; 2]>,
+    size: [f32; 2],
+}
+
+impl From<FloatingRepr> for FloatingFrame {
+    fn from(r: FloatingRepr) -> Self {
+        FloatingFrame {
+            root: r
+                .root
+                .or(r.frame.map(Node::Frame))
+                .unwrap_or_else(|| Node::tabs(&[])),
+            pos: r.pos,
+            size: r.size,
+            window: 0,
+        }
+    }
+}
+
+/// Where a closed panel was ([`Dock::close`]), for opening it there again.
+#[derive(Clone, Debug)]
+struct ClosedAt {
+    frame: FrameId,
+    /// Its place among the group's tabs.
+    index: usize,
+    /// The tabs beside it then: their group takes it if its own has gone.
+    beside: Vec<PanelId>,
+    /// The floating window it was in (top left corner, size), if any.
+    window: Option<(Option<[f32; 2]>, [f32; 2])>,
 }
 
 /// The saved form of a dock: what a workspace stores.
@@ -408,13 +481,13 @@ pub struct Layout {
 // Compared through JSON (the tree holds floats); used for change detection.
 impl PartialEq for Layout {
     fn eq(&self, other: &Self) -> bool {
-        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+        serde_json::to_value(self).unwrap() == serde_json::to_value(other).unwrap()
     }
 }
 
 impl Layout {
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default()
+        serde_json::to_string_pretty(self).unwrap()
     }
 
     pub fn from_json(s: &str) -> Result<Layout, serde_json::Error> {
@@ -432,7 +505,17 @@ impl Layout {
         let mut out = Vec::new();
         walk(&self.root, &mut out);
         for f in &self.floating {
-            out.extend(f.frame.tabs.iter().cloned());
+            walk(&f.root, &mut out);
+        }
+        out
+    }
+
+    /// Every panel group: the main window's, then the floating windows'.
+    pub fn frames(&self) -> Vec<&Frame> {
+        let mut out = Vec::new();
+        self.root.collect_frames(&mut out);
+        for f in &self.floating {
+            f.root.collect_frames(&mut out);
         }
         out
     }
@@ -470,6 +553,9 @@ pub struct TabInfo {
     /// In a stack, the panel is as tall as its contents (AE's Properties);
     /// the other expanded panels share what is left.
     pub fit_height: bool,
+    /// Colors of the collaborators who have this panel's comp open (a
+    /// shared project): dots in the tab's upper right corner.
+    pub marks: Vec<Color32>,
 }
 
 impl TabInfo {
@@ -517,15 +603,93 @@ impl TabInfo {
         self
     }
 
+    pub fn marks(mut self, colors: Vec<Color32>) -> Self {
+        self.marks = colors;
+        self
+    }
+
     pub fn fit_height(mut self) -> Self {
         self.fit_height = true;
         self
     }
 }
 
+/// An open document sharing its panel's contents and docking position.
+pub struct DocumentTab {
+    pub key: String,
+    pub info: TabInfo,
+    pub selected: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum DocumentTabAction {
+    Select,
+    Close,
+}
+
+/// One entry in the visible strip. All documents of a panel share its frame index.
+struct FrameTab {
+    panel_index: usize,
+    document: Option<String>,
+    info: TabInfo,
+    selected: bool,
+}
+
+impl FrameTab {
+    fn append_panel(
+        tabs: &mut Vec<Self>,
+        index: usize,
+        panel: &PanelId,
+        host: &mut impl PanelHost,
+    ) {
+        let documents = host.document_tabs(panel);
+        if documents.is_empty() {
+            tabs.push(Self {
+                panel_index: index,
+                document: None,
+                info: host.tab(panel),
+                selected: true,
+            });
+        } else {
+            tabs.extend(documents.into_iter().map(|doc| Self::document(index, doc)));
+        }
+    }
+
+    fn document(index: usize, doc: DocumentTab) -> Self {
+        Self {
+            panel_index: index,
+            document: Some(doc.key),
+            selected: doc.selected,
+            info: doc.info,
+        }
+    }
+
+    fn title(&self) -> &str {
+        if self.document.is_some() {
+            &self.info.title
+        } else {
+            tr(&self.info.title)
+        }
+    }
+
+    fn close_label(&self) -> &'static str {
+        if self.document.is_some() {
+            tr("Close")
+        } else {
+            tr("Close Panel")
+        }
+    }
+}
+
 /// Supplies panel titles and contents to the dock.
 pub trait PanelHost {
     fn tab(&mut self, panel: &PanelId) -> TabInfo;
+
+    fn document_tabs(&mut self, _panel: &PanelId) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(&mut self, _panel: &PanelId, _key: &str, _action: DocumentTabAction) {}
 
     /// Draw the panel contents. The `ui` is clipped to the panel.
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId);
@@ -549,11 +713,70 @@ pub trait PanelHost {
     }
 }
 
+/// What is being dragged: a panel (its tab) or a whole group (its gripper).
+#[derive(Clone, Debug, PartialEq)]
+enum Dragged {
+    Panel(PanelId),
+    Group(FrameId),
+}
+
 #[derive(Clone, Debug)]
 struct TabDrag {
-    panel: PanelId,
+    what: Dragged,
     from: FrameId,
     title: String,
+    /// The floating window that moves with the pointer: what is dragged is
+    /// all it holds.
+    window: Option<WindowDrag>,
+    /// The window the drag started in (its pointer and keys).
+    source: ViewportId,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WindowDrag {
+    window: u32,
+    /// The pointer's offset from the window's corner.
+    grab: Vec2,
+    /// Where the window was (a cancelled drag puts it back).
+    start: Option<[f32; 2]>,
+}
+
+/// A panel tree: the main window's or a floating window's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Tree {
+    Main,
+    Floating(u32),
+}
+
+/// Where a dragged panel or group lands.
+#[derive(Clone, Debug, PartialEq)]
+enum Landing {
+    /// Into a group (the center or the tab row; `index`: where among its
+    /// tabs) or beside it (a side).
+    Frame(FrameId, DropZone, Option<usize>),
+    /// Along a whole edge of a window.
+    Edge(Tree, DropZone),
+    /// Into a new floating window with its corner here.
+    Float(Pos2),
+}
+
+/// A panel group drawn this frame, as a drop target.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    frame: FrameId,
+    tree: Tree,
+    zones: FrameZones,
+}
+
+/// A floating window drawn this frame: its panel area and its layer.
+#[derive(Clone, Copy, Debug)]
+struct DrawnWindow {
+    window: u32,
+    area: Rect,
+    layer: LayerId,
+    /// Drawn inside the app window (else in its own OS window, with its own
+    /// coordinates and layers).
+    embedded: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -571,7 +794,8 @@ enum Action {
     ToggleSolo(FrameId),
     Collapse(FrameId, usize),
     StackHeight(FrameId, f32),
-    Move(PanelId, FrameId, DropZone, Option<usize>),
+    Drop(Dragged, Landing),
+    CloseWindow(u32),
 }
 
 /// Geometry constants measured from AE 2026.
@@ -634,16 +858,28 @@ pub struct Dock {
     actions: Vec<Action>,
     next_id: u32,
     id: Id,
-    /// Where closed panels were (frame, tab index, the tabs beside them): AE
-    /// puts a reopened panel back in its place.
-    closed: std::collections::HashMap<PanelId, (FrameId, usize, Vec<PanelId>)>,
+    /// Where closed panels were: AE puts a reopened panel back in its place.
+    closed: std::collections::HashMap<PanelId, ClosedAt>,
     /// The frames drawn last and where the pointer was over the window: AE's
     /// ` maximizes the panel under the pointer.
     last_frames: Vec<(FrameId, Rect)>,
     pointer: Option<Pos2>,
     /// Floating windows to grow by this much at their next frame (a viewer's
     /// Zoom In and Resize).
-    grow: Vec<(FrameId, Vec2)>,
+    grow: Vec<(u32, Vec2)>,
+    /// Native floating windows placed already (a saved place off every
+    /// screen is moved once, when the window opens).
+    placed: std::collections::HashSet<u32>,
+    /// The panel groups drawn this frame (drop targets).
+    targets: Vec<Target>,
+    /// The floating windows drawn this frame.
+    windows: Vec<DrawnWindow>,
+    /// The main window's panel area this frame.
+    area: Rect,
+    /// The layer the main window's panels are drawn in.
+    layer: LayerId,
+    /// Dragging between OS windows (`native_drag`).
+    native: native_drag::NativeDrag,
 }
 
 impl Dock {
@@ -658,17 +894,18 @@ impl Dock {
         let mut next = layout
             .floating
             .iter()
-            .map(|f| f.frame.id.0)
+            .map(|f| f.root.max_id())
             .max()
             .unwrap_or(0)
             .max(layout.root.max_id());
         layout.root.assign_ids(&mut next);
         for f in &mut layout.floating {
-            if f.frame.id.0 == 0 {
-                next += 1;
-                f.frame.id = FrameId(next);
-            }
+            f.root.assign_ids(&mut next);
+            f.root.normalize();
+            next += 1;
+            f.window = next;
         }
+        layout.floating.retain(|f| !f.root.is_empty());
         layout.root.normalize();
         Dock {
             layout,
@@ -682,6 +919,12 @@ impl Dock {
             last_frames: Vec::new(),
             pointer: None,
             grow: Vec::new(),
+            placed: std::collections::HashSet::new(),
+            targets: Vec::new(),
+            windows: Vec::new(),
+            area: Rect::NOTHING,
+            layer: LayerId::background(),
+            native: Default::default(),
         }
     }
 
@@ -689,17 +932,17 @@ impl Dock {
     /// points, so the panel gets that much more room (AE's Zoom In and
     /// Resize). A docked panel keeps its size: false.
     pub fn grow_floating(&mut self, panel: &PanelId, delta: Vec2) -> bool {
-        let Some(fid) = self
+        let Some(window) = self
             .layout
             .floating
             .iter()
-            .find(|f| f.frame.tabs.contains(panel))
-            .map(|f| f.frame.id)
+            .find(|f| f.root.frame_of(panel).is_some())
+            .map(|f| f.window)
         else {
             return false;
         };
-        self.grow.retain(|(f, _)| *f != fid);
-        self.grow.push((fid, delta));
+        self.grow.retain(|(w, _)| *w != window);
+        self.grow.push((window, delta));
         true
     }
 
@@ -710,28 +953,16 @@ impl Dock {
         self.id = id;
     }
 
-    pub fn with_id(mut self, id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        self.id = Id::new(id);
-        self
-    }
-
-    pub fn focused_frame(&self) -> Option<FrameId> {
-        self.focused
-    }
-
     /// The active panel of the focused frame, used to route shortcuts.
     pub fn focused_panel(&self) -> Option<&PanelId> {
         self.frame(self.focused?)?.active_panel()
     }
 
     pub fn frame(&self, id: FrameId) -> Option<&Frame> {
-        self.layout.root.find(id).or_else(|| {
-            self.layout
-                .floating
-                .iter()
-                .find(|f| f.frame.id == id)
-                .map(|f| &f.frame)
-        })
+        self.layout
+            .root
+            .find(id)
+            .or_else(|| self.layout.floating.iter().find_map(|f| f.root.find(id)))
     }
 
     fn frame_mut(&mut self, id: FrameId) -> Option<&mut Frame> {
@@ -741,8 +972,7 @@ impl Dock {
         self.layout
             .floating
             .iter_mut()
-            .find(|f| f.frame.id == id)
-            .map(|f| &mut f.frame)
+            .find_map(|f| f.root.find_mut(id))
     }
 
     pub fn frame_of(&self, panel: &PanelId) -> Option<FrameId> {
@@ -750,9 +980,60 @@ impl Dock {
             self.layout
                 .floating
                 .iter()
-                .find(|f| f.frame.tabs.contains(panel))
-                .map(|f| f.frame.id)
+                .find_map(|f| f.root.frame_of(panel))
         })
+    }
+
+    fn tree(&self, tree: Tree) -> Option<&Node> {
+        match tree {
+            Tree::Main => Some(&self.layout.root),
+            Tree::Floating(w) => self
+                .layout
+                .floating
+                .iter()
+                .find(|f| f.window == w)
+                .map(|f| &f.root),
+        }
+    }
+
+    fn tree_mut(&mut self, tree: Tree) -> Option<&mut Node> {
+        match tree {
+            Tree::Main => Some(&mut self.layout.root),
+            Tree::Floating(w) => self
+                .layout
+                .floating
+                .iter_mut()
+                .find(|f| f.window == w)
+                .map(|f| &mut f.root),
+        }
+    }
+
+    /// The tree a group is in.
+    fn tree_of(&self, frame: FrameId) -> Option<Tree> {
+        if self.layout.root.find(frame).is_some() {
+            return Some(Tree::Main);
+        }
+        self.layout
+            .floating
+            .iter()
+            .find(|f| f.root.find(frame).is_some())
+            .map(|f| Tree::Floating(f.window))
+    }
+
+    fn new_frame_id(&mut self) -> FrameId {
+        self.next_id += 1;
+        FrameId(self.next_id)
+    }
+
+    /// Opens a floating window holding `root`.
+    fn add_window(&mut self, root: Node, pos: Option<[f32; 2]>, size: [f32; 2]) {
+        self.next_id += 1;
+        self.layout.floating.push(FloatingFrame {
+            root,
+            pos,
+            size,
+            window: self.next_id,
+        });
     }
 
     pub fn contains(&self, panel: &PanelId) -> bool {
@@ -797,24 +1078,55 @@ impl Dock {
         self.open_near(panel, &[]);
     }
 
+    /// Open `panel` in a floating window whose content is `size` points, the
+    /// first time; a panel that is open or was before goes there
+    /// ([`Self::open_near`]). AE opens an extension's panel so, at the size
+    /// its manifest gives.
+    pub fn open_floating(&mut self, panel: PanelId, size: Vec2) {
+        if self.frame_of(&panel).is_some() || self.closed.contains_key(&panel) {
+            self.open_near(panel, &[]);
+            return;
+        }
+        let mut frame = Frame::new(&[]);
+        frame.id = self.new_frame_id();
+        frame.tabs = vec![panel];
+        self.focused = Some(frame.id);
+        self.add_window(
+            Node::Frame(frame),
+            None,
+            [size.x, size.y + metrics::TAB_BAR_H],
+        );
+    }
+
     /// Open (or bring to front) `panel`. A closed panel goes back where it was
     /// (its frame, else a frame holding a tab that was beside it), else into
     /// the frame of the first of `near` that is open, else the focused frame.
     pub fn open_near(&mut self, panel: PanelId, near: &[PanelId]) {
         if self.frame_of(&panel).is_none() {
-            let (frame, index) = match self.closed.remove(&panel) {
-                Some((frame, index, beside)) => (
-                    self.layout
-                        .root
-                        .find(frame)
+            let closed = self.closed.remove(&panel);
+            let (frame, index) = match &closed {
+                Some(c) => (
+                    self.frame(c.frame)
                         .map(|f| f.id)
-                        .or_else(|| beside.iter().find_map(|b| self.layout.root.frame_of(b))),
-                    Some(index),
+                        .or_else(|| c.beside.iter().find_map(|b| self.frame_of(b))),
+                    Some(c.index),
                 ),
                 None => (None, None),
             };
+            // Its floating window has closed since: a new one where that
+            // was, at its size (AE 26.2.1).
+            if frame.is_none()
+                && let Some((pos, size)) = closed.and_then(|c| c.window)
+            {
+                let mut f = Frame::new(&[]);
+                f.id = self.new_frame_id();
+                f.tabs = vec![panel];
+                self.focused = Some(f.id);
+                self.add_window(Node::Frame(f), pos, size);
+                return;
+            }
             let frame = frame.or_else(|| near.iter().find_map(|n| self.layout.root.frame_of(n)));
-            if let Some(f) = frame.and_then(|f| self.layout.root.find_mut(f)) {
+            if let Some(f) = frame.and_then(|f| self.frame_mut(f)) {
                 let i = index.unwrap_or(f.tabs.len()).min(f.tabs.len());
                 f.tabs.insert(i, panel);
                 f.activate(i);
@@ -873,27 +1185,67 @@ impl Dock {
     }
 
     pub fn close(&mut self, panel: &PanelId) {
-        if let Some(f) = self
-            .layout
-            .root
-            .frame_of(panel)
-            .and_then(|f| self.layout.root.find(f))
-        {
-            let index = f.tabs.iter().position(|t| t == panel).unwrap_or(0);
-            let beside = f.tabs.iter().filter(|t| *t != panel).cloned().collect();
-            self.closed.insert(panel.clone(), (f.id, index, beside));
+        if let Some(f) = self.frame_of(panel).and_then(|f| self.frame(f)) {
+            let window = self
+                .layout
+                .floating
+                .iter()
+                .find(|w| w.root.find(f.id).is_some())
+                .map(|w| (w.pos, w.size));
+            let closed = ClosedAt {
+                frame: f.id,
+                index: f.tabs.iter().position(|t| t == panel).unwrap_or(0),
+                beside: f.tabs.iter().filter(|t| *t != panel).cloned().collect(),
+                window,
+            };
+            self.closed.insert(panel.clone(), closed);
         }
-        self.layout.root.take_panel(panel);
-        for f in &mut self.layout.floating {
-            if let Some(i) = f.frame.tabs.iter().position(|t| t == panel) {
-                f.frame.remove_tab(i);
-            }
-        }
-        self.layout.floating.retain(|f| !f.frame.tabs.is_empty());
-        self.layout.root.normalize();
+        self.take_panel(panel);
+        self.tidy();
     }
 
-    /// Move a panel next to or into another frame.
+    /// Removes `panel` from whichever tree holds it, leaving empty groups in
+    /// place (ids stay valid until [`Self::tidy`]).
+    fn take_panel(&mut self, panel: &PanelId) -> Option<FrameId> {
+        self.layout.root.take_panel(panel).or_else(|| {
+            self.layout
+                .floating
+                .iter_mut()
+                .find_map(|f| f.root.take_panel(panel))
+        })
+    }
+
+    /// Takes a group out of its tree, leaving an empty group in its place.
+    fn take_frame(&mut self, id: FrameId) -> Option<Frame> {
+        let node = match self.layout.root.find_node_mut(id) {
+            Some(node) => node,
+            None => self
+                .layout
+                .floating
+                .iter_mut()
+                .find_map(|f| f.root.find_node_mut(id))?,
+        };
+        match std::mem::replace(node, Node::tabs(&[])) {
+            Node::Frame(f) => Some(f),
+            other => {
+                *node = other;
+                None
+            }
+        }
+    }
+
+    /// Drops empty groups and closes floating windows left empty.
+    fn tidy(&mut self) {
+        self.layout.root.normalize();
+        for f in &mut self.layout.floating {
+            f.root.normalize();
+        }
+        self.layout.floating.retain(|f| !f.root.is_empty());
+    }
+
+    /// Move a panel into another group (`Center`; `index`: where among its
+    /// tabs, else last) or beside it (a side). The group may be in a
+    /// floating window: it splits there as in the main window.
     pub fn move_panel(
         &mut self,
         panel: &PanelId,
@@ -904,66 +1256,162 @@ impl Dock {
         let Some(source) = self.frame_of(panel) else {
             return;
         };
-        let source_len = self.frame(source).map_or(0, |f| f.tabs.len());
+        let Some((source_len, at)) = self
+            .frame(source)
+            .map(|f| (f.tabs.len(), f.tabs.iter().position(|t| t == panel)))
+        else {
+            return;
+        };
         if source == target && (zone == DropZone::Center && index.is_none() || source_len == 1) {
             return;
         }
         if self.frame(target).is_none() {
             return;
         }
-        // Remove from the source without normalizing, so `target` keeps its node.
-        if self.layout.root.take_panel(panel).is_none() {
-            for f in &mut self.layout.floating {
-                if let Some(i) = f.frame.tabs.iter().position(|t| t == panel) {
-                    f.frame.remove_tab(i);
-                }
-            }
+        // Moving along its own tab row: the index counts the tab itself.
+        let index = match (index, at) {
+            (Some(i), Some(at)) if source == target && at < i => Some(i - 1),
+            _ => index,
+        };
+        // Remove from the source without tidying, so `target` keeps its node.
+        self.take_panel(panel);
+        let mut frame = Frame::new(&[]);
+        frame.tabs.push(panel.clone());
+        self.place(frame, target, zone, index);
+        self.tidy();
+    }
+
+    /// Move a whole group into another one (`Center`: its panels join the
+    /// tabs at `index`) or beside it (a side), keeping its settings.
+    pub fn move_group(
+        &mut self,
+        group: FrameId,
+        target: FrameId,
+        zone: DropZone,
+        index: Option<usize>,
+    ) {
+        if group == target || self.frame(target).is_none() {
+            return;
         }
-        match zone {
-            DropZone::Center => {
-                if let Some(f) = self.frame_mut(target) {
-                    let i = index.unwrap_or(f.tabs.len()).min(f.tabs.len());
-                    f.tabs.insert(i, panel.clone());
-                    f.activate(i);
+        let Some(frame) = self.take_frame(group) else {
+            return;
+        };
+        self.place(frame, target, zone, index);
+        self.tidy();
+    }
+
+    /// Puts `frame` (taken out of its tree) into `target` or beside it.
+    fn place(&mut self, mut frame: Frame, target: FrameId, zone: DropZone, index: Option<usize>) {
+        if zone == DropZone::Center {
+            if let Some(f) = self.frame_mut(target) {
+                let i = index.unwrap_or(f.tabs.len()).min(f.tabs.len());
+                let active = i + frame.active.min(frame.tabs.len().saturating_sub(1));
+                for (k, panel) in frame.tabs.into_iter().enumerate() {
+                    f.tabs.insert(i + k, panel);
                 }
+                f.activate(active);
+                self.focused = Some(target);
             }
-            edge => {
-                self.next_id += 1;
-                let mut frame = Frame::new(&[]);
-                frame.id = FrameId(self.next_id);
-                frame.tabs.push(panel.clone());
-                let new_id = frame.id;
-                if let Some(node) = self.layout.root.find_node_mut(target) {
-                    let old = std::mem::replace(node, Node::tabs(&[]));
-                    let axis = match edge {
-                        DropZone::Left | DropZone::Right => Axis::Row,
-                        _ => Axis::Column,
-                    };
-                    let new = Node::Frame(frame);
-                    let children = match edge {
-                        DropZone::Left | DropZone::Top => vec![new, old],
-                        _ => vec![old, new],
-                    };
-                    *node = Node::Split {
-                        axis,
-                        children,
-                        sizes: vec![1.0, 1.0],
-                    };
-                    self.focused = Some(new_id);
-                } else if let Some(fl) = self
-                    .layout
-                    .floating
-                    .iter_mut()
-                    .find(|f| f.frame.id == target)
-                {
-                    // Splitting inside a floating window: keep it simple and add as a tab.
-                    fl.frame.tabs.push(panel.clone());
-                    fl.frame.activate(fl.frame.tabs.len() - 1);
-                }
-            }
+            return;
         }
-        self.layout.floating.retain(|f| !f.frame.tabs.is_empty());
-        self.layout.root.normalize();
+        if frame.id.0 == 0 {
+            frame.id = self.new_frame_id();
+        }
+        let new_id = frame.id;
+        let node = match self.layout.root.find_node_mut(target) {
+            Some(node) => node,
+            None => match self
+                .layout
+                .floating
+                .iter_mut()
+                .find_map(|f| f.root.find_node_mut(target))
+            {
+                Some(node) => node,
+                None => return,
+            },
+        };
+        let old = std::mem::replace(node, Node::tabs(&[]));
+        let new = Node::Frame(frame);
+        let (axis, children) = match zone {
+            DropZone::Left => (Axis::Row, vec![new, old]),
+            DropZone::Right => (Axis::Row, vec![old, new]),
+            DropZone::Top => (Axis::Column, vec![new, old]),
+            _ => (Axis::Column, vec![old, new]),
+        };
+        *node = Node::Split {
+            axis,
+            children,
+            sizes: vec![1.0, 1.0],
+        };
+        self.focused = Some(new_id);
+    }
+
+    /// Dock a panel or group along a whole edge of a window (AE: docking
+    /// zones along the edges of a window).
+    fn dock_at_edge(&mut self, what: &Dragged, tree: Tree, side: DropZone) {
+        // The window's only group cannot dock beside itself.
+        let alone = match (self.tree(tree), what) {
+            (Some(Node::Frame(f)), Dragged::Group(g)) => f.id == *g,
+            (Some(Node::Frame(f)), Dragged::Panel(p)) => f.tabs == [p.clone()],
+            (None, _) => true,
+            _ => false,
+        };
+        if alone || side == DropZone::Center {
+            return;
+        }
+        let frame = match what {
+            Dragged::Panel(p) => {
+                if self.take_panel(p).is_none() {
+                    return;
+                }
+                let mut f = Frame::new(&[]);
+                f.tabs.push(p.clone());
+                f
+            }
+            Dragged::Group(g) => match self.take_frame(*g) {
+                Some(f) => f,
+                None => return,
+            },
+        };
+        let mut frame = frame;
+        if frame.id.0 == 0 {
+            frame.id = self.new_frame_id();
+        }
+        let new_id = frame.id;
+        let Some(root) = self.tree_mut(tree) else {
+            return;
+        };
+        let old = std::mem::replace(root, Node::tabs(&[]));
+        let new = Node::Frame(frame);
+        let share = ae::WINDOW_EDGE_SHARE;
+        let (axis, children, sizes) = match side {
+            DropZone::Left => (Axis::Row, vec![new, old], vec![share, 1.0 - share]),
+            DropZone::Right => (Axis::Row, vec![old, new], vec![1.0 - share, share]),
+            DropZone::Top => (Axis::Column, vec![new, old], vec![share, 1.0 - share]),
+            _ => (Axis::Column, vec![old, new], vec![1.0 - share, share]),
+        };
+        *root = Node::Split {
+            axis,
+            children,
+            sizes,
+        };
+        self.focused = Some(new_id);
+        self.tidy();
+    }
+
+    /// Carries out a drop.
+    fn drop_dragged(&mut self, what: Dragged, drop: Landing) {
+        match (what, drop) {
+            (Dragged::Panel(p), Landing::Frame(f, zone, index)) => {
+                self.move_panel(&p, f, zone, index)
+            }
+            (Dragged::Group(g), Landing::Frame(f, zone, index)) => {
+                self.move_group(g, f, zone, index)
+            }
+            (what, Landing::Edge(tree, side)) => self.dock_at_edge(&what, tree, side),
+            (Dragged::Panel(p), Landing::Float(pos)) => self.undock(&[p], Some(pos)),
+            (Dragged::Group(g), Landing::Float(pos)) => self.undock_frame(g, Some(pos)),
+        }
     }
 
     /// Show the dock in the remaining space of `ui`, plus any floating windows.
@@ -971,17 +1419,59 @@ impl Dock {
         let rect = ui.available_rect_before_wrap();
         ui.allocate_rect(rect, Sense::hover());
         ui.painter().rect_filled(rect, 0.0, color::APP_BG);
+        self.area = rect;
+        self.layer = ui.layer_id();
+        self.targets.clear();
+        self.windows.clear();
 
+        let native = !ui.ctx().embed_viewports();
+        if native {
+            self.native_drag_begin(ui.ctx());
+        }
+        let frames = self.show_tree(ui, Tree::Main, rect, host);
+        if native {
+            let outer = ui.input(|i| i.viewport().outer_rect);
+            self.native_window_drawn(Tree::Main, outer, false);
+        } else {
+            self.follow_pointer(ui);
+        }
+        self.floating_windows(ui, host);
+        if native {
+            self.native_drop_here(ui, Tree::Main, rect);
+            self.native_drag_end(ui.ctx());
+        } else {
+            self.drag_and_drop(ui);
+        }
+        // ` (window.maximize_frame in the keymap) uses these.
+        self.pointer = ui.input(|i| i.pointer.hover_pos());
+        self.last_frames = frames;
+        self.apply(host);
+    }
+
+    /// Lays out and draws a tree's groups in `rect`; returns their rects.
+    fn show_tree(
+        &mut self,
+        ui: &mut Ui,
+        tree: Tree,
+        rect: Rect,
+        host: &mut impl PanelHost,
+    ) -> Vec<(FrameId, Rect)> {
+        let Some(root) = self.tree(tree).cloned() else {
+            return Vec::new();
+        };
         let mut frames = Vec::new();
-        if let Some(m) = self
-            .maximized
-            .filter(|m| self.layout.root.find(*m).is_some())
-        {
+        let maximized = match tree {
+            Tree::Main => self.maximized.filter(|m| root.find(*m).is_some()),
+            Tree::Floating(_) => None,
+        };
+        if let Some(m) = maximized {
             frames.push((m, rect));
         } else {
-            self.maximized = None;
-            let mins = frame_mins(&self.layout.root, host);
-            let viewers = viewer_frames(&self.layout.root, host);
+            if tree == Tree::Main {
+                self.maximized = None;
+            }
+            let mins = frame_mins(&root, host);
+            let viewers = viewer_frames(&root, host);
             let mut splitters = Vec::new();
             let mut out = LayoutOut {
                 mins: &mins,
@@ -989,7 +1479,7 @@ impl Dock {
                 frames: &mut frames,
                 splitters: &mut splitters,
             };
-            layout_node(&self.layout.root, rect, &mut Vec::new(), &mut out);
+            layout_node(&root, rect, &mut Vec::new(), &mut out);
             let names: Vec<String> = splitters
                 .iter()
                 .map(|s| {
@@ -1000,7 +1490,9 @@ impl Dock {
                     crate::a11y::context(&[tr("Resize Panels"), &format!("{a} / {b}")])
                 })
                 .collect();
-            if self.drag_splitters(ui, &splitters, &names) {
+            if self.drag_splitters(ui, tree, &splitters, &names)
+                && let Some(root) = self.tree(tree).cloned()
+            {
                 frames.clear();
                 splitters.clear();
                 let mut out = LayoutOut {
@@ -1009,28 +1501,40 @@ impl Dock {
                     frames: &mut frames,
                     splitters: &mut splitters,
                 };
-                layout_node(&self.layout.root, rect, &mut Vec::new(), &mut out);
+                layout_node(&root, rect, &mut Vec::new(), &mut out);
             }
         }
 
         for &(fid, frect) in &frames {
-            if let Some(frame) = self.layout.root.find(fid).cloned() {
+            if let Some(frame) = self.frame(fid).cloned() {
                 self.frame_ui(ui, frect, &frame, host);
+                let tab_row = if frame.stacked {
+                    0.0
+                } else if frame.small_tabs {
+                    metrics::TAB_BAR_H - 4.0
+                } else {
+                    metrics::TAB_BAR_H
+                };
+                self.targets.push(Target {
+                    frame: fid,
+                    tree,
+                    zones: FrameZones::new(frect, tab_row),
+                });
             }
         }
-
-        self.drag_and_drop(ui, &frames);
-        self.floating_windows(ui, host);
-        // ` (window.maximize_frame in the keymap) uses these.
-        self.pointer = ui.input(|i| i.pointer.hover_pos());
-        self.last_frames = frames;
-        self.apply(host);
+        frames
     }
 
-    fn drag_splitters(&mut self, ui: &Ui, splitters: &[Splitter], names: &[String]) -> bool {
+    fn drag_splitters(
+        &mut self,
+        ui: &Ui,
+        tree: Tree,
+        splitters: &[Splitter],
+        names: &[String],
+    ) -> bool {
         let mut changed = false;
         for (s, name) in splitters.iter().zip(names) {
-            let id = self.id.with(("split", &s.path, s.index));
+            let id = self.id.with(("split", tree, &s.path, s.index));
             let resp = ui
                 .interact(s.rect.expand(1.0), id, Sense::drag())
                 .labeled(egui::WidgetType::ResizeHandle, name);
@@ -1050,7 +1554,10 @@ impl Dock {
             if delta == 0.0 {
                 continue;
             }
-            let Some(Node::Split { sizes, .. }) = self.layout.root.at_path_mut(&s.path) else {
+            let Some(Node::Split { sizes, .. }) = self
+                .tree_mut(tree)
+                .and_then(|root| root.at_path_mut(&s.path))
+            else {
                 continue;
             };
             let mut lengths = s.lengths.clone();
@@ -1071,7 +1578,7 @@ impl Dock {
 
         let pressed_inside = ui.input(|i| {
             i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
-        });
+        }) || crate::a11y::pressed_in(ui.ctx(), rect);
         if pressed_inside && self.focused != Some(frame.id) {
             self.actions.push(Action::Focus(frame.id));
         }
@@ -1082,7 +1589,11 @@ impl Dock {
         if frame.stacked {
             self.stack_ui(ui, rect, frame, host);
         } else {
-            let content = self.tab_bar(ui, rect, frame, host);
+            let mut tabs = Vec::with_capacity(frame.tabs.len());
+            for (i, panel) in frame.tabs.iter().enumerate() {
+                FrameTab::append_panel(&mut tabs, i, panel, host);
+            }
+            let content = self.tab_bar(ui, rect, frame, &tabs, host);
             if let Some(panel) = frame.active_panel() {
                 panel_contents(ui, content, panel, host);
             }
@@ -1099,7 +1610,14 @@ impl Dock {
     }
 
     /// Draws the tab row; returns the content rect below it.
-    fn tab_bar(&mut self, ui: &Ui, rect: Rect, frame: &Frame, host: &mut impl PanelHost) -> Rect {
+    fn tab_bar(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        frame: &Frame,
+        tabs: &[FrameTab],
+        host: &mut impl PanelHost,
+    ) -> Rect {
         let compact = if frame.small_tabs { 4.0 } else { 0.0 };
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::TAB_BAR_H - compact));
         theme::bar_fill(ui.painter(), bar, color::PANEL);
@@ -1107,31 +1625,35 @@ impl Dock {
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
 
-        let infos: Vec<TabInfo> = frame.tabs.iter().map(|p| host.tab(p)).collect();
+        let active_index = tabs
+            .iter()
+            .position(|tab| tab.selected && (frame.stacked || tab.panel_index == frame.active))
+            .unwrap_or(0);
         // AE starts the first tab 13 pt in, 3 pt less while another tab is
         // the active one, unless it keeps a × slot (viewers, lockable
         // panels): that stays put (AE 26).
-        let slot = infos
+        let slot = tabs
             .first()
-            .is_some_and(|i| i.viewer || i.locked.is_some());
+            .is_some_and(|t| t.info.viewer || t.info.locked.is_some());
         let mut x = bar.left()
-            + if frame.active == 0 || slot {
+            + if active_index == 0 || slot {
                 13.0
             } else {
                 10.0
             };
-        let titles: Vec<f32> = infos
+        let titles: Vec<f32> = tabs
             .iter()
-            .map(|info| {
+            .map(|tab| {
                 ui.painter()
-                    .layout_no_wrap(tr(&info.title).to_owned(), font.clone(), color::TEXT)
+                    .layout_no_wrap(tab.title().to_owned(), font.clone(), color::TEXT)
                     .size()
                     .x
             })
             .collect();
-        let extras: Vec<f32> = infos
+        let extras: Vec<f32> = tabs
             .iter()
-            .map(|info| {
+            .map(|tab| {
+                let info = &tab.info;
                 let mut w = 0.0;
                 // AE keeps a × slot only on viewers and lockable panels; the
                 // others show their × in the padding on hover.
@@ -1152,21 +1674,23 @@ impl Dock {
             .collect();
         // AE shows the » menu only once the tabs come close to the right edge.
         let natural = titles.iter().zip(&extras).map(|(t, e)| t + e).sum::<f32>()
-            + geom::TAB_SPACING * frame.tabs.len().saturating_sub(1) as f32;
-        let multi = frame.tabs.len() > 1 && x + natural > bar.right() - geom::OVERFLOW_ROOM;
+            + geom::TAB_SPACING * tabs.len().saturating_sub(1) as f32;
+        let multi = tabs.len() > 1 && x + natural > bar.right() - geom::OVERFLOW_ROOM;
         let tabs_right = if multi {
             bar.right() - geom::OVERFLOW_W - 4.0
         } else {
             bar.right()
         };
-        let fit = fit_tabs(&titles, &extras, frame.active, tabs_right - x);
+        let fit = fit_tabs(&titles, &extras, active_index, tabs_right - x);
+        let strip = bar.with_max_x(tabs_right);
 
-        for (i, panel) in frame.tabs.iter().enumerate() {
+        for (i, tab) in tabs.iter().enumerate() {
+            let panel = &frame.tabs[tab.panel_index];
             let Some(title_w) = fit.titles[i] else {
                 continue;
             };
-            let info = infos[i].clone();
-            let active = i == frame.active;
+            let info = &tab.info;
+            let active = i == active_index;
             // AE: viewers and lockable panels (Effect Controls) keep their ×
             // on the active tab too.
             let pinned_close = info.viewer || info.locked.is_some();
@@ -1174,7 +1698,7 @@ impl Dock {
             let galley = if title_w + 0.5 < titles[i] {
                 // Shortened with an ellipsis; the full title is in the » menu.
                 let mut job = egui::text::LayoutJob::simple_singleline(
-                    tr(&info.title).to_owned(),
+                    tab.title().to_owned(),
                     font.clone(),
                     color::TEXT,
                 );
@@ -1187,23 +1711,29 @@ impl Dock {
                 ui.painter().layout_job(job)
             } else {
                 ui.painter()
-                    .layout_no_wrap(tr(&info.title).to_owned(), font.clone(), color::TEXT)
+                    .layout_no_wrap(tab.title().to_owned(), font.clone(), color::TEXT)
             };
             let w = galley.size().x + extras[i];
             let tab_rect = Rect::from_min_max(
                 pos2(x - geom::TAB_PAD / 2.0, bar.top()),
                 pos2((x + w + geom::TAB_PAD / 2.0).min(tabs_right), bar.bottom()),
             );
-            tab_rects.push((i, tab_rect));
-            let tab_id = self.id.with(("tab", panel));
+            tab_rects.push((tab.panel_index, tab_rect));
+            let panel_id = self.id.with(("tab", panel));
+            let tab_id = tab
+                .document
+                .as_ref()
+                .map_or(panel_id, |key| panel_id.with(key));
             let resp = ui
                 .interact(tab_rect, tab_id, Sense::click_and_drag())
                 .labeled_toggle(egui::WidgetType::SelectableLabel, tr(info.spoken()), active);
             let hovered = resp.hovered();
 
-            if resp.clicked() || resp.secondary_clicked() {
-                self.actions.push(Action::Activate(frame.id, i));
-                self.actions.push(Action::Focus(frame.id));
+            if frame.stacked && active && resp.clicked() {
+                self.actions
+                    .push(Action::Collapse(frame.id, tab.panel_index));
+            } else if resp.clicked() || resp.secondary_clicked() {
+                self.select_tab(frame, tab, host);
             }
             // Something dragged from a panel (an effect, project items) held
             // over a tab in the back brings that panel to the front (AE).
@@ -1214,8 +1744,7 @@ impl Dock {
                     .ctx()
                     .data_mut(|d| *d.get_temp_mut_or_insert_with(spring, || now));
                 if now - since >= SPRING_LOAD_SECS {
-                    self.actions.push(Action::Activate(frame.id, i));
-                    self.actions.push(Action::Focus(frame.id));
+                    self.select_tab(frame, tab, host);
                 } else {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs_f64(
@@ -1226,15 +1755,23 @@ impl Dock {
                 ui.ctx().data_mut(|d| d.remove::<f64>(spring));
             }
             if resp.drag_started() {
-                self.drag = Some(TabDrag {
-                    panel: panel.clone(),
-                    from: frame.id,
-                    title: info.title.clone(),
-                });
+                self.start_drag(
+                    ui,
+                    Dragged::Panel(panel.clone()),
+                    frame.id,
+                    info.title.clone(),
+                );
             }
-            self.panel_menu(&resp, frame, i, host, true);
+            self.panel_menu(&resp, frame, tab.panel_index, host, true);
 
-            let painter = ui.painter_at(bar);
+            let painter = ui.painter_at(strip);
+            for (k, c) in info.marks.iter().enumerate() {
+                let center = pos2(
+                    tab_rect.right() - 4.0 - 6.0 * k as f32,
+                    tab_rect.top() + 5.0,
+                );
+                painter.circle_filled(center, 2.5, *c);
+            }
             let mid_y = bar.top() + 12.5 - compact * 0.5;
             let mut cx = x;
             // Close button: always on viewers, on hover (in the padding) for
@@ -1249,10 +1786,14 @@ impl Dock {
             }
             let close_rect = Rect::from_center_size(pos2(close_x + 0.5, mid_y), Vec2::splat(10.0));
             let close_resp = ui
-                .interact(close_rect, tab_id.with("close"), Sense::click())
+                .interact(
+                    close_rect.intersect(strip),
+                    tab_id.with("close"),
+                    Sense::click(),
+                )
                 .labeled(
                     egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(info.spoken()), tr("Close Panel")]),
+                    &crate::a11y::context(&[tr(info.spoken()), tab.close_label()]),
                 );
             if (active && pinned_close) || hovered || close_resp.hovered() {
                 let c = if close_resp.hovered() {
@@ -1263,7 +1804,11 @@ impl Dock {
                 paint_close(&painter, close_rect.center(), c);
             }
             if close_resp.clicked() {
-                self.actions.push(Action::Close(panel.clone()));
+                if let Some(key) = &tab.document {
+                    host.document_tab_action(panel, key, DocumentTabAction::Close);
+                } else {
+                    self.actions.push(Action::Close(panel.clone()));
+                }
             }
             if let Some(label) = info.label {
                 let r = Rect::from_min_size(pos2(cx, mid_y - 5.5), Vec2::splat(geom::SWATCH));
@@ -1277,7 +1822,7 @@ impl Dock {
                     Vec2::splat(11.0),
                 );
                 let lr = ui
-                    .interact(r, tab_id.with("lock"), Sense::click())
+                    .interact(r.intersect(strip), tab_id.with("lock"), Sense::click())
                     .labeled_toggle(
                         egui::WidgetType::Checkbox,
                         &crate::a11y::context(&[tr(info.spoken()), tr("Lock")]),
@@ -1308,7 +1853,11 @@ impl Dock {
                 cx += geom::MENU_GAP;
                 let mr = Rect::from_min_size(pos2(cx, mid_y - 6.0), vec2(geom::MENU_W, 12.0));
                 let menu_resp = ui
-                    .interact(mr.expand(3.0), tab_id.with("menu"), Sense::click())
+                    .interact(
+                        mr.expand(3.0).intersect(strip),
+                        tab_id.with("menu"),
+                        Sense::click(),
+                    )
                     .labeled(
                         egui::WidgetType::Button,
                         &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
@@ -1320,9 +1869,9 @@ impl Dock {
                     color::TAB_INACTIVE
                 };
                 paint_menu(&painter, pos2(mr.left(), mid_y), mc);
-                self.panel_menu(&menu_resp, frame, i, host, false);
+                self.panel_menu(&menu_resp, frame, tab.panel_index, host, false);
                 cx += geom::MENU_W;
-                if frame.tabs.len() > 1 {
+                if tabs.len() > 1 {
                     // AE underlines the whole tab, from its × to its ☰.
                     let from = if close_slot {
                         close_x - 2.0
@@ -1339,15 +1888,61 @@ impl Dock {
             x += w + fit.spacing;
         }
 
+        // The free part of the tab row is the group gripper (AE: drag it to
+        // move the whole group, double-click it to maximize the group).
+        let tabs_end = tab_rects
+            .iter()
+            .map(|(_, r)| r.right())
+            .fold(bar.left(), f32::max);
+        let grip = Rect::from_min_max(pos2(tabs_end, bar.top()), pos2(tabs_right, bar.bottom()));
+        if grip.width() >= 1.0
+            && let Some(tab) = tabs.get(active_index)
+        {
+            let name = crate::a11y::context(&[tr(tab.info.spoken()), tr("Panel Group")]);
+            let resp = ui
+                .interact(
+                    grip,
+                    self.id.with(("grip", frame.id)),
+                    Sense::click_and_drag(),
+                )
+                .labeled(egui::WidgetType::Other, &name);
+            if resp.drag_started() {
+                self.start_drag(
+                    ui,
+                    Dragged::Group(frame.id),
+                    frame.id,
+                    tab.info.title.clone(),
+                );
+            } else if crate::clicks::double_clicked(&resp) {
+                self.actions.push(Action::ToggleMaximize(frame.id));
+            }
+        }
         if multi {
-            self.overflow_menu(ui, bar, frame, host);
+            self.overflow_menu(ui, bar, frame, tabs, active_index, host);
         }
         self.store_tab_rects(ui, frame.id, tab_rects);
 
         Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max)
     }
 
-    fn overflow_menu(&mut self, ui: &Ui, bar: Rect, frame: &Frame, host: &mut impl PanelHost) {
+    fn select_tab(&mut self, frame: &Frame, tab: &FrameTab, host: &mut impl PanelHost) {
+        if let Some(key) = &tab.document {
+            host.document_tab_action(&frame.tabs[tab.panel_index], key, DocumentTabAction::Select);
+        }
+        self.actions
+            .push(Action::Activate(frame.id, tab.panel_index));
+        self.actions.push(Action::Focus(frame.id));
+    }
+
+    fn overflow_menu(
+        &mut self,
+        ui: &Ui,
+        bar: Rect,
+        frame: &Frame,
+        tabs: &[FrameTab],
+        active_index: usize,
+        host: &mut impl PanelHost,
+    ) {
         let p = ui.painter();
         let sep_x = bar.right() - geom::OVERFLOW_W;
         p.vline(
@@ -1360,17 +1955,14 @@ impl Dock {
             Vec2::splat(14.0),
         );
         let resp = ui
-            .interact(r, self.id.with(("overflow", frame.id)), Sense::click())
+            .interact(
+                r,
+                self.id.with(("overflow", frame.id, tabs[0].panel_index)),
+                Sense::click(),
+            )
             .labeled(
                 egui::WidgetType::Button,
-                &crate::a11y::context(&[
-                    &frame
-                        .tabs
-                        .first()
-                        .map(|p| tr(host.tab(p).spoken()).to_owned())
-                        .unwrap_or_default(),
-                    tr("More Panels"),
-                ]),
+                &crate::a11y::context(&[tr(tabs[0].info.spoken()), tr("More Panels")]),
             );
         let c = if resp.hovered() {
             color::TEXT_STRONG
@@ -1379,12 +1971,19 @@ impl Dock {
         };
         icons::paint(p, r, Icon::ChevronDoubleRight, c);
         egui::Popup::menu(&resp).show(|ui| {
-            for (i, panel) in frame.tabs.iter().enumerate() {
-                let title = host.tab(panel).title;
-                if ui.selectable_label(i == frame.active, tr(&title)).clicked() {
-                    self.actions.push(Action::Activate(frame.id, i));
-                }
-            }
+            egui::ScrollArea::vertical()
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
+                    for (i, tab) in tabs.iter().enumerate() {
+                        if ui
+                            .selectable_label(i == active_index, tab.title())
+                            .clicked()
+                        {
+                            self.select_tab(frame, tab, host);
+                            ui.close();
+                        }
+                    }
+                });
         });
     }
 
@@ -1508,7 +2107,6 @@ impl Dock {
         let compact = if frame.small_tabs { 4.0 } else { 0.0 };
         let closed_h = metrics::STACK_HEADER_H - compact;
         let open_h = metrics::TAB_BAR_H - compact;
-        let font = theme::body();
         let headers_h =
             n as f32 * (closed_h + geom::STACK_SEP) + (open_h - closed_h) * expanded as f32;
         let free = (rect.height() - headers_h).max(0.0);
@@ -1550,77 +2148,7 @@ impl Dock {
             let h = if is_open { open_h } else { closed_h };
             let header = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), h));
             let id = self.id.with(("tab", panel));
-            let resp = ui
-                .interact(header, id, Sense::click_and_drag())
-                .labeled_toggle(
-                    egui::WidgetType::CollapsingHeader,
-                    tr(info.spoken()),
-                    is_open,
-                );
-            if resp.clicked() {
-                if is_open {
-                    self.actions.push(Action::Collapse(frame.id, i));
-                } else {
-                    self.actions.push(Action::Activate(frame.id, i));
-                }
-                self.actions.push(Action::Focus(frame.id));
-            }
-            if resp.drag_started() {
-                self.drag = Some(TabDrag {
-                    panel: panel.clone(),
-                    from: frame.id,
-                    title: info.title.clone(),
-                });
-            }
-            self.panel_menu(&resp, frame, i, host, true);
-            let painter = ui.painter_at(header);
-            theme::bar_fill(&painter, header, color::PANEL);
-            let tc = if is_open || resp.hovered() {
-                color::TAB_ACTIVE
-            } else {
-                color::TAB_INACTIVE
-            };
-            let baseline_off = if is_open { geom::BASELINE } else { 18.0 } - compact * 0.5;
-            let galley = painter.layout_no_wrap(tr(&info.title).to_owned(), font.clone(), tc);
-            let top = y + baseline_off - theme::baseline_offset(&galley);
-            let mut title_x = header.left() + 13.0;
-            if let Some(label) = info.label {
-                painter.rect_filled(
-                    Rect::from_center_size(
-                        pos2(title_x + geom::SWATCH / 2.0, header.center().y),
-                        Vec2::splat(geom::SWATCH),
-                    ),
-                    0.0,
-                    label,
-                );
-                title_x += geom::SWATCH + geom::SWATCH_GAP;
-            }
-            painter.galley(pos2(title_x, top), galley, tc);
-            if is_open {
-                let mr = Rect::from_center_size(
-                    pos2(
-                        rect.right() - geom::STACK_SEP_MARGIN - 9.0,
-                        y + 12.5 - compact * 0.5,
-                    ),
-                    Vec2::splat(16.0),
-                );
-                let menu_resp = ui.interact(mr, id.with("menu"), Sense::click()).labeled(
-                    egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
-                );
-                // AE's ☰ stays #b0b0b0 beside the brighter active title.
-                let mc = if menu_resp.hovered() {
-                    color::TEXT_STRONG
-                } else {
-                    color::TAB_INACTIVE
-                };
-                paint_menu(
-                    &painter,
-                    pos2(mr.center().x - geom::MENU_W / 2.0, mr.center().y),
-                    mc,
-                );
-                self.panel_menu(&menu_resp, frame, i, host, false);
-            }
+            self.stack_header(ui, header, frame, i, &info, host);
             y += h;
             if is_open {
                 let own_h = fits[i].map_or(content_h, |h| (h * fit_scale).floor());
@@ -1666,138 +2194,621 @@ impl Dock {
         }
     }
 
-    fn drag_and_drop(&mut self, ui: &Ui, frames: &[(FrameId, Rect)]) {
+    fn stack_header(
+        &mut self,
+        ui: &Ui,
+        header: Rect,
+        frame: &Frame,
+        i: usize,
+        info: &TabInfo,
+        host: &mut impl PanelHost,
+    ) {
+        let panel = &frame.tabs[i];
+        let is_open = frame.expanded(i);
+        if is_open {
+            let documents = host.document_tabs(panel);
+            if !documents.is_empty() {
+                let tabs: Vec<_> = documents
+                    .into_iter()
+                    .map(|doc| FrameTab::document(i, doc))
+                    .collect();
+                self.tab_bar(ui, header, frame, &tabs, host);
+                return;
+            }
+        }
+        let id = self.id.with(("tab", panel));
+        let y = header.top();
+        let compact = if frame.small_tabs { 4.0 } else { 0.0 };
+        let resp = ui
+            .interact(header, id, Sense::click_and_drag())
+            .labeled_toggle(
+                egui::WidgetType::CollapsingHeader,
+                tr(info.spoken()),
+                is_open,
+            );
+        if resp.clicked() {
+            if is_open {
+                self.actions.push(Action::Collapse(frame.id, i));
+            } else {
+                self.actions.push(Action::Activate(frame.id, i));
+            }
+            self.actions.push(Action::Focus(frame.id));
+        }
+        if resp.drag_started() {
+            self.start_drag(
+                ui,
+                Dragged::Panel(panel.clone()),
+                frame.id,
+                info.title.clone(),
+            );
+        }
+        self.panel_menu(&resp, frame, i, host, true);
+        let painter = ui.painter_at(header);
+        theme::bar_fill(&painter, header, color::PANEL);
+        let tc = if is_open || resp.hovered() {
+            color::TAB_ACTIVE
+        } else {
+            color::TAB_INACTIVE
+        };
+        let baseline_off = if is_open { geom::BASELINE } else { 18.0 } - compact * 0.5;
+        let galley = painter.layout_no_wrap(tr(&info.title).to_owned(), theme::body(), tc);
+        let top = y + baseline_off - theme::baseline_offset(&galley);
+        let mut title_x = header.left() + 13.0;
+        if let Some(label) = info.label {
+            painter.rect_filled(
+                Rect::from_center_size(
+                    pos2(title_x + geom::SWATCH / 2.0, header.center().y),
+                    Vec2::splat(geom::SWATCH),
+                ),
+                0.0,
+                label,
+            );
+            title_x += geom::SWATCH + geom::SWATCH_GAP;
+        }
+        painter.galley(pos2(title_x, top), galley, tc);
+        if is_open {
+            let mr = Rect::from_center_size(
+                pos2(
+                    header.right() - geom::STACK_SEP_MARGIN - 9.0,
+                    y + 12.5 - compact * 0.5,
+                ),
+                Vec2::splat(16.0),
+            );
+            let menu_resp = ui.interact(mr, id.with("menu"), Sense::click()).labeled(
+                egui::WidgetType::Button,
+                &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
+            );
+            // AE's ☰ stays #b0b0b0 beside the brighter active title.
+            let mc = if menu_resp.hovered() {
+                color::TEXT_STRONG
+            } else {
+                color::TAB_INACTIVE
+            };
+            paint_menu(
+                &painter,
+                pos2(mr.center().x - geom::MENU_W / 2.0, mr.center().y),
+                mc,
+            );
+            self.panel_menu(&menu_resp, frame, i, host, false);
+        }
+    }
+
+    /// Starts dragging a panel or a group of `from`. When that is all its
+    /// floating window holds, the window itself moves with the pointer.
+    fn start_drag(&mut self, ui: &Ui, what: Dragged, from: FrameId, title: String) {
+        let ctx = ui.ctx();
+        let embedded = ctx.embed_viewports();
+        let window = match self.tree_of(from) {
+            Some(Tree::Floating(w)) => {
+                let fl = self.layout.floating.iter().find(|f| f.window == w);
+                let whole = fl.is_some_and(|fl| match (&fl.root, &what) {
+                    (Node::Frame(f), Dragged::Group(_)) => f.id == from,
+                    (Node::Frame(f), Dragged::Panel(_)) => f.id == from && f.tabs.len() == 1,
+                    _ => false,
+                });
+                whole.then(|| {
+                    let start = fl.and_then(|f| f.pos);
+                    let corner = start.map(Pos2::from).unwrap_or_else(|| {
+                        ctx.memory(|m| m.area_rect(self.window_id(w)))
+                            .map_or(Pos2::ZERO, |r| r.min)
+                    });
+                    let mut origin = ctx.input(|i| i.pointer.press_origin()).unwrap_or(corner);
+                    // An OS window's place is on the screen.
+                    if !embedded {
+                        origin += ctx
+                            .input(|i| i.viewport().inner_rect)
+                            .map_or(Vec2::ZERO, |r| r.min.to_vec2());
+                    }
+                    WindowDrag {
+                        window: w,
+                        grab: origin - corner,
+                        start,
+                    }
+                })
+            }
+            _ => None,
+        };
+        self.drag = Some(TabDrag {
+            what,
+            from,
+            title,
+            window,
+            source: ctx.viewport_id(),
+        });
+    }
+
+    /// A floating window being dragged follows the pointer.
+    fn follow_pointer(&mut self, ui: &Ui) {
+        let Some(TabDrag {
+            window: Some(w), ..
+        }) = self.drag
+        else {
+            return;
+        };
+        let Some(p) = ui.input(|i| i.pointer.latest_pos()) else {
+            return;
+        };
+        let corner = p - w.grab;
+        if let Some(f) = self
+            .layout
+            .floating
+            .iter_mut()
+            .find(|f| f.window == w.window)
+        {
+            f.pos = Some([corner.x, corner.y]);
+        }
+    }
+
+    /// Stops a drag without dropping: a moved window goes back.
+    fn cancel_drag(&mut self) {
+        if let Some(TabDrag {
+            window: Some(w), ..
+        }) = self.drag.take()
+            && let Some(f) = self
+                .layout
+                .floating
+                .iter_mut()
+                .find(|f| f.window == w.window)
+        {
+            f.pos = w.start;
+        }
+    }
+
+    fn drag_and_drop(&mut self, ui: &Ui) {
         let Some(drag) = self.drag.clone() else {
             return;
         };
-        let (pos, released, down) = ui.input(|i| {
+        let ctx = ui.ctx().clone();
+        // Floating panels in OS windows: `native_drag`.
+        if !ctx.embed_viewports() {
+            return;
+        }
+        let (pos, released, down, command, escape) = ctx.input(|i| {
             (
                 i.pointer.latest_pos(),
                 i.pointer.primary_released(),
                 i.pointer.primary_down(),
+                i.modifiers.command,
+                i.key_pressed(Key::Escape),
             )
         });
+        if escape && ae::ESC_CANCELS {
+            self.cancel_drag();
+            return;
+        }
         let Some(pos) = pos else {
             return;
         };
-        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-
-        let target = frames
-            .iter()
-            .find(|(_, r)| r.contains(pos))
-            .map(|&(fid, r)| {
-                let zone = drop_zone(r, pos);
-                (fid, r, zone)
-            });
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(
-            egui::Order::Tooltip,
-            self.id.with("dnd"),
-        ));
-        let mut index = None;
-        if let Some((fid, r, zone)) = target {
-            let same_single =
-                fid == drag.from && self.frame(fid).is_some_and(|f| f.tabs.len() == 1);
-            if !same_single {
-                let hl = zone_rect(r, zone);
-                painter.rect_filled(hl, 0.0, color::DROP_ZONE);
-                painter.rect_stroke(hl, 0.0, Stroke::new(2.0, color::ACCENT), StrokeKind::Inside);
-            }
-            if zone == DropZone::Center {
-                let rects = self.tab_rects(ui.ctx(), fid);
-                index = rects
-                    .iter()
-                    .find(|(_, tr)| pos.x < tr.center().x && pos.y < tr.bottom())
-                    .map(|(i, _)| *i);
-            }
+        ctx.set_cursor_icon(CursorIcon::Grabbing);
+        // Command / Ctrl: what is dragged leaves its place at once and
+        // follows the pointer as a floating window; let go of the key, and the
+        // zones dock it again (AE 26.2.1).
+        if command && drag.window.is_none() && !released {
+            self.float_now(&drag, pos);
+            return;
         }
-        // Ghost tab following the pointer.
-        let galley =
-            painter.layout_no_wrap(tr(&drag.title).to_owned(), theme::body(), color::TAB_ACTIVE);
-        let ghost = Rect::from_min_size(pos + vec2(10.0, 8.0), galley.size() + vec2(16.0, 8.0));
-        painter.rect_filled(ghost, 3.0, color::BUTTON_ON);
-        painter.galley(ghost.min + vec2(8.0, 4.0), galley, color::TAB_ACTIVE);
+
+        let drop = self.drop_at(&ctx, &drag, pos, command);
+        // The zones show on top of the window they are in, under the windows
+        // above it.
+        let painter = |tree: Tree| {
+            let layer = match tree {
+                Tree::Main => Some(self.layer),
+                Tree::Floating(w) => self.windows.iter().find(|d| d.window == w).map(|d| d.layer),
+            };
+            ctx.layer_painter(layer.unwrap_or(LayerId::new(Order::Foreground, self.id.with("dnd"))))
+        };
+        match drop.as_ref() {
+            Some((_, Paint::Zones(zones, hit, marker, tree))) => {
+                zones.paint(&painter(*tree), *hit, *marker)
+            }
+            Some((_, Paint::Edge(area, side, tree))) => {
+                zones::paint_window_edge(&painter(*tree), *area, *side)
+            }
+            _ => {}
+        }
+        if drag.window.is_none() && ae::GHOST_LABEL {
+            // The dragged panel's name follows the pointer.
+            let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, self.id.with("dnd")));
+            let galley = painter.layout_no_wrap(
+                tr(&drag.title).to_owned(),
+                theme::body(),
+                color::TAB_ACTIVE,
+            );
+            let ghost = Rect::from_min_size(pos + vec2(10.0, 8.0), galley.size() + vec2(16.0, 8.0));
+            painter.rect_filled(ghost, 3.0, color::BUTTON_ON);
+            painter.galley(ghost.min + vec2(8.0, 4.0), galley, color::TAB_ACTIVE);
+        }
 
         if released || !down {
             self.drag = None;
-            match target {
-                Some((fid, _, zone)) => {
-                    self.actions
-                        .push(Action::Move(drag.panel, fid, zone, index));
-                }
-                None if !ui.ctx().content_rect().contains(pos) => {
-                    self.actions.push(Action::Undock(drag.panel, Some(pos)));
-                }
-                None => {}
+            // Released away from the drop zones: a floating window being
+            // dragged stays where it was let go; anything else stays put.
+            if let Some((drop, _)) = drop {
+                self.actions.push(Action::Drop(drag.what, drop));
             }
         }
     }
 
+    /// Where a release at `pos` would put what is dragged, and what shows it.
+    fn drop_at(
+        &self,
+        ctx: &egui::Context,
+        drag: &TabDrag,
+        pos: Pos2,
+        command: bool,
+    ) -> Option<(Landing, Paint)> {
+        // Command / Ctrl held, or out of the app window: a new floating window
+        // (Adobe help). A window of its own just moves.
+        let outside = !ctx.content_rect().contains(pos);
+        if command || outside {
+            if drag.window.is_some() {
+                return None;
+            }
+            // Native windows are placed on the screen.
+            let origin = if ctx.embed_viewports() {
+                Vec2::ZERO
+            } else {
+                ctx.input(|i| i.viewport().inner_rect)
+                    .map_or(Vec2::ZERO, |r| r.min.to_vec2())
+            };
+            return Some((
+                Landing::Float(pos + origin - Vec2::from(ae::FLOAT_GRAB)),
+                Paint::Nothing,
+            ));
+        }
+        // The topmost window under the pointer: a floating window (not the
+        // one being dragged: it lets the pointer through), else the main one.
+        let tree = ctx
+            .layer_id_at(pos)
+            .and_then(|layer| self.windows.iter().find(|d| d.embedded && d.layer == layer))
+            .map_or(Tree::Main, |d| Tree::Floating(d.window));
+        let area = match tree {
+            Tree::Main => self.area,
+            Tree::Floating(w) => self.windows.iter().find(|d| d.window == w)?.area,
+        };
+        self.drop_in(ctx, drag, tree, area, pos)
+    }
+
+    /// Where a release at `pos` (in its window's points) over `tree`'s panel
+    /// `area` would put what is dragged.
+    fn drop_in(
+        &self,
+        ctx: &egui::Context,
+        drag: &TabDrag,
+        tree: Tree,
+        area: Rect,
+        pos: Pos2,
+    ) -> Option<(Landing, Paint)> {
+        if !area.contains(pos) {
+            return None;
+        }
+        let hit = self
+            .targets
+            .iter()
+            .filter(|t| t.tree == tree)
+            .find_map(|t| t.zones.hit(pos).map(|h| (*t, h)));
+        // Tab rows first: they line the top of a window.
+        if let Some((target, Hit::Tabs)) = hit {
+            return self.frame_drop(ctx, drag, target, Hit::Tabs, pos);
+        }
+        if let Some(side) = zones::window_edge(area, pos)
+            && !self.alone_in(&drag.what, tree)
+        {
+            return Some((Landing::Edge(tree, side), Paint::Edge(area, side, tree)));
+        }
+        let (target, hit) = hit?;
+        self.frame_drop(ctx, drag, target, hit, pos)
+    }
+
+    fn frame_drop(
+        &self,
+        ctx: &egui::Context,
+        drag: &TabDrag,
+        target: Target,
+        hit: Hit,
+        pos: Pos2,
+    ) -> Option<(Landing, Paint)> {
+        let frame = self.frame(target.frame)?;
+        // Nothing would change: a group onto itself, the only panel of a
+        // group onto that group.
+        match &drag.what {
+            Dragged::Group(g) if *g == target.frame => return None,
+            Dragged::Panel(_) if drag.from == target.frame && frame.tabs.len() == 1 => {
+                return None;
+            }
+            _ => {}
+        }
+        match hit {
+            Hit::Tabs => {
+                let rects = self.tab_rects(ctx, target.frame);
+                let own_row = matches!(drag.what, Dragged::Panel(_)) && drag.from == target.frame;
+                let (index, marker) = zones::insertion(&rects, pos.x, frame.tabs.len(), own_row);
+                Some((
+                    Landing::Frame(target.frame, DropZone::Center, Some(index)),
+                    Paint::Zones(target.zones, hit, marker, target.tree),
+                ))
+            }
+            Hit::Zone(zone) => Some((
+                Landing::Frame(target.frame, zone, None),
+                Paint::Zones(target.zones, hit, None, target.tree),
+            )),
+        }
+    }
+
+    /// Turns the drag into one of a new floating window holding what is
+    /// dragged, its corner by the pointer.
+    fn float_now(&mut self, drag: &TabDrag, pos: Pos2) {
+        let grab = Vec2::from(ae::FLOAT_GRAB);
+        let corner = pos - grab;
+        let windows = self.layout.floating.len();
+        match &drag.what {
+            Dragged::Panel(p) => self.undock(std::slice::from_ref(p), Some(corner)),
+            Dragged::Group(g) => self.undock_frame(*g, Some(corner)),
+        }
+        let Some(fl) = self
+            .layout
+            .floating
+            .last()
+            .filter(|_| self.layout.floating.len() > windows)
+        else {
+            return;
+        };
+        let (window, from) = match &fl.root {
+            Node::Frame(f) => (fl.window, f.id),
+            _ => return,
+        };
+        self.drag = Some(TabDrag {
+            from,
+            window: Some(WindowDrag {
+                window,
+                grab,
+                start: Some([corner.x, corner.y]),
+            }),
+            ..drag.clone()
+        });
+    }
+
+    /// Whether `what` is all a tree holds (it cannot dock beside itself).
+    fn alone_in(&self, what: &Dragged, tree: Tree) -> bool {
+        match (self.tree(tree), what) {
+            (Some(Node::Frame(f)), Dragged::Group(g)) => f.id == *g,
+            (Some(Node::Frame(f)), Dragged::Panel(p)) => f.tabs.len() == 1 && f.tabs[0] == *p,
+            (Some(_), _) => false,
+            (None, _) => true,
+        }
+    }
+
+    /// The panel-area size a new floating window gets for `what`.
+    fn float_size(&self, what: &Dragged) -> Vec2 {
+        match what {
+            Dragged::Group(g) => self
+                .targets
+                .iter()
+                .find(|t| t.frame == *g)
+                .map_or(FLOATING_SIZE, |t| t.zones.frame.size()),
+            Dragged::Panel(_) => FLOATING_SIZE,
+        }
+    }
+
+    fn window_id(&self, window: u32) -> Id {
+        self.id.with(("float", window))
+    }
+
+    fn viewport_id(&self, window: u32) -> ViewportId {
+        ViewportId::from_hash_of(self.window_id(window))
+    }
+
     fn floating_windows(&mut self, ui: &Ui, host: &mut impl PanelHost) {
-        let mut closed = Vec::new();
-        let floating = self.layout.floating.clone();
-        for fl in floating {
-            let fid = fl.frame.id;
-            let title = fl
-                .frame
-                .active_panel()
-                .map(|p| tr(host.tab(p).spoken()).to_owned())
-                .unwrap_or_default();
-            let vid = ViewportId::from_hash_of(self.id.with(("float", fid)));
-            // Embedded, the window is an egui area of the viewport's id.
-            let window = Id::new(vid);
-            let mut builder = ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size(fl.size)
-                .with_min_inner_size([120.0, 80.0]);
-            if let Some(i) = self.grow.iter().position(|(f, _)| *f == fid) {
-                let (_, delta) = self.grow.remove(i);
-                let now = ui
-                    .ctx()
-                    .memory(|m| m.area_rect(window))
-                    .map_or(vec2(fl.size[0], fl.size[1]), |r| r.size());
-                // One frame at exactly this size: egui keeps it afterwards.
-                let size = (now + delta).max(vec2(120.0, 80.0));
-                builder = builder.with_min_inner_size(size).with_max_inner_size(size);
+        let ctx = ui.ctx().clone();
+        let windows: Vec<u32> = self.layout.floating.iter().map(|f| f.window).collect();
+        for (n, window) in windows.into_iter().enumerate() {
+            if ctx.embed_viewports() {
+                self.embedded_window(&ctx, n, window, host);
+            } else {
+                self.native_window(&ctx, n, window, host);
             }
-            if let Some(pos) = fl.pos {
-                builder = builder.with_position(pos);
+        }
+    }
+
+    /// A floating window drawn inside the app window (the app draws its
+    /// floating panels so): a title bar to move it and close it, and its
+    /// panel groups below.
+    fn embedded_window(
+        &mut self,
+        ctx: &egui::Context,
+        n: usize,
+        window: u32,
+        host: &mut impl PanelHost,
+    ) {
+        let Some(fl) = self.layout.floating.iter().find(|f| f.window == window) else {
+            return;
+        };
+        let title_h = metrics::FLOATING_TITLE_H;
+        let size = vec2(fl.size[0], fl.size[1] + title_h);
+        let area_id = self.window_id(window);
+        let screen = ctx.content_rect();
+        let pos = fl.pos.map(Pos2::from).unwrap_or_else(|| {
+            // New windows cascade from the middle of the app window.
+            (screen.center() - size / 2.0 + Vec2::splat(24.0 * (n % 8) as f32)).max(screen.min)
+        });
+        let title = first_tab(&fl.root)
+            .map(|p| tr(host.tab(&p).spoken()).to_owned())
+            .unwrap_or_default();
+        let moving = self
+            .drag
+            .as_ref()
+            .and_then(|d| d.window)
+            .is_some_and(|w| w.window == window);
+        let mut win = egui::Window::new(title.clone())
+            .id(area_id)
+            .title_bar(false)
+            .collapsible(false)
+            .movable(false)
+            .resizable(true)
+            .frame(egui::Frame::NONE)
+            // Shows at once (also when a drag moves it to another layer).
+            .fade_in(false)
+            .fade_out(false)
+            .default_size(size)
+            .min_size(vec2(120.0, 80.0 + title_h))
+            .current_pos(pos)
+            // While it follows the pointer it shows above the drop zones and
+            // lets the pointer through to the panels below.
+            .order(if moving { Order::Tooltip } else { Order::Middle })
+            .interactable(!moving);
+        if let Some(i) = self.grow.iter().position(|(w, _)| *w == window) {
+            let (_, delta) = self.grow.remove(i);
+            let now = ctx
+                .memory(|m| m.area_rect(area_id))
+                .map_or(size, |r| r.size());
+            // One frame at exactly this size: egui keeps it afterwards.
+            let grown = (now + delta).max(vec2(120.0, 80.0 + title_h));
+            win = win.min_size(grown).max_size(grown);
+        }
+        let mut close = false;
+        let mut moved = Vec2::ZERO;
+        let shown = win.show(ctx, |ui| {
+            if moving {
+                ui.multiply_opacity(ae::DRAGGED_WINDOW_OPACITY);
             }
-            ui.ctx().show_viewport_immediate(vid, builder, |ui, class| {
-                let rect = ui.available_rect_before_wrap();
-                ui.allocate_rect(rect, Sense::hover());
-                if ui.input(|i| i.viewport().close_requested()) {
-                    closed.push(fid);
-                }
-                // Embedded (no multi-window backend), the input is the main
-                // window's: the size is the egui window's.
-                let size = if class == ViewportClass::EmbeddedWindow {
-                    ui.ctx().memory(|m| m.area_rect(window)).map(|r| r.size())
-                } else {
-                    ui.input(|i| i.viewport().inner_rect.map(|r| r.size()))
-                };
-                if let Some(size) = size
-                    && let Some(f) = self.layout.floating.iter_mut().find(|f| f.frame.id == fid)
-                {
-                    f.size = [size.x, size.y];
-                }
-                if let Some(frame) = self
-                    .layout
-                    .floating
-                    .iter()
-                    .find(|f| f.frame.id == fid)
-                    .map(|f| f.frame.clone())
-                {
-                    self.frame_ui(ui, rect, &frame, host);
-                }
+            let rect = ui.available_rect_before_wrap();
+            ui.allocate_rect(rect, Sense::hover());
+            let bar = Rect::from_min_size(rect.min, vec2(rect.width(), title_h));
+            (close, moved) = window_title_bar(ui, bar, area_id, &title);
+            let panels = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
+            ui.painter().rect_filled(panels, 0.0, color::APP_BG);
+            self.show_tree(ui, Tree::Floating(window), panels, host);
+            panels
+        });
+        let Some(shown) = shown else {
+            return;
+        };
+        if let Some(panels) = shown.inner {
+            self.windows.push(DrawnWindow {
+                window,
+                area: panels,
+                layer: shown.response.layer_id,
+                embedded: true,
             });
         }
-        for fid in closed {
-            if let Some(i) = self.layout.floating.iter().position(|f| f.frame.id == fid) {
-                let fl = self.layout.floating.remove(i);
-                for p in &fl.frame.tabs {
-                    host.on_close(p);
+        let rect = shown.response.rect;
+        if let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window) {
+            f.size = [rect.width(), (rect.height() - title_h).max(0.0)];
+            let corner = rect.min + moved;
+            f.pos = Some([corner.x, corner.y]);
+        }
+        if close {
+            self.actions.push(Action::CloseWindow(window));
+        }
+    }
+
+    /// A floating window in its own OS window (AE's floating panels are
+    /// windows of their own: they go anywhere, also on another screen). Its
+    /// place and size are on the screen, in points; a place off every
+    /// screen (a screen unplugged since) is moved beside the main window
+    /// when the window opens.
+    fn native_window(
+        &mut self,
+        ctx: &egui::Context,
+        n: usize,
+        window: u32,
+        host: &mut impl PanelHost,
+    ) {
+        if self.placed.insert(window)
+            && let Some(fl) = self.layout.floating.iter_mut().find(|f| f.window == window)
+        {
+            let size = vec2(fl.size[0], fl.size[1]);
+            let corner = visible_corner(ctx, fl.pos.map(Pos2::from), size, n);
+            fl.pos = Some([corner.x, corner.y]);
+        }
+        let Some(fl) = self.layout.floating.iter().find(|f| f.window == window) else {
+            return;
+        };
+        let title = first_tab(&fl.root)
+            .map(|p| tr(host.tab(&p).spoken()).to_owned())
+            .unwrap_or_default();
+        // The window holds its title bar where the app draws it (macOS).
+        let bar = vec2(0.0, crate::titlebar::height());
+        let mut builder = ViewportBuilder::default()
+            .with_title(title.clone())
+            // AE's floating panel windows show no title, only the buttons.
+            .with_title_shown(false)
+            .with_inner_size(Vec2::from(fl.size) + bar)
+            .with_min_inner_size(vec2(120.0, 80.0) + bar);
+        builder = crate::titlebar::without_system_bar(builder);
+        if let Some(i) = self.grow.iter().position(|(w, _)| *w == window) {
+            let (_, delta) = self.grow.remove(i);
+            // The OS window takes the new size (and stays resizable).
+            let size = (vec2(fl.size[0], fl.size[1]) + delta).max(vec2(120.0, 80.0));
+            builder = builder.with_inner_size(size + bar);
+        }
+        if let Some(pos) = fl.pos {
+            builder = builder.with_position(pos);
+        }
+        let moving = self
+            .drag
+            .as_ref()
+            .and_then(|d| d.window)
+            .is_some_and(|w| w.window == window);
+        let mut closed = false;
+        ctx.show_viewport_immediate(self.viewport_id(window), builder, |ui, class| {
+            let rect = ui.available_rect_before_wrap();
+            ui.allocate_rect(rect, Sense::hover());
+            if ui.input(|i| i.viewport().close_requested()) {
+                closed = true;
+            }
+            // Where the window is now (moved or resized by the user; while
+            // it follows the pointer, the dock moves it).
+            let (inner, outer, focused) = ui.input(|i| {
+                let v = i.viewport();
+                (v.inner_rect, v.outer_rect, v.focused)
+            });
+            if class != ViewportClass::EmbeddedWindow
+                && let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window)
+            {
+                if let Some(r) = inner {
+                    f.size = [r.width(), (r.height() - bar.y).max(0.0)];
+                }
+                if let Some(r) = outer
+                    && !moving
+                {
+                    f.pos = Some([r.min.x, r.min.y]);
                 }
             }
+            let rect = crate::titlebar::show_floating(ui, rect, &title);
+            self.show_tree(ui, Tree::Floating(window), rect, host);
+            self.windows.push(DrawnWindow {
+                window,
+                area: rect,
+                layer: ui.layer_id(),
+                embedded: false,
+            });
+            self.native_window_drawn(Tree::Floating(window), outer, focused == Some(true));
+            self.native_drop_here(ui, Tree::Floating(window), rect);
+        });
+        if closed {
+            self.actions.push(Action::CloseWindow(window));
         }
     }
 
@@ -1840,10 +2851,7 @@ impl Dock {
                     }
                 }
                 Action::Undock(p, pos) => self.undock(&[p], pos),
-                Action::UndockFrame(f) => {
-                    let tabs = self.frame(f).map(|fr| fr.tabs.clone()).unwrap_or_default();
-                    self.undock(&tabs, None);
-                }
+                Action::UndockFrame(f) => self.undock_frame(f, None),
                 Action::ToggleMaximize(f) => {
                     self.maximized = if self.maximized == Some(f) {
                         None
@@ -1877,11 +2885,22 @@ impl Dock {
                         fr.stack_height = Some(h);
                     }
                 }
-                Action::Move(p, f, zone, index) => self.move_panel(&p, f, zone, index),
+                Action::Drop(what, drop) => self.drop_dragged(what, drop),
+                Action::CloseWindow(w) => {
+                    if let Some(i) = self.layout.floating.iter().position(|f| f.window == w) {
+                        let fl = self.layout.floating.remove(i);
+                        let mut frames = Vec::new();
+                        fl.root.collect_frames(&mut frames);
+                        for p in frames.iter().flat_map(|f| &f.tabs) {
+                            host.on_close(p);
+                        }
+                    }
+                }
             }
         }
     }
 
+    /// Opens `panels` in a new floating window with its corner at `pos`.
     fn undock(&mut self, panels: &[PanelId], pos: Option<Pos2>) {
         if panels.is_empty() {
             return;
@@ -1889,16 +2908,146 @@ impl Dock {
         for p in panels {
             self.close(p);
         }
-        self.next_id += 1;
         let mut frame = Frame::new(&[]);
-        frame.id = FrameId(self.next_id);
+        frame.id = self.new_frame_id();
         frame.tabs = panels.to_vec();
-        self.layout.floating.push(FloatingFrame {
-            frame,
-            pos: pos.map(|p| [p.x, p.y]),
-            size: [360.0, 420.0],
-        });
+        self.add_window(
+            Node::Frame(frame),
+            pos.map(|p| [p.x, p.y]),
+            [FLOATING_SIZE.x, FLOATING_SIZE.y],
+        );
     }
+
+    /// Opens a group, with its settings, in a new floating window.
+    fn undock_frame(&mut self, id: FrameId, pos: Option<Pos2>) {
+        let alone = self
+            .layout
+            .floating
+            .iter()
+            .any(|f| matches!(&f.root, Node::Frame(fr) if fr.id == id));
+        if alone {
+            return;
+        }
+        let size = self.float_size(&Dragged::Group(id));
+        let Some(frame) = self.take_frame(id) else {
+            return;
+        };
+        self.tidy();
+        self.add_window(
+            Node::Frame(frame),
+            pos.map(|p| [p.x, p.y]),
+            [size.x, size.y],
+        );
+    }
+}
+
+/// The panel area of a new floating window.
+const FLOATING_SIZE: Vec2 = vec2(360.0, 420.0);
+
+/// Opacity of a floating window while it follows the pointer (AE).
+pub const DRAGGED_WINDOW_OPACITY: f32 = ae::DRAGGED_WINDOW_OPACITY;
+
+/// Tells the dock where the screens are (their areas in points, on the
+/// global desktop): a native floating window saved off every screen opens
+/// beside the main window instead.
+pub fn set_screens(ctx: &egui::Context, screens: Vec<Rect>) {
+    ctx.data_mut(|d| d.insert_temp(screens_id(), screens));
+}
+
+fn screens_id() -> Id {
+    Id::new("bae-dock-screens")
+}
+
+/// Where a native floating window of `size` opens: at `corner` when its
+/// title bar is on a screen, else over the main window (the `n`th one a
+/// little lower right), kept on that screen.
+fn visible_corner(ctx: &egui::Context, corner: Option<Pos2>, size: Vec2, n: usize) -> Pos2 {
+    let screens: Vec<Rect> = ctx.data(|d| d.get_temp(screens_id())).unwrap_or_default();
+    let title_bar = |p: Pos2| Rect::from_min_size(p, vec2(size.x, 30.0));
+    let on_screen = |p: Pos2| {
+        screens.is_empty()
+            || screens.iter().any(|s| {
+                let seen = s.intersect(title_bar(p));
+                seen.width() >= 60.0 && seen.height() >= 10.0
+            })
+    };
+    if let Some(p) = corner.filter(|p| on_screen(*p)) {
+        return p;
+    }
+    let main = ctx
+        .input(|i| i.viewport().outer_rect)
+        .or(screens.first().copied())
+        .unwrap_or(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)));
+    let p = main.center() - size / 2.0 + Vec2::splat(24.0 * (n % 8) as f32);
+    match screens.iter().find(|s| s.contains(main.center())) {
+        Some(s) => p.clamp(s.min, (s.max - size - vec2(0.0, 30.0)).max(s.min)),
+        None => p,
+    }
+}
+
+/// What shows where a drop would land.
+#[derive(Clone, Copy, Debug)]
+enum Paint {
+    /// A group's zones, the one hit, the tab marker's x; in a tree.
+    Zones(FrameZones, Hit, Option<f32>, Tree),
+    /// A window's docking zone along an edge.
+    Edge(Rect, DropZone, Tree),
+    /// Nothing to show (a release out of the app window).
+    Nothing,
+}
+
+/// The title bar of a floating window drawn inside the app window: drag it
+/// to move the window (no drop zones, as with a system title bar), click
+/// its close button to close the window and its panels. Returns (close,
+/// how far it was dragged).
+fn window_title_bar(ui: &Ui, bar: Rect, id: Id, title: &str) -> (bool, Vec2) {
+    let resp = ui
+        .interact(bar, id.with("title"), Sense::click_and_drag())
+        .labeled(egui::WidgetType::Other, title);
+    let painter = ui.painter();
+    theme::bar_fill(painter, bar, color::TITLE_BAR);
+    painter.rect_filled(
+        Rect::from_min_max(pos2(bar.left(), bar.bottom() - 1.0), bar.max),
+        0.0,
+        color::TITLE_LINE,
+    );
+    // macOS puts the close button left, Windows right.
+    let center = if cfg!(target_os = "macos") {
+        pos2(bar.left() + 13.0, bar.center().y)
+    } else {
+        pos2(bar.right() - 14.0, bar.center().y)
+    };
+    let close = ui
+        .interact(
+            Rect::from_center_size(center, Vec2::splat(14.0)),
+            id.with("close"),
+            Sense::click(),
+        )
+        .labeled(
+            egui::WidgetType::Button,
+            &crate::a11y::context(&[title, tr("Close")]),
+        );
+    if cfg!(target_os = "macos") {
+        crate::titlebar::paint_close_light(
+            ui,
+            center,
+            close.hovered(),
+            close.is_pointer_button_down_on(),
+        );
+    } else {
+        let c = if close.hovered() {
+            color::TEXT_STRONG
+        } else {
+            color::TAB_CLOSE
+        };
+        paint_close(painter, center, c);
+    }
+    let moved = if resp.dragged() {
+        resp.drag_delta()
+    } else {
+        Vec2::ZERO
+    };
+    (close.clicked(), moved)
 }
 
 /// A menu button with a check mark in front when `checked`. The mark is painted:
@@ -1946,15 +3095,7 @@ fn fit_tabs(titles: &[f32], extras: &[f32], active: usize, avail: f32) -> TabFit
         spacing = ((avail - text - fixed) / gaps).clamp(MIN_SPACING, geom::TAB_SPACING);
     }
     let mut out: Vec<Option<f32>> = titles.iter().copied().map(Some).collect();
-    let width = |out: &[Option<f32>]| {
-        let shown: Vec<usize> = (0..n).filter(|&i| out[i].is_some()).collect();
-        shown
-            .iter()
-            .map(|&i| out[i].unwrap_or(0.0) + extras[i])
-            .sum::<f32>()
-            + spacing * shown.len().saturating_sub(1) as f32
-    };
-    let excess = width(&out) - avail;
+    let mut excess = text + fixed + spacing * gaps - avail;
     if excess > 0.0 {
         let room: f32 = (0..n)
             .filter(|&i| i != active)
@@ -1968,23 +3109,27 @@ fn fit_tabs(titles: &[f32], extras: &[f32], active: usize, avail: f32) -> TabFit
         for i in (0..n).filter(|&i| i != active) {
             let shrink = (titles[i] - MIN_TITLE).max(0.0) * k;
             out[i] = Some(titles[i] - shrink);
+            excess -= shrink;
         }
     }
     // Then the active title, down to a readable minimum, before any tab
     // leaves the bar.
-    let over = width(&out) - avail;
-    if over > 0.0 {
+    if excess > 0.0 {
         const MIN_ACTIVE: f32 = 64.0;
         let t = titles[active];
-        out[active] = Some((t - over).max(MIN_ACTIVE.min(t)));
+        let reduced = (t - excess).max(MIN_ACTIVE.min(t));
+        out[active] = Some(reduced);
+        excess -= t - reduced;
     }
     // Last resort: hide inactive tabs from the end.
     for i in (0..n).rev() {
-        if width(&out) <= avail + 0.5 {
+        if excess <= 0.5 {
             break;
         }
-        if i != active {
-            out[i] = None;
+        if i != active
+            && let Some(title) = out[i].take()
+        {
+            excess -= title + extras[i] + spacing;
         }
     }
     TabFit {
@@ -2013,19 +3158,33 @@ impl PanelArea {
 /// The panels drawn in the last frame, with their content areas: which
 /// panel a widget belongs to, and whether a layout fits (tests, diagnostics).
 pub fn panel_areas(ctx: &egui::Context) -> Vec<PanelArea> {
-    ctx.data(|d| d.get_temp::<(u64, Vec<PanelArea>)>(panel_areas_id()))
-        .map(|(_, areas)| areas)
-        .unwrap_or_default()
+    let mut windows: Vec<(ViewportId, Vec<PanelArea>)> = ctx
+        .data(|d| d.get_temp::<PanelAreas>(panel_areas_id()))
+        .map(|areas| {
+            areas
+                .into_iter()
+                .map(|(viewport, (_, areas))| (viewport, areas))
+                .collect()
+        })
+        .unwrap_or_default();
+    // The main window's first, then the floating windows' (each in its
+    // window's points).
+    windows.sort_by_key(|(viewport, _)| *viewport != ViewportId::ROOT);
+    windows.into_iter().flat_map(|(_, areas)| areas).collect()
 }
+
+/// Each window's panels of its last pass (its pass number, its panels).
+type PanelAreas = std::collections::HashMap<ViewportId, (u64, Vec<PanelArea>)>;
 
 fn panel_areas_id() -> Id {
     Id::new("bae-dock-panel-areas")
 }
 
 fn record_panel_area(ctx: &egui::Context, area: PanelArea) {
-    let pass = ctx.cumulative_pass_nr();
+    let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
     ctx.data_mut(|d| {
-        let entry = d.get_temp_mut_or_default::<(u64, Vec<PanelArea>)>(panel_areas_id());
+        let windows = d.get_temp_mut_or_default::<PanelAreas>(panel_areas_id());
+        let entry = windows.entry(viewport).or_default();
         if entry.0 != pass {
             *entry = (pass, Vec::new());
         }
@@ -2183,36 +3342,6 @@ fn panel_contents(ui: &mut Ui, rect: Rect, panel: &PanelId, host: &mut impl Pane
         }
     }
     record_panel_area(ui.ctx(), area);
-}
-
-fn drop_zone(r: Rect, pos: Pos2) -> DropZone {
-    if pos.y < r.top() + metrics::TAB_BAR_H {
-        return DropZone::Center;
-    }
-    let u = (pos.x - r.left()) / r.width();
-    let v = (pos.y - r.top()) / r.height();
-    let edges = [
-        (u, DropZone::Left),
-        (1.0 - u, DropZone::Right),
-        (v, DropZone::Top),
-        (1.0 - v, DropZone::Bottom),
-    ];
-    let (d, zone) = edges
-        .into_iter()
-        .min_by(|a, b| a.0.total_cmp(&b.0))
-        .unwrap_or((1.0, DropZone::Center));
-    if d < 0.25 { zone } else { DropZone::Center }
-}
-
-fn zone_rect(r: Rect, zone: DropZone) -> Rect {
-    let (w, h) = (r.width() / 2.0, r.height() / 2.0);
-    match zone {
-        DropZone::Center => r,
-        DropZone::Left => Rect::from_min_size(r.min, vec2(w, r.height())),
-        DropZone::Right => Rect::from_min_size(pos2(r.left() + w, r.top()), vec2(w, r.height())),
-        DropZone::Top => Rect::from_min_size(r.min, vec2(r.width(), h)),
-        DropZone::Bottom => Rect::from_min_size(pos2(r.left(), r.top() + h), vec2(r.width(), h)),
-    }
 }
 
 /// Minimum sizes of the frames (tabs bar plus the largest content minimum of
@@ -2784,6 +3913,44 @@ mod tests {
         assert_eq!(dock.frame_of(&"render_queue".into()), Some(focus_elsewhere));
     }
 
+    /// Window ▸ a floating window's only panel closes the window; choosing it
+    /// again opens a floating window where that was, at its size, not in the
+    /// focused group (AE 26.2.1).
+    #[test]
+    fn a_panel_closed_in_its_own_floating_window_reopens_there() {
+        let mut dock = Dock::new(ae_default());
+        dock.undock(&["align".into()], Some(pos2(500.0, 300.0)));
+        let window = |d: &Dock| (d.layout.floating[0].pos, d.layout.floating[0].size);
+        let before = window(&dock);
+        dock.close(&"align".into());
+        assert!(dock.layout.floating.is_empty());
+        dock.focused = dock.frame_of(&"timeline".into());
+        dock.open("align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        assert_eq!(window(&dock), before);
+        assert!(dock.layout.root.frame_of(&"align".into()).is_none());
+        assert_eq!(dock.focused_panel(), Some(&PanelId::from("align")));
+    }
+
+    /// A panel closed in a floating window that stays open goes back into its
+    /// group there, at its place among the tabs.
+    #[test]
+    fn a_panel_closed_beside_others_in_a_floating_window_goes_back_there() {
+        let mut dock = Dock::new(ae_default());
+        dock.undock(&["align".into()], Some(pos2(500.0, 300.0)));
+        let group = dock.frame_of(&"align".into()).unwrap();
+        dock.move_panel(&"audio".into(), group, DropZone::Center, None);
+        assert_eq!(dock.frame(group).unwrap().tabs.len(), 2);
+        dock.close(&"align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        dock.focused = dock.frame_of(&"timeline".into());
+        dock.open("align".into());
+        assert_eq!(dock.layout.floating.len(), 1);
+        let f = dock.frame(group).unwrap();
+        assert_eq!(f.tabs[0], PanelId::from("align"));
+        assert_eq!(f.tabs[f.active], PanelId::from("align"));
+    }
+
     #[test]
     fn layout_roundtrips_through_json() {
         let mut dock = Dock::new(ae_default());
@@ -2840,6 +4007,23 @@ mod tests {
 
     /// Zoom In and Resize: a floating panel's window grows by what the panel
     /// asks and keeps that size; a docked panel's frame is left alone.
+    #[test]
+    fn panels_can_open_floating_the_first_time() {
+        let mut dock = Dock::new(ae_default());
+        dock.open_floating("cep.a".into(), vec2(300.0, 200.0));
+        let float = &dock.layout.floating[0];
+        let Node::Frame(frame) = &float.root else {
+            panic!("one group: {:?}", float.root);
+        };
+        assert_eq!(frame.tabs, [PanelId::from("cep.a")]);
+        assert_eq!(float.size, [300.0, 200.0 + metrics::TAB_BAR_H]);
+        assert_eq!(dock.focused_panel(), Some(&"cep.a".into()));
+        // Open already (docked or floating): it stays where it is.
+        dock.open_floating("cep.a".into(), vec2(10.0, 10.0));
+        dock.open_floating("timeline".into(), vec2(10.0, 10.0));
+        assert_eq!(dock.layout.floating.len(), 1);
+    }
+
     #[test]
     fn floating_windows_grow_for_their_panel() {
         let ctx = egui::Context::default();
@@ -2948,5 +4132,1146 @@ mod stack_menu_tests {
         assert!(!frame.expanded(0) && frame.expanded(2));
         frame.collapse(2);
         assert!((0..3).all(|i| !frame.expanded(i)));
+    }
+}
+
+/// Dragging panels, groups and floating windows with real egui pointer
+/// events, in a dock below a 60 pt bar (like the app's toolbar) so there is
+/// room outside the panels.
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    const SCREEN: Rect = Rect {
+        min: Pos2::ZERO,
+        max: pos2(1728.0, 1000.0),
+    };
+    const DOCK: Rect = Rect {
+        min: pos2(0.0, 60.0),
+        max: pos2(1728.0, 1000.0),
+    };
+
+    struct Host;
+    impl PanelHost for Host {
+        fn tab(&mut self, panel: &PanelId) -> TabInfo {
+            TabInfo::new(panel.as_str())
+        }
+        fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
+            ui.label(panel.as_str());
+        }
+    }
+
+    fn ae_default() -> Node {
+        Node::row(vec![
+            (
+                1406.0,
+                Node::column(vec![
+                    (
+                        640.0,
+                        Node::row(vec![
+                            (320.0, Node::tabs(&["project", "effect_controls"])),
+                            (1082.0, Node::tabs(&["composition"])),
+                        ]),
+                    ),
+                    (295.0, Node::tabs(&["timeline"])),
+                ]),
+            ),
+            (
+                316.0,
+                Node::column(vec![
+                    (52.0, Node::tabs(&["preview"])),
+                    (
+                        883.0,
+                        Node::frame(
+                            Frame::new(&["properties", "align", "audio", "effects"]).stacked(None),
+                        ),
+                    ),
+                ]),
+            ),
+        ])
+    }
+
+    struct Rig {
+        ctx: egui::Context,
+        dock: Dock,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            let mut rig = Rig {
+                ctx: crate::testing::ctx_with_fonts(),
+                dock: Dock::new(ae_default()),
+            };
+            rig.pass(Vec::new());
+            rig
+        }
+
+        /// `panel` alone in a floating window with its corner at `corner`,
+        /// 240 × 160 pt of panels.
+        fn float(&mut self, panel: &str, corner: Pos2) {
+            self.dock.undock(&[panel.into()], Some(corner));
+            if let Some(f) = self
+                .dock
+                .layout
+                .floating
+                .iter_mut()
+                .find(|f| f.root.frame_of(&panel.into()).is_some())
+            {
+                f.size = [240.0, 160.0];
+            }
+            for _ in 0..3 {
+                self.pass(Vec::new());
+            }
+        }
+
+        fn pass(&mut self, events: Vec<Event>) {
+            let input = RawInput {
+                screen_rect: Some(SCREEN),
+                events,
+                ..Default::default()
+            };
+            let dock = &mut self.dock;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let mut child = ui.new_child(UiBuilder::new().max_rect(DOCK));
+                dock.show(&mut child, &mut Host);
+            });
+            out.textures_delta.clear();
+        }
+
+        fn frame(&self, panel: &str) -> FrameId {
+            self.dock.frame_of(&panel.into()).unwrap()
+        }
+
+        /// The zones of the group holding `panel`, as drawn last.
+        fn zones(&self, panel: &str) -> FrameZones {
+            let fid = self.frame(panel);
+            self.dock
+                .targets
+                .iter()
+                .find(|t| t.frame == fid)
+                .unwrap()
+                .zones
+        }
+
+        fn rect(&self, panel: &str) -> Rect {
+            self.zones(panel).frame
+        }
+
+        /// The middle of `panel`'s tab.
+        fn tab(&self, panel: &str) -> Pos2 {
+            let fid = self.frame(panel);
+            let index = self
+                .dock
+                .frame(fid)
+                .unwrap()
+                .tabs
+                .iter()
+                .position(|t| t.as_str() == panel)
+                .unwrap();
+            self.dock
+                .tab_rects(&self.ctx, fid)
+                .into_iter()
+                .find(|(i, _)| *i == index)
+                .unwrap()
+                .1
+                .center()
+        }
+
+        fn tabs(&self, panel: &str) -> Vec<&str> {
+            let f = self.dock.frame(self.frame(panel)).unwrap();
+            f.tabs.iter().map(PanelId::as_str).collect()
+        }
+
+        /// Presses at `from` and moves to `to` with `modifiers` held, without
+        /// releasing.
+        fn hold(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
+            self.pass(vec![
+                Event::ModifiersChanged(modifiers),
+                Event::PointerMoved(from),
+            ]);
+            self.pass(vec![button(from, true, modifiers)]);
+            for t in [0.05, 0.1, 0.3, 0.6, 0.9, 1.0] {
+                self.pass(vec![Event::PointerMoved(from + (to - from) * t)]);
+            }
+            self.pass(Vec::new());
+        }
+
+        fn release(&mut self, at: Pos2, modifiers: Modifiers) {
+            self.pass(vec![button(at, false, modifiers)]);
+            self.pass(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+            self.pass(Vec::new());
+        }
+
+        fn drag(&mut self, from: Pos2, to: Pos2) {
+            self.hold(from, to, Modifiers::NONE);
+            self.release(to, Modifiers::NONE);
+        }
+    }
+
+    fn button(pos: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        }
+    }
+
+    /// A point well inside each zone of a group.
+    fn zone_point(z: &FrameZones, zone: Option<DropZone>) -> Pos2 {
+        let (c, i) = (z.content, z.center);
+        match zone {
+            None => pos2(z.frame.right() - 30.0, z.frame.top() + 12.0),
+            Some(DropZone::Center) => i.center(),
+            Some(DropZone::Left) => pos2(c.left() + 15.0, c.center().y),
+            Some(DropZone::Right) => pos2(c.right() - 15.0, c.center().y),
+            Some(DropZone::Top) => pos2(c.center().x, c.top() + 15.0),
+            Some(DropZone::Bottom) => pos2(c.center().x, c.bottom() - 15.0),
+        }
+    }
+
+    /// AE: a floating panel dragged by its tab onto a docked group's center
+    /// or tab row joins its tabs (the center: last; the free part of the tab
+    /// row: first, as AE 26.2.1 does); onto a side, it docks on that side.
+    /// Its window, left empty, closes.
+    #[test]
+    fn a_floating_panel_docks_in_each_zone_of_a_group() {
+        for zone in [
+            None,
+            Some(DropZone::Center),
+            Some(DropZone::Left),
+            Some(DropZone::Right),
+            Some(DropZone::Top),
+            Some(DropZone::Bottom),
+        ] {
+            let mut rig = Rig::new();
+            rig.float("align", pos2(20.0, 780.0));
+            assert_eq!(rig.dock.layout.floating.len(), 1);
+            let comp = rig.frame("composition");
+            let before = rig.rect("composition");
+            let to = zone_point(&rig.zones("composition"), zone);
+            rig.drag(rig.tab("align"), to);
+            assert!(rig.dock.layout.floating.is_empty(), "{zone:?}");
+            match zone {
+                None => {
+                    assert_eq!(rig.frame("align"), comp);
+                    assert_eq!(rig.tabs("composition"), ["align", "composition"]);
+                    assert_eq!(rig.rect("composition"), before);
+                }
+                Some(DropZone::Center) => {
+                    assert_eq!(rig.frame("align"), comp);
+                    assert_eq!(rig.tabs("composition"), ["composition", "align"]);
+                    assert_eq!(rig.rect("composition"), before);
+                }
+                Some(side) => {
+                    assert_ne!(rig.frame("align"), comp);
+                    let (a, c) = (rig.rect("align"), rig.rect("composition"));
+                    // The two share what the group had, split on that side.
+                    let shared = a.union(c);
+                    assert!((shared.width() - before.width()).abs() <= 5.0, "{side:?}");
+                    assert!((shared.height() - before.height()).abs() <= 5.0, "{side:?}");
+                    let beside = match side {
+                        DropZone::Left => a.right() <= c.left(),
+                        DropZone::Right => a.left() >= c.right(),
+                        DropZone::Top => a.bottom() <= c.top(),
+                        _ => a.top() >= c.bottom(),
+                    };
+                    assert!(beside, "{side:?}: {a:?} {c:?}");
+                }
+            }
+        }
+    }
+
+    /// While a floating window's only panel is dragged, the window follows
+    /// the pointer, translucent above the zones; let go away from the
+    /// panels (over the toolbar, or out of the app window) it stays
+    /// floating where it was dropped.
+    #[test]
+    fn released_away_from_the_panels_a_floating_window_stays_floating() {
+        let mut rig = Rig::new();
+        rig.float("align", pos2(400.0, 700.0));
+        let start = Pos2::from(rig.dock.layout.floating[0].pos.unwrap());
+        let grab = rig.tab("align");
+        // Over the bar above the panels.
+        let to = pos2(900.0, 50.0);
+        rig.hold(grab, to, Modifiers::NONE);
+        let moved = Pos2::from(rig.dock.layout.floating[0].pos.unwrap());
+        assert!(
+            ((moved - start) - (to - grab)).length() < 1.0,
+            "{start:?} → {moved:?}"
+        );
+        let drawn = rig.dock.windows[0];
+        assert_eq!(drawn.layer.order, Order::Tooltip);
+        // The window under the pointer does not hide the panels below it.
+        let comp = rig.zones("composition");
+        rig.pass(vec![Event::PointerMoved(comp.center.center())]);
+        let drop = rig.dock.drag.clone().and_then(|d| {
+            rig.dock
+                .drop_at(&rig.ctx, &d, comp.center.center(), false)
+                .map(|(drop, _)| drop)
+        });
+        assert_eq!(
+            drop,
+            Some(Landing::Frame(
+                rig.frame("composition"),
+                DropZone::Center,
+                None
+            ))
+        );
+        rig.pass(vec![Event::PointerMoved(to)]);
+        rig.release(to, Modifiers::NONE);
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        assert_eq!(rig.dock.windows[0].layer.order, Order::Middle);
+        let left = Pos2::from(rig.dock.layout.floating[0].pos.unwrap());
+        assert!(((left - start) - (to - grab)).length() < 1.0, "{left:?}");
+        assert!(rig.dock.layout.root.frame_of(&"align".into()).is_none());
+
+        // Out of the app window: it stays floating, kept on screen.
+        let grab = rig.tab("align");
+        rig.drag(grab, pos2(1900.0, 500.0));
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        assert!(rig.dock.layout.root.frame_of(&"align".into()).is_none());
+    }
+
+    /// AE 26.2.1: dropped on a group's tab row, the tab goes before the tab
+    /// under the pointer; on the free part of the row, last on its own row
+    /// and first on another group's.
+    #[test]
+    fn tab_row_drops_insert_at_the_pointer() {
+        let mut rig = Rig::new();
+        // Between Project and Effect Controls.
+        let to = pos2(
+            (rig.tab("project").x + rig.tab("effect_controls").x) / 2.0 + 10.0,
+            rig.tab("project").y,
+        );
+        rig.drag(rig.tab("timeline"), to);
+        assert_eq!(
+            rig.tabs("project"),
+            ["project", "timeline", "effect_controls"]
+        );
+        // Before the first tab.
+        let first = rig.zones("project").frame.left() + 4.0;
+        rig.drag(
+            rig.tab("effect_controls"),
+            pos2(first, rig.tab("project").y),
+        );
+        assert_eq!(
+            rig.tabs("project"),
+            ["effect_controls", "project", "timeline"]
+        );
+        // Along its own row, to the end.
+        let end = rig.zones("project").frame.right() - 20.0;
+        rig.drag(rig.tab("effect_controls"), pos2(end, rig.tab("project").y));
+        assert_eq!(
+            rig.tabs("project"),
+            ["project", "timeline", "effect_controls"]
+        );
+        // From a floating window, after the first tab.
+        rig.float("audio", pos2(900.0, 700.0));
+        let between = (rig.tab("project").x + rig.tab("timeline").x) / 2.0 + 10.0;
+        rig.drag(rig.tab("audio"), pos2(between, rig.tab("project").y));
+        assert_eq!(
+            rig.tabs("project"),
+            ["project", "audio", "timeline", "effect_controls"]
+        );
+        // The free part of another group's row.
+        let free = rig.zones("project").frame.right() - 20.0;
+        rig.drag(rig.tab("preview"), pos2(free, rig.tab("project").y));
+        assert_eq!(
+            rig.tabs("project"),
+            ["preview", "project", "audio", "timeline", "effect_controls"]
+        );
+    }
+
+    /// Adobe help: Command (macOS) / Ctrl held while dragging opens the
+    /// panel in a new floating window where it is released. AE 26.2.1 takes
+    /// it out of its group at once and moves it as a translucent window;
+    /// letting go of the key brings the zones back.
+    #[test]
+    fn command_drag_floats_a_docked_panel() {
+        let mut rig = Rig::new();
+        let to = rig.zones("composition").center.center();
+        rig.hold(rig.tab("effect_controls"), to, Modifiers::COMMAND);
+        assert_eq!(rig.tabs("project"), ["project"]);
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        assert_eq!(rig.dock.windows[0].layer.order, Order::Tooltip);
+        rig.release(to, Modifiers::COMMAND);
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        let fl = &rig.dock.layout.floating[0];
+        assert!(fl.root.frame_of(&"effect_controls".into()).is_some());
+        let corner = Pos2::from(fl.pos.unwrap());
+        // egui keeps windows on whole points.
+        assert!(
+            (corner - (to - Vec2::from(ae::FLOAT_GRAB))).length() <= 1.0,
+            "{corner:?}"
+        );
+        assert_eq!(rig.tabs("project"), ["project"]);
+
+        // Command let go during the drag: the zones dock it.
+        let mut rig = Rig::new();
+        let to = rig.zones("timeline").center.center();
+        rig.hold(rig.tab("effect_controls"), to, Modifiers::COMMAND);
+        rig.pass(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+        rig.pass(vec![Event::PointerMoved(to + vec2(1.0, 0.0))]);
+        rig.release(to, Modifiers::NONE);
+        assert!(rig.dock.layout.floating.is_empty());
+        assert_eq!(rig.tabs("timeline"), ["timeline", "effect_controls"]);
+    }
+
+    /// Adobe help: docking zones along the edges of a window dock the panel
+    /// along the whole edge.
+    #[test]
+    fn window_edges_dock_along_the_whole_edge() {
+        let mut rig = Rig::new();
+        rig.drag(rig.tab("preview"), pos2(DOCK.left() + 3.0, 500.0));
+        let preview = rig.rect("preview");
+        assert_eq!(preview.left(), DOCK.left());
+        assert_eq!(
+            (preview.top(), preview.bottom()),
+            (DOCK.top(), DOCK.bottom())
+        );
+        assert!(rig.rect("project").left() > preview.right());
+        rig.drag(rig.tab("timeline"), pos2(900.0, DOCK.bottom() - 3.0));
+        let timeline = rig.rect("timeline");
+        assert_eq!(timeline.bottom(), DOCK.bottom());
+        assert_eq!(
+            (timeline.left(), timeline.right()),
+            (DOCK.left(), DOCK.right())
+        );
+    }
+
+    /// Adobe help: the group gripper moves the whole group; the group keeps
+    /// its id and its tabs.
+    #[test]
+    fn the_group_gripper_moves_the_whole_group() {
+        let mut rig = Rig::new();
+        let group = rig.frame("project");
+        let grip = pos2(rig.rect("project").right() - 20.0, rig.tab("project").y);
+        let to = zone_point(&rig.zones("timeline"), Some(DropZone::Right));
+        rig.drag(grip, to);
+        assert_eq!(rig.frame("project"), group);
+        assert_eq!(rig.tabs("project"), ["project", "effect_controls"]);
+        assert!(rig.rect("project").left() >= rig.rect("timeline").right());
+        // Into another group's center: its panels join that group's tabs.
+        let grip = pos2(rig.rect("project").right() - 20.0, rig.tab("project").y);
+        rig.drag(grip, rig.zones("composition").center.center());
+        assert_eq!(
+            rig.tabs("composition"),
+            ["composition", "project", "effect_controls"]
+        );
+    }
+
+    /// A floating window docks like the main window: a panel dropped on a
+    /// side of its group splits the window.
+    #[test]
+    fn a_panel_dropped_on_a_floating_groups_side_splits_the_window() {
+        let mut rig = Rig::new();
+        rig.float("align", pos2(700.0, 300.0));
+        rig.dock.layout.floating[0].size = [400.0, 300.0];
+        for _ in 0..3 {
+            rig.pass(Vec::new());
+        }
+        let to = zone_point(&rig.zones("align"), Some(DropZone::Right));
+        rig.drag(rig.tab("timeline"), to);
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        let Node::Split { axis, children, .. } = &rig.dock.layout.floating[0].root else {
+            panic!("{:?}", rig.dock.layout.floating[0].root);
+        };
+        assert_eq!(*axis, Axis::Row);
+        assert_eq!(first_tab(&children[0]), Some("align".into()));
+        assert_eq!(first_tab(&children[1]), Some("timeline".into()));
+        assert!(rig.rect("timeline").left() > rig.rect("align").right());
+        // Its center groups.
+        rig.drag(rig.tab("preview"), rig.zones("align").center.center());
+        assert_eq!(rig.tabs("align"), ["align", "preview"]);
+    }
+
+    /// Esc while dragging: nothing moves, a dragged window goes back.
+    #[test]
+    fn escape_cancels_a_drag() {
+        let mut rig = Rig::new();
+        rig.float("align", pos2(400.0, 700.0));
+        let start = rig.dock.layout.floating[0].pos;
+        let to = rig.zones("composition").center.center();
+        rig.hold(rig.tab("align"), to, Modifiers::NONE);
+        rig.pass(vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        rig.release(to, Modifiers::NONE);
+        assert_eq!(rig.dock.layout.floating.len(), 1);
+        assert_eq!(rig.dock.layout.floating[0].pos, start);
+    }
+
+    /// A layout with a split floating window saves and loads unchanged;
+    /// layouts saved before floating windows could split still load.
+    #[test]
+    fn layouts_with_split_floating_windows_roundtrip() {
+        let mut rig = Rig::new();
+        rig.float("align", pos2(700.0, 300.0));
+        let align = rig.frame("align");
+        rig.dock
+            .move_panel(&"audio".into(), align, DropZone::Bottom, None);
+        let json = rig.dock.layout.to_json();
+        let back = Dock::from_layout(Layout::from_json(&json).unwrap());
+        assert_eq!(back.layout, rig.dock.layout);
+        assert_eq!(back.layout.to_json(), json);
+        assert!(matches!(back.layout.floating[0].root, Node::Split { .. }));
+        assert_eq!(
+            back.frame_of(&"audio".into()),
+            rig.dock.frame_of(&"audio".into())
+        );
+
+        let old = r#"{"root":{"frame":{"id":1,"tabs":["project"],"active":0}},
+            "floating":[{"frame":{"id":2,"tabs":["info","audio"],"active":1},
+            "pos":[10.0,20.0],"size":[300.0,200.0]}]}"#;
+        let dock = Dock::from_layout(Layout::from_json(old).unwrap());
+        let fl = &dock.layout.floating[0];
+        let Node::Frame(f) = &fl.root else {
+            panic!("{:?}", fl.root);
+        };
+        assert_eq!((f.id, f.active), (FrameId(2), 1));
+        assert_eq!(fl.pos, Some([10.0, 20.0]));
+        assert_eq!(dock.layout.panel_ids().len(), 3);
+    }
+}
+
+/// Floating panels as OS windows (egui's immediate viewports), with a
+/// headless backend standing in for the app's: each window's place and
+/// size on the screen come from `WINDOWS`.
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput, ViewportInfo};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        /// What each floating window reports (by viewport): its inner rect
+        /// on the screen, and whether the user closed it.
+        static WINDOWS: RefCell<HashMap<ViewportId, (Rect, bool)>> = RefCell::default();
+        /// The builders the dock gave each window last.
+        static BUILT: RefCell<HashMap<ViewportId, ViewportBuilder>> = RefCell::default();
+        /// Pointer events for a window's next pass.
+        static EVENTS: RefCell<HashMap<ViewportId, Vec<Event>>> = RefCell::default();
+    }
+
+    const SCREEN: Rect = Rect {
+        min: Pos2::ZERO,
+        max: pos2(1920.0, 1080.0),
+    };
+    /// The main window on the screen (its panels from its top left).
+    const MAIN: Rect = Rect {
+        min: pos2(100.0, 50.0),
+        max: pos2(1500.0, 950.0),
+    };
+
+    struct Host(Vec<PanelId>);
+    impl PanelHost for Host {
+        fn tab(&mut self, panel: &PanelId) -> TabInfo {
+            TabInfo::new(panel.as_str())
+        }
+        fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
+            ui.label(panel.as_str());
+        }
+        fn on_close(&mut self, panel: &PanelId) {
+            self.0.push(panel.clone());
+        }
+    }
+
+    fn info(inner: Rect, close: bool) -> ViewportInfo {
+        ViewportInfo {
+            inner_rect: Some(inner),
+            outer_rect: Some(inner.with_min_y(inner.min.y - 28.0)),
+            events: if close {
+                vec![egui::ViewportEvent::Close]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn context() -> egui::Context {
+        let ctx = crate::testing::ctx_with_fonts();
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(|ctx, viewport| {
+            let egui::ImmediateViewport {
+                ids,
+                builder,
+                mut viewport_ui_cb,
+            } = viewport;
+            let before = BUILT.with(|b| b.borrow_mut().insert(ids.this, builder.clone()));
+            // A new window opens where it was asked to; asked to go elsewhere,
+            // it moves (an OS would).
+            let (inner, close) = WINDOWS.with(|w| {
+                let mut windows = w.borrow_mut();
+                let window = windows.entry(ids.this).or_insert_with(|| {
+                    let corner = builder.position.unwrap_or_default() + vec2(0.0, 28.0);
+                    let size = builder.inner_size.unwrap_or(vec2(300.0, 200.0));
+                    (Rect::from_min_size(corner, size), false)
+                });
+                if let (Some(was), Some(now)) = (before.and_then(|b| b.position), builder.position)
+                    && was != now
+                {
+                    window.0 = Rect::from_min_size(now + vec2(0.0, 28.0), window.0.size());
+                }
+                *window
+            });
+            let events = EVENTS.with(|e| e.borrow_mut().remove(&ids.this).unwrap_or_default());
+            let input = RawInput {
+                viewport_id: ids.this,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, inner.size())),
+                viewports: [
+                    (ViewportId::ROOT, info(MAIN, false)),
+                    (ids.this, info(inner, close)),
+                ]
+                .into_iter()
+                .collect(),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| viewport_ui_cb(ui));
+            out.textures_delta.clear();
+        });
+        crate::dock::set_screens(&ctx, vec![SCREEN]);
+        ctx
+    }
+
+    fn pass(ctx: &egui::Context, dock: &mut Dock, host: &mut Host, events: Vec<Event>) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
+            viewports: [(ViewportId::ROOT, info(MAIN, false))]
+                .into_iter()
+                .collect(),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| dock.show(ui, host));
+        out.textures_delta.clear();
+    }
+
+    fn layout() -> Node {
+        Node::row(vec![
+            (1.0, Node::tabs(&["project", "effect_controls"])),
+            (3.0, Node::tabs(&["composition"])),
+        ])
+    }
+
+    fn window_of(dock: &Dock, panel: &str) -> u32 {
+        dock.layout
+            .floating
+            .iter()
+            .find(|f| f.root.frame_of(&panel.into()).is_some())
+            .unwrap()
+            .window
+    }
+
+    /// A floating panel opens where its layout put it on the screen; a place
+    /// off every screen (a screen unplugged since) moves over the main window.
+    #[test]
+    fn floating_windows_open_where_saved_or_over_the_main_window() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.layout.floating = vec![
+            FloatingFrame::new(Frame::new(&["info"]), Some([200.0, 120.0]), [240.0, 160.0]),
+            FloatingFrame::new(
+                Frame::new(&["audio"]),
+                Some([2600.0, 300.0]),
+                [240.0, 160.0],
+            ),
+        ];
+        dock = Dock::from_layout(dock.layout.clone());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let info = dock.layout.floating[0].pos.unwrap();
+        assert_eq!(info, [200.0, 120.0]);
+        let audio = Pos2::from(dock.layout.floating[1].pos.unwrap());
+        assert!(MAIN.contains(audio), "{audio:?}");
+        assert!(SCREEN.contains(audio + vec2(240.0, 30.0)), "{audio:?}");
+        // The dock asked for windows there, untitled as AE's are.
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
+        assert_eq!(built.position, Some(pos2(200.0, 120.0)));
+        assert_eq!(built.inner_size, Some(vec2(240.0, 160.0) + bar()));
+        assert_eq!(built.title_shown, Some(false));
+    }
+
+    /// Moved or resized by the user, the window's place and size go into
+    /// the layout, which saves and loads them.
+    #[test]
+    fn a_moved_floating_window_keeps_its_place_in_the_layout() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let moved = Rect::from_min_size(pos2(1600.0, 700.0), vec2(300.0, 250.0) + bar());
+        WINDOWS.with(|w| w.borrow_mut().insert(vid, (moved, false)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let fl = &dock.layout.floating[0];
+        assert_eq!(fl.size, [300.0, 250.0]);
+        assert_eq!(fl.pos, Some([1600.0, 672.0]));
+        let back = Layout::from_json(&dock.layout.to_json()).unwrap();
+        assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
+        assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// Zoom In and Resize grows a floating window by what its panel asks;
+    /// the window stays resizable (no size held fixed).
+    #[test]
+    fn a_floating_window_grows_and_stays_resizable() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let before = dock.layout.floating[0].size;
+        assert!(dock.grow_floating(&"info".into(), vec2(100.0, 50.0)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
+        assert_eq!(
+            built.inner_size,
+            Some(vec2(before[0] + 100.0, before[1] + 50.0) + bar())
+        );
+        assert_eq!(built.max_inner_size, None);
+        assert_eq!(built.min_inner_size, Some(vec2(120.0, 80.0) + bar()));
+    }
+
+    /// The title bar the app draws at the top of a floating window (macOS).
+    fn bar() -> Vec2 {
+        vec2(0.0, crate::titlebar::height())
+    }
+
+    /// On macOS the window's title bar is AE's: the strip is above the
+    /// panels, its close button closes the window, and dragged beside the
+    /// buttons it moves the window as a system title bar does.
+    #[test]
+    fn a_floating_windows_title_bar_closes_and_moves_it() {
+        if bar().y == 0.0 {
+            return;
+        }
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let mut asked = |events: Vec<Event>| {
+            EVENTS.with(|e| e.borrow_mut().insert(vid, events));
+            let main = info(MAIN, false);
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
+                viewports: [(ViewportId::ROOT, main)].into_iter().collect(),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| dock.show(ui, &mut host));
+            out.textures_delta.clear();
+            assert_eq!(dock.windows[0].area.min.y, bar().y);
+            out.viewport_output.remove(&vid).unwrap().commands
+        };
+        let close = pos2(13.0, 13.0);
+        asked(vec![Event::PointerMoved(close)]);
+        asked(vec![button(close, true)]);
+        assert_eq!(
+            asked(vec![button(close, false)]),
+            [egui::ViewportCommand::Close]
+        );
+        let beside = pos2(150.0, 12.0);
+        asked(vec![Event::PointerMoved(beside)]);
+        asked(vec![button(beside, true)]);
+        assert_eq!(
+            asked(vec![Event::PointerMoved(beside + vec2(20.0, 5.0))]),
+            [egui::ViewportCommand::StartDrag]
+        );
+    }
+
+    /// Closing a floating window closes its panels (AE).
+    #[test]
+    fn closing_a_floating_window_closes_its_panels() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["effect_controls".into()], Some(pos2(600.0, 400.0)));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "effect_controls"));
+        WINDOWS.with(|w| w.borrow_mut().get_mut(&vid).unwrap().1 = true);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert!(dock.layout.floating.is_empty());
+        assert_eq!(host.0, [PanelId::from("effect_controls")]);
+        assert!(!dock.contains(&"effect_controls".into()));
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// The zones of the group holding `panel`, and where its window's
+    /// panels start on the screen.
+    fn zones_of(dock: &Dock, panel: &str) -> (FrameZones, Vec2) {
+        let fid = dock.frame_of(&panel.into()).unwrap();
+        let target = dock.targets.iter().find(|t| t.frame == fid).unwrap();
+        let origin = match target.tree {
+            Tree::Main => MAIN.min.to_vec2(),
+            Tree::Floating(w) => {
+                let vid = dock.viewport_id(w);
+                WINDOWS.with(|ws| ws.borrow()[&vid].0.min.to_vec2())
+            }
+        };
+        (target.zones, origin)
+    }
+
+    /// The middle of `panel`'s tab, in its window's points.
+    fn tab_of(ctx: &egui::Context, dock: &Dock, panel: &str) -> Pos2 {
+        let fid = dock.frame_of(&panel.into()).unwrap();
+        let index = dock
+            .frame(fid)
+            .unwrap()
+            .tabs
+            .iter()
+            .position(|t| t.as_str() == panel)
+            .unwrap();
+        dock.tab_rects(ctx, fid)
+            .into_iter()
+            .find(|(i, _)| *i == index)
+            .unwrap()
+            .1
+            .center()
+    }
+
+    /// Drags from `from` (in the window of `viewport`, `origin` its panels'
+    /// place on the screen) to `to` on the screen, as the OS reports it.
+    #[allow(clippy::too_many_arguments)]
+    fn drag_across(
+        ctx: &egui::Context,
+        dock: &mut Dock,
+        host: &mut Host,
+        viewport: ViewportId,
+        origin: Vec2,
+        from: Pos2,
+        to: Pos2,
+        check: impl Fn(&egui::Context, &Dock),
+    ) {
+        let send = |events: Vec<Event>| {
+            if viewport == ViewportId::ROOT {
+                events
+            } else {
+                EVENTS.with(|e| e.borrow_mut().insert(viewport, events));
+                Vec::new()
+            }
+        };
+        pass(ctx, dock, host, send(vec![Event::PointerMoved(from)]));
+        pass(ctx, dock, host, send(vec![button(from, true)]));
+        let start = from + origin;
+        for t in [0.05, 0.2, 0.5, 0.8, 1.0, 1.0] {
+            let screen = start + (to - start) * t;
+            crate::dock::set_pointer(
+                ctx,
+                Some(ScreenPointer {
+                    pos: screen,
+                    down: true,
+                }),
+            );
+            pass(
+                ctx,
+                dock,
+                host,
+                send(vec![Event::PointerMoved(screen - origin)]),
+            );
+        }
+        check(ctx, dock);
+        crate::dock::set_pointer(
+            ctx,
+            Some(ScreenPointer {
+                pos: to,
+                down: false,
+            }),
+        );
+        pass(ctx, dock, host, send(vec![button(to - origin, false)]));
+        crate::dock::set_pointer(ctx, None);
+        pass(ctx, dock, host, Vec::new());
+        pass(ctx, dock, host, Vec::new());
+    }
+
+    /// AE: a floating window's only panel dragged by its tab moves the whole
+    /// window with the pointer, translucent; let go over the main window's
+    /// Composition panel it docks there and the window closes.
+    #[test]
+    fn a_floating_window_dragged_onto_the_main_window_docks() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["info".into()], Some(pos2(1550.0, 300.0)));
+        dock.layout.floating[0].size = [240.0, 160.0];
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let (_, origin) = zones_of(&dock, "info");
+        let (comp, main) = zones_of(&dock, "composition");
+        let to = comp.center.center() + main;
+        let from = tab_of(&ctx, &dock, "info");
+        let start = dock.layout.floating[0].pos.unwrap();
+        drag_across(
+            &ctx,
+            &mut dock,
+            &mut host,
+            vid,
+            origin,
+            from,
+            to,
+            |ctx, dock| {
+                assert_eq!(translucent_window(ctx), Some(vid));
+                assert!(dragging(ctx));
+                let pos = Pos2::from(dock.layout.floating[0].pos.unwrap());
+                let moved = to - (from + origin);
+                assert!(
+                    (pos - (Pos2::from(start) + moved)).length() < 1.0,
+                    "{pos:?}"
+                );
+            },
+        );
+        assert!(dock.layout.floating.is_empty());
+        let comp = dock
+            .frame(dock.frame_of(&"composition".into()).unwrap())
+            .unwrap();
+        assert_eq!(comp.tabs, ["composition", "info"].map(PanelId::from));
+        assert_eq!(translucent_window(&ctx), None);
+        assert!(!dragging(&ctx));
+    }
+
+    /// A docked panel dragged onto a floating window's group: the window
+    /// shows the zones; on a side the panel docks beside the group in that
+    /// window.
+    #[test]
+    fn a_docked_panel_dragged_onto_a_floating_window_docks_in_it() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["info".into()], Some(pos2(1500.0, 300.0)));
+        dock.layout.floating[0].size = [380.0, 300.0];
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let (info, origin) = zones_of(&dock, "info");
+        // Past the window's own 20 pt edge strip, in the right trapezoid.
+        let to = pos2(info.content.right() - 30.0, info.content.center().y) + origin;
+        let from = tab_of(&ctx, &dock, "effect_controls");
+        drag_across(
+            &ctx,
+            &mut dock,
+            &mut host,
+            ViewportId::ROOT,
+            MAIN.min.to_vec2(),
+            from,
+            to,
+            |ctx, dock| {
+                assert_eq!(translucent_window(ctx), None);
+                assert_eq!(
+                    dock.native.over,
+                    Some(Tree::Floating(dock.layout.floating[0].window))
+                );
+                assert_eq!(
+                    dock.native.landing,
+                    Some(Landing::Frame(
+                        dock.frame_of(&"info".into()).unwrap(),
+                        DropZone::Right,
+                        None
+                    ))
+                );
+            },
+        );
+        assert_eq!(dock.layout.floating.len(), 1);
+        let Node::Split { axis, children, .. } = &dock.layout.floating[0].root else {
+            panic!("{:?}", dock.layout.floating[0].root);
+        };
+        assert_eq!(*axis, Axis::Row);
+        assert_eq!(first_tab(&children[1]), Some("effect_controls".into()));
+        let project = dock
+            .frame(dock.frame_of(&"project".into()).unwrap())
+            .unwrap();
+        assert_eq!(project.tabs, [PanelId::from("project")]);
+    }
+
+    /// Let go out of every window, a docked panel floats there; a floating
+    /// window being moved stays where it was let go.
+    #[test]
+    fn let_go_out_of_every_window_a_panel_floats_there() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let from = tab_of(&ctx, &dock, "effect_controls");
+        let to = pos2(1700.0, 980.0);
+        drag_across(
+            &ctx,
+            &mut dock,
+            &mut host,
+            ViewportId::ROOT,
+            MAIN.min.to_vec2(),
+            from,
+            to,
+            |_, _| {},
+        );
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        assert!(
+            (corner - (to - Vec2::from(ae::FLOAT_GRAB))).length() < 1.0,
+            "{corner:?}"
+        );
+        // The new window moved by its tab, let go on the desktop.
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "effect_controls"));
+        let (_, origin) = zones_of(&dock, "effect_controls");
+        let from = tab_of(&ctx, &dock, "effect_controls");
+        let to = pos2(1650.0, 80.0);
+        drag_across(&ctx, &mut dock, &mut host, vid, origin, from, to, |_, _| {});
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        let expected = to - (from + origin - Pos2::from(dock.layout.floating[0].pos.unwrap()));
+        assert!(SCREEN.contains(corner), "{corner:?} {expected:?}");
+        assert!(
+            dock.layout
+                .root
+                .frame_of(&"effect_controls".into())
+                .is_none()
+        );
+    }
+
+    /// Two screens: the main one, and one to its left and above it (negative
+    /// coordinates on the desktop), as with a second monitor placed so.
+    const LEFT: Rect = Rect {
+        min: pos2(-1280.0, -300.0),
+        max: pos2(0.0, 724.0),
+    };
+
+    /// A floating window saved on the left screen opens there; with that
+    /// screen unplugged it moves over the main window; its place survives
+    /// saving and loading.
+    #[test]
+    fn floating_windows_on_another_screen() {
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN, LEFT]);
+        let mut host = Host(Vec::new());
+        let layout = Layout {
+            root: layout(),
+            floating: vec![FloatingFrame::new(
+                Frame::new(&["info"]),
+                Some([-900.0, -200.0]),
+                [240.0, 160.0],
+            )],
+        };
+        let json = layout.to_json();
+        let mut dock = Dock::from_layout(Layout::from_json(&json).unwrap());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(dock.layout.floating[0].pos, Some([-900.0, -200.0]));
+        let back = Layout::from_json(&dock.layout.to_json()).unwrap();
+        assert_eq!(back.floating[0].pos, Some([-900.0, -200.0]));
+
+        // The left screen unplugged: the same layout opens over the main window.
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN]);
+        let mut dock = Dock::from_layout(Layout::from_json(&json).unwrap());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        assert!(MAIN.contains(corner), "{corner:?}");
+    }
+
+    /// Dragged from the main screen onto the left one: a floating window
+    /// follows the pointer there and stays; a docked panel let go there opens
+    /// a floating window there.
+    #[test]
+    fn dragging_onto_another_screen() {
+        let ctx = context();
+        crate::dock::set_screens(&ctx, vec![SCREEN, LEFT]);
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.undock(&["info".into()], Some(pos2(1500.0, 300.0)));
+        dock.layout.floating[0].size = [240.0, 160.0];
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let (_, origin) = zones_of(&dock, "info");
+        let from = tab_of(&ctx, &dock, "info");
+        let to = pos2(-700.0, 100.0);
+        drag_across(&ctx, &mut dock, &mut host, vid, origin, from, to, |_, _| {});
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        let grab = from + origin - pos2(1500.0, 300.0);
+        assert!((corner - (to - grab)).length() < 1.0, "{corner:?}");
+        assert!(LEFT.contains(corner), "{corner:?}");
+
+        let from = tab_of(&ctx, &dock, "effect_controls");
+        let to = pos2(-300.0, 500.0);
+        drag_across(
+            &ctx,
+            &mut dock,
+            &mut host,
+            ViewportId::ROOT,
+            MAIN.min.to_vec2(),
+            from,
+            to,
+            |_, _| {},
+        );
+        let fl = dock
+            .layout
+            .floating
+            .iter()
+            .find(|f| f.root.frame_of(&"effect_controls".into()).is_some())
+            .unwrap();
+        let corner = Pos2::from(fl.pos.unwrap());
+        assert!(
+            (corner - (to - Vec2::from(ae::FLOAT_GRAB))).length() < 1.0,
+            "{corner:?}"
+        );
+        assert!(LEFT.contains(corner));
+    }
+
+    /// A tab dragged out of the main window becomes a floating window at
+    /// the pointer, on the screen.
+    #[test]
+    fn a_tab_dragged_out_of_the_main_window_floats_on_the_screen() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let fid = dock.frame_of(&"effect_controls".into()).unwrap();
+        let (_, tab) = dock
+            .tab_rects(&ctx, fid)
+            .into_iter()
+            .find(|(i, _)| *i == 1)
+            .unwrap();
+        let from = tab.center();
+        let to = pos2(-60.0, 300.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(from)]);
+        pass(&ctx, &mut dock, &mut host, vec![button(from, true)]);
+        for t in [0.1, 0.5, 1.0] {
+            let p = from + (to - from) * t;
+            pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(p)]);
+        }
+        pass(&ctx, &mut dock, &mut host, vec![button(to, false)]);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(dock.layout.floating.len(), 1);
+        let corner = Pos2::from(dock.layout.floating[0].pos.unwrap());
+        let expected = MAIN.min + to.to_vec2() - Vec2::from(ae::FLOAT_GRAB);
+        assert!(
+            (corner - expected).length() < 1.0,
+            "{corner:?} {expected:?}"
+        );
     }
 }

@@ -101,11 +101,6 @@ impl AppBuilder {
         self
     }
 
-    /// Returns `true` if a module of type `M` was added.
-    pub fn has_module<M: AppModule>(&self) -> bool {
-        self.module_types.contains(&TypeId::of::<M>())
-    }
-
     /// Modules in the order they were added.
     pub fn modules(&self) -> impl ExactSizeIterator<Item = &ModuleInfo> + '_ {
         self.modules.iter().map(|slot| &slot.info)
@@ -124,19 +119,9 @@ impl AppBuilder {
         self.resources.insert(value)
     }
 
-    /// Returns the resource of type `R`, inserting `R::default()` if missing.
-    pub fn init_resource<R: Default + Send + Sync + 'static>(&mut self) -> &mut R {
-        self.resources.get_or_insert_with(R::default)
-    }
-
     /// Returns the resource of type `R`.
     pub fn resource<R: Send + Sync + 'static>(&self) -> Option<&R> {
         self.resources.get()
-    }
-
-    /// Returns the resource of type `R` mutably.
-    pub fn resource_mut<R: Send + Sync + 'static>(&mut self) -> Option<&mut R> {
-        self.resources.get_mut()
     }
 
     /// Removes the resource of type `R`.
@@ -147,11 +132,6 @@ impl AppBuilder {
     /// All resources.
     pub fn resources(&self) -> &Resources {
         &self.resources
-    }
-
-    /// All resources, mutably.
-    pub fn resources_mut(&mut self) -> &mut Resources {
-        &mut self.resources
     }
 
     // ---- registries ------------------------------------------------------------
@@ -227,11 +207,6 @@ pub struct App {
 }
 
 impl App {
-    /// Modules in the order they were added.
-    pub fn modules(&self) -> &[ModuleInfo] {
-        &self.modules
-    }
-
     /// Inserts a resource, returning the previous value of that type.
     pub fn insert_resource<R: Send + Sync + 'static>(&mut self, value: R) -> Option<R> {
         self.resources.insert(value)
@@ -240,11 +215,6 @@ impl App {
     /// Returns the resource of type `R`.
     pub fn resource<R: Send + Sync + 'static>(&self) -> Option<&R> {
         self.resources.get()
-    }
-
-    /// Returns the resource of type `R` mutably.
-    pub fn resource_mut<R: Send + Sync + 'static>(&mut self) -> Option<&mut R> {
-        self.resources.get_mut()
     }
 
     /// Removes the resource of type `R`.
@@ -257,11 +227,6 @@ impl App {
         &self.resources
     }
 
-    /// All resources, mutably.
-    pub fn resources_mut(&mut self) -> &mut Resources {
-        &mut self.resources
-    }
-
     /// The registry for `T`, created if no module touched it yet.
     pub fn registry<T: ?Sized + Send + Sync + 'static>(&mut self) -> Arc<Registry<T>> {
         registry_in(&mut self.registries)
@@ -272,11 +237,6 @@ impl App {
         self.registries
             .get(&TypeId::of::<Registry<T>>())
             .map(|erased| downcast_registry::<T>(erased.clone()))
-    }
-
-    /// Every registry, type-erased, in creation order.
-    pub fn registries(&self) -> impl ExactSizeIterator<Item = &Arc<dyn AnyRegistry>> + '_ {
-        self.registries.values()
     }
 
     /// Removes everything `owner` registered, in every registry (plugin unload).
@@ -343,11 +303,7 @@ mod tests {
             "commands"
         }
         fn build(&self, app: &mut AppBuilder) {
-            app.init_resource::<Log>()
-                .0
-                .lock()
-                .unwrap()
-                .push("commands.build".into());
+            app.insert_resource(Log(Mutex::new(vec!["commands.build".into()])));
             app.register("file.new", Command { title: "New" }).unwrap();
         }
         fn finish(&self, app: &mut AppBuilder) {
@@ -392,7 +348,6 @@ mod tests {
     fn modules_register_with_owners_and_dedupe() {
         let mut builder = AppBuilder::new();
         builder.add_module(Menus).add_module(Commands);
-        assert!(builder.has_module::<Commands>());
         let names: Vec<_> = builder.modules().map(|m| m.name.to_string()).collect();
         assert_eq!(names, ["commands", "menus"], "dependency built first, once");
         let mut app = builder.build();
@@ -416,7 +371,6 @@ mod tests {
         let mut builder = AppBuilder::new();
         builder.add_module(AddsLateInFinish);
         let app = builder.build();
-        assert_eq!(app.modules().len(), 2);
         assert!(app.get_registry::<Command>().unwrap().contains("late.cmd"));
     }
 
@@ -438,7 +392,6 @@ mod tests {
         assert_eq!(app.unregister_owner(&plugin), 2);
         assert!(commands.is_empty());
         assert_eq!(app.get_registry::<u64>().unwrap().len(), 1);
-        assert_eq!(app.registries().len(), 2);
     }
 
     #[test]

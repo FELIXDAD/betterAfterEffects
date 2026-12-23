@@ -2,23 +2,27 @@
 //! and Overlap Pin tools, Cmd/Ctrl+P): a click on a layer adds a pin there
 //! (`puppet.add_pin`; the first pin adds the Puppet effect); a click on a pin
 //! selects it (Shift: adds or removes it), a marquee dragged from off the
-//! layer selects the pins inside it (Shift adds), a drag moves the selected pins
+//! layer, or from anywhere with Alt/Option, selects the pins inside it (Shift
+//! adds), Select All the others of the same kind, a drag moves the selected pins
 //! together, previewed live, one undo step; Delete removes them. A selected
 //! Bend or Advanced pin shows AE's ring: drag the ring to rotate, the square
 //! on it to scale (live, one undo step). Cmd/Ctrl-dragging a pin records its
-//! motion as the comp time runs (Record Options: speed, smoothing). The selected
+//! motion, and that of the others selected, as the comp time runs (Record
+//! Options: speed, smoothing). The pins selected are their Timeline rows. The selected
 //! layers' pins are drawn in AE's colours: yellow Position pins, red Starch,
-//! blue Overlap; selected pins are filled.
+//! blue Overlap; selected pins are filled. With other tools they show while
+//! the effect or something in it is selected.
 
-use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
-use bae_model::{PrimPath, PrimType, Time, Value};
+use bae_anim::puppet::{Pin, Rig, point_at};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
+use bae_model::{PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
 use bae_ui::PanelContext;
 use egui::{Color32, CursorIcon, Painter, Pos2, Rect, Response, Stroke, Ui};
 
 use crate::render::View;
-use crate::session::{Scrub, SharedSession};
+use crate::session::{Scrub, Session, SharedSession};
 use crate::tools::Tool;
 
 /// Pointer distance (points) that grabs a pin.
@@ -42,26 +46,49 @@ pub(crate) fn pin_type(tool: Tool) -> Option<&'static str> {
 struct Drag {
     /// Where the press was (comp space).
     start: DVec2,
-    /// Each pin, where it was (layer pixels), comp → its layer's space; the
+    /// Each pin, where it was (effect input pixels), comp → effect input space; the
     /// grabbed pin first.
     pins: Vec<(PrimPath, DVec2, DMat4)>,
 }
 
-/// A pin being recorded (Cmd/Ctrl-drag, AE): comp time runs on from the
-/// current time at the Record Options speed while the pointer moves the pin;
-/// releasing writes its Position keyframes (one undo step).
+impl Drag {
+    /// Picks up the `selected` pins at `start` (comp space), `grabbed` first.
+    fn new(start: DVec2, grabbed: &Handle, handles: &[Handle], selected: &[PrimPath]) -> Self {
+        let others = handles.iter();
+        let others = others.filter(|h| h.pin != grabbed.pin && selected.contains(&h.pin));
+        let pins = std::iter::once(grabbed).chain(others);
+        Drag {
+            start,
+            pins: pins
+                .map(|h| (h.pin.clone(), h.at, h.world.inverse()))
+                .collect(),
+        }
+    }
+
+    /// The pins' positions with the pointer at `c` (comp space): each moves
+    /// by the pointer's move in its own layer's space.
+    fn moved(&self, c: DVec2) -> Vec<(PrimPath, Value)> {
+        let layer_of = |m: &DMat4, q: DVec2| m.transform_point3(q.extend(0.0)).truncate();
+        let pins = self.pins.iter();
+        pins.map(|(pin, at, m)| {
+            let v = *at + layer_of(m, c) - layer_of(m, self.start);
+            (pin.clone(), Value::Vec2(v.to_array()))
+        })
+        .collect()
+    }
+}
+
+/// Pins being recorded (Cmd/Ctrl-drag, AE): comp time runs on from the current
+/// time at the Record Options speed while the pointer moves them; releasing
+/// writes their Position keyframes (one undo step).
 struct Record {
-    pin: PrimPath,
-    /// Where the press was (comp space), the pin then (layer pixels), comp →
-    /// its layer's space.
-    start: DVec2,
-    at: DVec2,
-    to_layer: DMat4,
+    pins: Drag,
     /// Comp time and input time (seconds) of the press; the comp's end.
     from: Time,
     t0: f64,
     end: Time,
     options: crate::tools::PuppetRecord,
+    /// Where the pointer was (comp space).
     samples: Vec<(Time, DVec2)>,
 }
 
@@ -80,31 +107,77 @@ struct Turn {
 pub(crate) struct PuppetState {
     drag: Option<Drag>,
     turn: Option<Turn>,
-    /// Selected pins.
-    selected: Vec<PrimPath>,
     /// A marquee dragged from off the layer: where it started and the pins
     /// selected before it (kept while Shift is down).
     marquee: Option<(Pos2, Vec<PrimPath>)>,
     record: Option<Record>,
 }
 
-impl PuppetState {
-    /// Delete: removes the selected pins (one undo step); `false` with none.
-    pub(crate) fn delete_selected(&mut self, cx: &mut PanelContext<'_>) -> bool {
-        let pins: Vec<PrimPath> = std::mem::take(&mut self.selected)
-            .into_iter()
-            .filter(|p| cx.stage.has_prim(p))
-            .collect();
-        if pins.is_empty() {
+fn is_pin(stage: &Stage, p: &PrimPath) -> bool {
+    stage.prim(p).is_some_and(|v| v.is_a(&PrimType::PUPPET_PIN))
+}
+
+/// The selected pins: their Timeline rows are.
+pub(crate) fn selected_pins(stage: &Stage, s: &Session) -> Vec<PrimPath> {
+    let rows = s.selected_groups.iter();
+    rows.filter_map(|id| crate::session::group_prim(id))
+        .filter(|p| is_pin(stage, p))
+        .collect()
+}
+
+/// Selects `pins` and no other group, property or keyframe.
+fn select(stage: &Stage, s: &mut Session, pins: &[PrimPath]) {
+    s.selected_groups = pins
+        .iter()
+        .filter_map(|p| Some(format!("{}#{p}", query::owning_layer(stage, p)?)))
+        .collect();
+    s.selected_props.clear();
+    s.selected_keys.clear();
+    s.selected_effects.clear();
+}
+
+/// Select All with pins selected (AE): all of their kinds under the same
+/// effects. False with none.
+pub(crate) fn select_all(stage: &Stage, s: &mut Session) -> bool {
+    let selected = selected_pins(stage, s);
+    let kind = |p: &PrimPath| {
+        let v = stage.prim(p)?;
+        let kind = query::static_value(&v, "pin_type");
+        kind.and_then(|k| k.as_str().map(str::to_owned))
+    };
+    let of: Vec<(Option<PrimPath>, Option<String>)> =
+        selected.iter().map(|p| (p.parent(), kind(p))).collect();
+    let mut effects: Vec<PrimPath> = of.iter().filter_map(|(e, _)| e.clone()).collect();
+    effects.dedup();
+    let all: Vec<PrimPath> = effects
+        .iter()
+        .flat_map(|e| bae_motion::puppet::pins_of(stage, e))
+        .filter(|p| of.contains(&(p.parent(), kind(p))))
+        .collect();
+    if all.is_empty() {
+        return false;
+    }
+    select(stage, s, &all);
+    true
+}
+
+/// Delete: removes the selected pins (one undo step); `false` with none, or
+/// with keyframes or other groups selected.
+pub(crate) fn delete_selected(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
+    let pins = {
+        let s = session.lock();
+        let pins = selected_pins(cx.stage, &s);
+        if !s.selected_keys.is_empty() || pins.len() < s.selected_groups.len() {
             return false;
         }
-        cx.invoke_with("puppet.delete_pins", serde_json::json!({ "pins": pins }));
-        true
+        pins
+    };
+    if pins.is_empty() {
+        return false;
     }
-
-    pub(crate) fn has_selection(&self) -> bool {
-        !self.selected.is_empty()
-    }
+    select(cx.stage, &mut session.lock(), &[]);
+    cx.invoke_with("puppet.delete_pins", serde_json::json!({ "pins": pins }));
+    true
 }
 
 struct Handle {
@@ -129,7 +202,7 @@ fn color(kind: &str) -> Color32 {
 /// The pins of the `selected` layers' Puppet effects.
 fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Handle> {
     let mut out = Vec::new();
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, selected) {
         for e in layer
             .effects
             .iter()
@@ -148,7 +221,7 @@ fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Hand
                     Some(Value::Enum(s) | Value::String(s)) => s.as_str(),
                     _ => "position",
                 };
-                let w = layer.world_matrix.transform_point3(at);
+                let w = layer.effect_to_comp().transform_point3(at);
                 let turn = matches!(kind, "bend" | "advanced").then(|| {
                     (
                         pin.f64("rotation").unwrap_or(0.0),
@@ -158,7 +231,7 @@ fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Hand
                 out.push(Handle {
                     pin: pin.path.clone(),
                     turn,
-                    world: layer.world_matrix,
+                    world: layer.effect_to_comp(),
                     at: at.truncate(),
                     pos: view.to_screen(DVec2::new(w.x, w.y)),
                     color: color(kind),
@@ -172,7 +245,7 @@ fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Hand
 /// Shows (`commit` false) or commits the pins' new `attr` values: one value drag
 /// with the others as its peers, one `attr.set_many` at the end (one undo
 /// step), a keyframe at `now` where Position is animated.
-fn edit_pins(
+pub(crate) fn edit_pins(
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
     attr: &str,
@@ -210,8 +283,8 @@ fn edit_pins(
 }
 
 /// Stores the outlines the renderer traced for Puppet effects that have none
-/// yet (AE's Create Puppet Mesh, one undo step): from then on every render
-/// builds the same mesh.
+/// yet (AE's Create Puppet Mesh): from then on every render builds the same
+/// mesh.
 fn store_traces(ui: &Ui, cx: &mut PanelContext<'_>, comp: &EvaluatedComp) {
     use bae_effects::effects::puppet::{OUTLINES, take_trace, tracing};
     for e in comp
@@ -220,12 +293,17 @@ fn store_traces(ui: &Ui, cx: &mut PanelContext<'_>, comp: &EvaluatedComp) {
         .flat_map(|l| &l.effects)
         .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
     {
-        let stored = matches!(e.param(OUTLINES), Some(Value::FloatList(f)) if !f.is_empty());
+        // A project from AE brings its own.
+        let stored = match e.param(OUTLINES) {
+            Some(Value::FloatList(f)) => !f.is_empty(),
+            Some(Value::Bytes(b)) => !b.is_empty(),
+            _ => false,
+        };
         if !stored && let Some(outlines) = take_trace(&e.path) {
-            cx.invoke_with(
-                "puppet.set_mesh",
-                serde_json::json!({ "effect": e.path, "outlines": outlines }),
-            );
+            // No step of its own: undoing the pin takes it along.
+            let mut params = serde_json::json!({ "effect": e.path, "outlines": outlines });
+            params[bae_model::BY_ITSELF] = true.into();
+            cx.invoke_with("puppet.set_mesh", params);
         }
     }
     if tracing() {
@@ -240,42 +318,64 @@ pub(crate) struct PuppetFrame {
     pub cursor: Option<CursorIcon>,
 }
 
+/// A Puppet effect's mesh at the frame.
+struct Posed {
+    rig: std::sync::Arc<Rig>,
+    pins: Vec<Pin>,
+    legacy: bool,
+    /// Where its vertices are (effect input pixels).
+    to: Vec<DVec2>,
+}
+
+/// The meshes of a layer's Puppet effects.
+fn meshes(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Vec<Posed> {
+    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION, REFINEMENT, rig};
+    let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
+        return Vec::new();
+    };
+    let bounds = bae_render::IRect::new(
+        min.x.floor() as i32,
+        min.y.floor() as i32,
+        max.x.ceil() as i32,
+        max.y.ceil() as i32,
+    );
+    let puppets = layer.effects.iter();
+    puppets
+        .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
+        .map(|e| {
+            let num = |id: u32, d: f64| e.param(id).and_then(Value::as_f64).unwrap_or(d);
+            let pins = bae_render::puppet::pins(&e.children);
+            let rig = rig(
+                &pins,
+                bounds,
+                |id| e.param(id),
+                num(DENSITY, 10.0),
+                num(EXPANSION, 3.0),
+            );
+            Posed {
+                to: rig.pose(&pins, num(REFINEMENT, 20.0)),
+                legacy: num(ENGINE, 2.0) == 1.0,
+                rig,
+                pins,
+            }
+        })
+        .collect()
+}
+
 /// Mesh ▸ Show: the `selected` layers' Puppet meshes, deformed by their pins.
 fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
-    use bae_effects::effects::puppet::{DENSITY, EXPANSION, OUTLINES, REFINEMENT, deform, mesh_of};
     let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-        let Some((min, max)) = crate::render::layer_bounds(layer) else {
-            continue;
-        };
-        for e in layer
-            .effects
-            .iter()
-            .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
-        {
-            let num = |id: u32, d: f64| e.param(id).and_then(Value::as_f64).unwrap_or(d);
-            let bounds = bae_render::IRect::new(
-                min.x.floor() as i32,
-                min.y.floor() as i32,
-                max.x.ceil() as i32,
-                max.y.ceil() as i32,
-            );
-            let mesh = mesh_of(
-                e.param(OUTLINES),
-                bounds,
-                num(EXPANSION, 3.0),
-                num(DENSITY, 10.0),
-            );
-            let pins = bae_render::puppet::pins(&e.children);
-            let rounds = num(REFINEMENT, 20.0).round().clamp(1.0, 20.0) as usize;
-            let at: Vec<Pos2> = deform(&mesh, &pins, rounds)
+    for layer in crate::common::layers_in(comp, selected) {
+        for mesh in meshes(comp, layer) {
+            let at: Vec<Pos2> = mesh
+                .to
                 .into_iter()
                 .map(|p| {
-                    let w = layer.world_matrix.transform_point3(p.extend(0.0));
+                    let w = layer.effect_to_comp().transform_point3(p.extend(0.0));
                     view.to_screen(DVec2::new(w.x, w.y))
                 })
                 .collect();
-            for t in &mesh.tris {
+            for t in &mesh.rig.mesh.tris {
                 let [a, b, c] = t.map(|i| at[i as usize]);
                 painter.line_segment([a, b], stroke);
                 painter.line_segment([b, c], stroke);
@@ -283,6 +383,103 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
             }
         }
     }
+}
+
+/// With the Overlap tool, and the Starch tool on a Legacy effect (AE): the
+/// layer's outline as it rests, where these pins go, and what each pin of the
+/// `kind` reaches, light where it brings the layer to the front, dark where it
+/// puts it behind.
+fn paint_reach(
+    selected: &[PrimPath],
+    comp: &EvaluatedComp,
+    view: &View,
+    painter: &Painter,
+    kind: &str,
+) {
+    let grey = Stroke::new(1.0, Color32::from_gray(170));
+    for layer in crate::common::layers_in(comp, selected) {
+        for posed in meshes(comp, layer) {
+            if kind != "overlap" && !(kind == "starch" && posed.legacy) {
+                continue;
+            }
+            let mesh = &posed.rig.mesh;
+            let at = |v: u32| {
+                let p = mesh.rest[v as usize].extend(0.0);
+                let w = layer.effect_to_comp().transform_point3(p);
+                view.to_screen(DVec2::new(w.x, w.y))
+            };
+            let mut fill = egui::Mesh::default();
+            for pin in posed.pins.iter().filter(|p| p.kind.token() == kind) {
+                let strength = if kind == "starch" { 50.0 } else { pin.in_front };
+                let alpha = (strength.abs() / 100.0 * 160.0 + 40.0).min(200.0) as u8;
+                let color = match strength {
+                    0.0 => continue,
+                    s if s > 0.0 => Color32::from_white_alpha(alpha),
+                    _ => Color32::from_black_alpha(alpha),
+                };
+                for t in mesh.reached(pin.position, pin.extent) {
+                    let from = fill.vertices.len() as u32;
+                    for v in mesh.tris[t] {
+                        fill.colored_vertex(at(v), color);
+                    }
+                    fill.add_triangle(from, from + 1, from + 2);
+                }
+            }
+            painter.add(fill);
+            for [a, b] in mesh.outline() {
+                painter.line_segment([at(a), at(b)], grey);
+            }
+        }
+    }
+}
+
+/// Where a click at `pos` puts a pin of `kind`: the layer, the place in its
+/// effect's pixels and the point of the undeformed layer that shows there. A
+/// selected layer comes before the ones over it, and where its mesh is counts,
+/// not where the layer was.
+fn target(
+    cx: &PanelContext<'_>,
+    comp: &EvaluatedComp,
+    view: &View,
+    pos: Pos2,
+    kind: &str,
+    selected: &[PrimPath],
+) -> Option<(PrimPath, DVec2, DVec2)> {
+    let c = view.to_comp(pos);
+    let under: Vec<PrimPath> = super::select_tool::layers_at(cx.stage, comp, view, pos).collect();
+    // The meshes the pins would go on. With one selected a click beside it is
+    // not for the layers behind.
+    let mut chosen = Vec::new();
+    for layer in crate::common::layers_in(comp, selected) {
+        if layer.visible && !query::is_locked(cx.stage, &layer.path) {
+            chosen.push((layer, meshes(comp, layer).into_iter().next()));
+        }
+    }
+    let pinned = |m: &Posed| m.pins.iter().any(|p| p.kind.deforms());
+    if !chosen.iter().any(|(_, m)| m.as_ref().is_some_and(pinned)) {
+        let others = under.iter().filter(|l| !selected.contains(l));
+        let others = others.filter_map(|l| comp.layer(l));
+        chosen.extend(others.map(|l| (l, meshes(comp, l).into_iter().next())));
+    }
+    chosen.into_iter().find_map(|(layer, mesh)| {
+        let to_effect = layer.effect_to_comp().inverse();
+        let at = to_effect.transform_point3(c.extend(0.0)).truncate();
+        // Overlap pins, and the Legacy engine's Starch pins, go on the layer
+        // as it rests.
+        let moved = mesh.filter(|m| match kind {
+            "overlap" => false,
+            "starch" => !m.legacy && pinned(m),
+            _ => pinned(m),
+        });
+        let rest = match moved {
+            Some(m) => {
+                let order = m.rig.drawing_order(&m.pins);
+                point_at(&m.rig.mesh, &m.to, &order, at)?
+            }
+            None => under.contains(&layer.path).then_some(at)?,
+        };
+        at.is_finite().then(|| (layer.path.clone(), at, rest))
+    })
 }
 
 /// One frame of the Puppet tools over `comp` seen through `view`, showing
@@ -310,12 +507,32 @@ pub(crate) fn frame(
     if show_mesh && pin_type(tool).is_some() {
         paint_meshes(selected, comp, view, painter);
     }
-    let handles = handles(selected, comp, view);
-    state
-        .selected
-        .retain(|p| handles.iter().any(|h| h.pin == *p));
+    if let Some(kind) = pin_type(tool) {
+        paint_reach(selected, comp, view, painter, kind);
+    }
+    let mut handles = handles(selected, comp, view);
+    if pin_type(tool).is_none() {
+        // AE: with other tools only while the effect, a pin or one of their
+        // properties is selected.
+        let s = session.lock();
+        let groups = s.selected_groups.iter();
+        let of: Vec<PrimPath> = groups
+            .filter_map(|id| crate::session::group_prim(id))
+            .chain(s.selected_effects.iter().cloned())
+            .chain(s.selected_props.iter().map(|(p, _)| p.clone()))
+            .collect();
+        handles.retain(|h| {
+            let effect = h.pin.parent();
+            of.iter()
+                .any(|p| Some(p) == effect.as_ref() || p.parent() == effect)
+        });
+    }
+    let handles = handles;
+    let mut picked = selected_pins(cx.stage, &session.lock());
+    picked.retain(|p| handles.iter().any(|h| h.pin == *p));
+    let before = picked.clone();
     for h in &handles {
-        let fill = if state.selected.contains(&h.pin) {
+        let fill = if picked.contains(&h.pin) {
             h.color
         } else {
             Color32::TRANSPARENT
@@ -325,7 +542,7 @@ pub(crate) fn frame(
     }
     // The ring of the one selected Bend / Advanced pin, its square at the
     // pin's rotation.
-    let ringed = match &state.selected[..] {
+    let ringed = match &picked[..] {
         [one] => handles.iter().find(|h| h.pin == *one && h.turn.is_some()),
         _ => None,
     };
@@ -361,6 +578,15 @@ pub(crate) fn frame(
     };
     let pressed = ui.input(|i| i.pointer.primary_pressed()) && resp.hovered();
     let origin = ui.input(|i| i.pointer.press_origin());
+    let marquee = ui.input(|i| i.modifiers.alt && !i.modifiers.command);
+    // Alt/Option: a marquee from anywhere (AE).
+    if pressed
+        && marquee
+        && let Some(p) = origin
+    {
+        state.marquee = Some((p, picked.clone()));
+    }
+    let pressed = pressed && !marquee;
     // The ring and its square come before the pins.
     if state.drag.is_none()
         && state.turn.is_none()
@@ -398,16 +624,15 @@ pub(crate) fn frame(
         && let Some(info) = query::comp_info(cx.stage, &comp.path)
     {
         session.lock().stop();
-        state.selected = vec![h.pin.clone()];
+        if !picked.contains(&h.pin) {
+            picked = vec![h.pin.clone()];
+        }
         let options = crate::tools::shared(cx.resources)
             .lock()
             .options
             .puppet_record;
         state.record = Some(Record {
-            pin: h.pin.clone(),
-            start: view.to_comp(p),
-            at: h.at,
-            to_layer: h.world.inverse(),
+            pins: Drag::new(view.to_comp(p), h, &handles, &picked),
             from: now,
             t0: ui.input(|i| i.time),
             end: info.duration,
@@ -423,45 +648,28 @@ pub(crate) fn frame(
     {
         let shift = ui.input(|i| i.modifiers.shift);
         if let Some(h) = near(p) {
-            let on = state.selected.contains(&h.pin);
+            let on = picked.contains(&h.pin);
             if shift && on {
-                state.selected.retain(|s| *s != h.pin);
+                picked.retain(|s| *s != h.pin);
             } else if shift {
-                state.selected.push(h.pin.clone());
+                picked.push(h.pin.clone());
             } else if !on {
-                state.selected = vec![h.pin.clone()];
+                picked = vec![h.pin.clone()];
             }
-            if state.selected.contains(&h.pin) {
-                // The grabbed pin first, then the other selected ones.
-                let mut order = vec![h];
-                order.extend(
-                    handles
-                        .iter()
-                        .filter(|o| o.pin != h.pin && state.selected.contains(&o.pin)),
-                );
-                state.drag = Some(Drag {
-                    start: view.to_comp(p),
-                    pins: order
-                        .into_iter()
-                        .map(|o| (o.pin.clone(), o.at, o.world.inverse()))
-                        .collect(),
-                });
+            if picked.contains(&h.pin) {
+                state.drag = Some(Drag::new(view.to_comp(p), h, &handles, &picked));
             }
-        } else if let Some(layer) = super::select_tool::hit_layer(cx.stage, comp, view, p)
-            && let Some(l) = comp.layer(&layer)
-        {
+        } else if let Some((layer, at, rest)) = target(cx, comp, view, p, kind, selected) {
             // A new pin where the click is on the layer.
-            let c = view.to_comp(p);
-            let at = l
-                .world_matrix
-                .inverse()
-                .transform_point3(DVec3::new(c.x, c.y, 0.0));
             session.lock().selected_layers = vec![layer.clone()];
-            state.selected.clear();
-            let (expansion, density) = {
+            picked.clear();
+            let o = {
                 let tools = crate::tools::shared(cx.resources);
-                let o = &tools.lock().options;
-                (o.puppet_expansion, o.puppet_density)
+                tools.lock().options.clone()
+            };
+            let extent = match kind {
+                "overlap" => o.puppet_overlap_extent,
+                _ => o.puppet_starch_extent,
             };
             cx.invoke_with(
                 "puppet.add_pin",
@@ -469,17 +677,21 @@ pub(crate) fn frame(
                     "layer": layer,
                     "pin_type": kind,
                     "at": [at.x, at.y],
+                    "rest": [rest.x, rest.y],
                     "time": query::to_key_time(cx.stage, &layer, now),
-                    "expansion": expansion,
-                    "density": density,
+                    "expansion": o.puppet_expansion,
+                    "density": o.puppet_density,
+                    "in_front": o.puppet_in_front,
+                    "amount": o.puppet_starch_amount,
+                    "extent": extent,
                 }),
             );
         } else {
             // Off the layer: a click deselects, a drag selects the pins in
             // its marquee (AE; Shift adds).
-            state.marquee = Some((p, state.selected.clone()));
+            state.marquee = Some((p, picked.clone()));
             if !shift {
-                state.selected.clear();
+                picked.clear();
             }
         }
     }
@@ -488,13 +700,12 @@ pub(crate) fn frame(
     {
         let r = Rect::from_two_pos(*from, to);
         let shift = ui.input(|i| i.modifiers.shift);
-        let mut picked = if shift { base.clone() } else { Vec::new() };
+        picked = if shift { base.clone() } else { Vec::new() };
         for h in handles.iter().filter(|h| r.contains(h.pos)) {
             if !picked.contains(&h.pin) {
                 picked.push(h.pin.clone());
             }
         }
-        state.selected = picked;
         if r.area() > 0.0 {
             super::transform::paint_marquee(painter, r);
         }
@@ -502,17 +713,18 @@ pub(crate) fn frame(
             state.marquee = None;
         }
     }
+    if picked != before {
+        select(cx.stage, &mut session.lock(), &picked);
+    }
     if let Some(r) = state.record.as_mut() {
         out.cursor = Some(CursorIcon::Grabbing);
         let (down, input_now) = ui.input(|i| (i.pointer.primary_down(), i.time));
         let t = r.from + Time::from_seconds((input_now - r.t0) * r.options.speed / 100.0);
         let t = t.min(r.end);
         if let Some(pos) = resp.interact_pointer_pos().or(resp.hover_pos()) {
-            let layer_of = |q: DVec2| r.to_layer.transform_point3(q.extend(0.0)).truncate();
-            let v = r.at + layer_of(view.to_comp(pos)) - layer_of(r.start);
-            r.samples.push((t, v));
-            let values = [(r.pin.clone(), Value::Vec2(v.to_array()))];
-            edit_pins(cx, session, "position", &values, t, false);
+            let c = view.to_comp(pos);
+            r.samples.push((t, c));
+            edit_pins(cx, session, "position", &r.pins.moved(c), t, false);
         }
         if let Some(info) = query::comp_info(cx.stage, &comp.path) {
             session.lock().set_time(&info, t);
@@ -528,13 +740,16 @@ pub(crate) fn frame(
             let edits: Vec<serde_json::Value> =
                 super::motion_sketch::thin(&r.samples, r.options.smoothing)
                     .into_iter()
-                    .map(|i| {
-                        let (t, v) = r.samples[i];
+                    .flat_map(|i| {
+                        let (t, c) = r.samples[i];
+                        r.pins.moved(c).into_iter().map(move |pin| (t, pin))
+                    })
+                    .map(|(t, (pin, value))| {
                         serde_json::json!({
-                            "path": r.pin,
+                            "time": query::to_key_time(cx.stage, &pin, t),
+                            "path": pin,
                             "attr": "position",
-                            "time": query::to_key_time(cx.stage, &r.pin, t),
-                            "value": Value::Vec2(v.to_array()),
+                            "value": value,
                         })
                     })
                     .collect();
@@ -568,18 +783,12 @@ pub(crate) fn frame(
         let released = !ui.input(|i| i.pointer.primary_down());
         let moved = resp.dragged() || resp.drag_stopped();
         if moved && let Some(p) = resp.interact_pointer_pos().or(resp.hover_pos()) {
-            // Each pin moves by the pointer's move in its own layer's space.
-            let c = view.to_comp(p);
-            let layer_of = |m: &DMat4, q: DVec2| m.transform_point3(q.extend(0.0)).truncate();
-            let values: Vec<(PrimPath, Value)> = d
-                .pins
-                .iter()
-                .map(|(pin, at, m)| {
-                    let v = *at + layer_of(m, c) - layer_of(m, d.start);
-                    (pin.clone(), Value::Vec2(v.to_array()))
-                })
-                .collect();
+            let values = d.moved(view.to_comp(p));
             edit_pins(cx, session, "position", &values, now, released);
+        } else if released && !ui.input(|i| i.modifiers.shift) {
+            // A click on one of the pins selected leaves it alone selected.
+            let pin = d.pins[0].0.clone();
+            select(cx.stage, &mut session.lock(), &[pin]);
         }
         if released {
             state.drag = None;

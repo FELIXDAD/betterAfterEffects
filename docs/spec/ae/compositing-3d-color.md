@@ -783,7 +783,7 @@
 - **Exact semantics:**
   - `e` in layer pixels; `e > 0` expands outward, `e < 0` contracts; scrub range −32,000 … 32,000 (Adobe help; earlier versions scrubbed only to ±1,000, larger values had to be typed).
   - Applied before feather: the feather is centred on the expanded edge.
-  - Offset geometry: UNVERIFIED — expansion behaves like a morphological dilation/erosion of the filled path (rounded outer corners on expansion, sharp inner corners), not a miter offset of the path.
+  - Offset geometry: a morphological dilation/erosion of the filled path, not a miter offset: growing covers every pixel within `e` of the path (rounded outer corners; the whole layer once `e` reaches everywhere), shrinking keeps the interior pixels farther than `e` from the path (sharp inner corners; nothing once `e` passes the shape's inner radius), whatever the path's curvature. Measured in AE (2026-12-20) on a 1920×1080 white solid with a centred 400×200 ellipse mask (Add, no feather), white share in %: `e` = 0 → 3.02, 300 → 30.7, 600 → 74.5, 1000 → 100, 2000 → 100, −50 → 1.07, −150 → 0, −300 → 0; the area formulas `A + P·e + π·e²` (dilation, clipped to the frame) and `A − P·e + π·e²` (erosion while `e` stays below the smallest curvature radius) give the same. BAE: `crates/bae-render/src/mask.rs` (Outline) takes the distance to the path per pixel.
   - Inverted masks: expansion is applied to the path's interior first, then inverted (UNVERIFIED).
   - Large negative values may remove the mask area completely (coverage 0 → for Add mode the layer becomes invisible).
 - **Priority:** P0
@@ -890,30 +890,34 @@
 - **Exact semantics:**
   ```
   render_collapsed(P, acc, t):                  # P = precomp layer with Collapse on
-    if the nested comp contains an (active) adjustment layer:
-        # Adobe help: the adjustment layer "will force the flattening and cropping that
-        # collapsing transformations would usually prevent" -> behave as not collapsed
-        return composite(nested_frame(P, t) transformed by P (AE-CMP-054), acc, ...)
-    if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style):
+    # An adjustment layer of the nested comp changes nothing here (AE 26.2.1, unlike Adobe
+    # help): it is a layer like the others, so it also adjusts acc, inside its own bounds
+    # P's Preserve Underlying Transparency counts for nothing here (AE 26.2.1)
+    if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style)
+            or (a track matte), or is another layer's matte:
         # forced rasterisation ("partial collapse"; Adobe help: nested layers "are first
         # rendered on their own, then masks and effects are applied")
+        # (AE 26.2.1)
         img = render nested layers with transforms = outer(P) ∘ nested(layer), into a
-              comp-space buffer of the OUTER comp size (UNVERIFIED: not cropped to the
-              nested frame; transforms still concatenated, so resolution is preserved)
-        img = apply P's masks (mapped to comp space), effects, layer styles
-        acc = composite(img, acc, P.blend_mode, P.preserve_transparency)
+              comp-space buffer of the OUTER comp size, through the outer comp's camera and
+              lights (not cropped to the nested frame)
+        img = apply P's masks (mapped to comp space), effects (in comp space, as on text and
+              shapes: point values, sizes and angles are the comp's), layer styles
+        acc = composite(img, acc, P.opacity, P.blend_mode, P.preserve_transparency)
         # nested blend modes affect only nested layers; 3D layers cannot intersect
         # or shadow across this boundary
     else:
         for each nested layer N bottom-to-top:
             N.transform = outer_transform(P) ∘ N.transform            # concatenated
-            N.opacity  *= P.opacity/100                                # UNVERIFIED: per layer
+            N.opacity  *= P.opacity/100                                # per layer (AE 26.2.1)
             composite N directly onto acc with N's own blend mode      # nested modes pass through
         nested 3D layers are depth-sorted/intersected with the outer 3D group and use the
-        outer comp's active camera and lights (nested cameras/lights ignored, UNVERIFIED)
+        outer comp's active camera and lights (nested cameras/lights ignored; AE 26.2.1)
   ```
+  - What the nested layers do to acc goes for stencils and silhouettes too: they cut all of acc (AE 26.2.1). In a forced rasterisation blending modes, stencils and adjustment layers stay among the nested layers.
+  - BAE keeps a collapsed precomp whose picture would be the same either way (2D layers in Normal mode, no fade over overlapping layers, no motion blur, no effects on P, not magnified) as one cached image and transforms that.
   - Nested comp background colour is never rendered (always transparent).
-  - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (UNVERIFIED; in practice AE greys out / ignores P's mode when collapsed without masks/effects).
+  - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (AE 26.2.1).
   - Without the switch: the nested comp is rendered to an image of the nested comp's size (cropped at its frame), using the nested comp's own camera (or default camera) for its 3D layers, and treated as a 2D or 3D footage layer.
   - Quality switch and motion blur of P propagate to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057).
   - Collapse Transformations is also the Continuously Rasterize switch position for vector layers (AE-CMP-052) — same switch column, different icon/meaning.
@@ -940,10 +944,12 @@
 - **What it does:** Summarises the side effects users rely on when the switch is on.
 - **Exact semantics:**
   - Bounds: collapsed/continuously rasterized content is not cropped to the nested comp frame or vector artboard; layer bounds become the transformed content bounds, clipped only by the outer comp's render region (AE-CMP-063 Layer bounds).
-  - 3D: the precomp layer must itself have its 3D switch on for its collapsed nested 3D layers to join the outer 3D scene (outer camera, lights, shadows, intersections). UNVERIFIED: with the precomp layer 2D, AE renders the nested 3D layers through the outer comp's camera but composites them as a closed 2D group at the precomp layer's stacking position.
+  - 3D (AE 26.2.1): the nested 3D layers join the outer 3D scene (outer camera, lights, shadows, intersections) whether the precomp layer's 3D switch is on or not. With it off they are placed by its 2D transform on the z = 0 plane (z scale 1). A 3D precomp layer with an effect, mask or track matte is seen through the outer camera too, on its own.
+  - The nested 2D layers stay 2D, also when the precomp layer is 3D: no camera, no lights, and only the precomp layer's position x and y, Z Rotation, scale and anchor point place them, exactly like 2D children of a 3D parent (AE-ANI-016).
+  - Motion blur (AE 26.2.1): each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switch does not.
   - The 3D switch of a continuously rasterized vector layer works as for any layer.
-  - Motion blur, quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
-  - Track matte with a collapsed precomp (either side): forces flattening (UNVERIFIED).
+  - Quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
+  - Track matte with a collapsed precomp (either side): it is rendered on its own (AE 26.2.1), as with an effect or a mask.
 - **Priority:** P1
 - **Owner:** bae-render
 - **Notes:** —
@@ -1050,13 +1056,13 @@
 - **What it does:** For Best-quality layers, chooses the resampling filter used for the layer transform (scaling, rotation, subpixel translation) and the Transform effect.
 - **Exact semantics:**
   - Values (scripting `AVLayer.samplingQuality`, `LayerSamplingQuality.`): Bilinear (双线性, `BILINEAR`, default), Bicubic (双立方, `BICUBIC`). Only meaningful when quality = Best. Shortcuts Alt/Option+B (Best/Bilinear), Alt/Option+Shift+B (Best/Bicubic).
-  - Bilinear: standard 2×2 tap interpolation on premultiplied (alpha-weighted) colour; for downscaling AE uses area sampling / mip-like prefiltering (UNVERIFIED: AE Best quality downscales with a box-area filter rather than plain bilinear, avoiding aliasing).
+  - Bilinear: standard 2×2 tap interpolation on premultiplied (alpha-weighted) colour when the layer is drawn at or above its size. Downscaling (measured in AE 26.2.1, Best/Bilinear, 8 bpc, a nested comp of a test pattern at 10, 12.5, 25, 33.3, 50, 62.5 and 80 %, 50 × 25 %, rotated 7°, off the pixel grid; footage layers alike): each output pixel is the exact area average of the source texels under a box 1 / scale texels wide along each source axis (not the screen axes, also when rotated), centred on the pixel centre's position in the layer; texels outside the layer count as transparent, so edge pixels hold only the area inside. Matched to rounding (≤ 2 of 255) at every scale; no mipmaps, no tap grid (a 4 × 4 grid of bilinear taps is off by up to 54 of 255 at 10 %).
   - Bicubic: 4×4 tap cubic; kernel UNVERIFIED (Keys a = −0.5 assumed); can ring/overshoot at hard edges (Adobe help), helps more for upscaling; results clamped to [0, 1] at 8/16 bpc, and overshoot may produce < 0 or > 1 in 32 bpc (UNVERIFIED).
   - Not used by (Adobe help): textures in the Ray-traced 3D renderer (always bilinear); transformations inside effects (bilinear unless the effect implements its own method). UNVERIFIED for the Advanced 3D renderer.
   - Samples outside the layer are transparent (zero alpha), not edge-clamped.
 - **Priority:** P1
 - **Owner:** bae-render
-- **Notes:** UNVERIFIED version of introduction (a CC-era addition, around AE CC 2014.1-2015, 13.1-13.5). Source: https://helpx.adobe.com/after-effects/using/layers.html (Bilinear and bicubic sampling; shortcuts Alt/Option+B and Alt/Option+Shift+B; Quality switch cycles Best (bilinear) → Draft → Best (bicubic)). Implementation hint: bilinear = hardware sampler on premultiplied textures with mipmaps for strong minification (trilinear when scale < 0.5); bicubic = 4-tap optimised B-spline/Catmull-Rom shader using bilinear fetches.
+- **Notes:** UNVERIFIED version of introduction (a CC-era addition, around AE CC 2014.1-2015, 13.1-13.5). Source: https://helpx.adobe.com/after-effects/using/layers.html (Bilinear and bicubic sampling; shortcuts Alt/Option+B and Alt/Option+Shift+B; Quality switch cycles Best (bilinear) → Draft → Best (bicubic)). Implementation: magnification = hardware bilinear on premultiplied textures; minification = `area_sample` in `crates/bae-render/src/gpu/composite.wgsl` (the box's texels read in pairs with one bilinear lookup each). Probe: a 1920×1080 pattern (checkers, line grids, zone plate, noise, alpha blocks) nested at each scale and rendered to premultiplied TIFF in AE, compared with the formula in premultiplied 8-bit. Bicubic = 4-tap optimised B-spline/Catmull-Rom shader using bilinear fetches.
 
 ### AE-CMP-061 · Subpixel positioning and precision (子像素定位)
 
@@ -1189,7 +1195,7 @@
 - **Exact semantics:**
   - Toggled by the 3D Layer switch in the Timeline or Layer > 3D Layer. Camera and light layers are always 3D and have no switch; audio-only layers cannot be 3D.
   - On enable: Position, Anchor Point and Scale gain a z component (Position z = 0, Anchor z = 0, Scale z = 100 %), and the layer gains Orientation [0,0,0], X Rotation 0°, Y Rotation 0°, Geometry Options and Material Options (AE-CMP-440, AE-CMP-441). The 2D Rotation property is renamed Z Rotation and keeps its value/keys.
-  - On disable: Orientation, X/Y Rotation, Geometry Options and Material Options are deleted together with values, keyframes and expressions (not restored if 3D is re-enabled). Position/Anchor/Scale keep their keys and expressions; their z values are kept in data but hidden and ignored while 2D.
+  - On disable: Orientation, X/Y Rotation, Geometry Options and Material Options are deleted together with values, keyframes and expressions (not restored if 3D is re-enabled). Position/Anchor/Scale keep their keys and expressions; their z values become 0, 0 and 100 % for good (AE 26.2.1).
   - Only 3D layers interact with cameras, lights and shadows. Effects and masks on a 3D layer are computed in the layer's own 2D space before projection (a Bulge seen edge-on shows no relief).
   - Coordinate system: comp origin top-left, +x right, +y down, +z away from the viewer (into the screen). Matrix order and Orientation/Rotation composition: see transform-keyframes-expressions.md, Transform properties & matrix order.
   - Edge cases: a 3D layer in a comp with no camera layer is seen through the default comp camera (AE-CMP-403); with that camera a 3D layer at z = 0 with zero rotations renders pixel-identically to the same layer in 2D.
@@ -1289,8 +1295,8 @@
   groups = []
   current = []
   for layer in comp.layers bottom..top (only layers active and visible at t):
-      if is_3d_participant(layer):            // 3D AV layer, or collapsed 3D precomp
-          current.push(layer)                 // whose own layers are all 3D (see below)
+      if is_3d_participant(layer):            // 3D AV layer; a collapsed precomp counts
+          current.push(layer)                 // as its layers, one by one (see below)
       else if layer is camera or light:
           continue                            // lights/cameras never split groups
       else:                                   // group breaker
@@ -1305,8 +1311,8 @@
   - a 3D layer with a layer style applied;
   - a 3D precomp layer with an effect, a closed mask whose mode is not None, or a track matte;
   - ~~a 3D precomp layer without Collapse Transformations~~ — not a breaker: AE 26.2.1 depth-sorts a plain (non-collapsed, no effect/mask/matte) 3D precomp layer with the other 3D layers of its group (measured by 04, `threed_precomp` in crates/bae-render/tests/ae);
-  - a collapsed 3D precomp that contains any 2D layer (its content becomes a flat image).
-  - Collapsed precomp with all-3D content: its 3D layers join the outer group individually (they intersect and shadow outer layers); in exchange the precomp layer's own blend mode, quality and motion blur switches are ignored.
+  - a 2D layer of a collapsed precomp, where it is in the stack; the 3D layers above and below it still join the groups there (AE 26.2.1).
+  - Collapsed precomp (3D switch on or off): its 3D layers join the outer group individually (they intersect and shadow outer layers); in exchange the precomp layer's own blend mode, quality and motion blur switches are ignored.
   - Lights are not limited by groups: a light lights 3D layers in every group of the comp (subject to the light's own Adjustment Layer scope, AE-CMP-435). Shadows and intersections never cross a group boundary.
 - **Priority:** P0
 - **Owner:** bae-render
@@ -1546,17 +1552,19 @@
 ### AE-CMP-421 · Camera depth-of-field blur (摄像机景深模糊)
 
 - **What it does:** When Depth of Field is On, 3D layers away from the focus distance are blurred according to aperture and blur level.
-- **Exact semantics:** Best-known model (thin-lens circle of confusion in comp pixels). UNVERIFIED: Adobe does not publish the formula; this matches observed behaviour (no blur at focus distance, blur grows with aperture, symmetric in 1/z).
+- **Exact semantics:** A thin lens, measured in AE 26.2.1 (Classic 3D, 65 set-ups at 16 bpc: distance, Aperture, Blur Level, Zoom, Focus Distance, every iris):
   ```
   // zc = camera-space depth of the layer point, s = Focus Distance, A = Aperture (px),
-  // k = Blur Level / 100, zoom = camera zoom (image-plane distance in px)
-  coc_diameter_px = k * A * zoom * abs(1/s - 1/zc)
-  blur_radius_px  = coc_diameter_px / 2
-  // applied as a disc (iris-shaped, AE-CMP-422) blur of the projected layer image
+  // k = Blur Level / 100, zoom = camera zoom (px)
+  f        = zoom * k / 10                          // focal length
+  diameter = A * f / (s - f) * abs(1 - s/zc)        // px in the comp; s <= f: the largest, 1000 px
   ```
-  - Applied per layer, after projection, only to 3D layers; 2D layers are never blurred. Blur varies across a layer that recedes in depth (per-pixel depth). UNVERIFIED: whether Classic 3D uses per-pixel or per-layer-centre depth; per-pixel is believed.
+  - With the default camera this is about a ninth of `k * A * zoom * |1/s - 1/zc|`; under 1 px nothing blurs.
+  - Applied per layer, after projection, only to 3D layers; 2D layers are never blurred. Blur varies across a layer that recedes in depth (per-pixel depth).
+  - Fast Rectangle is an upright box `diameter` wide; every texel counts by the part of it inside.
   - Not affected by layer Quality; scaled by preview Resolution (radius / downsample factor).
-  - Draft 3D disables DOF (AE-CMP-409).
+  - What lies just outside the frame blurs into it.
+  - Draft 3D disables DOF (AE-CMP-409). The Advanced 3D renderer draws none.
   - Edge cases: Aperture 0 or Blur Level 0 ⇒ no blur; zc ≤ 0 ⇒ not drawn.
 - **Priority:** P1
 - **Owner:** bae-render
@@ -1566,9 +1574,9 @@
 
 - **What it does:** Shapes the DOF blur kernel (bokeh) and boosts bright highlights inside the blur, mimicking real lens blur. UNVERIFIED: added in AE CS6 (11.0).
 - **Exact semantics:**
-  - Iris Shape enum (menu order, scripting value 1-based UNVERIFIED): Fast Rectangle (快速矩形) 1, Triangle (三角形) 2, Square (正方形) 3, Pentagon (五边形) 4, Hexagon (六边形) 5, Heptagon (七边形) 6, Octagon (八边形) 7, Nonagon (九边形) 8, Decagon (十边形) 9. Fast Rectangle uses a fast separable box approximation; others use a polygon kernel.
-  - Iris Rotation rotates the polygon; Iris Roundness blends polygon → circle (100 % = circle); Iris Aspect Ratio stretches the kernel horizontally (>1) / vertically (<1) UNVERIFIED direction; Diffraction Fringe brightens the kernel rim.
-  - Highlight Threshold: pixels with luminance ≥ threshold are treated as highlights; Highlight Gain boosts them before blurring (brighter bokeh discs); Highlight Saturation keeps their colour (0 = desaturated to white?) UNVERIFIED exact curves; same algorithm as the Camera Lens Blur effect (see effects.md, Blur & Sharpen).
+  - Iris Shape values: 1 Fast Rectangle (快速矩形), 3 Triangle (三角形), 4 Square (正方形), 5 Pentagon (五边形), 6 Hexagon (六边形), 7 Heptagon (七边形), 8 Octagon (八边形), 9 Nonagon (九边形), 10 Decagon (十边形); 2 (the menu's separator) draws as 1. The polygons lie in the circle of AE-CMP-421's diameter with a corner pointing down (a Square stands on its corner), the same in front of and behind the focus. The other iris options are hidden for Fast Rectangle.
+  - Iris Rotation turns the polygon clockwise, then Iris Aspect Ratio stretches it horizontally (its height stays); Iris Roundness moves the sides out to the circle; Diffraction Fringe brightens a rim about a sixth of the radius wide (barely at 100 %, 4 times at 500 %).
+  - Highlights: `luma = 0.299 r + 0.587 g + 0.114 b`; above Threshold, `add = (luma - threshold) * gain * 0.05`, white at Saturation 0, in the pixel's colour (`c / luma`) at 100. AE clips the sum to 1 before blurring at 8 and 16 bpc; BAE does not.
 - **Priority:** P2
 - **Owner:** bae-render (+ bae-effects)
 - **Notes:** Implementation hint: share the kernel code with the Camera Lens Blur effect.
@@ -1597,8 +1605,7 @@
 - **What it does:** Determines which camera/lights render 3D layers inside a precomp.
 - **Exact semantics:**
   - Precomp layer **without** Collapse Transformations: its 3D layers are rendered inside the precomp with the precomp's own active camera (or its default camera) and the precomp's lights; the result is a flat 2D image. If the precomp layer itself is 3D, that flat image is then placed as a single plane in the outer comp.
-  - Precomp layer **with** Collapse Transformations and 3D switch on: its 3D layers are transformed by the precomp layer's transform and rendered with the **outer** comp's active camera and lights; cameras inside the precomp are ignored. UNVERIFIED: lights inside a collapsed precomp are also ignored (best-known behaviour).
-  - Collapsed precomp whose 3D switch is off: the inner 3D layers are rendered with the inner comp's camera and flattened; the precomp acts as a 2D layer (breaks 3D groups).
+  - Precomp layer **with** Collapse Transformations, 3D switch on or off: its 3D layers are transformed by the precomp layer's transform and rendered with the **outer** comp's active camera and lights; cameras and lights inside the precomp are ignored (AE 26.2.1; AE-CMP-053).
 - **Priority:** P0
 - **Owner:** bae-render
 - **Notes:** Collapse semantics: see compositing-3d-color.md, Collapse transformations. Group splitting: AE-CMP-406.
@@ -1873,6 +1880,7 @@
 - **What it does:** Extra 3D layer properties that only some renderers use.
 - **Exact semantics:**
   - Ray-traced 3D only (removed renderer): Appears in Reflections (Off/On/Only), Reflection Intensity (`ADBE Reflection Coefficient`), Reflection Sharpness (`ADBE Glossiness Coefficient`), Reflection Rolloff (`ADBE Fresnel Coefficient`), Transparency (`ADBE Transparency Coefficient`), Transparency Rolloff (`ADBE Transp Rolloff`), Index of Refraction (`ADBE Index of Refraction`).
+    - These properties are still in AE 26.2.1's Material Options, but no renderer there draws one layer reflected in another. Verified 2026-12-20 on a scene built from scratch: a 3D solid floor (X orientation 90°, Reflection Intensity 70, Reflection Sharpness 85), a red 3D solid above it and a point light. Advanced 3D draws the floor lit by the point light, with no reflection of the red solid. Adobe's help says "Currently, After Effects only calculates reflections from Environment Lights" ([Modify materials properties of a 3D layer](https://helpx.adobe.com/after-effects/using/modify-materials-properties-of-3d-layers.html)). BAE does the same: reflections come only from environment lights. The Cinema 4D renderer could not be checked: rendering that scene with it made AE 26.2.1 on macOS (Apple silicon) stop with an internal error.
   - CINEMA 4D / Advanced 3D: Geometry Options group — for footage/solids: Curvature (`ADBE Plane Curvature`), Segments (`ADBE Plane Subdivision`); for text/shape: Bevel Style, Bevel Depth (`ADBE Bevel Depth`), Hole Bevel Depth (`ADBE Hole Bevel Depth`), Extrusion Depth (`ADBE Extrsn Depth`); Advanced 3D adds Substance materials, 3D model compositing options and shadow catchers.
   - Classic 3D ignores all of the above (stored, not rendered).
 - **Priority:** P2
@@ -1993,14 +2001,16 @@
 - **Exact semantics:**
   - Available only when colour management is on. `Project.linearizeWorkingSpace` (scripting since AE 16.0). Help recommends combining it with 16 or 32 bpc.
   - Footage converted to the linearised working space: `v_lin = TRC_working^-1(v)` (AE-CMP-461 formulas) after profile conversion.
-  - Colour property values (picker colours, solid colours) are interpreted as already linear-space values (numbers unchanged ⇒ appearance changes when toggling). UNVERIFIED: AE may instead convert picker colours so they keep their appearance; verify against AE.
+  - Colour property values (picker colours, solid colours, Ramp colours) are interpreted as already linear-space values (numbers unchanged ⇒ appearance changes when toggling); measured in AE 26.2 (32 bpc, sRGB): solids, blend modes and precomps give the same numbers with and without Linearize.
+  - Effects run on the linear numbers as they are; Gaussian Blur gives the same numbers as without Linearize (its own linear-light step is applied to the buffer numbers either way).
+  - `CompItem.saveFrameToPng` writes the raw (linear) working values; the render queue converts (AE-CMP-456).
   - Display/output convert from linear working space through the monitor / output profile.
   - Recommended 16 or 32 bpc; in 8 bpc linear storage bands dark tones (AE allows it).
   - Mutually exclusive in effect with Blend Colors Using 1.0 Gamma (that option becomes irrelevant/disabled when linearized UNVERIFIED).
   - Output simulation presets "Legacy Macintosh RGB" and "Internet Standard RGB" are unavailable when linearized.
 - **Priority:** P1
 - **Owner:** bae-color (+ bae-render)
-- **Notes:** Implementation hint: BAE renders internally in linear float when linearize is on; with linearize off, keep gamma-encoded working values so effects and blend modes match AE numerically.
+- **Notes:** BAE (12-09): `RenderComp::working_space` from `/project` (and from an .aep: `lnrp`, working space from the profile JSON after `PwCs`); footage is converted into the buffers by `bae-color`'s input transform (`color_pass.rs`); effects get `EffectParams::linear`. Matches AE 26.2 within 0.3/255 on overlays, blend modes, precomps and sRGB footage.
 
 ### AE-CMP-452 · Blend Colors Using 1.0 Gamma (使用 1.0 灰度系数混合颜色)
 
@@ -2008,7 +2018,8 @@
 - **Exact semantics:**
   ```
   // per blend of layer src over dst (both in working space, gamma-encoded)
-  g = working space gamma (CM on: working TRC; CM off: gamma 2.2  UNVERIFIED for 2.4 working gamma)
+  g = 2.2 for an sRGB working space (pure power, not the sRGB curve: 50 % white over red = 0.7297, measured AE 26.2)
+      and with CM off; a pure-gamma working space uses its own gamma
   src_l = linearize(src.rgb); dst_l = linearize(dst.rgb)
   out_l = blend_mode(src_l, dst_l, opacity, alpha)        // see compositing-3d-color.md, Blend modes
   out.rgb = encode(out_l)
@@ -2016,9 +2027,10 @@
   - Works with colour management off (uses gamma 2.2) and on (uses the working space's curve). `Project.linearBlending`.
   - Affects opacity fades, motion blur, frame blending (Pixel Motion/Frame Mix), antialiased edges between layers, and all blend modes; does not affect effects, masks' feather inside a layer, or resampling within a layer.
   - Ignored when Linearize Working Space is on (already linear).
+  - Measured (AE 26.2, 32 bpc): Multiply is unchanged, Screen and Add follow the 2.2 power, a blurred layer's soft edge over black becomes `a^(1/2.2)`; effects (blur, glow) and adjustment layers at 100 % are unchanged.
 - **Priority:** P1
 - **Owner:** bae-color (+ bae-render)
-- **Notes:** —
+- **Notes:** BAE (12-09): `WorkingSpace::blend_gamma`; the compositor reads the backdrop for every blend and `composite.wgsl` raises source and backdrop straight colour to the gamma, blends, and raises the result to its inverse. .aep `lnrb`.
 
 ### AE-CMP-453 · Compensate for Scene-referred Profiles (补偿场景引用的配置文件)
 
@@ -2065,14 +2077,14 @@
   |---|---|---|---|---|---|
   | Output Color Space / Output Profile (输出色彩空间) | profile | Working Color Space | any profile / OCIO space | — | requires CM on |
   | Preserve RGB (保留 RGB) | bool | off | — | — | no conversion; numbers written as-is |
-  | Convert To Linear Light (转换为线性光) | enum | On for 32 bpc (help: default because linear output is seldom a good idea at 8/16 bpc) | Off, On, On for 32 bpc | — | output encoded with gamma 1.0 of the output profile |
+  | Convert To Linear Light (转换为线性光) | enum | On for 32 bpc (help: default because linear output is seldom a good idea at 8/16 bpc) | Off, On, On for 32 bpc | — | output encoded with gamma 1.0 of the output profile; "32 bpc" is the output's depth (measured AE 26.2, sRGB: 8-bit TIFF of a linearized project writes linear 0.5 as 188; a 32-bit float file keeps 0.5, and a non-linearized project's 0.5 is written as 0.2140) |
   | Embed Profile / Embed color space (嵌入色彩空间) | bool | on for formats that support it UNVERIFIED | — | — | PSD, PNG, TIFF, JPEG (ICC); CICP for PNG/MOV HDR |
   - Rendering intent chosen automatically: relative colorimetric with black-point compensation; absolute colorimetric for film-negative output profiles.
   - Multiple output modules on one render item may each use a different profile.
   - HDR10 metadata for PNG (Mastering Display Color Volume primaries/luminance, content light level) when output space is PQ (AE 25.x UNVERIFIED).
 - **Priority:** P0 (profile conversion), P1 (linear light, embed), P2 (HDR10 metadata)
 - **Owner:** bae-color (+ bae-media)
-- **Notes:** Output module UI and formats: see ui-preview-render-io.md, Render Queue / Output modules.
+- **Notes:** Output module UI and formats: see ui-preview-render-io.md, Render Queue / Output modules. BAE (12-09): exports follow the defaults (`export::output_color`: integer files get the working space, EXR and 32-bit TIFF its linear form); agent renders the working space.
 
 ### AE-CMP-457 · Display color management (显示色彩管理)
 

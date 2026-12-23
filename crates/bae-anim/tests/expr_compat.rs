@@ -28,8 +28,9 @@ const ACCEPTED: &[(&str, &str)] = &[
     ("error.numberCall", ENGINE_WORDING),
     ("error.range", ENGINE_WORDING),
     ("error.constAssign", ENGINE_WORDING),
-    ("error.notIterable", ENGINE_WORDING),
     ("!raw.syntax", ENGINE_WORDING),
+    ("err.points.notPath", ENGINE_WORDING),
+    ("err.random.args", RANDOM),
     ("color.hexToRgb.empty", HEX_EMPTY),
     ("marker.key.value", MARKER_KEY),
     ("marker.key.keys", MARKER_KEY),
@@ -39,18 +40,9 @@ const HEX_EMPTY: &str = "AE 对空字符串返回不固定的值（读到未初�
 const MARKER_KEY: &str =
     "AE 的标记是内部对象（Object.keys 只有 className），BAE 是普通对象；文档列出的属性一致。";
 /// Differences still to fix (the note goes into the table as "待修").
-const PENDING: &[(&str, &str)] = &[
-    ("space.toCompVec.3d", VEC_3D),
-    ("space.toCompVec.3d.y", VEC_3D),
-    ("space.toCompVec.3d.z", VEC_3D),
-    ("space.fromCompVec.3d", VEC_3D),
-    (
-        "!raw.divzero",
-        "AE 自己的报错在横幅里不带“Error: ”前缀，BAE 带。",
-    ),
-];
-const VEC_3D: &str =
-    "有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。";
+const PENDING: &[(&str, &str)] = &[];
+const RANDOM: &str =
+    "随机数的种子是 AE 没有公开的哈希，具体数值不同；生成器、取值范围和分布与 AE 一致。";
 
 const SAMPLE_IMAGE: &str = "AE 在脚本取值时不渲染，sampleImage 一律得 0；BAE 取的是图层真实像素。";
 const ENGINE_WORDING: &str =
@@ -80,6 +72,12 @@ impl bae_anim::EffectParams for BlurParams {
     }
     fn count(&self, match_name: &str) -> Option<usize> {
         (match_name == "ADBE Gaussian Blur 2").then_some(3)
+    }
+    fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
+        (match_name == "ADBE Gaussian Blur 2" && (1..=3).contains(&index)).then_some(index as u32)
+    }
+    fn position(&self, match_name: &str, id: u32) -> Option<usize> {
+        (match_name == "ADBE Gaussian Blur 2" && (1..=3).contains(&id)).then_some(id as usize)
     }
 }
 
@@ -225,12 +223,26 @@ fn scene() -> Stage {
 
             let txt = b.layer(MAIN, "Txt", "text");
             let mut doc = TextDocument::new("Hello World", "ArialMT", 50.0);
+            // As the Character panel had it: "default", upright in a column.
+            doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
             doc.style.fill_color = [1.0, 0.0, 0.0, 1.0];
             doc.style.stroke_width = 1.0;
             b.set(&txt, "text:source", Value::TextDocument(Box::new(doc)));
 
             let child = b.solid(MAIN, "Child", [100, 100], [0.0, 0.0, 1.0, 1.0]);
             let parent = b.layer(MAIN, "Parent", "null");
+            // A null's own solid keeps the name it was made with (AE).
+            b.prim("/assets/null_1", PrimType::ASSET)
+                .set("/assets/null_1", "name", "Null 1")
+                .set("/assets/null_1", "kind", Value::Enum("solid".into()))
+                .set("/assets/null_1", "width", 100)
+                .set("/assets/null_1", "height", 100)
+                .set(
+                    "/assets/null_1",
+                    "solid_color",
+                    Value::Color([1.0, 1.0, 1.0, 1.0]),
+                )
+                .set(&parent, "source", Value::AssetRef(p("/assets/null_1")));
             b.set(&child, "parent", Value::PrimRef(p(&parent)))
                 .set(&child, "transform:position", Value::Vec2([100.0, 0.0]))
                 .set(&parent, "transform:anchor_point", Value::Vec2([0.0, 0.0]))
@@ -360,6 +372,81 @@ fn scene() -> Stage {
                     "transform:point_of_interest",
                     Value::Vec3([960.0, 540.0, 0.0]),
                 );
+
+            // Text animators and selectors (`text.animator(…)`).
+            let kin = b.layer(MAIN, "Kinetic", "text");
+            b.set(
+                &kin,
+                "text:source",
+                Value::TextDocument(Box::new(TextDocument::new("Kinetic", "ArialMT", 50.0))),
+            );
+            let animators = format!("{kin}/animators");
+            let a1 = format!("{animators}/a1");
+            b.prim(&animators, PrimType::FOLDER)
+                .prim(&a1, PrimType::TEXT_ANIMATOR)
+                .set(&a1, "name", "A1")
+                .set(&a1, "animator:anchor_point", Value::Vec3([1.0, 2.0, 0.0]))
+                .set(&a1, "animator:position", Value::Vec3([10.0, 20.0, 0.0]))
+                .set(&a1, "animator:scale", Value::Vec3([120.0, 80.0, 100.0]))
+                .set(&a1, "animator:skew", 10.0)
+                .set(&a1, "animator:skew_axis", 45.0)
+                .set(&a1, "animator:rotation", 30.0)
+                .set(&a1, "animator:opacity", 50.0)
+                .set(
+                    &a1,
+                    "animator:fill_color",
+                    Value::Color([0.0, 1.0, 0.0, 1.0]),
+                )
+                .set(&a1, "animator:fill_hue", 90.0)
+                .set(&a1, "animator:stroke_width", 3.0)
+                .set(&a1, "animator:tracking", 5.0)
+                .set(&a1, "animator:line_anchor", 50.0)
+                .set(&a1, "animator:line_spacing", Value::Vec2([4.0, 5.0]))
+                .set(&a1, "animator:character_offset", 2.0)
+                .set(&a1, "animator:blur", Value::Vec2([6.0, 7.0]));
+            let r1 = format!("{a1}/r1");
+            b.prim(&r1, PrimType::TEXT_SELECTOR)
+                .set(&r1, "name", "R1")
+                .set(&r1, "start", 10.0)
+                .set(&r1, "end", 80.0)
+                .set(&r1, "offset", 5.0)
+                .set(&r1, "based_on", Value::Enum("words".into()))
+                .set(&r1, "mode", Value::Enum("subtract".into()))
+                .set(&r1, "amount", 70.0)
+                .set(&r1, "shape", Value::Enum("ramp_up".into()))
+                .set(&r1, "ease_high", 20.0)
+                .set(&r1, "ease_low", 30.0)
+                .set(&r1, "randomize_order", true)
+                .set(&r1, "random_seed", Value::Int(7));
+            let w1 = format!("{a1}/w1");
+            b.prim(&w1, PrimType::TEXT_SELECTOR)
+                .set(&w1, "name", "W1")
+                .set(&w1, "selector_type", Value::Enum("wiggly".into()))
+                .set(&w1, "max_amount", 60.0)
+                .set(&w1, "min_amount", -40.0)
+                .set(&w1, "wiggles_per_second", 3.0)
+                .set(&w1, "correlation", 25.0)
+                .set(&w1, "temporal_phase", 15.0)
+                .set(&w1, "spatial_phase", 35.0)
+                .set(&w1, "lock_dimensions", true)
+                .set(&w1, "random_seed", Value::Int(9));
+            let e1 = format!("{a1}/e1");
+            b.prim(&e1, PrimType::TEXT_SELECTOR)
+                .set(&e1, "name", "E1")
+                .set(&e1, "selector_type", Value::Enum("expression".into()))
+                .spec(
+                    &e1,
+                    "expression_amount",
+                    AttrSpec {
+                        value: Some(Value::Vec3([100.0, 100.0, 100.0])),
+                        expression: Some(Expression::new("selectorValue * textIndex / textTotal")),
+                        ..Default::default()
+                    },
+                );
+            let a2 = format!("{animators}/a2");
+            b.prim(&a2, PrimType::TEXT_ANIMATOR)
+                .set(&a2, "name", "A2")
+                .set(&a2, "animator:opacity", 25.0);
             Ok::<_, bae_model::ModelError>(())
         })
         .unwrap();
@@ -654,4 +741,83 @@ fn write_doc(rows: &[(Case, String, String, String, String)]) {
         );
     }
     std::fs::write(&path, out).unwrap();
+}
+
+/// Every case the Rust path compiles gives what JavaScript gives (values and
+/// errors) on a number, a vector and the Source Text property: the compiled
+/// path never changes a result, including where AE's engines differ.
+#[test]
+fn compiled_expressions_match_javascript() {
+    bae_anim::set_effect_params(std::sync::Arc::new(BlurParams));
+    let mut stage = scene();
+    let (mut compiled, mut total) = (0, 0);
+    let mut diffs = Vec::new();
+    for case in cases() {
+        if case.id.starts_with('!') {
+            continue;
+        }
+        total += 1;
+        if !bae_anim::expression_compiles(&case.expr) {
+            continue;
+        }
+        compiled += 1;
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "case", |tx| {
+                for (attr, v) in [
+                    ("transform:rotation", Value::Float(10.0)),
+                    ("transform:position", Value::Vec3([100.0, 200.0, 0.0])),
+                    ("text:source", probe_doc()),
+                ] {
+                    B(tx).spec(
+                        PROBE,
+                        attr,
+                        AttrSpec {
+                            value: Some(v),
+                            expression: Some(Expression::new(&case.expr)),
+                            ..Default::default()
+                        },
+                    );
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let run = |on: bool| {
+            bae_anim::set_compiled_expressions(on);
+            let comp = evaluate_comp(&stage, &p(MAIN), secs(case.time)).unwrap();
+            bae_anim::set_compiled_expressions(true);
+            let probe = comp
+                .layers
+                .iter()
+                .find(|l| l.path.as_str() == PROBE)
+                .unwrap();
+            let mut errors: Vec<String> = comp
+                .errors
+                .iter()
+                .filter(|e| {
+                    e.prim.as_str() == PROBE
+                        && (e.attr.starts_with("transform:") || e.attr == "text:source")
+                })
+                .map(|e| format!("{}: {}", e.attr, e.message))
+                .collect();
+            errors.sort();
+            let t = &probe.transform;
+            let text = probe.text.as_ref().map(|d| d.text.clone());
+            (t.rotation.z, t.position.to_array(), errors, text)
+        };
+        let (js, fast) = (run(false), run(true));
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || a == b;
+        let same = close(js.0, fast.0)
+            && js.1.iter().zip(fast.1).all(|(a, b)| close(*a, b))
+            && js.2 == fast.2
+            && js.3 == fast.3;
+        if !same {
+            diffs.push(format!(
+                "{} ({}): js {js:?} | compiled {fast:?}",
+                case.id, case.expr
+            ));
+        }
+    }
+    println!("{compiled} of {total} cases compile");
+    assert!(compiled > 0);
+    assert!(diffs.is_empty(), "{}", diffs.join("\n"));
 }

@@ -90,10 +90,15 @@ pub enum Op {
         path: PrimPath,
         references: Vec<Reference>,
     },
+    /// Set (or with `None`, remove) an entry of the sublayer's own metadata:
+    /// sibling order or bookkeeping that belongs to no prim
+    /// ([`crate::Sublayer::meta`]).
+    SetMeta { key: String, value: Option<String> },
 }
 
 impl Op {
-    /// The prim the op targets (for `MovePrim`, the source).
+    /// The prim the op targets (for `MovePrim`, the source; for `SetMeta`,
+    /// the pseudo-root).
     pub fn path(&self) -> &PrimPath {
         match self {
             Op::CreatePrim { path, .. }
@@ -108,9 +113,13 @@ impl Op {
             | Op::SetAttr { path, .. }
             | Op::SetReferences { path, .. } => path,
             Op::MovePrim { from, .. } => from,
+            Op::SetMeta { .. } => &ROOT,
         }
     }
 }
+
+/// [`Op::path`] of ops that are about no prim.
+static ROOT: std::sync::LazyLock<PrimPath> = std::sync::LazyLock::new(PrimPath::root);
 
 /// An op addressed to a sublayer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

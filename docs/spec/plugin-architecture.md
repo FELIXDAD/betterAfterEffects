@@ -201,9 +201,28 @@ next frames), at `LayerStage::Source` / `Masks` / `EffectsAndMasks` (AE's layer 
 the image is in that layer's space (no transform, opacity, visibility or track matte).
 `mask_dependencies` returns `MaskSelect::One(mask prim)` / `All` of the effect's own
 layer, delivered as a layer-space coverage image (alpha). `render` reads them with
-`EncodeContext::effect_layer(&dep)` / `effect_mask(&select)`. Other times come from
+`EncodeContext::effect_layer(&dep)` / `effect_mask(&select)`.
+`EncodeContext::writable_effect_layer(&dep)` *(12-20)* returns the image only when the
+effect may overwrite it: the frame drew it into a texture of its own for this effect
+alone (no other node reads it, no cache keeps it, it is not the frame's output). The effect
+may then write into it and return it as its output. Layer styles do this with the composite
+below them: their last pass covers only the style's region instead of copying the whole
+frame. The layered cache keeps such a composite only when the frame before drew the same
+one (an edit above it, not playback); then the effect gets `None` and copies.
+Other times come from
 `graph::CompFrames` (`eval::EvaluatorFrames`, passed by `Renderer::render_frame_with`;
 the preview and export pass one); frames that use them are not frame-cached.
+Recording *(12-20)*: `render` records into the frame's command encoder
+(`EncodeContext::encoder()`). Dispatches that follow one another share one compute pass,
+`EncodeContext::compute_pass()` (in `bae-effects`, `EffectTarget::compute_pass()`): on
+Metal every pass costs a command buffer and an encoder of its own, more than the
+dispatches in it. Whatever records other work — a copy, a render pass, a submission —
+ends the pass first, so it comes after every dispatch before it. The encoder is not a
+public field: `encoder()`, `replace_encoder(fresh)` (a mid-frame submission) and the
+nested context frame blending makes all end the pass before handing the encoder out, as
+do `EffectTarget::encoder()` and `flush()` (`end_compute_pass()` ends it alone). The pass
+also ends when the effect returns.
+
 Parameter *definitions* are `bae_model::EffectDef` / `EffectRegistry` (02, merged in
 PR #11). Every form ends up as these two objects:
 
@@ -371,6 +390,7 @@ features = []                            # optional WGSL features: ["f16"] (§11
 style = "pixel"                          # "pixel" | "compute" (§11.4); default: "compute" iff [[effect.pass]] exists
 entry = "vignette"                       # pixel style: name of the pixel function; default = id with '-' → '_'
 identity_when = "params.amount == 0"     # optional expression (§11.7): node is skipped when true
+cost = "2 * params.samples"              # optional expression (§11.7): GPU nanoseconds a pixel takes an Apple M4 in each pass; heavy pictures are drawn in bands
 [effect.roi]                             # optional (§11.6)
 extent = "input"                         # "input" (default for filter/transition) | "layer" (default for generator) | "infinite"
 read = "0"                               # expression, full-res layer px, all sides; or read_left/read_right/read_top/read_bottom
@@ -1126,6 +1146,13 @@ that range. `NON_DETERMINISTIC` disables caching for the node and everything dow
 - Straight-alpha CPU formats are converted with the usual epsilon rule (alpha 0 → RGB
   0, or preserved when `BAE_INPUT_FLAG_PRESERVE_RGB_OF_ZERO_ALPHA` is requested).
 - U16_15BIT is AE's 0..32768 range; U16 is 0..65535.
+- **Input images of their own.** A plugin effect (every form) always gets an input
+  image of its own, starting at texel (0, 0) of its texture. Only built-in Rust effects
+  that declare `bae_render::Effect::premultiplies_input` (they look at the input only
+  through a premultiplied copy that reads an image where it sits in a shared texture)
+  may get a moving vector layer's raster where it sits in the frame's vector atlas
+  (`GpuImage::part`, #1080); the executor copies it out for every other reader, and
+  for what such an effect hands back unchanged.
 
 ### 10.7 Downsample, pixel aspect, time
 
@@ -1235,6 +1262,7 @@ struct BaeFrame {
   seed: u32,                // stable per effect instance: noise seeds
   frame_index: i32,
   pass_index: u32,
+  first_row: i32,           // the target's row target_rect starts at (not 0 in a band)
 }
 const BAE_FRAME_LINEAR: u32 = 1u;        // working space is linearized
 const BAE_FRAME_FINAL: u32 = 2u;         // render queue / bae render

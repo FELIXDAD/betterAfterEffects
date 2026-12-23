@@ -51,64 +51,24 @@ static EVENTS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static WAIT_NANOS: AtomicU64 = AtomicU64::new(0);
 static WAIT_COUNT: AtomicU64 = AtomicU64::new(0);
 
-/// Work on the requesting thread, a parallel graph visit, or sequential read-ahead.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Role {
-    Demand,
-    Graph,
-    Ahead,
-}
-
 thread_local! {
-    static ROLE: Cell<Role> = const { Cell::new(Role::Demand) };
-    static LOCAL: Cell<RequestTime> = Cell::default();
+    static LOCAL: Cell<ThreadEvents> = Cell::default();
 }
 
-pub(crate) fn role() -> Role {
-    ROLE.get()
-}
-
-pub(crate) fn set_role(role: Role) {
-    ROLE.set(role);
-}
-
-/// Totals for just the calling thread. A renderer can bracket a single
-/// composition frame without including simultaneous work on other playheads.
+/// Seeks and frames passed by the calling thread's decodes (read-ahead
+/// and other playheads run on other threads).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RequestTime {
-    pub hits: u64,
-    pub misses: u64,
-    pub wait: Duration,
+pub struct ThreadEvents {
     pub seeks: u64,
     pub passed: u64,
 }
 
-pub fn thread_requests() -> RequestTime {
+pub fn thread_events() -> ThreadEvents {
     LOCAL.get()
-}
-
-pub(crate) fn requested(hit: bool) {
-    let mut t = LOCAL.get();
-    if hit {
-        t.hits += 1;
-    } else {
-        t.misses += 1;
-    }
-    LOCAL.set(t);
-}
-
-// Decoded frames, seeks, and frames passed for each role.
-static BY_ROLE: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
-
-pub(crate) fn role_counts() -> [[u64; 3]; 3] {
-    std::array::from_fn(|r| std::array::from_fn(|c| BY_ROLE[r][c].load(Ordering::Relaxed)))
 }
 
 /// Adds `elapsed` to `stage`.
 pub(crate) fn record(stage: Stage, elapsed: Duration) {
-    if stage == Stage::Decode {
-        BY_ROLE[ROLE.get() as usize][0].fetch_add(1, Ordering::Relaxed);
-    }
     let i = stage as usize;
     let nanos = elapsed.as_nanos() as u64;
     NANOS[i].fetch_add(nanos, Ordering::Relaxed);
@@ -131,30 +91,18 @@ pub(crate) enum Event {
 
 pub(crate) fn note(event: Event) {
     let mut t = LOCAL.get();
-    let column = match event {
-        Event::Seek => {
-            t.seeks += 1;
-            Some(1)
-        }
-        Event::Passed => {
-            t.passed += 1;
-            Some(2)
-        }
-        Event::Open => None,
-    };
-    if let Some(column) = column {
-        BY_ROLE[ROLE.get() as usize][column].fetch_add(1, Ordering::Relaxed);
-        LOCAL.set(t);
+    match event {
+        Event::Seek => t.seeks += 1,
+        Event::Passed => t.passed += 1,
+        Event::Open => {}
     }
+    LOCAL.set(t);
     EVENTS[event as usize].fetch_add(1, Ordering::Relaxed);
 }
 
 /// Adds the time a frame request waited for its decoder (the frame was not
 /// cached).
 pub(crate) fn waited(elapsed: Duration) {
-    let mut t = LOCAL.get();
-    t.wait += elapsed;
-    LOCAL.set(t);
     WAIT_NANOS.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
     WAIT_COUNT.fetch_add(1, Ordering::Relaxed);
 }

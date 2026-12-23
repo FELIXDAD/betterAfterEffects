@@ -1,11 +1,13 @@
 //! Inverse-mapped, single-layer distortions. Coordinates refer to pixel edges
-//! in layer space; only the output dispatch is restricted to the requested tile.
+//! in layer space. Most maps need the full input even for an output tile.
 mod catalog;
+mod reach;
 pub(crate) mod warps;
+mod wave_noise;
 
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
 use bae_gpu::wgpu;
-use bae_model::{EffectDef, Value};
+use bae_model::{EffectDef, Time, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 pub(crate) use catalog::entries as builtins;
 pub use catalog::options_zh;
@@ -73,7 +75,76 @@ fn square_to_quad([a, b, c, d]: [DVec2; 4]) -> DMat3 {
     )
 }
 
+fn project(m: DMat3, p: DVec2) -> DVec2 {
+    let q = m * p.extend(1.);
+    q.truncate() / q.z
+}
+
+/// CC Power Pin's Perspective t (AE 26.2.1, 0 to 1): the perspective map of the
+/// unit square with each axis remapped by e -> k e / (1 + (k - 1) e), k chosen
+/// so the square's centre lands on (1 - t) x the pins' mean + t x the
+/// perspective centre. Returns (ku, kv); 1 at t = 1.
+fn power_pin_remap(pins: [DVec2; 4], t: f64) -> DVec2 {
+    let h = square_to_quad(pins);
+    if h.determinant() == 0. {
+        return DVec2::ONE;
+    }
+    let mean = (pins[0] + pins[1] + pins[2] + pins[3]) * 0.25;
+    let target = mean.lerp(project(h, DVec2::splat(0.5)), t.clamp(0., 1.));
+    let e = project(h.inverse(), target);
+    e / (DVec2::ONE - e)
+}
+
+/// Transform's motion blur, measured in AE 26.2.1: it blurs over its own Shutter
+/// Angle whenever that is above zero, or over the comp's when Use Composition's
+/// Shutter Angle is on and the layer is motion blurred (both switches). The
+/// shutter opens at the frame, or at the comp's phase while the layer is
+/// blurred, and always takes 16 samples at open + duration·k/16, k = 1…16,
+/// whatever the comp's sample settings. Layer times.
+fn shutter_times(v: Params<'_>) -> Vec<Time> {
+    let p = v.p;
+    let angle = match (v.b(9), p.motion_blur) {
+        (false, _) => v.f(10),
+        (true, true) => p.shutter_angle,
+        (true, false) => 0.,
+    };
+    if angle <= 0. {
+        return Vec::new();
+    }
+    let phase = if p.motion_blur { p.shutter_phase } else { 0. };
+    let step = p.time_step.as_seconds() / p.layer_time_scale;
+    (1..=BLUR_SAMPLES)
+        .map(|k| {
+            let offset = phase + angle * k as f64 / BLUR_SAMPLES as f64;
+            p.time + Time::from_seconds(step * offset / 360.)
+        })
+        .collect()
+}
+
+const BLUR_SAMPLES: usize = 16;
+
 impl Distortion {
+    /// Transform's placements over the shutter, when they differ: the
+    /// parameters at each sample time and their matrix.
+    fn blur<'a>(&self, p: Params<'a>, origin: DVec2, size: DVec2) -> Vec<(Params<'a>, DMat3)> {
+        if self.kind != Kind::Transform || p.p.parameter_samples.is_empty() {
+            return Vec::new();
+        }
+        let samples: Vec<_> = shutter_times(p)
+            .into_iter()
+            .map(|t| {
+                let v = p.at_time(t);
+                (v, self.matrix(v, origin, size))
+            })
+            .collect();
+        let look = |v: &Params<'_>| [v.f(8), v.f(3), v.f(4), v.f(11)];
+        let first = samples.first().map(|(v, m)| (look(v), *m));
+        if samples.iter().all(|(v, m)| Some((look(v), *m)) == first) {
+            return Vec::new();
+        }
+        samples
+    }
+
     fn matrix(&self, p: Params<'_>, origin: DVec2, size: DVec2) -> DMat3 {
         let pt = |id| point(p, id, origin, size);
         if matches!(self.kind, Kind::CornerPin | Kind::PowerPin) {
@@ -112,9 +183,38 @@ impl Distortion {
 }
 
 impl Effect for Distortion {
+    /// Wave Warp and Ripple travel at their wave speed.
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        matches!(self.kind, Kind::WaveWarp | Kind::Ripple)
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
+
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
+        self.kind == Kind::Transform
+    }
+
+    fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
+        if self.kind != Kind::Transform {
+            return Vec::new();
+        }
+        shutter_times(Params::new(&self.def, p))
+    }
+
+    fn parameter_ids(&self) -> &'static [u32] {
+        // Transform's placement and opacity; the other kinds sample nothing.
+        &[1, 2, 3, 4, 5, 6, 7, 8, 11]
+    }
+
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        match self.kind {
+            Kind::Transform => Some(self.output_bounds(params, ink)),
+            _ => self.reach(Params::new(&self.def, params), ink),
+        }
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
@@ -123,19 +223,29 @@ impl Effect for Distortion {
         let (origin, size) = layer(p, input);
         match self.kind {
             Kind::CornerPin | Kind::PowerPin | Kind::Transform => {
-                let m = self.matrix(p, origin, size);
-                if m.determinant() == 0. {
-                    return IRect::EMPTY;
-                }
                 let mut lo = DVec2::splat(f64::INFINITY);
                 let mut hi = -lo;
-                for x in [input.x0, input.x1] {
-                    for y in [input.y0, input.y1] {
-                        let q = m * DVec3::new(x as f64, y as f64, 1.);
-                        let xy = q.truncate() / q.z;
-                        lo = lo.min(xy);
-                        hi = hi.max(xy);
+                let blur = self.blur(p, origin, size);
+                let matrices = if blur.is_empty() {
+                    vec![self.matrix(p, origin, size)]
+                } else {
+                    blur.into_iter().map(|(_, m)| m).collect()
+                };
+                for m in matrices {
+                    if m.determinant() == 0. {
+                        continue;
                     }
+                    for x in [input.x0, input.x1] {
+                        for y in [input.y0, input.y1] {
+                            let q = m * DVec3::new(x as f64, y as f64, 1.);
+                            let xy = q.truncate() / q.z;
+                            lo = lo.min(xy);
+                            hi = hi.max(xy);
+                        }
+                    }
+                }
+                if !lo.is_finite() {
+                    return IRect::EMPTY;
                 }
                 IRect::new(
                     lo.x.floor() as i32,
@@ -178,14 +288,43 @@ impl Effect for Distortion {
             _ => input,
         }
     }
-    fn input_roi(&self, _: &EffectParams<'_>, roi: IRect) -> IRect {
+    fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
         // Wrapping and projective maps can reach the opposite side of the
         // previous effect. The render graph intersects this with its extent.
+        const FULL: IRect = IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26);
         if roi.is_empty() {
-            roi
-        } else {
-            IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26)
+            return roi;
         }
+        if self.kind != Kind::Mirror || params.scale != 1. || params.layer_bounds.is_empty() {
+            return FULL;
+        }
+        let p = Params::new(&self.def, params);
+        let (origin, size) = layer(p, roi);
+        let center = point(p, 1, origin, size) + 0.5;
+        let angle = p.f(2);
+        // Keep shader roundoff below the extra pixel allowed for it below.
+        if !center.is_finite()
+            || center.abs().max_element() > 65536.
+            || !(-360.0..=360.0).contains(&angle)
+            || !IRect::new(-65536, -65536, 65536, 65536).contains(&roi)
+        {
+            return FULL;
+        }
+        // The fold line is inside the ROI. On either side the map is affine,
+        // so only reflected corners can extend its bounds. Keep the layer
+        // itself intact to share its source with other readers of the comp.
+        let mut input = roi.union(&params.layer_bounds);
+        let n = DVec2::from_angle(angle.to_radians());
+        for x in [roi.x0, roi.x1] {
+            for y in [roi.y0, roi.y1] {
+                let v = DVec2::new(x as f64, y as f64);
+                let q = v - n * (2. * (v - center).dot(n).max(0.));
+                let [x, y] = q.floor().as_ivec2().to_array();
+                // Bilinear neighbors and f32 roundoff near the fold.
+                input = input.union(&IRect::new(x - 2, y - 2, x + 2, y + 2));
+            }
+        }
+        input
     }
     fn render(
         &self,
@@ -198,7 +337,8 @@ impl Effect for Distortion {
     }
 }
 
-const UNIFORM_SIZE: usize = 352;
+const NOISE_AT: usize = 368 + 64 * BLUR_SAMPLES;
+const UNIFORM_SIZE: usize = NOISE_AT + 4 * 256;
 // Indexed by Kind. Each entry compiles only the sampling functions it uses.
 const COLORS: [&str; 13] = [
     "transform_color",
@@ -228,7 +368,7 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: color,
-            wgsl: include_str!("warp.wgsl")
+            wgsl: bae_gpu::wgsl!("warp.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("SAMPLE_COLOR", color),
             entry: "warp",
@@ -257,7 +397,7 @@ impl TargetEffect for Distortion {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
             self.encode_texels(target, params, input, roi)
         })
     }
@@ -313,6 +453,21 @@ impl Distortion {
                 w.f32(at, p.f(param.id) as f32);
             }
         }
+        if self.kind == Kind::WaveWarp {
+            let cycle = 2. * p.f(3).max(1.) * params.scale;
+            let step = (2048. / cycle * 65536.).round() / 65536.;
+            w.f32(64 + 16 * 3 + 4, step as f32);
+            let table = wave_noise::table(p.popup(1) == 9);
+            for (i, v) in table.iter().enumerate() {
+                w.f32(NOISE_AT + 4 * i, *v);
+            }
+        }
+        if self.kind == Kind::PowerPin {
+            let pins = [2, 3, 4, 5].map(|id| point(p, id, origin, size));
+            let k = power_pin_remap(pins, p.f(6));
+            w.f32(64 + 16 * 6 + 4, k.x as f32)
+                .f32(64 + 16 * 6 + 8, k.y as f32);
+        }
         if matches!(
             self.kind,
             Kind::Transform | Kind::CornerPin | Kind::PowerPin
@@ -329,6 +484,24 @@ impl Distortion {
                 }
             }
         }
+        let blur = self.blur(p, origin, size);
+        w.u32(352, blur.len() as u32);
+        for (k, (v, m)) in blur.into_iter().enumerate() {
+            let at = 368 + 64 * k;
+            let inv = if m.determinant() == 0. {
+                DMat3::ZERO
+            } else {
+                m.inverse()
+            };
+            for (j, col) in inv.to_cols_array_2d().into_iter().enumerate() {
+                for (i, c) in col.into_iter().enumerate() {
+                    w.f32(at + 16 * j + 4 * i, c as f32);
+                }
+            }
+            for (i, f) in [v.f(8), v.f(3), v.f(4), v.f(11)].into_iter().enumerate() {
+                w.f32(at + 48 + 4 * i, f as f32);
+            }
+        }
         let offset = gpu::push_uniform(&rt, &w);
         let group = rt.bind_group(
             &kernel,
@@ -338,14 +511,8 @@ impl Distortion {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("bae.effects.distort"),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], roi.size());
-        drop(pass);
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
         Ok(out)
     }
 }

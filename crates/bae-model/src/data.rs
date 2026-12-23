@@ -378,11 +378,6 @@ impl DataSource {
             .then(|| self.table.len().saturating_sub(1))
     }
 
-    /// The JSON value of a JSON file (`sourceData`).
-    pub fn json(&self) -> &Json {
-        &self.json
-    }
-
     fn read_mgjson(&mut self) -> Result<(), String> {
         let outline = self
             .json

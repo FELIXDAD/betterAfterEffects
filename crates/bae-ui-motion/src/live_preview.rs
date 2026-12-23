@@ -18,7 +18,9 @@ use crate::preview_snapshot::PreviewSnapshot;
 /// The project version and the layer sources and effects a live frame
 /// renders with (the same for the whole drag).
 pub(crate) struct LiveScene {
-    /// Stage revision and the sources' and effects' registry generations.
+    pub files: Arc<crate::footage_status::Snapshot>,
+    /// Stage revision, the sources' registry generation and the version of
+    /// the effects the project uses.
     pub key: (u64, Option<u64>, Option<u64>),
     pub nested_switches: bool,
     pub snapshot: PreviewSnapshot,
@@ -30,13 +32,14 @@ pub(crate) struct LiveScene {
 /// thread converts it for the renderer, so the UI thread never does).
 pub(crate) struct LiveJob {
     pub scene: Arc<LiveScene>,
-    pub comp: Box<bae_anim::EvaluatedComp>,
+    /// Shared with the viewer that evaluated it (no copy per edit).
+    pub comp: Arc<bae_anim::EvaluatedComp>,
     /// A 3D view other than Active Camera.
     pub camera: Option<bae_render::Camera>,
     /// The dragged values (effects reading other frames and motion-blur
     /// samples evaluate them too).
     pub overrides: Vec<bae_anim::AttrOverride>,
-    pub resolution: u32,
+    pub resolution: [u32; 2],
     pub display: bae_render::Display,
     pub roi: Option<IRect>,
     pub measure: bool,
@@ -59,6 +62,7 @@ const WARM_RETRY: Duration = Duration::from_millis(20);
 
 /// A finished live frame.
 pub(crate) struct LiveFrame {
+    pub rect: IRect,
     /// The target it is in. The next live frame renders into the same
     /// texture: only complete frames ever land in it, in GPU order.
     pub view: wgpu::TextureView,
@@ -67,6 +71,8 @@ pub(crate) struct LiveFrame {
     /// untouched.
     pub source: Option<bae_render::GpuImage>,
     pub layer_times: Option<(PrimPath, Vec<(PrimPath, Duration)>)>,
+    /// How long it took to put together, without the GPU's part.
+    pub work: Duration,
 }
 
 #[derive(Default)]
@@ -85,6 +91,8 @@ struct Shared {
     /// Project versions restored and updated (tests count them).
     restored: AtomicU64,
     updated: AtomicU64,
+    /// Each shown frame's render time, GPU included.
+    cost: crate::frame_cost::FrameCost,
 }
 
 pub(crate) struct LivePreview {
@@ -107,6 +115,7 @@ impl LivePreview {
         if !self.start() {
             return;
         }
+        tracing::debug!("live preview: asked for a frame");
         let mut state = self.shared.state.lock().unwrap();
         state.pending = Some(job);
         state.warm = None;
@@ -152,6 +161,11 @@ impl LivePreview {
         )
     }
 
+    /// The render times of its frames.
+    pub(crate) fn cost(&self) -> &crate::frame_cost::FrameCost {
+        &self.shared.cost
+    }
+
     /// The newest frame finished since the last call.
     pub(crate) fn take(&self) -> Option<LiveFrame> {
         self.shared.state.lock().unwrap().done.take()
@@ -167,6 +181,8 @@ impl Drop for LivePreview {
 
 fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     let mut engine = RenderEngine::new(gpu, 0);
+    // Its frames are the viewer's while a value is dragged.
+    engine.extended = true;
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut scene: Option<(Arc<LiveScene>, Arc<Stage>)> = None;
@@ -190,9 +206,11 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         let mut job = match job {
             Ok(job) | Err(job) => job,
         };
+        let took = std::time::Instant::now();
         if !prepare(&mut engine, &mut scene, &job.scene, &shared) {
             continue;
         }
+        let prepared = took.elapsed();
         let stage = scene.as_ref().unwrap().1.clone();
         engine
             .anim
@@ -205,6 +223,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                 continue;
             }
         };
+        let converted = took.elapsed();
         if let Some(samples) = &job.samples
             && samples.has_requests()
         {
@@ -223,17 +242,43 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         if engine.anim.audio_preparation_pending() {
             continue;
         }
-        let rendered = engine.render(
-            &stage,
-            &rc,
-            job.resolution,
-            job.display,
-            job.roi,
-            target.take(),
-        );
+        let started = std::time::Instant::now();
+        // A newer request (a drag moved on) makes this frame unwanted: an
+        // AE plug-in stuck on it is given up.
+        let wanted: bae_render::effect::FrameWanted = {
+            let shared = shared.clone();
+            Arc::new(move || {
+                let state = shared.state.lock().unwrap();
+                state.pending.is_none() && !state.shutdown
+            })
+        };
+        let rendered = bae_render::effect::with_frame_wanted(wanted, || {
+            engine.render(
+                &stage,
+                &rc,
+                job.resolution,
+                job.display,
+                job.roi,
+                target.take(),
+                None,
+                None,
+            )
+        });
         let Ok((out, source, _)) = rendered else {
             continue;
         };
+        tracing::debug!(
+            "live preview: {} frame {:?}: prepared {:.1} ms, converted {:.1} ms, rendered {:.1} ms",
+            if job.warm.is_some() {
+                "warm-up"
+            } else {
+                "drag"
+            },
+            job.resolution,
+            prepared.as_secs_f64() * 1e3,
+            converted.as_secs_f64() * 1e3,
+            took.elapsed().as_secs_f64() * 1e3,
+        );
         if let Some(tries) = job.warm {
             // Not shown; the first drag renders into the same target.
             target = Some(out);
@@ -248,16 +293,21 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             continue;
         }
         let frame = LiveFrame {
+            rect: out.rect(),
             view: out.view().clone(),
             size: out.size(),
             source,
             layer_times: engine.layer_times.take(),
+            work: took.elapsed().saturating_sub(prepared),
         };
         target = Some(out);
         // The next request starts once the GPU finished this frame: a slow
         // comp shows fewer values, it does not fall behind the pointer.
         if engine.renderer.wait_idle().is_err() {
             continue;
+        }
+        if frame.source.is_some() {
+            shared.cost.record(job.resolution, started.elapsed());
         }
         shared.state.lock().unwrap().done = Some(frame);
         bae_gpu::warm_up::request_redraw();
@@ -272,17 +322,20 @@ fn prepare(
     new: &Arc<LiveScene>,
     shared: &Shared,
 ) -> bool {
-    if scene
-        .as_ref()
-        .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
+    let changed = engine.sync_files(&new.files);
+    if !changed
+        && scene
+            .as_ref()
+            .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
     {
         return true;
     }
     // The same sources and effects: compiled comps stay but what the edit
     // touched.
-    let same_inputs = scene.as_ref().is_some_and(|(s, _)| {
-        s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
-    });
+    let same_inputs = !changed
+        && scene.as_ref().is_some_and(|(s, _)| {
+            s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
+        });
     // An edit since: import its operations into the project already
     // restored (milliseconds), rather than restoring it again (seconds on a
     // large one).

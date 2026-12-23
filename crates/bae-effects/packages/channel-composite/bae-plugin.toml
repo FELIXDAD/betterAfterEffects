@@ -28,7 +28,7 @@ default = [0, 0, 0, 0]
 id = 2
 key = "clip"
 type = "checkbox"
-name = "Clip"
+name = "Clipping"
 default = true
 
 [[effect]]

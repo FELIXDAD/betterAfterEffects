@@ -180,8 +180,8 @@ fn three_d_axis_arrows_move_along_one_axis_and_rings_rotate() {
     );
     h.select(&[&l]);
     h.frame(Vec::new(), Modifiers::NONE);
-    // Arrows and rings are 70 points long at the anchor (z = 0: 1:1).
-    let r = 70.0 / f64::from(h.viewer.last_view.unwrap().scale);
+    // The arrows' length at the anchor (z = 0: 1:1).
+    let r = gizmo_length(&h);
     // The X arrow: only X changes, wherever the pointer goes.
     let x = 320.0 + r / 2.0;
     let done = h.drag((x, 180.0), (x + 50.0, 210.0), Modifiers::NONE);
@@ -191,15 +191,16 @@ fn three_d_axis_arrows_move_along_one_axis_and_rings_rotate() {
         (p[0] - 370.0).abs() < 0.5 && p[1] == 180.0 && p[2] == 0.0,
         "{p:?}"
     );
-    // The Rotation tool's Z ring: a clockwise drag of 30° turns Orientation Z
-    // (the tool's default Set option).
+    // The Rotation tool shows the Universal gizmo (AE 26.2): a clockwise drag
+    // of 30° on the arc between X and Y turns Orientation Z (the tool's
+    // default Set option).
     h.tools().lock().set(Tool::Rotation);
     h.frame(Vec::new(), Modifiers::NONE);
     let at = |deg: f64| {
         let a = deg.to_radians();
-        (370.0 + r * a.cos(), 180.0 + r * a.sin())
+        (370.0 + 0.672 * r * a.cos(), 180.0 + 0.672 * r * a.sin())
     };
-    let done = h.drag(at(45.0), at(75.0), Modifiers::NONE);
+    let done = h.drag(at(-45.0), at(-15.0), Modifiers::NONE);
     h.apply(&done);
     let o = h.v3(&l, "transform:orientation");
     assert!((o[2] - 30.0).abs() < 1.0 && o[0].abs() < 1e-6, "{o:?}");
@@ -221,20 +222,21 @@ fn three_d_scale_gizmo_scales_along_one_axis() {
         crate::tools::GizmoMode::Scale
     );
     h.frame(Vec::new(), Modifiers::NONE);
-    let r = 70.0 / f64::from(h.viewer.last_view.unwrap().scale);
-    // From the X square to twice as far from the anchor: Scale X doubles.
+    let r = gizmo_length(&h);
+    // From the X end square to twice as far from the anchor: Scale X doubles.
     let done = h.drag(
-        (320.0 + r, 180.0),
-        (320.0 + 2.0 * r, 200.0),
+        (320.0 + 0.905 * r, 180.0),
+        (320.0 + 1.81 * r, 200.0),
         Modifiers::NONE,
     );
     h.apply(&done);
     let s = h.v3(&l, "transform:scale");
     assert!((s[0] - 200.0).abs() < 1.0 && s[1] == 100.0, "{s:?}");
-    // The triangle's bar between the X and Y ends: X and Y double, Z stays.
+    // The bar in the middle of the triangle's X–Y edge (Y drawn up): X and
+    // Y double, Z stays.
     let done = h.drag(
-        (320.0 + 0.5 * r, 180.0 + 0.5 * r),
-        (320.0 + r, 180.0 + r),
+        (320.0 + 0.293 * r, 180.0 - 0.293 * r),
+        (320.0 + 0.586 * r, 180.0 - 0.586 * r),
         Modifiers::NONE,
     );
     h.apply(&done);
@@ -255,8 +257,8 @@ fn three_d_scale_gizmo_scales_along_one_axis() {
     tool_action(&h, "motion.tool.gizmo_position", json!({}));
     h.frame(Vec::new(), Modifiers::NONE);
     let done = h.drag(
-        (320.0 + 0.3 * r, 180.0 + 0.3 * r),
-        (340.0 + 0.3 * r, 190.0 + 0.3 * r),
+        (320.0 + 0.3 * r, 180.0 - 0.3 * r),
+        (340.0 + 0.3 * r, 190.0 - 0.3 * r),
         Modifiers::NONE,
     );
     h.apply(&done);
@@ -284,11 +286,11 @@ fn three_d_universal_gizmo_moves_scales_and_turns() {
         crate::tools::GizmoMode::Universal
     );
     h.frame(Vec::new(), Modifiers::NONE);
-    let r = 70.0 / f64::from(h.viewer.last_view.unwrap().scale);
+    let r = gizmo_length(&h);
     // The X square, at the arcs' radius: Scale X.
     let done = h.drag(
-        (320.0 + 0.6 * r, 180.0),
-        (320.0 + 1.2 * r, 190.0),
+        (320.0 + 0.672 * r, 180.0),
+        (320.0 + 1.344 * r, 190.0),
         Modifiers::NONE,
     );
     h.apply(&done);
@@ -306,19 +308,21 @@ fn three_d_universal_gizmo_moves_scales_and_turns() {
     h.apply(&done);
     let p = h.v3(&l, "transform:position");
     assert!((p[0] - 370.0).abs() < 0.5 && p[1] == 180.0, "{p:?}");
-    // The dot of the arc between X and Y: a clockwise drag of 30° turns
-    // Orientation Z.
+    // The dot of the arc between X and Y (drawn up): a clockwise drag of 30°
+    // turns Orientation Z.
     let at = |deg: f64| {
         let a = deg.to_radians();
-        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+        (370.0 + 0.672 * r * a.cos(), 180.0 + 0.672 * r * a.sin())
     };
-    h.drag_to(at(45.0), at(75.0), Modifiers::NONE);
+    h.drag_to(at(-45.0), at(-15.0), Modifiers::NONE);
     let magenta = egui::Color32::from_rgb(0xff, 0x40, 0xff);
     assert!(h.shapes.iter().any(|s| matches!(&s.shape,
         egui::Shape::LineSegment { stroke, .. } if stroke.color == magenta)));
     assert!(h.shapes.iter().any(|s| matches!(&s.shape,
-        egui::Shape::Text(t) if t.galley.text() == "30.0°")));
-    let done = h.release(at(75.0), Modifiers::NONE);
+        egui::Shape::Text(t) if t.galley.text().strip_suffix('°')
+            .and_then(|v| v.parse::<f64>().ok())
+            .is_some_and(|v| (v - 30.0).abs() <= 0.2))));
+    let done = h.release(at(-15.0), Modifiers::NONE);
     h.apply(&done);
     let o = h.v3(&l, "transform:orientation");
     assert!((o[2] - 30.0).abs() < 0.5 && o[0] == 0.0, "{o:?}");
@@ -326,9 +330,9 @@ fn three_d_universal_gizmo_moves_scales_and_turns() {
     h.frame(Vec::new(), Modifiers::NONE);
     let dot = |deg: f64| {
         let a = (deg + 30.0).to_radians();
-        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+        (370.0 + 0.672 * r * a.cos(), 180.0 + 0.672 * r * a.sin())
     };
-    let done = h.drag(dot(45.0), dot(67.0), Modifiers::SHIFT);
+    let done = h.drag(dot(-45.0), dot(-23.0), Modifiers::SHIFT);
     h.apply(&done);
     let o = h.v3(&l, "transform:orientation");
     assert!((o[2] - 45.0).abs() < 1e-6, "{o:?}");
@@ -389,7 +393,7 @@ fn camera_tools_move_the_default_view_or_the_camera_layer() {
         let v = s.views3d.get(&h.comp).cloned().unwrap_or_default();
         (
             v.current,
-            v.view_camera(v.current, bae_anim::glam::DVec2::new(640.0, 360.0)),
+            v.view_camera(v.current, bae_anim::glam::DVec2::new(640.0, 360.0), 1.0),
         )
     };
     // No camera layer: Pan Under Cursor switches to Default and pans it (z = 0
@@ -632,5 +636,251 @@ fn camera_tool_keys_look_at_layers() {
     assert!(
         moved.iter().any(|i| i.id == "attr.set_many"),
         "Look at All Layers moves the camera: {moved:?}"
+    );
+}
+
+/// In a comp of non-square pixels the Default view is the comp's default
+/// camera: zoom from the square-pixel width (AE).
+#[test]
+fn the_default_view_of_a_non_square_comp_is_its_default_camera() {
+    use crate::viewer::view3d::{View3d, ViewCamera};
+    let par = 4.0 / 3.0;
+    let size = bae_anim::glam::DVec2::new(1440.0, 1080.0);
+    let view = ViewCamera::initial(View3d::Default, size, par).camera(View3d::Default);
+    let default = bae_render::camera::Camera::default_for(1440, 1080, par);
+    assert!(
+        (view.zoom - default.zoom).abs() < 1e-9,
+        "{} {}",
+        view.zoom,
+        default.zoom
+    );
+    assert!((view.zoom - 1440.0 * par * 50.0 / 36.0).abs() < 1e-9);
+    assert!(
+        view.world
+            .w_axis
+            .truncate()
+            .distance(default.world.w_axis.truncate())
+            < 1e-9
+    );
+}
+
+/// The 3D gizmo's arrow length in comp pixels at a z = 0 anchor.
+fn gizmo_length(h: &H) -> f64 {
+    let v = h.viewer.last_view.unwrap();
+    f64::from(crate::viewer::gizmo3d::screen_size(&v) / v.scale)
+}
+
+/// AE 26.2: Shift moves an arrow ten times as far and makes a square scale
+/// all three axes.
+#[test]
+fn three_d_gizmo_shift_moves_faster_and_scales_uniformly() {
+    let mut h = H::new();
+    let l = h.solid([100.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "attr.set",
+        json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.select(&[&l]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = gizmo_length(&h);
+    let done = h.drag(
+        (320.0 + 0.8 * r, 180.0),
+        (330.0 + 0.8 * r, 180.0),
+        Modifiers::SHIFT,
+    );
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!((p[0] - 420.0).abs() < 0.5 && p[1] == 180.0, "{p:?}");
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag(
+        (420.0 + 0.672 * r, 180.0),
+        (420.0 + 1.344 * r, 180.0),
+        Modifiers::SHIFT,
+    );
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(s.iter().all(|v| (v - 200.0).abs() < 1.0), "{s:?}");
+}
+
+/// A selected camera shows the gizmo at its position; its X arrow (World
+/// axes) moves it along X only.
+#[test]
+fn camera_gizmo_moves_the_camera_along_an_axis() {
+    let mut h = H::new();
+    let camera = h.layer("camera");
+    h.run(
+        "attr.set",
+        json!({"path": camera, "attr": "transform:position", "value": {"type": "vec3", "value": [200.0, 180.0, -100.0]}}),
+    );
+    tool_action(
+        &h,
+        crate::viewer::view3d::ids::SWITCH,
+        json!({"view": "top"}),
+    );
+    h.tools().lock().options.axis_mode = crate::tools::AxisMode::World;
+    h.select(&[&camera]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = {
+        let v = h.viewer.last_view.unwrap();
+        let p = v
+            .project(bae_anim::glam::DVec3::new(200.0, 180.0, -100.0), true)
+            .unwrap();
+        v.to_comp(p)
+    };
+    let r = gizmo_length(&h);
+    let done = h.drag(
+        (at.x + 0.8 * r, at.y),
+        (at.x + 0.8 * r + 30.0, at.y + 20.0),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let p = h.v3(&camera, "transform:position");
+    assert!(
+        (p[0] - 230.0).abs() < 0.5 && p[1] == 180.0 && p[2] == -100.0,
+        "{p:?}"
+    );
+}
+
+/// A two-node camera's point of interest drags in the view's plane; the
+/// camera's Position stays (AE 26.2).
+#[test]
+fn two_node_camera_target_drags_in_the_view_plane() {
+    let mut h = H::new();
+    let camera = h.layer("camera");
+    for (attr, value) in [
+        (
+            "transform:position",
+            json!({"type": "vec3", "value": [200.0, 180.0, -300.0]}),
+        ),
+        (
+            "transform:point_of_interest",
+            json!({"type": "vec3", "value": [320.0, 180.0, 0.0]}),
+        ),
+        (
+            "auto_orient",
+            json!({"type": "enum", "value": "towards_point_of_interest"}),
+        ),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": camera, "attr": attr, "value": value}),
+        );
+    }
+    tool_action(
+        &h,
+        crate::viewer::view3d::ids::SWITCH,
+        json!({"view": "top"}),
+    );
+    h.select(&[&camera]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = {
+        let v = h.viewer.last_view.unwrap();
+        let p = v
+            .project(bae_anim::glam::DVec3::new(320.0, 180.0, 0.0), true)
+            .unwrap();
+        v.to_comp(p)
+    };
+    let done = h.drag((at.x, at.y), (at.x + 40.0, at.y), Modifiers::NONE);
+    h.apply(&done);
+    let poi = h.v3(&camera, "transform:point_of_interest");
+    assert!(
+        (poi[0] - 360.0).abs() < 0.5 && (poi[1] - 180.0).abs() < 1e-6,
+        "{poi:?}"
+    );
+    assert_eq!(h.v3(&camera, "transform:position"), [200.0, 180.0, -300.0]);
+}
+
+/// AE 26.2: the knob moves the layer with the view (Shift: ten times as
+/// far); Shift held at the press on a square draws a marquee, not a scale.
+#[test]
+fn three_d_gizmo_knob_moves_and_shift_press_draws_a_marquee() {
+    let mut h = H::new();
+    let l = h.solid([100.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "attr.set",
+        json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.select(&[&l]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag((320.0, 180.0), (330.0, 185.0), Modifiers::NONE);
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!(
+        (p[0] - 330.0).abs() < 0.5 && (p[1] - 185.0).abs() < 0.5 && p[2].abs() < 1e-6,
+        "{p:?}"
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag((330.0, 185.0), (340.0, 185.0), Modifiers::SHIFT);
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!((p[0] - 430.0).abs() < 0.5, "{p:?}");
+    // Shift down before the press on the X square.
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = gizmo_length(&h);
+    let (a, b) = (
+        h.screen(430.0 + 0.672 * r, 185.0),
+        h.screen(430.0 + 1.344 * r, 185.0),
+    );
+    h.move_to(a, Modifiers::SHIFT, Vec::new());
+    h.pointer_button(a, true, Modifiers::SHIFT);
+    for i in 1..=6 {
+        h.move_to(a + (b - a) * (i as f32 / 6.0), Modifiers::SHIFT, Vec::new());
+    }
+    let done = h.pointer_button(b, false, Modifiers::SHIFT);
+    h.apply(&done);
+    assert_eq!(h.v3(&l, "transform:scale"), [100.0, 100.0, 100.0]);
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&l));
+}
+
+/// A 2D layer under a tilted 3D null lies as if the null were 2D (AE-ANI-016):
+/// dragged, it stays under the pointer, and its motion path goes through it.
+#[test]
+fn a_2d_layer_under_a_tilted_null_is_dragged_with_the_pointer() {
+    let mut h = H::new();
+    let tilted = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "null"}))["path"]);
+    let on = json!({"layers": [tilted], "attr": "three_d", "value": Value::Bool(true)});
+    h.run("layer.set_attr", on);
+    for (attr, v) in [
+        ("orientation", Value::Vec3([50.0, 40.0, 0.0])),
+        ("rotation", Value::Float(30.0)),
+        ("scale", Value::Vec3([200.0, 150.0, 100.0])),
+        ("position", Value::Vec3([300.0, 150.0, 120.0])),
+    ] {
+        let attr = format!("transform:{attr}");
+        h.run(
+            "attr.set",
+            json!({"path": tilted, "attr": attr, "value": v}),
+        );
+    }
+    let solid = h.solid([60.0, 40.0], [320.0, 180.0]);
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [solid], "parent": tilted}),
+    );
+    let on = json!({"path": solid, "attr": "transform:position", "animated": true, "time": 0});
+    h.run("attr.set_animated", on);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let square = |h: &H| h.viewer.motion_path.last.keys[0].1;
+    assert!(
+        square(&h).distance(h.screen(320.0, 180.0)) < 0.5,
+        "the keyframe's square"
+    );
+    h.drag_to((320.0, 180.0), (390.0, 210.0), Modifiers::NONE);
+    let r = h.release((390.0, 210.0), Modifiers::NONE);
+    h.apply(&r);
+    assert!(
+        square(&h).distance(h.screen(390.0, 210.0)) < 0.5,
+        "{:?}",
+        square(&h)
+    );
+    let comp = h.viewer.last_comp.clone().unwrap();
+    let layer = comp.layer(&solid).unwrap();
+    let anchor = layer
+        .world_matrix
+        .transform_point3(layer.transform.anchor_point);
+    assert!(
+        (anchor.x - 390.0).abs() < 0.5 && (anchor.y - 210.0).abs() < 0.5,
+        "{anchor}"
     );
 }

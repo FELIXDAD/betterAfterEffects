@@ -21,7 +21,7 @@ use super::{image_grid, layer_input};
 pub(crate) use definitions::{compound_blur, displacement, fill, gradient, texturize};
 
 const LABEL: &str = "bae.effects.compound";
-const SOURCE: &str = include_str!("compound.wgsl");
+const SOURCE: &str = bae_gpu::wgsl!("compound.wgsl");
 const UNIFORM_SIZE: u32 = 144;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,6 +71,35 @@ fn bounds_padding(r: IRect, xy: [f64; 2]) -> IRect {
 impl Effect for Compound {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+
+    /// A Fill of the whole layer only sets colours: the outlines stay sharp
+    /// at any scale, as AE rasterizes them after their transform.
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        let number = |id: u32| match instance.param(id) {
+            Some(Value::Float(v)) => *v,
+            Some(Value::Int(v)) => *v as f64,
+            Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+            Some(Value::PrimRef(_)) => 1.0,
+            _ => 0.0,
+        };
+        // Fill Mask, All Masks, Invert and the feathers follow the layer.
+        self.mode == Mode::Fill && [1, 7, 6, 3, 4].into_iter().all(|id| number(id) == 0.0)
+    }
+
+    fn ink_output(&self, p: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let v = Params::new(&self.def, p);
+        match self.mode {
+            // Wrapped pixels come from the far side, and a map of more than
+            // white (32 bpc) displaces further than the controls say.
+            Mode::Displacement if !v.b(7) && !p.float => {
+                Some(bounds_padding(ink, [v.f(3) * p.scale, v.f(5) * p.scale]).inflate(1))
+            }
+            Mode::Fill if self.filters_transformed_vectors(p.effect) => {
+                Some(self.output_bounds(p, ink))
+            }
+            _ => None,
+        }
     }
 
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -198,9 +227,11 @@ impl TargetEffect for Compound {
                 ];
             }
             Mode::Fill => {
-                let sigma = [v.f(3), v.f(4)].map(|r| r * p.scale * grid / map.pixel_scale * 0.4);
-                if has_mask && sigma.map(blur::radius) != [0, 0] {
-                    map = blur::plan_gaussian(map.rect, sigma, Edge::Transparent, map.rect)
+                // AE 26.2: three box passes of radius 0.37 x Feather over the
+                // mask, like the wipes' feather.
+                let r = [v.f(3), v.f(4)].map(|f| f * p.scale * grid / map.pixel_scale * 0.37);
+                if has_mask && r != [0., 0.] {
+                    map = blur::plan_box(map.rect, r, 3, Edge::Transparent, map.rect)
                         .encode(target, &map)?;
                 }
                 flags[1] = u32::from(v.b(6));
@@ -261,13 +292,8 @@ impl Pass {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(LABEL),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], self.roi.size());
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &kernel, &group, &[offset], self.roi.size());
         Ok(out)
     }
 }

@@ -2,10 +2,13 @@
 //! frame, nodes in graph order, intermediates freed as soon as their last
 //! consumer is encoded (their pooled textures are reused later in the frame).
 //!
-//! Composites batch consecutive plain solids into one instanced draw, keep
-//! Normal / Add / Screen on fixed-function blending, and for backdrop-reading
-//! modes (Multiply, Overlay, preserve transparency, clamped Add) end the pass,
-//! copy the layer's destination bounds into a scratch texture and continue.
+//! Composites batch consecutive plain solids into one instanced draw and keep
+//! Normal / Add / Screen on fixed-function blending. For backdrop-reading
+//! modes (Multiply, Overlay, preserve transparency, clamped Add) Apple's GPUs
+//! read the pixel from tile memory, all in one pass. Others copy the layer's
+//! destination bounds into a scratch texture before its pass, which ends only
+//! before such a layer whose bounds overlap something drawn earlier in it:
+//! layers that do not overlap share one pass and one round of copies.
 //!
 //! 3D layers draw with homographies (perspective-correct, clipped at the
 //! camera's near plane) and motion-blurred layers with a list of sample
@@ -29,12 +32,23 @@ use crate::graph::{CompositeNode, LayerOp, Node, NodeId, NodeKind, OpInput, Rend
 use rustc_hash::FxHashMap;
 
 pub(crate) mod adjust;
+mod area;
+#[cfg(test)]
+mod backdrop_tests;
 pub(crate) mod dof;
+#[cfg(test)]
+mod dof_tests;
 pub(crate) mod env;
 mod masks;
 pub(crate) mod mesh;
+mod mips;
+#[cfg(test)]
+mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
+pub(crate) mod submitter;
+use submitter::Submitter;
+
 use crate::pool::TexturePool;
 use crate::source::{EncodeContext, GpuImage, ImageAllocator, ImageAlpha};
 
@@ -46,6 +60,8 @@ type ShadowAtlas = (GpuImage, FxHashMap<NodeId, [u32; 2]>);
 #[derive(Default)]
 pub(crate) struct DrawBuffer {
     buffer: Option<DrawBuffers>,
+    /// The depth-of-field passes' uniforms (one slot per pass), and its bytes.
+    dof: Option<(wgpu::Buffer, u64)>,
 }
 
 struct DrawBuffers {
@@ -55,6 +71,26 @@ struct DrawBuffers {
     group: wgpu::BindGroup,
     /// Bytes of each buffer.
     capacity: [u64; 3],
+}
+
+/// A buffer for records that are written while parts of the frame are being
+/// submitted ([`submitter`]), full of zeros: what nobody wrote before the first
+/// submission wgpu would fill with zeros then, over records another thread
+/// writes at that moment (layers were missing in a renderer's first frame).
+fn filled(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: true,
+    });
+    buffer.unmap();
+    buffer
 }
 
 impl DrawBuffer {
@@ -78,14 +114,7 @@ impl DrawBuffer {
         {
             return;
         }
-        let create = |label, size| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
+        let create = |label, size| filled(device, label, size, wgpu::BufferUsages::STORAGE);
         let capacity = needed.map(u64::next_power_of_two);
         let draws = create("bae-render.draws", capacity[0]);
         let samples = create("bae-render.samples", capacity[1]);
@@ -116,6 +145,22 @@ impl DrawBuffer {
             capacity,
         });
     }
+
+    /// Grows the depth-of-field uniform buffer to at least `bytes`.
+    fn ensure_dof(&mut self, device: &wgpu::Device, bytes: u64) {
+        let needed = bytes.max(1024);
+        if self.dof.as_ref().is_some_and(|(_, c)| *c >= needed) {
+            return;
+        }
+        let capacity = needed.next_power_of_two();
+        let buffer = filled(
+            device,
+            "bae-render.dof",
+            capacity,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        self.dof = Some((buffer, capacity));
+    }
 }
 
 /// A storage buffer grown on demand and reused across frames.
@@ -129,23 +174,42 @@ impl GrowBuffer {
         let needed = bytes.max(256);
         if self.buffer.as_ref().is_none_or(|(_, cap)| *cap < needed) {
             let capacity = needed.next_power_of_two();
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: capacity,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buffer = filled(device, label, capacity, wgpu::BufferUsages::STORAGE);
             self.buffer = Some((buffer, capacity));
         }
         &self.buffer.as_ref().expect("ensured").0
     }
 }
 
-/// Per-renderer buffers of mask edges and mask pass records.
+/// Per-renderer buffers of mask edges and mask pass records, and the
+/// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
     edges: GrowBuffer,
     passes: GrowBuffer,
+    /// Kept for the next frame: a raster with the same inputs in the same
+    /// place is not drawn again.
+    kept: Option<masks::Kept>,
+    /// Mask rasters the last frame drew.
+    pub drawn: usize,
+    /// Mask rasters the last frame reused from the frame before.
+    pub reused: usize,
+    /// Bytes the GPU memory budget lacked to keep the last frame's pages
+    /// (the renderer makes room in its frame cache for the next frame).
+    pub short: u64,
+}
+
+impl MaskBuffers {
+    /// Gives the kept pages back to the pool and the GPU memory budget (the
+    /// renders stopped, or memory is short).
+    pub fn release(&mut self) {
+        self.kept = None;
+    }
+
+    /// Bytes of mask pages kept for the next frame.
+    pub fn kept_bytes(&self) -> u64 {
+        self.kept.as_ref().map_or(0, masks::Kept::bytes)
+    }
 }
 
 /// What executing a graph produced.
@@ -155,11 +219,19 @@ pub(crate) struct Executed {
     pub passes: usize,
     /// Something was still warming up and is missing from the image.
     pub incomplete: bool,
+    /// An effect goes on when the frame is rendered again
+    /// ([`RenderError::Unfinished`]).
+    pub unfinished: bool,
     /// CPU time encoding each node (by node index), when timed.
     pub node_times: Vec<std::time::Duration>,
     /// The frame converted into the requested RGBA8 target (when asked for),
     /// recorded in the frame's own submission.
     pub output: Option<crate::OutputTarget>,
+    /// The probed effect's input histogram, submitted with the frame (map it).
+    pub histogram: Option<wgpu::Buffer>,
+    /// Content keys of the composites the layer cache did not keep because an
+    /// effect could overwrite them ([`crate::layer_cache::LayerLookup`]).
+    pub overwritable: Vec<u64>,
 }
 
 struct PoolAllocator<'a> {
@@ -193,53 +265,15 @@ pub(crate) struct Timing<'a> {
     pub cpu: bool,
     /// GPU timestamps per node, when the device supports them.
     pub gpu: Option<&'a mut crate::gpu_timer::GpuTimer>,
-    /// Worker renders: submit in slices of a few milliseconds (see [`Slicer`]).
-    pub slices: Option<&'a mut Slicer>,
+    /// Worker renders: leave the GPU to the UI every few milliseconds
+    /// ([`submitter`]).
+    pub paced: bool,
 }
 
-/// Splits a worker's frame into GPU submissions of a few milliseconds and
-/// waits for each before encoding on: one queue serves the renderer and the
-/// UI, so a heavy frame submitted at once (50–100 ms with many effects) held
-/// every UI frame behind it. Between slices the queue is empty and the UI's
-/// frame runs. The node count per slice adapts to the measured time.
-#[derive(Debug)]
-pub struct Slicer {
-    budget: f64,
-    since: usize,
-}
-
-impl Default for Slicer {
-    fn default() -> Self {
-        Self {
-            budget: 4.0,
-            since: 0,
-        }
-    }
-}
-
-impl Slicer {
-    /// One more node encoded; whether to submit now.
-    fn tick(&mut self) -> bool {
-        self.since += 1;
-        self.since as f64 >= self.budget
-    }
-
-    /// A slice took `took` to run on the GPU.
-    fn ran(&mut self, took: std::time::Duration) {
-        self.since = 0;
-        let ms = took.as_secs_f64() * 1000.0;
-        if ms < 3.0 {
-            self.budget = (self.budget * 1.5).min(512.0);
-        } else if ms > 8.0 {
-            self.budget = (self.budget * 0.5).max(1.0);
-        }
-    }
-}
-
-/// Executes `graph` and submits it once. Returns the output node's image,
-/// with `output` its conversion into the requested RGBA8 target recorded before the
-/// same submission (the viewer path: one submit per frame), and, when
-/// `timed`, the CPU time of every node.
+/// Executes `graph` and submits it (a large one in parts, [`submitter`]).
+/// Returns the output node's image, with `output` its conversion into the
+/// requested RGBA8 target recorded before the last submission (the viewer path:
+/// no submission of its own), and, when `timed`, the CPU time of every node.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn execute(
     gpu: &Arc<GpuContext>,
@@ -250,13 +284,16 @@ pub(crate) fn execute(
     graph: &RenderGraph,
     format: wgpu::TextureFormat,
     mut tiles: Option<TileCache<'_>>,
+    layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
+    submitter: &mut Submitter,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
+    probe: Option<(usize, &crate::probe::Pipeline)>,
 ) -> Result<Executed, RenderError> {
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
-    let mut slices = timing.slices;
+    let paced = timing.paced;
     let gpu_timed = gpu_timer
         .as_deref_mut()
         .is_some_and(|t| t.begin(graph.nodes.len()));
@@ -307,21 +344,59 @@ pub(crate) fn execute(
         total_samples as u64,
         total_lighting as u64,
     );
+    // At most three depth-of-field passes per node, one uniform slot each.
+    let dof_slot = dof::slot_size(device);
+    let dof_nodes = graph
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::DepthBlur(_)))
+        .count() as u64;
+    draw_buffer.ensure_dof(device, dof_nodes * 3 * dof_slot);
     let buffers = draw_buffer.buffer.as_ref().expect("ensured");
+    let dof_uniforms = &draw_buffer.dof.as_ref().expect("ensured").0;
     let blendable = format != wgpu::TextureFormat::Rgba32Float
         || gpu.features().contains(wgpu::Features::FLOAT32_BLENDABLE);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("bae-render.frame"),
     });
-    let needed = needed_nodes(graph, &pipelines.mesh());
+    let mut needed = needed_nodes(graph, &pipelines.mesh());
+    // Layers (and whole composites) drawn before: neither they nor what only
+    // they read are drawn again.
+    let mut hits = layers
+        .as_ref()
+        .map(|l| l.find(graph, &mut needed))
+        .unwrap_or_default();
+    // What this frame draws for the layered cache, kept until it is
+    // submitted (at most what the cache can hold).
+    let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
+    let mut fresh_bytes = 0;
+    let fresh_capacity = layers.as_ref().map_or(0, |l| l.cache.capacity());
     // Footage of several layers decodes in parallel while the first is drawn.
     for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
         if let NodeKind::Source(src) = &node.kind {
             src.source.prefetch(&src.request);
         }
     }
+    // Work the sources share (vector rasters drawn in one pass), before the
+    // first of them renders.
+    let mut batches = crate::source::FrameBatches::new(gpu.clone());
+    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+        if let NodeKind::Source(src) = &node.kind {
+            src.source.batch(&mut batches, &src.request);
+        }
+    }
+    batches.flush(pool);
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
+    // Composites an effect may overwrite (`writable_effect_layer`): drawn now
+    // into a texture of their own, read by nothing but one effect (as a layer
+    // it looks at), no cache keeping them. `overwritable` are their content
+    // keys the layer cache would have kept.
+    let candidates = overwrite_candidates(graph);
+    let onto_reader = onto_readers(graph);
+    let writable_inputs = crate::testing::writable_inputs_allowed();
+    let mut own = vec![false; graph.nodes.len()];
+    let mut overwritable = Vec::new();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];
     let mut ctx = ExecCtx {
         gpu,
@@ -333,7 +408,14 @@ pub(crate) fn execute(
         next_draw: 0,
         next_sample: 0,
         next_lighting: 0,
+        pending: Pending::default(),
+        dof_uniforms,
+        dof_slot,
+        dof_batch: dof::Batch::default(),
+        dof_waiting: vec![false; graph.nodes.len()],
+        dof_compute: dof::batches(device, format),
         depth: graph.depth,
+        blend_gamma: graph.blend_gamma.unwrap_or(0.0),
         format,
         blendable,
         draw_calls: 0,
@@ -344,23 +426,42 @@ pub(crate) fn execute(
         skipped_maps: Default::default(),
     };
     // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
+    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
-    let stages = tracing::enabled!(target: "bae_graph_timing", tracing::Level::DEBUG);
-    let mut phase = [std::time::Duration::ZERO; 4];
-    let mut slice_wait = std::time::Duration::ZERO;
-    let mut node_times = Vec::with_capacity(if timed { graph.nodes.len() } else { 0 });
-    for (index, node) in graph.nodes.iter().enumerate() {
-        let started = (timed || stages).then(std::time::Instant::now);
+    let mut unfinished = false;
+    // Per node: its image is not what it will be when the frame is complete.
+    let mut late = vec![graph.incomplete || ctx.incomplete; graph.nodes.len()];
+    let mut histogram = None;
+    let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
+    let order = schedule(graph);
+    let parts = part_readers(graph);
+    let effect_parts = effect_part_readers(graph);
+    let (mut recorded, mut in_parts) = (0, false);
+    for (position, &index) in order.iter().enumerate() {
+        let node = &graph.nodes[index];
+        let started = timed.then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
-            t.write(&mut encoder, index);
+            t.write(&mut encoder, position);
         }
         if !needed[index] {
-            if timed && let Some(started) = started {
-                node_times.push(started.elapsed());
+            if let Some(started) = started {
+                node_times[index] = started.elapsed();
             }
             continue;
+        }
+        // Whether anything before this node was incomplete.
+        let earlier = std::mem::take(&mut incomplete) | std::mem::take(&mut ctx.incomplete);
+        node.kind
+            .for_each_input(|id| late[index] |= late[id.index()]);
+        // Depth of field waiting for its batch: encoded before its readers.
+        if !ctx.dof_batch.is_empty() {
+            let mut reads = false;
+            node.kind
+                .for_each_input(|id| reads |= ctx.dof_waiting[id.index()]);
+            if reads {
+                ctx.flush_dof(&mut encoder, format);
+            }
         }
         let mut surface_key = tiles.as_ref().and_then(|cache| match &node.kind {
             NodeKind::Effect(fx)
@@ -375,61 +476,101 @@ pub(crate) fn execute(
             }
             _ => None,
         });
+        let hit = hits.get_mut(index).and_then(Option::take);
+        let from_layers = hit.is_some();
         // A feedback pass depends on cache residency of the preceding frame.
         // Re-encode one pass; never walk or regenerate the history.
-        let cached = surface_key
-            .as_ref()
-            .filter(|_| !tainted[index])
-            .and_then(|key| {
-                let frames = &mut tiles.as_mut()?.frames;
-                (frames.content_hash(key) == Some(node.key))
-                    .then(|| frames.get(key).cloned())
-                    .flatten()
-            });
+        let cached = hit.or_else(|| {
+            surface_key
+                .as_ref()
+                .filter(|_| !tainted[index])
+                .and_then(|key| {
+                    let frames = &mut tiles.as_mut()?.frames;
+                    (frames.content_hash(key) == Some(node.key))
+                        .then(|| frames.get(key).cloned())
+                        .flatten()
+                })
+        });
+        // Effects and sources run code outside the executor that may submit
+        // the frame's encoder (an effect flushing its work to read it back):
+        // what is recorded so far needs its records uploaded first.
+        if cached.is_none() && matches!(node.kind, NodeKind::Effect(_) | NodeKind::Source(_)) {
+            ctx.flush_writes();
+        }
+        // A composite drawn into a new texture of its own (not one handed on),
+        // or an effect's output in the texture of an input it was given to
+        // overwrite.
+        let mut fresh_composite = false;
+        let mut effect_owned = false;
+        // Only what was complete is kept.
+        late[index] &= cached.is_none();
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
                 image
             }
-            (NodeKind::Composite(c), None) => {
-                let px = node_pixels(node);
-                let target = pool.acquire(device, format, px, node.pixel_scale)?;
-                let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
-                let scratch = if scratch_needed {
-                    Some(pool.acquire(device, format, px, node.pixel_scale)?)
-                } else {
-                    None
-                };
-                // Image layers casting shadows here, copied into one atlas.
-                let casters = shadow::casters(c, |map| ctx.skipped_maps.contains(&map));
-                let atlas = if casters.is_empty() {
-                    None
-                } else {
-                    let (slots, size) = shadow::layout(&casters, &outputs);
-                    let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
-                    ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs)?;
-                    Some((atlas, slots))
-                };
-                ctx.composite(
-                    &mut encoder,
-                    node,
-                    c,
-                    &target,
-                    scratch.as_ref(),
-                    &outputs,
-                    atlas.as_ref(),
-                )?;
-                target
-            }
+            (NodeKind::Composite(c), None) => match ctx.pass_through(node, c, &outputs) {
+                Some(image) => image,
+                None => {
+                    let px = node_pixels(node);
+                    // Drawn onto the image its first op only copies, when
+                    // that image is this composite's to overwrite.
+                    let onto = match c.ops.first().map(|op| &op.input) {
+                        Some(&OpInput::Image(id))
+                            if own[id.index()] && onto_reader[id.index()] == Some(index) =>
+                        {
+                            outputs[id.index()].clone()
+                        }
+                        _ => None,
+                    };
+                    let (target, onto) = match onto {
+                        Some(mut image) => {
+                            image.content_key = None;
+                            crate::testing::count_drawn_onto();
+                            (image, true)
+                        }
+                        None => (
+                            pool.acquire_target(device, format, px, node.pixel_scale)?,
+                            false,
+                        ),
+                    };
+                    let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
+                    let scratch = if scratch_needed {
+                        Some(pool.acquire(device, format, px, node.pixel_scale)?)
+                    } else {
+                        None
+                    };
+                    // Image layers casting shadows here, copied into one atlas.
+                    let casters = shadow::casters(c, |map| ctx.skipped_maps.contains(&map));
+                    let atlas = if casters.is_empty() {
+                        None
+                    } else {
+                        let (slots, size) = shadow::layout(&casters, &outputs);
+                        let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
+                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
+                        Some((atlas, slots))
+                    };
+                    ctx.composite(
+                        &mut encoder,
+                        node,
+                        c,
+                        &target,
+                        scratch.as_ref(),
+                        &outputs,
+                        atlas.as_ref(),
+                        onto,
+                    )?;
+                    fresh_composite = true;
+                    target
+                }
+            },
             (NodeKind::Fill(fill), None) => {
-                let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
+                let target =
+                    pool.acquire_target(device, format, node_pixels(node), node.pixel_scale)?;
                 ctx.fill(&mut encoder, node, fill.color, &fill.rect, &target)?;
                 target
             }
             (NodeKind::Source(src), None) => {
-                let _layer =
-                    tracing::trace_span!(target: "bae_movie_request", "layer", path = %src.layer)
-                        .entered();
                 let mut alloc = PoolAllocator { pool, device };
                 let mut ectx = EncodeContext {
                     gpu,
@@ -437,9 +578,15 @@ pub(crate) fn execute(
                     format,
                     allocator: &mut alloc,
                     effect_inputs: &[],
+                    writable_inputs: &[],
                     intermediates: None,
                     effect_masks: &[],
+                    compute: None,
+                    before: Some(&*submitter),
+                    late: late[index],
                 };
+                // A file drawn as colour bars names this layer.
+                let _layer = crate::footage::drawing_layer(&src.layer);
                 match src.source.render(&mut ectx, &src.request) {
                     Ok(image) => image,
                     // Not ready yet: nothing this frame (drawn again later).
@@ -453,20 +600,44 @@ pub(crate) fn execute(
                 }
             }
             (NodeKind::Effect(fx), None) => {
-                let input = outputs[fx.input.index()]
+                let mut input = outputs[fx.input.index()]
                     .clone()
                     .ok_or_else(|| RenderError::Other("effect input missing".into()))?;
+                let probed = probe.is_some_and(|(node, _)| node == index);
+                // A moving vector layer's raster where it sits in the frame's
+                // atlas: an effect that premultiplies its input reads it
+                // there; any other gets a copy of its own.
+                if input.is_part()
+                    && (probed
+                        || input.alpha == crate::source::ImageAlpha::Premultiplied
+                        || !fx
+                            .effect
+                            .premultiplies_input(&effect_params(fx, graph), &input))
+                {
+                    input = whole(&mut encoder, pool, device, &input)?;
+                }
+                // Effect Controls asked for this effect's input histogram.
+                if let Some((node, pass)) = probe
+                    && node == index
+                {
+                    histogram = Some(pass.encode(device, &mut encoder, &input));
+                }
+                let mut writable = Vec::with_capacity(fx.layers.len());
                 let effect_inputs: Vec<_> = fx
                     .layers
                     .iter()
-                    .filter_map(|(dep, id)| Some((dep.clone(), outputs[id.index()].clone()?)))
+                    .filter_map(|(dep, id)| {
+                        let image = outputs[id.index()].clone()?;
+                        writable.push(own[id.index()]);
+                        Some((dep.clone(), image))
+                    })
                     .collect();
                 let effect_masks: Vec<_> = fx
                     .masks
                     .iter()
                     .filter_map(|(m, id)| Some((m.clone(), outputs[id.index()].clone()?)))
                     .collect();
-                let mut params = fx.frame.params(&fx.instance);
+                let mut params = effect_params(fx, graph);
                 let previous = fx.feedback.as_ref().and_then(|path| {
                     let cache = tiles.as_mut()?;
                     let time = fx.frame.comp_time - fx.frame.time_step;
@@ -483,14 +654,6 @@ pub(crate) fn execute(
                         .cloned()
                 });
                 params.previous_frame = previous.as_ref();
-                params.scene = fx.scene.as_deref();
-                params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
-                if let Some(samples) = &fx.samples {
-                    params.parameter_samples = &samples.parameter_samples;
-                    params.tracks = &samples.tracks;
-                    params.mask_paths = &samples.paths;
-                    params.history = &samples.history;
-                }
                 let mut alloc = PoolAllocator { pool, device };
                 let image_cache = tiles
                     .as_mut()
@@ -498,7 +661,7 @@ pub(crate) fn execute(
                         !tainted[index]
                             && c.frames.stats().budget > 0
                             && !graph.incomplete
-                            && !incomplete
+                            && !earlier
                             && !ctx.incomplete
                     })
                     .map(|c| crate::cache::IntermediateImages {
@@ -512,18 +675,39 @@ pub(crate) fn execute(
                     format,
                     allocator: &mut alloc,
                     effect_inputs: &effect_inputs,
+                    writable_inputs: &writable,
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
+                    compute: None,
+                    before: Some(&*submitter),
+                    late: late[index],
                 };
-                match fx.effect.render(&mut ectx, &params, &input, node.rect) {
+                let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
                     // Pipeline not compiled yet: the layer without this effect
                     // this frame (drawn again when it is ready).
                     Err(e) if e.is_warming_up() => {
                         incomplete = true;
+                        unfinished |= matches!(e, RenderError::Unfinished(_));
                         input
                     }
                     Err(e) => return Err(e),
+                };
+                // An input it may overwrite can come back changed: what it
+                // holds is not that input's content any more.
+                if writable.contains(&true) {
+                    image.content_key = None;
+                    effect_owned = effect_inputs
+                        .iter()
+                        .zip(&writable)
+                        .any(|((_, input), w)| *w && input.texture == image.texture);
+                }
+                // Handed back unchanged: the copy it would have had before,
+                // so what reads it samples the same texture as ever.
+                if image.is_part() {
+                    whole(&mut encoder, pool, device, &image)?
+                } else {
+                    image
                 }
             }
             (NodeKind::Mix(mix), None) => {
@@ -532,13 +716,18 @@ pub(crate) fn execute(
                         .clone()
                         .ok_or_else(|| RenderError::Other("mix input missing".into()))
                 };
-                let images = [input(mix.base)?, input(mix.over)?, input(mix.coverage)?];
+                use crate::graph::MixCoverage;
+                let (cover, weight) = match mix.coverage {
+                    MixCoverage::Alpha(id) => (id, None),
+                    MixCoverage::Weight(w) => (mix.base, Some(w)),
+                };
+                let images = [input(mix.base)?, input(mix.over)?, input(cover)?];
                 let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
                 let mix = ctx.pipelines.mix();
                 adjust::encode(
                     &mut mix.lock(),
                     device,
-                    gpu.queue(),
+                    weight,
                     &mut encoder,
                     format,
                     &target,
@@ -550,7 +739,7 @@ pub(crate) fn execute(
             (NodeKind::Mesh(mesh), None) => {
                 let px = node_pixels(node);
                 let target = pool.acquire(device, format, px, node.pixel_scale)?;
-                let depth_out = pool.acquire(device, mesh::DEPTH_OUT, px, node.pixel_scale)?;
+                let depth_out = pool.acquire_beside(device, mesh::DEPTH_OUT, &target)?;
                 let environments: Vec<_> = mesh
                     .models
                     .iter()
@@ -636,20 +825,13 @@ pub(crate) fn execute(
                     let reuse: Vec<Option<(GpuImage, u32)>> =
                         map.slot_keys.iter().map(|k| shadow_maps.slot(*k)).collect();
                     let draw: Vec<bool> = reuse.iter().map(Option::is_none).collect();
-                    let casters: Vec<NodeId> = l
-                        .casters
-                        .iter()
-                        .filter_map(|c| match c.pixels {
-                            crate::light::CasterPixels::Image(id) => Some(id),
-                            crate::light::CasterPixels::Solid(_) => None,
-                        })
-                        .collect();
+                    let casters: Vec<NodeId> = l.caster_images().collect();
                     let atlas = if casters.is_empty() || !draw.contains(&true) {
                         None
                     } else {
                         let (slots, size) = shadow::layout(&casters, &outputs);
                         let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
-                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs)?;
+                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                         Some((atlas, slots))
                     };
                     let uv = |id: NodeId| {
@@ -749,31 +931,98 @@ pub(crate) fn execute(
                     .clone()
                     .ok_or_else(|| RenderError::Other("depth of field input missing".into()))?;
                 let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
-                let dof = ctx.pipelines.dof();
-                ctx.passes += dof::encode(
-                    &mut dof.lock(),
-                    device,
-                    gpu.queue(),
-                    &mut encoder,
-                    pool,
-                    format,
-                    blur,
-                    &input,
-                    &target,
-                )?;
-                target
+                if ctx.dof_compute {
+                    ctx.dof_batch
+                        .push(device, pool, format, blur, input, target.clone())?;
+                    ctx.dof_waiting[index] = true;
+                    target
+                } else {
+                    let dof = ctx.pipelines.dof();
+                    ctx.passes += dof::encode(
+                        &mut dof.lock(),
+                        device,
+                        dof::Uniforms {
+                            buffer: ctx.dof_uniforms,
+                            slot: ctx.dof_slot,
+                            data: &mut ctx.pending.dof,
+                        },
+                        &mut encoder,
+                        pool,
+                        format,
+                        blur,
+                        &input,
+                        &target,
+                    )?;
+                    target
+                }
             }
             (NodeKind::Mask(_), None) => ctx.mask_outs[index]
                 .as_ref()
                 .map(|m| m.image.clone())
                 .ok_or_else(|| RenderError::Other("mask not encoded".into()))?,
         };
+        // A part of a shared texture (a raster of the frame's vector atlas)
+        // is only drawn by composites; anything else, and the caches below
+        // (which would keep the whole shared texture), gets an image of its own.
+        // Read only by effects, it stays where it is: each effect node
+        // copies it out unless its effect premultiplies its input first.
+        if image.is_part()
+            && (!parts[index] || surface_key.is_some())
+            && (!effect_parts[index] || surface_key.is_some())
+        {
+            image = whole(&mut encoder, pool, device, &image)?;
+        }
+        // Read by one effect as a layer it may overwrite, or as the first
+        // op of one composite that then draws onto it.
+        let candidate = writable_inputs
+            && !image.is_part()
+            && index != graph.output.index()
+            && ((candidates[index] && fresh_composite)
+                || ((fresh_composite || effect_owned)
+                    && onto_reader[index].is_some_and(|c| {
+                        let reader = &graph.nodes[c];
+                        matches!(&reader.kind, NodeKind::Composite(rc)
+                            if ctx.copies_whole(reader, rc, &rc.ops[0], &image))
+                    })));
+        let mut kept = surface_key.is_some();
         if let Some(key) = surface_key {
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
             surfaces.push((key, node.key, image.clone(), history));
         }
+        if !from_layers
+            && !image.is_part()
+            && let Some(l) = &layers
+            && let Some(key) = l.keys[index]
+            && crate::layer_cache::keeps(&node.kind)
+            && (l.keep_output || index != graph.output.index())
+            && l.keeps(key)
+            // What the effect reading it may overwrite is not kept unless the
+            // frame before drew the same (an edit above it, not playback):
+            // then it is kept and the effect copies it.
+            && !(candidate && !l.overwritten_before.contains(&key) && {
+                overwritable.push(key);
+                true
+            })
+        {
+            kept = true;
+            fresh_bytes += image.byte_size();
+            fresh.push_back((key, image.clone()));
+            // The cache would drop the oldest first anyway.
+            while fresh_bytes > fresh_capacity
+                && let Some((_, old)) = fresh.pop_front()
+            {
+                fresh_bytes -= old.byte_size();
+            }
+            l.cache.make_room(fresh_bytes);
+        }
+        late[index] |= incomplete | ctx.incomplete;
+        incomplete |= earlier;
         // A tainted image has no identity: its key does not cover the history.
-        if graph.time_dependent && intermediates.stats().budget > 0 && !tainted[index] {
+        // Nor has one still to change.
+        if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
+            && !tainted[index]
+            && !late[index]
+        {
             use std::hash::{Hash, Hasher};
             let mut identity = rustc_hash::FxHasher::default();
             node.key.hash(&mut identity);
@@ -785,36 +1034,25 @@ pub(crate) fn execute(
             });
             image.content_key = Some(identity.finish());
         }
+        own[index] = candidate && !kept;
         outputs[index] = Some(image);
-        if stages && let Some(started) = started {
-            let bucket = match node.kind {
-                NodeKind::Source(_) => 0,
-                NodeKind::Composite(_) => 1,
-                NodeKind::Effect(_) => 2,
-                _ => 3,
-            };
-            phase[bucket] += started.elapsed();
-        }
-        // A worker render hands the GPU to the UI between slices.
-        if let Some(slicer) = slices.as_deref_mut()
-            && index + 1 < graph.nodes.len()
-            && slicer.tick()
-        {
+        // Enough for the GPU to start on while the rest is recorded.
+        recorded += 1;
+        let left = order.len() - position - 1;
+        if left >= if paced { 1 } else { 8 } && submitter.enough(recorded, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("bae-render.frame"),
                 }),
             );
-            gpu.queue().submit([done.finish()]);
-            let waiting = std::time::Instant::now();
-            gpu.wait_idle()?;
-            let elapsed = waiting.elapsed();
-            slice_wait += elapsed;
-            slicer.ran(elapsed);
+            ctx.flush_writes();
+            gpu.flush_writes();
+            submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
+            in_parts = true;
         }
-        if timed && let Some(started) = started {
-            node_times.push(started.elapsed());
+        if let Some(started) = started {
+            node_times[index] = started.elapsed();
         }
         // Free inputs whose last consumer this was.
         node.kind.for_each_input(|id| {
@@ -822,17 +1060,20 @@ pub(crate) fn execute(
             *u = u.saturating_sub(1);
             if *u == 0 {
                 outputs[id.index()] = None;
+                ctx.mesh_depths.remove(&id.index());
             }
         });
     }
-    tracing::debug!(target: "bae_graph_timing", node_us = ?phase.map(|t| t.as_micros() as u64),
-        slice_wait_us = slice_wait.as_micros() as u64, "encode [source, composite, effect, other]");
+    if !ctx.dof_batch.is_empty() {
+        ctx.flush_dof(&mut encoder, format);
+    }
     let draw_calls = ctx.draw_calls;
     let passes = ctx.passes;
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
         t.write(&mut encoder, graph.nodes.len());
-        t.finish(&mut encoder, graph.nodes.len() + 1, &graph.owners);
+        let owners: Vec<_> = order.iter().map(|&i| graph.owners[i].clone()).collect();
+        t.finish(&mut encoder, graph.nodes.len() + 1, &owners);
     }
     let image = outputs[graph.output.index()]
         .take()
@@ -841,10 +1082,25 @@ pub(crate) fn execute(
         let incomplete = graph.incomplete || incomplete;
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
-    gpu.queue().submit([encoder.finish()]);
+    ctx.flush_writes();
+    gpu.flush_writes();
+    if in_parts {
+        submitter.send(gpu, encoder, recorded, paced);
+        submitter.wait()?;
+    } else {
+        // Parts of a frame that failed.
+        submitter.wait()?;
+        gpu.queue().submit([encoder.finish()]);
+    }
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
+    }
+    if !graph.incomplete
+        && !incomplete
+        && let Some(l) = &layers
+    {
+        l.cache.insert(fresh);
     }
     if !graph.incomplete
         && !incomplete
@@ -868,15 +1124,53 @@ pub(crate) fn execute(
         draw_calls,
         passes,
         incomplete,
+        unfinished,
         node_times,
         output,
+        histogram,
+        overwritable,
     })
+}
+
+/// For each node read by nothing but one composite with more than one op,
+/// as the image of its first op: that composite (which may draw onto it).
+fn onto_readers(graph: &RenderGraph) -> Vec<Option<usize>> {
+    let readers = graph.use_counts();
+    let mut onto = vec![None; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        if let NodeKind::Composite(c) = &node.kind
+            && c.ops.len() > 1
+            && let OpInput::Image(id) = c.ops[0].input
+            && readers[id.index()] == 1
+            && id != graph.output
+        {
+            onto[id.index()] = Some(index);
+        }
+    }
+    onto
+}
+
+/// Nodes whose only reader in the graph is one effect reading them as a
+/// layer it looks at ([`crate::EncodeContext::writable_effect_layer`]).
+fn overwrite_candidates(graph: &RenderGraph) -> Vec<bool> {
+    let readers = graph.use_counts();
+    let mut layer = vec![false; graph.nodes.len()];
+    for node in &graph.nodes {
+        if let NodeKind::Effect(fx) = &node.kind {
+            for (_, id) in &fx.layers {
+                layer[id.index()] = true;
+            }
+        }
+    }
+    (0..graph.nodes.len())
+        .map(|i| layer[i] && readers[i] == 1 && i != graph.output.index())
+        .collect()
 }
 
 /// Nodes whose image depends on a feedback effect's earlier output: a feedback
 /// effect and whatever reads it. Their content key does not cover that history,
 /// so only they skip shared surfaces; the rest of the comp is still reused.
-fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
+pub(crate) fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
     let mut tainted = vec![false; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut taint = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
@@ -889,6 +1183,172 @@ fn feedback_taint(graph: &RenderGraph) -> Vec<bool> {
 /// The nodes to execute: all but an environment light's picture whose maps
 /// are already built (and what only it reads). Only those are left out, so
 /// nodes read in other ways than [`NodeKind::for_each_input`] still run.
+/// The parameters of an effect node (without the previous frame of a
+/// feedback effect).
+fn effect_params<'a>(
+    fx: &'a crate::graph::EffectNode,
+    graph: &RenderGraph,
+) -> crate::EffectParams<'a> {
+    let mut params = fx.frame.params(&fx.instance);
+    params.aligned_layer_roi = fx.aligned_layer_roi;
+    params.scene = fx.scene.as_deref();
+    params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
+    params.comp = fx.comp_facts.as_deref();
+    params.pictures = fx.pictures;
+    params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
+    if let Some(samples) = &fx.samples {
+        params.parameter_samples = &samples.parameter_samples;
+        params.tracks = &samples.tracks;
+        params.mask_paths = &samples.paths;
+        params.history = &samples.history;
+        params.history_worlds = &samples.history_worlds;
+        params.ahead = &samples.ahead;
+        params.parameter_keys = &samples.parameter_keys;
+        params.document = samples.document;
+    }
+    params
+}
+
+/// Nodes whose every reader is a composite drawing them: their images may be
+/// parts of a shared texture ([`GpuImage::part`]). Mattes, masks, lighting,
+/// effects and the frame's output read whole textures.
+fn part_readers(graph: &RenderGraph) -> Vec<bool> {
+    let mut parts = vec![true; graph.nodes.len()];
+    parts[graph.output.index()] = false;
+    for node in &graph.nodes {
+        if let NodeKind::Composite(c) = &node.kind {
+            for op in &c.ops {
+                let mut whole = |id: NodeId| parts[id.index()] = false;
+                if let Some(m) = &op.matte {
+                    whole(m.node);
+                }
+                if let Some(m) = &op.mask {
+                    whole(m.node);
+                }
+                if let Some(o) = &op.occlusion {
+                    whole(o.mesh);
+                }
+                if let Some(lighting) = &op.lighting {
+                    lighting.shadow_map.into_iter().for_each(&mut whole);
+                    lighting.caster_images().for_each(whole);
+                }
+            }
+        } else {
+            node.kind.for_each_input(|id| parts[id.index()] = false);
+        }
+    }
+    parts
+}
+
+/// Nodes whose every reader is an effect reading it as its input (not as a
+/// layer it looks at or a mask, nor the frame's output): a raster that is a
+/// part of a shared texture may stay where it is, for effects that
+/// premultiply their input ([`crate::Effect::premultiplies_input`]); the
+/// effect node copies it out for any other.
+fn effect_part_readers(graph: &RenderGraph) -> Vec<bool> {
+    let mut effects = vec![false; graph.nodes.len()];
+    let mut others = vec![false; graph.nodes.len()];
+    others[graph.output.index()] = true;
+    for node in &graph.nodes {
+        match &node.kind {
+            NodeKind::Effect(fx) => {
+                effects[fx.input.index()] = true;
+                let ids = fx.layers.iter().map(|(_, id)| id);
+                for id in ids.chain(fx.masks.iter().map(|(_, id)| id)) {
+                    others[id.index()] = true;
+                }
+            }
+            kind => kind.for_each_input(|id| others[id.index()] = true),
+        }
+    }
+    effects
+        .iter()
+        .zip(&others)
+        .map(|(e, o)| *e && !*o)
+        .collect()
+}
+
+/// `image` (a part of a shared texture) copied into a texture of its own.
+fn whole(
+    encoder: &mut wgpu::CommandEncoder,
+    pool: &mut TexturePool,
+    device: &wgpu::Device,
+    image: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    let mut own = pool.acquire(
+        device,
+        image.texture.format(),
+        image.rect,
+        image.pixel_scale,
+    )?;
+    let [w, h] = image.texel_size();
+    encoder.copy_texture_to_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &image.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: image.origin[0],
+                y: image.origin[1],
+                z: 0,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyTextureInfo {
+            texture: &own.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    own.alpha = image.alpha;
+    own.content_key = image.content_key;
+    Ok(own)
+}
+
+/// The order the nodes execute in: by dependency depth (one more than the
+/// deepest node a node reads), then by kind, so independent passes of one kind
+/// follow one another (the fills of every layer, the effects of many layers,
+/// the composites of many precomps) and the GPU does not wait for one to
+/// finish before starting the next, as it must for a pass that reads the one
+/// before. Inputs always come first: graphs are built inputs first.
+fn schedule(graph: &RenderGraph) -> Vec<usize> {
+    let mut level = vec![0u32; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let mut deepest = None;
+        node.kind.for_each_input(|id| {
+            deepest = deepest.max(Some(level[id.index()]));
+        });
+        level[index] = deepest.map_or(0, |l| l + 1);
+    }
+    let rank = |kind: &NodeKind| match kind {
+        NodeKind::Mask(_) => 0,
+        NodeKind::Fill(_) => 1,
+        NodeKind::Source(_) => 2,
+        NodeKind::Mix(_) => 3,
+        NodeKind::Effect(_) => 4,
+        NodeKind::DepthBlur(_) => 5,
+        NodeKind::ShadowMap(_) => 6,
+        NodeKind::Mesh(_) => 7,
+        NodeKind::Sky(_) => 8,
+        NodeKind::Composite(_) => 9,
+    };
+    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
+    order.sort_by_key(|&i| {
+        let node = &graph.nodes[i];
+        let effect = match &node.kind {
+            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
+            _ => "",
+        };
+        (level[i], rank(&node.kind), effect, i)
+    });
+    order
+}
+
 fn needed_nodes(
     graph: &RenderGraph,
     mesh: &parking_lot::Mutex<Option<mesh::MeshPipelines>>,
@@ -898,8 +1358,18 @@ fn needed_nodes(
     let mut reached = vec![false; n];
     let mut env_only = vec![false; n];
     reached[graph.output.index()] = true;
-    let mut mesh = mesh.lock();
-    if let Some(p) = mesh.as_mut() {
+    // Without models there is nothing to wait for (another thread draws some).
+    let models = graph
+        .nodes
+        .iter()
+        .any(|n| matches!(n.kind, NodeKind::Mesh(_) | NodeKind::Sky(_)));
+    let mut mesh = if models {
+        Some(mesh.lock())
+    } else {
+        mesh.try_lock()
+    };
+    let mut mesh = mesh.as_mut().and_then(|p| p.as_mut());
+    if let Some(p) = &mut mesh {
         p.begin_frame();
     }
     for index in (0..n).rev() {
@@ -954,7 +1424,23 @@ struct ExecCtx<'a> {
     next_draw: u32,
     next_sample: u32,
     next_lighting: u32,
+    /// Records written since the last submission, uploaded in one write per
+    /// buffer just before it ([`ExecCtx::flush_writes`]).
+    pending: Pending,
+    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]),
+    /// filled in `pending.dof`.
+    dof_uniforms: &'a wgpu::Buffer,
+    dof_slot: u64,
+    /// Depth-of-field nodes not encoded yet (by node index), run together
+    /// before the first node reading one of them ([`dof::Batch`]).
+    dof_batch: dof::Batch,
+    dof_waiting: Vec<bool>,
+    /// The working format runs depth of field as compute passes.
+    dof_compute: bool,
     depth: crate::request::BitDepth,
+    /// [`crate::RenderGraph::blend_gamma`], 0 when off: every blend reads the
+    /// backdrop.
+    blend_gamma: f32,
     format: wgpu::TextureFormat,
     blendable: bool,
     draw_calls: usize,
@@ -970,6 +1456,18 @@ struct ExecCtx<'a> {
     skipped_maps: rustc_hash::FxHashSet<NodeId>,
 }
 
+/// Records waiting for their upload ([`ExecCtx::flush_writes`]).
+#[derive(Default)]
+struct Pending {
+    draws: Vec<DrawData>,
+    samples: Vec<SampleData>,
+    lighting: Vec<[f32; 4]>,
+    /// Depth-of-field uniform slots from the start of the buffer, and how
+    /// many bytes of them are uploaded.
+    dof: Vec<u8>,
+    dof_flushed: usize,
+}
+
 /// A planned draw of one op.
 struct Planned {
     data: DrawData,
@@ -983,22 +1481,202 @@ struct Planned {
     variant: Variant,
 }
 
+/// How ops that read the backdrop get it. All give the same bits.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Backdrops {
+    /// From the target as they draw, where the GPU can; otherwise `Shared`.
+    InPlace,
+    /// From a copy made before the pass, which goes on past them when nothing
+    /// drawn before them in it touches their bounds.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Shared,
+    /// From a copy, one pass per op.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Split,
+}
+
+fn backdrops() -> Backdrops {
+    #[cfg(test)]
+    {
+        BACKDROPS.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        Backdrops::InPlace
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests compare the ways.
+    pub(crate) static BACKDROPS: std::cell::Cell<Backdrops> =
+        const { std::cell::Cell::new(Backdrops::InPlace) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: draw every composite, also one that only copies an image (the
+    /// reference [`ExecCtx::pass_through`] must match bit for bit).
+    pub(crate) static DRAW_COPIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a composite that only copies an image hands the image on instead
+/// of drawing it. Off only in tests, for the drawn reference.
+fn passes_copies_through() -> bool {
+    #[cfg(test)]
+    {
+        !DRAW_COPIES.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        true
+    }
+}
+
 impl ExecCtx<'_> {
+    /// The image a composite would only copy, texel for texel, onto
+    /// transparency: its one op draws a premultiplied image of exactly the
+    /// composite's size and place, at full opacity, in Normal mode, through
+    /// the fixed-function blend (no backdrop read, so no clamp or blend
+    /// gamma), untransformed and without masks, matte, lighting or motion.
+    /// Such a draw writes every sampled texel unchanged, so the image itself
+    /// is the result, without the full-frame pass. Stacked adjustment layers
+    /// make one for each layer above the first (its backdrop is the adjusted
+    /// image below), and a comp whose only layer covers it makes one more.
+    fn pass_through(
+        &self,
+        node: &Node,
+        c: &CompositeNode,
+        outputs: &[Option<GpuImage>],
+    ) -> Option<GpuImage> {
+        if !passes_copies_through() {
+            return None;
+        }
+        let [op] = c.ops.as_slice() else {
+            return None;
+        };
+        let OpInput::Image(id) = op.input else {
+            return None;
+        };
+        let image = outputs[id.index()].as_ref()?;
+        self.copies_whole(node, c, op, image).then(|| image.clone())
+    }
+
+    /// Whether `op` of composite `node` draws `image` (its input) texel for
+    /// texel onto transparency ([`Self::pass_through`]).
+    fn copies_whole(&self, node: &Node, c: &CompositeNode, op: &LayerOp, image: &GpuImage) -> bool {
+        let plain = op.blend == BlendMode::Normal
+            && self.blend_kind(c, op) == BlendKind::Normal
+            && op.opacity == 1.0
+            && op.transform == DAffine2::IDENTITY
+            && op.quality == bae_anim::LayerQuality::Best
+            && !op.bicubic
+            && !op.preserve_transparency
+            && op.matte.is_none()
+            && op.mask.is_none()
+            && op.projection.is_none()
+            && op.motion.is_none()
+            && op.clips.is_empty()
+            && op.lighting.is_none()
+            && op.occlusion.is_none();
+        if !plain || !op.bounds.contains(&node.rect) {
+            return false;
+        }
+        let px = node_pixels(node);
+        let covered = op.content.x0 <= f64::from(px.x0)
+            && op.content.y0 <= f64::from(px.y0)
+            && op.content.x1 >= f64::from(px.x1)
+            && op.content.y1 >= f64::from(px.y1);
+        let same = image.rect == px
+            && image.pixel_scale == node.pixel_scale
+            && image.alpha == ImageAlpha::Premultiplied
+            && !image.is_part()
+            && image.origin == [0, 0]
+            && image.texture.format() == self.format;
+        covered && same && shadow::casters(c, |_| false).is_empty()
+    }
+
+    /// Whether `op` reads a copy of what is below it.
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
-        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable)
-            == BlendKind::Replace
+        self.blend_kind(c, op) == BlendKind::Replace
+    }
+
+    fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
+        let blendable = self.blendable && self.blend_gamma == 0.0;
+        match BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable) {
+            BlendKind::Replace
+                if self.pipelines.reads_in_place() && backdrops() == Backdrops::InPlace =>
+            {
+                BlendKind::InPlace
+            }
+            kind => kind,
+        }
     }
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
         let first = self.next_draw;
-        if !draws.is_empty() {
-            let offset = u64::from(first) * std::mem::size_of::<DrawData>() as u64;
-            self.gpu
-                .queue()
-                .write_buffer(self.buffer, offset, bytemuck::cast_slice(draws));
-            self.next_draw += draws.len() as u32;
-        }
+        self.pending.draws.extend_from_slice(draws);
+        self.next_draw += draws.len() as u32;
         first
+    }
+
+    /// Encodes the depth-of-field nodes waiting in the batch.
+    fn flush_dof(&mut self, encoder: &mut wgpu::CommandEncoder, format: wgpu::TextureFormat) {
+        let device = self.gpu.device().clone();
+        let dof = self.pipelines.dof();
+        self.passes += self.dof_batch.flush(
+            &mut dof.lock(),
+            &device,
+            dof::Uniforms {
+                buffer: self.dof_uniforms,
+                slot: self.dof_slot,
+                data: &mut self.pending.dof,
+            },
+            encoder,
+            format,
+        );
+        self.dof_waiting.fill(false);
+    }
+
+    /// Uploads the records written since the last submission: one write per
+    /// buffer instead of one per composite and per depth-of-field pass (each
+    /// write stages its own buffer).
+    fn flush_writes(&mut self) {
+        let later = self.gpu.later_writes();
+        let p = &mut self.pending;
+        if !p.draws.is_empty() {
+            let first = u64::from(self.next_draw) - p.draws.len() as u64;
+            let offset = first * std::mem::size_of::<DrawData>() as u64;
+            later.push(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            p.draws.clear();
+        }
+        if !p.samples.is_empty() {
+            let first = u64::from(self.next_sample) - p.samples.len() as u64;
+            let offset = first * std::mem::size_of::<SampleData>() as u64;
+            later.push(
+                self.samples_buffer,
+                offset,
+                bytemuck::cast_slice(&p.samples),
+            );
+            p.samples.clear();
+        }
+        if !p.lighting.is_empty() {
+            let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
+            later.push(
+                self.lighting_buffer,
+                first * 16,
+                bytemuck::cast_slice(&p.lighting),
+            );
+            p.lighting.clear();
+        }
+        if p.dof.len() > p.dof_flushed {
+            later.push(
+                self.dof_uniforms,
+                p.dof_flushed as u64,
+                &p.dof[p.dof_flushed..],
+            );
+            p.dof_flushed = p.dof.len();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1011,26 +1689,29 @@ impl ExecCtx<'_> {
         scratch: Option<&GpuImage>,
         outputs: &[Option<GpuImage>],
         atlas: Option<&ShadowAtlas>,
+        onto: bool,
     ) -> Result<(), RenderError> {
         let device = self.gpu.device();
         let tsize = target.texture_size();
         let mut planned: Vec<Planned> = Vec::with_capacity(c.ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
-        let mut drawn_any = false;
-        for op in &c.ops {
-            let mut kind =
-                BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, self.blendable);
-            let mut backdrop = kind == BlendKind::Replace;
-            if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
+        // `onto`: the target already holds what the first op draws (it only
+        // copies its image, [`Self::copies_whole`]).
+        let mut drawn_any = onto;
+        for op in &c.ops[usize::from(onto)..] {
+            let mut kind = self.blend_kind(c, op);
+            let mut reads = matches!(kind, BlendKind::Replace | BlendKind::InPlace);
+            if reads && !drawn_any && self.blendable && op.blend.source_over_empty() {
                 // These modes reduce to Normal on a transparent backdrop, and
                 // preserve-transparency shows nothing.
                 if op.preserve_transparency {
                     continue;
                 }
                 kind = BlendKind::Normal;
-                backdrop = false;
+                reads = false;
             }
+            let backdrop = kind == BlendKind::Replace;
             let Some(mut data) = plan_op(
                 node,
                 op,
@@ -1052,7 +1733,7 @@ impl ExecCtx<'_> {
                 data.extra[3] += self.next_lighting;
             }
             let mut fl = data.mode[1];
-            if backdrop {
+            if reads {
                 fl |= flags::DST;
             }
             fl |= match op.quality {
@@ -1070,6 +1751,7 @@ impl ExecCtx<'_> {
             data.mode[0] = op.blend.index();
             data.mode[1] = fl;
             data.mode[3] = op.dissolve_seed;
+            data.mask_val[2] = self.blend_gamma;
             data.target[3] = match self.depth {
                 crate::request::BitDepth::Bpc8 => 255.0,
                 crate::request::BitDepth::Bpc16 => 32768.0,
@@ -1081,6 +1763,29 @@ impl ExecCtx<'_> {
                 OpInput::Image(id) => outputs[id.index()].as_ref().map(|i| &i.view),
                 OpInput::Solid { .. } => None,
             };
+            let area = src_view.and_then(|src| {
+                let n = data.extra[2] as usize;
+                let placements = &samples[samples.len() - n..];
+                let bounds = IRect::new(
+                    op.bounds.x0 - node.rect.x0,
+                    op.bounds.y0 - node.rect.y0,
+                    op.bounds.x1 - node.rect.x0,
+                    op.bounds.y1 - node.rect.y0,
+                );
+                if !area::needed(&data, placements, bounds) {
+                    return None;
+                }
+                data.mode[1] |= flags::AREA;
+                let (view, passes) = area::reduce(
+                    device,
+                    encoder,
+                    self.pipelines.area_pipeline(device),
+                    src,
+                    data.rect,
+                );
+                self.passes += passes;
+                Some(view)
+            });
             // A plane over 3D models reads their depth in the matte slot.
             let occlusion = op
                 .occlusion
@@ -1094,7 +1799,7 @@ impl ExecCtx<'_> {
                     (a * s) as f32,
                     (b * s) as f32,
                     ((a * x0 + b * y0) * s + c) as f32,
-                    if o.orthographic { 2.0 } else { 1.0 },
+                    (if o.orthographic { 2.0 } else { 1.0 }) * if o.behind { -1.0 } else { 1.0 },
                 ];
                 let [dw, dh] = depth.texel_size();
                 data.matte = [
@@ -1147,6 +1852,7 @@ impl ExecCtx<'_> {
                     dst_view,
                     mask_view,
                     shadow_view,
+                    area.as_ref(),
                 ))
             };
             let bounds = if op.blend.is_stencil() {
@@ -1175,14 +1881,31 @@ impl ExecCtx<'_> {
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
-                && kind == BlendKind::Normal
-                && fl & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
+                && match kind {
+                    BlendKind::Normal | BlendKind::Screen => true,
+                    // A stencil also draws outside its image.
+                    BlendKind::InPlace => !op.blend.is_stencil(),
+                    BlendKind::Add | BlendKind::Replace => false,
+                }
+                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
+                    == flags::TEXTURE
                 && data.extra[0] == 0
             {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
                 data.matte = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32);
                 Variant::AffineImage
+            } else if self.gpu.adapter_info().backend == wgpu::Backend::Metal
+                && variant == Variant::Motion
+                && kind == BlendKind::Normal
+                && data.mode[1] & !flags::CLAMP == flags::TEXTURE | flags::MOTION
+                && data.extra[0] == 0
+                && data.extra[2] > 0
+                && samples[samples.len() - data.extra[2] as usize..]
+                    .iter()
+                    .all(|s| s.inv_w[0] >= 1.0 && s.inv_w[1] >= 1.0)
+            {
+                Variant::MotionImage
             } else {
                 variant
             };
@@ -1198,29 +1921,52 @@ impl ExecCtx<'_> {
         }
         let datas: Vec<DrawData> = planned.iter().map(|p| p.data).collect();
         let first = self.write_draws(&datas);
-        if !samples.is_empty() {
-            let offset = u64::from(self.next_sample) * std::mem::size_of::<SampleData>() as u64;
-            self.gpu.queue().write_buffer(
-                self.samples_buffer,
-                offset,
-                bytemuck::cast_slice(&samples),
-            );
-            self.next_sample += samples.len() as u32;
-        }
-        if !lighting.is_empty() {
-            self.gpu.queue().write_buffer(
-                self.lighting_buffer,
-                u64::from(self.next_lighting) * 16,
-                bytemuck::cast_slice(&lighting),
-            );
-            self.next_lighting += lighting.len() as u32;
-        }
+        self.next_sample += samples.len() as u32;
+        self.pending.samples.extend_from_slice(&samples);
+        self.next_lighting += lighting.len() as u32;
+        self.pending.lighting.extend_from_slice(&lighting);
 
         let format = self.format;
         let mut i = 0;
-        let mut load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let mut load = if onto {
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        };
+        let batch = backdrops() != Backdrops::Split;
         loop {
-            if i < planned.len() && planned[i].backdrop {
+            // The ops this pass draws: up to the next op reading the backdrop
+            // whose bounds (grown by a texel) overlap an op drawn before it in
+            // the pass. Every op reading the backdrop has its bounds copied to
+            // the scratch texture before the pass: nothing drawn earlier in
+            // the pass touches them, so it reads what it would read in a pass
+            // of its own.
+            let mut seg_end = (i + 1).min(planned.len());
+            if batch {
+                let mut drawn: Vec<IRect> = planned[i..seg_end]
+                    .iter()
+                    .map(|p| p.bounds.inflate(1))
+                    .collect();
+                let mut all = drawn.first().copied().unwrap_or_default();
+                while seg_end < planned.len() {
+                    let p = &planned[seg_end];
+                    let b = p.bounds.inflate(1);
+                    if p.backdrop
+                        && !all.intersect(&b).is_empty()
+                        && drawn.iter().any(|d| !d.intersect(&b).is_empty())
+                    {
+                        break;
+                    }
+                    all = all.union(&b);
+                    drawn.push(b);
+                    seg_end += 1;
+                }
+            } else {
+                while seg_end < planned.len() && !planned[seg_end].backdrop {
+                    seg_end += 1;
+                }
+            }
+            for p in planned[i..seg_end].iter().filter(|p| p.backdrop) {
                 if matches!(load, wgpu::LoadOp::Clear(_)) {
                     // Initialise the target before copying its backdrop.
                     clear(encoder, &target.view);
@@ -1229,7 +1975,7 @@ impl ExecCtx<'_> {
                 }
                 let scratch =
                     scratch.ok_or_else(|| RenderError::Other("missing scratch texture".into()))?;
-                let b = planned[i].bounds;
+                let b = p.bounds;
                 encoder.copy_texture_to_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &target.texture,
@@ -1278,10 +2024,9 @@ impl ExecCtx<'_> {
             load = wgpu::LoadOp::Load;
             pass.set_bind_group(0, self.draws_group, &[]);
             let mut current = None;
-            let start = i;
             while i < planned.len() {
                 let p = &planned[i];
-                if i > start && p.backdrop {
+                if i >= seg_end {
                     break;
                 }
                 if current != Some((p.kind, p.variant)) {
@@ -1299,7 +2044,7 @@ impl ExecCtx<'_> {
                 }
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
-                let batchable = p.textures.is_none();
+                let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
                 #[cfg(target_os = "macos")]
                 let batchable = batchable || p.variant == Variant::AffineImage;
                 let same_textures = |next: &Planned| {
@@ -1311,7 +2056,7 @@ impl ExecCtx<'_> {
                 };
                 let mut end = i + 1;
                 if batchable && !p.backdrop {
-                    while end < planned.len()
+                    while end < seg_end
                         && same_textures(&planned[end])
                         && !planned[end].backdrop
                         && planned[end].kind == p.kind
@@ -1521,17 +2266,23 @@ fn plan_op(
                 .as_ref()
                 .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
             // Input texel t → input space px: rect origin + t · pixel_scale.
+            // Texel t of a part of a shared texture is texture texel
+            // t + `img.origin`; draws address the texture.
             let origin = DVec2::new(f64::from(img.rect.x0), f64::from(img.rect.y0));
             let s = img.pixel_scale;
-            // Coverage edges: the layer's content bounds (in input texels).
+            let part = DVec2::new(f64::from(img.origin[0]), f64::from(img.origin[1]));
+            // Coverage edges: the layer's content bounds (in input texels),
+            // which also keep the area filter inside a part.
             let c = &op.content;
             (
-                DAffine2::from_translation(origin) * DAffine2::from_scale(DVec2::splat(s)),
+                DAffine2::from_translation(origin)
+                    * DAffine2::from_scale(DVec2::splat(s))
+                    * DAffine2::from_translation(-part),
                 [
-                    (c.x0 - origin.x) / s,
-                    (c.y0 - origin.y) / s,
-                    (c.x1 - origin.x) / s,
-                    (c.y1 - origin.y) / s,
+                    (c.x0 - origin.x) / s + part.x,
+                    (c.y0 - origin.y) / s + part.y,
+                    (c.x1 - origin.x) / s + part.x,
+                    (c.y1 - origin.y) / s + part.y,
                 ],
                 Some(img),
             )
@@ -1668,26 +2419,30 @@ fn plan_op(
                 let img = outputs[id.index()]
                     .as_ref()
                     .ok_or_else(|| RenderError::Other(format!("input of {} missing", op.layer)))?;
+                let s = img.pixel_scale;
                 (
-                    img.pixel_scale,
-                    [f64::from(img.rect.x0), f64::from(img.rect.y0)],
+                    s,
+                    [
+                        f64::from(img.rect.x0) - f64::from(img.origin[0]) * s,
+                        f64::from(img.rect.y0) - f64::from(img.origin[1]) * s,
+                    ],
                 )
             }
         };
-        let [pw, ph] = mask.image.texture_size();
-        let page = [f64::from(pw), f64::from(ph)];
+        // Region texels, wherever the atlas put the region (the shader reads
+        // it bilinearly from them): the same mask reads the same everywhere.
         let mut uv = [0.0f32; 4];
-        let mut clip = [0.0f32; 4];
+        let mut region = [0.0f32; 4];
         for i in 0..2 {
-            uv[i] = (in_scale / (mask.scale[i] * page[i])) as f32;
-            uv[i + 2] = (((in_origin[i] - mask.px_origin[i]) / mask.scale[i] + mask.origin[i])
-                / page[i]) as f32;
-            // Half a texel into the zero gutter around the region, no further.
-            clip[i] = ((mask.origin[i] - 0.5) / page[i]) as f32;
-            clip[i + 2] = ((mask.origin[i] + mask.texels[i] + 0.5) / page[i]) as f32;
+            uv[i] = (in_scale / mask.scale[i]) as f32;
+            // Texels of the whole mask (the same as for the layer shown whole).
+            uv[i + 2] = ((in_origin[i] - mask.px_origin[i]) / mask.scale[i]) as f32;
+            region[i] = mask.origin[i] as f32;
+            region[i + 2] = mask.texels[i] as f32;
         }
         data.mask_uv = uv;
-        data.mask_clip = clip;
+        data.mask_clip = region;
+        data.mask_window = [mask.window[0] as f32, mask.window[1] as f32, 0.0, 0.0];
         data.mask_val = [m.value[0], m.value[1], 0.0, 0.0];
         data.mode[1] |= flags::MASK;
     }
@@ -1740,8 +2495,8 @@ pub(crate) fn record_output_pass(
         multiview_mask: None,
     });
     match color {
-        // Viewer display colour management (RGBA8 targets only).
-        Some(c) if format == wgpu::TextureFormat::Rgba8Unorm => {
+        // Viewer display colour management (prepared for this format).
+        Some(c) if c.format == format => {
             pass.set_pipeline(&c.pipeline);
             pass.set_bind_group(1, &c.group, &[]);
         }

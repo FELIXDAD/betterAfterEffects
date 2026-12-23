@@ -8,6 +8,7 @@ use bae_model::project::Project;
 use bae_model::{
     AuthorId, Keyframe, Op, PrimType, Specifier, Stage, Sublayer, SublayerId, Time, Value,
 };
+use bae_sync::Line;
 use bae_sync::history::{diff, view_at};
 use bae_sync::{
     ClientId, DirConfig, DirTransport, DocKey, DocSet, History, PrimChange, ProjectDocs,
@@ -54,7 +55,7 @@ fn two_versions() -> (Stage, History, AuthorId, AuthorId) {
     );
     edit(&mut stage, &alice, &root, create("/comps/main/layers/old"));
     history
-        .create_checkpoint(&stage, &alice, "v1", "first client review")
+        .create_checkpoint(&Line::Main, &stage, &alice, "v1", "first client review")
         .unwrap();
 
     edit(
@@ -94,14 +95,16 @@ fn two_versions() -> (Stage, History, AuthorId, AuthorId) {
         },
     );
     std::thread::sleep(Duration::from_millis(2));
-    history.create_checkpoint(&stage, &bob, "v2", "").unwrap();
+    history
+        .create_checkpoint(&Line::Main, &stage, &bob, "v2", "")
+        .unwrap();
     (stage, history, alice, bob)
 }
 
 #[test]
 fn checkpoints_are_listed_renamed_saved_and_deleted() {
     let (stage, mut history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     assert_eq!(
         cps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
         ["v1", "v2"]
@@ -127,11 +130,11 @@ fn checkpoints_are_listed_renamed_saved_and_deleted() {
 
     assert!(loaded.delete_checkpoint(&cps[1].id, &bob).unwrap());
     assert!(!loaded.delete_checkpoint(&cps[1].id, &bob).unwrap());
-    assert_eq!(loaded.checkpoints().len(), 1);
+    assert_eq!(loaded.checkpoints(&Line::Main).len(), 1);
     assert!(
         History::load(tmp.path().join("nowhere"))
             .unwrap()
-            .checkpoints()
+            .checkpoints(&Line::Main)
             .is_empty()
     );
 }
@@ -139,7 +142,7 @@ fn checkpoints_are_listed_renamed_saved_and_deleted() {
 #[test]
 fn a_checkpoint_view_shows_the_project_as_it_was() {
     let (stage, history, ..) = two_versions();
-    let v1 = &history.checkpoints()[0];
+    let v1 = &history.checkpoints(&Line::Main)[0];
     let view = history.view(&stage, &v1.id).unwrap();
     let old = view.stage();
     assert!(old.prim(&p("/comps/main/layers/old")).is_some());
@@ -168,7 +171,7 @@ fn a_checkpoint_view_shows_the_project_as_it_was() {
 #[test]
 fn diff_lists_prims_with_authors() {
     let (stage, history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     let d = history.diff(&stage, &cps[0].id, Some(&cps[1].id)).unwrap();
     let find = |path: &str| {
         d.iter()
@@ -249,7 +252,7 @@ fn checkpoints_sync_with_the_project() {
         create("/comps/main/layers/a"),
     );
     let cp = histories[0]
-        .create_checkpoint(&stages[0], &alice, "A", "")
+        .create_checkpoint(&Line::Main, &stages[0], &alice, "A", "")
         .unwrap();
 
     // Before syncing, the other side cannot see a version it does not have.
@@ -279,7 +282,7 @@ fn checkpoints_travel_through_the_shared_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     let config = DirConfig {
         poll_interval: Duration::ZERO,
@@ -321,7 +324,9 @@ fn checkpoints_travel_through_the_shared_folder() {
         &SublayerId::root(),
         create("/comps/main/layers/x"),
     );
-    let cp = ha.create_checkpoint(&sa, &alice, "folder", "").unwrap();
+    let cp = ha
+        .create_checkpoint(&Line::Main, &sa, &alice, "folder", "")
+        .unwrap();
     pump_all(
         &mut sa, &mut ha, &mut a, &mut ta, &mut sb, &mut hb, &mut b, &mut tb,
     );
@@ -369,7 +374,7 @@ fn specs(stage: &Stage) -> Vec<(String, String, String)> {
 #[test]
 fn revert_to_a_named_version_is_a_new_undoable_step() {
     let (mut stage, history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     let then = specs(history.view(&stage, &cps[0].id).unwrap().stage());
     let before = specs(&stage);
     let version_before = ProjectVersion::current(&stage);
@@ -410,7 +415,7 @@ fn revert_to_a_named_version_is_a_new_undoable_step() {
 #[test]
 fn revert_can_be_limited_to_one_prim() {
     let (mut stage, history, alice, _) = two_versions();
-    let v1 = history.checkpoints()[0].id.clone();
+    let v1 = history.checkpoints(&Line::Main)[0].id.clone();
     history
         .revert_to(
             &mut stage,
@@ -458,7 +463,7 @@ fn agents_revert_through_the_command_registry() {
     let info = reg.get("version.revert").unwrap().info();
     assert!(info.params_schema.to_string().contains("version"));
 
-    let v1 = history.checkpoints()[0].clone();
+    let v1 = history.checkpoints(&Line::Main)[0].clone();
     let json = v1.version.to_json();
     assert_eq!(ProjectVersion::from_json(&json).unwrap(), v1.version);
 
@@ -506,4 +511,180 @@ fn agents_revert_through_the_command_registry() {
         serde_json::json!({"version": {"root": {"not-a-peer": 3}}}),
     );
     assert!(matches!(bad_peer, Err(CommandError::InvalidParams { .. })));
+}
+
+/// The project's layout (spec 2.5): none until someone publishes one; then
+/// the stack and path mappings as published, the same after saving and
+/// loading the history and after a sync; publishing the same again changes
+/// nothing (no new op for every pump).
+#[test]
+fn a_published_layout_is_read_back_everywhere() {
+    use bae_sync::Layout;
+    let mut history = History::new();
+    assert!(history.layout().is_none());
+    let layout = Layout {
+        layer_stack: vec![sl("notes"), sl("agent/claude"), SublayerId::root()],
+        path_mappings: vec![bae_model::PathMapping {
+            from: "Z:/".into(),
+            to: "/Volumes/NAS/".into(),
+        }],
+    };
+    let alice = author("user:alice");
+    assert!(history.set_layout(&alice, &layout).unwrap());
+    let version = history.version();
+    assert!(!history.set_layout(&alice, &layout).unwrap());
+    assert_eq!(history.version(), version, "nothing written again");
+    assert_eq!(history.layout(), Some(layout.clone()));
+    let reloaded = History::from_snapshot(&history.export_snapshot().unwrap()).unwrap();
+    assert_eq!(reloaded.layout(), Some(layout.clone()));
+    let mut other = History::new();
+    other
+        .import(&history.export_updates(&Default::default()).unwrap())
+        .unwrap();
+    assert_eq!(other.layout(), Some(layout));
+}
+
+/// Where the sublayers made while shared were put (spec 2.5): recorded once
+/// per sublayer, numbered after every place known when recorded (also those
+/// that came from others), and the same after saving, loading and syncing.
+/// A history from before the map reads none.
+#[test]
+fn placements_are_recorded_once_and_read_back_everywhere() {
+    use bae_sync::Placement;
+    let alice = author("user:alice");
+    let bob = author("user:bob");
+    let mut a = History::new();
+    let old = a.export_snapshot().unwrap();
+    assert!(
+        History::from_snapshot(&old)
+            .unwrap()
+            .placements()
+            .is_empty()
+    );
+
+    assert!(
+        a.place(&alice, &sl("anim/a"), None, Some(&sl("root")))
+            .unwrap()
+    );
+    let version = a.version();
+    assert!(
+        !a.place(&alice, &sl("anim/a"), Some(&sl("root")), None)
+            .unwrap(),
+        "a place is recorded once"
+    );
+    assert_eq!(a.version(), version, "nothing written again");
+    let mut b = History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert!(
+        b.place(&bob, &sl("anim/b"), Some(&sl("anim/a")), Some(&sl("root")))
+            .unwrap()
+    );
+    let placements = b.placements();
+    assert_eq!(
+        placements[&sl("anim/a")],
+        Placement {
+            above: None,
+            below: Some(sl("root")),
+            seq: 1
+        }
+    );
+    assert_eq!(
+        placements[&sl("anim/b")],
+        Placement {
+            above: Some(sl("anim/a")),
+            below: Some(sl("root")),
+            seq: 2
+        },
+        "numbered after the one it knew of"
+    );
+    a.import(&b.export_updates(&a.version()).unwrap()).unwrap();
+    assert_eq!(a.placements(), placements);
+    let reloaded = History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(reloaded.placements(), placements);
+}
+
+/// The names people go by: each writes their own, only when it changes; a
+/// copy synced from another gets them; last writer wins per author; an
+/// empty name removes the entry; a history from before the map reads none.
+#[test]
+fn names_are_written_by_their_authors_and_reach_the_others() {
+    let alice = bae_model::AuthorId::new("user:alice").unwrap();
+    let bob = bae_model::AuthorId::new("user:bob").unwrap();
+    let mut a = bae_sync::History::new();
+    // A history from before the map (older builds never write it).
+    let old = a.export_snapshot().unwrap();
+    assert!(
+        bae_sync::History::from_snapshot(&old)
+            .unwrap()
+            .names()
+            .is_empty()
+    );
+
+    assert!(a.set_name(&alice, Some(" 小林 ")).unwrap());
+    assert!(
+        !a.set_name(&alice, Some("小林")).unwrap(),
+        "the same name again"
+    );
+    assert_eq!(a.name_of(&alice).as_deref(), Some("小林"));
+
+    let mut b = bae_sync::History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("小林"));
+    assert!(b.set_name(&bob, Some("Alex")).unwrap());
+    a.import(&b.export_updates(&a.version()).unwrap()).unwrap();
+    let names = a.names();
+    assert_eq!(names.get(&alice).map(String::as_str), Some("小林"));
+    assert_eq!(names.get(&bob).map(String::as_str), Some("Alex"));
+
+    // Renamed: the newer one wins on both copies.
+    assert!(a.set_name(&alice, Some("林小")).unwrap());
+    b.import(&a.export_updates(&b.version()).unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("林小"));
+
+    // Cleared: back to the account name.
+    assert!(b.set_name(&bob, Some("  ")).unwrap());
+    assert_eq!(b.name_of(&bob), None);
+    assert!(!b.names().contains_key(&bob));
+    assert!(!b.set_name(&bob, None).unwrap());
+
+    // The old snapshot still imports into a history with names.
+    a.import(&old).unwrap();
+    assert_eq!(a.name_of(&alice).as_deref(), Some("林小"));
+}
+
+/// `history.loro` on a share without `F_FULLFSYNC` (macOS's SMB client,
+/// #1188): saved through the plain sync and read back; a disk error from the
+/// sync still fails the save and keeps the file that was there.
+#[test]
+fn history_saves_on_a_share_without_a_full_sync() {
+    use bae_model::durable::fallbacks;
+    use bae_model::durable::fault::{SyncFault, set_full_sync};
+    let alice = AuthorId::new("user:alice").unwrap();
+    let mut history = History::new();
+    history.set_name(&alice, Some("小林")).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let before = fallbacks();
+    set_full_sync(Some(SyncFault::Unsupported));
+    let saved = history.save(tmp.path());
+    set_full_sync(None);
+    saved.unwrap();
+    assert!(fallbacks() > before, "the plain sync was not used");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
+
+    history.set_name(&alice, Some("林")).unwrap();
+    set_full_sync(Some(SyncFault::DiskError));
+    let failed = history.save(tmp.path());
+    set_full_sync(None);
+    assert!(failed.is_err(), "a disk error did not fail the save");
+    assert_eq!(
+        History::load(tmp.path())
+            .unwrap()
+            .name_of(&alice)
+            .as_deref(),
+        Some("小林")
+    );
 }

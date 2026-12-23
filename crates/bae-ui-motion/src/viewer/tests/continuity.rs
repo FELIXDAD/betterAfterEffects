@@ -78,7 +78,7 @@ fn the_viewer_keeps_its_picture_while_the_next_frame_renders() {
         json!({"path": solid, "attr": "transform:rotation", "source": "time*90"}),
     );
     // The first picture.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     loop {
         register(&registry);
         h.frame(Vec::new(), Modifiers::NONE);
@@ -134,4 +134,69 @@ fn the_viewer_keeps_its_picture_while_the_next_frame_renders() {
     ));
     let blank: Vec<_> = report.iter().filter(|(_, n)| *n > 0).collect();
     assert!(blank.is_empty(), "blank viewer frames: {blank:?}");
+}
+
+/// Another 3D view is drawn by the viewer itself. A comp whose frames take
+/// long there is drawn in the background instead: the interface goes on, the
+/// last picture stays until the new one is there.
+#[test]
+fn a_heavy_comp_does_not_hold_the_interface_up_in_another_3d_view() {
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let mut h = H::new();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    h.resources.insert(gpu);
+    h.resources.insert(registry.clone());
+    h.resources
+        .insert(Arc::new(bae_prefs::PrefsStore::default()));
+    h.viewer = CompositionViewer::new(None);
+    let comp = path(
+        &h.run(
+            "comp.create",
+            json!({"width": 320, "height": 180, "fps": 30.0, "duration": Time::from_seconds(1.0)}),
+        )["path"],
+    );
+    h.comp = comp.clone();
+    h.session().lock().open_comp(&comp);
+    let solid = h.layer("solid");
+    h.run(
+        "attr.set_expression",
+        json!({"path": solid, "attr": "transform:rotation", "source": "time*90"}),
+    );
+    tool_action(
+        &h,
+        crate::viewer::view3d::ids::SWITCH,
+        json!({"view": "custom_1"}),
+    );
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let deadline = crate::tests::hang_deadline();
+    let slow = Duration::from_millis(400);
+    let mut frames = 0;
+    for at in 0..8 {
+        let time = info.frame_rate.frame_to_time(at);
+        h.session().lock().set_time(&info, time);
+        let live = |h: &H| h.viewer.gpu.as_ref().map_or(0, |g| g.live_frames());
+        let before = live(&h);
+        loop {
+            register(&registry);
+            if let Some(g) = &mut h.viewer.gpu {
+                g.slower = slow;
+            }
+            let start = Instant::now();
+            h.frame(Vec::new(), Modifiers::NONE);
+            // The first tells how long it takes.
+            if at > 1 {
+                assert!(start.elapsed() < slow, "frame {at} was made here");
+                assert!(shows_picture(&h, &registry), "frame {at}: no picture");
+            }
+            frames += 1;
+            if at < 2 || live(&h) > before {
+                break;
+            }
+            assert!(Instant::now() < deadline, "frame {at} never came");
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+    assert!(frames > 8);
 }

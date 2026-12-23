@@ -242,19 +242,55 @@ pub fn spec_with_value_at(
     let mut spec = query::attr_spec(stage, path, attr)
         .cloned()
         .unwrap_or_default();
+    set_value_at(stage, path, attr, &mut spec, time, value, auto_key);
+    spec
+}
+
+/// Every attribute `edits` change, as [`SetMany`] leaves it: what a drag shows
+/// before it ends.
+pub fn specs_with_edits(
+    stage: &bae_model::Stage,
+    edits: Vec<ValueEdit>,
+    auto_key: bool,
+) -> Vec<(PrimPath, String, AttrSpec)> {
+    let mut specs: Vec<(PrimPath, String, AttrSpec)> = Vec::new();
+    for e in edits {
+        // Several keyframes of one: the masks that stay put under Pan Behind.
+        let at = specs
+            .iter()
+            .position(|(path, attr, _)| (path, attr) == (&e.path, &e.attr))
+            .unwrap_or_else(|| {
+                let spec = query::attr_spec(stage, &e.path, &e.attr).cloned();
+                specs.push((e.path, e.attr, spec.unwrap_or_default()));
+                specs.len() - 1
+            });
+        let (path, attr, spec) = &mut specs[at];
+        set_value_at(stage, path, attr, spec, e.time, e.value, auto_key);
+    }
+    specs
+}
+
+fn set_value_at(
+    stage: &bae_model::Stage,
+    path: &PrimPath,
+    attr: &str,
+    spec: &mut AttrSpec,
+    time: Time,
+    value: Value,
+    auto_key: bool,
+) {
     if spec.is_animated() || (auto_key && check_animatable(stage, path, attr).is_ok()) {
         match spec.keyframes.get_mut(&time) {
             Some(k) => k.value = value,
             None => {
-                let k = new_key(attr, &spec, value);
+                let k = new_key(attr, spec, value);
                 spec.keyframes.insert(time, k);
             }
         }
     } else {
         spec.value = Some(value);
     }
-    refresh_auto(attr, &mut spec);
-    spec
+    refresh_auto(attr, spec);
 }
 
 // ---------------------------------------------------------------------------
@@ -298,6 +334,72 @@ impl Command for SetMany {
                     value: e.value,
                 },
             )?;
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+pub struct Constrain;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ConstrainParams {
+    pub paths: Vec<PrimPath>,
+    /// `transform:scale`, `size`, `repeater:scale` or `animator:scale`.
+    pub attr: String,
+    /// Constrain Proportions on (AE's default) or off.
+    pub on: bool,
+    /// Turning it on with Alt/Opt held: every dimension takes the first one's
+    /// value at `time`.
+    #[serde(default)]
+    pub match_dimensions: bool,
+    /// Keyframe time (flicks, layer time for layer attributes) of the match.
+    #[serde(default)]
+    pub time: Time,
+}
+
+impl Command for Constrain {
+    type Params = ConstrainParams;
+    type Output = ();
+    const ID: &'static str = "attr.constrain";
+    const TITLE: &'static str = "Constrain Proportions";
+    const DESCRIPTION: &'static str = "Turn the Constrain Proportions chain of Scale or Size on or off (AE: click the chain; Alt/Opt-click also sets every dimension to the first).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), &p.paths)?;
+        for path in &p.paths {
+            let flag = query::chain_attr(tx.stage(), path, &p.attr).ok_or_else(|| {
+                fail(format!("{path}: `{}` has no Constrain Proportions", p.attr))
+            })?;
+            crate::util::set(tx, path, &flag, Value::Bool(!p.on))?;
+            if p.on
+                && p.match_dimensions
+                && let Some(v) = query::sample_attr(tx.stage(), path, &p.attr, p.time)
+            {
+                // A 2D layer's Z keeps its value (AE).
+                let three_d = tx
+                    .stage()
+                    .prim(path)
+                    .and_then(|v| query::static_value(&v, "three_d"))
+                    .and_then(|v| v.as_bool())
+                    == Some(true);
+                let same = match v {
+                    Value::Vec2([x, _]) => Value::Vec2([x; 2]),
+                    Value::Vec3([x, _, z]) => Value::Vec3([x, x, if three_d { x } else { z }]),
+                    v => v,
+                };
+                SetAt.run(
+                    tx,
+                    SetAtParams {
+                        auto_key: false,
+                        path: path.clone(),
+                        attr: p.attr.clone(),
+                        time: p.time,
+                        value: same,
+                    },
+                )?;
+            }
         }
         Ok(())
     }
@@ -390,6 +492,12 @@ pub struct SetInterpolationParams {
     /// Outgoing temporal interpolation; omitted keeps it.
     #[serde(default)]
     pub interp_out: Option<Interpolation>,
+    /// A side made Bezier without an ease of its own gets speed 0 and
+    /// influence 0, so the curve keeps its shape (scripts: AE 26.2.1's
+    /// `setInterpolationTypeAtKey` leaves a linear segment straight and its
+    /// ease reads 0 and 0 %). Otherwise it gets AE's default ease (0, 33.33 %).
+    #[serde(default)]
+    pub keep_curve: bool,
 }
 
 impl Command for SetInterpolation {
@@ -401,6 +509,14 @@ impl Command for SetInterpolation {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), p.keys.iter().map(|k| &k.path))?;
+        let fill = if p.keep_curve {
+            Ease {
+                speed: 0.0,
+                influence: 0.0,
+            }
+        } else {
+            Ease::default()
+        };
         for ((path, attr), times) in group(&p.keys) {
             let mut spec = animated_spec(tx, &path, &attr, &times)?;
             let probe = spec.clone();
@@ -410,13 +526,13 @@ impl Command for SetInterpolation {
                 if let Some(i) = p.interp_in {
                     k.interp_in = i;
                     if i == Interpolation::Bezier && k.ease_in.is_empty() {
-                        k.ease_in = vec![Ease::default(); dims];
+                        k.ease_in = vec![fill; dims];
                     }
                 }
                 if let Some(o) = p.interp_out {
                     k.interp_out = o;
                     if o == Interpolation::Bezier && k.ease_out.is_empty() {
-                        k.ease_out = vec![Ease::default(); dims];
+                        k.ease_out = vec![fill; dims];
                     }
                 }
                 k.flags.temporal_auto_bezier = false;
@@ -689,7 +805,7 @@ impl Command for PasteKeys {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<KeysOutput, CommandError> {
         let span = p.reversed.then(|| span_of(&p.keys));
-        let keys = paste_into(tx, &p.path, &p.attr, p.time, p.keys, span, false)?;
+        let keys = paste_into(tx, &p.path, &p.attr, p.time, p.keys, span, false, None)?;
         Ok(KeysOutput { keys })
     }
 }
@@ -701,6 +817,8 @@ fn span_of(keys: &[CopiedKey]) -> Time {
 /// Pastes `keys` onto `path.attr` from `time`; `reversed`: Paste Reversed
 /// over that span. `value_only`: a copied value (one key at offset 0) that
 /// becomes the static value when the attribute has no keyframes.
+/// `expression`: the copied property's expression, pasted with it.
+#[allow(clippy::too_many_arguments)]
 fn paste_into(
     tx: &mut Transaction<'_>,
     path: &PrimPath,
@@ -709,6 +827,7 @@ fn paste_into(
     keys: Vec<CopiedKey>,
     reversed: Option<Time>,
     value_only: bool,
+    expression: Option<bae_model::Expression>,
 ) -> Result<Vec<KeyRef>, CommandError> {
     ensure_unlocked(tx.stage(), [path])?;
     tx.stage().require_prim(path)?;
@@ -716,12 +835,15 @@ fn paste_into(
     let mut spec = query::attr_spec(tx.stage(), path, attr)
         .cloned()
         .unwrap_or_default();
+    if expression.is_some() {
+        spec.expression = expression;
+    }
     if value_only && spec.keyframes.is_empty() {
         if let Some(c) = keys.into_iter().next() {
             check_value(tx, path, attr, &c.keyframe.value)?;
             spec.value = Some(c.keyframe.value);
-            write_attr(tx, path, attr, spec)?;
         }
+        write_attr(tx, path, attr, spec)?;
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -757,6 +879,10 @@ pub struct PasteKeysItem {
     /// Keyframe time (flicks) that offset 0 lands on.
     pub time: Time,
     pub keys: Vec<CopiedKey>,
+    /// The copied property's expression, pasted with its keys (AE: Copy on
+    /// a selected property takes everything it has).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<bae_model::Expression>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -790,7 +916,14 @@ impl Command for PasteKeysMany {
         let mut out = KeysOutput::default();
         for i in p.items {
             out.keys.extend(paste_into(
-                tx, &i.path, &i.attr, i.time, i.keys, span, p.values,
+                tx,
+                &i.path,
+                &i.attr,
+                i.time,
+                i.keys,
+                span,
+                p.values,
+                i.expression,
             )?);
         }
         Ok(out)

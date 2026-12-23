@@ -23,6 +23,7 @@ pub(crate) struct Endpoint {
 struct Worker {
     events: mpsc::SyncSender<Value>,
     requests: mpsc::Receiver<Request>,
+    scope: Arc<crate::RunScope>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,12 @@ pub struct ScriptWindow {
     pub id: u64,
     pub panel: Option<String>,
     pub tree: Arc<Value>,
+    /// While `tree` waits for the application: what the window showed, and
+    /// still does, without answering.
+    pub behind: Option<Arc<Value>>,
+    /// The images of the window's controls by number (`{"data": PNG bytes
+    /// as a string}` or `{"path": …}`); trees send each one once.
+    pub images: Arc<BTreeMap<u64, Value>>,
 }
 
 /// The undo step a run's parts join ([`UndoGroup`]) and its undo groups.
@@ -74,7 +81,7 @@ impl ScriptWindows {
     pub fn windows(&self) -> Vec<ScriptWindow> {
         self.0
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .pending
             .values()
             .map(|(_, window, _)| window.clone())
@@ -82,11 +89,7 @@ impl ScriptWindows {
     }
 
     pub fn dismiss(&self, id: u64) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .remove(&id);
+        self.0.lock().unwrap().pending.remove(&id);
     }
 
     pub(crate) fn start(
@@ -96,7 +99,7 @@ impl ScriptWindows {
         panel: Option<String>,
     ) -> Reply {
         let (id, source) = {
-            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = self.0.lock().unwrap();
             if s.pending.len() >= 32 {
                 return Err("close a script window before opening another".into());
             }
@@ -105,7 +108,7 @@ impl ScriptWindows {
                 Some(id) => crate::panel_program::InteractiveSource::Panel(
                     s.programs.get(id).ok_or("unknown ScriptUI panel")?.clone(),
                 ),
-                None => crate::panel_program::InteractiveSource::Text(source),
+                None => crate::panel_program::InteractiveSource::Text(source, state.file.clone()),
             };
             (s.next, source)
         };
@@ -131,22 +134,17 @@ impl ScriptWindows {
             Worker {
                 events: send,
                 requests: receive,
+                scope: state.scope.clone(),
             },
-            id,
-            panel,
+            (id, panel, None),
             limit,
             RunUndo::new(),
+            Arc::default(),
         )
     }
 
     pub(crate) fn resume(&self, state: &mut RunState<'_, '_, '_>, id: u64, event: Value) -> Reply {
-        let Some((worker, window, undo)) = self
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .remove(&id)
-        else {
+        let Some((worker, window, undo)) = self.0.lock().unwrap().pending.remove(&id) else {
             return Err("script window is closed".into());
         };
         // A script waiting in a modal dialog (`confirm`, `prompt` too) or for
@@ -159,27 +157,31 @@ impl ScriptWindows {
         } else {
             RunUndo::new()
         };
+        let behind = match window.tree["type"] == "application" {
+            true => window.behind,
+            false => Some(window.tree),
+        };
         worker.events.send(event).map_err(|_| "script has ended")?;
         self.segment(
             state,
             worker,
-            id,
-            window.panel,
+            (id, window.panel, behind),
             state.env.time_limit.unwrap_or(crate::TIME_LIMIT),
             undo,
+            window.images,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn segment(
         &self,
         state: &mut RunState<'_, '_, '_>,
         worker: Worker,
-        id: u64,
-        panel: Option<String>,
+        (id, panel, behind): (u64, Option<String>, Option<Arc<Value>>),
         limit: Duration,
         undo: RunUndo,
+        images: Arc<BTreeMap<u64, Value>>,
     ) -> Reply {
+        state.scope = worker.scope.clone();
         state.tx.join_undo_group(undo.group);
         state.undo = undo.state;
         let start = Instant::now();
@@ -201,26 +203,36 @@ impl ScriptWindows {
                         .as_object_mut()
                         .and_then(|t| t.remove("error"))
                         .and_then(|e| e.as_str().map(str::to_owned));
+                    let images = match tree.as_object_mut().and_then(|t| t.remove("images")) {
+                        Some(Value::Object(new)) if !new.is_empty() => {
+                            let mut all = (*images).clone();
+                            for (n, source) in new {
+                                if let Ok(n) = n.parse() {
+                                    all.insert(n, source);
+                                }
+                            }
+                            Arc::new(all)
+                        }
+                        _ => images,
+                    };
                     let window = ScriptWindow {
                         id,
                         panel,
+                        behind: behind.filter(|_| tree["type"] == "application"),
                         tree: Arc::new(tree),
+                        images,
                     };
-                    self.0
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .pending
-                        .insert(
-                            id,
-                            (
-                                worker,
-                                window,
-                                RunUndo {
-                                    group: undo.group,
-                                    state: state.undo,
-                                },
-                            ),
-                        );
+                    self.0.lock().unwrap().pending.insert(
+                        id,
+                        (
+                            worker,
+                            window,
+                            RunUndo {
+                                group: undo.group,
+                                state: state.undo,
+                            },
+                        ),
+                    );
                     return error.map_or(Ok(json!(null)), Err);
                 }
             }

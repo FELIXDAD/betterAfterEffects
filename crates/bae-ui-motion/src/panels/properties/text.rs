@@ -137,12 +137,17 @@ fn text_section(
     ui.add_space(4.0);
     // Font family and style.
     let font = styles.character(|s| s.font.clone()).unwrap_or_default();
-    let catalog = font_menu::CATALOG.get();
-    let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+    let catalog = font_menu::catalog();
+    let active = catalog
+        .as_deref()
+        .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
     let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
     let english =
         crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-    let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+    let missing = character::missing_label(catalog.is_some(), active.is_none(), &font);
+    let family_shown = missing
+        .as_deref()
+        .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
     let face_style = active
         .and_then(|(_, face)| face)
         .map(character::style_name)
@@ -285,11 +290,8 @@ fn text_section(
         fill_on,
         fill,
         change,
-        |on, c| {
-            let mut c = c.unwrap_or([1.0, 1.0, 1.0, 1.0]);
-            c[3] = if on { 1.0 } else { 0.0 };
-            json!({ "fill_color": c })
-        },
+        // Each character keeps its own color.
+        |on, _| json!({ "fill": on }),
         |c| json!({ "fill_color": c }),
     );
     let stroke = styles.character(|s| s.stroke_color);
@@ -487,7 +489,18 @@ fn text_more(
             tr("Set the tsume for the selected characters"),
         );
         common::goto(ui, left + VALUE_2);
-        character::disabled_value(ui, "0 %");
+        if let Some(v) = character::number(
+            ui,
+            gesture,
+            id.with("tsume"),
+            styles.character(|s| s.tsume),
+            "%",
+            0.0..=100.0,
+            0,
+            tr("Set the tsume for the selected characters"),
+        ) {
+            change["tsume"] = json!(v);
+        }
     });
     row(ui, FIELD_ROW, |ui, left| {
         let caps = styles.character(|s| s.all_caps).unwrap_or(false);

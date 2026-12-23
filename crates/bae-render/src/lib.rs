@@ -38,6 +38,10 @@ pub mod bars;
 pub mod blend;
 pub mod cache;
 pub mod camera;
+mod collapse;
+mod color_pass;
+#[cfg(test)]
+mod compute_pass_tests;
 mod display_color;
 pub mod effect;
 mod error;
@@ -52,6 +56,7 @@ mod gpu;
 mod gpu_timer;
 pub mod graph;
 pub mod input;
+pub mod layer_cache;
 pub mod light;
 pub mod mask;
 pub mod model;
@@ -61,6 +66,7 @@ pub mod paint;
 mod parameter_track;
 pub mod png_out;
 pub mod pool;
+pub mod probe;
 pub mod puppet;
 mod renderer;
 pub mod request;
@@ -82,30 +88,32 @@ pub use error::RenderError;
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{
     ExportAlpha, ExportFormat, ExportJob, ExportReadback, ExportReport, ExportSettings,
-    ExportStats, ExportedFrame, READBACK_DEPTH, ReadFrame, ReadbackFormat, export_frames,
-    frame_file, has_frame_run,
+    ExportStats, ExportedFrame, FailedEffect, FailedFootage, READBACK_DEPTH, ReadFrame,
+    ReadbackFormat, ShortEffect, existing_files, export_frames, frame_file, frame_spans,
+    has_frame_run,
 };
 pub use geom::{IRect, Rect};
 pub use gpu::CompositorWarmUp;
 pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
-    CustomContent, Dependency, FootageRef, FrameBlend, LayerContent, ModelRef, RenderComp,
-    RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER, VectorFootageRef,
+    CustomContent, Dependency, FootageColor, FootageRef, FrameBlend, LayerContent, ModelRef,
+    RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER,
+    VectorFootageRef, project_working_space,
 };
+pub use layer_cache::{LayerCache, LayerCacheStats};
 pub use light::{Light, LightKind, Material};
-pub use module::RenderModule;
+pub use module::{OpenProject, ProjectOpener, RenderModule, ZH};
 pub use motion::{CompMotionBlur, LayerSample};
 pub use pool::PoolStats;
 pub use renderer::{
-    Display, FrameStats, OutputAlpha, OutputTarget, RenderedFrame, Renderer, RendererConfig,
+    Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, PreparedFrame, RenderedFrame,
+    Renderer, RendererConfig,
 };
-pub use request::{
-    BitDepth, BlendSpace, ColorContext, RenderPurpose, RenderRequest, Resolution, WorkFormat,
-};
+pub use request::{BitDepth, RenderPurpose, RenderRequest, Resolution, WorkFormat};
 pub use source::{
-    ContentPlane, EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider,
-    SourceProviders, SourceRequest,
+    BatchTarget, ContentPlane, EncodeContext, FrameBatch, FrameBatches, GpuImage, ImageAlpha,
+    LayerSource, SourceProvider, SourceProviders, SourceRequest,
 };
 
 thread_local! {
@@ -124,6 +132,13 @@ pub fn set_interactive_thread(on: bool) {
 /// Whether the calling thread is interactive ([`set_interactive_thread`]).
 pub fn is_interactive_thread() -> bool {
     INTERACTIVE.with(|c| c.get())
+}
+
+/// Where a pipeline is compiled: never on the UI thread, which would stand
+/// still meanwhile (seconds where the driver is slow).
+#[track_caller]
+pub(crate) fn compiling(what: &str) {
+    debug_assert!(!is_interactive_thread(), "{what} compiled on the UI thread");
 }
 
 /// The error for `what` still being prepared by the warm-up.

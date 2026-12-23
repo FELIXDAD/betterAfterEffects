@@ -54,11 +54,24 @@ pub(crate) struct EnvPipelines {
     frame: u64,
 }
 
+/// Compiles background pipelines without the lock [`EnvPipelines`] is under.
+pub(crate) struct SkyKit(wgpu::ShaderModule, wgpu::PipelineLayout);
+
+impl SkyKit {
+    pub(crate) fn sky(
+        &self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
+        fullscreen(device, &self.0, &self.1, "fs_sky", format, None)
+    }
+}
+
 impl EnvPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.env"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/env.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/env.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.env"),
@@ -132,10 +145,15 @@ impl EnvPipelines {
         }
     }
 
-    /// Compiles the background pipeline for `format` (the warm-up; the map
-    /// pipelines are built with `self`).
-    pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.sky_pipeline(device, format);
+    /// What the background pipeline is made of (the map pipelines are built
+    /// with `self`).
+    pub(crate) fn kit(&self) -> SkyKit {
+        SkyKit(self.module.clone(), self.pipeline_layout.clone())
+    }
+
+    /// The background pipeline for `format`, unless there is one.
+    pub(crate) fn keep_sky(&mut self, format: wgpu::TextureFormat, sky: &wgpu::RenderPipeline) {
+        self.sky.entry(format).or_insert_with(|| sky.clone());
     }
 
     fn sky_pipeline(

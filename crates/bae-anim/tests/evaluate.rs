@@ -298,6 +298,40 @@ fn solid_source_info() {
 }
 
 #[test]
+fn motion_sample_preserves_layer_transforms_without_expanding_children() {
+    let stage = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        b.layer("/comps/inner", "inside", "null");
+        let layer = b.layer("/comps/main", "pre", "pre_comp");
+        b.set(&layer, "source", Value::PrimRef(p("/comps/inner")))
+            .set(&layer, "stretch", 200.0)
+            .keys(
+                &layer,
+                "transform:rotation",
+                vec![(0.0, Keyframe::linear(0.0)), (1.0, Keyframe::linear(90.0))],
+            );
+    });
+    let mut eval = Evaluator::new();
+    let path = p("/comps/main");
+    let at = secs(1.0);
+    let local = eval.evaluate_local(&stage, &path, at, &[]).unwrap();
+    let full = eval.evaluate_comp(&stage, &path, at).unwrap();
+    assert_eq!(local.layers[0].world_matrix, full.layers[0].world_matrix);
+    assert!(
+        matches!(&local.layers[0].source, LayerSource::Comp { nested: None, time, .. } if *time == secs(0.5))
+    );
+    assert!(matches!(
+        &full.layers[0].source,
+        LayerSource::Comp {
+            nested: Some(_),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn precomp_cycles_are_cut() {
     let s = stage(|b| {
         let l = b.layer("/comps/main", "self", "pre_comp");
@@ -684,6 +718,15 @@ fn essential_properties_change_one_instance_only() {
         nested.as_ref().unwrap().layers[0].opacity
     };
     let s = build(false);
+    let sample = Evaluator::new()
+        .evaluate_local(
+            &s,
+            &p("/comps/inner"),
+            secs(0.0),
+            &[(&p("/comps/main/layers/a"), secs(0.0))],
+        )
+        .unwrap();
+    assert!((sample.layers[0].opacity - 0.3).abs() < 1e-9);
     assert!((nested_opacity(&s, 0, 0.0) - 0.3).abs() < 1e-9);
     assert!((nested_opacity(&s, 1, 0.0) - 0.8).abs() < 1e-9);
     let s = build(true);
@@ -762,5 +805,88 @@ fn essential_keys_follow_layer_time_under_time_remap() {
         assert_eq!(*time, secs(4.0 - 2.0 * t));
         let opacity = nested.as_ref().unwrap().layers[0].opacity;
         assert!((opacity - want).abs() < 1e-9, "{t}: {opacity}");
+    }
+}
+
+/// Essential Property keys are in the pre-comp layer's time, which is the
+/// pre-comp's: a published property of a layer starting elsewhere in the
+/// pre-comp follows them at the pre-comp's time (AE: the layer's value at
+/// comp time t is the keys' value at the pre-comp layer's time).
+#[test]
+fn essential_keys_are_in_the_precomp_time() {
+    let s = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        let card = b.layer("/comps/inner", "card", "solid");
+        b.set(&card, "start_time", Value::Time(secs(-1.0)))
+            .set(&card, "transform:opacity", 80.0)
+            .folder("/comps/inner/essential")
+            .prim(
+                "/comps/inner/essential/Property_1",
+                PrimType::ESSENTIAL_PROPERTY,
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target",
+                Value::PrimRef(p(&card)),
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target_attr",
+                Value::String("transform:opacity".into()),
+            );
+        let l = b.layer("/comps/main", "a", "pre_comp");
+        b.set(&l, "source", Value::PrimRef(p("/comps/inner"))).keys(
+            &l,
+            "essential:Property_1",
+            vec![(0.0, Keyframe::linear(0.0)), (2.0, Keyframe::linear(40.0))],
+        );
+    });
+    for (t, opacity) in [(0.0, 0.0), (1.0, 0.2), (2.0, 0.4)] {
+        let ec = evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        let LayerSource::Comp { nested, .. } = &ec.layers[0].source else {
+            panic!()
+        };
+        let o = nested.as_ref().unwrap().layers[0].opacity;
+        assert!((o - opacity).abs() < 1e-9, "{t} s: {o}");
+    }
+}
+
+/// What wiggles by itself runs on the layer's time, and its rate and
+/// Correlation hold each key's value until the next (AE 26.2.1). A layer
+/// knows its place in the comp.
+#[test]
+fn wiggles_run_on_the_layers_time_and_hold_their_rate() {
+    let s = stage(|b| {
+        b.layer("/comps/main", "above", "null");
+        let l = b.layer("/comps/main", "t", "text");
+        b.set(&l, "start_time", Value::Time(secs(1.0)))
+            .set(&l, "stretch", 200.0);
+        let animator = format!("{l}/animators/a");
+        let selector = format!("{animator}/wiggly");
+        let keys = |a: f64, b: f64| vec![(0.0, Keyframe::linear(a)), (1.0, Keyframe::linear(b))];
+        b.folder(&format!("{l}/animators"))
+            .prim(&animator, PrimType::TEXT_ANIMATOR)
+            .prim(&selector, PrimType::TEXT_SELECTOR)
+            .set(&selector, "selector_type", Value::Enum("wiggly".into()))
+            .keys(&selector, "wiggles_per_second", keys(1.0, 5.0))
+            .keys(&selector, "correlation", keys(60.0, 90.0))
+            .keys(&selector, "temporal_phase", keys(0.0, 100.0));
+    });
+    for (t, time, rate, correlation, phase) in
+        [(2.0, 0.5, 1.0, 60.0, 50.0), (4.0, 1.5, 5.0, 90.0, 100.0)]
+    {
+        let ec = evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        assert_eq!(ec.layers[1].index, 1);
+        let wiggly = &ec.layers[1].text_animators[0].children[0];
+        let got = [
+            "time",
+            "wiggles_per_second",
+            "correlation",
+            "temporal_phase",
+        ]
+        .map(|a| wiggly.f64(a).unwrap());
+        assert_eq!(got, [time, rate, correlation, phase], "{t} s");
     }
 }

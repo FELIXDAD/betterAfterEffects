@@ -33,11 +33,13 @@ pub fn update_auto_values(
     kind: CurveKind,
 ) -> BTreeMap<Time, Keyframe> {
     let mut out = keys.clone();
-    if kind == CurveKind::Spatial {
-        auto_bezier_spatial(&mut out);
-        out = rove(&out);
-    } else {
-        auto_bezier_temporal(&mut out);
+    match kind {
+        CurveKind::Spatial => {
+            auto_bezier_spatial(&mut out);
+            out = rove(&out);
+        }
+        CurveKind::PerDimension => auto_bezier_temporal(&mut out),
+        CurveKind::Turn => auto_bezier_turn(&mut out),
     }
     out
 }
@@ -102,6 +104,25 @@ pub fn auto_bezier_temporal(keys: &mut BTreeMap<Time, Keyframe>) {
         k.interp_out = Interpolation::Bezier;
         k.ease_in = inn;
         k.ease_out = out;
+    }
+}
+
+/// Temporal auto-Bezier eases of an orientation: AE keeps it at the speed of
+/// each segment (26.2).
+fn auto_bezier_turn(keys: &mut BTreeMap<Time, Keyframe>) {
+    let last = keys.len().saturating_sub(1);
+    for (i, k) in keys.values_mut().enumerate() {
+        if !k.flags.temporal_auto_bezier {
+            continue;
+        }
+        let ease = |end: bool| Ease {
+            speed: if end { 0.0 } else { 1.0 },
+            influence: AUTO_INFLUENCE,
+        };
+        k.interp_in = Interpolation::Bezier;
+        k.interp_out = Interpolation::Bezier;
+        k.ease_in = vec![ease(i == 0)];
+        k.ease_out = vec![ease(i == last)];
     }
 }
 

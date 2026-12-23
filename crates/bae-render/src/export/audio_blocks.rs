@@ -1,5 +1,5 @@
 //! Mix once per requested audio block; deliver the samples in video timestamp order.
-use super::{ExportJob, RenderError, media_error};
+use super::{CompEvaluator, ExportJob, RenderError, media_error};
 use bae_media::{audio::time_to_sample, mix::AudioMix};
 use bae_model::Time;
 
@@ -19,7 +19,7 @@ pub(super) struct ExportAudio {
 }
 
 impl ExportAudio {
-    pub(super) fn new(job: &ExportJob<'_>) -> Self {
+    pub(super) fn new(job: &ExportJob<'_>, evaluator: &dyn CompEvaluator) -> Self {
         // Bound working memory for exceptionally long user-entered durations.
         const MAX_SAMPLES: i64 = (32 << 20) / 8;
         let duration = if job.settings.audio_block > Time::ZERO {
@@ -29,7 +29,7 @@ impl ExportAudio {
         };
         let rate = job.settings.audio.rate.max(1);
         Self {
-            mix: AudioMix::from_stage(job.stage, job.comp),
+            mix: AudioMix::with_files(job.stage, job.comp, &|a| evaluator.footage_file(a)),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),
             block_samples: time_to_sample(duration, rate).clamp(1, MAX_SAMPLES),

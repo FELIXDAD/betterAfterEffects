@@ -7,6 +7,45 @@ use bae_motion::query;
 use egui::{Event, PointerButton, pos2};
 
 #[test]
+fn touch_pinch_zooms_the_layer_picture() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().layer_panel = Some(solid);
+    let mut panel = LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    for events in super::touch_pinch(pos2(640.0, 300.0)) {
+        let requests = h.frame("layer", &mut panel, events);
+        assert!(requests.invocations.is_empty());
+    }
+    assert!((panel.zoom.unwrap() - 1.5).abs() < 1e-3);
+}
+
+/// AE: Space plays the Layer panel in front, also from the timeline.
+#[test]
+fn the_layer_panel_plays_where_no_viewer_does() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().layer_panel = Some(solid);
+    let mut panel = LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().play(&info);
+    let mut now = std::time::Instant::now();
+    for _ in 0..12 {
+        now += std::time::Duration::from_millis(40);
+        h.session().lock().tick(now);
+        h.frame("layer", &mut panel, Vec::new());
+        h.session().lock().frame_presented(now);
+    }
+    let shown = info
+        .frame_rate
+        .time_to_frame(h.session().lock().time(&comp));
+    assert!((9..=11).contains(&shown), "{shown}");
+}
+
+#[test]
 fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     let mut h = Harness::new();
     let (comp, solid, _shape) = h.comp_with_layers();
@@ -19,9 +58,9 @@ fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     let mut panel = LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
     let info = query::comp_info(&h.stage, &comp).unwrap();
-    // The ruler is the 22 points above the 28-point bar (window 1280 × 800);
+    // The ruler is the 22 points above the 48-point bar (window 1280 × 800);
     // its track starts 10 points in.
-    let y = 800.0 - 28.0 - 11.0;
+    let y = 800.0 - 48.0 - 11.0;
     let (left, width) = (10.0, 1260.0);
     let at = |t: f64| left + (t / info.duration.as_seconds()) as f32 * width;
     let from = pos2(at(0.0), y);
@@ -95,6 +134,109 @@ fn the_wheel_zooms_the_layer_picture() {
     let zoom_100 = bae_ui::Invocation::new(crate::viewer::ZOOM_100);
     assert!(panel.on_action(&zoom_100, &mut cx));
     assert_eq!(panel.zoom, Some(1.0));
+}
+
+/// Over a track point's regions and under a painting tool the wheel still
+/// zooms, and a middle drag and Space with a drag still pan; a plain drag
+/// moves the point.
+#[test]
+fn the_picture_zooms_and_pans_under_track_points_and_tools() {
+    use crate::tools::Tool;
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    h.resources.insert(crate::tools::SharedTools::default());
+    let track = h.run(
+        "tracker.create",
+        serde_json::json!({"layer": solid, "center": [320.0, 180.0]}),
+    );
+    let track = bae_model::PrimPath::new(track.as_str().unwrap()).unwrap();
+    crate::tracker::show_for_test(&mut h.resources, track);
+    let button = |pos, button, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let key = |pressed| Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for tool in [
+        Tool::Selection,
+        Tool::Brush,
+        Tool::RotoBrush,
+        Tool::PuppetPosition,
+    ] {
+        crate::tools::shared(&h.resources).lock().set(tool);
+        let mut panel = LayerPanel::new(None);
+        h.frame("layer", &mut panel, Vec::new());
+        // The middle of the picture, where the point is, beside its cross.
+        let area = pos2(640.0, (800.0 - 48.0 - 22.0) / 2.0);
+        let at = area + egui::vec2(6.0, 0.0);
+        h.frame("layer", &mut panel, vec![Event::PointerMoved(at)]);
+        h.frame("layer", &mut panel, Vec::new());
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        };
+        h.frame("layer", &mut panel, vec![wheel]);
+        let zoom = panel.zoom.expect("the wheel zoomed");
+        assert!((zoom - 9.0 / 8.0).abs() < 1e-3, "{tool:?}: {zoom}");
+        let drag = |h: &Harness, panel: &mut LayerPanel, which| {
+            let to = at + egui::vec2(40.0, 24.0);
+            let before = panel.pan;
+            let mut sent = Vec::new();
+            for events in [
+                vec![Event::PointerMoved(at)],
+                vec![button(at, which, true)],
+                vec![Event::PointerMoved(at + egui::vec2(20.0, 12.0))],
+                vec![Event::PointerMoved(to)],
+                vec![button(to, which, false)],
+                Vec::new(),
+            ] {
+                sent.extend(h.frame("layer", panel, events).invocations);
+            }
+            (panel.pan - before, sent)
+        };
+        let (pan, sent) = drag(&h, &mut panel, PointerButton::Middle);
+        assert!(
+            (pan - egui::vec2(40.0, 24.0)).length() < 0.5,
+            "{tool:?}: {pan:?}"
+        );
+        assert!(sent.is_empty(), "{tool:?}: {sent:?}");
+        h.frame("layer", &mut panel, vec![key(true)]);
+        let (pan, sent) = drag(&h, &mut panel, PointerButton::Primary);
+        assert!(
+            (pan - egui::vec2(40.0, 24.0)).length() < 0.5,
+            "{tool:?}: {pan:?}"
+        );
+        assert!(sent.is_empty(), "{tool:?}: {sent:?}");
+        h.frame("layer", &mut panel, vec![key(false)]);
+        if tool == Tool::Selection {
+            panel.pan = egui::Vec2::ZERO;
+            panel.zoom = Some(1.0);
+            let (pan, sent) = drag(&h, &mut panel, PointerButton::Primary);
+            assert_eq!(pan, egui::Vec2::ZERO);
+            assert_eq!(sent.len(), 1, "one undo step: {sent:?}");
+            let edits = sent[0].params["edits"].as_array().unwrap();
+            assert_eq!(edits[0]["attr"], "feature_center");
+            assert_eq!(
+                edits[0]["value"]["value"],
+                serde_json::json!([360.0, 204.0])
+            );
+        }
+    }
 }
 
 /// Choose Grid and Guide Options in the Layer viewer: View ▸ Show Rulers acts
@@ -313,4 +455,407 @@ fn j_and_k_stop_at_the_object_matte_span_in_the_layer_panel() {
     // Without the span, J / K are the global commands'.
     panel.roto.stops.clear();
     assert!(!panel.on_action(&key(crate::actions::ids::NEXT_KEY), &mut cx));
+}
+
+fn roto_layer() -> (
+    Harness,
+    bae_model::PrimPath,
+    bae_model::PrimPath,
+    query::CompInfo,
+) {
+    let mut h = Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    bae_motion::effect::register_effect_commands(&mut h.reg, modules.build().registry());
+    let (comp, layer, _) = h.comp_with_layers();
+    h.resources.insert(crate::tools::SharedTools::default());
+    crate::tools::shared(&h.resources)
+        .lock()
+        .set(crate::tools::Tool::RotoBrush);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().layer_panel = Some(layer.clone());
+    let at = Time(info.frame_duration().0 * 4);
+    h.session().lock().set_time(&info, at);
+    let fx = h.run(
+        "roto.stroke",
+        serde_json::json!({
+            "layer": layer, "time": at, "points": [[100.,100.]], "radius": 6., "background": false
+        }),
+    );
+    (h, layer, serde_json::from_value(fx).unwrap(), info)
+}
+
+fn write_matte(matte: &std::path::Path) {
+    let file = std::fs::File::create(matte).unwrap();
+    let mut encoder = png::Encoder::new(file, 16, 16);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[255; 16 * 16 * 3])
+        .unwrap();
+}
+
+#[test]
+fn roto_spans_roundtrip_with_undo_and_frozen_strokes_stay_locked() {
+    use bae_model::{Project, Stage, Value, effect::param_attr};
+    use bae_vision::{FROZEN, SPAN, STROKE_MODES, STROKES, spans};
+    use serde_json::json;
+    let (mut h, layer, fx, info) = roto_layer();
+    let t = |i: i64| Time(info.frame_duration().0 * i);
+    let read = |stage: &Stage| {
+        let effect = stage.prim(&fx).unwrap();
+        spans(
+            effect.value(&param_attr(SPAN)),
+            effect.value(&param_attr(STROKES)),
+        )
+    };
+    let stroke = |i| {
+        json!({
+            "layer": layer, "time": t(i), "points": [[80.,40.]], "radius": 4.,
+            "background": false, "manual": true
+        })
+    };
+    h.run("roto.stroke", stroke(6));
+    h.run(
+        "roto.span",
+        json!({"effect":fx,"base":t(4),"range":[t(2),t(7)]}),
+    );
+    let a = read(&h.stage);
+    assert_eq!((a[0].start, a[0].base, a[0].end), (t(2), t(4), t(7)));
+    assert!(a[0].reaches(t(6), t(7)) && !a[0].reaches(t(6), t(5)));
+    h.run("roto.stroke", stroke(10));
+    let b = read(&h.stage);
+    assert_eq!(b.len(), 2);
+    assert_eq!(b[1].start, t(8));
+    assert_eq!(b[1].base, t(10));
+    assert!(!b[1].reaches(t(4), t(8)));
+    h.run("roto.span", json!({"effect":fx,"base":t(4)}));
+    assert_eq!(read(&h.stage), b[1..]);
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(read(&h.stage), b);
+    let mut split = stroke(3);
+    split["new_base"] = json!(true);
+    h.run("roto.stroke", split);
+    assert_eq!(read(&h.stage).len(), 3);
+    h.stage.undo(&h.author).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let matte = dir.path().join("matte.png");
+    write_matte(&matte);
+    h.run(
+        "roto.freeze",
+        json!({"effect":fx,"file":{"path":matte},"duration":info.duration}),
+    );
+    let path = dir.path().join("roto.bae");
+    Project::from_stage(h.stage).save_as(&path).unwrap();
+    h.stage = Project::open(path).unwrap().stage;
+    assert_eq!(read(&h.stage), b);
+    let prim = h.stage.prim(&fx).unwrap();
+    assert_eq!(
+        prim.value(&param_attr(STROKE_MODES)),
+        Some(&Value::FloatList(vec![0., 1., 1.]))
+    );
+    assert!(
+        prim.value(&param_attr(FROZEN))
+            .and_then(Value::as_prim_ref)
+            .is_some()
+    );
+    for (cmd, params) in [
+        ("roto.stroke", stroke(2)),
+        ("roto.span", json!({"effect":fx,"base":t(4)})),
+    ] {
+        assert!(h.reg.execute(&mut h.stage, &h.author, cmd, params).is_err());
+    }
+    // The unfreeze toggle survives reopening with the Selection tool.
+    crate::tools::shared(&h.resources)
+        .lock()
+        .set(crate::tools::Tool::Selection);
+    let mut panel = LayerPanel::new(None);
+    h.frame("layer", &mut panel, vec![]);
+    let labels = h.labels("layer", &mut panel);
+    assert!(labels.iter().any(|l| l == "Unfreeze"), "{labels:?}");
+    h.run("roto.freeze", json!({"effect":fx}));
+    assert_eq!(read(&h.stage), b);
+    h.stage.undo(&h.author).unwrap();
+    assert!(
+        h.reg
+            .execute(&mut h.stage, &h.author, "roto.stroke", stroke(2))
+            .is_err()
+    );
+}
+
+#[test]
+fn roto_span_handles_and_play_stop_follow_comp_frames() {
+    use bae_ui::Invocation;
+    let (mut h, _, fx, info) = roto_layer();
+    let mut panel = LayerPanel::new(None);
+    let dt = info.frame_duration().0;
+    let t = |i: i64| Time(dt * i);
+    let now = || h.session().lock().time(&info.path);
+    h.frame("layer", &mut panel, vec![]);
+    h.action(&mut panel, Invocation::new(crate::actions::ids::PLAY));
+    for _ in 0..3 {
+        h.frame("layer", &mut panel, vec![]);
+    }
+    assert_eq!(now(), t(6));
+    h.action(&mut panel, Invocation::new(crate::actions::ids::PLAY));
+    h.frame("layer", &mut panel, vec![]);
+    assert_eq!(now(), t(6));
+    h.action(
+        &mut panel,
+        Invocation::with_params(
+            crate::paint_panels::ids::STEP,
+            serde_json::json!({"frames":-1}),
+        ),
+    );
+    assert_eq!(now(), t(5));
+    let at = |t: Time| pos2(10. + 1260. * t.0 as f32 / info.duration.0 as f32, 744.);
+    let from = at(info.duration - Time(dt));
+    let to = at(t(8));
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame(
+        "layer",
+        &mut panel,
+        vec![Event::PointerMoved(from), button(from, true)],
+    );
+    h.frame("layer", &mut panel, vec![Event::PointerMoved(to)]);
+    let result = h.frame("layer", &mut panel, vec![button(to, false)]);
+    assert_eq!(result.invocations.len(), 1);
+    h.apply(result);
+    let prim = h.stage.prim(&fx).unwrap();
+    assert_eq!(
+        bae_vision::spans(prim.value("param:50001"), prim.value("param:0000"))[0].end,
+        t(8)
+    );
+}
+
+#[test]
+fn roto_cancel_on_last_frame_drops_output_and_unlocks_canvas() {
+    use bae_ui::{DialogHost, PanelContext, PanelId, PanelRequests};
+    let (mut h, _, fx, _) = roto_layer();
+    let jobs = crate::vision_bake::Jobs::default();
+    h.resources.insert(jobs.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_owned();
+    let stop = jobs.queued_freeze(fx.clone(), &h.stage, dir);
+    let mut panel = LayerPanel::new(None);
+    let click = |p: &mut LayerPanel| {
+        let pos = pos2(550., 300.);
+        let button = |pressed| Event::PointerButton {
+            pos,
+            pressed,
+            button: PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.frame("layer", p, vec![Event::PointerMoved(pos)]);
+        h.frame("layer", p, vec![button(true)]);
+        h.frame("layer", p, vec![button(false)]).invocations
+    };
+    assert!(jobs.freezing(&fx));
+    assert!(click(&mut panel).is_empty());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("dialog");
+    let mut cx = PanelContext::new(&id, "", &h.stage, &h.author, &h.resources, &mut requests);
+    let raw = egui::RawInput {
+        events: vec![super::key(egui::Key::Escape)],
+        ..Default::default()
+    };
+    let mut out = h.ctx.run_ui(raw, |ui| jobs.ui(ui.ctx(), &mut cx));
+    out.textures_delta.clear();
+    assert!(requests.invocations.is_empty());
+    assert!(stop.load(std::sync::atomic::Ordering::Acquire));
+    assert!(!path.exists() && !jobs.freezing(&fx));
+    h.frame("layer", &mut panel, vec![]);
+    let edits = click(&mut panel);
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].id, "roto.stroke");
+}
+
+#[test]
+fn roto_freeze_accepts_unrelated_edits_but_rejects_changed_strokes() {
+    use crate::vision_bake::{self, Jobs};
+    use bae_model::{AuthorId, Value, effect::param_attr};
+    use bae_ui::{DialogHost, PanelContext, PanelId, PanelRequests};
+    use serde_json::json;
+    let (mut h, layer, fx, info) = roto_layer();
+    let other = query::comp_layers(&h.stage, &info.path)
+        .into_iter()
+        .find(|p| p != &layer)
+        .unwrap();
+    let peer = AuthorId::new("user:peer").unwrap();
+    let jobs = Jobs::default();
+    h.resources.insert(jobs.clone());
+    let root = tempfile::tempdir().unwrap();
+    let poll = |h: &Harness| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("dialog");
+        let mut cx = PanelContext::new(&id, "", &h.stage, &h.author, &h.resources, &mut requests);
+        let mut out = h
+            .ctx
+            .run_ui(Default::default(), |ui| jobs.ui(ui.ctx(), &mut cx));
+        out.textures_delta.clear();
+        requests
+    };
+
+    // Make peer edits between taking the snapshot and importing the last
+    // frame. Neither the other layer nor a downstream effect feeds Roto.
+    let dir = tempfile::tempdir_in(root.path()).unwrap();
+    write_matte(&dir.path().join("frame.png"));
+    jobs.queued_freeze(fx.clone(), &h.stage, dir);
+    h.reg
+        .execute(
+            &mut h.stage,
+            &peer,
+            "attr.set",
+            json!({
+                "path":other, "attr":"transform:opacity", "value":Value::Float(25.)
+            }),
+        )
+        .unwrap();
+    let blur = h.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    )["effects"][0]
+        .clone();
+    let requests = poll(&h);
+    assert_eq!(vision_bake::last_failure(&h.resources), None);
+    assert_eq!(requests.invocations.len(), 1);
+    assert_eq!(requests.invocations[0].id, "roto.freeze");
+    h.apply(requests);
+    let frozen = param_attr(bae_vision::FROZEN);
+    assert!(
+        h.stage
+            .prim(&fx)
+            .unwrap()
+            .value(&frozen)
+            .and_then(Value::as_prim_ref)
+            .is_some()
+    );
+    h.run("roto.freeze", json!({"effect":fx}));
+
+    // Each new snapshot includes the preceding edit. Moving the blur
+    // above Roto makes changes to its parameters relevant from then on.
+    let source = h
+        .stage
+        .prim(&layer)
+        .unwrap()
+        .value("source")
+        .unwrap()
+        .as_prim_ref()
+        .unwrap()
+        .clone();
+    let t = |i| Time(i * info.frame_duration().0);
+    let set = |path: &bae_model::PrimPath, attr: &str, value: Value| json!({"path": path, "attr": attr, "value": value});
+    for (command, edit) in [
+        (
+            "roto.stroke",
+            json!({
+                "layer": layer, "time": t(4), "points": [[70., 100.]], "radius": 6., "background": true
+            }),
+        ),
+        (
+            "roto.span",
+            json!({"effect":fx, "base":t(4), "range":[t(1),t(8)]}),
+        ),
+        ("attr.set", set(&fx, "param:0004", Value::Float(38.))),
+        (
+            "attr.set",
+            set(&source, "solid_color", Value::Color([0., 0., 1., 1.])),
+        ),
+        ("attr.set", set(&layer, "stretch", Value::Float(75.))),
+        ("effect.reorder", json!({"effects":[blur], "index":0})),
+        (
+            "attr.set",
+            json!({"path":blur, "attr":"param:0001", "value":Value::Float(12.)}),
+        ),
+    ] {
+        let dir = tempfile::tempdir_in(root.path()).unwrap();
+        let path = dir.path().to_owned();
+        jobs.queued_freeze(fx.clone(), &h.stage, dir);
+        h.reg
+            .execute(&mut h.stage, &peer, command, edit.clone())
+            .unwrap();
+        assert!(poll(&h).invocations.is_empty(), "{command} {edit}");
+        assert!(
+            matches!(jobs.status(&fx), Some(vision_bake::Status::Failed(message))
+            if message == bae_ui::tr("Object Matte changed during freezing. Freeze again."))
+        );
+        assert!(!path.exists());
+        assert_eq!(
+            h.stage.prim(&fx).unwrap().value(&frozen),
+            Some(&Value::Bool(false))
+        );
+    }
+}
+
+#[test]
+fn roto_gpu_freeze_finishes_inclusive_range_and_keeps_the_seed() {
+    use crate::vision_bake::{self, Jobs, Mode};
+    use bae_ui::{DialogHost, PanelContext, PanelId, PanelRequests};
+    use std::time::{Duration, Instant};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let (mut h, layer, fx, info) = roto_layer();
+    let mut builder = bae_app::AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    vision_bake::register(&mut builder);
+    let mut app = builder.build();
+    app.get_registry::<dyn bae_gpu::WarmUp>()
+        .unwrap()
+        .get("vision.sequence")
+        .unwrap()
+        .run(&gpu)
+        .unwrap();
+    let effects = app.registry::<dyn bae_render::Effect>();
+    app.insert_resource(crate::gpu_preview::PreviewEffects(effects));
+    let dir = tempfile::tempdir().unwrap();
+    let project = bae_ui::files::ProjectFile::default();
+    project.set(Some(dir.path().join("freeze.bae")));
+    app.insert_resource(project);
+    let jobs = app.resources().get::<Jobs>().unwrap();
+    let dt = info.frame_duration().0;
+    let range = [Time(3 * dt), Time(5 * dt)];
+    h.run(
+        "roto.span",
+        serde_json::json!({"effect":fx,"base":Time(4*dt),"range":range}),
+    );
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("dialog");
+    let mut cx = PanelContext::new(&id, "", &h.stage, &h.author, app.resources(), &mut requests);
+    vision_bake::start(&cx, &h.ctx, layer, Mode::Freeze(fx.clone()), range).unwrap();
+    let deadline = crate::tests::hang_deadline();
+    while jobs.freezing(&fx) {
+        assert!(Instant::now() < deadline);
+        let mut out = h
+            .ctx
+            .run_ui(Default::default(), |ui| jobs.ui(ui.ctx(), &mut cx));
+        out.textures_delta.clear();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(vision_bake::last_failure(app.resources()), None);
+    assert_eq!(requests.invocations.len(), 1);
+    assert_eq!(requests.invocations[0].id, "roto.freeze");
+    assert_eq!(requests.invocations[0].params["duration"], 3 * dt);
+    h.apply(requests);
+    assert!(
+        h.stage
+            .prim(&fx)
+            .unwrap()
+            .value("param:50002")
+            .and_then(bae_model::Value::as_prim_ref)
+            .is_some()
+    );
+    h.run("roto.freeze", serde_json::json!({"effect":fx}));
+    let prim = h.stage.prim(&fx).unwrap();
+    assert_eq!(bae_vision::segments(prim.value("param:0000")).len(), 1);
+    assert_eq!(
+        prim.value("param:50002"),
+        Some(&bae_model::Value::Bool(false))
+    );
 }

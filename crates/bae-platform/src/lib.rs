@@ -14,17 +14,22 @@
 //! * [`cli`] — the `bae` command line with an extensible subcommand registry.
 //! * [`console`] — Windows console attachment for the GUI-subsystem binary.
 
+mod awake;
 pub mod cli;
+#[cfg(windows)]
+pub mod code_page;
 pub mod console;
 pub mod crash;
 pub mod dirs;
 pub mod disk;
 pub mod logging;
 pub mod memory;
+pub mod process;
 pub mod settings;
 pub mod single_instance;
 mod stack;
 mod time;
+pub use awake::KeepAwake;
 pub use time::utc_label;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};
@@ -36,8 +41,6 @@ pub use single_instance::SingleInstance;
 pub const APP_NAME: &str = "BAE";
 /// Executable / CLI name.
 pub const BINARY_NAME: &str = "bae";
-/// Reverse-DNS application identifier (macOS bundle id, Windows AppUserModelID).
-pub const APP_ID: &str = "io.github.felixdad.bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -47,6 +50,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub enum Launch {
     Open(std::path::PathBuf),
     Reveal(std::path::PathBuf),
+    /// The system's alert sound ([`alert_sound`]).
+    Sound,
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
@@ -54,9 +59,7 @@ static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(N
 /// Tests and acceptance runs: [`open`] and [`reveal`] are recorded (see
 /// [`take_launches`]) instead of starting the browser, Finder or Explorer.
 pub fn record_launches() {
-    let mut r = RECORDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = RECORDED.lock().unwrap();
     if r.is_none() {
         *r = Some(Vec::new());
     }
@@ -66,7 +69,7 @@ pub fn record_launches() {
 pub fn take_launches() -> Vec<Launch> {
     RECORDED
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap()
         .as_mut()
         .map(std::mem::take)
         .unwrap_or_default()
@@ -76,9 +79,7 @@ pub fn take_launches() -> Vec<Launch> {
 /// running a test (a libtest thread, named after the test) always records,
 /// so no test opens the user's browser or Finder.
 fn recorded(launch: Launch) -> bool {
-    let mut r = RECORDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = RECORDED.lock().unwrap();
     let test_thread = std::thread::current()
         .name()
         .is_some_and(|n| n != "main" && n.contains("::"));
@@ -143,6 +144,31 @@ pub fn reveal(path: &std::path::Path) {
         .spawn();
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
+    }
+}
+
+/// Plays the system's alert sound (Export ▸ Play Sound When Render
+/// Finishes).
+pub fn alert_sound() {
+    if recorded(Launch::Sound) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "AppKit", kind = "framework")]
+        unsafe extern "C" {
+            fn NSBeep();
+        }
+        // SAFETY: AppKit's NSBeep takes no arguments and may be called from
+        // any thread.
+        unsafe { NSBeep() };
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+        // SAFETY: MessageBeep only queues the sound.
+        unsafe { MessageBeep(MB_OK) };
     }
 }
 

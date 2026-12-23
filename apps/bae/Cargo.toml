@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 default-run = "bae"
 
+[features]
+profile-sync = ["bae-sync/test-nas", "bae-ui/profile-panels"]
+
 [[bin]]
 name = "bae"
 path = "src/main.rs"
@@ -26,18 +29,27 @@ bae-motion.workspace = true
 bae-package.workspace = true
 bae-platform.workspace = true
 bae-prefs = { workspace = true, features = ["file"] }
+bae-aex.workspace = true
 bae-plugin.workspace = true
 bae-script.workspace = true
+bae-cep.workspace = true
 bae-ui.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
+# Sharing a project through a folder (File > Collaborate).
+# `hub`: File ▸ Collaborate's hub entries (ws://, no TLS yet).
+bae-sync = { workspace = true, features = ["hub"] }
+# Window > Version History, File > Save Version...
+bae-ui-collab.workspace = true
 bae-interop-ae.workspace = true
 bae-text = { workspace = true, features = ["render"] }
 # Illustrator / PDF footage drawn as vectors.
 bae-interop-ai = { workspace = true, features = ["render"] }
 egui.workspace = true
 egui-wgpu.workspace = true
+# Screenshots of an HDR window (already in the tree via bae-render).
+half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true
@@ -53,24 +65,32 @@ bae-anim.workspace = true
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rfd.workspace = true
+# CEP panels (`shell::cep_views`): the system WebView, no bundled browser.
+wry.workspace = true
 
 # Save As on Windows drives IFileSaveDialog itself (`shell::win_save`, issue #126).
 # Same 0.62 line wgpu-hal already links; only the shell dialog bindings are added.
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Com", "Win32_System_Registry", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 windows-core = { workspace = true, features = ["std"] }
 
 # Projects opened from Finder (double-click, Dock drop) arrive as an Apple event:
 # `shell::open_documents` adds `application:openURLs:` to winit's app delegate. Both
 # crates are already linked through winit / wgpu-hal / muda.
 [target.'cfg(target_os = "macos")'.dependencies]
+# statfs: is a project on a network volume (already in the tree via bae-aex).
+libc.workspace = true
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "objc2-core-foundation", "NSLocale", "NSString", "NSURL"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "objc2-core-foundation", "NSLocale", "NSString", "NSURL", "NSUserDefaults"] }
 
 [build-dependencies]
 cc.workspace = true
 
 [dev-dependencies]
+# Signs test extensions as ZXPSignCmd does (bae-cep's test key).
+bae-cep = { workspace = true, features = ["test-signing"] }
+# Two documents sharing a project through a running hub (document tests).
+bae-hub = { path = "../../services/bae-hub" }
 png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true
@@ -78,6 +98,8 @@ flate2.workspace = true
 # egui's epaint, so no new code.
 skrifa.workspace = true
 tempfile.workspace = true
+# Damages a project file for a test (bae-model writes them with it).
+zip.workspace = true
 # Acceptance tests drive the real workbench through accesskit (labels, not coordinates).
 egui_kittest.workspace = true
 # The responsiveness benchmark reads the UI thread's CPU time (already linked).

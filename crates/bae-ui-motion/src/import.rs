@@ -13,7 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) mod auto_reload;
+mod decoder;
+pub(crate) mod locate;
 mod verify;
+pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
 
 use bae_media::sequence::{ScannedItem, scan_directory};
@@ -33,13 +36,16 @@ pub(crate) fn formats() -> &'static MediaFormats {
 
 /// Probed files ready for `item.import`, and the names of those that cannot
 /// be imported.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Probed {
     pub files: Vec<ImportFile>,
     pub photoshop: Vec<(PathBuf, Option<String>)>,
     pub failed: Vec<String>,
+    needs_decoder: bool,
     notices: Vec<String>,
     sequences_to_verify: Vec<(PathBuf, String, SequenceMode)>,
+    /// Indexes of `files` whose alpha the file does not label.
+    unlabeled: Vec<usize>,
 }
 
 /// AE's name for a sequence item: the frame range in brackets
@@ -89,12 +95,43 @@ pub struct ImportDefaults {
     pub ntsc_drop_frame: bool,
     /// Duration given to stills (`None`: the length of the composition).
     pub still_duration: Option<bae_model::Time>,
-    /// Labels of stills, moving footage and audio.
-    pub labels: Option<[i64; 3]>,
+    /// Labels of stills, moving footage, audio and 3D models.
+    pub labels: Option<[i64; 4]>,
     /// Report gaps between the first and last sequence frame.
     pub report_missing: bool,
     /// Decode each existing frame in the background to check it is readable.
     pub verify_frames: bool,
+    /// Interpret Unlabeled Alpha As.
+    pub unlabeled_alpha: UnlabeledAlpha,
+}
+
+/// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As: what File ▸ Import
+/// does with a file that does not say whether its alpha is straight or
+/// premultiplied.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum UnlabeledAlpha {
+    /// Ask in AE's dialog, one file at a time.
+    #[default]
+    AskUser,
+    /// Read it off the first frame (straight when the pixels do not tell).
+    Guess,
+    Ignore,
+    Straight,
+    /// Premultiplied, matted with this colour.
+    Premultiplied([f64; 3]),
+}
+
+impl UnlabeledAlpha {
+    fn of(value: &str) -> Self {
+        match value {
+            "guess" => Self::Guess,
+            "ignore_alpha" => Self::Ignore,
+            "straight_unmatted" => Self::Straight,
+            "premultiplied_black" => Self::Premultiplied([0.0; 3]),
+            "premultiplied_white" => Self::Premultiplied([1.0; 3]),
+            _ => Self::AskUser,
+        }
+    }
 }
 
 impl Default for ImportDefaults {
@@ -107,6 +144,7 @@ impl Default for ImportDefaults {
             labels: None,
             report_missing: true,
             verify_frames: false,
+            unlabeled_alpha: UnlabeledAlpha::AskUser,
         }
     }
 }
@@ -119,11 +157,13 @@ impl ImportDefaults {
             ntsc_drop_frame: prefs.str("import.indeterminate_media_ntsc") == "drop_frame",
             report_missing: prefs.bool("import.report_missing_frames"),
             verify_frames: prefs.bool("import.verify_individual_frames"),
+            unlabeled_alpha: UnlabeledAlpha::of(prefs.str("import.interpret_unlabeled_alpha_as")),
             still_duration: crate::prefs::still_duration(prefs),
             labels: Some([
                 crate::prefs::footage_label(prefs, MediaKind::Still),
                 crate::prefs::footage_label(prefs, MediaKind::Movie),
                 crate::prefs::footage_label(prefs, MediaKind::Audio),
+                prefs.int("labels.label_default_3d_model"),
             ]),
         }
     }
@@ -143,6 +183,13 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
+        let anchor = match bae_render::model::probe_anchor(path) {
+            Ok(anchor) => anchor,
+            Err(codec) => {
+                out.failed.push(format!("{} — {codec}", file_name(path)));
+                return;
+            }
+        };
         let _ = bae_render::model::get(path, false);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
@@ -150,20 +197,21 @@ fn probe_file(
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
         // AE gives a new layer of the model its box centre as Anchor Point
         // (read from the file's bounds, not its meshes).
-        if let Some(a) = bae_render::model::anchor_of(path) {
+        if let Some(a) = anchor {
             attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
         }
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
-        if let Some([still, _, _]) = defaults.labels {
-            attrs.insert("label".into(), bae_model::Value::Int(still));
+        if let Some([.., model]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(model));
         }
         out.files.push(ImportFile {
             path: path.to_string_lossy().into_owned(),
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -212,6 +260,7 @@ fn probe_file(
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -239,7 +288,7 @@ fn probe_file(
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
-        if let Some([still, _, _]) = defaults.labels {
+        if let Some([still, ..]) = defaults.labels {
             attrs.insert("label".into(), bae_model::Value::Int(still));
         }
         out.files.push(ImportFile {
@@ -247,6 +296,7 @@ fn probe_file(
             name: Some(file_name(path)),
             attrs,
             folder: folder.map(str::to_owned),
+            markers: Vec::new(),
         });
         return;
     }
@@ -264,6 +314,9 @@ fn probe_file(
     };
     let info = match bae_media::audio::file_info(path) {
         Some(info) => Ok(info),
+        None if bae_media::audio::is_audio_file(path) && !bae_media::component::installed() => {
+            Err(bae_media::MediaError::DecoderComponentRequired)
+        }
         None => formats()
             .open(path, &options)
             .map(|source| source.info().clone()),
@@ -285,7 +338,8 @@ fn probe_file(
                         ));
                     }
                     if defaults.verify_frames {
-                        out.sequences_to_verify.push((info.path.clone(), name.clone(), sequence));
+                        out.sequences_to_verify
+                            .push((info.path.clone(), name.clone(), sequence));
                     }
                     name
                 }
@@ -298,15 +352,24 @@ fn probe_file(
                 .collect();
             crate::progress_metadata::import_xmp(path, &mut attrs);
             use bae_media::MediaKind;
-            if info.timecode.is_none() && info.video.as_ref().and_then(|v| v.frame_rate).is_some_and(bae_media::time::is_ntsc) {
-                attrs.insert("timecode:drop_frame".into(), bae_model::Value::Bool(defaults.ntsc_drop_frame));
+            if info.timecode.is_none()
+                && info
+                    .video
+                    .as_ref()
+                    .and_then(|v| v.frame_rate)
+                    .is_some_and(bae_media::time::is_ntsc)
+            {
+                attrs.insert(
+                    "timecode:drop_frame".into(),
+                    bae_model::Value::Bool(defaults.ntsc_drop_frame),
+                );
             }
             if info.kind == MediaKind::Still
                 && let Some(d) = defaults.still_duration
             {
                 attrs.insert("duration".into(), bae_model::Value::Time(d));
             }
-            if let Some([still, video, audio]) = defaults.labels {
+            if let Some([still, video, audio, _]) = defaults.labels {
                 let label = match info.kind {
                     MediaKind::Still => still,
                     MediaKind::Audio => audio,
@@ -314,17 +377,31 @@ fn probe_file(
                 };
                 attrs.insert("label".into(), bae_model::Value::Int(label));
             }
+            if info.video.as_ref().is_some_and(|v| v.alpha_unlabeled) {
+                out.unlabeled.push(out.files.len());
+            }
             out.files.push(ImportFile {
                 path: info.path.to_string_lossy().into_owned(),
                 name: Some(name),
                 attrs,
                 folder: folder.map(str::to_owned),
+                // AE and Premiere write their markers into the file's XMP.
+                markers: crate::progress_metadata::file_markers(&info.path),
             });
         }
-        Err(bae_media::MediaError::HevcDecoderUnavailable) => out.failed.push(format!(
-            "{} — {}",
+        Err(
+            error @ (bae_media::MediaError::HevcDecoderUnavailable
+            | bae_media::MediaError::DecoderComponentRequired
+            | bae_media::MediaError::UnsupportedH264422TenBit),
+        ) => {
+            out.needs_decoder |= !bae_media::component::installed();
+            out.failed
+                .push(format!("{} — {}", file_name(path), tr(&error.to_string())));
+        }
+        Err(bae_media::MediaError::UnsupportedRaw(name)) => out.failed.push(format!(
+            "{} — {} {name}",
             file_name(path),
-            tr("HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed.")
+            tr("Unsupported camera codec")
         )),
         Err(_) => out.failed.push(file_name(path)),
     }
@@ -450,10 +527,11 @@ pub(crate) fn drop_on_panel(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
             return;
         }
         take_drop(ui.ctx());
-        // An After Effects project dropped anywhere but the Project panel
-        // opens (AE); the other files are imported.
-        let (aep, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| is_aep(p));
-        if let Some(project) = aep.first() {
+        // A project opens (an After Effects one anywhere but the Project
+        // panel, as in AE); the other files are imported.
+        let (projects, paths): (Vec<PathBuf>, Vec<PathBuf>) =
+            paths.into_iter().partition(|p| opens_on_drop(p));
+        if let Some(project) = projects.first() {
             cx.invoke_with(
                 bae_ui::action::ids::OPEN_PROJECT,
                 serde_json::json!({ "path": project }),
@@ -479,6 +557,18 @@ pub fn is_aep(path: &std::path::Path) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
 }
 
+/// A BAE project (a `.bae` folder or a `.baez` file), which a drop opens
+/// wherever it lands.
+pub fn is_bae_project(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("bae") || e.eq_ignore_ascii_case("baez"))
+}
+
+/// A file a drop outside the Project panel opens instead of importing.
+pub fn opens_on_drop(path: &std::path::Path) -> bool {
+    is_aep(path) || bae_interop_ae::mogrt::is_template(path) || is_bae_project(path)
+}
+
 const DROP_TAKEN: &str = "bae-ui-motion.drop-taken";
 
 /// A panel took this frame's dropped files (the Project panel imports them,
@@ -488,9 +578,9 @@ pub(crate) fn take_drop(ctx: &egui::Context) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(DROP_TAKEN), pass));
 }
 
-/// An After Effects project dropped this frame where no panel took it (the
-/// window's other parts): the window opens it (`file.open_project`).
-pub fn untaken_aep_drop(ctx: &egui::Context) -> Option<PathBuf> {
+/// A project dropped this frame where no panel took it (the window's other
+/// parts): the window opens it (`file.open_project`).
+pub fn untaken_project_drop(ctx: &egui::Context) -> Option<PathBuf> {
     let pass = ctx.cumulative_pass_nr();
     if ctx.data(|d| d.get_temp::<u64>(egui::Id::new(DROP_TAKEN))) == Some(pass) {
         return None;
@@ -500,7 +590,7 @@ pub fn untaken_aep_drop(ctx: &egui::Context) -> Option<PathBuf> {
             .dropped_files
             .iter()
             .map(|f| f.path().to_owned())
-            .find(|p| is_aep(p))
+            .find(|p| opens_on_drop(p))
     })
 }
 
@@ -559,7 +649,35 @@ fn import_into(
         return;
     }
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let mut probed = probe_selected(&paths, &defaults, sequence);
+    let probed = probe_selected(&paths, &defaults, sequence);
+    let job = decoder::ImportJob {
+        paths,
+        defaults,
+        sequence,
+        parent,
+        comp,
+        create_comp,
+        photoshop_kind,
+    };
+    if probed.needs_decoder {
+        crate::dialogs::shared(cx.resources)
+            .lock()
+            .decoder_queue
+            .push_back(DecoderDialog::new(job, probed));
+    } else {
+        finish_import(cx, &job, probed);
+    }
+}
+
+fn finish_import(cx: &mut PanelContext<'_>, job: &decoder::ImportJob, mut probed: Probed) {
+    let decoder::ImportJob {
+        ref defaults,
+        ref parent,
+        ref comp,
+        create_comp,
+        photoshop_kind,
+        ..
+    } = *job;
     if let Some(cache) = cx
         .resources
         .get::<Arc<bae_media::conform::ConformedAudio>>()
@@ -588,21 +706,74 @@ fn import_into(
                 photoshop_kind,
             ));
     }
+    // Guess reads the pixels (the window has no library among its
+    // resources: the guess gave up and every file came in straight).
+    let library = (defaults.unlabeled_alpha == UnlabeledAlpha::Guess
+        && !probed.unlabeled.is_empty())
+    .then(|| crate::media_library::for_reading(cx.resources));
+    let asks = settle_unlabeled(library.as_deref(), defaults.unlabeled_alpha, &mut probed);
+    let mut params = json!({ "folder_label": crate::prefs::current(cx.resources).int("labels.label_default_folder") });
+    if create_comp {
+        params["create_comp"] = json!(true);
+    }
+    if let Some(p) = parent {
+        params["parent"] = json!(p);
+    }
+    if let Some(c) = comp {
+        params["comp"] = json!(c);
+        params["precompose"] = json!(photoshop_kind != bae_model::psd::ImportKind::Footage);
+    }
+    let dialogs = crate::dialogs::shared(cx.resources);
+    for file in asks {
+        let ask = crate::dialogs::unlabeled_alpha::UnlabeledAlpha::new(file, params.clone());
+        dialogs.lock().unlabeled_queue.push_back(ask);
+    }
+    params["footage_markers"] =
+        json!(crate::prefs::current(cx.resources).bool("disk.create_layer_markers_from_xmp"));
     if !probed.files.is_empty() {
-        let mut params = json!({ "files": probed.files, "folder_label": crate::prefs::current(cx.resources).int("labels.label_default_folder") });
-        if create_comp {
-            params["create_comp"] = json!(true);
-        }
-        if let Some(p) = parent {
-            params["parent"] = json!(p);
-        }
-        if let Some(c) = comp {
-            params["comp"] = json!(c);
-            params["precompose"] = json!(photoshop_kind != bae_model::psd::ImportKind::Footage);
-        }
+        params["files"] = json!(probed.files);
         cx.invoke_with("item.import", params);
     }
     verify::report(cx, tr("Import File"), probed);
+}
+
+/// Interprets the files with unlabeled alpha as Preferences ▸ Import says;
+/// returns those to ask about (taken out of `probed`), in order.
+fn settle_unlabeled(
+    library: Option<&bae_media::MediaLibrary>,
+    pref: UnlabeledAlpha,
+    probed: &mut Probed,
+) -> Vec<ImportFile> {
+    use crate::dialogs::unlabeled_alpha::{guess_file, interpret};
+    let mut asks = Vec::new();
+    for i in std::mem::take(&mut probed.unlabeled).into_iter().rev() {
+        let (alpha, matte) = match pref {
+            UnlabeledAlpha::AskUser => {
+                asks.push(probed.files.remove(i));
+                continue;
+            }
+            UnlabeledAlpha::Guess => {
+                let guessed = library.and_then(|l| guess_file(l, Path::new(&probed.files[i].path)));
+                match guessed {
+                    Some(bae_media::AlphaMode::Premultiplied) => ("premultiplied", None),
+                    _ => ("straight", None),
+                }
+            }
+            UnlabeledAlpha::Ignore => ("ignore", None),
+            UnlabeledAlpha::Straight => ("straight", None),
+            UnlabeledAlpha::Premultiplied(matte) => ("premultiplied", Some(matte)),
+        };
+        let file = &mut probed.files[i];
+        interpret(file, alpha, false);
+        if let Some([r, g, b]) = matte {
+            file.attrs.insert(
+                "premultiply_color".into(),
+                bae_model::Value::Color([r, g, b, 1.0]),
+            );
+        }
+    }
+    asks.reverse();
+    asks
 }
 
 /// Where File > Import puts the items: the folder selected in the Project
@@ -751,15 +922,20 @@ fn sequence_mode(item: &bae_model::PrimView<'_>) -> SequenceMode {
     }
 }
 
-/// The items read their files again, as one undo step.
-fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>) {
+/// The items read their files again, as one undo step; `by_itself`: as no
+/// step of the user's ([`bae_model::BY_ITSELF`]).
+fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>, by_itself: bool) {
     if items.is_empty() {
         return;
     }
     for r in &items {
         auto_reload::invalidate(cx.resources, &r.file.path);
     }
-    cx.invoke_with("item.reload_files", json!({ "items": items }));
+    let mut params = json!({ "items": items });
+    if by_itself {
+        params[bae_model::BY_ITSELF] = json!(true);
+    }
+    cx.invoke_with("item.reload_files", params);
 }
 
 /// File > Reload Footage (Cmd/Ctrl+Alt+L): the selected items read their
@@ -784,7 +960,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         }
         verify::report(cx, tr("Reload Footage"), probed);
     }
-    apply_reloads(cx, reloads);
+    apply_reloads(cx, reloads, false);
 }
 
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
@@ -860,13 +1036,63 @@ pub(crate) fn set_proxy_to(cx: &mut PanelContext<'_>, item: &PrimPath, file: &st
     }
 }
 
+/// Render Queue ▸ Post-Render Action ▸ Import (`replace` None) or Import &
+/// Replace Usage (the layers using `replace` show the new item): the
+/// rendered `file` becomes a footage item. `rate`: the render's frame rate;
+/// `straight`: the Color its output module wrote, for a file that does not
+/// label its alpha.
+pub(crate) fn import_rendered(
+    cx: &mut PanelContext<'_>,
+    file: &Path,
+    rate: bae_model::FrameRate,
+    straight: bool,
+    replace: Option<&PrimPath>,
+) {
+    let defaults = ImportDefaults {
+        // A rendered image sequence plays at the render's frame rate, not
+        // at Preferences ▸ Import's (AE 26.2.1: a 12 fps comp rendered at
+        // 6 fps comes back at 6 fps).
+        sequence_fps: rate.as_f64(),
+        ..ImportDefaults::of(&crate::prefs::current(cx.resources))
+    };
+    // A rendered image sequence is one item (AE 26.2.1).
+    let mut probed = probe_selected(&[file.to_owned()], &defaults, SequenceMode::Sequence);
+    let alpha = if straight {
+        "straight"
+    } else {
+        "premultiplied"
+    };
+    for i in std::mem::take(&mut probed.unlabeled) {
+        crate::dialogs::unlabeled_alpha::interpret(&mut probed.files[i], alpha, false);
+    }
+    if let Some(file) = probed.files.pop() {
+        // The item goes to the Project panel's root (no `parent`), even when
+        // the rendered comp is in a folder (AE 26.2.1).
+        match replace {
+            Some(item) => cx.invoke_with(
+                "item.import_replace_usage",
+                json!({ "file": file, "item": item }),
+            ),
+            None => cx.invoke_with("item.import", json!({ "files": [file] })),
+        }
+    }
+    verify::report(cx, tr("Import File"), probed);
+}
+
 /// File > Replace Footage > File… (Cmd/Ctrl+H): the item takes another file.
 pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let Some(item) = replace_target(cx, session) else {
         return;
     };
+    choose_replacement(cx, item);
+}
+
+pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
+    // Which file is asked for, of several that are missing.
+    let name = cx.stage.prim(&item).map(|v| query::display_name(&v));
+    let title = tr("Replace Footage File");
     let request = OpenRequest {
-        title: tr("Replace Footage File").to_owned(),
+        title: name.map_or_else(|| title.to_owned(), |name| format!("{title} ({name})")),
         filters: Vec::new(),
         multiple: false,
         folders: false,
@@ -877,6 +1103,13 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
     else {
         return;
     };
+    if locate::start(cx, &item, &path) {
+        return;
+    }
+    replace_individual(cx, item, path);
+}
+
+fn replace_individual(cx: &mut PanelContext<'_>, item: PrimPath, path: PathBuf) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     if queue_psd_replace(cx, &path, &item, &defaults, false) {
         return;
@@ -941,6 +1174,43 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Unsupported camera codec", "暂不支持这种相机编码"),
+    (
+        "This media requires the optional FFmpeg decoder component.",
+        "素材需要安装可选的 FFmpeg 解码组件。",
+    ),
+    (
+        "Some files require the optional FFmpeg decoder component.",
+        "部分素材需要安装可选的 FFmpeg 解码组件。",
+    ),
+    ("Download decoder component", "下载解码组件"),
+    ("Downloading the decoder component…", "正在下载解码组件…"),
+    (
+        "Download the Windows x64 LGPL shared build from BtbN (82 MB). BAE will retry the import automatically.",
+        "从 BtbN 下载 Windows x64 LGPL 动态库（82 MB）。安装后 BAE 会自动重试导入。",
+    ),
+    (
+        "BAE could not install the decoder. Check the network or install it offline.",
+        "解码组件安装失败。请检查网络或离线安装。",
+    ),
+    (
+        "For offline installation, place the FFmpeg 8.1 shared libraries in this folder, then retry.",
+        "离线安装时，请将 FFmpeg 8.1 动态库放入下方目录，再点“重试”。",
+    ),
+    ("Retry", "重试"),
+    ("Skip unavailable files", "跳过无法读取的文件"),
+    ("Relink Assets", "批量重新链接素材"),
+    ("Finding missing footage…", "正在查找缺失素材…"),
+    ("Additional footage items found:", "自动找回的其他素材："),
+    ("Still missing:", "仍缺失的素材："),
+    (
+        "Choose a frame from the original image sequence.",
+        "请选择原始图像序列中的一帧。",
+    ),
+    (
+        "Could not locate the image sequence.",
+        "找不到完整的图像序列。",
+    ),
     ("Missing frames", "缺少帧"),
     ("Unreadable frames", "无法读取的帧"),
     ("Could not verify the image sequence.", "无法校验图像序列。"),
@@ -986,6 +1256,96 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn h264_422_10_import_explains_how_to_convert_the_clip() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../bae-media/tests/fixtures/h264-422-10.mp4");
+        let result = probe(&[path], &ImportDefaults::default());
+        if bae_media::component::installed() {
+            assert_eq!(result.files.len(), 1);
+            assert!(!result.needs_decoder);
+            return;
+        }
+        assert!(result.needs_decoder);
+        let message = bae_media::MediaError::UnsupportedH264422TenBit.to_string();
+        assert!(result.files.is_empty());
+        assert_eq!(
+            result.failed,
+            [format!("h264-422-10.mp4 — {}", tr(&message))]
+        );
+        assert!(crate::render_queue::ZH.iter().any(|(en, zh)| *en == message
+            && zh.contains("H.264 4:2:2 10 位")
+            && zh.contains("ProRes")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn component_import_keeps_a_mixed_selection_in_one_batch() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bae-media/tests/fixtures");
+        let plain = dir.join("h264-192x128.mp4");
+        let paths = [plain.clone(), dir.join("h264-422-10.mp4"), plain];
+        let result = probe(&paths, &ImportDefaults::default());
+        let available = bae_media::component::installed();
+        assert_eq!(result.needs_decoder, !available);
+        assert_eq!(result.files.len(), 1 + usize::from(available));
+        assert_eq!(result.failed.len(), usize::from(!available));
+    }
+
+    #[test]
+    #[ignore = "requires the additional decoder samples and the offline component"]
+    fn component_import_probes_added_movie_and_audio_extensions() {
+        let root = PathBuf::from(std::env::var_os("BAE_DECODER_SAMPLES").unwrap());
+        let paths = [
+            "movie.mpg",
+            "dvd.vob",
+            "sorenson.flv",
+            "pal.dv",
+            "ntsc.dv",
+            "theora.ogv",
+            "tone-dolby.ac3",
+            "tone-lossless.ape",
+            "tone-pcm.w64",
+            "tone-float.caf",
+            "tone-surround.dts",
+            "tone-narrow.amr",
+            "tone-wide.awb",
+        ]
+        .map(|name| root.join(name));
+        let result = probe(&paths, &ImportDefaults::default());
+        assert!(result.failed.is_empty(), "{:?}", result.failed);
+        assert!(!result.needs_decoder);
+        assert_eq!(result.files.len(), paths.len());
+        for (i, file) in result.files.iter().enumerate() {
+            assert_eq!(
+                file.attrs.get("has_video"),
+                Some(&bae_model::Value::Bool(i < 6))
+            );
+            if i >= 6 {
+                assert_eq!(
+                    file.attrs.get("has_audio"),
+                    Some(&bae_model::Value::Bool(true))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn component_import_names_unsupported_camera_raw_without_suggesting_a_download() {
+        let path = PathBuf::from("clip.braw");
+        let mut result = Probed::default();
+        probe_file(
+            &path,
+            None,
+            SequenceMode::Single,
+            &ImportDefaults::default(),
+            &mut HashSet::new(),
+            &mut result,
+        );
+        assert!(!result.needs_decoder);
+        assert!(result.failed[0].contains("Blackmagic RAW"));
+    }
+
     #[test]
     fn sequence_names_follow_ae() {
         let seq = |pattern: &str, first, last| SequenceInfo {
@@ -1000,5 +1360,99 @@ mod tests {
         );
         assert_eq!(sequence_name(&seq("f#.exr", 7, 120)), "f[7-120].exr");
         assert_eq!(sequence_name(&seq("plain.png", 0, 0)), "plain.png");
+    }
+
+    /// Labels ▸ 3D Model: an imported 3D model takes its own default label
+    /// (AE: Cyan), not the stills'.
+    #[test]
+    fn a_3d_model_takes_the_3d_model_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tri.obj");
+        std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        let prefs = bae_prefs::Preferences::default();
+        let probed = probe(&[path], &ImportDefaults::of(&prefs));
+        let label = probed.files[0].attrs.get("label");
+        assert_eq!(
+            label,
+            Some(&bae_model::Value::Int(
+                prefs.int("labels.label_default_3d_model")
+            ))
+        );
+        assert_ne!(
+            label,
+            Some(&bae_model::Value::Int(
+                prefs.int("labels.label_default_still")
+            ))
+        );
+    }
+
+    /// An 8×1 RGBA TIFF without `ExtraSamples`: its alpha is unlabeled.
+    fn unlabeled_tiff(path: &Path) {
+        let (w, pixels) = (8_u32, [[255_u8, 0, 0, 128]; 8].concat());
+        let entries: [(u16, u16, u32); 9] = [
+            (256, 4, w),
+            (257, 4, 1),
+            (258, 3, 8),
+            (259, 3, 1),
+            (262, 3, 2),
+            (273, 4, 8 + 2 + 9 * 12 + 4),
+            (277, 3, 4),
+            (278, 4, 1),
+            (279, 4, pixels.len() as u32),
+        ];
+        let mut out = b"II*\0".to_vec();
+        out.extend(8_u32.to_le_bytes());
+        out.extend(9_u16.to_le_bytes());
+        for (tag, kind, value) in entries {
+            out.extend(tag.to_le_bytes());
+            out.extend(kind.to_le_bytes());
+            out.extend(1_u32.to_le_bytes());
+            out.extend(value.to_le_bytes());
+        }
+        out.extend(0_u32.to_le_bytes());
+        out.extend(pixels);
+        std::fs::write(path, out).unwrap();
+    }
+
+    /// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As (AE 26): Ask User
+    /// keeps the file for the dialog; the others interpret it at once.
+    #[test]
+    fn unlabeled_alpha_follows_the_preference() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("matte.tif");
+        unlabeled_tiff(&path);
+        let probed = || probe(std::slice::from_ref(&path), &ImportDefaults::default());
+        let mut ask = probed();
+        assert_eq!(ask.unlabeled, [0]);
+        let asks = settle_unlabeled(None, UnlabeledAlpha::AskUser, &mut ask);
+        assert_eq!((asks.len(), ask.files.len()), (1, 0));
+        let attr = |p: &Probed, key: &str| p.files[0].attrs.get(key).cloned();
+        let mut white = probed();
+        settle_unlabeled(None, UnlabeledAlpha::Premultiplied([1.0; 3]), &mut white);
+        assert_eq!(
+            attr(&white, "alpha_mode"),
+            Some(bae_model::Value::Enum("premultiplied".into()))
+        );
+        assert_eq!(
+            attr(&white, "premultiply_color"),
+            Some(bae_model::Value::Color([1.0; 4]))
+        );
+        let mut ignore = probed();
+        settle_unlabeled(None, UnlabeledAlpha::Ignore, &mut ignore);
+        assert_eq!(
+            attr(&ignore, "alpha_mode"),
+            Some(bae_model::Value::Enum("ignore".into()))
+        );
+        // Guess: red brighter than its alpha can only be straight.
+        let library = bae_media::MediaLibrary::new(
+            bae_media::MediaFormats::builtin(),
+            Arc::new(bae_media::FrameCache::new(1 << 20)),
+        );
+        let mut guess = probed();
+        settle_unlabeled(Some(&library), UnlabeledAlpha::Guess, &mut guess);
+        assert_eq!(
+            attr(&guess, "alpha_mode"),
+            Some(bae_model::Value::Enum("straight".into()))
+        );
     }
 }

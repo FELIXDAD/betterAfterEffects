@@ -25,6 +25,18 @@ BAE 的表达式和 After Effects 26.2.1（macOS）逐项对照：方法是否�
   - 读法是 `sourceText.valueAtTime(t)`；`!` 开头的用例不加包装，记录源文本显示的文字和 AE 的表达式错误。
   - 让 AE 崩溃的用例记在 `ae_crash.txt`，以后不再求值。
 - BAE 一侧：`cargo test -p bae-anim --test expr_compat` 逐项比较。加 `BAE_UPDATE_DOCS=1` 会重写本文的表格。
+- 编译路径：常见写法在 Rust 里编译执行，其余交给 QuickJS。
+  - 编译的写法包括：`var`/`let`/`const`、函数（`function` 声明和函数表达式、箭头函数、闭包、递归、`arguments`、参数的默认值、解构和 `...rest`）、数组解构（空位、默认值、`...rest`、交换 `[a, b] = [b, a]`）、展开（调用参数和数组字面量里的 `...`）、`for…of`（遍历数组）、数组方法（`map`、`forEach`、`filter`、`reduce`、`reduceRight`、`some`、`every`、`find`、`findIndex`、`findLast`、`findLastIndex`、`indexOf`、`lastIndexOf`、`includes`、`slice`、`concat`、`join`）、`null`、`undefined`、`NaN`、`Infinity`、对象字面量（`{a: 1}`、简写、计算属性名、方法、`...` 展开；读写成员 `o.a`、`o[k]`，复合赋值和 `++`；对象按引用共享，可以传给函数修改）、`switch` 里的 `let`/`const`、原地修改数组（`push`、`pop`、`shift`、`unshift`、`splice`、`sort`、`reverse`、`fill`、`a[i] = …`、`a.length = n` 截短；被修改的数组按引用共享，`for…of` 能看到循环中加入的元素）、`if`/`switch`、`for`/`while`/`do…while`（含 `break`/`continue`）、`++`/`--`、`try`/`catch`、图层和效果引用、`marker`（图层和合成的标记：`numKeys`、`key`、`nearestKey` 和各字段）、属性自己的 `nearestKey`、`posterizeTime`、`framesToTime`、`timeToFrames`、`sourceRectAtTime`、`wiggle`、`linear`、`random`、`toFixed`、常用字符串方法（`split`、`join`、`replace`、`trim`、`includes`、`padStart`、`repeat` 等）、`text.sourceText`、表达式选择器的 `textIndex` 等。
+  - 交给 QuickJS 的有：正则表达式、带 `$` 的替换文本、会抛出错误的语句（`catch` 也由 QuickJS 执行）、`for…in`、带标签的语句、`this`、块里的函数声明、同时用 `arguments` 又给参数赋值的函数、超过约 80 层的递归（编译路径的栈预算是 256 KiB，超出就交给 QuickJS，由它报栈溢出）、对象解构、不能迭代的值（属性、数字等，由 QuickJS 按 AE 的措辞报错）、修改一个可能另有名字指着的数组（例如修改传进函数的参数、函数返回的数组：编译路径保证不了别名同步）、超出长度的下标赋值（会留空位）、对象字面量里的取值器和设值器、`delete`、读 `Object.prototype` 上的成员（`toString` 等）。
+  - 函数的写法：
+    - 闭包捕获外层变量（按引用）。循环头里的 `let` 每一轮是新的绑定，块里的 `let` 每次进入块是新的绑定，和 JavaScript 一样。
+    - 箭头函数没有自己的 `arguments`，读外层函数的。
+    - 函数体里的表达式语句不影响整条表达式的结果值。
+    - 函数里给未声明的名字赋值，就成为整条表达式的变量（QuickJS 路径把它们声明在最外层）。
+  - `compiled_expressions_match_javascript`、`try_source_rect_and_string_methods_match_javascript`、`loops_markers_and_time_functions_match_javascript`、`functions_and_closures_match_javascript`、`destructuring_and_spread_match_javascript`、`array_callbacks_and_null_match_javascript`、`objects_and_switch_lets_match_javascript` 和 `arrays_changed_in_place_match_javascript` 用编译路径和 QuickJS 把每个能编译的用例各算一次，结果和报错必须完全一样；前者把每个用例分别放到数值、向量和源文本属性上。
+  - 旧版 ExtendScript 工程先过 ES3 语法检查（见下），之后两条路径的结果相同。
+  - 覆盖率有两个数：能静态编译的，和实际求值时每次都走编译路径、没有交给 QuickJS 的。后者用 `BAE_FFX_DIR=<AE 的 Presets 文件夹> cargo test -p bae --bin bae -- acceptance::expression_coverage --nocapture` 量：每个预设像 AE 那样放到新合成的新图层上，求几个时间点，只输出计数和最常见的报错（不含名字）。AE 26.2.1 的 621 个预设，2026-12-19 在协调用的 Mac 上量：实际求值的 504 条里 476 条能静态编译，461 条每次都走编译路径，在 QuickJS 里报错的只剩 1 条（文字预设放到非文字图层上读 `text`）。全部预设的 1341 条表达式里 1274 条能静态编译：这条命令不输出这个数，它是同一天在换机前的旧机器上量的。
+  - AE 预设依赖、BAE 已按 AE 实现的：`Intl.NumberFormat`（en、de、fr 的分组、小数点、货币符号和 `-0`，按 AE 26.2.1 的输出；`preset_idioms_run_as_in_ae` 的 14 个字符串 2026-12-19 在 AE 26.2.1 里逐个放到源文本上实测，全部相同；其他语言和选项见“已知差异”）和按语言格式化的 `toLocaleString`、`instanceof Group`、文字动画器属性的 `propertyGroup(n)`（Properties、动画器、Animators、Text）、`effect(…)(n)` 按 AE 的位置数参数（组的结尾也算一个，`effect("Fractal Noise")(24)` 是 Evolution；见“效果参数的位置”）、数组里的属性在 `createPath`、`sampleImage` 和表达式结果里按值读。
 
 ## 比较规则
 
@@ -57,6 +69,20 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - `loopOut` 类型不合法
   - 标记名不存在
   - 只有 3D 图层才有的属性
+  - 合成没有摄像机（“No active camera at time 00:00:00:15”）、标记序号越界、`propertyGroup()` 层数越界
+  - `createPath` 的参数不对、`noise()` 和 `cross()` 的维度不对、`layer()` 的参数个数不对
+- 中文界面下，表达式报错的说明文字用 AE 中文版的译法（31 条，如“名为“Nope”的图层缺失或不存在。它可能已被重命名、移动或删除，或者该名称可能输入有误”），时间轴提示、表达式编辑框和合成面板底部的横幅都一样；“Error: ”前缀和 AE 一样保留。译文取自 AE 26 中文版自带的字符串表，没有在中文版 AE 里逐条截图核对。
+- `points()`、`createPath()`、`pointOnPath()` 等路径方法只在路径属性上有（`position.points` 是 `undefined`），和 AE 一样。
+- `noise()` 和 AE 逐值一致（1、2、3 维；AE 的两种表达式引擎结果相同）：
+  - AE 用的是 Perlin 最初的梯度噪声，三次平滑，4096 项梯度表和置换表由 C 库的 `rand()` 生成，结果乘 2.4。
+  - 每个给出的分量加一个固定偏移（0.012123、−0.2323、0.57212），没给的分量是 0。
+  - 4000 个采样点和 AE 相差不到 5e-16。
+- `random(最小, 最大)` 是“最大 − u ×（最大 − 最小）”，以前写反了；`random(最大)` 是“u × 最大”；向量每个分量各取一次 u。生成器本身（线性同余，×1664525 + 1013904223，除以 2³² − 1）以前就和 AE 一样。
+- `gaussRandom` 的分布和 AE 一样：均值 0.5，标准差 0.25（95% 落在 0–1 之间，不是 AE 文档说的 90%）。它用自己的生成器，不影响 `random()` 的序列，AE 也是这样。
+- `wiggle`、`temporalWiggle` 用 AE 的噪声函数和 AE 的结构：
+  - 第 k 个倍频在“2^k ×（时间 × 频率 + 相位）”处取值，乘 amp_mult^k。
+  - 一个倍频时，标准差是幅度的 0.417 倍，和 AE 一样。
+  - 频率、多倍频叠加和平滑度也都一致。
 - 错误横幅第一句带行号，和 AE 一样：“Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.”。中文：“合成“Main”中图层 1（“Probe”）的属性“源文本”中，第 1 行出现错误。”
 - 名字找不到时不再悄悄返回空对象：`mask("不存在")`、`effect("不存在")`、`effect(…)("不存在")` 都报错。
 - `mask(1).name` 是蒙版名。新增 `mask().invert`、`mask().propertyIndex`。
@@ -89,28 +115,127 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 - 文字样式：`style.setFontSize(20).fontSize` 仍读原值，`set…` 的修改在作为源文本结果时才生效（AE 如此）。
 - JavaScript 语法：支持数组解构（`const [x, y] = position`）、`class`、生成器函数和 `yield`。
 - 源文本表达式结果是 `undefined` 或 `null` 时显示为空。
+- 有摄像机时 3D 图层的 `toCompVec`、`fromCompVec` 和 AE 一致。公式是在 AE 里改摄像机位置、目标点、缩放，以及图层位置、旋转、缩放、锚点，采了 34 组数据定出来的，误差 3e-7：
+  - `toCompVec`：向量按法向量变换到摄像机空间，x、y 就是变换结果；第三个分量是这个结果和“摄像机看到的图层原点”的点积。
+  - `fromCompVec`：先把 z 加上（合成中心 x × 向量 x + 合成中心 y × 向量 y）÷ 缩放，再按转置变换回图层。
+- 空对象图层有 `source`，和 AE 一样：
+  - BAE 新建空对象时，同时在 Solids 文件夹里建一个 100×100 的白色纯色素材，名字和图层相同。AE 的项目面板里也有这个素材。
+  - 所以改了图层名以后，`source.name` 仍是“Null 1”；`source` 的宽高是 100，时长是 0。
+  - 从 .aep 导入的空对象本来就带着这个素材。
+- 工程用旧版 ExtendScript 引擎时，ES3 以后的写法按 AE 报语法错误（AE 26 实测的措辞），例如：
+  - `let` 是“Expected: ;”，`const a` 是“a redeclared”
+  - 箭头函数是“> does not have a value”，模板字符串是“Syntax error”
+  - 解构是“Variable expected”，`class` 是“Illegal use of reserved word”
+  - 默认参数是“Expected: )”，`...` 是“.. does not have a value”，`for…of` 是“Expected: ;”
+  - `?.` 是“. does not have a value”，`??` 和 `??=` 是“? does not have a value”
+  - `**` 是“Expected: ;”，`**=` 是“*= does not have a value”，`||=`、`&&=` 是“= does not have a value”
+  - 不带括号的 `catch {` 是“Expected: (”
+  - 数字 `1_000`、`0o17` 是“Expected: ;”，`0b101` 是“Bad digit in number”
+  - 对象字面量的简写 `{a}`、方法 `{f() {}}`、取值器 `{get a() {}}` 是“Expected: :”，计算属性名 `{[k]: 1}` 是“Variable expected”
+  - 调用参数末尾的逗号（`Math.max(1, 2,)`）两种引擎都接受
+  - 行号是出错记号所在的行。错误横幅和 JavaScript 引擎的格式相同，例如“Error at line 2 in property ‘Rotation’ of layer 1 (‘Probe’) in comp ‘Main’. Expected: ;, an expression was disabled as a result of an error.”（在 AE 界面里核对过）；表达式也不会被停用。
+
+  JavaScript 引擎的工程照常运行这些写法，其中 `let`/`const` 也走编译路径（按块作用域）。
+- 表达式出错时的表现和 AE 26 一样（在 AE 界面里核对过）：
+  - 表达式不会被停用，每一帧照常求值。出错的那一帧取表达式之前的值，读它的其他表达式拿到的也是这个值。
+  - 错误横幅只在当前帧出错时出现。收起时只有一行计数（“此项目包含表达式错误: 错误“1”，共“1”个”）。展开后多一行，例如“Error at line 1 in property ‘Rotation’ of layer 1 (‘Probe’) in comp ‘Main’. Error: invalid numeric result (divide by zero?), an expression was disabled as a result of an error.”。AE 虽然写“disabled”，表达式其实照常运行。
+  - 名字找不到时（图层、合成、效果、蒙版、属性），AE 换一种说法：“Expression disabled. Error at line … layer named ‘Nope’ is missing or does not exist. … A property expression referencing it was disabled.”，消息前不带“Error: ”。
+  - 报错文字按 JavaScript 引擎：数组运算符的报错（`[2,4] / 0`、两个数组相乘）不带“Error: ”，`div()`、`mul()` 和 AE 其他的报错带；`throw "文字"` 只显示文字。
+  - 不能迭代的值（解构、展开、`for…of`），报错和 AE（V8）一字不差。AE 的图层、合成、属性组和属性是函数，都不能迭代（例如 `var [x, y] = position` 报错，`position.value` 才是数组）。V8 在消息里印出出错的位置：
+    - 解构声明 `var [a] = …`：名字或字面量照印（“position is not iterable”“5 is not iterable”）。调用印被调用的名字（“g is not a function or its return value is not iterable”，`+ - * /` 和负号是 AE 改写成的 `__add`、`__sub`、`__mul`、`__div`）。其他写法（成员、下标、比较、`%`）印值的类型（“function is not iterable (cannot read property Symbol(Symbol.iterator))”“number 2 is not …”“object null is not …”）。
+    - 解构赋值 `[a] = …`、参数里的解构 `function f([a])`、嵌套解构 `var [[a]] = …` 里面那一层，一律印值的类型。
+    - 数组展开 `[...x]` 和 `for…of` 印整条成员链，调用省去参数（“thisComp.layer.position is not iterable”）；对调用印“… is not a function or its return value is not iterable”。
+    - 调用里的展开 `f(...x)` 是“Spread syntax requires ...iterable[Symbol.iterator] to be a function”，`null` 是“null is not iterable (cannot read property null)”。
+    - 实测用例都在 `iteration_errors_are_worded_as_ae` 里。
+- 文字动画器和选择器（AE 25 起）：`text.animator(名字或序号)`，它的 `property` 组（`position`、`trackingAmount`、`fillColor` 等，2D 图层上位置、锚点、缩放是 2 个分量；动画器里没加的属性是 `undefined`），`selector(名字或序号)`（范围选择器的 `start`/`end`/`offset` 和 `advanced` 组，摆动选择器的 `maxAmount`、`wigglesSecond` 等，表达式选择器的 `basedOn`、`amount`）。菜单读作 AE 的序号（从 1 开始），平滑度只在形状为“正方形”时存在；也能用显示名或匹配名调用（`selector("R1")("Start")`）。
+
+## 效果参数的位置
+
+`effect("X")(n)`、效果的 `numProperties`、参数的 `propertyIndex` 和取值连线写出的表达式，都按 AE 26 的属性位置数效果参数，以 `docs/reference/ae/effects/*.json` 为准：
+
+- 位置就是 AE 效果控件里从上往下的顺序，组的开头和结尾各算一个：`effect("Fractal Noise")(24)` 是“演化”，`effect("Magnify")(6)` 是“羽化”。
+- AE 不单独列出的参数不占位置：
+  - 图层参数旁边的“输入阶段”菜单：置换图的 3 是“最大水平置换”，共 8 个位置。
+  - Lumetri 颜色的内部参数：共 130 个位置，和 AE 一样。
+- 效果的 `numProperties` 是位置的个数，加上“合成选项”和“蒙版”两组。
+- 参数的 `propertyIndex` 是它的位置，`effect("X")(p.propertyIndex)` 读回同一个参数。
+- 取值连线写 `effect("X")(位置)`，不写参数名。这样写和界面语言无关，同名的参数（如分形杂色里的两个“随机植入”）也不会读错。
+- 没有定义的效果（例如插件没有加载）仍按参数编号读写。
+- 和 AE 不同的只有两个，都是因为 BAE 把一个属性组存成了单独的对象：
+  - 操控（`ADBE FreePin3`）：AE 的 4 是装着图钉和网格的 arap 组；BAE 的图钉是单独的对象，4、5 是网格的扩展和密度。
+  - 绘画（`ADBE Paint`）：AE 的 2 是描边组；BAE 的描边是单独的对象。
+- 测试：
+  - `built_in_parameters_sit_at_ae_positions`：全部内置效果逐个和 AE 的参数列表比较，例外只有上面两个。
+  - `pick_whip_references_read_their_parameter`：每个内置效果的每个可见参数，取值连线写出的表达式读到的就是这个参数，`propertyIndex` 读回自己；编译路径和 QuickJS 各算一次。
+
+### 行为变化：旧工程里按编号写的表达式
+
+以前 BAE 的取值连线写的是参数的内部编号（`effect("X")(编号)`），`effect("X")(n)` 也按编号读。现在读写都按 AE 的位置。
+
+- 受影响的：用以前的 BAE 取值连线连到效果参数、而且这个效果的参数编号和位置不同的工程。内置效果里有 91 个效果、共 1392 个参数是这样，例如放大、分形杂色、变换、色相/饱和度、曲线。这样的表达式现在读到别的参数，或者因为序号超出范围而报错。
+- 打开旧工程时不会自动改写表达式。
+- 怎么改，任选一种：
+  - 在表达式里重新用取值连线连一次；
+  - 把数字改成 AE 的位置（在效果控件里从上往下数，组的开头和结尾各算一个）；
+  - 改用参数名，如 `effect("放大")("羽化")`。
 
 ## 待修
 
-表里标“✗ 待修”的几项（测试里的 `PENDING`）：
+没有了：表里不再有“✗ 待修”的用例（测试里的 `PENDING` 为空）。
 
-- 有摄像机时 3D 图层的 `toCompVec`、`fromCompVec`：x、y 已一致，第三个分量 AE 的算法还没推出来（`[1,0,0]` 得 196.1，`[0,0,1]` 得 442.6）。`fromCompVec` 整体不同。
-- AE 自己的报错（如除以 0）在错误横幅里不带“Error: ”前缀，BAE 带。
-- 中文 AE 的约 35 条表达式报错译文（见下）。
+## 已知差异
+
+- `random`、`gaussRandom`、`wiggle`、`temporalWiggle` 的具体数值和 AE 不同，运动的轨迹因此不同；幅度、分布、频率和平滑度一致（见上）。原因是种子：
+  - AE 的种子由四样东西经过一个没有公开的哈希得到：图层的唯一 ID（移动、改名不变，复制后改变）、属性、时间（按 1/30720 秒取整）、`seedRandom` 的偏移量（按 64 位浮点数的每一位，−0 和 0 不同）。
+  - 用黑盒采样试过 MurmurHash2/3、xxHash32、FNV-1/1a、Jenkins one-at-a-time、CRC32 等常见哈希和几种输入拼法，都没有对上。按用户的决定不反汇编 AE。
+  - BAE 用自己的种子，同样由图层、属性、时间和偏移量决定，所以同一个工程每次结果相同。
+- 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
+- 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
+- `Intl`：AE 26.2.1 带完整的 ICU，BAE 只实现了 `Intl.NumberFormat` 的一部分。下面是 2026-12-19 在 AE 26.2.1（macOS）里把每条表达式放到源文本上得到的结果，和 BAE 的对照（`f(l, o, x)` 即 `new Intl.NumberFormat(l, o).format(x)`）：
+  - 相同（`intl_matches_ae_outside_en_de_fr` 固定了这几条）：`f("ja-JP", {}, 1234567.891)`、`f("zh-CN", {}, …)`、`f("en-GB", {}, …)` 都是 `1,234,567.891`；不给语言 `f(undefined, {}, 1234.5)` 和 `(1234.5).toLocaleString()` 都是 `1,234.5`（AE 中文界面下也按 en-US）；`signDisplay: "exceptZero"` 下的 0 是 `0`。
+  - 其他语言按英文格式化（de-CH 按德文）：
+
+    | 表达式 | AE 26.2.1 | BAE |
+    |---|---|---|
+    | `f("es-ES", {}, 1234567.891)`，it-IT、pt-BR 相同 | `1.234.567,891` | `1,234,567.891` |
+    | `f("es-ES", {}, 1234.5)`（西班牙语四位数不分组） | `1234,5` | `1,234.5` |
+    | `f("ru-RU", {}, 1234567.891)` | `1 234 567,891`（不换行空格） | `1,234,567.891` |
+    | `f("de-CH", {}, 1234567.891)` | `1’234’567.891` | `1.234.567,891` |
+    | `f("en-IN", {}, 1234567.891)`，hi-IN 相同 | `12,34,567.891` | `1,234,567.891` |
+    | `f("ar-EG", {}, 1234.5)` | `١٬٢٣٤٫٥` | `1,234.5` |
+    | `f("ja-JP", { style: "currency", currency: "JPY" }, 1234.5)` | `￥1,235`（全角） | `¥1,235` |
+    | `f("zh-CN", { style: "currency", currency: "CNY" }, 1234.5)` | `¥1,234.50` | `CNY 1,234.50`（不换行空格） |
+
+  - 不报错但被忽略的选项：
+
+    | 表达式（语言 en-US） | AE 26.2.1 | BAE |
+    |---|---|---|
+    | `{ maximumSignificantDigits: 3 }`，1234.5678 | `1,230` | `1,234.568` |
+    | `{ minimumSignificantDigits: 5 }`，1.5 | `1.5000` | `1.5` |
+    | `{ notation: "compact" }`，1234567 | `1.2M` | `1,234,567` |
+    | `{ notation: "scientific" }` 或 `"engineering"`，1234567 | `1.235E6` | `1,234,567` |
+    | `{ style: "unit", unit: "kilometer-per-hour" }`，50 | `50 km/h` | `50` |
+    | `{ signDisplay: "always" }`，5 | `+5` | `5` |
+    | `{ style: "currency", currency: "USD", currencySign: "accounting" }`，−5 | `($5.00)` | `-$5.00` |
+
+  - 没有的：`resolvedOptions()`（AE 的 `locale` 是 `en-US`，BAE 报 “not a function”），`Intl.DateTimeFormat`、`Intl.PluralRules` 等其他 `Intl` 构造函数（AE 里 `typeof` 是 `"function"`，BAE 是 `"undefined"`）。AE 自带的 621 个预设里用到 `Intl` 的只有 Text › Number Counters 的三个（Counter Countdown、Currency Counter、Percentage Counter，都是 Monospaced），只用 en-US、de-DE、fr-FR 和 USD、EUR、GBP、JPY 货币，都在 BAE 已实现的范围里。
+- 不能迭代的值的报错，有几种少见写法的措辞和 AE 不同：带括号的值 `var [a] = (position)`（AE 印值的类型，BAE 印名字）、`for (const [k] of …)` 里每一项的解构和解构赋值里的嵌套（仍是 QuickJS 的“value is not iterable”）、`new` 出来的对象上的方法调用。
 
 ## 没有覆盖
 
-- `random`、`gaussRandom`、`noise`、`wiggle` 的逐值一致（ae-506，后续）。表中只比较振幅为 0 的 `wiggle`。
-- `sampleImage`：AE 在脚本取值时不渲染，没法对照。
+- `sampleImage`：AE 在脚本取值时不渲染，对照表里没法比。让 AE 把取样结果画成文字再读图（AE 26.2.1，2026-12-22，24 种图层，每种带填充、带效果、不带效果各一次），确认了三点，BAE 按此实现：
+  - 坐标的整数是像素中心，`[0, 0]` 是左上角像素的中间。
+  - 纯色、素材、普通预合成用图层自己的像素坐标；文字、形状、打开“折叠变换/连续栅格化”的预合成和矢量素材用**合成**坐标，图层的锚点、位置、缩放、旋转、父级都已经算进去。
+  - 8、16 位工程里，淡到存不下的 Alpha（8 位不到半级）算透明，所以找可见边缘时不会把模糊的尾巴算进来。
+  - 没对齐的：3D 文字和 3D 形状，AE 取样时不带透视和 X、Y 轴旋转，BAE 按摄像机看到的样子取。
+- `sourceRectAtTime`：文字的矩形包含文字动画，有描边的字符四周各加整个描边宽度，和 `includeExtents` 无关；形状的 `includeExtents` 每边加 `描边宽度 / 2 ×（尖角限制 + 1）`，圆角和斜角连接只加一半宽度，方头端点再乘 √2（AE 26.2.1，28 例逐项一致）。
 - 数据素材（`footage().sourceData` 等）。
-- 中文 AE 会翻译约 35 条表达式报错（如“没有名为“^1”的标记”），BAE 的报错目前只有英文。
-- AE 出错后会停用该表达式（“Expression Disabled”），BAE 每帧继续求值并显示错误。
 
 ## 对照表
 
 <!-- table: generated by crates/bae-anim/tests/expr_compat.rs -->
 
-共 527 项：一致 461，可接受的差异 61，不一致 5，AE 崩溃 0。
+共 635 项：一致 571，可接受的差异 64，不一致 0，AE 崩溃 0。
 
 ### global
 
@@ -257,7 +382,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | color.hexToRgb.short | 0.5 | `hexToRgb("F80")` | `[0,0.058824,0.501961,1]` | 同左 | `[0,0.058824,0.501961,1]` | ✓ |
 | color.hexToRgb.bad | 0.5 | `hexToRgb("zz")` | `ERR: Bad argument` | `ERR: Bad argument: Bad argument` | `ERR: Bad argument` | ✓ |
 | color.hexToRgb.partial | 0.5 | `hexToRgb("12zz")` | `ERR: Bad argument` | `ERR: Bad argument: Bad argument` | `ERR: Bad argument` | ✓ |
-| color.hexToRgb.empty | 0.5 | `hexToRgb("")` | `[0.129412,0.356863,0.031373,1]` | `[0.129412,0,0,1]` | `[0,0,0,1]` | ≈ AE 对空字符串返回不固定的值（读到未初始化的内存），BAE 得黑色。 |
+| color.hexToRgb.empty | 0.5 | `hexToRgb("")` | `[0.243137,0.356863,0.470588,1]` | `[0.243137,0,0,1]` | `[0,0,0,1]` | ≈ AE 对空字符串返回不固定的值（读到未初始化的内存），BAE 得黑色。 |
 | color.hexToRgb.number | 0.5 | `hexToRgb(255)` | `ERR: Bad argument` | `ERR: Bad argument: Bad argument` | `ERR: Bad argument` | ✓ |
 | color.hslToRgb.negative | 0.5 | `hslToRgb([-0.25,1,0.5,1])` | `[1,0,0,1]` | 同左 | `[1,0,0,1]` | ✓ |
 | color.hslToRgb.over | 0.5 | `hslToRgb([0.5,2,0.5,1])` | `[0,1,1,1]` | 同左 | `[0,1,1,1]` | ✓ |
@@ -282,7 +407,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 
 | 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
 |---|---|---|---|---|---|---|
-| comp.numLayers | 0.5 | `thisComp.numLayers` | `8` | 同左 | `8` | ✓ |
+| comp.numLayers | 0.5 | `thisComp.numLayers` | `9` | 同左 | `9` | ✓ |
 | comp.width | 0.5 | `thisComp.width` | `1920` | 同左 | `1920` | ✓ |
 | comp.height | 0.5 | `thisComp.height` | `1080` | 同左 | `1080` | ✓ |
 | comp.duration | 0.5 | `thisComp.duration` | `10` | 同左 | `10` | ✓ |
@@ -391,11 +516,11 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | space.toComp.time | 0.5 | `thisComp.layer("Anim").toComp([0,0],1)` | `[350,300]` | 同左 | `[350,300]` | ✓ |
 | space.toComp.3 | 0.5 | `thisComp.layer("Child").toComp([0,0,0])` | `[994.150635,530.849365]` | 同左 | `[994.150635,530.849365]` | ✓ |
 | space.fromCompToSurface | 0.5 | `thisComp.layer("Child").fromCompToSurface([960,540])` | `[-50,50]` | 同左 | `[-50,50]` | ✓ |
-| space.toCompVec.3d | 0.5 | `thisComp.layer("Light 1").toCompVec([1,0,0])` | `[0.980581,0,196.116135]` | 同左 | `[0.980581,0,0.196116]` | ✗ 待修：有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。 |
-| space.fromCompVec.3d | 0.5 | `thisComp.layer("Light 1").fromCompVec([1,0,0])` | `[1.21592,-0.188713,0.96225]` | 同左 | `[0.980581,0.037743,-0.19245]` | ✗ 待修：有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。 |
+| space.toCompVec.3d | 0.5 | `thisComp.layer("Light 1").toCompVec([1,0,0])` | `[0.980581,0,196.116135]` | 同左 | `[0.980581,0,196.116135]` | ✓ |
+| space.fromCompVec.3d | 0.5 | `thisComp.layer("Light 1").fromCompVec([1,0,0])` | `[1.21592,-0.188713,0.96225]` | 同左 | `[1.21592,-0.188713,0.96225]` | ✓ |
 | space.toWorldVec.3d | 0.5 | `thisComp.layer("Light 1").toWorldVec([1,0,0])` | `[0.980581,0,0.196116]` | 同左 | `[0.980581,0,0.196116]` | ✓ |
-| space.toCompVec.3d.y | 0.5 | `thisComp.layer("Light 1").toCompVec([0,1,0])` | `[0.037743,0.981307,-188.712839]` | 同左 | `[0.037743,0.981307,-0.188713]` | ✗ 待修：有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。 |
-| space.toCompVec.3d.z | 0.5 | `thisComp.layer("Light 1").toCompVec([0,0,1])` | `[-0.19245,0.19245,442.635206]` | 同左 | `[-0.19245,0.19245,0.96225]` | ✗ 待修：有摄像机时 3D 图层的 toCompVec/fromCompVec：x、y 一致，第三个分量 AE 另有算法，还没对上。 |
+| space.toCompVec.3d.y | 0.5 | `thisComp.layer("Light 1").toCompVec([0,1,0])` | `[0.037743,0.981307,-188.712839]` | 同左 | `[0.037743,0.981307,-188.712839]` | ✓ |
+| space.toCompVec.3d.z | 0.5 | `thisComp.layer("Light 1").toCompVec([0,0,1])` | `[-0.19245,0.19245,442.635206]` | 同左 | `[-0.19245,0.19245,442.635206]` | ✓ |
 | space.toWorld.3 | 0.5 | `thisComp.layer("Child").toWorld([0,0,5])` | `[994.150635,530.849365]` | 同左 | `[994.150635,530.849365]` | ✓ |
 | space.toCompVec.3 | 0.5 | `thisComp.layer("Child").toCompVec([1,0,0])` | `[1.732051,1]` | 同左 | `[1.732051,1]` | ✓ |
 
@@ -616,6 +741,72 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | text.sourceText | 0.5 | `thisComp.layer("Txt").text.sourceText` | `<function>` | `<object Source Text>` | `String("Hello World")` | ≈ AE 的属性对象是函数（typeof 为 function），BAE 的是对象；成员和调用写法相同。 |
 | text.sourceText.value | 0.5 | `thisComp.layer("Txt").text.sourceText.value` | `"Hello World"` | 同左 | `"Hello World"` | ✓ |
 | text.sourceText.length | 0.5 | `thisComp.layer("Txt").text.sourceText.length` | `11` | 同左 | `11` | ✓ |
+| text.animator.group | 0.5 | `thisComp.layer("Kinetic").text.animator("A1")` | `<function>` | `<object A1>` | `<object A1>` | ≈ AE 的属性对象是函数（typeof 为 function），BAE 的是对象；成员和调用写法相同。 |
+| text.animator.name | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").name` | `"A1"` | 同左 | `"A1"` | ✓ |
+| text.animator.byIndex | 0.5 | `thisComp.layer("Kinetic").text.animator(2).name` | `"A2"` | 同左 | `"A2"` | ✓ |
+| text.animator.propertyIndex | 0.5 | `thisComp.layer("Kinetic").text.animator("A2").propertyIndex` | `2` | 同左 | `2` | ✓ |
+| text.animator.missing | 0.5 | `thisComp.layer("Kinetic").text.animator("Nope")` | `ERR: property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | 同左 | `ERR: property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | ✓ |
+| text.animator.outOfRange | 0.5 | `thisComp.layer("Kinetic").text.animator(5)` | `ERR: index out of range` | `ERR: Bad argument: index out of range` | `ERR: index out of range` | ✓ |
+| text.animator.none | 0.5 | `thisComp.layer("Txt").text.animator(1)` | `ERR: index out of range` | `ERR: Bad argument: index out of range` | `ERR: index out of range` | ✓ |
+| text.animator.property | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property` | `<function>` | `<object Properties>` | `<function>` | ✓ |
+| text.animator.anchorPoint | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.anchorPoint.value` | `[1,2]` | 同左 | `[1,2]` | ✓ |
+| text.animator.position | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.position.value` | `[10,20]` | 同左 | `[10,20]` | ✓ |
+| text.animator.scale | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.scale.value` | `[120,80]` | 同左 | `[120,80]` | ✓ |
+| text.animator.skew | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.skew.value` | `10` | 同左 | `10` | ✓ |
+| text.animator.skewAxis | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.skewAxis.value` | `45` | 同左 | `45` | ✓ |
+| text.animator.rotation | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.rotation.value` | `30` | 同左 | `30` | ✓ |
+| text.animator.zRotation | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.zRotation.value` | `30` | 同左 | `30` | ✓ |
+| text.animator.opacity | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.opacity.value` | `50` | 同左 | `50` | ✓ |
+| text.animator.fillColor | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.fillColor.value` | `[0,1,0,1]` | 同左 | `[0,1,0,1]` | ✓ |
+| text.animator.fillHue | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.fillHue.value` | `90` | 同左 | `90` | ✓ |
+| text.animator.strokeWidth | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.strokeWidth.value` | `3` | 同左 | `3` | ✓ |
+| text.animator.tracking | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.tracking` | `undefined` | `ERR: property or method named ‘tracking’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `undefined` | ✓ |
+| text.animator.trackingAmount | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.trackingAmount.value` | `5` | 同左 | `5` | ✓ |
+| text.animator.lineAnchor | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.lineAnchor.value` | `50` | 同左 | `50` | ✓ |
+| text.animator.lineSpacing | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.lineSpacing.value` | `[4,5]` | 同左 | `[4,5]` | ✓ |
+| text.animator.characterOffset | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.characterOffset.value` | `2` | 同左 | `2` | ✓ |
+| text.animator.blur | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.blur.value` | `[6,7]` | 同左 | `[6,7]` | ✓ |
+| text.animator.strokeColor | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.strokeColor` | `undefined` | `ERR: property or method named ‘strokeColor’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `undefined` | ✓ |
+| text.animator.position.valueAtTime | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.position.valueAtTime(0)` | `[10,20]` | 同左 | `[10,20]` | ✓ |
+| text.animator.position.index | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.position[1]` | `20` | 同左 | `20` | ✓ |
+| text.animator.arithmetic | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property.rotation + 1` | `31` | 同左 | `31` | ✓ |
+| text.animator.absent | 0.5 | `thisComp.layer("Kinetic").text.animator("A2").property.position` | `undefined` | `ERR: property or method named ‘position’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `undefined` | ✓ |
+| text.animator.a2opacity | 0.5 | `thisComp.layer("Kinetic").text.animator("A2").property.opacity.value` | `25` | 同左 | `25` | ✓ |
+| text.animator.callName | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property("Position")` | `<function>` | `<object Position>` | `<object Position>` | ≈ AE 的属性对象是函数（typeof 为 function），BAE 的是对象；成员和调用写法相同。 |
+| text.animator.callMatch | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").property("ADBE Text Position 3D").value` | `[10,20]` | 同左 | `[10,20]` | ✓ |
+| text.selector.group | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1")` | `<function>` | `<object R1>` | `<function>` | ✓ |
+| text.selector.name | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").name` | `"R1"` | 同左 | `"R1"` | ✓ |
+| text.selector.byIndex | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector(2).name` | `"W1"` | 同左 | `"W1"` | ✓ |
+| text.selector.missing | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("Nope")` | `ERR: property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | 同左 | `ERR: property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | ✓ |
+| text.selector.start | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").start.value` | `10` | 同左 | `10` | ✓ |
+| text.selector.end | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").end.value` | `80` | 同左 | `80` | ✓ |
+| text.selector.offset | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").offset.value` | `5` | 同左 | `5` | ✓ |
+| text.selector.startValueAtTime | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").start.valueAtTime(0)` | `10` | 同左 | `10` | ✓ |
+| text.selector.advanced | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced` | `<function>` | `<object Advanced>` | `<function>` | ✓ |
+| text.selector.advanced.units | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.units.value` | `1` | 同左 | `1` | ✓ |
+| text.selector.advanced.basedOn | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.basedOn.value` | `3` | 同左 | `3` | ✓ |
+| text.selector.advanced.mode | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.mode.value` | `2` | 同左 | `2` | ✓ |
+| text.selector.advanced.amount | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.amount.value` | `70` | 同左 | `70` | ✓ |
+| text.selector.advanced.shape | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.shape.value` | `2` | 同左 | `2` | ✓ |
+| text.selector.advanced.smoothness | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.smoothness` | `undefined` | `ERR: property or method named ‘smoothness’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `undefined` | ✓ |
+| text.selector.advanced.easeHigh | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.easeHigh.value` | `20` | 同左 | `20` | ✓ |
+| text.selector.advanced.easeLow | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.easeLow.value` | `30` | 同左 | `30` | ✓ |
+| text.selector.advanced.randomizeOrder | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.randomizeOrder.value` | `1` | 同左 | `1` | ✓ |
+| text.selector.advanced.randomSeed | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1").advanced.randomSeed.value` | `7` | 同左 | `7` | ✓ |
+| text.wiggly.mode | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").mode.value` | `1` | 同左 | `1` | ✓ |
+| text.wiggly.maxAmount | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").maxAmount.value` | `60` | 同左 | `60` | ✓ |
+| text.wiggly.minAmount | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").minAmount.value` | `-40` | 同左 | `-40` | ✓ |
+| text.wiggly.basedOn | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").basedOn.value` | `1` | 同左 | `1` | ✓ |
+| text.wiggly.wigglesSecond | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").wigglesSecond.value` | `3` | 同左 | `3` | ✓ |
+| text.wiggly.wigglesPerSecond | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").wigglesPerSecond` | `undefined` | `ERR: property or method named ‘wigglesPerSecond’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `undefined` | ✓ |
+| text.wiggly.correlation | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").correlation.value` | `25` | 同左 | `25` | ✓ |
+| text.wiggly.temporalPhase | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").temporalPhase.value` | `15` | 同左 | `15` | ✓ |
+| text.wiggly.spatialPhase | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").spatialPhase.value` | `35` | 同左 | `35` | ✓ |
+| text.wiggly.lockDimensions | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").lockDimensions.value` | `1` | 同左 | `1` | ✓ |
+| text.wiggly.randomSeed | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("W1").randomSeed.value` | `9` | 同左 | `9` | ✓ |
+| text.expressionSelector.amount | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("E1").amount.value` | `[100,100,100]` | 同左 | `[100,100,100]` | ✓ |
+| text.expressionSelector.basedOn | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("E1").basedOn.value` | `1` | 同左 | `1` | ✓ |
+| text.selector.callStart | 0.5 | `thisComp.layer("Kinetic").text.animator("A1").selector("R1")("Start").value` | `10` | 同左 | `10` | ✓ |
 | text.sourceText.string | 0.5 | `thisComp.layer("Txt").text.sourceText + "!"` | `"Hello World!"` | 同左 | `"Hello World!"` | ✓ |
 | text.value | 0.5 | `value + "!"` | `"x!"` | 同左 | `"x!"` | ✓ |
 | text.style.font | 0.5 | `thisComp.layer("Txt").text.sourceText.style.font` | `"ArialMT"` | `ERR: property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped` | `"ArialMT"` | ✓ |
@@ -709,7 +900,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | error.undefinedRead | 0.5 | `(function(){ var o; return o.x; })()` | `ERR: Cannot read properties of undefined (reading 'x')` | `ERR: undefined is not an object` | `ERR: cannot read property 'x' of undefined` | ≈ JavaScript 引擎自身的报错措辞不同（AE 用 V8，BAE 用 QuickJS），错误类型相同。 |
 | error.numberCall | 0.5 | `(function(){ var f = 5; return f(); })()` | `ERR: f is not a function` | `ERR: Function f is undefined` | `ERR: not a function` | ≈ JavaScript 引擎自身的报错措辞不同（AE 用 V8，BAE 用 QuickJS），错误类型相同。 |
 | error.constAssign | 0.5 | `(function(){ const a = 1; a = 2; return a; })()` | `ERR: Assignment to constant variable.` | `ERR: a redeclared` | `ERR: 'a' is read-only` | ≈ JavaScript 引擎自身的报错措辞不同（AE 用 V8，BAE 用 QuickJS），错误类型相同。 |
-| error.notIterable | 0.5 | `(function(){ const [a] = 5; return a; })()` | `ERR: 5 is not iterable` | `x` | `ERR: value is not iterable` | ≈ JavaScript 引擎自身的报错措辞不同（AE 用 V8，BAE 用 QuickJS），错误类型相同。 |
+| error.notIterable | 0.5 | `(function(){ const [a] = 5; return a; })()` | `ERR: 5 is not iterable` | `x` | `ERR: 5 is not iterable` | ✓ |
 
 ### str
 
@@ -758,7 +949,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | raw.throw | 0.5 | `throw new Error("custom")` | `x ⟨Error: custom⟩` | `x ⟨Uncaught JavaScript exception: custom⟩` | `x ⟨Error: custom⟩` | ✓ |
 | raw.key.zero | 0.5 | `thisComp.layer("Anim").position.key(0)` | `x ⟨Error: This property has no keyframe number 0⟩` | `x ⟨Bad method arguments: This property has no keyframe number 0⟩` | `x ⟨Error: This property has no keyframe number 0⟩` | ✓ |
 | raw.loopOut.bad | 0.5 | `thisComp.layer("Anim").rotation.loopOut("bogus")` | `x ⟨Error: bogus is not a legal value for argument 1 to loopOut⟩` | `x ⟨Bad argument: bogus is not a legal value for argument 1 to loopOut⟩` | `x ⟨Error: bogus is not a legal value for argument 1 to loopOut⟩` | ✓ |
-| raw.divzero | 0.5 | `[2,4]/0` | `x ⟨invalid numeric result (divide by zero?)⟩` | 同左 | `x ⟨Error: invalid numeric result (divide by zero?)⟩` | ✗ 待修：AE 自己的报错在横幅里不带“Error: ”前缀，BAE 带。 |
+| raw.divzero | 0.5 | `[2,4]/0` | `x ⟨invalid numeric result (divide by zero?)⟩` | 同左 | `x ⟨invalid numeric result (divide by zero?)⟩` | ✓ |
 | raw.style.other | 0.5 | `thisComp.layer("Txt").text.sourceText.style` | `x` | `x ⟨property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped⟩` | `x` | ✓ |
 | raw.style.setText | 0.5 | `thisComp.layer("Txt").text.sourceText.style.setText("abc")` | `abc` | `x ⟨property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped⟩` | `abc` | ✓ |
 | raw.style.fontSize | 0.5 | `thisProperty.style.setFontSize(20)` | `x` | `x ⟨property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped⟩` | `x` | ✓ |
@@ -768,3 +959,75 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 | raw.destructure | 0.5 | `const [a, b] = [1, 2]; a + b` | `3` | `x ⟨Variable expected⟩` | `3` | ✓ |
 | raw.class | 0.5 | `class P { constructor(x) { this.x = x; } } new P(4).x` | `4` | `x ⟨Illegal use of reserved word⟩` | `4` | ✓ |
 | raw.letTop | 0.5 | `let a = 2; a + 1` | `3` | `x ⟨Expected: ;⟩` | `3` | ✓ |
+
+### err
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| err.activeCamera.none | 0.5 | `comp("Other").activeCamera` | `ERR: No active camera at time 00:00:00:15` | 同左 | `ERR: No active camera at time 00:00:00:15` | ✓ |
+| err.comp.marker.range | 0.5 | `thisComp.marker.key(9)` | `ERR: This property has no keyframe number 9` | `ERR: Bad method arguments: This property has no keyframe number 9` | `ERR: This property has no keyframe number 9` | ✓ |
+| err.comp.marker.missing | 0.5 | `thisComp.marker.key("nope")` | `ERR: No marker named 'nope'` | `ERR: Bad method arguments: No marker named 'nope'` | `ERR: No marker named 'nope'` | ✓ |
+| err.marker.range | 0.5 | `thisComp.layer("Anim").marker.key(9)` | `ERR: This property has no keyframe number 9` | `ERR: Bad method arguments: This property has no keyframe number 9` | `ERR: This property has no keyframe number 9` | ✓ |
+| err.marker.nearestKey.none | 0.5 | `thisComp.layer("Child").marker.nearestKey(0)` | `ERR: This property has no keyframes` | `ERR: Bad method arguments: This property has no keyframes` | `ERR: This property has no keyframes` | ✓ |
+| err.propertyGroup.range | 0.5 | `thisComp.layer("Anim").position.propertyGroup(3)` | `ERR: countUp argument to propertyGroup() must be between 1 and 2 inclusive` | `ERR: Bad method arguments: countUp argument to propertyGroup() must be between 1 and 2 inclusive` | `ERR: countUp argument to propertyGroup() must be between 1 and 2 inclusive` | ✓ |
+| err.points.notPath | 0.5 | `thisComp.layer("Anim").position.points()` | `ERR: thisComp.layer(...).position.points is not a function` | `ERR: Function thisComp.layer().position.points is undefined` | `ERR: not a function` | ≈ JavaScript 引擎自身的报错措辞不同（AE 用 V8，BAE 用 QuickJS），错误类型相同。 |
+| err.createPath.empty | 0.5 | `thisComp.layer("Anim").mask(1).maskPath.createPath([],[],[],true)` | `ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | `ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | `ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | ✓ |
+| err.createPath.tangents | 0.5 | `thisComp.layer("Anim").mask(1).maskPath.createPath([[0,0],[1,1]],[[0,0]],[],true)` | `ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | `ERR: Bad method arguments: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | `ERR: createPath requires the points, inTangents, and outTangents to contain at least 1 point, and all be the same size` | ✓ |
+| err.createPath.notArray | 0.5 | `thisComp.layer("Anim").mask(1).maskPath.createPath(5)` | `ERR: createPath requires an array as the first parameter` | `ERR: Bad method arguments: createPath requires an array as the first parameter` | `ERR: createPath requires an array as the first parameter` | ✓ |
+| err.noise.4 | 0.5 | `noise([1,2,3,4])` | `ERR: argument to noise() must be of dimension 1, 2, or 3` | `ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3` | `ERR: argument to noise() must be of dimension 1, 2, or 3` | ✓ |
+| err.noise.5 | 0.5 | `noise([1,2,3,4,5])` | `ERR: argument to noise() must be of dimension 1, 2, or 3` | `ERR: Bad method arguments: argument to noise() must be of dimension 1, 2, or 3` | `ERR: argument to noise() must be of dimension 1, 2, or 3` | ✓ |
+| err.layer.text.source | 0.5 | `thisComp.layer("Txt").source.name` | `ERR: this layer has no source` | 同左 | `ERR: this layer has no source` | ✓ |
+| err.null.source | 0.5 | `thisComp.layer("Parent").source.name` | `"Null 1"` | 同左 | `"Null 1"` | ✓ |
+| err.key.range | 0.5 | `thisComp.layer("Anim").position.key(9)` | `ERR: This property has no keyframe number 9` | `ERR: Bad method arguments: This property has no keyframe number 9` | `ERR: This property has no keyframe number 9` | ✓ |
+| err.random.args | 0.5 | `random(1,2,3)` | `1.977541` | 同左 | `1.661539` | ≈ 随机数的种子是 AE 没有公开的哈希，具体数值不同；生成器、取值范围和分布与 AE 一致。 |
+| err.cross.dim | 0.5 | `cross([1,2,3,4],[1,2,3,4])` | `ERR: argument to cross() must be either 2d or 3d` | `ERR: Bad argument: argument to cross() must be either 2d or 3d` | `ERR: argument to cross() must be either 2d or 3d` | ✓ |
+| err.layer.args | 0.5 | `thisComp.layer(1,2,3)` | `ERR: layer() requires 1 or 2 arguments` | `ERR: Bad method arguments: layer() requires 1 or 2 arguments` | `ERR: layer() requires 1 or 2 arguments` | ✓ |
+| err.index.stream | 0.5 | `thisComp.layer("Anim").position[5]` | `undefined` | `ERR: Bad argument: index 5 out of range for stream of dimension 2` | `undefined` | ✓ |
+| err.speed.color | 0.5 | `thisComp.layer("Anim").effect("Color Control")("Color").speed` | `0` | 同左 | `0` | ✓ |
+
+### noise
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| noise.1d | 0.5 | `noise(1.37)` | `-0.226439` | 同左 | `-0.226439` | ✓ |
+| noise.1d.negative | 0.5 | `noise(-3.7)` | `0.440299` | 同左 | `0.440299` | ✓ |
+| noise.1d.large | 0.5 | `noise(1000.5)` | `-0.0691` | 同左 | `-0.0691` | ✓ |
+| noise.1d.time | 1.5 | `noise(time*3)` | `0.144601` | 同左 | `0.144601` | ✓ |
+| noise.2d | 0.5 | `noise([1.5,2.25])` | `0.919361` | 同左 | `0.919361` | ✓ |
+| noise.3d | 0.5 | `noise([0.3,0.6,0.9])` | `-0.205683` | 同左 | `-0.205683` | ✓ |
+| noise.3d.negative | 0.5 | `noise([-12.1,7.7,-0.4])` | `-0.105764` | 同左 | `-0.105764` | ✓ |
+| noise.property | 0.5 | `noise(thisComp.layer("Anim").effect("Slider Control")("Slider"))` | `0.013206` | 同左 | `0.013206` | ✓ |
+
+### random
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| random.range.two | 0.5 | `(function(){ seedRandom(1,true);var u=random();seedRandom(1,true); return random(10,20)-(20-10*u); })()` | `0` | 同左 | `0` | ✓ |
+| random.range.vector | 0.5 | `(function(){ seedRandom(1,true);var a=random(),b=random();seedRandom(1,true);var v=random([2,3]); return [v[0]-2*a,v[1]-3*b]; })()` | `[0,0]` | 同左 | `[0,0]` | ✓ |
+| random.range.vectors | 0.5 | `(function(){ seedRandom(1,true);var a=random(),b=random();seedRandom(1,true);var v=random([1,1],[3,5]); return [v[0]-(3-2*a),v[1]-(5-4*b)]; })()` | `[0,0]` | 同左 | `[0,0]` | ✓ |
+| random.lcg | 0.5 | `(function(){ seedRandom(1,true);var a=Math.round(random()*4294967295),b=Math.round(random()*4294967295); return b-(a*1664525+1013904223)%4294967296; })()` | `0` | 同左 | `0` | ✓ |
+| random.default.seed | 0.5 | `(function(){ var u=random();seedRandom(0,false); return random()-u; })()` | `0` | 同左 | `0` | ✓ |
+| random.timeless.zero | 0 | `(function(){ seedRandom(0,true);var u=random();seedRandom(0,false); return random()-u; })()` | `0` | 同左 | `0` | ✓ |
+
+### gaussRandom
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| gaussRandom.separate | 0.5 | `(function(){ seedRandom(1,true);var u=random();seedRandom(1,true);gaussRandom(); return random()-u; })()` | `0` | 同左 | `0` | ✓ |
+| gaussRandom.range | 0.5 | `(function(){ seedRandom(1,true);var g=gaussRandom();seedRandom(1,true); return gaussRandom(10,20)-(20-10*g); })()` | `0` | 同左 | `0` | ✓ |
+
+### null
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| null.source.size | 0.5 | `[thisComp.layer("Parent").source.width, thisComp.layer("Parent").source.height]` | `[100,100]` | 同左 | `[100,100]` | ✓ |
+| null.source.duration | 0.5 | `thisComp.layer("Parent").source.duration` | `0` | 同左 | `0` | ✓ |
+| null.source.string | 0.5 | `String(thisComp.layer("Parent").source)` | `"[object Footage]"` | 同左 | `"[object Footage]"` | ✓ |
+
+### space
+
+| 用例 | 时间 | 表达式 | AE（JavaScript） | AE（旧版 ExtendScript） | BAE | 结果 |
+|---|---|---|---|---|---|---|
+| space.toCompVec.3d.any | 0.5 | `thisComp.layer("Light 1").toCompVec([0.3,-0.7,0.5])` | `[0.171529,-0.59069,412.251431]` | 同左 | `[0.171529,-0.59069,412.251431]` | ✓ |
+| space.fromCompVec.3d.y | 0.5 | `thisComp.layer("Light 1").fromCompVec([0,1,0])` | `[0.132378,0.853926,0.841969]` | 同左 | `[0.132378,0.853926,0.841969]` | ✓ |
+| space.fromCompVec.3d.any | 0.5 | `thisComp.layer("Light 1").fromCompVec([0.4,0.2,-0.6])` | `[0.395174,0.208528,-0.024056]` | 同左 | `[0.395174,0.208528,-0.024056]` | ✓ |

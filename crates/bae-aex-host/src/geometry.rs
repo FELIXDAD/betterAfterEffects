@@ -161,7 +161,19 @@ impl RationalScale {
 }
 
 /// 16.16 signed fixed point (`PF_Fixed`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Fixed(pub i32);
 
 impl Fixed {

@@ -91,7 +91,7 @@ impl CompositionViewer {
             let scale = ((rect.width() - 24.0) / w)
                 .min((rect.height() - 24.0) / h)
                 .clamp(0.01, 1.0 / ppp);
-            let camera = views.camera_of(pane, size);
+            let camera = views.camera_of(pane, size, info.pixel_aspect);
             let view = View {
                 aspect: 1.0,
                 origin: rect.center() - vec2(w, h) * scale / 2.0,
@@ -133,14 +133,14 @@ impl CompositionViewer {
             let clip = painter.with_clip_rect(frame.intersect(rect));
             Self::paint_guides(cx, &painter, &clip, frame, &view, opts);
             let outer = render::Affine::new(bae_anim::glam::DMat4::IDENTITY);
-            for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+            for l in crate::common::layers_in(comp, &selected) {
                 if self.prefs.show_precomp_bounds {
                     super::overlay::precomp_bounds(
                         &painter,
                         l,
                         &view,
                         &outer,
-                        false,
+                        &outer,
                         theme::label_color(8),
                     );
                 }

@@ -61,12 +61,28 @@ pub fn animator_properties(property: &str) -> Option<Vec<(&'static str, Value)>>
         "stroke_brightness" => one("animator:stroke_brightness", Value::Float(0.0)),
         "stroke_opacity" => one("animator:stroke_opacity", Value::Float(100.0)),
         "stroke_width" => one("animator:stroke_width", Value::Float(0.0)),
-        "tracking" => one("animator:tracking", Value::Float(0.0)),
+        // AE adds Tracking Type with it.
+        "tracking" => Some(vec![
+            (
+                "animator:tracking_type",
+                Value::Enum("before_and_after".into()),
+            ),
+            ("animator:tracking", Value::Float(0.0)),
+        ]),
+        "tracking_type" => one(
+            "animator:tracking_type",
+            Value::Enum("before_and_after".into()),
+        ),
         "line_spacing" => one("animator:line_spacing", Value::Vec2([0.0; 2])),
         // AE adds Line Anchor at 50 % (tracking centred on each line).
         "line_anchor" => one("animator:line_anchor", Value::Float(50.0)),
-        // AE adds Character Range with either character property.
+        // AE adds Character Alignment and Range with either character
+        // property.
         "character_offset" | "character_value" => Some(vec![
+            (
+                "animator:character_alignment",
+                Value::Enum("left_or_top".into()),
+            ),
             (
                 "animator:character_range",
                 Value::Enum("preserve_case_digits".into()),
@@ -301,9 +317,11 @@ impl Command for AddTextSelector {
             },
         )?;
         if kind != "range" {
-            // AE: Wiggly and Expression Selectors start in Intersect mode; the
-            // Expression Selector's Amount has AE's default expression.
             set(tx, &path, "selector_type", Value::Enum(kind.into()))?;
+        }
+        // AE: Wiggly Selectors start in Intersect mode; the Expression
+        // Selector has no Mode, and its Amount has AE's default expression.
+        if kind == "wiggly" {
             set(tx, &path, "mode", Value::Enum("intersect".into()))?;
         }
         if kind == "expression" {
@@ -311,7 +329,7 @@ impl Command for AddTextSelector {
                 tx,
                 bae_model::commands::SetExpressionParams {
                     path: path.clone(),
-                    attr: "amount".into(),
+                    attr: "expression_amount".into(),
                     source: Some(EXPRESSION_SELECTOR_DEFAULT.into()),
                     enabled: true,
                 },
@@ -345,6 +363,8 @@ impl Command for RemoveTextAnimators {
             .iter()
             .flat_map(|l| animators_of(tx.stage(), l))
             .collect();
-        crate::layer::delete_prims(tx, &all, bae_model::Time::ZERO)
+        let comps = crate::essential::comps_around(tx.stage(), &all);
+        crate::layer::delete_prims(tx, &all, bae_model::Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }

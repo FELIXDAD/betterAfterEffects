@@ -93,6 +93,11 @@ pub enum HostError {
     },
     /// The plug-in returned an error.
     Plugin(PluginError),
+    /// A plug-in file is not laid out as expected (resources, PiPL).
+    Format {
+        /// Description of the problem.
+        reason: &'static str,
+    },
 }
 
 impl fmt::Display for HostError {
@@ -104,6 +109,7 @@ impl fmt::Display for HostError {
             HostError::BadBuffer { reason } => write!(f, "bad buffer: {reason}"),
             HostError::Checkout { reason } => write!(f, "checkout rule violated: {reason}"),
             HostError::Plugin(e) => e.fmt(f),
+            HostError::Format { reason } => write!(f, "plug-in file: {reason}"),
         }
     }
 }

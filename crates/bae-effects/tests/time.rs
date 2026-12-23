@@ -520,6 +520,7 @@ fn footage_pixel_motion_uses_the_app_interpolator() {
         },
         settings: &ExportSettings::new(ExportFormat::Png, &file),
         encoders: None,
+        preview: None,
     };
     let out = export_frames(
         &mut renderer,

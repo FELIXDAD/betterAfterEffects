@@ -179,6 +179,30 @@ impl SurfaceColorInfo {
     }
 }
 
+/// The format and color space for `color`: the display's best extended
+/// range in HDR when it has one, else `sdr`.
+fn output_of(
+    color: SurfaceColorPreference,
+    info: &SurfaceColorInfo,
+    sdr: wgpu::TextureFormat,
+) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace) {
+    match (color, info.best_hdr) {
+        (SurfaceColorPreference::Hdr, Some(best)) => best,
+        _ => (sdr, wgpu::SurfaceColorSpace::Auto),
+    }
+}
+
+/// The other sRGB variant of `format`, as a view format.
+fn view_formats_of(format: wgpu::TextureFormat) -> Vec<wgpu::TextureFormat> {
+    if format.is_srgb() {
+        vec![format.remove_srgb_suffix()]
+    } else if format.add_srgb_suffix() != format {
+        vec![format.add_srgb_suffix()]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Picks the SDR swapchain format: 8-bit non-sRGB, BGRA preferred (native on
 /// both Metal and D3D12), else whatever the surface prefers.
 pub fn pick_sdr_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
@@ -197,8 +221,13 @@ pub struct WindowSurface {
     config: wgpu::SurfaceConfiguration,
     options: SurfaceOptions,
     color: SurfaceColorInfo,
+    /// The SDR format of this surface (what [`SurfaceColorPreference::Sdr`]
+    /// configures).
+    sdr_format: wgpu::TextureFormat,
     /// `false` while the window has zero area (minimized).
     configured: bool,
+    /// The last configure failed (see [`WindowSurface::reconfigure`]).
+    unconfigured: bool,
     /// The window edge is being dragged (see [`WindowSurface::set_live_resize`]).
     live_resize: bool,
 }
@@ -231,21 +260,9 @@ impl WindowSurface {
             ));
         }
         let color = SurfaceColorInfo::query(&surface, ctx.adapter());
-        let (format, color_space) = match (options.color, color.best_hdr) {
-            (SurfaceColorPreference::Hdr, Some(best)) => best,
-            _ => (
-                pick_sdr_format(&caps.formats)
-                    .ok_or_else(|| GpuError::SurfaceUnsupported(ctx.adapter_info().name.clone()))?,
-                wgpu::SurfaceColorSpace::Auto,
-            ),
-        };
-        let view_formats = if format.is_srgb() {
-            vec![format.remove_srgb_suffix()]
-        } else if format.add_srgb_suffix() != format {
-            vec![format.add_srgb_suffix()]
-        } else {
-            Vec::new()
-        };
+        let sdr_format = pick_sdr_format(&caps.formats)
+            .ok_or_else(|| GpuError::SurfaceUnsupported(ctx.adapter_info().name.clone()))?;
+        let (format, color_space) = output_of(options.color, &color, sdr_format);
         let alpha_mode = [
             wgpu::CompositeAlphaMode::Opaque,
             wgpu::CompositeAlphaMode::Auto,
@@ -262,7 +279,7 @@ impl WindowSurface {
             present_mode: options.present_mode.pick(&caps.present_modes),
             desired_maximum_frame_latency: options.frame_latency.clamp(1, 3),
             alpha_mode,
-            view_formats,
+            view_formats: view_formats_of(format),
         };
         let mut this = Self {
             ctx: ctx.clone(),
@@ -270,7 +287,9 @@ impl WindowSurface {
             config,
             options,
             color,
+            sdr_format,
             configured: false,
+            unconfigured: false,
             live_resize: false,
         };
         this.resize(width, height);
@@ -288,11 +307,6 @@ impl WindowSurface {
         &self.ctx
     }
 
-    /// The wgpu surface.
-    pub fn surface(&self) -> &wgpu::Surface<'static> {
-        &self.surface
-    }
-
     /// Current configuration.
     pub fn config(&self) -> &wgpu::SurfaceConfiguration {
         &self.config
@@ -303,26 +317,34 @@ impl WindowSurface {
         self.config.format
     }
 
+    /// The format SDR output uses on this surface (the UI's, also while the
+    /// surface is in HDR).
+    pub fn sdr_format(&self) -> wgpu::TextureFormat {
+        self.sdr_format
+    }
+
+    /// The configured color space: extended (EDR / scRGB) in HDR.
+    pub fn color_space(&self) -> wgpu::SurfaceColorSpace {
+        self.config.color_space
+    }
+
+    /// Switches between SDR and the display's extended range (Preferences ▸
+    /// Video ▸ Enable HDR Previews); stays SDR where the display has none.
+    pub fn set_color(&mut self, color: SurfaceColorPreference) {
+        if self.options.color == color {
+            return;
+        }
+        self.options.color = color;
+        let (format, color_space) = output_of(color, &self.color, self.sdr_format);
+        self.config.format = format;
+        self.config.color_space = color_space;
+        self.config.view_formats = view_formats_of(format);
+        self.reconfigure();
+    }
+
     /// Size in physical pixels.
     pub fn size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
-    }
-
-    /// Options in effect.
-    pub fn options(&self) -> SurfaceOptions {
-        self.options
-    }
-
-    /// Format / color-space support of the surface and display.
-    pub fn color_info(&self) -> &SurfaceColorInfo {
-        &self.color
-    }
-
-    /// Re-queries HDR state (call on the main thread after the window moved to
-    /// another display or the OS HDR setting changed).
-    pub fn refresh_color_info(&mut self) -> &SurfaceColorInfo {
-        self.color = SurfaceColorInfo::query(&self.surface, self.ctx.adapter());
-        &self.color
     }
 
     /// Resizes the swapchain. A zero-sized window (minimized) pauses presentation:
@@ -355,45 +377,6 @@ impl WindowSurface {
             self.config.present_mode = mode;
             self.reconfigure_if_active();
         }
-        tracing::debug!(?mode, ?preference, "surface presentation policy");
-    }
-
-    /// Changes the number of frames the CPU may run ahead (1..=3).
-    pub fn set_frame_latency(&mut self, frames: u32) {
-        self.options.frame_latency = frames.clamp(1, 3);
-        self.config.desired_maximum_frame_latency = self.options.frame_latency;
-        self.reconfigure_if_active();
-    }
-
-    /// Switches to an explicit format and color space (the color workstream's HDR
-    /// path). Fails if the surface does not support the combination.
-    pub fn set_color(
-        &mut self,
-        format: wgpu::TextureFormat,
-        color_space: wgpu::SurfaceColorSpace,
-    ) -> Result<(), GpuError> {
-        let caps = self.surface.get_capabilities(self.ctx.adapter());
-        let supported = if color_space == wgpu::SurfaceColorSpace::Auto {
-            caps.formats.contains(&format)
-        } else {
-            caps.format_capabilities.iter().any(|c| {
-                c.format == format && c.color_spaces.contains(color_space_flag(color_space))
-            })
-        };
-        if !supported {
-            return Err(GpuError::Unsupported(format!(
-                "surface format {format:?} with color space {color_space:?}"
-            )));
-        }
-        self.config.format = format;
-        self.config.color_space = color_space;
-        self.config.view_formats = if format.add_srgb_suffix() != format {
-            vec![format.add_srgb_suffix()]
-        } else {
-            Vec::new()
-        };
-        self.reconfigure_if_active();
-        Ok(())
     }
 
     fn reconfigure_if_active(&mut self) {
@@ -402,9 +385,27 @@ impl WindowSurface {
         }
     }
 
+    /// wgpu waits for the GPU to go idle before configuring and refuses when
+    /// another thread submitted meanwhile (the warm-ups at startup, playback
+    /// workers), leaving the surface unconfigured: that is tried again here,
+    /// and at the next acquire.
     fn reconfigure(&mut self) {
-        self.surface.configure(self.ctx.device(), &self.config);
+        const TRIES: u32 = 3;
+        let device = self.ctx.device();
+        let mut error = None;
+        for _ in 0..TRIES {
+            let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            self.surface.configure(device, &self.config);
+            error = pollster::block_on(scope.pop());
+            if error.is_none() {
+                break;
+            }
+        }
+        if let Some(error) = &error {
+            tracing::warn!("surface not configured, again at the next frame: {error}");
+        }
         self.configured = true;
+        self.unconfigured = error.is_some();
     }
 
     /// Acquires the next frame. Returns `Ok(None)` when this frame should be
@@ -418,6 +419,12 @@ impl WindowSurface {
         }
         if let Some(info) = self.ctx.lost_info() {
             return Err(GpuError::DeviceLost(info));
+        }
+        if self.unconfigured {
+            self.reconfigure();
+            if self.unconfigured {
+                return Ok(None);
+            }
         }
         for attempt in 0..2 {
             match self.surface.get_current_texture() {
@@ -474,11 +481,6 @@ impl WindowSurface {
         }
     }
 
-    /// `true` while [`Self::set_live_resize`] is on.
-    pub fn is_live_resizing(&self) -> bool {
-        self.live_resize
-    }
-
     /// Call after presenting a frame that was [`SurfaceFrame::is_suboptimal`].
     pub fn handle_suboptimal(&mut self) {
         self.reconfigure_if_active();
@@ -489,20 +491,6 @@ impl WindowSurface {
         self.surface = surface;
         self.color = SurfaceColorInfo::query(&self.surface, self.ctx.adapter());
         self.reconfigure_if_active();
-    }
-}
-
-fn color_space_flag(space: wgpu::SurfaceColorSpace) -> wgpu::SurfaceColorSpaces {
-    use wgpu::SurfaceColorSpace as C;
-    use wgpu::SurfaceColorSpaces as S;
-    match space {
-        C::Auto | C::Srgb => S::SRGB,
-        C::ExtendedSrgbLinear => S::EXTENDED_SRGB_LINEAR,
-        C::DisplayP3 => S::DISPLAY_P3,
-        C::Bt2100Pq => S::BT2100_PQ,
-        C::Bt2100Hlg => S::BT2100_HLG,
-        C::ExtendedSrgb => S::EXTENDED_SRGB,
-        C::ExtendedDisplayP3 => S::EXTENDED_DISPLAY_P3,
     }
 }
 
@@ -545,11 +533,6 @@ impl SurfaceFrame {
     fn suboptimal(mut self) -> Self {
         self.suboptimal = true;
         self
-    }
-
-    /// The swapchain texture.
-    pub fn texture(&self) -> &wgpu::Texture {
-        &self.texture.texture
     }
 
     /// A view of the swapchain texture in the surface format.

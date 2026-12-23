@@ -11,17 +11,17 @@ use bae_gpu::wgpu;
 
 static COMPOSE: Shader = Shader {
     label: "bae.effects.legacy_lightning_blend",
-    source: concat!(
-        include_str!("../effects/sampled.wgsl"),
-        include_str!("../shaders/generated_blend.wgsl"),
+    source: &[
+        bae_gpu::wgsl!("../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
         "
 fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn evaluate(p: vec2f) -> vec4f {
     let background = fx_sample(input_tex, u.images[0], p, false);
     let bolt = aux_a(p);
     return generated_blend(background, bolt.rgb, bolt.a, u.stage);
-}"
-    ),
+}",
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     COMPOSE.kernel(rt, format)?;
@@ -44,14 +44,14 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
     let mut b = DefBuilder::new("ADBE Lightning", "Lightning", "Obsolete");
     b.push(
         1,
-        "Start Point",
+        "Start point",
         "起始点",
         ParamKind::Point,
         Some(Value::Vec2([160., 180.])),
     );
     b.push(
         2,
-        "End Point",
+        "End point",
         "结束点",
         ParamKind::Point,
         Some(Value::Vec2([480., 180.])),
@@ -110,7 +110,7 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
     );
     b = b.slider(
         10,
-        "Branch Segment Length",
+        "Branch Seg. Length",
         "分支线段长度",
         0.5,
         [0., 10.],
@@ -228,7 +228,7 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
         2,
         &["Normal", "Add", "Screen"],
     );
-    b = b.checkbox(25, "Rerun at Each Frame", "模拟", false);
+    b = b.checkbox(25, "Simulation", "模拟", false);
     b = b.reference_points();
     (alias.def, alias.info.param_names_zh) = b.build();
     alias.info.param_options_zh = vec![(
@@ -252,6 +252,11 @@ struct Bolt {
     shader: Arc<bae_plugin::DeclarativeEffect>,
 }
 impl Effect for Bolt {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         self.shader.def()
     }

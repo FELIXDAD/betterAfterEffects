@@ -59,6 +59,8 @@ pub enum Tool {
     CloneStamp,
     Eraser,
     RotoBrush,
+    QuickSelection,
+    SelectionBrush,
     RefineEdge,
     PuppetPosition,
     PuppetStarch,
@@ -130,7 +132,7 @@ impl Group {
             Group::Brush => &[Brush],
             Group::CloneStamp => &[CloneStamp],
             Group::Eraser => &[Eraser],
-            Group::Roto => &[RotoBrush, RefineEdge],
+            Group::Roto => &[RotoBrush, QuickSelection, SelectionBrush, RefineEdge],
             Group::Puppet => &[
                 PuppetPosition,
                 PuppetStarch,
@@ -155,7 +157,13 @@ impl Tool {
     pub(crate) fn is_layer_paint(self) -> bool {
         matches!(
             self,
-            Self::Brush | Self::CloneStamp | Self::Eraser | Self::RotoBrush | Self::RefineEdge
+            Self::Brush
+                | Self::CloneStamp
+                | Self::Eraser
+                | Self::RotoBrush
+                | Self::QuickSelection
+                | Self::SelectionBrush
+                | Self::RefineEdge
         )
     }
 
@@ -205,6 +213,8 @@ impl Tool {
             CloneStamp => "Clone Stamp Tool",
             Eraser => "Eraser Tool",
             RotoBrush => "Object Matte Tool",
+            QuickSelection => "Quick Selection Tool",
+            SelectionBrush => "Selection Brush Tool",
             RefineEdge => "Refine Edge Tool",
             PuppetPosition => "Puppet Position Pin Tool",
             PuppetStarch => "Puppet Starch Pin Tool",
@@ -247,6 +257,8 @@ impl Tool {
             CloneStamp => Icon::CloneStamp,
             Eraser => Icon::Eraser,
             RotoBrush => Icon::RotoBrush,
+            QuickSelection => Icon::QuickSelection,
+            SelectionBrush => Icon::SelectionBrush,
             RefineEdge => Icon::RefineEdge,
             PuppetPosition => Icon::Puppet,
             PuppetStarch => Icon::PuppetStarch,
@@ -272,18 +284,6 @@ impl Tool {
 
     pub fn is_camera(self) -> bool {
         matches!(self.group(), Group::Orbit | Group::Pan | Group::Dolly)
-    }
-
-    /// Tools that do something in the Composition viewer in this version. The
-    /// others can be chosen (AE does too) but clicks in the viewer do nothing.
-    pub fn acts_in_viewer(self) -> bool {
-        matches!(
-            self.group(),
-            Group::Selection | Group::Hand | Group::Zoom | Group::Rotation | Group::PanBehind
-        ) || self.is_shape()
-            || self.is_pen()
-            || self.is_camera()
-            || self.is_type()
     }
 }
 
@@ -531,7 +531,8 @@ fn split_with_locked_viewer(cx: &mut PanelContext<'_>) {
     };
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros());
+        .unwrap()
+        .as_micros();
     let id = format!("composition:locked-{stamp}");
     session.lock().viewer_pins.insert(id.clone(), comp);
     let beside = cx
@@ -558,7 +559,8 @@ fn new_viewer(cx: &mut PanelContext<'_>) {
         .unwrap_or_else(|| bae_ui::PanelId::new("composition"));
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros());
+        .unwrap()
+        .as_micros();
     session
         .lock()
         .viewer_pins
@@ -597,6 +599,8 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (crate::viewer::ZOOM_OUT_RESIZE, "Zoom Out and Resize"),
             (crate::viewer::ZOOM_100_RESIZE, "Zoom without Scrolling"),
             (crate::viewer::COPY_FRAME, "Copy Frame to Clipboard"),
+            (crate::viewer::SELECT_NEXT_MASK, "Select Next Mask"),
+            (crate::viewer::SELECT_PREVIOUS_MASK, "Select Previous Mask"),
         ])
         .chain(crate::path_menu::ACTIONS.iter().copied())
         .chain(crate::viewer::view3d::ACTIONS.iter().copied())
@@ -922,17 +926,22 @@ impl Default for ClonePreset {
 }
 
 impl PaintOptions {
-    /// Recalls Clone preset `i`, keeping the current options in the one in
-    /// use first (AE: changes go to the selected preset).
-    pub fn choose_clone_preset(&mut self, i: usize) {
-        let i = i.min(4);
-        self.clone_presets[self.clone_preset.min(4)] = ClonePreset {
+    /// The Clone Options as they are now.
+    fn clone_settings(&self) -> ClonePreset {
+        ClonePreset {
             source: self.clone_source.clone(),
             aligned: self.aligned,
             lock_source_time: self.lock_source_time,
             offset: self.clone_offset,
             time_shift: self.clone_time_shift,
-        };
+        }
+    }
+
+    /// Recalls Clone preset `i`, keeping the current options in the one in
+    /// use first (AE: changes go to the selected preset).
+    pub fn choose_clone_preset(&mut self, i: usize) {
+        let i = i.min(4);
+        self.clone_presets[self.clone_preset.min(4)] = self.clone_settings();
         let p = self.clone_presets[i].clone();
         self.clone_source = p.source;
         self.aligned = p.aligned;
@@ -940,6 +949,14 @@ impl PaintOptions {
         self.clone_offset = p.offset;
         self.clone_time_shift = p.time_shift;
         self.clone_preset = i;
+    }
+
+    /// AE's Alt/Option-click on a Clone Preset button: the selected preset's
+    /// settings are pasted into preset `i`; the selection stays.
+    pub fn copy_clone_preset_to(&mut self, i: usize) {
+        let current = self.clone_settings();
+        self.clone_presets[self.clone_preset.min(4)] = current.clone();
+        self.clone_presets[i.min(4)] = current;
     }
 }
 
@@ -1055,6 +1072,12 @@ pub struct ToolOptions {
     pub puppet_show_mesh: bool,
     pub puppet_expansion: f64,
     pub puppet_density: f64,
+    /// A new Overlap pin's In Front (percent) and Extent (pixels).
+    pub puppet_in_front: f64,
+    pub puppet_overlap_extent: f64,
+    /// A new Starch pin's Amount and Extent (pixels), for the Legacy engine.
+    pub puppet_starch_amount: f64,
+    pub puppet_starch_extent: f64,
     /// Puppet Record Options (Cmd/Ctrl-dragging a pin records it).
     pub puppet_record: PuppetRecord,
 }
@@ -1109,6 +1132,10 @@ impl Default for ToolOptions {
             puppet_show_mesh: false,
             puppet_expansion: 3.0,
             puppet_density: 10.0,
+            puppet_in_front: 50.0,
+            puppet_overlap_extent: 15.0,
+            puppet_starch_amount: 0.3,
+            puppet_starch_extent: 15.0,
             puppet_record: PuppetRecord::default(),
         }
     }
@@ -1156,6 +1183,9 @@ pub struct ToolState {
     /// Edit this text layer in the viewer now (Layer > New > Text): the viewer
     /// switches to the Horizontal Type tool and puts the caret in it.
     pub edit_text_request: Option<bae_model::PrimPath>,
+    /// With [`Self::edit_text_request`]: all its text selected (AE's
+    /// double-click on a text layer in the Timeline).
+    pub edit_text_select_all: bool,
     /// Free Transform Points was chosen: the viewer puts a box on the selected
     /// mask path (its selected vertices, or all).
     pub free_transform_request: bool,
@@ -1175,6 +1205,7 @@ impl Default for ToolState {
             fill_request: None,
             center_anchor_request: false,
             edit_text_request: None,
+            edit_text_select_all: false,
             free_transform_request: false,
             magnification: 1.0,
         }
@@ -1308,11 +1339,6 @@ impl ToolState {
         false
     }
 
-    /// The action whose key is held for a momentary tool.
-    pub fn momentary_action(&self) -> Option<&str> {
-        self.momentary.as_ref().map(|m| m.action.as_str())
-    }
-
     fn save(&self) -> serde_json::Value {
         let saved = Saved {
             tool: Some(self.current),
@@ -1320,7 +1346,7 @@ impl ToolState {
             options: self.options.clone(),
             brushes: self.brushes.clone(),
         };
-        serde_json::to_value(saved).unwrap_or_default()
+        serde_json::to_value(saved).unwrap()
     }
 
     fn load(&mut self, value: &serde_json::Value) {
@@ -1344,7 +1370,7 @@ pub struct SharedTools(Arc<Mutex<ToolState>>);
 
 impl SharedTools {
     pub fn lock(&self) -> MutexGuard<'_, ToolState> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// The active tool.
@@ -1516,6 +1542,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Convert Vertex Tool", "转换“顶点”工具"),
     ("Mask Feather Tool", "蒙版羽化工具"),
     ("Vertical Type Tool", "直排文字工具"),
+    ("Quick Selection Tool", "快速选择工具"),
+    ("Selection Brush Tool", "选择画笔工具"),
     ("Refine Edge Tool", "调整边缘工具"),
     ("Puppet Starch Pin Tool", "人偶固化控点工具"),
     ("Puppet Bend Pin Tool", "人偶弯曲控点工具"),
@@ -1593,6 +1621,19 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Show the underlying structure used by the Puppet tool",
         "显示操控工具使用的基础结构",
+    ),
+    ("In Front:", "置前:"),
+    ("Extent:", "范围:"),
+    ("Amount:", "数量:"),
+    ("Relative occlusion level", "相对闭塞级别"),
+    (
+        "Distance from the pin that In Front reaches",
+        "与受置前度影响的固定点的距离",
+    ),
+    ("Strength of the starch", "硬化剂强度"),
+    (
+        "Distance from the pin that the starch reaches",
+        "与受硬化剂影响的固定点的距离",
     ),
     ("Record Options", "记录选项"),
     // Puppet Record Options (AE's zh_CN dictionary: PuppetRecordOptions).

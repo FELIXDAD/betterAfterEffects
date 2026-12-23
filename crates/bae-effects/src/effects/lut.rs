@@ -80,16 +80,14 @@ struct Pass {
 }
 
 impl Prepared {
-    /// `live`: the values change every frame, so even an identity keeps a pass.
     fn new(
         gpu: &Arc<GpuContext>,
         format: wgpu::TextureFormat,
         data: &[u8],
         processor: Option<Processor>,
         transform: bae_color::ColorTransform,
-        live: bool,
     ) -> Result<Self, RenderError> {
-        let pass = if transform.is_identity() && !live {
+        let pass = if transform.is_identity() {
             None
         } else {
             Some(Pass::new(gpu, format, transform)?)
@@ -125,7 +123,7 @@ impl Pass {
             ];
             let mut source = [
                 image_grid::CHANNEL_MATH,
-                include_str!("../shaders/image_grid.wgsl"),
+                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                 &snippet.wgsl,
             ]
             .concat();
@@ -141,7 +139,7 @@ impl Pass {
                 names.push(format!("table{i}"));
             }
             let names: Vec<_> = names.iter().map(String::as_str).collect();
-            source += &include_str!("lut.wgsl")
+            source += &bae_gpu::wgsl!("lut.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace(
                     "APPLY_LUT",
@@ -255,7 +253,7 @@ impl LutCache {
         format: wgpu::TextureFormat,
         data: &[u8],
     ) -> Result<(), RenderError> {
-        self.prepare(gpu, format, data, None, None).map(|_| ())
+        self.prepare(gpu, format, data, None).map(|_| ())
     }
 
     fn prepare(
@@ -264,38 +262,23 @@ impl LutCache {
         format: wgpu::TextureFormat,
         data: &[u8],
         processor: Option<Processor>,
-        frame_transform: Option<&bae_color::ColorTransform>,
     ) -> Result<Arc<Prepared>, RenderError> {
-        // Animated Cineon controls share one pipeline per conversion type.
-        let key = if frame_transform.is_some() {
-            processor.map(|(op, s)| (op, [s[0], 0, 0, 0, 0, 0, 0, 0, 0]))
-        } else {
-            processor
-        };
         let matches = |entry: &&Arc<Prepared>| {
             &entry.device == gpu.device()
                 && entry.format == format
                 && entry.data == data
-                && entry.processor == key
+                && entry.processor == processor
         };
         if let Some(entry) = self.0.lock().iter().find(matches) {
             return Ok(entry.clone());
         }
         // Parse files and build pipelines outside the lock used by the renderer.
-        let transform = match (frame_transform, processor) {
-            (Some(t), _) => t.clone(),
-            (None, Some((op, selection))) => op.transform(data, selection)?,
-            (None, None) => bae_color::lutfile::from_embedded(data)
+        let transform = match processor {
+            Some((op, selection)) => op.transform(data, selection)?,
+            None => bae_color::lutfile::from_embedded(data)
                 .map_err(|e| RenderError::Other(e.to_string()))?,
         };
-        let entry = Arc::new(Prepared::new(
-            gpu,
-            format,
-            data,
-            key,
-            transform,
-            frame_transform.is_some(),
-        )?);
+        let entry = Arc::new(Prepared::new(gpu, format, data, processor, transform)?);
         let mut cache = self.0.lock();
         if let Some(existing) = cache.iter().find(matches) {
             return Ok(existing.clone());
@@ -324,20 +307,11 @@ impl LutCache {
         if (needs_data && data.is_empty()) || roi.is_empty() || intensity == 0. {
             return Ok(input.clone());
         }
-        // Animated Cineon settings change only the uniform values: one entry per
-        // conversion type, with this frame's values.
-        let live =
-            processor.filter(|(op, _)| *op == crate::categories::color::ocio::Operation::Cineon);
-        let now = live.map(|(op, s)| op.transform(data, s)).transpose()?;
-        if now.as_ref().is_some_and(|t| t.is_identity()) {
-            return Ok(input.clone());
-        }
-        let lut = self.prepare(target.gpu(), target.format(), data, processor, now.as_ref())?;
+        let lut = self.prepare(target.gpu(), target.format(), data, processor)?;
         let Some(pass) = &lut.pass else {
             return Ok(input.clone());
         };
-        let values = now.map(|t| t.to_wgsl("lut").params_bytes());
-        let values = values.as_deref().unwrap_or(&pass.values);
+        let values = &pass.values;
         let grid = image_grid::grid_scale(p, input);
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let rt = gpu::runtime(target.gpu());

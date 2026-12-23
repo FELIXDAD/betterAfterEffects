@@ -13,21 +13,24 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{
-    ContainerID, ContainerTrait, ExportMode, Frontiers, ID, LoroDoc, LoroMap, LoroValue, TreeID,
-    ValueOrContainer, VersionVector,
+    ContainerID, ContainerTrait, ExportMode, Frontiers, ID, LoroDoc, LoroMap, LoroMapValue,
+    LoroValue, TreeID, ValueOrContainer, VersionVector,
 };
 use bae_model::{
-    AttrSpec, AuthorId, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Reference,
-    Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
+    AE_ID, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType,
+    Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::branch::{BranchId, Line};
 use crate::docs::{DocSet, Imported};
 use crate::error::SyncError;
 use crate::identity::{Matching, NodeIndex, suffixed};
+use crate::lines::Lines;
 use crate::ops::Walker;
 use crate::protocol::DocKey;
 
@@ -39,6 +42,27 @@ pub use auto::{AutoSnapshotStats, AutoSnapshots, Retention, RetentionTier, auto_
 pub const HISTORY_FILE: &str = "history.loro";
 
 const CHECKPOINTS: &str = "checkpoints";
+/// Root map: branch ID → branch (`docs/spec/sync.md` §5.7).
+const BRANCHES: &str = "branches";
+/// Root map: merge ID → merge record.
+const MERGES: &str = "merges";
+/// Root map: the stack and path mappings someone sharing the project last
+/// published ([`History::layout`]).
+const LAYOUT: &str = "layout";
+/// Root map: author ID → the name they go by, each written by its author
+/// ([`History::names`]).
+const NAMES: &str = "names";
+/// Root map: sublayer ID → where its creator put it in the stack, for a
+/// sublayer made while the project was shared ([`History::placements`]).
+const PLACEMENTS: &str = "placements";
+const K_PATH_MAPPINGS: &str = "path_mappings";
+const K_FROM: &str = "from";
+const K_FROM_CHECKPOINT: &str = "from_checkpoint";
+const K_BASE: &str = "base";
+const K_SOURCE: &str = "source";
+const K_TARGET: &str = "target";
+const K_AT: &str = "at";
+const K_BEFORE: &str = "before";
 const K_NAME: &str = "name";
 const K_NOTE: &str = "note";
 const K_AUTHOR: &str = "author";
@@ -162,6 +186,8 @@ pub enum CheckpointKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
     pub id: CheckpointId,
+    /// The line it is a version of.
+    pub line: Line,
     pub kind: CheckpointKind,
     pub name: String,
     pub note: String,
@@ -191,6 +217,39 @@ impl Checkpoint {
             _ => format!("revert to {}", self.name),
         }
     }
+}
+
+/// A branch (`docs/spec/sync.md` §5.7). Its documents are its source line's,
+/// forked at `base`; its own versions are [`Checkpoint`]s with its line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    pub id: BranchId,
+    pub name: String,
+    pub note: String,
+    pub author: AuthorId,
+    /// Unix milliseconds.
+    pub created_ms: i64,
+    /// The line it was forked from.
+    pub from: Line,
+    /// The version it was forked at, when it was made from one.
+    pub from_checkpoint: Option<CheckpointId>,
+    /// `from`'s version at the fork.
+    pub base: ProjectVersion,
+    /// Its layer stack, strongest first.
+    pub layer_stack: Vec<SublayerId>,
+}
+
+/// One merge of a line into another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeRecord {
+    pub source: Line,
+    pub target: Line,
+    pub author: AuthorId,
+    /// Unix milliseconds.
+    pub at_ms: i64,
+    /// The named version made on `target` right before (undoing the merge
+    /// goes back to it).
+    pub before: CheckpointId,
 }
 
 /// Project history: named versions, stored in one Loro document that syncs like
@@ -224,18 +283,31 @@ impl History {
         Ok(h)
     }
 
-    /// Load `history.loro` from a `.bae` directory (empty history if missing).
+    /// Load `history.loro` from the project at `project`, its file or a
+    /// `.bae` directory (empty history if missing).
     pub fn load(project: impl AsRef<Path>) -> Result<Self, SyncError> {
-        let path = project.as_ref().join(HISTORY_FILE);
-        match fs::read(&path) {
-            Ok(bytes) => Self::from_snapshot(&bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(History::new()),
-            Err(e) => Err(SyncError::io(&path)(e)),
+        let project = project.as_ref();
+        let read = bae_model::project::ProjectDocs::open(project)
+            .and_then(|mut docs| docs.read(HISTORY_FILE))
+            .map_err(|e| crate::dir::file_error(project, e))?;
+        match read {
+            Some(bytes) => Self::from_snapshot(&bytes),
+            None => Ok(History::new()),
         }
     }
 
-    /// Save as `history.loro` in a `.bae` directory (temporary file + rename).
+    /// Save as `history.loro` in the project at `project`: its file, or a
+    /// `.bae` directory (temporary file + rename).
     pub fn save(&self, project: impl AsRef<Path>) -> Result<(), SyncError> {
+        if project.as_ref().is_file() {
+            let side = bae_model::SideDocs {
+                index: (HISTORY_FILE.into(), self.doc.clone()),
+                docs: Vec::new(),
+                folder: None,
+            };
+            return bae_model::project::write_side_docs(project.as_ref(), &side)
+                .map_err(|e| crate::dir::file_error(project.as_ref(), e));
+        }
         let path = project.as_ref().join(HISTORY_FILE);
         let tmp = project.as_ref().join(format!(
             "{HISTORY_FILE}.tmp-{}",
@@ -246,7 +318,7 @@ impl History {
             use std::io::Write;
             let mut f = fs::File::create(&tmp)?;
             f.write_all(&bytes)?;
-            f.sync_all()?;
+            bae_model::durable::sync_file(&f)?;
             drop(f);
             fs::rename(&tmp, &path)
         };
@@ -259,6 +331,136 @@ impl History {
     /// The underlying document (read-only use).
     pub fn doc(&self) -> &LoroDoc {
         &self.doc
+    }
+
+    /// The project's layout as someone sharing it last published it
+    /// ([`set_layout`](Self::set_layout)); `None` if nobody did (a project
+    /// shared only by older builds, which do not know it).
+    pub fn layout(&self) -> Option<Layout> {
+        let LoroValue::Map(m) = self.doc.get_map(LAYOUT).get_deep_value() else {
+            return None;
+        };
+        m.get(K_STACK)?;
+        let path_mappings = match m.get(K_PATH_MAPPINGS) {
+            Some(LoroValue::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        Some(Layout {
+            layer_stack: read_stack(m.get(K_STACK)),
+            path_mappings,
+        })
+    }
+
+    /// Publish `layout` as the project's (spec 2.5; last writer wins). Like a
+    /// version, not a command: not undone by Edit ▸ Undo. Returns whether it
+    /// changed anything. Older builds keep the map as it is and never read
+    /// it.
+    pub fn set_layout(&mut self, author: &AuthorId, layout: &Layout) -> Result<bool, SyncError> {
+        if self.layout().as_ref() == Some(layout) {
+            return Ok(false);
+        }
+        let map = self.doc.get_map(LAYOUT);
+        map.insert(K_STACK, stack_json(&layout.layer_stack))?;
+        let mappings = serde_json::to_string(&layout.path_mappings).expect("strings");
+        map.insert(K_PATH_MAPPINGS, mappings)?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_AT, now_ms())?;
+        self.commit(author, "layout.set");
+        Ok(true)
+    }
+
+    /// The names people go by (their preferences' name for collaborators),
+    /// by author: each wrote their own ([`set_name`](Self::set_name)) while
+    /// sharing the project, so others see it also once they are gone (the
+    /// version history, an offline merge). Empty for a history only older
+    /// builds wrote, which do not know the map.
+    pub fn names(&self) -> BTreeMap<AuthorId, String> {
+        let LoroValue::Map(m) = self.doc.get_map(NAMES).get_deep_value() else {
+            return BTreeMap::new();
+        };
+        m.iter()
+            .filter_map(|(author, name)| match name {
+                LoroValue::String(name) if !name.is_empty() => {
+                    Some((AuthorId::new(author).ok()?, name.to_string()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The name `author` goes by ([`names`](Self::names)).
+    pub fn name_of(&self, author: &AuthorId) -> Option<String> {
+        match self.doc.get_map(NAMES).get(author.as_str())? {
+            ValueOrContainer::Value(LoroValue::String(name)) if !name.is_empty() => {
+                Some(name.to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Record the name `author` goes by (trimmed; `None` or empty: none,
+    /// they show by their account name), only theirs, and only if it
+    /// differs from what is recorded: last writer wins. Like a version, not
+    /// a command: not undone by Edit ▸ Undo. Returns whether it changed
+    /// anything. Older builds keep the map as it is and never read it.
+    pub fn set_name(&mut self, author: &AuthorId, name: Option<&str>) -> Result<bool, SyncError> {
+        let name = name.map(str::trim).filter(|n| !n.is_empty());
+        if self.name_of(author).as_deref() == name {
+            return Ok(false);
+        }
+        let map = self.doc.get_map(NAMES);
+        match name {
+            Some(name) => map.insert(author.as_str(), name)?,
+            None => map.delete(author.as_str())?,
+        }
+        self.commit(author, "name.set");
+        Ok(true)
+    }
+
+    /// Where the sublayers made while the project was shared went in their
+    /// creators' stacks ([`place`](Self::place), spec 2.5). Empty for a
+    /// history only older builds wrote, which do not know the map.
+    pub fn placements(&self) -> Placements {
+        let LoroValue::Map(m) = self.doc.get_map(PLACEMENTS).get_deep_value() else {
+            return Placements::new();
+        };
+        m.iter()
+            .filter_map(|(id, value)| {
+                let LoroValue::String(json) = value else {
+                    return None;
+                };
+                Some((SublayerId::new(id).ok()?, Placement::parse(json)?))
+            })
+            .collect()
+    }
+
+    /// Record where `id`, a sublayer made here, is in our stack: right under
+    /// `above` (`None`: at the top), right over `below` (`None`: at the
+    /// bottom), numbered after every placement recorded so far. Only once
+    /// per sublayer: returns `false` (and writes nothing) if it has a place
+    /// already. Like a version, not a command: not undone by Edit ▸ Undo.
+    /// Older builds keep the map as it is and never read it.
+    pub fn place(
+        &mut self,
+        author: &AuthorId,
+        id: &SublayerId,
+        above: Option<&SublayerId>,
+        below: Option<&SublayerId>,
+    ) -> Result<bool, SyncError> {
+        let placements = self.placements();
+        if placements.contains_key(id) {
+            return Ok(false);
+        }
+        let placement = Placement {
+            above: above.cloned(),
+            below: below.cloned(),
+            seq: placements.values().map(|p| p.seq).max().unwrap_or(0) + 1,
+        };
+        self.doc
+            .get_map(PLACEMENTS)
+            .insert(id.as_str(), placement.json())?;
+        self.commit(author, "sublayer.place");
+        Ok(true)
     }
 
     pub fn version(&self) -> VersionVector {
@@ -278,8 +480,26 @@ impl History {
         Ok(())
     }
 
-    fn checkpoints_map(&self) -> LoroMap {
-        self.doc.get_map(CHECKPOINTS)
+    /// The checkpoints of `line`: the root map for the main line, the
+    /// branch's own map for a branch (older clients only see the root one).
+    fn checkpoints_map(&self, line: &Line) -> Result<LoroMap, SyncError> {
+        match line {
+            Line::Main => Ok(self.doc.get_map(CHECKPOINTS)),
+            Line::Branch(id) => child_map(&self.branch_map(id)?, CHECKPOINTS)
+                .ok_or_else(|| SyncError::UnknownBranch(id.to_string())),
+        }
+    }
+
+    fn branch_map(&self, id: &BranchId) -> Result<LoroMap, SyncError> {
+        child_map(&self.doc.get_map(BRANCHES), id.as_str())
+            .ok_or_else(|| SyncError::UnknownBranch(id.to_string()))
+    }
+
+    /// Every line: the main line, then the branches (oldest first).
+    pub fn lines(&self) -> Vec<Line> {
+        let mut lines = vec![Line::Main];
+        lines.extend(self.branches().into_iter().map(|b| Line::Branch(b.id)));
+        lines
     }
 
     pub(crate) fn commit(&self, author: &AuthorId, label: &str) {
@@ -288,9 +508,10 @@ impl History {
         self.doc.commit();
     }
 
-    /// Name the stage's current version.
+    /// Name the current version of `stage`, the documents of `line`.
     pub fn create_checkpoint(
         &mut self,
+        line: &Line,
         stage: &Stage,
         author: &AuthorId,
         name: &str,
@@ -298,6 +519,7 @@ impl History {
     ) -> Result<Checkpoint, SyncError> {
         let cp = Checkpoint {
             id: CheckpointId::new(),
+            line: line.clone(),
             kind: CheckpointKind::Named,
             name: name.to_owned(),
             note: note.to_owned(),
@@ -313,8 +535,10 @@ impl History {
 
     /// Write an automatic snapshot of `version` (not committed: see
     /// [`AutoSnapshots`], whose public methods take `&mut History`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_auto_snapshot(
         &self,
+        line: &Line,
         stage: &Stage,
         author: &AuthorId,
         created_ms: i64,
@@ -324,6 +548,7 @@ impl History {
     ) -> Result<Checkpoint, SyncError> {
         let cp = Checkpoint {
             id: CheckpointId::new(),
+            line: line.clone(),
             kind: CheckpointKind::Auto,
             name,
             note: String::new(),
@@ -341,28 +566,26 @@ impl History {
 
     fn write_checkpoint(&self, cp: &Checkpoint) -> Result<LoroMap, SyncError> {
         let map = self
-            .checkpoints_map()
+            .checkpoints_map(&cp.line)?
             .insert_container(&cp.id.0, LoroMap::new())?;
         map.insert(K_NAME, cp.name.as_str())?;
         map.insert(K_NOTE, cp.note.as_str())?;
         map.insert(K_AUTHOR, cp.author.as_str())?;
         map.insert(K_CREATED, cp.created_ms)?;
-        let stack: Vec<String> = cp
-            .layer_stack
-            .iter()
-            .map(|s| s.as_str().to_owned())
-            .collect();
-        map.insert(K_STACK, serde_json::to_string(&stack).expect("strings"))?;
-        let versions = map.insert_container(K_VERSIONS, LoroMap::new())?;
-        for (id, vv) in &cp.version.sublayers {
-            versions.insert(id.as_str(), vv.encode())?;
-        }
+        map.insert(K_STACK, stack_json(&cp.layer_stack))?;
+        write_version(&map, K_VERSIONS, &cp.version)?;
         Ok(map)
     }
 
-    /// Delete checkpoints (not committed); returns how many existed.
-    pub(crate) fn remove_checkpoints(&self, ids: &[CheckpointId]) -> Result<usize, SyncError> {
-        let map = self.checkpoints_map();
+    /// Delete checkpoints of `line` (not committed); returns how many existed.
+    pub(crate) fn remove_checkpoints(
+        &self,
+        line: &Line,
+        ids: &[CheckpointId],
+    ) -> Result<usize, SyncError> {
+        let Ok(map) = self.checkpoints_map(line) else {
+            return Ok(0);
+        };
         let mut n = 0;
         for id in ids {
             if map.get(&id.0).is_some() {
@@ -373,37 +596,46 @@ impl History {
         Ok(n)
     }
 
-    /// All checkpoints (named versions and automatic snapshots), oldest first.
-    pub fn checkpoints(&self) -> Vec<Checkpoint> {
-        self.entries().into_iter().map(|(cp, _)| cp).collect()
-    }
-
-    /// Named versions only (everything that is not an automatic snapshot),
+    /// All checkpoints of `line` (named versions and automatic snapshots),
     /// oldest first.
-    pub fn named_checkpoints(&self) -> Vec<Checkpoint> {
-        self.checkpoints_where(|c| !c.is_auto())
+    pub fn checkpoints(&self, line: &Line) -> Vec<Checkpoint> {
+        self.entries(line).into_iter().map(|(cp, _)| cp).collect()
     }
 
-    /// Automatic snapshots only, oldest first.
-    pub fn auto_snapshots(&self) -> Vec<Checkpoint> {
-        self.checkpoints_where(Checkpoint::is_auto)
+    /// Named versions of `line` only (everything that is not an automatic
+    /// snapshot), oldest first.
+    pub fn named_checkpoints(&self, line: &Line) -> Vec<Checkpoint> {
+        self.checkpoints_where(line, |c| !c.is_auto())
     }
 
-    /// The checkpoints `keep` accepts, oldest first.
-    pub fn checkpoints_where(&self, mut keep: impl FnMut(&Checkpoint) -> bool) -> Vec<Checkpoint> {
-        let mut out = self.checkpoints();
+    /// Automatic snapshots of `line` only, oldest first.
+    pub fn auto_snapshots(&self, line: &Line) -> Vec<Checkpoint> {
+        self.checkpoints_where(line, Checkpoint::is_auto)
+    }
+
+    /// The checkpoints of `line` `keep` accepts, oldest first.
+    pub fn checkpoints_where(
+        &self,
+        line: &Line,
+        mut keep: impl FnMut(&Checkpoint) -> bool,
+    ) -> Vec<Checkpoint> {
+        let mut out = self.checkpoints(line);
         out.retain(|c| keep(c));
         out
     }
 
-    /// Every checkpoint with its `prev` (automatic snapshots), oldest first.
-    pub(crate) fn entries(&self) -> Vec<(Checkpoint, Option<CheckpointId>)> {
-        let LoroValue::Map(all) = self.checkpoints_map().get_deep_value() else {
+    /// Every checkpoint of `line` with its `prev` (automatic snapshots),
+    /// oldest first.
+    pub(crate) fn entries(&self, line: &Line) -> Vec<(Checkpoint, Option<CheckpointId>)> {
+        let Ok(map) = self.checkpoints_map(line) else {
+            return Vec::new();
+        };
+        let LoroValue::Map(all) = map.get_deep_value() else {
             return Vec::new();
         };
         let mut out: Vec<_> = all
             .iter()
-            .filter_map(|(id, v)| parse_entry(id, v))
+            .filter_map(|(id, v)| parse_entry(line, id, v))
             .collect();
         out.sort_by(|(a, _), (b, _)| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
         out
@@ -417,11 +649,14 @@ impl History {
     /// whose op is not in the readable history.
     pub(crate) fn written<'a>(
         &self,
+        line: &Line,
         ids: impl IntoIterator<Item = &'a CheckpointId>,
     ) -> FxHashMap<CheckpointId, (ID, VersionVector)> {
-        let map = self.checkpoints_map();
-        let all = self.doc.oplog_vv();
         let mut out = FxHashMap::default();
+        let Ok(map) = self.checkpoints_map(line) else {
+            return out;
+        };
+        let all = self.doc.oplog_vv();
         for id in ids {
             let Some(ValueOrContainer::Container(c)) = map.get(&id.0) else {
                 continue;
@@ -447,11 +682,19 @@ impl History {
         out
     }
 
+    /// A checkpoint of any line.
     pub fn checkpoint(&self, id: &CheckpointId) -> Option<Checkpoint> {
-        let ValueOrContainer::Container(c) = self.checkpoints_map().get(&id.0)? else {
-            return None;
-        };
-        parse_entry(&id.0, &c.into_map().ok()?.get_deep_value()).map(|(cp, _)| cp)
+        let (line, _, entry) = self.find(id)?;
+        parse_entry(&line, &id.0, &entry.get_deep_value()).map(|(cp, _)| cp)
+    }
+
+    /// The line a checkpoint is on, its line's checkpoints map, and its entry.
+    fn find(&self, id: &CheckpointId) -> Option<(Line, LoroMap, LoroMap)> {
+        self.lines().into_iter().find_map(|line| {
+            let map = self.checkpoints_map(&line).ok()?;
+            let entry = child_map(&map, &id.0)?;
+            Some((line, map, entry))
+        })
     }
 
     /// Rename a checkpoint and optionally change its note; returns its ID,
@@ -475,13 +718,9 @@ impl History {
         note: Option<&str>,
     ) -> Result<CheckpointId, SyncError> {
         let unknown = || SyncError::UnknownCheckpoint(id.0.clone());
-        let checkpoints = self.checkpoints_map();
-        let Some(ValueOrContainer::Container(c)) = checkpoints.get(&id.0) else {
-            return Err(unknown());
-        };
-        let mut map = c.into_map().map_err(|_| unknown())?;
+        let (line, checkpoints, mut map) = self.find(id).ok_or_else(unknown)?;
         let fields = map.get_deep_value();
-        let (cp, _) = parse_entry(&id.0, &fields).ok_or_else(unknown)?;
+        let (cp, _) = parse_entry(&line, &id.0, &fields).ok_or_else(unknown)?;
         let mut new_id = id.clone();
         if cp.is_auto() {
             let LoroValue::Map(fields) = fields else {
@@ -520,13 +759,164 @@ impl History {
         id: &CheckpointId,
         author: &AuthorId,
     ) -> Result<bool, SyncError> {
-        let map = self.checkpoints_map();
-        if map.get(&id.0).is_none() {
+        let Some((_, map, _)) = self.find(id) else {
             return Ok(false);
-        }
+        };
         map.delete(&id.0)?;
         self.commit(author, "checkpoint.delete");
         Ok(true)
+    }
+
+    // ---- branches ----
+
+    /// A new branch of `from`, forked at `base` (its documents are made with
+    /// [`crate::fork`]). Concurrent branches never conflict (each has its own
+    /// ID).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_branch(
+        &mut self,
+        author: &AuthorId,
+        name: &str,
+        note: &str,
+        from: &Line,
+        from_checkpoint: Option<&CheckpointId>,
+        base: &ProjectVersion,
+        layer_stack: &[SublayerId],
+    ) -> Result<Branch, SyncError> {
+        let branch = Branch {
+            id: BranchId::new(),
+            name: name.to_owned(),
+            note: note.to_owned(),
+            author: author.clone(),
+            created_ms: now_ms(),
+            from: from.clone(),
+            from_checkpoint: from_checkpoint.cloned(),
+            base: base.clone(),
+            layer_stack: layer_stack.to_vec(),
+        };
+        let map = self
+            .doc
+            .get_map(BRANCHES)
+            .insert_container(branch.id.as_str(), LoroMap::new())?;
+        map.insert(K_NAME, name)?;
+        map.insert(K_NOTE, note)?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_CREATED, branch.created_ms)?;
+        map.insert(K_FROM, from.key())?;
+        if let Some(cp) = from_checkpoint {
+            map.insert(K_FROM_CHECKPOINT, cp.0.as_str())?;
+        }
+        write_version(&map, K_BASE, base)?;
+        map.insert(K_STACK, stack_json(layer_stack))?;
+        map.insert_container(CHECKPOINTS, LoroMap::new())?;
+        self.commit(author, "branch.create");
+        Ok(branch)
+    }
+
+    /// Every branch, oldest first.
+    pub fn branches(&self) -> Vec<Branch> {
+        let LoroValue::Map(all) = self.doc.get_map(BRANCHES).get_deep_value() else {
+            return Vec::new();
+        };
+        let mut out: Vec<Branch> = all
+            .iter()
+            .filter_map(|(id, v)| parse_branch(id, v))
+            .collect();
+        out.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out
+    }
+
+    /// Whether branch `id` was deleted ([`delete_branch`](Self::delete_branch),
+    /// by anyone, here or elsewhere): its entry was there and is gone. One
+    /// this history has not heard of yet is not: its documents may arrive
+    /// before its entry does (spec 5.7). Branch IDs are never reused, so a
+    /// deleted branch stays deleted.
+    pub fn is_deleted_branch(&self, id: &BranchId) -> bool {
+        deleted_branch(&self.doc, id)
+    }
+
+    pub fn branch(&self, id: &BranchId) -> Option<Branch> {
+        parse_branch(id.as_str(), &self.branch_map(id).ok()?.get_deep_value())
+    }
+
+    /// Rename a branch and optionally change its note (last writer wins).
+    pub fn rename_branch(
+        &mut self,
+        id: &BranchId,
+        author: &AuthorId,
+        name: &str,
+        note: Option<&str>,
+    ) -> Result<(), SyncError> {
+        let map = self.branch_map(id)?;
+        map.insert(K_NAME, name)?;
+        if let Some(note) = note {
+            map.insert(K_NOTE, note)?;
+        }
+        self.commit(author, "branch.rename");
+        Ok(())
+    }
+
+    /// The branch's layer stack changed (a sublayer added or removed on it).
+    pub fn set_branch_stack(
+        &mut self,
+        id: &BranchId,
+        author: &AuthorId,
+        layer_stack: &[SublayerId],
+    ) -> Result<(), SyncError> {
+        self.branch_map(id)?
+            .insert(K_STACK, stack_json(layer_stack))?;
+        self.commit(author, "branch.stack");
+        Ok(())
+    }
+
+    /// Delete a branch with its versions; its documents stop syncing.
+    pub fn delete_branch(&mut self, id: &BranchId, author: &AuthorId) -> Result<bool, SyncError> {
+        let map = self.doc.get_map(BRANCHES);
+        if map.get(id.as_str()).is_none() {
+            return Ok(false);
+        }
+        map.delete(id.as_str())?;
+        self.commit(author, "branch.delete");
+        Ok(true)
+    }
+
+    /// Note that `source` was merged into `target`, `before` being the named
+    /// version made on `target` right before.
+    pub fn record_merge(
+        &mut self,
+        author: &AuthorId,
+        source: &Line,
+        target: &Line,
+        before: &CheckpointId,
+    ) -> Result<MergeRecord, SyncError> {
+        let record = MergeRecord {
+            source: source.clone(),
+            target: target.clone(),
+            author: author.clone(),
+            at_ms: now_ms(),
+            before: before.clone(),
+        };
+        let map = self
+            .doc
+            .get_map(MERGES)
+            .insert_container(&CheckpointId::new().0, LoroMap::new())?;
+        map.insert(K_SOURCE, source.key())?;
+        map.insert(K_TARGET, target.key())?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_AT, record.at_ms)?;
+        map.insert(K_BEFORE, before.0.as_str())?;
+        self.commit(author, "branch.merge");
+        Ok(record)
+    }
+
+    /// Every merge, oldest first.
+    pub fn merges(&self) -> Vec<MergeRecord> {
+        let LoroValue::Map(all) = self.doc.get_map(MERGES).get_deep_value() else {
+            return Vec::new();
+        };
+        let mut out: Vec<MergeRecord> = all.values().filter_map(parse_merge).collect();
+        out.sort_by_key(|m| m.at_ms);
+        out
     }
 
     /// Read-only view of the project at a named version.
@@ -591,34 +981,26 @@ fn copy_value(map: &LoroMap, key: &str, value: &LoroValue) -> Result<(), SyncErr
     Ok(())
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+/// The map container under `key`, if there is one.
+fn child_map(map: &LoroMap, key: &str) -> Option<LoroMap> {
+    match map.get(key)? {
+        ValueOrContainer::Container(c) => c.into_map().ok(),
+        ValueOrContainer::Value(_) => None,
+    }
 }
 
-/// A checkpoint and, for automatic snapshots, its `prev`.
-fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<CheckpointId>)> {
-    let LoroValue::Map(m) = v else {
-        return None;
-    };
-    let string = |k: &str| match m.get(k) {
-        Some(LoroValue::String(s)) => Some(s.to_string()),
-        _ => None,
-    };
-    let created_ms = match m.get(K_CREATED) {
-        Some(LoroValue::I64(n)) => *n,
-        _ => 0,
-    };
-    let layer_stack: Vec<SublayerId> = string(K_STACK)
-        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|s| SublayerId::new(s).ok())
-        .collect();
+/// `version` as a map container under `key`: sublayer → encoded vector.
+fn write_version(map: &LoroMap, key: &str, version: &ProjectVersion) -> Result<(), SyncError> {
+    let versions = map.insert_container(key, LoroMap::new())?;
+    for (id, vv) in &version.sublayers {
+        versions.insert(id.as_str(), vv.encode())?;
+    }
+    Ok(())
+}
+
+fn read_version(v: Option<&LoroValue>) -> ProjectVersion {
     let mut sublayers = BTreeMap::new();
-    if let Some(LoroValue::Map(vs)) = m.get(K_VERSIONS) {
+    if let Some(LoroValue::Map(vs)) = v {
         for (k, v) in vs.iter() {
             if let (Ok(id), LoroValue::Binary(b)) = (SublayerId::new(k), v)
                 && let Ok(vv) = VersionVector::decode(b)
@@ -627,6 +1009,88 @@ fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<Checkpoint
             }
         }
     }
+    ProjectVersion { sublayers }
+}
+
+fn stack_json(stack: &[SublayerId]) -> String {
+    let ids: Vec<&str> = stack.iter().map(SublayerId::as_str).collect();
+    serde_json::to_string(&ids).expect("strings")
+}
+
+fn read_stack(v: Option<&LoroValue>) -> Vec<SublayerId> {
+    match v {
+        Some(LoroValue::String(s)) => serde_json::from_str::<Vec<String>>(s)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|s| SublayerId::new(s).ok())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn read_string(m: &LoroMapValue, k: &str) -> Option<String> {
+    match m.get(k) {
+        Some(LoroValue::String(s)) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+fn read_author(m: &LoroMapValue) -> AuthorId {
+    read_string(m, K_AUTHOR)
+        .and_then(|a| AuthorId::new(&a).ok())
+        .unwrap_or_else(AuthorId::system)
+}
+
+fn read_i64(m: &LoroMapValue, k: &str) -> i64 {
+    match m.get(k) {
+        Some(LoroValue::I64(n)) => *n,
+        _ => 0,
+    }
+}
+
+fn parse_branch(id: &str, v: &LoroValue) -> Option<Branch> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    Some(Branch {
+        id: BranchId::parse(id).ok()?,
+        name: read_string(m, K_NAME).unwrap_or_default(),
+        note: read_string(m, K_NOTE).unwrap_or_default(),
+        author: read_author(m),
+        created_ms: read_i64(m, K_CREATED),
+        from: Line::from_key(&read_string(m, K_FROM).unwrap_or_default())?,
+        from_checkpoint: read_string(m, K_FROM_CHECKPOINT).map(CheckpointId),
+        base: read_version(m.get(K_BASE)),
+        layer_stack: read_stack(m.get(K_STACK)),
+    })
+}
+
+fn parse_merge(v: &LoroValue) -> Option<MergeRecord> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    Some(MergeRecord {
+        source: Line::from_key(&read_string(m, K_SOURCE)?)?,
+        target: Line::from_key(&read_string(m, K_TARGET)?)?,
+        author: read_author(m),
+        at_ms: read_i64(m, K_AT),
+        before: CheckpointId(read_string(m, K_BEFORE)?),
+    })
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+/// A checkpoint of `line` and, for automatic snapshots, its `prev`.
+fn parse_entry(line: &Line, id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<CheckpointId>)> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    let string = |k: &str| read_string(m, k);
     let name = string(K_NAME).unwrap_or_default();
     let note = string(K_NOTE).unwrap_or_default();
     let (kind, prev) = match string(K_KIND).as_deref() {
@@ -641,15 +1105,14 @@ fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<Checkpoint
     };
     let cp = Checkpoint {
         id: CheckpointId(id.to_owned()),
+        line: line.clone(),
         kind,
         name,
         note,
-        author: string(K_AUTHOR)
-            .and_then(|a| AuthorId::new(&a).ok())
-            .unwrap_or_else(AuthorId::system),
-        created_ms,
-        layer_stack,
-        version: ProjectVersion { sublayers },
+        author: read_author(m),
+        created_ms: read_i64(m, K_CREATED),
+        layer_stack: read_stack(m.get(K_STACK)),
+        version: read_version(m.get(K_VERSIONS)),
     };
     Some((cp, prev))
 }
@@ -711,7 +1174,10 @@ pub fn view_at(
 /// A sublayer at some version: the live one if the version is current.
 pub(crate) enum LayerAt<'a> {
     Live(&'a Sublayer),
-    Past(Sublayer),
+    /// Boxed: a `Sublayer` is large next to the other variants.
+    Past(Box<Sublayer>),
+    /// Made ahead of time ([`prepare_past_layers`]).
+    Prepared(Arc<Sublayer>),
 }
 
 impl LayerAt<'_> {
@@ -719,13 +1185,18 @@ impl LayerAt<'_> {
         match self {
             LayerAt::Live(s) => s,
             LayerAt::Past(s) => s,
+            LayerAt::Prepared(s) => s,
         }
     }
 
-    fn into_owned(self) -> Result<Sublayer, SyncError> {
+    pub(crate) fn into_owned(self) -> Result<Sublayer, SyncError> {
         match self {
-            LayerAt::Past(s) => Ok(s),
+            LayerAt::Past(s) => Ok(*s),
             LayerAt::Live(s) => Ok(Sublayer::from_snapshot(
+                s.id().clone(),
+                &s.export_snapshot()?,
+            )?),
+            LayerAt::Prepared(s) => Ok(Sublayer::from_snapshot(
                 s.id().clone(),
                 &s.export_snapshot()?,
             )?),
@@ -743,20 +1214,361 @@ pub(crate) fn layer_at<'a>(
         return Ok(LayerAt::Live(live));
     }
     if vv.is_empty() {
-        return Ok(LayerAt::Past(Sublayer::new(live.id().clone())));
+        return Ok(LayerAt::Past(Box::new(Sublayer::new(live.id().clone()))));
     }
     if !now.includes_vv(vv) {
         // A collaborator's version whose ops have not arrived here yet.
         return Err(SyncError::VersionNotAvailable(live.id().clone()));
     }
+    if let Some(past) = prepared(live.id(), vv) {
+        return Ok(LayerAt::Prepared(past));
+    }
+    REPLAYED.with(|n| n.set(n.get() + 1));
+    Ok(LayerAt::Past(Box::new(past_layer(live.id(), doc, vv)?)))
+}
+
+/// `doc`, the sublayer `id`, as it was at `vv` (which it includes): its
+/// history replayed back to there, which takes seconds on a project shared
+/// for a while.
+fn past_layer(id: &SublayerId, doc: &LoroDoc, vv: &VersionVector) -> Result<Sublayer, SyncError> {
     let frontiers = doc.vv_to_frontiers(vv);
     let bytes = doc.export(ExportMode::SnapshotAt {
         version: Cow::Owned(frontiers),
     })?;
-    Ok(LayerAt::Past(Sublayer::from_snapshot(
-        live.id().clone(),
-        &bytes,
-    )?))
+    Ok(Sublayer::from_snapshot(id.clone(), &bytes)?)
+}
+
+// ---- past layers made ahead ----
+//
+// Going back to a version needs each sublayer as it was then: its history
+// replayed back to there, which takes seconds on a project shared for a
+// while. It is done on threads of their own, never on the caller's (the
+// app's UI thread): for the newest named versions ahead of time
+// ([`prepare_past_layers`]), for any other rollback when it is asked for
+// ([`prepare_revert`]). [`layer_at`] takes what they made.
+
+/// A sublayer as it was at a version, made (or being made) on another
+/// thread.
+struct Prepared {
+    layer: SublayerId,
+    version: VersionVector,
+    /// `None` while it is being made.
+    past: Option<Arc<Sublayer>>,
+    /// Wanted by the last [`prepare_past_layers`] call.
+    ahead: bool,
+    /// [`PreparedRevert`]s holding it.
+    holders: usize,
+}
+
+/// What [`prepare_past_layers`] and [`prepare_revert`] made or are making.
+static PREPARED: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
+
+fn prepared_list() -> std::sync::MutexGuard<'static, Vec<Prepared>> {
+    PREPARED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+thread_local! {
+    /// Sublayers [`layer_at`] replayed back to a version itself on this
+    /// thread ([`replays_on_this_thread`]).
+    static REPLAYED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread replayed a sublayer's history back to a
+/// version itself (instead of taking it from [`prepare_revert`] or
+/// [`prepare_past_layers`]): tests check that the app's UI thread never
+/// does.
+#[doc(hidden)]
+pub fn replays_on_this_thread() -> u64 {
+    REPLAYED.with(std::cell::Cell::get)
+}
+
+fn prepared(layer: &SublayerId, version: &VersionVector) -> Option<Arc<Sublayer>> {
+    prepared_list()
+        .iter()
+        .find(|p| p.layer == *layer && p.version == *version)
+        .and_then(|p| p.past.clone())
+}
+
+/// One sublayer to make: its live document (a handle: copied on the worker)
+/// and the version.
+type Job = (SublayerId, LoroDoc, VersionVector);
+
+/// Registers `(layer, version)` in `list`; returns whether it has to be made.
+fn want(
+    list: &mut Vec<Prepared>,
+    layer: &SublayerId,
+    version: &VersionVector,
+    ahead: bool,
+    hold: bool,
+) -> bool {
+    if let Some(p) = list
+        .iter_mut()
+        .find(|p| p.layer == *layer && p.version == *version)
+    {
+        p.ahead |= ahead;
+        p.holders += usize::from(hold);
+        return false;
+    }
+    list.push(Prepared {
+        layer: layer.clone(),
+        version: version.clone(),
+        past: None,
+        ahead,
+        holders: usize::from(hold),
+    });
+    true
+}
+
+/// Makes `jobs` on a thread of its own, one after another, each from a copy
+/// of the live sublayer taken while the app edits on
+/// ([`bae_model::copy_in_steps`]), so replaying it blocks nobody. A sublayer that is not wanted any more by the time its
+/// turn comes is skipped. `done` runs when all are made (or failed).
+fn make(jobs: Vec<Job>, done: impl FnOnce() + Send + 'static) {
+    let spawned = std::thread::Builder::new()
+        .name("bae-sync-past-layers".into())
+        .spawn(move || {
+            for (id, doc, vv) in jobs {
+                let wanted = prepared_list()
+                    .iter()
+                    .any(|p| p.layer == id && p.version == vv && p.past.is_none());
+                if !wanted {
+                    continue;
+                }
+                let copy = bae_model::copy_in_steps(&doc);
+                let made =
+                    (copy.map_err(SyncError::from)).and_then(|doc| past_layer(&id, &doc, &vv));
+                let mut list = prepared_list();
+                let slot = list.iter().position(|p| p.layer == id && p.version == vv);
+                match (made, slot) {
+                    (Ok(past), Some(i)) => list[i].past = Some(Arc::new(past)),
+                    // Not made: `layer_at` replays it as before.
+                    (Err(_), Some(i)) => {
+                        list.remove(i);
+                    }
+                    // Not wanted any more.
+                    (_, None) => {}
+                }
+            }
+            done();
+        });
+    if spawned.is_err() {
+        prepared_list().retain(|p| p.past.is_some());
+    }
+}
+
+/// The sublayers of `stage` a rollback to `version` replays: each one it
+/// has now whose version then is not nothing (a sublayer added since goes
+/// back to empty, made without replaying). Also those at their version now:
+/// the user may edit them before the rollback is applied.
+fn jobs_for(stage: &Stage, version: &ProjectVersion) -> Vec<(SublayerId, LoroDoc, VersionVector)> {
+    version
+        .sublayers
+        .iter()
+        .filter_map(|(id, vv)| {
+            let live = stage.sublayer(id)?;
+            (!vv.is_empty() && live.doc().oplog_vv().includes_vv(vv))
+                .then(|| (id.clone(), live.doc().clone(), vv.clone()))
+        })
+        .collect()
+}
+
+/// Makes, on a thread of its own, each sublayer of `stage` as it was at
+/// each of `versions` (the newest named versions, which Restore Version
+/// and Restore Layer most often go back to), so a rollback to one of them
+/// is ready at once (#1248). What was made for versions not asked for any
+/// more, and that no [`PreparedRevert`] holds, is dropped (the memory of a
+/// whole project per version). Returns at once.
+pub fn prepare_past_layers(stage: &Stage, versions: &[ProjectVersion]) {
+    let mut jobs = Vec::new();
+    {
+        let mut list = prepared_list();
+        for p in list.iter_mut() {
+            p.ahead = false;
+        }
+        for version in versions {
+            for (id, doc, vv) in jobs_for(stage, version) {
+                if want(&mut list, &id, &vv, true, false) {
+                    jobs.push((id, doc, vv));
+                }
+            }
+        }
+        list.retain(|p| p.ahead || p.holders > 0);
+    }
+    if !jobs.is_empty() {
+        make(jobs, || {});
+    }
+}
+
+/// A rollback's sublayers as they were at its version, being made on a
+/// thread of its own ([`prepare_revert`]). While it is held, [`revert`],
+/// [`History::revert_to`] and the `version.revert` command take them from
+/// there instead of replaying history on the caller's thread; once it is
+/// ready they apply at once, to the project as it is then (edits made
+/// meanwhile are kept, as with any rollback). Dropping it cancels.
+pub struct PreparedRevert {
+    version: ProjectVersion,
+    keys: Vec<(SublayerId, VersionVector)>,
+    state: Arc<RevertState>,
+}
+
+#[derive(Default)]
+struct RevertState {
+    ready: Mutex<bool>,
+    changed: std::sync::Condvar,
+    /// Run once when ready ([`PreparedRevert::on_ready`]).
+    callbacks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl RevertState {
+    fn finish(&self) {
+        *self.ready.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.changed.notify_all();
+        let callbacks =
+            std::mem::take(&mut *self.callbacks.lock().unwrap_or_else(|e| e.into_inner()));
+        for f in callbacks {
+            f();
+        }
+    }
+}
+
+/// Starts making what a rollback of `stage` to `version` needs (each
+/// sublayer as it was then) on a thread of its own, and returns at once:
+/// the work on the caller's thread is taking handles of the sublayers. Use
+/// it for every rollback the app's UI thread asks for (Restore Version,
+/// Restore Layer, going back to before a step of the activity log):
+///
+/// ```ignore
+/// let pending = bae_sync::history::prepare_revert(&stage, &to);
+/// pending.on_ready(move || wake_the_ui());   // or poll `is_ready()`
+/// // later, on the UI thread, once `pending.is_ready()`:
+/// let event = bae_sync::history::revert(&mut stage, &author, label, pending.version(), &scope)?;
+/// drop(pending); // or drop it before it is ready to cancel
+/// ```
+///
+/// Keep `pending` alive until the rollback is applied: it holds what was
+/// made. A version whose operations have not all arrived here yet is not
+/// made ([`revert`] then fails with `VersionNotAvailable`, as before).
+pub fn prepare_revert(stage: &Stage, version: &ProjectVersion) -> PreparedRevert {
+    let state = Arc::new(RevertState::default());
+    let mut keys = Vec::new();
+    let mut jobs = Vec::new();
+    {
+        let mut list = prepared_list();
+        for (id, doc, vv) in jobs_for(stage, version) {
+            keys.push((id.clone(), vv.clone()));
+            if want(&mut list, &id, &vv, false, true) {
+                jobs.push((id, doc, vv));
+            }
+        }
+    }
+    let pending = PreparedRevert {
+        version: version.clone(),
+        keys,
+        state: state.clone(),
+    };
+    // Also what another rollback or `prepare_past_layers` is still making.
+    let waiting = pending.missing();
+    if jobs.is_empty() && !waiting {
+        state.finish();
+    } else {
+        let keys = pending.keys.clone();
+        let watcher = state.clone();
+        make(jobs, move || {
+            // Made by another worker: wait for it too.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            while std::time::Instant::now() < deadline
+                && keys.iter().any(|(id, vv)| {
+                    prepared_list()
+                        .iter()
+                        .any(|p| p.layer == *id && p.version == *vv && p.past.is_none())
+                })
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            watcher.finish();
+        });
+    }
+    pending
+}
+
+impl PreparedRevert {
+    /// The version it goes back to.
+    pub fn version(&self) -> &ProjectVersion {
+        &self.version
+    }
+
+    /// Whether a sublayer it needs is still being made.
+    fn missing(&self) -> bool {
+        let list = prepared_list();
+        self.keys.iter().any(|(id, vv)| {
+            list.iter()
+                .any(|p| p.layer == *id && p.version == *vv && p.past.is_none())
+        })
+    }
+
+    /// Everything is made (or could not be: the rollback then replays
+    /// that sublayer, as before).
+    pub fn is_ready(&self) -> bool {
+        *self.state.ready.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits until it is ready, at most `timeout`; whether it is. Not on a
+    /// UI thread.
+    pub fn wait(&self, timeout: std::time::Duration) -> bool {
+        let ready = self.state.ready.lock().unwrap_or_else(|e| e.into_inner());
+        let (ready, _) = self
+            .state
+            .changed
+            .wait_timeout_while(ready, timeout, |ready| !*ready)
+            .unwrap_or_else(|e| e.into_inner());
+        *ready
+    }
+
+    /// Runs `f` once it is ready (at once if it is; else on the worker's
+    /// thread): wake the UI with it.
+    pub fn on_ready(&self, f: impl FnOnce() + Send + 'static) {
+        {
+            let mut callbacks = self
+                .state
+                .callbacks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !self.is_ready() {
+                callbacks.push(Box::new(f));
+                return;
+            }
+        }
+        f();
+    }
+}
+
+impl Drop for PreparedRevert {
+    /// Cancels: what only it held is dropped (a worker still making it
+    /// skips it).
+    fn drop(&mut self) {
+        let mut list = prepared_list();
+        for (id, vv) in &self.keys {
+            if let Some(p) = list.iter_mut().find(|p| p.layer == *id && p.version == *vv) {
+                p.holders = p.holders.saturating_sub(1);
+            }
+        }
+        list.retain(|p| p.ahead || p.holders > 0);
+    }
+}
+
+/// Tests: waits until everything asked for is made.
+#[doc(hidden)]
+pub fn wait_for_past_layers(timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if prepared_list().iter().all(|p| p.past.is_some()) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 // ---- differences ----
@@ -846,7 +1658,7 @@ fn diff_layers(
         };
         let (attrs, fields) = match before {
             Some((_, spec)) => spec_diff(spec, n.spec),
-            None => (n.spec.attrs.keys().cloned().collect(), Vec::new()),
+            None => (listed(n.spec.attrs.keys()), Vec::new()),
         };
         if change == PrimChange::Modified && attrs.is_empty() && fields.is_empty() {
             continue;
@@ -871,7 +1683,7 @@ fn diff_layers(
             sublayer: id.clone(),
             path: was.path.clone(),
             change: PrimChange::Removed,
-            attrs: was.spec.attrs.keys().cloned().collect(),
+            attrs: listed(was.spec.attrs.keys()),
             fields: Vec::new(),
             authors,
             last_changed,
@@ -883,13 +1695,19 @@ fn diff_layers(
     out
 }
 
+/// Attribute names a diff reports: the layer's AE id is bookkeeping the model
+/// writes on its own, not an edit anyone made.
+fn listed<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+    names.filter(|n| *n != AE_ID).cloned().collect()
+}
+
 fn spec_diff(a: &PrimSpec, b: &PrimSpec) -> (Vec<String>, Vec<&'static str>) {
     let names: BTreeSet<&String> = a.attrs.keys().chain(b.attrs.keys()).collect();
-    let attrs = names
-        .into_iter()
-        .filter(|n| a.attrs.get(*n) != b.attrs.get(*n))
-        .cloned()
-        .collect();
+    let attrs = listed(
+        names
+            .into_iter()
+            .filter(|n| a.attrs.get(*n) != b.attrs.get(*n)),
+    );
     let mut fields = Vec::new();
     if a.prim_type != b.prim_type {
         fields.push("type");
@@ -1028,20 +1846,22 @@ pub(crate) fn revert_edits(
 pub(crate) struct RevertPlan(Vec<(SublayerId, Step)>);
 
 impl RevertPlan {
-    /// Apply every edit; returns how many ops were applied.
-    pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<usize, ModelError> {
-        let mut applied = 0;
-        for (layer, step) in self.0 {
-            let live = tx
-                .stage()
-                .sublayer(&layer)
-                .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
-            if let Some(op) = step.op(&layer, live)? {
-                tx.apply_to(&layer, op)?;
-                applied += 1;
+    /// Apply every edit; returns the ops applied, in order.
+    pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<Vec<Edit>, ModelError> {
+        tx.restoring(|tx| {
+            let mut applied = Vec::new();
+            for (layer, step) in self.0 {
+                let live = tx
+                    .stage()
+                    .sublayer(&layer)
+                    .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
+                if let Some(op) = step.op(&layer, live)? {
+                    applied.push(Edit::new(layer.clone(), op.clone()));
+                    tx.apply_to(&layer, op)?;
+                }
             }
-        }
-        Ok(applied)
+            Ok(applied)
+        })
     }
 }
 
@@ -1288,7 +2108,7 @@ fn top_missing(live: &Sublayer, path: &PrimPath) -> PrimPath {
 /// with its own collision suffix. That is the name a mirror rebuild shows it
 /// under, and it ties the new node to the old one (`crate::identity`, rule (a)).
 /// The result is added to `taken`.
-fn restore_name(name: &str, id: TreeID, taken: &mut FxHashSet<String>) -> String {
+pub(crate) fn restore_name(name: &str, id: TreeID, taken: &mut FxHashSet<String>) -> String {
     let mut out = name.to_owned();
     if taken.contains(&out) {
         // Only a literal name can already be the suffixed one.
@@ -1322,57 +2142,214 @@ fn restore_tree(index: &NodeIndex<'_>, node: TreeID, name: String) -> PrimTree {
     }
 }
 
+/// [`History::is_deleted_branch`] on a history document as it is synced
+/// (the hub keeps `@history` as a plain document, [`crate::MemDocs`]).
+pub(crate) fn deleted_branch(history: &LoroDoc, id: &BranchId) -> bool {
+    let map = history.get_map(BRANCHES);
+    map.get(id.as_str()).is_none() && map.get_last_editor(id.as_str()).is_some()
+}
+
+/// How a project's sublayers are stacked and its paths mapped, as someone
+/// sharing it published it ([`History::layout`], spec 2.5): `project.json`
+/// holds them, which a hub does not have, so someone joining through one
+/// starts from this.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    /// Sublayer IDs, strongest first.
+    pub layer_stack: Vec<SublayerId>,
+    pub path_mappings: Vec<bae_model::PathMapping>,
+}
+
+/// Where someone put a sublayer they made while the project was shared
+/// ([`History::place`], spec 2.5): the stack order is not synced, so the
+/// others put it by this ([`crate::add_arriving_sublayers`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placement {
+    /// The sublayer right above it in its creator's stack; `None`: it was
+    /// at the top.
+    pub above: Option<SublayerId>,
+    /// The sublayer right below it; `None`: it was at the bottom.
+    pub below: Option<SublayerId>,
+    /// One more than every placement its creator had seen when it was
+    /// recorded (a Lamport clock): a sublayer placed knowing of another
+    /// numbers after it. With the ID, it orders sublayers placed at the same
+    /// spot at the same time.
+    pub seq: u64,
+}
+
+/// [`Placement`]s by sublayer ([`History::placements`]).
+pub type Placements = BTreeMap<SublayerId, Placement>;
+
+impl Placement {
+    /// Stored as a JSON object (one value: a sublayer's place is written
+    /// whole, last writer wins).
+    fn json(&self) -> String {
+        let mut o = serde_json::Map::new();
+        if let Some(above) = &self.above {
+            o.insert("above".into(), above.as_str().into());
+        }
+        if let Some(below) = &self.below {
+            o.insert("below".into(), below.as_str().into());
+        }
+        o.insert("seq".into(), self.seq.into());
+        serde_json::Value::Object(o).to_string()
+    }
+
+    fn parse(json: &str) -> Option<Placement> {
+        let v: serde_json::Value = serde_json::from_str(json).ok()?;
+        let id = |k: &str| v.get(k)?.as_str().and_then(|s| SublayerId::new(s).ok());
+        Some(Placement {
+            above: id("above"),
+            below: id("below"),
+            seq: v.get("seq")?.as_u64()?,
+        })
+    }
+}
+
 // ---- syncing the history document ----
 
 /// The stage's sublayers plus the history document, as one [`DocSet`] for a
-/// [`crate::SyncSession`].
+/// [`crate::SyncSession`]; with [`ProjectDocs::with_lines`], every branch too.
 #[derive(Debug)]
 pub struct ProjectDocs<'a> {
     pub stage: &'a mut Stage,
     pub history: &'a mut History,
+    /// The line in `stage` and the idle ones.
+    lines: Option<(&'a Line, &'a mut Lines)>,
+}
+
+/// Where a document is.
+enum Route<'k> {
+    History,
+    /// A sublayer of the stage.
+    Stage(&'k SublayerId),
+    Idle(Line, &'k SublayerId),
+    /// Another line's, without [`Lines`].
+    Elsewhere,
 }
 
 impl<'a> ProjectDocs<'a> {
+    /// The main line's stage and the history (no branches).
     pub fn new(stage: &'a mut Stage, history: &'a mut History) -> Self {
-        ProjectDocs { stage, history }
+        ProjectDocs {
+            stage,
+            history,
+            lines: None,
+        }
+    }
+
+    /// `stage` holds the documents of `line`; `lines` the other lines'.
+    pub fn with_lines(
+        stage: &'a mut Stage,
+        history: &'a mut History,
+        line: &'a Line,
+        lines: &'a mut Lines,
+    ) -> Self {
+        ProjectDocs {
+            stage,
+            history,
+            lines: Some((line, lines)),
+        }
+    }
+
+    fn active(&self) -> &Line {
+        self.lines.as_ref().map_or(&Line::Main, |(l, _)| l)
+    }
+
+    fn route<'k>(&self, doc: &'k DocKey) -> Route<'k> {
+        match doc.line_sublayer() {
+            None => Route::History,
+            Some((line, id)) if line == *self.active() => Route::Stage(id),
+            Some((line, id)) if self.lines.is_some() => Route::Idle(line, id),
+            Some(_) => Route::Elsewhere,
+        }
+    }
+
+    fn lines(&self) -> &Lines {
+        self.lines.as_ref().map(|(_, l)| &**l).expect("routed idle")
+    }
+
+    fn lines_mut(&mut self) -> &mut Lines {
+        self.lines
+            .as_mut()
+            .map(|(_, l)| &mut **l)
+            .expect("routed idle")
+    }
+
+    fn layer(&self, doc: &DocKey, id: &SublayerId) -> Result<&Sublayer, SyncError> {
+        self.stage
+            .sublayer(id)
+            .ok_or_else(|| SyncError::InvalidDocKey(doc.to_string()))
     }
 }
 
 impl DocSet for ProjectDocs<'_> {
+    fn retired(&self, doc: &DocKey) -> bool {
+        matches!(doc.line_sublayer(), Some((Line::Branch(id), _)) if self.history.is_deleted_branch(&id))
+    }
+
     fn doc_keys(&self) -> Vec<DocKey> {
-        let mut keys = self.stage.doc_keys();
+        let active = self.active();
+        let mut keys: Vec<DocKey> = self
+            .stage
+            .layer_stack()
+            .iter()
+            .map(|id| DocKey::in_line(active, id))
+            .collect();
+        if let Some((_, lines)) = &self.lines {
+            keys.extend(lines.keys().map(|(line, id)| DocKey::in_line(line, &id)));
+        }
         keys.push(DocKey::History);
         keys
     }
 
     fn version(&self, doc: &DocKey) -> Option<VersionVector> {
-        match doc {
-            DocKey::History => Some(self.history.version()),
-            _ => self.stage.version(doc),
+        match self.route(doc) {
+            Route::History => Some(self.history.version()),
+            Route::Stage(id) => Some(self.stage.sublayer(id)?.version()),
+            Route::Idle(line, id) => self.lines().version(&line, id),
+            Route::Elsewhere => None,
         }
     }
 
     fn export_updates(&self, doc: &DocKey, since: &VersionVector) -> Result<Vec<u8>, SyncError> {
-        match doc {
-            DocKey::History => self.history.export_updates(since),
-            _ => self.stage.export_updates(doc, since),
+        match self.route(doc) {
+            Route::History => self.history.export_updates(since),
+            Route::Stage(id) => Ok(self.layer(doc, id)?.export_updates(since)?),
+            Route::Idle(line, id) => self.lines().export(&line, id, ExportMode::updates(since)),
+            Route::Elsewhere => Err(SyncError::InvalidDocKey(doc.to_string())),
         }
     }
 
     fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError> {
-        match doc {
-            DocKey::History => self.history.export_snapshot(),
-            _ => self.stage.export_snapshot(doc),
+        match self.route(doc) {
+            Route::History => self.history.export_snapshot(),
+            Route::Stage(id) => Ok(self.layer(doc, id)?.export_snapshot()?),
+            Route::Idle(line, id) => self.lines().export(&line, id, ExportMode::Snapshot),
+            Route::Elsewhere => Err(SyncError::InvalidDocKey(doc.to_string())),
+        }
+    }
+
+    fn document(&self, doc: &DocKey) -> Option<LoroDoc> {
+        match self.route(doc) {
+            Route::History => Some(self.history.doc.clone()),
+            Route::Stage(id) => Some(self.stage.sublayer(id)?.doc().clone()),
+            Route::Idle(line, id) => self.lines().document(&line, id).cloned(),
+            Route::Elsewhere => None,
         }
     }
 
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
-        match doc {
-            DocKey::History => {
+        match self.route(doc) {
+            Route::History => {
                 self.history.import(data)?;
                 Ok(Imported::Done(None))
             }
-            _ => self.stage.import(doc, data),
+            Route::Stage(id) if self.stage.sublayer(id).is_some() => {
+                Ok(Imported::Done(Some(self.stage.import_updates(id, data)?)))
+            }
+            Route::Idle(line, id) => self.lines_mut().import(&line, id, &[data.to_vec()]),
+            Route::Stage(_) | Route::Elsewhere => Ok(Imported::UnknownDoc),
         }
     }
 
@@ -1381,13 +2358,204 @@ impl DocSet for ProjectDocs<'_> {
         doc: &DocKey,
         batch: &[(VersionVector, Vec<u8>)],
     ) -> Result<Imported, SyncError> {
-        match doc {
-            DocKey::History => {
-                let blobs: Vec<Vec<u8>> = batch.iter().map(|(_, d)| d.clone()).collect();
+        let blobs: Vec<Vec<u8>> = batch.iter().map(|(_, d)| d.clone()).collect();
+        match self.route(doc) {
+            Route::History => {
                 self.history.doc.import_batch(&blobs)?;
                 Ok(Imported::Done(None::<StageEvent>))
             }
-            _ => self.stage.import_batch(doc, batch),
+            Route::Stage(id) if self.stage.sublayer(id).is_some() => Ok(Imported::Done(Some(
+                self.stage.import_updates_batch(id, &blobs)?,
+            ))),
+            Route::Idle(line, id) => self.lines_mut().import(&line, id, &blobs),
+            Route::Stage(_) | Route::Elsewhere => Ok(Imported::UnknownDoc),
         }
+    }
+}
+
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
+    use bae_model::{Op, PrimType, Specifier, Value};
+
+    fn p(s: &str) -> PrimPath {
+        PrimPath::new(s).unwrap()
+    }
+
+    fn edit(stage: &mut Stage, op: Op) {
+        let who = AuthorId::new("user:alice").unwrap();
+        stage
+            .transact(&who, "edit", |tx| tx.apply(op).map(|_| ()))
+            .unwrap();
+    }
+
+    fn layer(path: &str) -> Op {
+        Op::CreatePrim {
+            path: p(path),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::new("Layer")),
+            index: None,
+        }
+    }
+
+    fn opacity(path: &str, v: f64) -> Op {
+        Op::SetValue {
+            path: p(path),
+            attr: "opacity".into(),
+            value: Some(Value::Float(v)),
+        }
+    }
+
+    /// A rollback prepared on another thread (`prepare_revert`): applied
+    /// once ready with nothing replayed on the caller's thread, to the
+    /// project as it is then; dropping the handle cancels it.
+    #[test]
+    fn a_prepared_revert_replays_nothing_and_keeps_later_edits() {
+        let root = SublayerId::root();
+        let mut stage = Stage::from_sublayers(vec![Sublayer::new(root.clone())]).unwrap();
+        for path in ["/comps", "/comps/main", "/comps/main/layers"] {
+            edit(&mut stage, layer(path));
+        }
+        for i in 0..10 {
+            edit(&mut stage, layer(&format!("/comps/main/layers/l{i}")));
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 50.0),
+            );
+        }
+        let version = ProjectVersion::current(&stage);
+        for i in 0..10 {
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 90.0),
+            );
+        }
+        let pending = prepare_revert(&stage, &version);
+        // Edited while it is being made.
+        edit(&mut stage, layer("/comps/main/layers/new"));
+        assert!(pending.wait(std::time::Duration::from_secs(30)));
+        let before = replays_on_this_thread();
+        let who = AuthorId::new("user:bob").unwrap();
+        let event = revert(
+            &mut stage,
+            &who,
+            "back",
+            pending.version(),
+            &RevertScope::Prim(p("/comps/main/layers/l2")),
+        )
+        .unwrap();
+        assert!(!event.is_empty());
+        assert_eq!(
+            replays_on_this_thread(),
+            before,
+            "replayed on the caller's thread"
+        );
+        let value = |s: &Stage, path: &str| s.prim(&p(path)).unwrap().value("opacity").cloned();
+        assert_eq!(
+            value(&stage, "/comps/main/layers/l2"),
+            Some(Value::Float(50.0))
+        );
+        assert_eq!(
+            value(&stage, "/comps/main/layers/l3"),
+            Some(Value::Float(90.0))
+        );
+        assert!(stage.prim(&p("/comps/main/layers/new")).is_some());
+        // The whole project too, with the same prepared version.
+        revert(
+            &mut stage,
+            &who,
+            "back",
+            pending.version(),
+            &RevertScope::Project,
+        )
+        .unwrap();
+        assert_eq!(replays_on_this_thread(), before);
+        assert!(stage.prim(&p("/comps/main/layers/new")).is_none());
+        drop(pending);
+        assert!(
+            prepared(&root, version.sublayers.get(&root).unwrap()).is_none(),
+            "cancelled"
+        );
+    }
+
+    /// A named version made ahead on another thread: restoring a layer to
+    /// it replays nothing on the caller's thread (the app's), and restores
+    /// the same as replaying there (#1248).
+    #[test]
+    fn restoring_a_layer_to_a_version_made_ahead_replays_nothing() {
+        let root = SublayerId::root();
+        let mut stage = Stage::from_sublayers(vec![Sublayer::new(root.clone())]).unwrap();
+        for path in ["/comps", "/comps/main", "/comps/main/layers"] {
+            edit(&mut stage, layer(path));
+        }
+        for i in 0..20 {
+            edit(&mut stage, layer(&format!("/comps/main/layers/l{i}")));
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 50.0),
+            );
+        }
+        let version = ProjectVersion::current(&stage);
+        // Edited since: changed, and one deleted.
+        for i in 0..20 {
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 90.0),
+            );
+        }
+        edit(
+            &mut stage,
+            Op::DeletePrim {
+                path: p("/comps/main/layers/l3"),
+            },
+        );
+        let who = AuthorId::new("user:bob").unwrap();
+        let back = |stage: &mut Stage| {
+            revert(
+                stage,
+                &who,
+                "restore layer",
+                &version,
+                &RevertScope::Prim(p("/comps/main/layers/l3")),
+            )
+            .unwrap()
+        };
+
+        // Without it made ahead: replayed here.
+        let mut replayed = Stage::from_sublayers(vec![
+            Sublayer::from_snapshot(
+                root.clone(),
+                &stage.sublayer(&root).unwrap().export_snapshot().unwrap(),
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+        REPLAYED.with(|n| n.set(0));
+        back(&mut replayed);
+        assert_eq!(REPLAYED.with(std::cell::Cell::get), 1);
+
+        prepare_past_layers(&stage, std::slice::from_ref(&version));
+        assert!(wait_for_past_layers(std::time::Duration::from_secs(30)));
+        REPLAYED.with(|n| n.set(0));
+        assert!(!back(&mut stage).is_empty());
+        assert_eq!(
+            REPLAYED.with(std::cell::Cell::get),
+            0,
+            "replayed on the caller's thread"
+        );
+        let restored = stage.prim(&p("/comps/main/layers/l3")).expect("restored");
+        assert_eq!(restored.value("opacity"), Some(&Value::Float(50.0)));
+        // Only that layer: the others keep their edits.
+        assert_eq!(
+            stage
+                .prim(&p("/comps/main/layers/l4"))
+                .unwrap()
+                .value("opacity"),
+            Some(&Value::Float(90.0))
+        );
+        assert_eq!(
+            bae_model::export_flattened_json(&stage),
+            bae_model::export_flattened_json(&replayed)
+        );
     }
 }

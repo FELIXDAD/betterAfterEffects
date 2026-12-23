@@ -17,11 +17,25 @@ use crate::util::{ensure_unlocked, fail, set};
 
 /// The source text attribute of text layers.
 pub const SOURCE: &str = "text:source";
+/// More Options > Fill & Stroke ([`bae_model::FillAndStroke`]).
+pub const FILL_AND_STROKE: &str = "text:fill_and_stroke";
 
 /// Default font and size of new text until the Character panel provides the
 /// current settings (AE uses the panel's last settings; first-run values 待核).
 pub const DEFAULT_FONT: &str = "Arial";
 pub const DEFAULT_SIZE: f64 = 72.0;
+
+/// New text before anything was chosen in the Character panel: in a column its
+/// Latin letters stand upright. In AE 26.2.1 `addText`, `addBoxText`,
+/// `addVerticalText` and Layer > New > Text all give what the panel has now;
+/// that is upright in the text of every project looked at but for an AE whose
+/// preferences were just made anew, which lays them on their side, as Reset
+/// Character does ([`bae_model::BaselineDirection::Default`]).
+pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
+    let mut doc = TextDocument::new(text, DEFAULT_FONT, size);
+    doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
+    doc
+}
 
 pub struct CreateText;
 
@@ -61,13 +75,53 @@ pub struct CreateTextParams {
     /// Position in the layer stack, 0 = top (default 0).
     #[serde(default)]
     pub index: Option<usize>,
-    /// The Character panel's settings for new text (AE); `font`, `font_size`
-    /// and `fill_color` override them.
+    /// The Character panel's settings for new text (AE): any of the style's
+    /// fields, the others (`font` and `font_size` too) left at the defaults.
+    /// `font`, `font_size` and `fill_color` above override them.
     #[serde(default)]
-    pub style: Option<bae_model::TextStyle>,
+    pub style: Option<NewTextStyle>,
     /// The Paragraph panel's settings for new text; `justification` overrides.
     #[serde(default)]
     pub paragraph: Option<bae_model::ParagraphStyle>,
+}
+
+/// [`CreateTextParams::style`]: some of [`bae_model::TextStyle`]'s fields,
+/// set over the new text's default style (Arial 72 px, white), so `font` and
+/// `font_size` may be left out like the rest.
+pub struct NewTextStyle(serde_json::Map<String, serde_json::Value>);
+
+impl<'de> Deserialize<'de> for NewTextStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde_json::Map::deserialize(d).map(NewTextStyle)
+    }
+}
+
+impl JsonSchema for NewTextStyle {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "NewTextStyle".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // The style's own fields, none of them required.
+        let mut schema = bae_model::TextStyle::json_schema(generator);
+        schema.remove("required");
+        schema
+    }
+}
+
+impl NewTextStyle {
+    /// `base` with these fields set.
+    fn over(self, base: &bae_model::TextStyle) -> Result<bae_model::TextStyle, CommandError> {
+        let invalid = |e: serde_json::Error| CommandError::InvalidParams {
+            command: CreateText::ID.to_owned(),
+            message: format!("style: {e}"),
+        };
+        let mut value = serde_json::to_value(base).map_err(invalid)?;
+        if let serde_json::Value::Object(fields) = &mut value {
+            fields.extend(self.0);
+        }
+        serde_json::from_value(value).map_err(invalid)
+    }
 }
 
 impl Command for CreateText {
@@ -78,9 +132,16 @@ impl Command for CreateText {
     const DESCRIPTION: &'static str = "Create a point or paragraph text layer with its text, like typing with the Type tool in the Composition panel: point text starts its first baseline at `position`; paragraph text fills a box whose top-left corner is `position`.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
+        let style = match p.style {
+            Some(style) => {
+                let base = new_document("", DEFAULT_SIZE).style;
+                Some(style.over(&base)?)
+            }
+            None => None,
+        };
         let size = p
             .font_size
-            .or(p.style.as_ref().map(|s| s.font_size))
+            .or(style.as_ref().map(|s| s.font_size))
             .unwrap_or(DEFAULT_SIZE);
         if size.is_nan() || size <= 0.0 {
             return Err(fail("font_size must be positive"));
@@ -118,8 +179,8 @@ impl Command for CreateText {
                 point_of_interest: None,
             },
         )?;
-        let mut doc = TextDocument::new(p.text, DEFAULT_FONT, size);
-        if let Some(style) = p.style {
+        let mut doc = new_document(p.text, size);
+        if let Some(style) = style {
             doc.style = style;
             doc.style.font_size = size;
         }
@@ -206,6 +267,138 @@ impl Command for ConvertTextOrientation {
             if changed {
                 crate::util::write_attr(tx, &layer, SOURCE, spec)?;
             }
+        }
+        Ok(())
+    }
+}
+
+pub struct SetTextBox;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetTextBoxParams {
+    pub layer: PrimPath,
+    /// The paragraph box's top-left corner in layer pixels.
+    pub position: [f64; 2],
+    /// Its width and height in layer pixels.
+    pub size: [f64; 2],
+}
+
+impl Command for SetTextBox {
+    type Params = SetTextBoxParams;
+    type Output = ();
+    const ID: &'static str = "text.set_box";
+    const TITLE: &'static str = "Resize Text Box";
+    const DESCRIPTION: &'static str = "Move and resize a paragraph text layer's box (AE: the Type tool's box handles); the text reflows. Every Source Text keyframe takes it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), [&p.layer])?;
+        let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
+            return Err(fail(format!("{} is not a text layer", p.layer)));
+        };
+        let size = [p.size[0].max(1.0), p.size[1].max(1.0)];
+        for value in spec
+            .value
+            .iter_mut()
+            .chain(spec.keyframes.values_mut().map(|key| &mut key.value))
+        {
+            if let Value::TextDocument(doc) = value
+                && doc.box_size.is_some()
+            {
+                doc.box_position = Some(p.position);
+                doc.box_size = Some(size);
+            }
+        }
+        crate::util::write_attr(tx, &p.layer, SOURCE, spec)
+    }
+}
+
+pub struct ConvertTextKind;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ConvertTextKindParams {
+    pub layer: PrimPath,
+    /// The paragraph box (top-left corner, size; layer pixels): point text
+    /// becomes paragraph text. Without it, paragraph text becomes point text.
+    #[serde(default)]
+    pub text_box: Option<([f64; 2], [f64; 2])>,
+    /// Point text: replacements, in order, on the text at `time` (AE ends
+    /// each wrapped line with a return and drops what did not fit).
+    #[serde(default)]
+    pub edits: Vec<TextReplacement>,
+    /// Point text: the Anchor Point that keeps the characters in place.
+    #[serde(default)]
+    pub anchor_point: Option<[f64; 3]>,
+    /// Layer time of the Source Text keyframe the edits go to.
+    #[serde(default)]
+    pub time: Option<Time>,
+}
+
+impl Command for ConvertTextKind {
+    type Params = ConvertTextKindParams;
+    type Output = ();
+    const ID: &'static str = "text.convert_kind";
+    const TITLE: &'static str = "Convert Text";
+    const DESCRIPTION: &'static str = "AE's Convert to Paragraph Text / Convert to Point Text (the Type tool's menu): every Source Text value takes the box or loses it; for point text the replacements apply to the value at `time` and the Anchor Point keeps the characters in place.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), [&p.layer])?;
+        let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
+            return Err(fail(format!("{} is not a text layer", p.layer)));
+        };
+        let time = p.time.unwrap_or(Time::ZERO);
+        let edited = spec
+            .keyframes
+            .range(..=time)
+            .next_back()
+            .or_else(|| spec.keyframes.iter().next())
+            .map(|(t, _)| *t);
+        let mut docs: Vec<(Option<Time>, &mut Value)> = spec
+            .value
+            .iter_mut()
+            .map(|v| (None, v))
+            .chain(
+                spec.keyframes
+                    .iter_mut()
+                    .map(|(t, k)| (Some(*t), &mut k.value)),
+            )
+            .collect();
+        for (at, value) in &mut docs {
+            let Value::TextDocument(doc) = value else {
+                continue;
+            };
+            match p.text_box {
+                Some((position, size)) => {
+                    doc.box_position = Some(position);
+                    doc.box_size = Some(size);
+                }
+                None => {
+                    doc.box_position = None;
+                    doc.box_size = None;
+                    if *at == edited {
+                        for e in &p.edits {
+                            doc.replace_range(e.range.clone(), &e.text);
+                        }
+                    }
+                }
+            }
+        }
+        tx.set_undo_label(if p.text_box.is_some() {
+            "Convert to Paragraph Text"
+        } else {
+            "Convert to Point Text"
+        });
+        crate::util::write_attr(tx, &p.layer, SOURCE, spec)?;
+        if let Some(a) = p.anchor_point {
+            SetAt.run(
+                tx,
+                SetAtParams {
+                    auto_key: false,
+                    path: p.layer.clone(),
+                    attr: "transform:anchor_point".into(),
+                    time,
+                    value: Value::Vec3(a),
+                },
+            )?;
         }
         Ok(())
     }
@@ -323,9 +516,12 @@ pub struct TextStyleChange {
     /// Vertical / horizontal scale in percent.
     pub vertical_scale: Option<f64>,
     pub horizontal_scale: Option<f64>,
+    /// Tsume in percent.
+    pub tsume: Option<f64>,
     pub fill_color: Option<[f64; 4]>,
     pub stroke_color: Option<[f64; 4]>,
-    /// `false`: no stroke color (AE: the swatch with the red slash).
+    /// `false`: no stroke (AE: the swatch with the red slash), its color
+    /// kept; `true`: the stroke shows, in that color unless one is given.
     pub stroke: Option<bool>,
     pub stroke_width: Option<f64>,
     pub stroke_over_fill: Option<bool>,
@@ -339,6 +535,17 @@ pub struct TextStyleChange {
     pub hindi_digits: Option<bool>,
     pub no_break: Option<bool>,
     pub line_join: Option<bae_model::TextJoin>,
+    /// `false`: no fill (AE's applyFill off: transparent, the color kept);
+    /// `true`: the fill shows again.
+    pub fill: Option<bool>,
+    /// Swap Fill and Stroke: every character's fill and stroke trade colors
+    /// (a missing one included).
+    #[serde(default)]
+    pub swap_fill_and_stroke: bool,
+    /// The layers' More Options > Fill & Stroke (the Character panel's
+    /// stroke menu: its last two items; its first two set Per Character
+    /// Palette back).
+    pub fill_and_stroke: Option<bae_model::FillAndStroke>,
     /// Character panel menu ▸ Reset Character: the selected characters take
     /// the default character settings (first, before the other fields).
     #[serde(default)]
@@ -365,6 +572,14 @@ impl TextStyleChange {
         doc.edit_styles(range.clone(), |doc| {
             if self.reset_character {
                 doc.clone_from(&defaults.style);
+            }
+            if self.swap_fill_and_stroke {
+                let fill = (doc.fill_color[3] > 0.0).then_some(doc.fill_color);
+                match doc.stroke_color {
+                    Some(c) => doc.fill_color = c,
+                    None => doc.fill_color[3] = 0.0,
+                }
+                doc.stroke_color = fill;
             }
             if let Some(direction) = self.baseline_direction {
                 doc.baseline_direction = direction;
@@ -393,14 +608,32 @@ impl TextStyleChange {
             if let Some(v) = self.horizontal_scale {
                 doc.horizontal_scale = v.clamp(1.0, 10000.0);
             }
+            if let Some(v) = self.tsume {
+                doc.tsume = v.clamp(0.0, 100.0);
+            }
             if let Some(c) = self.fill_color {
                 doc.fill_color = c;
+            }
+            if let Some(on) = self.fill {
+                doc.fill_color[3] = if on { 1.0 } else { 0.0 };
             }
             if let Some(c) = self.stroke_color {
                 doc.stroke_color = Some(c);
             }
-            if self.stroke == Some(false) {
-                doc.stroke_color = None;
+            // Off, the stroke keeps its color, as the fill does.
+            match (self.stroke, doc.stroke_color) {
+                (Some(false), Some(c)) => {
+                    doc.stroke_color = None;
+                    doc.stroke_off_color = Some(c);
+                }
+                (Some(true), None) => {
+                    let black = [0.0, 0.0, 0.0, 1.0];
+                    doc.stroke_color = Some(doc.stroke_off_color.unwrap_or(black));
+                }
+                _ => {}
+            }
+            if doc.stroke_color.is_some() {
+                doc.stroke_off_color = None;
             }
             if let Some(v) = self.stroke_width {
                 doc.stroke_width = v.max(0.0);
@@ -503,6 +736,21 @@ impl Command for SetTextStyle {
             .collect();
         ensure_unlocked(tx.stage(), layers.iter())?;
         for layer in layers {
+            if let Some(order) = p.style.fill_and_stroke
+                && query::attr_spec(tx.stage(), &layer, FILL_AND_STROKE)
+                    .and_then(|s| s.value.as_ref()?.as_str())
+                    .map_or(bae_model::FillAndStroke::default(), |t| {
+                        bae_model::FillAndStroke::from_token(t)
+                    })
+                    != order
+            {
+                set(
+                    tx,
+                    &layer,
+                    FILL_AND_STROKE,
+                    Value::Enum(order.token().into()),
+                )?;
+            }
             let time = query::to_key_time(tx.stage(), &layer, p.time.unwrap_or(Time::ZERO));
             let spec = query::attr_spec(tx.stage(), &layer, SOURCE).cloned();
             let current = spec.as_ref().and_then(|s| {
@@ -551,7 +799,8 @@ mod style_tests {
         doc.style.leading = Some(80.0);
         let change: TextStyleChange = serde_json::from_value(serde_json::json!({
             "font_size": 120.0, "auto_leading": true, "stroke_color": [1.0, 0.0, 0.0, 1.0],
-            "stroke_width": 3.0, "faux_bold": true, "justification": "center"
+            "stroke_width": 3.0, "faux_bold": true, "justification": "center",
+            "tsume": 140.0
         }))
         .unwrap();
         change.apply(&mut doc, 0..usize::MAX);
@@ -559,6 +808,7 @@ mod style_tests {
         assert_eq!(doc.style.leading, None, "Auto leading");
         assert_eq!(doc.style.stroke_color, Some([1.0, 0.0, 0.0, 1.0]));
         assert!(doc.style.faux_bold && !doc.style.faux_italic);
+        assert_eq!(doc.style.tsume, 100.0, "at most all of it");
         assert_eq!(doc.paragraph.justification, "center");
         assert_eq!(
             (doc.style.font.as_str(), doc.text.as_str()),
@@ -568,5 +818,31 @@ mod style_tests {
             serde_json::from_value(serde_json::json!({"stroke": false})).unwrap();
         none.apply(&mut doc, 0..usize::MAX);
         assert_eq!(doc.style.stroke_color, None);
+        // On again, the stroke has the color it had.
+        let red = Some([1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(doc.style.stroke_off_color, red);
+        let on: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"stroke": true})).unwrap();
+        on.apply(&mut doc, 0..usize::MAX);
+        assert_eq!(
+            (doc.style.stroke_color, doc.style.stroke_off_color),
+            (red, None)
+        );
+        none.apply(&mut doc, 0..usize::MAX);
+        // Swap: the fill becomes the stroke, the missing stroke no fill (its
+        // color kept, transparent); swapping back restores both.
+        let swap: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"swap_fill_and_stroke": true})).unwrap();
+        let fill = doc.style.fill_color;
+        swap.apply(&mut doc, 0..usize::MAX);
+        assert_eq!(doc.style.stroke_color, Some(fill));
+        assert_eq!(doc.style.fill_color[3], 0.0);
+        swap.apply(&mut doc, 0..usize::MAX);
+        assert_eq!((doc.style.fill_color, doc.style.stroke_color), (fill, None));
+        let off: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"fill": false})).unwrap();
+        off.apply(&mut doc, 1..2);
+        assert_eq!(doc.style_at(1).fill_color, [fill[0], fill[1], fill[2], 0.0]);
+        assert_eq!(doc.style_at(0).fill_color, fill);
     }
 }

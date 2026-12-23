@@ -10,7 +10,7 @@
 
 use bae_model::loro::{
     ContainerID, ContainerType, ID, IdSpan, Index, JsonMapOp, JsonOpContent, JsonTreeOp, Lamport,
-    LoroDoc, LoroValue, PeerID, TreeID, TreeParentId,
+    LoroDoc, LoroValue, PeerID, TreeID, TreeParentId, ValueOrContainer,
 };
 use bae_model::{AuthorId, Time};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -19,6 +19,7 @@ use crate::conflicts::Element;
 
 /// The prim tree of a sublayer's document.
 const TREE: &str = "prims";
+pub(crate) const K_NAME: &str = "name";
 const K_ATTRS: &str = "attrs";
 const K_VALUE: &str = "value";
 const K_EXPR: &str = "expr";
@@ -58,6 +59,8 @@ pub(crate) enum Target<'a> {
     },
     /// Anything else under the node: `name`, `spec`, `type`, `refs`, markers.
     Other(TreeID),
+    /// What BAE keeps for itself, not an edit anyone made (a layer's AE id).
+    Bookkeeping(TreeID),
 }
 
 impl Target<'_> {
@@ -68,7 +71,8 @@ impl Target<'_> {
             | Target::Move(n)
             | Target::Delete(n)
             | Target::Element { node: n, .. }
-            | Target::Other(n) => n,
+            | Target::Other(n)
+            | Target::Bookkeeping(n) => n,
         }
     }
 }
@@ -155,6 +159,11 @@ impl<'d> Walker<'d> {
                             _ => (None, None),
                         };
                         let target = match (place, k) {
+                            // A layer's AE id is bookkeeping BAE keeps, not
+                            // an edit anyone made.
+                            (Place::Attr(node, attr), _) if *attr == bae_model::AE_ID => {
+                                Target::Bookkeeping(*node)
+                            }
                             (Place::Attr(node, attr), Some(K_VALUE)) => Target::Element {
                                 node: *node,
                                 attr,
@@ -318,6 +327,21 @@ pub(crate) fn deletion_of(doc: &LoroDoc, node: TreeID) -> Option<ID> {
         }
     }
     None
+}
+
+/// Where `node` is: its parent and its stored name (not the mirror's, which
+/// may carry a collision suffix), comparable between documents. `None` if it
+/// is deleted or unknown.
+pub(crate) fn place(doc: &LoroDoc, node: TreeID) -> Option<(TreeParentId, String)> {
+    let tree = doc.get_tree(TREE);
+    let parent = tree.parent(node)?;
+    if matches!(parent, TreeParentId::Deleted | TreeParentId::Unexist) {
+        return None;
+    }
+    match tree.get_meta(node).ok()?.get(K_NAME)? {
+        ValueOrContainer::Value(LoroValue::String(s)) => Some((parent, s.to_string())),
+        _ => None,
+    }
 }
 
 /// The op that last moved `node` (or created or deleted it).

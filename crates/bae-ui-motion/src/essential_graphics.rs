@@ -88,6 +88,7 @@ fn publish(
 ) {
     let layer = layer_of(path).map(|l| query::display_name_of(cx.stage, &l));
     let name = match layer {
+        Some(l) if attr == essential::MEDIA => l,
         Some(l) if !label.is_empty() => format!("{l} {label}"),
         _ => label.to_owned(),
     };
@@ -128,6 +129,76 @@ pub(crate) fn add_from_timeline(
         publish(cx, session, &comp, path, attr, label, None);
         cx.open_panel(ID);
     }
+}
+
+/// The layers of `layers` whose media can go into their comp's list.
+fn addable_media(stage: &Stage, layers: &[PrimPath]) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| {
+            bae_motion::essential::comp_of(stage, l)
+                .is_some_and(|comp| can_add(stage, &comp, l, essential::MEDIA))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The selected layers [`add_media`] publishes.
+pub(crate) fn media_to_add(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
+    let selected = session.lock().selected_layers.clone();
+    addable_media(stage, &selected)
+}
+
+/// The layer menu's Add to Essential Graphics: the selected layers' media
+/// goes into their comp's list, under the layers' names.
+pub(crate) fn add_media(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let layers = media_to_add(cx.stage, session);
+    publish_media(cx, session, &layers);
+}
+
+/// Publishes the media of `layers` and shows the panel.
+pub(crate) fn publish_media(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    layers: &[PrimPath],
+) {
+    for layer in addable_media(cx.stage, layers) {
+        if let Some(comp) = bae_motion::essential::comp_of(cx.stage, &layer) {
+            publish(cx, session, &comp, &layer, essential::MEDIA, "", None);
+        }
+    }
+    cx.open_panel(ID);
+}
+
+/// The list as last drawn: its place, its comp and the frame.
+fn list_id() -> egui::Id {
+    egui::Id::new("bae-ui-motion.essential.list")
+}
+
+/// Whether the pointer, dragging Timeline `layers`, is over the list of
+/// their comp and it takes some of them (outlines it).
+pub(crate) fn takes_layers(ctx: &egui::Context, stage: &Stage, layers: &[PrimPath]) -> bool {
+    let Some((area, comp, frame)) = ctx.data(|d| d.get_temp::<(Rect, PrimPath, u64)>(list_id()))
+    else {
+        return false;
+    };
+    let over = ctx.cumulative_pass_nr() <= frame + 1
+        && ctx.pointer_latest_pos().is_some_and(|p| area.contains(p));
+    if !over
+        || !addable_media(stage, layers)
+            .iter()
+            .any(|l| bae_motion::essential::comp_of(stage, l).as_ref() == Some(&comp))
+    {
+        return false;
+    }
+    ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, list_id()))
+        .rect_stroke(
+            area,
+            0.0,
+            egui::Stroke::new(2.0, color::ACCENT),
+            egui::StrokeKind::Inside,
+        );
+    true
 }
 
 #[derive(Default)]
@@ -237,6 +308,8 @@ impl Panel for EssentialGraphicsPanel {
                 ));
                 ui.allocate_rect(rest, Sense::hover());
             });
+        let shown = (list.inner_rect, comp.clone(), ui.ctx().cumulative_pass_nr());
+        ui.data_mut(|d| d.insert_temp(list_id(), shown));
         self.drops(ui, cx, &session, &comp, &slots, list.inner_rect);
         ui.separator();
         // Add Formatting: a group or a comment.
@@ -366,6 +439,16 @@ impl EssentialGraphicsPanel {
                     pos2(rect.right() - 4.0, rect.bottom()),
                 );
                 match value {
+                    // A layer's media: its name.
+                    Some(Value::PrimRef(item)) => {
+                        let text = egui::Label::new(query::display_name_of(stage, &item));
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(control)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        child.add(text.truncate().selectable(false));
+                    }
                     Some(v) if control.width() > 20.0 => {
                         let dims = match &v {
                             Value::Vec2(_) => 2,
@@ -518,7 +601,12 @@ impl EssentialGraphicsPanel {
 
 /// Reveal in Timeline: the property's comp, its layer selected and the
 /// property shown under it.
-fn reveal(cx: &mut PanelContext<'_>, session: &SharedSession, target: &PrimPath, attr: &str) {
+pub(crate) fn reveal(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    target: &PrimPath,
+    attr: &str,
+) {
     let Some(layer) = layer_of(target) else {
         return;
     };
@@ -587,7 +675,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
         ID,
         bae_ui::PanelKind::new("Essential Graphics", |_| {
             Box::new(EssentialGraphicsPanel::default())
-        }),
+        })
+        .edits_project(),
     );
     let _ = app.register_arc::<dyn ActionHandler>(
         "bae-ui-motion.essential-graphics",
@@ -611,4 +700,5 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Comment", "注释"),
     ("Reveal in Timeline", "在时间轴中显示"),
     ("Missing Property", "缺少属性"),
+    ("The composition's own media", "合成自己的素材"),
 ];

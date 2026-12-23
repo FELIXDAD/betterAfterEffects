@@ -117,6 +117,32 @@ fn point_text_alignment_and_lines() {
 }
 
 #[test]
+fn box_first_baseline_uses_the_largest_nominal_ascender_on_the_first_line() {
+    let mut fonts = FontSystem::new();
+    let Some(font) = latin(&mut fonts) else {
+        return;
+    };
+    let mut probe = doc("d", &font);
+    let ascender = -layout_text(&mut fonts, &probe).bounds(false).unwrap().y0;
+    probe.box_size = Some([600., 300.]);
+    probe.box_position = Some([10., -80.]);
+    probe.text = "xx\rx".into();
+    probe.paragraph.justification = "right".into();
+    probe.paragraph.first_line_indent = 12.;
+    probe.style.horizontal_scale = 75.;
+    probe.style.vertical_scale = 50.;
+    probe.style.leading = Some(110.);
+    probe.edit_styles(1..2, |style| {
+        style.font_size *= 1.5;
+        style.horizontal_scale = 50.;
+    });
+    let layout = layout_text(&mut fonts, &probe);
+    let expected = -80. + ascender * 1.5;
+    assert!((layout.lines[0].baseline - expected).abs() < 0.1);
+    assert!((layout.lines[1].baseline - expected - 110.).abs() < 0.1);
+}
+
+#[test]
 fn tracking_widens_lines_but_not_their_trailing_edge() {
     let mut fonts = FontSystem::new();
     let Some(font) = latin(&mut fonts) else {
@@ -128,6 +154,16 @@ fn tracking_widens_lines_but_not_their_trailing_edge() {
     let tracked = layout_text(&mut fonts, &d);
     let delta = tracked.lines[0].width - plain.lines[0].width;
     assert!((delta - 15.0).abs() < 0.01, "3 gaps × 5 px, got {delta}");
+    // AE scales the tracking with the characters' width (#876).
+    d.style.horizontal_scale = 75.;
+    let compressed = layout_text(&mut fonts, &d);
+    d.style.tracking = 0.;
+    let untracked = layout_text(&mut fonts, &d);
+    let delta = compressed.lines[0].width - untracked.lines[0].width;
+    assert!(
+        (delta - 11.25).abs() < 0.01,
+        "3 gaps × 3.75 px, got {delta}"
+    );
 }
 
 /// Character panel Horizontal / Vertical Scale: 200 % horizontal doubles the
@@ -218,9 +254,10 @@ fn chinese_paragraph_text_wraps_with_kinsoku() {
         assert!((line.x + 125.0).abs() < 1e-6);
         assert!(line.width <= 250.0 + 0.5, "{}", line.width);
     }
-    // First baseline: box top + ascent.
-    let first = &l.lines[0];
-    assert!((first.baseline - (-40.0 + first.ascent)).abs() < 1e-6);
+    // Moving the box moves the baseline of the same shaped CJK text with it.
+    d.box_position = Some([-125.0, 0.0]);
+    let moved = layout_text(&mut fonts, &d);
+    assert!((moved.lines[0].baseline - l.lines[0].baseline - 40.).abs() < 1e-6);
     assert!(!l.overset);
 
     // A short box oversets: later lines are not composed.
@@ -229,6 +266,24 @@ fn chinese_paragraph_text_wraps_with_kinsoku() {
     assert!(short.overset);
     assert!(short.lines.len() < l.lines.len());
     assert!(short.chars.len() < l.chars.len());
+}
+
+/// AE 26.2.1 composes a line of box text while its baseline is in the box,
+/// its descenders or not: Arial 50 px shows three lines from 155.8 px.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_box_shows_the_lines_whose_baselines_fit() {
+    let mut fonts = FontSystem::new();
+    let mut d = TextDocument::new("Hxg\rHxg\rHxg", "ArialMT", 50.0);
+    let mut lines = |height: f64| {
+        d.box_size = Some([400.0, height]);
+        let l = layout_text(&mut fonts, &d);
+        (l.lines.len(), l.overset)
+    };
+    assert_eq!(lines(156.0), (3, false));
+    assert_eq!(lines(155.0), (2, true));
+    assert_eq!(lines(96.0), (2, true));
+    assert_eq!(lines(95.0), (1, true));
 }
 
 #[test]
@@ -269,6 +324,32 @@ fn all_caps_keeps_character_indices() {
     assert_eq!(caps.chars[2].source, 2..3);
 }
 
+/// `sourceRectAtTime` counts a stroke's whole width around every character
+/// that has one, over or under the fill and whatever its join (AE 26.2.1:
+/// a 20 px stroke grows the rectangle by 20 on each side).
+#[test]
+fn source_rect_grows_by_the_whole_stroke_width() {
+    let mut fonts = bae_text::FontSystem::new();
+    let mut doc = bae_model::TextDocument::new("Stroke", "ArialMT", 90.0);
+    let plain = layout_text(&mut fonts, &doc);
+    let Some(ink) = plain.source_rect() else {
+        return; // no font here
+    };
+    assert_eq!(plain.bounds(false), Some(ink));
+    doc.edit_styles(0..usize::MAX, |s| {
+        s.stroke_color = Some([1.0, 0.0, 0.0, 1.0]);
+        s.stroke_width = 20.0;
+    });
+    let stroked = layout_text(&mut fonts, &doc).source_rect().unwrap();
+    let want = ink.inflate(20.0, 20.0);
+    assert!((stroked.x0 - want.x0).abs() < 1e-3 && (stroked.x1 - want.x1).abs() < 1e-3);
+    assert!((stroked.y0 - want.y0).abs() < 1e-3 && (stroked.y1 - want.y1).abs() < 1e-3);
+    // Only the first two characters: the right side stays.
+    doc.edit_styles(2..usize::MAX, |s| s.stroke_color = None);
+    let first = layout_text(&mut fonts, &doc).source_rect().unwrap();
+    assert!((first.x0 - want.x0).abs() < 1e-3 && (first.x1 - ink.x1).abs() < 1e-3);
+}
+
 /// `sourceRectAtTime` measures text with the provider's fonts and shapes from
 /// their geometry.
 #[cfg(feature = "render")]
@@ -278,7 +359,13 @@ fn provider_measures_text_and_shapes_for_expressions() {
     use bae_model::{PrimPath, PrimType, Value};
     let provider = bae_text::render::TextProvider::new();
     let doc = bae_model::TextDocument::new("Hello", "ArialMT", 50.0);
-    let [_, _, w, h] = provider.text(&doc, false).expect("text bounds");
+    let text = bae_anim::SourceText {
+        doc: &doc,
+        animators: &[],
+        anchor: Default::default(),
+        path: None,
+    };
+    let [left, top, w, h] = provider.text(&text).expect("text bounds");
     assert!(w > 50.0 && h > 20.0, "{w} × {h}");
     let prim = |path: &str, ty: PrimType, attrs: Vec<(&str, Value)>| EvaluatedPrim {
         path: PrimPath::new(path).unwrap(),
@@ -286,6 +373,21 @@ fn provider_measures_text_and_shapes_for_expressions() {
         attrs: std::sync::Arc::new(attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
         children: Vec::new().into(),
     };
+    // Text animators count (AE): every character 30 right and 40 up.
+    let mut moved = prim(
+        "/a",
+        PrimType::TEXT_ANIMATOR,
+        vec![("animator:position", Value::Vec3([30.0, -40.0, 0.0]))],
+    );
+    moved.children = vec![prim("/a/s", PrimType::TEXT_SELECTOR, vec![])].into();
+    let animated = provider.text(&bae_anim::SourceText {
+        animators: &[moved],
+        ..text
+    });
+    let animated = animated.expect("animated text bounds");
+    for (got, want) in animated.iter().zip([left + 30.0, top - 40.0, w, h]) {
+        assert!((got - want).abs() < 1e-3, "{animated:?}");
+    }
     let rect = prim(
         "/r",
         PrimType::RECT,
@@ -416,4 +518,472 @@ fn installed_fonts_have_files_and_project_fonts_are_added() {
     let mut later = FontSystem::new();
     assert!(matches!(later.resolve(&name), FontMatch::Found(_)));
     assert!(!later.families().is_empty());
+}
+
+/// AE 26.2.1 draws fonts with PostScript outlines (`CFF `) 66/65536 em per
+/// unit, not 1/1000: `sourceRectAtTime` of "H" and "中" at 1000 px. Their
+/// advances are not scaled, TrueType fonts are drawn at their size.
+#[test]
+fn postscript_outlines_are_as_large_as_in_ae() {
+    let mut fonts = FontSystem::new();
+    let near = |r: kurbo::Rect, [left, top, w, h]: [f64; 4], what: &str| {
+        let got = [r.x0, r.y0, r.width(), r.height()];
+        let close = got
+            .iter()
+            .zip([left, top, w, h])
+            .all(|(g, w)| (g - w).abs() < 0.15);
+        assert!(close, "{what}: {got:?}, AE has {:?}", [left, top, w, h]);
+    };
+    for (font, text, want) in [
+        (
+            "HiraginoSansGB-W3",
+            "H",
+            [77.545, -771.423, 628.418, 765.381],
+        ),
+        (
+            "HiraginoSansGB-W3",
+            "中",
+            [105.743, -839.905, 795.593, 912.415],
+        ),
+        ("STHeitiSC-Medium", "中", [127.0, -809.0, 745.0, 908.0]),
+        ("ArialMT", "H", [80.078, -715.82, 561.523, 715.82]),
+    ] {
+        let layout = layout_text(&mut fonts, &TextDocument::new(text, font, 1000.0));
+        if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+            continue; // not on this machine
+        }
+        near(
+            layout.source_rect().unwrap(),
+            want,
+            &format!("{font} {text}"),
+        );
+        // The next character starts where the font says.
+        let two = layout_text(&mut fonts, &TextDocument::new(text.repeat(2), font, 1000.0));
+        let step = two.source_rect().unwrap().width() - layout.source_rect().unwrap().width();
+        let advance = layout.lines[0].width;
+        assert!(
+            (step - advance).abs() < 0.2,
+            "{font} {text}: {step} and {advance}"
+        );
+    }
+}
+
+/// Vertical text stands where AE 26.2.1 puts it: `sourceRectAtTime` at 1000
+/// pixels, point text at the origin and paragraph text in a box 3000 × 3500
+/// around it. Sideways letters have the middle of their capitals on the
+/// column's centre, the first column's ascenders touch the box, combined
+/// digits keep their width, and Horizontal and Vertical Scale are the
+/// screen's.
+#[test]
+fn vertical_text_stands_where_ae_puts_it() {
+    use bae_model::BaselineDirection::{Default as Sideways, TateChuYoko, UprightRoman};
+    const ARIAL: &str = "ArialMT";
+    const TIMES: &str = "TimesNewRomanPSMT";
+    const HEITI: &str = "STHeitiSC-Medium";
+    const HIRAGINO: &str = "HiraginoSansGB-W3";
+    /// Horizontal and Vertical Scale, Tracking.
+    const PLAIN: [f64; 3] = [100.0, 100.0, 0.0];
+    let mut fonts = FontSystem::new();
+    let mut failed = Vec::new();
+    for (font, text, direction, [h, v, tracking], boxed, want) in [
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-357.99, 80.08, 715.82, 561.52],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            PLAIN,
+            false,
+            [-357.99, 80.08, 715.82, 1283.69],
+        ),
+        (
+            ARIAL,
+            "g",
+            Sideways,
+            PLAIN,
+            false,
+            [-568.44, 32.23, 740.72, 457.03],
+        ),
+        (
+            TIMES,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-331.50, 17.09, 662.11, 684.57],
+        ),
+        (
+            HIRAGINO,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-376.95, 77.55, 765.38, 628.42],
+        ),
+        (
+            HEITI,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-336.00, 79.00, 732.00, 524.00],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 745.00, 908.00],
+        ),
+        (
+            HIRAGINO,
+            "中",
+            Sideways,
+            PLAIN,
+            false,
+            [-394.26, 40.09, 795.59, 912.42],
+        ),
+        (
+            HEITI,
+            "中H",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 769.00, 1552.02],
+        ),
+        (
+            HEITI,
+            "中12中",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 787.00, 3016.00],
+        ),
+        // Paragraph text.
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [784.01, -1669.92, 715.82, 561.52],
+        ),
+        (
+            TIMES,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [805.01, -1732.91, 662.11, 684.57],
+        ),
+        (
+            HIRAGINO,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [740.05, -1672.45, 765.38, 628.42],
+        ),
+        (
+            HIRAGINO,
+            "中",
+            Sideways,
+            PLAIN,
+            true,
+            [722.75, -1709.91, 795.59, 912.42],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            PLAIN,
+            true,
+            [713.00, -1699.01, 745.00, 908.00],
+        ),
+        (
+            HEITI,
+            "中H",
+            Sideways,
+            PLAIN,
+            true,
+            [713.00, -1699.01, 769.00, 1552.02],
+        ),
+        (
+            ARIAL,
+            "H\rH",
+            Sideways,
+            PLAIN,
+            true,
+            [-415.99, -1669.92, 1915.82, 561.52],
+        ),
+        (
+            HEITI,
+            "中\r中",
+            Sideways,
+            PLAIN,
+            true,
+            [-487.00, -1699.01, 1945.00, 908.00],
+        ),
+        // Horizontal Scale, Vertical Scale, Tracking.
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            false,
+            [-179.00, 80.08, 357.91, 1283.69],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            false,
+            [-357.99, 40.04, 715.82, 641.85],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [100.0, 50.0, 200.0],
+            false,
+            [-357.99, 40.04, 715.82, 841.85],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [50.0, 100.0, 200.0],
+            false,
+            [-179.00, 80.08, 357.91, 1383.69],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            false,
+            [-186.50, 50.99, 372.50, 1908.00],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            false,
+            [-373.00, 25.49, 745.00, 954.00],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [100.0, 50.0, 200.0],
+            false,
+            [-373.00, 25.49, 745.00, 1154.00],
+        ),
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            true,
+            [963.01, -1669.92, 357.91, 561.52],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            true,
+            [899.50, -1699.01, 372.50, 908.00],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            true,
+            [713.00, -1724.51, 745.00, 454.00],
+        ),
+        // Standard Vertical Roman Alignment off, and Tate-Chu-Yoko.
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-281.01, 142.32, 561.52, 1715.82],
+        ),
+        // A space takes its own width.
+        (
+            ARIAL,
+            "H H",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-281.01, 142.32, 561.52, 1993.65],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            [50.0, 100.0, 0.0],
+            false,
+            [-140.50, 142.32, 280.76, 1715.82],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            [100.0, 50.0, 0.0],
+            false,
+            [-281.01, 71.16, 561.52, 857.91],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            PLAIN,
+            true,
+            [861.00, -1607.68, 561.52, 1715.82],
+        ),
+        (
+            HEITI,
+            "中H",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 745.00, 1749.00],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            PLAIN,
+            false,
+            [-447.27, 139.40, 950.68, 718.75],
+        ),
+        (
+            ARIAL,
+            "1234",
+            TateChuYoko,
+            PLAIN,
+            false,
+            [-1003.42, 139.40, 2067.38, 731.45],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            [50.0, 100.0, 0.0],
+            false,
+            [-223.63, 139.40, 475.34, 718.75],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            [100.0, 50.0, 0.0],
+            false,
+            [-447.27, 69.70, 950.68, 359.38],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            PLAIN,
+            true,
+            [694.74, -1610.60, 950.68, 718.75],
+        ),
+        // Vertical forms.
+        (
+            HEITI,
+            "。、",
+            Sideways,
+            PLAIN,
+            false,
+            [106.00, 40.99, 281.00, 1246.00],
+        ),
+        (
+            HEITI,
+            "（中）",
+            Sideways,
+            PLAIN,
+            false,
+            [-443.00, 641.99, 885.00, 1702.00],
+        ),
+        (
+            HIRAGINO,
+            "。",
+            Sideways,
+            PLAIN,
+            false,
+            [149.57, 69.29, 302.12, 302.12],
+        ),
+    ] {
+        let mut d = TextDocument::new(text, font, 1000.0);
+        d.line_orientation = bae_model::LineOrientation::Vertical;
+        d.style.baseline_direction = direction;
+        (d.style.horizontal_scale, d.style.vertical_scale) = (h, v);
+        d.style.tracking = tracking;
+        if boxed {
+            d.box_size = Some([3000.0, 3500.0]);
+            d.box_position = Some([-1500.0, -1750.0]);
+        }
+        let layout = layout_text(&mut fonts, &d);
+        if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+            continue; // not on this machine
+        }
+        let r = layout.source_rect().unwrap();
+        let got = [r.x0, r.y0, r.width(), r.height()];
+        if got
+            .iter()
+            .zip(want)
+            .any(|(g, w): (&f64, f64)| (g - w).abs() > 1.0)
+        {
+            let got = got.map(|v| (v * 100.0).round() / 100.0);
+            let how = format!("{direction:?} {h} {v} {tracking} box {boxed}");
+            failed.push(format!("{font} {text:?} {how}: {got:?}, AE {want:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+}
+
+/// A column of vertical text shows once the box is wide enough for it, the
+/// first one too (AE 26.2.1, the narrowest boxes at 1000 pixels).
+#[test]
+fn vertical_columns_show_when_they_fit() {
+    let mut fonts = FontSystem::new();
+    for (font, text, columns, narrowest) in [
+        ("ArialMT", "H", 1, 681.0),
+        ("TimesNewRomanPSMT", "H", 1, 677.0),
+        ("HiraginoSansGB-W3", "中", 1, 728.0),
+        ("STHeitiSC-Medium", "中", 1, 779.0),
+        ("ArialMT", "H\rH", 2, 1881.0),
+        ("STHeitiSC-Medium", "中\r中", 2, 1979.0),
+    ] {
+        for (width, shown) in [(narrowest - 2.0, columns - 1), (narrowest + 1.0, columns)] {
+            let mut d = TextDocument::new(text, font, 1000.0);
+            d.line_orientation = bae_model::LineOrientation::Vertical;
+            d.box_size = Some([width, 3500.0]);
+            d.box_position = Some([-width / 2.0, -1750.0]);
+            let layout = layout_text(&mut fonts, &d);
+            if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+                continue; // not on this machine
+            }
+            assert_eq!(layout.lines.len(), shown, "{font} {text:?} in {width}");
+            assert_eq!(
+                layout.overset,
+                shown < columns,
+                "{font} {text:?} in {width}"
+            );
+        }
+    }
 }

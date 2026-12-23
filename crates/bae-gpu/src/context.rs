@@ -296,6 +296,7 @@ pub struct GpuContext {
     adapters: Vec<wgpu::AdapterInfo>,
     lost: Arc<LostState>,
     uncaptured_errors: Arc<AtomicU64>,
+    later_writes: Arc<crate::LaterWrites>,
 }
 
 impl fmt::Debug for GpuContext {
@@ -517,7 +518,17 @@ impl GpuContext {
         {
             let counter = uncaptured_errors.clone();
             let panic = desc.panic_on_uncaptured_error;
+            let lost = Arc::downgrade(&lost);
             device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+                // Work still in flight on a lost device fails; the app
+                // recreates the device, so these are no bugs.
+                if lost
+                    .upgrade()
+                    .is_some_and(|l| l.lost.load(Ordering::Acquire))
+                {
+                    tracing::debug!("on the lost device: {error}");
+                    return;
+                }
                 counter.fetch_add(1, Ordering::Relaxed);
                 if matches!(error, wgpu::Error::OutOfMemory { .. }) {
                     // Not a bug: caches give memory back and BAE goes on
@@ -568,7 +579,19 @@ impl GpuContext {
             adapters,
             lost,
             uncaptured_errors,
+            later_writes: Arc::default(),
         }))
+    }
+
+    /// Small buffer writes collected for the next submission.
+    pub fn later_writes(&self) -> &Arc<crate::LaterWrites> {
+        &self.later_writes
+    }
+
+    /// Puts the collected writes ([`Self::later_writes`]) on the queue: before
+    /// commands that read them are submitted.
+    pub fn flush_writes(&self) {
+        self.later_writes.flush(&self.queue);
     }
 
     /// The wgpu instance (create more surfaces with [`Self::create_surface`]).
@@ -629,6 +652,16 @@ impl GpuContext {
     /// `true` once the device was lost or destroyed.
     pub fn is_lost(&self) -> bool {
         self.lost.lost.load(Ordering::Acquire)
+    }
+
+    /// Loses the device as a driver reset does (the loss reported first,
+    /// then the device gone), so tests can check that the app recovers.
+    pub fn simulate_device_loss(&self) {
+        self.lost.notify(DeviceLostInfo {
+            destroyed: false,
+            message: "simulated device loss".to_owned(),
+        });
+        self.device.destroy();
     }
 
     /// Why the device was lost, if it was.
@@ -718,10 +751,16 @@ impl GpuContext {
     /// (e.g. a map callback ran). The device lock is only held during each
     /// poll, so presents on other threads are never held up.
     pub fn wait_until(&self, mut ready: impl FnMut() -> bool) -> Result<(), GpuError> {
+        self.wait_until_or_idle(|_| ready())
+    }
+
+    /// [`Self::wait_until`], with `ready` told whether the GPU has done all
+    /// that was submitted.
+    pub fn wait_until_or_idle(&self, mut ready: impl FnMut(bool) -> bool) -> Result<(), GpuError> {
         let mut round = 0u32;
         loop {
-            self.device.poll(wgpu::PollType::Poll)?;
-            if ready() {
+            let status = self.device.poll(wgpu::PollType::Poll)?;
+            if ready(status.is_queue_empty()) {
                 return Ok(());
             }
             if let Some(info) = self.lost_info() {

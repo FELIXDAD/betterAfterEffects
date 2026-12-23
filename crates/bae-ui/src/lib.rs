@@ -24,14 +24,21 @@ pub mod color_picker;
 pub mod dialog;
 pub mod dock;
 pub mod files;
+pub mod form;
 pub mod history;
 pub mod i18n;
 pub mod icons;
+pub mod keylocks;
 pub mod keymap;
 pub mod menu;
+pub mod native_menu;
 pub mod panel;
+pub mod pointers;
+pub mod presence;
 pub mod presets;
+pub mod read_only;
 pub mod settings;
+pub mod skin;
 pub mod testing;
 pub mod theme;
 pub mod titlebar;
@@ -53,8 +60,9 @@ pub use menu::{MenuContext, MenuEntry, MenuItemSpec, MenuTree};
 pub use panel::{
     Panel, PanelContext, PanelKind, PanelRequests, PanelSpawn, modal_open, panel_key_pressed,
 };
+pub use read_only::ProjectReadOnly;
 pub use toolbar::Toolbar;
-pub use workbench::{Workbench, WorkbenchContext, WorkbenchState};
+pub use workbench::{ToolbarBadge, Workbench, WorkbenchContext, WorkbenchState};
 pub use workspace::WorkspacePreset;
 
 /// Registers the shell's own actions and, after every module has built, a

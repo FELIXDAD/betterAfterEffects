@@ -4,8 +4,8 @@
 //! |---|---|
 //! | `package.scan` | Report what packing would do (assets used/unused/missing, fonts, sizes) |
 //! | `package.pack` | Write a self-contained `.baez` |
-//! | `package.collect` | Collect the project and its files into a `.bae` folder |
-//! | `package.unpack` | Unpack a `.baez` into a `.bae` folder |
+//! | `package.collect` | Collect the project and its files into a folder |
+//! | `package.unpack` | Unpack a `.baez` into a `.bae` and its footage |
 //! | `asset.relink` | Relink a missing asset and find the other missing ones the same way |
 //! | `asset.set_files` | Set the file references of several assets in one step |
 //!
@@ -52,8 +52,23 @@ pub fn write_asset_file(
     path: &PrimPath,
     file: &AssetFile,
 ) -> Result<(), CommandError> {
+    write_ops(tx, path, file.to_ops(path))
+}
+
+/// [`write_asset_file`] for a reference as it is stored
+/// ([`AssetFile::stored_at`]).
+pub(crate) fn write_stored_file(
+    tx: &mut Transaction<'_>,
+    path: &PrimPath,
+    file: &AssetFile,
+) -> Result<(), CommandError> {
+    write_ops(tx, path, file.to_ops_as_is(path))
+}
+
+fn write_ops(tx: &mut Transaction<'_>, path: &PrimPath, ops: Vec<Op>) -> Result<(), CommandError> {
     let view = tx.stage().require_prim(path)?;
-    if !view.is_a(&PrimType::ASSET) {
+    // (Or a mask with the pixels of a Photoshop file.)
+    if !view.is_a(&PrimType::ASSET) && view.value(bae_model::asset::attrs::ORIGINAL).is_none() {
         return Err(CommandError::Failed(format!("{path} is not an Asset prim")));
     }
     if path.is_root() {
@@ -71,7 +86,7 @@ pub fn write_asset_file(
         .next()
         .unwrap_or_else(|| tx.target().clone());
     let mut writes: Vec<(SublayerId, Op)> = Vec::new();
-    for op in file.to_ops(path) {
+    for op in ops {
         let Op::SetValue { attr, value, .. } = &op else {
             continue;
         };
@@ -104,6 +119,9 @@ pub struct SetAssetFiles;
 pub struct SetAssetFilesParams {
     /// Asset prims and their new file references.
     pub assets: Vec<Relink>,
+    /// Reject an asynchronous result if a different document state is current.
+    #[serde(default)]
+    pub revision: Option<u64>,
 }
 
 impl Command for SetAssetFiles {
@@ -115,6 +133,13 @@ impl Command for SetAssetFiles {
     const DESCRIPTION: &'static str = "Set the file references (relative path, original path, fingerprint) of several Asset prims as one undo step. Each value is written in the sublayer whose opinion currently wins.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        if p.revision
+            .is_some_and(|revision| revision != tx.stage().revision())
+        {
+            return Err(CommandError::Failed(
+                "Project changed while locating footage.".into(),
+            ));
+        }
         for r in &p.assets {
             write_asset_file(tx, &r.path, &r.file)?;
         }
@@ -247,7 +272,8 @@ pub struct Collect;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectParams {
-    /// The folder to write (a .bae project folder); must not exist or be empty.
+    /// The .bae to write; its footage goes into `assets/` in the same folder.
+    /// Neither may exist.
     pub output: PathBuf,
     #[serde(flatten)]
     pub pack: PackParams,
@@ -259,7 +285,7 @@ impl Command for Collect {
     const ID: &'static str = "package.collect";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Collect Files";
-    const DESCRIPTION: &'static str = "Copy the project and every asset file it uses into a new .bae folder (assets under assets/), like AE's Collect Files. The open project and the original files are not changed.";
+    const DESCRIPTION: &'static str = "Write the project as a .bae and copy every asset file it uses into assets/ next to it, like AE's Collect Files. Give it a folder of its own. The open project and the original files are not changed.";
 
     fn run(
         &self,
@@ -282,7 +308,8 @@ pub struct Unpack;
 pub struct UnpackParams {
     /// The .baez file.
     pub package: PathBuf,
-    /// The .bae folder to create; must not exist or be empty.
+    /// The .bae to write; its footage goes into `assets/` in the same folder.
+    /// Neither may exist.
     pub output: PathBuf,
 }
 
@@ -292,7 +319,7 @@ impl Command for Unpack {
     const ID: &'static str = "package.unpack";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Unpack Project";
-    const DESCRIPTION: &'static str = "Unpack a .baez into a normal .bae project folder and check that every asset resolves. Does not change the open project.";
+    const DESCRIPTION: &'static str = "Turn a .baez into a .bae with its footage in assets/ next to it, and check that every asset resolves. Does not change the open project.";
 
     fn run(
         &self,

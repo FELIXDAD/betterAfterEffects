@@ -39,7 +39,7 @@ pub(super) fn effect() -> Builtin {
         2,
         "percent",
     );
-    b = b.int(8, "Frequency Bands", "频段", 64, [1, 4096]);
+    b = b.int(8, "Frequency bands", "频段", 64, [1, 4096]);
     b = b.slider(
         9,
         "Maximum Height",
@@ -119,7 +119,7 @@ pub(super) fn effect() -> Builtin {
         "Display Options",
         "显示选项",
         1,
-        &["Digital", "Analog Lines", "Analog Dots"],
+        &["Digital", "Analog lines", "Analog dots"],
     );
     b = b.popup(
         21,

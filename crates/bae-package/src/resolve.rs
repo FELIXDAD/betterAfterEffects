@@ -12,15 +12,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::{hash_file, infer_mapping, to_slash};
-use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution, Stage};
+use bae_model::asset::to_slash;
+use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::collect::{AssetEntry, AssetKind, CollectOptions, collect};
+use crate::collect::{AssetEntry, AssetKind};
 use crate::container::{ASSETS_DIR, PackageReader};
 use crate::error::PackageError;
 use crate::sequence;
+
+mod nearby;
+pub use nearby::{plan_relink, plan_relink_nearby, same_series};
 
 /// How an asset file was found on disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -120,6 +123,22 @@ impl FileSource {
     }
 }
 
+/// `location` is a project of BAE's in one file. (An open After Effects
+/// project is a file too, with nothing in it to look in.)
+fn is_single_file(location: &Path) -> bool {
+    use std::io::Read as _;
+    let named = location
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("bae"));
+    let zip = || {
+        let mut start = [0; 2];
+        std::fs::File::open(location)
+            .and_then(|mut f| f.read_exact(&mut start))
+            .is_ok_and(|()| start == *b"PK")
+    };
+    location.is_file() && (named || zip())
+}
+
 /// Finds asset files for one project.
 #[derive(Clone, Debug, Default)]
 pub struct AssetLocator {
@@ -137,21 +156,21 @@ impl AssetLocator {
     }
 
     /// The locator for an open project: its base directory and path mappings,
-    /// and its embedded assets when it was opened from a `.baez`.
+    /// and the files embedded in it when it is a single file.
     pub fn for_project(project: &Project) -> Result<Self, PackageError> {
         Self::for_location(project.location(), project.manifest.path_mappings.clone())
     }
 
-    /// The locator for a project at `location` (`.bae` directory or `.baez`
-    /// file; `None` for an unsaved project).
+    /// The locator for a project at `location` (its file, or a `.bae`
+    /// directory; `None` for an unsaved project).
     pub fn for_location(
         location: Option<&Path>,
         mappings: Vec<PathMapping>,
     ) -> Result<Self, PackageError> {
-        let is_baez = location.is_some_and(is_baez);
-        let base_dir = location.and_then(|l| if is_baez { l.parent() } else { Some(l) });
+        let base_dir = location.and_then(bae_model::project::base_dir);
         let package = match location {
-            Some(l) if is_baez => Some(PackageReader::open(l)?),
+            // A `.baez` that is not there is an error: its footage is in it.
+            Some(l) if is_baez(l) || is_single_file(l) => Some(PackageReader::open(l)?),
             _ => None,
         };
         Ok(AssetLocator {
@@ -166,6 +185,14 @@ impl AssetLocator {
         self
     }
 
+    /// The project's file has another name now.
+    pub fn moved_to(&mut self, location: &Path) {
+        self.resolver.base_dir = bae_model::project::base_dir(location).map(Path::to_owned);
+        if let Some(package) = &mut self.package {
+            package.moved_to(location);
+        }
+    }
+
     /// The package the project was opened from, if any.
     pub fn package(&self) -> Option<&PackageReader> {
         self.package.as_ref()
@@ -177,17 +204,56 @@ impl AssetLocator {
 
     /// Find an asset's file.
     pub fn locate(&self, file: &AssetFile) -> AssetLocation {
+        self.embedded(file)
+            .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve(file)))
+    }
+
+    /// Check explicit links, including package entries, without a directory walk.
+    pub fn locate_recorded(&self, file: &AssetFile) -> AssetLocation {
+        self.embedded(file)
+            .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve_recorded(file)))
+    }
+
+    fn embedded(&self, file: &AssetFile) -> Option<AssetLocation> {
         if let (Some(pkg), Some(rel)) = (&self.package, &file.relative)
             && rel.starts_with(ASSETS_DIR)
             && pkg.contains(rel)
         {
-            return AssetLocation::Packaged { entry: rel.clone() };
+            // On the computer it was imported on nothing has to be taken out
+            // of the package, as long as the file is the one that went in.
+            if self.has_source(file) {
+                return Some(self.locate_source(file));
+            }
+            return Some(AssetLocation::Packaged { entry: rel.clone() });
         }
-        AssetLocation::from_resolution(self.resolver.resolve(file))
+        None
     }
 
-    /// Every file an asset needs at `location`: the file itself, or all frames
-    /// of an image sequence.
+    /// The file an asset was imported from is on this computer, as it was.
+    pub fn has_source(&self, file: &AssetFile) -> bool {
+        if file.trim_start.is_some() || !bae_model::asset::is_absolute(&file.original) {
+            return false;
+        }
+        AssetFile::from_path(Path::new(&file.original), None, false)
+            .is_ok_and(|now| now.size == file.size && now.mtime_ms == file.mtime_ms)
+    }
+
+    /// Where an asset's file is outside the package: what tells whether it
+    /// changed since.
+    pub fn locate_source(&self, file: &AssetFile) -> AssetLocation {
+        if file.is_embedded() {
+            // (Only from where it was imported.)
+            let imported = AssetFile {
+                relative: None,
+                ..file.clone()
+            };
+            return AssetLocation::from_resolution(self.resolver.resolve_recorded(&imported));
+        }
+        AssetLocation::from_resolution(self.resolver.resolve_recorded(file))
+    }
+
+    /// Every file an asset needs at `location`: the file itself (first), with
+    /// a 3D model's textures, or all frames of an image sequence.
     pub fn files(
         &self,
         asset: &AssetEntry,
@@ -204,7 +270,10 @@ impl AssetLocator {
                     .map(FileSource::Disk)
                     .collect()
             }
-            AssetLocation::File { path, .. } => vec![FileSource::Disk(path.clone())],
+            AssetLocation::File { path, .. } => std::iter::once(path.clone())
+                .chain(crate::companions::companions(path))
+                .map(FileSource::Disk)
+                .collect(),
             AssetLocation::Packaged { entry } if is_sequence => {
                 let pkg = self
                     .package
@@ -215,7 +284,20 @@ impl AssetLocator {
                     .map(FileSource::Packaged)
                     .collect()
             }
-            AssetLocation::Packaged { entry } => vec![FileSource::Packaged(entry.clone())],
+            AssetLocation::Packaged { entry } => {
+                // A model's textures are in its folder.
+                let folder = crate::container::own_folder(entry);
+                let others = folder.into_iter().flat_map(|folder| {
+                    let entries = self.package.iter().flat_map(PackageReader::entries);
+                    entries
+                        .map(|e| e.name.clone())
+                        .filter(move |n| n.starts_with(&folder) && n != entry)
+                });
+                std::iter::once(entry.clone())
+                    .chain(others)
+                    .map(FileSource::Packaged)
+                    .collect()
+            }
         })
     }
 
@@ -259,79 +341,4 @@ pub struct RelinkPlan {
     /// Assets that are still missing afterwards.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_missing: Vec<PrimPath>,
-}
-
-/// Relink `asset` to `found` and, with `find_others`, look for the other missing
-/// assets through the same directory change and in the same folder. Files are
-/// matched by name and fingerprint (size, and the content hash when recorded).
-pub fn plan_relink(
-    stage: &Stage,
-    locator: &AssetLocator,
-    asset: &PrimPath,
-    found: &Path,
-    find_others: bool,
-) -> Result<RelinkPlan, PackageError> {
-    let view = stage
-        .prim(asset)
-        .filter(|v| v.is_a(&bae_model::PrimType::ASSET))
-        .ok_or_else(|| PackageError::NotAnAsset(asset.clone()))?;
-    let old = AssetFile::from_prim(&view);
-    let with_hash = old.as_ref().is_some_and(|f| f.hash.is_some());
-    let file = AssetFile::from_path(found, locator.base_dir(), with_hash)
-        .map_err(crate::error::io_err(found))?;
-    let mapping = old
-        .as_ref()
-        .and_then(|o| infer_mapping(&o.original, Path::new(&file.original)));
-    let found_dir = Path::new(&file.original).parent().map(Path::to_owned);
-    let mut plan = RelinkPlan {
-        relinks: vec![Relink {
-            path: asset.clone(),
-            file,
-        }],
-        mapping: mapping.clone(),
-        still_missing: Vec::new(),
-    };
-    if !find_others {
-        return Ok(plan);
-    }
-    for other in collect(stage, &CollectOptions::default()).assets {
-        let Some(file) = other.file.as_ref() else {
-            continue;
-        };
-        if &other.path == asset || !locator.locate(file).is_missing() {
-            continue;
-        }
-        let mapped = mapping
-            .as_ref()
-            .and_then(|m| m.apply(&file.original))
-            .map(PathBuf::from);
-        let sibling = found_dir.as_ref().map(|d| d.join(file.file_name()));
-        let hit = mapped
-            .into_iter()
-            .chain(sibling)
-            .find(|candidate| fingerprint_matches(candidate, file));
-        match hit {
-            Some(path) => plan.relinks.push(Relink {
-                path: other.path.clone(),
-                file: AssetFile::from_path(&path, locator.base_dir(), file.hash.is_some())
-                    .map_err(crate::error::io_err(&path))?,
-            }),
-            None => plan.still_missing.push(other.path.clone()),
-        }
-    }
-    Ok(plan)
-}
-
-/// Size must match; the content hash too when recorded.
-fn fingerprint_matches(path: &Path, file: &AssetFile) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() != file.size {
-        return false;
-    }
-    match &file.hash {
-        Some(h) => hash_file(path).is_ok_and(|x| &x == h),
-        None => true,
-    }
 }

@@ -1,5 +1,8 @@
 //! Bake layer-space frames on a low-priority worker. Only finished sequences
 //! reach the document. Dropping a job cancels it and removes partial output.
+mod frames;
+mod inputs;
+
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use bae_anim::{
     EvaluatedComp, Evaluator,
@@ -8,11 +11,9 @@ use bae_anim::{
 use bae_gpu::{GpuContext, WarmUp};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::{import::ImportFile, query};
-use bae_render::{
-    AnimEvaluator, OutputAlpha, RenderPurpose, RenderRequest, Renderer, RendererConfig,
-    export::{ExportReadback, ReadbackFormat},
-};
+use bae_render::{AnimEvaluator, RenderPurpose, RenderRequest, Renderer, RendererConfig};
 use bae_ui::{PanelContext, tr};
+use inputs::FreezeInputs;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -30,12 +31,18 @@ impl WarmUp for BakeRenderer {
     fn name(&self) -> &str {
         "vision sequence renderer"
     }
+    fn waits(&self) -> bool {
+        true
+    }
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let mut renderer = Renderer::with_config(
             gpu.clone(),
             RendererConfig {
                 frame_cache_bytes: 0,
                 pool_idle_bytes: 64 << 20,
+                // Analysis reads each frame once.
+                layer_cache: false,
+                batch: false,
             },
         );
         // Only worker threads render with it (freeze, fill, Auto-trace,
@@ -62,6 +69,12 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
     app.insert_resource(jobs.clone());
     let _ = app.register_arc::<dyn bae_ui::DialogHost>("vision.jobs", Arc::new(jobs));
     bae_ui::i18n::register(&[
+        ("Freezing @0 of @1", "正在冻结第 @0 帧，共 @1 帧"),
+        ("Cancel Freeze", "取消冻结"),
+        (
+            "Object Matte changed during freezing. Freeze again.",
+            "冻结时对象遮罩已更改，请重新冻结。",
+        ),
         ("Sequence renderer stopped.", "序列渲染已停止。"),
         (
             "The sequence renderer is warming up.",
@@ -140,6 +153,7 @@ struct Job {
     frames: u64,
     start: Time,
     duration: Time,
+    freeze_inputs: Option<FreezeInputs>,
 }
 
 /// What the panel that started a job shows.
@@ -167,15 +181,24 @@ struct JobsInner {
 /// in an alert and in its panel).
 pub fn last_failure(resources: &bae_app::Resources) -> Option<String> {
     let jobs = resources.get::<Jobs>()?;
-    let jobs = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+    let jobs = jobs.0.lock().unwrap();
     jobs.last_failure.clone()
 }
 
 impl Jobs {
+    pub(super) fn freezing(&self, effect: &PrimPath) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .running
+            .iter()
+            .any(|job| matches!(&job.mode,Mode::Freeze(fx) if fx == effect))
+    }
+
     /// The job for `target` (the Object Matte effect, the layer to fill); a
     /// failure is reported once.
     pub(super) fn status(&self, target: &PrimPath) -> Option<Status> {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         if let Some(job) = jobs.running.iter().find(|j| j.target() == target) {
             return Some(Status::Running {
                 done: job.done,
@@ -188,12 +211,44 @@ impl Jobs {
 
     /// Stops the job for `target` (its partial output is removed).
     pub(super) fn cancel(&self, target: &PrimPath) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         jobs.running.retain(|j| j.target() != target);
     }
 
+    /// Queue a completed but not yet imported matte for cancellation tests.
+    #[cfg(test)]
+    pub(super) fn queued_freeze(
+        &self,
+        effect: PrimPath,
+        stage: &bae_model::Stage,
+        dir: TempDir,
+    ) -> Arc<AtomicBool> {
+        let (sender, updates) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let file = serde_json::from_value(serde_json::json!({"path":dir.path().join("frame.png")}))
+            .unwrap();
+        sender
+            .send(Update::End(Ok(Sequence {
+                dir,
+                file,
+                origin: [0.; 2],
+            })))
+            .unwrap();
+        self.add(Job {
+            updates,
+            stop: stop.clone(),
+            freeze_inputs: Some(FreezeInputs::capture(stage, &effect).unwrap()),
+            mode: Mode::Freeze(effect),
+            done: 1,
+            frames: 1,
+            start: Time::ZERO,
+            duration: Time::from_seconds(1.),
+        });
+        stop
+    }
+
     fn add(&self, job: Job) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         let target = job.target().clone();
         jobs.running.retain(|j| j.target() != &target);
         jobs.failed.retain(|(t, _)| t != &target);
@@ -203,11 +258,43 @@ impl Jobs {
 
 impl bae_ui::DialogHost for Jobs {
     fn is_open(&self, _: &bae_app::Resources) -> bool {
-        false
+        self.0
+            .lock()
+            .unwrap()
+            .running
+            .iter()
+            .any(|j| matches!(j.mode, Mode::Freeze(_)))
     }
 
-    fn ui(&self, _: &egui::Context, cx: &mut PanelContext<'_>) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+    fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        // Keep Stop accessible even when the tool changes or the panel closes.
+        // Drop the receiver before polling: a queued End cannot publish after
+        // the user cancels on the last frame.
+        let freeze = {
+            let jobs = self.0.lock().unwrap();
+            jobs.running
+                .iter()
+                .find(|j| matches!(j.mode, Mode::Freeze(_)))
+                .map(|j| (j.target().clone(), j.done, j.frames))
+        };
+        if let Some((effect, done, frames)) = freeze {
+            let dialog = egui::Modal::new(egui::Id::new("roto.freeze")).show(ctx, |ui| {
+                ui.set_min_width(300.);
+                ui.heading(tr("Object Matte"));
+                ui.label(
+                    tr("Freezing @0 of @1")
+                        .replace("@0", &done.to_string())
+                        .replace("@1", &frames.to_string()),
+                );
+                ui.add(egui::ProgressBar::new(done as f32 / frames as f32).show_percentage());
+                ui.button(tr("Cancel Freeze")).clicked()
+            });
+            if dialog.inner || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.cancel(&effect);
+                ctx.request_repaint();
+            }
+        }
+        let mut jobs = self.0.lock().unwrap();
         let mut i = 0;
         while i < jobs.running.len() {
             match jobs.running[i].poll(cx) {
@@ -245,8 +332,8 @@ impl Job {
     }
 
     /// Moves the job on; at its end, adds the result to the project. Edits
-    /// made meanwhile keep it (it shows the frames as they were when it
-    /// started, as in AE), unless its layer or effect is gone.
+    /// made during a fill keep it unless its layer is gone. For freezes,
+    /// concurrent edits matter only if they changed the rendered inputs.
     fn poll(&mut self, cx: &mut PanelContext<'_>) -> Option<Result<(), String>> {
         loop {
             match self.updates.try_recv() {
@@ -257,6 +344,15 @@ impl Job {
                         return Some(Err(
                             tr("The layer was removed during generation.").to_owned()
                         ));
+                    }
+                    if result.is_ok()
+                        && let Some(inputs) = &self.freeze_inputs
+                        && FreezeInputs::capture(cx.stage, self.target()).as_ref() != Some(inputs)
+                    {
+                        return Some(Err(tr(
+                            "Object Matte changed during freezing. Freeze again.",
+                        )
+                        .to_owned()));
                     }
                     return Some(result.map(|seq| {
                         let _directory = seq.dir.keep();
@@ -324,6 +420,7 @@ pub(super) fn start(
     let sixteen = crate::project::project_depth(cx.stage) != "8";
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
+    let project = crate::common::project_place(cx.resources);
     let folder = cx
         .resources
         .get::<bae_ui::files::ProjectFile>()
@@ -347,6 +444,16 @@ pub(super) fn start(
         frames,
         start: Time(first * step),
         duration: Time((end - first) * step),
+        freeze_inputs: match &mode {
+            Mode::Freeze(effect) => {
+                Some(FreezeInputs::capture(cx.stage, effect).ok_or("Missing Object Matte")?)
+            }
+            _ => None,
+        },
+    };
+    let order = match &mode {
+        Mode::Freeze(effect) => freeze_order(cx.stage, &layer, effect, first..end),
+        Mode::Fill(..) | Mode::Reference(..) => (0..frames).collect(),
     };
     let stop = job.stop.clone();
     let ui = ui.clone();
@@ -367,7 +474,11 @@ pub(super) fn start(
     std::thread::Builder::new()
         .name("vision-bake".into())
         .spawn(move || {
-            bae_gpu::warm_up::lower_priority();
+            // A freeze blocks the window behind its progress box, so it gets
+            // the fast cores; a fill runs while the user works on.
+            if !matches!(mode, Mode::Freeze(_)) {
+                bae_gpu::warm_up::lower_priority();
+            }
             let render = || -> Result<Sequence, String> {
                 let stage = snapshot().map_err(|e| e.to_string())?;
                 let mut renderer = ready.lock().map_err(|e| e.to_string())?;
@@ -385,7 +496,9 @@ pub(super) fn start(
                     .tempdir_in(folder)
                     .map_err(|e| e.to_string())?;
                 let mut eval = Evaluator::new();
-                let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Final);
+                let mut anim = AnimEvaluator::new(None)
+                    .with_assets(bae_render::AssetFiles::open(project.as_deref()))
+                    .with_purpose(RenderPurpose::Final);
                 // The layer on frame `n`, or a reference frame layer on its
                 // frame, framed as the layer is (origin, size).
                 let mut read_source =
@@ -419,8 +532,7 @@ pub(super) fn start(
                             )
                             .ok_or_else(|| tr(EMPTY_FRAME).to_owned())?;
                             if let Some(i) = freeze {
-                                one.layers[0].effects[i]
-                                    .params
+                                std::sync::Arc::make_mut(&mut one.layers[0].effects[i].params)
                                     .insert(format!("{:04}", bae_vision::BAKE), Value::Bool(true));
                             }
                             one.layers[0].masks = src.masks.clone();
@@ -458,7 +570,6 @@ pub(super) fn start(
                         Ok((frame, min.to_array()))
                     };
                 let mut size = None;
-                let mut readback = sixteen.then(|| ExportReadback::new(renderer.gpu().clone(), 1));
                 let mut origin = None;
                 let mut cached = std::collections::BTreeMap::new();
                 let settings = match &mode {
@@ -498,7 +609,8 @@ pub(super) fn start(
                 let timing = query::layer_timing(&stage, &layer);
                 let first_visible = (timing.in_point.0.max(0) as u64).div_ceil(step as u64) as i64;
                 let last_visible = (timing.out_point.min(info.duration).0 - 1).div_euclid(step);
-                for n in first..end {
+                let render = |renderer: &mut Renderer, index: u64| {
+                    let n = first + index as i64;
                     if stop.load(Ordering::Acquire) {
                         return Err("Generation cancelled".into());
                     }
@@ -517,10 +629,10 @@ pub(super) fn start(
                     } else {
                         n
                     };
-                    cached.retain(|&t, _| t >= left);
+                    cached.retain(|t, _| (left..=right).contains(t));
                     for t in left..=right {
                         if let std::collections::btree_map::Entry::Vacant(slot) = cached.entry(t) {
-                            slot.insert(read_source(&mut renderer, t, None)?);
+                            slot.insert(read_source(renderer, t, None)?);
                         }
                     }
                     let (mut frame, min) = cached[&n].clone();
@@ -535,7 +647,7 @@ pub(super) fn start(
                         {
                             let (at, path) = &references[i];
                             let framing = Some((path, DVec2::from(min), frame.image.texel_size()));
-                            let guide = read_source(&mut renderer, *at, framing).ok();
+                            let guide = read_source(renderer, *at, framing).ok();
                             guides.insert(i, guide.map(|(f, _)| f));
                         }
                         let reference = nearest
@@ -561,57 +673,21 @@ pub(super) fn start(
                         .map_err(|e| e.to_string())?;
                         target.submit();
                     }
-                    // 16-bit samples are big-endian in PNG.
-                    let (width, height, depth, data) = match readback.as_mut() {
-                        Some(readback) => {
-                            readback
-                                .submit(
-                                    &mut renderer,
-                                    &frame,
-                                    OutputAlpha::Straight,
-                                    ReadbackFormat::Rgba16Float,
-                                    0,
-                                )
-                                .map_err(|e| e.to_string())?;
-                            let read = readback
-                                .wait_next()
-                                .ok_or("Frame readback failed")?
-                                .map_err(|e| e.to_string())?;
-                            let data = half_to_png16(&read.data);
-                            (read.width, read.height, png::BitDepth::Sixteen, data)
-                        }
-                        None => {
-                            let pixels = renderer
-                                .read_rgba8(&frame, OutputAlpha::Straight)
-                                .map_err(|e| e.to_string())?;
-                            (
-                                pixels.width,
-                                pixels.height,
-                                png::BitDepth::Eight,
-                                pixels.data,
-                            )
-                        }
-                    };
                     if size
-                        .replace([width, height])
-                        .is_some_and(|s| s != [width, height])
+                        .replace(frame.image.texel_size())
+                        .is_some_and(|s| s != frame.image.texel_size())
                     {
                         return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
-                    let file = dir.path().join(format!("frame_{:08}.png", n - first));
-                    let stream =
-                        std::io::BufWriter::new(fs::File::create(file).map_err(|e| e.to_string())?);
-                    let mut enc = png::Encoder::new(stream, width, height);
-                    enc.set_color(png::ColorType::Rgba);
-                    enc.set_depth(depth);
-                    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-                    writer.write_image_data(&data).map_err(|e| e.to_string())?;
-                    writer.finish().map_err(|e| e.to_string())?;
-                    tx.send(Update::Frame((n - first + 1) as u64))
-                        .map_err(|e| e.to_string())?;
+                    Ok(frame)
+                };
+                let done = |files| {
+                    tx.send(Update::Frame(files)).map_err(|e| e.to_string())?;
                     ui.request_repaint();
-                }
-                let first = dir.path().join("frame_00000000.png");
+                    Ok(())
+                };
+                frames::write(&mut renderer, dir.path(), order, sixteen, render, done)?;
+                let first = frames::frame_path(dir.path(), 0);
                 // A reference frame is a still, as AE's.
                 let options = match &mode {
                     Mode::Reference(..) => bae_media::OpenOptions::default(),
@@ -624,6 +700,7 @@ pub(super) fn start(
                     path: first.to_string_lossy().into_owned(),
                     name: Some(name),
                     folder: item_folder,
+                    markers: Vec::new(),
                     attrs: media
                         .info()
                         .asset_attributes()
@@ -650,6 +727,35 @@ pub(super) fn start(
     Ok(())
 }
 
+/// The frames of `range`, counted from its first, in the order the matte
+/// propagates: in every span from the base frame to the end, then back to the
+/// start. Each one goes on from the frame before.
+fn freeze_order(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    effect: &PrimPath,
+    range: std::ops::Range<i64>,
+) -> Vec<u64> {
+    let mut frames = std::collections::BTreeSet::from_iter(range.clone());
+    let mut order = Vec::with_capacity(frames.len());
+    if let (Some(bounds), Some(fx)) = (bae_motion::roto::bounds(stage, layer), stage.prim(effect)) {
+        let value = |id: u32| fx.value(&bae_model::effect::param_attr(id)).cloned();
+        let (spans, strokes) = (value(bae_vision::SPAN), value(bae_vision::STROKES));
+        for span in bae_vision::spans(spans.as_ref(), strokes.as_ref()) {
+            let [a, base, b] = [span.start, span.base, span.end].map(|t| bounds.frame(t));
+            let base = base.clamp(range.start, range.end - 1);
+            let (a, b) = (a.min(b).max(range.start), a.max(b).min(range.end - 1));
+            order.extend(
+                (base..=b)
+                    .chain((a..base).rev())
+                    .filter(|n| frames.remove(n)),
+            );
+        }
+    }
+    order.extend(frames);
+    order.iter().map(|n| (n - range.start) as u64).collect()
+}
+
 /// `reference` drawn in `layer`'s space, framed as `layer` is drawn alone
 /// (origin `min`, `size`): a reference frame follows the layer it was made from.
 fn aligned(
@@ -672,17 +778,4 @@ fn aligned(
     l.masks = src.masks.clone();
     [one.width, one.height] = size;
     Some(one)
-}
-
-/// Half-float RGBA samples (native endian) as 16-bit PNG samples: clamped to
-/// 0–1, big-endian. A plain loop: the generic per-pixel conversion took
-/// seconds per HD frame in debug builds.
-fn half_to_png16(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len());
-    for sample in data.as_chunks::<2>().0 {
-        let value = half::f16::from_ne_bytes(*sample).to_f32();
-        let v = (value.clamp(0., 1.) * 65535. + 0.5) as u16;
-        out.extend_from_slice(&v.to_be_bytes());
-    }
-    out
 }

@@ -60,9 +60,11 @@ pub struct NullControllersOutput {
 pub enum PointKind {
     /// The layer's Position.
     Transform,
-    /// An effect's point parameter, or a Puppet pin's Position (both in
-    /// layer pixels).
+    /// An effect point or Puppet pin in layer pixels.
     Effect,
+    /// A point on a placed raster. The controller is a 2D null even
+    /// when the raster came from a 3D layer.
+    CompEffect,
     /// A text animator's Position or Anchor Point: AE's generic point, whose
     /// value is the null's position as it is (no layer space).
     Generic,
@@ -80,11 +82,14 @@ pub fn point_kind(stage: &bae_model::Stage, path: &PrimPath, attr: &str) -> Opti
         return (attr == "transform:position").then_some(PointKind::Transform);
     }
     let ty = stage.prim(path)?.prim_type()?.clone();
-    if ty == PrimType::EFFECT {
-        return attr.starts_with("param:").then_some(PointKind::Effect);
-    }
-    if ty == PrimType::PUPPET_PIN {
-        return (attr == "position").then_some(PointKind::Effect);
+    if (ty == PrimType::EFFECT && attr.starts_with("param:"))
+        || (ty == PrimType::PUPPET_PIN && attr == "position")
+    {
+        return Some(if crate::effect::effects_in_comp_space(stage, &layer) {
+            PointKind::CompEffect
+        } else {
+            PointKind::Effect
+        });
     }
     if ty == PrimType::TEXT_ANIMATOR {
         return matches!(attr, "animator:position" | "animator:anchor_point")
@@ -115,7 +120,7 @@ pub fn point_kind(stage: &bae_model::Stage, path: &PrimPath, attr: &str) -> Opti
 }
 
 /// Where the point `attr` of `path` (not the layer's own Position) is in its
-/// layer's space: its value, through the shape groups it sits in. `value`
+/// native space: shape groups are applied, placed effect points stay in comp pixels. `value`
 /// gives evaluated values at the time wanted.
 pub fn point_in_layer(
     stage: &bae_model::Stage,
@@ -173,13 +178,16 @@ function __toGroup(t, q) {
 /// The expression that makes the point follow the null its layer's
 /// `control` Layer Control points at.
 pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str) -> String {
-    let control = serde_json::to_string(control).unwrap_or_default();
+    let control = serde_json::to_string(control).unwrap();
     match kind {
         PointKind::Transform => format!(
             "var n = effect({control})(1);\nvar p = n.toWorld(n.anchorPoint);\nhasParent ? parent.fromWorld(p) : p"
         ),
         PointKind::Generic => {
             format!("var n = effect({control})(1);\nn.toWorld(n.anchorPoint)")
+        }
+        PointKind::CompEffect => {
+            format!("var n = effect({control})(1);\nvar p = n.toComp(n.anchorPoint);\n[p[0], p[1]]")
         }
         PointKind::Effect => format!(
             "var n = effect({control})(1);\nvar p = fromComp(n.toComp(n.anchorPoint));\n[p[0], p[1]]"
@@ -190,8 +198,7 @@ pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str
             );
             let mut chain = String::new();
             for g in groups {
-                let name =
-                    serde_json::to_string(&query::display_name_of(stage, g)).unwrap_or_default();
+                let name = serde_json::to_string(&query::display_name_of(stage, g)).unwrap();
                 if !chain.is_empty() {
                     chain.push('.');
                 }

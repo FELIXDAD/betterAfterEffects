@@ -1,12 +1,91 @@
 //! Physical memory exposed by the OS, in bytes.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 /// Total usable physical memory of this machine.
 pub fn total_bytes() -> Option<u64> {
     static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *TOTAL.get_or_init(platform::total_bytes)
 }
 
-pub use platform::resident_bytes;
+pub use platform::{available_bytes, resident_bytes, under_pressure};
+
+/// Minimum headroom shared by previews and movie decoders: 2 GiB, 4 GiB on a
+/// machine with 64 and more. Only a user-selected reserve asks for more: with
+/// a share of a large machine's memory kept free, another large program (a
+/// 3D renderer with tens of gigabytes) left the preview nothing.
+pub fn reserve(installed: Option<u64>, requested: u64) -> u64 {
+    (installed.unwrap_or_default() / 16)
+        .clamp(2 << 30, 4 << 30)
+        .max(requested)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressure {
+    Normal,
+    Warning,
+    Critical,
+}
+
+/// On macOS the kernel accounts for reclaimable and compressed memory.
+/// On Windows the available figure also accounts for the commit limit.
+pub fn pressure(available: Option<u64>, reserve: u64) -> Pressure {
+    #[cfg(target_os = "macos")]
+    let level = platform::pressure_level();
+    #[cfg(not(target_os = "macos"))]
+    let level = 0;
+    classify(available, reserve, level, cfg!(windows))
+}
+
+fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> Pressure {
+    if level >= 4 || (windows && available.is_some_and(|n| n < 512 << 20)) {
+        Pressure::Critical
+    } else if level >= 2 || available.is_some_and(|n| n < reserve.div_ceil(2)) {
+        Pressure::Warning
+    } else {
+        Pressure::Normal
+    }
+}
+
+/// Memory set aside for BAE's helper processes, the AE plug-ins' runners
+/// rendering frames ahead (bae-aex): their share of the machine, and what
+/// they hold of it now. The RAM preview counts the part of the share they
+/// do not hold yet as taken: a runner starting takes memory the system had
+/// free, but from the share, so what the preview may keep stays the same,
+/// and the preview does not grow into memory the runners may still need.
+#[derive(Debug, Default)]
+pub struct HelperMemory {
+    share: AtomicU64,
+    held: AtomicU64,
+}
+
+impl HelperMemory {
+    /// The helpers' share (0 until a plug-in runner is used).
+    pub fn set_share(&self, bytes: u64) {
+        self.share.store(bytes, Ordering::Relaxed);
+    }
+
+    /// What the helpers hold now (what their charges count).
+    pub fn set_held(&self, bytes: u64) {
+        self.held.store(bytes, Ordering::Relaxed);
+    }
+
+    /// The part of the share the helpers do not hold now.
+    pub fn unused(&self) -> u64 {
+        self.share
+            .load(Ordering::Relaxed)
+            .saturating_sub(self.held.load(Ordering::Relaxed))
+    }
+}
+
+/// The app's [`HelperMemory`].
+pub fn helpers() -> &'static HelperMemory {
+    static HELPERS: HelperMemory = HelperMemory {
+        share: AtomicU64::new(0),
+        held: AtomicU64::new(0),
+    };
+    &HELPERS
+}
 
 #[cfg(windows)]
 mod platform {
@@ -23,6 +102,26 @@ mod platform {
         };
         // SAFETY: status is writable and carries its own size as the API requires.
         (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.ullTotalPhys)
+    }
+
+    /// Memory the system can still give out now: the smaller of the free
+    /// physical memory and what is left of the commit limit (another
+    /// program's commitments use it up even while RAM looks free).
+    pub fn available_bytes() -> Option<u64> {
+        let mut status = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: status is writable and carries its own size as the API requires.
+        (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+            .then(|| status.ullAvailPhys.min(status.ullAvailPageFile))
+    }
+
+    /// Whether the system says memory is short. Windows: not asked; the
+    /// available memory ([`available_bytes`]) already counts what is left
+    /// of the commit limit.
+    pub fn under_pressure() -> bool {
+        false
     }
 
     /// Current resident working set of the BAE process.
@@ -55,6 +154,60 @@ mod platform {
             )
         };
         (result == 0 && size == size_of::<u64>()).then_some(bytes)
+    }
+
+    /// Memory the system can give out without swapping: free pages plus the
+    /// ones it reclaims first (inactive, purgeable, speculative).
+    pub fn available_bytes() -> Option<u64> {
+        let mut stats = MaybeUninit::<libc::vm_statistics64>::uninit();
+        let mut count = libc::HOST_VM_INFO64_COUNT;
+        // SAFETY: the flavor, buffer type and count agree; the host port of
+        // this task needs no release. libc points to the mach2 crate for
+        // mach_host_self, which is the same call.
+        #[allow(deprecated)]
+        let result = unsafe {
+            libc::host_statistics64(
+                libc::mach_host_self(),
+                libc::HOST_VM_INFO64,
+                stats.as_mut_ptr().cast(),
+                &mut count,
+            )
+        };
+        if result != libc::KERN_SUCCESS {
+            return None;
+        }
+        // SAFETY: host_statistics64 filled the structure.
+        let stats = unsafe { stats.assume_init() };
+        // SAFETY: vm_page_size is set by the system before main.
+        let page = unsafe { libc::vm_page_size } as u64;
+        let pages = u64::from(stats.free_count)
+            + u64::from(stats.inactive_count)
+            + u64::from(stats.purgeable_count)
+            + u64::from(stats.speculative_count);
+        Some(pages * page)
+    }
+
+    /// Whether the system says memory is short: its memory pressure level
+    /// is at warning (2) or critical (4), as Activity Monitor's graph turns
+    /// yellow or red.
+    pub fn under_pressure() -> bool {
+        pressure_level() >= 2
+    }
+
+    pub(super) fn pressure_level() -> i32 {
+        let mut level: libc::c_int = 0;
+        let mut size = size_of::<libc::c_int>();
+        // SAFETY: the level is an int and both output pointers are valid.
+        let result = unsafe {
+            libc::sysctlbyname(
+                c"kern.memorystatus_vm_pressure_level".as_ptr(),
+                (&raw mut level).cast(),
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if result == 0 { level } else { 0 }
     }
 
     /// Current resident working set of the BAE process.
@@ -98,8 +251,62 @@ mod platform {
     pub(super) fn total_bytes() -> Option<u64> {
         proc_bytes("/proc/meminfo", "MemTotal:")
     }
+
+    /// The kernel's estimate of memory available without swapping.
+    pub fn available_bytes() -> Option<u64> {
+        proc_bytes("/proc/meminfo", "MemAvailable:")
+    }
+
+    /// Whether the system says memory is short (not asked here: the
+    /// available memory tells).
+    pub fn under_pressure() -> bool {
+        false
+    }
     /// Current resident working set of the BAE process.
     pub fn resident_bytes() -> Option<u64> {
         proc_bytes("/proc/self/status", "VmRSS:")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn preview_reserve_and_pressure_thresholds() {
+        use super::{Pressure::*, classify, reserve};
+        let gib = 1 << 30;
+        for (total, kept) in [(8, 2), (16, 2), (32, 2), (64, 4), (128, 4)] {
+            let limit = reserve(Some(total * gib), 0);
+            assert_eq!(limit, kept * gib);
+            assert_eq!(classify(Some(limit / 2), limit, 0, true), Normal);
+            assert_eq!(classify(Some(limit / 2 - 1), limit, 0, true), Warning);
+        }
+        assert_eq!(reserve(Some(16 * gib), 6 * gib), 6 * gib);
+        assert_eq!(classify(Some(gib / 2), 2 * gib, 0, true), Warning);
+        assert_eq!(classify(Some(gib / 2 - 1), 2 * gib, 0, true), Critical);
+        assert_eq!(classify(Some(6 * gib), 2 * gib, 2, false), Warning);
+        assert_eq!(classify(Some(6 * gib), 2 * gib, 4, false), Critical);
+    }
+
+    #[test]
+    fn available_memory_is_some_of_the_installed_memory() {
+        let total = super::total_bytes().unwrap();
+        let available = super::available_bytes().unwrap();
+        assert!(
+            available > 0 && available <= total,
+            "{available} of {total}"
+        );
+        // Asking does not fail (a normal machine is not short).
+        let _ = super::under_pressure();
+    }
+
+    #[test]
+    fn helpers_leave_the_unheld_part_of_their_share() {
+        let h = super::HelperMemory::default();
+        assert_eq!(h.unused(), 0);
+        h.set_share(2 << 30);
+        h.set_held(512 << 20);
+        assert_eq!(h.unused(), (2 << 30) - (512 << 20));
+        h.set_held(3 << 30);
+        assert_eq!(h.unused(), 0);
     }
 }

@@ -10,10 +10,10 @@ use bae_render::{GpuImage, IRect, RenderError};
 
 static FLOW: Shader = Shader {
     label: "bae.effects.foam_flow_map",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("foam_flow.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("foam_flow.wgsl"),
+    ],
 };
 pub(super) fn flow_background(
     target: &mut dyn EffectTarget,
@@ -27,17 +27,17 @@ pub(super) fn flow_background(
 
 static WAVE: Shader = Shader {
     label: "bae.effects.wave_world",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("wave_world.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("wave_world.wgsl"),
+    ],
 };
 static CAUSTICS: Shader = Shader {
     label: "bae.effects.caustics",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("caustics.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("caustics.wgsl"),
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     FLOW.kernel(rt, format)?;

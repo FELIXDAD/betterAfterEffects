@@ -2,7 +2,8 @@
 //! (the item's Best Settings link) with Custom Time Span, and Output Module
 //! Settings (its output module link) with each format's Format Options. What
 //! BAE's renderer follows is editable — Resolution, Proxy Use, Time Span,
-//! Format, Channels, Post-Render Action ▸ Set Proxy, the H.264 bit rate, the
+//! Format, Channels, Post-Render Action (Import, Import & Replace Usage of
+//! the rendered comp, Set Proxy), the H.264 bit rate, the
 //! QuickTime codec and sound; AE's other settings show what BAE does,
 //! greyed. OK changes the queue item.
 
@@ -14,7 +15,7 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 
 use super::fields;
-use crate::render_queue::{self, Channels, QueueResolution, SharedRenderQueue};
+use crate::render_queue::{self, Channels, PostRender, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +77,11 @@ pub struct RenderSettings {
     span: Span,
     resolution: QueueResolution,
     proxy_use: bae_render::ProxyUse,
+    /// Use this frame rate, not the comp's.
+    other_rate: bool,
+    skip_existing: bool,
+    /// Its value.
+    rate: f64,
     /// The custom time span (comp frames, inclusive).
     start: i64,
     end: i64,
@@ -104,6 +110,10 @@ impl RenderSettings {
             title: it.comp_name.clone(),
             resolution: it.resolution,
             proxy_use: it.proxy_use,
+            other_rate: it.frame_rate.is_some(),
+            skip_existing: it.skip_existing,
+            // AE's Best Settings have 30 there.
+            rate: it.frame_rate.map_or(30.0, |r| r.as_f64()),
             span,
             start: it.start,
             end: it.end,
@@ -147,6 +157,10 @@ impl RenderSettings {
                     it.end = end;
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
+                    it.skip_existing = self.skip_existing;
+                    it.frame_rate = self
+                        .other_rate
+                        .then(|| bae_model::FrameRate::from_fps(self.rate));
                 }
                 false
             }
@@ -302,17 +316,28 @@ impl RenderSettings {
                 dialog::group_box(ui, GroupTitle::Text(tr("Frame Rate")), |ui| {
                     dialog::line(ui, dialog::CONTROL_H, |ui| {
                         dialog::at_x(ui, 3.0);
-                        let _ = bae_ui::widgets::radio(ui, true, tr("Use comp's frame rate"));
+                        let own = tr("Use comp's frame rate");
+                        bae_ui::widgets::radio_value(ui, &mut self.other_rate, false, own);
                         dialog::at_x(ui, 141.0);
                         ui.label(format!("{rate:.2}"));
                     });
-                    dialog::enabled_ui(ui, false, |ui| {
-                        dialog::line(ui, dialog::CONTROL_H, |ui| {
-                            dialog::at_x(ui, 3.0);
-                            let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
-                            dialog::at_x(ui, 129.0);
-                            ui.label(mbps(rate));
-                        });
+                    dialog::line(ui, dialog::CONTROL_H, |ui| {
+                        dialog::at_x(ui, 3.0);
+                        let other = tr("Use this frame rate:");
+                        bae_ui::widgets::radio_value(ui, &mut self.other_rate, true, other);
+                        dialog::at_x(ui, 129.0);
+                        let typed = super::fields::value(
+                            ui,
+                            &mut self.rate,
+                            1.0..=999.0,
+                            3,
+                            "",
+                            other,
+                            &mut false,
+                            64.0,
+                        );
+                        // Typing one means using it.
+                        self.other_rate |= typed.changed();
                     });
                 });
                 ui.add_space(14.0);
@@ -369,9 +394,9 @@ impl RenderSettings {
         dialog::group_box(ui, GroupTitle::Text(tr("Options")), |ui| {
             dialog::line(ui, dialog::CONTROL_H, |ui| {
                 dialog::at_x(ui, 91.0);
-                dialog::fixed_check(
+                bae_ui::widgets::checkbox(
                     ui,
-                    false,
+                    &mut self.skip_existing,
                     tr("Skip existing files (allows multi-machine rendering)"),
                 );
             });
@@ -434,7 +459,9 @@ impl CustomSpan {
     /// The comp frame a typed timecode names (`None` when it does not parse).
     fn frame(info: &CompInfo, text: &str) -> Option<i64> {
         let start = info.frame_rate.time_to_frame(info.display_start);
-        fields::parse_timecode(text.trim(), info.frame_rate.as_f64(), false).map(|f| f - start)
+        bae_ui::widgets::TimeFormat::timecode(info.frame_rate.as_f64())
+            .parse(text.trim())
+            .map(|f| f - start)
     }
 
     /// The span typed: Start and End, or Start and Duration when only the
@@ -450,7 +477,7 @@ impl CustomSpan {
     fn ui(&mut self, ctx: &egui::Context, info: &CompInfo) -> Option<Option<(i64, i64)>> {
         let id = Id::new("bae-ui-motion.custom-time-span");
         let fps = info.frame_rate.as_f64();
-        let base = fields::timecode_base(fps);
+        let base = bae_ui::widgets::timecode_base(fps);
         let shown = dialog::window(ctx, id, tr("Custom Time Span"), |ui| {
             ui.set_width(326.0);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
@@ -480,7 +507,7 @@ impl CustomSpan {
                         }
                         dialog::at_x(ui, 86.0);
                         let frames = if i == 2 {
-                            fields::parse_timecode(text.trim(), fps, false)
+                            bae_ui::widgets::TimeFormat::timecode(fps).parse(text.trim())
                         } else {
                             Self::frame(info, text)
                         };
@@ -504,7 +531,7 @@ impl CustomSpan {
                 Some(2) => {
                     if let (Some(s), Some(d)) = (
                         Self::frame(info, &self.start),
-                        fields::parse_timecode(self.duration.trim(), fps, false),
+                        bae_ui::widgets::TimeFormat::timecode(fps).parse(self.duration.trim()),
                     ) {
                         self.end = shown(info, s + d.max(1) - 1);
                     }
@@ -579,7 +606,7 @@ const AE_FORMATS: &[(&str, AeFormat)] = &[
     ("DPX/Cineon Sequence", AeFormat::Missing),
     ("H.264", AeFormat::Is(ExportFormat::H264)),
     ("IFF Sequence", AeFormat::Missing),
-    ("JPEG Sequence", AeFormat::Missing),
+    ("JPEG Sequence", AeFormat::Is(ExportFormat::Jpeg)),
     ("MP3", AeFormat::Missing),
     ("OpenEXR Sequence", AeFormat::Is(ExportFormat::Exr)),
     ("PNG Sequence", AeFormat::Is(ExportFormat::Png)),
@@ -597,6 +624,7 @@ fn ae_format_label(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Png => "PNG Sequence",
         ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Jpeg => "JPEG Sequence",
         ExportFormat::Exr => "OpenEXR Sequence",
         ExportFormat::Wav => "WAV",
         ExportFormat::H264 => "H.264",
@@ -682,6 +710,7 @@ fn video_options(format: ExportFormat) -> Option<SubDialog> {
     match format {
         ExportFormat::H264 | ExportFormat::Hevc => Some(SubDialog::H264 { tab: 0 }),
         ExportFormat::Tiff => Some(SubDialog::Tiff),
+        ExportFormat::Jpeg => Some(SubDialog::Jpeg),
         ExportFormat::Png => Some(SubDialog::Png),
         ExportFormat::Exr => Some(SubDialog::Exr),
         f if f.is_quicktime() => Some(SubDialog::QuickTime { tab: 0 }),
@@ -738,6 +767,8 @@ enum SubDialog {
     QuickTime { tab: usize },
     /// TIFF Options.
     Tiff,
+    /// JPEG Options.
+    Jpeg,
     /// PNG Options.
     Png,
     /// OpenEXR Options.
@@ -746,9 +777,38 @@ enum SubDialog {
     Wav,
 }
 
-/// Post-Render Action ▸ Set Proxy (after None, a separator, Import and
-/// Import & Replace Usage).
-const POST_SET_PROXY: usize = 3;
+/// Post-Render Action's menu, every entry BAE's: None, a separator,
+/// Import, Import & Replace Usage, Set Proxy.
+fn post_menu() -> [Choice<'static>; 5] {
+    [
+        Choice::Item(tr("None")),
+        Choice::Separator,
+        Choice::Item(tr("Import")),
+        Choice::Item(tr("Import & Replace Usage")),
+        Choice::Item(tr("Set Proxy")),
+    ]
+}
+
+/// The entry of [`post_menu`] (separators not counted) showing `action`.
+fn post_index(action: &PostRender) -> usize {
+    match action {
+        PostRender::None => 0,
+        PostRender::Import => 1,
+        PostRender::ImportReplace(_) => 2,
+        PostRender::SetProxy(_) => 3,
+    }
+}
+
+/// The action entry `index` of [`post_menu`] picks; Import & Replace Usage
+/// and Set Proxy act on `target`.
+fn post_action(index: usize, target: impl FnOnce() -> PrimPath) -> PostRender {
+    match index {
+        1 => PostRender::Import,
+        2 => PostRender::ImportReplace(target()),
+        3 => PostRender::SetProxy(target()),
+        _ => PostRender::None,
+    }
+}
 
 /// The open Output Module Settings dialog.
 #[derive(Clone, Debug)]
@@ -771,8 +831,11 @@ pub struct OutputModule {
     /// right, bottom], comp pixels), for Use Region of Interest.
     comp_size: [u32; 2],
     roi: Option<[f64; 4]>,
-    /// Post-Render Action.
+    /// Post-Render Action (its [`post_index`]).
     post: usize,
+    /// The project item Import & Replace Usage and Set Proxy act on (AE's
+    /// pick whip; the rendered comp by default).
+    post_target: Option<PrimPath>,
     /// Main Options / Color.
     tab: usize,
     /// The open Format Options dialog and what it edits, kept apart until
@@ -846,10 +909,10 @@ impl OutputModule {
             geo: out.geometry.clone(),
             comp_size: [0; 2],
             roi: None,
-            post: if it.set_proxy.is_some() {
-                POST_SET_PROXY
-            } else {
-                0
+            post: post_index(&it.post_render),
+            post_target: match &it.post_render {
+                PostRender::ImportReplace(t) | PostRender::SetProxy(t) => Some(t.clone()),
+                _ => None,
             },
             tab: 0,
             sub: None,
@@ -907,7 +970,11 @@ impl OutputModule {
                 let queue = render_queue::shared(cx.resources);
                 let mut q = queue.lock();
                 if let Some(item) = q.item_mut(self.item) {
-                    item.set_proxy = (self.post == POST_SET_PROXY).then(|| item.comp.clone());
+                    item.post_render = post_action(self.post, || {
+                        self.post_target
+                            .clone()
+                            .unwrap_or_else(|| item.comp.clone())
+                    });
                     if let Some(it) = item.outputs.get_mut(self.module) {
                         let o = &self.o;
                         if it.format != o.format {
@@ -1007,19 +1074,7 @@ impl OutputModule {
             dialog::line(ui, 24.0, |ui| {
                 dialog::label_to(ui, 97.0, tr("Post-Render Action:"));
                 dialog::at_x(ui, 105.0);
-                dialog::dropdown(
-                    ui,
-                    "om-post",
-                    &mut self.post,
-                    &[
-                        Choice::Item(tr("None")),
-                        Choice::Separator,
-                        Choice::Disabled(tr("Import")),
-                        Choice::Disabled(tr("Import & Replace Usage")),
-                        Choice::Item(tr("Set Proxy")),
-                    ],
-                    200.0,
-                );
+                dialog::dropdown(ui, "om-post", &mut self.post, &post_menu(), 200.0);
                 dialog::at_x(ui, 315.0);
                 dialog::fixed_check(ui, false, tr("Include Source XMP Metadata"));
             });
@@ -1569,6 +1624,7 @@ fn sub_dialog(
         SubDialog::H264 { .. } => tr("H.264 Options"),
         SubDialog::QuickTime { .. } => tr("QuickTime Options"),
         SubDialog::Tiff => tr("TIFF Options"),
+        SubDialog::Jpeg => tr("JPEG Options"),
         SubDialog::Png => tr("PNG Options"),
         SubDialog::Exr => "OpenEXR Options",
         SubDialog::Wav => "WAV Options",
@@ -1591,6 +1647,7 @@ fn sub_dialog(
                     dialog::fixed_check(ui, false, tr("IBM PC Byte Order"))
                 });
             }
+            SubDialog::Jpeg => jpeg_options(ui, opts),
             SubDialog::Png => png_options(ui),
             SubDialog::Exr => exr_options(ui, opts),
             SubDialog::Wav => {
@@ -1612,6 +1669,7 @@ fn sub_dialog(
                     format,
                     bit_rate: rate,
                     pcm_audio: pcm,
+                    bits,
                     ..
                 } = opts;
                 let h264 = !format.is_quicktime();
@@ -1655,10 +1713,10 @@ fn sub_dialog(
                 ui.vertical(|ui| {
                     ui.set_min_height(PAGE_H);
                     match (h264, *tab) {
-                        (true, 0) => h264_video(ui, rate),
+                        (true, 0) => h264_video(ui, *format, rate, bits),
                         (true, 1) => h264_audio(ui),
                         (true, _) => h264_multiplexer(ui),
-                        (false, 0) => quicktime_video(ui, format),
+                        (false, 0) => quicktime_video(ui, format, rate, bits),
                         (false, _) => quicktime_audio(ui, format, pcm),
                     }
                 });
@@ -1674,6 +1732,28 @@ fn sub_dialog(
     }
 }
 
+/// JPEG Options: the quality, 0 to 10.
+fn jpeg_options(ui: &mut Ui, opts: &mut Opts) {
+    ui.set_width(330.0);
+    dialog::group_box(ui, GroupTitle::Text(tr("Image Options")), |ui| {
+        option_row(ui, 60.0, tr("Quality:"), |ui| {
+            let mut quality = render_queue::jpeg_quality(opts.compression.as_deref())
+                .map_or(render_queue::DEFAULT_JPEG_QUALITY, f64::from);
+            let before = quality;
+            ui.add(
+                egui::Slider::new(&mut quality, 0.0..=10.0)
+                    .step_by(1.0)
+                    .show_value(false),
+            );
+            ui.add_space(8.0);
+            super::fields::number(ui, &mut quality, 0.0..=10.0, 0, "", tr("Quality:"));
+            if quality != before {
+                opts.compression = Some(format!("q{}", quality.round()));
+            }
+        });
+    });
+}
+
 /// One "Label: control" row of the exporter options, the label ending at
 /// `label_w`.
 fn option_row(ui: &mut Ui, label_w: f32, label: &str, add: impl FnOnce(&mut Ui)) {
@@ -1684,21 +1764,29 @@ fn option_row(ui: &mut Ui, label_w: f32, label: &str, add: impl FnOnce(&mut Ui))
     });
 }
 
-fn h264_video(ui: &mut Ui, rate: &mut f64) {
+fn h264_video(ui: &mut Ui, format: ExportFormat, rate: &mut f64, bits: &mut u8) {
     dialog::group_box(ui, GroupTitle::Text(tr("Encoding Settings")), |ui| {
         dialog::enabled_ui(ui, false, |ui| {
-            for (i, (label, value)) in [
-                (tr("Performance:"), tr("Hardware Encoding")),
-                (tr("Profile:"), "Main"),
+            option_row(ui, 140.0, tr("Performance:"), |ui| {
+                dialog::fixed_dropdown(ui, tr("Performance:"), tr("Hardware Encoding"), 230.0);
+            });
+        });
+        ui.add_space(16.0);
+        option_row(ui, 140.0, tr("Profile:"), |ui| {
+            if format == ExportFormat::Hevc {
+                hevc_profile(ui, bits, 230.0);
+            } else {
+                dialog::enabled_ui(ui, false, |ui| {
+                    dialog::fixed_dropdown(ui, tr("Profile:"), "Main", 230.0);
+                });
+            }
+        });
+        dialog::enabled_ui(ui, false, |ui| {
+            for (label, value) in [
                 (tr("Level:"), "4.1"),
                 (tr("HDR Graphics White (Nits):"), "100 (63% HLG, 51% PQ)"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if i > 0 {
-                    ui.add_space(16.0);
-                }
+            ] {
+                ui.add_space(16.0);
                 option_row(ui, 140.0, label, |ui| {
                     dialog::fixed_dropdown(ui, label, value, 230.0);
                 });
@@ -1854,7 +1942,7 @@ fn exr_options(ui: &mut Ui, opts: &mut Opts) {
     });
 }
 
-fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
+fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat, rate: &mut f64, bits: &mut u8) {
     dialog::group_box(ui, GroupTitle::Text(tr("Video Codec")), |ui| {
         option_row(ui, 90.0, tr("Video Codec:"), |ui| {
             let codecs = qt_codecs();
@@ -1873,12 +1961,31 @@ fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
             ui.label("100");
         });
     });
-    ui.add_space(12.0);
-    fixed_group(ui, tr("Bitrate Settings"), |ui| {
-        dialog::line(ui, 24.0, |ui| {
-            dialog::fixed_check(ui, false, tr("Limit data rate to 1,000 kbps"));
+    // H.264 and HEVC: the data rate the encoder aims at (Mbps here, as the
+    // H.264 options); HEVC's Main 10 profile writes 10 bits.
+    if render_queue::has_bit_rate(*format) {
+        ui.add_space(12.0);
+        dialog::group_box(ui, GroupTitle::Text(tr("Bitrate Settings")), |ui| {
+            option_row(ui, 140.0, tr("Target Bitrate [Mbps]:"), |ui| {
+                ui.add(egui::Slider::new(rate, 1.0..=80.0).show_value(false));
+                ui.add_space(8.0);
+                super::fields::number(ui, rate, 0.1..=800.0, 2, "", tr("Target Bitrate [Mbps]:"));
+            });
+            if *format == ExportFormat::QuickTimeHevc {
+                ui.add_space(8.0);
+                option_row(ui, 140.0, tr("Profile:"), |ui| {
+                    hevc_profile(ui, bits, 180.0);
+                });
+            }
         });
-    });
+    } else {
+        ui.add_space(12.0);
+        fixed_group(ui, tr("Bitrate Settings"), |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::fixed_check(ui, false, tr("Limit data rate to 1,000 kbps"));
+            });
+        });
+    }
     ui.add_space(12.0);
     fixed_group(ui, tr("Advanced Settings"), |ui| {
         dialog::line(ui, 24.0, |ui| {
@@ -1889,6 +1996,15 @@ fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
             dialog::fixed_check(ui, false, tr("Frame Reordering"));
         });
     });
+}
+
+/// HEVC's profile: Main (8 bits) or Main 10 (10 bits per channel).
+fn hevc_profile(ui: &mut Ui, bits: &mut u8, width: f32) {
+    let choices = [Choice::Item("Main"), Choice::Item("Main 10")];
+    let mut i = usize::from(*bits > 8);
+    if dialog::dropdown(ui, "hevc-profile", &mut i, &choices, width).changed() {
+        *bits = if i == 1 { 10 } else { 8 };
+    }
 }
 
 /// A titled section whose settings BAE does not have: greyed, its title not
@@ -2053,6 +2169,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "This format does not support embedded profiles.",
     "The output color space will not be embedded.",
     "TIFF Options",
+    "JPEG Options",
+    "Image Options",
     "LZW Compression",
     "IBM PC Byte Order",
     "H.264 Options",
@@ -2102,6 +2220,40 @@ pub(crate) const STRINGS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Post-Render Action: every entry can be picked (Import and Import &
+    /// Replace Usage too) and shows the action it sets; Import & Replace
+    /// Usage and Set Proxy act on the item given (the rendered comp).
+    #[test]
+    fn post_render_menu_picks_each_action() {
+        let menu = post_menu();
+        assert!(menu.iter().all(|c| !matches!(c, Choice::Disabled(_))));
+        let labels: Vec<&str> = menu
+            .iter()
+            .filter_map(|c| match c {
+                Choice::Item(l) => Some(*l),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            ["None", "Import", "Import & Replace Usage", "Set Proxy"]
+        );
+        let comp = PrimPath::new("/comps/a").unwrap();
+        for (action, label) in [
+            (PostRender::None, "None"),
+            (PostRender::Import, "Import"),
+            (
+                PostRender::ImportReplace(comp.clone()),
+                "Import & Replace Usage",
+            ),
+            (PostRender::SetProxy(comp.clone()), "Set Proxy"),
+        ] {
+            let index = post_index(&action);
+            assert_eq!(labels[index], label);
+            assert_eq!(post_action(index, || comp.clone()), action);
+        }
+    }
 
     #[test]
     fn resize_lock_and_roi_edges() {

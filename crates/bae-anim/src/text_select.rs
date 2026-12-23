@@ -6,7 +6,6 @@
 use bae_model::Value;
 
 use crate::EvaluatedPrim;
-use crate::expr::fast::{hash, noise1};
 
 fn token<'a>(s: &'a EvaluatedPrim, attr: &str, default: &'a str) -> &'a str {
     s.get(attr).and_then(Value::as_str).unwrap_or(default)
@@ -24,31 +23,41 @@ pub fn based_on(s: &EvaluatedPrim) -> &str {
 }
 
 /// The selector's Mode; AE's defaults are Add for Range and Intersect for
-/// Wiggly and Expression selectors.
+/// Wiggly Selectors. An Expression Selector has none: what it gives is the
+/// selection, whatever the selectors above gave (AE 26.2; its expression reads
+/// that as `selectorValue`).
 pub fn mode(s: &EvaluatedPrim) -> &str {
-    let default = if selector_type(s) == "range" {
-        "add"
-    } else {
-        "intersect"
-    };
-    token(s, "mode", default)
+    match selector_type(s) {
+        "expression" => "replace",
+        "wiggly" => token(s, "mode", "intersect"),
+        _ => token(s, "mode", "add"),
+    }
 }
 
-/// The value the stack starts from when `mode` is the first selector's.
+/// The selection of a unit the first selector (of `mode`) does not count.
 pub fn initial(mode: &str) -> f64 {
     match mode {
-        "subtract" | "intersect" | "min" => 1.0,
+        "subtract" | "intersect" | "min" | "replace" => 1.0,
         _ => 0.0,
     }
 }
 
-/// `v` combined with the next selector's value `s` (AE-TXT-069).
-pub fn combine(mode: &str, v: [f64; 3], s: [f64; 3]) -> [f64; 3] {
+/// `above`, the selection by the selectors before (`None`: this is the
+/// first), combined with the next one's value `s` (AE-TXT-069). The first
+/// selector's value counts as it is, except in Subtract; each one after it
+/// keeps the selection within ±1.
+pub fn combine(mode: &str, above: Option<[f64; 3]>, s: [f64; 3]) -> [f64; 3] {
+    // What a selector leaves: 1 − s, on the other side −1 − s.
+    let rest = |s: f64| (if s < 0.0 { -1.0 } else { 1.0 }) - s;
+    let Some(v) = above else {
+        return if mode == "subtract" { s.map(rest) } else { s };
+    };
     let mut out = [0.0; 3];
     for i in 0..3 {
         out[i] = match mode {
-            "subtract" => v[i] - s[i],
+            "subtract" => v[i] * rest(s[i]),
             "intersect" => v[i] * s[i],
+            "replace" => s[i],
             "min" => v[i].min(s[i]),
             "max" => v[i].max(s[i]),
             "difference" => (v[i] - s[i]).abs(),
@@ -59,12 +68,21 @@ pub fn combine(mode: &str, v: [f64; 3], s: [f64; 3]) -> [f64; 3] {
     out
 }
 
-/// The selector's value for each of `count` units, Amount applied, in
-/// [-1, 1] per component; `None` for what BAE does not evaluate (an unknown
-/// Range shape).
-pub fn unit_values(s: &EvaluatedPrim, count: usize) -> Option<Vec<[f64; 3]>> {
+/// Which selector of a text layer: its animator among the layer's and it
+/// among the animator's, from 0.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    pub animator: usize,
+    pub selector: usize,
+}
+
+/// The value the selector at `place` has for each of `count` units, Amount
+/// applied, per component: 1 is fully selected (a Wiggly Selector goes a
+/// little past it at times). `None` for what BAE does not evaluate (an
+/// unknown Range shape).
+pub fn unit_values(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<[f64; 3]>> {
     match selector_type(s) {
-        "wiggly" => Some((0..count).map(|i| wiggly(s, i)).collect()),
+        "wiggly" => Some(wiggly(s, place, count)),
         "expression" => {
             let Some(Value::FloatList(v)) = s.get("values") else {
                 return Some(vec![[1.0; 3]; count]);
@@ -81,14 +99,14 @@ pub fn unit_values(s: &EvaluatedPrim, count: usize) -> Option<Vec<[f64; 3]>> {
                     .collect(),
             )
         }
-        _ => range(s, count).map(|w| w.into_iter().map(|w| [w; 3]).collect()),
+        _ => range(s, place, count).map(|w| w.into_iter().map(|w| [w; 3]).collect()),
     }
 }
 
 /// Range Selector (AE-TXT-070, 072–074): Start / End / Offset over the units,
 /// the Shape, Ease High / Low, Smoothness (Square), Amount, in a random unit
 /// order with Randomize Order.
-fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
+fn range(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<f64>> {
     let shape = token(s, "shape", "square");
     if !matches!(
         shape,
@@ -111,6 +129,11 @@ fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
         s.f64("ease_low").unwrap_or(0.0) / 100.0,
         s.f64("ease_high").unwrap_or(0.0) / 100.0,
     );
+    let own = match shape {
+        "round" => Some(Ease::new(-0.5, 0.5)),
+        "smooth" => Some(Ease::new(0.5, 0.5)),
+        _ => None,
+    };
     let span = b - a;
     let at = |i: f64| -> f64 {
         let c = i + 0.5;
@@ -120,40 +143,32 @@ fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
             0.0
         };
         let raw = match shape {
-            "ramp_up" if span == 0.0 => f64::from(i >= b),
-            "ramp_down" if span == 0.0 => f64::from(i < b),
+            // Nothing between Start and End: a step at the units' middles.
+            "ramp_up" if span == 0.0 => f64::from(c > b),
+            "ramp_down" if span == 0.0 => f64::from(c <= b),
             _ if span == 0.0 && shape != "square" => 0.0,
             "ramp_up" => u,
             "ramp_down" => 1.0 - u,
-            "triangle" => {
-                if u < 0.5 {
-                    2.0 * u
-                } else {
-                    2.0 - 2.0 * u
-                }
+            // Round and Smooth are the triangle with eases of their own.
+            _ if shape != "square" => {
+                let v = 1.0 - (2.0 * u - 1.0).abs();
+                own.as_ref().map_or(v, |e| e.apply(v))
             }
-            "round" => {
-                let h = span / 2.0;
-                let x = (c - a).clamp(0.0, span) - h;
-                (1.0 - x * x / (h * h)).max(0.0).sqrt()
-            }
-            "smooth" => (1.0 + (std::f64::consts::PI + std::f64::consts::TAU * u).cos()) / 2.0,
             _ => ((i + 1.0).min(b) - i.max(a)).clamp(0.0, 1.0),
         };
-        let v = ease.apply(raw);
         let v = if shape != "square" || smooth >= 1.0 {
-            v
+            raw
         } else {
             let threshold = 0.5 - smooth / 2.0;
-            if v < threshold {
+            if raw < threshold {
                 0.0
             } else {
-                ((v - threshold) / smooth.max(1e-8)).min(1.0)
+                ((raw - threshold) / smooth.max(1e-8)).min(1.0)
             }
         };
-        v * amount
+        ease.apply(v) * amount
     };
-    let order = randomized_order(s, count);
+    let order = randomized_order(s, place, count);
     Some(
         (0..count)
             .map(|i| at(order.as_ref().map_or(i, |o| o[i]) as f64))
@@ -161,25 +176,41 @@ fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
     )
 }
 
-/// Randomize Order (AE-TXT-074): a permutation of the units fixed by the
-/// Random Seed (0: the selector's own) and their count; AE's own order is not
-/// published.
-fn randomized_order(s: &EvaluatedPrim, count: usize) -> Option<Vec<usize>> {
+/// Where AE 26.2.1's random numbers start: for the Random Seeds 0 to 10000,
+/// then for seed 0 of the first 32 animators' first 8 selectors (little
+/// endian). Worked out from the orders AE drew for each (docs/spec/ae/text.md,
+/// AE-TXT-074); how AE gets from one to the other is not known.
+const RANDOM_STARTS: &[u8; 4 * (10_001 + 32 * 8)] = include_bytes!("random_order.bin");
+
+/// Randomize Order (AE-TXT-074): the unit each one stands in for. AE draws a
+/// number for each unit and puts the largest first, so one more unit joins
+/// the others without moving them. Seed 0 is each selector's own by its
+/// `place`; the layer does not matter.
+fn randomized_order(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<usize>> {
     if s.get("randomize_order").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let seed = match s.get("random_seed").and_then(Value::as_f64) {
-        Some(v) if v != 0.0 => v as i64 as u32,
-        _ => s.path.as_str().bytes().fold(0x811c_9dc5u32, |h, b| {
-            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-        }),
+    let seed = s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0);
+    let seed = seed.round().clamp(0.0, 10_000.0) as usize;
+    let at = match place {
+        Place { animator, selector } if seed == 0 && animator < 32 && selector < 8 => {
+            10_001 + animator * 8 + selector
+        }
+        // Not measured: any other order.
+        Place { animator, selector } if seed == 0 => 1 + (animator * 8 + selector) % 10_000,
+        _ => seed,
     };
+    let starts = RANDOM_STARTS.as_chunks::<4>().0;
+    let mut number = u32::from_le_bytes(starts[at]);
+    let numbers: Vec<u32> = (0..count)
+        .map(|_| {
+            let n = number;
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            n
+        })
+        .collect();
     let mut order: Vec<usize> = (0..count).collect();
-    let mut state = hash(seed, count as u32);
-    for i in (1..count).rev() {
-        state = hash(state, i as u32);
-        order.swap(i, state as usize % (i + 1));
-    }
+    order.sort_by_key(|&i| std::cmp::Reverse(numbers[i]));
     Some(order)
 }
 
@@ -225,31 +256,30 @@ impl Ease {
     }
 }
 
-/// Wiggly Selector (AE-TXT-075): smooth noise over time (the `wiggle()`
-/// generator), shared by all units as far as Correlation says, between Min
-/// and Max Amount. `time` (seconds) is set by the evaluator.
-fn wiggly(s: &EvaluatedPrim, i: usize) -> [f64; 3] {
+/// Wiggly Selector (AE-TXT-075): AE's noise between Min and Max Amount.
+/// `time` (the layer time, seconds) is set by the evaluator.
+fn wiggly(s: &EvaluatedPrim, place: Place, count: usize) -> Vec<[f64; 3]> {
     let f = |a: &str, d: f64| s.f64(a).unwrap_or(d);
-    let time = f("time", 0.0);
-    let rate = f("wiggles_per_second", 2.0);
-    let correlation = (f("correlation", 50.0) / 100.0).clamp(0.0, 1.0);
     let (lo, hi) = (
-        f("min_amount", -50.0) / 100.0,
-        f("max_amount", 50.0) / 100.0,
+        f("min_amount", -100.0) / 100.0,
+        f("max_amount", 100.0) / 100.0,
     );
-    let phase = time * rate + f("temporal_phase", 0.0) / 360.0;
-    let spatial = f("spatial_phase", 0.0) / 360.0;
-    let seed = s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0) as i64 as u32;
+    let (middle, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
     let lock = s.get("lock_dimensions").and_then(Value::as_bool) == Some(true);
-    let mut out = [0.0; 3];
-    for (d, o) in out.iter_mut().enumerate() {
-        let d = if lock { 0 } else { d as u32 };
-        let shared = noise1(hash(seed, 1000 + d), phase);
-        let own = noise1(hash(hash(seed, d), i as u32), phase + i as f64 * spatial);
-        let w = (correlation * shared + (1.0 - correlation) * own).clamp(-1.0, 1.0);
-        *o = (lo + (w + 1.0) / 2.0 * (hi - lo)).clamp(-1.0, 1.0);
-    }
-    out
+    let selector = crate::wiggle::Selector {
+        seconds: f("time", 0.0),
+        per_second: f("wiggles_per_second", 2.0),
+        correlation: f("correlation", 50.0),
+        temporal_phase: f("temporal_phase", 0.0),
+        spatial_phase: f("spatial_phase", 0.0),
+        random_seed: s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0),
+        place,
+    };
+    selector
+        .units(count)
+        .map(|n| if lock { [n[0]; 3] } else { n })
+        .map(|n| n.map(|n| middle + half * n))
+        .collect()
 }
 
 fn is_line_break(c: char) -> bool {
@@ -320,39 +350,127 @@ mod tests {
         }
     }
 
+    /// Two Range Selectors with these Amounts, the first in Add, the second
+    /// in each mode, and one alone (AE 26.2.1).
     #[test]
     fn modes_combine_like_ae() {
-        assert_eq!(combine("add", [0.5; 3], [0.75; 3]), [1.0; 3]);
-        assert_eq!(combine("intersect", [0.5; 3], [0.5; 3]), [0.25; 3]);
-        assert_eq!(combine("subtract", [1.0; 3], [0.25; 3]), [0.75; 3]);
-        assert_eq!(combine("min", [0.5; 3], [0.25; 3]), [0.25; 3]);
-        assert_eq!(combine("difference", [0.25; 3], [1.0; 3]), [0.75; 3]);
-        assert_eq!(initial("intersect"), 1.0);
-        assert_eq!(initial("add"), 0.0);
+        let close = |v: [f64; 3], ae: f64| v.iter().all(|v| (v - ae).abs() < 1e-12);
+        for (mode, above, s, ae) in [
+            ("add", 0.8, 0.5, 1.0),
+            ("add", -0.6, -0.6, -1.0),
+            ("add", 0.5, -0.6, -0.1),
+            ("subtract", 0.8, 0.8, 0.16),
+            ("subtract", 0.8, -0.6, -0.32),
+            ("subtract", -0.6, -0.6, 0.24),
+            ("subtract", 0.5, 0.0, 0.5),
+            ("intersect", 0.8, -0.6, -0.48),
+            ("min", 0.8, 0.5, 0.5),
+            ("min", -0.6, -1.0, -1.0),
+            ("max", -0.6, -1.0, -0.6),
+            ("max", 0.0, 0.8, 0.8),
+            ("difference", 0.8, 0.5, 0.3),
+            ("difference", 0.8, -0.6, 1.0),
+        ] {
+            let v = combine(mode, Some([above; 3]), [s; 3]);
+            assert!(close(v, ae), "{above} {mode} {s}: {v:?}, AE {ae}");
+        }
+        for mode in ["add", "intersect", "min", "max", "difference"] {
+            assert_eq!(combine(mode, None, [-0.6; 3]), [-0.6; 3], "{mode}");
+        }
+        for (s, ae) in [(0.8, 0.2), (-0.6, -0.4), (0.0, 1.0), (-1.0, 0.0)] {
+            assert!(close(combine("subtract", None, [s; 3]), ae), "{s}");
+        }
+        // Only a second selector limits what a Wiggly Selector overshoots.
+        assert_eq!(combine("add", None, [1.28; 3]), [1.28; 3]);
+        assert_eq!(combine("add", Some([1.28; 3]), [0.0; 3]), [1.0; 3]);
+        assert!(close(combine("intersect", Some([1.28; 3]), [0.5; 3]), 0.64));
     }
 
+    /// A Wiggly Selector's x and y for one unit, as AE 26.2.1 moves a
+    /// character by it (`sourceRectAtTime`), Max and Min Amount ±100 %.
     #[test]
-    fn wiggly_stays_between_min_and_max_and_moves_in_time() {
-        let at = |t: f64, lock: bool| {
-            selector(&[
+    fn wiggly_values_are_aes() {
+        let at = |attrs: &[(&str, f64)], place: (usize, usize), unit: usize| {
+            let mut all = vec![
                 ("selector_type", Value::Enum("wiggly".into())),
-                ("time", Value::Float(t)),
-                ("min_amount", Value::Float(-20.0)),
-                ("max_amount", Value::Float(80.0)),
-                ("lock_dimensions", Value::Bool(lock)),
-            ])
+                ("min_amount", Value::Float(-100.0)),
+                ("max_amount", Value::Float(100.0)),
+            ];
+            all.extend(attrs.iter().map(|(n, v)| (*n, Value::Float(*v))));
+            let place = Place {
+                animator: place.0,
+                selector: place.1,
+            };
+            unit_values(&selector(&all), place, unit + 1).unwrap()[unit]
         };
-        let mut moved = false;
-        for k in 0..40 {
-            for i in 0..5 {
-                let v = unit_values(&at(k as f64 * 0.1, false), 5).unwrap()[i];
-                assert!(v.iter().all(|c| (-0.2..=0.8).contains(c)), "{v:?}");
-                moved |= v != unit_values(&at(0.0, false), 5).unwrap()[i];
+        let still = ("wiggles_per_second", 0.0);
+        for (attrs, place, unit, ae) in [
+            // Two a second.
+            (
+                &[("random_seed", 1.0), ("time", 0.0)][..],
+                (0, 0),
+                0,
+                [0.385461298, 0.225482188],
+            ),
+            (
+                &[("random_seed", 1.0), ("time", 3.7)],
+                (0, 0),
+                0,
+                [0.355023919, -0.592216144],
+            ),
+            (
+                &[("random_seed", 1.0), ("time", 12.5)],
+                (0, 0),
+                0,
+                [-0.103406227, -0.198994439],
+            ),
+            // The sixth character, Correlation 10 %, both phases.
+            (
+                &[
+                    still,
+                    ("random_seed", 1.0),
+                    ("correlation", 10.0),
+                    ("spatial_phase", 468.0),
+                ],
+                (0, 0),
+                5,
+                [0.118431263, -0.476217945],
+            ),
+            (
+                &[still, ("random_seed", 10_000.0), ("temporal_phase", 1188.0)],
+                (0, 0),
+                0,
+                [0.756420851, 0.074852623],
+            ),
+            // Seed 0 is each selector's own.
+            (&[still], (0, 0), 0, [0.836054304, 0.527263529]),
+            (&[still], (1, 2), 0, [1.041954576, 0.198747113]),
+            (
+                &[still, ("temporal_phase", 756.0)],
+                (1, 2),
+                0,
+                [0.436538635, 0.218071625],
+            ),
+        ] {
+            let v = at(attrs, place, unit);
+            for (v, ae) in v.iter().zip(ae) {
+                assert!((v - ae).abs() < 1e-7, "{attrs:?} {place:?}: {v} vs {ae}");
             }
         }
-        assert!(moved);
-        let locked = unit_values(&at(0.37, true), 5).unwrap()[2];
-        assert!(locked[0] == locked[1] && locked[1] == locked[2]);
+        // Min and Max Amount: the noise's ±1; Lock Dimensions: x for all.
+        let v = |attrs: &[(&str, Value)]| {
+            let mut all = vec![
+                ("selector_type", Value::Enum("wiggly".into())),
+                ("random_seed", Value::Float(1.0)),
+                ("min_amount", Value::Float(-20.0)),
+                ("max_amount", Value::Float(80.0)),
+            ];
+            all.extend(attrs.iter().cloned());
+            unit_values(&selector(&all), Place::default(), 1).unwrap()[0]
+        };
+        assert!((v(&[])[0] - (0.3 + 0.5 * 0.385461298)).abs() < 1e-8);
+        let locked = v(&[("lock_dimensions", Value::Bool(true))]);
+        assert_eq!(locked, [v(&[])[0]; 3]);
     }
 
     #[test]
@@ -360,7 +478,7 @@ mod tests {
         let shape = |name: &str, extra: &[(&str, Value)]| {
             let mut attrs = vec![("shape", Value::Enum(name.into()))];
             attrs.extend(extra.iter().cloned());
-            range(&selector(&attrs), 4)
+            range(&selector(&attrs), Place::default(), 4)
                 .unwrap()
                 .into_iter()
                 .map(|v| (v * 1000.0).round() / 1000.0)
@@ -370,8 +488,62 @@ mod tests {
         assert_eq!(shape("ramp_up", &[]), [0.125, 0.375, 0.625, 0.875]);
         assert_eq!(shape("ramp_down", &[]), [0.875, 0.625, 0.375, 0.125]);
         assert_eq!(shape("triangle", &[]), [0.25, 0.75, 0.75, 0.25]);
-        assert_eq!(shape("smooth", &[]), [0.146, 0.854, 0.854, 0.146]);
-        assert_eq!(shape("round", &[]), [0.661, 0.968, 0.968, 0.661]);
+        // Round and Smooth as AE 26.2.1 draws them (lines moved by 10000 px):
+        // Start 0, End, Offset, Ease High and Low, and each of 5 lines.
+        let numbers = |name: &str, [end, offset, high, low]: [f64; 4]| {
+            let attrs = [
+                ("shape", Value::Enum(name.into())),
+                ("end", Value::Float(end)),
+                ("offset", Value::Float(offset)),
+                ("ease_high", Value::Float(high)),
+                ("ease_low", Value::Float(low)),
+            ];
+            range(&selector(&attrs), Place::default(), 5).unwrap()
+        };
+        // Start and End the same: a step at the units' middles.
+        let step = |name, offset| numbers(name, [0.0, offset, 0.0, 0.0]);
+        assert_eq!(step("ramp_down", 9.0), [0.0; 5]);
+        assert_eq!(step("ramp_down", 10.0), [1.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(step("ramp_up", 29.0), [0.0, 1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(step("ramp_up", 31.0), [0.0, 0.0, 1.0, 1.0, 1.0]);
+        for (name, at, want) in [
+            (
+                "smooth",
+                [100.0, 0.0, 0.0, 0.0],
+                [0.06450, 0.69114, 1.0, 0.69114, 0.06450],
+            ),
+            (
+                "smooth",
+                [50.0, 43.17342, 0.0, 0.0],
+                [0.0, 0.0, 0.12921, 0.99239, 0.02418],
+            ),
+            (
+                "smooth",
+                [100.0, 7.0, -50.0, 100.0],
+                [0.0, 0.0392, 0.54991, 0.32699, 0.00862],
+            ),
+            (
+                "round",
+                [100.0, 0.0, 0.0, 0.0],
+                [0.55737, 0.89804, 1.0, 0.89804, 0.55737],
+            ),
+            (
+                "round",
+                [100.0, -60.71375, 0.0, 0.0],
+                [0.89061, 0.53776, 0.0, 0.0, 0.0],
+            ),
+            (
+                "round",
+                [100.0, 7.0, 0.0, -25.0],
+                [0.41673, 0.85421, 0.99038, 0.96702, 0.7746],
+            ),
+        ] {
+            let got = numbers(name, at);
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 2e-5),
+                "{name} {at:?}: {got:?}, AE {want:?}"
+            );
+        }
         // Ease Low 100% changes slowly near unselected: below the linear
         // ramp, still rising; Ease High 100% slowly near selected: above it.
         let linear = shape("ramp_up", &[]);
@@ -380,6 +552,23 @@ mod tests {
         assert!(eased.windows(2).all(|w| w[0] < w[1]), "{eased:?}");
         let high = shape("ramp_up", &[("ease_high", Value::Float(100.0))]);
         assert!(high.iter().zip(&linear).all(|(h, l)| h > l), "{high:?}");
+        // Smoothness comes before the ease (AE 26.2.1: a character 70 %
+        // inside, Smoothness 50 %, Ease Low 100 %).
+        let part = |inside: f64| {
+            let attrs = [
+                ("start", Value::Float(100.0 - inside)),
+                ("smoothness", Value::Float(50.0)),
+                ("ease_low", Value::Float(100.0)),
+            ];
+            range(&selector(&attrs), Place::default(), 1).unwrap()[0]
+        };
+        for (inside, ae) in [(80.0, 1.0), (70.0, 0.5537), (50.0, 0.1101), (30.0, 0.0035)] {
+            assert!(
+                (part(inside) - ae).abs() < 1e-3,
+                "{inside}: {}",
+                part(inside)
+            );
+        }
         // Randomize Order: the same values, another order, the same every time.
         let random = |seed: f64| {
             shape(
@@ -395,8 +584,36 @@ mod tests {
         sorted.sort_by(f64::total_cmp);
         assert_eq!(sorted, [0.125, 0.375, 0.625, 0.875]);
         assert_eq!(r, random(3.0));
-        assert!((1..20).any(|s| random(f64::from(s)) != shape("ramp_up", &[])));
-        assert!(range(&selector(&[("shape", Value::Enum("spiral".into()))]), 4).is_none());
+        let spiral = selector(&[("shape", Value::Enum("spiral".into()))]);
+        assert!(range(&spiral, Place::default(), 4).is_none());
+    }
+
+    /// Which unit each character got in AE 26.2.1, by Random Seed, number of
+    /// characters, and for seed 0 the animator.
+    #[test]
+    fn randomize_order_is_after_effects() {
+        let order = |seed: f64, animator: usize, count: usize| {
+            let s = selector(&[
+                ("randomize_order", Value::Bool(true)),
+                ("random_seed", Value::Float(seed)),
+            ]);
+            let place = Place {
+                animator,
+                selector: 0,
+            };
+            randomized_order(&s, place, count).unwrap()
+        };
+        assert_eq!(order(0.0, 0, 3), [2, 0, 1]);
+        assert_eq!(order(0.0, 0, 8), [5, 4, 2, 3, 7, 0, 6, 1]);
+        let sixteen = [5, 4, 2, 9, 11, 3, 14, 7, 10, 0, 12, 15, 13, 8, 6, 1];
+        assert_eq!(order(0.0, 0, 16), sixteen);
+        assert_eq!(order(0.0, 1, 8), [4, 1, 6, 3, 2, 5, 7, 0]);
+        // Other seeds are the same on every animator; fractions are rounded.
+        assert_eq!(order(5.0, 1, 8), [3, 5, 1, 6, 2, 7, 0, 4]);
+        assert_eq!(order(5.0, 0, 8), order(5.0, 1, 8));
+        assert_eq!(order(39.0, 0, 8), [7, 4, 6, 2, 3, 0, 1, 5]);
+        assert_eq!(order(4.6, 0, 8), order(5.0, 0, 8));
+        assert_eq!(order(0.0, 40, 5).len(), 5);
     }
 
     #[test]

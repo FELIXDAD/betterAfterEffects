@@ -16,7 +16,7 @@ pub mod yaml;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use crate::ColorError;
 use crate::lut::Interpolation;
@@ -902,9 +902,6 @@ fn glob(pattern: &str, text: &str) -> bool {
     }
     pi == p.len()
 }
-
-/// Shares a parsed config between threads.
-pub type SharedConfig = Arc<Config>;
 
 #[cfg(test)]
 mod tests {

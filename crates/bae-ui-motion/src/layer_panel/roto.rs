@@ -2,15 +2,21 @@ use super::*;
 use crate::tools::Tool;
 use crate::vision_bake::{self, Status};
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
+use bae_ui::widgets::HotNumber;
+use bae_ui::{Icon, color_picker, dialog};
 use bae_vision::{FROZEN, ROTO, SPAN, STROKES};
 use serde_json::json;
+
+/// Height of the propagation span under the time ruler (AE 26: 13 pt).
+pub(super) const TRACK_H: f32 = 15.0;
 
 struct StrokeInput {
     layer: PrimPath,
     time: Time,
     radius: f64,
     background: bool,
-    refine: bool,
+    tool: Tool,
+    new_base: bool,
     points: Vec<[f64; 2]>,
 }
 
@@ -23,6 +29,8 @@ pub(crate) struct MatteView {
     pub xray: bool,
     /// Alpha Boundary / Overlay colour (straight RGB).
     pub color: [f32; 3],
+    overlay: [f32; 3],
+    boundary_opacity: f32,
     /// Alpha Overlay opacity, percent.
     pub opacity: f32,
 }
@@ -43,6 +51,8 @@ impl Default for MatteView {
             xray: false,
             color: [1.0, 0.0, 1.0],
             opacity: 50.0,
+            boundary_opacity: 100.,
+            overlay: [1., 0., 0.],
         }
     }
 }
@@ -65,17 +75,22 @@ impl MatteView {
             MatteMode::Overlay => bae_vision::VIEW_OVERLAY,
             _ => 0,
         };
-        effect
-            .params
-            .insert(key(bae_vision::VIEW), Value::Int(mode));
-        let [r, g, b] = self.color.map(f64::from);
-        effect.params.insert(
+        let params = std::sync::Arc::make_mut(&mut effect.params);
+        params.insert(key(bae_vision::VIEW), Value::Int(mode));
+        let (color, opacity) = if self.mode == MatteMode::Overlay {
+            (self.overlay, self.opacity)
+        } else {
+            (self.color, self.boundary_opacity)
+        };
+        let [r, g, b] = color.map(f64::from);
+        params.insert(
             key(bae_vision::VIEW_COLOR),
-            Value::Color([r, g, b, f64::from(self.opacity / 100.0).clamp(0.0, 1.0)]),
+            Value::Color([r, g, b, f64::from(opacity / 100.0).clamp(0.0, 1.0)]),
         );
-        effect
-            .params
-            .insert(key(bae_vision::XRAY), Value::Bool(self.xray));
+        params.insert(
+            key(bae_vision::XRAY),
+            Value::Bool(self.xray && self.mode != MatteMode::Alpha),
+        );
     }
 
     /// A show-channel shortcut's channel (`alpha`, `alpha_boundary`,
@@ -97,22 +112,64 @@ pub(crate) struct Brush {
     /// J / K stops (comp times) while the span shows: its start and end and
     /// the base frames.
     pub stops: Vec<Time>,
+    shown_effect: Option<PrimPath>,
     stroke: Option<StrokeInput>,
     ring: Option<(egui::Pos2, f32, Color32)>,
-    dragging: Option<(PrimPath, usize)>,
+    dragging: Option<(PrimPath, Time, bool)>,
+    pending_base: Option<(PrimPath, Time)>,
+    run: Option<Run>,
+    play: bool,
+    can_play: bool,
+    menu_span: Option<(PrimPath, Time)>,
+    progress: Option<(PrimPath, u64, Time, Time)>,
     /// Cmd/Ctrl-drag (AE): the brush size, from this centre.
     sizing: Option<egui::Pos2>,
     message: String,
 }
 impl Brush {
+    /// Open the matte on first viewing a layer (including a reopened
+    /// frozen one). Leave an explicit View popup choice alone afterwards.
+    pub fn select_preview(&mut self, effect: Option<&PrimPath>, roto_tool: bool) -> bool {
+        let changed = self.shown_effect.as_ref() != effect;
+        if changed {
+            self.shown_effect = effect.cloned();
+            self.message.clear();
+            self.pending_base = None;
+            self.dragging = None;
+            self.menu_span = None;
+            self.stop();
+        }
+        changed || roto_tool
+    }
     pub fn cancel_stroke(&mut self) {
         self.stroke = None;
         self.ring = None;
         self.sizing = None;
     }
-    pub fn cursor(&self, ui: &Ui, area: Rect) {
+    pub fn cursor(&self, ui: &Ui, area: Rect, view: &View, min: DVec2) {
+        let painter = ui.painter_at(area);
+        if let Some(s) = &self.stroke {
+            let c = ink(s.tool, s.background);
+            let r = (s.radius as f32 * view.scale).max(1.);
+            let mut last = None;
+            for point in &s.points {
+                let p = view.to_screen(DVec2::from(*point) - min);
+                if let Some(a) = last {
+                    painter.line_segment([a, p], Stroke::new(2. * r, c));
+                }
+                painter.circle_filled(p, r, c);
+                last = Some(p);
+            }
+        }
         if let Some((p, r, c)) = self.ring {
-            ui.painter_at(area).circle_stroke(p, r, Stroke::new(1.5, c));
+            painter.circle_stroke(p, r, Stroke::new(1.5, c));
+            if c != Color32::WHITE {
+                let sign = Stroke::new(1.5, c);
+                painter.hline(p.x - 3.0..=p.x + 3.0, p.y, sign);
+                if c != Color32::RED {
+                    painter.vline(p.x, p.y - 3.0..=p.y + 3.0, sign);
+                }
+            }
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -124,20 +181,38 @@ impl Brush {
         view: &View,
         min: DVec2,
         layer: &EvaluatedLayer,
-        preview: &mut EvaluatedLayer,
         tool: Tool,
     ) {
         let fx = layer.effects.iter().find(|e| e.match_name == ROTO);
         let refine = tool == Tool::RefineEdge;
-        if (refine && fx.is_none())
-            || fx.is_some_and(|e| e.param(FROZEN).and_then(Value::as_prim_ref).is_some())
-        {
+        let new_base = self
+            .pending_base
+            .as_ref()
+            .is_some_and(|(l, t)| *l == layer.path && *t == layer.layer_time);
+        if !new_base {
+            self.pending_base = None;
+        }
+        let bg = ui.input(|i| i.modifiers.alt);
+        let locked = fx.and_then(|e| lock_reason(cx, e));
+        let has_base = fx.is_some_and(|e| {
+            bae_vision::spans(e.param(SPAN), e.param(STROKES))
+                .iter()
+                .any(|s| s.contains(layer.layer_time))
+        });
+        if let Some(reason) = locked.or_else(|| {
+            ((bg || refine) && (!has_base || new_base)).then_some("Mark foreground first")
+        }) {
             self.cancel_stroke();
+            let resp = ui.interact(area, ui.id().with("roto_blocked"), Sense::click_and_drag());
+            resp.on_hover_cursor(egui::CursorIcon::NotAllowed)
+                .on_hover_text(tr(reason));
             return;
         }
-        if self.stroke.as_ref().is_some_and(|s| {
-            s.layer != layer.path || s.time != layer.layer_time || s.refine != refine
-        }) {
+        if self
+            .stroke
+            .as_ref()
+            .is_some_and(|s| s.layer != layer.path || s.time != layer.layer_time || s.tool != tool)
+        {
             self.cancel_stroke();
         }
         let radius = crate::tools::shared(cx.resources)
@@ -161,7 +236,10 @@ impl Brush {
                     "Object Matte Canvas"
                 }),
             );
-        let bg = ui.input(|i| i.modifiers.alt);
+        if response.is_pointer_button_down_on() {
+            self.stop();
+            common::session(cx.resources).lock().stop();
+        }
         // Cmd/Ctrl-drag: the brush's diameter (AE), no stroke.
         if response.drag_started_by(egui::PointerButton::Primary)
             && ui.input(|i| i.modifiers.command)
@@ -184,33 +262,24 @@ impl Brush {
             }
             return;
         }
-        self.ring = response.hover_pos().map(|p| {
-            (
-                p,
-                (radius as f32 * view.scale).max(1.),
-                if refine {
-                    Color32::LIGHT_BLUE
-                } else if bg {
-                    Color32::RED
-                } else {
-                    Color32::GREEN
-                },
-            )
-        });
+        self.ring = response
+            .hover_pos()
+            .map(|p| (p, (radius as f32 * view.scale).max(1.), ink(tool, bg)));
         let loc = |p| (view.to_comp(p) + min).to_array();
         if (response.drag_started_by(egui::PointerButton::Primary)
             || response.clicked_by(egui::PointerButton::Primary))
             && let Some(p) = ui
                 .input(|i| i.pointer.press_origin())
                 .or_else(|| response.interact_pointer_pos())
-            && (!bg || fx.is_some())
+            && !ui.input(|i| i.modifiers.command)
         {
             self.stroke = Some(StrokeInput {
                 layer: layer.path.clone(),
                 time: layer.layer_time,
                 radius,
                 background: bg,
-                refine,
+                tool,
+                new_base,
                 points: vec![loc(p)],
             });
         }
@@ -222,205 +291,52 @@ impl Brush {
             add_point(&mut s.points, loc(p), s.radius, last);
         }
         if ui.input(|i| i.pointer.primary_down()) {
-            let index = preview
-                .effects
-                .iter()
-                .position(|e| e.match_name == ROTO)
-                .unwrap_or_else(|| {
-                    let path = layer
-                        .path
-                        .child("effects")
-                        .and_then(|p| p.child("RotoBrush"))
-                        .expect("valid effect path");
-                    preview.effects.push(EvaluatedEffect {
-                        path,
-                        match_name: ROTO.into(),
-                        enabled: true,
-                        params: Default::default(),
-                        children: Vec::new(),
-                    });
-                    preview.effects.len() - 1
-                });
-            let value = preview.effects[index]
-                .params
-                .entry(format!(
-                    "{:04}",
-                    if s.refine {
-                        bae_vision::EDGE_STROKES
-                    } else {
-                        STROKES
-                    }
-                ))
-                .or_insert_with(|| Value::FloatList(Vec::new()));
-            if let Value::FloatList(data) = value {
-                bae_vision::append_stroke(
-                    data,
-                    s.time,
-                    if s.background { -s.radius } else { s.radius },
-                    &s.points,
-                );
-            }
+            self.run = None;
             ui.ctx().request_repaint();
         } else {
             cx.invoke_with(
                 "roto.stroke",
                 json!({
                     "layer": s.layer, "time": s.time, "radius": s.radius,
-                    "background": s.background, "refine": s.refine, "points": s.points
+                    "background": s.background, "refine": s.tool==Tool::RefineEdge, "points": s.points,
+                    "manual":s.tool==Tool::SelectionBrush,"quick":s.tool==Tool::QuickSelection,"new_base":s.new_base
                 }),
             );
+            if s.tool == Tool::RefineEdge && !s.background {
+                self.view.xray = true;
+            }
+            self.pending_base = None;
             self.stroke = None;
         }
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn span(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut PanelContext<'_>,
-        session: &SharedSession,
-        rect: Rect,
-        layer: &EvaluatedLayer,
-        fx: &EvaluatedEffect,
-        info: &CompInfo,
-        time: Time,
-    ) {
-        let timing = query::layer_timing(cx.stage, &layer.path);
-        let t0 = timing.layer_time(timing.in_point);
-        let t1 = timing.layer_time(timing.out_point);
-        let lo = t0.min(t1);
-        let hi = t0.max(t1);
-        let span = bae_vision::span(fx.param(SPAN)).unwrap_or([lo, hi]);
-        let frozen = fx.param(FROZEN).and_then(Value::as_prim_ref).is_some();
-        self.stops = span
-            .into_iter()
-            .chain(
-                bae_vision::segments(fx.param(STROKES))
-                    .iter()
-                    .map(|s| Time(s[0] as i64)),
-            )
-            .map(|t| timing.comp_time(t))
-            .collect();
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        self.view_buttons(&mut child);
-        // Nothing to freeze before the first stroke.
-        let strokes = !bae_vision::segments(fx.param(bae_vision::STROKES)).is_empty();
-        // The freeze runs on whether this panel is shown or not.
-        let status = cx
-            .resources
-            .get::<vision_bake::Jobs>()
-            .and_then(|jobs| jobs.status(&fx.path));
-        if let Some(Status::Failed(e)) = &status {
-            self.message.clone_from(e);
-        }
-        if let Some(Status::Running { done, frames }) = status {
-            child.label(format!("{done} / {frames}"));
-        } else if child
-            .add_enabled(
-                frozen || strokes,
-                egui::Button::new(tr(if frozen { "Unfreeze" } else { "Freeze" })),
-            )
-            .on_hover_text(tr("Cache and lock Object Matte propagation"))
-            .clicked()
-        {
-            self.message.clear();
-            if frozen {
-                cx.invoke_with("roto.freeze", json!({"effect":fx.path}));
-            } else {
-                let [a, b] = span.map(|t| timing.comp_time(t));
-                match vision_bake::start(
-                    cx,
-                    ui.ctx(),
-                    layer.path.clone(),
-                    vision_bake::Mode::Freeze(fx.path.clone()),
-                    [a.min(b), a.max(b)],
-                ) {
-                    Ok(()) => {}
-                    Err(e) => self.message = e,
-                }
-            }
-        }
-        if !self.message.is_empty() {
-            child.label(&self.message);
-        }
-        child.label(tr("Propagation Span"));
-        let (r, response) = child.allocate_exact_size(
-            vec2(child.available_width().max(1.), 18.),
-            Sense::click_and_drag(),
-        );
-        let r = r.shrink2(vec2(4., 4.));
-        let width = (hi.0 - lo.0).max(1) as f64;
-        let x = |t: Time| r.left() + (t.0 - lo.0) as f32 / width as f32 * r.width();
-        let paint = child.painter();
-        paint.rect_filled(r, 1., color::PANEL);
-        paint.rect_filled(
-            Rect::from_min_max(pos2(x(span[0]), r.top()), pos2(x(span[1]), r.bottom())),
-            1.,
-            if frozen {
-                Color32::GRAY
-            } else {
-                Color32::DARK_GREEN
-            },
-        );
-        for s in bae_vision::segments(fx.param(STROKES)).chunk_by(|a, b| a[0] == b[0]) {
-            let x = x(Time(s[0][0] as i64));
-            paint.vline(x, r.y_range(), Stroke::new(2., Color32::YELLOW));
-        }
-        paint.vline(
-            x(layer.layer_time),
-            r.y_range(),
-            Stroke::new(1.5, color::ACCENT),
-        );
-        if frozen {
-            return;
-        }
-        if response.drag_started()
-            && let Some(p) = ui.input(|i| i.pointer.press_origin())
-        {
-            self.dragging = Some((
-                fx.path.clone(),
-                usize::from((p.x - x(span[1])).abs() < (p.x - x(span[0])).abs()),
-            ));
-        }
-        if let Some((path, end)) = &self.dragging
-            && *path == fx.path
-            && let Some(p) = response.interact_pointer_pos()
-        {
-            let at = Time(
-                lo.0 + (width * f64::from(((p.x - r.left()) / r.width().max(1.)).clamp(0., 1.)))
-                    as i64,
-            );
-            let at = timing
-                .layer_time(info.frame_rate.snap(timing.comp_time(at)))
-                .clamp(lo, hi);
-            let mut v = span;
-            v[*end] = if *end == 0 {
-                at.min(span[1])
-            } else {
-                at.max(span[0])
-            };
-            let value = Value::Vec2(v.map(|t| t.0 as f64));
-            let edit = if response.drag_stopped() {
-                self.dragging = None;
-                common::Edit::Commit(value)
-            } else {
-                common::Edit::Live(value)
-            };
-            common::apply_edit(
-                cx,
-                session,
-                &fx.path,
-                &bae_model::effect::param_attr(SPAN),
-                time,
-                edit,
-            );
-            ui.ctx().request_repaint();
-        }
+}
+
+fn ink(tool: Tool, background: bool) -> Color32 {
+    if background {
+        Color32::RED
+    } else if tool == Tool::RefineEdge {
+        Color32::LIGHT_BLUE
+    } else {
+        Color32::GREEN
     }
 }
+
+fn lock_reason(cx: &PanelContext<'_>, fx: &EvaluatedEffect) -> Option<&'static str> {
+    if fx.param(FROZEN).and_then(Value::as_prim_ref).is_some() {
+        Some("Object Matte propagation is frozen. Unfreeze to update.")
+    } else if cx
+        .resources
+        .get::<vision_bake::Jobs>()
+        .is_some_and(|jobs| jobs.freezing(&fx.path))
+    {
+        Some("Freezing Object Matte. Cancel to edit.")
+    } else {
+        None
+    }
+}
+
+mod span;
+use span::Run;
 
 impl Brush {
     /// AE's Layer panel buttons for Object Matte: Toggle Alpha, Alpha
@@ -434,48 +350,59 @@ impl Brush {
                 format!("(Alt+{k})")
             }
         };
-        for (mode, label, tip, k) in [
-            (MatteMode::Alpha, "Alpha", "Toggle Alpha @0", '4'),
+        for (mode, icon, tip, k) in [
+            (MatteMode::Alpha, Icon::MatteAlpha, "Toggle Alpha @0", '4'),
             (
                 MatteMode::Boundary,
-                "Alpha Boundary",
+                Icon::MatteBoundary,
                 "Toggle Alpha Boundary @0",
                 '5',
             ),
             (
                 MatteMode::Overlay,
-                "Alpha Overlay",
+                Icon::MatteOverlay,
                 "Toggle Alpha Overlay @0",
                 '6',
             ),
         ] {
             let tip = tr(tip).replace("@0", &key(k));
-            if ui
-                .selectable_label(self.view.mode == mode, tr(label))
-                .on_hover_text(&tip)
-                .labeled(egui::WidgetType::Button, &tip)
-                .clicked()
-            {
+            if super::bar::icon(ui, icon, &tip, true, self.view.mode == mode) {
                 self.view.toggle(mode);
             }
         }
         let tip = tr("Toggle Refine Edge X-ray @0").replace("@0", &key('X'));
-        if ui
-            .selectable_label(self.view.xray, tr("Refine Edge X-ray"))
-            .on_hover_text(&tip)
-            .labeled(egui::WidgetType::Button, &tip)
-            .clicked()
-        {
+        if super::bar::icon(ui, Icon::RefineEdge, &tip, true, self.view.xray) {
             self.view.xray = !self.view.xray;
         }
-        egui::color_picker::color_edit_button_rgb(ui, &mut self.view.color)
-            .on_hover_text(tr("Alpha Boundary/Overlay Color"));
-        ui.add(
-            egui::DragValue::new(&mut self.view.opacity)
-                .range(0.0..=100.0)
-                .suffix(" %"),
-        )
-        .on_hover_text(tr("Alpha Boundary/Overlay Opacity"));
+        let shown = matches!(self.view.mode, MatteMode::Boundary | MatteMode::Overlay);
+        let (color, opacity) = if self.view.mode == MatteMode::Overlay {
+            (&mut self.view.overlay, &mut self.view.opacity)
+        } else {
+            (&mut self.view.color, &mut self.view.boundary_opacity)
+        };
+        ui.add_space(6.0);
+        dialog::enabled_ui(ui, shown, |ui| {
+            let name = tr("Alpha Boundary/Overlay Color");
+            let [r, g, b] = *color;
+            let mut rgba = [r, g, b, 1.0].map(f64::from);
+            let id = ui.id().with("matte_color");
+            let size = vec2(14.0, 14.0);
+            let picked = color_picker::color_button(ui, id, &mut rgba, size, name, name);
+            if let color_picker::ColorEdit::Commit([r, g, b, _]) = picked {
+                *color = [r, g, b].map(|v| v as f32);
+            }
+            ui.add_space(6.0);
+            let name = tr("Alpha Boundary/Overlay Opacity");
+            let mut percent = f64::from(*opacity);
+            ui.add(
+                HotNumber::new(&mut percent)
+                    .label(name)
+                    .range(0.0..=100.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text(name);
+            *opacity = percent as _;
+        });
     }
 }
 

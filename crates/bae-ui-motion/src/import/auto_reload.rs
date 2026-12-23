@@ -15,6 +15,8 @@ struct Source {
     file: AssetFile,
     sequence: bool,
     mode: bae_media::SequenceMode,
+    /// The size its item has.
+    size: Option<[u32; 2]>,
 }
 
 struct Scan {
@@ -25,6 +27,8 @@ struct Scan {
     focused: bool,
     /// Scan for Changed Footage: every item, whatever the preference.
     forced: bool,
+    /// The footage of an After Effects project just opened ([`check_opened`]).
+    opened: bool,
     ctx: egui::Context,
 }
 
@@ -33,6 +37,7 @@ struct Updated {
     revision: u64,
     probed: Probed,
     forced: bool,
+    opened: bool,
 }
 
 struct Worker {
@@ -47,6 +52,8 @@ pub(super) struct FocusReload {
     focused: AtomicBool,
     /// File ▸ Scan for Changed Footage was chosen: scan at the next frame.
     requested: AtomicBool,
+    /// Items to look at once, from the next frame on ([`check_opened`]).
+    opened: Mutex<Vec<PrimPath>>,
 }
 
 impl FocusReload {
@@ -96,14 +103,18 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
         let assets = match &scan.project {
             Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
                 Ok(assets) => assets,
-                Err(_) => continue,
+                Err(_) => bae_render::AssetFiles::beside(path),
             },
             None => bae_render::AssetFiles::new(None),
         };
         let mut next = HashMap::new();
         let mut updated = Vec::new();
         for source in scan.sources {
-            let location = assets.locator().locate(&source.file);
+            // The file it was imported from, not a copy of it in the project.
+            let mut location = assets.locator().locate_source(&source.file);
+            if location.is_missing() {
+                location = assets.locator().locate(&source.file);
+            }
             let linked = location.path().or_else(|| {
                 // If the old first frame disappeared, locate the surviving numbered frames.
                 (source.sequence && location.is_missing()).then(|| Path::new(&source.file.original))
@@ -140,6 +151,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             if !changed
                 && current.size == source.file.size
                 && current.mtime_ms == source.file.mtime_ms
+                && !(scan.opened && another_size(path, source.size))
             {
                 continue;
             }
@@ -157,6 +169,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                 revision: scan.revision,
                 probed,
                 forced: scan.forced,
+                opened: scan.opened,
             });
         }
         sequences = next;
@@ -186,6 +199,39 @@ pub(super) fn invalidate(resources: &Resources, path: &str) {
     }
 }
 
+/// Whether the pictures of the file at `path` have another size than `known`,
+/// from its header alone. Pictures turned by 90° are the same: AE and BAE can
+/// follow the file's orientation differently.
+fn another_size(path: &Path, known: Option<[u32; 2]>) -> bool {
+    let read = || {
+        if super::is_photoshop(path) || super::is_vector(path) {
+            return None;
+        }
+        match super::formats().find(path) {
+            Ok(format) if format.is_image() => {
+                let source = format.open(path).ok()?;
+                let video = source.info().video.as_ref()?;
+                Some([video.width, video.height])
+            }
+            _ => bae_media::picture_size(path),
+        }
+    };
+    match (known, known.and_then(|_| read())) {
+        (Some([w, h]), Some(size)) => size != [w, h] && size != [h, w],
+        _ => false,
+    }
+}
+
+/// An After Effects project was opened: `items`, whose files may have changed
+/// since it was saved ([`bae_interop_ae::ImportReport::changed_footage`]), are
+/// looked at in the background, and read again when they have. AE does so once
+/// its window is active; it is no undo step and leaves the project saved.
+pub fn check_opened(resources: &Resources, items: Vec<PrimPath>) {
+    if let Some(w) = resources.get::<Arc<FocusReload>>() {
+        w.opened.lock().unwrap().extend(items);
+    }
+}
+
 /// File ▸ Scan for Changed Footage (Cmd/Ctrl+Alt+Shift+Q): every footage
 /// item whose file changed on disk is read again at the next frame, whatever
 /// Preferences ▸ Import says about reloading on focus.
@@ -202,58 +248,67 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let forced = w.requested.swap(false, Ordering::Relaxed);
     let focused = ctx.input(|i| i.focused);
     let transition = w.focused.swap(focused, Ordering::Relaxed) != focused;
+    let opened = std::mem::take(&mut *w.opened.lock().unwrap());
     let prefs = crate::prefs::current(cx.resources);
     let mode = prefs.str("import.auto_reload_mode");
     let all = mode == "all_footage_types";
+    let source = |item: PrimPath| {
+        let prim = cx.stage.prim(&item)?;
+        if !prim.is_a(&bae_model::PrimType::ASSET) {
+            return None;
+        }
+        let pixels = |attr: &str| match prim.value(attr) {
+            Some(bae_model::Value::Int(v)) => u32::try_from(*v).ok(),
+            _ => None,
+        };
+        Some(Source {
+            file: AssetFile::from_prim(&prim)?,
+            mode: super::sequence_mode(&prim),
+            sequence: prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence"),
+            size: pixels("width").zip(pixels("height")).map(|(w, h)| [w, h]),
+            item,
+        })
+    };
+    let send = |sources: Vec<Source>, focused: bool, forced: bool, opened: bool| {
+        if sources.is_empty() {
+            return;
+        }
+        let Ok(worker) = w.worker() else { return };
+        let revision = cx.stage.revision();
+        let _ = cx.stage.changes_since(revision);
+        let _ = worker.send.send(Scan {
+            revision,
+            sources,
+            focused,
+            forced,
+            opened,
+            project: cx
+                .resources
+                .get::<bae_ui::files::ProjectFile>()
+                .and_then(|p| p.get()),
+            defaults: ImportDefaults::of(&prefs),
+            ctx: ctx.clone(),
+        });
+    };
+    if !opened.is_empty() {
+        // Layered Photoshop files are rebuilt as a step of the user's.
+        let whole = |s: &Source| !super::is_photoshop(Path::new(&s.file.original));
+        let sources = opened.into_iter().filter_map(source).filter(whole);
+        send(sources.collect(), true, false, true);
+    }
     if forced || transition && mode != "off" && (focused || all) {
         // A forced scan reads every file now, as on focus with all types.
         let (focused, all) = (focused || forced, all || forced);
-        let sources = cx
-            .stage
-            .traverse()
-            .into_iter()
-            .filter_map(|item| {
-                let prim = cx.stage.prim(&item)?;
-                if !prim.is_a(&bae_model::PrimType::ASSET) {
-                    return None;
-                }
-                let sequence =
-                    prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence");
-                if (!focused || sequence) && !all {
-                    return None;
-                }
-                Some(Source {
-                    file: AssetFile::from_prim(&prim)?,
-                    mode: super::sequence_mode(&prim),
-                    item,
-                    sequence,
-                })
-            })
-            .collect::<Vec<_>>();
-        if !sources.is_empty()
-            && let Ok(worker) = w.worker()
-        {
-            let revision = cx.stage.revision();
-            let _ = cx.stage.changes_since(revision);
-            let _ = worker.send.send(Scan {
-                revision,
-                sources,
-                focused,
-                forced,
-                project: cx
-                    .resources
-                    .get::<bae_ui::files::ProjectFile>()
-                    .and_then(|p| p.get()),
-                defaults: ImportDefaults::of(&prefs),
-                ctx: ctx.clone(),
-            });
-        }
+        let sources = cx.stage.traverse().into_iter().filter_map(source);
+        let wanted = |s: &Source| focused && !s.sequence || all;
+        send(sources.filter(wanted).collect(), focused, forced, false);
     }
     if let Some(Ok(worker)) = w.worker.get() {
         let batches: Vec<_> = worker.results.lock().unwrap().try_iter().collect();
-        let mut reloads = Vec::new();
+        let (mut reloads, mut opened) = (Vec::new(), Vec::new());
         for mut result in batches.into_iter().flatten() {
             let wanted = result.forced
+                || result.opened
                 || mode != "off" && (!result.source.sequence || mode == "all_footage_types");
             if !wanted || cx.stage.changes_since(result.revision).is_none() {
                 continue;
@@ -271,13 +326,102 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
                 let defaults = ImportDefaults::of(&prefs);
                 super::queue_psd_replace(cx, &path, &result.source.item, &defaults, true);
             } else if let Some(file) = result.probed.files.pop() {
-                reloads.push(bae_motion::ReloadItem {
+                let list = if result.opened {
+                    &mut opened
+                } else {
+                    &mut reloads
+                };
+                list.push(bae_motion::ReloadItem {
                     item: result.source.item,
                     file,
                 });
             }
             super::verify::report(cx, bae_ui::tr("Reload Footage"), result.probed);
         }
-        super::apply_reloads(cx, reloads);
+        super::apply_reloads(cx, reloads, false);
+        super::apply_reloads(cx, opened, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{AuthorId, CommandRegistry, Stage, Value};
+    use serde_json::json;
+
+    /// A picture 1 × 1.
+    fn png() -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255; 4]).unwrap();
+        drop(writer);
+        out
+    }
+
+    /// The footage of an After Effects project just opened: a file of another
+    /// length or, where the project recorded none, with pictures of another
+    /// size is read again, by itself; one that is as it was is left alone.
+    #[test]
+    fn changed_footage_of_an_opened_project_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("picture.png");
+        std::fs::write(&file, png()).unwrap();
+        for (size, recorded, read) in [
+            ([300, 200], Some(5), true),
+            ([300, 200], None, true),
+            ([1, 1], None, false),
+        ] {
+            let mut reg = CommandRegistry::with_builtins();
+            bae_motion::register_commands(&mut reg);
+            let author = AuthorId::new("user:test").unwrap();
+            let mut stage = Stage::new();
+            let run = |stage: &mut Stage, id: &str, params| {
+                reg.execute(stage, &author, id, params).unwrap().output
+            };
+            let [w, h] = size.map(Value::Int);
+            let kind = Value::Enum("footage".into());
+            let attrs = json!({"width": w, "height": h, "kind": kind});
+            let files = json!({"files": [{"path": file, "attrs": attrs}]});
+            let item = run(&mut stage, "item.import", files)["items"][0].clone();
+            let comp = json!({"width": 640, "height": 360, "fps": 25});
+            let comp = run(&mut stage, "comp.create", comp)["path"].clone();
+            let layer = json!({"comp": comp, "kind": "footage", "source": item});
+            let layer = run(&mut stage, "layer.create", layer)["path"].clone();
+            if let Some(length) = recorded {
+                let length =
+                    json!({"path": item, "attr": "file:size", "value": Value::Int(length)});
+                run(&mut stage, "attr.set", length);
+            }
+            let steps = stage.undo_label(&author).map(str::to_owned);
+            let mut resources = Resources::new();
+            resources.insert(Arc::new(FocusReload::default()));
+            let path = |v: &serde_json::Value| PrimPath::new(v.as_str().unwrap()).unwrap();
+            check_opened(&resources, vec![path(&item)]);
+            let ctx = egui::Context::default();
+            let id = bae_ui::PanelId::new("test");
+            let mut asked = Vec::new();
+            for _ in 0..100 {
+                let mut requests = bae_ui::PanelRequests::default();
+                let mut cx =
+                    PanelContext::new(&id, "test", &stage, &author, &resources, &mut requests);
+                on_focus(&ctx, &mut cx);
+                asked.extend(requests.invocations);
+                if !asked.is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert_eq!(asked.len(), usize::from(read), "{size:?} {recorded:?}");
+            let Some(asked) = asked.pop() else { continue };
+            assert_eq!(asked.params[bae_model::BY_ITSELF], true);
+            run(&mut stage, &asked.id, asked.params.clone());
+            let anchor = stage.prim(&path(&layer)).unwrap();
+            let anchor = anchor.value("transform:anchor_point").cloned();
+            assert_eq!(anchor, Some(Value::Vec3([0.5, 0.5, 0.0])));
+            // No step of the user's.
+            assert_eq!(stage.undo_label(&author).map(str::to_owned), steps);
+        }
     }
 }

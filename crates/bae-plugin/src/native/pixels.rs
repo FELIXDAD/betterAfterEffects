@@ -211,9 +211,6 @@ pub fn from_working(
     dst_row: usize,
 ) {
     use rayon::prelude::*;
-    if width == 0 || height == 0 {
-        return;
-    }
     let convert = if matches!(alpha, ImageAlpha::Premultiplied) && same_format(working, format) {
         copy_row
     } else if format == BAE_PIXEL_FORMAT_RGBA_U8_PREMUL {
@@ -242,9 +239,6 @@ pub fn to_working(
     use rayon::prelude::*;
     let row_bytes = width as usize * working.block_copy_size(None).unwrap() as usize;
     dst.resize(row_bytes * height as usize, 0);
-    if row_bytes == 0 {
-        return;
-    }
     let convert = if same_format(working, format) {
         copy_row
     } else if format == BAE_PIXEL_FORMAT_RGBA_U8_PREMUL {

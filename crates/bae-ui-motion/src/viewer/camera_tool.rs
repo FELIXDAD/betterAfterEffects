@@ -130,7 +130,10 @@ impl CameraDrag {
                     views.switch(View3d::Default);
                 }
                 let v = views.current;
-                (Target::View(v), views.view_camera(v, size))
+                (
+                    Target::View(v),
+                    views.view_camera(v, size, comp.pixel_aspect),
+                )
             }
         };
         let mode = match (button, tool) {

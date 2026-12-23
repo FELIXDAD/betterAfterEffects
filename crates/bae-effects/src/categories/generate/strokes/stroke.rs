@@ -1,7 +1,7 @@
 //! AE Stroke: a fixed grid of round brush dabs along each mask.
 use bae_model::{ParamKind, Value};
 
-use super::paint::{Mark, Paint};
+use super::paint::{Mark, Paint, Seen};
 use super::{Generator, Path, color, percent, ranges, slider, style, trim};
 use crate::{Builtin, catalog::DefBuilder, params::Params};
 
@@ -38,7 +38,7 @@ pub(super) fn brush(mut def: DefBuilder, opacity: &str, zh: &str) -> DefBuilder 
     percent(def, 5, opacity, zh, 1., 1.)
 }
 
-pub(super) fn paint(v: Params<'_>) -> Paint {
+pub(super) fn paint(v: Params<'_>, seen: &Seen) -> Paint {
     let radius = v.f(3).clamp(0., 200.);
     let hardness = v.f(4) as f32;
     let rgb = color(v, 2);
@@ -49,13 +49,25 @@ pub(super) fn paint(v: Params<'_>) -> Paint {
     let paths: Vec<_> = v.p.mask_paths.iter().map(Path::from_mask).collect();
     let step = radius * 2. * v.f(6).clamp(1., 100.) * 0.01;
     for (_, path, from, to) in ranges(&paths, trim(v, 8, 9), v.b(10) && v.b(11)) {
-        let first = (from / step).floor() as usize;
+        // AE 26.2: the first dab is the last one strictly before Start (one
+        // step earlier when Start falls exactly on a dab).
+        let first = ((from / step).ceil() as usize).saturating_sub(1);
         let last = (to / step).floor() as usize;
-        for i in first..last.max(first + 1) {
+        let end = last.max(first + 1);
+        let mut i = first;
+        while i < end && paint.has_room() {
             let center = path.at(i as f64 * step);
+            let away = seen.away(center, radius);
+            if away > 0. {
+                // The path is at least as long as it gets nearer: none of the
+                // dabs up to there are seen.
+                i = i.saturating_add((away / step) as usize).saturating_add(1);
+                continue;
+            }
             paint
                 .marks
                 .push(Mark::dab(center, radius, rgb, hardness, 1.));
+            i += 1;
         }
     }
     paint

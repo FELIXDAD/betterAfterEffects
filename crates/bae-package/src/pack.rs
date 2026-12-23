@@ -2,15 +2,18 @@
 //!
 //! - [`pack`] writes a single-file `.baez`: project data deflated, every asset
 //!   file stored uncompressed under `assets/` (zip64 for large media);
-//! - [`collect_files`] writes the same layout as a plain `.bae` folder (AE
-//!   *Collect Files*);
+//! - [`collect_files`] writes a `.bae` with the footage in a folder next to
+//!   it (AE *Collect Files*);
 //! - [`scan`] reports what either would do without writing anything;
-//! - [`unpack`] turns a `.baez` back into a `.bae` folder.
+//! - [`unpack`] turns a `.baez` back into a `.bae` and its footage.
 //!
 //! The source project and its asset files are only read. The package gets a copy
 //! of the project whose asset references point into the package
-//! (`file:relative = assets/…`, through the `asset.set_files` command); the
-//! original path, size, modification time and hash stay as provenance.
+//! (`file:relative = assets/…`); of the original only the file's name, size,
+//! modification time and hash stay. The copy is the project as it is now, in
+//! new documents ([`Stage::without_history`]): it goes to other people, and
+//! neither the edit history nor any path of this computer (user and folder
+//! names) goes with it.
 //!
 //! With [`PackOptions::trim`], movies and image sequences are packed as the part
 //! the project uses (`crate::usage`): sequences keep only those frame files,
@@ -22,17 +25,17 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::to_slash;
+use bae_model::asset::{is_absolute, name_of, to_slash};
 use bae_model::{
-    AssetFile, AuthorId, Command as _, CommandRegistry, OpenOptions, PrimPath, Project,
-    ProjectManifest, Stage, Sublayer, Time,
+    AssetFile, AuthorId, Command as _, CommandRegistry, OpenOptions, PrimPath, PrimTree, Project,
+    ProjectManifest, Stage, Sublayer, Time, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::collect::{AssetEntry, AssetKind, CollectOptions, Inventory, collect};
-use crate::commands::SetAssetFiles;
-use crate::container::ASSETS_DIR;
+use crate::commands::{SetAssetFiles, write_stored_file};
+use crate::container::{ASSETS_DIR, PackageReader};
 use crate::error::{PackageError, io_err};
 use crate::fonts::{self, Embedding, FONTS_DIR, FontFinder, installed_font_finder};
 use crate::report::{
@@ -157,7 +160,7 @@ pub fn read_manifest(location: &Path) -> Option<ProjectManifest> {
         fs::read(location.join("project.json")).ok()?
     } else {
         let file = fs::File::open(location).ok()?;
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        let mut zip = bae_model::project::project_zip(&file, location).ok()?;
         let mut entry = zip.by_name("project.json").ok()?;
         let mut buf = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut buf).ok()?;
@@ -221,7 +224,7 @@ pub struct PackOptions {
     #[serde(default)]
     pub roots: Vec<PrimPath>,
     /// Also pack assets nothing in scope uses. Default true; when false they keep
-    /// their outside reference.
+    /// only the name of their file.
     #[serde(default = "yes")]
     pub include_unused: bool,
     /// Pack no asset files at all, only the project (AE *Collect Source Files:
@@ -271,13 +274,15 @@ impl Default for PackOptions {
 
 /// A file going into the package.
 #[derive(Clone, Debug)]
-struct PlannedFile {
+pub(crate) struct PlannedFile {
     /// Entry / relative path, `assets/…`.
-    name: String,
-    source: FileSource,
+    pub(crate) name: String,
+    pub(crate) source: FileSource,
     size: u64,
     /// Size before trimming.
     untrimmed: u64,
+    /// A movie that will be cut: about how large the clip gets.
+    expected: Option<u64>,
     /// A frame trimming left out.
     skip: bool,
     /// Already written at its place in the output folder (a clip cut there).
@@ -320,27 +325,54 @@ struct MovieTrim {
 }
 
 #[derive(Debug)]
-struct Plan {
+pub(crate) struct Plan {
     locator: AssetLocator,
-    inventory: Inventory,
+    pub(crate) inventory: Inventory,
     items: Vec<PlanItem>,
-    files: Vec<PlannedFile>,
+    pub(crate) files: Vec<PlannedFile>,
     names: Names,
     movies: Vec<MovieTrim>,
     /// One per `inventory.fonts`.
-    fonts: Vec<PlannedFont>,
+    pub(crate) fonts: Vec<PlannedFont>,
     warnings: Vec<Warning>,
 }
 
 /// What happens to a font.
 #[derive(Clone, Debug)]
-struct PlannedFont {
-    status: FontStatus,
+pub(crate) struct PlannedFont {
+    pub(crate) status: FontStatus,
     embedding: Option<Embedding>,
     packaged_as: Option<String>,
 }
 
 impl Plan {
+    /// Only the fonts in `inventory`, as [`FontPolicy::Embed`] packs them.
+    /// `location`: the project's.
+    pub(crate) fn fonts_only(
+        finder: Option<&dyn FontFinder>,
+        location: Option<&Path>,
+        locator: AssetLocator,
+        inventory: Inventory,
+        names: Names,
+    ) -> Self {
+        let mut plan = Plan {
+            locator,
+            inventory,
+            items: Vec::new(),
+            files: Vec::new(),
+            names,
+            movies: Vec::new(),
+            fonts: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let options = PackOptions {
+            fonts: FontPolicy::Embed,
+            ..PackOptions::default()
+        };
+        plan.plan_fonts(finder, location, &options);
+        plan
+    }
+
     fn build(source: &PackSource<'_>, options: &PackOptions) -> Result<Self, PackageError> {
         let mut mappings = source
             .manifest
@@ -395,8 +427,8 @@ impl Plan {
                 }
                 AssetLocation::Missing => unreachable!("sources are empty when missing"),
             };
-            let placed = if entry.kind == AssetKind::Sequence {
-                names.place_sequence(&referenced, &sources)
+            let placed = if entry.kind == AssetKind::Sequence || sources.len() > 1 {
+                names.place_folder(&referenced, &sources)
             } else {
                 vec![names.place_file(&sources[0])]
             };
@@ -408,6 +440,7 @@ impl Plan {
                         source: src.clone(),
                         size,
                         untrimmed: size,
+                        expected: None,
                         skip: false,
                         in_place: false,
                     });
@@ -438,7 +471,7 @@ impl Plan {
             fonts: Vec::new(),
             warnings: Vec::new(),
         };
-        plan.plan_fonts(source, options);
+        plan.plan_fonts(source.font_finder, source.location, options);
         plan.warn(options);
         if let Some(trim) = &options.trim {
             plan.plan_trims(source.stage, trim);
@@ -512,11 +545,16 @@ impl Plan {
     /// Find each used font's file (the source package's own fonts first, then
     /// installed ones) and, with [`FontPolicy::Embed`], plan the ones the
     /// license allows into `fonts/`.
-    fn plan_fonts(&mut self, source: &PackSource<'_>, options: &PackOptions) {
+    fn plan_fonts(
+        &mut self,
+        finder: Option<&dyn FontFinder>,
+        location: Option<&Path>,
+        options: &PackOptions,
+    ) {
         let installed = installed_font_finder();
-        let finder = source.font_finder.or(installed.as_deref());
+        let finder = finder.or(installed.as_deref());
         let embed = options.fonts == FontPolicy::Embed && !options.project_only;
-        let packaged = self.package_fonts(source.location);
+        let packaged = self.package_fonts(location);
         let wanted: Vec<String> = self
             .inventory
             .fonts
@@ -626,6 +664,7 @@ impl Plan {
             source: src,
             size,
             untrimmed: size,
+            expected: None,
             skip: false,
             in_place: false,
         });
@@ -692,6 +731,10 @@ impl Plan {
                 AssetKind::Sequence => self.trim_sequence(&members, rate, start, end),
                 _ => {
                     let source_bytes = self.files[first].size;
+                    let used = asset.as_ref().map_or(source_bytes, |asset| {
+                        clip_bytes(asset, source_bytes, end - start, rate, options.mode)
+                    });
+                    self.files[first].expected = Some(used.min(source_bytes));
                     for &m in &members {
                         self.items[m].trim = Some(ItemTrim {
                             start,
@@ -845,6 +888,7 @@ impl Plan {
                 continue;
             }
             let file = &mut self.files[job.file];
+            file.expected = None;
             if clip.output.extension() != output.extension() {
                 let ext = clip
                     .output
@@ -919,6 +963,7 @@ impl Plan {
     }
 
     fn untrim(&mut self, job: &MovieTrim) {
+        self.files[job.file].expected = None;
         for &m in &job.items {
             self.items[m].trim = None;
         }
@@ -933,13 +978,28 @@ impl Plan {
         self.files.iter().filter(|f| !f.skip)
     }
 
-    /// The new references of packed assets.
-    fn relinks(&self) -> Vec<Relink> {
+    /// The new references of the assets: the packed ones to the package, none
+    /// with a path of this computer.
+    /// `from`: what leads from the project to the packed files ([`BESIDE`]).
+    fn relinks(&self, from: &str) -> Vec<Relink> {
         self.items
             .iter()
             .filter_map(|i| {
-                let relative = i.packaged_as.clone()?;
                 let file = i.entry.file.clone()?;
+                let file = AssetFile {
+                    original: name_of(&file.original).to_owned(),
+                    ..file
+                };
+                let Some(relative) = i.packaged_as.as_ref().map(|p| format!("{from}{p}")) else {
+                    // Not in the package: known by its name where it is found.
+                    return Some(Relink {
+                        path: i.entry.path.clone(),
+                        file: AssetFile {
+                            relative: None,
+                            ..file
+                        },
+                    });
+                };
                 let file = match i.trim.filter(ItemTrim::done) {
                     // A new file: its own fingerprint, and where it starts.
                     Some(trim) => AssetFile {
@@ -1003,6 +1063,10 @@ impl Plan {
             excluded: count(AssetStatus::Excluded),
             files: self.packed_files().count() as u64,
             asset_bytes: self.packed_files().map(|f| f.size).sum(),
+            expected_bytes: self
+                .packed_files()
+                .map(|f| f.expected.unwrap_or(f.size))
+                .sum(),
             project_bytes,
             output_bytes: None,
             trimmed: self
@@ -1037,16 +1101,18 @@ impl Plan {
     }
 
     /// A copy of the project whose packed assets point into the package.
+    /// `from` as for [`Plan::relinks`].
     fn packaged_project(
         &self,
         source: &PackSource<'_>,
         options: &PackOptions,
+        from: &str,
     ) -> Result<Project, PackageError> {
         let mut stage = copy_stage(source.stage)?;
         let mut registry = CommandRegistry::with_builtins();
         registry.register(SetAssetFiles)?;
         let author = AuthorId::new("system:package").expect("valid author");
-        let relinks = self.relinks();
+        let relinks = self.relinks(from);
         if !relinks.is_empty() {
             registry.execute(
                 &mut stage,
@@ -1081,9 +1147,20 @@ impl Plan {
                 }
             }
         }
+        // A prim of the project (`/comps/main`) is no file.
+        let file_name = |text: &str| {
+            let prim = PrimPath::new(text).is_ok_and(|p| stage.has_prim(&p));
+            (!prim).then(|| file_name_of(text)).flatten()
+        };
+        let stage = stage.without_history(&author, &mut |tree| drop_paths(tree, &file_name))?;
         let mut project = Project::from_stage(stage);
         if let Some(m) = source.manifest {
             project.manifest = m.clone();
+            // Where a team's footage is; in the package it is where it says.
+            project.manifest.path_mappings.clear();
+            for value in project.manifest.extra.values_mut() {
+                drop_json_paths(value, &file_name);
+            }
         }
         let note = PackageNote {
             tool: format!("bae-package {}", env!("CARGO_PKG_VERSION")),
@@ -1105,6 +1182,96 @@ impl Plan {
     }
 }
 
+/// Texts that are nothing but an absolute path (a file an effect or an import
+/// noted) keep the file's name.
+fn drop_paths(tree: &mut PrimTree, file_name: &dyn Fn(&str) -> Option<String>) {
+    let short = |value: &mut Value| {
+        if let Value::String(s) = value
+            && let Some(name) = file_name(s)
+        {
+            *s = name;
+        }
+    };
+    for (name, attr) in &mut tree.spec.attrs {
+        // Text the user wrote may start with a slash.
+        if name == "name" || name == "comment" {
+            continue;
+        }
+        if name == bae_model::asset::attrs::RELATIVE
+            && !matches!(&attr.value, Some(Value::String(s))
+                if s.trim_start_matches(BESIDE).starts_with(ASSETS_DIR))
+        {
+            // From where the project was; not from where the package goes.
+            attr.value = None;
+        }
+        attr.value.iter_mut().for_each(short);
+        attr.keyframes
+            .values_mut()
+            .for_each(|k| short(&mut k.value));
+    }
+    for reference in &mut tree.spec.references {
+        if let Some(project) = reference.project.as_mut().filter(|p| is_absolute(p)) {
+            *project = name_of(project).to_owned();
+        }
+    }
+    for child in &mut tree.children {
+        drop_paths(child, file_name);
+    }
+}
+
+fn drop_json_paths(value: &mut serde_json::Value, file_name: &dyn Fn(&str) -> Option<String>) {
+    match value {
+        serde_json::Value::String(s) => {
+            if let Some(name) = file_name(s) {
+                *s = name;
+            }
+        }
+        serde_json::Value::Array(list) => {
+            for value in list {
+                drop_json_paths(value, file_name);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for value in map.values_mut() {
+                drop_json_paths(value, file_name);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The name of the file `text` is the path of (of any system, also as a
+/// `file:` URL); `None`: it is something else, a comment in an expression too.
+fn file_name_of(text: &str) -> Option<String> {
+    /// Where files are on macOS and Linux.
+    const ROOTS: &[&str] = &[
+        "Users",
+        "home",
+        "Volumes",
+        "private",
+        "mnt",
+        "media",
+        "tmp",
+        "var",
+        "opt",
+        "srv",
+        "net",
+        "run",
+        "root",
+        "data",
+        "Applications",
+        "Library",
+    ];
+    let path = text.starts_with("file://") || is_absolute(text);
+    let comment = text.starts_with("// ") || text.starts_with("/*") || text.contains('\n');
+    // The path of a prim that is gone looks like one too (`/comps/main`).
+    let prim = PrimPath::new(text).is_ok_and(|p| {
+        let first = p.as_str().trim_start_matches('/').split('/').next();
+        !first.is_some_and(|f| ROOTS.contains(&f))
+    });
+    (path && !comment && !prim).then(|| name_of(text).to_owned())
+}
+
 /// Recorded in a packaged project's `project.json` under [`MANIFEST_KEY`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageNote {
@@ -1124,9 +1291,38 @@ pub struct PackageNote {
     pub roots: Vec<PrimPath>,
 }
 
+/// About how large `length` of the movie `asset` gets as a clip of its own.
+fn clip_bytes(
+    asset: &bae_model::PrimView<'_>,
+    source_bytes: u64,
+    length: Time,
+    rate: bae_model::FrameRate,
+    mode: TrimMode,
+) -> u64 {
+    /// ProRes 422 HQ, what clips are encoded as.
+    const BYTES_PER_PIXEL: f64 = 3.55 / 8.0;
+    let int = |name: &str| match asset.value(name) {
+        Some(Value::Int(v)) if *v > 0 => Some(*v as f64),
+        _ => None,
+    };
+    match (mode, int("width").zip(int("height"))) {
+        (TrimMode::Reencode, Some((w, h))) => {
+            let frames = rate.time_to_frame(length).max(1) as f64;
+            (w * h * frames * BYTES_PER_PIXEL) as u64
+        }
+        // Copied as it is: as much of the file as of its time.
+        _ => match asset.value("duration").and_then(Value::as_time) {
+            Some(whole) if whole > Time::ZERO => {
+                (source_bytes as f64 * length.as_seconds() / whole.as_seconds()) as u64
+            }
+            _ => source_bytes,
+        },
+    }
+}
+
 /// Unique entry names inside the package.
 #[derive(Debug, Default)]
-struct Names {
+pub(crate) struct Names {
     /// Lowercased taken names (files and sequence folders) → owner key.
     taken: HashMap<String, String>,
     /// Owner key → name, for files already placed.
@@ -1134,9 +1330,21 @@ struct Names {
 }
 
 impl Names {
+    /// Entries that are there already.
+    pub(crate) fn reserve(&mut self, entries: &[String]) {
+        for name in entries {
+            // Under `assets/` and `fonts/`, files and sequence folders.
+            let top = name
+                .match_indices('/')
+                .nth(1)
+                .map_or(name.as_str(), |(i, _)| &name[..i]);
+            self.taken.entry(top.to_lowercase()).or_default();
+        }
+    }
+
     /// `(name, fresh)` for one file; `fresh` is false when the same source was
     /// placed before (two assets sharing a file).
-    fn place_file(&mut self, src: &FileSource) -> (String, bool) {
+    pub(crate) fn place_file(&mut self, src: &FileSource) -> (String, bool) {
         let key = source_key(src);
         if let Some(name) = self.placed.get(&key) {
             return (name.clone(), false);
@@ -1157,13 +1365,19 @@ impl Names {
         (name, true)
     }
 
-    /// Names for every frame of a sequence, in a folder of their own.
-    fn place_sequence(&mut self, referenced: &str, frames: &[FileSource]) -> Vec<(String, bool)> {
+    /// Names for every frame of a sequence, or a model (first) and the files
+    /// it reads, in a folder of their own.
+    pub(crate) fn place_folder(
+        &mut self,
+        referenced: &str,
+        frames: &[FileSource],
+    ) -> Vec<(String, bool)> {
         let key = format!("seq:{}", source_key(&frames[0]));
-        if let Some(folder) = self.placed.get(&key).cloned() {
-            return frames
+        let names = names_in_folder(frames);
+        if let Some(folder) = self.placed.get(&key) {
+            return names
                 .iter()
-                .map(|f| (format!("{folder}/{}", sanitize(&f.file_name())), false))
+                .map(|n| (format!("{folder}/{n}"), false))
                 .collect();
         }
         let base = sanitize(&sequence::folder_name(referenced));
@@ -1175,9 +1389,9 @@ impl Names {
             }
         });
         self.placed.insert(key, folder.clone());
-        frames
+        names
             .iter()
-            .map(|f| (format!("{folder}/{}", sanitize(&f.file_name())), true))
+            .map(|n| (format!("{folder}/{n}"), true))
             .collect()
     }
 
@@ -1197,6 +1411,30 @@ impl Names {
     }
 }
 
+/// What `files` are called in a folder of their own: as they are named next
+/// to the first one.
+pub(crate) fn names_in_folder(files: &[FileSource]) -> Vec<String> {
+    let folder = match files.first() {
+        Some(FileSource::Disk(first)) => first.parent().map(|p| to_slash(p) + "/"),
+        Some(FileSource::Packaged(first)) => crate::container::own_folder(first),
+        None => None,
+    }
+    .unwrap_or_default();
+    files
+        .iter()
+        .map(|f| {
+            let path = match f {
+                FileSource::Disk(p) => to_slash(p),
+                FileSource::Packaged(e) => e.clone(),
+            };
+            match path.strip_prefix(&folder) {
+                Some(rest) => rest.split('/').map(sanitize).collect::<Vec<_>>().join("/"),
+                None => sanitize(&f.file_name()),
+            }
+        })
+        .collect()
+}
+
 fn source_key(src: &FileSource) -> String {
     match src {
         FileSource::Disk(p) => {
@@ -1208,7 +1446,7 @@ fn source_key(src: &FileSource) -> String {
 }
 
 /// A file name that is valid on every platform and inside a zip.
-fn sanitize(name: &str) -> String {
+pub(crate) fn sanitize(name: &str) -> String {
     let mut s: String = name
         .chars()
         .map(|c| match c {
@@ -1263,7 +1501,7 @@ pub fn scan(source: &PackSource<'_>, options: &PackOptions) -> Result<PackageRep
         ..options.clone()
     };
     let plan = Plan::build(source, &options)?;
-    let project = plan.packaged_project(source, &options)?;
+    let project = plan.packaged_project(source, &options, "")?;
     Ok(plan.report(ReportKind::Scan, None, project_bytes(&project)?))
 }
 
@@ -1298,7 +1536,7 @@ pub fn pack(
         let dir = staging.path()?.join("trimmed");
         plan.cut_movies(source, trimmer, trim, &staging, &dir, false)?;
     }
-    let mut project = plan.packaged_project(source, options)?;
+    let mut project = plan.packaged_project(source, options, "")?;
     let bytes = project_bytes(&project)?;
 
     let mut assets = Vec::with_capacity(plan.files.len());
@@ -1325,69 +1563,130 @@ pub fn pack(
     Ok(report)
 }
 
-/// Collect the project and its asset files into a `.bae` folder (AE *Collect
-/// Files*). `out_dir` must not exist or be empty.
+/// Before the names of files that are in a folder next to a `.bae`, whose
+/// relative paths start at the file itself.
+const BESIDE: &str = "../";
+
+/// Collect the project and its asset files into a folder (AE *Collect
+/// Files*): the project as the file `output` (`…/Film/Film.bae`), its footage
+/// in `assets/` next to it, its fonts inside it. The folder is made if it is
+/// not there; it may hold no project of that name and no footage yet.
 pub fn collect_files(
     source: &PackSource<'_>,
-    out_dir: &Path,
+    output: &Path,
     options: &PackOptions,
 ) -> Result<PackageReport, PackageError> {
     let mut plan = Plan::build(source, options)?;
-    guard_output(out_dir, source.location, plan.disk_sources())?;
-    let created = prepare_empty_dir(out_dir)?;
-    let result = (|| {
-        if let Some(trim) = &options.trim {
-            let installed = installed_clip_trimmer();
-            let trimmer = source.trimmer.or(installed.as_deref());
-            let staging = StagingDir::new(out_dir)?;
-            plan.cut_movies(source, trimmer, trim, &staging, out_dir, true)?;
+    guard_output(output, source.location, plan.disk_sources())?;
+    let collected = Collected::begin(output)?;
+    let folder = collected.folder.clone();
+    let staging = StagingDir::new(output)?;
+    if let Some(trim) = &options.trim {
+        let installed = installed_clip_trimmer();
+        let trimmer = source.trimmer.or(installed.as_deref());
+        plan.cut_movies(source, trimmer, trim, &staging, &folder, true)?;
+    }
+    let mut project = plan.packaged_project(source, options, BESIDE)?;
+    let bytes = project_bytes(&project)?;
+    let mut fonts = Vec::new();
+    let total = plan.packed_files().filter(|f| !f.in_place).count();
+    for (done, f) in plan.packed_files().filter(|f| !f.in_place).enumerate() {
+        source.check()?;
+        source.report(done, total, &f.name);
+        let package = plan.locator.package();
+        if f.name.starts_with(FONTS_DIR) {
+            fonts.push(bae_model::BaezAsset {
+                name: f.name.clone(),
+                source: match &f.source {
+                    FileSource::Disk(path) => path.clone(),
+                    FileSource::Packaged(entry) => package
+                        .expect("packaged source")
+                        .materialize(entry, staging.path()?)?,
+                },
+            });
+            continue;
         }
-        let mut project = plan.packaged_project(source, options)?;
-        let bytes = project_bytes(&project)?;
-        project.save_as(out_dir)?;
-        let total = plan.packed_files().filter(|f| !f.in_place).count();
-        for (done, f) in plan.packed_files().filter(|f| !f.in_place).enumerate() {
-            source.check()?;
-            source.report(done, total, &f.name);
-            let dest = f.name.split('/').fold(out_dir.to_owned(), |p, s| p.join(s));
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(io_err(parent))?;
-            }
-            match &f.source {
-                FileSource::Disk(src) => copy_preserving_mtime(src, &dest)?,
-                FileSource::Packaged(entry) => plan
-                    .locator
-                    .package()
-                    .expect("packaged source")
-                    .extract_entry(entry, &dest)?,
-            }
+        let dest = f.name.split('/').fold(folder.clone(), |p, s| p.join(s));
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
-        let mut report = plan.report(ReportKind::Folder, Some(out_dir), bytes);
-        report.stats.output_bytes = Some(dir_size(out_dir));
-        Ok(report)
-    })();
-    if result.is_err() {
-        // It was empty: leave nothing behind.
-        if created {
-            let _ = fs::remove_dir_all(out_dir);
-        } else {
-            for entry in fs::read_dir(out_dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                let _ = if path.is_dir() {
-                    fs::remove_dir_all(&path)
-                } else {
-                    fs::remove_file(&path)
-                };
-            }
+        match &f.source {
+            FileSource::Disk(src) => copy_preserving_mtime(src, &dest)?,
+            FileSource::Packaged(entry) => package
+                .expect("packaged source")
+                .extract_entry(entry, &dest)?,
         }
     }
-    result
+    source.check()?;
+    // Last: the project is there only with everything it needs.
+    project.write_baez(output, &fonts)?;
+    drop(staging);
+    let mut report = plan.report(ReportKind::Folder, Some(output), bytes);
+    report.stats.output_bytes = Some(collected.finish());
+    Ok(report)
+}
+
+/// The folder a project is collected into. Dropped before
+/// [`Collected::finish`], what was written is removed.
+struct Collected {
+    output: PathBuf,
+    folder: PathBuf,
+    /// The folder was made for it.
+    created: bool,
+    done: bool,
+}
+
+impl Collected {
+    fn begin(output: &Path) -> Result<Self, PackageError> {
+        if output.exists() {
+            return Err(PackageError::OutputExists(output.to_owned()));
+        }
+        let folder = match output.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
+            _ => PathBuf::from("."),
+        };
+        let created = !folder.exists();
+        fs::create_dir_all(&folder).map_err(io_err(&folder))?;
+        prepare_empty_dir(&folder.join(ASSETS_DIR.trim_end_matches('/')))?;
+        Ok(Collected {
+            output: output.to_owned(),
+            folder,
+            created,
+            done: false,
+        })
+    }
+
+    fn footage(&self) -> PathBuf {
+        self.folder.join(ASSETS_DIR.trim_end_matches('/'))
+    }
+
+    /// Everything is there; how much it is.
+    fn finish(mut self) -> u64 {
+        self.done = true;
+        // Nothing was collected: no empty folder.
+        let _ = fs::remove_dir(self.footage());
+        dir_size(&self.footage()) + fs::metadata(&self.output).map_or(0, |m| m.len())
+    }
+}
+
+impl Drop for Collected {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        // It was empty: leave nothing behind.
+        let _ = fs::remove_file(&self.output);
+        let _ = fs::remove_dir_all(self.footage());
+        if self.created {
+            let _ = fs::remove_dir(&self.folder);
+        }
+    }
 }
 
 /// Result of [`unpack`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UnpackReport {
-    /// The `.bae` folder written.
+    /// The `.bae` written.
     pub output: String,
     /// Files written.
     pub files: u64,
@@ -1397,28 +1696,52 @@ pub struct UnpackReport {
     pub missing: Vec<PrimPath>,
 }
 
-/// Unpack a `.baez` into a `.bae` folder (`out_dir` must not exist or be empty)
-/// and check that every asset resolves.
-pub fn unpack(package: &Path, out_dir: &Path) -> Result<UnpackReport, PackageError> {
+/// Unpack a `.baez` into a `.bae` (`output`) with its footage in `assets/`
+/// next to it, as [`collect_files`] writes one, and check that every asset
+/// resolves. Its versions, branches and fonts stay in the project's file.
+pub fn unpack(package: &Path, output: &Path) -> Result<UnpackReport, PackageError> {
     if !package.is_file() || !is_baez(package) {
         return Err(bae_model::ProjectError::NotAProject(package.to_owned()).into());
     }
-    let created = prepare_empty_dir(out_dir)?;
-    let result = (|| {
-        bae_model::extract_baez(package, out_dir)?;
-        let (files, bytes) = count_files(out_dir);
-        let opened = open_project(out_dir)?;
-        Ok(UnpackReport {
-            output: to_slash(out_dir),
-            files,
-            bytes,
-            missing: opened.missing(),
-        })
-    })();
-    if result.is_err() && created {
-        let _ = fs::remove_dir_all(out_dir);
+    let mut opened = open_project(package)?;
+    let collected = Collected::begin(output)?;
+    let reader = PackageReader::open(package)?;
+    let footage: Vec<String> = reader
+        .entries()
+        .filter(|e| e.name.starts_with(ASSETS_DIR))
+        .map(|e| e.name.clone())
+        .collect();
+    for name in &footage {
+        let dest = name
+            .split('/')
+            .fold(collected.folder.clone(), |p, s| p.join(s));
+        reader.extract_entry(name, &dest)?;
     }
-    result
+    // Next to the project now, not in it.
+    let inventory = collect(&opened.project.stage, &CollectOptions::default());
+    let author = AuthorId::system();
+    opened.project.stage.transact(&author, "Unpack", |tx| {
+        for asset in inventory.assets {
+            let Some(file) = asset.file.filter(AssetFile::is_embedded) else {
+                continue;
+            };
+            let relative = file.relative.as_deref().map(|r| format!("{BESIDE}{r}"));
+            write_stored_file(tx, &asset.path, &AssetFile { relative, ..file })?;
+        }
+        Ok::<_, bae_model::CommandError>(())
+    })?;
+    opened
+        .project
+        .contents()
+        .without_files(footage.clone())
+        .write(output, bae_model::WriteJob::default())?;
+    let missing = open_project(output)?.missing();
+    Ok(UnpackReport {
+        output: to_slash(output),
+        files: footage.len() as u64 + 1,
+        bytes: collected.finish(),
+        missing,
+    })
 }
 
 /// An open project with its asset locator — the way to open a `.baez` directly
@@ -1635,10 +1958,10 @@ mod tests {
             FileSource::Disk(PathBuf::from("/nonexistent/s/a_01.png")),
             FileSource::Disk(PathBuf::from("/nonexistent/s/a_02.png")),
         ];
-        let placed = n.place_sequence("a_01.png", &frames);
+        let placed = n.place_folder("a_01.png", &frames);
         assert_eq!(placed[0], ("assets/a/a_01.png".into(), true));
         assert_eq!(placed[1], ("assets/a/a_02.png".into(), true));
-        assert!(n.place_sequence("a_01.png", &frames).iter().all(|p| !p.1));
+        assert!(n.place_folder("a_01.png", &frames).iter().all(|p| !p.1));
     }
 
     #[test]

@@ -33,16 +33,6 @@ impl Rect {
         Self::new(0.0, 0.0, width, height)
     }
 
-    /// Width (0 when empty).
-    pub fn width(&self) -> f64 {
-        (self.x1 - self.x0).max(0.0)
-    }
-
-    /// Height (0 when empty).
-    pub fn height(&self) -> f64 {
-        (self.y1 - self.y0).max(0.0)
-    }
-
     /// True when the rectangle covers no area.
     pub fn is_empty(&self) -> bool {
         self.x1 <= self.x0 || self.y1 <= self.y0

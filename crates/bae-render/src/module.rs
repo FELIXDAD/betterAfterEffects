@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! bae render <PROJECT> --comp <PATH|NAME> [--frame N | --time S | --frames A-B|all]
-//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|prores|prores4444]
+//!            [-o FILE|PATTERN] [--format png|tiff|exr|h264|hevc|mov-h264|mov-hevc|mov-animation|prores|prores4444]
 //!            [--compression LEVEL] [--bits 8|16|32] [--threads N]
 //!            [--resolution full|half|third|quarter|N] [--depth 8|16|32]
 //!            [--alpha straight|premultiplied|background] [--roi X,Y,W,H] [--json]
@@ -18,8 +18,9 @@
 //! reports where the time went (evaluation, rendering, readback, encoding,
 //! writing) for comparisons (docs/perf.md).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bae_app::{AppBuilder, AppModule};
@@ -61,6 +62,20 @@ impl AppModule for RenderModule {
         ) {
             tracing::warn!("QuickTime warm-up not registered: {e}");
         }
+        #[cfg(feature = "media")]
+        if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>(
+            "bae.media.psd",
+            std::sync::Arc::new(bae_media::psd::Photoshop),
+        ) {
+            tracing::warn!("PSD decoder warm-up not registered: {e}");
+        }
+        #[cfg(all(windows, feature = "media"))]
+        if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>(
+            "bae.media.windows.decoders",
+            std::sync::Arc::new(bae_media::media_foundation::DecoderWarmUp),
+        ) {
+            tracing::warn!("Windows decoder warm-up not registered: {e}");
+        }
         // The compositor's pipelines, compiled in the app's warm-up.
         for (id, task) in [
             (
@@ -79,6 +94,7 @@ impl AppModule for RenderModule {
             "Render a composition without a window (PNG / TIFF / EXR sequences, movies)",
         )
         .with_args(args)
+        .uses_plugins()
         .with_run(|ctx| {
             let desc = ctx
                 .app
@@ -112,8 +128,16 @@ impl AppModule for RenderModule {
                 .map(|e| e.item().clone())
                 .collect();
             // The app's wording for projects that do not open (same as
-            // `bae export-json`).
-            let open_error = ctx.app.resource::<cli::ProjectOpenError>().cloned();
+            // `bae export-json`) and its translations (#302).
+            let wording = Wording {
+                open_error: ctx.app.resource::<cli::ProjectOpenError>().cloned(),
+                opener: ctx.app.resource::<ProjectOpener>().cloned(),
+                translate: ctx
+                    .app
+                    .resource::<cli::Translator>()
+                    .cloned()
+                    .unwrap_or_default(),
+            };
             // Effects (07's built-ins, plugin effects).
             let mut effects = crate::EffectLibrary::new();
             effects.sync(&ctx.app.registry::<dyn crate::Effect>());
@@ -124,7 +148,7 @@ impl AppModule for RenderModule {
                 encoders,
                 &providers,
                 effects,
-                open_error.as_ref(),
+                &wording,
             )
         });
         if let Err(error) = cli::implement(&registry, app.current_owner(), render) {
@@ -139,7 +163,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("PROJECT")
             .required(true)
             .value_parser(clap::value_parser!(PathBuf))
-            .help("A .bae directory or .baez file"),
+            .help("The project (.bae or .baez)"),
     )
     .arg(
         Arg::new("comp")
@@ -189,7 +213,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("FORMAT")
             .value_parser(ExportFormat::NAMES)
             .help(
-                "png | tiff | exr image sequences, h264 | hevc movies, or prores (422 HQ) | \
+                "png | tiff | jpeg | exr image sequences, wav, h264 | hevc | mov-h264 | mov-hevc | mov-animation movies, or prores (422 HQ) | \
                  prores4444 on macOS. Default: from the -o extension, else png",
             ),
     )
@@ -199,15 +223,28 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("LEVEL")
             .help(
                 "png: none | fastest | fast (default) | balanced | high | 0-9; \
-                 tiff: none (default) | lzw | deflate; exr: none | rle | zips | zip (default) | piz",
+                 tiff: none (default) | lzw | deflate; jpeg: quality 1-100 (default 90); exr: none | rle | zips | zip (default) | piz",
             ),
     )
     .arg(
         Arg::new("bits")
             .long("bits")
             .value_name("BPC")
-            .value_parser(["8", "16", "32"])
-            .help("Output bits per channel: png / tiff 8 (default) or 16; exr 16 (half) or 32"),
+            .value_parser(["8", "10", "16", "32"])
+            .help(
+                "Output bits per channel: png / tiff 8 (default) or 16; exr 16 (half) or 32; \
+                 hevc / mov-hevc 8 (default) or 10 (Main 10)",
+            ),
+    )
+    .arg(
+        Arg::new("bitrate")
+            .long("bitrate")
+            .value_name("MBPS")
+            .value_parser(parse_bitrate)
+            .help(
+                "Movies (h264, hevc, mov-h264, mov-hevc): target bit rate in Mbps, 0.1–800 \
+                 (default: the encoder's)",
+            ),
     )
     .arg(
         Arg::new("threads")
@@ -252,11 +289,93 @@ fn args(cmd: clap::Command) -> clap::Command {
         Arg::new("json")
             .long("json")
             .action(ArgAction::SetTrue)
-            .help("Print a machine-readable JSON report (with per-stage timings)"),
+            .help(
+                "Print a machine-readable JSON report (with per-stage timings). The exit \
+                 code is 2 when an effect could not render some frames (they show the layer \
+                 without it; `failed_effects` lists them) or footage could not be read \
+                 (colour bars were drawn; `failed_footage` lists it)",
+            ),
     )
 }
 
-fn resolve_comp(stage: &Stage, arg: &str) -> anyhow::Result<PrimPath> {
+/// How the app words `bae render`'s errors: its sentence for a project that
+/// does not open and its translations (English without an app); and how it
+/// opens the project, when it knows more than `Project::open`.
+#[derive(Clone, Debug, Default)]
+struct Wording {
+    open_error: Option<cli::ProjectOpenError>,
+    opener: Option<ProjectOpener>,
+    translate: cli::Translator,
+}
+
+/// How `bae render` opens its project, installed by the app as a resource:
+/// a project folder being shared was last saved when sharing started, and
+/// everyone's edits since are in its logs, which the app reads too (sync
+/// spec 4.9). Without it (no app), `Project::open`.
+#[derive(Clone)]
+pub struct ProjectOpener(pub OpenProject);
+
+/// Opens the project at a path: [`ProjectOpener`]'s function.
+pub type OpenProject = Arc<dyn Fn(&Path) -> anyhow::Result<Project> + Send + Sync>;
+
+impl std::fmt::Debug for ProjectOpener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ProjectOpener")
+    }
+}
+
+/// Chinese for `bae render`'s messages (keys are the English text). The app adds
+/// them to its translation table; terms follow AE's Simplified Chinese UI
+/// (docs/glossary.md).
+pub const ZH: &[(&str, &str)] = &[
+    // `--comp` names no composition (#302).
+    (
+        "composition \"{name}\" not found; available compositions: {list}",
+        "找不到合成“{name}”。项目中的合成：{list}",
+    ),
+    (
+        "composition \"{name}\" not found; the project has no compositions",
+        "找不到合成“{name}”。项目中没有合成。",
+    ),
+    // `--comp` is the display name of several compositions.
+    (
+        "composition name \"{name}\" is ambiguous; use a full prim path: {list}",
+        "有多个合成叫“{name}”，请用完整路径：{list}",
+    ),
+    // One composition of a list, and the list joined one item at a time.
+    ("\"{name}\" ({path})", "“{name}”（{path}）"),
+    ("{list}, {item}", "{list}、{item}"),
+];
+
+/// `template` with each `{placeholder}` replaced by its value, left to right in
+/// one pass: a value containing another placeholder (a composition named
+/// `{list}`) is not replaced again.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((at, key, value)) = values
+        .iter()
+        .filter_map(|&(key, value)| rest.find(key).map(|at| (at, key, value)))
+        .min_by_key(|&(at, ..)| at)
+    {
+        out.push_str(&rest[..at]);
+        out.push_str(value);
+        rest = &rest[at + key.len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `items` as one list in the UI language ("a, b" / "a、b").
+fn join_list(tr: &cli::Translator, items: impl IntoIterator<Item = String>) -> String {
+    let join = tr.tr("{list}, {item}");
+    items
+        .into_iter()
+        .reduce(|list, item| fill(&join, &[("{list}", &list), ("{item}", &item)]))
+        .unwrap_or_default()
+}
+
+fn resolve_comp(stage: &Stage, arg: &str, tr: &cli::Translator) -> anyhow::Result<PrimPath> {
     let absolute = arg.starts_with('/');
     let internal = if absolute {
         arg.to_owned()
@@ -282,33 +401,39 @@ fn resolve_comp(stage: &Stage, arg: &str) -> anyhow::Result<PrimPath> {
             comps.push((name, path));
         }
     }
+    // The name the user typed, in the message.
+    let message =
+        |key: &str, list: String| fill(&tr.tr(key), &[("{name}", arg), ("{list}", &list)]);
     let matches: Vec<_> = comps.iter().filter(|(name, _)| name == arg).collect();
     match matches.as_slice() {
         [(_, path)] => return Ok(path.clone()),
         [] => {}
         _ => {
-            let paths: Vec<_> = matches.iter().map(|(_, path)| path.as_str()).collect();
-            anyhow::bail!(
-                "composition name {arg:?} is ambiguous; use a full prim path: {}",
-                paths.join(", ")
-            );
+            let paths = matches.iter().map(|(_, path)| path.as_str().to_owned());
+            anyhow::bail!(message(
+                "composition name \"{name}\" is ambiguous; use a full prim path: {list}",
+                join_list(tr, paths),
+            ));
         }
     }
     if let Some(path) = internal {
         return Ok(path);
     }
 
-    let available: Vec<_> = comps
-        .iter()
-        .map(|(name, path)| format!("{name:?} ({path})"))
-        .collect();
-    if available.is_empty() {
-        anyhow::bail!("composition {arg:?} not found; the project has no compositions");
+    if comps.is_empty() {
+        anyhow::bail!(message(
+            "composition \"{name}\" not found; the project has no compositions",
+            String::new(),
+        ));
     }
-    anyhow::bail!(
-        "composition {arg:?} not found; available compositions: {}",
-        available.join(", ")
-    );
+    let item = tr.tr("\"{name}\" ({path})");
+    let available = comps
+        .iter()
+        .map(|(name, path)| fill(&item, &[("{name}", name), ("{path}", path.as_str())]));
+    anyhow::bail!(message(
+        "composition \"{name}\" not found; available compositions: {list}",
+        join_list(tr, available),
+    ));
 }
 
 fn parse_resolution(s: &str) -> anyhow::Result<Resolution> {
@@ -322,6 +447,14 @@ fn parse_resolution(s: &str) -> anyhow::Result<Resolution> {
                 .map_err(|_| anyhow::anyhow!("bad --resolution `{n}`"))?,
         ),
     })
+}
+
+/// `--bitrate`: Mbps (0.1–800) in bits per second.
+fn parse_bitrate(s: &str) -> Result<u64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(mbps) if (0.1..=800.0).contains(&mbps) => Ok((mbps * 1e6).round() as u64),
+        _ => Err(format!("`{s}`: a bit rate in Mbps from 0.1 to 800")),
+    }
 }
 
 fn parse_roi(s: &str) -> anyhow::Result<IRect> {
@@ -368,16 +501,21 @@ fn run(
     encoders: Option<Encoders>,
     providers: &[std::sync::Arc<dyn SourceProvider>],
     effects: crate::EffectLibrary,
-    open_error: Option<&cli::ProjectOpenError>,
+    wording: &Wording,
 ) -> anyhow::Result<ExitCode> {
     let entered = Instant::now();
     let project_path = m.get_one::<PathBuf>("project").expect("required");
     let comp_arg = m.get_one::<String>("comp").expect("required");
     let json = m.get_flag("json");
-    let project = Project::open(project_path)
-        .map_err(|error| cli::project_open_error(open_error, project_path, error.into()))?;
+    let opened = match &wording.opener {
+        Some(open) => (open.0)(project_path),
+        None => Project::open(project_path).map_err(anyhow::Error::from),
+    };
+    let project = opened.map_err(|error| {
+        cli::project_open_error(wording.open_error.as_ref(), project_path, error)
+    })?;
     let stage = &project.stage;
-    let comp = resolve_comp(stage, comp_arg)?;
+    let comp = resolve_comp(stage, comp_arg, &wording.translate)?;
     let (rate, duration) = comp_timing(stage, &comp)?;
 
     let frames: Vec<i64> = match (
@@ -416,9 +554,25 @@ fn run(
             .and_then(|p| ExportFormat::from_path(p))
             .unwrap_or_default(),
     };
-    // QuickTime movies (ProRes, mov-*) are written with AVFoundation: say so
-    // before rendering anything elsewhere.
-    if format.is_quicktime() && !cfg!(target_os = "macos") {
+    // AE offers no alpha for MP4 (H.264 is RGB only): an explicit alpha
+    // request for an output that cannot carry it is a mistake to report.
+    if m.value_source("alpha") == Some(clap::parser::ValueSource::CommandLine)
+        && m.get_one::<String>("alpha")
+            .is_some_and(|a| a != "background")
+        && !format.carries_alpha()
+    {
+        anyhow::bail!(
+            "{} output has no alpha channel (RGB only, like AE); for alpha use mov-hevc \
+             (macOS), prores4444, mov-animation or an image sequence",
+            format.name()
+        );
+    }
+    let needs_avfoundation = match format {
+        ExportFormat::QuickTimeAnimation => false,
+        ExportFormat::QuickTimeH264 | ExportFormat::QuickTimeHevc => !cfg!(windows),
+        _ => format.is_quicktime(),
+    };
+    if needs_avfoundation && !cfg!(target_os = "macos") {
         anyhow::bail!("{} export needs macOS", format.name());
     }
     let out_pattern = m.get_one::<PathBuf>("out").cloned().unwrap_or_else(|| {
@@ -448,6 +602,7 @@ fn run(
         bits: m
             .get_one::<String>("bits")
             .map(|b| b.parse().expect("checked by clap")),
+        bit_rate: m.get_one::<u64>("bitrate").copied(),
         threads: m.get_one::<u32>("threads").map(|n| *n as usize),
         alpha: match m.get_one::<String>("alpha").map(String::as_str) {
             Some("premultiplied") => ExportAlpha::Premultiplied,
@@ -457,6 +612,17 @@ fn run(
         ..ExportSettings::new(format, &out_pattern)
     };
     // Reject bad output options before any GPU work.
+    anyhow::ensure!(
+        settings.bit_rate.is_none()
+            || matches!(
+                format,
+                ExportFormat::H264
+                    | ExportFormat::Hevc
+                    | ExportFormat::QuickTimeH264
+                    | ExportFormat::QuickTimeHevc
+            ),
+        "--bitrate applies to h264, hevc, mov-h264 and mov-hevc"
+    );
     settings.validate(rate, &request)?;
 
     let gpu = gpu()?;
@@ -465,6 +631,7 @@ fn run(
         RendererConfig {
             // Every frame is new: no point caching for a batch render.
             frame_cache_bytes: 0,
+            batch: true,
             ..RendererConfig::default()
         },
     );
@@ -497,6 +664,7 @@ fn run(
             );
         }
     };
+    let _awake = bae_platform::KeepAwake::new("BAE renders a composition");
     let report = export_frames(
         &mut renderer,
         &mut evaluator,
@@ -508,6 +676,7 @@ fn run(
             request: &request,
             settings: &settings,
             encoders: encoders.as_ref(),
+            preview: None,
         },
         None,
         &mut print_frame,
@@ -544,6 +713,8 @@ fn run(
                 "output": {
                     "format": format.name(),
                     "compression": compression,
+                    "bits": settings.bits,
+                    "bit_rate": settings.bit_rate,
                     "pattern": out_pattern.to_string_lossy(),
                     "files": s.files,
                     "bytes": s.bytes,
@@ -567,6 +738,35 @@ fn run(
                 },
                 "total_ms": ms(s.wall),
                 "warnings": report.warnings,
+                "failed_effects": report
+                    .failed_effects
+                    .iter()
+                    .map(|f| serde_json::json!({
+                        "effect": f.effect,
+                        "message": f.message,
+                        "frames": f.frames,
+                    }))
+                    .collect::<Vec<_>>(),
+                "short_effects": report
+                    .short_effects
+                    .iter()
+                    .map(|e| serde_json::json!({
+                        "effect": e.shortage.name,
+                        "used": e.shortage.used,
+                        "asked": e.shortage.asked,
+                        "frames": e.frames,
+                    }))
+                    .collect::<Vec<_>>(),
+                "failed_footage": report
+                    .failed_footage
+                    .iter()
+                    .map(|f| serde_json::json!({
+                        "file": f.file,
+                        "layers": f.layers.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+                        "message": f.message,
+                        "frames": f.frames,
+                    }))
+                    .collect::<Vec<_>>(),
             }))?
         );
     } else {
@@ -601,7 +801,14 @@ fn run(
             );
         }
     }
-    Ok(ExitCode::SUCCESS)
+    // Frames written without an effect that failed, or with colour bars for
+    // footage that could not be read, are not a clean render: a batch tells
+    // it from the exit code.
+    if report.failed_effects.is_empty() && report.failed_footage.is_empty() {
+        Ok(ExitCode::SUCCESS)
+    } else {
+        Ok(ExitCode::from(2))
+    }
 }
 
 #[cfg(test)]
@@ -611,6 +818,104 @@ mod tests {
     use crate::export::frame_file;
     use bae_model::Value;
     use std::path::Path;
+
+    /// The app's translator with Chinese as the UI language, over this crate's
+    /// table only (the app adds the same pairs to its own).
+    fn chinese() -> cli::Translator {
+        cli::Translator(std::sync::Arc::new(|en| {
+            ZH.iter()
+                .find(|(key, _)| *key == en)
+                .map_or(en, |(_, zh)| zh)
+                .to_owned()
+        }))
+    }
+
+    /// A stage with comps `/comps/<prim>` showing `name` in the project panel.
+    fn stage_with_comps(comps: &[(&str, &str)]) -> (Stage, Vec<PrimPath>) {
+        let mut b = crate::fixture::SceneBuilder::new();
+        let mut paths = Vec::new();
+        for (prim, name) in comps {
+            let comp = b
+                .comp(prim, 8, 8, FrameRate::FPS_30, Time::ONE_SECOND)
+                .unwrap();
+            b.set(&comp, "name", Value::String((*name).into())).unwrap();
+            paths.push(comp);
+        }
+        (b.into_stage(), paths)
+    }
+
+    fn lookup_error(stage: &Stage, arg: &str, tr: &cli::Translator) -> String {
+        resolve_comp(stage, arg, tr)
+            .expect_err("no such composition")
+            .to_string()
+    }
+
+    /// #302: `--comp` naming no composition says so in the UI language and
+    /// lists the project's compositions.
+    #[test]
+    fn missing_composition_is_explained_in_the_ui_language() {
+        let (stage, _) = stage_with_comps(&[("v", "v"), ("Opening", "片头 ✨")]);
+        let en = cli::Translator::default();
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &en),
+            "composition \"没有 这个\" not found; available compositions: \
+             \"v\" (/comps/v), \"片头 ✨\" (/comps/Opening)"
+        );
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &chinese()),
+            "找不到合成“没有 这个”。项目中的合成：“v”（/comps/v）、“片头 ✨”（/comps/Opening）"
+        );
+        // A name with placeholders in it is shown as typed.
+        assert_eq!(
+            lookup_error(&stage, "{list} {name}", &chinese()),
+            "找不到合成“{list} {name}”。项目中的合成：“v”（/comps/v）、“片头 ✨”（/comps/Opening）"
+        );
+    }
+
+    #[test]
+    fn bitrate_is_mbps() {
+        assert_eq!(parse_bitrate("70"), Ok(70_000_000));
+        assert_eq!(parse_bitrate(" 12.5 "), Ok(12_500_000));
+        assert_eq!(parse_bitrate("0.1"), Ok(100_000));
+        for bad in ["0", "801", "-5", "70M", ""] {
+            assert!(parse_bitrate(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_project_without_compositions_says_so_in_the_ui_language() {
+        let (stage, _) = stage_with_comps(&[]);
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &cli::Translator::default()),
+            "composition \"没有 这个\" not found; the project has no compositions"
+        );
+        assert_eq!(
+            lookup_error(&stage, "没有 这个", &chinese()),
+            "找不到合成“没有 这个”。项目中没有合成。"
+        );
+    }
+
+    /// #302: a display name shared by several compositions asks for a full
+    /// path, listing each, in the UI language.
+    #[test]
+    fn ambiguous_composition_name_is_explained_in_the_ui_language() {
+        let (stage, paths) =
+            stage_with_comps(&[("重复", "重复"), ("重复_2", "重复"), ("别的", "别的")]);
+        assert_eq!(
+            lookup_error(&stage, "重复", &cli::Translator::default()),
+            "composition name \"重复\" is ambiguous; use a full prim path: \
+             /comps/重复, /comps/重复_2"
+        );
+        assert_eq!(
+            lookup_error(&stage, "重复", &chinese()),
+            "有多个合成叫“重复”，请用完整路径：/comps/重复、/comps/重复_2"
+        );
+        // A full path still picks one.
+        for path in &paths[..2] {
+            let found = resolve_comp(&stage, path.as_str(), &chinese()).unwrap();
+            assert_eq!(&found, path);
+        }
+    }
 
     /// A project opened from a `.baez` finds its embedded footage after the
     /// original file is gone (extracted through bae-package's locator).
@@ -639,6 +944,7 @@ mod tests {
         b.set(&layer, "transform:position", Value::Vec3([16.0, 8.0, 0.0]))
             .unwrap();
         let mut project = Project::from_stage(b.into_stage());
+        std::fs::create_dir_all(project_dir.parent().unwrap()).unwrap();
         project.save_as(&project_dir).unwrap();
         let baez = dir.path().join("handoff/T.baez");
         std::fs::create_dir_all(baez.parent().unwrap()).unwrap();
@@ -667,7 +973,16 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(
-            run(&m, test_gpu, None, None, &[], Default::default(), None).unwrap(),
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default()
+            )
+            .unwrap(),
             ExitCode::SUCCESS
         );
         let (w, _, data) = crate::png_out::read_rgba8(&out).unwrap();
@@ -675,6 +990,109 @@ mod tests {
         let px = |x: u32, y: u32| &data[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
         assert_eq!(px(16, 8)[3], 255, "{:?}", px(16, 8));
         assert_eq!(px(2, 2), &[0, 0, 0, 0]);
+    }
+
+    /// A movie that cannot be read (truncated: a copy that stopped half way)
+    /// renders as colour bars, and the render says so: `failed_footage`
+    /// and the exit code 2. The whole movie renders cleanly.
+    #[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+    #[test]
+    fn footage_that_cannot_be_read_exits_with_2() {
+        if !has_gpu() {
+            return;
+        }
+        // Microsoft's software H.264 encoder (all there is on CI) takes no
+        // picture as small as 64 × 32.
+        const W: u32 = 160;
+        const H: u32 = 96;
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("clip.mp4");
+        let mut settings = bae_media::EncodeSettings::new(
+            &movie,
+            bae_media::VideoCodec::H264,
+            W,
+            H,
+            FrameRate::FPS_30,
+        );
+        settings.keyframe_interval = Some(30);
+        let mut writer = bae_media::MediaEncoders::builtin()
+            .create(&settings)
+            .unwrap();
+        for i in 0..30u32 {
+            writer
+                .push_frame_owned(bae_media::CpuFrame {
+                    width: W,
+                    height: H,
+                    format: bae_media::PixelFormat::Bgra8,
+                    data: vec![(i * 8) as u8; (W * H * 4) as usize],
+                    alpha: bae_media::AlphaMode::Opaque,
+                    color: bae_media::ColorInfo::srgb(),
+                    pixel_aspect: bae_media::PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let render = |file: &std::path::Path, name: &str| {
+            let mut b = crate::fixture::SceneBuilder::new();
+            let comp = b
+                .comp("main", W, H, FrameRate::FPS_30, Time::ONE_SECOND)
+                .unwrap();
+            let asset = b.footage_asset("clip", file, None, Some([W, H])).unwrap();
+            b.layer(&comp, "clip", "footage", Some(&asset)).unwrap();
+            let project_dir = dir.path().join(format!("{name}.bae"));
+            Project::from_stage(b.into_stage())
+                .save_as(&project_dir)
+                .unwrap();
+            let out = dir.path().join(format!("{name}.png"));
+            let m = args(clap::Command::new("render"))
+                .try_get_matches_from([
+                    "render",
+                    project_dir.to_str().unwrap(),
+                    "--comp",
+                    "main",
+                    "-o",
+                    out.to_str().unwrap(),
+                ])
+                .unwrap();
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default(),
+            )
+            .unwrap()
+        };
+        assert_eq!(render(&movie, "whole"), ExitCode::SUCCESS);
+        let bytes = std::fs::read(&movie).unwrap();
+        let truncated = dir.path().join("truncated.mp4");
+        std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
+        assert_eq!(render(&truncated, "truncated"), ExitCode::from(2));
+        // Opens, but its frames do not decode: the movie data zeroed.
+        let mut garbled = bytes.clone();
+        let mut at = 0;
+        while at + 8 <= garbled.len() {
+            let mut size = u32::from_be_bytes(garbled[at..at + 4].try_into().unwrap()) as usize;
+            let mut header = 8;
+            // A 64-bit size follows the type.
+            if size == 1 && at + 16 <= garbled.len() {
+                size = u64::from_be_bytes(garbled[at + 8..at + 16].try_into().unwrap()) as usize;
+                header = 16;
+            }
+            if size < header || at + size > garbled.len() {
+                break;
+            }
+            if &garbled[at + 4..at + 8] == b"mdat" {
+                garbled[at + header..at + size].fill(0);
+            }
+            at += size;
+        }
+        assert!(garbled != bytes, "no movie data found");
+        let garbled_file = dir.path().join("garbled.mp4");
+        std::fs::write(&garbled_file, &garbled).unwrap();
+        assert_eq!(render(&garbled_file, "garbled"), ExitCode::from(2));
     }
 
     #[test]
@@ -709,7 +1127,16 @@ mod tests {
             ])
             .unwrap();
         assert_eq!(
-            run(&m, test_gpu, None, None, &[], Default::default(), None).unwrap(),
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default()
+            )
+            .unwrap(),
             ExitCode::SUCCESS
         );
         for f in ["out_00.png", "out_01.png"] {
@@ -718,6 +1145,61 @@ mod tests {
             assert_eq!(&data[..4], &[255, 0, 0, 255]);
             assert_eq!(&data[(40 * 4)..(40 * 4 + 4)], &[0, 0, 0, 0]);
         }
+    }
+
+    /// MP4 carries no alpha (AE's H.264 is RGB only; AVFoundation writes
+    /// HEVC with alpha only into QuickTime movies): HEVC to .mp4 renders RGB,
+    /// and an explicit `--alpha` for it is refused with a reason.
+    #[test]
+    fn mp4_output_is_rgb() {
+        if bae_gpu::testing::shared_context().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = crate::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 320, 180, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        b.solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [160, 90], [0.0, 0.0])
+            .unwrap();
+        let project = dir.path().join("t.bae");
+        Project::from_stage(b.into_stage())
+            .save_as(&project)
+            .unwrap();
+        let out = dir.path().join("out.mp4");
+        let argv = |alpha: &[&'static str]| {
+            let mut argv = vec![
+                project.to_str().unwrap().to_owned(),
+                "--comp".into(),
+                "main".into(),
+                "--frames".into(),
+                "0-1".into(),
+                "--format".into(),
+                "hevc".into(),
+                "-o".into(),
+                out.to_str().unwrap().to_owned(),
+            ];
+            argv.extend(alpha.iter().map(|a| (*a).to_owned()));
+            argv
+        };
+        let refused = argv(&["--alpha", "straight"]);
+        let refused: Vec<&str> = refused.iter().map(String::as_str).collect();
+        let err = render_cli(&refused).unwrap_err().to_string();
+        assert!(err.contains("no alpha"), "{err}");
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let rgb = argv(&[]);
+        let rgb: Vec<&str> = rgb.iter().map(String::as_str).collect();
+        assert_eq!(render_cli(&rgb).unwrap(), ExitCode::SUCCESS);
+        let movie = bae_media::MediaFormats::builtin()
+            .open(&out, &Default::default())
+            .unwrap();
+        let video = movie.info().video.clone().unwrap();
+        assert_eq!(
+            (video.codec.as_str(), video.alpha),
+            ("hevc", bae_media::AlphaMode::Opaque)
+        );
     }
 
     /// A small animated scene: rows not 256-byte aligned (staging buffer
@@ -810,7 +1292,15 @@ mod tests {
         let m = args(clap::Command::new("render"))
             .try_get_matches_from(std::iter::once("render").chain(argv.iter().copied()))
             .unwrap();
-        run(&m, test_gpu, None, None, &[], Default::default(), None)
+        run(
+            &m,
+            test_gpu,
+            None,
+            None,
+            &[],
+            Default::default(),
+            &Wording::default(),
+        )
     }
 
     /// The context `bae render` runs get in tests: the process-wide test context,
@@ -1049,6 +1539,41 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "media")]
+    #[test]
+    fn animation_movie_uses_the_builtin_writer() {
+        use bae_media::{FrameRequest, MediaFormats, OpenOptions};
+        if !has_gpu() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = animated_project(dir.path());
+        let out = dir.path().join("animation.mov");
+        assert_eq!(
+            render_cli(&[
+                project.to_str().unwrap(),
+                "--comp",
+                "main",
+                "--frames",
+                "0-2",
+                "--format",
+                "mov-animation",
+                "-o",
+                out.to_str().unwrap(),
+            ])
+            .unwrap(),
+            ExitCode::SUCCESS
+        );
+        let mut source = MediaFormats::builtin()
+            .open(&out, &OpenOptions::default())
+            .unwrap();
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(video.frame_count, Some(3));
+        assert!(video.alpha.has_alpha());
+        let last = source.decode_cpu(&FrameRequest::new(2)).unwrap();
+        assert_eq!((last.width, last.height), (37, 23));
+    }
+
     /// TIFF (uncompressed, AE's comparison format) and EXR sequences decode to
     /// the serial render.
     #[cfg(feature = "media")]
@@ -1160,6 +1685,7 @@ mod tests {
             request: &request,
             settings: &settings,
             encoders: None,
+            preview: None,
         };
         let mut seen = Vec::new();
         let report = export_frames(&mut renderer, &mut evaluator, &job, None, &mut |f| {
@@ -1261,7 +1787,11 @@ mod tests {
             ExportFormat::from_path(Path::new("a.mov")),
             Some(ExportFormat::ProRes)
         );
-        assert_eq!(ExportFormat::from_path(Path::new("a.jpg")), None);
+        assert_eq!(
+            ExportFormat::from_path(Path::new("a.jpg")),
+            Some(ExportFormat::Jpeg)
+        );
+        assert_eq!(ExportFormat::from_path(Path::new("a.gif")), None);
         assert_eq!(
             parse_roi("10,20,30,40").unwrap(),
             IRect::new(10, 20, 40, 60)

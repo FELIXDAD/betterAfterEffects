@@ -4,7 +4,7 @@
 //! another layer, Delete removes them. Each is one command, one undo step.
 
 use bae_model::{
-    Command, CommandError, Op, PrimPath, PrimTree, PrimType, Stage, Time, Transaction, Value,
+    Command, CommandError, Place, PrimPath, PrimTree, PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,12 +92,8 @@ fn insert(
         parent,
         &query::unique_child_name(tx.stage(), parent, &query::sanitize_name(&name)),
     )?;
-    tx.ensure_spec(parent)?;
-    tx.apply(Op::RestorePrim {
-        path: path.clone(),
-        tree,
-        index,
-    })?;
+    let place = index.map_or(Place::Last, Place::At);
+    crate::util::insert(tx, &path, tree, index, place)?;
     set(tx, &path, "name", Value::String(name))?;
     Ok(path)
 }
@@ -113,6 +109,10 @@ pub struct DuplicateContent;
 #[derive(Deserialize, JsonSchema)]
 pub struct DuplicateContentParams {
     pub prims: Vec<PrimPath>,
+    /// Value edits for the copies, given on the originals (AE: Alt-dragging
+    /// shape groups' boxes leaves them and transforms their copies).
+    #[serde(default)]
+    pub edits: Vec<crate::keys::ValueEdit>,
 }
 
 impl Command for DuplicateContent {
@@ -137,7 +137,20 @@ impl Command for DuplicateContent {
             let index = slot(tx.stage(), &parent, Some(path));
             let display = query::display_name_of(tx.stage(), path);
             let tree = composed_tree(tx.stage(), path);
-            prims.push(insert(tx, &parent, tree, &display, index)?);
+            let copy = insert(tx, &parent, tree, &display, index)?;
+            for e in p.edits.iter().filter(|e| &e.path == path) {
+                crate::keys::SetAt.run(
+                    tx,
+                    crate::keys::SetAtParams {
+                        auto_key: false,
+                        path: copy.clone(),
+                        attr: e.attr.clone(),
+                        time: e.time,
+                        value: e.value.clone(),
+                    },
+                )?;
+            }
+            prims.push(copy);
         }
         Ok(ContentOutput { prims })
     }
@@ -170,13 +183,14 @@ impl Command for PasteContent {
     ) -> Result<ContentOutput, CommandError> {
         ensure_unlocked(tx.stage(), [&p.parent])?;
         if !tx.stage().has_prim(&p.parent) {
-            // A layer's first mask, effect or text animator.
+            // A layer's first mask, effect, text animator or shape.
             let folder = p.parent.name();
             let layer = p.parent.parent().filter(|l| query::is_layer(tx.stage(), l));
             let kind = layer.and_then(|l| query::layer_kind(tx.stage(), &l));
             let ok = match folder {
                 "masks" | crate::effect::EFFECTS_FOLDER => kind.is_some(),
                 crate::text_animators::ANIMATORS => kind.as_deref() == Some("text"),
+                query::CONTENTS => kind.as_deref() == Some("shape"),
                 _ => false,
             };
             if !ok {
@@ -202,6 +216,47 @@ impl Command for PasteContent {
     }
 }
 
+pub struct ReorderContent;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ReorderContentParams {
+    /// Siblings (a layer's masks, or the shape items of one group); they keep
+    /// their relative order.
+    pub prims: Vec<PrimPath>,
+    /// Where the first moved one ends up among the others, 0 = the top.
+    pub index: usize,
+}
+
+impl Command for ReorderContent {
+    type Params = ReorderContentParams;
+    type Output = ();
+    const ID: &'static str = "content.reorder";
+    const TITLE: &'static str = "Arrange";
+    const DESCRIPTION: &'static str = "Move masks or shape items within their stack (AE: Layer > Arrange, Cmd/Ctrl+Alt+Up/Down with masks selected).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        ensure_unlocked(tx.stage(), &p.prims)?;
+        let parent = p
+            .prims
+            .first()
+            .and_then(PrimPath::parent)
+            .ok_or_else(|| fail("nothing to move"))?;
+        if p.prims.iter().any(|q| q.parent().as_ref() != Some(&parent)) {
+            return Err(fail("the prims must share their parent"));
+        }
+        let all = tx.stage().children(&parent);
+        let mut order: Vec<PrimPath> = all
+            .iter()
+            .filter(|c| !p.prims.contains(c))
+            .cloned()
+            .collect();
+        let moved: Vec<PrimPath> = all.into_iter().filter(|c| p.prims.contains(c)).collect();
+        let at = p.index.min(order.len());
+        order.splice(at..at, moved);
+        crate::layer::apply_order(tx, &parent, &order)
+    }
+}
+
 pub struct DeleteContent;
 
 #[derive(Deserialize, JsonSchema)]
@@ -222,7 +277,9 @@ impl Command for DeleteContent {
         if p.prims.iter().any(|path| query::is_layer(tx.stage(), path)) {
             return Err(fail("use layer.delete for layers"));
         }
-        crate::layer::delete_prims(tx, &p.prims, Time::ZERO)
+        let comps = crate::essential::comps_around(tx.stage(), &p.prims);
+        crate::layer::delete_prims(tx, &p.prims, Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }
 
@@ -256,14 +313,11 @@ fn move_in(
     index: Option<usize>,
 ) -> Result<Vec<PrimPath>, CommandError> {
     let mut out = Vec::new();
-    tx.ensure_spec(parent)?;
     for (k, (name, tree)) in trees.into_iter().enumerate() {
         let path = child(parent, &query::unique_child_name(tx.stage(), parent, &name))?;
-        tx.apply(Op::RestorePrim {
-            path: path.clone(),
-            tree,
-            index: index.map(|i| i + k),
-        })?;
+        let index = index.map(|i| i + k);
+        let place = index.map_or(Place::Last, Place::At);
+        crate::util::insert(tx, &path, tree, index, place)?;
         out.push(path);
     }
     Ok(out)
@@ -364,7 +418,7 @@ impl Command for GroupShapes {
             [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]
         });
         crate::layer::delete_prims(tx, &items, Time::ZERO)?;
-        let name = query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Group"));
+        let name = crate::names::next_numbered(tx, &parent, crate::names::localized("Group"));
         let group = child(
             &parent,
             &query::unique_child_name(tx.stage(), &parent, &name),
@@ -377,7 +431,9 @@ impl Command for GroupShapes {
         }
         let inner = child(&group, query::CONTENTS)?;
         create(tx, &inner, PrimType::FOLDER, None)?;
-        move_in(tx, &inner, trees, None)?;
+        let inside = move_in(tx, &inner, trees, None)?;
+        let moved: Vec<_> = items.into_iter().zip(inside).collect();
+        crate::essential::follow_within(tx, &moved)?;
         Ok(ContentOutput { prims: vec![group] })
     }
 }
@@ -422,9 +478,55 @@ impl Command for UngroupShapes {
                 .iter()
                 .map(|c| (c.name().to_owned(), composed_tree(stage, c)))
                 .collect();
+            let within: Vec<PrimPath> = stage.children(&inner);
+            let comps = crate::essential::comps_around(stage, std::slice::from_ref(group));
             crate::layer::delete_prims(tx, std::slice::from_ref(group), Time::ZERO)?;
-            out.extend(move_in(tx, &parent, trees, index)?);
+            let outside = move_in(tx, &parent, trees, index)?;
+            let moved: Vec<_> = within.into_iter().zip(outside.iter().cloned()).collect();
+            crate::essential::follow_within(tx, &moved)?;
+            // The group's own transform is gone.
+            crate::essential::forget_deleted(tx, &comps)?;
+            out.extend(outside);
         }
         Ok(ContentOutput { prims: out })
     }
+}
+
+/// Where `copied` (a content prim of some layer) goes on `layer`: the same
+/// container relative to its layer (`contents`, `masks`, `effects` …, or a
+/// nested group's contents when `layer` has it), else the top one (`None`:
+/// `layer` cannot take it, e.g. shape contents on a solid).
+pub fn content_container(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    copied: &PrimPath,
+) -> Option<PrimPath> {
+    let s = copied.as_str();
+    // `/comps/<comp>/layers/<layer>/<rest…>/<name>`
+    let after = s.find("/layers/")? + "/layers/".len();
+    let rest = &s[after..];
+    let rel = &rest[rest.find('/')? + 1..];
+    let rel = rel.rsplit_once('/').map(|(dir, _)| dir)?;
+    let nested = PrimPath::new(&format!("{layer}/{rel}")).ok()?;
+    if stage.has_prim(&nested) {
+        return Some(nested);
+    }
+    let folder = rel.split('/').next()?;
+    // Puppet pins and paint strokes go under the layer's effect of the kind
+    // they were in, whatever its name.
+    if folder == "effects" && rel.contains('/') {
+        let kind = |e: &PrimPath| stage.prim(e)?.value("match_name").cloned();
+        let of = kind(&copied.parent()?)?;
+        let effects = crate::effect::effects_of(stage, layer);
+        return effects.into_iter().find(|e| kind(e).as_ref() == Some(&of));
+    }
+    let top = PrimPath::new(&format!("{layer}/{folder}")).ok()?;
+    // The first paste makes the folder (a new shape layer has none either).
+    let creatable = match folder {
+        "masks" | "effects" => true,
+        "animators" => crate::query::layer_kind(stage, layer).as_deref() == Some("text"),
+        query::CONTENTS => crate::query::layer_kind(stage, layer).as_deref() == Some("shape"),
+        _ => false,
+    };
+    (stage.has_prim(&top) || creatable).then_some(top)
 }

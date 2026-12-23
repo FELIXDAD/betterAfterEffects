@@ -92,6 +92,8 @@ pub(super) fn run(
         if block.len == 0 {
             cursor = None;
         }
+        let epoch = block.epoch;
         chunk.commit_all();
+        monitor.ready_epoch.store(epoch, Ordering::Release);
     }
 }

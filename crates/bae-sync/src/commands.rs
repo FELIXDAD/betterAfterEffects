@@ -14,6 +14,9 @@ pub fn register_commands(registry: &mut CommandRegistry) {
         .expect("bae-sync command IDs are unique");
 }
 
+/// The ID of the command that puts a version back (`version.revert`).
+pub const REVERT_COMMAND: &str = "version.revert";
+
 /// Parameters of `version.revert`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +47,7 @@ impl Command for Revert {
     type Params = RevertParams;
     type Output = RevertOutput;
 
-    const ID: &'static str = "version.revert";
+    const ID: &'static str = REVERT_COMMAND;
     const TITLE: &'static str = "Revert to version";
     const DESCRIPTION: &'static str = "Put the project, one sublayer or one prim subtree back the \
         way it was at an earlier version, as one new undoable step. History is not rewritten; \
@@ -82,7 +85,7 @@ impl Command for Revert {
         let plan = revert_edits(tx.stage(), &version, &scope)
             .map_err(|e| CommandError::Failed(e.to_string()))?;
         // Like undo, a rollback restores locked layers too.
-        let edits = tx.allow_locked(|tx| plan.apply(tx))?;
+        let edits = tx.allow_locked(|tx| plan.apply(tx))?.len();
         Ok(RevertOutput { edits })
     }
 }

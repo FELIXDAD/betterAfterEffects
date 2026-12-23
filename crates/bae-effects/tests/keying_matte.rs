@@ -201,9 +201,12 @@ fn choker_tile_and_cell_evolution_are_repeatable() {
 fn cell_pattern_tiling_and_contrast() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(256, 128);
-    let input = Pixels::new(rect, |_, _| [0.; 4]);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     let cells = builtin("ADBE Cell Pattern");
-    let image = run(&gpu, Rgba32Float, cells, vec![], &input, rect, 1.);
+    // Enough cells for their statistics.
+    let whole = IRect::from_size(960, 540);
+    let layer = Pixels::new(whole, |_, _| [0., 0., 0., 1.]);
+    let image = run(&gpu, Rgba32Float, cells, vec![], &layer, whole, 1.);
     let count = image.data.len() as f32;
     let mean = image.data.iter().map(|p| p[0]).sum::<f32>() / count;
     let variance = image
@@ -212,9 +215,9 @@ fn cell_pattern_tiling_and_contrast() {
         .map(|p| (p[0] - mean).powi(2))
         .sum::<f32>()
         / count;
-    // AE's default on this frame measures 218.3 ± 25.2 (8-bit levels).
-    assert!((mean * 255. - 218.3).abs() < 8.);
-    assert!((variance.sqrt() * 255. - 25.2).abs() < 9.);
+    // AE's default on this frame measures 215.6 ± 30.4 (8-bit levels).
+    assert!((mean * 255. - 215.6).abs() < 3.);
+    assert!((variance.sqrt() * 255. - 30.4).abs() < 3.);
     let tiled = run(
         &gpu,
         Rgba32Float,
@@ -236,6 +239,82 @@ fn cell_pattern_tiling_and_contrast() {
             assert!((tiled.get(x, y + 48)[0] - c).abs() < 0.0001);
         }
     }
+}
+
+/// AE 26.2.1 on 960 x 540 with cells of 24 px: what is set, then the mean, the
+/// standard deviation and the correlation at 1, 2, 4, 8 and 16 px. AE's sites
+/// are elsewhere (its random numbers are not public), so its frames are not
+/// comparable pixel by pixel; so many cells have the same statistics whatever
+/// the numbers.
+type CellStatistics = (&'static [(u32, f64)], f64, f64, [f64; 5]);
+#[rustfmt::skip]
+const CELL_STATISTICS_AE: &[CellStatistics] = &[
+    (&[(1, 1.)], 0.8472, 0.1175, [0.986, 0.948, 0.822, 0.479, -0.005]),
+    (&[(1, 2.)], 0.2319, 0.1797, [0.974, 0.907, 0.696, 0.230, -0.026]),
+    (&[(1, 3.)], 0.5231, 0.2210, [0.980, 0.939, 0.843, 0.656, 0.332]),
+    (&[(1, 4.)], 0.5089, 0.2815, [0.979, 0.937, 0.842, 0.654, 0.321]),
+    (&[(1, 7.)], 0.8506, 0.2378, [0.846, 0.592, 0.239, 0.011, -0.026]),
+    (&[(1, 8.)], 0.2489, 0.1787, [0.972, 0.897, 0.655, 0.098, -0.119]),
+    (&[(1, 9.)], 0.5230, 0.2222, [0.979, 0.935, 0.837, 0.650, 0.328]),
+    (&[(1, 10.)], 0.5090, 0.2824, [0.979, 0.935, 0.838, 0.651, 0.319]),
+    (&[(1, 12.)], 0.5045, 0.0729, [0.990, 0.963, 0.871, 0.611, 0.207]),
+    (&[(1, 13.)], 0.7490, 0.2392, [0.989, 0.959, 0.858, 0.565, 0.065]),
+    (&[(3, 300.), (4, 2.)], 0.7210, 0.1547, [0.987, 0.951, 0.821, 0.445, -0.062]),
+    (&[(3, 300.), (4, 3.)], 0.5787, 0.2794, [0.979, 0.926, 0.762, 0.372, -0.086]),
+    (&[(3, 50.)], 0.9246, 0.0588, [0.986, 0.948, 0.822, 0.479, -0.005]),
+    (&[(1, 2.), (3, 300.)], 0.5834, 0.3453, [0.957, 0.848, 0.552, 0.113, 0.002]),
+    (&[(5, 0.5)], 0.8684, 0.0896, [0.980, 0.926, 0.752, 0.334, 0.087]),
+    (&[(5, 1.5)], 0.8226, 0.1482, [0.990, 0.961, 0.864, 0.584, 0.076]),
+    (&[(13, 200.), (17, 35.)], 0.8470, 0.1185, [0.986, 0.949, 0.824, 0.488, 0.019]),
+    (&[(1, 3.), (3, 300.)], 0.5230, 0.2233, [0.973, 0.926, 0.829, 0.643, 0.325]),
+    (&[(1, 13.), (3, 50.)], 0.8749, 0.1213, [0.989, 0.959, 0.857, 0.566, 0.070]),
+];
+
+#[test]
+fn cell_pattern_statistics_match_ae() {
+    let Some(gpu) = context() else { return };
+    let (w, h) = (960_usize, 540_usize);
+    let rect = IRect::from_size(960, 540);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let mut off = Vec::new();
+    for (set, mean, spread, correlation) in CELL_STATISTICS_AE {
+        let mut params = vec![(6, Value::Float(24.))];
+        params.extend(set.iter().map(|(id, v)| {
+            let whole = matches!(id, 1 | 4 | 17);
+            (
+                *id,
+                if whole {
+                    Value::Int(*v as i64)
+                } else {
+                    Value::Float(*v)
+                },
+            )
+        }));
+        let cells = builtin("ADBE Cell Pattern");
+        let image = run(&gpu, Rgba32Float, cells, params, &input, rect, 1.);
+        let gray: Vec<f64> = image.data.iter().map(|p| f64::from(p[0])).collect();
+        let n = gray.len() as f64;
+        let m = gray.iter().sum::<f64>() / n;
+        let variance = gray.iter().map(|v| (v - m).powi(2)).sum::<f64>() / n;
+        let at = |x: usize, y: usize| gray[y * w + x] - m;
+        let far = [1, 2, 4, 8, 16].map(|by| {
+            let across = (0..h).flat_map(|y| (0..w - by).map(move |x| (x, y)));
+            let down = (0..h - by).flat_map(|y| (0..w).map(move |x| (x, y)));
+            let count = (h * (w - by) + w * (h - by)) as f64;
+            let sum = across.map(|(x, y)| at(x, y) * at(x + by, y)).sum::<f64>()
+                + down.map(|(x, y)| at(x, y) * at(x, y + by)).sum::<f64>();
+            sum / count / variance
+        });
+        let apart = far.iter().zip(correlation).map(|(a, b)| (a - b).abs());
+        let apart = apart.fold(0., f64::max);
+        if (m - mean).abs() > 0.03 || (variance.sqrt() - spread).abs() > 0.01 || apart > 0.06 {
+            off.push(format!(
+                "{set:?}: mean {m:.3} / {mean}, spread {:.3} / {spread}, {far:.2?} / {correlation:.2?}",
+                variance.sqrt()
+            ));
+        }
+    }
+    assert!(off.is_empty(), "{}", off.join("\n"));
 }
 
 #[test]
@@ -304,10 +383,14 @@ fn screen_morphology_fills_neighbourhoods_and_removes_isolated_spots() {
     };
     let tile = IRect::new(15, 11, 31, 26);
     let grown = render(15, 5., &island, tile);
+    // AE 26.2.1 (Screen Matte view, 16 bpc): one key pixel grown by 5 is a
+    // round, antialiased disc. A pixel at distance d reads clamp(6 - d, 0, 1),
+    // 0.343 at (4, 4) and 0 at (6, 0) and at the corners of the 11 x 11 square.
     for y in tile.y0..tile.y1 {
         for x in tile.x0..tile.x1 {
-            let inside = (x - 22).abs().max((y - 18).abs()) <= 5;
-            assert_eq!(grown.get(x, y)[0], f32::from(inside), "grow at {x},{y}");
+            let d = f64::from((x - 22).pow(2) + (y - 18).pow(2)).sqrt();
+            let want = (6. - d).clamp(0., 1.) as f32;
+            assert!((grown.get(x, y)[0] - want).abs() < 2e-3, "grow at {x},{y}");
         }
     }
     let removed = render(18, 4., &island, tile);
@@ -324,6 +407,125 @@ fn screen_morphology_fills_neighbourhoods_and_removes_isolated_spots() {
         0.0001,
         "tiled screen softness",
     );
+}
+
+/// One pass of the per-pixel disc formula over `rect`: dilation is the max over
+/// q of m(q) * clamp(r + 1 - |p - q|, 0, 1), erosion dilates 1 - m, and pixels
+/// beyond the layer take no part (AE 26.2.1 does not erode from the layer edge).
+fn disc_pass(rect: IRect, m: &[f32], r: f64, dilate: bool) -> Vec<f32> {
+    let w = rect.width() as i32;
+    let n = (r + 1.).ceil() as i32;
+    let mut out = Vec::with_capacity(m.len());
+    for y in rect.y0..rect.y1 {
+        for x in rect.x0..rect.x1 {
+            let mut best = 0f64;
+            for dy in -n..=n {
+                for dx in -n..=n {
+                    let (qx, qy) = (x + dx, y + dy);
+                    if !(rect.x0..rect.x1).contains(&qx) || !(rect.y0..rect.y1).contains(&qy) {
+                        continue;
+                    }
+                    let v = f64::from(m[((qy - rect.y0) * w + qx - rect.x0) as usize]);
+                    let v = if dilate { v } else { 1. - v };
+                    let weight = (r + 1. - f64::from(dx * dx + dy * dy).sqrt()).clamp(0., 1.);
+                    best = best.max(v * weight);
+                }
+            }
+            out.push(if dilate { best } else { 1. - best } as f32);
+        }
+    }
+    out
+}
+
+/// The screen matte (alpha 1 - green on a pure green key) after Screen
+/// Shrink/Grow and the despots against [`disc_pass`]. Radii up to 8 read every
+/// pixel in reach and match exactly. Larger ones go through jump flooding per
+/// level: exact on a hard-edged matte, at most one level step (1/8) low where
+/// grey ramps and plateaus meet (0.066 measured on one pass, 0.10 on two).
+#[test]
+fn screen_morphology_matches_the_disc_formula() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-3, 1, 61, 49);
+    let soft = |x: i32, y: i32| -> f32 {
+        // Hard and soft blobs, a one-pixel line, single pixels and holes.
+        let (fx, fy) = (x as f32, y as f32);
+        let disc = ((9. - ((fx - 14.).powi(2) + (fy - 16.).powi(2)).sqrt()) / 3.).clamp(0., 1.);
+        let square = f32::from((30..42).contains(&x) && (8..20).contains(&y));
+        let hole = if (35, 13) == (x, y) { 0. } else { square };
+        let line = f32::from(x == 48 && (4..40).contains(&y));
+        let dots = match (x, y) {
+            (8, 38) => 1.,
+            (20, 40) => 0.5,
+            (-3, 30) => 1.,
+            _ => 0.,
+        };
+        let edge = f32::from(x >= 26 && y >= 32) * 0.8;
+        disc.max(hole).max(line).max(dots).max(edge)
+    };
+    let hard = |x: i32, y: i32| f32::from(soft(x, y) > 0.5);
+    // (parameter, value, passes as (radius, dilate)): Despot Black closes
+    // (grow, then shrink by the same radius), Despot White opens.
+    let check = |matte: &dyn Fn(i32, i32) -> f32, id: u32, r: f64, tolerance: f32| {
+        let passes: &[(f64, bool)] = match id {
+            15 if r > 0. => &[(r, true)],
+            15 => &[(-r, false)],
+            17 => &[(r, true), (r, false)],
+            _ => &[(r, false), (r, true)],
+        };
+        let values: Vec<f32> = (rect.y0..rect.y1)
+            .flat_map(|y| (rect.x0..rect.x1).map(move |x| (x, y)))
+            .map(|(x, y)| matte(x, y))
+            .collect();
+        let want = passes
+            .iter()
+            .fold(values, |m, &(r, dilate)| disc_pass(rect, &m, r, dilate));
+        let w = rect.width() as i32;
+        let reference = Pixels::new(rect, |x, y| {
+            let a = want[((y - rect.y0) * w + x - rect.x0) as usize];
+            [a, a, a, 1.]
+        });
+        let input = Pixels::new(rect, |x, y| [0., 1. - matte(x, y), 0., 1.]);
+        let params = vec![
+            (4, color([0., 1., 0., 1.])),
+            (2, Value::Int(5)),
+            (id, Value::Float(r)),
+        ];
+        let got = run(
+            &gpu,
+            Rgba32Float,
+            builtin("Keylight 906"),
+            params,
+            &input,
+            rect,
+            1.,
+        );
+        assert_close(
+            &got,
+            &reference,
+            rect,
+            tolerance,
+            &format!("parameter {id} = {r}"),
+        );
+    };
+    for r in [1., 2.5, 3., 4.5, 5., 8.] {
+        check(&soft, 15, r, 2e-4);
+        check(&soft, 15, -r, 2e-4);
+    }
+    for (id, r) in [(17, 3.), (17, 8.), (18, 3.), (18, 8.)] {
+        check(&soft, id, r, 2e-4);
+    }
+    for r in [9., 12.5, 30.] {
+        for amount in [r, -r] {
+            check(&hard, 15, amount, 2e-4);
+            check(&soft, 15, amount, 0.07);
+        }
+    }
+    // The second despot pass sees the antialiased rim the first one left, so
+    // even a hard matte is grey there: within one level step.
+    for (id, r) in [(17, 9.), (17, 12.), (18, 9.), (18, 12.)] {
+        check(&hard, id, r, 0.125);
+        check(&soft, id, r, 0.125);
+    }
 }
 
 #[test]
@@ -388,4 +590,36 @@ fn wire_displace_horizontal_clears_a_thick_slanted_wire() {
         "wire centre: {:?}",
         out.get(20, 20)
     );
+}
+
+#[test]
+fn universe_unmult_renders_through_unmult() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(0, 0, 3, 1);
+    let px = [[0.5, 0.25, 0., 1.], [1., 0.5, 0., 1.], [0.5, 0.75, 1., 1.]];
+    let input = Pixels::new(rect, |x, _| px[x as usize]);
+    let fx = builtin("Universe_Utilities_Unmult_Premi");
+    let render = |values| run(&gpu, Rgba16Float, fx, values, &input, rect, 1.);
+    let near = |got: [f32; 4], want: [f32; 4]| {
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 2e-3),
+            "{got:?} != {want:?}"
+        );
+    };
+    // Defaults: black keyed out by the brightest channel.
+    let out = render(vec![]);
+    near(out.get(0, 0), [0.5, 0.25, 0., 0.5]);
+    near(out.get(1, 0), [1., 0.5, 0., 1.]);
+    // Unmult off passes the image.
+    let out = render(vec![(1, Value::Bool(false)), (3, Value::Float(50.))]);
+    near(out.get(0, 0), px[0]);
+    // Invert keys out white.
+    near(
+        render(vec![(2, Value::Bool(true))]).get(2, 0),
+        [0., 0.25, 0.5, 0.5],
+    );
+    // Tolerance drops the dim pixel, the full one stays.
+    let out = render(vec![(3, Value::Float(50.))]);
+    near(out.get(0, 0), [0.; 4]);
+    near(out.get(1, 0), [1., 0.5, 0., 1.]);
 }

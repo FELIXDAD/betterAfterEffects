@@ -108,7 +108,7 @@ fn rough_border(p: Params<'_>) -> f64 {
 }
 
 fn rough_sigma(p: Params<'_>) -> [f64; 2] {
-    [0.4175 * rough_border(p); 2]
+    [blur::border_sigma(p.f(2).clamp(0., 500.)) * p.p.scale; 2]
 }
 
 fn shadow_zoom(p: Params<'_>) -> f64 {
@@ -139,8 +139,13 @@ impl Effect for Stylize {
                 let scales = [p.f(4), p.f(5)].map(|v| v.clamp(0., 30000.) * 0.01);
                 scaled(layer, rect_point(layer, 0.5), scales)
             }
-            Kind::Roughen if matches!(p.popup(1), 1 | 2 | 4) => input
-                .inflate(rough_border(p).ceil() as i32)
+            // Beside what there is (1, 2), or as far as the blur (4).
+            Kind::Roughen if matches!(p.popup(1), 1 | 2 | 4) && rough_border(p) > 0. => input
+                .inflate(if p.popup(1) == 4 {
+                    rough_border(p).ceil() as i32
+                } else {
+                    1
+                })
                 .intersect(&layer(params, input)),
             Kind::RadialShadow if p.b(9) => {
                 let light = pos(p, 3, rect_point(layer(params, input), 0.25));
@@ -161,11 +166,15 @@ impl Effect for Stylize {
                 IRect::new(roi.x0 - x, roi.y0 - y, roi.x1 + x, roi.y1 + y)
             }
             Kind::Cartoon => cartoon_field(p, roi).inflate(cartoon_radius(p).ceil() as i32),
-            Kind::Roughen => {
-                blur::plan_gaussian(IRect::EMPTY, rough_sigma(p), Edge::Transparent, roi)
-                    .read
-                    .union(&roi)
-            }
+            Kind::Roughen => blur::plan_shape(
+                blur::Shape::Boxes,
+                IRect::EMPTY,
+                rough_sigma(p),
+                Edge::Transparent,
+                roi,
+            )
+            .read
+            .union(&roi),
         }
     }
 
@@ -189,7 +198,7 @@ impl TargetEffect for Stylize {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
             self.encode_texels(target, params, input, roi)
         })
     }
@@ -413,20 +422,26 @@ fn roughen(
     if border == 0. {
         return Ok(input.clone());
     }
-    let soft = blurred(target, input, rough_sigma(p), Edge::Transparent, out)?;
+    let soft = blur::plan_shape(
+        blur::Shape::Boxes,
+        input.rect,
+        rough_sigma(p),
+        Edge::Transparent,
+        out,
+    )
+    .encode(target, input)?;
     let point = pos(p, 7, [0.; 2]).map(|v| v as f32);
     let stretch = 2.0_f64.powf(p.f(6).clamp(-100., 100.) / 25.);
-    let space = (p.f(5).clamp(10., 1000.) * 0.08 * p.p.scale) as f32;
-    let evolution = p.f(9) / 360.;
-    let cycle = if p.b(12) {
-        p.f(13).clamp(1., 88.).round()
+    // The noise's cells are parts of the layer's height (AE).
+    let height = layer(p.p, input.rect).height() as f64;
+    let space = (height * std::f64::consts::SQRT_2 * p.f(5).clamp(10., 1000.) * 1e-4) as f32;
+    // A new value every 90 degrees, as in Fractal Noise.
+    let turns = p.f(9) / 360.;
+    let (phase, period) = if p.b(12) {
+        let cycle = p.f(13).clamp(1., 88.).round();
+        ((turns / cycle).rem_euclid(1.) * cycle * 4., cycle * 4.)
     } else {
-        0.
-    };
-    let evolution = if cycle > 0. {
-        evolution.rem_euclid(cycle)
-    } else {
-        evolution
+        (turns * 4., 0.)
     };
     dispatch(
         target,
@@ -436,7 +451,7 @@ fn roughen(
         out,
         &[
             [
-                border as f32,
+                (1. + 0.1 * p.f(3).max(0.) * p.f(5).clamp(10., 1000.)) as f32,
                 p.f(3) as f32,
                 p.f(4) as f32,
                 p.popup(1) as f32,
@@ -447,12 +462,7 @@ fn roughen(
                 space * stretch.max(1.) as f32,
                 space / stretch.min(1.) as f32,
             ],
-            [
-                p.f(8) as f32,
-                evolution as f32,
-                cycle as f32,
-                p.f(14) as f32,
-            ],
+            [p.f(8) as f32, phase as f32, period as f32, p.f(14) as f32],
             color(p, 10),
         ],
         p.p.float,

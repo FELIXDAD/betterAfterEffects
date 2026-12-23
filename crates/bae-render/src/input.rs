@@ -60,6 +60,34 @@ pub struct RenderComp {
     /// Enable Motion Blur switch is off (or no layer is blurred). Blurred layers
     /// carry their placements in [`RenderLayer::motion_samples`].
     pub motion_blur: Option<Arc<CompMotionBlur>>,
+    /// The project's colour settings ([`project_working_space`]): with
+    /// Linearize Working Space the buffers hold linear light (footage is
+    /// decoded into them, effects get [`crate::EffectParams::linear`]); with
+    /// Blend Colors Using 1.0 Gamma only layer blending is linear.
+    pub working_space: bae_color::WorkingSpace,
+    /// Its layers are placed in the comp around it: a collapsed pre-comp drawn
+    /// on its own (`collapse`). `path` is still the pre-comp's.
+    pub placed: bool,
+    /// The collapsed pre-comp layers whose layers are among `layers` instead of
+    /// them, and their comps.
+    pub merged: Vec<Dependency>,
+}
+
+/// The project's colour settings (AE Project Settings ▸ Color: Working Space,
+/// Linearize Working Space, Blend Colors Using 1.0 Gamma) from `/project`.
+pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpace {
+    let project = PrimPath::new("/project").ok().and_then(|p| stage.prim(&p));
+    let value = |attr: &str| project.as_ref().and_then(|v| v.value(attr).cloned());
+    let flag = |attr: &str| matches!(value(attr), Some(Value::Bool(true)));
+    let name = match value("working_space") {
+        Some(Value::String(s) | Value::Enum(s)) => s,
+        _ => String::new(),
+    };
+    bae_color::WorkingSpace::from_ae_project(
+        &name,
+        flag("linearize"),
+        flag("blend_colors_using_gamma_1"),
+    )
 }
 
 impl RenderComp {
@@ -78,6 +106,9 @@ impl RenderComp {
             camera: None,
             lights: Vec::new(),
             motion_blur: None,
+            working_space: bae_color::WorkingSpace::unmanaged(),
+            placed: false,
+            merged: Vec::new(),
         }
     }
 
@@ -102,19 +133,18 @@ impl RenderComp {
     /// camera for this comp size.
     pub fn view_camera(&self) -> Camera {
         self.camera
-            .unwrap_or_else(|| Camera::default_for(self.width, self.height))
+            .unwrap_or_else(|| Camera::default_for(self.width, self.height, self.pixel_aspect))
     }
 
     /// The camera at motion-blur sample `k` (the frame's camera when the comp
     /// has no samples).
     pub fn sample_camera(&self, k: usize) -> Camera {
         match &self.motion_blur {
-            Some(mb) => mb
-                .cameras
-                .get(k)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| Camera::default_for(self.width, self.height)),
+            Some(mb) => {
+                mb.cameras.get(k).copied().flatten().unwrap_or_else(|| {
+                    Camera::default_for(self.width, self.height, self.pixel_aspect)
+                })
+            }
             None => self.view_camera(),
         }
     }
@@ -140,6 +170,7 @@ impl RenderComp {
         self.width.hash(h);
         self.height.hash(h);
         self.pixel_aspect.to_bits().hash(h);
+        self.working_space.hash(h);
         self.layers.len().hash(h);
         let mut scene_used = false;
         let has_scene = self.camera.is_some() || !self.lights.is_empty();
@@ -204,6 +235,7 @@ impl RenderComp {
             path: self.path.clone(),
             time: self.time,
         });
+        out.extend_from_slice(&self.merged);
         for layer in &self.layers {
             if layer.inert {
                 out.push(Dependency {
@@ -233,6 +265,9 @@ impl RenderComp {
                     time: layer.time,
                 }),
                 _ => {}
+            }
+            for (_, nested) in &layer.read_precomps {
+                nested.collect_dependencies(out);
             }
         }
     }
@@ -281,6 +316,8 @@ pub struct RenderLayer {
     pub start_time: Time,
     /// Earliest comp time at which this layer is active.
     pub in_point: Time,
+    /// Comp time after the last at which it is active (its out point).
+    pub out_point: Time,
     /// Comp-time seconds per layer-time second (AE time stretch).
     pub time_scale: f64,
     /// What the layer draws.
@@ -320,9 +357,17 @@ pub struct RenderLayer {
     /// below, mixed back by its own pixels' coverage (see `graph`).
     pub adjustment: bool,
     /// Masks, top first (applied to the source before effects, AE-CMP-038).
+    /// The one a text layer runs along and those effects are limited to are
+    /// here with mode None: they do not mask the layer (AE), effects still
+    /// draw along them (Stroke's Path).
     pub masks: Vec<RenderMask>,
     /// Effects in stack order (applied through the effect registry).
     pub effects: Vec<RenderEffect>,
+    /// The masks effects are limited to (Compositing Options > Masks), by
+    /// effect prim: an effect's result shows inside its mask, the layer as it
+    /// was before the effect outside. In [`Self::masks`] these masks have
+    /// mode None (AE does not mask the layer with them).
+    pub effect_masks: Vec<(PrimPath, RenderMask)>,
     /// Photoshop styles applied in composition space before the matte and blend.
     pub layer_styles: Option<RenderEffect>,
     /// 3D layer (AE-CMP-400): layer space → comp space as a 4×4 matrix (anchor,
@@ -330,12 +375,24 @@ pub struct RenderLayer {
     /// plane seen through [`RenderComp::camera`] and depth sorted with the
     /// adjacent 3D layers. `None` for 2D layers, which use `transform`.
     pub matrix_3d: Option<DMat4>,
+    /// A camera's or light's world matrix (they draw nothing, so have no
+    /// `matrix_3d`): a camera's aims at its point of interest. What effects
+    /// that look at other layers see of them.
+    pub world_3d: Option<DMat4>,
     /// Motion blur (AE-CMP-064): the layer's placement at each of the comp's
     /// sample times ([`RenderComp::motion_blur`]); empty when the layer is not
     /// blurred (its switch or the comp's is off).
     pub motion_samples: Arc<[LayerSample]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
+    /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
+    /// footage is drawn at the layer's composition transform instead of at
+    /// its own size and then transformed. Shape and text layers always are.
+    pub continuous: bool,
+    /// Pre-comp layers of the same comp that this layer's effects read
+    /// otherwise than they show themselves: the read layer's comp with this
+    /// layer's Essential Properties over its own ([`bae_anim::ReadPrecomp`]).
+    pub read_precomps: Vec<(PrimPath, Arc<RenderComp>)>,
 }
 
 impl RenderLayer {
@@ -386,6 +443,7 @@ impl RenderLayer {
             psd_layer: Some(selection),
             blend: None,
             proxy_of: None,
+            color: Default::default(),
         };
         let mut stencil = Self::new(mask.path, LayerContent::Footage(footage));
         stencil.blend_mode = BlendMode::StencilAlpha;
@@ -468,6 +526,7 @@ impl RenderLayer {
             start_time: Time::ZERO,
             time_scale: 1.0,
             in_point: Time::ZERO,
+            out_point: Time::MAX,
             content,
             transform: DAffine2::IDENTITY,
             opacity: 1.0,
@@ -484,10 +543,14 @@ impl RenderLayer {
             adjustment: false,
             masks: Vec::new(),
             effects: Vec::new(),
+            effect_masks: Vec::new(),
             layer_styles: None,
             matrix_3d: None,
+            world_3d: None,
             motion_samples: Arc::new([]),
             material: Material::default(),
+            continuous: false,
+            read_precomps: Vec::new(),
         }
     }
 
@@ -512,6 +575,20 @@ impl RenderLayer {
         self.effects.len().hash(h);
         for e in &self.effects {
             e.hash_into(h);
+            // A plug-in's picture of an effect BAE has too is another one.
+            let effect = effects.and_then(|all| all.get(&e.effect));
+            if let Some(plugin) = effect.and_then(|e| e.def().plugin.as_ref()) {
+                plugin.id.hash(h);
+                plugin.version.hash(h);
+            }
+        }
+        for (effect, mask) in &self.effect_masks {
+            effect.hash(h);
+            mask.hash_into(h);
+        }
+        for (layer, nested) in &self.read_precomps {
+            layer.hash(h);
+            nested.hash_content(h, effects);
         }
     }
 
@@ -529,6 +606,8 @@ impl RenderLayer {
         self.blend_mode.hash(h);
         self.quality.hash(h);
         self.bicubic.hash(h);
+        // Collapse Transformations / Continuously Rasterize changes how it draws.
+        self.continuous.hash(h);
         self.extrusion.to_bits().hash(h);
         if let Some(b) = &self.bevel {
             (b.style, b.inward).hash(h);
@@ -541,23 +620,7 @@ impl RenderLayer {
         self.adjustment.hash(h);
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
-            let mat = &self.material;
-            (
-                mat.casts_shadows,
-                mat.accepts_shadows,
-                mat.accepts_lights,
-                [
-                    mat.light_transmission,
-                    mat.ambient,
-                    mat.diffuse,
-                    mat.specular_intensity,
-                    mat.specular_shininess,
-                    mat.metal,
-                ]
-                .map(f32::to_bits),
-                mat.shadow_color.map(f32::to_bits),
-            )
-                .hash(h);
+            self.material.hash_into(h);
         }
         self.motion_samples.len().hash(h);
         for s in self.motion_samples.iter() {
@@ -725,6 +788,7 @@ impl LayerContent {
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
+                f.color.hash(h);
                 if f.proxy_of.is_some() {
                     f.size.hash(h);
                 }
@@ -784,6 +848,73 @@ pub struct FootageRef {
     /// Proxy): `file` is the proxy, drawn at `size`, the item's own size,
     /// whatever the proxy's resolution.
     pub proxy_of: Option<PrimPath>,
+    /// How its pixels enter the buffers.
+    pub color: Arc<FootageColor>,
+}
+
+/// How footage pixels are converted into the buffers: AE's Interpret Footage
+/// ▸ Color against the project's working space (decoded to linear light
+/// with Linearize Working Space). Unmanaged projects take the numbers as
+/// they are.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FootageColor {
+    /// The item's interpretation (its `color_space` override).
+    pub interpretation: bae_color::Interpretation,
+    /// The project's colour settings.
+    pub working: bae_color::WorkingSpace,
+    /// Interpret Footage ▸ Alpha: the item's alpha over the file's own tag
+    /// (`None`: the file's).
+    pub alpha: Option<FootageAlpha>,
+    /// Interpret Footage ▸ Invert Alpha.
+    pub invert_alpha: bool,
+    /// Interpret Footage ▸ Premultiplied – Matted With Color: the matte
+    /// (16-bit straight RGB) when it is not black.
+    pub matte: Option<[u16; 3]>,
+}
+
+/// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
+/// premultiplied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FootageAlpha {
+    Ignore,
+    Straight,
+    Premultiplied,
+}
+
+impl FootageColor {
+    /// The footage item `asset` of `stage`'s project.
+    pub fn of(stage: &bae_model::Stage, asset: &PrimPath) -> Arc<Self> {
+        let view = stage.prim(asset);
+        let text = |attr: &str| {
+            view.as_ref()
+                .and_then(|v| v.value(attr).and_then(Value::as_str).map(str::to_owned))
+        };
+        let space = text("color_space").unwrap_or_default();
+        let alpha = match text("alpha_mode").as_deref() {
+            Some("ignore") => Some(FootageAlpha::Ignore),
+            Some("straight") => Some(FootageAlpha::Straight),
+            Some("premultiplied") => Some(FootageAlpha::Premultiplied),
+            _ => None,
+        };
+        let invert_alpha = view
+            .as_ref()
+            .and_then(|v| v.value("invert_alpha").and_then(Value::as_bool))
+            == Some(true);
+        let matte = match view.as_ref().and_then(|v| v.value("premultiply_color")) {
+            Some(Value::Color([r, g, b, _])) if alpha == Some(FootageAlpha::Premultiplied) => {
+                Some([r, g, b].map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16))
+                    .filter(|rgb| *rgb != [0; 3])
+            }
+            _ => None,
+        };
+        Arc::new(FootageColor {
+            interpretation: bae_color::Interpretation::from_footage_attr(&space),
+            working: project_working_space(stage),
+            alpha,
+            invert_alpha,
+            matte,
+        })
+    }
 }
 
 /// Frame blending of a footage layer (AE-CMP-065): the source frames one comp
@@ -921,7 +1052,7 @@ pub fn hash_value(value: &Value, h: &mut impl Hasher) {
         Value::Time(t) => t.hash(h),
         Value::FrameRate(r) => r.hash(h),
         // Rare and large: hash the canonical JSON.
-        Value::TextDocument(doc) => serde_json::to_vec(doc).unwrap_or_default().hash(h),
+        Value::TextDocument(doc) => serde_json::to_vec(doc).unwrap().hash(h),
     }
 }
 
@@ -950,6 +1081,43 @@ mod tests {
 
     fn p(s: &str) -> PrimPath {
         PrimPath::new(s).unwrap()
+    }
+
+    /// Interpret Footage ▸ Alpha and Invert Alpha reach the footage's
+    /// conversion (they changed nothing before).
+    #[test]
+    fn footage_takes_the_items_alpha_interpretation() {
+        let mut stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let item = p("/clip");
+        stage
+            .transact(&author, "setup", |tx| {
+                tx.apply(bae_model::Op::CreatePrim {
+                    path: item.clone(),
+                    specifier: Default::default(),
+                    prim_type: Some(bae_model::PrimType::ASSET),
+                    index: None,
+                })?;
+                for (attr, value) in [
+                    ("alpha_mode", Value::Enum("premultiplied".into())),
+                    ("invert_alpha", Value::Bool(true)),
+                    ("premultiply_color", Value::Color([1.0, 0.0, 0.0, 1.0])),
+                ] {
+                    tx.apply(bae_model::Op::SetValue {
+                        path: item.clone(),
+                        attr: attr.into(),
+                        value: Some(value),
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        let color = FootageColor::of(&stage, &item);
+        assert_eq!(color.alpha, Some(FootageAlpha::Premultiplied));
+        assert!(color.invert_alpha);
+        assert_eq!(color.matte, Some([65535, 0, 0]));
+        let plain = FootageColor::of(&stage, &p("/none"));
+        assert_eq!((plain.alpha, plain.invert_alpha), (None, false));
     }
 
     fn solid(path: &str, color: [f32; 4]) -> RenderLayer {
@@ -1018,6 +1186,7 @@ mod tests {
                 file_revision: 0,
                 blend: None,
                 proxy_of: None,
+                color: Default::default(),
             }),
         ));
         let deps = comp.dependencies();

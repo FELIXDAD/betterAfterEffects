@@ -88,10 +88,20 @@ impl Fx {
     }
 
     fn frame(&self, kind: &str, panel: &mut dyn Panel) -> PanelRequests {
+        self.frame_with_input(kind, panel, Vec::new()).0
+    }
+
+    fn frame_with_input(
+        &self,
+        kind: &str,
+        panel: &mut dyn Panel,
+        events: Vec<egui::Event>,
+    ) -> (PanelRequests, egui::FullOutput) {
         let mut requests = PanelRequests::default();
         let id = PanelId::new(kind);
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+            events,
             ..Default::default()
         };
         let mut out = self.ctx.run_ui(raw, |ui| {
@@ -106,7 +116,7 @@ impl Fx {
             panel.ui(ui, &mut cx);
         });
         out.textures_delta.clear();
-        requests
+        (requests, out)
     }
 }
 
@@ -171,7 +181,311 @@ fn commands(r: PanelRequests) -> Vec<Invocation> {
 static LAST_EFFECT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn last_effect() -> std::sync::MutexGuard<'static, ()> {
-    LAST_EFFECT_TURN.lock().unwrap_or_else(|e| e.into_inner())
+    LAST_EFFECT_TURN.lock().unwrap()
+}
+
+/// AE: an effect applied with no layer selected does nothing (no command,
+/// Effect Controls stays where it is).
+/// `effect("Fractal Noise")(24)` counts parameters as AE's Effect Controls
+/// list them, group ends too (AE 26.2.1: Evolution, Magnify's 6 Feather).
+#[test]
+fn expressions_number_effect_parameters_as_ae() {
+    let fx = Fx::new();
+    let names = ParamNames(fx.resources.get::<EffectRegistries>().unwrap().clone());
+    use bae_anim::EffectParams as _;
+    assert_eq!(names.id_at("ADBE Fractal Noise", 24), Some(23));
+    assert_eq!(names.id_at("ADBE Fractal Noise", 15), Some(14));
+    assert_eq!(names.id_at("ADBE Magnify", 6), Some(4));
+    assert_eq!(names.id_at("ADBE Magnify", 0), None);
+    assert_eq!(names.position("ADBE Magnify", 4), Some(6));
+    // The Input Stage menu beside a layer menu is not a row of its own: AE
+    // does not count it (Displacement Map's 3 is Max Horizontal
+    // Displacement, of 8).
+    assert_eq!(names.id_at("ADBE Displacement Map", 3), Some(3));
+    assert_eq!(names.count("ADBE Displacement Map"), Some(8));
+    assert_eq!(
+        names.position("ADBE Displacement Map", bae_effects::layer_stage_id(1)),
+        None
+    );
+    // Lumetri's own helper parameters neither (AE lists 130).
+    assert_eq!(names.count("ADBE Lumetri"), Some(130));
+}
+
+/// AE 26's parameter lists (`docs/reference/ae/effects/*.json`): each
+/// effect's matchName and its properties' matchNames in AE order, without the
+/// trailing Compositing Options group. Effects the dump lists without
+/// properties are left out.
+fn ae_reference() -> std::collections::BTreeMap<String, Vec<String>> {
+    let root = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/reference/ae/effects"
+    );
+    let mut ae = std::collections::BTreeMap::new();
+    for f in std::fs::read_dir(root).unwrap() {
+        let path = f.unwrap().path();
+        if path.extension().is_none_or(|x| x != "json") {
+            continue;
+        }
+        let d: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for e in d["effects"].as_array().into_iter().flatten() {
+            let Some(props) = e["properties"].as_array() else {
+                continue;
+            };
+            let names = props
+                .iter()
+                .filter_map(|p| p["matchName"].as_str())
+                .filter(|m| *m != "ADBE Effect Built In Params")
+                .map(str::to_owned)
+                .collect();
+            ae.entry(e["matchName"].as_str().unwrap().to_owned())
+                .or_insert(names);
+        }
+    }
+    ae
+}
+
+/// The matchName AE gives each parameter BAE lists for `def`, in order.
+fn listed_match_names(def: &bae_model::EffectDef) -> Vec<String> {
+    ae_params(def)
+        .map(|p| {
+            p.match_name
+                .clone()
+                .unwrap_or_else(|| format!("{}-{:04}", def.match_name, p.id))
+        })
+        .collect()
+}
+
+/// Every built-in AE lists numbers its parameters as AE 26 does: what
+/// `effect("X")(n)`, `numProperties`, `propertyIndex` and the pick whip
+/// count. The exceptions, by the first position that differs, and why.
+#[test]
+fn built_in_parameters_sit_at_ae_positions() {
+    let fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    let ae = ae_reference();
+    let exceptions = [
+        // AE's 4 is the ARAP group holding the pins and each mesh's Expansion
+        // and Density; BAE's pins are PuppetPin prims and the mesh settings
+        // are parameters 4 and 5.
+        ("ADBE FreePin3", 4),
+        // AE's 2 is the Strokes group; BAE's strokes are PaintStroke prims.
+        ("ADBE Paint", 2),
+    ];
+    let (mut compared, mut differ, mut details) = (0, Vec::new(), Vec::new());
+    for entry in defs.snapshot().iter() {
+        let def = entry.item();
+        let Some(theirs) = ae.get(&def.match_name) else {
+            continue;
+        };
+        if def.plugin.is_some() {
+            continue;
+        }
+        compared += 1;
+        let ours = listed_match_names(def);
+        if &ours != theirs {
+            let at = ours.iter().zip(theirs).position(|(a, b)| a != b);
+            let at = at.unwrap_or(ours.len().min(theirs.len())) + 1;
+            differ.push((def.match_name.clone(), at));
+            details.push(format!(
+                "{} at {at}: AE {:?} ({} parameters), BAE {:?} ({})",
+                def.match_name,
+                theirs.get(at - 1),
+                theirs.len(),
+                ours.get(at - 1),
+                ours.len()
+            ));
+        }
+    }
+    differ.sort();
+    let exceptions: Vec<(String, usize)> = exceptions
+        .iter()
+        .map(|(m, at)| (m.to_string(), *at))
+        .collect();
+    assert_eq!(differ, exceptions, "{details:#?}");
+    assert!(compared > 360, "compared {compared}");
+}
+
+/// Every visible parameter of every built-in: the pick whip's reference reads
+/// that parameter, on the compiled path and in QuickJS, and
+/// `effect(name)(p.propertyIndex)` reads it back.
+#[test]
+fn pick_whip_references_read_their_parameter() {
+    use bae_anim::{ExprRead, ReadKind};
+    let mut fx = Fx::new();
+    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
+    // The parameters of `effect` an expression on the layer's rotation reads.
+    let reads = |fx: &mut Fx, layer: &PrimPath, effect: &PrimPath, src: &str| {
+        fx.run(
+            "attr.set_expressions",
+            json!({"items": [{"path": layer, "attr": "transform:rotation", "source": src}]}),
+        );
+        let (_, reads) = bae_anim::Evaluator::new()
+            .evaluate_attribute_traced(
+                &fx.stage,
+                layer,
+                "transform:rotation",
+                bae_model::Time::ZERO,
+            )
+            .map_err(|e| format!("{src}: {e}"))?;
+        let mut params: Vec<String> = reads
+            .into_iter()
+            .filter_map(|ExprRead { prim, kind, .. }| match kind {
+                ReadKind::Attr(a) if &prim == effect && a.starts_with("param:") => Some(a),
+                _ => None,
+            })
+            .collect();
+        params.sort();
+        params.dedup();
+        Ok::<_, String>(params)
+    };
+    // Which path ran each source (no other test here counts).
+    bae_anim::count_expressions(true);
+    let (mut effects, mut params, mut wrong) = (0, 0, Vec::new());
+    // The references that run on both paths: all but those the compiled path
+    // hands to QuickJS whatever their position (a Layer Control's layer, text
+    // parameters).
+    let mut both = std::collections::HashSet::new();
+    for compiled in [true, false] {
+        bae_anim::set_compiled_expressions(compiled);
+        for entry in defs.snapshot().iter() {
+            let def = entry.item();
+            if def.plugin.is_some() || bae_model::effect::is_pseudo(&def.match_name) {
+                continue;
+            }
+            fx.stage = Stage::new();
+            let layer = fx.comp_with_layer();
+            let effect = fx.apply(&layer, &def.match_name);
+            let name = crate::expr::reference(&fx.stage, &layer, &effect, None).unwrap();
+            effects += usize::from(compiled);
+            for p in ae_params(def).filter(|p| !p.flags.hidden && p.kind.value_type().is_some()) {
+                params += usize::from(compiled);
+                let attr = format!("param:{:04}", p.id);
+                let what = format!("{} {:?} ({attr})", def.match_name, p.name);
+                // A layer, mask or data parameter holds nothing until one is
+                // chosen; nothing to read then.
+                let unset = fx.stage.prim(&effect).unwrap().attr(&attr).is_none();
+                let value = match p.kind.value_type() {
+                    _ if !unset => None,
+                    Some(bae_model::ValueType::PrimRef) => Some(Value::PrimRef(layer.clone())),
+                    Some(bae_model::ValueType::Bytes) => Some(Value::Bytes(vec![0])),
+                    _ => {
+                        wrong.push(format!("{what}: no value"));
+                        continue;
+                    }
+                };
+                if let Some(value) = value {
+                    fx.run(
+                        "attr.set",
+                        json!({"path": effect, "attr": attr, "value": value}),
+                    );
+                }
+                let Some(r) = crate::expr::reference(&fx.stage, &layer, &effect, Some(&attr))
+                else {
+                    wrong.push(format!("{what}: no pick-whip reference"));
+                    continue;
+                };
+                // `.value`: what the reference gives as a property's
+                // expression (a property object is read when used).
+                let whip = format!("{r}.value; 0");
+                let back = format!("{name}({r}.propertyIndex).value; 0");
+                if def.match_name != "ADBE Layer Control"
+                    && !matches!(p.kind, bae_model::ParamKind::Text)
+                {
+                    both.insert(whip.clone());
+                }
+                if compiled && !bae_anim::expression_compiles(&whip) {
+                    wrong.push(format!("{what}: {whip} does not compile"));
+                }
+                for src in [&whip, &back] {
+                    match reads(&mut fx, &layer, &effect, src) {
+                        Ok(read) if read == [attr.as_str()] => {}
+                        Ok(read) => wrong.push(format!("{what}: {src} reads {read:?}")),
+                        Err(e) => wrong.push(format!("{what}: {e}")),
+                    }
+                }
+            }
+        }
+    }
+    bae_anim::set_compiled_expressions(true);
+    let counts = bae_anim::expression_counts();
+    bae_anim::count_expressions(false);
+    // They ran compiled, and in QuickJS when that was off (`propertyIndex`
+    // runs in QuickJS).
+    let ran: std::collections::HashMap<String, (u32, u32)> = counts
+        .into_iter()
+        .map(|(src, compiled, js, _)| (src.to_string(), (compiled, js)))
+        .collect();
+    for src in &both {
+        let (compiled, js) = ran.get(src).copied().unwrap_or_default();
+        if compiled == 0 || js == 0 {
+            wrong.push(format!("{src}: {compiled} compiled, {js} QuickJS"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+    assert!(
+        effects > 300 && params > 2000,
+        "{effects} effects, {params} parameters"
+    );
+}
+
+/// AE's preset controls are effects BAE knows (AE defines them; presets
+/// name them by matchName only), with AE's names and defaults.
+#[test]
+fn preset_controls_are_known_effects() {
+    let fx = Fx::new();
+    let throw = fx
+        .resources
+        .get::<EffectRegistries>()
+        .unwrap()
+        .def("ADBE CM Throw")
+        .unwrap();
+    assert_eq!(throw.name, "Drift Over Time");
+    let names: Vec<&str> = throw.params.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Direction", "Speed (pixels/second)"]);
+    assert_eq!(throw.params[0].default, Some(Value::Float(135.0)));
+}
+
+#[test]
+fn an_effect_with_no_selected_layer_does_nothing() {
+    let _last = last_effect();
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    fx.resources
+        .get::<SharedSession>()
+        .unwrap()
+        .lock()
+        .selected_layers
+        .clear();
+    let r = fx.handle(Invocation::with_params(
+        APPLY,
+        json!({"match_name": "ADBE Gaussian Blur 2"}),
+    ));
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+}
+
+/// Effects & Presets double-click (APPLY): AE brings Effect Controls to
+/// the front with the new effect selected; the layer stays selected.
+#[test]
+fn an_applied_effect_is_selected_in_effect_controls() {
+    let _last = last_effect();
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let r = fx.handle(Invocation::with_params(
+        APPLY,
+        json!({"match_name": "ADBE Gaussian Blur 2"}),
+    ));
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
+    fx.exec_all(r);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().sync(&fx.stage);
+    let s = session.lock();
+    assert_eq!(s.selected_layers, vec![layer.clone()]);
+    assert_eq!(
+        s.selected_effects,
+        bae_motion::effect::effects_of(&fx.stage, &layer)
+    );
 }
 
 #[test]
@@ -284,29 +598,102 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
             _ => {}
         }
     }
-    let raw = RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
-        ..Default::default()
-    };
-    let mut requests = PanelRequests::default();
-    let id = PanelId::new("effect_controls");
-    let mut out = fx.ctx.run_ui(raw, |ui| {
-        let mut cx = PanelContext::new(
-            &id,
-            "effect_controls",
-            &fx.stage,
-            &fx.author,
-            &fx.resources,
-            &mut requests,
-        );
-        panel.ui(ui, &mut cx);
-    });
-    out.textures_delta.clear();
+    let (_, out) = fx.frame_with_input("effect_controls", panel, Vec::new());
     let mut texts = Vec::new();
     for s in &out.shapes {
         collect(&s.shape, &mut texts);
     }
     texts
+}
+
+/// Levels and Hue/Saturation with keyframes on their data (AE's Histogram and
+/// Channel Range): the controls show the data. Drawing them once waited for
+/// ever, on a session this very frame had locked. (On a thread of its own, so
+/// that it fails and does not hang.)
+#[test]
+fn effects_whose_data_is_keyframed_are_drawn() {
+    for (match_name, data) in [("ADBE Easy Levels2", 2), ("ADBE HUE SATURATION", 3)] {
+        let (done, drawn) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut fx = Fx::new();
+            let layer = fx.comp_with_layer();
+            let effect = fx.apply(&layer, match_name);
+            let attr = bae_model::effect::param_attr(data);
+            fx.run(
+                "attr.set_animated",
+                json!({"path": effect, "attr": attr, "animated": true, "time": 0}),
+            );
+            let spec = bae_motion::query::attr_spec(&fx.stage, &effect, &attr);
+            assert!(spec.is_some_and(|s| s.is_animated()), "{match_name}");
+            let mut panel = crate::EffectControlsPanel::default();
+            fx.frame("effect_controls", &mut panel);
+            let texts = drawn_texts(&fx, &mut panel).len();
+            done.send(texts).unwrap();
+        });
+        let texts = drawn.recv_timeout(std::time::Duration::from_secs(120));
+        assert!(texts.is_ok_and(|n| n > 5), "{match_name}: {texts:?}");
+    }
+}
+
+#[test]
+fn colorize_disables_the_expanded_hue_dial_and_saturation_slider() {
+    use egui::Event::{PointerButton, PointerMoved};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effect = fx.apply(&layer, "ADBE HUE SATURATION");
+    let mut panel = crate::EffectControlsPanel::default();
+    let kind = "effect_controls";
+    fx.frame(kind, &mut panel);
+    let (_, out) = fx.frame_with_input(kind, &mut panel, Vec::new());
+    // Locate the dial and first slider by their painted rings, independent of row positions.
+    let center = |radius| {
+        out.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Circle(c) if c.radius == radius => Some(c.center),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let dial = center(19.0);
+    let slider = center(5.5);
+    for colorize in [true, false] {
+        fx.run(
+            "attr.set",
+            json!({"path": effect, "attr": bae_model::effect::param_attr(7), "value": Value::Bool(colorize)}),
+        );
+        fx.frame(kind, &mut panel);
+        for (start, offset) in [(dial, 14.0), (slider, 80.0)] {
+            let end = start + vec2(offset, 0.0);
+            let button = |pos, pressed| PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let mut edits = Vec::new();
+            for event in [
+                PointerMoved(start),
+                button(start, true),
+                PointerMoved(end),
+                button(end, false),
+            ] {
+                let (requests, _) = fx.frame_with_input(kind, &mut panel, vec![event]);
+                edits.extend(commands(requests));
+                if colorize {
+                    assert!(
+                        fx.resources
+                            .get::<SharedSession>()
+                            .unwrap()
+                            .lock()
+                            .scrub
+                            .is_none()
+                    );
+                }
+            }
+            assert_eq!(edits.len(), usize::from(!colorize), "drag at {start:?}");
+        }
+    }
 }
 
 #[test]
@@ -597,6 +984,51 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
     );
+    // Applied from a preset file, then Cmd+Opt+Shift+F on a third layer:
+    // the same preset again (AE: Apply Recently Used Animation Preset), and
+    // Animation ▸ Recent Animation Presets lists it by name, kept on disk.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Blur 25.baepreset");
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let recent_file = dir.path().join("recent-presets.json");
+    let recent = std::sync::Arc::new(crate::presets::RecentPresets::load(recent_file.clone()));
+    fx.resources.insert(recent.clone());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects & Presets",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let source = crate::presets::PresetSource::File(file.clone());
+    crate::presets::apply_to_layers(
+        &mut cx,
+        std::slice::from_ref(&other),
+        &source,
+        &preset.effects.clone().into(),
+    );
+    fx.exec_all(requests);
+    assert_eq!(recent.names(), ["Blur 25"]);
+    let third = fx.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+    let third = PrimPath::new(third["path"].as_str().unwrap()).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().selected_layers = vec![third.clone()];
+    let r = fx.handle(Invocation::new(LAST_PRESET));
+    fx.exec_all(r);
+    let applied = bae_motion::effect::effects_of(&fx.stage, &third);
+    assert_eq!(applied.len(), 1, "one effect on the third layer");
+    let v = fx.stage.prim(&applied[0]).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, "param:1"),
+        Some(Value::Float(25.0))
+    );
+    assert_eq!(
+        crate::presets::RecentPresets::load(recent_file).names(),
+        ["Blur 25"]
+    );
 }
 
 /// The text and enabled state users get from the actual panel menu.
@@ -662,6 +1094,18 @@ fn panel_menus_match_chinese_and_selection() {
         "effect.apply",
         json!({"layers":[layer],"match_name":"ADBE Gaussian Blur 2"}),
     );
+    // AE 26.2: Save Animation Preset needs selected properties of one layer.
+    let save = |fx: &Fx, browser: &mut browser::EffectsPanel| menu_states(fx, browser)[0].1;
+    assert!(!save(&fx, &mut browser), "the layer alone");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let other = fx.solid();
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let tint = fx.apply(&other, "ADBE Tint");
+    session
+        .lock()
+        .select_effects([blur.clone(), vec![tint]].concat());
+    assert!(!save(&fx, &mut browser), "effects of two layers");
+    session.lock().select_effects(blur);
     let before = menu_states(&fx, &mut browser);
     let expected = [
         ("保存动画预设...", true, false),
@@ -725,7 +1169,7 @@ fn panel_menus_match_chinese_and_selection() {
     ] {
         assert!(brush.contains(&(label.into(), enabled, false)), "{label}");
     }
-    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel).is_empty());
+    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel::default()).is_empty());
     assert!(
         menu_states(&fx, &mut crate::EffectControlsPanel::default())
             .iter()
@@ -889,4 +1333,1226 @@ fn browse_presets_opens_the_animation_presets() {
     ));
     assert_eq!(requests.open, vec![PanelId::new("effects")]);
     assert!(user_presets(&fx, &mut panel));
+}
+
+/// The presets that come with the After Effects installed here are listed in
+/// its folders, before anything is read; without After Effects there is no
+/// such group. The user's own folders are listed too. Double-clicked, a
+/// preset goes on the selected layer.
+#[test]
+fn after_effects_presets_are_listed_in_their_folders() {
+    use crate::presets::PresetIndex;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let preset = crate::presets::preset_of(&fx.stage, &[blur], bae_model::Time::ZERO);
+    let preset = serde_json::to_vec(&preset).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
+    for (file, bytes) in [
+        (ae.join("Text/Animate In/Blur In.baepreset"), &preset[..]),
+        (ae.join("Text/Text Loose.ffx"), b"not read yet"),
+        (ae.join("(Off)/Hidden.ffx"), b""),
+        (user.join("Mine/Deep.baepreset"), &preset[..]),
+        (user.join("Top.baepreset"), &preset[..]),
+    ] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+    let index = |ae: Option<std::path::PathBuf>| {
+        let find = move || Some(("After Effects 2026".to_owned(), ae.clone()?));
+        let index = std::sync::Arc::new(PresetIndex::new(user.clone(), Box::new(find)));
+        index.scan();
+        index
+    };
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+
+    // Without After Effects.
+    fx.resources.insert(index(None));
+    let mut panel = browser::EffectsPanel::default();
+    session.lock().browse_presets = true;
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(!texts.iter().any(|t| t.starts_with("After Effects")));
+
+    fx.resources.insert(index(Some(ae)));
+    let find = |fx: &Fx, panel: &mut browser::EffectsPanel, label: &str| -> Option<Pos2> {
+        let (_, out) = fx.frame_with_input("effects", panel, Vec::new());
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+    };
+    let click = |fx: &mut Fx, panel: &mut browser::EffectsPanel, label: &str| {
+        let pos = find(fx, panel, label).unwrap_or_else(|| panic!("{label} is not shown"));
+        for pressed in [true, false] {
+            let event = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let events = vec![egui::Event::PointerMoved(pos), event];
+            let (requests, _) = fx.frame_with_input("effects", panel, events);
+            fx.exec_all(requests);
+        }
+    };
+    click(&mut fx, &mut panel, "After Effects 2026");
+    assert!(find(&fx, &mut panel, "(Off)").is_none());
+    click(&mut fx, &mut panel, "Text");
+    assert!(find(&fx, &mut panel, "Text Loose").is_some());
+    assert!(find(&fx, &mut panel, "Blur In").is_none());
+    click(&mut fx, &mut panel, "Animate In");
+    for _ in 0..2 {
+        click(&mut fx, &mut panel, "Blur In");
+    }
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &layer).len(), 2);
+
+    click(&mut fx, &mut panel, "User Presets");
+    assert!(find(&fx, &mut panel, "Top").is_some());
+    click(&mut fx, &mut panel, "Mine");
+    assert!(find(&fx, &mut panel, "Deep").is_some());
+}
+
+impl Fx {
+    /// An edit action (Copy, Paste …) with Effect Controls in front, its
+    /// commands run, the session caught up (the new effects selected).
+    fn edit(&mut self, id: &str) {
+        self.invoke(Invocation::new(id));
+    }
+
+    fn invoke(&mut self, inv: Invocation) {
+        let session = self.resources.get::<SharedSession>().unwrap().clone();
+        let mut requests = PanelRequests::default();
+        {
+            let pid = PanelId::new("effect_controls");
+            let mut cx = PanelContext::new(
+                &pid,
+                "Effect Controls",
+                &self.stage,
+                &self.author,
+                &self.resources,
+                &mut requests,
+            );
+            assert!(crate::actions::handle(&inv, &mut cx, &session));
+        }
+        self.exec_all(requests);
+        session.lock().sync(&self.stage);
+    }
+
+    fn apply(&mut self, layer: &PrimPath, match_name: &str) -> PrimPath {
+        let out = self.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": match_name}),
+        );
+        PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap()
+    }
+
+    /// The layer's effects as "name" (and "*" when selected).
+    fn stack(&self, layer: &PrimPath) -> Vec<String> {
+        let session = self.resources.get::<SharedSession>().unwrap().clone();
+        let s = session.lock();
+        bae_motion::effect::effects_of(&self.stage, layer)
+            .iter()
+            .map(|e| {
+                let name = bae_motion::query::display_name_of(&self.stage, e);
+                if s.selected_effects.contains(e) {
+                    format!("{name}*")
+                } else {
+                    name
+                }
+            })
+            .collect()
+    }
+
+    fn solid(&mut self) -> PrimPath {
+        let comp = self
+            .resources
+            .get::<SharedSession>()
+            .unwrap()
+            .lock()
+            .active_comp
+            .clone()
+            .unwrap();
+        let out = self.run("layer.create", json!({"comp": comp, "kind": "solid"}));
+        PrimPath::new(out["path"].as_str().unwrap()).unwrap()
+    }
+}
+
+/// AE 26.2 (docs/reference/ae/interaction/effects-selection-clipboard.md):
+/// a click selects one effect, Cmd toggles, Shift selects the range from the
+/// last plain click (instead of the selection), a click on one of several
+/// selected keeps them; the Timeline rows follow.
+#[test]
+fn effects_select_with_click_cmd_and_shift_like_ae() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let [blur, tint, fill, invert] = [
+        "ADBE Gaussian Blur 2",
+        "ADBE Tint",
+        "ADBE Fill",
+        "ADBE Invert",
+    ]
+    .map(|m| fx.apply(&layer, m));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let click =
+        |e: &PrimPath, mods: egui::Modifiers| session.lock().click_effect(&fx.stage, e, mods);
+    let selected = || session.lock().selected_effects.clone();
+    click(&blur, egui::Modifiers::NONE);
+    assert_eq!(selected(), std::slice::from_ref(&blur));
+    click(&fill, egui::Modifiers::SHIFT);
+    assert_eq!(selected(), [blur.clone(), tint.clone(), fill.clone()]);
+    click(&tint, egui::Modifiers::SHIFT);
+    assert_eq!(
+        selected(),
+        [blur.clone(), tint.clone()],
+        "the range from the anchor, not added"
+    );
+    click(&invert, egui::Modifiers::COMMAND);
+    assert_eq!(selected(), [blur.clone(), tint.clone(), invert.clone()]);
+    click(&tint, egui::Modifiers::NONE);
+    assert_eq!(selected().len(), 3, "a click on one of several keeps them");
+    click(&tint, egui::Modifiers::COMMAND);
+    assert_eq!(selected(), [blur.clone(), invert.clone()]);
+    // The Timeline's effect rows are the same selection; Delete removes the
+    // effects, not the layer.
+    let groups = session.lock().selected_groups.clone();
+    assert_eq!(
+        groups,
+        [format!("{layer}#{blur}"), format!("{layer}#{invert}")]
+    );
+    fx.edit(crate::actions::ids::DELETE);
+    assert!(fx.stage.has_prim(&layer));
+    assert_eq!(fx.stack(&layer), ["Tint", "Fill"]);
+}
+
+#[test]
+fn select_all_in_effect_controls_selects_the_layers_effects() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let effects: Vec<PrimPath> = ["ADBE Tint", "ADBE Fill"]
+        .iter()
+        .map(|m| fx.apply(&layer, m))
+        .collect();
+    let mut panel = crate::panels::EffectControlsPanel::default();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effect_controls");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effect Controls",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    assert!(panel.on_action(&Invocation::new(crate::actions::ids::SELECT_ALL), &mut cx));
+    assert_eq!(session.lock().selected_effects, effects);
+}
+
+/// Copy two effects (values, keyframes, expressions), paste onto two layers:
+/// at the bottom of each, renamed where the name is taken, the pasted ones
+/// selected; the expression is not rewritten; one undo step.
+#[test]
+fn copied_effects_paste_at_the_bottom_of_every_selected_layer() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let blurriness = bae_model::effect::param_attr(1);
+    for (time, v) in [(0, 5.0), (705_600_000, 20.0)] {
+        let key = serde_json::to_value(bae_model::Keyframe::linear(v)).unwrap();
+        fx.run(
+            "key.set",
+            json!({"path": blur, "attr": blurriness, "time": time, "keyframe": key}),
+        );
+    }
+    let expr = "effect(\"Gaussian Blur\")(\"Blurriness\")";
+    fx.run(
+        "attr.set_expression",
+        json!({"path": tint, "attr": bae_model::effect::param_attr(3), "source": expr}),
+    );
+    let b = fx.solid();
+    let c = fx.solid();
+    fx.apply(&b, "ADBE Gaussian Blur 2");
+    fx.apply(&b, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), tint.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![b.clone(), c.clone()];
+    }
+    let undo_depth = fx.stage.undo_label(&fx.author).map(str::to_owned);
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(
+        fx.stack(&b),
+        ["Gaussian Blur", "Fill", "Gaussian Blur 2*", "Tint*"]
+    );
+    assert_eq!(fx.stack(&c), ["Gaussian Blur*", "Tint*"]);
+    let pasted = bae_motion::effect::effects_of(&fx.stage, &b);
+    let keys = fx
+        .stage
+        .sublayer(&bae_model::SublayerId::root())
+        .unwrap()
+        .attr(&pasted[2], &blurriness)
+        .unwrap()
+        .keyframes
+        .len();
+    assert_eq!(keys, 2, "keyframes come along");
+    let pasted_expr = fx
+        .stage
+        .sublayer(&bae_model::SublayerId::root())
+        .unwrap()
+        .attr(&pasted[3], &bae_model::effect::param_attr(3))
+        .and_then(|a| a.expression.as_ref())
+        .map(|e| e.source.clone());
+    assert_eq!(
+        pasted_expr.as_deref(),
+        Some(expr),
+        "the expression is not rewritten"
+    );
+    // One step takes it back from both layers.
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Paste"));
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(fx.stack(&b).len(), 2);
+    assert!(fx.stack(&c).is_empty());
+    assert_eq!(
+        fx.stage.undo_label(&fx.author).map(str::to_owned),
+        undo_depth
+    );
+}
+
+/// A selected effect of the same kind is replaced in place; a single copied
+/// effect replaces the layer's only one of its kind, two or more get one
+/// more.
+#[test]
+fn pasted_effects_replace_a_selected_or_only_effect_of_their_kind() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), tint.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    let b = fx.solid();
+    fx.apply(&b, "ADBE Invert");
+    let target = fx.apply(&b, "ADBE Gaussian Blur 2");
+    fx.apply(&b, "ADBE Fill");
+    session.lock().select_effects(vec![target]);
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&b), ["Invert", "Gaussian Blur*", "Fill", "Tint*"]);
+
+    // One copied effect.
+    session.lock().select_effects(vec![blur.clone()]);
+    fx.edit(crate::actions::ids::COPY);
+    let one = fx.solid();
+    fx.apply(&one, "ADBE Gaussian Blur 2");
+    fx.apply(&one, "ADBE Fill");
+    let two = fx.solid();
+    fx.apply(&two, "ADBE Gaussian Blur 2");
+    fx.apply(&two, "ADBE Gaussian Blur 2");
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![one.clone(), two.clone()];
+    }
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&one), ["Gaussian Blur*", "Fill"]);
+    assert_eq!(
+        fx.stack(&two),
+        ["Gaussian Blur", "Gaussian Blur 2", "Gaussian Blur 3*"]
+    );
+}
+
+/// Duplicate: each copy right below its original, numbered, the copies
+/// selected; Cut takes them away for a paste elsewhere.
+#[test]
+fn duplicate_and_cut_act_on_the_selected_effects() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    let tint = fx.apply(&a, "ADBE Tint");
+    let fill = fx.apply(&a, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![blur.clone(), fill.clone()]);
+    fx.edit(crate::actions::ids::DUPLICATE);
+    assert_eq!(
+        fx.stack(&a),
+        [
+            "Gaussian Blur",
+            "Gaussian Blur 2*",
+            "Tint",
+            "Fill",
+            "Fill 2*"
+        ]
+    );
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Duplicate"));
+    session.lock().select_effects(vec![tint]);
+    fx.edit(crate::actions::ids::CUT);
+    assert_eq!(
+        fx.stack(&a),
+        ["Gaussian Blur", "Gaussian Blur 2", "Fill", "Fill 2"]
+    );
+    let b = fx.solid();
+    {
+        let mut s = session.lock();
+        s.select_effects(Vec::new());
+        s.selected_layers = vec![b.clone()];
+    }
+    fx.edit(crate::actions::ids::PASTE);
+    assert_eq!(fx.stack(&b), ["Tint*"]);
+
+    // With the Timeline's Effects group selected, Duplicate makes a copy of
+    // the layer (AE: as on Contents, Masks or Transform).
+    let comp = b.parent().and_then(|p| p.parent()).unwrap();
+    let count = bae_motion::query::comp_layers(&fx.stage, &comp).len();
+    {
+        let mut s = session.lock();
+        s.select_effects(bae_motion::effect::effects_of(&fx.stage, &b));
+        s.selected_groups.push(format!("{b}#effects"));
+    }
+    fx.edit(crate::actions::ids::DUPLICATE);
+    assert_eq!(
+        bae_motion::query::comp_layers(&fx.stage, &comp).len(),
+        count + 1
+    );
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &b).len(), 1);
+}
+
+/// Applying an effect selects it with its Timeline row: Delete then removes
+/// the effect, not the layer (it used to delete the layer).
+#[test]
+fn a_new_effect_is_selected_so_delete_removes_it() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let before = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().expect(crate::session::Pending::NewEffects {
+        layers: vec![layer.clone()],
+        before,
+    });
+    fx.apply(&layer, "ADBE Tint");
+    session.lock().sync(&fx.stage);
+    fx.edit(crate::actions::ids::DELETE);
+    assert!(fx.stage.has_prim(&layer));
+    assert!(fx.stack(&layer).is_empty());
+}
+
+/// Dragging an effect takes the selected effects of its layer when it is one
+/// of them (in stack order), else just it; dropped before an effect they go
+/// above it, below the last at the bottom (effect.reorder's index counts the
+/// others).
+#[test]
+fn dragged_effects_reorder_as_a_group() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let [blur, tint, fill, invert] = [
+        "ADBE Gaussian Blur 2",
+        "ADBE Tint",
+        "ADBE Fill",
+        "ADBE Invert",
+    ]
+    .map(|m| fx.apply(&layer, m));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![fill.clone(), blur.clone()]);
+    let drag = EffectDrag::existing(&fx.stage, &session, &fill);
+    let moved = drag.moved_within(&layer).unwrap().to_vec();
+    assert_eq!(
+        moved,
+        [blur.clone(), fill.clone()],
+        "the selected ones, in stack order"
+    );
+    let unselected = EffectDrag::existing(&fx.stage, &session, &tint);
+    assert_eq!(
+        unselected.moved_within(&layer).unwrap(),
+        std::slice::from_ref(&tint)
+    );
+    // Before Invert: Tint, Gaussian Blur, Fill, Invert.
+    let index = reorder_index(&fx.stage, &layer, &moved, Some(&invert));
+    fx.run("effect.reorder", json!({"effects": moved, "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Tint", "Gaussian Blur*", "Fill*", "Invert"]
+    );
+    // Below the last: Tint, Invert, Gaussian Blur, Fill.
+    let index = reorder_index(&fx.stage, &layer, &moved, None);
+    fx.run("effect.reorder", json!({"effects": moved, "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Tint", "Invert", "Gaussian Blur*", "Fill*"]
+    );
+    // Dragged one step down: before the effect after it (the old line was
+    // drawn above the target but the effect landed below it).
+    let index = reorder_index(&fx.stage, &layer, std::slice::from_ref(&tint), Some(&blur));
+    fx.run("effect.reorder", json!({"effects": [tint], "index": index}));
+    assert_eq!(
+        fx.stack(&layer),
+        ["Invert", "Tint", "Gaussian Blur*", "Fill*"]
+    );
+}
+
+/// AE: Cmd/Ctrl+Alt+Up/Down (Bring Forward / Send Backward, Shift: to the
+/// end) move the selected effects within their stack.
+#[test]
+fn arrange_moves_the_selected_effects() {
+    let mut fx = Fx::new();
+    let a = fx.comp_with_layer();
+    let blur = fx.apply(&a, "ADBE Gaussian Blur 2");
+    fx.apply(&a, "ADBE Tint");
+    let fill = fx.apply(&a, "ADBE Fill");
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    let order = |fx: &mut Fx, to: &str| {
+        fx.invoke(Invocation::with_params(
+            crate::actions::ids::ORDER,
+            json!({ "to": to }),
+        ));
+    };
+    session.lock().select_effects(vec![fill.clone()]);
+    order(&mut fx, "forward");
+    assert_eq!(fx.stack(&a), ["Gaussian Blur", "Fill*", "Tint"]);
+    order(&mut fx, "front");
+    assert_eq!(fx.stack(&a), ["Fill*", "Gaussian Blur", "Tint"]);
+    session.lock().select_effects(vec![blur]);
+    order(&mut fx, "back");
+    assert_eq!(fx.stack(&a), ["Fill", "Tint", "Gaussian Blur*"]);
+    assert_eq!(
+        bae_motion::query::comp_layers(&fx.stage, &a.parent().unwrap().parent().unwrap()).len(),
+        1,
+        "the layer did not move"
+    );
+}
+
+/// AE 26.2: Cmd+` opens the selected effects with all their groups and
+/// slider rows when the top one is closed, and otherwise closes them all;
+/// Cmd-clicking a group's twirl does the same for the group.
+#[test]
+fn cmd_grave_and_cmd_click_twirl_everything_under_them() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let sh = fx.apply(&layer, "ADBE ShadowHighlight");
+    let invert = fx.apply(&layer, "ADBE Invert");
+    let reg = registries(&fx.resources).unwrap();
+    let sh_def = reg.def("ADBE ShadowHighlight").unwrap();
+    let invert_def = reg.def("ADBE Invert").unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session
+        .lock()
+        .select_effects(vec![sh.clone(), invert.clone()]);
+    let mut panel = crate::EffectControlsPanel::default();
+    let twirl = |panel: &mut crate::EffectControlsPanel| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let twirl = Invocation::new(crate::actions::ids::TWIRL);
+        assert!(panel.on_action(&twirl, &mut cx));
+    };
+    let param = |def: &bae_model::EffectDef, id| def.param(id).unwrap().clone();
+    let row = |panel: &crate::EffectControlsPanel, e, def: &bae_model::EffectDef, id| {
+        panel.controls.row_open(e, def, &param(def, id))
+    };
+    let more_options = param(&sh_def, 6);
+    // Shadow/Highlight is open with its rows closed: everything closes.
+    twirl(&mut panel);
+    assert!(!panel.controls.is_open(&sh) && !panel.controls.is_open(&invert));
+    // Closed: the effects open with their groups and slider rows.
+    twirl(&mut panel);
+    assert!(panel.controls.is_open(&sh) && panel.controls.is_open(&invert));
+    assert!(panel.controls.group_open(&sh, &more_options));
+    for id in [2, 7, 14, 16] {
+        assert!(row(&panel, &sh, &sh_def, id), "Shadow/Highlight {id}");
+    }
+    assert!(row(&panel, &invert, &invert_def, 2));
+    // Cmd-click on More Options: it and its sliders close, the rest stays.
+    let index = sh_def.params.iter().position(|p| p.id == 6).unwrap();
+    panel.controls.twirl_group(&sh, &sh_def, index, false);
+    assert!(!panel.controls.group_open(&sh, &more_options));
+    assert!(!row(&panel, &sh, &sh_def, 7) && !row(&panel, &sh, &sh_def, 14));
+    assert!(row(&panel, &sh, &sh_def, 2) && row(&panel, &sh, &sh_def, 16));
+}
+
+/// A Dropdown Menu Control shows its own items (`menu_items`, written by
+/// scripts' setPropertyParameters and the .aep reader) instead of the
+/// definition's Item 1–3.
+#[test]
+fn a_dropdown_control_shows_its_own_items() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let dropdown = fx.apply(&layer, "ADBE Dropdown Control");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    assert!(drawn_texts(&fx, &mut panel).iter().any(|t| t == "Item 1"));
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "menu_items",
+               "value": {"type": "string", "value": r#"["Small","(-","Large"]"#}}),
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": dropdown, "attr": "param:0001", "value": {"type": "int", "value": 3}}),
+    );
+    fx.frame("effect_controls", &mut panel);
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Item 3"), "{texts:?}");
+    // The Timeline's Menu row: the same dropdown.
+    let comp = bae_motion::query::owning_comp(&fx.stage, &layer).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().open_comp(&comp);
+    let mut timeline = crate::timeline::TimelinePanel::default();
+    for row in [
+        layer.to_string(),
+        format!("{layer}#effects"),
+        format!("{layer}#{dropdown}"),
+    ] {
+        timeline.expanded.insert(row);
+    }
+    fx.frame("timeline", &mut timeline);
+    let texts = drawn_texts(&fx, &mut timeline);
+    assert!(texts.iter().any(|t| t == "Large"), "{texts:?}");
+}
+
+/// AE 26.2: a preset keeps its keyframes; applied, its earliest keyframe
+/// lands at the current time and the others keep their distance from it,
+/// across all its parameters.
+#[test]
+fn animation_presets_keep_their_keyframes_from_the_current_time() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let secs = bae_model::Time::from_seconds;
+    let key = |fx: &mut Fx, attr: &str, t: f64, v: serde_json::Value| {
+        fx.run(
+            "attr.set_at",
+            json!({"path": blur, "attr": attr, "time": secs(t), "value": v}),
+        );
+    };
+    // The stopwatch keys the value at its time.
+    for (attr, t) in [("param:0001", 1.0), ("param:0002", 1.5)] {
+        fx.run(
+            "attr.set_animated",
+            json!({"path": blur, "attr": attr, "animated": true, "time": secs(t)}),
+        );
+    }
+    key(
+        &mut fx,
+        "param:0001",
+        1.0,
+        json!({"type": "float", "value": 10.0}),
+    );
+    key(
+        &mut fx,
+        "param:0001",
+        2.0,
+        json!({"type": "float", "value": 20.0}),
+    );
+    key(
+        &mut fx,
+        "param:0002",
+        1.5,
+        json!({"type": "int", "value": 2}),
+    );
+    let preset = crate::presets::preset_of(&fx.stage, std::slice::from_ref(&blur), secs(0.5));
+    let other = fx.solid();
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [other], "effects": preset.effects, "time": secs(3.0)}),
+    );
+    let applied = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let times = |attr: &str| -> Vec<f64> {
+        let spec = bae_motion::query::attr_spec(&fx.stage, &applied, attr).unwrap();
+        spec.keyframes.keys().map(|t| t.as_seconds()).collect()
+    };
+    assert_eq!(times("param:0001"), [3.0, 4.0]);
+    assert_eq!(times("param:0002"), [3.5]);
+}
+
+/// AE 26.2: right-clicking an effect property in Effect Controls shows the
+/// property menu (Edit Properties…, Reveal in Timeline, expression entries
+/// only with an expression); Edit Value… on a slider sets the value and the
+/// slider's range for this effect, which the twirled-open slider then uses.
+#[test]
+fn edit_value_sets_a_slider_and_its_range() {
+    use crate::timeline::menus::{MenuPlace, property_menu_entries};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let attr = bae_model::effect::param_attr(1);
+    let entries = property_menu_entries(
+        &fx.stage,
+        &blur,
+        &attr,
+        bae_model::Time::ZERO,
+        MenuPlace::EffectControls,
+    );
+    let enabled = |title: &str| {
+        entries
+            .iter()
+            .find(|(t, _)| *t == Some(title))
+            .unwrap_or_else(|| panic!("{title} missing: {entries:?}"))
+            .1
+    };
+    assert!(enabled("Edit Value..."));
+    assert!(!enabled("Edit Properties..."));
+    assert!(enabled("Reveal in Timeline"));
+    assert!(!enabled("Edit Expression") && !enabled("Copy Expression Only"));
+    assert!(
+        !entries
+            .iter()
+            .any(|(t, _)| *t == Some("Reveal in Effect Controls"))
+    );
+    let (_, param) = crate::effects::param_of(&fx.stage, &blur, &attr).unwrap();
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 50.0])
+    );
+    let mut dialog = crate::dialogs::SliderValue::new(
+        &fx.stage,
+        &blur,
+        &param,
+        "Blurriness".into(),
+        bae_model::Time::ZERO,
+    )
+    .unwrap();
+    dialog.set_for_test(30.0, [0.0, 200.0]);
+    fx.run("attr.set_many", json!({ "edits": dialog.edits() }));
+    assert_eq!(
+        crate::effects::slider_range(&fx.stage, &blur, &param),
+        Some([0.0, 200.0])
+    );
+    let v = fx.stage.prim(&blur).unwrap();
+    assert_eq!(
+        bae_motion::query::static_value(&v, &attr),
+        Some(Value::Float(30.0))
+    );
+}
+
+/// AE 26.2: an 8-bpc effect (Lens Flare) in a 16 or 32 bpc project gets the
+/// warning triangle by its name; in an 8 bpc project, and for effects that
+/// work at the project's depth, none.
+#[test]
+fn eight_bpc_effects_are_marked_in_deeper_projects() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    fx.run("project.set_settings", json!({"bit_depth": "16"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    assert!(!below_project_depth(&fx.stage, "ADBE Gaussian Blur 2"));
+    fx.run("project.set_settings", json!({"bit_depth": "32"}));
+    assert!(below_project_depth(&fx.stage, "ADBE Lens Flare"));
+    fx.run("project.set_settings", json!({"bit_depth": "8"}));
+    assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
+}
+
+/// Echo with more echoes than GPU memory has room for says so by its name,
+/// until its settings ask for no more than it had.
+#[test]
+fn an_effect_short_of_memory_is_marked() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let echo = fx.apply(&layer, "ADBE Echo");
+    let count = bae_model::effect::param_attr(2);
+    let mut set = |n: i64| {
+        fx.run(
+            "attr.set",
+            json!({"path": echo, "attr": count, "value": {"type": "int", "value": n}}),
+        );
+        let def = global().unwrap().def("ADBE Echo").unwrap();
+        let session = fx.resources.get::<SharedSession>().unwrap().clone();
+        let mut eval = Default::default();
+        controls::short_of_memory(
+            &session,
+            &mut eval,
+            &fx.stage,
+            &echo,
+            &def,
+            bae_model::Time::ZERO,
+        )
+    };
+    assert_eq!(set(60), None);
+    let instance = bae_render::RenderEffect {
+        path: echo.clone(),
+        effect: "ADBE Echo".into(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let p = bae_render::EffectParams::new(&instance);
+    bae_render::effect::effect_short(&p, "Echo", 40, 60);
+    assert!(set(60).unwrap().contains("40"));
+    assert_eq!(set(40), None);
+}
+
+/// AE 26.2: an effect whose plug-in is not loaded shows as "Missing: <name>"
+/// in Effect Controls and the Timeline; FF reveals the missing effects.
+#[test]
+fn missing_effects_are_named_and_revealed_by_ff() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let folder = layer.child("effects").unwrap();
+    let missing = folder.child("glow").unwrap();
+    fx.run(
+        "prim.create",
+        json!({"path": missing, "prim_type": "Effect"}),
+    );
+    for (attr, value) in [
+        ("match_name", "VENDOR Unknown Glow"),
+        ("name", "Unknown Glow"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": attr, "value": {"type": "string", "value": value}}),
+        );
+    }
+    assert!(is_missing(&fx.stage, &missing));
+    let shown = shown_name(&fx.stage, &missing);
+    assert!(
+        matches!(
+            shown.as_str(),
+            "Missing: Unknown Glow" | "缺失: Unknown Glow"
+        ),
+        "{shown}"
+    );
+    let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
+    assert!(!is_missing(&fx.stage, &blur));
+    // Cineware and mocha shape are not missing: BAE does not support them, and
+    // says so only here.
+    for (match_name, name) in [
+        ("CINEMA 4D Effect", "Cineware"),
+        ("ISL MochaShapeImporter", "mocha shape"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": "match_name",
+                "value": {"type": "string", "value": match_name}}),
+        );
+        assert!(!is_missing(&fx.stage, &missing));
+        assert_eq!(shown_name(&fx.stage, &missing), "Unknown Glow");
+        let mut panel = crate::EffectControlsPanel::default();
+        let texts = drawn_texts(&fx, &mut panel);
+        assert!(
+            texts.contains(&format!("BAE does not support {name}"))
+                || texts.contains(&format!("BAE 不支持 {name}")),
+            "{texts:?}"
+        );
+    }
+    fx.run(
+        "attr.set",
+        json!({"path": missing, "attr": "match_name",
+            "value": {"type": "string", "value": "VENDOR Unknown Glow"}}),
+    );
+    // F, then F again at once: the missing effects.
+    let reveal =
+        Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    for _ in 0..2 {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("timeline");
+        let mut cx = PanelContext::new(
+            &id,
+            "Timeline",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        assert!(crate::actions::handle(&reveal, &mut cx, &session));
+    }
+    let s = session.lock();
+    assert!(
+        matches!(s.reveal.get(&layer), Some(crate::session::Reveal::Attrs(v)) if v == &["missing_effects"]),
+        "{:?}",
+        s.reveal.get(&layer)
+    );
+}
+
+/// AE: Effect Controls is a viewer. Unlocked it follows the selection and
+/// shows a new layer's effects itself; locked to a layer, effects applied to
+/// another layer open another Effect Controls beside it.
+#[test]
+fn a_locked_effect_controls_opens_another_for_a_new_layer() {
+    let mut fx = Fx::new();
+    let red = fx.comp_with_layer();
+    let blue = fx.solid();
+    fx.apply(&red, "ADBE Gaussian Blur 2");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let opened = |fx: &Fx, layer: &PrimPath| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effects");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effects & Presets",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        open_controls(&mut cx, layer);
+        requests
+            .invocations
+            .iter()
+            .find(|i| i.id == bae_ui::action::ids::OPEN_PANEL)
+            .and_then(|i| i.id_param().map(str::to_owned))
+            .unwrap()
+    };
+    assert_eq!(
+        opened(&fx, &blue),
+        "effect_controls",
+        "it follows the selection"
+    );
+    bae_ui::Panel::set_locked(&mut panel, true);
+    assert_eq!(opened(&fx, &red), "effect_controls", "locked to that layer");
+    let other = opened(&fx, &blue);
+    assert!(other.starts_with("effect_controls:"), "{other}");
+    drop(panel);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert!(
+        session.lock().controls_views.is_empty(),
+        "a closed panel leaves the list"
+    );
+}
+
+/// AE: an animation preset double-clicked with no layer selected goes on a
+/// new layer: a comp-size solid named after the preset, selected (one undo
+/// step).
+#[test]
+fn a_preset_with_no_layer_selected_goes_on_a_new_solid() {
+    let mut fx = Fx::new();
+    let first = fx.comp_with_layer();
+    let comp = bae_motion::query::owning_comp(&fx.stage, &first).unwrap();
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().selected_layers.clear();
+    let recipe = &crate::presets::builtins::LIBRARY[0];
+    let source = crate::presets::PresetSource::Builtin(recipe.name.into());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("effects");
+    let mut cx = PanelContext::new(
+        &id,
+        "Effects & Presets",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    crate::presets::apply_to_new_layer(&mut cx, &source, &vec![recipe.build()].into());
+    let steps = commands(requests);
+    assert_eq!(steps.len(), 1, "one undo step");
+    for inv in steps {
+        fx.run(&inv.id, inv.params);
+    }
+    let layers = bae_motion::query::comp_layers(&fx.stage, &comp);
+    assert_eq!(layers.len(), 2);
+    let new = layers.iter().find(|l| **l != first).unwrap().clone();
+    assert_eq!(
+        bae_motion::query::display_name_of(&fx.stage, &new),
+        source.name()
+    );
+    assert_eq!(
+        bae_motion::query::layer_kind(&fx.stage, &new).as_deref(),
+        Some("solid")
+    );
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &new).len(), 1);
+    session.lock().sync(&fx.stage);
+    assert_eq!(session.lock().selected_layers, [new]);
+    // A preset with text properties goes on a new text layer instead (AE).
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [], "effects": [recipe.build()],
+               "new_layer": {"comp": comp, "name": "Typewriter", "text": true}}),
+    );
+    let text_fx = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
+    let text = bae_motion::effect::layer_of_effect(&text_fx).unwrap();
+    assert_eq!(
+        bae_motion::query::layer_kind(&fx.stage, &text).as_deref(),
+        Some("text")
+    );
+    assert_eq!(
+        bae_motion::query::display_name_of(&fx.stage, &text),
+        "Typewriter"
+    );
+}
+
+/// A parameter that a sublayer stronger than the edit target decides has
+/// the marker after its name in Effect Controls; the others have none.
+#[test]
+fn effect_controls_mark_parameters_decided_above_the_edit_target() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let anim = bae_model::SublayerId::new("anim/shot").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 0).unwrap();
+    fx.stage.set_edit_target(&anim).unwrap();
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": bae_model::effect::param_attr(1), "value": {"type": "float", "value": 12.0}}),
+    );
+    fx.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::origin::tip(&anim);
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "one marked parameter (Blurriness)");
+}
+
+/// A checkbox parameter's name is beside its box; its marker stays at the
+/// end of the name column, like the other parameters'.
+#[test]
+fn effect_controls_mark_a_checkbox_decided_above_the_edit_target() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let reg = registries(&fx.resources).unwrap();
+    let def = reg.def("ADBE Gaussian Blur 2").unwrap();
+    let checkbox = def
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, bae_model::ParamKind::Checkbox))
+        .expect("Gaussian Blur has a checkbox")
+        .id;
+    let anim = bae_model::SublayerId::new("anim/shot").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 0).unwrap();
+    fx.stage.set_edit_target(&anim).unwrap();
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": bae_model::effect::param_attr(checkbox),
+               "value": {"type": "bool", "value": true}}),
+    );
+    fx.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::origin::tip(&anim);
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "the checkbox's marker");
+}
+
+/// Someone else changing a parameter right now: an editing mark at the end
+/// of its name column.
+#[test]
+fn effect_controls_mark_a_parameter_someone_else_is_changing() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "Alex".into(),
+        color: egui::Color32::from_rgb(40, 120, 220),
+        editing: vec![(effect.clone(), bae_model::effect::param_attr(1))],
+        ..Default::default()
+    }]);
+    fx.resources.insert(others);
+    fx.ctx.enable_accesskit();
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let (_, mut out) = fx.frame_with_input("effect_controls", &mut panel, Vec::new());
+    out.textures_delta.clear();
+    let update = out.platform_output.accesskit_update.unwrap();
+    let tip = crate::presence::editing_tip("Alex");
+    let marked = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.label() == Some(tip.as_str()))
+        .count();
+    assert_eq!(marked, 1, "Blurriness");
+}
+
+/// An agent changing an effect's parameter has its pointer on that
+/// parameter's row in Effect Controls; this user's pointer over the row is
+/// that parameter, for the others.
+#[test]
+fn effect_controls_show_pointers_on_parameter_rows() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let attr = bae_model::effect::param_attr(1);
+    let pointers = Pointers::default();
+    fx.resources.insert(pointers.clone());
+    pointers.set(
+        "agents",
+        vec![Pointer {
+            id: "agent:claude#row".into(),
+            name: "claude".into(),
+            color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
+            kind: PointerKind::Agent,
+            at: PointerAt::Property {
+                path: effect.clone(),
+                attr: attr.clone(),
+            },
+            doing: Some("Set Value · Blurriness".into()),
+        }],
+    );
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    fx.frame("effect_controls", &mut panel);
+    let drawn: Vec<(String, Pos2)> = fx
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("pointer_drawn", "effect_controls"))))
+        .unwrap_or_default();
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    assert_eq!(drawn[0].0, "agent:claude#row");
+    // Over that row: this user's pointer is on that parameter.
+    let at = drawn[0].1;
+    fx.frame_with_input(
+        "effect_controls",
+        &mut panel,
+        vec![egui::Event::PointerMoved(at)],
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert_eq!(
+        session.lock().my_pointer(),
+        Some(PointerAt::Property { path: effect, attr })
+    );
+}
+
+/// A checkbox parameter's row has pointers too (its name is beside the box,
+/// its row is the empty name column), and this user's pointer over it is
+/// that parameter.
+#[test]
+fn effect_controls_show_pointers_on_a_checkbox_row() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let reg = registries(&fx.resources).unwrap();
+    let def = reg.def("ADBE Gaussian Blur 2").unwrap();
+    let checkbox = def
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, bae_model::ParamKind::Checkbox))
+        .expect("Gaussian Blur has a checkbox")
+        .id;
+    let attr = bae_model::effect::param_attr(checkbox);
+    let pointers = Pointers::default();
+    fx.resources.insert(pointers.clone());
+    pointers.set(
+        "agents",
+        vec![Pointer {
+            id: "agent:claude#row".into(),
+            name: "claude".into(),
+            color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
+            kind: PointerKind::Agent,
+            at: PointerAt::Property {
+                path: effect.clone(),
+                attr: attr.clone(),
+            },
+            doing: None,
+        }],
+    );
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    fx.frame("effect_controls", &mut panel);
+    let drawn: Vec<(String, Pos2)> = fx
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("pointer_drawn", "effect_controls"))))
+        .unwrap_or_default();
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    fx.frame_with_input(
+        "effect_controls",
+        &mut panel,
+        vec![egui::Event::PointerMoved(drawn[0].1)],
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert_eq!(
+        session.lock().my_pointer(),
+        Some(PointerAt::Property { path: effect, attr })
+    );
+}
+
+/// An expression names a parameter as AE shows it in Chinese: each effect's
+/// own words, whatever the shared translations have (`对比度` had none).
+#[test]
+fn expressions_find_parameters_by_their_chinese_names() {
+    use bae_anim::EffectParams as _;
+    let fx = Fx::new();
+    let registries = fx.resources.get::<EffectRegistries>().unwrap().clone();
+    let names = ParamNames(registries.clone());
+    assert_eq!(names.id("ADBE Fractal Noise", "对比度"), Some(4));
+    assert_eq!(names.id("ADBE Fractal Noise", "Contrast"), Some(4));
+    let mut lost = Vec::new();
+    for info in registries.infos.snapshot().iter().map(|e| e.item()) {
+        let def = registries.def(&info.match_name).unwrap();
+        for (id, zh) in &info.param_names_zh {
+            // Two parameters can have one name: AE takes the first.
+            let first = names.id(&info.match_name, zh);
+            let same = |n: u32| info.param_names_zh.iter().any(|(i, z)| *i == n && z == zh);
+            let english = |n: u32| def.param(n).is_some_and(|p| p.name == *zh);
+            if !first.is_some_and(|n| same(n) || english(n)) {
+                lost.push(format!("{} {id} {zh}: {first:?}", info.match_name));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
 }

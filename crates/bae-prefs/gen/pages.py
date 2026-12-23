@@ -45,6 +45,48 @@ BAE_ITEMS = {
 # <AepDefaultApp> and runs the buttons; docs/ui/settings.md). Windows lets
 # only the user change it, in Settings, which the buttons open.
 BAE_GROUPS = {
+    # File > Collaborate: the name collaborators see (empty: the account name).
+    "project": (
+        'Item::Group("Collaboration", &['
+        'Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), '
+        'Item::Info("Leave it empty to use your account name.", ""), '
+        'Item::P(b("project.show_collaborator_pointers", "Show Collaborators\' Pointers", true)), '
+        'Item::P(b("project.share_my_pointer", "Share My Pointer Position", true)), '
+        # A team project folder's logs of collaborators away this long go
+        # once another log holds them (bae-sync spec 4.7, 4.8).
+        'Item::Row(&[Item::P(b("project.clean_departed_logs", "Clean Up Logs of Collaborators Away For:", true)), '
+        'Item::P(int("project.departed_after_days", "Days Away", 3, 1, 365).unit("days")'
+        '.when(When::On("project.clean_departed_logs")).quiet())]), '
+        'Item::Info("The project folder keeps a log per collaborator. One is deleted only once '
+        'another log holds all of it; whoever comes back carries on.", "")]), '
+        # Window > Version History: automatic snapshots (bae-sync spec 5.5).
+        'Item::Group("Version History", &['
+        'Item::Row(&[Item::P(b("project.auto_snapshots", "Take an Automatic Snapshot Every:", true)), '
+        'Item::P(int("project.auto_snapshot_minutes", "Snapshot Interval", 10, 1, 1440).unit("minutes")'
+        '.when(When::On("project.auto_snapshots")).quiet())]), '
+        'Item::P(choice("project.keep_snapshots", "Keep Automatic Snapshots:", '
+        '&[Opt::new("thinned", "The Last Hour, Then One per Hour for a Day and One per Day for 30 Days"), '
+        'Opt::new("all", "All")], "thinned", Style::Dropdown))])',
+        {
+            "Version History": "版本历史",
+            "Take an Automatic Snapshot Every:": "自动快照间隔:",
+            "Snapshot Interval": "快照间隔",
+            "Keep Automatic Snapshots:": "保留自动快照:",
+            "The Last Hour, Then One per Hour for a Day and One per Day for 30 Days":
+                "最近 1 小时全部，之后 1 天内每小时一个、30 天内每天一个",
+            "All": "全部",
+            "Collaboration": "协作",
+            "Your Name for Collaborators:": "协作者看到的您的名字:",
+            "Leave it empty to use your account name.": "留空则使用您的账户名。",
+            "Show Collaborators' Pointers": "显示协作者的鼠标",
+            "Share My Pointer Position": "共享我的鼠标位置",
+            "Clean Up Logs of Collaborators Away For:": "清理离开超过以下天数的协作者的日志:",
+            "Days Away": "离开天数",
+            "days": "天",
+            "The project folder keeps a log per collaborator. One is deleted only once another log holds all of it; whoever comes back carries on.":
+                "项目文件夹里每个协作者有自己的日志。别人的日志里已经有它的全部内容时才删；离开的人回来照样能接上。",
+        },
+    ),
     "memory_cpu": (
         'Item::Group("GPU Memory", &['
         'Item::P(int("memory_cpu.max_gpu_memory_percent", "Maximum GPU Memory Usage:", 80, 20, 95)'
@@ -89,6 +131,17 @@ AFTER = {
         'Item::P(b("startup_repair.show_tip_of_the_day", "Show Tip of the Day", true)'
         '.ae("General Section/Show Tip of the Day"))',
         {"Show Tip of the Day": "显示每日提示"},
+    ),
+}
+
+# BAE's own controls before an AE control: (page, control id) -> (item,
+# {English: Chinese}). Appearance > Theme > Skin (docs/ui/skins.md): the UI's
+# colors; Color Theme only applies to the Adobe skin. Settings draws the
+# dropdown and the custom skin controls for it.
+BEFORE = {
+    ("appearance", "color_theme"): (
+        'Item::P(text("appearance.skin", "Skin", "adobe"))',
+        {"Skin": "皮肤"},
     ),
 }
 
@@ -142,7 +195,7 @@ def opts(options):
 # owns (Cmd+H, Cmd+Q, ...) stay the system's unless the user turns it off.
 DEFAULTS = {"composition.use_system_shortcut_keys": True}
 # Settings BAE shows but does not do yet: the dialog draws them greyed.
-UNSUPPORTED = {"project.dynamic_link_highest_number", "export.preview_output_during_render_queue"}
+UNSUPPORTED = {"project.dynamic_link_highest_number"}
 UNSUPPORTED_GROUPS = {"Mercury Transmit"}
 # Labels naming AE's apps, in BAE's words (with their Chinese).
 LABELS = {"RAM Available for [AE/Pr/AME/Au]:": ("RAM Available for BAE:", "BAE 可用的 RAM:")}
@@ -292,6 +345,11 @@ def group_items(page, g):
         if cid in skip:
             continue
         e = rendered[cid]
+        if (page, cid) in BEFORE:
+            extra, strings = BEFORE[(page, cid)]
+            out.append(extra)
+            for en, cn in strings.items():
+                tr(en, cn)
         if cid in inline:
             e = "Item::Row(&[" + ", ".join([e] + [rendered[i] for i in inline[cid]]) + "])"
         col = c.get("column") or c.get("layoutColumn")

@@ -142,6 +142,7 @@ pub fn param_def(p: &ParamDecl) -> Option<EffectParamDef> {
         ParamType::Path => (ParamKind::Path, None),
         ParamType::String | ParamType::Asset => return None,
     };
+    let slider = matches!(kind, ParamKind::Slider { .. });
     Some(EffectParamDef {
         id: p.id,
         name: p.name.clone(),
@@ -154,10 +155,13 @@ pub fn param_def(p: &ParamDecl) -> Option<EffectParamDef> {
             supervise: p.has_flag(ParamFlag::Supervise),
             cannot_animate: p.has_flag(ParamFlag::NotAnimatable),
             cannot_time_vary: p.has_flag(ParamFlag::CannotTimeVary),
-            collapsed: p.has_flag(ParamFlag::StartCollapsed) || p.collapsed == Some(true),
+            // A slider starts closed unless the manifest opens it, as AE's do.
+            collapsed: p.has_flag(ParamFlag::StartCollapsed) || p.collapsed.unwrap_or(slider),
             custom_ui: false,
             relative_default: p.is_relative_point(),
             reference_point_default: false,
+            ae_type: None,
+            default_ref: 0,
         },
     })
 }

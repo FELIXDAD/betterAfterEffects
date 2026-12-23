@@ -111,6 +111,63 @@ fn time_mapping_hashes_and_end_hold() {
 }
 
 #[test]
+fn preview_opens_on_demand_and_retains_timing_after_eviction() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = sequence(dir.path(), "a", 3);
+    let b = sequence(dir.path(), "b", 2);
+    let library = Arc::new(library().with_open_limit(1));
+    let options = OpenOptions::sequence(RATE);
+    let poll = |path: &std::path::Path| {
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(info) = library.preview_info(path, &options).unwrap() {
+                return info;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    assert!(library.preview_info(&a, &options).unwrap().is_none());
+    let descriptor = poll(&a);
+    assert_eq!(descriptor.info.video.as_ref().unwrap().frame_count, Some(3));
+    assert_eq!(poll(&b).info.video.unwrap().frame_count, Some(2));
+    assert_eq!(library.open_count(), 1);
+    std::fs::remove_file(&a).unwrap();
+    // The descriptor used for planning does not re-open an evicted source.
+    let request = FrameRequest::new(0);
+    assert_ne!(
+        descriptor.content_hash(&request, Time::ZERO),
+        descriptor.content_hash(&request, RATE.frame_to_time(1))
+    );
+    assert_eq!(library.open_count(), 1);
+    assert!(library.preview_info(&b, &options).unwrap().is_some());
+}
+
+#[test]
+fn preview_retries_after_a_failed_file_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("unreadable.png");
+    std::fs::write(&path, b"unreadable").unwrap();
+    let library = Arc::new(library());
+    let options = OpenOptions::default();
+    let poll = || {
+        let start = std::time::Instant::now();
+        loop {
+            let status = library.preview_info(&path, &options);
+            if !matches!(status, Ok(None)) {
+                return status;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    assert!(poll().is_err());
+    write_solid_png(&path, 2, 2, [8, 9, 10, 255]);
+    library.invalidate(&path);
+    assert_eq!(poll().unwrap().unwrap().info.video.unwrap().width, 2);
+}
+
+#[test]
 fn open_limit_closes_least_recently_used() {
     let dir = tempfile::tempdir().unwrap();
     let files: Vec<_> = (0..3)
@@ -297,11 +354,11 @@ fn sequential_movie_sizes_share_the_native_picture() {
                 downscale,
                 ..FrameRequest::new(index)
             };
-            let before = bae_media::timing::thread_requests();
+            let before = bae_media::timing::thread_events();
             let frame = lib
                 .frame_at_ahead(&path, &open, &request, time, &gpu)
                 .unwrap();
-            let after = bae_media::timing::thread_requests();
+            let after = bae_media::timing::thread_events();
             if downscale == 1 || index >= 22 {
                 assert_eq!(
                     after.seeks, before.seeks,

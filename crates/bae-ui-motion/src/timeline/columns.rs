@@ -157,7 +157,7 @@ impl Columns {
         let min = 120.0_f32.min(bounds);
         let mut width = self.split.unwrap_or(x).clamp(min, bounds);
         let divider = Rect::from_min_max(
-            pos2(full.left() + width, full.top() + TABS_H),
+            pos2(full.left() + width, full.top()),
             pos2(full.left() + width + 4.0, full.bottom()),
         );
         let handle = ui
@@ -168,7 +168,7 @@ impl Columns {
                 &format!("{width:.0}"),
             )
             .on_hover_cursor(CursorIcon::ResizeHorizontal);
-        if handle.dragged() {
+        if handle.dragged_by(egui::PointerButton::Primary) {
             width = (width + handle.drag_delta().x).clamp(min, bounds);
             self.split = Some(width);
         }
@@ -217,7 +217,7 @@ impl Columns {
                 tr("Scroll Timeline Columns"),
                 &format!("{:.0}", self.offset),
             );
-        if drag.dragged() {
+        if drag.dragged_by(egui::PointerButton::Primary) {
             self.offset =
                 (self.offset + drag.drag_delta().x * max_offset / travel).clamp(0.0, max_offset);
         }
@@ -226,19 +226,109 @@ impl Columns {
     }
 
     pub(super) fn menu(&mut self, ui: &mut Ui) {
-        crate::common::submenu(ui, tr("Columns"), &mut |ui| {
-            for c in Column::ALL {
-                let mut on = self.visible(c);
-                let response = ui.add_enabled(
-                    c != Column::Name,
-                    egui::Checkbox::new(&mut on, tr(c.title())),
-                );
-                if response.changed() {
-                    self.toggle(c);
-                    ui.close();
-                }
+        crate::common::submenu(ui, tr("Columns"), &mut |ui| self.columns_list(ui));
+    }
+
+    /// The Columns submenu's lines, drawn: a checkbox per column.
+    pub(super) fn columns_list(&mut self, ui: &mut Ui) {
+        for c in Column::ALL {
+            let mut on = self.visible(c);
+            let response = ui.add_enabled(
+                c != Column::Name,
+                egui::Checkbox::new(&mut on, tr(c.title())),
+            );
+            if response.changed() {
+                self.toggle(c);
+                ui.close();
             }
-        });
+        }
+    }
+
+    /// The Columns submenu as system menu lines (tagged with the column).
+    pub(super) fn columns_lines(&self) -> Vec<bae_ui::native_menu::Item> {
+        use bae_ui::native_menu::Item;
+        Column::ALL
+            .into_iter()
+            .map(|c| {
+                Item::tagged(tr(c.title()), c != Column::Name, (c as usize).to_string())
+                    .checked(self.visible(c))
+            })
+            .collect()
+    }
+
+    /// The column titles' right-click menu: Hide This (`target`, the column
+    /// right-clicked), Rename This… and the Columns submenu.
+    pub(super) fn header_menu_lines(
+        &self,
+        target: Option<Column>,
+    ) -> Vec<bae_ui::native_menu::Item> {
+        use bae_ui::native_menu::Item;
+        vec![
+            Item::tagged(
+                tr("Hide This"),
+                target.is_some_and(|c| c != Column::Name),
+                "hide",
+            ),
+            Item::tagged(tr("Rename This..."), false, "rename"),
+            Item::Separator,
+            Item::Submenu {
+                label: tr("Columns").to_owned(),
+                enabled: true,
+                items: self.columns_lines(),
+            },
+        ]
+    }
+
+    /// The column titles' right-click menu in an open popup: drawn, or (a
+    /// small floating panel window it does not fit in) a system menu.
+    pub(super) fn header_menu(&mut self, ui: &mut Ui, target: Option<Column>) {
+        use bae_ui::native_menu::{Outcome, instead_of_popup};
+        let at = super::menus::menu_at(ui);
+        let lines = || self.header_menu_lines(target);
+        match instead_of_popup(ui, ui.id(), at, lines) {
+            Outcome::Draw => {}
+            Outcome::Waiting => return,
+            Outcome::Dismissed => {
+                ui.close();
+                return;
+            }
+            Outcome::Chosen(chosen) => {
+                ui.close();
+                match chosen.tag.as_deref() {
+                    Some("hide") => {
+                        if let Some(c) = target {
+                            self.toggle(c);
+                        }
+                    }
+                    Some(i) => {
+                        if let Some(c) = i
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| Column::ALL.into_iter().find(|c| *c as usize == i))
+                        {
+                            self.toggle(c);
+                        }
+                    }
+                    None => {}
+                }
+                return;
+            }
+        }
+        if ui
+            .add_enabled(
+                target.is_some_and(|c| c != Column::Name),
+                egui::Button::new(tr("Hide This")),
+            )
+            .clicked()
+        {
+            if let Some(c) = target {
+                self.toggle(c);
+            }
+            ui.close();
+        }
+        ui.add_enabled(false, egui::Button::new(tr("Rename This...")));
+        ui.separator();
+        self.menu(ui);
     }
 
     pub(super) fn header_controls(&mut self, ui: &Ui, row: Rect, cols: &Cols) {
@@ -271,23 +361,7 @@ impl Columns {
             d.get_temp::<Option<Column>>(header.id.with("target"))
                 .flatten()
         });
-        crate::common::context_menu(&header, &mut |ui| {
-            if ui
-                .add_enabled(
-                    target.is_some_and(|c| c != Column::Name),
-                    egui::Button::new(tr("Hide This")),
-                )
-                .clicked()
-            {
-                if let Some(c) = target {
-                    self.toggle(c);
-                }
-                ui.close();
-            }
-            ui.add_enabled(false, egui::Button::new(tr("Rename This...")));
-            ui.separator();
-            self.menu(ui);
-        });
+        crate::common::context_menu(&header, &mut |ui| self.header_menu(ui, target));
         for c in Column::ALL.into_iter().filter(|&c| cols.visible(c)) {
             let x = row.left() + cols.right(c);
             // AE 26: a short 3 pt gray bar after each title (Name's switch
@@ -314,7 +388,7 @@ impl Columns {
                     &format!("{:.0}", cols.width(c)),
                 )
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
-            if resp.dragged() {
+            if resp.dragged_by(egui::PointerButton::Primary) {
                 let width = (cols.width(c) + resp.drag_delta().x).clamp(c.spec().2, 640.0);
                 self.widths[c as usize] = width;
             }
@@ -344,6 +418,14 @@ impl Cols {
     pub(super) fn on_screen(&self, c: Column) -> bool {
         self.visible(c) && self.x(c) < self.viewport && self.right(c) > 0.0
     }
+    pub(super) fn cell(&self, c: Column, row: Rect) -> Rect {
+        Rect::from_x_y_ranges(
+            row.left() + self.x(c)..=row.left() + self.right(c),
+            row.y_range(),
+        )
+    }
+    /// The In / Out / Duration / Stretch cells. Returns the action an Alt-
+    /// (move) or Cmd/Ctrl-click (stretch) on the In or Out number asks for.
     pub(super) fn extra_cells(
         &self,
         ui: &Ui,
@@ -351,11 +433,12 @@ impl Cols {
         info: &CompInfo,
         layer: &PrimPath,
         row: Rect,
-    ) {
+    ) -> Option<&'static str> {
         let times = [Column::In, Column::Out, Column::Duration, Column::Stretch];
         if !times.iter().any(|&c| self.visible(c)) {
-            return;
+            return None;
         }
+        let mut clicked = None;
         let timing = query::layer_timing(stage, layer);
         let first = timing.in_point.min(timing.out_point);
         let end = timing.in_point.max(timing.out_point);
@@ -375,6 +458,29 @@ impl Cols {
                 color::TEXT,
                 self.width(c) - 6.0,
             );
+            if matches!(c, Column::In | Column::Out) {
+                let cell = self.cell(c, row);
+                let name = query::display_name_of(stage, layer);
+                let column = tr(if c == Column::In { "In" } else { "Out" });
+                let resp = ui
+                    .interact(cell, ui.id().with((layer, c as u8)), Sense::click())
+                    .labeled_value(
+                        egui::WidgetType::Button,
+                        &bae_ui::a11y::context(&[&name, column]),
+                        &text,
+                    );
+                let mods = ui.input(|i| i.modifiers);
+                if resp.clicked() && (mods.alt || mods.command) {
+                    use crate::actions::ids;
+                    clicked = Some(match (c, mods.command) {
+                        (Column::In, false) => ids::MOVE_IN,
+                        (Column::In, true) => ids::STRETCH_IN,
+                        (_, false) => ids::MOVE_OUT,
+                        (_, true) => ids::STRETCH_OUT,
+                    });
+                }
+            }
         }
+        clicked
     }
 }

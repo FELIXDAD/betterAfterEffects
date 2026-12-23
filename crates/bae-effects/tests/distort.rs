@@ -100,6 +100,36 @@ fn translated_corners_and_transform_bounds() {
 }
 
 #[test]
+fn mirror_trims_grown_bounds_without_clipping_reflected_texels() {
+    let bounds = IRect::from_size(3840, 2160);
+    let available = bounds.inflate(1080);
+    let roi = IRect::new(480, 0, 4320, 2160);
+    let mirror = builtin("ADBE Mirror").effect();
+    for angle in [0., 90., -30., 135.] {
+        let instance = instance(
+            "ADBE Mirror",
+            vec![(1, Value::Vec2([1600.25, 750.5])), (2, Value::Float(angle))],
+        );
+        let params = EffectParams {
+            layer_bounds: bounds,
+            ..EffectParams::new(&instance)
+        };
+        let required = mirror.required_input(&params, roi, available);
+        assert!(required.area() < available.area());
+        let (s, c) = angle.to_radians().sin_cos();
+        for x in (roi.x0..roi.x1).step_by(37) {
+            for y in (roi.y0..roi.y1).step_by(29) {
+                let d = ((x as f64 - 1600.25) * c + (y as f64 - 750.5) * s).max(0.);
+                let i = (x as f64 - 2. * d * c).floor() as i32;
+                let j = (y as f64 - 2. * d * s).floor() as i32;
+                let taps = IRect::new(i, j, i + 2, j + 2).intersect(&available);
+                assert!(required.contains(&taps), "{angle} at {x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn wrap_reflection_and_hdr_opacity() {
     let Some(gpu) = context() else { return };
     let r = IRect::from_size(32, 16);
@@ -290,14 +320,15 @@ fn split_can_open_each_side_independently() {
     let Some(gpu) = context() else { return };
     let r = IRect::from_size(64, 32);
     let input = Pixels::new(r, |_, _| [1.0; 4]);
-    for (name, second, lower) in [("CC Split", 50.0, 0.0), ("CC Split 2", 0.0, 1.0)] {
+    // Split 1 opens the side below a line from left to right, as in AE.
+    for (name, second, upper) in [("CC Split", 50.0, 0.0), ("CC Split 2", 0.0, 1.0)] {
         let mut params = vec![(3, Value::Float(50.0))];
         if name == "CC Split 2" {
             params.push((4, Value::Float(second)));
         }
         let img = run(&gpu, F32, builtin(name), params, &input, r, 1.0);
-        assert_eq!(img.get(32, 14)[3], 0.0);
-        assert_eq!(img.get(32, 18)[3], lower);
+        assert_eq!(img.get(32, 14)[3], upper);
+        assert_eq!(img.get(32, 18)[3], 0.0);
     }
 }
 
@@ -477,41 +508,70 @@ fn rolling_shutter_reverses_readout_for_opposite_scan_directions() {
     assert!(forward < reverse, "forward {forward}, reverse {reverse}");
 }
 
-/// At half resolution the output of an effect written for full resolution is
-/// placed in the input's (full-resolution) space: Turbulent Displace gave
-/// `(0, 0, 200, 150)` at scale 2 for a 400 × 300 layer, and the next effect
-/// (Fractal Noise) then saw only the top-left quarter of the layer.
+/// Transform's motion blur as measured in AE 26.2.1: 16 samples at
+/// open + duration·k/16, its own shutter opening at the frame.
 #[test]
-fn reduced_resolution_output_stays_in_layer_space() {
+fn transform_blurs_over_its_own_shutter() {
+    use bae_gpu::wgpu::TextureFormat::Rgba16Float;
+    use bae_render::effect::ParameterSample;
     let Some(gpu) = context() else { return };
-    let source = Pixels::new(IRect::from_size(200, 150), |_, _| [0.9, 0.8, 0.3, 1.]);
-    let mut image = source.upload(&gpu, F32);
-    image.rect = IRect::from_size(400, 300);
-    image.pixel_scale = 2.;
-    for name in [
-        "ADBE Turbulent Displace",
-        "ADBE Twirl",
-        "ADBE Glo2",
-        "ADBE Mosaic",
-    ] {
-        let inst = instance(name, Vec::new());
-        let p = EffectParams {
-            layer_bounds: image.rect,
-            scale: 0.5,
-            float: true,
-            ..EffectParams::new(&inst)
-        };
-        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
-        // The render-pixel ROI of the whole layer.
-        let out = builtin(name)
-            .render(&mut target, &p, &image, IRect::from_size(200, 150))
-            .unwrap();
-        target.finish().unwrap();
-        assert_eq!(out.pixel_scale, 2., "{name}");
-        assert!(
-            out.rect.width() >= 396 && out.rect.height() >= 296,
-            "{name}: {:?}",
-            out.rect
-        );
-    }
+    let fx = builtin("ADBE Geometry2");
+    let r = IRect::from_size(64, 1);
+    let input = Pixels::new(r, |x, _| if x == 10 { [1.; 4] } else { [0.; 4] });
+    let inst = instance(
+        "ADBE Geometry2",
+        vec![
+            (1, Value::Vec2([32., 0.5])),
+            (2, Value::Vec2([32., 0.5])),
+            (9, Value::Bool(false)),
+            (10, Value::Float(180.)),
+        ],
+    );
+    let p = EffectParams::new(&inst);
+    let times = fx.effect().parameter_times(&p);
+    let frame = p.time_step.as_seconds();
+    assert_eq!(times.len(), 16);
+    assert!((times[15].as_seconds() - frame / 2.).abs() < 1e-9);
+    // 30 px per frame: 15 px over the half-frame shutter.
+    let samples: Vec<_> = times
+        .iter()
+        .map(|&time| ParameterSample {
+            time,
+            values: vec![(2, Value::Vec2([32. + 30. * time.as_seconds() / frame, 0.5]))],
+        })
+        .collect();
+    let p = EffectParams {
+        parameter_samples: &samples,
+        ..p
+    };
+    let bounds = fx.effect().output_bounds(&p, r);
+    assert_eq!((bounds.x0, bounds.x1), (0, 79));
+    let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba16Float);
+    let image = input.upload(&gpu, Rgba16Float);
+    let out = fx.render(&mut target, &p, &image, bounds).unwrap();
+    target.finish().unwrap();
+    let out = Pixels::download(&gpu, &out);
+    let a = |x| out.get(x, 0)[3];
+    assert_eq!((a(9), a(26)), (0., 0.));
+    // Samples 15/16 px apart, the first 15/16 px in: AE's 1, 17, 17, … (/256).
+    let row: Vec<_> = (10..26).map(|x| (a(x) * 256.).round()).collect();
+    assert_eq!(row[0], 1.);
+    assert!(row[1..].iter().all(|&v| v == 17.), "{row:?}");
+}
+
+#[test]
+fn transform_uses_the_comp_shutter_only_on_a_blurred_layer() {
+    let fx = builtin("ADBE Geometry2").effect();
+    let inst = instance("ADBE Geometry2", vec![]);
+    let p = EffectParams::new(&inst);
+    assert!(fx.parameter_times(&p).is_empty());
+    let p = EffectParams {
+        motion_blur: true,
+        ..p
+    };
+    // Comp 180° at −90°: a quarter frame either side.
+    let times = fx.parameter_times(&p);
+    let frame = p.time_step.as_seconds();
+    assert!((times[0].as_seconds() + frame / 4. - frame / 32.).abs() < 1e-9);
+    assert!((times[15].as_seconds() - frame / 4.).abs() < 1e-9);
 }

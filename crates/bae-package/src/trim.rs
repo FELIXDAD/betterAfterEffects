@@ -54,10 +54,10 @@ static INSTALLED: RwLock<Option<Arc<dyn ClipTrimmer>>> = RwLock::new(None);
 
 /// Make `trimmer` the one packing uses when the source names none.
 pub fn install_clip_trimmer(trimmer: Arc<dyn ClipTrimmer>) {
-    *INSTALLED.write().unwrap_or_else(|e| e.into_inner()) = Some(trimmer);
+    *INSTALLED.write().unwrap() = Some(trimmer);
 }
 
 /// The installed trimmer, if any.
 pub fn installed_clip_trimmer() -> Option<Arc<dyn ClipTrimmer>> {
-    INSTALLED.read().unwrap_or_else(|e| e.into_inner()).clone()
+    INSTALLED.read().unwrap().clone()
 }

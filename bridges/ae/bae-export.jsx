@@ -770,10 +770,9 @@
         "RC": "round_corners",
         "Trim": "trim",
         "Twist": "twist",
-        "Roughen": "roughen",
-        "Wiggler": "wiggle_paths",
-        "Zigzag": "zig_zag",
-        "Wiggle Transform": "wiggle_transform"
+        "Roughen": "wiggle_paths",
+        "Wiggler": "wiggle_transform",
+        "Zigzag": "zig_zag"
     };
 
     /** Properties handled elsewhere or never readable. */
@@ -817,9 +816,37 @@
             } else if (p.propertyType === PropertyType.INDEXED_GROUP) {
                 this.walkIndexedGroup(p, ctx, seg);
             } else {
+                if (p.matchName === "ADBE Layer Styles" && !this.layerStyles(p, ctx, seg)) {
+                    continue;
+                }
+                // A layer style not added (its properties are AE's defaults).
+                if (group.matchName === "ADBE Layer Styles" && p.matchName.indexOf("/enabled") > 0 &&
+                    !tryGet(p, "canSetEnabled")) {
+                    continue;
+                }
                 this.walkGroup(p, ctx, seg);
             }
         }
+    };
+
+    /**
+     * A layer's Layer Styles: whether the group is on, and each style added whether it is on, as the
+     * values of the groups themselves (AE keeps no property for them, and a style at its defaults has
+     * nothing else to show it is there). False when the layer has no styles.
+     */
+    Exporter.prototype.layerStyles = function (group, ctx, segments) {
+        if (!tryGet(group, "canSetEnabled")) {
+            return false;
+        }
+        this.setBool(ctx.prim, attrKey(segments), tryGet(group, "enabled"));
+        for (var i = 1; i <= group.numProperties; i++) {
+            var style = group.property(i);
+            if (style.matchName.indexOf("/enabled") > 0 && tryGet(style, "canSetEnabled")) {
+                var seg = segments.concat([{matchName: style.matchName, occurrence: 1}]);
+                this.setBool(ctx.prim, attrKey(seg), tryGet(style, "enabled"));
+            }
+        }
+        return true;
     };
 
     /** Layer-level groups that cannot be read in the layer's current state. */

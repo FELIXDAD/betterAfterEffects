@@ -9,10 +9,12 @@ mod write_on;
 
 use bae_model::{EffectDef, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::MaskSelect,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError,
+    effect::{LayerKind, MaskSelect},
     input::RenderMask,
 };
 use glam::DVec2;
+use kurbo::Shape as _;
 
 use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, params::Params};
 
@@ -50,13 +52,22 @@ enum Generator {
 struct PaintEffect {
     def: EffectDef,
     kind: Generator,
+    /// The Paint effect's strokes as last laid out.
+    laid: paint_strokes::Laid,
 }
 
 impl Generator {
     fn builtin(self, b: DefBuilder, id: &str, zh: &str) -> Builtin {
         let (def, names) = b.build();
         let mut effect = crate::rust_builtin(
-            (std::sync::Arc::new(PaintEffect { def, kind: self }), names),
+            (
+                std::sync::Arc::new(PaintEffect {
+                    def,
+                    kind: self,
+                    laid: Default::default(),
+                }),
+                names,
+            ),
             id,
             zh,
             &[id, zh],
@@ -69,6 +80,11 @@ impl Generator {
 }
 
 impl Effect for PaintEffect {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -115,6 +131,26 @@ impl Effect for PaintEffect {
         }
     }
 
+    /// AE draws on the whole layer: past what its masks leave of it, and past
+    /// a text layer's letters.
+    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
+        let layer = crate::effects::image_grid::layer_rect(p);
+        let v = Params::new(&self.def, p);
+        let drawn = match self.kind {
+            Generator::Stroke => around_paths(p, v.f(3).clamp(0., 200.)),
+            // Their lines are at most 100 px wide.
+            Generator::Scribble => around_paths(p, 50.),
+            Generator::Vegas if v.popup(52) == 2 => around_paths(p, 50.),
+            Generator::Paint if bae_render::paint::strokes_of(p.effect).is_empty() => None,
+            _ => Some(layer),
+        };
+        // A text or shape layer has no edges of its own (only the comp's).
+        let edges = !matches!(p.layer_kind, LayerKind::Text | LayerKind::Shape);
+        drawn.map_or(input, |d| {
+            input.union(&if edges { d.intersect(&layer) } else { d })
+        })
+    }
+
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         if matches!(self.kind, Generator::Vegas) && Params::new(&self.def, p).popup(52) == 1 {
             return roi.union(&crate::effects::image_grid::layer_rect(p));
@@ -156,11 +192,11 @@ impl TargetEffect for PaintEffect {
         let paint = match self.kind {
             Generator::Paint => {
                 let clear = paint_strokes::on_transparent(v);
-                return paint_strokes::render(ctx, p, clear, input, roi);
+                return paint_strokes::render(ctx, p, &self.laid, clear, input, roi);
             }
-            Generator::Stroke => stroke::paint(v),
+            Generator::Stroke => stroke::paint(v, &paint::Seen::new(p, input, roi)),
             Generator::WriteOn => write_on::paint(v, input),
-            Generator::Scribble => scribble::paint(v, input),
+            Generator::Scribble => scribble::paint(v, input, &paint::Seen::new(p, input, roi)),
             Generator::Vegas if v.popup(52) == 1 => {
                 return vegas::render_contours(ctx, v, input, roi);
             }
@@ -168,6 +204,26 @@ impl TargetEffect for PaintEffect {
         };
         paint.render(ctx, p, input, roi)
     }
+}
+
+/// The masks an effect draws along, with a line reaching `reach` layer
+/// pixels to each side; `None` without one.
+fn around_paths(p: &EffectParams<'_>, reach: f64) -> Option<IRect> {
+    p.mask_paths
+        .iter()
+        .map(|m| {
+            let r = bae_render::mask::to_bez_path(&m.shape).bounding_box();
+            r.inflate(reach + 2., reach + 2.).scale_from_origin(p.scale)
+        })
+        .reduce(|a, b| a.union(b))
+        .map(|r| {
+            IRect::new(
+                r.x0.floor() as i32,
+                r.y0.floor() as i32,
+                r.x1.ceil() as i32,
+                r.y1.ceil() as i32,
+            )
+        })
 }
 
 fn percent(b: DefBuilder, id: u32, name: &str, zh: &str, default: f64, max: f64) -> DefBuilder {
@@ -228,7 +284,7 @@ impl Path {
 
     fn from_elements(elements: &[kurbo::PathEl]) -> Self {
         let mut points = Vec::new();
-        kurbo::flatten(elements.iter().copied(), 0.05, |el| match el {
+        bae_render::mask::flatten(elements.iter().copied(), 0.05, |el| match el {
             kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) => {
                 points.push(DVec2::new(p.x, p.y))
             }
@@ -312,6 +368,7 @@ pub(crate) fn prewarm(
     format: bae_gpu::wgpu::TextureFormat,
 ) -> Result<(), RenderError> {
     paint::kernel(rt, format)?;
+    paint_strokes::kernel(rt, format)?;
     vegas::contour_kernel(rt)?;
     contour::prewarm(rt, format)?;
     Ok(())

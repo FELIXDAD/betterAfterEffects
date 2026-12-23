@@ -8,7 +8,7 @@
 //! compiled by the startup warm-up; [`GpuFrames`] is a warm-up task too, so the
 //! read-back conversion is compiled in the background before an agent asks.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bae_agent::{FrameRenderer, FrameRequest, RenderError, RgbaImage};
 use bae_app::Registry;
@@ -19,10 +19,6 @@ use bae_render::{
     AnimEvaluator, CompEvaluator as _, Effect, OutputAlpha, RenderPurpose, RenderRequest, Renderer,
     RendererConfig, Resolution, SourceProvider,
 };
-
-/// Rounds of drawing for layers that expressions sample (`sampleImage`), as in
-/// exports.
-const SAMPLE_ROUNDS: usize = 4;
 
 /// Where the GPU comes from.
 enum Gpu {
@@ -50,10 +46,11 @@ struct Cached {
     sources: u64,
     renderer: Renderer,
     evaluator: AnimEvaluator,
+    revision: u64,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.lock().unwrap()
 }
 
 impl GpuFrames {
@@ -104,7 +101,8 @@ impl GpuFrames {
         }
     }
 
-    fn gpu(&self) -> Result<Arc<GpuContext>, RenderError> {
+    /// The GPU frames are drawn on, made now when there is none yet.
+    pub fn gpu(&self) -> Result<Arc<GpuContext>, RenderError> {
         let mut gpu = lock(&self.gpu);
         match &mut *gpu {
             Gpu::App(Some(gpu)) => Ok(gpu.clone()),
@@ -120,9 +118,22 @@ impl GpuFrames {
         }
     }
 
+    fn evaluator(&self) -> AnimEvaluator {
+        let evaluator = AnimEvaluator::new(None);
+        match &self.assets {
+            Some(assets) => evaluator.with_assets(assets.clone()),
+            None => evaluator,
+        }
+    }
+
     /// The renderer for `gpu`, made again after a device change or when layer
     /// sources were added.
-    fn cached<'a>(&self, slot: &'a mut Option<Cached>, gpu: Arc<GpuContext>) -> &'a mut Cached {
+    fn cached<'a>(
+        &self,
+        slot: &'a mut Option<Cached>,
+        gpu: Arc<GpuContext>,
+        revision: u64,
+    ) -> &'a mut Cached {
         let sources = self.sources.generation();
         if slot
             .as_ref()
@@ -144,18 +155,22 @@ impl GpuFrames {
             if let Some(media) = &self.media {
                 renderer.set_media_library(media.clone());
             }
-            let evaluator = match &self.assets {
-                Some(assets) => AnimEvaluator::new(None).with_assets(assets.clone()),
-                None => AnimEvaluator::new(None),
-            };
             *slot = Some(Cached {
                 gpu,
                 sources,
                 renderer,
-                evaluator,
+                evaluator: self.evaluator(),
+                revision,
             });
         }
-        slot.as_mut().expect("made above")
+        let cached = slot.as_mut().expect("made above");
+        // MCP snapshots have no shared event stream. Compiled comps are
+        // reusable only within one snapshot (e.g. a contact sheet).
+        if cached.revision != revision {
+            cached.evaluator = self.evaluator();
+            cached.revision = revision;
+        }
+        cached
     }
 
     fn draw(
@@ -173,7 +188,7 @@ impl GpuFrames {
             renderer,
             evaluator,
             ..
-        } = self.cached(&mut slot, gpu);
+        } = self.cached(&mut slot, gpu, stage.revision());
         renderer.sync_effects(&self.effects);
         evaluator.set_nested_switches(
             self.prefs
@@ -188,13 +203,14 @@ impl GpuFrames {
         let request = RenderRequest {
             resolution: Resolution::Custom(factor),
             purpose: RenderPurpose::Final,
+            depth: bae_render::BitDepth::of_bits(bae_motion::project_settings::bit_depth(stage)),
             ..RenderRequest::default()
         };
         let samples = Arc::new(bae_anim::ImageSamples::new());
         evaluator.set_image_samples(Some(samples.clone()));
         let rendered = (|| {
             let mut rc = evaluator.evaluate(stage, &req.comp, req.time)?;
-            for _ in 0..SAMPLE_ROUNDS {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }
@@ -211,8 +227,11 @@ impl GpuFrames {
                 evaluator: &mut *evaluator,
             };
             let frame = renderer.render_frame_with(&rc, &request, Some(&mut frames))?;
-            // Over the comp's background colour, as the Composition panel shows it.
+            // Over the comp's background colour, as the Composition panel shows
+            // it, in the working space's own curve (a linearized project's
+            // linear buffers encoded, as AE's render queue writes them).
             let [r, g, b, _] = rc.background;
+            renderer.set_display_transform(bae_render::export::output_color(stage, false).as_ref());
             renderer.read_rgba8(&frame, OutputAlpha::Over([r, g, b]))
         })();
         evaluator.set_image_samples(None);
@@ -254,6 +273,10 @@ impl bae_gpu::WarmUp for GpuFrames {
     /// After everything the user touches first.
     fn priority(&self) -> u8 {
         90
+    }
+
+    fn waits(&self) -> bool {
+        true
     }
 
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
@@ -330,5 +353,23 @@ mod tests {
         // Outside it the comp background shows, opaque.
         assert_eq!(image.pixel(0, 0)[3], 255);
         assert!(image.pixel(0, 0)[0] < 100);
+
+        // The next MCP snapshot may reuse all paths with different content.
+        let mut scene = bae_render::fixture::SceneBuilder::new();
+        let comp = scene
+            .comp(
+                "warm",
+                16,
+                16,
+                FrameRate::new(30, 1),
+                Time::from_seconds(1.0),
+            )
+            .unwrap();
+        assert_eq!(comp, req.comp);
+        scene
+            .solid_layer(&comp, "solid", [0.0, 0.0, 1.0, 1.0], [8, 8], [4.0, 4.0])
+            .unwrap();
+        let updated = frames.render(&scene.into_stage(), &req).unwrap();
+        assert_eq!(updated.pixel(4, 4), [0, 0, 255, 255]);
     }
 }

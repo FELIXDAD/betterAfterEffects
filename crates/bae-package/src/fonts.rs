@@ -45,12 +45,12 @@ static INSTALLED: RwLock<Option<Arc<dyn FontFinder>>> = RwLock::new(None);
 
 /// Make `finder` the one packing uses when the source names none.
 pub fn install_font_finder(finder: Arc<dyn FontFinder>) {
-    *INSTALLED.write().unwrap_or_else(|e| e.into_inner()) = Some(finder);
+    *INSTALLED.write().unwrap() = Some(finder);
 }
 
 /// The installed finder, if any.
 pub fn installed_font_finder() -> Option<Arc<dyn FontFinder>> {
-    INSTALLED.read().unwrap_or_else(|e| e.into_inner()).clone()
+    INSTALLED.read().unwrap().clone()
 }
 
 /// What a font's license allows (`OS/2.fsType`).

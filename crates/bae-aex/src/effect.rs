@@ -1,0 +1,3408 @@
+//! An AE effect as a BAE render effect (spec §2.6): the GPU writes each
+//! frame as AE pixels straight into the runner's frame memory, the plug-in
+//! renders it in its runner process, and the GPU reads the output from there.
+//!
+//! A plug-in that crashes or hangs takes only its runner down: the frame
+//! passes its input through, the user is told, and the runner starts again
+//! on the next frame. Three crashes within a minute disable the effect for
+//! the session, as AE does.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use bae_aex_host::caps::EffectCaps;
+use bae_aex_host::ipc::{
+    Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
+    FrameTime, IDENTITY, Kept, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
+    ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
+};
+use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
+use bae_aex_host::turns::Turns;
+use bae_gpu::wgpu;
+use bae_model::{EffectDef, PrimPath, Time, Value};
+use bae_plugin::{Notice, NoticeKind, Notices};
+use bae_render::effect::MaskSelect;
+use bae_render::effect::{EffectScene, LayerDependency, LayerStage};
+use bae_render::source::texels_for;
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
+use parking_lot::Mutex;
+
+use crate::gpu_frame::{FrameBuffers, FramePasses};
+
+pub mod dialog;
+pub mod drawn;
+
+/// Crashes within [`CRASH_WINDOW`] that disable the effect.
+const MAX_CRASHES: usize = 3;
+const CRASH_WINDOW: Duration = Duration::from_secs(60);
+
+/// Logs a plug-in frame's timing (`bae_aex::timing` at debug level, e.g.
+/// `--log bae_aex::timing=debug`): where a frame's time goes.
+macro_rules! timing {
+    ($($arg:tt)*) => {
+        tracing::debug!(target: "bae_aex::timing", $($arg)*)
+    };
+}
+
+/// One effect of a plug-in file and the runner that serves it.
+pub struct Plugin {
+    /// The plug-in file.
+    pub path: PathBuf,
+    /// Which of its effects.
+    pub effect: u32,
+    /// Its display name (notices).
+    pub name: String,
+    runner_exe: PathBuf,
+    notices: Notices,
+    state: Mutex<State>,
+    ahead: Mutex<Ahead>,
+    /// The plug-in walks layers' properties (AE's Dynamic Stream suite):
+    /// learned the first time it asked for a tree BAE did not send, kept
+    /// for the next sessions.
+    walks_layers: std::sync::atomic::AtomicBool,
+    match_name: String,
+    learned: Arc<crate::learned::Learned>,
+    /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
+    queued: std::sync::atomic::AtomicBool,
+    /// The most memory its own runner held.
+    holds: std::sync::atomic::AtomicU64,
+    /// The most a runner of its held in a frame, with the frame's pixels, which
+    /// BAE holds for it (0: none has rendered one).
+    weighs: std::sync::atomic::AtomicU64,
+}
+
+/// A runner's frame memory as a GPU buffer, and which memory it is.
+type MemoryBuffer = Option<(u64, FrameBuffers)>;
+
+#[derive(Default)]
+struct State {
+    runner: Option<Runner>,
+    /// The runner's frame memory on the GPU (it goes with the runner).
+    memory: MemoryBuffer,
+    crashes: Vec<Instant>,
+    disabled: bool,
+    /// The runner's plug-in asked for idle time (AEGP idle hooks).
+    idle: bool,
+    /// The active comp and project stamp its idle hooks last saw.
+    idled: Option<(Option<u32>, u64)>,
+    /// When the runner last rendered or answered (it is stopped after
+    /// [`OWN_IDLE`] without).
+    used: Option<Instant>,
+}
+
+/// The plug-ins of the registered effects (for idle time).
+static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
+
+/// Idle time for registered plug-ins (AEGP idle hooks): those whose runner
+/// asked for it get it when the active comp or the project changed since
+/// they last had it. A plug-in busy rendering gets it on a later call, so
+/// this never waits for a render. `script` runs the scripts their hooks ask
+/// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
+/// result as text or the error, and the project's stamp after it.
+pub fn idle(
+    active_comp: Option<&bae_render::effect::CompFacts>,
+    stamp: u64,
+    script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
+) {
+    let info = active_comp.map(|c| comp_info(c, 1.0));
+    let comp = info.as_ref().map(|c| c.id);
+    let plugins: Vec<Arc<Plugin>> = PLUGINS
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .map(|effect| effect.plugin.clone())
+        .collect();
+    for plugin in plugins {
+        let Some(mut state) = plugin.state.try_lock() else {
+            continue;
+        };
+        if !state.idle || state.idled == Some((comp, stamp)) {
+            continue;
+        }
+        let Some(runner) = state.runner.as_mut().filter(|r| r.alive()) else {
+            continue;
+        };
+        match runner.idle(info.as_ref(), stamp, &mut |source| {
+            script(&plugin.name, source)
+        }) {
+            Ok(after) => state.idled = Some((comp, after)),
+            Err(e) => {
+                tracing::warn!("{}: idle time: {e}", plugin.name);
+                state.idled = Some((comp, stamp));
+            }
+        }
+    }
+}
+
+/// Frames of an MFR-safe plug-in rendered ahead of their time (export, RAM
+/// preview), each in a runner of its own while BAE goes on.
+#[derive(Default)]
+struct Ahead {
+    /// Runners free to take a frame, with when each became free (it is
+    /// stopped after [`AHEAD_IDLE`]).
+    idle: Vec<((Runner, MemoryBuffer), Instant)>,
+    /// Runners there is no memory for any more, with since when: they take no
+    /// frame, and stop once the GPU has read their last one.
+    leaving: Vec<((Runner, MemoryBuffer), Instant)>,
+    /// Runners started, idle, rendering or leaving.
+    runners: usize,
+    /// What they and the ones starting hold of [`AHEAD_SLOTS`].
+    charged: u64,
+    /// Runners being started (and warmed up) in the background.
+    starting: usize,
+    /// Frames being rendered or rendered.
+    frames: Vec<AheadFrame>,
+    /// Frames rendered ahead that were used, and that were not.
+    used: u64,
+    discarded: u64,
+    /// A frame rendered ahead failed (the plug-in asked for something only
+    /// a frame's own time gives), or a runner to render ahead in could not
+    /// start: the plug-in renders no more ahead.
+    off: bool,
+}
+
+/// A frame rendered ahead: which, how, and its rendering.
+struct AheadFrame {
+    effect: PrimPath,
+    /// Comp time.
+    time: Time,
+    values: Vec<ParamValue>,
+    /// The [`Kept::id`] it was rendered with.
+    kept: u64,
+    frame: Frame,
+    /// What it covers, in layer pixels at the render scale.
+    output: IRect,
+    /// Where its output is in its runner's frame memory.
+    at: u64,
+    job: std::thread::JoinHandle<Rendered>,
+    /// When it was started: one never asked for holds its runner until it
+    /// is stopped with the idle ones ([`Plugin::reclaim`]).
+    started: Instant,
+}
+
+/// A frame rendered ahead, done: the runner back (`None`: it died), its
+/// output still in the runner's frame memory until the frame is taken.
+/// The times it asked for values at that it did not get ([`Runner::take_asked`]).
+type Rendered = (Option<(Runner, MemoryBuffer)>, Result<Vec<f64>, String>);
+
+/// Times at which a frame gets the values of parameters with expressions: a
+/// simulation's steps up to it.
+const MOST_VALUE_TIMES: usize = 4096;
+/// Those learned from the frames before ([`AexEffect::learn_values`]).
+const MOST_LEARNED_TIMES: usize = 64;
+
+/// Bytes of a frame's pixels that are never too many ([`too_large`]).
+const ROOM_FOR_ANY_FRAME: u64 = 512 << 20;
+
+/// Side of the frame a runner started to render ahead renders first.
+const WARM_UP_SIDE: u32 = 64;
+/// The instance that frame is rendered for: its own, so no effect
+/// instance's state sees it.
+const WARM_UP_INSTANCE: u64 = u64::MAX;
+
+/// The frame a runner started to render ahead renders first, off the render
+/// thread ([`Plugin::start_ahead_runners`]): a small grey ramp with the
+/// effect's parameters, for an instance of its own that is set down after.
+pub(crate) struct WarmUp {
+    at: FrameTime,
+    values: Vec<ParamValue>,
+    frame: Frame,
+    comp: Vec<CompLayer>,
+    context: FrameContext,
+}
+
+impl WarmUp {
+    /// Renders the frame in `runner` (a failure only means no warm-up: the
+    /// real frames report their own).
+    fn run(&self, runner: &mut Runner) {
+        let input = ramp(&self.frame);
+        let rendered = runner.render(
+            WARM_UP_INSTANCE,
+            self.at,
+            &self.values,
+            self.frame,
+            &input,
+            &[],
+            &self.comp,
+            &self.context,
+        );
+        if let Err(e) = rendered {
+            tracing::debug!("warming a runner up: {e}");
+        }
+        if runner.alive() {
+            let _ = runner.forget(WARM_UP_INSTANCE);
+        }
+    }
+}
+
+/// The frame an effect's own runner warms up with before a viewer asks for
+/// one ([`Plugin::prepare`]): the small ramp, 8 bits, with the plug-in's
+/// own default values for its `params` parameters, on a layer of its size
+/// at time 0.
+fn default_warm_up(params: usize) -> WarmUp {
+    let side = WARM_UP_SIDE;
+    WarmUp {
+        at: FrameTime {
+            time: 0,
+            step: 1,
+            scale: 30,
+        },
+        values: vec![ParamValue::None; params],
+        frame: Frame {
+            width: side,
+            height: side,
+            origin: [0, 0],
+            depth: Depth::Eight,
+            scale: 1.0,
+            output: Rect::sized(side, side),
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 1.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
+                comp_background: [0.0; 3],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        },
+        comp: Vec::new(),
+        context: FrameContext::default(),
+    }
+}
+
+/// An opaque grey ramp (black to white left to right) as AE pixels of
+/// `frame`'s size and depth: a frame most effects do some work on.
+fn ramp(frame: &Frame) -> Vec<u8> {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut row = Vec::with_capacity(w * frame.depth.pixel_bytes());
+    for x in 0..w {
+        let v = x as f32 / (w.max(2) - 1) as f32;
+        match frame.depth {
+            Depth::Eight => {
+                let c = (v * 255.0).round() as u8;
+                row.extend_from_slice(&[255, c, c, c]);
+            }
+            Depth::Sixteen => {
+                let c = (v * 32768.0).round() as u16;
+                for p in [32768, c, c, c] {
+                    row.extend_from_slice(&p.to_ne_bytes());
+                }
+            }
+            Depth::Float => {
+                for p in [1.0, v, v, v] {
+                    row.extend_from_slice(&f32::to_ne_bytes(p));
+                }
+            }
+        }
+    }
+    row.repeat(h)
+}
+
+/// What the system must have free (without swapping) for another runner
+/// to start ahead of time (warming up, [`Plugin::prepare`], or rendering
+/// ahead, [`Plugin::start_ahead_runners`]): a
+/// Sapphire runner holds 0.1–0.4 GB once it rendered (ten effects, 30
+/// runners: 3.8 GB at most), a 4K float frame in and out another 0.27 GB;
+/// 2 GiB leaves the rest to the frames being rendered and the preview cache.
+const WARM_UP_ROOM: u64 = 2 << 30;
+
+/// What warming a plug-in's own runner up did ([`Plugin::prepare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Warmed {
+    /// Started, loaded and rendered the warm-up frame.
+    Started,
+    /// Its runner was up already, or the plug-in is disabled.
+    Ready,
+    /// It was rendering (and starts its runner itself).
+    Busy,
+    /// The system has less than [`WARM_UP_ROOM`] free.
+    NoRoom,
+    /// The runner did not start or load.
+    Failed,
+}
+
+/// Plug-ins waiting to warm their own runner up, in the order they were
+/// asked for, and whether the thread doing it runs.
+struct WarmUpQueue {
+    plugins: Vec<(std::sync::Weak<Plugin>, WarmUp)>,
+    /// Threads warming up ([`warm_up_threads`]).
+    running: usize,
+}
+
+static WARM_UP_QUEUE: Mutex<WarmUpQueue> = Mutex::new(WarmUpQueue {
+    plugins: Vec::new(),
+    running: 0,
+});
+
+/// Plug-ins warmed up at once with memory to spare ([`warm_up_threads`]).
+/// Ten Sapphire effects one after another took about 5 s, the user's
+/// first edit after coming back waiting for the rest; a few of them spend
+/// 2 s in their first frame however busy the machine is.
+const WARM_UP_PARALLEL: usize = 3;
+
+/// Threads warming plug-ins up: [`WARM_UP_PARALLEL`] while the system has
+/// twice [`WARM_UP_ROOM`] free (`available`), else one.
+fn warm_up_threads(available: Option<u64>) -> usize {
+    match available {
+        Some(free) if free >= 2 * WARM_UP_ROOM => WARM_UP_PARALLEL,
+        _ => 1,
+    }
+}
+
+/// The system has [`WARM_UP_ROOM`] free for another runner (or does not
+/// tell).
+fn room_for_runner() -> bool {
+    bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM)
+}
+
+/// Warms the queued plug-ins' runners up, one after another on each of up
+/// to [`warm_up_threads`] threads, while memory allows; a thread ends when
+/// the queue is empty, or when memory got short and others still run.
+fn warm_up_queued() {
+    let room = room_for_runner;
+    loop {
+        let next = {
+            let mut queue = WARM_UP_QUEUE.lock();
+            let allowed = warm_up_threads(bae_platform::memory::available_bytes());
+            if queue.plugins.is_empty() || queue.running > allowed {
+                queue.running -= 1;
+                return;
+            }
+            queue.plugins.remove(0)
+        };
+        let (plugin, warm) = next;
+        if let Some(plugin) = plugin.upgrade() {
+            plugin.warm_own(&warm, room);
+            plugin
+                .queued
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+/// A runner rendering frames ahead that took none for this long is
+/// stopped: playback and idle caching hand them frames back to back, so
+/// one idle for 30 s belongs to a preview that ended; starting one again
+/// costs 40–90 ms in the background (#1084).
+const AHEAD_IDLE: Duration = Duration::from_secs(30);
+
+/// [`AHEAD_IDLE`] while the system has less than [`WARM_UP_ROOM`] free.
+const AHEAD_IDLE_SHORT: Duration = Duration::from_secs(5);
+
+/// The effect's own runner unused for this long is stopped, unless its
+/// plug-in asked for idle time (AEGP idle hooks): an effect not rendered
+/// for half an hour is not one the user is working with (or no longer in
+/// the project). Starting it again costs its next frame 20–90 ms and the
+/// plug-in's first-frame setup: ten Sapphire effects took 5.2 s more on
+/// the first edit after their runners had been stopped. A viewer the user
+/// comes back to warms them up again in the background.
+const OWN_IDLE: Duration = Duration::from_secs(30 * 60);
+
+/// [`OWN_IDLE`] while the system has less than [`WARM_UP_ROOM`] free: the
+/// memory is needed then.
+const OWN_IDLE_SHORT: Duration = Duration::from_secs(5 * 60);
+
+/// How often [`reclaim_idle`] looks for idle runners.
+const RECLAIM_EVERY: Duration = Duration::from_secs(5);
+
+/// Memory the runners rendering ahead may hold, all plug-ins together: an
+/// eighth of the memory (16 GB: 2 GiB). Without a known memory size, 1 GiB.
+fn ahead_budget() -> u64 {
+    ahead_budget_for(bae_platform::memory::total_bytes())
+}
+
+/// [`ahead_budget`] with `total` bytes of memory.
+fn ahead_budget_for(total: Option<u64>) -> u64 {
+    total.map_or(1 << 30, |total| total / 8)
+}
+
+/// Memory runners rendering ahead leave to the system and other programs.
+const LEAVE_FREE: u64 = 3 << 30;
+
+/// What a runner rendering ahead frames of `frame_bytes` (input and
+/// output together) is counted with against [`ahead_budget`] before one has
+/// rendered a frame ([`Plugin::weighs`]): 8 times that, at least 64 MiB. Measured: S_Glow at 4K 8 bpc (66 MB in and out)
+/// holds 0.59 GB; ten Sapphire effects at 1080p (17 MB) 70 MB a runner.
+/// 16 GB then keeps 4 runners rendering 8-bit 4K ahead, 16 at 1080p.
+fn runner_charge(frame_bytes: usize) -> u64 {
+    (frame_bytes as u64).saturating_mul(8).max(64 << 20)
+}
+
+/// The memory the runners rendering ahead hold, counted across plug-ins
+/// against [`ahead_budget`]: a runner's [`runner_charge`] is taken before it
+/// starts and given back when it stops (idle for [`AHEAD_IDLE`], dead, or
+/// not started). The first runner is always allowed. A plug-in that finds
+/// no room renders its frames at their time in its own runner, without
+/// waiting.
+#[derive(Debug, Default)]
+struct Slots(std::sync::atomic::AtomicU64);
+
+impl Slots {
+    /// Takes `bytes` if they fit in `cap` with what is taken (or nothing
+    /// is).
+    fn take(&self, bytes: u64, cap: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        let taken = self
+            .0
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n == 0 || n.saturating_add(bytes) <= cap).then_some(n.saturating_add(bytes))
+            })
+            .is_ok();
+        self.publish();
+        taken
+    }
+
+    /// Gives `bytes` back.
+    fn give(&self, bytes: u64) {
+        use std::sync::atomic::Ordering;
+        let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            Some(n.saturating_sub(bytes))
+        });
+        self.publish();
+    }
+
+    /// The app's slots tell the RAM preview what the runners hold of their
+    /// share ([`bae_platform::memory::helpers`]).
+    fn publish(&self) {
+        if std::ptr::eq(self, &AHEAD_SLOTS) {
+            bae_platform::memory::helpers()
+                .set_held(self.0.load(std::sync::atomic::Ordering::Acquire));
+        }
+    }
+
+    /// Runners turned out to hold `bytes` more.
+    fn add(&self, bytes: u64) {
+        self.0.fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
+        self.publish();
+    }
+
+    /// Bytes taken.
+    fn held(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Bytes taken.
+    #[cfg(test)]
+    fn taken(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// The app's runners rendering ahead ([`Slots`], [`ahead_budget`]).
+static AHEAD_SLOTS: Slots = Slots(std::sync::atomic::AtomicU64::new(0));
+
+/// Starts the thread that stops idle runners ([`reclaim_idle`]) once.
+fn start_reclaimer() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    // A plug-in's runner is in use: the runners' share of the memory is
+    // set aside from what the RAM preview may grow into.
+    bae_platform::memory::helpers().set_share(ahead_budget());
+    let spawned = std::thread::Builder::new()
+        .name("bae-aex-reclaim".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(RECLAIM_EVERY);
+                reclaim_idle(Instant::now());
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::debug!("idle runners are not stopped: {e}");
+    }
+}
+
+/// Stops the registered plug-ins' runners idle too long
+/// ([`Plugin::reclaim`]).
+fn reclaim_idle(now: Instant) {
+    let plugins: Vec<Arc<Plugin>> = PLUGINS
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .map(|effect| effect.plugin.clone())
+        .collect();
+    let room = room_for_runner();
+    for plugin in plugins {
+        // Dropped here, off the plug-in's locks.
+        drop(plugin.reclaim(now, &AHEAD_SLOTS, room));
+    }
+}
+
+/// Environment variable setting how many runners an MFR-safe plug-in
+/// renders frames ahead in (measurements; default [`pool_size`]'s rule).
+pub const RUNNERS_ENV: &str = "BAE_AEX_RUNNERS";
+
+/// Runners an MFR-safe plug-in renders frames in at once: half the cores,
+/// one per 2 GiB of memory, at most eight, with the frames in flight (input
+/// and output, `frame_bytes` each) in 1/16 of memory; as far as there is room
+/// for what they hold ([`room_for`]). Without a known memory size, one. (CC Particle
+/// World at 1080p on 12 cores: 135 ms a frame in one, 45 in four, 35 in six.)
+fn pool_size(frame_bytes: usize) -> usize {
+    if let Some(n) = std::env::var(RUNNERS_ENV)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+    {
+        return n;
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) / 2;
+    let memory = bae_platform::memory::total_bytes().unwrap_or(0);
+    let by_memory = (memory >> 31) as usize;
+    let by_frames = (memory / 16 / frame_bytes.max(1) as u64) as usize;
+    cores.min(by_memory).min(by_frames).clamp(1, 8)
+}
+
+/// Memory the runners of all effects hold that are not for rendering ahead.
+fn own_runners_hold() -> u64 {
+    let plugins = PLUGINS.lock();
+    let all = plugins.iter().filter_map(std::sync::Weak::upgrade);
+    all.map(|e| e.plugin.holds.load(std::sync::atomic::Ordering::Relaxed))
+        .sum()
+}
+
+/// How many more runners that hold `each` there is memory for: of `free` in the
+/// system, [`LEAVE_FREE`] stays; `held` by all runners is at most `budget`, but
+/// for the first `few`.
+fn room_for(each: u64, free: Option<u64>, held: u64, budget: u64, few: usize) -> usize {
+    let each = each.max(1);
+    let left = budget.saturating_sub(held) / each;
+    let free = free.map_or(u64::MAX, |free| free.saturating_sub(LEAVE_FREE) / each);
+    left.max(few as u64).min(free).min(64) as usize
+}
+
+/// Runners rendering ahead a plug-in has whatever they hold, while the system
+/// has memory: one per 8 GiB, at most four (Deep Glow 2 at 4K holds 1.2 GB).
+fn few_runners() -> usize {
+    let memory = bae_platform::memory::total_bytes().unwrap_or(0);
+    ((memory >> 33) as usize).clamp(1, 4)
+}
+
+impl Plugin {
+    /// Looks at what its `runner` held in the frame of `frame_bytes` it rendered.
+    fn weigh(&self, runner: &Runner, frame_bytes: usize) {
+        let held = runner.measure(bae_platform::process::most_memory);
+        let held = held.map_or_else(|| runner_charge(frame_bytes), |b| b + frame_bytes as u64);
+        self.weighs
+            .fetch_max(held.max(1), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A runner that rendered a frame ahead is free again, or leaves when all
+    /// hold more than they may by now.
+    fn free_again(&self, ahead: &mut Ahead, runner: (Runner, MemoryBuffer), slots: &Slots) {
+        // All count with what the largest held.
+        let each = self.weighs.load(std::sync::atomic::Ordering::Relaxed);
+        let more = (ahead.runners + ahead.starting) as u64 * each;
+        if more > ahead.charged {
+            slots.add(more - ahead.charged);
+            ahead.charged = more;
+        }
+        // (What leaves is as good as gone.)
+        let gone = ahead.leaving.len() as u64 * each;
+        let held = (own_runners_hold() + slots.held()).saturating_sub(gone);
+        let free = bae_platform::memory::available_bytes().map(|free| free + gone);
+        let others = ahead.runners.saturating_sub(ahead.leaving.len());
+        let too_much = held > ahead_budget() && others > few_runners();
+        if too_much || free.is_some_and(|free| free < LEAVE_FREE) {
+            tracing::debug!("{}: a runner leaves, memory is short", self.name);
+            ahead.leaving.push((runner, Instant::now()));
+        } else {
+            Self::give_back(ahead, Some(runner));
+        }
+    }
+
+    /// `effect` of the plug-in at `path`, run by `runner_exe`.
+    pub fn new(
+        path: PathBuf,
+        effect: u32,
+        name: String,
+        runner_exe: PathBuf,
+        notices: Notices,
+        match_name: String,
+        learned: Arc<crate::learned::Learned>,
+    ) -> Self {
+        Plugin {
+            path,
+            effect,
+            name,
+            runner_exe,
+            notices,
+            state: Mutex::default(),
+            ahead: Mutex::default(),
+            walks_layers: std::sync::atomic::AtomicBool::new(learned.walks_layers(&match_name)),
+            match_name,
+            learned,
+            queued: std::sync::atomic::AtomicBool::new(false),
+            holds: Default::default(),
+            weighs: Default::default(),
+        }
+    }
+
+    /// Starts a runner for it.
+    pub(crate) fn start_runner(&self) -> Result<Runner, RunnerError> {
+        // Of runners whose first frames follow one another at once, every
+        // fourth takes 2 s more (on Windows 30 s were seen); with 100 ms
+        // between them none does.
+        static SAPPHIRE: Turns = Turns::new(Duration::from_millis(100));
+        let mut runner = Runner::start(&self.runner_exe)?;
+        if self.match_name.starts_with("S_") {
+            runner.starts_alone(&SAPPHIRE);
+        }
+        Ok(runner)
+    }
+
+    fn notice(&self, kind: NoticeKind, detail: String) {
+        self.notices.post(Notice {
+            kind,
+            plugin: self.name.clone(),
+            detail,
+        });
+    }
+
+    /// Runs `call` with the effect's runner, started and loaded when there
+    /// is none: a crash is noted (three in a minute disable the effect).
+    fn with_runner<T>(
+        &self,
+        call: impl FnOnce(&mut Runner) -> Result<T, RunnerError>,
+    ) -> Result<T, String> {
+        self.with_served(|r, _| call(r))
+    }
+
+    /// [`Self::with_runner`], with the runner's frame memory on the GPU.
+    fn with_served<T>(
+        &self,
+        call: impl FnOnce(&mut Runner, &mut MemoryBuffer) -> Result<T, RunnerError>,
+    ) -> Result<T, String> {
+        let mut state = self.state.lock();
+        if state.disabled {
+            return Err("disabled".into());
+        }
+        self.start_own(&mut state)?;
+        start_reclaimer();
+        state.used = Some(Instant::now());
+        let state = &mut *state;
+        // A preview's frame nobody wants any more is given up after the
+        // first seconds; an export's is not.
+        let runner = state.runner.as_mut().unwrap();
+        runner.set_wanted(bae_render::effect::frame_wanted());
+        let result = call(runner, &mut state.memory);
+        if let Some(runner) = state.runner.as_mut() {
+            runner.set_wanted(None);
+        }
+        let runner = state.runner.as_ref();
+        let holds = runner.and_then(|r| r.measure(bae_platform::process::most_memory));
+        let holds = holds.unwrap_or(0);
+        self.holds
+            .store(holds, std::sync::atomic::Ordering::Relaxed);
+        match result {
+            Ok(v) => Ok(v),
+            // Not the plug-in's fault: no crash counted, nobody told.
+            Err(RunnerError::Abandoned) => {
+                tracing::debug!("{}: {}", self.name, RunnerError::Abandoned);
+                state.runner = None;
+                state.memory = None;
+                Err(RunnerError::Abandoned.to_string())
+            }
+            Err(RunnerError::Crashed(why)) => {
+                state.runner = None;
+                state.memory = None;
+                let now = Instant::now();
+                state
+                    .crashes
+                    .retain(|t| now.duration_since(*t) < CRASH_WINDOW);
+                state.crashes.push(now);
+                if state.crashes.len() >= MAX_CRASHES {
+                    state.disabled = true;
+                    self.notice(NoticeKind::Disabled, why.clone());
+                } else {
+                    self.notice(NoticeKind::Crashed, why.clone());
+                }
+                Err(why)
+            }
+            // Effect caches key on the trees: the frame renders again
+            // with them when asked for next.
+            Err(RunnerError::NeedsLayerTrees) => {
+                self.walks_layers
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                self.learned.learn_walks_layers(&self.match_name);
+                Err(RunnerError::NeedsLayerTrees.to_string())
+            }
+            Err(e) => {
+                self.notice(NoticeKind::RenderFailed, e.to_string());
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Starts and loads the effect's own runner when it has none alive. A
+    /// plug-in that does not load is disabled (the user is told).
+    fn start_own(&self, state: &mut State) -> Result<(), String> {
+        if state.runner.as_ref().is_some_and(|r| r.alive()) {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let mut runner = self.start_runner().map_err(|e| e.to_string())?;
+        runner.watch_cpu(bae_platform::process::cpu_time);
+        match runner.load(&self.path, self.effect) {
+            Ok(info) => {
+                (state.idle, state.idled) = (info.idle, None);
+                timing!(
+                    "{}: runner started and loaded in {}",
+                    self.name,
+                    ms(started)
+                );
+            }
+            Err(e) => {
+                state.disabled = true;
+                self.notice(NoticeKind::LoadFailed, e.to_string());
+                return Err(e.to_string());
+            }
+        }
+        state.runner = Some(runner);
+        state.memory = None;
+        Ok(())
+    }
+
+    /// Gets the effect's own runner ready in the background: started,
+    /// loaded and through `warm` (its first frame, when a GPU plug-in
+    /// compiles its pipelines), so the first frame a viewer asks for does
+    /// not wait for that. Plug-ins warm up one after another on one thread,
+    /// on up to three with memory to spare ([`warm_up_threads`],
+    /// [`warm_up_queued`]), each only while the system has
+    /// [`WARM_UP_ROOM`] free. Does nothing for a plug-in whose runner is up,
+    /// that is queued already, or that is disabled.
+    pub(crate) fn prepare(self: &Arc<Self>, warm: impl FnOnce() -> WarmUp) {
+        use std::sync::atomic::Ordering;
+        if self.queued.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let ready = self
+            .state
+            .try_lock()
+            .is_none_or(|s| s.disabled || s.runner.as_ref().is_some_and(|r| r.alive()));
+        if ready {
+            self.queued.store(false, Ordering::Release);
+            return;
+        }
+        let mut queue = WARM_UP_QUEUE.lock();
+        queue.plugins.push((Arc::downgrade(self), warm()));
+        let threads = warm_up_threads(bae_platform::memory::available_bytes())
+            .min(queue.running + queue.plugins.len());
+        while queue.running < threads {
+            match std::thread::Builder::new()
+                .name("bae-aex-warm-up".into())
+                .spawn(warm_up_queued)
+            {
+                Ok(_) => queue.running += 1,
+                Err(e) => {
+                    tracing::debug!("no runner warm-up: {e}");
+                    if queue.running == 0 {
+                        for (plugin, _) in queue.plugins.drain(..) {
+                            if let Some(plugin) = plugin.upgrade() {
+                                plugin.queued.store(false, Ordering::Release);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    /// [`Self::prepare`]'s work on the warm-up thread. A plug-in busy
+    /// rendering is skipped: that render starts its runner itself.
+    fn warm_own(&self, warm: &WarmUp, room: impl Fn() -> bool) -> Warmed {
+        if !room() {
+            timing!("{}: no runner warm-up, memory is short", self.name);
+            return Warmed::NoRoom;
+        }
+        let Some(mut state) = self.state.try_lock() else {
+            return Warmed::Busy;
+        };
+        if state.disabled || state.runner.as_ref().is_some_and(|r| r.alive()) {
+            return Warmed::Ready;
+        }
+        let began = Instant::now();
+        if let Err(e) = self.start_own(&mut state) {
+            tracing::debug!("{}: no runner warm-up: {e}", self.name);
+            return Warmed::Failed;
+        }
+        let loaded = Instant::now();
+        if let Some(runner) = state.runner.as_mut() {
+            warm.run(runner);
+        }
+        state.used = Some(Instant::now());
+        start_reclaimer();
+        timing!(
+            "{}: own runner started and loaded in {}, warmed up in {}",
+            self.name,
+            ms_between(began, loaded),
+            ms(loaded)
+        );
+        Warmed::Started
+    }
+
+    /// An idle runner for a frame rendered ahead, if one is ready.
+    fn ahead_runner(&self) -> Option<(Runner, MemoryBuffer)> {
+        self.ahead.lock().idle.pop().map(|(r, _)| r)
+    }
+
+    /// How many more runners to render ahead in `pool` asks for, as far
+    /// as `slots` has room in `cap` at `charge` each: what they take is
+    /// charged to `ahead`.
+    fn take_ahead_slots(
+        ahead: &mut Ahead,
+        pool: usize,
+        slots: &Slots,
+        cap: u64,
+        charge: u64,
+    ) -> usize {
+        let missing = pool.saturating_sub(ahead.runners + ahead.starting);
+        let n = (0..missing).take_while(|_| slots.take(charge, cap)).count();
+        ahead.charged += charge * n as u64;
+        n
+    }
+
+    /// A runner rendering ahead stopped or did not start: its share of
+    /// what `ahead` holds goes back to `slots`.
+    fn release_ahead(ahead: &mut Ahead, slots: &Slots) {
+        let alive = (ahead.runners + ahead.starting).max(1) as u64;
+        let share = ahead.charged / alive;
+        let share = if alive == 1 { ahead.charged } else { share };
+        ahead.charged -= share;
+        slots.give(share);
+    }
+
+    /// Stops the runners left idle too long ([`AHEAD_IDLE`] for those
+    /// rendering ahead; for the effect's own one [`OWN_IDLE`], or
+    /// [`OWN_IDLE_SHORT`] without `room` in memory, unless its plug-in
+    /// asked for idle time), giving their slots back to `slots`.
+    /// A plug-in rendering at the time is left alone. The runners come
+    /// back to be dropped off the locks (setting a plug-in down takes up
+    /// to 2 s); the next frame that needs one starts it again.
+    fn reclaim(&self, now: Instant, slots: &Slots, room: bool) -> Vec<Runner> {
+        let own_idle = if room { OWN_IDLE } else { OWN_IDLE_SHORT };
+        let ahead_idle = if room { AHEAD_IDLE } else { AHEAD_IDLE_SHORT };
+        let mut stopped = Vec::new();
+        if let Some(mut ahead) = self.ahead.try_lock() {
+            // Frames rendered ahead that nothing asked for (the preview
+            // stopped): their runners count as idle since then.
+            let (stale, frames): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.frames)
+                .into_iter()
+                .partition(|f| {
+                    f.job.is_finished() && now.saturating_duration_since(f.started) >= ahead_idle
+                });
+            ahead.frames = frames;
+            for f in stale {
+                ahead.discarded += 1;
+                match f.job.join().map_or(None, |(r, _)| r) {
+                    Some(runner) => ahead.idle.push((runner, f.started)),
+                    None => {
+                        Self::release_ahead(&mut ahead, slots);
+                        ahead.runners -= 1;
+                    }
+                }
+            }
+            let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.idle)
+                .into_iter()
+                .partition(|(_, since)| now.saturating_duration_since(*since) >= ahead_idle);
+            ahead.idle = keep;
+            let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.leaving)
+                .into_iter()
+                .partition(|(_, since)| {
+                    now.saturating_duration_since(*since) >= Duration::from_secs(1)
+                });
+            ahead.leaving = stay;
+            let old: Vec<_> = old.into_iter().chain(gone).collect();
+            for _ in &old {
+                Self::release_ahead(&mut ahead, slots);
+                ahead.runners -= 1;
+            }
+            stopped.extend(old.into_iter().map(|((r, _), _)| r));
+        }
+        if let Some(mut state) = self.state.try_lock()
+            && !state.idle
+            && state
+                .used
+                .is_some_and(|t| now.saturating_duration_since(t) >= own_idle)
+            && let Some(runner) = state.runner.take()
+        {
+            state.memory = None;
+            state.used = None;
+            self.holds.store(0, std::sync::atomic::Ordering::Relaxed);
+            stopped.push(runner);
+            bae_render::effect::readiness_lost();
+        }
+        if !stopped.is_empty() {
+            timing!("{}: {} idle runner(s) stopped", self.name, stopped.len());
+        }
+        stopped
+    }
+
+    /// Starts the runners frames are rendered ahead in, up to `pool`, each
+    /// on a thread of its own, all at once: a runner that is not ready yet
+    /// takes no frame, and the render thread never waits for one to start.
+    /// Each renders `warm` first (made only when a runner starts), so one-time
+    /// work in the plug-in (a GPU plug-in compiling its pipelines on its first
+    /// frame in a process) happens meanwhile rather than on a frame the
+    /// render thread waits for.
+    fn start_ahead_runners(self: &Arc<Self>, pool: usize, warm: impl FnOnce() -> WarmUp) {
+        let mut ahead = self.ahead.lock();
+        // They failed, nothing is missing, or the system is short of memory (as
+        // for warming runners up): the frames render in the effect's own runner.
+        if ahead.off || pool <= ahead.runners + ahead.starting || !room_for_runner() {
+            return;
+        }
+        // Its own runner's first frame tells what one takes.
+        let weighs = self.weighs.load(std::sync::atomic::Ordering::Relaxed);
+        let charge = weighs.max(64 << 20);
+        let held = own_runners_hold() + AHEAD_SLOTS.held();
+        let free = bae_platform::memory::available_bytes();
+        let alive = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
+        let few = few_runners().saturating_sub(alive);
+        let more = room_for(charge, free, held, ahead_budget(), few);
+        if weighs == 0 || more == 0 {
+            return;
+        }
+        let pool = pool.min(ahead.runners + ahead.starting + more);
+        // (`more` looked at the budget.)
+        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, u64::MAX, charge);
+        if slots == 0 {
+            return;
+        }
+        start_reclaimer();
+        let warm = Arc::new(warm());
+        for i in 0..slots {
+            let plugin = Arc::clone(self);
+            let warm = Arc::clone(&warm);
+            let spawned = std::thread::Builder::new()
+                .name("bae-aex-runner-start".into())
+                .spawn(move || plugin.start_ahead_runner(&warm));
+            match spawned {
+                Ok(_) => ahead.starting += 1,
+                Err(e) => {
+                    tracing::debug!("{}: no runner to render ahead: {e}", self.name);
+                    let unused = charge * (slots - i) as u64;
+                    ahead.charged -= unused;
+                    AHEAD_SLOTS.give(unused);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Starts, loads and warms up a runner to render ahead in; ready, it
+    /// waits among the idle ones. One that cannot start, or dies warming
+    /// up, turns rendering ahead off for the plug-in (as a frame rendered
+    /// ahead that fails does), so runners are not started over and over.
+    fn start_ahead_runner(&self, warm: &WarmUp) {
+        let began = Instant::now();
+        let started = self.start_runner().and_then(|mut r| {
+            r.watch_cpu(bae_platform::process::cpu_time);
+            r.load(&self.path, self.effect)?;
+            Ok(r)
+        });
+        let runner = match started {
+            Ok(mut runner) => {
+                let loaded = Instant::now();
+                warm.run(&mut runner);
+                timing!(
+                    "{}: runner to render ahead started and loaded in {}, warmed up in {}",
+                    self.name,
+                    ms_between(began, loaded),
+                    ms(loaded)
+                );
+                if !runner.alive() {
+                    tracing::debug!("{}: a runner to render ahead died warming up", self.name);
+                }
+                runner.alive().then_some(runner)
+            }
+            Err(e) => {
+                tracing::debug!("{}: no runner to render ahead: {e}", self.name);
+                None
+            }
+        };
+        let mut ahead = self.ahead.lock();
+        match runner {
+            Some(runner) => {
+                ahead.starting -= 1;
+                ahead.runners += 1;
+                ahead.idle.push(((runner, None), Instant::now()));
+            }
+            None => {
+                ahead.off = true;
+                Self::release_ahead(&mut ahead, &AHEAD_SLOTS);
+                ahead.starting -= 1;
+            }
+        }
+    }
+
+    /// Gives a frame rendered ahead's runner back (`None`: it died, and
+    /// its slot goes back to [`AHEAD_SLOTS`]).
+    fn give_back(ahead: &mut Ahead, runner: Option<(Runner, MemoryBuffer)>) {
+        match runner {
+            Some(r) => ahead.idle.push((r, Instant::now())),
+            None => {
+                Self::release_ahead(ahead, &AHEAD_SLOTS);
+                ahead.runners -= 1;
+            }
+        }
+    }
+
+    /// Discards the frames of `effect` rendered ahead that are not among
+    /// `wanted` (comp times), counting them.
+    fn drop_unwanted(&self, effect: &PrimPath, wanted: &[Time]) {
+        let mut ahead = self.ahead.lock();
+        let (stale, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.frames)
+            .into_iter()
+            .partition(|f| f.effect == *effect && !wanted.contains(&f.time));
+        ahead.frames = keep;
+        for f in stale {
+            let runner = f.job.join().map_or(None, |(r, _)| r);
+            Self::give_back(&mut ahead, runner);
+            ahead.discarded += 1;
+            tracing::debug!(
+                "{}: frame at {} s rendered ahead was not asked for ({} used, {} discarded)",
+                self.name,
+                f.time.as_seconds(),
+                ahead.used,
+                ahead.discarded
+            );
+        }
+    }
+}
+
+/// An AE effect in BAE's render graph.
+pub struct AexEffect {
+    def: EffectDef,
+    plugin: std::sync::Arc<Plugin>,
+    params: Vec<ParamDescriptor>,
+    caps: EffectCaps,
+    pub(crate) options_button: Option<String>,
+    /// BAE's own of it.
+    pub(crate) own: Option<Own>,
+    /// It is what renders the effect now: the plug-in failed.
+    gave_up: std::sync::atomic::AtomicBool,
+    /// How far from the frame's (layer seconds) the plug-in asked for the
+    /// value of a parameter with an expression while it rendered
+    /// ([`Self::learn_values`]).
+    values_off: Mutex<Vec<f64>>,
+    /// It was tried for them once ([`Self::try_values`]).
+    values_tried: std::sync::atomic::AtomicBool,
+}
+
+/// An effect of BAE's that a plug-in takes the place of, for when that fails.
+#[derive(Clone)]
+pub(crate) struct Own {
+    pub registries: bae_plugin::AppEffectRegistries,
+    pub effect: bae_app::Entry<dyn Effect>,
+    pub def: bae_app::Entry<EffectDef>,
+}
+
+impl Own {
+    /// What is registered as `id`, unless that is a plug-in's effect: then what
+    /// it took the place of.
+    pub(crate) fn of(registries: &bae_plugin::AppEffectRegistries, id: &str) -> Option<Self> {
+        let effect = registries.effects.snapshot().entry(id)?.clone();
+        let def = registries.definitions.snapshot().entry(id)?.clone();
+        if def.item().plugin.is_some() {
+            return dialog::find(&def.item().match_name)?.own.clone();
+        }
+        Some(Own {
+            registries: registries.clone(),
+            effect,
+            def,
+        })
+    }
+
+    /// It is the effect again, for everybody.
+    fn comes_back(&self) {
+        let (e, d) = (&self.effect, &self.def);
+        let effects = &self.registries.effects;
+        let back = effects.replace(e.owner().clone(), e.id().clone(), e.item().clone());
+        let definitions = &self.registries.definitions;
+        let def = definitions.replace(d.owner().clone(), d.id().clone(), d.item().clone());
+        if let Some(e) = back.err().or(def.err()) {
+            tracing::warn!("{}: {e}", d.id());
+        }
+    }
+}
+
+impl AexEffect {
+    /// Registered effects receive idle time and interactive selectors.
+    pub(crate) fn track(effect: &Arc<Self>) {
+        let mut plugins = PLUGINS.lock();
+        plugins.retain(|p| p.strong_count() > 0);
+        plugins.push(Arc::downgrade(effect));
+    }
+
+    /// The effect `def` (parameters `params`) rendered by `plugin`.
+    pub fn new(
+        def: EffectDef,
+        plugin: std::sync::Arc<Plugin>,
+        params: Vec<ParamDescriptor>,
+        caps: EffectCaps,
+    ) -> Self {
+        AexEffect {
+            def,
+            plugin,
+            params,
+            caps,
+            options_button: None,
+            own: None,
+            gave_up: Default::default(),
+            values_off: Mutex::default(),
+            values_tried: Default::default(),
+        }
+    }
+
+    /// Whether an expression drives one of its parameters.
+    fn has_expression(params: &EffectParams<'_>) -> bool {
+        params.parameter_keys.iter().any(|k| k.expression.is_some())
+    }
+
+    /// Before the first frame with an expression: where the plug-in asks for
+    /// values while it renders, from a small frame, so that one has them too.
+    fn try_values(&self, params: &EffectParams<'_>) {
+        if self
+            .values_tried
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let trial = self.warm_up(params, self.depth(params));
+        let asked = self.plugin.with_runner(|runner| {
+            trial.run(runner);
+            Ok(runner.take_asked())
+        });
+        if let Ok(asked) = asked {
+            self.learn_values(params.time.as_seconds(), &asked);
+        }
+    }
+
+    /// The plug-in asked for the values of parameters with expressions at
+    /// `times` (layer seconds) while it rendered the frame at `now`, and got the
+    /// nearest ones: the next frames get them at the times as far from theirs.
+    fn learn_values(&self, now: f64, times: &[f64]) {
+        let mut off = self.values_off.lock();
+        for t in times {
+            let new = t - now;
+            if off.len() < MOST_LEARNED_TIMES && !off.iter().any(|o| (o - new).abs() < 1e-6) {
+                off.push(new);
+            }
+        }
+    }
+
+    /// The parameter values at this frame, in the plug-in's order; points in
+    /// AE's downsampled layer pixels (`s` layer pixels each, 2 at half
+    /// resolution). A value BAE does not have keeps the plug-in's own.
+    fn values(&self, params: &EffectParams<'_>, s: f64) -> Vec<ParamValue> {
+        self.params
+            .iter()
+            .map(|p| Self::value(params, p, params.value(p.disk_id.0), s))
+            .collect()
+    }
+
+    /// What the plug-in is told besides values and pixels: its parameters
+    /// over time, its comp and its layer's masks.
+    fn context(&self, params: &EffectParams<'_>) -> FrameContext {
+        FrameContext {
+            animation: self.animation(params),
+            comp: params.comp.map(|c| comp_info(c, params.scale)),
+            masks: params.mask_paths.iter().map(mask_path).collect(),
+            same: Vec::new(),
+            kept: Self::kept(params),
+        }
+    }
+
+    /// What the plug-in keeps of the effect besides its parameters.
+    fn kept(params: &EffectParams<'_>) -> Kept {
+        match params.value(bae_model::effect::STATE_PARAM) {
+            Some(Value::Bytes(data)) => Kept::new(data.clone()),
+            _ => Kept::default(),
+        }
+    }
+
+    /// The parameters over time (AE's Param Utils suite): the document
+    /// state and the animated ones' keyframes, valued as [`Self::values`].
+    fn animation(&self, params: &EffectParams<'_>) -> Animation {
+        let s = 1.0 / params.scale;
+        Animation {
+            document: params.document,
+            params: params
+                .parameter_keys
+                .iter()
+                .filter_map(|k| {
+                    let index = self.params.iter().position(|p| p.disk_id.0 == k.id)?;
+                    let p = &self.params[index];
+                    let layer = matches!(p.kind, ParamKind::Layer { .. });
+                    Some(ParamKeys {
+                        param: index as u32,
+                        keys: k
+                            .keys
+                            .iter()
+                            .map(|key| ParamKey {
+                                time: key.time.as_seconds(),
+                                value: Self::value(params, p, Some(&key.keyframe.value), s),
+                                hold: key.hold(),
+                            })
+                            .collect(),
+                        expression: k.expression.clone(),
+                        samples: match k.expression {
+                            Some(_) => Self::samples(params, p, k.id, s),
+                            None => Vec::new(),
+                        },
+                        curve: (!layer).then(|| ParamCurve {
+                            keys: k
+                                .keys
+                                .iter()
+                                .map(|key| (key.time, key.keyframe.clone()))
+                                .collect(),
+                            spatial: k.spatial,
+                            s,
+                        }),
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// Parameter `p`'s values at the times of [`Effect::parameter_times`].
+    fn samples(
+        params: &EffectParams<'_>,
+        p: &ParamDescriptor,
+        id: u32,
+        s: f64,
+    ) -> Vec<(f64, ParamValue)> {
+        params
+            .parameter_samples
+            .iter()
+            .filter_map(|sample| {
+                let (_, value) = sample.values.iter().find(|(i, _)| *i == id)?;
+                let value = Self::value(params, p, Some(value), s);
+                Some((sample.time.as_seconds(), value))
+            })
+            .collect()
+    }
+
+    /// A parameter's value as the plug-in gets it (`s`: layer pixels per
+    /// BAE pixel at the render scale).
+    fn value(
+        params: &EffectParams<'_>,
+        p: &ParamDescriptor,
+        value: Option<&Value>,
+        s: f64,
+    ) -> ParamValue {
+        match (&p.kind, value) {
+            (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
+                ParamValue::Layer(ae_layer_id(params, layer))
+            }
+            // Set to None: no layer (0), not the parameter's default.
+            (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
+            (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
+            // A point without a stored value (an instance from before its
+            // default was stored): its default on the layer, as AE places it.
+            (kind, None) => {
+                let b = params.layer_bounds;
+                let bounds = [b.x0, b.y0, b.x1, b.y1].map(f64::from);
+                ParamValue::default_point(kind, bounds, s).unwrap_or(ParamValue::None)
+            }
+        }
+    }
+
+    /// The project's depth, or the deepest below it the plug-in renders
+    /// (float needs SmartFX).
+    fn depth(&self, params: &EffectParams<'_>) -> Depth {
+        if params.float && self.caps.float_color && self.caps.smart_render {
+            Depth::Float
+        } else if (params.float || params.sixteen_bpc) && self.caps.deep_color {
+            Depth::Sixteen
+        } else {
+            Depth::Eight
+        }
+    }
+
+    /// Where the effect's layer is in its comp.
+    fn layer(params: &EffectParams<'_>) -> LayerInfo {
+        let stretch = params.layer_time_scale;
+        LayerInfo {
+            start: params.comp_time.as_seconds() - params.time.as_seconds() * stretch,
+            in_point: params.layer_in.as_seconds(),
+            out_point: params.layer_out.as_seconds(),
+            stretch,
+            adjustment: params.layer_adjustment,
+            three_d: params.layer_3d,
+            bounds: [
+                f64::from(params.layer_bounds.x0),
+                f64::from(params.layer_bounds.y0),
+                f64::from(params.layer_bounds.x1),
+                f64::from(params.layer_bounds.y1),
+            ],
+            comp_background: [0, 1, 2].map(|i| f64::from(params.comp_background[i])),
+            // Without a comp (an effect rendered on its own) the layer is
+            // the comp.
+            to_world: Some(
+                params
+                    .scene
+                    .map_or(IDENTITY, |s| s.world.to_cols_array_2d()),
+            ),
+            kind: kind_of(params.layer_kind),
+            id: params
+                .effect
+                .path
+                .parent()
+                .and_then(|p| p.parent())
+                .as_ref()
+                .map_or(0, |l| ae_layer_id(params, l)),
+        }
+    }
+
+    /// Layer controls bound to a layer other than the effect's own.
+    fn layer_inputs<'a>(
+        &'a self,
+        effect: &'a bae_render::RenderEffect,
+    ) -> impl Iterator<Item = (u32, &'a PrimPath)> {
+        let own = effect.path.parent().and_then(|p| p.parent());
+        self.params
+            .iter()
+            .filter(|p| matches!(p.kind, ParamKind::Layer { .. }))
+            .filter_map(move |p| match effect.param(p.disk_id.0) {
+                Some(Value::PrimRef(layer)) if Some(layer) != own.as_ref() => {
+                    Some((p.index, layer))
+                }
+                _ => None,
+            })
+    }
+
+    fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
+        self.layer_inputs(params.effect)
+            .map(|(index, layer)| {
+                (
+                    index,
+                    LayerDependency {
+                        layer: layer.clone(),
+                        time: params.comp_time,
+                        stage: LayerStage::EffectsAndMasks,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn at(params: &EffectParams<'_>) -> FrameTime {
+        let [scale, step] = ae_time_base(params.frame_rate);
+        FrameTime {
+            time: (params.time.as_seconds() * f64::from(scale)).round() as i32,
+            step: step as i32,
+            scale,
+        }
+    }
+
+    /// The whole layer, in its pixels at the render scale.
+    fn whole_input(params: &EffectParams<'_>) -> IRect {
+        let (s, b) = (params.scale, params.layer_bounds);
+        IRect::new(
+            (f64::from(b.x0) * s).floor() as i32,
+            (f64::from(b.y0) * s).floor() as i32,
+            (f64::from(b.x1) * s).ceil() as i32,
+            (f64::from(b.y1) * s).ceil() as i32,
+        )
+    }
+
+    /// SMART_PRE_RENDER for all of `input` (layer pixels at the render
+    /// scale): what the output covers and the layers at other times the
+    /// plug-in asks for.
+    fn pre_render(
+        &self,
+        params: &EffectParams<'_>,
+        input: IRect,
+        asked: Option<IRect>,
+    ) -> Result<PreRendered, String> {
+        let frame = Frame {
+            width: input.width(),
+            height: input.height(),
+            origin: [input.x0, input.y0],
+            depth: self.depth(params),
+            scale: params.scale,
+            output: asked.map_or(Rect::default(), |r| Rect {
+                left: r.x0,
+                top: r.y0,
+                right: r.x1,
+                bottom: r.y1,
+            }),
+            layer: Self::layer(params),
+            linear: params.linear,
+        };
+        let values = self.values(params, 1.0 / params.scale);
+        let asked_at = Instant::now();
+        let pre = self.plugin.with_runner(|r| {
+            r.bounds(
+                params.seed,
+                Self::at(params),
+                &values,
+                frame,
+                &Self::comp(params, true),
+                &self.context(params),
+            )
+        });
+        timing!(
+            "{}: pre-render at {} s in {}",
+            self.def.name,
+            params.comp_time.as_seconds(),
+            ms(asked_at)
+        );
+        pre
+    }
+
+    /// The layers of the effect's comp, as AEGP's layer queries see them;
+    /// `placed`: with where they are (not for frames rendered ahead).
+    fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
+        params
+            .comp_layers
+            .iter()
+            .map(|l| CompLayer {
+                id: l.ae_id.unwrap_or_else(|| layer_id(&l.path)),
+                start: l.start_time.as_seconds(),
+                in_point: l.in_point.as_seconds(),
+                out_point: l.out_point.as_seconds(),
+                stretch: l.time_scale,
+                adjustment: l.adjustment,
+                three_d: l.three_d,
+                kind: match l.facts.as_deref().map(|f| f.kind.as_str()) {
+                    Some("camera") => LayerKind::Camera,
+                    Some("light") => LayerKind::Light,
+                    _ => kind_of(l.kind),
+                },
+                to_world: placed.then(|| l.world.to_cols_array_2d()),
+                effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
+                streams: l.properties.iter().filter_map(layer_stream).collect(),
+                facts: l.facts.as_deref().map(|f| layer_facts(params, l, f)),
+                tree: l.tree.as_deref().map(|t| {
+                    let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
+                    crate::tree::stream_tree(kind, t)
+                }),
+                text_outlines: l
+                    .text_outlines
+                    .iter()
+                    .flat_map(|paths| paths.iter().map(crate::tree::outline))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// What BAE renders for a layer render the plug-in asks for: the
+    /// layer with its masks and first effects at that comp time.
+    fn render_dependency(params: &EffectParams<'_>, r: LayerRender) -> Option<LayerDependency> {
+        let layer = params
+            .comp_layers
+            .iter()
+            .find(|l| l.ae_id.unwrap_or_else(|| layer_id(&l.path)) == r.layer)?;
+        let stage = match layer.effects.get(r.effects as usize) {
+            Some((effect, _)) => LayerStage::BeforeEffect {
+                effect: effect.clone(),
+                native_motion_blur: true,
+            },
+            None => LayerStage::EffectsAndMasks,
+        };
+        Some(LayerDependency {
+            layer: layer.path.clone(),
+            time: Time::from_seconds(r.time.seconds()),
+            stage,
+        })
+    }
+
+    /// At layer time `t`: the layer that layer parameter `param` is set to, or
+    /// (0) the effect's own before it.
+    fn layer_at(
+        &self,
+        params: &EffectParams<'_>,
+        (param, t): (u32, LayerTime),
+    ) -> Option<LayerDependency> {
+        let time = Time::from_seconds(
+            params.comp_time.as_seconds()
+                + (t.seconds() - params.time.as_seconds()) * params.layer_time_scale,
+        );
+        if param == 0 {
+            let layer = params.effect.path.parent()?.parent()?;
+            let effect = params.effect.path.clone();
+            return Some(LayerDependency::before_effect(layer, time, effect));
+        }
+        let (_, now) = self
+            .param_layers(params)
+            .into_iter()
+            .find(|(p, _)| *p == param)?;
+        Some(LayerDependency { time, ..now })
+    }
+
+    /// Bytes of one frame's input and output (the layer at the render
+    /// scale).
+    fn frame_bytes(&self, params: &EffectParams<'_>) -> usize {
+        let b = params.layer_bounds;
+        let side = |v: u32| (f64::from(v) * params.scale).ceil() as usize;
+        2 * side(b.width()) * side(b.height()) * self.depth(params).pixel_bytes()
+    }
+
+    /// The comp times to render ahead from this frame (export, RAM
+    /// preview): for an MFR-safe plug-in in the rendered comp, the next
+    /// ones its other runners can take that are not rendering yet.
+    fn ahead_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
+        if !self.renders_ahead(params) {
+            return Vec::new();
+        }
+        let ahead = self.plugin.ahead.lock();
+        if ahead.off {
+            return Vec::new();
+        }
+        // As many as there are runners for: the others would be drawn up to
+        // this effect for nothing.
+        let runners = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
+        params
+            .ahead
+            .iter()
+            .take(runners)
+            .filter(|t| {
+                !ahead
+                    .frames
+                    .iter()
+                    .any(|f| f.effect == params.effect.path && f.time == **t)
+            })
+            .copied()
+            .collect()
+    }
+
+    /// Whether it may render the frames that come next with this one.
+    fn renders_ahead(&self, params: &EffectParams<'_>) -> bool {
+        // Frames rendered ahead carry no other layers.
+        // A plug-in on the GPU renders in one runner: each runner would hold
+        // a device context of its own (600 MiB under CUDA) for a GPU that is
+        // busy anyway.
+        let on_gpu = self.caps.gpu_render_f32
+            && self.depth(params) == Depth::Float
+            && bae_aex_host::gpu_enabled();
+        self.caps.threaded_rendering
+            && !on_gpu
+            && !params.ahead.is_empty()
+            && params.translated_values.is_none()
+            && self.layer_inputs(params.effect).next().is_none()
+            // Nor other values of parameters with expressions.
+            && (!Self::has_expression(params) || self.values_off.lock().is_empty())
+    }
+
+    /// The frame runners started to render ahead render first: this
+    /// frame's parameters and comp on a small ramp.
+    fn warm_up(&self, params: &EffectParams<'_>, depth: Depth) -> WarmUp {
+        let side = WARM_UP_SIDE;
+        WarmUp {
+            at: Self::at(params),
+            values: self.values(params, 1.0 / params.scale),
+            frame: Frame {
+                width: side,
+                height: side,
+                origin: [0, 0],
+                depth,
+                scale: params.scale,
+                output: Rect::sized(side, side),
+                layer: Self::layer(params),
+                linear: params.linear,
+            },
+            comp: Self::comp(params, false),
+            context: self.context(params),
+        }
+    }
+
+    /// The layer before this effect at comp time `t`.
+    fn before_at(params: &EffectParams<'_>, t: Time) -> Option<LayerDependency> {
+        let layer = params.effect.path.parent()?.parent()?;
+        Some(LayerDependency::before_effect(
+            layer,
+            t,
+            params.effect.path.clone(),
+        ))
+    }
+
+    /// Starts the frames to render ahead ([`Self::ahead_times`]) in runners
+    /// of their own: the layer before this effect at each time (BAE
+    /// rendered it first) with the parameters there.
+    fn render_ahead(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        depth: Depth,
+    ) -> Result<(), String> {
+        let mut window = params.ahead.to_vec();
+        window.push(params.comp_time);
+        self.plugin.drop_unwanted(&params.effect.path, &window);
+        let times = self.ahead_times(params);
+        if self.renders_ahead(params) {
+            let pool = pool_size(self.frame_bytes(params)) - 1;
+            self.plugin
+                .start_ahead_runners(pool, || self.warm_up(params, depth));
+        }
+        if times.is_empty() {
+            return Ok(());
+        }
+        let passes = FramePasses::get(ctx.gpu);
+        // Each frame's input goes into its runner's frame memory on the GPU;
+        // the runners start once all of it is there.
+        let mut started = Vec::new();
+        for t in times {
+            let image = Self::before_at(params, t).and_then(|d| ctx.effect_layer(&d).cloned());
+            let Some(i) = params.history.iter().position(|(h, _)| *h == t) else {
+                continue;
+            };
+            let Some(image) = image else {
+                continue;
+            };
+            let sample = &params.history[i].1;
+            // Where the layer is then (AEGP_GetLayerToWorldXform).
+            let scene = match (params.scene, params.history_worlds.get(i)) {
+                (Some(s), Some(world)) => Some(EffectScene {
+                    world: *world,
+                    ..s.clone()
+                }),
+                (Some(_), None) => continue,
+                (None, _) => None,
+            };
+            let [w, h] = image.texel_size();
+            if w == 0 || h == 0 {
+                continue;
+            }
+            let step = (t.flicks() - params.comp_time.flicks()) as f64 / params.layer_time_scale;
+            let p = EffectParams {
+                effect: sample,
+                time: Time::from_flicks(params.time.flicks() + step.round() as i64),
+                comp_time: t,
+                scene: scene.as_ref(),
+                ..*params
+            };
+            let s = image.pixel_scale;
+            let origin = Self::origin(&image);
+            let input = IRect::new(
+                origin[0],
+                origin[1],
+                origin[0] + w as i32,
+                origin[1] + h as i32,
+            );
+            let out = if self.caps.smart_render {
+                match self.pre_render(&p, input, None) {
+                    Ok(pre)
+                        if pre.times.is_empty()
+                            && pre.renders.is_empty()
+                            && pre.values_at.is_empty() =>
+                    {
+                        IRect::new(
+                            pre.bounds.left,
+                            pre.bounds.top,
+                            pre.bounds.right,
+                            pre.bounds.bottom,
+                        )
+                    }
+                    _ => continue,
+                }
+            } else {
+                input
+            };
+            let [ow, oh] = texels_for(space_rect(out, s), s);
+            let frame = Frame {
+                width: w,
+                height: h,
+                origin,
+                depth,
+                scale: 1.0 / s,
+                output: Rect {
+                    left: out.x0,
+                    top: out.y0,
+                    right: out.x0 + ow as i32,
+                    bottom: out.y0 + oh as i32,
+                },
+                layer: Self::layer(&p),
+                linear: p.linear,
+            };
+            let values = self.values(&p, s);
+            let Some((mut runner, mut memory)) = self.plugin.ahead_runner() else {
+                break;
+            };
+            let layout = FrameLayout::new(&frame, &[]);
+            let (frames, frame_memory) =
+                match memory_buffer(ctx, &mut runner, &mut memory, layout.len) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        Plugin::give_back(&mut self.plugin.ahead.lock(), Some((runner, memory)));
+                        return Err(e.to_string());
+                    }
+                };
+            let alpha = image.alpha;
+            passes.to_ae(
+                ctx.gpu,
+                ctx.encoder(),
+                &image.texture,
+                [0, 0],
+                [w, h],
+                alpha,
+                depth,
+                frames.target(),
+                layout.input.start as u64,
+            );
+            frames.record_written(ctx.encoder(), 0..layout.output.start);
+            started.push((
+                t,
+                values,
+                frame,
+                out,
+                layout,
+                runner,
+                memory,
+                (frames, frame_memory),
+                p.seed,
+                Self::at(&p),
+                (Self::comp(&p, false), self.context(&p)),
+            ));
+        }
+        if started.is_empty() {
+            return Ok(());
+        }
+        flush(ctx)?;
+        for (
+            t,
+            values,
+            frame,
+            out,
+            layout,
+            mut runner,
+            memory,
+            (frames, frame_memory),
+            seed,
+            at,
+            (comp, context),
+        ) in started
+        {
+            frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
+            let job_values = values.clone();
+            let kept = context.kept.id;
+            let job = std::thread::spawn(move || {
+                let result = runner
+                    .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
+                    .map(|()| runner.take_asked())
+                    .map_err(|e| e.to_string());
+                let runner = runner.alive().then_some((runner, memory));
+                (runner, result)
+            });
+            self.plugin.ahead.lock().frames.push(AheadFrame {
+                effect: params.effect.path.clone(),
+                time: t,
+                values,
+                kept,
+                frame,
+                output: out,
+                at: layout.output.start as u64,
+                job,
+                started: Instant::now(),
+            });
+        }
+        Ok(())
+    }
+
+    /// This frame if it was rendered ahead with the same parameters, input
+    /// and layer, covering `out`: what it covers, its output read into a new
+    /// image (on the GPU, from the runner's frame memory).
+    fn take_ahead(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        values: &[ParamValue],
+        frame: &Frame,
+        out: IRect,
+    ) -> Result<Option<GpuImage>, String> {
+        let mut ahead = self.plugin.ahead.lock();
+        let Some(i) = ahead
+            .frames
+            .iter()
+            .position(|f| f.effect == params.effect.path && f.time == params.comp_time)
+        else {
+            return Ok(None);
+        };
+        let f = ahead.frames.swap_remove(i);
+        let (runner, result) = f
+            .job
+            .join()
+            .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
+        let expected = Frame {
+            output: f.frame.output,
+            ..*frame
+        };
+        let why = match &result {
+            Err(e) => format!("the plug-in failed: {e}"),
+            Ok(asked) if !asked.is_empty() => {
+                self.learn_values(params.time.as_seconds(), asked);
+                "it asked for parameters at other times".into()
+            }
+            Ok(_) if f.values != values || f.kept != Self::kept(params).id => {
+                "its parameters changed".into()
+            }
+            Ok(_) if f.frame != expected => "its input or layer changed".into(),
+            Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
+            Ok(_) => String::new(),
+        };
+        let at = f.time.as_seconds();
+        let mut runner = runner;
+        let frames = runner.as_mut().and_then(|(r, m)| {
+            let frames = m.as_ref().map(|(_, b)| b.clone())?;
+            Some((frames, r.frame_memory(0).ok()?))
+        });
+        let taken = match (result, frames) {
+            (Ok(_), Some((frames, frame_memory))) if why.is_empty() => {
+                ahead.used += 1;
+                tracing::debug!(
+                    "{}: frame at {at} s rendered ahead used ({} used, {} discarded)",
+                    self.def.name,
+                    ahead.used,
+                    ahead.discarded
+                );
+                let image = self.read_output(
+                    ctx,
+                    &frames,
+                    frame_memory,
+                    f.at,
+                    frame.depth,
+                    f.output,
+                    f.frame,
+                );
+                Some(image)
+            }
+            (result, _) => {
+                ahead.discarded += 1;
+                ahead.off |= result.is_err();
+                tracing::debug!(
+                    "{}: frame at {at} s rendered ahead discarded, {why} ({} used, {} discarded)",
+                    self.def.name,
+                    ahead.used,
+                    ahead.discarded
+                );
+                None
+            }
+        };
+        match runner {
+            Some(runner) => {
+                self.plugin.weigh(&runner.0, self.frame_bytes(params));
+                self.plugin.free_again(&mut ahead, runner, &AHEAD_SLOTS);
+            }
+            None => Plugin::give_back(&mut ahead, None),
+        }
+        taken.transpose()
+    }
+
+    /// Where `image` starts in AE's layer pixels.
+    fn origin(image: &GpuImage) -> [i32; 2] {
+        let s = image.pixel_scale;
+        [image.rect.x0, image.rect.y0].map(|v| (f64::from(v) / s).floor() as i32)
+    }
+
+    /// A frame's output in the frame memory from byte `at` (AE pixels,
+    /// covering `out` in layer pixels) read into a new image on the GPU.
+    #[allow(clippy::too_many_arguments)]
+    fn read_output(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        frames: &FrameBuffers,
+        memory: FrameMemory,
+        at: u64,
+        depth: Depth,
+        out: IRect,
+        frame: Frame,
+    ) -> Result<GpuImage, String> {
+        let s = 1.0 / frame.scale;
+        let mut image = ctx
+            .allocate(space_rect(out, s), s)
+            .map_err(|e| e.to_string())?;
+        let size = image.texel_size();
+        let len = size[0] as usize * size[1] as usize * depth.pixel_bytes();
+        frames.fetch(
+            ctx.gpu,
+            ctx.encoder(),
+            memory,
+            at as usize..at as usize + len,
+        )?;
+        FramePasses::get(ctx.gpu).from_ae(
+            ctx.gpu,
+            ctx.encoder(),
+            frames.target(),
+            at,
+            size,
+            depth,
+            &image.texture,
+            [0, 0],
+        );
+        image.alpha = ImageAlpha::Premultiplied;
+        Ok(image)
+    }
+
+    fn render_cpu(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, String> {
+        let [w, h] = input.texel_size();
+        if w == 0 || h == 0 || output_roi.is_empty() {
+            return Ok(input.clone());
+        }
+        let depth = self.depth(params);
+        let began = Instant::now();
+        if let Err(e) = self.render_ahead(ctx, params, depth) {
+            tracing::debug!("{}: rendering ahead: {e}", self.def.name);
+        }
+        let ahead_done = Instant::now();
+        let origin = Self::origin(input);
+        // A SmartFX effect renders the requested output, others draw over
+        // their input; `s` layer pixels to a texel.
+        let s = input.pixel_scale;
+        let input_rect = IRect::new(
+            origin[0],
+            origin[1],
+            origin[0] + w as i32,
+            origin[1] + h as i32,
+        );
+        let out = if self.caps.smart_render {
+            roi_at_input_scale(output_roi, params.scale, s)
+        } else {
+            input_rect
+        };
+        let space = space_rect(out, s);
+        let [ow, oh] = texels_for(space, s);
+        let frame = Frame {
+            width: w,
+            height: h,
+            origin,
+            depth,
+            scale: 1.0 / s,
+            output: Rect {
+                left: out.x0,
+                top: out.y0,
+                right: out.x0 + ow as i32,
+                bottom: out.y0 + oh as i32,
+            },
+            layer: Self::layer(params),
+            linear: params.linear,
+        };
+        let values = self.values(params, s);
+        if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
+            timing!(
+                "{}: frame at {} s rendered ahead: starting frames ahead {}, waiting for it {}",
+                self.def.name,
+                params.comp_time.as_seconds(),
+                ms_between(began, ahead_done),
+                ms(ahead_done)
+            );
+            return Ok(image);
+        }
+        let take_done = Instant::now();
+        // The other layers the plug-in reads, which BAE rendered for it
+        // (`layer_dependencies`): those its layer parameters are set to,
+        // the layer renders it asks for, its own layer at other times.
+        // A layer has no pixels before it starts and after it ends: none are
+        // sent, and the plug-in gets nothing, as in AE.
+        let mut others: Vec<(OtherFrame, Option<GpuImage>)> = Vec::new();
+        let mut same = Vec::new();
+        let now = Self::at(params);
+        let other = |at: LayerTime, param: u32, render: Option<LayerRender>, image: GpuImage| {
+            let [w, h] = image.texel_size();
+            let o = OtherFrame {
+                at,
+                param,
+                render,
+                width: w,
+                height: h,
+                origin: Self::origin(&image),
+            };
+            (o, Some(image))
+        };
+        for (param, dep) in self.param_layers(params) {
+            let Some(image) = ctx.effect_layer(&dep).cloned() else {
+                continue;
+            };
+            let at = LayerTime {
+                time: now.time,
+                scale: now.scale,
+            };
+            others.push(other(at, param, None, image));
+        }
+        if self.caps.smart_render {
+            let pre = self.pre_render(params, input_rect, None)?;
+            for r in pre.renders {
+                let image = Self::render_dependency(params, r)
+                    .and_then(|d| ctx.effect_layer(&d).cloned())
+                    .ok_or_else(|| format!("layer {} was not rendered", r.layer))?;
+                others.push(other(r.time, 0, Some(r), image));
+            }
+            for (param, t) in pre.times {
+                let image = self
+                    .layer_at(params, (param, t))
+                    .and_then(|d| ctx.effect_layer(&d).cloned());
+                // A still layer is one image at all times: sent once.
+                let there = others
+                    .iter()
+                    .filter(|(o, _)| o.render.is_none())
+                    .position(|(o, i)| {
+                        (o.param == 0) == (param == 0) && same_image(i.as_ref(), image.as_ref())
+                    });
+                match (there, image) {
+                    (Some(i), _) => same.push((i as u32, param, t)),
+                    (None, Some(image)) => others.push(other(t, param, None, image)),
+                    (None, None) => others.push((OtherFrame::empty(param, t), None)),
+                }
+            }
+        }
+        let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
+        let layout = FrameLayout::new(&frame, &meta);
+        if let Some(why) = too_large(layout.len, bae_platform::memory::available_bytes()) {
+            return Err(why);
+        }
+        let mut context = self.context(params);
+        context.same = same;
+        let comp = Self::comp(params, true);
+        let passes = FramePasses::get(ctx.gpu);
+        let mut steps = [take_done; 4];
+        let (frames, frame_memory) = self.plugin.with_served(|runner, memory| {
+            steps[0] = Instant::now();
+            let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
+            // The frame's pixels into the frame memory, on the GPU; the
+            // plug-in renders once they are there.
+            passes.to_ae(
+                ctx.gpu,
+                ctx.encoder(),
+                &input.texture,
+                [0, 0],
+                [w, h],
+                input.alpha,
+                depth,
+                frames.target(),
+                layout.input.start as u64,
+            );
+            for ((o, image), r) in others.iter().zip(&layout.others) {
+                let Some(image) = image else { continue };
+                passes.to_ae(
+                    ctx.gpu,
+                    ctx.encoder(),
+                    &image.texture,
+                    [0, 0],
+                    [o.width, o.height],
+                    image.alpha,
+                    depth,
+                    frames.target(),
+                    r.start as u64,
+                );
+            }
+            frames.record_written(ctx.encoder(), 0..layout.output.start);
+            flush(ctx).map_err(RunnerError::Failed)?;
+            frames
+                .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
+                .map_err(RunnerError::Failed)?;
+            steps[1] = Instant::now();
+            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
+            self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            self.plugin.weigh(runner, layout.len);
+            steps[2] = Instant::now();
+            Ok((frames, frame_memory))
+        })?;
+        let image = self.read_output(
+            ctx,
+            &frames,
+            frame_memory,
+            layout.output.start as u64,
+            depth,
+            out,
+            frame,
+        );
+        steps[3] = Instant::now();
+        timing!(
+            "{}: frame at {} s ({}x{} {:?}, input {:?} at {} layer px/texel, output {:?}, render \
+             scale {}): starting frames ahead {}, looking for it ahead {}, runner (start) {}, \
+             pixels to the frame memory (GPU) {}, plug-in in its runner {}, reading its output \
+             {}, all {}",
+            self.def.name,
+            params.comp_time.as_seconds(),
+            w,
+            h,
+            depth,
+            input.rect,
+            input.pixel_scale,
+            output_roi,
+            params.scale,
+            ms_between(began, ahead_done),
+            ms_between(ahead_done, take_done),
+            ms_between(take_done, steps[0]),
+            ms_between(steps[0], steps[1]),
+            ms_between(steps[1], steps[2]),
+            ms_between(steps[2], steps[3]),
+            ms(began)
+        );
+        image
+    }
+}
+
+/// Milliseconds since `t`, for [`timing!`].
+fn ms(t: Instant) -> String {
+    ms_between(t, Instant::now())
+}
+
+fn ms_between(a: Instant, b: Instant) -> String {
+    format!(
+        "{:.2} ms",
+        b.saturating_duration_since(a).as_secs_f64() * 1000.0
+    )
+}
+
+/// Submits what `ctx` recorded so far and waits for the GPU to finish it
+/// (before the plug-in reads what the GPU wrote).
+fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
+    let fresh = ctx
+        .gpu
+        .device()
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bae.aex-effect"),
+        });
+    let recorded = ctx.replace_encoder(fresh);
+    let index = ctx.gpu.queue().submit([recorded.finish()]);
+    ctx.gpu
+        .device()
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(index),
+            timeout: None,
+        })
+        .map(drop)
+        .map_err(|e| format!("waiting for the GPU: {e}"))
+}
+
+/// The times (seconds) a plug-in asks for before it renders the frame at
+/// `now`, and one step more before the first: a simulation moves by the
+/// difference to the step before.
+fn with_step_before(mut times: Vec<f64>, now: f64) -> Vec<f64> {
+    times.sort_unstable_by(f64::total_cmp);
+    if let Some(&first) = times.first() {
+        let next = times.get(1).copied().unwrap_or(now);
+        if next > first {
+            times.push(first - (next - first));
+        }
+    }
+    times
+}
+
+/// Whether two layers at other times are the same pixels: one image of the
+/// frame, or both nothing.
+fn same_image(a: Option<&GpuImage>, b: Option<&GpuImage>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.texture == b.texture
+                && (a.rect, a.origin, a.alpha) == (b.rect, b.origin, b.alpha)
+                && a.pixel_scale == b.pixel_scale
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Why a frame of `len` bytes is not rendered with `free` bytes of memory
+/// left: a simulation that starts late reads its layers at every step before,
+/// which for moving ones can be more than there is.
+fn too_large(len: usize, free: Option<u64>) -> Option<String> {
+    let len = len as u64;
+    (len > ROOM_FOR_ANY_FRAME && free.is_some_and(|free| len > free / 2)).then(|| {
+        format!(
+            "the layers it reads at other times take {} MiB, more than there is memory for",
+            len >> 20
+        )
+    })
+}
+
+/// The runner's frame memory, at least `len` bytes, and its buffers on the
+/// GPU (made again with the memory). Before the memory is made anew, the
+/// GPU finishes what reads the old one.
+fn memory_buffer(
+    ctx: &mut EncodeContext<'_>,
+    runner: &mut Runner,
+    cache: &mut MemoryBuffer,
+    len: usize,
+) -> Result<(FrameBuffers, FrameMemory), RunnerError> {
+    if cache.is_some() && !runner.frame_memory_fits(len) {
+        flush(ctx).map_err(RunnerError::Failed)?;
+        *cache = None;
+    }
+    let memory = runner.frame_memory(len)?;
+    if let Some((id, frames)) = cache
+        && *id == memory.id
+    {
+        return Ok((frames.clone(), memory));
+    }
+    let frames = FrameBuffers::new(ctx.gpu, memory).map_err(RunnerError::Failed)?;
+    *cache = Some((memory.id, frames.clone()));
+    Ok((frames, memory))
+}
+
+fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
+    match kind {
+        bae_render::effect::LayerKind::Av => LayerKind::Av,
+        bae_render::effect::LayerKind::Text => LayerKind::Text,
+        bae_render::effect::LayerKind::Shape => LayerKind::Shape,
+        bae_render::effect::LayerKind::Model => LayerKind::Model,
+    }
+}
+
+/// A layer property as AE's layer stream (AEGP_LayerStream) of the same
+/// meaning, its value in AE's units; `None` for properties AE has no layer
+/// stream for.
+fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::ipc::LayerStream> {
+    let which = match p.attr {
+        "transform:anchor_point" => 0,
+        "transform:position" => 1,
+        "transform:scale" => 2,
+        "transform:rotation" => 3,
+        "transform:opacity" => 4,
+        "time_remap" => 7,
+        "transform:rotation_x" => 8,
+        "transform:rotation_y" => 9,
+        "transform:orientation" => 10,
+        "camera:zoom" => 11,
+        "camera:depth_of_field" => 12,
+        "camera:focus_distance" => 13,
+        "camera:aperture" => 14,
+        "camera:blur_level" => 15,
+        "light:intensity" => 16,
+        "light:color" => 17,
+        "light:cone_angle" => 18,
+        "light:cone_feather" => 19,
+        "light:shadow_darkness" => 20,
+        "light:shadow_diffusion" => 21,
+        "material:accepts_shadows" => 22,
+        "material:accepts_lights" => 23,
+        "material:ambient" => 24,
+        "material:diffuse" => 25,
+        "material:specular_intensity" => 26,
+        "material:specular_shininess" => 27,
+        "material:casts_shadows" | "light:casts_shadows" => 28,
+        "material:light_transmission" => 29,
+        "material:metal" => 30,
+        "camera:iris_shape" => 32,
+        "camera:iris_rotation" => 33,
+        "camera:iris_roundness" => 34,
+        "camera:iris_aspect_ratio" => 35,
+        "camera:iris_diffraction_fringe" => 36,
+        "camera:highlight_gain" => 37,
+        "camera:highlight_threshold" => 38,
+        "camera:highlight_saturation" => 39,
+        "light:radius" => 41,
+        "light:falloff_distance" => 42,
+        "material:reflection_intensity" => 43,
+        "material:reflection_sharpness" => 44,
+        "material:reflection_rolloff" => 45,
+        "material:transparency" => 46,
+        "material:transparency_rolloff" => 47,
+        "material:index_of_refraction" => 48,
+        "light:background_visible" => 56,
+        "light:background_opacity" => 57,
+        "light:background_blur" => 58,
+        "material:shadow_color" => 59,
+        _ => return None,
+    };
+    let value = match &p.value {
+        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
+        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
+        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
+        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
+        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
+        // AEGP_ColorVal: alpha first.
+        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
+        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        _ => return None,
+    };
+    Some(bae_aex_host::ipc::LayerStream {
+        which,
+        value,
+        animated: p.animated,
+    })
+}
+
+/// A mask as the PF Path suites see it: AE's mode numbers, vertices with
+/// their tangents (relative, as BAE keeps them), named as its prim.
+fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
+    let shape = &m.shape;
+    let at = |v: &[[f64; 2]], i: usize| v.get(i).copied().unwrap_or([0.0; 2]);
+    MaskPath {
+        id: layer_id(&m.path),
+        name: m.path.name().to_owned(),
+        closed: shape.closed,
+        inverted: m.inverted,
+        mode: match m.mode {
+            bae_render::MaskMode::None => 0,
+            bae_render::MaskMode::Add => 1,
+            bae_render::MaskMode::Subtract => 2,
+            bae_render::MaskMode::Intersect => 3,
+            bae_render::MaskMode::Lighten => 4,
+            bae_render::MaskMode::Darken => 5,
+            bae_render::MaskMode::Difference => 6,
+        },
+        vertices: (0..shape.vertices.len())
+            .map(|i| {
+                let [x, y] = shape.vertices[i];
+                let [ix, iy] = at(&shape.in_tangents, i);
+                let [ox, oy] = at(&shape.out_tangents, i);
+                [x, y, ix, iy, ox, oy]
+            })
+            .collect(),
+        opacity: f64::from(m.opacity) * 100.0,
+        feather: m.feather.map(f64::from),
+        expansion: f64::from(m.expansion),
+        linear_falloff: m.linear_falloff,
+        feathers: shape
+            .feather
+            .iter()
+            .map(|f| {
+                [
+                    f64::from(f.segment),
+                    f.t,
+                    f.radius,
+                    f.corner_angle,
+                    f.tension,
+                    f64::from(u8::from(f.hold)),
+                    f64::from(u8::from(f.inner)),
+                ]
+            })
+            .collect(),
+    }
+}
+
+/// A comp as AEGP's comp queries see it, rendered at `scale`.
+pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
+    CompInfo {
+        id: c.ae_id,
+        name: c.name.clone(),
+        width: c.size[0],
+        height: c.size[1],
+        pixel_aspect: c.pixel_aspect,
+        frame_rate: ae_time_base(c.frame_rate),
+        duration: c.duration.as_seconds(),
+        background: c.background.map(f64::from),
+        work_area: c.work_area.map(|t| t.as_seconds()),
+        display_start: c.display_start.as_seconds(),
+        shutter: c.shutter,
+        motion_blur: c.motion_blur,
+        motion_blur_samples: c.motion_blur_samples,
+        motion_blur_adaptive_limit: c.motion_blur_adaptive_limit,
+        frame_blending: c.frame_blending,
+        draft_3d: c.draft_3d,
+        hide_shy_layers: c.hide_shy_layers,
+        preserve_resolution: c.preserve_resolution,
+        downsample: (1.0 / scale).round().max(1.0) as u32,
+    }
+}
+
+/// AE's units of time in a comp at `rate`: how many are a second, and how many
+/// a frame, as its projects have them (`cdta`). Plug-ins see them, and particles
+/// are born at random by them: CC Particle World's are AE's own with these, and
+/// others with one a frame.
+fn ae_time_base(rate: bae_model::FrameRate) -> [u32; 2] {
+    let (num, den) = (rate.num, rate.den.max(1));
+    if num % den == 0
+        && let Some(second) = (num / den).checked_mul(1024)
+        // Comps of an hour and more.
+        && second < 1 << 19
+    {
+        return [second, 1024];
+    }
+    // 23.976, 29.97 and 59.94.
+    let same = |frame: &u32| u64::from(num) * u64::from(*frame) == 23976 * u64::from(den);
+    match [1000, 800, 400].iter().find(|f| same(f)) {
+        Some(frame) => [23976, *frame],
+        None => [num, den],
+    }
+}
+
+/// A layer's AEGP id: its AE id when it has one (what scripts read as
+/// `Layer.id`), else its path's hash.
+fn ae_layer_id(params: &EffectParams<'_>, layer: &PrimPath) -> u32 {
+    params
+        .comp_layers
+        .iter()
+        .find(|l| &l.path == layer)
+        .and_then(|l| l.ae_id)
+        .unwrap_or_else(|| layer_id(layer))
+}
+
+/// What AE's Layer suite reports of comp layer `l` besides its pixels.
+fn layer_facts(
+    params: &EffectParams<'_>,
+    l: &bae_render::effect::SceneLayer,
+    f: &bae_render::effect::LayerFacts,
+) -> bae_aex_host::ipc::LayerFacts {
+    bae_aex_host::ipc::LayerFacts {
+        name: f.name.clone(),
+        blend: l.blend_mode.token().to_owned(),
+        preserve_transparency: l.preserve_transparency,
+        matte: l
+            .track_matte
+            .as_ref()
+            .map(|(path, mode)| (ae_layer_id(params, path), mode.token().to_owned())),
+        parent: f.parent.as_ref().map(|p| ae_layer_id(params, p)),
+        enabled: l.visible,
+        active: l.active,
+        audio: f.audio,
+        effects: f.effects,
+        solo: f.solo,
+        shy: f.shy,
+        locked: f.locked,
+        motion_blur: f.motion_blur,
+        collapse: f.collapse,
+        guide: f.guide,
+        environment: f.environment,
+        markers_locked: f.markers_locked,
+        hide_locked_masks: f.hide_locked_masks,
+        time_remap: f.time_remap,
+        null: f.null,
+        frame_blending: f.frame_blending.clone(),
+        auto_orient: f.auto_orient.clone(),
+        quality: f.quality.clone(),
+        bicubic: f.bicubic,
+        label: f.label as i32,
+        source: f.source.as_ref().map(|s| bae_aex_host::ipc::SourceItem {
+            id: s.ae_id,
+            kind: s.kind.to_owned(),
+            name: s.name.clone(),
+            size: s.size,
+            duration: s.duration.as_seconds(),
+            frame_rate: [s.frame_rate.num, s.frame_rate.den],
+            pixel_aspect: s.pixel_aspect,
+            has_video: s.has_video,
+            has_audio: s.has_audio,
+        }),
+    }
+}
+
+/// An AE layer id for `layer`: its path's hash, the same in every frame (0
+/// is no layer in AE).
+fn layer_id(layer: &PrimPath) -> u32 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    layer.hash(&mut h);
+    (h.finish() as u32).max(1)
+}
+
+/// The space pixels of an image covering `out` (layer pixels at the render
+/// scale, `s` space pixels each).
+/// `roi` (layer pixels at the render scale `render_scale`) in the layer
+/// pixels of an input `s` space pixels to a texel, the scale the plug-in
+/// renders at. The renderer may hand an effect its input at another
+/// resolution than the frame's (an image sequence's first frame, before a
+/// reduced copy exists): asking for the region in the frame's pixels would
+/// have the plug-in render only part of its layer.
+fn roi_at_input_scale(roi: IRect, render_scale: f64, s: f64) -> IRect {
+    let k = 1.0 / (render_scale * s);
+    if (k - 1.0).abs() < 1e-9 {
+        return roi;
+    }
+    IRect::new(
+        (f64::from(roi.x0) * k).floor() as i32,
+        (f64::from(roi.y0) * k).floor() as i32,
+        (f64::from(roi.x1) * k).ceil() as i32,
+        (f64::from(roi.y1) * k).ceil() as i32,
+    )
+}
+
+fn space_rect(out: IRect, s: f64) -> IRect {
+    IRect::new(
+        (f64::from(out.x0) * s).round() as i32,
+        (f64::from(out.y0) * s).round() as i32,
+        (f64::from(out.x1) * s).round() as i32,
+        (f64::from(out.y1) * s).round() as i32,
+    )
+}
+
+impl Effect for AexEffect {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+
+    /// BAE's own once the plug-in failed, also where the effects were taken from
+    /// the registry before (an export).
+    fn resolve_alias(
+        &self,
+        instance: &bae_render::RenderEffect,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        let own = self.own.as_ref()?;
+        let gave_up = self.gave_up.load(std::sync::atomic::Ordering::Relaxed);
+        gave_up.then(|| (own.effect.item().clone(), instance.clone()))
+    }
+
+    /// Starts and warms up the plug-in's own runner in the background.
+    fn prepare(&self) {
+        self.plugin.prepare(|| default_warm_up(self.params.len()));
+    }
+
+    /// Its frames wait on its runner for as long as the plug-in works.
+    fn may_wait(&self) -> bool {
+        true
+    }
+
+    /// AE's rule: a picture is reused across times unless the plug-in says
+    /// its output varies with more than its parameters (`NON_PARAM_VARY`)
+    /// or it reads other times (`WIDE_TIME_INPUT`).
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    }
+
+    /// SmartFX effects say what they cover (SMART_PRE_RENDER), in the same
+    /// layer pixels at the render scale as BAE's bounds.
+    fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
+        if !self.caps.smart_render || input.is_empty() {
+            return input;
+        }
+        match self.pre_render(params, input, None) {
+            Ok(p) => IRect::new(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom),
+            // The render fails the same way and passes its input through.
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                input
+            }
+        }
+    }
+
+    /// Plug-ins may ask where their layer is (AEGP_GetLayerToWorldXform):
+    /// the scene carries its matrix.
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
+    }
+
+    // Preserve the placement of continuously rasterized vector footage
+    // sampled alongside another layer. Shapes and text always use the
+    // composition grid, including their frames rendered ahead.
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.caps.smart_render && self.layer_inputs(instance).next().is_some()
+    }
+
+    /// Plug-ins may look other layers up and render them through AEGP.
+    fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
+    fn uses_layer_trees(&self) -> bool {
+        self.plugin
+            .walks_layers
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Plug-ins may read keyframes and ask whether their inputs changed
+    /// (the Param Utils suite).
+    fn parameter_keys(&self) -> bool {
+        true
+    }
+
+    /// Plug-ins may read their layer's masks (the PF Path suites).
+    fn path_dependencies(&self, _params: &EffectParams<'_>) -> Option<MaskSelect> {
+        Some(MaskSelect::All)
+    }
+
+    /// The effect's layer at the other times a SmartFX plug-in checks it
+    /// out at (an echo, a motion analysis), and before it at the times
+    /// rendered ahead: BAE renders them first.
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        // The ones of BAE's own too: it draws the frame in which the plug-in fails.
+        let own = self.own.iter();
+        let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
+        let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
+        let param_layers = param_layers.chain(own);
+        if !self.caps.smart_render {
+            return param_layers.collect();
+        }
+        let input = Self::whole_input(params);
+        let mut layers: Vec<LayerDependency> = match self.pre_render(params, input, None) {
+            Ok(p) => p
+                .times
+                .into_iter()
+                .filter_map(|t| self.layer_at(params, t))
+                .chain(
+                    p.renders
+                        .into_iter()
+                        .filter_map(|r| Self::render_dependency(params, r)),
+                )
+                .collect(),
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                Vec::new()
+            }
+        };
+        layers.extend(param_layers);
+        layers
+    }
+
+    /// Frames it renders ahead ([`Self::render_ahead`]) with this one.
+    fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        let times = self.ahead_times(params).into_iter();
+        times
+            .filter_map(|t| Some((t, Self::before_at(params, t)?)))
+            .collect()
+    }
+
+    /// Where to evaluate the expressions of its parameters (in layer time)
+    /// besides the frame's time: where the plug-in asks for them before it
+    /// renders this frame, and as far from it as it asked while it rendered
+    /// others.
+    fn parameter_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
+        if !Self::has_expression(params) {
+            return Vec::new();
+        }
+        self.try_values(params);
+        let now = params.time.as_seconds();
+        let mut times: Vec<f64> = self.values_off.lock().iter().map(|o| now + o).collect();
+        if self.caps.smart_render {
+            match self.pre_render(params, Self::whole_input(params), None) {
+                Ok(pre) => times.extend(with_step_before(pre.values_at, now)),
+                Err(e) => tracing::debug!("{}: {e}", self.def.name),
+            }
+        }
+        let mut times: Vec<Time> = times.into_iter().map(Time::from_seconds).collect();
+        times.sort_unstable();
+        times.dedup();
+        times.truncate(MOST_VALUE_TIMES);
+        times
+    }
+
+    /// What of its input a SmartFX plug-in checks out for `output`
+    /// (SMART_PRE_RENDER): only that is rendered for it. Others get their
+    /// whole input, as in AE.
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
+        // An output over all the input needs all of it: no need to ask.
+        if !self.caps.smart_render || output.is_empty() || output.contains(&available) {
+            return available;
+        }
+        match self.pre_render(params, available, Some(output)) {
+            Ok(PreRendered { input: Some(r), .. }) => {
+                IRect::new(r.left, r.top, r.right, r.bottom).intersect(&available)
+            }
+            Ok(_) => available,
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                available
+            }
+        }
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        // (A frame planned before the plug-in failed.)
+        if let Some(own) = &self.own
+            && self.gave_up.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return own.effect.item().render(ctx, params, input, output_roi);
+        }
+        match self.render_cpu(ctx, params, input, output_roi) {
+            Ok(image) => Ok(image),
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                // The frame shows the layer without the effect: an export
+                // says so. A frame given up because nobody wanted it any
+                // more is not a failure.
+                if e == RunnerError::Abandoned.to_string() {
+                    return Ok(input.clone());
+                }
+                let own = self.own.as_ref();
+                let own = own.filter(|_| e != RunnerError::NeedsLayerTrees.to_string());
+                let Some(own) = own else {
+                    bae_render::effect::effect_failed(&self.def.name, &e);
+                    return Ok(input.clone());
+                };
+                // (It does not look like the plug-in's.)
+                let instead = format!("{e}; BAE's own is there instead");
+                bae_render::effect::effect_failed(&self.def.name, &instead);
+                if !self
+                    .gave_up
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    tracing::warn!("{}: BAE's own renders it from now on", self.def.name);
+                    own.comes_back();
+                }
+                own.effect.item().render(ctx, params, input, output_roi)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The requested region follows the input when the renderer hands it at
+    /// another resolution than the frame's; at the frame's it is unchanged.
+    #[test]
+    fn the_requested_region_is_in_the_inputs_pixels() {
+        let roi = IRect::new(0, 0, 960, 540);
+        // Half-resolution frame, half-resolution input: as asked.
+        assert_eq!(roi_at_input_scale(roi, 0.5, 2.0), roi);
+        // Half-resolution frame, full-resolution input: the whole layer.
+        assert_eq!(
+            roi_at_input_scale(roi, 0.5, 1.0),
+            IRect::new(0, 0, 1920, 1080)
+        );
+        // Odd edges grow outwards.
+        assert_eq!(
+            roi_at_input_scale(IRect::new(-3, 5, 7, 9), 0.5, 1.0),
+            IRect::new(-6, 10, 14, 18)
+        );
+        assert_eq!(
+            roi_at_input_scale(IRect::new(1, 1, 3, 3), 1.0, 2.0),
+            IRect::new(0, 0, 2, 2)
+        );
+    }
+
+    /// A process that stands in for a runner: it runs until its input
+    /// closes (when the runner is dropped).
+    fn stand_in() -> Runner {
+        #[cfg(windows)]
+        let program = std::path::Path::new(r"C:\Windows\System32\more.com");
+        #[cfg(not(windows))]
+        let program = std::path::Path::new("/bin/cat");
+        Runner::start(program).unwrap()
+    }
+
+    /// Memory is taken while it fits under the cap (the first runner
+    /// always) and given back; giving back more than was taken does not
+    /// wrap.
+    #[test]
+    fn runner_memory_is_taken_up_to_the_cap_and_given_back() {
+        let mb = 1u64 << 20;
+        let slots = Slots::default();
+        // The first is allowed even when it alone is over the cap.
+        assert!(slots.take(300 * mb, 200 * mb));
+        assert!(!slots.take(mb, 200 * mb));
+        slots.give(300 * mb);
+        assert!(slots.take(100 * mb, 200 * mb) && slots.take(100 * mb, 200 * mb));
+        assert!(!slots.take(mb, 200 * mb));
+        slots.give(100 * mb);
+        assert!(slots.take(100 * mb, 200 * mb));
+        slots.give(900 * mb);
+        assert_eq!(slots.taken(), 0);
+    }
+
+    /// An eighth of the memory, at 8 times a runner's frames (input and
+    /// output): 16 GB keeps 4 runners rendering 8-bit 4K, 16 at 1080p.
+    #[test]
+    fn the_runner_budget_follows_the_memory_and_the_frames() {
+        let gb = 1u64 << 30;
+        let budget = ahead_budget_for(Some(16 * gb));
+        assert_eq!(budget, 2 * gb);
+        let frame = |w: u64, h: u64| (2 * w * h * 4) as usize;
+        assert_eq!(budget / runner_charge(frame(3840, 2160)), 4);
+        assert_eq!(budget / runner_charge(frame(1920, 1080)), 16);
+        assert_eq!(runner_charge(frame(64, 64)), 64 << 20);
+        assert_eq!(ahead_budget_for(None), gb);
+        assert!(ahead_budget() > 0);
+    }
+
+    /// More runners only as long as 3 GB stay free, and all together hold no
+    /// more than their share.
+    #[test]
+    fn there_is_room_for_as_many_runners_as_the_memory_allows() {
+        let (mb, gb) = (1u64 << 20, 1u64 << 30);
+        // 16 GB: 2 GB for runners. Deep Glow 2 at 4K holds 1170 MB: its own
+        // is all there is room for; S_Glow's 590 MB leave room for two more.
+        let room = |each, free, held| room_for(each, Some(free), held, 2 * gb, 0);
+        assert_eq!(room(1170 * mb, 8 * gb, 1170 * mb), 0);
+        assert_eq!(room(590 * mb, 8 * gb, 590 * mb), 2);
+        assert_eq!(room(64 * mb, 8 * gb, 34 * mb), 31);
+        // Little is free.
+        assert_eq!(room(64 * mb, 3 * gb + 200 * mb, 34 * mb), 3);
+        assert_eq!(room(64 * mb, 2 * gb, 34 * mb), 0);
+        // The system does not tell.
+        assert_eq!(room_for(590 * mb, None, 0, 2 * gb, 0), 3);
+        // The first two are only for the system's memory to allow.
+        let few = |free| room_for(1170 * mb, Some(free), 1170 * mb, 2 * gb, 2);
+        assert_eq!([few(8 * gb), few(5 * gb), few(4 * gb)], [2, 1, 0]);
+    }
+
+    /// A plug-in starts only as many runners to render ahead as the memory
+    /// the others left allows: none, and its frames render in its own
+    /// runner.
+    #[test]
+    fn a_plugin_starts_only_the_runners_the_budget_leaves() {
+        let mb = 1u64 << 20;
+        let slots = Slots::default();
+        let mut ahead = Ahead::default();
+        // Others hold 300 of 400 MB.
+        assert!(slots.take(300 * mb, 400 * mb));
+        let take =
+            |ahead: &mut Ahead| Plugin::take_ahead_slots(ahead, 2, &slots, 400 * mb, 100 * mb);
+        assert_eq!(take(&mut ahead), 1);
+        assert_eq!((slots.taken(), ahead.charged), (400 * mb, 100 * mb));
+        ahead.starting = 1;
+        assert_eq!(take(&mut ahead), 0);
+        // The others give theirs back: this one gets its second.
+        slots.give(300 * mb);
+        assert_eq!(take(&mut ahead), 1);
+        assert_eq!(ahead.charged, 200 * mb);
+        // Its runners stop: all of it goes back.
+        ahead.starting = 2;
+        Plugin::release_ahead(&mut ahead, &slots);
+        ahead.starting = 1;
+        Plugin::release_ahead(&mut ahead, &slots);
+        assert_eq!((slots.taken(), ahead.charged), (0, 0));
+    }
+
+    /// Runners rendering ahead idle for 30 s (also those holding a frame
+    /// nothing took) and the effect's own runner unused for 30 minutes, 5
+    /// when memory is short, are stopped and what they held is given back;
+    /// then the plug-in starts runners to render ahead again. Busy ones,
+    /// recent ones and the runner of a plug-in that asked for idle time
+    /// stay.
+    #[test]
+    fn idle_runners_are_stopped_and_start_again_when_needed() {
+        let mb = 1u64 << 20;
+        let plugin = unstartable("Idle");
+        let slots = Slots::default();
+        let take =
+            |ahead: &mut Ahead| Plugin::take_ahead_slots(ahead, 2, &slots, 400 * mb, 100 * mb);
+        let t0 = Instant::now();
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert_eq!(take(&mut ahead), 2);
+            ahead.idle.push(((stand_in(), None), t0));
+            ahead
+                .idle
+                .push(((stand_in(), None), t0 + Duration::from_secs(20)));
+            ahead.runners = 2;
+            let mut state = plugin.state.lock();
+            state.runner = Some(stand_in());
+            state.used = Some(t0);
+        }
+        // A frame rendered ahead that nothing asked for holds the third.
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert_eq!(
+                Plugin::take_ahead_slots(&mut ahead, 3, &slots, 400 * mb, 100 * mb),
+                1
+            );
+            ahead.runners = 3;
+            let job =
+                std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(Vec::new())) });
+            while !job.is_finished() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ahead.frames.push(AheadFrame {
+                effect: PrimPath::new("/comp/layers/solid/effects/fx").unwrap(),
+                time: Time::ZERO,
+                values: Vec::new(),
+                kept: 0,
+                frame: default_warm_up(0).frame,
+                output: IRect::new(0, 0, 1, 1),
+                at: 0,
+                job,
+                started: t0,
+            });
+        }
+        // 10 s later: nothing is idle long enough.
+        assert!(
+            plugin
+                .reclaim(t0 + Duration::from_secs(10), &slots, true)
+                .is_empty()
+        );
+        // 31 s: the first runner rendering ahead and the one whose frame
+        // nothing took.
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots, true);
+        assert_eq!(stopped.len(), 2);
+        {
+            let ahead = plugin.ahead.lock();
+            assert_eq!(
+                (ahead.runners, ahead.frames.len(), ahead.discarded),
+                (1, 0, 1)
+            );
+        }
+        assert_eq!(slots.taken(), 100 * mb);
+        assert!(plugin.state.lock().runner.is_some());
+        // 6 minutes: the other one; the own runner stays while memory
+        // allows, and goes when it is short.
+        let lost = bae_render::effect::readiness_generation();
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, true);
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(slots.taken(), 0);
+        assert!(plugin.state.lock().runner.is_some());
+        assert_eq!(bae_render::effect::readiness_generation(), lost);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, false);
+        assert_eq!(stopped.len(), 1);
+        assert!(plugin.state.lock().runner.is_none());
+        assert!(bae_render::effect::readiness_generation() > lost);
+        // With room, 30 minutes.
+        let roomy = unstartable("Roomy");
+        roomy.state.lock().runner = Some(stand_in());
+        roomy.state.lock().used = Some(t0);
+        assert!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(29 * 60), &slots, true)
+                .is_empty()
+        );
+        assert_eq!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(30 * 60), &slots, true)
+                .len(),
+            1
+        );
+        // Playback again: the plug-in starts its runners to render ahead.
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert!(!ahead.off);
+            assert_eq!((ahead.runners, ahead.idle.len(), ahead.charged), (0, 0, 0));
+            assert_eq!(take(&mut ahead), 2);
+        }
+        // A plug-in with idle hooks keeps its own runner; one rendering is
+        // left alone.
+        let hooked = unstartable("Hooked");
+        {
+            let mut state = hooked.state.lock();
+            state.runner = Some(stand_in());
+            state.used = Some(t0);
+            state.idle = true;
+        }
+        assert!(
+            hooked
+                .reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .is_empty()
+        );
+        let busy = unstartable("Busy");
+        busy.state.lock().runner = Some(stand_in());
+        busy.state.lock().used = Some(t0);
+        let rendering = busy.state.lock();
+        assert!(
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .is_empty()
+        );
+        drop(rendering);
+        assert_eq!(
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .len(),
+            1
+        );
+    }
+
+    /// A frame the plug-in could not render shows the layer without it and
+    /// says so: an export lists the effect with its frames.
+    #[test]
+    fn a_frame_the_plugin_could_not_render_is_reported() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let def = EffectDef {
+            match_name: "TEST Broken".into(),
+            name: "Broken".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let effect = AexEffect::new(
+            def,
+            unstartable("Broken"),
+            Vec::new(),
+            EffectCaps::default(),
+        );
+        let input = bae_render::testing::upload(
+            &gpu,
+            IRect::new(0, 0, 4, 2),
+            1.0,
+            &[[0.2, 0.4, 0.6, 1.0]; 8],
+        )
+        .unwrap();
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/broken").unwrap(),
+            effect: "TEST Broken".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams::new(&instance);
+        let _ = bae_render::effect::take_effect_failures();
+        let out =
+            bae_render::testing::render_effect(&gpu, &effect, &params, &input, input.rect).unwrap();
+        // The input, unchanged.
+        let pixels = bae_render::testing::read_pixels(&gpu, &out).unwrap();
+        assert!((pixels[0][0] - 0.2).abs() < 1e-3, "{:?}", pixels[0]);
+        let failures = bae_render::effect::take_effect_failures();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(failures[0].effect, "Broken");
+        assert!(
+            failures[0].message.contains("runner"),
+            "{}",
+            failures[0].message
+        );
+    }
+
+    /// An effect of BAE's own that a plug-in takes the place of renders the frame
+    /// the plug-in could not, and every one after it: it is registered again.
+    #[test]
+    fn baes_own_effect_comes_back_when_the_plugin_fails() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static RENDERED: AtomicU32 = AtomicU32::new(0);
+        struct Baes(EffectDef);
+        impl Effect for Baes {
+            fn def(&self) -> &EffectDef {
+                &self.0
+            }
+            fn render(
+                &self,
+                _: &mut EncodeContext<'_>,
+                _: &EffectParams<'_>,
+                input: &GpuImage,
+                _: IRect,
+            ) -> Result<GpuImage, RenderError> {
+                RENDERED.fetch_add(1, Ordering::Relaxed);
+                Ok(input.clone())
+            }
+        }
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let def = |plugin| EffectDef {
+            match_name: "TEST Own".into(),
+            name: "Own".into(),
+            category: String::new(),
+            plugin,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let registries = bae_plugin::AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let (owner, id) = (
+            bae_app::Owner::Core,
+            bae_render::effect::registry_id("TEST Own"),
+        );
+        let baes = Arc::new(Baes(def(None)));
+        let (effects, definitions) = (&registries.effects, &registries.definitions);
+        effects.replace(owner.clone(), id.as_ref(), baes).unwrap();
+        definitions
+            .replace(owner, id.as_ref(), Arc::new(def(None)))
+            .unwrap();
+
+        let own = Own::of(&registries, &id).unwrap();
+        let theirs = def(Some(bae_model::effect::PluginRef {
+            id: crate::catalog::OWNER.into(),
+            version: "1".into(),
+        }));
+        let caps = EffectCaps::default();
+        let mut effect = AexEffect::new(theirs.clone(), unstartable("Own"), Vec::new(), caps);
+        effect.own = Some(own);
+        let effect = Arc::new(effect);
+        AexEffect::track(&effect);
+        let plugin = bae_app::Owner::plugin(crate::catalog::OWNER);
+        effects
+            .replace(plugin.clone(), id.as_ref(), effect.clone())
+            .unwrap();
+        definitions
+            .replace(plugin, id.as_ref(), Arc::new(theirs))
+            .unwrap();
+        // Found once more, the plug-in still has it.
+        assert!(
+            Own::of(&registries, &id)
+                .unwrap()
+                .def
+                .item()
+                .plugin
+                .is_none()
+        );
+
+        let rect = IRect::new(0, 0, 4, 2);
+        let input = bae_render::testing::upload(&gpu, rect, 1.0, &[[0.2; 4]; 8]).unwrap();
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/own").unwrap(),
+            effect: "TEST Own".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        assert!(effect.resolve_alias(&instance).is_none());
+        let params = EffectParams::new(&instance);
+        bae_render::testing::render_effect(&gpu, &*effect, &params, &input, rect).unwrap();
+        assert_eq!(RENDERED.load(Ordering::Relaxed), 1);
+        // The frame is not what the plug-in makes of it: an export says so.
+        assert_eq!(bae_render::effect::take_effect_failures().len(), 1);
+        let registered = definitions.snapshot().get(&id).unwrap().clone();
+        assert!(registered.plugin.is_none());
+        assert!(effects.snapshot().get(&id).unwrap().def().plugin.is_none());
+        // A frame that was planned with the plug-in's: it is not started again.
+        bae_render::testing::render_effect(&gpu, &*effect, &params, &input, rect).unwrap();
+        assert_eq!(RENDERED.load(Ordering::Relaxed), 2);
+        assert!(bae_render::effect::take_effect_failures().is_empty());
+        // Whoever has the plug-in's still, gets it too.
+        let (now, same) = effect.resolve_alias(&instance).unwrap();
+        assert!(now.def().plugin.is_none() && same == instance);
+    }
+
+    /// The time units of AE's projects (`cdta` of comps at these rates).
+    #[test]
+    fn time_is_counted_as_in_ae() {
+        let base = |num, den| ae_time_base(bae_model::FrameRate { num, den });
+        assert_eq!(base(24, 1), [24576, 1024]);
+        assert_eq!(base(25, 1), [25600, 1024]);
+        assert_eq!(base(30, 1), [30720, 1024]);
+        assert_eq!(base(2997, 125), [23976, 1000]);
+        assert_eq!(base(2997, 100), [23976, 800]);
+        assert_eq!(base(2997, 50), [23976, 400]);
+        // BAE's own rates and very high ones, for which whole frames matter more.
+        assert_eq!(base(30000, 1001), [30000, 1001]);
+        assert_eq!(base(960, 1), [960, 1]);
+    }
+
+    /// Frame memory for a frame with many layers does not stay for one with
+    /// few; a frame that would take most of the memory left is not tried.
+    #[test]
+    fn frame_memory_for_many_layers_is_given_back() {
+        let page = bae_aex_host::ipc::REGION_ALIGN;
+        let mut runner = stand_in();
+        assert!(!runner.frame_memory_fits(0));
+        runner.frame_memory(4 * page).unwrap();
+        let fits = [0, page, 4 * page, 5 * page].map(|len| runner.frame_memory_fits(len));
+        assert_eq!(fits, [true, true, true, false]);
+        runner.frame_memory(600 << 20).unwrap();
+        let fits = [0, 1 << 20, 200 << 20].map(|len| runner.frame_memory_fits(len));
+        assert_eq!(fits, [true, false, true]);
+        assert_eq!(runner.frame_memory(1 << 20).unwrap().len, 1 << 20);
+
+        let gib = 1 << 30;
+        assert_eq!(too_large(gib, Some(3 << 30)), None);
+        assert_eq!(too_large(gib, None), None);
+        assert_eq!(too_large(100 << 20, Some(0)), None);
+        assert!(too_large(gib, Some(1 << 30)).unwrap().contains("1024 MiB"));
+    }
+
+    /// A still layer at several times is one image of the frame.
+    #[test]
+    fn the_same_image_at_other_times_is_known() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let image = || {
+            let rect = IRect::new(0, 0, 2, 1);
+            bae_render::testing::upload(&gpu, rect, 1.0, &[[0.5; 4]; 2]).unwrap()
+        };
+        let (a, b) = (image(), image());
+        let mut moved = a.clone();
+        moved.rect = IRect::new(1, 0, 3, 1);
+        assert!(same_image(Some(&a), Some(&a.clone())));
+        assert!(!same_image(Some(&a), Some(&b)));
+        assert!(!same_image(Some(&a), Some(&moved)));
+        assert!(!same_image(Some(&a), None));
+        assert!(same_image(None, None));
+    }
+
+    /// The expressions of a parameter are evaluated where the plug-in asked for
+    /// them, as far from each frame; nothing is without an expression.
+    #[test]
+    fn values_asked_for_are_evaluated_for_the_next_frames() {
+        let def = EffectDef {
+            match_name: "TEST Slow".into(),
+            name: "Slow".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let effect = AexEffect::new(def, unstartable("Slow"), Vec::new(), EffectCaps::default());
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/slow").unwrap(),
+            effect: "TEST Slow".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let keys = |expression: Option<&str>| {
+            [bae_render::effect::ParameterKeys {
+                id: 1,
+                keys: Vec::new(),
+                spatial: false,
+                expression: expression.map(str::to_owned),
+            }]
+        };
+        let (driven, still) = (keys(Some("wiggle(2, 9)")), keys(None));
+        let times = |keys: &[bae_render::effect::ParameterKeys], at: f64| {
+            let params = EffectParams {
+                parameter_keys: keys,
+                time: Time::from_seconds(at),
+                ..EffectParams::new(&instance)
+            };
+            effect.parameter_times(&params)
+        };
+        assert_eq!(times(&driven, 2.0), []);
+        effect.learn_values(2.0, &[1.5, 1.75, 1.5]);
+        effect.learn_values(3.0, &[2.5]);
+        assert_eq!(times(&driven, 4.0), [3.5, 3.75].map(Time::from_seconds));
+        assert_eq!(times(&still, 4.0), []);
+
+        let grid = with_step_before(vec![1.0, 0.5, 0.75], 1.25);
+        assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
+        assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
+        assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
+    }
+
+    /// A plug-in whose runner cannot start (its files are not there).
+    fn unstartable(name: &str) -> Arc<Plugin> {
+        let dir = std::env::temp_dir().join(format!("bae-aex-warm-{}", std::process::id()));
+        Arc::new(Plugin::new(
+            dir.join(format!("{name}.plugin")),
+            0,
+            name.to_owned(),
+            dir.join("no-runner"),
+            Notices::default(),
+            format!("TEST {name}"),
+            Arc::new(crate::learned::Learned::load(dir.join("learned.json"))),
+        ))
+    }
+
+    fn queued(plugin: &Plugin) -> bool {
+        plugin.queued.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// A frame given up because nobody wanted it any more stops the runner
+    /// but is not a crash: three of them do not disable the effect.
+    #[test]
+    fn frames_given_up_are_not_crashes() {
+        #[cfg(windows)]
+        let program = std::path::Path::new(r"C:\Windows\System32\more.com");
+        #[cfg(not(windows))]
+        let program = std::path::Path::new("/bin/cat");
+        let plugin = unstartable("GivenUp");
+        for _ in 0..3 {
+            plugin.state.lock().runner = Some(Runner::start(program).unwrap());
+            let e = plugin
+                .with_runner(|_| -> Result<(), RunnerError> { Err(RunnerError::Abandoned) })
+                .unwrap_err();
+            assert_eq!(e, RunnerError::Abandoned.to_string());
+            assert!(plugin.state.lock().runner.is_none());
+        }
+        let state = plugin.state.lock();
+        assert!(!state.disabled);
+        assert!(state.crashes.is_empty());
+    }
+
+    /// Three plug-ins warm up at once while twice the room a runner needs is
+    /// free, one at a time below that or when the memory is unknown.
+    #[test]
+    fn plugins_warm_up_three_at_once_with_memory_to_spare() {
+        let gib = 1u64 << 30;
+        assert_eq!(warm_up_threads(Some(8 * gib)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM - 1)), 1);
+        assert_eq!(warm_up_threads(Some(gib)), 1);
+        assert_eq!(warm_up_threads(None), 1);
+    }
+
+    /// The runner warms up only while memory allows, and not for a
+    /// plug-in that is rendering or disabled.
+    #[test]
+    fn the_runner_warms_up_only_when_there_is_room_and_nothing_else_runs_it() {
+        let plugin = unstartable("Room");
+        let warm = default_warm_up(3);
+        assert_eq!(warm.values.len(), 3);
+        assert_eq!(plugin.warm_own(&warm, || false), Warmed::NoRoom);
+        {
+            let _rendering = plugin.state.lock();
+            assert_eq!(plugin.warm_own(&warm, || true), Warmed::Busy);
+        }
+        assert_eq!(plugin.warm_own(&warm, || true), Warmed::Failed);
+        // A runner that does not start is not a plug-in that does not load:
+        // the effect is not disabled for it.
+        assert!(!plugin.state.lock().disabled);
+        plugin.state.lock().disabled = true;
+        assert_eq!(plugin.warm_own(&warm, || true), Warmed::Ready);
+    }
+
+    /// Plug-ins asked to get ready are queued once each, warmed up one
+    /// after another on one thread that ends with the queue; a plug-in can
+    /// be queued again after. A disabled one is not queued.
+    #[test]
+    fn plugins_warm_up_one_after_another_once_each() {
+        let disabled = unstartable("Disabled");
+        disabled.state.lock().disabled = true;
+        disabled.prepare(|| panic!("no warm-up frame for a disabled plug-in"));
+        assert!(!queued(&disabled));
+
+        let plugins: Vec<_> = ["A", "B", "C"].map(unstartable).into();
+        let made = std::sync::atomic::AtomicUsize::new(0);
+        let warm = || {
+            made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            default_warm_up(0)
+        };
+        for p in &plugins {
+            p.prepare(warm);
+            // Asked again while it waits: queued once.
+            p.prepare(warm);
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while plugins.iter().any(|p| queued(p)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(plugins.iter().all(|p| !queued(p)));
+        assert!(made.load(std::sync::atomic::Ordering::Relaxed) <= 6);
+        assert!(made.load(std::sync::atomic::Ordering::Relaxed) >= 3);
+        while WARM_UP_QUEUE.lock().running > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(WARM_UP_QUEUE.lock().running, 0);
+        assert!(plugins.iter().all(|p| p.state.lock().runner.is_none()));
+        // Done: it may be asked again.
+        let before = made.load(std::sync::atomic::Ordering::Relaxed);
+        plugins[0].prepare(warm);
+        assert_eq!(made.load(std::sync::atomic::Ordering::Relaxed), before + 1);
+    }
+
+    /// The warm-up frame is opaque, black to white, in each depth's units.
+    #[test]
+    fn the_warm_up_ramp_is_opaque_black_to_white() {
+        let frame = |depth| Frame {
+            width: 3,
+            height: 2,
+            origin: [0, 0],
+            depth,
+            scale: 1.0,
+            output: Rect::sized(3, 2),
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 1.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 3.0, 2.0],
+                comp_background: [0.0; 3],
+                to_world: None,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        let eight = ramp(&frame(Depth::Eight));
+        assert_eq!(eight.len(), frame(Depth::Eight).input_len());
+        assert_eq!(
+            &eight[..12],
+            &[255, 0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255]
+        );
+        assert_eq!(eight[..12], eight[12..]);
+        let sixteen = ramp(&frame(Depth::Sixteen));
+        let px = |b: &[u8], i: usize| u16::from_ne_bytes([b[2 * i], b[2 * i + 1]]);
+        assert_eq!(sixteen.len(), frame(Depth::Sixteen).input_len());
+        assert_eq!(
+            (px(&sixteen, 0), px(&sixteen, 1), px(&sixteen, 9)),
+            (32768, 0, 32768)
+        );
+        let float = ramp(&frame(Depth::Float));
+        let f = |i: usize| f32::from_ne_bytes(float[4 * i..4 * i + 4].try_into().unwrap());
+        assert_eq!(float.len(), frame(Depth::Float).input_len());
+        assert_eq!((f(0), f(1), f(5), f(9)), (1.0, 0.0, 0.5, 1.0));
+    }
+}

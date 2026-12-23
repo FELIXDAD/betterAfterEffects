@@ -4,7 +4,7 @@
 //! in degrees; scale and opacity in percent. Everything is `f64` (comps can be large);
 //! the renderer converts to `f32` when uploading.
 
-use glam::{DMat4, DVec3, DVec4};
+use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde::Serialize;
 
 /// Evaluated transform group of a layer, in AE units.
@@ -36,6 +36,8 @@ pub enum AutoOrientRotation {
     /// 3D: `Ry(yaw) * Rx(pitch)` in degrees, turning local +z towards a direction
     /// without roll (along path, towards the point of interest or the camera).
     YawPitch { yaw: f64, pitch: f64 },
+    /// The same direction and upright, but in the comp, under a parent that turns.
+    Turn(DQuat),
 }
 
 impl Default for Transform {
@@ -60,6 +62,7 @@ impl AutoOrientRotation {
                 DMat4::from_rotation_y(yaw.to_radians())
                     * DMat4::from_rotation_x(pitch.to_radians())
             }
+            AutoOrientRotation::Turn(by) => DMat4::from_quat(by),
         }
     }
 }
@@ -113,11 +116,69 @@ impl Transform {
     }
 }
 
+/// AE's camera for a comp without a camera layer (AE-CMP-403): the
+/// [`default_camera_zoom`](crate::default_camera_zoom) (2666.67 for 1920 ×
+/// 1080, and for 1440 × 1080 at 4:3 pixels) at `(W/2, H/2, −zoom)` looking
+/// along +z, so z = 0 shows as in 2D. Camera space → comp space, and the zoom.
+pub fn default_camera(width: u32, height: u32, pixel_aspect: f64) -> (DMat4, f64) {
+    let zoom = crate::default_camera_zoom(width, pixel_aspect);
+    let position = DVec3::new(f64::from(width) / 2.0, f64::from(height) / 2.0, -zoom);
+    (DMat4::from_translation(position), zoom)
+}
+
 /// `Rx(x) · Ry(y) · Rz(z)`: Z is applied first, then Y, then X.
 fn xyz_rotation(r: DVec3) -> DMat4 {
     DMat4::from_rotation_x(r.x.to_radians())
         * DMat4::from_rotation_y(r.y.to_radians())
         * DMat4::from_rotation_z(r.z.to_radians())
+}
+
+/// The angle of the shortest turn from orientation `a` to `b`, in degrees.
+pub fn turn_angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let d = angles_quat(a).inverse() * angles_quat(b);
+    2.0 * d.xyz().length().atan2(d.w.abs()).to_degrees()
+}
+
+/// `Rx · Ry · Rz` of angles in degrees.
+fn angles_quat(v: [f64; 3]) -> DQuat {
+    let [x, y, z] = v.map(f64::to_radians);
+    DQuat::from_euler(glam::EulerRot::XYZ, x, y, z)
+}
+
+/// The orientation `p` of the shortest way from `a` to `b` (degrees), as AE
+/// gives its angles: each in 0–360, X and Z of a layer turned past Y = ±90
+/// flipped by 180, and all of the turn in Z at ±90 (AE 26.2, AE-ANI-057).
+pub(crate) fn turn_between(a: [f64; 3], b: [f64; 3], p: f64) -> [f64; 3] {
+    let m = DMat3::from_quat(angles_quat(a).slerp(angles_quat(b), p));
+    let y = m.z_axis.x.clamp(-1.0, 1.0);
+    let (x, z) = match y.abs() > 1.0 - 1e-12 {
+        true => (0.0, m.x_axis.y.atan2(m.y_axis.y)),
+        false => (
+            (-m.z_axis.y).atan2(m.z_axis.z),
+            (-m.y_axis.x).atan2(m.x_axis.x),
+        ),
+    };
+    [x, y.asin(), z].map(|v| {
+        let v = v.to_degrees().rem_euclid(360.0);
+        if v < 360.0 { v } else { 0.0 }
+    })
+}
+
+/// [`look_along`] `d`, a direction in the comp, for a layer whose parent's space
+/// is `parent`: what the parent turns is taken back (AE-ANI-021).
+pub(crate) fn look_along_in_comp(d: DVec3, parent: DMat4) -> AutoOrientRotation {
+    let m = DMat3::from_mat4(parent);
+    let x = m.x_axis.normalize_or_zero();
+    let y = (m.y_axis - x * x.dot(m.y_axis)).normalize_or_zero();
+    let turned = DMat3::from_cols(x, y, x.cross(y));
+    match look_along(d) {
+        AutoOrientRotation::None => AutoOrientRotation::None,
+        _ if turned.determinant() < 0.5 => AutoOrientRotation::None,
+        turn => {
+            let turn = turned.transpose() * DMat3::from_mat4(turn.matrix());
+            AutoOrientRotation::Turn(DQuat::from_mat3(&turn))
+        }
+    }
 }
 
 /// Yaw/pitch that turn local +z towards `d` without roll (AE-ANI-020/022).

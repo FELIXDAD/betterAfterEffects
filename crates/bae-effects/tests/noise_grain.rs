@@ -50,6 +50,178 @@ fn fractal_loop_seed_and_fractional_octaves() {
     }
 }
 
+/// Cells smaller than a pixel are worked out by each pixel, coarser ones once
+/// for all of them, and a small area asks for so few that they always are: the
+/// picture is the same either way, for every type.
+#[test]
+fn fractal_noise_is_the_same_in_part_as_in_whole() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(256, 160);
+    let src = test_image(rect);
+    let types = [1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+    for (name, fractal_type, noise) in types
+        .iter()
+        .flat_map(|t| {
+            [
+                ("ADBE Fractal Noise", *t, 3),
+                ("ADBE AIF Perlin Noise 3D", *t, 2),
+            ]
+        })
+        .chain([1, 2, 4].map(|noise| ("ADBE Fractal Noise", 9, noise)))
+    {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (2, Value::Int(noise)),
+            (8, Value::Float(33.)),
+            (10, Value::Float(1.)),
+            (15, Value::Float(3.)),
+            // Later octaves are coarser, so all of them count.
+            (18, Value::Float(300.)),
+        ];
+        let render = |roi| run(&gpu, F32, builtin(name), params.clone(), &src, roi, 1.);
+        let part = IRect::new(170, 90, 186, 106);
+        let what = format!("{name}, type {fractal_type}, noise {noise}");
+        assert_close(&render(part), &render(rect), part, 1e-3, &what);
+    }
+}
+
+/// Every type's brightness follows from the spread of the lattice values: a
+/// cubic B-spline of uniform values, contrast 1.14 about 0.5. The numbers
+/// below are that distribution's own (3 million draws), not renders.
+/// Block noise shows one lattice value per cell; cells are read at their centre.
+#[test]
+fn fractal_noise_means_follow_the_lattice_distribution() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(1280, 800);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    // (fractal type, scale, complexity, evolution, seed), Block noise.
+    let render = |fractal_type: i64, scale: f64, complexity: f64, evolution: f64, seed: i64| {
+        run(
+            &gpu,
+            F32,
+            builtin("ADBE Fractal Noise"),
+            vec![
+                (1, Value::Int(fractal_type)),
+                (2, Value::Int(1)),
+                (10, Value::Float(scale)),
+                (15, Value::Float(complexity)),
+                (23, Value::Float(evolution)),
+                (27, Value::Int(seed)),
+            ],
+            &src,
+            rect,
+            1.,
+        )
+    };
+    // Scale 15: cells of 10 px, 10,240 of them.
+    let cells = |fractal_type: i64, evolution: f64| -> Vec<f64> {
+        let out = render(fractal_type, 15., 1., evolution, 0);
+        (7..800)
+            .step_by(10)
+            .flat_map(|y| (8..1280).step_by(10).map(move |x| (x, y)))
+            .map(|(x, y)| f64::from(out.get(x, y)[0]))
+            .collect()
+    };
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    for (fractal_type, want) in [(1, 0.5), (3, 0.207), (4, 0.355), (5, 0.504), (11, 0.380)] {
+        let got = mean(&cells(fractal_type, 0.));
+        assert!(
+            (got - want).abs() < 0.012,
+            "type {fractal_type}: mean {got:.4}, {want}"
+        );
+    }
+    let still = cells(1, 0.);
+    let m = mean(&still);
+    let covariance = |a: &[f64], b: &[f64]| {
+        a.iter().zip(b).map(|(x, y)| (x - m) * (y - m)).sum::<f64>() / a.len() as f64
+    };
+    let variance = covariance(&still, &still);
+    assert!(
+        (variance.sqrt() - 0.2275).abs() < 0.005,
+        "spread {:.4}",
+        variance.sqrt()
+    );
+    let outside = still.iter().filter(|v| **v <= 0. || **v >= 1.).count();
+    // 0.6 % of the cells: AE clamps the output, not the lattice.
+    assert!(
+        (20..130).contains(&outside),
+        "{outside} cells outside 0 to 1"
+    );
+    // Turbulent Smooth, two octaves: 1 - (1 - f0)(1 - 0.7 f1), Sub Influence 70.
+    let two = (0..4)
+        .map(|seed| {
+            let out = render(3, 40., 2., 0., seed);
+            mean(
+                &(0..800 * 1280)
+                    .map(|i| f64::from(out.get(i % 1280, i / 1280)[0]))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .sum::<f64>()
+        / 4.;
+    assert!((two - 0.323).abs() < 0.015, "two octaves: mean {two:.4}");
+    // A new value every 90 degrees along the spline.
+    for (evolution, want) in [(90., 0.49), (180., 0.05), (360., 0.)] {
+        let got = covariance(&still, &cells(1, evolution)) / variance;
+        assert!(
+            (got - want).abs() < 0.05,
+            "{evolution} degrees: correlation {got:.3}, {want}"
+        );
+    }
+}
+
+/// Turbulent Noise is gradient noise on a lattice of Scale: 0.5 at each of its
+/// points when Evolution is a whole turn, and as spread as AE 26.2.1's on this
+/// frame (0.079, and by type below; the pattern is another).
+#[test]
+fn turbulent_noise_is_gradient_noise() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(960, 540);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let render = |fractal_type: i64, evolution: f64| {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (15, Value::Float(1.)),
+            (20, Value::Float(evolution)),
+        ];
+        let effect = builtin("ADBE AIF Perlin Noise 3D");
+        run(&gpu, F32, effect, params, &src, rect, 1.)
+    };
+    let statistics = |image: &Pixels| {
+        let n = image.data.len() as f64;
+        let mean = image.data.iter().map(|p| f64::from(p[0])).sum::<f64>() / n;
+        let square = image
+            .data
+            .iter()
+            .map(|p| f64::from(p[0]).powi(2))
+            .sum::<f64>()
+            / n;
+        (mean, (square - mean * mean).sqrt())
+    };
+    for (evolution, still) in [(0., true), (720., true), (180., false)] {
+        let image = render(8, evolution);
+        let off = |(x, y)| (image.get(80 + 100 * x, 70 + 100 * y)[0] - 0.5).abs();
+        let most = (0..9)
+            .flat_map(|x| (0..5).map(move |y| (x, y)))
+            .map(off)
+            .fold(0., f32::max);
+        assert_eq!(most < 0.006, still, "{evolution} degrees: {most}");
+    }
+    for (fractal_type, mean, spread) in [
+        (1, 0.505, 0.079),
+        (3, 0.039, 0.050),
+        (4, 0.094, 0.109),
+        (5, 0.258, 0.168),
+        (11, 0.159, 0.118),
+    ] {
+        let got = statistics(&render(fractal_type, 0.));
+        assert!(
+            (got.0 - mean).abs() < 0.03 && (got.1 - spread).abs() < 0.02,
+            "type {fractal_type}: {got:?}, AE {mean} {spread}"
+        );
+    }
+}
+
 #[test]
 fn unsupported_sample_controls_are_disabled() {
     for id in [60, 61, 62, 63] {

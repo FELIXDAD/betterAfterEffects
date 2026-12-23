@@ -1,5 +1,6 @@
 //! GPU inverse maps for distortion effects, including referenced layers and masks.
 mod definitions;
+mod style;
 pub(crate) use definitions::entries;
 
 use super::{layer, point};
@@ -7,6 +8,7 @@ use crate::{
     Builtin, EffectTarget, TargetEffect,
     effects::{image_grid, layer_input},
     gpu::{self, Resource, UniformWriter},
+    ink::Area,
     params::Params,
     rust_builtin,
 };
@@ -37,7 +39,30 @@ struct Warp {
     kind: Kind,
 }
 
+/// Points of `patch` the shader starts from, by row (`SEEDS` in patch.wgsl).
+fn seeds(patch: &style::Patch) -> [DVec2; SEEDS * SEEDS] {
+    let last = (SEEDS - 1) as f64;
+    std::array::from_fn(|i| {
+        let (u, v) = ((i % SEEDS) as f64 / last, (i / SEEDS) as f64 / last);
+        style::at(patch, u, v)
+    })
+}
+const SEEDS: usize = 9;
+
 impl Warp {
+    /// Where Warp's style puts the layer.
+    fn style_patch(&self, p: Params<'_>, origin: DVec2, size: DVec2) -> style::Patch {
+        let part = |id| p.f(id) * 0.01;
+        let patch = style::patch(
+            p.popup(1) as i32,
+            p.popup(2) == 2,
+            part(3),
+            [part(4), part(5)],
+            size,
+        );
+        patch.map(|column| column.map(|point| origin + point))
+    }
+
     fn layer_input(&self, p: &EffectParams<'_>) -> Option<LayerDependency> {
         if self.kind == Kind::CcPageTurn {
             layer_input::dependency(p, 5, true)
@@ -60,6 +85,22 @@ impl Effect for Warp {
         } else {
             IRect::new(-(1 << 26), -(1 << 26), 1 << 26, 1 << 26)
         }
+    }
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        if self.kind != Kind::Magnify {
+            return None;
+        }
+        let p = Params::new(&self.def, params);
+        let (origin, size) = layer(p, ink);
+        let center = point(p, 1, origin, size);
+        let magnification = p.f(3) * 0.01;
+        let linked = if p.popup(11) > 1 { magnification } else { 1. };
+        let lens = DVec2::splat(p.f(2) * params.scale * linked);
+        let ink = Area::of(ink).grown(DVec2::splat(0.5));
+        // Soft and Scatter read up to 2 px away.
+        let read = ink.grown(DVec2::splat(2.));
+        let shown = read.scaled(center, [magnification; 2]);
+        Some(ink.joined(shown, Area::around(center, lens)).pixels())
     }
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
@@ -97,6 +138,17 @@ impl Effect for Warp {
                     });
                 rect(lo, hi)
             }
+            Kind::Warp => {
+                let points = seeds(&self.style_patch(p, origin, size));
+                let (lo, hi) = points
+                    .into_iter()
+                    .fold((points[0], points[0]), |(lo, hi), pt| {
+                        (lo.min(pt), hi.max(pt))
+                    });
+                // Between the points an edge goes on for less than this.
+                let more = (hi - lo) * 0.02 + 1.0;
+                rect(lo - more, hi + more)
+            }
             _ => input,
         }
     }
@@ -113,7 +165,7 @@ impl Effect for Warp {
 
 const HEADER: usize = 368;
 const GRID_BYTES: usize = 32 * 32 * 8;
-const COMMON: &str = include_str!("common.wgsl");
+const COMMON: &str = bae_gpu::wgsl!("common.wgsl");
 impl TargetEffect for Warp {
     fn encode(
         &self,
@@ -139,16 +191,17 @@ impl TargetEffect for Warp {
                 .then(|| input.clone())
             });
         let mesh = self.kind == Kind::MeshWarp;
+        let style = self.kind == Kind::Warp;
         let group = match self.kind {
             Kind::MeshWarp => 0,
+            Kind::Warp => 4,
             Kind::CcBendIt | Kind::CcTiler | Kind::CcGriddler => 2,
             Kind::DetailPreservingUpscale => 3,
             _ => 1,
         };
-        let bytes = HEADER + if mesh { GRID_BYTES } else { 0 };
+        let bytes = HEADER + if mesh || style { GRID_BYTES } else { 0 };
         let rt = gpu::runtime(target.gpu());
         let kernel = pipeline(&rt, target.format(), group)?;
-        let label = GROUPS[group].0;
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let mut w = UniformWriter::with_size(bytes);
         image_grid::image_coords(&mut w, 0, input, grid);
@@ -212,6 +265,21 @@ impl TargetEffect for Warp {
                 }
             }
         }
+        if style {
+            let patch = self.style_patch(p, origin, size);
+            let seeds = seeds(&patch);
+            // Farther than this from all of them is outside the patch; pixels
+            // are looked at in groups of 16 x 16.
+            let diagonals = (0..SEEDS * (SEEDS - 1)).filter(|i| i % SEEDS < SEEDS - 1);
+            let apart = diagonals.fold(0.0_f64, |most, i| {
+                most.max(seeds[i].distance(seeds[i + SEEDS + 1]))
+                    .max(seeds[i + 1].distance(seeds[i + SEEDS]))
+            });
+            w.f32(352, (apart + 12.0) as f32);
+            for (i, point) in patch.into_iter().flatten().chain(seeds).enumerate() {
+                w.f32s(HEADER + i * 8, &[point.x as f32, point.y as f32]);
+            }
+        }
         let offset = gpu::push_uniform(&rt, &w);
         let group = rt.bind_group(
             &kernel,
@@ -222,51 +290,74 @@ impl TargetEffect for Warp {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(label),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], roi.size());
-        drop(pass);
+        let pass = target.compute_pass();
+        let [w, h] = roi.size();
+        let size = if style {
+            // Its groups of pixels start at multiples of 16.
+            [roi.x0, roi.y0].map(|v| v.rem_euclid(16) as u32)
+        } else {
+            [0; 2]
+        };
+        let size = [w + size[0], h + size[1]];
+        gpu::dispatch(pass, &kernel, &group, &[offset], size);
         Ok(out)
     }
 }
 
-const GROUPS: [(&str, &str); 4] = [
-    ("bae.effects/warp-grid", include_str!("mesh.wgsl")),
-    ("bae.effects/warp-surface", include_str!("surface.wgsl")),
-    ("bae.effects/warp-cc", include_str!("cc.wgsl")),
-    ("bae.effects/warp-upscale", include_str!("upscale.wgsl")),
+const GROUPS: [(&str, &str); 5] = [
+    ("bae.effects/warp-grid", bae_gpu::wgsl!("mesh.wgsl")),
+    ("bae.effects/warp-surface", bae_gpu::wgsl!("surface.wgsl")),
+    ("bae.effects/warp-cc", bae_gpu::wgsl!("cc.wgsl")),
+    ("bae.effects/warp-upscale", bae_gpu::wgsl!("upscale.wgsl")),
+    ("bae.effects/warp-style", bae_gpu::wgsl!("patch.wgsl")),
 ];
 fn pipeline(
     rt: &gpu::Runtime,
     format: wgpu::TextureFormat,
     group: usize,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
-    static SOURCES: [std::sync::OnceLock<String>; 4] = [const { std::sync::OnceLock::new() }; 4];
+    static SOURCES: [std::sync::OnceLock<String>; GROUPS.len()] =
+        [const { std::sync::OnceLock::new() }; GROUPS.len()];
     let (label, body) = GROUPS[group];
     let source = SOURCES[group].get_or_init(|| {
         let blend = if group == 1 {
-            include_str!("../../../shaders/generated_blend.wgsl")
+            bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl")
                 .replace("bae_unpremultiply", "fx_unpremult")
         } else {
             String::new()
         };
-        [COMMON, &blend, body, include_str!("dispatch.wgsl")]
-            .concat()
-            .replace(
-                "GRID_FIELD",
-                if group == 0 {
-                    "grid: array<vec4f, 512>,"
-                } else {
-                    ""
-                },
-            )
+        // Warp's styles look at their pixels in groups.
+        let dispatch = if group == 4 {
+            ""
+        } else {
+            bae_gpu::wgsl!("dispatch.wgsl")
+        };
+        [COMMON, &blend, body, dispatch].concat().replace(
+            "GRID_FIELD",
+            if group == 0 || group == 4 {
+                "grid: array<vec4f, 512>,"
+            } else {
+                ""
+            },
+        )
     });
-    let bytes = HEADER + if group == 0 { GRID_BYTES } else { 0 };
-    image_grid::kernel_with_inputs(rt, format, label, source, bytes as u32, 2)
+    let bytes = HEADER
+        + if group == 0 || group == 4 {
+            GRID_BYTES
+        } else {
+            0
+        };
+    let side = if group == 4 { 16 } else { 8 };
+    image_grid::kernel_of(
+        rt,
+        format,
+        label,
+        &[source],
+        "main",
+        bytes as u32,
+        2,
+        [side, side, 1],
+    )
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for group in 0..GROUPS.len() {

@@ -334,7 +334,10 @@ impl Names<'_> {
     }
 
     fn unique_child(&mut self, parent: &PrimPath, display: &str) -> Result<PrimPath, Error> {
-        let base = sanitize_name(display);
+        let mut base = sanitize_name(display);
+        if let Some(tag) = self.stage.name_tag() {
+            base = format!("{base}_{tag}");
+        }
         let mut candidate = parent.child(&base)?;
         let mut n = 2;
         while self.exists(&candidate) {
@@ -813,17 +816,22 @@ impl Planner<'_, '_> {
                 if s.miter_limit != 4.0 {
                     self.set(&path, "miter_limit", Value::Float(s.miter_limit));
                 }
-                if !s.dashes.is_empty() {
-                    if matches!(paint.brush, Brush::Gradient(_)) {
-                        self.warn(format!(
-                            "{path}: dashes on a gradient stroke are not imported"
-                        ));
-                    } else {
-                        self.set(&path, "dashes", Value::FloatList(s.dashes.clone()));
-                        if s.dash_offset != 0.0 {
-                            self.set(&path, "dash_offset", Value::Float(s.dash_offset));
-                        }
+                // Three dashes and gaps, as AE has them; a longer pattern (a
+                // PDF's) as one list.
+                let names = ["dash_1", "gap_1", "dash_2", "gap_2", "dash_3", "gap_3"];
+                if s.dashes.len() <= names.len() {
+                    for (name, v) in names.iter().zip(&s.dashes) {
+                        self.set(&path, name, Value::Float(*v));
                     }
+                } else if matches!(paint.brush, Brush::Gradient(_)) {
+                    self.warn(format!(
+                        "{path}: a gradient stroke has more than three dashes: drawn solid"
+                    ));
+                } else {
+                    self.set(&path, "dashes", Value::FloatList(s.dashes.clone()));
+                }
+                if s.dash_offset != 0.0 {
+                    self.set(&path, "dash_offset", Value::Float(s.dash_offset));
                 }
             }
         }
@@ -989,6 +997,14 @@ pub fn blend_token(b: BlendMode) -> &'static str {
         BlendMode::Saturation => "saturation",
         BlendMode::Color => "color",
         BlendMode::Luminosity => "luminosity",
+        BlendMode::LinearBurn => "linear_burn",
+        BlendMode::DarkerColor => "darker_color",
+        BlendMode::Add => "add",
+        BlendMode::LighterColor => "lighter_color",
+        BlendMode::LinearLight => "linear_light",
+        BlendMode::VividLight => "vivid_light",
+        BlendMode::PinLight => "pin_light",
+        BlendMode::HardMix => "hard_mix",
     }
 }
 
@@ -1027,6 +1043,7 @@ mod tests {
             kind: GradientKind::Linear,
             start: kurbo::Point::ZERO,
             end: kurbo::Point::new(10.0, 0.0),
+            transform: kurbo::Affine::IDENTITY,
             stops: vec![
                 bae_vector::GradientStop {
                     offset: 0.0,

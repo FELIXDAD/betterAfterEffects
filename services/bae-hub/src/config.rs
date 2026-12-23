@@ -184,8 +184,15 @@ pub struct HubConfig {
     /// pair, and every editing session adds a peer to the documents it edits
     /// (about 95 000 pairs per MiB). And viewers edit locally: a session that
     /// does not know it is read-only (`SessionConfig::send_data`) sends those
-    /// edits after every `Hello` of the hub and every reconnect, so a viewer
-    /// with more than this in one document is dropped every time it connects.
+    /// edits after every `Hello` of the hub and every reconnect. This build's
+    /// clients learn this limit in the handshake (`x-bae-max-incoming`, at
+    /// most `max_message_mib`) and skip a document or presence over it
+    /// (`SyncError::MessageTooLarge`); a client that does not read the
+    /// header (an older build, a hand-written handshake) with more than this
+    /// in one document is dropped every time it connects. A viewer whose
+    /// `Hello` is over it cannot connect at all: its session's pump fails
+    /// (`SyncError::MessageTooLarge` without a document) and `Connection`
+    /// retries with backoff.
     /// Clients that know their token is read-only (`GET /v1/status`) set
     /// `send_data = false` and never send data at all.
     pub read_only_max_incoming: usize,
@@ -444,7 +451,8 @@ pub fn default_config_text(token: &str) -> String {
 # 排队超过 max_backlog_mib、并且这么多秒内对方一个字节都没读时断开它。
 # stall_timeout_secs = 30
 # 只读连接发来的单条消息的上限（KiB）。只读客户端不发修改（应用知道令牌只读时就不发），
-# 但 Hello 随文档数和编辑过的会话数增长，不知道自己只读的客户端还会发它本地的修改，超过上限就会被断开。
+# 但 Hello 随文档数和编辑过的会话数增长，超过上限的查看者连不上；不知道自己只读的客户端还会发它本地的修改，
+# 新版本的客户端从握手知道上限、放不下的自己跳过，旧版本的超过上限就会被断开。
 # read_only_max_message_kib = 16384
 
 # 团队令牌。客户端连接时带上其中一个。

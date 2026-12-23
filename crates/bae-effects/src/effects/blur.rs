@@ -1,6 +1,7 @@
 //! Gaussian Blur (AE-FX-300/301) and Fast Box Blur (AE-FX-302/303).
 
 use bae_model::EffectDef;
+use bae_render::effect::LayerKind;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
 use crate::blur::{self, Edge};
@@ -14,9 +15,11 @@ const DIMENSIONS: [&str; 3] = ["Horizontal and Vertical", "Horizontal", "Vertica
 /// responses (Blurriness 2–70, linear-light model): 0.2877 ± 0.002.
 pub const BLURRINESS_TO_SIGMA: f64 = 0.288;
 
-/// Gaussian Blur blurs in linear light in non-linear projects: AE 26's impulse
-/// responses only sum to 1 after raising them to 2.4 (pure power, like
-/// Exposure), and its step responses are skewed towards the dark side.
+/// Gaussian Blur blurs in linear light: AE 26's impulse responses only sum to
+/// 1 after raising them to 2.4 (pure power, like Exposure), and its step
+/// responses are skewed towards the dark side. It does so on the buffer
+/// numbers in every project: with Linearize Working Space (32 bpc, sRGB) AE
+/// gives the same numbers as without (measured 12-09).
 pub const LINEAR_LIGHT_GAMMA: f64 = 2.4;
 
 /// Gaussian Blur (Legacy): (Blurriness, σ) measured from AE 26 impulse
@@ -141,6 +144,16 @@ impl GaussianBlur {
         };
         ([s * dx, s * dy], edge)
     }
+
+    /// The legacy effect is a plain Gaussian; the current one has AE 26's
+    /// own kernel shape.
+    fn shape(&self) -> blur::Shape {
+        if self.legacy {
+            blur::Shape::Gaussian
+        } else {
+            blur::Shape::AeGaussianBlur
+        }
+    }
 }
 
 impl Default for GaussianBlur {
@@ -152,7 +165,7 @@ impl Default for GaussianBlur {
 /// Output bounds of a blur reaching `reach` render pixels per axis.
 fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
     match edge {
-        Edge::Repeat => input,
+        Edge::Repeat | Edge::Inside => input,
         Edge::Transparent => IRect::new(
             input.x0 - reach[0],
             input.y0 - reach[1],
@@ -162,18 +175,40 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
     }
 }
 
+/// Whether checkbox `id` of an instance is on (`default` when it has no value).
+fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
+    match instance.param(id) {
+        Some(bae_model::Value::Bool(on)) => *on,
+        Some(bae_model::Value::Int(v)) => *v != 0,
+        Some(bae_model::Value::Float(v)) => *v != 0.0,
+        _ => default,
+    }
+}
+
 impl Effect for GaussianBlur {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
+        true
+    }
+
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        !self.legacy && checked(instance, 3, true)
+    }
+
+    /// Only its blur looks at the input's pixels ([`blur::Plan::encode`]);
+    /// otherwise it hands the input back.
+    fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let (sigma, edge) = self.setup(params);
-        grown(
-            input,
-            [blur::radius(sigma[0]), blur::radius(sigma[1])],
-            edge,
-        )
+        // AE's kernel is negative beyond 3.1σ: outside the layer that only
+        // clamps to nothing, so the output still grows by the Gaussian reach.
+        grown(input, sigma.map(blur::radius), edge)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
@@ -181,7 +216,7 @@ impl Effect for GaussianBlur {
         if sigma == [0.0, 0.0] || output_roi.is_empty() {
             return output_roi;
         }
-        blur::plan_gaussian(IRect::EMPTY, sigma, edge, output_roi).read
+        blur::plan_shape(self.shape(), IRect::EMPTY, sigma, edge, output_roi).read
     }
 
     fn render(
@@ -231,9 +266,8 @@ impl TargetEffect for GaussianBlur {
         if out.is_empty() {
             return Ok(input.clone());
         }
-        let source = crate::common::premultiplied(target, &source)?;
-        let mut plan = blur::plan_gaussian(source.rect, sigma, edge, out);
-        if !self.legacy && !params.linear {
+        let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
+        if !self.legacy {
             plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
         }
         let mut image = plan.encode(target, &source)?;
@@ -291,10 +325,16 @@ impl BoxBlur {
         let r = p.f(1).max(0.0) * params.scale;
         let [dx, dy] = dimensions(p.popup(3));
         let iterations = p.f(2).round().clamp(1.0, 50.0) as u32;
-        let edge = if p.b(4) {
-            Edge::Repeat
-        } else {
-            Edge::Transparent
+        // AE 26.2 repeats edge pixels when it iterates, but one iteration
+        // averages only the pixels inside the layer (chart renders: inside 0.5
+        // vs repeat 6.7 of 255 at one iteration, repeat 1.8–2.4 vs 6–9 at 2–3).
+        // On text and shapes AE 26.2.1 blurs freely, checked or not: they reach
+        // this effect (unlike Gaussian Blur) with the comp around them.
+        let vector = matches!(params.layer_kind, LayerKind::Text | LayerKind::Shape);
+        let edge = match (p.b(4) && !vector, iterations) {
+            (false, _) => Edge::Transparent,
+            (true, 1) => Edge::Inside,
+            (true, _) => Edge::Repeat,
         };
         ([r * dx, r * dy], iterations, edge)
     }
@@ -312,6 +352,20 @@ impl Default for BoxBlur {
 }
 
 impl Effect for BoxBlur {
+    fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
+        true
+    }
+
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        checked(instance, 4, true)
+    }
+
+    /// Only its blur looks at the input's pixels ([`blur::Plan::encode`])
+    /// where it need not resample them; otherwise it hands the input back.
+    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
+        crate::target::texel_aligned(params, input)
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -356,11 +410,15 @@ impl TargetEffect for BoxBlur {
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let (r, n, edge) = self.setup(params);
-        let out = output_roi.intersect(&grown(input.rect, Self::reach(r, n), edge));
-        if r == [0.0, 0.0] || out.is_empty() {
+        if r == [0.0, 0.0] || output_roi.is_empty() {
             return Ok(input.clone());
         }
-        let input = crate::common::premultiplied(target, input)?;
-        blur::plan_box(input.rect, r, n, edge, out).encode(target, &input)
+        crate::target::in_texel_space(target, params, input, output_roi, |target, input, roi| {
+            let out = roi.intersect(&grown(input.rect, Self::reach(r, n), edge));
+            if out.is_empty() {
+                return Ok(input.clone());
+            }
+            blur::plan_box(input.rect, r, n, edge, out).encode(target, input)
+        })
     }
 }

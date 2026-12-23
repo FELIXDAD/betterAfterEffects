@@ -14,7 +14,8 @@ pub struct Analysis {
 }
 
 pub(crate) fn convert(cx: &PanelContext<'_>, info: &CompInfo) {
-    let mix = AudioMix::from_stage(cx.stage, &info.path).with_cache(
+    let files = crate::footage_status::found(cx.resources);
+    let mix = AudioMix::with_files(cx.stage, &info.path, &|asset| files.file(asset)).with_cache(
         cx.resources
             .get::<Arc<bae_media::conform::ConformedAudio>>()
             .cloned(),

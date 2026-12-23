@@ -1,7 +1,7 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Sampled, Shader, unchanged},
+    effects::sampled::{Bumped, Sampled, Shader, unchanged},
     gpu, rust_builtin,
 };
 use crate::{effects::image_grid, params::Params};
@@ -17,11 +17,11 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 
 static SHADER: Shader = Shader {
     label: "bae.effects.stylize.cc",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../effects/surface_lights.wgsl"),
-        include_str!("cc.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("cc.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {
@@ -32,6 +32,7 @@ pub(super) fn register(registry: &mut Registry) {
             cc_plastic(),
             cc_block_load(),
             cc_mr_smoothie(),
+            cc_vignette(),
         ],
     );
 }
@@ -286,7 +287,7 @@ fn cc_plastic() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Sampled {
+            Arc::new(Bumped(Sampled {
                 lights: Some(26),
                 def,
                 shader: &SHADER,
@@ -294,7 +295,7 @@ fn cc_plastic() -> Builtin {
                 inputs: &[(2, true)],
                 read: unchanged,
                 bounds: unchanged,
-            }),
+            })),
             labels,
         ),
         "cc-plastic",
@@ -412,5 +413,64 @@ fn cc_mr_smoothie() -> Builtin {
         "cc-mr-smoothie",
         "CC Mr. Smoothie",
         &["CC Mr. Smoothie", "风格化"],
+    )
+}
+
+fn cc_vignette() -> Builtin {
+    let mut b = DefBuilder::new("CS Vignette", "CC Vignette", "Stylize");
+    b = b.slider(
+        1,
+        "Amount",
+        "Amount",
+        100.0,
+        [-1000.0, 1000.0],
+        [-1000.0, 1000.0],
+        2,
+        "none",
+    );
+    b = b.slider(
+        2,
+        "Angle of View",
+        "Angle of View",
+        45.0,
+        [0.0, 120.0],
+        [0.0, 120.0],
+        2,
+        "none",
+    );
+    b.push(
+        3,
+        "Center",
+        "Center",
+        ParamKind::Point,
+        Some(Value::Vec2([320.0, 180.0])),
+    );
+    b = b.slider(
+        5,
+        "Pin Highlights",
+        "Pin Highlights",
+        0.0,
+        [0.0, 100.0],
+        [0.0, 100.0],
+        2,
+        "none",
+    );
+    let (def, labels) = b.reference_points().build();
+    rust_builtin(
+        (
+            Arc::new(Sampled {
+                lights: None,
+                def,
+                shader: &SHADER,
+                mode: 4,
+                inputs: &[],
+                read: unchanged,
+                bounds: unchanged,
+            }),
+            labels,
+        ),
+        "cc-vignette",
+        "CC Vignette",
+        &["晕影", "vignette"],
     )
 }

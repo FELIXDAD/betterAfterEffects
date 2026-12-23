@@ -103,6 +103,8 @@ fn check(
         (Some(a), Some(b)) if !close(a, b) => {
             errors.push(format!("{place} {attr}: read {a:?}, AE {b:?}"));
         }
+        // AE's layer id: not in the scripted export.
+        (Some(_), None) if attr == bae_model::AE_ID => {}
         (Some(a), None) => errors.push(format!("{place} {attr}: read {a:?}, AE has none")),
         _ => {}
     }
@@ -118,7 +120,10 @@ fn compare_attr(
     b: Option<&AttrSpec>,
 ) {
     let Some(b) = b else {
-        errors.push(format!("{place} {attr}: AE has none"));
+        // AE's scripts do not see what a plug-in keeps besides its parameters.
+        if attr != bae_model::effect::STATE_ATTR {
+            errors.push(format!("{place} {attr}: AE has none"));
+        }
         return;
     };
     let source = |s: &AttrSpec| s.expression.as_ref().map(|e| e.source.clone());
@@ -220,10 +225,17 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
-            let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
+            // Effect data (Levels' channels, Hue/Saturation's ranges):
+            // likewise (levels_keep_every_channel,
+            // hue_saturation_shows_the_selected_range).
+            // A pseudo effect's definition: likewise (pseudo_effects_* in
+            // the reader's unit tests).
+            let curve = matches!(a.value, Some(Value::FloatList(_) | Value::Bytes(_)))
+                && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
+                || attr == "definition"
                 || curve
             {
                 continue;
@@ -281,6 +293,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             "pixel_aspect",
             "motion_blur_samples",
             "shutter_angle",
+            "shutter_phase",
         ] {
             check(&mut errors, &name(c), attr, value(c, attr), value(tc, attr));
         }
@@ -512,6 +525,12 @@ fn text_documents_read_like_ae_exports_them() {
                 for (k, v) in ours.as_object().unwrap() {
                     // Without fill AE reports white; the file keeps the color.
                     if k == "fill_color" && r["apply_fill"] == false {
+                        continue;
+                    }
+                    // All Small Caps are drawn as All Caps and read as them;
+                    // `allCaps` in AE is only for the latter.
+                    if k == "all_caps" && at.ends_with("\"allsmallcaps\"") {
+                        assert_eq!(v, true, "{at}");
                         continue;
                     }
                     if !json_close(v, &r[k]) {
@@ -932,4 +951,220 @@ fn placeholders_and_missing_footage_keep_their_settings() {
             .unwrap()
             .ends_with("/src.png")
     );
+}
+
+/// T4's Dropdown Menu Control (a pseudo effect AE defines from XML): the
+/// project carries its definition, and the reader keeps it on the effect.
+#[test]
+fn pseudo_effects_keep_the_definition_the_project_carries() {
+    fn find<'a>(trees: &'a [PrimTree], name: &str) -> Option<&'a PrimTree> {
+        trees.iter().find_map(|t| {
+            (t.name == name)
+                .then_some(t)
+                .or_else(|| find(&t.children, name))
+        })
+    }
+    let (read, _) = load("t4");
+    let fx = find(&read.prims, "Dropdown_Menu_Control").expect("dropdown read");
+    let mn = value(fx, "match_name").and_then(Value::as_str).unwrap();
+    assert!(aep::is_pseudo(mn), "{mn}");
+    let def = bae_interop_ae::carried_definition(&fx.spec.attrs).expect("definition kept");
+    assert_eq!(def.match_name, mn);
+    let [menu] = def.params.as_slice() else {
+        panic!("{:?}", def.params)
+    };
+    // As AE's Effect Controls show a new Dropdown Menu Control.
+    assert_eq!((menu.id, menu.name.as_str()), (1, "Menu"));
+    assert_eq!(
+        menu.kind,
+        bae_model::effect::ParamKind::Popup {
+            options: vec!["Item 1".into(), "Item 2".into(), "Item 3".into()]
+        }
+    );
+    assert_eq!(menu.default, Some(Value::Int(1)));
+}
+
+/// Mesh Warp's Distortion Mesh becomes BAE's displacement grid.
+/// `mesh_warp.aep.gz`: AE 26.2 saved a chart layer with the default 7 × 7
+/// mesh as .aepx; vertex (row 3, column 3) was moved by (0.06, 0.04) with its
+/// handles and one handle pair of vertex (2, 5) bent, AE opened that and saved
+/// it as .aep (and renders the distortion).
+#[test]
+fn mesh_warp_distortion_reads_as_a_displacement_grid() {
+    fn find(t: &PrimTree) -> Option<&[u8]> {
+        if let Some(Value::Bytes(b)) = value(t, "param:0004") {
+            return Some(b);
+        }
+        t.children.iter().find_map(find)
+    }
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("mesh_warp.aep.gz")),
+        "mesh_warp.aep",
+    )
+    .unwrap();
+    let grid = read.prims.iter().find_map(find).expect("a Distortion Mesh");
+    assert_eq!(grid.len(), 2 + 32 * 32 * 8);
+    let node = |i: usize, j: usize| -> [f32; 2] {
+        let at = 2 + (j * 32 + i) * 8;
+        [0, 4].map(|k| f32::from_le_bytes(grid[at + k..at + k + 4].try_into().unwrap()))
+    };
+    // Node (13, 13) is at uv 13/31 ≈ 0.419, next to the moved vertex (3/7).
+    let [x, y] = node(13, 13);
+    assert!(
+        (x - 0.06).abs() < 0.01 && (y - 0.04).abs() < 0.01,
+        "{x} {y}"
+    );
+    assert_eq!(node(31, 31), [0.0, 0.0]);
+}
+
+/// `footage_tracks.aep`: AE 26.2 imported a movie with sound (`av.mp4`), a
+/// still, a WAV and a silent movie (`v.mp4`). Each asset says which tracks it
+/// has, so the sound plays and drives Audio Spectrum / Waveform.
+#[test]
+fn footage_says_whether_it_has_sound_and_pictures() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("footage_tracks.aep.gz")),
+        "footage_tracks.aep",
+    )
+    .unwrap();
+    let assets = root(&read, "assets");
+    let tracks = |n: &str| {
+        let a = assets.iter().find(|a| name(a) == n).unwrap();
+        let flag = |attr| value(a, attr).and_then(Value::as_bool);
+        (flag("has_video"), flag("has_audio"))
+    };
+    assert_eq!(tracks("av.mp4"), (Some(true), Some(true)));
+    assert_eq!(tracks("chart.png"), (Some(true), Some(false)));
+    assert_eq!(tracks("tones.wav"), (Some(false), Some(true)));
+    assert_eq!(tracks("v.mp4"), (Some(true), Some(false)));
+}
+
+/// `audio_spectrum.aep`: AE 26.2 comps with a WAV and a solid whose Audio
+/// Spectrum runs along the solid's mask (Path: Mask 1).
+#[test]
+fn audio_spectrum_reads_its_audio_layer_and_mask_path() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("audio_spectrum.aep.gz")),
+        "audio_spectrum.aep",
+    )
+    .unwrap();
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "path_open")
+        .unwrap();
+    let layers = children(comp, "layers");
+    let audio = layers.iter().find(|l| name(l) == "mix.wav").unwrap();
+    assert_eq!(value(audio, "kind"), Some(&Value::Enum("audio".into())));
+    let solid = layers.iter().find(|l| name(l) == "bg").unwrap();
+    let mask = &children(solid, "masks")[0];
+    let effect = &children(solid, "effects")[0];
+    match value(effect, "param:0004") {
+        Some(Value::PrimRef(p)) => {
+            assert!(
+                p.as_str().ends_with(&format!("/masks/{}", mask.name)),
+                "{p}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        !read.report.unsupported.iter().any(|u| u
+            .match_name
+            .as_deref()
+            .is_some_and(|w| w.contains("AudSpect"))),
+        "{:?}",
+        read.report.unsupported
+    );
+}
+
+/// `hue_saturation.aep`: AE 26.2 Hue/Saturation instances set by range
+/// (comp "multi": Master hue 10, Reds 90, Yellows 30, Master shown;
+/// "reds_only": Reds hue 90, Reds shown). AE keeps the values in the Channel
+/// Range data; Hue, Saturation and Lightness show the selected range's.
+#[test]
+fn hue_saturation_shows_the_selected_range() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("hue_saturation.aep.gz")),
+        "hue_saturation.aep",
+    )
+    .unwrap();
+    let effect = |comp: &str| {
+        let comp = root(&read, "comps")
+            .iter()
+            .find(|c| name(c) == comp)
+            .unwrap();
+        let layer = &children(comp, "layers")[0];
+        children(layer, "effects")[0].clone()
+    };
+    let hue = |t: &PrimTree| value(t, "param:0004").and_then(Value::as_f64);
+    assert_eq!(hue(&effect("multi")), Some(10.0));
+    let reds = effect("reds_only");
+    assert_eq!(
+        value(&reds, "param:0002").and_then(Value::as_f64),
+        Some(2.0)
+    );
+    assert_eq!(hue(&reds), Some(90.0));
+    // The Channel Range data as the 45 numbers BAE keeps (so it animates):
+    // Reds' hue follows Master's three values and Reds' four range points.
+    let Some(Value::FloatList(data)) = value(&reds, "param:0003") else {
+        panic!("no Channel Range data");
+    };
+    assert_eq!((data.len(), data[7]), (45, 90.0));
+}
+
+/// `levels_channels.aep`: AE 26.2 Levels set per channel (comp "combo":
+/// RGB gamma 1.6, then Red input white 0.6). AE keeps every channel's
+/// settings in the Histogram data, which BAE's Levels reads; the controls
+/// show RGB's (AE keeps no other channel shown).
+#[test]
+fn levels_keep_every_channel() {
+    let read = aep::read_aep(
+        &gunzip(&fixtures().join("levels_channels.aep.gz")),
+        "levels_channels.aep",
+    )
+    .unwrap();
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "combo")
+        .unwrap();
+    let effect = &children(&children(comp, "layers")[0], "effects")[0];
+    let num = |id: &str| value(effect, id).and_then(Value::as_f64);
+    assert_eq!(num("param:0005"), Some(f64::from(1.6f32)));
+    assert_eq!(num("param:0004"), Some(1.0));
+    let Some(Value::FloatList(data)) = value(effect, "param:0002") else {
+        panic!("no Histogram data");
+    };
+    // Red's input white (channel 1, second value) is kept in the data, which
+    // BAE keeps as 25 numbers so that it animates.
+    assert_eq!((data.len(), data[6]), (25, f64::from(0.6f32)));
+}
+
+/// An effect limited to a mask of its layer (Compositing Options > Masks)
+/// refers to that mask (t30: a Fill limited to "Limit", sharp and
+/// feathered, and a switched-off Exposure limited to it).
+#[test]
+fn effect_masks_refer_to_the_layer_mask() {
+    let read = aep::read_aep(&gunzip(&fixtures().join("t30.aep.gz")), "t30.aep").unwrap();
+    let comps = root(&read, "comps");
+    for comp in ["Limited", "Feathered", "Disabled"] {
+        let c = comps.iter().find(|c| name(c) == comp).expect(comp);
+        let layer = &children(c, "layers")[0];
+        let masks = children(layer, "masks");
+        let names: Vec<String> = masks.iter().map(name).collect();
+        assert_eq!(names[0], "Limit", "{comp}: {names:?}");
+        let effect = &children(layer, "effects")[0];
+        let Some(Value::PrimRef(mask)) = value(effect, bae_model::effect::MASK_ATTR) else {
+            panic!("{comp}: {:?}", effect.spec.attrs.keys().collect::<Vec<_>>());
+        };
+        assert_eq!(mask.name(), masks[0].name, "{comp}");
+        assert!(
+            mask.as_str()
+                .ends_with(&format!("/masks/{}", masks[0].name))
+        );
+    }
 }

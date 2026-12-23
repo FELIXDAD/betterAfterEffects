@@ -30,7 +30,11 @@ SAMPLES = [
 ]
 
 # The OCIO configs that After Effects 2026 ships (read in place, not copied).
-AE_OCIO = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/Resources/OpenColorIO-Configs"
+AE_OCIO = (
+    os.path.join(os.environ["ProgramFiles"], "Adobe/Adobe After Effects 2026/Support Files/OpenColorIO-Configs")
+    if os.name == "nt"
+    else "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/Resources/OpenColorIO-Configs"
+)
 AE_CONFIGS = {
     "ae:ACES 1.3 CG v1.0": "ACES 1.3 CG v1.0/cg-config-v1.0.0_aces-v1.3_ocio-v2.1.ocio",
     "ae:ACES 1.3 Studio v1.0": "ACES 1.3 Studio v1.0/studio-config-v1.0.0_aces-v1.3_ocio-v2.1.ocio",

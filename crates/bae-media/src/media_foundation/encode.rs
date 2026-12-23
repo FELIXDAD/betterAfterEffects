@@ -5,7 +5,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::GUID;
 
-use super::platform::{Platform, timestamp};
+use super::platform::{Platform, timestamp, write_error};
 use crate::export::convert_frame_cow;
 use crate::{
     AlphaMode, CpuFrame, EncodeOutput, EncodeSettings, Encoder, EncoderFormat, MediaError,
@@ -72,7 +72,7 @@ pub fn encoder_available(codec: VideoCodec) -> bool {
         .is_some_and(|cache| *cache.get_or_init(|| has_encoder(codec).unwrap_or(false)))
 }
 
-/// MP4 encoder using the Media Foundation Sink Writer.
+/// H.264 and HEVC via the Media Foundation Sink Writer, with optional QuickTime muxing.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MfWriterFormat;
 
@@ -83,18 +83,35 @@ impl EncoderFormat for MfWriterFormat {
     fn supports(&self, settings: &EncodeSettings) -> bool {
         encoder_available(settings.codec)
             && settings.path.extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("m4v")
+                ext.eq_ignore_ascii_case("mp4")
+                    || ext.eq_ignore_ascii_case("m4v")
+                    || ext.eq_ignore_ascii_case("mov")
             })
     }
     fn create(&self, settings: &EncodeSettings) -> Result<Box<dyn Encoder>, MediaError> {
-        Ok(Box::new(Writer::new(settings, VideoInput::Bgra)?))
+        if settings
+            .path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mov"))
+        {
+            return crate::quicktime::encode(settings, self);
+        }
+        let input = if settings.bit_depth > 8 {
+            VideoInput::P010
+        } else {
+            VideoInput::Bgra
+        };
+        Ok(Box::new(Writer::new(settings, input)?))
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum VideoInput {
     Bgra,
     LimitedNv12,
+    /// Limited range 10-bit 4:2:0, converted from the renderer's half
+    /// floats; the input of HEVC Main 10.
+    P010,
 }
 
 pub(super) struct Writer {
@@ -103,6 +120,7 @@ pub(super) struct Writer {
     audio_stream: Option<u32>,
     audio_frames: i64,
     settings: EncodeSettings,
+    video_input: VideoInput,
     frames: u64,
     platform: Platform,
 }
@@ -122,9 +140,13 @@ impl Writer {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
-        if settings.bit_depth != 8 || settings.has_alpha() {
+        let ten_bit = settings.bit_depth == 10 && settings.codec == VideoCodec::Hevc;
+        if settings.has_alpha()
+            || !(settings.bit_depth == 8 || ten_bit)
+            || ten_bit != (video_input == VideoInput::P010)
+        {
             return Err(MediaError::Unsupported(
-                "Media Foundation MP4 output requires opaque 8-bit video".into(),
+                "Media Foundation output requires opaque 8-bit video or 10-bit HEVC".into(),
             ));
         }
         let platform = Platform::new()?;
@@ -137,6 +159,11 @@ impl Writer {
                 MFNominalRange_0_255,
             ),
             VideoInput::LimitedNv12 => (MFVideoFormat_NV12, settings.width, MFNominalRange_16_235),
+            VideoInput::P010 => (
+                MFVideoFormat_P010,
+                settings.width * 2,
+                MFNominalRange_16_235,
+            ),
         };
         let input = platform.video_type(&input_subtype)?;
         // SAFETY: MF media types and attributes remain live through negotiation.
@@ -160,6 +187,12 @@ impl Writer {
             super::color::write(&input, &settings.color)?;
             input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, input_range.0 as u32)?;
             output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+            if ten_bit {
+                output.SetUINT32(
+                    &MF_MT_MPEG2_PROFILE,
+                    eAVEncH265VProfile_Main_420_10.0 as u32,
+                )?;
+            }
             output.SetUINT32(
                 &MF_MT_AVG_BITRATE,
                 settings
@@ -184,8 +217,9 @@ impl Writer {
             if let Some(dir) = settings.path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir).map_err(|e| MediaError::io(dir, e))?;
             }
-            let writer: IMFSinkWriter =
-                platform.open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)?;
+            let writer: IMFSinkWriter = platform
+                .open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)
+                .map_err(|e| write_error(&settings.path, e))?;
             let start = || -> windows::core::Result<(u32, Option<u32>)> {
                 let stream = writer.AddStream(&output)?;
                 writer.SetInputMediaType(stream, &input, &params)?;
@@ -202,7 +236,7 @@ impl Writer {
                 Err(error) => {
                     drop(writer);
                     let _ = std::fs::remove_file(&settings.path);
-                    return Err(error.into());
+                    return Err(write_error(&settings.path, error));
                 }
             };
             Ok(Self {
@@ -211,6 +245,7 @@ impl Writer {
                 audio_stream,
                 audio_frames: 0,
                 settings: settings.clone(),
+                video_input,
                 frames: 0,
                 platform,
             })
@@ -253,15 +288,25 @@ impl Encoder for Writer {
         self.frames
     }
     fn input_format(&self) -> Option<(PixelFormat, AlphaMode)> {
-        Some((PixelFormat::Bgra8, AlphaMode::Opaque))
+        let format = if self.video_input == VideoInput::P010 {
+            PixelFormat::Rgba16Float
+        } else {
+            PixelFormat::Bgra8
+        };
+        Some((format, AlphaMode::Opaque))
     }
     fn push_frame(&mut self, frame: &CpuFrame) -> Result<(), MediaError> {
         if (frame.width, frame.height) != (self.settings.width, self.settings.height)
             || frame.data.len() != frame.expected_len()
         {
             return Err(MediaError::Unsupported(
-                "invalid MP4 input frame dimensions or length".into(),
+                "invalid video input frame dimensions or length".into(),
             ));
+        }
+        if self.video_input == VideoInput::P010 {
+            let frame = convert_frame_cow(frame, PixelFormat::Rgba16Float, AlphaMode::Opaque);
+            let data = crate::yuv::p010_from_rgba_half(&frame, &self.settings.color);
+            return self.write_video(&data);
         }
         let frame = convert_frame_cow(frame, PixelFormat::Bgra8, AlphaMode::Opaque);
         self.write_video(&frame.data)
@@ -296,8 +341,9 @@ impl Encoder for Writer {
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         // SAFETY: all frames have been submitted to this synchronous sink.
         if let Err(error) = unsafe { self.writer.Finalize() } {
+            let error = write_error(&self.settings.path, error);
             self.abort();
-            return Err(error.into());
+            return Err(error);
         }
         Ok(EncodeOutput {
             files: vec![self.settings.path.clone()],
@@ -359,7 +405,9 @@ impl Writer {
             sample.AddBuffer(&buffer)?;
             sample.SetSampleTime(pts)?;
             sample.SetSampleDuration(duration)?;
-            self.writer.WriteSample(stream, &sample)?;
+            self.writer
+                .WriteSample(stream, &sample)
+                .map_err(|e| write_error(&self.settings.path, e))?;
         }
         Ok(())
     }

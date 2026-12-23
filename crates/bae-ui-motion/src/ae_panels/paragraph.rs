@@ -4,9 +4,10 @@
 //! the selected text layers (`text.set_style`, one undo step) or, with none
 //! selected, to the settings for new text.
 
-use bae_model::{PrimPath, TextDocument};
+use bae_model::PrimPath;
 use bae_motion::query;
-use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
+use bae_motion::text::{DEFAULT_SIZE, SOURCE};
+use bae_ui::dialog;
 use bae_ui::icons::{self, Icon};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Rect, Sense, Stroke, Ui, vec2};
@@ -60,7 +61,7 @@ impl Panel for ParagraphPanel {
                 }
             })
             .or(defaults)
-            .unwrap_or_else(|| TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE));
+            .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = session.lock().text_range(layers.first());
         let selected = common::SelectedStyles {
             doc: &doc,
@@ -129,10 +130,13 @@ impl Panel for ParagraphPanel {
                 ("", None, "", ""),
             ],
         ];
+        // The columns' icons and values from the panel's left edge (AE 26).
+        const ICONS: [f32; 3] = [6.0, 78.0, 144.0];
+        const VALUES: [f32; 3] = [26.0, 99.0, 165.0];
         for row in fields {
-            ui.horizontal(|ui| {
-                ui.add_space(6.0);
-                for (field, value, tip, glyph) in row {
+            dialog::line(ui, 21.0, |ui| {
+                for (column, (field, value, tip, glyph)) in row.into_iter().enumerate() {
+                    dialog::at_x(ui, ICONS[column]);
                     if tip.is_empty() {
                         // AE: the text direction buttons.
                         ui.add_enabled_ui(false, |ui| {
@@ -141,13 +145,13 @@ impl Panel for ParagraphPanel {
                                 ("\u{00b6}\u{25c2}", "Right to left text direction"),
                             ] {
                                 let (r, resp) =
-                                    ui.allocate_exact_size(vec2(22.0, 18.0), Sense::hover());
-                                ui.painter().text(
+                                    ui.allocate_exact_size(vec2(23.0, 21.0), Sense::hover());
+                                bae_ui::widgets::unfaded(ui).text(
                                     r.center(),
                                     Align2::CENTER_CENTER,
                                     dir,
-                                    egui::FontId::proportional(11.0),
-                                    bae_ui::theme::color::TEXT_DISABLED,
+                                    egui::FontId::proportional(13.0),
+                                    bae_ui::widgets::DISABLED_INK,
                                 );
                                 resp.on_hover_text(tr(tip));
                             }
@@ -163,10 +167,11 @@ impl Panel for ParagraphPanel {
                         bae_ui::theme::color::ICON,
                     );
                     resp.on_hover_text(tr(tip));
+                    dialog::at_x(ui, VALUES[column]);
                     if let Some(v) = super::character::number(
                         ui,
                         &mut gesture,
-                        ui.id().with(field),
+                        egui::Id::new(("paragraph", field)),
                         value,
                         tr("px"),
                         -10000.0..=10000.0,
@@ -175,7 +180,6 @@ impl Panel for ParagraphPanel {
                     ) {
                         change[field] = json!(v);
                     }
-                    ui.add_space(14.0);
                 }
             });
         }

@@ -7,7 +7,7 @@ use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
 
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Runtime, UniformWriter};
 
-pub(crate) const CHANNEL_MATH: &str = include_str!("../shaders/channel_math.wgsl");
+pub(crate) const CHANNEL_MATH: &str = bae_gpu::wgsl!("../shaders/channel_math.wgsl");
 
 pub(crate) fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
@@ -73,19 +73,53 @@ pub(crate) fn kernel_with_inputs(
     uniform_size: u32,
     input_count: u32,
 ) -> Result<Arc<Kernel>, RenderError> {
-    kernel_at(rt, format, label, source, "main", uniform_size, input_count)
+    kernel_at(
+        rt,
+        format,
+        label,
+        &[source],
+        "main",
+        uniform_size,
+        input_count,
+    )
 }
 
 /// [`kernel_with_inputs`] for a module with its own entry point (a pass that
-/// fills workgroup memory before it evaluates pixels).
+/// fills workgroup memory before it evaluates pixels), its source in parts
+/// (joined only when the kernel is built).
 pub(crate) fn kernel_at(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &str,
+    source: &[&str],
     entry: &'static str,
     uniform_size: u32,
     input_count: u32,
+) -> Result<Arc<Kernel>, RenderError> {
+    let workgroup = [8, 8, 1];
+    kernel_of(
+        rt,
+        format,
+        label,
+        source,
+        entry,
+        uniform_size,
+        input_count,
+        workgroup,
+    )
+}
+
+/// [`kernel_at`] for an entry point with a workgroup of its own size.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn kernel_of(
+    rt: &Runtime,
+    format: wgpu::TextureFormat,
+    label: &'static str,
+    source: &[&str],
+    entry: &'static str,
+    uniform_size: u32,
+    input_count: u32,
+    workgroup: [u32; 3],
 ) -> Result<Arc<Kernel>, RenderError> {
     let key = KernelKey {
         owner: Arc::from(label),
@@ -96,21 +130,55 @@ pub(crate) fn kernel_at(
         let format_name = crate::blur::format_name(format)?;
         Ok(KernelSource {
             label,
-            wgsl: [
-                CHANNEL_MATH,
-                include_str!("../shaders/image_grid.wgsl"),
-                source,
-            ]
-            .concat()
-            .replace("WORKING_FORMAT", format_name),
+            wgsl: [CHANNEL_MATH, bae_gpu::wgsl!("../shaders/image_grid.wgsl")]
+                .iter()
+                .chain(source)
+                .copied()
+                .collect::<String>()
+                .replace("WORKING_FORMAT", format_name),
             entry,
             bindings: std::iter::once((0, Binding::Uniform(uniform_size)))
                 .chain((1..=input_count).map(|slot| (slot, Binding::Texture)))
                 .chain(std::iter::once((input_count + 1, Binding::Storage(format))))
                 .collect(),
-            workgroup: [8, 8, 1],
+            workgroup,
         })
     })
+}
+
+/// Re-samples a source at the layer-aligned render texel centres. The returned
+/// image is addressed in render texels even when the source has a cropped ROI.
+pub(crate) fn sample_grid(
+    target: &mut dyn crate::EffectTarget,
+    input: &GpuImage,
+    rect: IRect,
+    grid: f64,
+) -> Result<GpuImage, RenderError> {
+    let rt = gpu::runtime(target.gpu());
+    let k = kernel_with_inputs(
+        &rt,
+        target.format(),
+        "bae.effects.sample_grid",
+        bae_gpu::wgsl!("../shaders/sample_grid.wgsl"),
+        48,
+        1,
+    )?;
+    let out = target.allocate(rect, 1.)?;
+    let mut params = UniformWriter::with_size(48);
+    image_coords(&mut params, 0, input, grid);
+    params.i32s(32, &rect4(rect));
+    let offset = gpu::push_uniform(&rt, &params);
+    let group = rt.bind_group(
+        &k,
+        &[
+            gpu::Resource::Uniform,
+            gpu::Resource::View(&input.view),
+            gpu::Resource::View(&out.view),
+        ],
+    );
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &k, &group, &[offset], rect.size());
+    Ok(out)
 }
 
 /// Reduce a premultiplied texture on a layer-aligned two-by-two grid.

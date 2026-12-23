@@ -188,16 +188,6 @@ impl BlendMode {
         BlendMode::ALL.into_iter().find(|m| m.token() == token)
     }
 
-    /// Whether the GPU compositor implements this menu entry.
-    pub const fn is_implemented(self) -> bool {
-        true
-    }
-
-    /// The mode used by the compositor.
-    pub const fn effective(self) -> BlendMode {
-        self
-    }
-
     pub(crate) const fn is_stencil(self) -> bool {
         matches!(self, Self::StencilAlpha | Self::StencilLuma)
     }
@@ -351,8 +341,6 @@ mod tests {
     #[test]
     fn tokens_round_trip() {
         for (i, mode) in BlendMode::ALL.into_iter().enumerate() {
-            assert!(mode.is_implemented());
-            assert_eq!(mode.effective(), mode);
             assert_eq!(mode.index() as usize, i, "{mode} index matches menu order");
             assert_eq!(BlendMode::from_token(mode.token()), Some(mode));
         }
@@ -361,7 +349,6 @@ mod tests {
             Some(BlendMode::SilhouetteAlpha)
         );
         assert_eq!(BlendMode::from_token("bogus"), None);
-        assert_eq!(BlendMode::Screen.effective(), BlendMode::Screen);
         for m in [
             TrackMatteMode::Alpha,
             TrackMatteMode::AlphaInverted,

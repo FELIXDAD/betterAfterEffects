@@ -38,13 +38,15 @@ fn export_with_switches(
         (item.start, item.end) = (frame, frame);
         assert!(q.begin());
     }
+    let mut evaluator = bae_render::AnimEvaluator::new(None);
+    evaluator.set_nested_switches(nested_switches);
     run_worker(
         &queue,
         &crate::preview_snapshot::PreviewSnapshot::take(stage),
         gpu.clone(),
         &[],
         None,
-        nested_switches,
+        evaluator,
         None,
     );
     let (w, h, rgba) = bae_render::png_out::read_rgba8(&file).unwrap();
@@ -78,7 +80,7 @@ fn motion_blur_preview_and_export() {
             .evaluate_comp(stage, &comp, rate.frame_to_time(frame))
             .unwrap();
         preview
-            .frame(&resources, stage, &ec, 1, None, false)
+            .frame(&resources, stage, &ec, [1; 2], None, false)
             .unwrap();
         let published = registry.get(preview.viewport()).unwrap();
         let pixels = bae_gpu::transfer::read_texture(&gpu, published.view.texture()).unwrap();
@@ -155,8 +157,11 @@ fn motion_blur_preview_and_export() {
     assert_eq!(preview_alpha(&stage, 1), stopped, "redo");
 }
 
+/// AE 26.2.1: layers of a nested comp blur by their own switches and its
+/// Enable Motion Blur, in the viewer and the render queue; neither the switch
+/// of the pre-comp layer nor the comp around it takes that away.
 #[test]
-fn nested_switches_update_the_same_preview_frame_and_exported_png() {
+fn nested_layers_blur_whatever_the_pre_comp_layer_has() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
@@ -180,10 +185,12 @@ fn nested_switches_update_the_same_preview_frame_and_exported_png() {
     let solid = scene
         .solid_layer(&inner, "moving", [1.; 4], [20, 20], [20., 10.])
         .unwrap();
-    for item in [&outer, &middle, &inner, &sub, &solid] {
+    for item in [&inner, &solid] {
         scene.set(item, "motion_blur", Value::Bool(true)).unwrap();
     }
-    scene.set(&top, "motion_blur", Value::Bool(false)).unwrap();
+    for item in [&outer, &middle, &top, &sub] {
+        scene.set(item, "motion_blur", Value::Bool(false)).unwrap();
+    }
     for (frame, x) in [(0, 20.), (2, 80.)] {
         scene
             .key(
@@ -207,13 +214,12 @@ fn nested_switches_update_the_same_preview_frame_and_exported_png() {
         settings.set("composition.switches_affect_nested_comps", enabled);
         prefs.set(settings).unwrap();
         preview
-            .frame(&resources, &stage, &ec, 1, None, false)
+            .frame(&resources, &stage, &ec, [1; 2], None, false)
             .unwrap();
         let published = registry.get(preview.viewport()).unwrap();
         let pixels = bae_gpu::transfer::read_texture(&gpu, published.view.texture()).unwrap();
         let shown = alpha(&pixels.data);
-        assert!(shown.iter().any(|&a| a > 0));
-        assert_eq!(shown.iter().any(|&a| (1..255).contains(&a)), !enabled);
+        assert!(shown.iter().any(|&a| (1..255).contains(&a)));
         assert_eq!(
             shown,
             export_with_switches(&gpu, &stage, &outer, 1, enabled)

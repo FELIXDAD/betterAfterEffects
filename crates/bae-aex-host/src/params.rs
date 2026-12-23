@@ -20,11 +20,23 @@ pub type ParamIndex = u32;
 /// Stable parameter identity persisted with projects (`PF_ParamDef::uu.id`).
 /// BAE stores effect param Attributes keyed by this id, never by index, so
 /// a plug-in update that re-orders params keeps old projects working.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// AE's ids are signed (hidden parameters often have negative ones, such as
+/// -9999990); they are kept as their 32 bits ([`DiskId::from_ae`]), the same
+/// way when a `.aep` names a parameter by its number.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct DiskId(pub u32);
 
+impl DiskId {
+    /// The key of AE's parameter id `id`.
+    pub fn from_ae(id: i32) -> DiskId {
+        DiskId(id as u32)
+    }
+}
+
 /// Parameter display name, limited to 31 bytes (not characters) plus NUL.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ParamName(String);
 
 impl ParamName {
@@ -49,7 +61,9 @@ impl ParamName {
 }
 
 /// Behaviour flags (`PF_ParamFlag_*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ParamFlags {
     /// No keyframes (`CANNOT_TIME_VARY`).
     pub cannot_time_vary: bool,
@@ -76,7 +90,9 @@ pub struct ParamFlags {
 /// UI flags (`PF_PUI_*`). Some may change at runtime via the param-UI update
 /// callback; BAE stores the runtime UI state in the *session* sublayer (not
 /// saved, not synced) except where AE persists it (see spec R02-05).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ParamUiFlags {
     /// Plug-in draws the topic (title row) itself (`TOPIC`).
     pub topic: bool,
@@ -102,7 +118,9 @@ pub struct ParamUiFlags {
 }
 
 /// Slider value display (`PF_ValueDisplayFlag_*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ValueDisplay {
     /// Show as percentage.
     pub percent: bool,
@@ -111,7 +129,7 @@ pub struct ValueDisplay {
 }
 
 /// One entry of a popup menu.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PopupChoice {
     /// A selectable item.
     Item(String),
@@ -134,7 +152,7 @@ pub fn parse_popup_choices(s: &str) -> Vec<PopupChoice> {
 }
 
 /// Parameter type with its definition-time data (`PF_Param_*`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ParamKind {
     /// Layer reference (`LAYER`); `default_self` = defaults to the layer the
     /// effect is on, otherwise "None".
@@ -246,7 +264,7 @@ pub enum ParamKind {
 }
 
 /// One parameter definition as received during `PARAM_SETUP`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParamDescriptor {
     /// Index in `params[]` (≥ 1; index 0 is the implicit input layer).
     pub index: ParamIndex,
@@ -412,20 +430,6 @@ pub fn validate_param_list(params: &[ParamDescriptor]) -> Result<()> {
             }
             _ => {}
         }
-        if p.ui.std_control_only {
-            let forbidden = matches!(
-                p.kind,
-                ParamKind::NoData
-                    | ParamKind::Layer { .. }
-                    | ParamKind::ArbitraryData { .. }
-                    | ParamKind::Path { .. }
-            );
-            if forbidden || !p.flags.supervise {
-                return Err(HostError::OutOfRange {
-                    what: "STD_CONTROL_ONLY needs SUPERVISE and a standard type",
-                });
-            }
-        }
     }
     if depth != 0 {
         return Err(HostError::OutOfRange {
@@ -489,6 +493,101 @@ pub enum ArbCompare {
     NotEqual,
 }
 
+/// A parameter's value at one time, as the host hands it to the plug-in.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ParamValue {
+    /// No value (groups, buttons, layers checked out separately).
+    None,
+    /// Integer slider.
+    Int(i32),
+    /// Float, fixed-point slider or angle (degrees).
+    Float(f64),
+    /// Checkbox.
+    Bool(bool),
+    /// Colour, straight RGBA 0–1.
+    Color([f64; 4]),
+    /// 2D point in layer pixels.
+    Point([f64; 2]),
+    /// 3D point.
+    Point3([f64; 3]),
+    /// Popup choice, 1-based.
+    Choice(u32),
+    /// Arbitrary data, flattened by the plug-in.
+    Arbitrary(#[serde(with = "bae_model::base64_bytes")] Vec<u8>),
+    /// A layer parameter set to a layer: its id (AEGP layer id). Its pixels
+    /// come with the frame ([`crate::ipc::OtherFrame::param`]).
+    Layer(u32),
+}
+
+impl ParamValue {
+    /// BAE's value `value` of a parameter of kind `kind` as the plug-in
+    /// gets it: points in AE's downsampled layer pixels (`s` BAE layer
+    /// pixels each, 2 at half resolution). `None` for a layer parameter
+    /// (its AE layer id is the comp's to give) and a value of another kind.
+    pub fn of(kind: &ParamKind, value: &bae_model::Value, s: f64) -> Option<ParamValue> {
+        use bae_model::Value;
+        // BAE's own definition of the effect may say it is another kind of
+        // number, and the project have it so.
+        let number = match value {
+            Value::Int(i) => Some(*i as f64),
+            Value::Float(f) => Some(*f),
+            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+            _ => None,
+        };
+        Some(match (kind, value) {
+            (ParamKind::IntSlider { .. }, _) => ParamValue::Int(number?.round() as i32),
+            (
+                ParamKind::FloatSlider { .. }
+                | ParamKind::FixedSlider { .. }
+                | ParamKind::Angle { .. },
+                _,
+            ) => ParamValue::Float(number?),
+            (ParamKind::Checkbox { .. }, _) => ParamValue::Bool(number? != 0.0),
+            (ParamKind::Popup { choices, .. }, _) => {
+                let last = choices.len().max(1) as f64;
+                ParamValue::Choice(number?.round().clamp(1.0, last) as u32)
+            }
+            (ParamKind::Color { .. }, Value::Color(c)) => ParamValue::Color(*c),
+            (ParamKind::Point { .. }, Value::Vec2([x, y]) | Value::Vec3([x, y, _])) => {
+                ParamValue::Point([x / s, y / s])
+            }
+            (ParamKind::Point3D { .. }, Value::Vec3([x, y, z])) => {
+                ParamValue::Point3([x / s, y / s, *z])
+            }
+            // Empty: the plug-in's own default (it was not flattened).
+            (ParamKind::ArbitraryData { .. }, Value::Bytes(flat)) if !flat.is_empty() => {
+                ParamValue::Arbitrary(flat.clone())
+            }
+            _ => return None,
+        })
+    }
+
+    /// An unset point's value as the plug-in gets it: its default (percent
+    /// of the layer size, AE's `PF_ADD_POINT`; a 3D point's z in pixels) on
+    /// the layer whose full-resolution pixels span `bounds` (left, top,
+    /// right, bottom), `s` as in [`Self::of`]. `None` for other kinds.
+    pub fn default_point(kind: &ParamKind, bounds: [f64; 4], s: f64) -> Option<ParamValue> {
+        let [x0, y0, x1, y1] = bounds;
+        let at = |x: f64, y: f64| {
+            [
+                (x0 + x / 100.0 * (x1 - x0)) / s,
+                (y0 + y / 100.0 * (y1 - y0)) / s,
+            ]
+        };
+        Some(match kind {
+            ParamKind::Point {
+                default_percent: (x, y),
+                ..
+            } => ParamValue::Point(at(*x, *y)),
+            ParamKind::Point3D { default: [x, y, z] } => {
+                let [x, y] = at(*x, *y);
+                ParamValue::Point3([x, y, *z])
+            }
+            _ => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +602,48 @@ mod tests {
             ui: ParamUiFlags::default(),
             custom_ui_size: None,
         }
+    }
+
+    /// The plug-in gets the number the project has, whatever kind BAE's own
+    /// definition of the effect says it is, not its own default.
+    #[test]
+    fn a_number_is_a_value_of_every_numeric_parameter() {
+        use bae_model::Value;
+        let of = |kind: &ParamKind, v: Value| ParamValue::of(kind, &v, 2.0);
+        let whole = ParamKind::IntSlider {
+            valid: (0, 50),
+            slider: (1, 10),
+            default: 5,
+        };
+        assert_eq!(of(&whole, Value::Int(15)), Some(ParamValue::Int(15)));
+        assert_eq!(of(&whole, Value::Float(14.6)), Some(ParamValue::Int(15)));
+        let angle = ParamKind::Angle { default: Fixed(0) };
+        assert_eq!(of(&angle, Value::Int(45)), Some(ParamValue::Float(45.0)));
+        let check = ParamKind::Checkbox {
+            default: true,
+            label: String::new(),
+        };
+        assert_eq!(of(&check, Value::Float(0.0)), Some(ParamValue::Bool(false)));
+        assert_eq!(of(&check, Value::Int(1)), Some(ParamValue::Bool(true)));
+        let menu = ParamKind::Popup {
+            choices: parse_popup_choices("A|B|(-|C"),
+            default: 1,
+        };
+        assert_eq!(of(&menu, Value::Int(4)), Some(ParamValue::Choice(4)));
+        assert_eq!(of(&menu, Value::Float(1.7)), Some(ParamValue::Choice(2)));
+        // There is no such choice.
+        assert_eq!(of(&menu, Value::Float(0.0)), Some(ParamValue::Choice(1)));
+        assert_eq!(of(&menu, Value::Int(9)), Some(ParamValue::Choice(4)));
+        let point = ParamKind::Point {
+            default_percent: (50.0, 50.0),
+            restrict_bounds: false,
+        };
+        let at = Some(ParamValue::Point([5.0, 10.0]));
+        assert_eq!(of(&point, Value::Vec2([10.0, 20.0])), at);
+        assert_eq!(of(&point, Value::Vec3([10.0, 20.0, 0.0])), at);
+        // Not one.
+        assert_eq!(of(&whole, Value::String("15".into())), None);
+        assert_eq!(of(&menu, Value::Vec2([1.0, 1.0])), None);
     }
 
     #[test]
@@ -598,16 +739,55 @@ mod tests {
         let mut dup = ok.clone();
         dup[2].disk_id = DiskId(1);
         assert!(validate_param_list(&dup).is_err());
-        let mut bad = vec![p(
+        // AE takes UI flags as hints: a layer asking for its standard control
+        // only, without supervision, loads.
+        let mut hint = vec![p(
             1,
             ParamKind::Layer {
                 default_self: false,
             },
         )];
-        bad[0].ui.std_control_only = true;
-        bad[0].flags.supervise = true;
-        assert!(validate_param_list(&bad).is_err());
+        hint[0].ui.std_control_only = true;
+        assert!(validate_param_list(&hint).is_ok());
         let gap = vec![p(2, ParamKind::NoData)];
         assert!(validate_param_list(&gap).is_err());
+    }
+
+    /// A point without a stored value: its percent of the layer's pixels,
+    /// from the layer's corner, downsampled like a stored one; a 3D point's
+    /// z stays in pixels.
+    #[test]
+    fn unset_points_are_their_default_on_the_layer() {
+        let point = ParamKind::Point {
+            default_percent: (50.0, 25.0),
+            restrict_bounds: false,
+        };
+        let layer = [0.0, 0.0, 1000.0, 500.0];
+        for (s, want) in [
+            (1.0, [500.0, 125.0]),
+            (2.0, [250.0, 62.5]),
+            (4.0, [125.0, 31.25]),
+        ] {
+            assert_eq!(
+                ParamValue::default_point(&point, layer, s),
+                Some(ParamValue::Point(want))
+            );
+        }
+        // Bounds that do not start at 0.
+        assert_eq!(
+            ParamValue::default_point(&point, [-100.0, 20.0, 900.0, 520.0], 1.0),
+            Some(ParamValue::Point([400.0, 145.0]))
+        );
+        let three_d = ParamKind::Point3D {
+            default: [50.0, 50.0, 10.0],
+        };
+        assert_eq!(
+            ParamValue::default_point(&three_d, layer, 2.0),
+            Some(ParamValue::Point3([250.0, 125.0, 10.0]))
+        );
+        assert_eq!(
+            ParamValue::default_point(&ParamKind::Angle { default: Fixed(0) }, layer, 1.0),
+            None
+        );
     }
 }

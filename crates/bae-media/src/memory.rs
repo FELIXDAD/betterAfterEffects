@@ -27,11 +27,6 @@ pub struct GpuMemory {
 }
 
 impl GpuMemory {
-    /// Over BAE's limit ([`max_percent`] of the budget).
-    pub fn low(&self) -> bool {
-        self.used > self.limit()
-    }
-
     /// [`max_percent`] of the budget.
     pub fn limit(&self) -> u64 {
         self.budget / 100 * u64::from(max_percent())
@@ -41,7 +36,8 @@ impl GpuMemory {
 /// This process's GPU memory use and budget on the GPU it renders and
 /// decodes on, where the platform tells: Windows, DXGI's video memory budget
 /// (covers the renderer's D3D12 and the decoders' D3D11 allocations); macOS,
-/// Metal's allocations against the device's recommended working set (once a
+/// the kernel's count of the process's graphics memory and the decoded frames
+/// in use, against the device's recommended working set (once a
 /// [`crate::MediaGpu`] exists). `None` elsewhere.
 pub fn gpu_memory() -> Option<GpuMemory> {
     #[cfg(windows)]
@@ -250,49 +246,6 @@ fn grow() {
     }
 }
 
-static GPU: std::sync::Mutex<Option<std::sync::Weak<bae_gpu::GpuContext>>> =
-    std::sync::Mutex::new(None);
-
-/// The device whose allocations the watcher reports ([`crate::MediaGpu`]
-/// registers its own).
-pub fn use_gpu(ctx: &std::sync::Arc<bae_gpu::GpuContext>) {
-    *GPU.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::downgrade(ctx));
-}
-
-/// How often the watcher logs what holds the GPU memory, and how much the
-/// use must have grown since the last report for an earlier one.
-const REPORT_EVERY: Duration = Duration::from_secs(20);
-const REPORT_GROWTH: u64 = 1 << 30;
-
-/// The device's allocations by label, largest first: "label MiB (count)".
-fn allocations() -> Option<String> {
-    let gpu = GPU
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()?
-        .upgrade()?;
-    let report = gpu.device().generate_allocator_report()?;
-    let mut by_label: std::collections::HashMap<&str, (u64, u32)> = Default::default();
-    for a in &report.allocations {
-        let entry = by_label.entry(a.name.as_str()).or_default();
-        entry.0 += a.size;
-        entry.1 += 1;
-    }
-    let mut labels: Vec<_> = by_label.into_iter().collect();
-    labels.sort_unstable_by_key(|(_, (bytes, _))| std::cmp::Reverse(*bytes));
-    let top: Vec<String> = labels
-        .iter()
-        .take(10)
-        .map(|(label, (bytes, n))| format!("{label} {} MiB ({n})", bytes >> 20))
-        .collect();
-    Some(format!(
-        "{} MiB allocated in {} MiB of blocks: {}",
-        report.total_allocated_bytes >> 20,
-        report.total_reserved_bytes >> 20,
-        top.join(", ")
-    ))
-}
-
 /// Starts the watcher (once per process; it runs until the process ends).
 pub fn watch() {
     if WATCHING.swap(true, Ordering::Relaxed) {
@@ -317,7 +270,6 @@ pub fn watch() {
                 }
                 if let Some(memory) = gpu_memory() {
                     watcher.look(memory, Instant::now());
-                    watcher.report(memory, Instant::now());
                 }
             }
         });
@@ -332,35 +284,9 @@ struct Watcher {
     changed: Option<Instant>,
     /// Since when the use has been well under the limit.
     calm: Option<Instant>,
-    /// When the allocations were last logged, and the use then.
-    reported: Option<(Instant, u64)>,
 }
 
 impl Watcher {
-    /// Logs what holds the GPU memory every [`REPORT_EVERY`] while the use
-    /// changes, and at once when it grew by [`REPORT_GROWTH`].
-    fn report(&mut self, memory: GpuMemory, now: Instant) {
-        let due = self.reported.is_none_or(|(at, used)| {
-            let grown = memory.used.saturating_sub(used) >= REPORT_GROWTH;
-            grown || now - at >= REPORT_EVERY
-        });
-        if !due {
-            return;
-        }
-        self.reported = Some((now, memory.used));
-        let ram = preview_ram();
-        let allocations = allocations().unwrap_or_default();
-        tracing::info!(
-            "GPU memory {} of {} MiB (BAE's limit {} MiB), rendered cache {} MiB, RAM preview {} of {} MiB: {allocations}",
-            memory.used >> 20,
-            memory.budget >> 20,
-            memory.limit() >> 20,
-            rendered().bytes() >> 20,
-            ram.bytes() >> 20,
-            ram.budget() >> 20,
-        );
-    }
-
     fn look(&mut self, memory: GpuMemory, now: Instant) {
         let limit = memory.limit();
         let since = |t: Option<Instant>| t.map_or(Duration::MAX, |t| now - t);
@@ -423,7 +349,7 @@ mod tests {
             budget: 30 * gib,
             total: 32 * gib,
         };
-        assert!(over.low() && !calm.low());
+        assert!(over.used > over.limit() && calm.used <= calm.limit());
         let epoch0 = epoch();
         w.look(over, at(0.0));
         assert_eq!(cache_scale(), 0.5);
@@ -460,9 +386,9 @@ mod tests {
             budget: 30 * gib,
             total: 32 * gib,
         };
-        assert!(!used.low());
+        assert!(used.used <= used.limit());
         set_max_percent(50);
-        assert!(used.low());
+        assert!(used.used > used.limit());
         let mut w = Watcher::default();
         w.look(used, at(30.0));
         assert_eq!(cache_scale(), 0.5);

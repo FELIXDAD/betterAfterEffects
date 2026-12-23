@@ -9,6 +9,7 @@ use bae_gpu::wgpu;
 use bae_model::Time;
 use parking_lot::Mutex;
 
+use crate::IRect;
 use crate::error::RenderError;
 use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
@@ -141,6 +142,12 @@ pub fn color_bars(size: [u32; 2], label: Option<&Label>) -> Vec<[u8; 4]> {
     pixels
 }
 
+/// The longest side of the bars' texture, and its most texels (8K).
+const LONGEST: f64 = 16_384.0;
+const MOST: f64 = 8192.0 * 4320.0;
+/// The longest side the bars cover.
+const FARTHEST: u32 = 1 << 24;
+
 /// Colour bars as a layer source (a still): uploaded once, on first use.
 pub struct ColorBars {
     size: [u32; 2],
@@ -199,8 +206,15 @@ impl LayerSource for ColorBars {
         if let Some(image) = image.as_ref() {
             return Ok(image.clone());
         }
-        let [w, h] = self.size;
-        let data: Vec<u8> = color_bars(self.size, self.label.as_ref())
+        // Larger ones (a damaged project can say four billion pixels) are a
+        // smaller picture shown larger, without the name.
+        let [width, height] = self.size.map(f64::from);
+        let step = (width.max(height) / LONGEST)
+            .max((width * height / MOST).sqrt())
+            .ceil() as u32;
+        let [w, h] = self.size.map(|v| v.div_ceil(step.max(1)));
+        let label = self.label.as_ref().filter(|_| step <= 1);
+        let data: Vec<u8> = color_bars([w, h], label)
             .iter()
             .flat_map(|p| p.map(|v| half::f16::from_f32(f32::from(v) / 255.0).to_bits()))
             .flat_map(u16::to_le_bytes)
@@ -223,7 +237,12 @@ impl LayerSource for ColorBars {
             },
             &data,
         )?;
-        let bars = GpuImage::from_texture(texture, ImageAlpha::Opaque);
+        let mut bars = GpuImage::from_texture(texture, ImageAlpha::Opaque);
+        if step > 1 {
+            let [w, h] = self.size.map(|v| v.min(FARTHEST));
+            bars.rect = IRect::from_size(w, h);
+            bars.pixel_scale = f64::from(step);
+        }
         *image = Some(bars.clone());
         Ok(bars)
     }
