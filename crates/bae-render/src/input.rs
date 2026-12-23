@@ -513,7 +513,7 @@ impl RenderLayer {
                 };
                 self.masks.push(RenderMask {
                     path: path.clone(),
-                    shape: shape.clone(),
+                    shape: BezierPath::clone(shape),
                     mode: mask
                         .value("mode")
                         .and_then(Value::as_str)

@@ -1148,7 +1148,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             path: a.path.clone(),
             name: Arc::from(content_name(a)),
             index,
-            attrs: a.attrs.iter().map(|(n, _)| n.clone()).collect(),
+            attrs: a.attrs.iter().map(|(n, _)| n.to_string()).collect(),
             kind: String::new(),
         })
     }
@@ -1742,7 +1742,7 @@ fn to_value(
     if let Value::Bezier(old) = template
         && let Some(o) = js.as_object()
     {
-        return path_from_js(o, old).map(Value::Bezier);
+        return path_from_js(o, old).map(|p| Value::Bezier(p.into()));
     }
     if let Value::TextDocument(doc) = template {
         let mut doc = doc.clone();
@@ -2099,8 +2099,8 @@ fn property_index(layer: &crate::eval::CompiledLayer, prim: &str, attr: &str) ->
             return item
                 .attrs
                 .iter()
-                .filter(|(name, _)| name != "name")
-                .position(|(name, _)| name == attr)
+                .filter(|(name, _)| **name != *"name")
+                .position(|(name, _)| **name == *attr)
                 .map(|i| i + 1);
         }
     };
@@ -2944,7 +2944,7 @@ fn track_points(t: &crate::eval::CompiledPrim) -> Vec<&crate::eval::CompiledPrim
     use crate::eval::Prop;
     let on = |k: &str| {
         let is = |p: &Prop| matches!(p, Prop::Static(Value::Bool(true)));
-        t.attrs.iter().any(|(n, p)| n == k && is(p))
+        t.attrs.iter().any(|(n, p)| **n == *k && is(p))
     };
     let own = match t.static_str("track_type") {
         Some("parallel" | "perspective") => 4,
@@ -3261,7 +3261,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 o.set("name", content_name(a))?;
                 o.set("index", index)?;
                 // The properties added to it (AE: no others).
-                let attrs: Vec<&str> = a.attrs.iter().map(|(n, _)| n.as_str()).collect();
+                let attrs: Vec<&str> = a.attrs.iter().map(|(n, _)| &**n).collect();
                 o.set("attrs", attrs)?;
                 Ok(Some(o))
             },

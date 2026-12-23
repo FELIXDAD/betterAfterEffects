@@ -191,7 +191,7 @@ fn mask_tracking_follows_the_image_inside_the_mask() {
         &egui::Context::default(),
         &mask,
         super::worker::Mode::Mask {
-            masks: vec![(mask.clone(), start.clone())],
+            masks: vec![(mask.clone(), bae_model::BezierPath::clone(&start))],
             method: super::worker::mask::MaskMethod::Position,
             start: Time::ZERO,
             step: 1,

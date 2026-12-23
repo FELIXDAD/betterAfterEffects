@@ -52,7 +52,7 @@ impl Fx {
 
     fn path(&self, prim: &PrimPath) -> BezierPath {
         match query::static_value(&self.stage.prim(prim).unwrap(), "path") {
-            Some(Value::Bezier(b)) => b,
+            Some(Value::Bezier(b)) => std::sync::Arc::unwrap_or_clone(b),
             other => panic!("{other:?}"),
         }
     }
@@ -63,7 +63,7 @@ impl Fx {
             .keyframes
             .values()
             .map(|k| match &k.value {
-                Value::Bezier(b) => b.clone(),
+                Value::Bezier(b) => BezierPath::clone(b),
                 other => panic!("{other:?}"),
             })
             .collect()

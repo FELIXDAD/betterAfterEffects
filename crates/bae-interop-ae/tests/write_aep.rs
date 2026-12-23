@@ -228,7 +228,7 @@ fn expression_marker_mask_effect_and_text_survive_binary_encoding() {
                 out_tangents: vec![[0., 0.]; 3],
                 closed: true,
                 feather: vec![],
-            }),
+            }.into()),
         )],
     );
     l.children.push(group("masks", mask));

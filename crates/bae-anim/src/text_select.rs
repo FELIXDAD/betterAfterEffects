@@ -333,19 +333,16 @@ pub fn unit_count(text: &str, based_on: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     fn selector(attrs: &[(&str, Value)]) -> EvaluatedPrim {
         EvaluatedPrim {
             path: bae_model::PrimPath::new("/s").unwrap(),
             prim_type: Some(bae_model::PrimType::TEXT_SELECTOR),
-            attrs: Arc::new(
-                attrs
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                    .collect::<BTreeMap<_, _>>(),
-            ),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
             children: Arc::new([]),
         }
     }
