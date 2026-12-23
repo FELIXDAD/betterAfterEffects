@@ -1016,6 +1016,11 @@ impl Pipelines {
 
     /// Ends a frame: forgets bind groups unused in the last two frames (they
     /// hold their textures).
+    /// Lets go of the textures it keeps for the next frames.
+    pub fn forget_textures(&mut self) {
+        self.bind_groups.clear();
+    }
+
     pub fn end_frame(&mut self) {
         self.frame += 1;
         let frame = self.frame;

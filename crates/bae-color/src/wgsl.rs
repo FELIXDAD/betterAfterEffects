@@ -44,7 +44,7 @@ use rustc_hash::FxHasher;
 
 use crate::lut::{Interpolation, Lut1d, Lut3d};
 use crate::ops::{FLT_MIN, NegativeStyle};
-use crate::transfer::{TransferFunction, k};
+use crate::transfer::{MOST_LINEAR, TransferFunction, k};
 use crate::transform::{ColorOp, ColorTransform};
 
 /// Width of the 2D texture that stores a 1D LUT (longer LUTs wrap into rows).
@@ -249,6 +249,8 @@ impl Gen<'_> {
                     let e = if decode { g } else { 1.0 / g };
                     let i = self.slots(&[[e as f32, 0.0, 0.0, 0.0]]);
                     let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}].x);");
+                } else if decode && tf.decodes_without_end() {
+                    let _ = writeln!(self.body, "    c = {};", finite(&format!("{f}(c)")));
                 } else {
                     let _ = writeln!(self.body, "    c = {f}(c);");
                 }
@@ -376,7 +378,10 @@ impl Gen<'_> {
                 let inverse = l.inverse;
                 let f = self.helper(if inverse { "log_inv" } else { "log_fwd" }, |n| {
                     let body = if inverse {
-                        "    let a = (exp((v - q_lo) / q_k) - q_io) / q_is;\n    return select(a, (v - q_to) / q_ts, v <= q_b);\n".to_string()
+                        format!(
+                            "    let a = {};\n    return select(a, (v - q_to) / q_ts, v <= q_b);\n",
+                            finite("(exp((v - q_lo) / q_k) - q_io) / q_is")
+                        )
                     } else {
                         format!(
                             "    let a = q_k * log(max(q_is * v + q_io, vec3<f32>({}))) + q_lo;\n    return select(a, q_ts * v + q_to, v <= q_b);\n",
@@ -512,6 +517,12 @@ impl ColorTransform {
             is_identity: self.is_identity(),
         }
     }
+}
+
+/// `expr`, as [`TransferFunction::decode`] ends what a log curve decodes to.
+fn finite(expr: &str) -> String {
+    let most = lit(MOST_LINEAR);
+    format!("clamp({expr}, vec3<f32>(-{most}), vec3<f32>({most}))")
 }
 
 /// WGSL for one curve direction, vectorized over RGB with `select`.

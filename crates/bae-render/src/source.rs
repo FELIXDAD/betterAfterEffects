@@ -466,6 +466,14 @@ pub trait LayerSource: Send + Sync {
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError>;
 
+    /// Whether [`render`](Self::render) takes a texture from the frame's pool
+    /// for each image, instead of handing out one it keeps or that was drawn
+    /// with the frame's batch (what a frame will take is worked out before it
+    /// is drawn).
+    fn takes_texture(&self) -> bool {
+        false
+    }
+
     /// `request` will be rendered shortly: a source that waits for something
     /// (a video decoder) may start on it in the background, so the sources
     /// of one frame wait in parallel. Called for every source of a frame
@@ -589,6 +597,10 @@ impl LayerSource for ScaledSource {
 
     fn prefetch(&self, request: &SourceRequest) {
         self.inner.prefetch(request);
+    }
+
+    fn takes_texture(&self) -> bool {
+        self.inner.takes_texture()
     }
 
     fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {

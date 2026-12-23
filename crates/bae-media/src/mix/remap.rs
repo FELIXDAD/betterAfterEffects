@@ -21,6 +21,8 @@ const SPAN: f64 = 65_536.0;
 pub(super) struct Remap {
     curve: Option<Curve>,
     fixed: f64,
+    /// Where the source ends for it ([`bae_anim::assumed_end`]).
+    end: f64,
     /// Low-pass kernels by speed, in quarter octaves above normal.
     kernels: Vec<(i32, Sinc)>,
 }
@@ -49,6 +51,7 @@ impl Remap {
         Some(Self {
             curve,
             fixed: fixed.unwrap_or(0.0),
+            end: bae_anim::assumed_end(layer).map_or(f64::INFINITY, Time::as_seconds),
             kernels: Vec::new(),
         })
     }
@@ -56,7 +59,8 @@ impl Remap {
     /// Seconds into the source at `layer_time`.
     pub fn at(&self, layer_time: Time) -> f64 {
         let value = self.curve.as_ref().map(|c| c.sample(layer_time));
-        value.as_ref().and_then(seconds).unwrap_or(self.fixed)
+        let at = value.as_ref().and_then(seconds).unwrap_or(self.fixed);
+        at.min(self.end)
     }
 
     /// The kernel for a source read `speed` frames a sample.

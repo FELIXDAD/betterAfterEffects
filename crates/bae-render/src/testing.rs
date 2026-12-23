@@ -53,6 +53,56 @@ pub(crate) fn writable_inputs_allowed() -> bool {
 }
 
 thread_local! {
+    static FRAME_BUDGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static LAST_PLAN: std::cell::Cell<FramePlan> = const { std::cell::Cell::new(FramePlan::NONE) };
+}
+
+/// Runs `f` with frames of this thread drawn in parts as soon as their
+/// textures would take more than `bytes`.
+pub fn with_frame_budget<R>(bytes: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FRAME_BUDGET.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(FRAME_BUDGET.with(|b| b.replace(Some(bytes))));
+    f()
+}
+
+pub(crate) fn frame_budget() -> Option<u64> {
+    FRAME_BUDGET.with(std::cell::Cell::get)
+}
+
+/// How the last frame of this thread was drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FramePlan {
+    /// Nodes drawn, composites drawn in parts once per part.
+    pub steps: usize,
+    /// How many of those are parts of a composite with more to come.
+    pub parts: usize,
+    /// Bytes its textures were expected to take at most.
+    pub expected: u64,
+}
+
+impl FramePlan {
+    const NONE: Self = Self {
+        steps: 0,
+        parts: 0,
+        expected: 0,
+    };
+}
+
+/// See [`FramePlan`].
+pub fn last_frame_plan() -> FramePlan {
+    LAST_PLAN.with(std::cell::Cell::get)
+}
+
+pub(crate) fn note_frame_plan(plan: FramePlan) {
+    LAST_PLAN.with(|p| p.set(plan));
+}
+
+thread_local! {
     static DRAWN_ONTO: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 

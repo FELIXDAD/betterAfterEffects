@@ -125,6 +125,10 @@ pub fn fonts_changed() {
     FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::AssumedRate> {
+    bae_model::asset::AssumedRate::of(&stage.prim(item)?)
+}
+
 fn font_revision() -> u64 {
     FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -1046,7 +1050,7 @@ impl AnimEvaluator {
                         proxy,
                         file,
                         [info.width, info.height],
-                        *time,
+                        assumed_rate(stage, asset).map_or(*time, |rate| rate.to_file(*time)),
                     ))
                 }
                 // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
@@ -1069,11 +1073,9 @@ impl AnimEvaluator {
                         None => None,
                     },
                     size: (info.width > 0 && info.height > 0).then_some([info.width, info.height]),
-                    // A packaged trimmed clip starts later in the item's time.
                     source_time: stage
                         .prim(asset)
-                        .and_then(|v| bae_model::AssetFile::from_prim(&v))
-                        .map_or(*time, |f| f.file_time(*time)),
+                        .map_or(*time, |v| bae_model::asset::picture_time(&v, *time)),
                     alphabetical: stage.prim(asset).is_some_and(|view| {
                         view.value("sequence:pattern")
                             .and_then(|v| v.as_str())
@@ -1085,7 +1087,8 @@ impl AnimEvaluator {
                         .frame_blend_span
                         .filter(|_| inherited.frame_blending(ec))
                         .map(|span| FrameBlend {
-                            span,
+                            span: assumed_rate(stage, asset)
+                                .map_or(span, |rate| rate.span_in_file(span)),
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
                     proxy_of: None,
