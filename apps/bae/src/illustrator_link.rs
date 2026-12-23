@@ -587,7 +587,9 @@ fn turn(frame: Duration, playing: bool) -> Duration {
     let ms = Duration::from_millis;
     match playing {
         true => ms(10).saturating_sub(frame).clamp(ms(2), ms(4)),
-        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8)),
+        // (Where a frame takes long anyway, for a comp of thousands of layers, a few longer ones
+        // are sooner over than many.)
+        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8).max(frame / 3)),
     }
 }
 
@@ -788,7 +790,7 @@ mod tests {
     fn a_turn_and_its_frame_fit_into_one() {
         let turn = |frame, playing| turn(Duration::from_millis(frame), playing).as_millis();
         assert_eq!([0, 4, 8, 11].map(|f| turn(f, false)), [8, 7, 4, 5]);
-        assert_eq!(turn(20, false), 8);
+        assert_eq!([20, 270].map(|f| turn(f, false)), [8, 90]);
         assert_eq!([0, 7, 20].map(|f| turn(f, true)), [4, 3, 2]);
     }
 
