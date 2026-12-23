@@ -43,11 +43,7 @@ pub fn effects_of(stage: &Stage, layer: &PrimPath) -> Vec<PrimPath> {
     let Ok(folder) = layer.child(EFFECTS_FOLDER) else {
         return Vec::new();
     };
-    stage
-        .children(&folder)
-        .into_iter()
-        .filter(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::EFFECT)))
-        .collect()
+    stage.children_of_type(&folder, &PrimType::EFFECT)
 }
 
 /// The layer an effect instance belongs to.

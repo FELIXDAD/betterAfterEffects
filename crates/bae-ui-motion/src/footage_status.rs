@@ -5,7 +5,7 @@
 //! on network drives) when the project changes and every few seconds.
 
 use bae_app::Resources;
-use bae_model::{AssetFile, PrimPath, Stage};
+use bae_model::{AssetFile, PrimPath, PrimType, Stage};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -99,6 +99,8 @@ struct Inputs {
 #[derive(Default)]
 struct State {
     revision: Option<u64>,
+    /// The project's footage items `inputs` are of.
+    items: Arc<[PrimPath]>,
     inputs: Arc<Inputs>,
     checked: Option<Instant>,
     running: bool,
@@ -157,14 +159,10 @@ impl FootageStatus {
         let project = resources
             .get::<bae_ui::files::ProjectFile>()
             .and_then(|p| p.get());
-        // Keep the change journal enabled for footage_changed.
-        let _ = stage.changes_since(stage.revision());
-        if state.inputs.project != project
-            || state
-                .revision
-                .is_none_or(|r| r != stage.revision() && footage_changed(stage, r))
-        {
-            let inputs = Inputs::new(project, stage);
+        let changed = |r| r != stage.revision() && footage_changed(stage, r, &state.items);
+        if state.inputs.project != project || state.revision.is_none_or(changed) {
+            state.items = stage.prims_of(&PrimType::ASSET);
+            let inputs = Inputs::new(project, stage, &state.items);
             if *state.inputs != inputs {
                 state.inputs = Arc::new(inputs);
                 state.checked = None;
@@ -228,37 +226,27 @@ impl FootageStatus {
     }
 }
 
-/// Whether the edits since `revision` may have changed which footage items
-/// there are or where their files are: anything but attribute changes of
-/// prims that are not footage items (and a history that no longer reaches
-/// back that far).
-pub(crate) fn footage_changed(stage: &Stage, revision: u64) -> bool {
-    let Some(mut events) = stage.changes_since(revision) else {
-        return true;
-    };
-    events.any(|event| {
-        event.changes.iter().any(|change| match change {
-            bae_model::Change::AttrChanged { path, .. } => stage
-                .prim(path)
-                .is_none_or(|prim| prim.is_a(&bae_model::PrimType::ASSET)),
-            _ => true,
+/// Whether the edits since `revision`, when there were these `items`, may have
+/// changed which footage items there are or where their files are: not those of
+/// other prims. (Nor is a history that no longer reaches back that far enough.)
+pub(crate) fn footage_changed(stage: &Stage, revision: u64, items: &Arc<[PrimPath]>) -> bool {
+    !Arc::ptr_eq(items, &stage.prims_of(&PrimType::ASSET))
+        || !stage.holds_since(revision, |change| {
+            matches!(change, bae_model::Change::AttrChanged { path, .. }
+                if stage.prim(path).is_none_or(|prim| prim.is_a(&PrimType::ASSET)))
         })
-    })
 }
 
 impl Inputs {
-    fn new(project: Option<PathBuf>, stage: &Stage) -> Self {
+    fn new(project: Option<PathBuf>, stage: &Stage, items: &[PrimPath]) -> Self {
         let mut inputs = Self {
             project,
             ..Self::default()
         };
-        for item in stage.traverse() {
-            let Some(prim) = stage.prim(&item) else {
+        for item in items {
+            let Some(prim) = stage.prim(item) else {
                 continue;
             };
-            if !prim.is_a(&bae_model::PrimType::ASSET) {
-                continue;
-            }
             let kind = prim.value("kind").and_then(bae_model::Value::as_str);
             let file = AssetFile::from_prim(&prim);
             if file.is_none() && matches!(kind, Some("solid" | "audio" | "vector" | "model")) {
@@ -271,7 +259,7 @@ impl Inputs {
                     .is_some_and(|n| n.starts_with("*."));
                 inputs.sequences.insert(item.clone(), alphabetical);
             }
-            inputs.files.push((item, file));
+            inputs.files.push((item.clone(), file));
         }
         inputs
     }
