@@ -477,20 +477,10 @@ impl DeclarativeEffect {
                 "no pass that writes `output` has a true `when`".into(),
             ));
         }
-        // Frames, parameters and source descriptors occupy aligned slices of one lease.
-        let pool = &program.uniforms;
-        let buffer = pool
-            .idle
-            .lock()
-            .pop()
-            .unwrap_or_else(|| pool.allocate(device));
-        let binding = |offset: u64, bytes: u64| {
-            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: &buffer,
-                offset,
-                size: wgpu::BufferSize::new(bytes),
-            })
-        };
+        // Written with the frame's other parameters, right before the part they
+        // are in is submitted.
+        let uniforms = gpu.uniforms();
+        let mut params_at = None;
         if let Some(layout) = &program.params {
             let mut bytes = vec![0u8; layout.buffer_size() as usize];
             for ((slot, v), &offset) in self
@@ -501,7 +491,7 @@ impl DeclarativeEffect {
             {
                 pack_param(&mut bytes, offset as usize, slot.ty, v);
             }
-            gpu.queue().write_buffer(&buffer, pool.params_at, &bytes);
+            params_at = Some((uniforms.push(&bytes), layout.buffer_size()));
         }
         let mut src_bytes = vec![0u8; program.sources.buffer_size() as usize];
         for (i, src) in self.shader.sources.iter().enumerate() {
@@ -533,8 +523,7 @@ impl DeclarativeEffect {
                 put_i32s(&mut src_bytes, o + 32, &[width as i32, height as i32]);
             }
         }
-        gpu.queue()
-            .write_buffer(&buffer, pool.sources_at, &src_bytes);
+        let sources_at = uniforms.push(&src_bytes);
         let cost = self.cost.as_ref().filter(|_| work.has_parts());
         let cost = cost.map(|e| e.eval(&self.env(values)));
         let pace = bae_gpu::Pace::default();
@@ -548,7 +537,12 @@ impl DeclarativeEffect {
                 PassTarget::Texture(k) => &textures[k],
             };
             let target_rect = render_rect(target.rect, frame.pixel_scale);
-            let frame_at = index as u64 * pool.frame_stride;
+            let Ok(pipeline) = &pass.pipeline else {
+                continue;
+            };
+            if target_rect.is_empty() {
+                continue;
+            }
             // Only the result is rounded, not a step on the way.
             let mut frame = *frame;
             if pass.target != PassTarget::Output {
@@ -556,22 +550,18 @@ impl DeclarativeEffect {
             }
             let mut entries = vec![
                 wgpu::BindGroupEntry {
-                    binding: wgsl::BINDING_FRAME,
-                    resource: binding(frame_at, program.frame.buffer_size()),
-                },
-                wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_SOURCES,
-                    resource: binding(pool.sources_at, program.sources.buffer_size()),
+                    resource: uniforms.binding(sources_at, program.sources.buffer_size()),
                 },
                 wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_OUT,
                     resource: wgpu::BindingResource::TextureView(&target.view),
                 },
             ];
-            if let Some(layout) = &program.params {
+            if let Some((at, size)) = params_at {
                 entries.push(wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_PARAMS,
-                    resource: binding(pool.params_at, layout.buffer_size()),
+                    resource: uniforms.binding(at, size),
                 });
             }
             for (i, src) in self.shader.sources.iter().enumerate() {
@@ -596,14 +586,8 @@ impl DeclarativeEffect {
                     resource: wgpu::BindingResource::TextureView(view),
                 });
             }
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("bae-plugin pass"),
-                layout: &pass.layout,
-                entries: &entries,
-            });
-            if target_rect.is_empty() {
-                continue;
-            }
+            // Per band: the last one.
+            let frame_entry = entries.len();
             let rows = cost.map_or(i32::MAX, |ns| {
                 let row = ns * f64::from(target_rect.width());
                 let rows = (PART_NANOSECONDS / row.max(1.0)) as u32;
@@ -617,7 +601,16 @@ impl DeclarativeEffect {
                 y = band.y1;
                 let first_row = band.y0 - target_rect.y0;
                 let bytes = frame.pack(&program.frame, band, first_row, values.scale, index as u32);
-                gpu.queue().write_buffer(&buffer, frame_at, &bytes);
+                entries.truncate(frame_entry);
+                entries.push(wgpu::BindGroupEntry {
+                    binding: wgsl::BINDING_FRAME,
+                    resource: uniforms.binding(uniforms.push(&bytes), bytes.len() as u64),
+                });
+                let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("bae-plugin pass"),
+                    layout: &pass.layout,
+                    entries: &entries,
+                });
                 let open = cpass.get_or_insert_with(|| {
                     work.encoder()
                         .begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -626,9 +619,6 @@ impl DeclarativeEffect {
                         })
                         .forget_lifetime()
                 });
-                let Ok(pipeline) = &pass.pipeline else {
-                    continue;
-                };
                 open.set_pipeline(pipeline);
                 open.set_bind_group(0, &bind_group, &[]);
                 let [w, h] = band.size();
@@ -643,15 +633,12 @@ impl DeclarativeEffect {
                 }
             }
         }
-        drop(cpass);
-        let idle = pool.idle.clone();
-        work.encoder()
-            .on_submitted_work_done(move || idle.lock().push(buffer));
         Ok(())
     }
 
     /// Renders with explicit GPU objects instead of an `EncodeContext`
-    /// (tests, benchmarks and hosts without the render graph). `allocate`
+    /// (tests, benchmarks and hosts without the render graph). The calling
+    /// thread submits `encoder`, after [`GpuContext::flush_writes`]. `allocate`
     /// creates an image covering a full-resolution rectangle at a pixel scale
     /// in a format. `output_roi` is in render pixels.
     #[allow(clippy::too_many_arguments)]
@@ -1099,44 +1086,7 @@ struct GpuProgram {
     param_offsets: Vec<u32>,
     sources: UniformLayout,
     source_offsets: Vec<u32>,
-    uniforms: UniformPool,
     placeholder: wgpu::TextureView,
-}
-
-struct UniformPool {
-    idle: Arc<Mutex<Vec<wgpu::Buffer>>>,
-    params_at: u64,
-    sources_at: u64,
-    frame_stride: u64,
-    bytes: u64,
-}
-
-impl UniformPool {
-    fn new(device: &wgpu::Device, frames: usize, frame: u64, params: u64, sources: u64) -> Self {
-        let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
-        let aligned = |size: u64| size.div_ceil(alignment) * alignment;
-        let frame_stride = aligned(frame);
-        let params_at = frame_stride * frames as u64;
-        let sources_at = params_at + aligned(params);
-        let pool = Self {
-            idle: Arc::default(),
-            params_at,
-            sources_at,
-            frame_stride,
-            bytes: sources_at + sources,
-        };
-        pool.idle.lock().push(pool.allocate(device));
-        pool
-    }
-
-    fn allocate(&self, device: &wgpu::Device) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae-plugin uniforms"),
-            size: self.bytes,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        })
-    }
 }
 
 impl GpuProgram {
@@ -1313,15 +1263,7 @@ impl GpuProgram {
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let uniforms = UniformPool::new(
-            device,
-            passes.len(),
-            frame.buffer_size(),
-            params.as_ref().map_or(0, |p| p.buffer_size()),
-            sources.buffer_size(),
-        );
         Ok(Self {
-            uniforms,
             passes,
             frame,
             params,

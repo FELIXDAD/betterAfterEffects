@@ -521,6 +521,9 @@ pub enum ParamValue {
     /// A layer parameter set to a layer: its id (AEGP layer id). Its pixels
     /// come with the frame ([`crate::ipc::OtherFrame::param`]).
     Layer(u32),
+    /// A path parameter set to a mask of the effect's layer: its id
+    /// ([`crate::ipc::MaskPath::id`]), 0 for none.
+    Mask(u32),
 }
 
 impl ParamValue {

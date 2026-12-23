@@ -263,6 +263,7 @@ fn runtime_load_unload_does_not_leak_gpu_resources() {
             input.rect,
         )
         .unwrap();
+        gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
         drop(out);
         drop(effect);

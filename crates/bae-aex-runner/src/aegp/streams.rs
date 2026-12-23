@@ -333,6 +333,9 @@ pub(super) fn param_value(
                     None => 0,
                 },
             },
+            x if x == ae::PF_Param_PATH => ae::AEGP_StreamVal2 {
+                mask_id: u.path_d.path_id as ae::AEGP_MaskIDVal,
+            },
             x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
