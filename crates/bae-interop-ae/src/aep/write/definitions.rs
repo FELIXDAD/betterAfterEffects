@@ -46,6 +46,12 @@ impl<'a> Definitions<'a> {
         Definitions { app, kept, quoted }
     }
 
+    /// What effect `mn` has besides its parameters when it is new: an installed
+    /// plug-in's own, without which some end the AE that opens the project.
+    pub(super) fn new_state(&self, mn: &str) -> Option<Vec<u8>> {
+        effects::new_state(mn).or_else(|| self.app.new_state(mn))
+    }
+
     pub(super) fn of(&self, effect: &PrimTree) -> Definition<'_> {
         let of = |def| Definition { def, part: None };
         if let Some(own) =

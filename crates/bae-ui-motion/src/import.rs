@@ -1140,10 +1140,16 @@ pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
     if locate::start(cx, &item, &path) {
         return;
     }
-    replace_individual(cx, item, path);
+    replace_individual(cx, item, path, None);
 }
 
-fn replace_individual(cx: &mut PanelContext<'_>, item: PrimPath, path: PathBuf) {
+/// Another file for `item`, in one undo step with the rest of `group`.
+fn replace_individual(
+    cx: &mut PanelContext<'_>,
+    item: PrimPath,
+    path: PathBuf,
+    group: Option<bae_model::UndoGroup>,
+) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     if queue_psd_replace(cx, &path, &item, &defaults, false) {
         return;
@@ -1154,10 +1160,11 @@ fn replace_individual(cx: &mut PanelContext<'_>, item: PrimPath, path: PathBuf) 
         let keep = crate::prefs::current(cx.resources)
             .str("import.footage_interpretation_on_replace")
             == "remember";
-        cx.invoke_with(
-            "item.replace_file",
-            json!({ "item": item, "file": file, "keep_interpretation": keep }),
-        );
+        let mut params = json!({ "item": item, "file": file, "keep_interpretation": keep });
+        if let Some(group) = group {
+            params[bae_model::UNDO_GROUP] = json!(group);
+        }
+        cx.invoke_with("item.replace_file", params);
     }
     verify::report(cx, tr("Replace Footage File"), probed);
 }
