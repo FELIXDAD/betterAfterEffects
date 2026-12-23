@@ -68,9 +68,7 @@ pub fn text() -> Option<String> {
     };
     // Windows has UTF-16 up to a zero.
     let text = if cfg!(windows) {
-        let units = data
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let units = data.as_chunks().0.iter().map(|c| u16::from_le_bytes(*c));
         String::from_utf16_lossy(&units.take_while(|u| *u != 0).collect::<Vec<_>>())
     } else {
         String::from_utf8_lossy(&data).into_owned()
