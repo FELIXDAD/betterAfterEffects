@@ -284,48 +284,66 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "dropFrame": on("drop_frame"),
                 "preserveNestedFrameRate": on("preserve_frame_rate"),
                 "renderer": at("renderer").and_then(|r| r.as_str().map(str::to_owned)),
+                "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
             });
             merge(&mut out, o);
         }
         "folder" => {}
         _ => {
-            let num = |a: &str| query::static_value(&v, a).and_then(|x| x.as_f64());
-            let duration = bae_model::asset::item_duration(&v).map_or(0.0, secs);
-            let rate = match query::static_value(&v, "frame_rate") {
-                Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
-                _ => 0.0,
-            };
-            let color = match query::static_value(&v, "solid_color") {
-                Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                _ => Json::Null,
-            };
+            merge(&mut out, asset(&v));
             merge(
                 &mut out,
                 json!({
-                    "width": num("width").unwrap_or(0.0),
-                    "height": num("height").unwrap_or(0.0),
-                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
-                    "duration": duration,
-                    "frameRate": rate,
-                    "kind": query::static_value(&v, "kind").and_then(|k| k.as_str().map(str::to_owned)),
-                    "color": color,
-                    "file": query::static_value(&v, "file").and_then(|f| f.as_str().map(str::to_owned)),
-                    "alphaMode": query::static_value(&v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
-                    "premulColor": match query::static_value(&v, "premultiply_color") {
-                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                        _ => json!([0.0, 0.0, 0.0]),
-                    },
-                    "invertAlpha": bool_attr(&v, "invert_alpha", false),
-                    // The file's own rate, once another is assumed.
-                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
-                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
-                        _ => Json::Null,
-                    },
+                    "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                    "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
                 }),
             );
         }
     }
     Ok(out)
+}
+
+/// What scripts read of an asset: footage, a solid, a placeholder or a proxy.
+fn asset(v: &PrimView<'_>) -> Json {
+    let num = |a: &str| query::static_value(v, a).and_then(|x| x.as_f64());
+    let duration = bae_model::asset::item_duration(v).map_or(0.0, secs);
+    let rate = match query::static_value(v, "frame_rate") {
+        Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
+        _ => 0.0,
+    };
+    let kind = query::static_value(v, "kind").and_then(|k| k.as_str().map(str::to_owned));
+    let color = match query::static_value(v, "solid_color") {
+        Some(Value::Color(c)) if kind.as_deref() == Some("solid") => json!([c[0], c[1], c[2]]),
+        _ => Json::Null,
+    };
+    json!({
+                    "width": num("width").unwrap_or(0.0),
+                    "height": num("height").unwrap_or(0.0),
+                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
+                    "duration": duration,
+                    "frameRate": rate,
+                    "kind": kind,
+                    "color": color,
+                    // Where the project says it is; the app finds it
+                    // (`assetFile`).
+                    "file": bae_model::asset::AssetFile::from_prim(v).map(|f| f.original),
+                    "alphaMode": query::static_value(v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
+                    "premulColor": match query::static_value(v, "premultiply_color") {
+                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
+                        _ => json!([0.0, 0.0, 0.0]),
+                    },
+                    "invertAlpha": bool_attr(v, "invert_alpha", false),
+                    // Set for a file with alpha.
+                    "hasAlpha": v.value("alpha_mode").is_some(),
+                    "hasVideo": bool_attr(v, "has_video", true),
+                    "hasAudio": bool_attr(v, "has_audio", false),
+                    // The file's own rate, once another is assumed.
+                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
+                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
+                        _ => Json::Null,
+                    },
+    })
 }
 
 fn merge(out: &mut Json, more: Json) {
@@ -1451,13 +1469,30 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
-            if op != "import" {
-                return Ok(value);
+            let given = &args["args"];
+            if !matches!(op.as_str(), "import" | "replaceFile" | "setProxy") {
+                return desktop.call(&s.scope, s.stage(), &op, given);
             }
-            // Only the host can produce this scoped, probed import descriptor.
-            let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
-            let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
+            // Only the host can produce a file's scoped, probed import
+            // descriptor, so the commands that take one run from here.
+            let file = if given["path"].is_null() {
+                Json::Null
+            } else {
+                desktop.call(&s.scope, s.stage(), "import", given)?
+            };
+            let item = &given["item"];
+            let (id, params) = match op.as_str() {
+                "import" => ("item.import", json!({ "files": [file] })),
+                "replaceFile" => {
+                    let keep = given["keep"] == true;
+                    let params = json!({ "item": item, "file": file, "keep_name": keep,
+                        "keep_interpretation": keep });
+                    ("item.replace_file", params)
+                }
+                _ => ("item.set_proxy", json!({ "items": [item], "file": file })),
+            };
+            let cmd = (s.env.commands)(id).ok_or_else(|| format!("{id} unavailable"))?;
+            let out = cmd.run_json(s.tx, params).map_err(|e| e.to_string())?;
             s.generation += 1;
             Ok(out["items"][0].clone())
         }
@@ -1614,6 +1649,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // `AVItem.proxySource`: the proxy's own footage.
+        "proxy" => {
+            let item = path(args, "path")?;
+            let proxy = bae_model::asset::proxy_of(s.stage(), &item).ok_or("no proxy")?;
+            Ok(asset(&view(s.stage(), &proxy)?))
+        }
         "selectItem" => {
             let item = path(args, "path")?;
             s.selected_items.retain(|i| *i != item);

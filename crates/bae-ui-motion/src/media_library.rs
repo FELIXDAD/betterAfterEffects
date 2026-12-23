@@ -28,10 +28,13 @@ pub(crate) fn shared(resources: &Resources) -> Option<Arc<MediaLibrary>> {
 /// gave up: Interpret Unlabeled Alpha As: Guess made every file straight and
 /// the dialogs' Guess button did nothing.
 pub(crate) fn for_reading(resources: &Resources) -> Arc<MediaLibrary> {
-    shared(resources).unwrap_or_else(|| {
-        Arc::new(MediaLibrary::new(
-            bae_media::MediaFormats::builtin(),
-            Arc::new(bae_media::FrameCache::new(OWN_CACHE_BYTES)),
-        ))
-    })
+    shared(resources).unwrap_or_else(own)
+}
+
+/// One of its own, for a few reads.
+pub(crate) fn own() -> Arc<MediaLibrary> {
+    Arc::new(MediaLibrary::new(
+        bae_media::MediaFormats::builtin(),
+        Arc::new(bae_media::FrameCache::new(OWN_CACHE_BYTES)),
+    ))
 }

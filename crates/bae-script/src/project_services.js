@@ -271,8 +271,18 @@
   Object.defineProperty(g.system, "osName", {get:function () {return File.fs === "Windows" ? "" : g.$.os;}});
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   // A script imports a file as footage; other settings than these are refused.
-  function ImportOptions(file) {this.file = file || null; this.sequence = false;}
-  [["importAs", 3813], ["forceAlphabetical", false], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
+  function ImportOptions(file) {this.file = file || null; this.sequence = false; this.forceAlphabetical = false;}
+  ImportOptions.prototype.canImportAs = function (type) {
+    if ([3812,3813,3814,3815].indexOf(type) < 0)
+      throw new Error("After Effects error: Unable to call \u201ccanImportAs\u201d because of parameter 1. The enum is of the incorrect type.");
+    return type === 3813;
+  };
+  // The first number in a file's name; a File object has none (AE).
+  ImportOptions.prototype.isFileNameNumbered = function (name) {
+    var n = typeof name === "string" ? /\d+/.exec(name.split(/[\\/]/).pop()) : null;
+    return {isNumbered:!!n, num:n ? parseInt(n[0], 10) : 0};
+  };
+  [["importAs", 3813], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
     Object.defineProperty(ImportOptions.prototype, d[0], {
       get:function () {return d[1];},
       set:function (v) {if (v !== d[1]) throw new Error("ImportOptions." + d[0] + " = " + v + " is not supported by BAE scripting yet");}
@@ -292,8 +302,59 @@
   var project = g.app.project;
   Object.defineProperty(g.app,"activeItem",{get:function () {return project.activeItem;}});
   project.importFile = function (options) {
-    return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence}));
+    return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence,alphabetical:!!options.forceAlphabetical}));
   };
+  // Footage by its file: what is in the project, and where the file is found.
+  function fileArgument(call, file, more) {
+    if (!(file instanceof File || file instanceof Folder))
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter 1. " + file + " is not a file or folder object.");
+    if (!file.exists)
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter 1. The path is invalid. Path: \u201c" + file.fsName + "\u201d");
+    more.path = file.fsName;
+    return more;
+  }
+  function assetFile(item) {return host("assetFile",{item:item._p});}
+  Object.defineProperties(g.FootageItem.prototype, {
+    file: {configurable:true, get:function () {var f = assetFile(this).file; return f ? new File(f) : null;}},
+    footageMissing: {configurable:true, get:function () {return assetFile(this).missing;}},
+    replace: {value:function (file) {host("replaceFile",fileArgument("replace",file,{item:this._p}));}},
+    replaceWithSequence: {value:function (file, alphabetical) {
+      host("replaceFile",fileArgument("replaceWithSequence",file,{item:this._p,sequence:true,alphabetical:!!alphabetical}));
+    }}
+  });
+  Object.defineProperties(g.FileSource.prototype, {
+    missingFootagePath: {configurable:true, get:function () {var a = assetFile(this._item); return a.missing && a.file ? a.file : "";}},
+    reload: {value:function () {
+      var a = assetFile(this._item);
+      if (!a.missing) host("replaceFile",{item:this._item._p,path:a.file,sequence:a.sequence,keep:true});
+    }},
+    guessAlphaMode: {value:function () {
+      var found = this.hasAlpha ? host("guessAlpha",{item:this._item._p}) : null;
+      if (found) this.alphaMode = found === "premultiplied" ? 5414 : 5412;
+    }}
+  });
+  g.SolidSource.prototype.guessAlphaMode = g.PlaceholderSource.prototype.guessAlphaMode = function () {};
+  // Proxies, of footage and compositions.
+  [g.FootageItem, g.CompItem].forEach(function (AVItem) {
+    Object.defineProperties(AVItem.prototype, {
+      useProxy: {
+        configurable:true,
+        get:function () {return this._i().useProxy === true;},
+        set:function (v) {
+          if (!this._i().proxied) throw new Error("After Effects error: Unable to set the item to use a proxy, because it has no proxy.");
+          g.bae.commands.invoke("item.set_proxy_enabled",{items:[this._p],enabled:!!v});
+        }
+      },
+      proxySource: {configurable:true, get:function () {return this._i().proxied ? g.__proxySource(this) : null;}},
+      setProxy: {value:function (file) {host("setProxy",fileArgument("setProxy",file,{item:this._p}));}},
+      setProxyWithSequence: {value:function (file, alphabetical) {
+        host("setProxy",fileArgument("setProxyWithSequence",file,{item:this._p,sequence:true,alphabetical:!!alphabetical}));
+      }},
+      setProxyToNone: {value:function () {if (this._i().proxied) host("setProxy",{item:this._p});}},
+      setProxyWithPlaceholder: {value:function () {throw new Error("setProxyWithPlaceholder is not supported by BAE scripting yet");}},
+      setProxyWithSolid: {value:function () {throw new Error("setProxyWithSolid is not supported by BAE scripting yet");}}
+    });
+  });
   Object.defineProperty(project,"file",{get:function () {
     var path = host("projectFile");return path ? new File(path) : null;
   }});
