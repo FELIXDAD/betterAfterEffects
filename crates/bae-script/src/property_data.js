@@ -136,6 +136,63 @@
     if (v === undefined) throw new Error("After Effects error: The property has no " + word + " value.");
     return v;
   }
+  // ---- values past a property's limits (AE 26.2.1) ----
+  // A refused call: AE's error, and its number.
+  function refuse(call, parameter, why) {
+    var e = new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter " + parameter + ". " + why);
+    e.number = 1;
+    throw e;
+  }
+  g.__refuse = refuse;
+  // AE keeps numbers in 32 bits, and writes them with two decimals.
+  function single(v) {
+    if (v === 0 || !isFinite(v)) return v;
+    if (Math.abs(v) > 3.40282356e38) return v < 0 ? -Infinity : Infinity;
+    var step = Math.pow(2, Math.floor(Math.log(Math.abs(v)) / Math.LN2) - 23);
+    return Math.round(v / step) * step;
+  }
+  function written(v) {
+    v = single(v);
+    if (!isFinite(v)) return v < 0 ? "-inf" : "inf";
+    if (Math.abs(v) >= 1e18) return v.toExponential(6);
+    return v.toFixed(2).replace(/\.?0+$/, "");
+  }
+  // `v`, parameter `parameter` of `call`, as `p` takes it. One number past a
+  // limit is refused, those of a list (a feather, a color) are brought back
+  // to it; a property without limits takes any. (Expressions and keyframes
+  // that ease past a limit are `bae-anim`'s.)
+  g.__within = function (p, call, parameter, v) {
+    if (v === undefined) refuse(call, parameter, "Value is undefined.");
+    var range = known(p), min = range.min, max = range.max;
+    if (v !== v) refuse(call, parameter, "NaN is not a number.");
+    // (A script's own array: no `map`, no `forEach`.)
+    for (var i = 0; Array.isArray(v) && i < v.length; i++)
+      if (v[i] !== v[i] || typeof v[i] === "string" && Number(v[i]) !== Number(v[i]))
+        refuse(call, parameter, "Value \u201c" + v[i] + "\u201d of element " + i + " in the array is not a valid float.");
+    if (min === undefined && max === undefined) return v;
+    var least = min === undefined ? -Infinity : min, most = max === undefined ? Infinity : max;
+    var into = function (n) { return typeof n === "number" ? Math.min(Math.max(n, least), most) : n; };
+    if (Array.isArray(v) && (v.length !== 1 || Array.isArray(p.value))) {
+      if (!Array.isArray(p.value)) refuse(call, parameter, "Array is not a number.");
+      for (var list = [], j = 0; j < v.length; j++) list.push(into(v[j]));
+      return list;
+    }
+    if (v !== null && typeof v === "object" && !Array.isArray(v)) return v;
+    // Text that is a number, true and false, a list of one.
+    var text = Array.isArray(v) ? v[0] : v, n = text === "" ? NaN : Number(text);
+    if (n !== n) refuse(call, parameter, text + " is not a number.");
+    if (single(n) < single(least) || single(n) > single(most)) {
+      if (call === "setValue" && p.numKeys)
+        throw new Error("After Effects error: Can not call setValue() on a property with keyframes. " +
+          "Use setValueAtTime() or setValueAtKey() instead.");
+      if (max !== undefined && min !== undefined)
+        refuse(call, parameter, "Value " + written(n) + " out of range " + written(min) + " to " + written(max) + ".");
+      if (max !== undefined) refuse(call, parameter, "Value " + written(n) + " is greater-than-" + written(max) + ".");
+      // (What AE says where the least is above 0: a camera's zoom, a star's points.)
+      refuse(call, parameter, min > 0 ? "The range has no values." : "Value " + written(n) + " is less-than-" + written(min) + ".");
+    }
+    return into(n);
+  };
   function notIndexed(what) {
     throw new Error("After Effects error: Can not \u201c" + what + "\u201d with this property, because the parent is not an " +
       "INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP).");

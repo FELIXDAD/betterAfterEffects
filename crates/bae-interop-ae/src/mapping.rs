@@ -42,7 +42,7 @@ impl Conv {
     pub fn import(self, v: &Value) -> Option<Value> {
         match self {
             Conv::Same => Some(v.clone()),
-            Conv::Bool => number(v).map(|f| Value::Bool(f != 0.0)),
+            Conv::Bool => number(v).map(|f| Value::Bool(f >= 0.5)),
             Conv::Int => number(v).map(|f| Value::Int(f.round() as i64)),
             Conv::Menu(menu) => {
                 let n = number(v)?.round() as i64;
