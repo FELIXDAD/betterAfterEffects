@@ -229,7 +229,7 @@ def ask_group(group):
     salt = int(time.time()) % 1000000
     (work / "group.jsx").write_text(f"SALT = {salt};\n" + (work / "ae.jsx").read_text())
     jobs = [("group.jsx", 500)]
-    if group == "events":
+    if group in ("events", "older"):
         jobs += [("ae-open.jsx", 120), (None, 6), ("ae-close.jsx", 60)]
     stopped = None
     for script, seconds in jobs:

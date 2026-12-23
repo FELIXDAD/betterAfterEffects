@@ -16,6 +16,8 @@ pub fn ask(m: &mut Moment<'_>) {
     // SAFETY: the host's structs and suites, as their bindings say.
     unsafe {
         sequence(m);
+        active(m);
+        default_camera(m);
         if m.is(ae::PF_Cmd_GLOBAL_SETUP as u32) {
             register(m);
             persistent(m);
@@ -98,6 +100,112 @@ unsafe fn layers(m: &mut Moment<'_>) {
         }
         layer!(AEGP_LayerSuite5 11 AEGP_LayerSuite6 12 AEGP_LayerSuite7 13 AEGP_LayerSuite8 14);
         effect(m, pf, &now);
+    }
+}
+
+/// The layer the user is at, while they work (never asked while a frame renders).
+unsafe fn active(m: &mut Moment<'_>) {
+    let mine = [
+        ae::PF_Cmd_USER_CHANGED_PARAM as u32,
+        ae::PF_Cmd_UPDATE_PARAMS_UI as u32,
+        ae::PF_Cmd_EVENT as u32,
+        ae::PF_Cmd_SEQUENCE_SETUP as u32,
+        ae::PF_Cmd_SEQUENCE_RESETUP as u32,
+    ];
+    if !mine.into_iter().any(|c| m.is(c)) {
+        return;
+    }
+    macro_rules! ask {
+        ($($t:ident $v:literal)*) => {$(
+            // SAFETY: the host's suite and an out value.
+            unsafe {
+                if let Ok(s) = m.suite::<ae::$t>(ae::kAEGPLayerSuite, $v) {
+                    get!(m, "AEGP Layer Suite", concat!("v", $v), s, AEGP_GetActiveLayer(), ae::AEGP_LayerH, |l: &ae::AEGP_LayerH| null(*l));
+                }
+            }
+        )*};
+    }
+    ask!(AEGP_LayerSuite5 11 AEGP_LayerSuite9 15);
+}
+
+/// What `AEGP_GetEffectCamera` gives for a 3D layer in a comp without a camera.
+unsafe fn default_camera(m: &mut Moment<'_>) {
+    if !m.renders() || !matches!(m.case, Some(7 | 100..=103 | 116)) {
+        return;
+    }
+    let (Ok(pf), Ok(l), Ok(s)) = (
+        m.suite::<ae::AEGP_PFInterfaceSuite1>(ae::kAEGPPFInterfaceSuite, 1),
+        m.suite::<ae::AEGP_LayerSuite9>(ae::kAEGPLayerSuite, 15),
+        m.suite::<ae::AEGP_StreamSuite6>(ae::kAEGPStreamSuite, 11),
+    ) else {
+        return;
+    };
+    // SAFETY: the host's suites and handles.
+    unsafe {
+        let mut now: ae::A_Time = zeroed();
+        let (t, scale) = (m.i.current_time, m.i.time_scale);
+        pf.AEGP_ConvertEffectToCompTime.unwrap()(m.i.effect_ref, t, scale, &mut now);
+        let camera = get!(
+            m,
+            "AEGP PF Interface Suite",
+            "camera",
+            pf,
+            AEGP_GetEffectCamera(m.i.effect_ref, &now),
+            ae::AEGP_LayerH,
+            |c: &ae::AEGP_LayerH| null(*c)
+        );
+        if camera.is_null() {
+            return;
+        }
+        let at = "the camera";
+        get!(
+            m,
+            "AEGP Layer Suite",
+            at,
+            l,
+            AEGP_GetLayerObjectType(camera),
+            ae::AEGP_ObjectType,
+            |k: &ae::AEGP_ObjectType| *k as i32
+        );
+        get!(
+            m,
+            "AEGP Layer Suite",
+            at,
+            l,
+            AEGP_GetLayerID(camera),
+            ae::AEGP_LayerIDVal,
+            |v: &ae::AEGP_LayerIDVal| *v
+        );
+        get!(
+            m,
+            "AEGP Layer Suite",
+            at,
+            l,
+            AEGP_GetLayerFlags(camera),
+            ae::AEGP_LayerFlags,
+            |f: &ae::AEGP_LayerFlags| format!("{:#x}", *f as u32)
+        );
+        get!(
+            m,
+            "AEGP Layer Suite",
+            at,
+            l,
+            AEGP_GetLayerToWorldXform(camera, &now),
+            ae::A_Matrix4,
+            matrix
+        );
+        let mode = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+        let zoom = ae::AEGP_LayerStream_ZOOM as ae::AEGP_LayerStream;
+        let (mut v, mut kind): (ae::AEGP_StreamVal2, ae::AEGP_StreamType) = (zeroed(), zeroed());
+        crate::log::at(&format!("zoom of the camera {}", m.condition()));
+        let err =
+            s.AEGP_GetLayerStreamValue.unwrap()(camera, zoom, mode, &now, 0, &mut v, &mut kind);
+        m.note(
+            "AEGP Stream Suite.AEGP_GetLayerStreamValue",
+            "zoom of the camera",
+            err,
+            format!("{} {:.4}", kind as i32, v.one_d),
+        );
     }
 }
 
