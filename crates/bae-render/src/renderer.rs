@@ -99,6 +99,9 @@ pub struct RenderedFrame {
     /// Effects that could not render this frame and were left out of it
     /// ([`crate::effect::effect_failed`]).
     pub effect_failures: Vec<crate::effect::EffectFailure>,
+    /// Effects that drew this frame with fewer pictures than their settings
+    /// ask for ([`crate::effect::effect_short`]).
+    pub effect_shortages: Vec<crate::effect::EffectShortage>,
     /// Footage drawn as colour bars in this frame: its file could not be
     /// read ([`crate::footage::footage_failed`]).
     pub footage_failures: Vec<crate::footage::FootageFailure>,
@@ -1189,6 +1192,7 @@ impl Renderer {
                     stats: FrameStats::default(),
                     warnings: Vec::new(),
                     effect_failures: Vec::new(),
+                    effect_shortages: Vec::new(),
                     footage_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
@@ -1286,6 +1290,7 @@ impl Renderer {
                     },
                     warnings,
                     effect_failures: Vec::new(),
+                    effect_shortages: Vec::new(),
                     footage_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
@@ -1318,6 +1323,7 @@ impl Renderer {
         });
         // Failures of this frame's effects only.
         let _ = crate::effect::take_effect_failures();
+        let _ = crate::effect::take_effect_shortages();
         let executed = execute(
             &self.gpu,
             &mut self.pipelines,
@@ -1350,6 +1356,7 @@ impl Renderer {
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
         let effect_failures = crate::effect::take_effect_failures();
+        let effect_shortages = crate::effect::take_effect_shortages();
         footage_failures.extend(crate::footage::take_footage_failures());
         if let (Some(read), Some((_, input)), Some((effect, taken))) =
             (executed.histogram.clone(), probe, &mut self.probe)
@@ -1407,6 +1414,7 @@ impl Renderer {
                 },
                 warnings,
                 effect_failures,
+                effect_shortages,
                 footage_failures,
                 incomplete,
                 layer_times: layer_times(&graph, &executed.node_times),

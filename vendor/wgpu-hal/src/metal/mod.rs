@@ -781,7 +781,19 @@ impl crate::Queue for Queue {
                 }
             };
 
+            let number = LAB_COUNT.fetch_add(1, atomic::Ordering::AcqRel);
             for cmd_buffer in command_buffers {
+                LAB_BUFFERS.fetch_add(1, atomic::Ordering::AcqRel);
+                let block = block2::RcBlock::new(
+                    move |b: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                        let b = unsafe { b.as_ref() };
+                        let start: f64 = unsafe { objc2::msg_send![b, GPUStartTime] };
+                        let end: f64 = unsafe { objc2::msg_send![b, GPUEndTime] };
+                        let failed = b.status() == MTLCommandBufferStatus::Error;
+                        LAB_TIMES.lock().push((number, start, end, failed));
+                    },
+                );
+                unsafe { cmd_buffer.raw.addCompletedHandler(block2::RcBlock::as_ptr(&block)) };
                 cmd_buffer.raw.commit();
                 // One command buffer per `end_encoding` call moves from the
                 // "created but not yet submitted" bucket into the submitted
@@ -1377,6 +1389,11 @@ pub struct CommandBuffer {
 }
 
 impl crate::DynCommandBuffer for CommandBuffer {}
+
+/// Measurement only: every command buffer's submission, start and end on the GPU, and failure.
+pub static LAB_TIMES: Mutex<alloc::vec::Vec<(u64, f64, f64, bool)>> = Mutex::new(alloc::vec::Vec::new());
+pub static LAB_COUNT: atomic::AtomicU64 = atomic::AtomicU64::new(0);
+pub static LAB_BUFFERS: atomic::AtomicU64 = atomic::AtomicU64::new(0);
 
 unsafe impl Send for CommandBuffer {}
 unsafe impl Sync for CommandBuffer {}

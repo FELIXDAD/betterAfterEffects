@@ -149,6 +149,7 @@ pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
     lumetri_rgb_with, prepare_lumetri_lut,
 };
+pub use effects::temporal::frames_asked;
 pub use module::EffectsModule;
 pub use target::{EffectTarget, IMAGE_USAGE, Standalone, TargetEffect};
 

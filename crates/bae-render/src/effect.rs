@@ -622,6 +622,11 @@ pub struct EffectParams<'a> {
     /// Its comp, for an effect that looks at the comp
     /// ([`Effect::uses_comp_layers`]).
     pub comp: Option<&'a CompFacts>,
+    /// How many pictures the size of its input an effect may ask for at once
+    /// ([`Effect::layer_dependencies`]): they are all in GPU memory until it
+    /// has drawn. An effect whose settings ask for more makes do with these
+    /// and says so ([`effect_short`]).
+    pub pictures: usize,
 }
 
 impl<'a> EffectParams<'a> {
@@ -669,6 +674,7 @@ impl<'a> EffectParams<'a> {
             parameter_keys: &[],
             document: 0,
             comp: None,
+            pictures: usize::MAX,
         }
     }
 }
@@ -1091,6 +1097,86 @@ pub fn effect_failed(effect: &str, message: &str) {
 /// The failures [`effect_failed`] noted on this thread since the last call.
 pub fn take_effect_failures() -> Vec<EffectFailure> {
     FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
+}
+
+/// An effect that drew a frame with fewer pictures than its settings ask
+/// for, as GPU memory has no room for more ([`effect_short`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectShortage {
+    /// The effect.
+    pub path: PrimPath,
+    /// Its name.
+    pub name: String,
+    /// Pictures it drew with.
+    pub used: usize,
+    /// Pictures its settings ask for.
+    pub asked: usize,
+}
+
+thread_local! {
+    static SHORTAGES: std::cell::RefCell<Vec<EffectShortage>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// [`pictures_used`].
+static USED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p`, `name`, draws the frame this thread renders with
+/// `used` of the `asked` pictures its settings ask for
+/// ([`EffectParams::pictures`]). An effect that may run short says it at
+/// every frame: that it was not short ends the warning in Effect Controls.
+pub fn effect_short(p: &EffectParams<'_>, name: &str, used: usize, asked: usize) {
+    let mut last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    if used >= asked {
+        last.remove(&p.effect.path);
+        return;
+    }
+    last.insert(p.effect.path.clone(), used);
+    SHORTAGES.with(|s| {
+        s.borrow_mut().push(EffectShortage {
+            path: p.effect.path.clone(),
+            name: name.to_owned(),
+            used,
+            asked,
+        });
+    });
+}
+
+/// The shortages [`effect_short`] noted on this thread since the last call.
+pub fn take_effect_shortages() -> Vec<EffectShortage> {
+    SHORTAGES.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
+/// The pictures `effect` made do with when it last rendered; `None` when it
+/// had all it asked for.
+pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
+    let last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
+/// How many pictures of `bytes` an effect may ask for at once: a quarter of
+/// the GPU memory BAE may use, at least one.
+pub(crate) fn pictures_that_fit(bytes: u64) -> usize {
+    usize::try_from(pictures_room() / bytes.max(1)).map_or(usize::MAX, |n| n.max(1))
+}
+
+/// The GPU's own memory, not what the system would give now: that changes
+/// with what else runs, and every frame of a render has to look the same.
+fn pictures_room() -> u64 {
+    const UNKNOWN: u64 = 1 << 30;
+    #[cfg(feature = "media")]
+    {
+        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        let total = TOTAL.get().copied().or_else(|| {
+            let memory = bae_media::memory::gpu_memory()?;
+            Some(*TOTAL.get_or_init(|| memory.total))
+        });
+        total.map_or(UNKNOWN, |total| {
+            total / 400 * u64::from(bae_media::memory::max_percent())
+        })
+    }
+    #[cfg(not(feature = "media"))]
+    UNKNOWN
 }
 
 /// The id of effect `match_name` in the app registries
