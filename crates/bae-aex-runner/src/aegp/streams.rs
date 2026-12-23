@@ -471,7 +471,14 @@ pub(super) fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
                 blueF: v[3],
             },
         },
-        _ => ae::AEGP_StreamVal2 { one_d: v[0] },
+        // (Nothing else in the rest of it, as in AE.)
+        _ => ae::AEGP_StreamVal2 {
+            three_d: ae::AEGP_ThreeDVal {
+                x: v[0],
+                y: 0.0,
+                z: 0.0,
+            },
+        },
     }
 }
 
@@ -518,7 +525,7 @@ fn value_at(
             let Some(st) = streams.iter().find(|x| x.which == which) else {
                 // A layer whose time is not remapped has a value all the same.
                 if which == TIME_REMAP && !streams.is_empty() {
-                    return Ok(ae::AEGP_StreamVal2 { one_d: 0.0 });
+                    return Ok(layer_value(which, &[0.0; 4]));
                 }
                 return Err(missing(layer, which));
             };
@@ -531,14 +538,24 @@ fn value_at(
             let sent = frame.slot(layer).is_some_and(|s| s.keys.is_some());
             if let Some(e) = st.expression.as_ref().filter(|_| !pre_expression) {
                 // (Before BAE says it, and when it fails: what it starts from.)
-                let value = layer_value(which, &e.value.unwrap_or(st.value));
+                let mut value = e.value.unwrap_or(st.value);
+                if !now {
+                    // It is known for the frame's time only: as far from what it starts
+                    // from at another time as now.
+                    let keys = frame.slot(layer).and_then(|s| s.keys.as_ref());
+                    if let Some(then) = keys.and_then(|k| k.at(which, asked)) {
+                        for (v, (then, now)) in value.iter_mut().zip(then.iter().zip(&st.value)) {
+                            *v += then - now;
+                        }
+                    }
+                }
                 if !sent {
                     // The frame is drawn again with what it gives.
                     frame.want_layers(LayerDetail::Keys);
                 } else if !now {
-                    crate::gaps::as_now("an animated layer stream");
+                    crate::gaps::as_now("an expression of a layer's");
                 }
-                return Ok(value);
+                return Ok(layer_value(which, &value));
             }
             if !now
                 && let Some(keys) = &frame.slot(layer).and_then(|s| s.keys.clone())

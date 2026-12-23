@@ -474,6 +474,23 @@ mod tests {
             slot.keys = Some(Arc::default());
             let after = streams::tests::value_of(1, comp, now);
             assert_eq!((after.x, after.y), (15.0, 27.0));
+            // At another time its keyframes have moved on, and it with them.
+            let at = |t, v: [f64; 3]| {
+                let value = bae_model::Value::Vec3(v);
+                (
+                    bae_model::Time::from_seconds(t),
+                    bae_model::Keyframe::linear(value),
+                )
+            };
+            let moves = bae_aex_host::keys::StreamKeys {
+                which: 1,
+                keys: vec![at(now, [10.0, 20.0, 0.0]), at(now + 1.0, [40.0, 20.0, 0.0])],
+                spatial: false,
+            };
+            let keys = crate::host::keys::Keyed::new(Arc::from([moves]));
+            frame.comp[0].keys = Some(Arc::new(keys));
+            let later = streams::tests::value_of(1, comp, now + 1.0);
+            assert_eq!((later.x, later.y), (45.0, 27.0));
             assert_eq!(frame.layers_wanted, None);
         });
     }
