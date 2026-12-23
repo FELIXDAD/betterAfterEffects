@@ -6959,6 +6959,16 @@ fn as_checked_out(def: &ae::PF_ParamDef) -> ae::PF_ParamDef {
     out
 }
 
+/// A slider's number as BAE is told it: one without end is the largest there is (some
+/// plug-ins say so of a range with no limit), and what is not a number is 0. The
+/// messages have neither.
+fn number(v: f32) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    f64::from(v.clamp(f32::MIN, f32::MAX))
+}
+
 /// A parameter definition in BAE's words.
 fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let t = def.param_type;
@@ -6987,13 +6997,13 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
                 display: display(u.fd.display_flags),
             },
             x if x == ae::PF_Param_FLOAT_SLIDER => ParamKind::FloatSlider {
-                valid: (f64::from(u.fs_d.valid_min), f64::from(u.fs_d.valid_max)),
-                slider: (f64::from(u.fs_d.slider_min), f64::from(u.fs_d.slider_max)),
-                default: f64::from(u.fs_d.dephault),
+                valid: (number(u.fs_d.valid_min), number(u.fs_d.valid_max)),
+                slider: (number(u.fs_d.slider_min), number(u.fs_d.slider_max)),
+                default: number(u.fs_d.dephault),
                 precision: u.fs_d.precision as u16,
                 display: display(u.fs_d.display_flags),
                 want_phase: u.fs_d.fs_flags as i32 & ae::PF_FSliderFlag_WANT_PHASE as i32 != 0,
-                curve_tolerance: u.fs_d.curve_tolerance,
+                curve_tolerance: number(u.fs_d.curve_tolerance) as f32,
             },
             x if x == ae::PF_Param_ANGLE => ParamKind::Angle {
                 default: Fixed(u.ad.dephault),
@@ -7090,6 +7100,14 @@ pub(crate) mod tests {
     /// The second parameter of an id has 1000 more, as in AE's projects, and
     /// says which id BAE gave it before; ids that nobody repeats stay, and so
     /// does one a parameter has of its own.
+    #[test]
+    fn a_slider_without_end_has_numbers() {
+        assert_eq!(number(0.25), 0.25);
+        assert_eq!(number(f32::INFINITY), f64::from(f32::MAX));
+        assert_eq!(number(f32::NEG_INFINITY), f64::from(f32::MIN));
+        assert_eq!(number(f32::NAN), 0.0);
+    }
+
     #[test]
     fn a_repeated_id_is_told_apart_as_ae_does() {
         let numbered = |ids: &[u32]| {
