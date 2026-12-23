@@ -1271,7 +1271,11 @@ impl MaskBlend {
             operation,
         };
         let component = match self {
-            MaskBlend::Replace | MaskBlend::Mode(MaskMode::None) => return None,
+            // (|acc − m|, which no blending does: the shader reads what it is
+            // from, and overwrites it.)
+            MaskBlend::Replace | MaskBlend::Mode(MaskMode::None | MaskMode::Difference) => {
+                return None;
+            }
             // acc + m − acc·m
             MaskBlend::Mode(MaskMode::Add) => c(F::One, F::OneMinusSrc, O::Add),
             // acc · (1 − m)
@@ -1280,8 +1284,6 @@ impl MaskBlend {
             MaskBlend::Mode(MaskMode::Intersect) => c(F::Zero, F::Src, O::Add),
             MaskBlend::Mode(MaskMode::Lighten) => c(F::One, F::One, O::Max),
             MaskBlend::Mode(MaskMode::Darken) => c(F::One, F::One, O::Min),
-            // m·(1 − acc) + acc·(1 − m) = acc + m − 2·acc·m
-            MaskBlend::Mode(MaskMode::Difference) => c(F::OneMinusDst, F::OneMinusSrc, O::Add),
         };
         Some(wgpu::BlendState {
             color: component,
@@ -1320,7 +1322,6 @@ pub(crate) struct MaskPassData {
     /// regions hold windows of whole rasters, computed in their texels.
     pub window: [f32; 4],
     pub blur: [f32; 4],
-    pub clip: [f32; 4],
     pub value: [f32; 4],
     pub mode: [u32; 4],
     pub src_rect: [f32; 4],
@@ -1371,6 +1372,16 @@ impl MaskPipelines {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -1424,7 +1435,6 @@ impl MaskPipelines {
             MaskBlend::Mode(MaskMode::Intersect),
             MaskBlend::Mode(MaskMode::Lighten),
             MaskBlend::Mode(MaskMode::Darken),
-            MaskBlend::Mode(MaskMode::Difference),
         ] {
             self.pass(device, blend);
         }
@@ -1635,7 +1645,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
         // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.
         assert_eq!(std::mem::size_of::<EdgeData>(), 48);
-        assert_eq!(std::mem::size_of::<MaskPassData>(), 128);
+        assert_eq!(std::mem::size_of::<MaskPassData>(), 112);
     }
 
     #[test]

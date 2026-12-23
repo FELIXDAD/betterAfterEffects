@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{BezierPath, EffectDef, FrameRate, PrimPath, Time, Value};
 use bae_render::fixture::{SceneBuilder, ellipse_path, rect_path};
-use bae_render::mask::FEATHER_TO_SIGMA;
+use bae_render::mask::feather_sigma;
 use bae_render::{
     AnimEvaluator, CompEvaluator, Effect, EffectParams, EncodeContext, GpuImage, IRect,
     LayerContent, MaskMode, OutputAlpha, RenderComp, RenderEffect, RenderError, RenderLayer,
@@ -101,10 +101,11 @@ fn assert_alpha(img: &Image, x: u32, y: u32, expected: f64, tol: i32, what: &str
     );
 }
 
-/// AE-CMP-038 accumulation for per-mask values `m` (top first).
+/// AE-CMP-038 accumulation for per-mask values `m` (top first). (A first mask
+/// that subtracts is an inverted one that adds.)
 fn combine(modes: &[MaskMode], m: &[f64]) -> f64 {
     let mut acc = match modes[0] {
-        MaskMode::Subtract | MaskMode::Intersect | MaskMode::Darken => 1.0,
+        MaskMode::Intersect | MaskMode::Darken => 1.0,
         _ => 0.0,
     };
     for (mode, m) in modes.iter().zip(m) {
@@ -114,7 +115,7 @@ fn combine(modes: &[MaskMode], m: &[f64]) -> f64 {
             MaskMode::Intersect => acc * m,
             MaskMode::Lighten => f64::max(acc, *m),
             MaskMode::Darken => f64::min(acc, *m),
-            MaskMode::Difference => acc + m - 2.0 * acc * m,
+            MaskMode::Difference => (acc - m).abs(),
             MaskMode::None => acc,
         };
     }
@@ -164,7 +165,9 @@ fn rect_mask_is_pixel_exact_and_half_pixel_edges_are_half_covered() {
     );
     let img = render(&mut r, &comp, &req);
     assert_alpha(&img, 20, 20, 0.5, 1, "left edge");
-    assert_alpha(&img, 59, 20, 0.5, 1, "right edge");
+    // Of 16 cells across, the one the line is on counts to the right and below
+    // of the mask, not to the left and above (AE 26.2.1).
+    assert_alpha(&img, 59, 20, 9.0 / 16.0, 1, "right edge");
     assert_alpha(&img, 40, 10, 0.5, 1, "top edge");
     assert_alpha(&img, 20, 10, 0.25, 1, "corner");
     assert_alpha(&img, 21, 11, 1.0, 0, "inside");
@@ -191,6 +194,65 @@ fn ellipse_mask_coverage_matches_its_area() {
     assert_alpha(&img, 10, 20, 0.0, 0, "bounding box corner");
 }
 
+/// Differences among other masks, twice in one layer and in only one of two
+/// layers that share the atlas page: each is from what is merged before it.
+#[test]
+fn differences_are_from_the_masks_before_them() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let rects = [
+        [4.0, 4.0, 60.0, 60.0],
+        [20.0, 0.0, 76.0, 50.0],
+        [0.0, 30.0, 80.0, 44.0],
+        [34.0, 10.0, 50.0, 80.0],
+    ];
+    let stacks = [
+        [
+            (MaskMode::Add, 0.6),
+            (MaskMode::Difference, 0.5),
+            (MaskMode::Subtract, 0.3),
+            (MaskMode::Difference, 0.8),
+        ],
+        [
+            (MaskMode::Difference, 0.7),
+            (MaskMode::Add, 0.4),
+            (MaskMode::Lighten, 0.9),
+            (MaskMode::Intersect, 0.5),
+        ],
+    ];
+    let mut comp = RenderComp::new(p("/comps/main"), 160, 80);
+    for (i, stack) in stacks.iter().enumerate() {
+        let mut l = solid(&format!("l{i}"), [80, 80], [80.0 * i as f64, 0.0]);
+        l.masks = (stack.iter().zip(rects))
+            .map(|(&(mode, opacity), [x0, y0, x1, y1])| {
+                let mut m = mask(mode, rect_path(x0, y0, x1, y1));
+                m.opacity = opacity;
+                m
+            })
+            .collect();
+        comp.layers.push(l);
+    }
+    let img = render(&mut r, &comp, &RenderRequest::default());
+    for (i, stack) in stacks.iter().enumerate() {
+        for (x, y) in (2..80)
+            .step_by(5)
+            .flat_map(|y| (2..80).step_by(5).map(move |x| (x, y)))
+        {
+            let (fx, fy) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let m: Vec<f64> = (stack.iter().zip(rects))
+                .map(|((_, opacity), [x0, y0, x1, y1])| {
+                    let inside = fx > x0 && fx < x1 && fy > y0 && fy < y1;
+                    f64::from(u8::from(inside)) * f64::from(*opacity)
+                })
+                .collect();
+            let modes = stack.map(|(mode, _)| mode);
+            let want = combine(&modes, &m);
+            let at = x + 80 * i as u32;
+            assert_alpha(&img, at, y, want, 1, &format!("layer {i}"));
+        }
+    }
+}
+
 #[test]
 fn every_mode_alone_and_after_a_partial_add_mask() {
     let Some(gpu) = gpu() else { return };
@@ -215,7 +277,13 @@ fn every_mode_alone_and_after_a_partial_add_mask() {
         mb.opacity = 0.5;
         let img = render(&mut r, &masked_comp(80, 80, vec![mb.clone()]), &req);
         for (x, y) in probes {
-            let want = combine(&[mode], &[0.5 * inside(x, y, rb)]);
+            let b = inside(x, y, rb);
+            // Taken away first of all: half of the rest stays, nothing inside
+            // (AE 26.2.1).
+            let want = match mode {
+                MaskMode::Subtract => 0.5 * (1.0 - b),
+                mode => combine(&[mode], &[0.5 * b]),
+            };
             assert_alpha(&img, x, y, want, 1, &format!("{mode:?} alone"));
         }
         // Below a 60 % Add mask A (exercises the accumulator and blend states).
@@ -485,25 +553,23 @@ fn expansion_follows_the_distance_to_a_concave_path() {
     }
 }
 
-/// Coverage of a vertical edge at `edge` blurred by a Gaussian of `sigma`, at
-/// pixel centre `x + 0.5` (inside to the left).
+/// Coverage of a vertical edge at `edge` feathered with a bell of standard
+/// deviation `sigma`, at pixel centre `x + 0.5` (inside to the left): what
+/// three boxes in a row make of it, as AE's feather is (26.2.1).
 fn feathered_step(x: u32, edge: f64, sigma: f64) -> f64 {
-    0.5 * erfc((f64::from(x) + 0.5 - edge) / (sigma * std::f64::consts::SQRT_2))
-}
-
-fn erfc(x: f64) -> f64 {
-    // Abramowitz–Stegun 7.1.26 (|error| < 1.5e-7).
-    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
-    let y = t
-        * (0.254_829_592
-            + t * (-0.284_496_736
-                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))))
-        * (-x * x).exp();
-    if x >= 0.0 { y } else { 2.0 - y }
+    let t = (f64::from(x) + 0.5 - edge) / (2.0 * sigma);
+    let tail = |t: f64| (1.5 - t).max(0.0).powi(3) / 6.0;
+    if t.abs() < 0.5 {
+        0.5 - 0.75 * t + t.powi(3) / 3.0
+    } else if t > 0.0 {
+        tail(t)
+    } else {
+        1.0 - tail(-t)
+    }
 }
 
 #[test]
-fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
+fn feather_is_a_bell_centred_on_the_edge_per_axis() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let req = RenderRequest::default();
@@ -512,7 +578,7 @@ fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
         let mut m = mask(MaskMode::Add, rect_path(-100.0, -100.0, 500.0, 300.0));
         m.feather = [feather as f32, 0.0];
         let img = render(&mut r, &masked_comp(w, 100, vec![m]), &req);
-        let sigma = FEATHER_TO_SIGMA * feather;
+        let sigma = feather_sigma(feather);
         for x in (500 - (3.0 * sigma) as u32..500 + (3.0 * sigma) as u32).step_by(3) {
             let want = feathered_step(x, 500.0, sigma);
             assert_alpha(&img, x, 50, want, tol, &format!("feather {feather} x"));
@@ -525,7 +591,7 @@ fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
     let mut m = mask(MaskMode::Add, rect_path(50.0, 50.0, 150.0, 150.0));
     m.feather = [30.0, 6.0];
     let img = render(&mut r, &masked_comp(200, 200, vec![m]), &req);
-    let (sx, sy) = (30.0 * FEATHER_TO_SIGMA, 6.0 * FEATHER_TO_SIGMA);
+    let (sx, sy) = (feather_sigma(30.0), feather_sigma(6.0));
     for x in [40u32, 45, 50, 55, 60] {
         // Left edge at x = 50, inside to the right.
         let want = 1.0 - feathered_step(x, 50.0, sx);
@@ -538,11 +604,12 @@ fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
 }
 
 #[test]
-fn feather_stops_at_the_layer_frame() {
+fn a_feather_leaves_the_layers_own_edge_alone() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
-    // A mask covering the whole solid and more: the feather reads transparent
-    // pixels outside the layer, so the layer's own edge softens (AE-CMP-041).
+    // A mask covering the whole solid and more: only the mask's edges are
+    // feathered, where they are, and the layer ends as it does without one
+    // (AE 26.2.1; AE-CMP-041).
     let mut m = mask(MaskMode::Add, rect_path(-50.0, -50.0, 150.0, 150.0));
     m.feather = [20.0, 20.0];
     let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
@@ -550,12 +617,9 @@ fn feather_stops_at_the_layer_frame() {
     l.masks = vec![m];
     comp.layers.push(l);
     let img = render(&mut r, &comp, &RenderRequest::default());
-    let sigma = 20.0 * FEATHER_TO_SIGMA;
-    // Layer x = 0 (comp x = 50): a Gaussian of the frame edge, ≈ half.
-    let edge = 1.0 - feathered_step(0, 0.0, sigma);
-    assert_alpha(&img, 50, 100, edge, 2, "layer edge");
+    assert_alpha(&img, 50, 100, 1.0, 0, "layer edge");
     assert_alpha(&img, 100, 100, 1.0, 1, "layer centre");
-    assert_alpha(&img, 40, 100, 0.0, 0, "outside the layer");
+    assert_alpha(&img, 49, 100, 0.0, 0, "outside the layer");
 }
 
 #[test]
@@ -623,10 +687,15 @@ fn masks_live_in_layer_space_and_follow_resolution() {
         * DAffine2::from_scale(DVec2::splat(3.0));
     comp.layers.push(l);
     let img = render(&mut r, &comp, &RenderRequest::default());
-    assert_alpha(&img, 51, 80, 1.0, 0, "left edge inside (sharp at 300 %)");
-    assert_alpha(&img, 49, 80, 0.0, 0, "left edge outside");
-    assert_alpha(&img, 109, 80, 1.0, 0, "right edge inside");
-    assert_alpha(&img, 110, 80, 0.0, 0, "right edge outside");
+    // Drawn on the layer's pixels, three of the comp's each, which are blended
+    // as the layer's own are (AE 26.2.1).
+    let third = 1.0 / 3.0;
+    for (x, want) in [(48, 0.0), (49, third), (50, 2.0 * third), (51, 1.0)] {
+        assert_alpha(&img, x, 80, want, 1, "left edge at 300 %");
+    }
+    for (x, want) in [(108, 1.0), (109, 2.0 * third), (110, third), (111, 0.0)] {
+        assert_alpha(&img, x, 80, want, 1, "right edge at 300 %");
+    }
     // Rotated 30° and scaled 150 %: the masked area is the mask's area × 2.25.
     let mut rotated = comp.clone();
     rotated.layers[0].transform = DAffine2::from_translation(DVec2::new(100.0, 100.0))
@@ -639,17 +708,19 @@ fn masks_live_in_layer_space_and_follow_resolution() {
         .map(|(x, y)| img.alpha_f(x, y))
         .sum();
     assert!((sum - 400.0 * 2.25).abs() < 4.0, "rotated area {sum}");
-    // Half resolution: the mask edges land on half-resolution pixels.
+    // Half resolution: the same on the layer's half-resolution pixels.
     let req = RenderRequest {
         resolution: Resolution::Half,
         ..RenderRequest::default()
     };
     let img = render(&mut r, &comp, &req);
     assert_eq!(img.w, 100);
-    assert_alpha(&img, 25, 40, 1.0, 0, "half res inside");
-    assert_alpha(&img, 24, 40, 0.0, 0, "half res outside");
-    assert_alpha(&img, 54, 40, 1.0, 0, "half res right inside");
-    assert_alpha(&img, 55, 40, 0.0, 0, "half res right outside");
+    for (x, want) in [(23, 0.0), (24, third), (25, 2.0 * third), (26, 1.0)] {
+        assert_alpha(&img, x, 40, want, 1, "half res left edge");
+    }
+    for (x, want) in [(53, 1.0), (54, 2.0 * third), (55, third), (56, 0.0)] {
+        assert_alpha(&img, x, 40, want, 1, "half res right edge");
+    }
 }
 
 #[test]
@@ -1200,9 +1271,9 @@ fn a_layer_crossing_the_view_edge_redraws_its_mask_only_at_grid_lines() {
         comp
     };
     let mut drawn = Vec::new();
-    // The view cuts the layer at layer x 130 to 161 (and 330 to 361).
+    // The view cuts the layer at layer x 133 to 164 (and 333 to 364).
     for i in 0..32 {
-        let x = -130.0 - f64::from(i);
+        let x = -133.0 - f64::from(i);
         let comp = comp_at(x);
         let (frame, stats) = texels(&mut r, &comp);
         drawn.push(stats.masks_drawn);
