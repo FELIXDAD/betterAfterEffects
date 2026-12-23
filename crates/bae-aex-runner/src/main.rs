@@ -543,6 +543,7 @@ fn solid_streams(size: [u32; 2]) -> Vec<LayerStream> {
             which,
             value,
             animated: false,
+            keys: None,
         })
         .collect()
 }

@@ -2571,6 +2571,10 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.layer_facts(layer)
     }
 
+    fn layer_curves(&self, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        self.inner.layer_curves(layer)
+    }
+
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
         self.inner.layer_tree(layer, time)
     }

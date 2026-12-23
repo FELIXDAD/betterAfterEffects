@@ -56,6 +56,16 @@ unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
         return ok();
     }
     // SAFETY: as above.
+    if let Some(keyed) = unsafe { streams::keyed(h) } {
+        return match keyed {
+            Ok(k) => {
+                *out = k.keys.map_or(0, |k| k.keys.len() as ae::A_long);
+                ok()
+            }
+            Err(e) => e,
+        };
+    }
+    // SAFETY: as above.
     match unsafe { super::dynamic::leaf(h) } {
         Some((_, false)) => {
             *out = 0;
@@ -63,11 +73,6 @@ unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
         }
         Some((true, _)) => {
             *out = ae::AEGP_NumKF_NO_DATA as ae::A_long;
-            ok()
-        }
-        // SAFETY: as above.
-        _ if unsafe { streams::layer_is_still(h) } => {
-            *out = 0;
             ok()
         }
         // SAFETY: called in a command.
@@ -88,6 +93,26 @@ unsafe fn key<'a>(h: Stream, at: Index) -> Option<(&'a FrameCall, usize, &'a Par
     Some((frame, index, keys, time))
 }
 
+/// Key `at` of layer stream `h`: whose stream it is, when the key is (layer seconds) and
+/// the key. `None`: `h` is another stream; `Err`: there is no such key, or BAE is asked
+/// for them.
+///
+/// # Safety
+/// As [`parameter`].
+unsafe fn layer_key<'a>(h: Stream, at: Index) -> Option<Result<LayerKey<'a>, ae::A_Err>> {
+    // SAFETY: as the caller accepts.
+    let keyed = match unsafe { streams::keyed(h) }? {
+        Ok(k) => k,
+        Err(e) => return Some(Err(e)),
+    };
+    let key = usize::try_from(at)
+        .ok()
+        .and_then(|i| keyed.keys?.keys.get(i));
+    Some(key.map(|(t, k)| (keyed, t.as_seconds(), k)).ok_or_else(bad))
+}
+
+type LayerKey<'a> = (streams::Keyed<'a>, f64, &'a bae_model::Keyframe);
+
 /// AEGP_GetKeyframeTime.
 unsafe extern "C" fn time(
     h: Stream,
@@ -95,6 +120,23 @@ unsafe extern "C" fn time(
     mode: ae::AEGP_LTimeMode,
     out: *mut ae::A_Time,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's stream, in a command.
+    if let Some(found) = unsafe { layer_key(h, at) } {
+        // SAFETY: the plug-in's out value.
+        return match (found, unsafe { out.as_mut() }) {
+            (Ok((of, t, _)), Some(out)) => {
+                let Some(slot) = of.frame.slot(of.layer) else {
+                    return bad();
+                };
+                let layer = &slot.when.layer;
+                let t = if in_comp(mode) { layer.to_comp(t) } else { t };
+                *out = of.frame.when.time(t);
+                ok()
+            }
+            (Err(e), _) => e,
+            _ => bad(),
+        };
+    }
     // SAFETY: the plug-in's stream and out value, in a command.
     match unsafe { (key(h, at), out.as_mut()) } {
         (Some((frame, .., t)), Some(out)) => {
@@ -114,6 +156,25 @@ unsafe extern "C" fn value(
     at: Index,
     out: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's stream, in a command.
+    if let Some(found) = unsafe { layer_key(h, at) } {
+        // SAFETY: the plug-in's out value.
+        return match (found, unsafe { out.as_mut() }) {
+            (Ok((of, _, k)), Some(out)) => match bae_aex_host::ipc::stream_numbers(&k.value) {
+                Some(v) if of.which != ae::AEGP_LayerStream_MARKER as i32 => {
+                    *out = ae::AEGP_StreamValue2 {
+                        streamH: h,
+                        val: streams::layer_value(of.which, &v),
+                    };
+                    ok()
+                }
+                // SAFETY: called in a command.
+                _ => unsafe { running() }.map_or_else(bad, |c| unsupported(c, "a marker")),
+            },
+            (Err(e), _) => e,
+            _ => bad(),
+        };
+    }
     // SAFETY: the plug-in's stream and out value, in a command.
     let (Some((frame, index, _, t)), Some(out)) = (unsafe { (key(h, at), out.as_mut()) }) else {
         return bad();
@@ -127,6 +188,19 @@ unsafe extern "C" fn value(
     }
 }
 
+/// The type of parameter or layer stream `h`.
+///
+/// # Safety
+/// As [`parameter`].
+unsafe fn kind_of(h: Stream) -> Option<ae::AEGP_StreamType> {
+    // SAFETY: as the caller accepts.
+    match unsafe { streams::stream(h) }? {
+        StreamRef::Layer { which, .. } => Some(streams::layer_stream_type(which)),
+        // SAFETY: as above.
+        _ => unsafe { parameter(h) }.map(|(f, i)| streams::param_stream_type(&f.defs[i])),
+    }
+}
+
 /// AEGP_GetStreamValueDimensionality (`TEMPORAL` false: how many numbers) and
 /// AEGP_GetStreamTemporalDimensionality (how many eases: one for a position).
 unsafe extern "C" fn dimensions<const TEMPORAL: bool>(
@@ -134,10 +208,13 @@ unsafe extern "C" fn dimensions<const TEMPORAL: bool>(
     out: *mut ae::A_short,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's stream and out value, in a command.
-    let (Some((frame, index)), Some(out)) = (unsafe { (parameter(h), out.as_mut()) }) else {
+    let (kind, Some(out)) = (unsafe { (kind_of(h), out.as_mut()) }) else {
         return bad();
     };
-    let is = |t: i64| streams::param_stream_type(&frame.defs[index]) as i64 == t;
+    let Some(kind) = kind else {
+        return bad();
+    };
+    let is = |t: i64| kind as i64 == t;
     let spatial = is(ae::AEGP_StreamType_TwoD_SPATIAL as i64)
         || is(ae::AEGP_StreamType_ThreeD_SPATIAL as i64)
         || is(ae::AEGP_StreamType_COLOR as i64);
@@ -163,18 +240,26 @@ unsafe extern "C" fn interpolation(
     into: *mut ae::AEGP_KeyframeInterpolationType,
     out: *mut ae::AEGP_KeyframeInterpolationType,
 ) -> ae::A_Err {
-    // SAFETY: the plug-in's stream, in a command.
-    let Some((_, _, keys, _)) = (unsafe { key(h, at) }) else {
-        return bad();
-    };
     let kind = |i: Interpolation| match i {
         Interpolation::Linear => ae::AEGP_KeyInterp_LINEAR,
         Interpolation::Bezier => ae::AEGP_KeyInterp_BEZIER,
         Interpolation::Hold => ae::AEGP_KeyInterp_HOLD,
     } as ae::AEGP_KeyframeInterpolationType;
-    let key = keys.curve.as_ref().and_then(|c| c.keys.get(at as usize));
+    // SAFETY: the plug-in's stream, in a command.
+    let key = match unsafe { layer_key(h, at) } {
+        Some(Ok((_, _, k))) => Some(k),
+        Some(Err(e)) => return e,
+        None => {
+            // SAFETY: as above.
+            let Some((_, _, keys, _)) = (unsafe { key(h, at) }) else {
+                return bad();
+            };
+            let curve = keys.curve.as_ref();
+            curve.and_then(|c| Some(&c.keys.get(at as usize)?.1))
+        }
+    };
     let sides = match key {
-        Some((_, k)) => [kind(k.interp_in), kind(k.interp_out)],
+        Some(k) => [kind(k.interp_in), kind(k.interp_out)],
         // (A layer: held.)
         None => [kind(Interpolation::Hold); 2],
     };
@@ -296,6 +381,76 @@ mod tests {
                 assert_eq!(interpolation(h, 0, &mut a, &mut b), ok());
                 assert_eq!(b as u32, ae::AEGP_KeyInterp_HOLD as u32);
             }
+        });
+    }
+
+    /// A layer's own keyframes and markers, which BAE sends once the plug-in asks for
+    /// them, and its place at another time by them.
+    #[test]
+    fn a_layers_keyframes_are_told() {
+        use bae_aex_host::ipc::{LayerDetail, LayerKeys, LayerStream};
+        use bae_model::{Keyframe, Time, Value};
+        with_frame(|frame| {
+            let (comp, layer) = (
+                ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode,
+                ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode,
+            );
+            let stream = |which| streams::new_stream(StreamRef::Layer { layer: 1, which });
+            let (place, marks) = (stream(1), stream(6));
+            let count_of = |h| {
+                let mut n = 7;
+                // SAFETY: a live stream and an out value.
+                (unsafe { count(h, &mut n) } == ok(), n)
+            };
+            assert_eq!(count_of(stream(4)), (true, 0));
+            assert_eq!(frame.layers_wanted, None);
+            for h in [place, marks] {
+                assert!(!count_of(h).0);
+                assert_eq!(frame.layers_wanted.take(), Some(LayerDetail::Keys));
+            }
+            let at = |t, v: [f64; 3]| (Time::from_seconds(t), Keyframe::linear(Value::Vec3(v)));
+            let layer_starts = 2.0;
+            let slot = &mut frame.comp[0];
+            slot.when.layer.start = layer_starts;
+            slot.streams[0].keys = Some(LayerKeys {
+                keys: vec![at(0.0, [0.0; 3]), at(1.0, [60.0, 20.0, 0.0])],
+                spatial: true,
+            });
+            slot.streams.push(LayerStream {
+                which: 6,
+                value: [0.0; 4],
+                animated: true,
+                keys: Some(LayerKeys {
+                    keys: vec![at(0.3, [0.0; 3]), at(0.8, [0.0; 3]), at(1.3, [0.0; 3])],
+                    spatial: false,
+                }),
+            });
+            assert_eq!([place, marks].map(count_of), [(true, 2), (true, 3)]);
+            // SAFETY: live streams and out values.
+            unsafe {
+                let mut t = ae::A_Time { value: 0, scale: 1 };
+                let mut seconds = |h, i, mode| {
+                    assert_eq!(time(h, i, mode, &mut t), ok());
+                    f64::from(t.value) / f64::from(t.scale)
+                };
+                assert_eq!(seconds(place, 1, layer), 1.0);
+                assert_eq!(seconds(place, 1, comp), layer_starts + 1.0);
+                assert_eq!(seconds(marks, 1, layer), 0.8);
+                assert_ne!(time(place, 2, layer, &mut t), ok());
+                let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                assert_eq!(value(0, place, 1, &mut v), ok());
+                assert_eq!((v.val.three_d.x, v.val.three_d.y), (60.0, 20.0));
+                let (mut n, mut eases) = (0, 0);
+                assert_eq!(dimensions::<false>(place, &mut n), ok());
+                assert_eq!(dimensions::<true>(place, &mut eases), ok());
+                assert_eq!((n, eases), (3, 1));
+                let (mut a, mut b) = (0, 0);
+                assert_eq!(interpolation(place, 0, &mut a, &mut b), ok());
+                assert_eq!(a as u32, ae::AEGP_KeyInterp_LINEAR as u32);
+            }
+            // Halfway between them, in comp time.
+            let halfway = streams::tests::value_of(1, comp, 2.5);
+            assert_eq!([halfway.x, halfway.y].map(f64::round), [30.0, 10.0]);
         });
     }
 }

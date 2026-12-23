@@ -820,7 +820,7 @@ pub struct SourceItem {
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
 /// AE's units (colours alpha first), and whether it is animated.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerStream {
     /// The AEGP_LayerStream.
     pub which: i32,
@@ -828,6 +828,42 @@ pub struct LayerStream {
     pub value: [f64; 4],
     /// Keyframed or driven by an expression.
     pub animated: bool,
+    /// Its keyframes, for a plug-in that asks for them ([`LayerDetail::Keys`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<LayerKeys>,
+}
+
+/// A layer stream's keyframes, by layer time, in BAE's values ([`stream_numbers`] of
+/// them is AE's); a marker's value says nothing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayerKeys {
+    /// The keyframes in time order.
+    pub keys: Vec<(bae_model::Time, bae_model::Keyframe)>,
+    /// Interpolated along a spatial path (`bae_anim::CurveKind::Spatial`).
+    pub spatial: bool,
+}
+
+/// A layer property's value as its layer stream has it, in AE's units; `None` for what
+/// is no stream's.
+pub fn stream_numbers(value: &bae_model::Value) -> Option<[f64; 4]> {
+    use bae_model::Value;
+    Some(match value {
+        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
+        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
+        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
+        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
+        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
+        // AEGP_ColorVal: alpha first.
+        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
+        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        // The falloff's place in AE's menu.
+        Value::Enum(v) => {
+            let menu = ["none", "smooth", "inverse_square_clamped"];
+            let place = menu.iter().position(|m| m == v)?;
+            [place as f64 + 1.0, 0.0, 0.0, 0.0]
+        }
+        _ => return None,
+    })
 }
 
 /// A layer rendered for a plug-in through AEGP's layer render options: the
@@ -1264,6 +1300,9 @@ pub enum Reply {
 pub enum LayerDetail {
     /// Their names, switches and sources ([`CompLayer::facts`]).
     Facts,
+    /// The keyframes of their own properties, and their markers
+    /// ([`LayerStream::keys`]).
+    Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
 }
@@ -1306,6 +1345,9 @@ impl std::fmt::Display for RunnerError {
             RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
             RunnerError::NeedsLayers(LayerDetail::Facts) => {
                 write!(f, "the plug-in asks about layers what BAE did not send")
+            }
+            RunnerError::NeedsLayers(LayerDetail::Keys) => {
+                write!(f, "the plug-in asks for layers' keyframes BAE did not send")
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")

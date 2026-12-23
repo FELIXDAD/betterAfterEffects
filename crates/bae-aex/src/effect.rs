@@ -65,6 +65,7 @@ pub struct Plugin {
     /// sessions. The others' frames do not carry them.
     asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
+    asks_keys: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
@@ -783,6 +784,7 @@ impl Plugin {
             ahead: Mutex::default(),
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
+            asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -881,6 +883,7 @@ impl Plugin {
             Err(RunnerError::NeedsLayers(what)) => {
                 let seen = match what {
                     LayerDetail::Facts => &self.asks_layers,
+                    LayerDetail::Keys => &self.asks_keys,
                     LayerDetail::Trees => &self.walks_layers,
                 };
                 seen.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1875,7 +1878,7 @@ impl AexEffect {
                 },
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
-                streams: l.properties.iter().filter_map(layer_stream).collect(),
+                streams: layer_streams(l),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
@@ -2762,28 +2765,42 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "material:shadow_color" => 59,
         _ => return None,
     };
-    let value = match &p.value {
-        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
-        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
-        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
-        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
-        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
-        // AEGP_ColorVal: alpha first.
-        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
-        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
-        // The falloff's place in AE's menu.
-        Value::Enum(v) => {
-            let menu = ["none", "smooth", "inverse_square_clamped"];
-            let place = menu.iter().position(|m| m == v)?;
-            [place as f64 + 1.0, 0.0, 0.0, 0.0]
-        }
-        _ => return None,
-    };
+    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
     Some(bae_aex_host::ipc::LayerStream {
         which,
         value,
         animated: p.animated,
+        keys: None,
     })
+}
+
+/// The layer streams of `l`, with their keyframes when they are known.
+fn layer_streams(l: &bae_render::effect::SceneLayer) -> Vec<bae_aex_host::ipc::LayerStream> {
+    use bae_aex_host::ipc::{LayerKeys, LayerStream};
+    let Some(curves) = &l.curves else {
+        return l.properties.iter().filter_map(layer_stream).collect();
+    };
+    let keys_of = |attr| curves.curves.iter().find(|c| c.attr == attr);
+    let streams = l.properties.iter().filter_map(|p| {
+        let mut stream = layer_stream(p)?;
+        stream.keys = keys_of(p.attr).map(|c| LayerKeys {
+            keys: c.keys.clone(),
+            spatial: c.spatial,
+        });
+        Some(stream)
+    });
+    // (There whether it has markers or not: the plug-in need not ask again.)
+    let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
+    let markers = LayerStream {
+        which: 6,
+        value: [0.0; 4],
+        animated: !curves.markers.is_empty(),
+        keys: Some(LayerKeys {
+            keys: curves.markers.iter().map(marker).collect(),
+            spatial: false,
+        }),
+    };
+    streams.chain([markers]).collect()
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
@@ -2920,6 +2937,7 @@ fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
         && (asked(LayerDetail::Facts) && layers.iter().all(|l| l.facts.is_none())
+            || asked(LayerDetail::Keys) && layers.iter().all(|l| l.curves.is_none())
             || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none()))
 }
 
@@ -3134,6 +3152,8 @@ impl Effect for AexEffect {
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
         if on(&self.plugin.walks_layers) {
             Detail::Trees
+        } else if on(&self.plugin.asks_keys) {
+            Detail::Keys
         } else if on(&self.plugin.asks_layers) {
             Detail::Facts
         } else {
@@ -3271,7 +3291,7 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 }
                 let own = self.own.as_ref();
-                let asks = [LayerDetail::Facts, LayerDetail::Trees];
+                let asks = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
                 let asks = asks.map(|what| RunnerError::NeedsLayers(what).to_string());
                 let own = own.filter(|_| !asks.contains(&e));
                 let Some(own) = own else {
@@ -3322,6 +3342,10 @@ mod tests {
         assert!(asked_more(&RunnerError::NeedsTimes.to_string(), &[]));
         layers[0].facts = Some(Arc::default());
         assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
+        let keys = RunnerError::NeedsLayers(LayerDetail::Keys).to_string();
+        assert!(asked_more(&keys, &layers));
+        layers[0].curves = Some(Arc::default());
+        assert!(!asked_more(&keys, &layers));
         layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {
             prim_type: "Layer".into(),
             attrs: Vec::new(),

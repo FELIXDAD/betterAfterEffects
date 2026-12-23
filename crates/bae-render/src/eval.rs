@@ -115,6 +115,10 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         Some(facts)
     }
 
+    fn layer_curves(&self, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        layer_curves(self.stage, layer)
+    }
+
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
         layer_tree(self.stage, layer, time)
     }
@@ -854,6 +858,16 @@ const MATERIAL_PROPERTIES: &[&str] = &[
     "material:shadow_color",
 ];
 
+/// The properties a layer of `kind` has that AE's layer streams read.
+fn own_properties(kind: &str) -> impl Iterator<Item = &'static str> {
+    let by_kind = match kind {
+        "camera" => CAMERA_PROPERTIES,
+        "light" => LIGHT_PROPERTIES,
+        _ => MATERIAL_PROPERTIES,
+    };
+    TRANSFORM_PROPERTIES.iter().chain(by_kind).copied()
+}
+
 /// The properties of `layer` at comp time `time` that AE's layer streams
 /// read, before expressions.
 pub fn layer_properties(
@@ -870,15 +884,8 @@ pub fn layer_properties(
     let stretch = float(&view, "stretch", time).unwrap_or(100.0);
     let local = layer_time(time, start, stretch);
     let kind = string(&view, "kind", time).unwrap_or_default();
-    let by_kind: &[&str] = match kind.as_str() {
-        "camera" => CAMERA_PROPERTIES,
-        "light" => LIGHT_PROPERTIES,
-        _ => MATERIAL_PROPERTIES,
-    };
-    TRANSFORM_PROPERTIES
-        .iter()
-        .chain(by_kind)
-        .filter_map(|&attr| {
+    own_properties(&kind)
+        .filter_map(|attr| {
             let value = sample(&view, attr, local)?;
             let animated = view
                 .attr(attr)
@@ -890,6 +897,44 @@ pub fn layer_properties(
             })
         })
         .collect()
+}
+
+/// The keyframes of the same properties of `layer`, and its markers.
+pub fn layer_curves(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+    use std::hash::{Hash as _, Hasher as _};
+    let view = stage.prim(layer)?;
+    let kind = string(&view, "kind", Time::ZERO).unwrap_or_default();
+    let curves: Vec<_> = own_properties(&kind)
+        .filter_map(|attr| {
+            let spec = view.attr(attr)?;
+            let kind = bae_anim::schema::curve_kind(attr, spec);
+            spec.is_animated().then(|| crate::effect::LayerCurve {
+                attr,
+                keys: (spec.keyframes.iter())
+                    .map(|(t, k)| (*t, k.clone()))
+                    .collect(),
+                spatial: kind == bae_anim::CurveKind::Spatial,
+            })
+        })
+        .collect();
+    let folder = layer.child("markers").ok()?;
+    let marker = |path: PrimPath| {
+        let v = stage.prim(&path)?;
+        (v.prim_type() == Some(&bae_model::PrimType::MARKER))
+            .then(|| v.value("time").and_then(Value::as_time))
+            .map(|t| t.unwrap_or(Time::ZERO))
+    };
+    let mut markers: Vec<_> = (stage.children(&folder).into_iter())
+        .filter_map(marker)
+        .collect();
+    markers.sort_unstable();
+    let mut h = std::hash::DefaultHasher::new();
+    format!("{curves:?} {markers:?}").hash(&mut h);
+    Some(crate::effect::LayerCurves {
+        curves,
+        markers,
+        hash: h.finish(),
+    })
 }
 
 /// What AE's comp queries say of comp `path` (its settings, not animated).

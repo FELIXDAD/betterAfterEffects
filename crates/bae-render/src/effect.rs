@@ -88,6 +88,9 @@ pub struct SceneLayer {
     /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]),
     /// for effects that ask ([`LayerDetail::Facts`]).
     pub facts: Option<Arc<LayerFacts>>,
+    /// The keyframes of its own properties, and its markers, for effects that ask
+    /// ([`LayerDetail::Keys`]).
+    pub curves: Option<Arc<LayerCurves>>,
     /// Its prims and their properties, for effects that walk them
     /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
@@ -107,6 +110,10 @@ pub enum LayerDetail {
     /// Their names, switches and sources too ([`SceneLayer::facts`]): AE
     /// plug-ins that ask AEGP's Layer suite.
     Facts,
+    /// And the keyframes of their own properties and their markers
+    /// ([`SceneLayer::curves`]): AE plug-ins that ask AEGP's Keyframe suite, or for a
+    /// moving layer's place at another time.
+    Keys,
     /// And their prims and properties ([`SceneLayer::tree`]), those of nested
     /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
     Trees,
@@ -270,6 +277,24 @@ pub struct SourceFacts {
 }
 
 pub use crate::source_sound::SourceSound;
+
+/// The keyframes of a layer's own properties, and its markers, by layer time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerCurves {
+    pub curves: Vec<LayerCurve>,
+    pub markers: Vec<Time>,
+    /// Of all of it: effect caches key on it.
+    pub(crate) hash: u64,
+}
+
+/// A keyframed property of a layer, as [`LayerProperty::attr`] names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerCurve {
+    pub attr: &'static str,
+    pub keys: Vec<(Time, bae_model::Keyframe)>,
+    /// Interpolated along a spatial path (`bae_anim::CurveKind::Spatial`).
+    pub spatial: bool,
+}
 
 /// A layer property at the frame's time, before expressions (what AE's
 /// layer streams read).
