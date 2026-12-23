@@ -126,20 +126,18 @@
     "PropertyGroup.enabled": true, "MarkerValue.eventCuePoint": false,
     "FileSource.loop": 1, "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
     "Project.displayStartFrame": 0, "Project.framesCountType": 2612,
-    "RenderQueueItem.skipFrames": 0, "OutputModule.postRenderAction": 3612,
   };
   // Settings of After Effects' own windows, dialogs, logs and files: what
   // they say until a script sets them.
   var KEPT = {
     "Application.disableRendering": false, "Application.disableScriptingProgressDialog": false,
-    "Application.exitAfterLaunchAndEval": false, "Application.exitCode": 0,
+    "Application.exitAfterLaunchAndEval": true, "Application.exitCode": 0,
     "Application.reportErrorOnMissingFrame": false, "Application.saveProjectOnCrash": true,
     "Project.feetFramesFilmType": 2413, "Project.footageTimecodeDisplayStartType": 2212,
     "Project.framesUseFeetFrames": false, "Project.gpuAccelType": undefined, "Project.toolType": 9012,
     "Project.transparencyGridThumbnails": false, "Project.xmpPacket": undefined,
     "CompItem.counters": false,
-    "RenderQueue.queueNotify": false, "RenderQueueItem.comment": "", "RenderQueueItem.logType": 3212,
-    "RenderQueueItem.queueItemNotify": false, "OutputModule.includeSourceXMP": false,
+    "RenderQueue.queueNotify": false, "OutputModule.includeSourceXMP": false,
     "Viewer.activeViewIndex": 0, "Viewer.maximized": false,
   };
 

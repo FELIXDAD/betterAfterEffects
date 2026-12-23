@@ -108,8 +108,7 @@ impl RenderSettings {
             proxy_use: it.proxy_use,
             other_rate: it.frame_rate.is_some(),
             skip_existing: it.skip_existing,
-            // AE's Best Settings have 30 there.
-            rate: it.frame_rate.map_or(30.0, |r| r.as_f64()),
+            rate: it.frame_rate.unwrap_or(it.other_rate).as_f64(),
             span,
             start: it.start,
             end: it.end,
@@ -157,9 +156,8 @@ impl RenderSettings {
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
                     it.skip_existing = self.skip_existing;
-                    it.frame_rate = self
-                        .other_rate
-                        .then(|| bae_model::FrameRate::from_fps(self.rate));
+                    it.other_rate = bae_model::FrameRate::from_fps(self.rate);
+                    it.frame_rate = self.other_rate.then_some(it.other_rate);
                 }
                 false
             }

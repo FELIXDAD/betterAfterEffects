@@ -36,10 +36,12 @@ mod claims;
 mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
+pub(crate) mod scripting;
 mod templates;
 use item_menu::{ItemAction, LogMode, RenderLog};
 pub(crate) use templates::Span;
-use templates::{Library, NameDialog, Store, Template};
+pub(crate) use templates::Store;
+use templates::{Library, NameDialog, Template};
 
 /// Formats offered in the panel and by `bae render --format`.
 /// WAV comes last, as in AE's Format menu.
@@ -535,6 +537,11 @@ pub struct QueueItem {
     pub rate: FrameRate,
     /// Render Settings ▸ Frame Rate ▸ Use this frame rate; `None`: the comp's.
     pub(crate) frame_rate: Option<FrameRate>,
+    /// Its value while it is off (AE's Best Settings have 30 there).
+    pub(crate) other_rate: FrameRate,
+    /// Frames left out after each one rendered, which lasts as long as all of
+    /// them (scripts: `skipFrames`).
+    pub(crate) skip: u32,
     /// Render Settings ▸ Skip existing files ([`claims`]).
     pub(crate) skip_existing: bool,
     /// All destinations, in the order shown under this render item.
@@ -609,7 +616,7 @@ impl QueueItem {
 
     /// The frames rendered of the comp frames `range`.
     fn frames(&self, range: (i64, i64)) -> Frames {
-        Frames::of(self.rate, self.frame_rate, range)
+        Frames::of(self.rate, self.frame_rate, range).skipping(self.skip)
     }
 }
 
@@ -648,6 +655,21 @@ impl Frames {
                 count: rate.time_to_frame(comp.frame_to_time(end + 1) - from - Time(1)) + 1,
                 own: false,
             },
+        }
+    }
+
+    /// One of every `skip + 1`, which lasts as long as these did, numbered on
+    /// from the first (AE).
+    fn skipping(self, skip: u32) -> Self {
+        let every = skip.saturating_add(1);
+        if every == 1 {
+            return self;
+        }
+        Self {
+            rate: FrameRate::new(self.rate.num, self.rate.den.saturating_mul(every)),
+            count: (self.count.max(0) + i64::from(skip)) / i64::from(every),
+            own: false,
+            ..self
         }
     }
 
@@ -1052,6 +1074,8 @@ impl RenderQueue {
             comp_name: comp.name.clone(),
             rate: comp.frame_rate,
             frame_rate: None,
+            other_rate: FrameRate::FPS_30,
+            skip: 0,
             skip_existing: false,
             render_template: None,
             outputs: vec![QueueOutput::new(
@@ -1338,6 +1362,7 @@ impl RenderQueue {
             comp: item.comp.clone(),
             rate: item.rate,
             frame_rate: item.frame_rate,
+            skip: item.skip,
             skip_existing: item.skip_existing,
             outputs: item.outputs.clone(),
             log: item.log,
@@ -1529,6 +1554,8 @@ pub(crate) struct Job {
     rate: FrameRate,
     /// Another one to write at.
     frame_rate: Option<FrameRate>,
+    /// Frames left out after each ([`Frames::skipping`]).
+    skip: u32,
     skip_existing: bool,
     outputs: Vec<QueueOutput>,
     log: LogMode,
@@ -1769,7 +1796,7 @@ pub(crate) fn render_job(
                 .replace("{last}", &(info.frame_count() - 1).to_string()),
         ));
     };
-    let frames = Frames::of(job.rate, job.frame_rate, range);
+    let frames = Frames::of(job.rate, job.frame_rate, range).skipping(job.skip);
     let times = frames.times();
     // The progress counts the frames actually rendered (the limited range).
     let total = times.len();
@@ -2348,7 +2375,8 @@ pub(crate) fn run_worker(
                 let writes: Vec<Written> = bae_motion::query::comp_info(stage, &job.comp)
                     .and_then(|info| {
                         let range = limited_range(job.start, job.end, info.frame_count())?;
-                        Some((info.name, Frames::of(job.rate, job.frame_rate, range)))
+                        let frames = Frames::of(job.rate, job.frame_rate, range);
+                        Some((info.name, frames.skipping(job.skip)))
                     })
                     .into_iter()
                     .flat_map(|(name, frames)| {
@@ -2721,7 +2749,7 @@ impl RenderQueuePanel {
                 ItemStatus::Done { first, .. } if i.post_render != PostRender::None => {
                     let straight = i.outputs.first().is_some_and(QueueOutput::is_straight);
                     let action = std::mem::take(&mut i.post_render);
-                    let rate = i.frame_rate.unwrap_or(i.rate);
+                    let rate = i.frames((i.start, i.end)).rate;
                     Some((action, first.clone(), rate, straight))
                 }
                 _ => None,
@@ -3273,25 +3301,9 @@ fn item_ui(
             if let Some(lib) = library {
                 rs.extend(lib.render.keys().map(|n| (n.as_str(), comp.is_some())));
             }
-            let selected = item
-                .render_template
-                .as_deref()
-                .filter(|n| {
-                    library
-                        .and_then(|l| l.render.get(*n))
-                        .is_some_and(|s| Some(s) == render.as_ref())
-                })
-                .or_else(|| {
-                    let settings = render.as_ref()?;
-                    RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
-                        (settings.span == Span::WorkArea
-                            && settings.frame_rate.is_none()
-                            && !settings.skip_existing
-                            && *resolution == Some(settings.resolution)
-                            && *proxies == settings.proxy_use)
-                            .then(|| tr(name))
-                    })
-                });
+            let selected = render
+                .as_ref()
+                .and_then(|r| templates::render_name(item, r, library));
             let render_label = selected.unwrap_or_else(|| tr("Custom")).to_owned();
             let id = egui::Id::new(("rq-rs-templates", item.id));
             match template_menu(
@@ -3304,24 +3316,7 @@ fn item_ui(
             ) {
                 Some(TemplatePick::Name(n)) => {
                     if let Some(comp) = comp {
-                        if let Some(preset) = library.and_then(|l| l.render.get(&n)) {
-                            preset.apply(item, comp);
-                            item.render_template = Some(n);
-                        } else if let Some((resolution, proxy_use)) =
-                            RS_TEMPLATES.iter().find_map(|(label, r, proxies)| {
-                                (tr(label) == n).then(|| r.map(|r| (r, *proxies))).flatten()
-                            })
-                        {
-                            templates::Render {
-                                span: Span::WorkArea,
-                                resolution,
-                                proxy_use,
-                                frame_rate: None,
-                                skip_existing: false,
-                            }
-                            .apply(item, comp);
-                            item.render_template = None;
-                        }
+                        templates::apply_render(item, comp, library, &n);
                     }
                 }
                 Some(TemplatePick::Custom) => *open = Some((item.id, QueueLink::RenderSettings)),
@@ -3413,15 +3408,7 @@ fn item_ui(
                             )
                         }));
                     }
-                    let selected = module
-                        .template
-                        .as_deref()
-                        .filter(|n| {
-                            library
-                                .and_then(|l| l.outputs.get(*n))
-                                .is_some_and(|p| p.matches(module))
-                        })
-                        .or_else(|| om_template(module).map(tr));
+                    let selected = templates::output_name(module, library);
                     let format = tr(format_label(module.format));
                     let output_label = match selected {
                         Some(name) if module.format == ExportFormat::Png => {
@@ -3449,25 +3436,7 @@ fn item_ui(
                             ))
                         }
                         Some(TemplatePick::Name(name)) => {
-                            let user = library.and_then(|l| l.outputs.get(&name));
-                            if let Some(user) = user.filter(|p| p.settings().is_some()) {
-                                user.apply(module);
-                                module.template = Some(name);
-                            } else if let Some((f, c, rate)) = OM_TEMPLATES
-                                .iter()
-                                .find(|(n, _)| tr(n) == name)
-                                .and_then(|(_, s)| *s)
-                            {
-                                module.set_format(f);
-                                module.channels = c;
-                                module.bit_rate_mbps = rate;
-                                module.pcm_audio = true;
-                                module.straight = false;
-                                module.start_number = None;
-                                module.geometry = OutputGeometry::default();
-                                module.audio = QueueAudio::for_format(f);
-                                module.template = None;
-                            }
+                            templates::apply_output(module, library, &name);
                         }
                         None => {}
                     }

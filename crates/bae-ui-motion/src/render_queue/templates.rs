@@ -31,9 +31,14 @@ impl Span {
                 rate.time_to_frame(comp.work_area.end) - 1,
             ),
             Self::Composition => (0, last),
+            // As many frames as its length, rounded up, from the one its start
+            // is in (AE).
             Self::Custom(start, end) => {
                 let first = rate.time_to_frame(*start);
-                return (first, (rate.time_to_frame(*end) - 1).max(first));
+                return (
+                    first,
+                    first + rate.time_to_frame(*end - *start - Time(1)).max(0),
+                );
             }
         };
         let first = first.clamp(0, last);
@@ -42,7 +47,7 @@ impl Span {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Render {
+pub(crate) struct Render {
     pub span: Span,
     pub resolution: QueueResolution,
     /// Proxy Use; templates saved before it was stored use none.
@@ -105,7 +110,7 @@ impl Render {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(super) struct Output {
+pub(crate) struct Output {
     format: String,
     alpha: bool,
     mbps: f64,
@@ -201,7 +206,7 @@ impl Output {
 }
 
 #[derive(Debug)]
-pub(super) enum Template {
+pub(crate) enum Template {
     Render(Render),
     Output(Output),
     Filename(String),
@@ -210,7 +215,7 @@ pub(super) enum Template {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub(super) struct Library {
+pub(crate) struct Library {
     pub render: BTreeMap<String, Render>,
     pub outputs: BTreeMap<String, Output>,
     pub names: BTreeMap<String, String>,
@@ -239,7 +244,7 @@ impl VersionedSettings for Library {
 }
 
 #[derive(Debug)]
-pub(super) struct Store {
+pub(crate) struct Store {
     file: Option<PathBuf>,
     library: RwLock<Option<Arc<Library>>>,
 }
@@ -282,11 +287,9 @@ impl Store {
     }
 }
 
-impl bae_gpu::WarmUp for Store {
-    fn name(&self) -> &str {
-        "render queue templates"
-    }
-    fn run(&self, _: &Arc<GpuContext>) -> Result<(), String> {
+impl Store {
+    /// Reads the saved templates, when nothing did yet.
+    pub fn load(&self) {
         if self.snapshot().is_none()
             && let Some(file) = &self.file
         {
@@ -296,8 +299,159 @@ impl bae_gpu::WarmUp for Store {
                 .unwrap()
                 .get_or_insert_with(|| Arc::new(saved));
         }
+    }
+}
+
+impl bae_gpu::WarmUp for Store {
+    fn name(&self) -> &str {
+        "render queue templates"
+    }
+    fn run(&self, _: &Arc<GpuContext>) -> Result<(), String> {
+        self.load();
         Ok(())
     }
+}
+
+/// AE's output module templates that only scripts see: a PNG sequence with
+/// alpha, by its bits and whether it is straight.
+const HIDDEN: [(&str, u8, bool); 4] = [
+    ("_HIDDEN X-Factor 16", 16, true),
+    ("_HIDDEN X-Factor 16 Premul", 16, false),
+    ("_HIDDEN X-Factor 8", 8, true),
+    ("_HIDDEN X-Factor 8 Premul", 8, false),
+];
+
+/// Whether `name` is the built-in template `built_in`, as the UI's language
+/// or English has it.
+fn is(name: &str, built_in: &'static str) -> bool {
+    name == tr(built_in) || name == built_in
+}
+
+/// The Render Settings templates [`apply_render`] takes.
+pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
+    let built_in = RS_TEMPLATES.iter().filter(|(_, r, _)| r.is_some());
+    let saved = library.iter().flat_map(|l| l.render.keys());
+    built_in
+        .map(|(name, ..)| tr(name))
+        .chain(saved.map(String::as_str))
+        .collect()
+}
+
+/// The Output Module templates [`apply_output`] takes.
+pub(super) fn output_names(library: Option<&Library>) -> Vec<&str> {
+    let built_in = OM_TEMPLATES
+        .iter()
+        .filter(|(_, s)| s.is_some_and(|(f, ..)| ui_format_available(f)));
+    let saved = library.iter().flat_map(|l| l.outputs.keys());
+    built_in
+        .map(|(name, _)| tr(name))
+        .chain(saved.map(String::as_str))
+        .chain(HIDDEN.iter().map(|(name, ..)| *name))
+        .collect()
+}
+
+/// The template `item`'s Render Settings are now.
+pub(super) fn render_name<'a>(
+    item: &'a QueueItem,
+    settings: &Render,
+    library: Option<&Library>,
+) -> Option<&'a str> {
+    let saved = item.render_template.as_deref().filter(|n| {
+        library
+            .and_then(|l| l.render.get(*n))
+            .is_some_and(|s| s == settings)
+    });
+    saved.or_else(|| {
+        RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
+            (settings.span == Span::WorkArea
+                && settings.frame_rate.is_none()
+                && !settings.skip_existing
+                && *resolution == Some(settings.resolution)
+                && *proxies == settings.proxy_use)
+                .then(|| tr(name))
+        })
+    })
+}
+
+/// The template the settings of `module` are now.
+pub(super) fn output_name<'a>(
+    module: &'a QueueOutput,
+    library: Option<&Library>,
+) -> Option<&'a str> {
+    let saved = module.template.as_deref().filter(|n| {
+        library
+            .and_then(|l| l.outputs.get(*n))
+            .is_some_and(|p| p.matches(module))
+    });
+    saved.or_else(|| om_template(module).map(tr))
+}
+
+/// Gives `item` the Render Settings of the template `name`; whether there is
+/// one.
+pub(super) fn apply_render(
+    item: &mut QueueItem,
+    comp: &CompInfo,
+    library: Option<&Library>,
+    name: &str,
+) -> bool {
+    if let Some(preset) = library.and_then(|l| l.render.get(name)) {
+        preset.apply(item, comp);
+        item.render_template = Some(name.to_owned());
+        return true;
+    }
+    let built_in = RS_TEMPLATES
+        .iter()
+        .find_map(|(label, r, proxies)| is(name, label).then(|| r.map(|r| (r, *proxies)))?);
+    let Some((resolution, proxy_use)) = built_in else {
+        return false;
+    };
+    Render {
+        span: Span::WorkArea,
+        resolution,
+        proxy_use,
+        frame_rate: None,
+        skip_existing: false,
+    }
+    .apply(item, comp);
+    item.render_template = None;
+    true
+}
+
+/// Gives `module` the settings of the template `name`; whether there is one.
+pub(super) fn apply_output(
+    module: &mut QueueOutput,
+    library: Option<&Library>,
+    name: &str,
+) -> bool {
+    let user = library.and_then(|l| l.outputs.get(name));
+    if let Some(user) = user.filter(|p| p.settings().is_some()) {
+        user.apply(module);
+        module.template = Some(name.to_owned());
+        return true;
+    }
+    let hidden = HIDDEN.iter().find(|(n, ..)| *n == name);
+    let built_in = OM_TEMPLATES.iter().find(|(n, _)| is(name, n));
+    let settings = match hidden {
+        Some(_) => Some((ExportFormat::Png, Channels::RgbAlpha, DEFAULT_BIT_RATE_MBPS)),
+        None => built_in.and_then(|(_, s)| *s),
+    };
+    let Some((format, channels, rate)) = settings else {
+        return false;
+    };
+    module.set_format(format);
+    module.channels = channels;
+    module.bit_rate_mbps = rate;
+    module.pcm_audio = true;
+    module.straight = false;
+    module.start_number = None;
+    module.geometry = OutputGeometry::default();
+    module.audio = QueueAudio::for_format(format);
+    module.template = None;
+    if let Some((_, bits, straight)) = hidden {
+        module.bits = *bits;
+        module.straight = *straight;
+    }
+    true
 }
 
 pub(super) fn register(app: &mut bae_app::AppBuilder) {
