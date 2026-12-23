@@ -8,7 +8,7 @@ use std::ffi::c_void;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::SoundAsk;
 
-use super::{Call, call};
+use super::{Call, FrameCall};
 
 /// A sound handed out: its samples in the plug-in's form.
 struct Handed {
@@ -28,34 +28,33 @@ fn refused(error: i64) -> ae::PF_Err {
     crate::gaps::refused(error as ae::PF_Err)
 }
 
-/// `ask`'s sound as the plug-in wants it: `pcm` is stereo at its rate, -1 to 1, and
-/// may be shorter than asked for (silence after it).
-fn form(pcm: &[f32], ask: &SoundAsk, bytes: i32, channels: i32, kind: i32) -> Vec<u8> {
-    let count = ask.samples() as usize;
+/// `count` samples of `pcm` as the plug-in wants them: it is stereo at its rate, -1 to
+/// 1, and may be shorter (silence after it). AE (26.2.1) goes by whole 16-bit
+/// samples: both sides are cut to them, their mean and its upper 8 bits too.
+fn form(pcm: &[f32], count: usize, bytes: i32, channels: i32, kind: i32) -> Vec<u8> {
     let mut out = Vec::with_capacity(count * (bytes * channels) as usize);
+    let whole = |v: f32| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i32;
     for i in 0..count {
         let [left, right] = [0, 1].map(|c| pcm.get(i * 2 + c).copied().unwrap_or(0.0));
-        let both = [left, right];
-        let mono = [(left + right) / 2.0];
-        for v in if channels == 1 { &mono[..] } else { &both[..] } {
-            // (Whole numbers from the 16 bits of the file, cut and not rounded.)
-            let whole = (f64::from(*v) * 32768.0).clamp(-32768.0, 32767.0);
+        if bytes == 4 {
+            let both = [left, right];
+            let mono = [(left + right) / 2.0];
+            let values = if channels == 1 { &mono[..] } else { &both[..] };
+            out.extend(values.iter().flat_map(|v| v.to_ne_bytes()));
+            continue;
+        }
+        let both = [whole(left), whole(right)];
+        let mono = [(both[0] + both[1]) / 2];
+        for &v in if channels == 1 { &mono[..] } else { &both[..] } {
             match (bytes, kind) {
-                (4, _) => out.extend(v.to_ne_bytes()),
-                (2, UNSIGNED) => out.extend(((nearly(whole) + 32768) as u16).to_ne_bytes()),
-                (2, _) => out.extend((nearly(whole) as i16).to_ne_bytes()),
-                (_, UNSIGNED) => out.push(((nearly(whole) >> 8) + 128) as u8),
-                _ => out.extend(((nearly(whole) >> 8) as i8).to_ne_bytes()),
+                (2, UNSIGNED) => out.extend(((v + 32768) as u16).to_ne_bytes()),
+                (2, _) => out.extend((v as i16).to_ne_bytes()),
+                (_, UNSIGNED) => out.push((v / 256 + 128) as u8),
+                _ => out.extend(((v / 256) as i8).to_ne_bytes()),
             }
         }
     }
     out
-}
-
-/// `v` cut to a whole number, but for what floats lose of one.
-fn nearly(v: f64) -> i32 {
-    let near = v.round();
-    if (v - near).abs() < 0.01 { near as i32 } else { v.trunc() as i32 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -77,8 +76,8 @@ pub(super) unsafe extern "C" fn checkout(
     };
     *out = std::ptr::null_mut();
     // SAFETY: `effect_ref` is this command's `Call`.
-    let call: &mut Call = unsafe { call(effect_ref) };
-    let Some(frame) = call.frame.as_mut() else {
+    let call: &mut Call = unsafe { &mut *effect_ref.cast::<Call>() };
+    let Some(frame): Option<&mut FrameCall> = call.frame.as_mut() else {
         return super::unsupported(call, "a layer's sound outside a frame");
     };
     let Some(def) = usize::try_from(index).ok().and_then(|i| frame.defs.get(i)) else {
@@ -96,10 +95,10 @@ pub(super) unsafe extern "C" fn checkout(
         rate: (rate as u32) >> 16,
     };
     let there = frame.sounds.iter().find(|s| s.ask == ask);
-    let pcm = there.map_or(&[][..], |s| &s.pcm.0);
+    let (pcm, samples) = there.map_or((&[][..], ask.samples()), |s| (&s.pcm.0, s.samples));
     let handed = Handed {
-        data: form(pcm, &ask, bytes, channels, kind),
-        samples: ask.samples() as i32,
+        data: form(pcm, samples.max(0) as usize, bytes, channels, kind),
+        samples: samples as i32,
         rate: rate.min(i32::MAX as ae::PF_UFixed),
         bytes,
         channels,
@@ -153,10 +152,7 @@ pub(super) unsafe extern "C" fn data(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-pub(super) unsafe extern "C" fn checkin(
-    _: ae::PF_ProgPtr,
-    audio: ae::PF_LayerAudio,
-) -> ae::PF_Err {
+pub(super) unsafe extern "C" fn checkin(_: ae::PF_ProgPtr, audio: ae::PF_LayerAudio) -> ae::PF_Err {
     if audio.is_null() {
         return refused(ae::PF_Err_BAD_CALLBACK_PARAM as i64);
     }
@@ -184,15 +180,15 @@ mod tests {
         let v = |n: i32| n as f32 / 32768.0;
         let pcm = [v(2640), v(176), v(2641), v(176)];
         let words = |b: Vec<u8>| -> Vec<i16> {
-            let each = b.chunks_exact(2);
-            each.map(|c| i16::from_ne_bytes(c.try_into().unwrap())).collect()
+            let (each, _) = b.as_chunks::<2>();
+            each.iter().map(|c| i16::from_ne_bytes(*c)).collect()
         };
-        assert_eq!(words(form(&pcm, &ask, 2, 2, 1)), [2640, 176, 2641, 176, 0, 0]);
-        assert_eq!(words(form(&pcm, &ask, 2, 1, 1)), [1408, 1408, 0]);
-        assert_eq!(form(&pcm, &ask, 1, 1, 0), [133, 133, 128]);
-        assert_eq!(form(&pcm, &ask, 1, 1, 1), [5, 5, 0]);
+        assert_eq!(words(form(&pcm, 3, 2, 2, 1)), [2640, 176, 2641, 176, 0, 0]);
+        assert_eq!(words(form(&pcm, 3, 2, 1, 1)), [1408, 1408, 0]);
+        assert_eq!(form(&pcm, 3, 1, 1, 0), [133, 133, 128]);
+        assert_eq!(form(&pcm, 3, 1, 1, 1), [5, 5, 0]);
         let low = [v(-6179), v(88)];
-        assert_eq!(words(form(&low, &ask, 2, 1, 1))[0], -3045);
+        assert_eq!(words(form(&low, 3, 2, 1, 1))[0], -3045);
         // Half a frame of 11025 Hz is cut: 1102 samples of 1102.5.
         let half = SoundAsk {
             duration: 10,

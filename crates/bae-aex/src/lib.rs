@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod effect;
 pub mod gpu_frame;
 pub mod learned;
+mod sound;
 mod tree;
 
 use std::path::PathBuf;

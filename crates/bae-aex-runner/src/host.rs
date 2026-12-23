@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect,
+    ROW_ALIGN, Rect, Sound, SoundAsk,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -5718,6 +5718,8 @@ impl Module {
             _ => false,
         };
         // SAFETY: the pre-render is over; `call` is live.
+        let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
+        // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
@@ -5772,6 +5774,10 @@ impl Module {
             output: pre,
             checkouts: own.then_some(checkouts),
         });
+        if deaf {
+            // The frame's pre-render hears what BAE sends then.
+            instance.forget_pre_renders(when.at, values);
+        }
         Ok(rendered)
     }
 
@@ -5852,15 +5858,21 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        let (read, late) = unsafe {
+        let (read, late, sounds) = unsafe {
             instance.asked_values = (*frame).take_asked_values();
-            (std::mem::take(&mut (*frame).read), (*frame).late)
+            let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
         if instance.times.drawn(when.at, read, late) {
             // What was said of this frame before is without them.
             instance.forget_pre_renders(when.at, values);
             return Err(Error::NeedsTimes);
+        }
+        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+            // It drew with silence.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsSounds(sounds));
         }
         if late {
             crate::gaps::as_now("a layer");

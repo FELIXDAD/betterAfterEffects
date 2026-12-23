@@ -389,19 +389,21 @@ pub struct SoundAsk {
 
 impl SoundAsk {
     /// How many samples that is (AE cuts a part of one).
-    pub fn samples(&self) -> u64 {
+    pub fn samples(&self) -> i64 {
         let all = self.duration.max(0) as u128 * u128::from(self.rate);
-        (all / u128::from(self.scale.max(1))) as u64
+        (all / u128::from(self.scale.max(1))) as i64
     }
 }
 
-/// [`SoundAsk`]'s sound: stereo samples at its rate, -1 to 1; silence follows when
-/// they are fewer than asked for.
+/// [`SoundAsk`]'s sound: stereo samples at its rate, -1 to 1.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sound {
     /// What was asked for.
     pub ask: SoundAsk,
-    /// Left, right, left, right …
+    /// How many samples there are: what was asked for by the layer's stretch, below 0
+    /// for one that is played backwards.
+    pub samples: i64,
+    /// Left, right, left, right …; silence follows when there are fewer.
     pub pcm: Pcm,
 }
 
@@ -421,10 +423,8 @@ impl Serialize for Pcm {
 impl<'de> Deserialize<'de> for Pcm {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let bytes = PcmBytes::deserialize(d)?.0;
-        let each = bytes.chunks_exact(4);
-        Ok(Pcm(each
-            .map(|b| f32::from_le_bytes(b.try_into().expect("four bytes")))
-            .collect()))
+        let (each, _) = bytes.as_chunks::<4>();
+        Ok(Pcm(each.iter().map(|b| f32::from_le_bytes(*b)).collect()))
     }
 }
 

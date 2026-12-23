@@ -16,7 +16,7 @@ use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
     FrameTime, IDENTITY, Kept, LayerDetail, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath,
     NestedComp, OtherFrame, ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner,
-    RunnerError,
+    RunnerError, Sound, SoundAsk,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_aex_host::turns::Turns;
@@ -1116,6 +1116,8 @@ pub struct AexEffect {
     /// It read a layer at another time while it drew, without SmartFX and without having
     /// declared that it does.
     read_times: std::sync::atomic::AtomicBool,
+    /// The sounds it asked for.
+    listening: Mutex<crate::sound::Listening>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1183,6 +1185,7 @@ impl AexEffect {
             new_state: Default::default(),
             values_off: Mutex::default(),
             read_times: Default::default(),
+            listening: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1256,6 +1259,7 @@ impl AexEffect {
             same: Vec::new(),
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
+            sounds: Vec::new(),
         }
     }
 
@@ -1440,6 +1444,18 @@ impl AexEffect {
                 }
                 _ => None,
             })
+    }
+
+    /// What the layers sound like that the plug-in asks for.
+    fn listen(
+        &self,
+        params: &EffectParams<'_>,
+        asks: &[SoundAsk],
+    ) -> Result<Vec<Sound>, RunnerError> {
+        crate::sound::listen(params, asks, |index| {
+            let p = self.params.iter().find(|p| p.index == index)?;
+            params.value(p.disk_id.0)?.as_prim_ref().cloned()
+        })
     }
 
     fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
@@ -1715,6 +1731,7 @@ impl AexEffect {
             && bae_aex_host::gpu_enabled();
         self.caps.threaded_rendering
             && !on_gpu
+            && !self.listening.lock().any()
             && !params.ahead.is_empty()
             && params.translated_values.is_none()
             && self.layer_inputs(params.effect).next().is_none()
@@ -2212,6 +2229,10 @@ impl AexEffect {
         }
         let mut context = self.context(params);
         context.same = same;
+        let expected = self.listening.lock().at(now);
+        if !expected.is_empty() {
+            context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
+        }
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
@@ -2251,7 +2272,21 @@ impl AexEffect {
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
             steps[1] = Instant::now();
-            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
+            let mut rounds = 0;
+            while let Err(e) =
+                runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)
+            {
+                // It drew with silence: again, with what it listens to.
+                let RunnerError::NeedsSounds(asks) = &e else {
+                    return Err(e);
+                };
+                rounds += 1;
+                if rounds > crate::sound::MOST_ROUNDS {
+                    return Err(e);
+                }
+                self.listening.lock().note(asks, now);
+                context.sounds.extend(self.listen(params, asks)?);
+            }
             self.learn_values(params.time.as_seconds(), &runner.take_asked());
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
@@ -2736,6 +2771,8 @@ impl Effect for AexEffect {
             || self.caps.wide_time_input
             || self.caps.automatic_wide_time_input
             || self.data_moves(params)
+            || self.caps.audio.uses_audio
+            || self.listening.lock().any()
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same

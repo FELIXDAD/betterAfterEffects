@@ -880,7 +880,11 @@ fn layer_facts(
             return kept.clone();
         }
         let new = read();
-        facts.insert(layer.clone(), new.clone());
+        // (A file that is still looked for is there later, in the same state.)
+        let sound = |f: &Arc<crate::effect::LayerFacts>| f.source.as_ref()?.sound.clone();
+        if (new.as_ref().and_then(sound)).is_none_or(|s| s.file.is_some()) {
+            facts.insert(layer.clone(), new.clone());
+        }
         new
     })
 }

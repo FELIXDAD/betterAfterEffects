@@ -39,6 +39,57 @@ impl AudioWindows {
         Self::read_source(source, sound, timing, start, count, channel)
     }
 
+    /// What footage `sound` of `path` sounds like from its second `from` on: `count`
+    /// pairs (left, right), `rate` a second, whatever layers make of it. Between the
+    /// file's samples it is a straight line, as AE gives it to plug-ins.
+    pub fn stereo(
+        &mut self,
+        path: &Path,
+        sound: ItemSound,
+        from: f64,
+        count: usize,
+        rate: u32,
+    ) -> Result<Vec<f32>, MediaError> {
+        // Few files are open at a time.
+        if self.0.len() >= 8 && !self.0.contains_key(path) {
+            self.0.clear();
+        }
+        let source = match self.0.entry(path.to_owned()) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(FileAudio::open(path)?),
+        };
+        let mut out = vec![0.0; count * 2];
+        let (own, ch) = (
+            source.info().sample_rate,
+            usize::from(source.info().channels),
+        );
+        let (start, step) = (from * f64::from(own), f64::from(own) / f64::from(rate));
+        // The first sample that is not before the file.
+        let skip = (-start / step).ceil().max(0.0) as usize;
+        if skip >= count || rate == 0 || ch == 0 {
+            return Ok(out);
+        }
+        let at = |i: usize| start + i as f64 * step;
+        let first = at(skip).max(0.0).floor() as u64;
+        let needed = at(count - 1).floor() as u64 - first + 2;
+        let mut joined = Vec::new();
+        let pcm = sound.read(source, &mut joined, first, needed)?;
+        let frames = pcm.len() / ch;
+        for (i, pair) in out.as_chunks_mut::<2>().0.iter_mut().enumerate().skip(skip) {
+            let p = (at(i) - first as f64).max(0.0);
+            let row = p as usize;
+            if row >= frames {
+                break;
+            }
+            for (side, v) in pair.iter_mut().enumerate() {
+                let read = |row: usize| pcm[row.min(frames - 1) * ch + side.min(ch - 1)];
+                let here = read(row);
+                *v = here + (read(row + 1) - here) * p.fract() as f32;
+            }
+        }
+        Ok(out)
+    }
+
     /// Sample an already prepared source, including its decoder's PCM read-ahead.
     /// `sound`: what its footage item makes of it.
     pub fn read_source(
