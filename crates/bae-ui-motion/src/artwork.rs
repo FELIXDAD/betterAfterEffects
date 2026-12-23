@@ -273,7 +273,7 @@ pub const STACK: usize = 16 << 20;
 
 /// Edit ▸ Paste. False: another program's artwork is not what was copied last, or there is
 /// nothing in it.
-pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
+pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
     let source = {
         let s = session.lock();
         let source = s.artwork.source.clone();

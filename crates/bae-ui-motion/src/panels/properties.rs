@@ -1189,8 +1189,8 @@ struct TreeRow {
 
 /// The rows of `layers`, kept until the project changes: looking through a layer of a thousand
 /// groups takes longer than a frame has.
-fn shown_rows(ui: &Ui, stage: &Stage, layers: &[PrimPath]) -> Arc<Vec<TreeRow>> {
-    type Kept = ((u64, usize, Vec<PrimPath>), Arc<Vec<TreeRow>>);
+fn shown_rows(ui: &Ui, stage: &Stage, layers: &[PrimPath]) -> Arc<[TreeRow]> {
+    type Kept = ((u64, usize, Vec<PrimPath>), Arc<[TreeRow]>);
     // (An older version that is looked at is another stage.)
     let key = (
         stage.revision(),
@@ -1207,7 +1207,7 @@ fn shown_rows(ui: &Ui, stage: &Stage, layers: &[PrimPath]) -> Arc<Vec<TreeRow>> 
     for layer in layers {
         tree_rows(stage, layer, &mut rows);
     }
-    let rows = Arc::new(rows);
+    let rows: Arc<[TreeRow]> = rows.into();
     ui.data_mut(|d| d.insert_temp::<Kept>(id, (key, rows.clone())));
     rows
 }
