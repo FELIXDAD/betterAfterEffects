@@ -2001,7 +2001,7 @@ fn settings_take_effect_or_say_so() {
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
-            refused(solid.source, "width", 7), refused(solid.source, "width", 100), refused(solid.source.mainSource, "color", [0, 0, 1]),
+            refused(solid.source, "duration", 7), refused(solid.source, "duration", 0), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 1),
             refused(app, "version", "1"), refused(new MarkerValue("m"), "eventCuePoint", true)];
         [worked, no]
@@ -2023,11 +2023,11 @@ fn settings_take_effect_or_say_so() {
             yet("PropertyGroup.name"),
             "taken",
             yet("PropertyGroup.enabled"),
-            yet("FootageItem.width"),
+            yet("FootageItem.duration"),
             "taken",
-            yet("SolidSource.color"),
+            yet("SolidSource.loop"),
             yet("SolidSource.removePulldown"),
-            yet("CompItem.useProxy"),
+            "Unable to set the item to use a proxy, because it has no proxy.",
             yet("Project.displayStartFrame"),
             fixed("version"),
             yet("MarkerValue.eventCuePoint"),
@@ -2082,7 +2082,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
     // What would come out different stops it.
     for (member, value) in [
         ("app.project.framesCountType", "FramesCountType.FC_START_1"),
-        ("app.project.item(1).useProxy", "true"),
+        ("app.project.item(1).motionGraphicsTemplateName", "'x'"),
         ("app.project.lutInterpolationMethod", "1"),
     ] {
         let error = fx
@@ -2104,6 +2104,8 @@ fn footage_is_interpreted_from_scripts() {
         r#"
         bae.commands.invoke("prim.create", { path: "/clip", prim_type: "Asset" });
         bae.commands.invoke("attr.set", { path: "/clip", attr: "frame_rate", value: { type: "frame_rate", value: { num: 24, den: 1 } } });
+        bae.commands.invoke("attr.set", { path: "/clip", attr: "duration", value: { type: "time", value: 2822400000 } });
+        bae.commands.invoke("attr.set", { path: "/clip", attr: "alpha_mode", value: { type: "enum", value: "straight" } });
         0
     "#,
     );

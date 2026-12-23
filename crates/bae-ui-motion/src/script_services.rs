@@ -1,5 +1,7 @@
 //! Desktop services for user-run JSX files. Plugin entries have no access to these.
 mod actions;
+#[cfg(test)]
+mod footage_tests;
 mod sockets;
 #[cfg(test)]
 pub(crate) mod test_app;
@@ -568,6 +570,24 @@ impl Desktop {
         self.resolve(&path.to_string_lossy())
     }
 
+    /// The file a footage item (or a proxy) refers to, and where it is found.
+    fn asset_file(
+        &self,
+        stage: &Stage,
+        args: &Value,
+    ) -> Result<(Option<bae_model::asset::AssetFile>, Option<PathBuf>)> {
+        let item = PrimPath::new(args["item"].as_str().ok_or("expected an item")?)
+            .map_err(|e| e.to_string())?;
+        let view = stage.prim(&item).ok_or("the item is gone")?;
+        let file = bae_model::asset::AssetFile::from_prim(&view);
+        let project = self.0.project.get();
+        let assets = bae_render::AssetFiles::open(project.as_deref());
+        let found = file
+            .as_ref()
+            .and_then(|f| assets.resolve_file(f).ok().flatten());
+        Ok((file, found))
+    }
+
     /// `app.project.renderQueue` and what is in it.
     fn queue(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
         use crate::render_queue::scripting;
@@ -999,14 +1019,45 @@ impl bae_script::ScriptApplication for Desktop {
                 ))
             }
             op if op.starts_with("queue") => self.queue(stage, op, args),
+            "assetFile" => {
+                let (file, found) = self.asset_file(stage, args)?;
+                let kind = asset_attr(stage, args, "kind");
+                // A placeholder stands for footage that is missing; a solid
+                // has none.
+                let missing = match &file {
+                    Some(_) => found.is_none(),
+                    None => kind == Some(bae_model::Value::Enum("placeholder".into())),
+                };
+                let shown = found.or(file.map(|f| f.original.into()));
+                let sequence = asset_attr(stage, args, "sequence:pattern").is_some();
+                Ok(json!({"file": shown, "missing": missing, "sequence": sequence}))
+            }
+            "guessAlpha" => {
+                let (_, found) = self.asset_file(stage, args)?;
+                let library = crate::media_library::own();
+                let alpha = found.and_then(|path| crate::import::guess_alpha(&library, &path));
+                Ok(match alpha {
+                    Some(bae_media::AlphaMode::Premultiplied) => json!("premultiplied"),
+                    Some(bae_media::AlphaMode::Straight) => json!("straight"),
+                    _ => Value::Null,
+                })
+            }
             "import" => {
                 let path = self.path(args)?;
-                let file = crate::import::script_footage(&path, args["sequence"] == true)?;
+                let (sequence, alphabetical) = (&args["sequence"], &args["alphabetical"]);
+                let file =
+                    crate::import::script_footage(&path, *sequence == true, *alphabetical == true)?;
                 Ok(json!(file))
             }
             _ => self.file(op, args),
         }
     }
+}
+
+/// An attribute the asset `args["item"]` has.
+fn asset_attr(stage: &Stage, args: &Value, attr: &str) -> Option<bae_model::Value> {
+    let item = PrimPath::new(args["item"].as_str()?).ok()?;
+    stage.prim(&item)?.value(attr).cloned()
 }
 
 #[cfg(test)]

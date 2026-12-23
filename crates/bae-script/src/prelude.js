@@ -563,19 +563,83 @@
   FootageItem.prototype = derive(AVItem.prototype, {
     constructor: { value: FootageItem },
     file: { get: function () { var f = this._i().file; return f ? new g.File(f) : null; } },
+    width: { get: function () { return this._i().width; }, set: function (v) { setSolid(this, "width", v); } },
+    height: { get: function () { return this._i().height; }, set: function (v) { setSolid(this, "height", v); } },
     pixelAspect: {
       get: function () { return this._i().pixelAspect; },
-      set: function (v) { interpret(this, { pixel_aspect: Number(v) }); },
+      set: function (v) {
+        if (!(v >= 0.01 && v <= 100)) badValue("pixelAspect", "Value " + v + " out of range 0.01 to 100.");
+        if (this._i().color) setSolid(this, "pixel_aspect", v);
+        else interpret(this, { pixel_aspect: Number(v) });
+      },
     },
-    mainSource: {
-      get: function () {
-        var i = this._i();
-        var s = i.color ? new SolidSource() : i.file ? new FileSource() : new PlaceholderSource();
-        hide(s, "_item", this);
-        return s;
+    hasVideo: { get: function () { return this._i().hasVideo; } },
+    hasAudio: { get: function () { return this._i().hasAudio; } },
+    mainSource: { get: function () { return sourceOf(this); } },
+    replaceWithSolid: {
+      value: function (color, name, width, height, pixelAspect) {
+        color = textField.color(color, "color");
+        replaceItem(this, "solid", name, width, height, { pixel_aspect: Number(pixelAspect), color: color.concat([1]) });
+      },
+    },
+    replaceWithPlaceholder: {
+      value: function (name, width, height, frameRate, duration) {
+        replaceItem(this, "placeholder", name, width, height, placeholder(frameRate, duration));
       },
     },
   });
+  // The FootageSource of a footage item, or of an item's proxy.
+  function sourceOf(item) {
+    var i = item._i();
+    var s = i.color ? new SolidSource() : i.kind === "placeholder" ? new PlaceholderSource() : new FileSource();
+    hide(s, "_item", item);
+    return s;
+  }
+  function inRange(call, parameter, v, min, max) {
+    if (!(v >= min && v <= max))
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter " + parameter +
+        ". Value " + v + " out of range " + min + " to " + max + ".");
+  }
+  // An item's proxy as footage of its own.
+  g.__proxySource = function (item) {
+    var proxy = { _p: item._p + "/proxy", _i: function () { return H("proxy", { path: item._p }); } };
+    Object.defineProperty(proxy, "file", Object.getOwnPropertyDescriptor(FootageItem.prototype, "file"));
+    return sourceOf(proxy);
+  };
+  function setSolid(item, name, v) {
+    if (!item._i().color)
+      throw new Error("After Effects error: Unable to change \u201c" + name + "\u201d of item \u201c" + item.name +
+        "\u201d, because the item is neither a composition nor a solid.");
+    var side = name === "width" || name === "height";
+    if (side && !(v >= 1 && v <= 30000)) badValue(name, "Value " + v + " out of range 1 to 30000.");
+    var params = { target: item._p };
+    params[name] = side ? Math.round(v) : v;
+    H("invoke", { id: "solid.set_settings", params: params });
+  }
+  function placeholder(frameRate, duration) {
+    if (!(duration > 0)) unsupported("A still placeholder");
+    return { frame_rate: Number(frameRate), duration: Math.round(duration * 705600000) };
+  }
+  // Project.importPlaceholder and FootageItem's replaceWith…: the item stays
+  // the same one to the script, with its label and comment.
+  function newItem(kind, name, width, height, more) {
+    more.kind = kind;
+    more.name = String(name) || (kind === "solid" ? "Solid" : "Placeholder");
+    more.width = Math.round(width);
+    more.height = Math.round(height);
+    return H("invoke", { id: "item.new", params: more }).item;
+  }
+  function replaceItem(item, kind, name, width, height, more) {
+    var call = kind === "solid" ? "replaceWithSolid" : "replaceWithPlaceholder";
+    inRange(call, kind === "solid" ? 3 : 2, width, kind === "solid" ? 1 : 4, 30000);
+    inRange(call, kind === "solid" ? 4 : 3, height, kind === "solid" ? 1 : 4, 30000);
+    var label = item.label, comment = item.comment;
+    more.replace = item._p;
+    var to = newItem(kind, name, width, height, more);
+    repath(item._p, to);
+    setLabel(item, label);
+    if (comment) setComment(item, comment);
+  }
   // Interpret Footage, by the names `footage.interpret` has for its settings.
   function interpret(item, settings) {
     settings.items = [item._p];
@@ -587,10 +651,12 @@
   FootageSource.prototype = {
     constructor: FootageSource,
     get isStill() { return this._item._i().duration === 0; },
+    get hasAlpha() { return this._item._i().hasAlpha === true; },
     get alphaMode() { return 5412 + ALPHA_MODES.indexOf(this._item._i().alphaMode || "straight"); },
     set alphaMode(v) {
       if (ALPHA_MODES[v - 5412] === undefined) badValue("alphaMode", NOT_AN_ENUM);
-      interpret(this._item, { alpha_mode: ALPHA_MODES[v - 5412] });
+      // Footage without alpha stays as it is (AE).
+      if (this.hasAlpha) interpret(this._item, { alpha_mode: ALPHA_MODES[v - 5412] });
     },
     get premulColor() { return (this._item._i().premulColor || [0, 0, 0]).slice(); },
     set premulColor(v) {
@@ -598,12 +664,14 @@
       interpret(this._item, { premultiply_color: [v[0], v[1], v[2], 1] });
     },
     get invertAlpha() { return !!this._item._i().invertAlpha; },
-    set invertAlpha(v) { interpret(this._item, { invert_alpha: !!v }); },
+    set invertAlpha(v) { if (this.hasAlpha) interpret(this._item, { invert_alpha: !!v }); },
     // 0: the file's own rate.
     get conformFrameRate() { var i = this._item._i(); return i.fileRate === null || i.fileRate === undefined ? 0 : i.frameRate; },
     set conformFrameRate(v) {
       v = Number(v);
       if (!(v >= 0 && v <= 999)) badValue("conformFrameRate", "Value " + v + " out of range 0 to 999.");
+      if (this.isStill)
+        throw new Error("After Effects error: Unable to change conformFrameRate, because the footage source is a still image.");
       interpret(this._item, v ? { frame_rate: v } : { use_file_frame_rate: true });
     },
     get nativeFrameRate() { return this._item._i().fileRate || this._item._i().frameRate; },
@@ -618,7 +686,9 @@
   var FileSource = source(FootageSource);
   var PlaceholderSource = source(FootageSource);
   Object.defineProperty(SolidSource.prototype, "color", {
-    configurable: true, get: function () { return this._item._i().color.slice(); },
+    configurable: true,
+    get: function () { return this._item._i().color.slice(); },
+    set: function (v) { setSolid(this._item, "color", textField.color(v, "color").concat([1])); },
   });
   Object.defineProperty(FileSource.prototype, "file", {
     configurable: true, get: function () { return this._item.file; },
@@ -1770,6 +1840,15 @@
     setTrackMatte: { value: function (layer, type) { setMatte(this, type, layer._p); } },
     removeTrackMatte: { value: function () { setMatte(this, MATTES.none, null); } },
     source: { get: function () { var s = this._i().source; return s ? mkItem(s) : null; } },
+    replaceSource: {
+      value: function (item, fixExpressions) {
+        if (arguments.length < 2) throw new Error("After Effects error: Unable to call \u201creplaceSource\u201d because 2 parameters are required.");
+        if (!(item instanceof CompItem || item instanceof FootageItem))
+          throw new Error("After Effects error: Unable to call \u201creplaceSource\u201d because of parameter 1. " + item + " is not of the correct type.");
+        if (!this.source) throw new Error("After Effects error: The layer has no source.");
+        H("invoke", { id: "layer.replace_source", params: { layers: [this._p], source: item._p } });
+      },
+    },
     threeDLayer: { get: function () { return this._i().threeD; }, set: function (v) { layerSetter("threeD").call(this, !!v); } },
     adjustmentLayer: { get: function () { return this._i().adjustment; }, set: function (v) { layerSetter("adjustment").call(this, !!v); } },
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
@@ -1899,6 +1978,11 @@
     },
     get numItems() { return projectItems().length; },
     item: function (i) { return this.items[i]; },
+    importPlaceholder: function (name, width, height, frameRate, duration) {
+      inRange("importPlaceholder", 2, width, 4, 30000);
+      inRange("importPlaceholder", 3, height, 4, 30000);
+      return new FootageItem(newItem("placeholder", name, width, height, placeholder(frameRate, duration)));
+    },
     itemByID: function (id) { var p = byId("itemByID", id); return p ? mkItem(p) : null; },
     layerByID: function (id) { var p = byId("layerByID", id); return p ? mkLayer(p) : null; },
     layerByPath: function (path) { return mkLayer(path); },
