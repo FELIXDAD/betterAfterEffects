@@ -27,6 +27,8 @@ use glam::{DAffine2, DVec2};
 use crate::blend::BlendMode;
 use crate::error::RenderError;
 use crate::geom::IRect;
+#[cfg(target_os = "macos")]
+use crate::gpu::OneImage;
 use crate::gpu::{BlendKind, DrawData, Pipelines, SampleData, Variant, flags};
 use crate::graph::{CompositeNode, LayerOp, Node, NodeId, NodeKind, OpInput, RenderGraph};
 use rustc_hash::FxHashMap;
@@ -1611,6 +1613,11 @@ enum Below {
     Layers,
 }
 
+/// Layers of one image are drawn one by one from this many pixels each: their
+/// fragments take a third less time, more than a draw call each costs.
+#[cfg(target_os = "macos")]
+const ONE_IMAGE_PIXELS: u64 = 256 * 256;
+
 /// A planned draw of one op.
 struct Planned {
     data: DrawData,
@@ -2037,6 +2044,9 @@ impl ExecCtx<'_> {
                 && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
                     == flags::TEXTURE
                 && data.extra[0] == 0
+                // Their edge ramps are those of images at least a texel wide.
+                && data.rect[2] - data.rect[0] >= 1.0
+                && data.rect[3] - data.rect[1] >= 1.0
             {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
@@ -2188,19 +2198,6 @@ impl ExecCtx<'_> {
                 if i >= seg_end {
                     break;
                 }
-                if current != Some((p.kind, p.variant)) {
-                    let Some(pipeline) =
-                        self.pipelines.composite(device, format, p.kind, p.variant)
-                    else {
-                        // Still compiling for the UI thread: incomplete frame.
-                        self.incomplete = true;
-                        current = None;
-                        i += 1;
-                        continue;
-                    };
-                    pass.set_pipeline(pipeline);
-                    current = Some((p.kind, p.variant));
-                }
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
                 let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
@@ -2224,9 +2221,50 @@ impl ExecCtx<'_> {
                         end += 1;
                     }
                 }
+                let variant = p.variant;
+                #[cfg(target_os = "macos")]
+                let one_by_one = variant.batches_images() && {
+                    let pixels =
+                        |p: &Planned| u64::from(p.bounds.width()) * u64::from(p.bounds.height());
+                    let count = (end - i) as u64;
+                    count == 1
+                        || planned[i..end].iter().map(pixels).sum::<u64>()
+                            >= ONE_IMAGE_PIXELS * count
+                };
+                #[cfg(target_os = "macos")]
+                let variant = if one_by_one {
+                    variant.of_one()
+                } else {
+                    variant
+                };
+                if current != Some((p.kind, variant)) {
+                    let Some(pipeline) = self.pipelines.composite(device, format, p.kind, variant)
+                    else {
+                        // Still compiling for the UI thread: incomplete frame.
+                        self.incomplete = true;
+                        current = None;
+                        i = end;
+                        continue;
+                    };
+                    pass.set_pipeline(pipeline);
+                    current = Some((p.kind, variant));
+                }
                 match &p.textures {
                     Some(group) => pass.set_bind_group(1, group, &[]),
                     None => pass.set_bind_group(1, &self.pipelines.empty_textures, &[]),
+                }
+                #[cfg(target_os = "macos")]
+                if one_by_one {
+                    for (at, p) in planned[i..end].iter().enumerate() {
+                        let b = p.bounds;
+                        let draw = first + (i + at) as u32;
+                        pass.set_scissor_rect(b.x0 as u32, b.y0 as u32, b.width(), b.height());
+                        pass.set_immediates(0, bytemuck::bytes_of(&OneImage::of(&p.data)));
+                        pass.draw(0..6, draw..draw + 1);
+                    }
+                    self.draw_calls += end - i;
+                    i = end;
+                    continue;
                 }
                 let scissor = if end == i + 1 {
                     p.bounds
