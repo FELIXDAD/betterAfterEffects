@@ -144,7 +144,8 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// than 4 records that there is room for 4, and leaves a plug-in's sliders
 /// without a range: AE takes the file for damaged or incomplete. It leaves some of
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
-/// answering. `None` when there is nothing to mend, as in every file of AE's.
+/// answering. A comp made between two saves can be without its view records.
+/// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
     let mut out = file[..12].to_vec();
@@ -217,9 +218,36 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         // The byte after an odd length, as it was.
         at = (end + (len as usize & 1)).min(raw.len());
         out.extend_from_slice(&raw[end..at]);
+        if id == b"LIST"
+            && let Some(item) = data.strip_prefix(b"Item")
+            && let Some(views) = missing_views(item, &raw[at..])
+        {
+            out.extend(views);
+            mended = true;
+        }
     }
     out.extend_from_slice(&raw[at..]);
     mended
+}
+
+/// The view records of `item` when it has to have some and there are none
+/// in what follows it.
+fn missing_views(item: &[u8], next: &[u8]) -> Option<Vec<u8>> {
+    let list = next.starts_with(b"LIST").then(|| next.get(8..12)).flatten();
+    if next.first() == Some(&b'f') || matches!(list, Some(b"FEE " | b"Ewst")) {
+        return None;
+    }
+    let mut at = 0;
+    while let Some(len) = Fields(item).u32(at + 4) {
+        let start = at + 8;
+        if item[at..].starts_with(b"idta") {
+            let ty = item.get(start..start + 2)?;
+            let ty = u16::from_be_bytes([ty[0], ty[1]]);
+            return matches!(ty, 4 | 7).then(|| super::write::item_views(ty));
+        }
+        at = start.checked_add((len as usize).checked_next_multiple_of(2)?)?;
+    }
+    None
 }
 
 /// The effect `name` (its `tdmn`) with the data AE needs besides its
