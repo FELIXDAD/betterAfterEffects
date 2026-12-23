@@ -1767,6 +1767,15 @@ fn asked_for_in_3d(layer: &Rect, scale: f64) -> IRect {
     IRect::new(x0, y0, x1, y1)
 }
 
+/// How many times the comp's pixels the ink of a shape or text may have for a plug-in to
+/// get all of it.
+const MOST_INK: f64 = 4.0;
+
+fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
+    let area = |r: &IRect| f64::from(r.width()) * f64::from(r.height());
+    area(rect) > times * area(comp)
+}
+
 /// What AE asks for around a comp is at least this wide (64 × 40: 6 and 5 pixels).
 const LEAST_BEYOND: f64 = 5.0;
 
@@ -3312,13 +3321,15 @@ impl Builder<'_, '_> {
     }
 
     /// Where `layer`, a shape or text with effects, can have pixels on the
-    /// composition-sized surface they run on.
+    /// composition-sized surface they run on. `told`: an effect is told so and has no
+    /// room around them, as in AE.
     fn surface_ink(
         &mut self,
         comp: &RenderComp,
         layer: &RenderLayer,
         motion_samples: &[crate::LayerSample],
         scale: f64,
+        told: bool,
     ) -> Result<IRect, RenderError> {
         let surface = units(&comp.rect(), scale);
         // An extruded one is drawn as a solid.
@@ -3329,14 +3340,28 @@ impl Builder<'_, '_> {
             return Ok(surface);
         };
         let rect = source.bounds().to_rect();
-        let visible = match MaskStack::new(&layer.masks)
-            .and_then(|masks| masks.support(mask_unit(layer, scale)))
-        {
+        let support =
+            MaskStack::new(&layer.masks).and_then(|masks| masks.support(mask_unit(layer, scale)));
+        let visible = match support {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
         };
         if visible.is_empty() {
             return Ok(IRect::EMPTY);
+        }
+        if told && layer.matrix_3d.is_none() && motion_samples.is_empty() {
+            let mut ink = source.effect_box(layer.transform.to_cols_array());
+            if let Some(support) = support {
+                let support = support.transformed_bounds(&layer.transform);
+                ink = crate::mask::intersect(&ink, &support);
+            }
+            // What reaches out of the comp too.
+            let ink = units(&ink, scale);
+            return Ok(if larger_than(&ink, &surface, MOST_INK) {
+                ink.intersect(&surface)
+            } else {
+                ink
+            });
         }
         let placement = placement(comp, layer, motion_samples, &rect, scale);
         Ok(
@@ -3627,7 +3652,8 @@ impl Builder<'_, '_> {
         // (`uncropped`: the bounds without that).
         let mut uncropped = units(&visible, scale);
         let mut bounds_chain = vec![if surface {
-            self.surface_ink(comp, layer, motion_samples, scale)?
+            let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
+            self.surface_ink(comp, layer, motion_samples, scale, told)?
         } else {
             uncropped
         }];
@@ -3656,10 +3682,21 @@ impl Builder<'_, '_> {
                 ..params
             };
             let input = bounds_chain.last_mut().expect("starts with the content");
-            let from_ink = (*input != uncropped && !effect.uses_comp_layers())
-                .then(|| effect.ink_output(&params, *input))
-                .flatten();
-            let output = effect.output_bounds(&params, uncropped);
+            let from_ink = if *input == uncropped {
+                None
+            } else if effect.gets_only_ink() {
+                // (Without any pixels: a plug-in that makes its own picture still does.)
+                (!input.is_empty()).then(|| effect.output_bounds(&params, *input))
+            } else if effect.uses_comp_layers() {
+                None
+            } else {
+                effect.ink_output(&params, *input)
+            };
+            let output = match from_ink {
+                // Not asked twice what it covers.
+                Some(bounds) if effect.gets_only_ink() => uncropped.union(&bounds),
+                _ => effect.output_bounds(&params, uncropped),
+            };
             let drawn = match from_ink {
                 Some(_) if input.is_empty() => IRect::EMPTY,
                 Some(bounds) => bounds.intersect(&output),
@@ -3724,7 +3761,9 @@ impl Builder<'_, '_> {
             (Some(roi), _) => roi,
             (None, Placement::Affine(t)) => {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                let [x, y] = [comp.width, comp.height].map(|n| beyond * f64::from(n) / scale);
+                // (Around a comp-sized surface there is nothing.)
+                let around = if on_the_comp { 0.0 } else { beyond };
+                let [x, y] = [comp.width, comp.height].map(|n| around * f64::from(n) / scale);
                 let seen = bounds.to_rect();
                 // (AE: no texel more where the layer lies as the comp.)
                 let as_comp = beyond > 0.0 && to_units == DAffine2::IDENTITY;
