@@ -609,11 +609,20 @@ fn open(h: &mut Ui, file: &Path) {
 /// The project with a working space.
 const MANAGED: &str = "managed";
 
-/// The largest difference of two pictures of the same comp.
+/// The largest difference of two pictures of the same comp, premultiplied: a
+/// pixel nobody sees may be of any colour.
 fn apart(a: &Path, b: &Path) -> u8 {
     let [a, b] = [a, b].map(|p| bae_render::png_out::read_rgba8(p).unwrap());
     assert_eq!((a.0, a.1), (b.0, b.1));
-    let off = a.2.iter().zip(&b.2).map(|(x, y)| x.abs_diff(*y));
+    let seen = |p: &[u8; 4]| {
+        let [r, g, b, a] = p.map(u32::from);
+        [r * a / 255, g * a / 255, b * a / 255, a]
+    };
+    let pixels = a.2.as_chunks().0.iter().zip(b.2.as_chunks().0);
+    let off = pixels.flat_map(|(a, b)| {
+        let (a, b) = (seen(a), seen(b));
+        (0..4).map(move |i| a[i].abs_diff(b[i]) as u8)
+    });
     off.max().unwrap()
 }
 

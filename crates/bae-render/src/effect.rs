@@ -85,14 +85,42 @@ pub struct SceneLayer {
     /// Within its in and out points at the frame's time, and not left out
     /// by another layer's solo.
     pub active: bool,
-    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]).
+    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]),
+    /// for effects that ask ([`LayerDetail::Facts`]).
     pub facts: Option<Arc<LayerFacts>>,
     /// Its prims and their properties, for effects that walk them
-    /// ([`Effect::uses_layer_trees`]).
+    /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
     /// A text layer's character contours in layer pixels, for effects that
     /// walk layers (AE's text outlines).
     pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
+    /// A nested comp's own layers, for effects that walk layers.
+    pub nested: Option<Arc<NestedScene>>,
+}
+
+/// How much of the comp's layers an effect reads ([`Effect::layer_detail`]):
+/// each frame costs what it asks for of every layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LayerDetail {
+    /// Where they are, and what they are drawn with.
+    Placement,
+    /// Their names, switches and sources too ([`SceneLayer::facts`]): AE
+    /// plug-ins that ask AEGP's Layer suite.
+    Facts,
+    /// And their prims and properties ([`SceneLayer::tree`]), those of nested
+    /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
+    Trees,
+}
+
+/// The comp a layer shows, for effects that walk into it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NestedScene {
+    /// What it is.
+    pub comp: Arc<CompFacts>,
+    /// Its time then.
+    pub time: Time,
+    /// Its layers at that time.
+    pub layers: Arc<[SceneLayer]>,
 }
 
 /// A prim of a layer (the layer itself at the root) as effects that walk
@@ -480,6 +508,13 @@ pub struct CompFacts {
     pub preserve_resolution: bool,
 }
 
+impl NestedScene {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        self.comp.hash_into(h);
+        std::hash::Hash::hash(&self.time, h);
+    }
+}
+
 impl CompFacts {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
@@ -817,6 +852,10 @@ pub enum LayerStage {
     /// effects are being resolved (A reads B, B reads A) uses `Masks` and
     /// warns.
     EffectsAndMasks,
+    /// The same as AE renders a layer for a plug-in (AEGP's layer renders):
+    /// text, shapes and other layers whose effects see them placed in the comp
+    /// are, also without effects.
+    Rendered,
     /// The prefix of the layer’s effect stack, stopping at this effect prim.
     BeforeEffect {
         /// Stop before this effect.
@@ -900,11 +939,10 @@ pub trait Effect: Send + Sync {
         false
     }
 
-    /// With the comp's layers, each one's prims and properties
-    /// ([`SceneLayer::tree`]): AE plug-ins that walk layers' properties
-    /// (AEGP's Dynamic Stream suite). Only with [`Effect::uses_comp_layers`].
-    fn uses_layer_trees(&self) -> bool {
-        false
+    /// How much it reads of the comp's layers. Only with
+    /// [`Effect::uses_comp_layers`].
+    fn layer_detail(&self) -> LayerDetail {
+        LayerDetail::Placement
     }
 
     /// Shades with the comp's lights (AE Lights): its scene carries them
@@ -971,6 +1009,13 @@ pub trait Effect: Send + Sync {
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
+    }
+
+    /// How much more than the comp shows of its layer the effect is asked to
+    /// draw, on each side, as a part of the comp's size: for an effect whose
+    /// picture depends on what of the layer it is asked for.
+    fn beyond_seen(&self) -> f64 {
+        0.0
     }
 
     /// Whether the output changes with time by itself, beyond its evaluated

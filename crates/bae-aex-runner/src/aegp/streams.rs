@@ -13,7 +13,7 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{LayerStream, StreamKind, StreamNode};
+use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind, StreamNode};
 
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
@@ -54,11 +54,27 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
 
 /// The streams of layer `id` (the effect's own among the comp's).
 fn layer_streams(frame: &FrameCall, id: u32) -> Option<&[LayerStream]> {
-    frame
-        .comp
-        .iter()
-        .find(|s| s.when.layer.id == id)
-        .map(|s| s.streams.as_slice())
+    frame.slot(id).map(|s| s.streams.as_slice())
+}
+
+/// A text layer's Source Text, which is in its property tree; none for another
+/// layer. `Err`: BAE sent no tree, and is asked for it.
+pub(super) fn source_text(frame: &mut FrameCall, id: u32) -> Result<Option<StreamRef>, ae::A_Err> {
+    let Some(slot) = frame
+        .slot(id)
+        .filter(|s| s.when.layer.kind == LayerKind::Text)
+    else {
+        return Ok(None);
+    };
+    if slot.tree.is_empty() {
+        frame.want_layers(LayerDetail::Trees);
+        return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
+    }
+    let node = (slot.tree.iter()).position(|e| matches!(e.node.kind, StreamKind::Text));
+    Ok(node.map(|index| StreamRef::Tree {
+        layer: id,
+        index: index as u32,
+    }))
 }
 
 /// # Safety
@@ -534,6 +550,16 @@ unsafe extern "C" fn new_layer_stream(
     };
     let which = which as i32;
     let has = match frame {
+        Some(frame) if which == ae::AEGP_LayerStream_SOURCE_TEXT as i32 => {
+            match source_text(frame, id) {
+                Ok(Some(text)) => {
+                    *out = new_stream(text);
+                    return ok();
+                }
+                Ok(None) => false,
+                Err(e) => return e,
+            }
+        }
         Some(frame) => layer_streams(frame, id).is_some_and(|s| s.iter().any(|x| x.which == which)),
         None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
     };
@@ -1469,6 +1495,7 @@ mod tests {
             facts: None,
             tree: None,
             text_outlines: Vec::new(),
+            nested: None,
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {

@@ -67,11 +67,15 @@ fn facts(item: ae::AEGP_ItemH) -> Option<Facts> {
     }
     // SAFETY: called while the plug-in runs a command or an idle hook.
     match unsafe { running() }.and_then(|c| c.frame.as_ref()) {
-        Some(frame) => frame
-            .comp_info
-            .as_ref()
-            .filter(|c| c.id == id)
-            .map(Facts::of_comp),
+        Some(frame) => {
+            // (An effect rendered on its own is in a comp of its layer's size.)
+            let own = frame.comp_info.clone();
+            let own = own.unwrap_or_else(|| super::comp::alone(&frame.when));
+            match own.id == id {
+                true => Some(Facts::of_comp(&own)),
+                false => frame.nested_item(id).map(|n| Facts::of_comp(&n.info)),
+            }
+        }
         None => idle::comp(id).map(|c| Facts::of_comp(&c)),
     }
 }

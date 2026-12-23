@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use after_effects_sys as ae;
 
-use bae_aex_host::ipc::{LayerFacts, SourceItem};
+use bae_aex_host::ipc::{LayerDetail, LayerFacts, SourceItem};
 
 use super::idle::{self, IdleLayer, give, layer_handle, quoted};
 use super::script::{item_id, source_handle, utf16_handle};
@@ -31,17 +31,21 @@ fn not_while_rendering(what: &str) -> ae::A_Err {
 }
 
 /// What BAE sent about frame layer `layer` besides its pixels: its id and
-/// facts (`None` for an idle layer, or when BAE sent the comp without them).
+/// facts (`None` for an idle layer, or when BAE sent the comp without them:
+/// asked for, they come with the frame rendered again).
 pub(super) fn sent(layer: ae::AEGP_LayerH) -> Option<(u32, LayerFacts)> {
     if idle::layer(layer).is_some() {
         return None;
     }
     // SAFETY: called while the plug-in runs a command or an idle hook.
-    let frame = unsafe { running() }?.frame.as_ref()?;
+    let frame = unsafe { running() }?.frame.as_mut()?;
     // SAFETY: frame layer handles are `When`s.
     let id = unsafe { layer.cast::<When>().as_ref() }?.layer.id;
-    let slot = frame.comp.iter().find(|s| s.when.layer.id == id)?;
-    Some((id, slot.facts.clone()?))
+    let facts = frame.slot(id)?.facts.clone();
+    if facts.is_none() {
+        frame.want_layers(LayerDetail::Facts);
+    }
+    Some((id, facts?))
 }
 
 /// AE's layer flags of a frame's layer from what BAE sent (`when`: its
@@ -51,11 +55,8 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
     let points = matches!(when.layer.kind, LayerKind::Camera | LayerKind::Light);
     let all = [
         (f.enabled, ae::AEGP_LayerFlag_VIDEO_ACTIVE),
-        // The audio switch shows only for layers with audio.
-        (
-            f.audio && f.source.as_ref().is_some_and(|s| s.has_audio),
-            ae::AEGP_LayerFlag_AUDIO_ACTIVE,
-        ),
+        // (Also for a layer without audio: AE 26.2.1 has it on for a solid.)
+        (f.audio, ae::AEGP_LayerFlag_AUDIO_ACTIVE),
         (f.effects, ae::AEGP_LayerFlag_EFFECTS_ACTIVE),
         (f.motion_blur, ae::AEGP_LayerFlag_MOTION_BLUR),
         (f.frame_blending != "off", ae::AEGP_LayerFlag_FRAME_BLENDING),
@@ -65,7 +66,11 @@ pub(super) fn flags_of(f: &LayerFacts, when: &When) -> ae::AEGP_LayerFlags {
         ),
         (f.locked, ae::AEGP_LayerFlag_LOCKED),
         (f.shy, ae::AEGP_LayerFlag_SHY),
-        (f.collapse, ae::AEGP_LayerFlag_COLLAPSE),
+        // Text and shapes are drawn in the comp: AE says they are collapsed.
+        (
+            f.collapse || matches!(when.layer.kind, LayerKind::Text | LayerKind::Shape),
+            ae::AEGP_LayerFlag_COLLAPSE,
+        ),
         (
             f.auto_orient == "along_path",
             ae::AEGP_LayerFlag_AUTO_ORIENT_ROTATION,
@@ -193,10 +198,17 @@ unsafe extern "C" fn source_item_id(layer: ae::AEGP_LayerH, id: *mut ae::A_long)
     unsafe { answer(layer, "a layer's source", body, id, |t| t.parse().ok()) }
 }
 
-/// The layer's and its source's names (empty without a source).
+/// The layer's and its source's names (empty without a source). A layer that
+/// has its source's name has none of its own (AE).
 fn names(layer: ae::AEGP_LayerH) -> Result<(String, String), ae::A_Err> {
     if let Some((_, f)) = sent(layer) {
-        return Ok((f.name, f.source.map(|s| s.name).unwrap_or_default()));
+        let source = f.source.map(|s| s.name).unwrap_or_default();
+        let own = if f.name == source {
+            String::new()
+        } else {
+            f.name
+        };
+        return Ok((own, source));
     }
     let l = idle_layer(layer, "a layer's name")?;
     let body = format!(
@@ -601,7 +613,8 @@ unsafe extern "C" fn used_as_matte(
         // SAFETY: called while the plug-in runs a command.
         let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
         let is = frame.is_some_and(|frame| {
-            frame.comp.iter().filter_map(|s| s.facts.as_ref()).any(|f| {
+            let layers = frame.nested_around(id).map_or(&frame.comp, |n| &n.layers);
+            layers.iter().filter_map(|s| s.facts.as_ref()).any(|f| {
                 f.matte.as_ref().is_some_and(|(m, _)| *m == id)
                     && (fill_active == 0 || (f.enabled && f.active))
             })
@@ -1159,6 +1172,7 @@ mod tests {
             facts: Some(facts),
             tree: None,
             text_outlines: Vec::new(),
+            nested: None,
         };
         let base = LayerFacts {
             enabled: true,
@@ -1204,6 +1218,91 @@ mod tests {
                 },
             ),
         ]
+    }
+
+    /// A layer that shows a comp leads into it (Swarm Builder): the comp's size
+    /// and layers, and from those back to it; the effect's comp stays its own.
+    #[test]
+    fn a_nested_comp_is_walked_into() {
+        use crate::aegp::comp_layer_by_index as by_index;
+        let mut comp = comp_layers();
+        let mut inside = comp_layers();
+        for (layer, id) in inside.iter_mut().zip([21, 22]) {
+            layer.id = id;
+        }
+        let when = crate::host::tests::still_frame();
+        let mut info = super::super::comp::alone(&when);
+        (info.id, info.width) = (50, 64);
+        comp[1].facts.as_mut().unwrap().source = Some(SourceItem {
+            id: 50,
+            kind: "comp".into(),
+            ..SourceItem::default()
+        });
+        comp[1].tree = Some(Default::default());
+        comp[1].nested = Some(bae_aex_host::ipc::NestedComp {
+            info,
+            time: 2.0,
+            layers: inside.to_vec(),
+        });
+        let mut pixels = [0u8; 32];
+        let mut input = World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        Call::running_frame(when, &mut input, &mut [], &comp, true, |call| {
+            let own = call.frame.as_mut().unwrap().layer_handle(1).unwrap();
+            let shows = call.frame.as_mut().unwrap().layer_handle(2).unwrap();
+            type FromItem = unsafe extern "C" fn(ae::AEGP_ItemH, *mut ae::AEGP_CompH) -> ae::A_Err;
+            let version = ae::kAEGPCompSuiteVersion12 as i32;
+            let from_item =
+                crate::aegp::function(ae::kAEGPCompSuite, version, "AEGP_GetCompFromItem");
+            // SAFETY: that function; handles of the running frame, out values
+            // that are locals.
+            unsafe {
+                let from_item: FromItem = std::mem::transmute(from_item);
+                let (mut item, mut nested) = (std::ptr::null_mut(), std::ptr::null_mut());
+                assert_eq!(source_item(shows, &mut item), ok());
+                assert_eq!(from_item(item, &mut nested), ok());
+                assert_eq!(super::super::comp::info(nested).unwrap().width, 64);
+                // The effect's comp, which BAE did not say here, is its layer's.
+                type Size = unsafe extern "C" fn(
+                    ae::AEGP_ItemH,
+                    *mut ae::A_long,
+                    *mut ae::A_long,
+                ) -> ae::A_Err;
+                let version = ae::kAEGPItemSuiteVersion9 as i32;
+                let size =
+                    crate::aegp::function(ae::kAEGPItemSuite, version, "AEGP_GetItemDimensions");
+                let size: Size = std::mem::transmute(size);
+                let comp_item = crate::aegp::script::item_handle(0);
+                let (mut w, mut h) = (0, 0);
+                assert_eq!(size(comp_item, &mut w, &mut h), ok());
+                assert_eq!((w, h), (4, 2));
+                let mut count = 0;
+                assert_eq!(crate::aegp::comp_num_layers(nested, &mut count), ok());
+                assert_eq!(count, 2);
+                let mut layer = std::ptr::null_mut();
+                assert_eq!(by_index(nested, 1, &mut layer), ok());
+                assert_eq!(names(layer).unwrap().0, "Matte");
+                let mut index = -1;
+                assert_eq!(crate::aegp::layer_index(layer, &mut index), ok());
+                assert_eq!(index, 1);
+                let mut around = std::ptr::null_mut();
+                assert_eq!(crate::aegp::layer_parent_comp(layer, &mut around), ok());
+                assert_eq!(around, nested);
+                // At the nested comp's time, not the effect's.
+                assert_eq!((*layer.cast::<When>()).at.time, 60);
+                assert_eq!(crate::aegp::layer_parent_comp(own, &mut around), ok());
+                assert_ne!(around, nested);
+                assert_eq!(crate::aegp::comp_num_layers(around, &mut count), ok());
+                assert_eq!(count, 2);
+                assert_eq!(by_index(around, 1, &mut layer), ok());
+                assert_eq!(layer, shows);
+            }
+        });
     }
 
     /// While a frame renders, a plug-in reads the comp's layers' names,

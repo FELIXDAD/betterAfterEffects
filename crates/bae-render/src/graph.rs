@@ -65,7 +65,8 @@ use rustc_hash::{FxHashMap, FxHasher};
 use crate::blend::{BlendMode, TrackMatteMode};
 use crate::camera::NEAR;
 use crate::effect::{
-    Colors, Effect, EffectLibrary, EffectParams, LayerDependency, LayerStage, MaskSelect,
+    Colors, Effect, EffectLibrary, EffectParams, LayerDependency, LayerDetail, LayerStage,
+    MaskSelect,
 };
 use crate::error::RenderError;
 use crate::frame_blend;
@@ -788,7 +789,7 @@ fn layer_world(layer: &RenderLayer) -> DMat4 {
 pub fn scene_layers(
     comp: &RenderComp,
     frames: Option<&dyn CompFrames>,
-    trees: bool,
+    detail: LayerDetail,
 ) -> Vec<crate::effect::SceneLayer> {
     let mut layers: Vec<_> = comp
         .layers
@@ -821,19 +822,51 @@ pub fn scene_layers(
             facts: None,
             tree: None,
             text_outlines: None,
+            nested: None,
         })
         .collect();
     if let Some(frames) = frames {
         for l in &mut layers {
             l.properties = frames.layer_properties(&l.path, comp.time);
             l.ae_id = frames.ae_id(&l.path);
-            l.facts = frames.layer_facts(&l.path).map(Arc::new);
-            if trees {
+            if detail >= LayerDetail::Facts {
+                l.facts = layer_facts(frames, &l.path);
+            }
+            if detail == LayerDetail::Trees {
                 l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
             }
         }
     }
     layers
+}
+
+/// [`CompFrames::layer_facts`], read once in a state of the document: they do
+/// not change from frame to frame.
+fn layer_facts(
+    frames: &dyn CompFrames,
+    layer: &PrimPath,
+) -> Option<Arc<crate::effect::LayerFacts>> {
+    type Facts = FxHashMap<PrimPath, Option<Arc<crate::effect::LayerFacts>>>;
+    thread_local! {
+        static KEPT: std::cell::RefCell<(u64, Facts)> = Default::default();
+    }
+    let read = || frames.layer_facts(layer).map(Arc::new);
+    let document = frames.document();
+    if document == 0 {
+        return read();
+    }
+    KEPT.with_borrow_mut(|(of, facts)| {
+        if *of != document {
+            *of = document;
+            facts.clear();
+        }
+        if let Some(kept) = facts.get(layer) {
+            return kept.clone();
+        }
+        let new = read();
+        facts.insert(layer.clone(), new.clone());
+        new
+    })
 }
 
 /// The masks of `layer` an effect reads raw ([`Effect::path_dependencies`]).
@@ -936,6 +969,10 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         }
         if let Some(t) = &l.tree {
             t.hash_into(h);
+        }
+        if let Some(nested) = &l.nested {
+            nested.hash_into(h);
+            hash_scene_layers(&nested.layers, h);
         }
     }
 }
@@ -1111,7 +1148,7 @@ pub trait CompFrames {
     }
 
     /// Layer `layer`'s prims and properties at comp time `time`, for
-    /// effects that walk them ([`Effect::uses_layer_trees`]).
+    /// effects that walk them ([`LayerDetail::Trees`]).
     fn layer_tree(&self, _layer: &PrimPath, _time: Time) -> Option<crate::effect::TreeNode> {
         None
     }
@@ -1734,8 +1771,8 @@ struct Builder<'a, 'f> {
     /// Comp settings for effects that look at the comp, by comp prim.
     comps: FxHashMap<PrimPath, Option<Arc<crate::effect::CompFacts>>>,
     /// Layer tables with properties, by comp prim and time.
-    /// Scene tables by comp, time and whether they carry layer trees.
-    tables: FxHashMap<(PrimPath, Time, bool), Arc<[crate::effect::SceneLayer]>>,
+    /// Scene tables by comp, time and how much they say.
+    tables: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -3444,7 +3481,7 @@ impl Builder<'_, '_> {
         for (effect, instance) in &effects {
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -3534,11 +3571,15 @@ impl Builder<'_, '_> {
             (Some(roi), _) => roi,
             (None, Placement::Affine(t)) => {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                bounds
-                    .to_rect()
+                let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
+                let [x, y] = [comp.width, comp.height].map(|n| beyond * f64::from(n) / scale);
+                let seen = bounds.to_rect();
+                // (AE: no texel more where the layer lies as the comp.)
+                let as_comp = beyond > 0.0 && to_units == DAffine2::IDENTITY;
+                Rect::new(seen.x0 - x, seen.y0 - y, seen.x1 + x, seen.y1 + y)
                     .transformed_bounds(&to_units.inverse())
                     .round_out()
-                    .inflate(1)
+                    .inflate(i32::from(!as_comp))
                     .intersect(&layer_bounds)
             }
             (None, Placement::General { .. }) => unreachable!("general placements plan their ROI"),
@@ -3550,7 +3591,7 @@ impl Builder<'_, '_> {
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -4268,7 +4309,7 @@ impl Builder<'_, '_> {
             let effect = &effects[i].0;
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&*effects[i].0, &effects[i].1);
             let facts = self.comp_facts(&*effects[i].0, &comp.path);
             let params = EffectParams {
@@ -4587,7 +4628,7 @@ impl Builder<'_, '_> {
         self.traced |= effect.traces_inputs();
         let comp_layers = effect
             .uses_comp_layers()
-            .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+            .then(|| self.scene_table(comp, effect.layer_detail()));
         if let Some(table) = &comp_layers {
             hash_scene_layers(table, &mut h);
         }
@@ -4956,7 +4997,8 @@ impl Builder<'_, '_> {
             return Ok(None);
         }
         let mut stage = dep.stage.clone();
-        if stage == LayerStage::EffectsAndMasks && self.resolving.contains(&dep.layer) {
+        let whole = matches!(stage, LayerStage::EffectsAndMasks | LayerStage::Rendered);
+        if whole && self.resolving.contains(&dep.layer) {
             self.warn(format!(
                 "{}: circular layer reference, using the layer with its masks",
                 dep.layer
@@ -4991,8 +5033,10 @@ impl Builder<'_, '_> {
         // transform at the requested time. Source-only checkouts stay local.
         let vector = !backdrop
             && comp_space_effects(layer)
-            && (matches!(stage, LayerStage::BeforeEffect { .. })
-                || (stage == LayerStage::EffectsAndMasks && !layer.effects.is_empty()));
+            && (matches!(
+                stage,
+                LayerStage::BeforeEffect { .. } | LayerStage::Rendered
+            ) || (stage == LayerStage::EffectsAndMasks && !layer.effects.is_empty()));
         let (content_rect, mut node) = if backdrop {
             let index = comp
                 .layers
@@ -5071,7 +5115,7 @@ impl Builder<'_, '_> {
             }
         }
         let effect_count = match stage {
-            LayerStage::EffectsAndMasks => layer.effects.len(),
+            LayerStage::EffectsAndMasks | LayerStage::Rendered => layer.effects.len(),
             LayerStage::BeforeEffect { effect: path, .. } => layer
                 .effects
                 .iter()
@@ -5111,7 +5155,7 @@ impl Builder<'_, '_> {
             for ((effect, instance), frame) in effects.into_iter().zip(frames) {
                 let table = effect
                     .uses_comp_layers()
-                    .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                    .then(|| self.scene_table(comp, effect.layer_detail()));
                 let (keys, document) = self.effect_keys(&*effect, &instance);
                 let facts = self.comp_facts(&*effect, &comp.path);
                 let params = EffectParams {
@@ -5401,18 +5445,32 @@ impl Builder<'_, '_> {
     }
 
     /// `comp`'s layers with their properties, for effects that read them.
-    fn scene_table(&mut self, comp: &RenderComp, trees: bool) -> Arc<[crate::effect::SceneLayer]> {
-        let key = (comp.path.clone(), comp.time, trees);
+    fn scene_table(
+        &mut self,
+        comp: &RenderComp,
+        detail: LayerDetail,
+    ) -> Arc<[crate::effect::SceneLayer]> {
+        let key = (comp.path.clone(), comp.time, detail);
         if let Some(table) = self.tables.get(&key) {
             return table.clone();
         }
-        let mut layers = scene_layers(comp, self.frames.as_deref(), trees);
-        if trees {
+        let mut layers = scene_layers(comp, self.frames.as_deref(), detail);
+        if detail == LayerDetail::Trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content
                     && c.provider == crate::anim::TEXT_PROVIDER
                 {
                     l.text_outlines = self.sources.paths(c);
+                }
+                if let crate::input::LayerContent::Comp(inner) = &layer.content {
+                    let facts = self.frames.as_ref().and_then(|f| f.comp_facts(&inner.path));
+                    l.nested = facts.map(|comp| {
+                        Arc::new(crate::effect::NestedScene {
+                            comp: Arc::new(comp),
+                            time: inner.time,
+                            layers: self.scene_table(inner, detail),
+                        })
+                    });
                 }
             }
         }

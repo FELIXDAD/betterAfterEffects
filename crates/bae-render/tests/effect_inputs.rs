@@ -492,6 +492,92 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
     assert_eq!(*heard.lock().unwrap(), [true, false, false]);
 }
 
+/// Hands its input on, asked for a tenth of the comp more than is seen, as AE
+/// asks plug-ins; notes what it is asked for.
+struct Asked(EffectDef, Arc<std::sync::Mutex<Vec<IRect>>>);
+
+impl Effect for Asked {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn beyond_seen(&self) -> f64 {
+        0.1
+    }
+
+    fn required_input(&self, _: &EffectParams<'_>, output: IRect, _: IRect) -> IRect {
+        self.1.lock().unwrap().push(output);
+        output
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        Ok(input.clone())
+    }
+}
+
+/// What AE 26.2.1 asks a plug-in for of a 960×540 layer in a 320×180 comp
+/// (`output_request` of SMART_PRE_RENDER, within the layer).
+#[test]
+fn a_plug_in_is_asked_for_a_tenth_of_the_comp_more_than_is_seen() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = renderer(gpu);
+    let asked = Arc::default();
+    renderer
+        .effects_mut()
+        .register(Arc::new(Asked(def("test.asked"), Arc::clone(&asked))));
+    let mut ask = |size: [u32; 2], scale: [f64; 2], turned: f64, at: [f64; 2]| {
+        let mut layer = RenderLayer::new(
+            p("/comps/main/layers/a"),
+            LayerContent::Solid {
+                color: RED,
+                width: size[0],
+                height: size[1],
+            },
+        );
+        layer.transform = glam::DAffine2::from_scale_angle_translation(
+            scale.into(),
+            turned.to_radians(),
+            at.into(),
+        ) * glam::DAffine2::from_translation(glam::DVec2::new(
+            -f64::from(size[0]) / 2.0,
+            -f64::from(size[1]) / 2.0,
+        ));
+        layer.effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/asked"),
+            effect: "test.asked".into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        let mut comp = RenderComp::new(p("/comps/main"), 320, 180);
+        comp.layers = vec![layer];
+        renderer
+            .render_frame(&comp, &RenderRequest::default())
+            .unwrap();
+        let r: IRect = asked.lock().unwrap().pop().unwrap();
+        [r.x0, r.y0, r.x1, r.y1]
+    };
+    let (big, middle) = ([960, 540], [160.0, 90.0]);
+    assert_eq!(ask(big, [1.0; 2], 0.0, middle), [287, 161, 673, 379]);
+    assert_eq!(ask(big, [0.5; 2], 0.0, middle), [95, 53, 865, 487]);
+    assert_eq!(ask(big, [2.0; 2], 0.0, middle), [383, 215, 577, 325]);
+    assert_eq!(ask(big, [0.4, 0.8], 0.0, middle), [0, 134, 960, 406]);
+    assert_eq!(
+        ask(big, [1.0; 2], 0.0, [100.5, 200.25]),
+        [346, 50, 733, 269]
+    );
+    // Where the comp's corner is the layer's.
+    assert_eq!(ask(big, [1.0; 2], 0.0, [480.0, 270.0]), [0, 0, 352, 198]);
+    // Turned, AE asks for a row less at the top and the bottom.
+    assert_eq!(ask(big, [1.0; 2], 30.0, middle), [258, 79, 702, 461]);
+    assert_eq!(ask([320, 180], [1.0; 2], 0.0, middle), [0, 0, 320, 180]);
+}
+
 /// Starts on the frames that come next, as an AE plug-in in several processes;
 /// counts the frames it renders and the ones it started.
 struct Starts(EffectDef, Arc<std::sync::Mutex<(u32, Vec<Time>)>>);

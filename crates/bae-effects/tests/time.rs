@@ -104,9 +104,9 @@ fn echo_and_time_displacement_sample_separate_frames() {
     assert_eq!(&displacement[48..52], &[0, 0, 255, 255]);
 }
 
-/// Smoothing takes in the frames around, but not those of another scene: with
-/// Scene Detect, and the automatic colour effects without it too, as in After
-/// Effects 26.2.1 (a frame counts the less the further its levels are off).
+/// Smoothing takes in the frames around, but not those of another scene, with
+/// Scene Detect or without, as in After Effects 26.2.1 (a frame counts the less
+/// the further its levels are off).
 #[test]
 fn smoothing_stops_at_a_cut_in_both_directions() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -135,15 +135,12 @@ fn smoothing_stops_at_a_cut_in_both_directions() {
                 .max()
                 .unwrap()
         };
-        let by_levels = name != "ADBE ShadowHighlight";
-        assert!(
-            off("frame-light", false) > 2,
-            "{name} leaves out alike frames"
-        );
-        let across = off("frame-cut", false);
-        assert_eq!(across <= 1, by_levels, "{name}, another scene: {across}");
-        let detected = off("frame-cut", true);
-        assert!(detected <= 1, "{name} excludes the other scene: {detected}");
+        for detects in [false, true] {
+            let alike = off("frame-light", detects);
+            assert!(alike > 2, "{name} leaves out alike frames: {alike}");
+            let across = off("frame-cut", detects);
+            assert!(across <= 1, "{name} takes in another scene: {across}");
+        }
     }
 }
 

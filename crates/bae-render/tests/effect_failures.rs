@@ -4,8 +4,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Value};
-use bae_render::effect::{effect_failed, effect_short, pictures_used, without_pipeline};
+use bae_render::effect::{
+    LayerDetail, effect_failed, effect_short, pictures_used, without_pipeline,
+};
 use bae_render::export::{ExportFormat, ExportJob, ExportSettings, export_frames};
 use bae_render::fixture::SceneBuilder;
 use bae_render::{
@@ -344,4 +347,125 @@ fn an_unfinished_effect_holds_up_workers_only() {
     }
     assert!(!render(1).incomplete);
     bae_render::set_interactive_thread(false);
+}
+
+/// Finds out while it renders its first frame that it needs to know more of the
+/// layers, as an AE plug-in that asks AEGP about them; blue once it does.
+struct Curious {
+    def: EffectDef,
+    knows: AtomicBool,
+}
+
+impl Effect for Curious {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+
+    fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
+    fn layer_detail(&self) -> LayerDetail {
+        match self.knows.load(Ordering::Relaxed) {
+            true => LayerDetail::Facts,
+            false => LayerDetail::Placement,
+        }
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        if params.comp_layers.iter().any(|l| l.facts.is_none()) {
+            self.knows.store(true, Ordering::Relaxed);
+            return Err(RenderError::Unfinished("asks about the layers".into()));
+        }
+        let out = ctx.allocate(input.rect, input.pixel_scale)?;
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.curious"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLUE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        Ok(out)
+    }
+}
+
+/// The frame of an export in which an effect asks for more is written with the
+/// effect, like the ones after it: rendered again, not left without.
+#[test]
+fn an_export_renders_a_frame_again_for_what_an_effect_asks() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let rate = bae_model::FrameRate::FPS_30;
+    let mut scene = SceneBuilder::new();
+    let end = rate.frame_to_time(3);
+    let comp = scene.comp("curious", 16, 16, rate, end).unwrap();
+    let layer = scene
+        .solid_layer(&comp, "l", [1.0, 0.0, 0.0, 1.0], [16, 16], [0.0, 0.0])
+        .unwrap();
+    let effects = format!("{layer}/effects");
+    scene.prim(&effects, "Folder").unwrap();
+    let fx = scene.prim(&format!("{effects}/curious"), "Effect").unwrap();
+    let name = Value::String("test.curious".into());
+    scene.set(&fx, "match_name", name).unwrap();
+    scene.set(&fx, "enabled", Value::Bool(true)).unwrap();
+
+    let mut r = Renderer::new(gpu);
+    r.effects_mut().register(Arc::new(Curious {
+        def: EffectDef {
+            match_name: "test.curious".into(),
+            name: "Curious".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        },
+        knows: AtomicBool::new(false),
+    }));
+    let dir = tempfile::tempdir().unwrap();
+    let times: Vec<_> = (0..3).map(|f| (Some(f), rate.frame_to_time(f))).collect();
+    let report = export_frames(
+        &mut r,
+        &mut AnimEvaluator::new(None),
+        &ExportJob {
+            stage: scene.stage(),
+            comp: &comp,
+            times: &times,
+            rate,
+            request: &RenderRequest::default(),
+            settings: &ExportSettings::new(ExportFormat::Png, dir.path().join("f_####.png")),
+            encoders: None,
+            preview: None,
+        },
+        None,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(report.failed_effects.is_empty());
+    for frame in 0..3 {
+        let file = std::fs::File::open(dir.path().join(format!("f_{frame:04}.png"))).unwrap();
+        let mut png = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; png.output_buffer_size().unwrap()];
+        png.next_frame(&mut pixels).unwrap();
+        assert_eq!(pixels[..3], [0, 0, 255], "frame {frame}");
+    }
 }

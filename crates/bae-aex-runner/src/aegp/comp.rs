@@ -16,7 +16,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::CompInfo;
+use bae_aex_host::ipc::{CompInfo, LayerDetail};
 
 use super::collections::{layer_item, layers, new_collection};
 use super::idle::{self, give, quoted};
@@ -34,12 +34,10 @@ pub(super) unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
     }
     // SAFETY: called while the plug-in runs a command or an idle hook.
     match unsafe { running() }.and_then(|c| c.frame.as_ref()) {
-        Some(frame) => Some(
-            frame
-                .comp_info
-                .clone()
-                .unwrap_or_else(|| alone(&frame.when)),
-        ),
+        Some(frame) => Some(match frame.nested(comp) {
+            Some(nested) => nested.info.clone(),
+            None => (frame.comp_info.clone()).unwrap_or_else(|| alone(&frame.when)),
+        }),
         None => item_id(comp.cast()).and_then(idle::comp),
     }
 }
@@ -130,7 +128,18 @@ unsafe extern "C" fn comp_from_item(item: ae::AEGP_ItemH, comp: *mut ae::AEGP_Co
             *out = (&raw mut frame.when).cast();
             ok()
         }
-        Some(_) => bad(),
+        Some(frame) => match frame.nested_item(id) {
+            Some(nested) => {
+                *out = std::ptr::from_ref(nested).cast_mut().cast();
+                ok()
+            }
+            // The comps the layers show come with the layers' properties.
+            None if frame.comp.iter().any(|s| !s.tree.is_empty()) => bad(),
+            None => {
+                frame.want_layers(LayerDetail::Trees);
+                crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
+            }
+        },
         None if idle::comp(id).is_some() => {
             *out = item.cast();
             ok()
