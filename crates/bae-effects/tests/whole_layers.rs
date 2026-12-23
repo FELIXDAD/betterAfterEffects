@@ -613,6 +613,84 @@ fn behind_a_matte_an_effect_draws_what_shows() {
     assert_eq!(drawn(TrackMatteMode::Alpha, "ADBE Box Blur2", 0.0), SIZE);
 }
 
+/// Nothing outside a matte is read of a picture that is not drawn there, whatever the
+/// texture holds from before: behind a matte in a collapsed comp, and in a matte's own.
+#[test]
+fn what_is_not_drawn_is_not_read() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    let solid = |name: &str, [width, height]: [u32; 2], at: [f64; 2]| {
+        let content = LayerContent::Solid {
+            color: [0.9, 0.5, 0.2, 1.0],
+            width,
+            height,
+        };
+        let path = PrimPath::new("/comps/main/layers").unwrap();
+        let mut layer = RenderLayer::new(path.child(name).unwrap(), content);
+        layer.transform = DAffine2::from_translation(at.into());
+        layer
+    };
+    let behind = |layer: usize| {
+        let mut picture = solid("picture", SIZE, [0.0; 2]);
+        let mut tint = common::instance("ADBE Tint", Vec::new());
+        tint.path = picture.path.child("fx").unwrap();
+        picture.effects = vec![tint];
+        picture.track_matte = Some(TrackMatte {
+            layer,
+            mode: TrackMatteMode::Alpha,
+        });
+        let mut matte = solid("matte", [30, 20], [50.0, 40.0]);
+        matte.visible = false;
+        [picture, matte]
+    };
+    let comp = |layers: Vec<RenderLayer>| {
+        let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), SIZE[0], SIZE[1]);
+        comp.layers = layers;
+        comp
+    };
+    // In a collapsed comp, whose picture is as large as what its layers reach.
+    let nested = comp(behind(1).to_vec());
+    let path = PrimPath::new("/comps/main/layers/nested").unwrap();
+    let mut collapsed = RenderLayer::new(path, LayerContent::Comp(Arc::new(nested)));
+    collapsed.continuous = true;
+    // As the matte of another layer.
+    let mut last = solid("last", SIZE, [0.0; 2]);
+    last.track_matte = Some(TrackMatte {
+        layer: 1,
+        mode: TrackMatteMode::Luma,
+    });
+    let [mut picture, matte] = behind(2);
+    picture.visible = false;
+    for (what, comp) in [
+        ("collapsed", comp(vec![collapsed])),
+        ("a matte's matte", comp(vec![last, picture, matte])),
+    ] {
+        let mut draw = |rubbish| {
+            bae_render::testing::with_leftovers(&gpu, rubbish, || {
+                let request = RenderRequest {
+                    purpose: RenderPurpose::Final,
+                    ..RenderRequest::full()
+                };
+                let frame = renderer.render_frame(&comp, &request).unwrap();
+                Pixels::download(&gpu, &frame.image)
+            })
+        };
+        let (rubbish, clean) = (draw(true), draw(false));
+        let bits = |p: &Pixels| {
+            p.data
+                .iter()
+                .flatten()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert!(bits(&rubbish) == bits(&clean), "{what}");
+        assert!(
+            clean.data.iter().any(|c| c[3] > 0.0),
+            "{what}: nothing drawn"
+        );
+    }
+}
+
 /// What it saves: 4K pictures under a blur and a tint, each behind a matte.
 ///
 /// `cargo test --release -p bae-effects --test whole_layers -- --ignored --nocapture`
