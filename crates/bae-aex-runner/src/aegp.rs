@@ -859,6 +859,7 @@ mod dynamic;
 mod hash;
 mod idle;
 mod items;
+mod iterate;
 mod layers;
 mod masks;
 pub(crate) mod render;
@@ -949,6 +950,7 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPHashSuite && v(ae::kAEGPHashSuiteVersion1) => {
             (&raw const hash::HASH_SUITE1).cast()
         }
+        n if n == ae::kAEGPIterateSuite && (v(1) || v(2)) => (&raw const iterate::SUITE).cast(),
         n if n == ae::kAEGPCompSuite => comp::suite(version)?,
         n if n == ae::kAEGPLayerRenderOptionsSuite
             && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>

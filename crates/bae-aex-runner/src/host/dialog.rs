@@ -257,19 +257,16 @@ fn restore(def: &mut ae::PF_ParamDef, u: &ParamUi, strings: &mut Vec<CString>) {
 }
 
 impl Module {
-    /// Invoke one UI command. The parent must be available even during setup.
-    pub fn dialog(
-        plugin: &Path,
-        effect: usize,
-        dialog: Dialog,
-        asks: Asks,
-    ) -> Result<DialogResult, Error> {
+    /// The effect, loaded for one UI command ([`Self::answer`]) in window `owner`: the
+    /// parent must be available even during setup.
+    pub fn for_dialog(plugin: &Path, effect: usize, owner: usize) -> Result<Self, Error> {
         #[cfg(windows)]
-        OWNER.store(dialog.owner, Ordering::Relaxed);
+        OWNER.store(owner, Ordering::Relaxed);
+        #[cfg(not(windows))]
+        let _ = owner;
         #[cfg(target_os = "macos")]
         activate();
-        let module = Self::load(plugin, effect)?;
-        module.answer(dialog, asks)
+        Self::load(plugin, effect)
     }
 
     /// Runs a UI command of the effect.

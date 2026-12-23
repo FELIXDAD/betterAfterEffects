@@ -878,6 +878,19 @@ impl LayerDependency {
         }
     }
 
+    /// The comp `path` at the dependency's time, as an effect that reads this layer has
+    /// it: its own layer goes on outside its in and out points.
+    pub(crate) fn comp_from(
+        &self,
+        frames: &mut (dyn crate::graph::CompFrames + '_),
+        path: &PrimPath,
+    ) -> Result<Option<crate::input::RenderComp>, crate::error::RenderError> {
+        match self.stage {
+            LayerStage::BeforeEffect { .. } => frames.comp_beyond(path, self.time, &self.layer),
+            _ => frames.comp_at(path, self.time),
+        }
+    }
+
     /// The layer with masks and the effects that precede `effect` in its stack.
     pub fn before_effect(layer: PrimPath, time: Time, effect: PrimPath) -> Self {
         Self {

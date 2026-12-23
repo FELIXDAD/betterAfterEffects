@@ -442,6 +442,9 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             }
         });
         let setting_down = std::time::Instant::now();
+        if i + 1 == file.effects.len() {
+            bae_aex_runner::ending();
+        }
         module.forget(instance);
         drop(module);
         let _ = done.send(());
@@ -736,6 +739,15 @@ impl State {
     }
 }
 
+/// Dropped before the plug-ins are, whatever ends [`serve`].
+struct SetDown;
+
+impl Drop for SetDown {
+    fn drop(&mut self) {
+        bae_aex_runner::ending();
+    }
+}
+
 impl Drop for State {
     fn drop(&mut self) {
         // Every instance's sequence setdown before the global setdown.
@@ -793,8 +805,12 @@ fn serve() -> u8 {
         std::fs::File::from(handle)
     };
     let mut state = State::default();
-    let mut quiet: Option<((std::path::PathBuf, u32), Module, Editors)> = None;
+    // The effects that answered quiet questions, the last one last. They stay set up, as
+    // in AE: a crash in one's GLOBAL_SETDOWN would take the others with it.
+    let mut quiet: Vec<((std::path::PathBuf, u32), Module)> = Vec::new();
+    let mut editors = Editors::default();
     let mut kept = AllKept::default();
+    let _last = SetDown;
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
@@ -817,12 +833,16 @@ fn serve() -> u8 {
                 let sent = std::mem::take(&mut dialog.context.kept);
                 dialog.context.kept = kept.of(instance, sent).clone();
                 let key = (plugin, effect);
-                if quiet.as_ref().is_none_or(|(k, ..)| *k != key) {
-                    if let Some((_, module, editors)) = quiet.take() {
-                        module.close_all(editors);
+                if quiet.last().is_none_or(|(k, _)| *k != key) {
+                    if let Some((_, module)) = quiet.last() {
+                        module.close_all(std::mem::take(&mut editors));
                     }
-                    match Module::load(&key.0, effect as usize) {
-                        Ok(module) => quiet = Some((key, module, Editors::default())),
+                    let loaded = match quiet.iter().position(|(k, _)| *k == key) {
+                        Some(i) => Ok(quiet.remove(i)),
+                        None => Module::load(&key.0, effect as usize).map(|m| (key, m)),
+                    };
+                    match loaded {
+                        Ok(module) => quiet.push(module),
                         Err(e) => {
                             let failed = write_message(&mut output, &failure(e)).is_err();
                             if failed {
@@ -832,7 +852,7 @@ fn serve() -> u8 {
                         }
                     }
                 }
-                let (_, module, editors) = quiet.as_mut().expect("loaded above");
+                let (_, module) = quiet.last().expect("loaded above");
                 let answer = match dialog.action {
                     DialogAction::Event(event) => {
                         let (Ok(pipe), Ok(input)) = (output.try_clone(), input.try_clone()) else {
@@ -840,7 +860,7 @@ fn serve() -> u8 {
                         };
                         let pick = pick_through(Arc::new(Mutex::new((pipe, input))));
                         let frames = Asks::none().frames;
-                        module.event(editors, *dialog, event, Asks { frames, pick })
+                        module.event(&mut editors, *dialog, event, Asks { frames, pick })
                     }
                     _ => module.answer(*dialog, Asks::none()),
                 };
@@ -890,11 +910,19 @@ fn serve() -> u8 {
                     frames: Box::new(frames),
                     pick,
                 };
-                let reply = match Module::dialog(&plugin, effect as usize, *dialog, asks) {
+                let module = match Module::for_dialog(&plugin, effect as usize, dialog.owner) {
+                    Ok(module) => module,
+                    Err(e) => return u8::from(write_message(&mut output, &failure(e)).is_err()),
+                };
+                let reply = match module.answer(*dialog, asks) {
                     Ok(r) => Reply::Dialog(r),
                     Err(e) => failure(e),
                 };
-                return u8::from(write_message(&mut output, &reply).is_err());
+                // Before the plug-in is set down: when it crashes in that, what the user
+                // did in its window is not lost.
+                let written = write_message(&mut output, &reply);
+                bae_aex_runner::ending();
+                return u8::from(written.is_err());
             }
             // Scripts the idle hooks run go to BAE and back meanwhile.
             Request::Idle { active_comp, stamp } => {

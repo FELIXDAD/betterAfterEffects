@@ -3960,9 +3960,14 @@ unsafe extern "C" fn iterate_lut(
 type GenericFn =
     unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, ae::A_long) -> ae::PF_Err;
 
+/// How many threads the work of a plug-in is shared out over.
+pub(crate) fn iteration_threads() -> i32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get()) as i32
+}
+
 /// PF_Iterate_Generic: `f` for each of `iterations` (once, on this thread,
 /// for one per processor).
-unsafe extern "C" fn iterate_generic(
+pub(crate) unsafe extern "C" fn iterate_generic(
     iterations: ae::A_long,
     refcon: *mut c_void,
     f: Option<GenericFn>,
@@ -3971,7 +3976,7 @@ unsafe extern "C" fn iterate_generic(
     let Some(f) = f else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()) as i32;
+    let threads = iteration_threads();
     // Once per processor: each thread calls it once, with its index.
     let n = if iterations == ae::PF_Iterations_ONCE_PER_PROCESSOR {
         threads
@@ -5346,7 +5351,11 @@ impl Module {
                 }
             };
             if own {
+                // (Its default stays: that is what says whose picture it is.)
+                // SAFETY: a layer definition's member is `ld`.
+                let dephault = unsafe { def.u.ld.dephault };
                 def.u.ld = own_picture(input);
+                def.u.ld.dephault = dephault;
             }
         }
         // Arbitrary data the frame does not set is the plug-in's default.
@@ -7311,6 +7320,79 @@ pub(crate) mod tests {
         let frame = [0, 25600, -1024, -1024, 102_400, 1, 2, 2, 1];
         assert_eq!(of(ae::PF_Cmd_SMART_PRE_RENDER as u32), frame);
         assert_eq!(of(ae::PF_Cmd_SEQUENCE_SETDOWN as u32), nothing);
+    }
+
+    /// How large the layer of [`its_own`]'s parameter is.
+    static OF_ITSELF: std::sync::Mutex<[i32; 2]> = std::sync::Mutex::new([0; 2]);
+
+    /// An effect with a layer parameter that is its own layer unless set to another.
+    unsafe extern "C" fn its_own(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+            }
+            if cmd as u32 == ae::PF_Cmd_PARAMS_SETUP as u32 {
+                let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                def.param_type = ae::PF_Param_LAYER;
+                def.u.ld.dephault = ae::PF_LayerDefault_MYSELF as _;
+                i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                o.num_params = 2;
+            }
+            if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+                let extra = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                let nothing: ae::PF_RenderRequest = std::mem::zeroed();
+                let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                let checkout = (*extra.cb).checkout_layer.unwrap();
+                let (at, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let e = checkout(i.effect_ref, 1, 1, &nothing, at, step, scale, &mut result);
+                let all = result.max_result_rect;
+                *OF_ITSELF.lock().unwrap() = [all.right - all.left, all.bottom - all.top];
+                return e;
+            }
+            0
+        }
+    }
+
+    /// Deep Glow 2 asks how large its Iris Layer is, which it has not been set: AE gives
+    /// it the effect's own.
+    #[test]
+    fn a_layer_parameter_is_the_effects_own_layer_until_it_is_set() {
+        let module = super::dialog::tests::set_up("ItsOwn", its_own);
+        let kept = bae_aex_host::ipc::Kept::default();
+        let when = still_frame();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let context = FrameContext::default();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        for (value, size) in [
+            (ParamValue::None, [4, 2]),
+            (ParamValue::Layer(when.layer.id), [4, 2]),
+            // Set to none.
+            (ParamValue::Layer(0), [0, 0]),
+        ] {
+            module
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &[value],
+                    all,
+                    None,
+                    eight,
+                    &[],
+                    &context,
+                )
+                .unwrap();
+            assert_eq!(*OF_ITSELF.lock().unwrap(), size);
+        }
+        module.forget(instance);
     }
 
     /// An 8-bit SmartFX effect that works like a simulation: parameter 1's
