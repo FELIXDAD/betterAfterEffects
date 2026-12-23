@@ -2329,6 +2329,12 @@
       if (v !== "extendscript" && v !== "javascript-1.0") badValue("expressionEngine", "No engine exists for match name " + v + ".");
       H("setProjectSettings", { expressionEngine: v === "extendscript" ? v : "javascript" });
     },
+    // Software, or the GPU this computer has.
+    get gpuAccelType() { return H("projectSettings").gpu ? app.availableGPUAccelTypes[0] : 1816; },
+    set gpuAccelType(v) {
+      if ([1812, 1813, 1814, 1815, 1816].indexOf(v) < 0) badValue("gpuAccelType", NOT_AN_ENUM);
+      H("setProjectSettings", { gpu: v !== 1816 });
+    },
     importFile: function () { unsupported("Project.importFile"); },
     // AE: the project closes after the script (an empty untitled one stays);
     // CloseOptions say what happens to unsaved changes.

@@ -1,9 +1,10 @@
 //! Project Settings: AE's File ▸ Project Settings (Cmd/Ctrl+Alt+Shift+K) with
 //! its tabs — Video Rendering and Effects, Time Display Style, Color, Audio,
-//! Expressions. What the project stores (time display style, color depth,
-//! working space, linearize, 1.0 gamma blending, expression engine) is
-//! editable; OK runs one `project.set_settings`. AE's other settings are shown
-//! at their values, greyed.
+//! Expressions. What the project stores (GPU acceleration or software only,
+//! time display style, color depth, working space, linearize, 1.0 gamma
+//! blending, expression engine) is editable; OK runs one
+//! `project.set_settings`. AE's other settings are shown at their values,
+//! greyed.
 
 use bae_model::{PrimPath, Stage, Value};
 use bae_motion::project_settings::WORKING_SPACES as SPACES;
@@ -37,6 +38,7 @@ const ENGINES: [(&str, &str); 2] = [
 #[derive(Clone, Debug)]
 pub struct ProjectSettings {
     tab: usize,
+    software: bool,
     frames: bool,
     depth: String,
     space: String,
@@ -60,6 +62,7 @@ impl ProjectSettings {
         let flag = |attr: &str| matches!(get(attr), Some(Value::Bool(true)));
         ProjectSettings {
             tab: 0,
+            software: bae_motion::project_settings::software_only(stage),
             frames: text("time_display", "timecode") == "frames",
             depth: text("bit_depth", "16"),
             space: text("working_space", ""),
@@ -85,6 +88,7 @@ impl ProjectSettings {
                 cx.invoke_with(
                     "project.set_settings",
                     json!({
+                        "gpu_acceleration": !self.software,
                         "time_display": if self.frames { "frames" } else { "timecode" },
                         "bit_depth": self.depth,
                         "working_space": self.space,
@@ -112,7 +116,11 @@ impl ProjectSettings {
                     } else {
                         "Mercury GPU Acceleration (Direct3D)"
                     };
-                    fixed(ui, 71.0, "Use:", gpu);
+                    let names = [gpu, "Mercury Software Only"].map(tr);
+                    let current = usize::from(self.software);
+                    if let Some(i) = choose(ui, 71.0, "Use:", Some(current), &names) {
+                        self.software = i == 1;
+                    }
                 }
                 1 => self.time_display(ui),
                 2 => self.color(ui),
@@ -244,4 +252,5 @@ pub(crate) const STRINGS: &[&str] = &[
     "Legacy ExtendScript",
     "Mercury GPU Acceleration (Metal)",
     "Mercury GPU Acceleration (Direct3D)",
+    "Mercury Software Only",
 ];

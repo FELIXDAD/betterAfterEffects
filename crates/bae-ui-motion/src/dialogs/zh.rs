@@ -98,6 +98,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Mercury GPU Acceleration (Direct3D)",
         "Mercury GPU 加速 (Direct3D)",
     ),
+    ("Mercury Software Only", "仅 Mercury 软件"),
     // Render Settings and Output Module Settings (docs/reference/ae/ui/dialogs).
     ("Quality:", "品质:"),
     ("Best", "最佳"),
