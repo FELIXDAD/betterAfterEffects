@@ -80,6 +80,40 @@ pub fn told_data() -> Option<f64> {
     text.trim().parse().ok()
 }
 
+/// Every command as it comes, when the folder has an `<host>.order` (`run.py quit`): its
+/// number, since when, on AE's own thread or another, which effect and which command.
+pub fn order(what: &str) {
+    static BEGAN: OnceLock<std::time::Instant> = OnceLock::new();
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let path = path("order");
+    if !path.exists() {
+        return;
+    }
+    let ms = BEGAN.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let thread = if on_main() { "main" } else { "other" };
+    if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open(path) {
+        let _ = file.write_all(format!("{n}\t{ms}\t{thread}\t{what}\n").as_bytes());
+    }
+}
+
+/// Whether this is the process's first thread.
+fn on_main() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_main_np() -> i32;
+        }
+        // SAFETY: only asks.
+        unsafe { pthread_main_np() != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        static FIRST: OnceLock<std::thread::ThreadId> = OnceLock::new();
+        *FIRST.get_or_init(|| std::thread::current().id()) == std::thread::current().id()
+    }
+}
+
 /// Notes what is asked now.
 pub fn at(what: &str) {
     let _ = std::fs::write(path("at"), what);

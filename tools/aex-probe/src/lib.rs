@@ -41,6 +41,7 @@ fn enter(
         // SAFETY: the host's structs, for the length of the call.
         let mut moment =
             unsafe { Moment::new(kind, cmd, in_data, out_data, params, output, extra) };
+        log::order(&moment.condition());
         groups::ask(&mut moment);
         moment.answer()
     });

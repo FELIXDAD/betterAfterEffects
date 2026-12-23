@@ -3,6 +3,7 @@
 
     python3 tools/aex-probe/run.py bae     # builds, then BAE's answers
     python3 tools/aex-probe/run.py ae      # AE's (macOS, through tools/ae/aectl)
+    python3 tools/aex-probe/run.py quit    # what plug-ins get when AE quits (app.quit)
     python3 tools/aex-probe/run.py diff [name ...]
 
 `bae` and `ae` ask only the groups named after them, if any: `ae callbacks events`.
@@ -290,6 +291,59 @@ def inside(groups):
         aectl("start")
 
 
+QUIT = """(function () {
+  app.beginSuppressDialogs(); app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject();
+  var c = app.project.items.addComp("quit", 320, 180, 1, 2, 25), names = ["BAE Probe", "BAE Probe Legacy", "BAE Probe"], i, l;
+  for (i = 0; i < names.length; i += 1) { l = c.layers.addSolid([0.2, 0.5, 0.8], "s" + i, 320, 180, 1, 2); l.property("ADBE Effect Parade").addProperty(names[i]); }
+  c.openInViewer();
+  var f = new File(OUT); if (f.exists) f.remove();
+  c.saveFrameToPng(0.4, f); for (i = 0; !f.exists && i < 100; i += 1) $.sleep(50);
+  app.scheduleTask("app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.quit();", 1500, false);
+  return "quits";
+}())"""
+
+
+def leave():
+    """What the plug-ins get when AE quits by itself. (`aectl stop` kills it.)"""
+    build(["bae-aex-probe"])
+    q = subprocess.run([AECTL, "lock", "--lock-timeout", "1500", "--", sys.executable, str(here / "run.py"), "quit-inside"], cwd=root)
+    print((work / "ae.order").read_text())
+    sys.exit(q.returncode)
+
+
+def leave_inside():
+    there = MEDIACORE / "BAE Probe"
+    if aectl("free").returncode:
+        sys.exit("AE is not free")
+    made = [p for p in (MEDIACORE, *MEDIACORE.parents) if not p.exists()]
+    try:
+        aectl("stop")
+        MEDIACORE.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(work / "plug-ins" / "BAE Probe", there)
+        (work / "ae.only").write_text("none")
+        (work / "ae.order").write_text("")
+        if aectl("start").returncode:
+            sys.exit("AE did not start with the probe")
+        script = work / "quit.jsx"
+        script.write_text(QUIT.replace("OUT", json.dumps(str(work / "quit.png"))))
+        print(aectl("run", str(script), "--timeout", "120").stdout)
+        for _ in range(90):
+            time.sleep(1)
+            if "not running" in aectl("diagnose").stdout:
+                print("AE has quit")
+                break
+        else:
+            print("AE is still there after 90 s: killed")
+    finally:
+        shutil.rmtree(there, ignore_errors=True)
+        for p in made:
+            if p.exists():
+                p.rmdir()
+        (work / "ae.only").write_text("")
+        aectl("stop")
+        aectl("start")
+
+
 def read(host):
     said = collections.defaultdict(set)
     for line in (work / f"{host}.txt").read_text().splitlines():
@@ -328,4 +382,4 @@ if __name__ == "__main__":
     mode, *rest = sys.argv[1:] or ["help"]
     if mode in ("bae", "ae"):
         (work / f"{mode}.only").write_text(" ".join(rest))
-    {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
+    {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "quit": leave, "quit-inside": leave_inside, "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
