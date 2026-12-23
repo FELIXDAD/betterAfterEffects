@@ -44,8 +44,7 @@ const SCREEN: u32 = 1u;
 const UNMULT: u32 = 2u;
 const CUT: u32 = 8u;
 const LUMINANCE: u32 = 16u;
-const MOVED: u32 = 32u;
-const INPUT: u32 = 64u;
+const INPUT: u32 = 32u;
 
 fn has(flag: u32) -> bool {
     return (u.origin.w & flag) != 0u;
@@ -60,17 +59,6 @@ fn within(p: vec2<f32>, rect: vec4<i32>) -> vec2<f32> {
 
 fn powers(x: vec3<f32>, e: f32) -> vec3<f32> {
     return select(vec3(0.0), exp2(e * log2(max(x, vec3(1e-30)))), x > vec3(1e-30));
-}
-
-// Texture A at `p` (its own texels), nothing around it.
-fn picture(p: vec2<f32>) -> vec4<f32> {
-    let size = vec2<f32>(u.a.zw);
-    let at = within(p, u.a);
-    var c = textureSampleLevel(tex_a, linear_clamp, (at + vec2<f32>(u.origin.xy)) / vec2<f32>(textureDimensions(tex_a)), 0.0);
-    if u.origin.z == 2u { c.a = 1.0; }
-    if u.origin.z == 1u { c = vec4(c.rgb * c.a, c.a); }
-    let inside = clamp(p + 0.5, vec2(0.0), vec2(1.0)) * clamp(size - p + 0.5, vec2(0.0), vec2(1.0));
-    return c * (inside.x * inside.y);
 }
 
 // What of a colour glows.
@@ -108,20 +96,9 @@ fn share(d: vec2<f32>) -> vec2<f32> {
     return 0.5 * (max(vec2(0.0), 1.0 - abs(d - 0.75)) + max(vec2(0.0), 1.0 - abs(d + 0.75)));
 }
 
-// The light around `p`, over four pixels each way.
+// The light around `p`, over four pixels each way. (The light of pixels, not that of
+// their mean: a point would flicker as it moves.)
 fn gathered(p: vec2<f32>) -> vec3<f32> {
-    let a = picture(p + vec2(-0.75, -0.75));
-    let b = picture(p + vec2(0.75, -0.75));
-    let c = picture(p + vec2(-0.75, 0.75));
-    let d = picture(p + vec2(0.75, 0.75));
-    let least = min(min(a, b), min(c, d)).rgb;
-    let most = max(max(a, b), max(c, d)).rgb;
-    if all(most <= vec3(0.0)) { return vec3(0.0); }
-    // Where they differ, their light is not the light of their mean: a point would
-    // flicker as it moves.
-    if !has(CUT) && all(most - least <= 0.06 * most) && all(most <= vec3(1.0)) {
-        return light((a + b + c + d) * 0.25);
-    }
     var sum = vec3(0.0);
     let first = vec2<i32>(floor(p - 1.25));
     for (var y = 0; y < 5; y++) {
@@ -134,17 +111,41 @@ fn gathered(p: vec2<f32>) -> vec3<f32> {
     return sum;
 }
 
-// Level 1 from the picture.
+// Level 1 from the picture, each channel moved by itself.
 @compute @workgroup_size(8, 8)
-fn first(@builtin(global_invocation_id) id: vec3<u32>) {
+fn first_moved(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(vec2<i32>(id.xy) >= u.dst.zw) { return; }
     let p = vec2<f32>(2 * (vec2<i32>(id.xy) + u.dst.xy) + 1 - u.a.xy);
-    var sum: vec3<f32>;
-    if has(MOVED) {
-        sum = vec3(gathered(p - u.along.x).r, gathered(p - u.along.y).g, gathered(p - u.along.z).b);
-    } else {
-        sum = gathered(p);
+    let sum = vec3(gathered(p - u.along.x).r, gathered(p - u.along.y).g, gathered(p - u.along.z).b);
+    textureStore(out, id.xy, vec4(sum, 1.0));
+}
+
+// The light of the pixels a workgroup needs: 16 each way and one more around.
+const SIDE: u32 = 18u;
+const PIXELS: u32 = 324u;
+var<workgroup> lights: array<vec3<f32>, PIXELS>;
+
+// Four of them beside each other as a texel has them.
+fn row(at: u32) -> vec3<f32> {
+    return (lights[at] + lights[at + 3u] + 3.0 * (lights[at + 1u] + lights[at + 2u])) * 0.125;
+}
+
+// Level 1 from the picture: each pixel's light once, for the four texels it is in.
+@compute @workgroup_size(8, 8)
+fn first(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>,
+    @builtin(local_invocation_index) index: u32,
+    @builtin(workgroup_id) group: vec3<u32>,
+) {
+    let corner = 2 * (8 * vec2<i32>(group.xy) + u.dst.xy) - 1 - u.a.xy;
+    for (var i = index; i < PIXELS; i += 64u) {
+        lights[i] = light(pixel(corner + vec2<i32>(vec2(i % SIDE, i / SIDE))));
     }
+    workgroupBarrier();
+    if any(vec2<i32>(id.xy) >= u.dst.zw) { return; }
+    let at = 2u * (local.y * SIDE + local.x);
+    let sum = (row(at) + row(at + 3u * SIDE) + 3.0 * (row(at + SIDE) + row(at + 2u * SIDE))) * 0.125;
     textureStore(out, id.xy, vec4(sum, 1.0));
 }
 

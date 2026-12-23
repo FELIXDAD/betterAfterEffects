@@ -703,7 +703,7 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
 }
 
 /// What BAE draws in the place of `effect`, if it does.
-fn drawn_by_bae(
+pub(crate) fn drawn_by_bae(
     registries: &AppEffectRegistries,
     effect: &bae_model::EffectDef,
     on: bool,

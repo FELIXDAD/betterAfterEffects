@@ -38,8 +38,10 @@ const TAPS: usize = 24;
 /// The numbers of a picture are light to this power, unless the working space is
 /// linear.
 const GAMMA: f64 = 2.4;
-/// How far the glow reaches around the layer, for a radius of 1.
-const REACH: f64 = 0.543;
+/// How far the picture goes around the layer: this for a radius of 1, and pixels
+/// more. (Without Unmult it is opaque up to there, as the plug-in's is.)
+const REACH: f64 = 0.49;
+const MARGIN: f64 = 53.0;
 
 /// Deep Glow as BAE draws it: in the registry ([`DEEP_GLOW_ID`]) for no plug-in, and
 /// for an installed one ([`Effect::stand_in`]) the glow with its controls.
@@ -435,12 +437,28 @@ struct Step<'a> {
     taps: &'a [[f32; 4]],
 }
 
+/// Compiles the passes ahead of their first use.
+pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    let passes = Passes { rt, format };
+    for entry in [
+        "first",
+        "first_moved",
+        "reduce",
+        "sideways",
+        "join",
+        "finish",
+        "compose",
+    ] {
+        passes.kernel(entry)?;
+    }
+    Ok(())
+}
+
 const SCREEN: u32 = 1;
 const UNMULT: u32 = 2;
 const CUT: u32 = 8;
 const LUMINANCE: u32 = 16;
-const MOVED: u32 = 32;
-const INPUT: u32 = 64;
+const INPUT: u32 = 32;
 
 impl TargetEffect for Glow {
     fn encode(
@@ -500,7 +518,6 @@ fn glow(
         (UNMULT, look.unmult),
         (CUT, look.threshold > 0.0),
         (LUMINANCE, look.luminance),
-        (MOVED, look.moved != [0.0; 3]),
         (INPUT, look.input_view),
     ] {
         flags |= if on { flag } else { 0 };
@@ -561,17 +578,19 @@ fn glow(
     }
 
     let mut own: Vec<GpuImage> = Vec::with_capacity(n);
-    for l in 1..=n {
-        let (entry, from) = own
-            .last()
-            .map_or(("first", input), |below| ("reduce", below));
+    for (below, rect) in lights[1..].iter().enumerate() {
+        let (entry, from) = match own.last() {
+            Some(finer) => ("reduce", finer),
+            None if look.moved == [0.0; 3] => ("first", input),
+            None => ("first_moved", input),
+        };
         let step = Step {
             values: [look.gamma as f32, 0.0, 0.0, 0.0],
             along: look.moved.map(|v| (v * scale) as f32),
-            ratio: ratio(l - 1),
+            ratio: ratio(below),
             ..all
         };
-        let image = passes.run(target, entry, lights[l], [Some(from), None, None], &step)?;
+        let image = passes.run(target, entry, *rect, [Some(from), None, None], &step)?;
         own.push(image);
     }
     let mut glow: Option<GpuImage> = None;
@@ -650,11 +669,17 @@ impl Effect for Glow {
             return input;
         }
         let look = self.look(params);
-        let widest = |v: &[f64]| v.iter().fold(1.0, |a: f64, b| a.max(*b));
-        let wide = widest(&look.aspect) * widest(&look.widths);
-        let moved = widest(&look.moved.map(f64::abs));
-        let reach = (look.radius * REACH * wide + moved) * params.scale;
-        input.inflate(reach.ceil() as i32)
+        let widths = look.widths.into_iter().fold(0.0, f64::max);
+        let moved = look.moved.into_iter().fold(0.0, |a: f64, b| a.max(b.abs()));
+        let [x, y] = match look.turned() {
+            true => [look.aspect[0].max(look.aspect[1]); 2],
+            false => look.aspect,
+        }
+        .map(|size| {
+            let reach = look.radius * REACH * size * widths + MARGIN + moved;
+            (reach * params.scale).ceil() as i32
+        });
+        IRect::new(input.x0 - x, input.y0 - y, input.x1 + x, input.y1 + y)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {

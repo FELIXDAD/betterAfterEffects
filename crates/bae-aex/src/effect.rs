@@ -3482,6 +3482,112 @@ mod tests {
         assert!(now.def().plugin.is_none() && same == instance);
     }
 
+    /// Where Deep Glow is installed BAE draws it, but not an effect with something
+    /// only the plug-in has, and not once the user turned that off. Each time it is
+    /// another effect in the registry: viewers draw their frames anew.
+    #[test]
+    fn baes_glow_stands_in_for_the_installed_one() {
+        use bae_render::effect::{DEEP_GLOW_ID, ParameterKeys};
+        struct Glow(EffectDef);
+        impl Effect for Glow {
+            fn def(&self) -> &EffectDef {
+                &self.0
+            }
+            fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+                Some(Arc::new(Glow(plugin.clone())))
+            }
+            /// It draws what has no parameter 9.
+            fn resolve_alias_by_keys(
+                &self,
+                instance: &bae_render::RenderEffect,
+                keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+            ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+                let draws = instance.param(9).is_none() && keys(&[9]).is_empty();
+                let glow: Arc<dyn Effect> = Arc::new(Glow(self.0.clone()));
+                draws.then(|| (glow, instance.clone()))
+            }
+            fn render(
+                &self,
+                _: &mut EncodeContext<'_>,
+                _: &EffectParams<'_>,
+                input: &GpuImage,
+                _: IRect,
+            ) -> Result<GpuImage, RenderError> {
+                Ok(input.clone())
+            }
+        }
+        let def = |name: &str| EffectDef {
+            match_name: format!("TEST {name}"),
+            name: name.into(),
+            category: "Plugin Everything".into(),
+            plugin: Some(bae_model::effect::PluginRef {
+                id: crate::catalog::OWNER.into(),
+                version: "1".into(),
+            }),
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let registries = bae_plugin::AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let effects = &registries.effects;
+        effects
+            .register_arc(bae_app::Owner::Core, DEEP_GLOW_ID, Arc::new(Glow(def(""))))
+            .unwrap();
+        let theirs = def("Deep Glow");
+        let plugin = unstartable("Deep Glow");
+        let mut first = AexEffect::new(theirs.clone(), plugin, Vec::new(), EffectCaps::default());
+        first.registries = Some(registries.clone());
+        let ours = crate::catalog::drawn_by_bae(&registries, &theirs, true);
+        assert!(ours.is_some());
+        assert!(crate::catalog::drawn_by_bae(&registries, &def("Other"), true).is_none());
+        first.again(ours);
+
+        let id = bae_render::effect::registry_id("TEST Deep Glow").into_owned();
+        let now = || effects.get(&id).unwrap();
+        let instance = |params| bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/glow").unwrap(),
+            effect: "TEST Deep Glow".into(),
+            enabled: true,
+            params,
+        };
+        let plain = instance(Vec::new());
+        let other = instance(vec![(9, Value::Int(2))]);
+        let draws = |e: &bae_render::RenderEffect| {
+            now()
+                .resolve_alias_by_keys(e, &mut |_| Vec::new())
+                .is_some()
+        };
+        assert!(draws(&plain));
+        assert!(!now().may_wait() && now().variant() == 1);
+
+        // The plug-in is needed too now, and viewers have to wait for it elsewhere.
+        let before = now();
+        assert!(!draws(&other));
+        assert!(!Arc::ptr_eq(&before, &now()) && now().may_wait());
+        assert!(draws(&plain) && !draws(&other));
+        let before = now();
+        assert!(!draws(&other) && Arc::ptr_eq(&before, &now()), "once");
+        // Its value at another time counts.
+        let keyed = now().resolve_alias_by_keys(&plain, &mut |ids| {
+            let keys = |id: &u32| ParameterKeys {
+                id: *id,
+                keys: Vec::new(),
+                spatial: false,
+                expression: None,
+            };
+            ids.iter().map(keys).collect()
+        });
+        assert!(keyed.is_none());
+
+        crate::catalog::draw_glows(false);
+        assert!(!draws(&plain) && now().may_wait() && now().variant() == 0);
+        crate::catalog::draw_glows(true);
+        assert!(draws(&plain) && now().variant() == 1);
+    }
+
     /// The time units of AE's projects (`cdta` of comps at these rates).
     #[test]
     fn time_is_counted_as_in_ae() {

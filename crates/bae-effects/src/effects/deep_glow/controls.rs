@@ -71,7 +71,12 @@ const CONTROLS: &[(Control, &str, Kind)] = &[
     (
         Control::By,
         "Threshold Mode",
-        Menu(&[("Chrominance", 1), ("Luminance", 2)]),
+        // (1.0.2 calls the first one so, and has Saturation too.)
+        Menu(&[
+            ("Chrominance", 1),
+            ("Standard (Per Channel)", 1),
+            ("Luminance", 2),
+        ]),
     ),
     (Control::Threshold, "Threshold", Number),
     (Control::Soft, "Threshold Smooth", Number),
@@ -198,12 +203,21 @@ enum Decides {
     Stays(Option<Value>),
 }
 
+/// Where a version has a control.
+#[derive(Debug)]
+struct Found {
+    control: Control,
+    id: u32,
+    /// What it is without a value.
+    default: Option<Value>,
+    /// For a menu, what its numbers are here.
+    numbers: Vec<Option<i64>>,
+}
+
 /// The controls of one installed version.
 #[derive(Debug)]
 pub(super) struct Controls {
-    /// By [`Control`]: its id, what it is without a value, and for a menu what its
-    /// numbers are here.
-    found: Vec<(Control, u32, Option<Value>, Vec<Option<i64>>)>,
+    found: Vec<Found>,
     decide: Vec<(u32, Decides)>,
     /// The ids in `decide`.
     pub deciding: Vec<u32>,
@@ -229,7 +243,7 @@ fn holds_a_value(kind: &ParamKind) -> bool {
 impl Controls {
     /// Those of the effect `plugin`; `None` when it is no such glow.
     pub fn of(plugin: &EffectDef) -> Option<Self> {
-        let mut found: Vec<(Control, u32, Option<Value>, Vec<Option<i64>>)> = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
         let mut decide = Vec::new();
         // The groups a parameter is in; what the plug-in keeps for old projects only
         // does nothing.
@@ -260,7 +274,7 @@ impl Controls {
             }
             let known = CONTROLS.iter().find(|(control, name, kind)| {
                 *name == p.name
-                    && found.iter().all(|f| f.0 != *control)
+                    && found.iter().all(|f| f.control != *control)
                     && matches!(
                         (kind, &p.kind),
                         (Number, ParamKind::Slider { .. } | ParamKind::Angle)
@@ -285,10 +299,15 @@ impl Controls {
                 _ => decide.push((p.id, Decides::Stays(p.default.clone()))),
             }
             if let Some((control, ..)) = known {
-                found.push((*control, p.id, p.default.clone(), numbers));
+                found.push(Found {
+                    control: *control,
+                    id: p.id,
+                    default: p.default.clone(),
+                    numbers,
+                });
             }
         }
-        let has = |control| found.iter().any(|f| f.0 == control);
+        let has = |control| found.iter().any(|f| f.control == control);
         (has(Control::Radius) && has(Control::Exposure)).then(|| Self {
             deciding: decide.iter().map(|d| d.0).collect(),
             found,
@@ -296,8 +315,8 @@ impl Controls {
         })
     }
 
-    fn place(&self, control: Control) -> Option<&(Control, u32, Option<Value>, Vec<Option<i64>>)> {
-        self.found.iter().find(|f| f.0 == control)
+    fn place(&self, control: Control) -> Option<&Found> {
+        self.found.iter().find(|f| f.control == control)
     }
 
     /// What `control` is set to by `value` (of an id), or starts at.
@@ -306,8 +325,8 @@ impl Controls {
         control: Control,
         value: impl Fn(u32) -> Option<&'a Value>,
     ) -> Option<&'a Value> {
-        let (_, id, default, _) = self.place(control)?;
-        value(*id).or(default.as_ref())
+        let found = self.place(control)?;
+        value(found.id).or(found.default.as_ref())
     }
 
     /// What the text chosen in a menu is here.
@@ -316,7 +335,7 @@ impl Controls {
         control: Control,
         value: impl Fn(u32) -> Option<&'a Value>,
     ) -> Option<i64> {
-        let numbers = &self.place(control)?.3;
+        let numbers = &self.place(control)?.numbers;
         *numbers.get(chosen(self.value(control, value)?)?)?
     }
 
@@ -356,5 +375,152 @@ impl Controls {
                 let mut then = k.keys.iter().map(|key| &key.keyframe.value);
                 k.expression.is_none() && then.all(|value| self.drawn(k.id, value))
             })
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use bae_model::{Keyframe, PluginRef};
+    use bae_render::effect::ParameterKey;
+
+    use super::*;
+
+    fn param(id: u32, name: &str, kind: ParamKind, default: Option<Value>) -> EffectParamDef {
+        EffectParamDef {
+            id,
+            name: name.into(),
+            match_name: None,
+            kind,
+            default,
+            flags: Default::default(),
+        }
+    }
+
+    fn slider(id: u32, name: &str, value: f64) -> EffectParamDef {
+        let kind = ParamKind::Slider {
+            valid_min: 0.0,
+            valid_max: 2000.0,
+            slider_min: 0.0,
+            slider_max: 500.0,
+            precision: 2,
+            integer: false,
+            display: "none".into(),
+        };
+        param(id, name, kind, Some(Value::Float(value)))
+    }
+
+    fn menu(id: u32, name: &str, texts: &[&str], value: i64) -> EffectParamDef {
+        let options = texts.iter().map(|t| (*t).to_owned()).collect();
+        param(
+            id,
+            name,
+            ParamKind::Popup { options },
+            Some(Value::Int(value)),
+        )
+    }
+
+    /// An installed glow with controls of its own numbers. Not any real version's:
+    /// what the first Deep Glow has was not to be had.
+    pub fn plugin(params: Vec<EffectParamDef>) -> EffectDef {
+        EffectDef {
+            match_name: "TEST Deep Glow".into(),
+            name: "Deep Glow".into(),
+            category: "Plugin Everything".into(),
+            plugin: Some(PluginRef {
+                id: "test".into(),
+                version: "1.0".into(),
+            }),
+            params,
+            thread_safe: false,
+            gpu: false,
+        }
+    }
+
+    fn older() -> EffectDef {
+        plugin(vec![
+            param(1, "About", ParamKind::GroupStart, None),
+            param(2, "Product Page", ParamKind::Button, None),
+            param(3, "", ParamKind::GroupEnd, None),
+            slider(7, "Radius", 500.0),
+            slider(4, "Exposure", 1.0),
+            menu(9, "Blend Mode", &["Add", "Screen", "Lighten"], 2),
+            slider(12, "Threshold", 0.0),
+            param(15, "Mask Layer", ParamKind::Layer, None),
+            slider(20, "Sparkle", 3.0),
+            slider(21, "Glow Iterations", 8.0),
+            param(30, "Deprecated", ParamKind::GroupStart, None),
+            slider(31, "Exposure", 9.0),
+            slider(32, "Old Sparkle", 1.0),
+            param(33, "", ParamKind::GroupEnd, None),
+        ])
+    }
+
+    #[test]
+    fn controls_are_found_by_name_and_menus_by_text() {
+        let glow = Controls::of(&older()).unwrap();
+        let values = [
+            (4, Value::Float(2.0)),
+            (9, Value::Int(1)),
+            (31, Value::Float(5.0)),
+        ];
+        let value = |id| values.iter().find(|v| v.0 == id).map(|v| &v.1);
+        assert_eq!(
+            glow.value(Control::Exposure, value),
+            Some(&Value::Float(2.0))
+        );
+        // (Where it starts.)
+        assert_eq!(
+            glow.value(Control::Radius, value),
+            Some(&Value::Float(500.0))
+        );
+        // "Add" is the first of this menu, and 2 here.
+        assert_eq!(glow.choice(Control::Blend, value), Some(2));
+        assert_eq!(glow.choice(Control::Blend, |_| None), Some(1));
+        // It has no such control.
+        assert_eq!(glow.value(Control::Aspect, value), None);
+        // Another effect.
+        assert!(Controls::of(&plugin(vec![slider(1, "Radius", 5.0)])).is_none());
+    }
+
+    /// What BAE does not know has to stay where it starts, also at keyframes and
+    /// with no expression that could change it; what is known to do nothing need not.
+    #[test]
+    fn the_plug_in_draws_what_only_it_knows() {
+        let glow = Controls::of(&older()).unwrap();
+        let draws = |id, value| glow.draws(&[(id, value)], &[]);
+        assert!(glow.draws(&[], &[]));
+        assert!(draws(7, Value::Float(20.0)));
+        assert!(draws(20, Value::Float(3.0)));
+        assert!(!draws(20, Value::Float(4.0)));
+        assert!(draws(21, Value::Float(6.0)));
+        assert!(draws(32, Value::Float(7.0)));
+        // A menu's text that is not known here.
+        assert!(!draws(9, Value::Int(3)));
+        assert!(draws(15, Value::String(String::new())));
+        assert!(!draws(
+            15,
+            Value::PrimRef("/comp/layers/matte".parse().unwrap())
+        ));
+
+        let keys = |id, values: &[Value], expression: Option<&str>| ParameterKeys {
+            id,
+            keys: values
+                .iter()
+                .map(|v| ParameterKey {
+                    time: bae_model::Time::ZERO,
+                    keyframe: Keyframe::linear(v.clone()),
+                })
+                .collect(),
+            spatial: false,
+            expression: expression.map(str::to_owned),
+        };
+        let menu = |values: &[i64]| {
+            let values: Vec<Value> = values.iter().map(|v| Value::Int(*v)).collect();
+            glow.draws(&[], &[keys(9, &values, None)])
+        };
+        assert!(menu(&[1, 2]));
+        assert!(!menu(&[1, 3]), "the plug-in from the first frame on");
+        assert!(!glow.draws(&[], &[keys(9, &[], Some("1"))]));
+        assert!(glow.deciding.contains(&9) && !glow.deciding.contains(&7));
     }
 }
