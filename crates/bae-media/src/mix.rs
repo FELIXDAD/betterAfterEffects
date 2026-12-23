@@ -9,8 +9,8 @@ use remap::Remap;
 use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
+use crate::item_sound::ItemSound;
 use bae_anim::{Curve, CurveKind, LayerTiming};
-use bae_model::asset::Passes;
 use bae_model::{PrimPath, PrimView, Stage, Time, Value, essential};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -43,8 +43,7 @@ struct Footage {
     path: PathBuf,
     /// Opened when it is first needed.
     file: Option<FileAudio>,
-    /// It plays more than once.
-    passes: Option<Passes>,
+    sound: ItemSound,
     joined: Vec<f32>,
 }
 
@@ -54,7 +53,7 @@ impl Footage {
         Footage {
             path,
             file: None,
-            passes: Passes::of(asset),
+            sound: ItemSound::of(asset),
             joined: Vec::new(),
         }
     }
@@ -94,10 +93,10 @@ impl Input {
         match self {
             Input::File(Footage {
                 file: Some(file),
-                passes,
+                sound,
                 joined,
                 ..
-            }) => crate::looped::read(file, *passes, joined, start, count),
+            }) => sound.read(file, joined, start, count),
             Input::Comp(mix) => mix.read(start, count, rate),
             _ => Ok(&[]),
         }
@@ -266,20 +265,32 @@ impl AudioMix {
             .prim(asset)
             .filter(|v| v.value("has_audio").and_then(Value::as_bool) == Some(true))
             .and_then(|v| Some(Footage::new(place(&v).or_else(|| imported_from(&v))?, &v)));
+        file.map_or_else(Self::default, Self::of_footage)
+    }
+
+    /// The sound of the file at `path`, as a layer of it has it.
+    #[cfg(any(windows, target_vendor = "apple"))]
+    pub(crate) fn of_file(path: PathBuf) -> Self {
+        Self::of_footage(Footage {
+            path,
+            file: None,
+            sound: ItemSound::default(),
+            joined: Vec::new(),
+        })
+    }
+
+    fn of_footage(file: Footage) -> Self {
         Self {
             cache: None,
-            tracks: file
-                .map(|file| Track {
-                    input: Input::File(file),
-                    kernel: None,
-                    timing: LayerTiming::default(),
-                    remap: None,
-                    levels: [0.0; 2],
-                    automation: None,
-                    effects: crate::audio_fx::Rack::default(),
-                })
-                .into_iter()
-                .collect(),
+            tracks: vec![Track {
+                input: Input::File(file),
+                kernel: None,
+                timing: LayerTiming::default(),
+                remap: None,
+                levels: [0.0; 2],
+                automation: None,
+                effects: crate::audio_fx::Rack::default(),
+            }],
         }
     }
 

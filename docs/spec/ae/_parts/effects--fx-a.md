@@ -724,14 +724,22 @@ Shared notes for this section: all colour-correction effects operate on straight
   | 10 | Preserve Luminosity (保持发光度) | `-0010` | checkbox | off | — | — | |
   - Parameter list and IDs are UNVERIFIED (from the AE UI order; not in the AE 26 dump); zh parameter names （译名待核）.
   ```
-  // GIMP/Photoshop-style model (UNVERIFIED against AE):
-  L = HSL lightness of the input
-  a = 0.25; b = 0.333; s = 0.7
-  wS = clamp01((L - b) / -a + 0.5) * s
-  wM = clamp01((L - b) / a + 0.5) * clamp01((L + b - 1) / -a + 0.5) * s
-  wH = clamp01((L + b - 1) / a + 0.5) * s
-  c' = clamp01(c + wS * shadow_c/100 + wM * mid_c/100 + wH * high_c/100)   // c ∈ {R,G,B}
-  if preserveLuminosity: replace HSL lightness of c' by L
+  // Measured in AE 26.2.1. S, M, H = shadow, midtone, highlight balance of the channel.
+  // A Levels adjustment of each channel. 8 bpc: round to a level, then a table of the curve; 16 / 32 bpc: one table
+  // of 256 entries for both, interpolated.
+  black = max(-S, 0) / 255
+  white = 1 - max(H, 0) / 255
+  gamma = round(2^((trunc(S/2) + M + trunc(H/2)) / 100), 2 decimals)
+  c' = curve(clamp01((c - black) / (white - black)), 1 / gamma)
+  if preserveLuminosity:                    // relative to the other channels, S and H do not enter gamma
+      black = (max(S) - S) / 255;  white = 1 - (H - min(H)) / 255
+      gamma = round(2^((M - trunc((max(M) + min(M)) / 2)) / 100), 2 decimals)
+
+  curve(x, p) = x^p, but for p < 0.875 it starts with a cubic instead of the vertical tangent:
+      q = p - 0.5
+      x0    = 0.125 + q(0.00174333 + q(-1.391 + q(-0.145143 + q(2.52714 + q(2.181 + 5.54668 q)))))
+      alpha = 0.180165 + q(-0.131412 + q(-0.307554 + 1.18585 q))        // 8 bpc: 1.42 - q
+      x < x0:  t = x / x0;  x0^p * t * (alpha + t (3 - 2 alpha - p + t (p + alpha - 2)))
   ```
 - **Priority:** P1
 - **Owner:** bae-effects
@@ -1603,7 +1611,7 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
 ### AE-FX-081 · Solid Composite (纯色合成)
 
 - **What it does:** Composites the layer over a solid colour (behind it) with separate opacities and a blending mode, without creating a solid layer.
-- **Exact semantics:** matchName `ADBE Solid Composite`; 32 bpc; GPU —; expands bounds: no (fills only the layer rectangle).
+- **Exact semantics:** matchName `ADBE Solid Composite`; 32 bpc; GPU —; expands bounds: no. It fills all it is given: after an effect that draws past the layer's edges (Glow), the solid is there too.
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
   | 1 | Source Opacity (源不透明度) | `ADBE Solid Composite-0001` | float slider | 100 | 0…100 | % | |
@@ -1611,9 +1619,17 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 3 | Opacity (不透明度) | `-0003` | float slider | 100 | 0…100 | % | Solid opacity. |
   | 4 | Blending Mode (混合模式) | `-0004` | popup | 1 = Normal | Normal / (sep) / Add / Multiply / Screen / Overlay / Soft Light / Hard Light / (sep) / Color Dodge / Color Burn / (sep) / Darken / Lighten / Difference / Exclusion / (sep) / Hue / Saturation / Color / Luminosity | — | |
   ```
-  dst = solid(color, alpha = opacity/100) over the layer rect
-  src = input with alpha *= sourceOpacity/100
-  out = composite(src over dst with blendingMode)   // formulas: compositing-3d-color.md, Blend modes
+  // Measured in AE 26.2.1 (all modes at five pairs of opacities). c = the layer's colour (straight),
+  // s = its alpha * sourceOpacity, S = Color, o = Opacity; the output is premultiplied, of alpha A = s + o (1 - s)
+  Add         = min(A, s c + o S)
+  Color Dodge = min(A, dodge(o S, s c))
+  Color Burn  = max(0, burn(1 - o (1 - S), 1 - s (1 - c)) - (1 - A))
+  Difference  = |o S - s c|
+  Hue, Saturation, Color, Luminosity: V = (o S + (1 - o) s c) / A          // the solid over the layer
+      Hue: set_lum(set_sat(c, sat V), lum V)      Saturation: set_lum(set_sat(V, sat c), lum V)
+      Color: set_lum(c, lum V)                    Luminosity: set_lum(V, lum c)
+      out = (1 - s) o S + s mix(c, that, A)
+  other modes = (1 - s) o S + s mix(c, blend(S, c), o)                     // formulas: compositing-3d-color.md, Blend modes
   ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-render)

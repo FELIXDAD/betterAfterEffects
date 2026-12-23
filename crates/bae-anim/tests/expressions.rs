@@ -4096,6 +4096,9 @@ fn layers_have_only_the_members_of_their_type() {
     }
 }
 
+/// Expressions, each with the value the property has then (`None`: its own).
+type Results = Vec<(&'static str, Option<Value>)>;
+
 /// How many numbers an expression may give a property (AE 26.2.1): one where
 /// there is one, two or three for a point, four for a color. With others the
 /// expression is off and the property has its own value. Compiled and in
@@ -4108,7 +4111,7 @@ fn a_result_of_another_dimension_turns_the_expression_off() {
     let three = |a, b, c| Some(Value::Vec3([a, b, c]));
     let one = |v: f64| Some(Value::Float(v));
     #[rustfmt::skip]
-    let cases: Vec<(&str, &str, Value, Vec<(&str, Option<Value>)>)> = vec![
+    let cases: Vec<(&str, &str, Value, Results)> = vec![
         ("null", "transform:rotation", Value::Float(70.0), vec![
             ("0.5", one(0.5)), ("[0.5]", one(0.5)), ("[1,2]", None), ("[1,2,3]", None), ("[]", None),
             ("'0.5'", one(0.5)), ("'x'", None), ("true", one(1.0)), ("null", None), ("undefined", None), ("value", one(70.0)), ("[value]", one(70.0)),

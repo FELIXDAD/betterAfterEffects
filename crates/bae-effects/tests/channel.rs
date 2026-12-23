@@ -23,6 +23,42 @@ fn channel_aliases_preserve_alpha_and_share_blend_operations() {
     assert_eq!(opaque.get(1, 1), [0.625, 0.75, 0.875, 1.]);
 }
 
+/// Solid Composite with Color [0.8, 0.5, 0.2] at 60 % on three colours in AE 26.2.1.
+#[test]
+fn solid_composite_blends_as_in_after_effects() {
+    let Some(gpu) = context() else { return };
+    let colors = [[242, 204, 26], [26, 64, 179], [187, 57, 94]];
+    let input = Pixels::new(IRect::from_size(3, 1), |x, _| {
+        let [r, g, b] = colors[x as usize].map(|v| v as f32 / 255.);
+        [r, g, b, 1.]
+    });
+    // By Blending Mode: Color Dodge, Color Burn, Difference, a separator, Hue,
+    // Saturation, Color and Luminosity.
+    for (mode, want) in [
+        (10, [[255, 255, 35], [136, 103, 104], [255, 99, 49]]),
+        (11, [[222, 160, 0], [0, 0, 81], [213, 0, 0]]),
+        (15, [[120, 127, 5], [96, 13, 148], [65, 20, 63]]),
+        (17, colors),
+        (18, [[202, 170, 24], [103, 110, 134], [211, 82, 118]]),
+        (19, [[232, 157, 16], [218, 65, 65], [197, 99, 67]]),
+        (20, [[208, 171, 0], [71, 109, 224], [212, 82, 119]]),
+        (21, [[251, 190, 73], [88, 57, 57], [172, 75, 43]]),
+    ] {
+        let params = vec![
+            (2, Value::Color([0.8, 0.5, 0.2, 1.])),
+            (3, Value::Float(60.)),
+            (4, Value::Int(mode)),
+        ];
+        let fx = builtin("ADBE Solid Composite");
+        let out = run(&gpu, F32, fx, params, &input, input.rect, 1.);
+        for (x, want) in want.into_iter().enumerate() {
+            let got = out.get(x as i32, 0).map(|v| 255. * v);
+            let near = (0..3).all(|i| (got[i] - want[i] as f32).abs() < 2.5);
+            assert!(near && got[3] == 255., "{mode}: {got:?}, AE {want:?}");
+        }
+    }
+}
+
 #[test]
 fn input_region_matches_the_sampling_operation() {
     let layer = IRect::new(-8, 4, 120, 68);

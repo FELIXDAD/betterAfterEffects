@@ -42,7 +42,6 @@ BLOCK = 4
 WORST, MEAN = 64, 12
 # Comps that are known to look different, and why: After Effects only has to draw something.
 KNOWN = {
-    "BAE PDF in a space": "After Effects converts a PDF's colours to the working space, BAE does not yet",
     "BAE emoji": "After Effects has emoji of its own",
 }
 

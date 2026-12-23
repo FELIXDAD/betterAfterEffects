@@ -370,6 +370,9 @@ impl std::fmt::Debug for NativeAudio {
 
 /// How far ahead (in seconds) reading continues instead of seeking.
 const READ_AHEAD_SECONDS: u64 = 2;
+/// Sample frames decoded before the ones a seek is for: eight packets of AAC,
+/// seven of MP3.
+const PREROLL: u64 = 8192;
 
 impl NativeAudio {
     /// Opens the first audio stream of `path`.
@@ -432,6 +435,12 @@ impl NativeAudio {
         use symphonia::core::formats::{SeekMode, SeekTo};
         use symphonia::core::units::Timestamp;
 
+        // A compressed packet needs those before it: what is decoded first is
+        // not right yet, and nobody hears it.
+        let frame = match self.info.codec.starts_with("pcm") {
+            true => frame,
+            false => frame.saturating_sub(PREROLL),
+        };
         let ts = ts_from_frames(
             (frame + self.priming) as i64,
             self.time_base,

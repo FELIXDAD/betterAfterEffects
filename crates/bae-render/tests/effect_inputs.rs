@@ -463,8 +463,11 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
         effect: "test.careful".into(),
         ..read(layer, 2, 0., false)
     };
+    // A colour of its own: renderers of one GPU share their layer cache, and with
+    // another test's `a` in it there would be nothing left to change.
+    let own = [0.0, 1.0, 1.0, 1.0];
     let shown = |reads| {
-        let mut comp = scene(RED, careful(reads));
+        let mut comp = scene(own, careful(reads));
         comp.layers[1].effects = vec![RenderEffect {
             path: p("/comps/main/layers/a/effects/white"),
             effect: "test.white".into(),
@@ -477,7 +480,7 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
     };
     // Compiled before: what every frame draws with. An interactive one waits for
     // it with nothing in it, and here only the effect above is to be late.
-    let common = scene(RED, read("a", 2, 0., false));
+    let common = scene(own, read("a", 2, 0., false));
     renderer
         .render_frame(&common, &RenderRequest::default())
         .unwrap();
