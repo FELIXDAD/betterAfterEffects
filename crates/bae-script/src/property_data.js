@@ -3,116 +3,92 @@
 // expressions; and the members every property and group has.
 (function (g) {
   "use strict";
+  var H = __lib.host;
   // "min|max|unit|varies, takes expressions": the properties, without
   // "ADBE ". C: the range of a color. None of these for one that is not here.
+  // The numbers BAE keeps in a range have it from there (`ranged`).
   var TABLE = {
-    "0|100|%|11": "Ambient Coefficient,Diffuse Coefficient,Hole Bevel Depth,Iris Roundness,Layer Fill Opacity2," +
-      "Light Transmission,Mask Opacity,Metal Coefficient,Opacity,Shininess Coefficient," +
-      "Specular Coefficient,Text Character Correlation,Text Selector Smoothness,Vector Correlation," +
-      "Vector Fill Opacity,Vector Group Opacity,Vector Repeater Opacity 1,Vector Repeater Opacity 2," +
-      "Vector Stroke Opacity,Vector Taper End Length,Vector Taper End Width,Vector Taper Start Length," +
-      "Vector Taper Start Width,Vector Taper Wave Amount,Vector Trim End,Vector Trim Start," +
-      "bevelEmboss/highlightOpacity,bevelEmboss/shadowOpacity,chromeFX/opacity,dropShadow/chokeMatte," +
-      "dropShadow/noise,dropShadow/opacity,frameFX/opacity,gradientFill/gradientSmoothness," +
-      "gradientFill/opacity,innerGlow/chokeMatte,innerGlow/gradientSmoothness,innerGlow/noise," +
-      "innerGlow/opacity,innerGlow/shadingNoise,innerShadow/chokeMatte,innerShadow/noise," +
-      "innerShadow/opacity,outerGlow/chokeMatte,outerGlow/gradientSmoothness,outerGlow/noise," +
-      "outerGlow/opacity,outerGlow/shadingNoise,patternFill/opacity,solidFill/opacity",
+    "||%|11": "Ambient Coefficient,Camera Blur Level,Diffuse Coefficient,Hole Bevel Depth,Iris Roundness," +
+      "Layer Fill Opacity2,Light Intensity,Light Shadow Darkness,Light Transmission,Mask Opacity," +
+      "Metal Coefficient,Opacity,Scale,Shininess Coefficient,Specular Coefficient,Text Anchor Point Align," +
+      "Text Character Correlation,Text Expressible Amount,Text Levels Max Ease,Text Levels Min Ease," +
+      "Text Selector Max Amount,Text Selector Smoothness,Text Wiggly Max Amount,Text Wiggly Min Amount," +
+      "Vector Correlation,Vector Fill Opacity,Vector Grad Scale,Vector Group Opacity,Vector Repeater Opacity 1," +
+      "Vector Repeater Opacity 2,Vector Repeater Scale,Vector Scale,Vector Star Inner Roundess," +
+      "Vector Star Outer Roundess,Vector Stroke Opacity,Vector Taper End Ease,Vector Taper End Length," +
+      "Vector Taper End Width,Vector Taper Start Ease,Vector Taper Start Length,Vector Taper Start Width," +
+      "Vector Taper Wave Amount,Vector Trim End,Vector Trim Start,Vector Wiggler Scale," +
+      "bevelEmboss/highlightOpacity,bevelEmboss/shadowOpacity,bevelEmboss/strengthRatio,chromeFX/opacity," +
+      "dropShadow/chokeMatte,dropShadow/noise,dropShadow/opacity,frameFX/opacity," +
+      "gradientFill/gradientSmoothness,gradientFill/opacity,gradientFill/scale,innerGlow/chokeMatte," +
+      "innerGlow/gradientSmoothness,innerGlow/inputRange,innerGlow/noise,innerGlow/opacity," +
+      "innerGlow/shadingNoise,innerShadow/chokeMatte,innerShadow/noise,innerShadow/opacity,outerGlow/chokeMatte," +
+      "outerGlow/gradientSmoothness,outerGlow/inputRange,outerGlow/noise,outerGlow/opacity," +
+      "outerGlow/shadingNoise,patternFill/opacity,patternFill/scale,solidFill/opacity",
+    "|||11": "Bevel Depth,Extrsn Depth,Iris Aspect Ratio,Iris Diffraction Fringe,Iris Highlight Gain," +
+      "Iris Highlight Threshold,Iris Hightlight Saturation,Iris Shape,Text Wiggly Random Seed," +
+      "Vector Ellipse Size,Vector Offset Copies,Vector Offset Miter Limit,Vector Random Seed," +
+      "Vector Rect Roundness,Vector Rect Size,Vector Repeater Copies,Vector Roughen Detail," +
+      "Vector Roughen Points,Vector Roughen Size,Vector RoundCorner Radius,Vector Skew,Vector Star Inner Radius," +
+      "Vector Star Outer Radius,Vector Star Points,Vector Stroke Miter Limit,Vector Stroke Width," +
+      "Vector Taper Wavelength,Vector Zigzag Detail,Vector Zigzag Points,Vector Zigzag Size," +
+      "bevelEmboss/bevelDirection,bevelEmboss/bevelStyle,bevelEmboss/bevelTechnique,bevelEmboss/blur," +
+      "bevelEmboss/highlightMode,bevelEmboss/shadowMode,bevelEmboss/softness,chromeFX/blur,chromeFX/distance," +
+      "chromeFX/mode2,dropShadow/blur,dropShadow/distance,dropShadow/mode2,frameFX/mode2,frameFX/size," +
+      "frameFX/style,gradientFill/mode2,gradientFill/type,innerGlow/AEColorChoice,innerGlow/blur," +
+      "innerGlow/glowTechnique,innerGlow/innerGlowSource,innerGlow/mode2,innerShadow/blur,innerShadow/distance," +
+      "innerShadow/mode2,outerGlow/AEColorChoice,outerGlow/blur,outerGlow/glowTechnique,outerGlow/mode2," +
+      "patternFill/mode2,solidFill/mode2",
+    "|||10": "Index of Refraction,Layer Source Alternate,Light Falloff Distance,Light Falloff Start,Marker," +
+      "Text Blur,Text Character Offset,Text Character Replace,Text First Margin,Text Force Align Path," +
+      "Text Last Margin,Text Line Spacing,Text Perpendicular To Path,Text Random Seed,Text Reverse Path," +
+      "Text Skew,Text Stroke Width,Text Tracking Amount,Text VF Axis 1,Text VF Axis 2,Text VF Axis 3," +
+      "Text VF Axis 4,Text VF Axis 5,Text VF Axis 6,Text VF Axis 7,Text VF Axis 8,Vector Grad Colors," +
+      "Vector Stroke Dash 1,Vector Stroke Dash 2,Vector Stroke Dash 3,Vector Stroke Gap 1,Vector Stroke Gap 2," +
+      "Vector Stroke Gap 3,Vector Stroke Offset,Vector Taper EndWidthPx,Vector Taper StartWidthPx," +
+      "Vector Taper Wave Cycles,gradientFill/gradient,innerGlow/gradient,outerGlow/gradient",
     "||deg|11": "Global Altitude2,Global Angle2,Iris Rotation,Orientation,Rotate X,Rotate Y,Rotate Z," +
-      "Text Spatial Phase,Text Temporal Phase,Vector Grad Rotation,Vector Repeater Rotation," +
-      "Vector Rotation,Vector Skew Axis,Vector Spatial Phase,Vector Star Rotation,Vector Taper Wave Phase," +
-      "Vector Temporal Phase,Vector Trim Offset,Vector Wiggler Rotation,bevelEmboss/localLightingAltitude," +
+      "Text Spatial Phase,Text Temporal Phase,Vector Grad Rotation,Vector Repeater Rotation,Vector Rotation," +
+      "Vector Skew Axis,Vector Spatial Phase,Vector Star Rotation,Vector Taper Wave Phase,Vector Temporal Phase," +
+      "Vector Trim Offset,Vector Wiggler Rotation,bevelEmboss/localLightingAltitude," +
       "bevelEmboss/localLightingAngle,chromeFX/localLightingAngle,dropShadow/localLightingAngle," +
       "gradientFill/angle,innerShadow/localLightingAngle",
-    "|||10": "Layer Source Alternate,Marker,Text First Margin,Text Force Align Path,Text Last Margin," +
-      "Text Line Spacing,Text Perpendicular To Path,Text Reverse Path,Text Tracking Amount,Text VF Axis 1," +
-      "Text VF Axis 2,Text VF Axis 3,Text VF Axis 4,Text VF Axis 5,Text VF Axis 6,Text VF Axis 7," +
-      "Text VF Axis 8,Vector Grad Colors,Vector Stroke Offset,gradientFill/gradient,innerGlow/gradient," +
-      "outerGlow/gradient",
-    "||px|11": "Anchor Point,Position,Vector Anchor,Vector Ellipse Position,Vector Grad End Pt,Vector Grad Start Pt," +
-      "Vector Position,Vector Rect Position,Vector Repeater Anchor,Vector Repeater Position," +
-      "Vector Star Position,Vector Twist Center,Vector Wiggler Anchor,Vector Wiggler Position," +
-      "gradientFill/offset,patternFill/phase",
-    "0|100|%|10": "Fresnel Coefficient,Glossiness Coefficient,Light Backgd Blur,Light Backgd Opacity," +
-      "Light Cone Feather 2,Reflection Coefficient,Text Fill Opacity,Text Line Anchor,Text Opacity," +
-      "Text Stroke Opacity,Transp Rolloff,Transparency Coefficient",
+    "||px|11": "Anchor Point,Camera Aperture,Camera Focus Distance,Camera Zoom,Mask Feather,Mask Offset," +
+      "Position,Vector Anchor,Vector Ellipse Position,Vector Grad End Pt,Vector Grad Start Pt,Vector Position," +
+      "Vector Rect Position,Vector Repeater Anchor,Vector Repeater Position,Vector Star Position," +
+      "Vector Twist Center,Vector Wiggler Anchor,Vector Wiggler Position,gradientFill/offset,patternFill/phase",
+    "||%|10": "Fresnel Coefficient,Glossiness Coefficient,Light Backgd Blur,Light Backgd Opacity," +
+      "Light Cone Feather 2,Reflection Coefficient,Text Fill Brightness,Text Fill Opacity,Text Fill Saturation," +
+      "Text Line Anchor,Text Opacity,Text Scale 3D,Text Stroke Brightness,Text Stroke Opacity," +
+      "Text Stroke Saturation,Transp Rolloff,Transparency Coefficient,Vector Grad HiLite Length",
     "-C|C||11": "Light Color,Vector Fill Color,Vector Stroke Color,bevelEmboss/highlightColor," +
-      "bevelEmboss/shadowColor,chromeFX/color,dropShadow/color,frameFX/color,innerGlow/color," +
-      "innerShadow/color,outerGlow/color,solidFill/color",
-    "0|||11": "Vector Ellipse Size,Vector Offset Copies,Vector Rect Roundness,Vector Rect Size," +
-      "Vector Repeater Copies,Vector Roughen Size,Vector RoundCorner Radius,Vector Star Inner Radius," +
-      "Vector Star Outer Radius,Vector Stroke Width,Vector Taper Wavelength,Vector Zigzag Size",
-    "1|2||00": "Bevel Direction,Text Character Range,Text Range Units,Vector Composite Order,Vector Fill Rule," +
-      "Vector Grad Type,Vector Repeater Order,Vector Star Type,Vector Taper Length Units," +
-      "Vector Taper Wave Units,Vector Trim Type",
-    "0|||10": "Light Falloff Distance,Light Falloff Start,Vector Stroke Dash 1,Vector Stroke Dash 2," +
-      "Vector Stroke Dash 3,Vector Stroke Gap 1,Vector Stroke Gap 2,Vector Stroke Gap 3," +
-      "Vector Taper EndWidthPx,Vector Taper StartWidthPx,Vector Taper Wave Cycles",
-    "-100|100|%|11": "Text Expressible Amount,Text Levels Max Ease,Text Levels Min Ease,Text Percent End," +
-      "Text Percent Offset,Text Percent Start,Text Selector Max Amount,Text Wiggly Max Amount," +
-      "Text Wiggly Min Amount,Vector Taper End Ease,Vector Taper Start Ease",
-    "1|33||11": "bevelEmboss/highlightMode,bevelEmboss/shadowMode,chromeFX/mode2,dropShadow/mode2,frameFX/mode2," +
-      "gradientFill/mode2,innerGlow/mode2,innerShadow/mode2,outerGlow/mode2,patternFill/mode2," +
-      "solidFill/mode2",
-    "0|1||11": "Iris Highlight Threshold,bevelEmboss/useGlobalAngle,chromeFX/invert,dropShadow/layerConceals," +
-      "dropShadow/useGlobalAngle,gradientFill/align,gradientFill/reverse,innerShadow/useGlobalAngle," +
-      "patternFill/align",
-    "||%|11": "Light Intensity,Scale,Text Anchor Point Align,Vector Grad Scale,Vector Repeater Scale,Vector Scale," +
-      "Vector Star Inner Roundess,Vector Star Outer Roundess,Vector Wiggler Scale",
-    "|||00": "Accepts Lights,Accepts Shadows,Appears in Reflections,Casts Shadows,Envir Appear in Reflect," +
-      "Light Backgd Visible,Text Path,Text Randomize Order",
-    "1|2||11": "Vector Roughen Points,Vector Zigzag Points,bevelEmboss/bevelDirection,innerGlow/AEColorChoice," +
-      "innerGlow/glowTechnique,innerGlow/innerGlowSource,outerGlow/AEColorChoice,outerGlow/glowTechnique",
-    "||deg|10": "Text Fill Hue,Text Rotation,Text Rotation X,Text Rotation Y,Text Skew Axis,Text Stroke Hue," +
-      "Vector Grad HiLite Angle",
-    "-100|100|%|10": "Plane Curvature,Text Fill Brightness,Text Fill Saturation,Text Stroke Brightness," +
-      "Text Stroke Saturation,Vector Grad HiLite Length",
-    "1|3||00": "Text Render Order,Text Variable Font Spacing,Vector Offset Line Join,Vector Shape Direction," +
-      "Vector Stroke Line Cap,Vector Stroke Line Join",
-    "0|250||11": "bevelEmboss/blur,chromeFX/blur,dropShadow/blur,innerGlow/blur,innerShadow/blur,outerGlow/blur",
-    "0|100||11": "Bevel Depth,Iris Highlight Gain,Iris Hightlight Saturation,Vector Roughen Detail," +
-      "Vector Zigzag Detail",
-    "||px|10": "Position_0,Position_1,Position_2,Text Anchor Point 3D,Text Position 3D",
-    "1|4||00": "Bevel Styles,Text Anchor Point Option,Text Character Change Type,Text Range Type2",
-    "0|10000||11": "Extrsn Depth,Text Wiggly Random Seed,Vector Random Seed",
-    "1|3||11": "Light Falloff Type,bevelEmboss/bevelTechnique,frameFX/style",
+      "bevelEmboss/shadowColor,chromeFX/color,dropShadow/color,frameFX/color,innerGlow/color,innerShadow/color," +
+      "outerGlow/color,solidFill/color",
+    "|||00": "Accepts Lights,Accepts Shadows,Appears in Reflections,Bevel Direction,Bevel Styles,Casts Shadows," +
+      "Envir Appear in Reflect,Light Backgd Visible,Text Path,Text Randomize Order,Vector Offset Line Join",
+    "1|2||00": "Text Character Range,Text Range Units,Vector Composite Order,Vector Fill Rule,Vector Grad Type," +
+      "Vector Repeater Order,Vector Star Type,Vector Taper Length Units,Vector Taper Wave Units,Vector Trim Type",
+    "0|1||11": "bevelEmboss/useGlobalAngle,chromeFX/invert,dropShadow/layerConceals,dropShadow/useGlobalAngle," +
+      "gradientFill/align,gradientFill/reverse,innerShadow/useGlobalAngle,patternFill/align",
+    "||deg|10": "Light Cone Angle,Text Fill Hue,Text Rotation,Text Rotation X,Text Rotation Y,Text Skew Axis," +
+      "Text Stroke Hue,Vector Grad HiLite Angle",
+    "||px|10": "Light Shadow Diffusion,Position_0,Position_1,Position_2,Text Anchor Point 3D,Text Position 3D",
+    "1|3||00": "Text Render Order,Text Variable Font Spacing,Vector Shape Direction,Vector Stroke Line Cap," +
+      "Vector Stroke Line Join",
+    "1|4||00": "Text Anchor Point Option,Text Character Change Type,Text Range Type2",
+    "-100|100|%|11": "Text Percent End,Text Percent Offset,Text Percent Start",
     "-C|C||10": "Shadow Color,Text Fill Color,Text Stroke Color",
     "-99999|99999||10": "Text Index End,Text Index Offset,Text Index Start",
-    "0||px|11": "Camera Aperture,Camera Focus Distance",
-    "0||%|11": "Camera Blur Level,Light Shadow Darkness",
-    "0|10000||10": "Text Blur,Text Random Seed",
     "1|29||00": "Text Character Blend Mode,Vector Blend Mode",
-    "1|||11": "Vector Offset Miter Limit,Vector Stroke Miter Limit",
-    "1|5||11": "bevelEmboss/bevelStyle,gradientFill/type",
-    "1|1000|%|11": "bevelEmboss/strengthRatio,patternFill/scale",
-    "1|250||11": "chromeFX/distance,frameFX/size",
-    "0|30000||11": "dropShadow/distance,innerShadow/distance",
-    "1|100|%|11": "innerGlow/inputRange,outerGlow/inputRange",
-    "-192|24|dB|11": "Audio Levels",
-    "1||px|11": "Camera Zoom",
-    "1|5||10": "Index of Refraction",
-    "0.01|100||11": "Iris Aspect Ratio",
-    "0|500||11": "Iris Diffraction Fringe",
-    "1|10||11": "Iris Shape",
-    "0|180|deg|10": "Light Cone Angle",
-    "0||px|10": "Light Shadow Diffusion",
-    "0|32000|px|11": "Mask Feather",
-    "-32000|32000|px|11": "Mask Offset",
+    "-100|100|%|10": "Plane Curvature",
+    "1|3||11": "Light Falloff Type",
+    "||dB|11": "Audio Levels",
     "2|256||10": "Plane Subdivision",
-    "-65535|65535||10": "Text Character Offset",
-    "0|65535||10": "Text Character Replace",
     "1|6||00": "Text Range Shape",
-    "||%|10": "Text Scale 3D",
     "1|6||11": "Text Selector Mode",
-    "-70|70||10": "Text Skew",
-    "-1000|1000||10": "Text Stroke Width",
     "1|3||10": "Text Track Type",
-    "0||s|10": "Time Remapping",
-    "1|5||00": "Vector Merge Type",
-    "-85|85||11": "Vector Skew",
-    "3|||11": "Vector Star Points",
-    "0|16||11": "bevelEmboss/softness",
-    "10|150|%|11": "gradientFill/scale"
+    "||s|10": "Time Remapping",
+    "1|5||00": "Vector Merge Type"
   };
   var COLOR = 3921568.62745098;
   var UNITS = {
@@ -129,7 +105,14 @@
         TABLE[key].split(",").forEach(function (name) { byName.set(name.indexOf("/") < 0 ? "ADBE " + name : name, entry); });
       }
     }
-    return p._range || byName.get(p._m) || { unit: "", varies: true, expression: true };
+    return ranged(p, p._range || byName.get(p._m) || { unit: "", varies: true, expression: true });
+  }
+  // `v` with the range BAE keeps the property's numbers in.
+  function ranged(p, v) {
+    var range = v.min === undefined && v.max === undefined && p._a && H("range", { path: p._p, attr: p._a });
+    if (!range) return v;
+    var end = function (n) { return n === null ? undefined : n; };
+    return { min: end(range[0]), max: end(range[1]), unit: v.unit, varies: v.varies, expression: v.expression };
   }
   function limit(p, which, word) {
     var v = known(p)[which];

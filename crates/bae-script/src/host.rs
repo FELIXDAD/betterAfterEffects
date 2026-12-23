@@ -2058,6 +2058,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 })
                 .collect()
         }))),
+        // The least and greatest number a property's values can be, `null`
+        // where there is no limit ([`bae_anim::value_range`]).
+        "range" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            let range = match s.stage().prim(&p) {
+                Some(view) => bae_anim::value_range(&view, &attr),
+                // A layer's styles before it has any.
+                None if p.name() == bae_model::layer_styles::PRIM => attr
+                    .strip_prefix("param:")
+                    .and_then(|id| bae_model::layer_styles::range(id.parse().ok()?))
+                    .map(|[min, max]| (min, max)),
+                None => None,
+            };
+            Ok(range.map_or(Json::Null, |(min, max)| json!([min, max])))
+        }
         // The AE properties of a prim type: matchName paths and attributes.
         "aeProps" => {
             let ty = string(args, "type")?;
