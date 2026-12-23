@@ -402,20 +402,35 @@ fn merge_fill_stroke(drawn: Vec<Drawn>) -> Vec<Drawn> {
     out
 }
 
+/// Whether both draw the same outline; a closed one can start at another vertex and go the
+/// other way round (a rectangle's stroke does).
 fn same_geometry(a: &[BezierPath], b: &[BezierPath]) -> bool {
-    let close = |x: &[[f64; 2]], y: &[[f64; 2]]| {
-        x.len() == y.len()
-            && x.iter()
-                .zip(y)
-                .all(|(p, q)| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6)
+    let near = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() < 1e-3 && (p[1] - q[1]).abs() < 1e-3;
+    let same = |p: &BezierPath, q: &BezierPath| {
+        let n = p.vertices.len();
+        let matches = |at: usize, back: bool| {
+            (0..n).all(|i| {
+                let j = if back { at + n - i } else { at + i } % n;
+                let (into, out) = if back {
+                    (q.out_tangents[j], q.in_tangents[j])
+                } else {
+                    (q.in_tangents[j], q.out_tangents[j])
+                };
+                near(p.vertices[i], q.vertices[j])
+                    && near(p.in_tangents[i], into)
+                    && near(p.out_tangents[i], out)
+            })
+        };
+        let mut starts = (0..n).filter(|&j| near(p.vertices[0], q.vertices[j]));
+        n == q.vertices.len()
+            && (matches(0, false)
+                || (q.closed && starts.any(|j| matches(j, false) || matches(j, true))))
     };
     a.len() == b.len()
         && a.iter().zip(b).all(|(p, q)| {
             let mut q = q.clone();
             content::close_if_coincident(&mut q);
-            close(&p.vertices, &q.vertices)
-                && close(&p.in_tangents, &q.in_tangents)
-                && close(&p.out_tangents, &q.out_tangents)
+            same(p, &q)
         })
 }
 
