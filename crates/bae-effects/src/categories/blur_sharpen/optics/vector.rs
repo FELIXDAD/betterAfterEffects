@@ -69,6 +69,7 @@ pub(super) fn render(
     let property = Property {
         index: v.popup(6) as u32,
         surface: false,
+        whole: false,
     };
     let map = cc_map::cc_map(target, p, input, map, property, v.f(7))?;
     // The lines leave the ROI.

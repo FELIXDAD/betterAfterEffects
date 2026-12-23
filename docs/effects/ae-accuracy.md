@@ -115,7 +115,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Cross Blur | `CS CrossBlur` | Rust | 两组参数各比一帧：平均差 3.21，3.0% 的像素差超过 16 级 |
 | CC Radial Blur | `CC Radial Blur` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.43，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 124 毫秒 |
 | CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 15 组参数和 AE 的插件比：16 位平均差 0.03 级以内，8 位 0.6 级以内。每帧 4K 2.7 毫秒（插件 340），1080p 2.1 毫秒（插件 33）（M6）。以前差 1.5 到 6.6 级 |
-| CC Vector Blur | `CC Vector Blur` | Rust | 19 组参数和 AE 的插件比：16 位平均差 1.7 级以内（多数 0.6 以内），8 位 1.9 级以内，差在图层边缘。Type 选 Direction 而 Ridge Smoothness 不是 1 时没有对上。每帧 4K 6.3 毫秒（插件 835），1080p 2.1 毫秒（插件 177）（M6）。以前平均差 8.4 级 |
+| CC Vector Blur | `CC Vector Blur` | Rust | 24 组参数和 AE 的插件比，16 位、8 位都在平均差 0.9 级以内，差在图层边缘 20 像素以内。Type 选 Direction 而 Ridge Smoothness 不是 1 时没有对上。每帧 4K 6.3 毫秒（插件 835），1080p 2.1 毫秒（插件 177）（M6）。以前平均差 8.4 级 |
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
 | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
 | Channel Blur | `ADBE Channel Blur` | Rust | 有实现，没对照 |
@@ -662,7 +662,7 @@ AE 26.2.1 量出来的（16 位 coords 输入，四边形一个梯形、一个�
   - 最亮、最暗：上一个像素的红绿蓝之和更大（更小）时才混合。中心在图层外时按最近的边上的点算。
 - **CC Vector Blur**
   - 每个像素沿自己的方向（直线，不拐弯）每隔一个像素取一个点，平均。Natural 和 Direction Fading 只取一侧，后者按 1 − t / 长度减弱；其余两侧各一半。
-  - 方向是贴图（先柔化）的斜率 g，长度 = Amount × |g| / √(|g|² + (0.002 × Ridge Smoothness)²)。Perpendicular 转 90 度。
+  - 方向是贴图（先柔化）的斜率 g（这个像素减前一个像素；第一行、第一列用下一个像素的），长度 = Amount × |g| / √(|g|² + (0.002 × Ridge Smoothness)²)。Perpendicular 转 90 度。
   - Direction Center 和 Direction Fading：方向 = 90° + 360° × 属性值，长度就是 Amount。
 - **CC Wide Time**：前后各帧按三角形加权，前进 F 步时第 k 帧的权重是 1 − k /（F + 1），后退同理，再归一。
 - **CC Force Motion Blur**：第 i 个样本在快门打开后 i / 样本数处（从 0 数），平均。不覆盖快门设置时，只有图层开了运动模糊才用合成的快门。

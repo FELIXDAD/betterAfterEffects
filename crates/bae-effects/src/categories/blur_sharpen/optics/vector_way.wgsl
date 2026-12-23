@@ -32,9 +32,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         way = vec2f(cos(a), sin(a));
     } else {
         // Towards what is bright, the further the steeper, up to Amount.
-        let slope = 0.5 * u.scale * vec2f(
-            height(p + vec2i(1, 0)) - height(p - vec2i(1, 0)),
-            height(p + vec2i(0, 1)) - height(p - vec2i(0, 1)));
+        // From the pixel before; the first ones have that of the next.
+        let q = max(p, vec2i(u.map.origin * u.map.scale) + 1);
+        let slope = u.scale * (height(q) - vec2f(height(q - vec2i(1, 0)), height(q - vec2i(0, 1))));
         let steep = length(slope);
         if steep > 0.0 { way = slope / steep; }
         long *= steep / max(length(vec2f(steep, 0.002 * u.ridge)), 1e-9);
