@@ -104,7 +104,11 @@ fn ripple(p:vec2f) -> vec4f {
     let i=min(u32(age),62u);
     let slope=(value(170u+i)-value(169u+i))*0.01;
     let height=mix(value(169u+i),value(170u+i),fract(age));
-    if enabled(5u) { return gray(0.5+(height-value(232u))*value(4u)*0.00005); }
+    // (As AE's plug-in: how high the wave is, in all four channels.)
+    if enabled(5u) {
+        let bump=saturate(0.5+height*value(4u)*0.000025);
+        return output(vec3f(bump),bump);
+    }
     let shift=slope*value(4u)*u.scale*(1.0-age/63.0);
     return warped(p-v/max(length(v),1.0)*shift);
 }
