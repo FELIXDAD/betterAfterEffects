@@ -123,7 +123,7 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
         read.map_async(wgpu::MapMode::Read, .., |mapped| mapped.unwrap());
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let count = |at| {
-            let bytes = read.get_mapped_range(at..at + 4);
+            let bytes = read.get_mapped_range(at..at + 4).unwrap();
             u32::from_le_bytes(bytes[..].try_into().unwrap())
         };
         let counts = [count(0), count(4)];

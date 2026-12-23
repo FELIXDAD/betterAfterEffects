@@ -22,7 +22,7 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 - `configure_surface`：`user_callbacks` 移到块外面声明，出错离开时同样执行 `user_callbacks.fire()`。成功的路径没有变。
 - `Queue::submit`：`pending_writes` 的锁提前到处理命令缓冲区之前拿。空档里来的写入等这次提交交出去，排进下一次。
 
-- `Device::maintain`（`poll` 和 `configure_surface` 用）：先等显卡，等完再拿读锁。等的时候只用到设备和栅栏，这两样和设备同生死；等完以后处理已完成的提交、映射，照旧在锁里。
+- `Device::maintain`（`poll` 和 `configure_surface` 用）：先等显卡，等完再拿读锁。等的时候只用到设备和栅栏，这两样和设备同生死；等完以后处理已完成的提交、映射，照旧在锁里。显卡还在用的贴图不靠这把锁保住：`Texture::destroy` 把它挂在最后用到它的那次提交上（`LifetimeTracker::schedule_resource_destruction`），栅栏走过那次提交以后 `triage_submissions` 才释放；提交交给显卡和登记到 `LifetimeTracker` 之间一直占着读锁，删贴图插不进来。
 
 `git log -p -- vendor/wgpu-core` 能看到原样拷贝和每个补丁。
 
@@ -30,7 +30,7 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 - `crates/bae-gpu/tests/surface_callbacks.rs`：两个线程不停提交并登记回调，同时反复配置画面，最后每个回调都要执行过。
 - `crates/bae-gpu/tests/late_writes.rs`：一个线程第一次提交新缓冲区，同时另一个线程写后面的部分，写的都要在。没有补丁时 300 轮里有 286 轮丢。
-- `crates/bae-gpu/tests/waits.rs`：一个线程等显卡约 0.25 秒，另一个线程同时删一张贴图，不用跟着等。
+- `crates/bae-gpu/tests/waits.rs`：显卡读一张贴图约 0.25 秒，一个线程等它，另一个线程这时删掉这张贴图，马上新建几张同样大小、内容不同的。删的那个线程不用跟着等，显卡读到的一直是原来的内容，跑 30 轮。
 
 ## 升级 wgpu 时
 
