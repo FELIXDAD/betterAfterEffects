@@ -4483,7 +4483,22 @@ impl Module {
         extra: *mut c_void,
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
-        let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        let out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        self.run_with(cmd, name, in_data, params, output, extra, out)
+    }
+
+    /// `out`: what the plug-in finds in its `out_data`.
+    #[allow(clippy::too_many_arguments)]
+    fn run_with(
+        &self,
+        cmd: u32,
+        name: &'static str,
+        in_data: &mut ae::PF_InData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+        mut out: ae::PF_OutData,
+    ) -> Result<ae::PF_OutData, Error> {
         // One that leaves it as it is keeps it; one that has no more says so.
         out.sequence_data = in_data.sequence_data;
         // AE (26.2.1) has it there in every command, and plug-ins read it there.
@@ -4959,6 +4974,8 @@ impl Module {
     }
 
     /// A command of a non-SmartFX render, with the frame's definitions and output.
+    /// Its worlds begin at (0, 0); at FRAME_SETUP and FRAME_SETDOWN they have no pixels.
+    /// (AE 26.2.1.)
     fn frame_command(
         &self,
         cmd: u32,
@@ -4967,23 +4984,44 @@ impl Module {
         frame: *mut FrameCall,
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: `frame` is the live call's frame.
-        let (mut list, output) = unsafe {
-            let list: Vec<*mut ae::PF_ParamDef> = (*frame)
-                .defs
-                .iter_mut()
-                .map(|d| d as *mut _)
-                .chain([std::ptr::null_mut()])
-                .collect();
-            (list, &raw mut (*frame).output)
-        };
-        self.run(
+        let frame = unsafe { &mut *frame };
+        // SAFETY: all-zero is a valid PF_OutData, and a valid world.
+        let (mut out, nothing): (ae::PF_OutData, ae::PF_EffectWorld) =
+            unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        let (input, output) = (frame.input, frame.output);
+        let mut shown = input;
+        let mut drawn = output;
+        if cmd != ae::PF_Cmd_RENDER as u32 {
+            (shown.data, shown.rowbytes) = (std::ptr::null_mut(), 0);
+            drawn = nothing;
+        }
+        if cmd == ae::PF_Cmd_FRAME_SETUP as u32 {
+            // A picture as large as its input, unless it says otherwise.
+            (out.width, out.height) = (input.width, input.height);
+            drawn.extent_hint = input.extent_hint;
+        }
+        for world in [&mut shown, &mut drawn] {
+            (world.origin_x, world.origin_y) = (0, 0);
+        }
+        frame.defs[0].u.ld = shown;
+        frame.output = drawn;
+        let mut list: Vec<*mut ae::PF_ParamDef> = (frame.defs.iter_mut())
+            .map(|d| d as *mut _)
+            .chain([std::ptr::null_mut()])
+            .collect();
+        let to = &raw mut frame.output;
+        let ran = self.run_with(
             cmd,
             name,
             in_data,
             list.as_mut_ptr(),
-            output,
+            to,
             std::ptr::null_mut(),
-        )
+            out,
+        );
+        frame.defs[0].u.ld = input;
+        frame.output = output;
+        ran
     }
 
     /// FRAME_SETUP: where the picture is that the plug-in will make, in its input's
@@ -5019,6 +5057,7 @@ impl Module {
         frame: *mut FrameCall,
     ) -> Result<(), Error> {
         let cmd = ae::PF_Cmd_FRAME_SETDOWN as u32;
+        (in_data.output_origin_x, in_data.output_origin_y) = (0, 0);
         self.frame_command(cmd, "FRAME_SETDOWN", in_data, frame)
             .map(drop)
     }
@@ -6527,10 +6566,15 @@ pub(crate) mod tests {
             if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
                 (*o).out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
             } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
-                ((*o).width, (*o).height) = ((*i).width + 3, (*i).height + 1);
+                // As large as its input it is without a word, and there are no pixels yet.
+                let from = (**params).u.ld;
+                assert!(from.data.is_null() && (*output).data.is_null());
+                assert_eq!([(*o).width, (*o).height], [from.width, from.height]);
+                ((*o).width, (*o).height) = (from.width + 3, from.height + 1);
                 (*o).origin.h = 1;
             } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
                 let (from, to) = ((**params).u.ld, *output);
+                assert_eq!([from.origin_x, to.origin_x], [0, 0]);
                 let bytes = (to.rowbytes * to.height) as usize;
                 std::ptr::write_bytes(to.data.cast::<u8>(), 9, bytes);
                 for y in 0..from.height {
