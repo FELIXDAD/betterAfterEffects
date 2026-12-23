@@ -2219,6 +2219,67 @@ fn settings_without_a_result_do_not_stop_a_script() {
 
 /// Interpret Footage from a script: an assumed frame rate (0 gives the file's
 /// back), alpha and pixel aspect ratio.
+/// `inPoint` and `outPoint` past a layer's source, as AE 26.2.1 reads them back.
+#[test]
+fn out_points_stop_at_the_source() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24));
+        var s = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 2), r = [];
+        l.outPoint = 5; r.push(l.outPoint); l.outPoint = 1.5; r.push(l.outPoint); l.startTime = 1; l.outPoint = 9; r.push(l.outPoint);
+        l.inPoint = 0; r.push(l.inPoint); s.outPoint = 9; r.push(s.outPoint); l.timeRemapEnabled = true; l.outPoint = 6; r.push(l.outPoint);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([2.0, 1.5, 3.0, 1.0, 9.0, 6.0]));
+}
+
+/// Setting `inPoint` moves the out point along, by AE 26.2.1's own reckoning.
+#[test]
+fn an_in_point_takes_the_out_point_along() {
+    // Start, stretch, in and out; the new in point; what AE reads then.
+    let rows = [
+        ([0.0, 100.0, 1.0, 4.0], 2.0, [2.0, 5.0]),
+        ([1.0, 100.0, 1.0, 4.0], 2.0, [2.0, 6.0]),
+        ([2.0, 100.0, 3.0, 5.0], 1.0, [1.0, 5.0]),
+        ([-1.0, 100.0, 0.0, 3.0], 1.0, [1.0, 3.0]),
+        ([-1.0, 100.0, 0.0, 3.0], -2.0, [-2.0, 0.0]),
+        ([0.0, 200.0, 1.0, 4.0], 2.0, [2.0, 7.0]),
+        ([1.0, 200.0, 1.0, 5.0], 2.0, [2.0, 9.0]),
+        ([3.0, 200.0, 4.0, 8.0], 5.0, [5.0, 17.0]),
+        ([0.0, 50.0, 1.0, 4.0], 2.0, [2.0, 4.0]),
+        ([2.0, 50.0, 3.0, 5.0], 4.0, [4.0, 6.0]),
+        ([0.5, 100.0, 1.0, 4.0], 1.3, [1.3, 4.8]),
+    ];
+    let mut fx = Fx::new();
+    for (was, to, want) in rows {
+        let out = fx.ok(&format!(
+            r#"
+            var c = app.project.items.addComp("C", 64, 64, 1, 20, 24), l = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 3), w = {was:?};
+            l.stretch = w[1]; l.startTime = w[0]; l.inPoint = w[2]; l.outPoint = w[3];
+            l.inPoint = {to}; [l.startTime, l.inPoint, l.outPoint]
+        "#
+        ));
+        for (got, want) in [out[1].clone(), out[2].clone()].iter().zip(want) {
+            let got = got.as_f64().unwrap();
+            assert!(
+                (got - want).abs() < 1e-6,
+                "{was:?} to {to}: {out}, not {want}"
+            );
+        }
+    }
+    // A pre-comp: no further than it lasts.
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24)), r = [];
+        l.inPoint = 0.5; r.push([l.inPoint, l.outPoint]); l.outPoint = 1.5; l.inPoint = 1; r.push([l.inPoint, l.outPoint]);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([[0.5, 2.0], [1.0, 2.0]]));
+}
+
 #[test]
 fn footage_is_interpreted_from_scripts() {
     let mut fx = Fx::new();
