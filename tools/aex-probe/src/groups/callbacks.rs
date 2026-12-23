@@ -52,10 +52,11 @@ unsafe fn run(cx: &Moment<'_>) {
 unsafe fn always(cx: &Moment<'_>) {
     type Part = (&'static str, unsafe fn(&Moment<'_>));
     // Last what a host might stop at.
-    const PARTS: [Part; 14] = [
+    const PARTS: [Part; 15] = [
         ("ansi", ansi),
         ("color", color),
         ("handles", handles),
+        ("small suites", small_suites),
         ("addresses", addresses),
         ("platform", platform),
         ("fills", fills),
@@ -373,6 +374,188 @@ unsafe fn handles(cx: &Moment<'_>) {
             unlock(h);
         }
         dispose(h);
+    }
+}
+
+// ----------------------------------------------------------- small suites
+
+/// Suites of a few functions that installed plug-ins use in a render.
+unsafe fn small_suites(cx: &Moment<'_>) {
+    let me = cx.i.effect_ref;
+    if let Some(s) = suite::<ae::PF_HandleSuite1>(cx, c"PF Handle Suite", 2) {
+        let u = utils(cx);
+        let same = [
+            (
+                "host_new_handle",
+                s.host_new_handle.map(|f| f as *const () as usize)
+                    == u.host_new_handle.map(|f| f as *const () as usize),
+            ),
+            (
+                "host_lock_handle",
+                s.host_lock_handle.map(|f| f as *const () as usize)
+                    == u.host_lock_handle.map(|f| f as *const () as usize),
+            ),
+            (
+                "host_dispose_handle",
+                s.host_dispose_handle.map(|f| f as *const () as usize)
+                    == u.host_dispose_handle.map(|f| f as *const () as usize),
+            ),
+        ];
+        for (name, same) in same {
+            cx.note(
+                &format!("PF Handle Suite.{name}"),
+                "the function of utils",
+                0,
+                same,
+            );
+        }
+        if let (Some(new), Some(lock), Some(unlock), Some(size), Some(dispose)) = (
+            s.host_new_handle,
+            s.host_lock_handle,
+            s.host_unlock_handle,
+            s.host_get_handle_size,
+            s.host_dispose_handle,
+        ) {
+            for bytes in [0u64, 7, 5000] {
+                let h = new(bytes);
+                let case = format!("{bytes}");
+                if h.is_null() {
+                    cx.note("PF Handle Suite.host_new_handle", &case, 0, "null");
+                    continue;
+                }
+                let at = lock(h);
+                let value = format!("size {} data {}", size(h), crate::moment::null(at));
+                cx.note("PF Handle Suite.host_new_handle", &case, 0, value);
+                cx.note("PF Handle Suite.host_lock_handle", &case, 0, lock(h) == at);
+                unlock(h);
+                unlock(h);
+                dispose(h);
+            }
+            cx.note(
+                "PF Handle Suite.host_get_handle_size",
+                "no handle",
+                0,
+                size(null_mut()),
+            );
+            cx.note(
+                "PF Handle Suite.host_lock_handle",
+                "no handle",
+                0,
+                crate::moment::null(lock(null_mut())),
+            );
+        }
+    }
+    if let Some(s) = suite::<ae::PFAppSuite6>(cx, c"PF AE App Suite", 6)
+        && let Some(f) = s.PF_IsRenderEngine
+    {
+        let mut engine = 9;
+        let err = f(&mut engine);
+        cx.note("PF AE App Suite.PF_IsRenderEngine", "", err, engine);
+    }
+    if let Some(s) = suite::<ae::PF_ColorParamSuite1>(cx, c"PF ColorParamSuite", 1)
+        && let Some(f) = s.PF_GetFloatingPointColorFromColorDef
+    {
+        for index in [crate::params::COLOR, crate::params::FLOAT] {
+            let told = cx.param(index, |p| {
+                let mut c = ae::PF_PixelFloat {
+                    alpha: -1.0,
+                    red: -1.0,
+                    green: -1.0,
+                    blue: -1.0,
+                };
+                let err = f(me, p, &mut c);
+                (
+                    err,
+                    format!("{:.6} {:.6} {:.6} {:.6}", c.alpha, c.red, c.green, c.blue),
+                )
+            });
+            if let Some((err, value)) = told {
+                let case = if index == crate::params::COLOR {
+                    "a color"
+                } else {
+                    "a number"
+                };
+                cx.note(
+                    "PF ColorParamSuite.PF_GetFloatingPointColorFromColorDef",
+                    case,
+                    err,
+                    value,
+                );
+            }
+        }
+    }
+    if let Some(s) = suite::<ae::PF_AdvAppSuite1>(cx, c"PF AE Adv App Suite", 1)
+        && let Some(f) = s.PF_InfoDrawText3Plus
+    {
+        let (a, b) = (c"one".as_ptr(), c"two".as_ptr());
+        cx.note(
+            "PF AE Adv App Suite.PF_InfoDrawText3Plus",
+            "",
+            f(a, b, a, b, a),
+            "",
+        );
+        let none = f(null(), null(), null(), null(), null());
+        cx.note(
+            "PF AE Adv App Suite.PF_InfoDrawText3Plus",
+            "nothing",
+            none,
+            "",
+        );
+    }
+    if let Some(s) = suite::<ae::PF_EffectUISuite1>(cx, c"PF Effect UI Suite", 1)
+        && let Some(f) = s.PF_SetOptionsButtonName
+    {
+        let err = f(me, c"Name".as_ptr());
+        cx.note(
+            "PF Effect UI Suite.PF_SetOptionsButtonName",
+            "in a render",
+            err,
+            "",
+        );
+    }
+    // The comp the color suite is asked about is the effect's.
+    let mut comp: ae::AEGP_CompH = null_mut();
+    if let (Some(i), Some(l)) = (
+        suite::<ae::AEGP_PFInterfaceSuite1>(cx, c"AEGP PF Interface Suite", 1),
+        suite::<ae::AEGP_LayerSuite7>(cx, c"AEGP Layer Suite", 13),
+    ) && let (Some(layer), Some(parent)) = (i.AEGP_GetEffectLayer, l.AEGP_GetLayerParentComp)
+    {
+        let mut h: ae::AEGP_LayerH = null_mut();
+        if layer(me, &mut h) == 0 && !h.is_null() {
+            parent(h, &mut comp);
+        }
+    }
+    // (Version 3 is the bindings' second.)
+    if let Some(s) = suite::<ae::AEGP_ColorSettingsSuite2>(cx, c"PF Color Settings Suite", 3)
+        && let (Some(new), Some(gamma), Some(dispose)) = (
+            s.AEGP_GetNewWorkingSpaceColorProfile,
+            s.AEGP_GetColorProfileApproximateGamma,
+            s.AEGP_DisposeColorProfile,
+        )
+        && !comp.is_null()
+    {
+        const OWNER: &str = "PF Color Settings Suite";
+        let mut profile: ae::AEGP_ColorProfileP = null_mut();
+        let err = new(0, comp, &mut profile);
+        let has = crate::moment::null(profile);
+        cx.note(
+            &format!("{OWNER}.AEGP_GetNewWorkingSpaceColorProfile"),
+            "",
+            err,
+            has,
+        );
+        if !profile.is_null() {
+            let mut g = -1.0;
+            let err = gamma(profile, &mut g);
+            cx.note(
+                &format!("{OWNER}.AEGP_GetColorProfileApproximateGamma"),
+                "",
+                err,
+                g,
+            );
+            let err = dispose(profile);
+            cx.note(&format!("{OWNER}.AEGP_DisposeColorProfile"), "", err, "");
+        }
     }
 }
 

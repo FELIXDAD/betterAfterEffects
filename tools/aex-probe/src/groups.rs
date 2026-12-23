@@ -5,9 +5,9 @@ use after_effects_sys as ae;
 
 use crate::{Kind, Moment, log, params};
 
+mod aegp;
 mod callbacks;
 pub mod events;
-mod aegp;
 mod frames;
 mod pixels;
 mod suites;
