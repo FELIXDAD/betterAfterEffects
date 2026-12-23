@@ -578,6 +578,8 @@ fn request(m: &mut Moment<'_>, r: &ae::PF_RenderRequest) {
 
 /// Checkout ids of this group: the skeleton's own are below.
 const MINE: i32 = 7100;
+/// One that is asked for two areas.
+const TWICE: i32 = MINE + 60;
 
 fn pre_render(m: &mut Moment<'_>) {
     let x = m.extra.cast::<ae::PF_PreRenderExtra>();
@@ -716,6 +718,22 @@ fn pre_render(m: &mut Moment<'_>) {
             format!("{} x {}", res.ref_width, res.ref_height),
         );
     }
+    // The same id for two areas, one after the other (a scene of its own: AE may not
+    // come back from it).
+    if m.case == Some(139) {
+        let part = of(r.left + 10, r.top + 5, r.left + 40, r.top + 25);
+        for (what, req) in [("twice, a part", part), ("twice, all", whole)] {
+            log::at(&format!("frames: checkout_layer {what}"));
+            // SAFETY: all-zero is a valid result; the call of the protocol.
+            let (err, res) = unsafe {
+                let mut res: ae::PF_CheckoutResult = std::mem::zeroed();
+                let err = checkout(m.i.effect_ref, 0, TWICE, &req, now, step, scale, &mut res);
+                (err, res)
+            };
+            let got = format!("{} of {}", rect(res.result_rect), rect(res.max_result_rect));
+            m.note("PF_CheckoutResult.result_rect", what, err, got);
+        }
+    }
     if let Some(mix) = cb.GuidMixInPtr {
         let bytes = [1u8; 16];
         // SAFETY: as many bytes as said.
@@ -801,6 +819,31 @@ fn smart_render(m: &mut Moment<'_>) {
                 };
                 m.note("smart_render.checkout_layer_pixels", "twice", err, same);
             }
+        }
+        // SAFETY: as above.
+        let err = unsafe { back(effect, id) };
+        m.note("smart_render.checkin_layer_pixels", what, err, "");
+    }
+    // A layer that was given back, and one nobody asked for.
+    for (what, id) in [
+        ("given back, asked for again", MINE),
+        ("clear pixels given back, asked for again", MINE + 7),
+        ("an id nobody asked for", MINE + 900),
+        ("an id asked for twice", TWICE),
+    ] {
+        if id == TWICE && m.case != Some(139) {
+            continue;
+        }
+        log::at(&format!("frames: checkout_layer_pixels {what}"));
+        let mut w = mark;
+        // SAFETY: the calls of the protocol.
+        let err = unsafe { pixels(effect, id, &mut w) };
+        let state = if w == mark { "untouched" } else { null(w) };
+        m.note("smart_render.checkout_layer_pixels", what, err, state);
+        if w != mark && !w.is_null() {
+            // SAFETY: a world the host gave.
+            let got = unsafe { *w };
+            world(m, &format!("checked out {what}"), &got);
         }
         // SAFETY: as above.
         let err = unsafe { back(effect, id) };
