@@ -152,6 +152,12 @@ fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
     let soft = tolerance_scale(&gpu);
     for (format, tol) in [(F32, tol * soft), (F16, tol.max(4e-3) * soft)] {
         let float = format == F32;
+        // Nothing above white comes in below 32 bpc.
+        let input = if float {
+            input.clone()
+        } else {
+            input.map(|[r, g, b, a]| [r.min(a), g.min(a), b.min(a), a])
+        };
         let want = gauss_reference(&input, sigma, repeat, bounds, LINEAR_LIGHT_GAMMA, float);
         let params = params.clone();
         let got = run_depth(&gpu, format, fx, params, &input, bounds, scale, float);
