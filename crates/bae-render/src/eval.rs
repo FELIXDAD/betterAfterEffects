@@ -105,7 +105,14 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     }
 
     fn layer_facts(&self, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
-        layer_facts(self.stage, layer)
+        let mut facts = layer_facts(self.stage, layer)?;
+        if let Some(source) = &mut facts.source
+            && let Some(sound) = &mut source.sound
+            && let Some(item) = self.stage.prim(&source.path)
+        {
+            sound.file = self.evaluator.footage_file(&item);
+        }
+        Some(facts)
     }
 
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
@@ -1022,6 +1029,8 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
             pixel_aspect: float(&item, "pixel_aspect", t).unwrap_or(1.0),
             has_video: boolean(&item, "has_video", t).unwrap_or(true),
             has_audio: boolean(&item, "has_audio", t).unwrap_or(false),
+            sound: (kind != "pre_comp" && boolean(&item, "has_audio", t) == Some(true))
+                .then(|| crate::effect::SourceSound::of(&item)),
             label: int(&item, "label", t).unwrap_or(1),
             comment: string(&item, "comment", t).unwrap_or_default(),
             path,

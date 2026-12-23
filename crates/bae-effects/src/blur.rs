@@ -26,6 +26,7 @@ use std::sync::Arc;
 use bae_gpu::wgpu;
 use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
+use crate::drawn;
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
@@ -1322,24 +1323,38 @@ impl Plan {
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
         let scale = input.pixel_scale;
-        // Intermediate rects are already in level texels: one texel each
-        // (a pixel scale of `k` would allocate 1/k of the texels and leave the
-        // rest of the level unwritten).
-        let mut images = Vec::with_capacity(self.images.len());
-        for rect in &self.images {
-            images.push(target.allocate_format(*rect, 1.0, format)?);
-        }
-        let output = target.allocate_format(self.output, scale, format)?;
         let args = ends.map_or(&[][..], |(_, args)| args);
-        let mut prepared = Vec::with_capacity(self.steps.len());
-        for s in &self.steps {
-            let ends = ends.map(|(pixels, _)| Ends {
+        let ends = |s: &Step| {
+            ends.map(|(pixels, _)| Ends {
                 pixels,
                 first: s.src == 0,
                 last: s.dst.is_none(),
                 given: givers.is_some(),
-            });
-            let k = kernel(&rt, format, s.entry, ends)?;
+            })
+        };
+        let kernels: Vec<_> = (self.steps.iter())
+            .map(|s| kernel(&rt, format, s.entry, ends(s)))
+            .collect::<Result<_, _>>()?;
+        let timed = crate::profile::PROFILER.lock().is_some();
+        // Each image is written by one step.
+        let mut allocate = |rect: IRect, scale: f64, dst: Option<usize>| {
+            let writer = (self.steps.iter().zip(&kernels)).find(|(s, _)| s.dst == dst);
+            match writer {
+                Some((s, k)) if s.dst_rect == rect && !timed => {
+                    drawn::output_format(target, k, rect, scale, format)
+                }
+                _ => target.allocate_format(rect, scale, format),
+            }
+        };
+        // Intermediate rects are already in level texels: one texel each
+        // (a pixel scale of `k` would allocate 1/k of the texels and leave the
+        // rest of the level unwritten).
+        let mut images = Vec::with_capacity(self.images.len());
+        for (i, rect) in self.images.iter().enumerate() {
+            images.push(allocate(*rect, 1.0, Some(i))?);
+        }
+        let output = allocate(self.output, scale, None)?;
+        for (s, k) in self.steps.iter().zip(&kernels) {
             let src = if s.src == 0 {
                 input
             } else {
@@ -1391,7 +1406,7 @@ impl Plan {
                 Resource::View(&input.view),
             ];
             resources.extend(givers.map(|givers| Resource::Buffer(&givers.buffer)));
-            let group = rt.bind_group(&k, &resources[..k.bindings.len()]);
+            let resources = &resources[..k.bindings.len()];
             let [w, h] = s.dst_rect.size();
             let groups = match s.entry {
                 "conv_line" => {
@@ -1413,35 +1428,33 @@ impl Plan {
                 }
                 _ => k.groups([w, h]),
             };
-            prepared.push((k, group, offset, groups));
-        }
-        let mut profiler = crate::profile::PROFILER.lock();
-        if let Some(timer) = profiler.as_mut() {
-            let encoder = target.encoder();
-            // Profiling: one pass per step, each with timestamps.
-            for ((k, group, offset, groups), s) in prepared.iter().zip(&self.steps) {
-                let [w, h] = s.dst_rect.size();
-                let label = format!("{} r{} {}x{}", s.entry, s.radius, w, h);
-                let scope = timer.scope(label);
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("bae.effects.blur"),
-                    timestamp_writes: scope.map(|sc| timer.compute_pass_writes(sc)),
-                });
-                pass.set_pipeline(&k.pipeline);
-                pass.set_bind_group(0, group, &[*offset]);
-                pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
-            }
-            return Ok(output);
-        }
-        drop(profiler);
-        let pass = target.compute_pass();
-        for (k, group, offset, groups) in &prepared {
             if groups.contains(&0) {
                 continue;
             }
-            pass.set_pipeline(&k.pipeline);
-            pass.set_bind_group(0, group, &[*offset]);
-            pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+            if k.workgroup == [8, 8, 1] && !timed {
+                drawn::run(target, k, resources, offset, dst, [w, h]);
+                continue;
+            }
+            let group = rt.bind_group(k, resources);
+            let encode = |pass: &mut wgpu::ComputePass<'_>| {
+                pass.set_pipeline(&k.pipeline);
+                pass.set_bind_group(0, &group, &[offset]);
+                pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
+            };
+            let mut profiler = timed.then(|| crate::profile::PROFILER.lock());
+            let Some(timer) = profiler.as_mut().and_then(|timer| timer.as_mut()) else {
+                encode(target.compute_pass());
+                continue;
+            };
+            // Profiling: one pass per step, each with timestamps.
+            let scope = timer.scope(format!("{} r{} {w}x{h}", s.entry, s.radius));
+            let encoder = target.encoder();
+            encode(
+                &mut encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("bae.effects.blur"),
+                    timestamp_writes: scope.map(|sc| timer.compute_pass_writes(sc)),
+                }),
+            );
         }
         Ok(output)
     }

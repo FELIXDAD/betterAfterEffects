@@ -239,6 +239,9 @@ impl LayerFacts {
                 s.has_audio,
             )
                 .hash(h);
+            if let Some(sound) = &s.sound {
+                sound.hash_into(h);
+            }
         }
     }
 }
@@ -259,10 +262,14 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// What it sounds like, footage with sound.
+    pub sound: Option<SourceSound>,
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
 }
+
+pub use crate::source_sound::SourceSound;
 
 /// A layer property at the frame's time, before expressions (what AE's
 /// layer streams read).

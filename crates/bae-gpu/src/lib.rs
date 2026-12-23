@@ -25,6 +25,7 @@
 pub mod caps;
 pub mod channels;
 mod context;
+pub mod draws;
 pub mod external;
 mod module;
 pub mod native;

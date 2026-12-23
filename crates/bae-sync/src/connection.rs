@@ -1076,6 +1076,7 @@ impl Connection {
                 .filter(|doc| held.contains(*doc))
                 .cloned()
                 .collect(),
+            unread: self.raw_notes.unread.clone(),
             file: self.raw_notes.file.clone(),
         };
         if shown != self.link_notes {

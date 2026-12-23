@@ -404,6 +404,17 @@ impl EncodeContext<'_> {
     ) -> Result<GpuImage, RenderError> {
         self.allocator.allocate(rect, pixel_scale, format)
     }
+
+    /// [`Self::allocate_format`] for an image that render passes alone write:
+    /// no storage texture, which Apple's GPUs then keep compressed.
+    pub fn allocate_drawn(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.allocator.allocate_drawn(rect, pixel_scale, format)
+    }
 }
 
 impl fmt::Debug for EncodeContext<'_> {
@@ -417,6 +428,13 @@ impl fmt::Debug for EncodeContext<'_> {
 /// Hands out pooled working images (implemented by the renderer).
 pub(crate) trait ImageAllocator {
     fn allocate(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError>;
+    /// One that is only drawn into.
+    fn allocate_drawn(
         &mut self,
         rect: IRect,
         pixel_scale: f64,

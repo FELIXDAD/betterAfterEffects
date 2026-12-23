@@ -856,6 +856,8 @@ size = ["params.output_frame_width", "params.output_frame_width * ((params.outpu
 entry = "vr_converter"
 reads = ["input"]
 writes = "output"
+# (Drawn, its last bits differ.)
+drawable = false
 
 [[effect.param]]
 id = 2

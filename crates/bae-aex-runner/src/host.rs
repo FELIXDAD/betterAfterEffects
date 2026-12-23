@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect, WORLD_SLACK,
+    ROW_ALIGN, Rect, Sound, SoundAsk, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -41,6 +41,7 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+mod sound;
 mod times;
 #[cfg(test)]
 mod transfer_test;
@@ -65,6 +66,8 @@ pub enum Error {
     NeedsLayers(LayerDetail),
     /// The plug-in asked for a layer at another time only when it rendered.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send.
+    NeedsSounds(Vec<SoundAsk>),
 }
 
 impl fmt::Display for Error {
@@ -85,6 +88,7 @@ impl fmt::Display for Error {
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
             Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
+            Error::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
         }
     }
 }
@@ -913,6 +917,9 @@ impl Call {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: Vec::new(),
+                heard: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
                 rehearsing: false,
@@ -1187,6 +1194,11 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The sounds BAE sent, and what the plug-in asked for besides.
+    pub(crate) sounds: Vec<Sound>,
+    /// Which of them it asked for.
+    pub(crate) heard: Vec<bool>,
+    pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
@@ -5276,9 +5288,9 @@ impl Module {
         d.inter.checkout_param = Some(checkout_param);
         d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
-        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
-        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
-        d.inter.get_audio_data = missing!(inter.get_audio_data);
+        d.inter.checkout_layer_audio = Some(sound::checkout);
+        d.inter.checkin_layer_audio = Some(sound::checkin);
+        d.inter.get_audio_data = Some(sound::data);
         d.utils = (&raw const *self.utils).cast_mut();
         if crate::spy::on() {
             // SAFETY: both are pointers only (and a reserved zero).
@@ -5553,6 +5565,9 @@ impl Module {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: context.sounds.clone(),
+                heard: vec![false; context.sounds.len()],
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
                 rehearsing: false,
@@ -5722,6 +5737,8 @@ impl Module {
             _ => false,
         };
         // SAFETY: the pre-render is over; `call` is live.
+        let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
+        // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
@@ -5776,6 +5793,10 @@ impl Module {
             output: pre,
             checkouts: own.then_some(checkouts),
         });
+        if deaf {
+            // The frame's pre-render hears what BAE sends then.
+            instance.forget_pre_renders(when.at, values);
+        }
         Ok(rendered)
     }
 
@@ -5807,7 +5828,7 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            context: context.clone(),
+            context: context.silent(),
             input: world_rect(input),
             request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
@@ -5856,15 +5877,23 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        let (read, late) = unsafe {
+        let (read, late, sounds) = unsafe {
             instance.asked_values = (*frame).take_asked_values();
-            (std::mem::take(&mut (*frame).read), (*frame).late)
+            let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            let sent = (*frame).sounds.iter().zip(&(*frame).heard);
+            instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
+            (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
         if instance.times.drawn(when.at, read, late) {
             // What was said of this frame before is without them.
             instance.forget_pre_renders(when.at, values);
             return Err(Error::NeedsTimes);
+        }
+        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+            // It drew with silence.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsSounds(sounds));
         }
         if late {
             crate::gaps::as_now("a layer");
@@ -6667,6 +6696,8 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// [`Self::take_unheard`].
+    unheard: Vec<SoundAsk>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
 }
@@ -6679,6 +6710,11 @@ impl Instance {
     /// [`PreRendered::values_at`] of the last frame rendered.
     pub fn take_asked_values(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked_values)
+    }
+
+    /// The sounds of the last frame rendered that it did not ask for.
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     fn keep_pre_render(&mut self, last: LastPreRender) {
