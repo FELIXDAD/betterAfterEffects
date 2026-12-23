@@ -455,10 +455,14 @@ unsafe extern "C" fn effect_layer(
 /// Layer time in comp time `seconds` of `when`'s layer, or comp time.
 fn layer_seconds(when: &When, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
     if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-        (seconds - when.layer.start) / when.layer.stretch
+        when.layer.to_layer(seconds)
     } else {
         seconds
     }
+}
+
+fn in_comp(mode: ae::AEGP_LTimeMode) -> bool {
+    mode != ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode
 }
 
 /// AEGP_GetLayerInPoint.
@@ -471,7 +475,12 @@ unsafe extern "C" fn layer_in_point(
     // plug-in's out time.
     match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
         (Some(when), Some(out)) => {
-            *out = when.time(layer_seconds(when, mode, when.layer.in_point));
+            let [begin, _] = when.layer.span();
+            *out = when.time(if in_comp(mode) {
+                when.layer.to_comp(begin)
+            } else {
+                begin
+            });
             ae::A_Err_NONE as ae::A_Err
         }
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
@@ -499,10 +508,13 @@ unsafe extern "C" fn layer_duration(
     // SAFETY: as in `layer_in_point`.
     match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
         (Some(when), Some(out)) => {
-            let l = when.layer;
-            let span =
-                layer_seconds(when, mode, l.out_point) - layer_seconds(when, mode, l.in_point);
-            *out = when.time(span.abs());
+            // (In comp time one played backwards lasts less than nothing.)
+            let [_, long] = when.layer.span();
+            *out = when.time(if in_comp(mode) {
+                long * when.layer.stretch
+            } else {
+                long
+            });
             ae::A_Err_NONE as ae::A_Err
         }
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
@@ -523,7 +535,7 @@ unsafe extern "C" fn effect_to_comp_time(
         (Some(frame), Some(out)) if time_scale > 0 => {
             let layer = frame.when.layer;
             let seconds = f64::from(what_time) / f64::from(time_scale);
-            let comp = layer.start + seconds * layer.stretch;
+            let comp = layer.to_comp(seconds);
             *out = ae::A_Time {
                 value: (comp * f64::from(time_scale)).round() as ae::A_long,
                 scale: time_scale,
@@ -726,7 +738,7 @@ unsafe extern "C" fn comp_layer_by_index(
             *out = h;
             ok()
         }
-        None => bad(),
+        None => crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err),
     }
 }
 
@@ -1020,7 +1032,54 @@ unsafe extern "C" fn layer_flags(
     }
 }
 
-/// AEGP_GetLayerMaskedBounds: the layer's content bounds, in its pixels.
+/// What the masks' paths cover, whatever the masks do with it (AE 26.2.1: an
+/// added, a subtracted and an intersected one count alike, feather and expansion
+/// do not).
+fn masks_bounds(masks: &[bae_aex_host::ipc::MaskPath]) -> Option<[f64; 4]> {
+    let mut all = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for mask in masks {
+        let n = mask.vertices.len();
+        for (i, a) in mask.vertices.iter().enumerate() {
+            // (An open path ends in a piece without a length.)
+            let last = i + 1 == n && !mask.closed;
+            let b = if last { a } else { &mask.vertices[(i + 1) % n] };
+            for axis in 0..2 {
+                let out = if last { 0.0 } else { a[axis + 4] };
+                let into = if last { 0.0 } else { b[axis + 2] };
+                let [low, high] = piece_range([a[axis], a[axis] + out, b[axis] + into, b[axis]]);
+                all[axis] = all[axis].min(low);
+                all[axis + 2] = all[axis + 2].max(high);
+            }
+        }
+    }
+    (all[0] <= all[2]).then_some(all)
+}
+
+/// The least and the greatest value of a cubic Bézier.
+fn piece_range(p: [f64; 4]) -> [f64; 2] {
+    // Its slope is a t² + b t + c (over three).
+    let a = p[3] - 3.0 * p[2] + 3.0 * p[1] - p[0];
+    let b = 2.0 * (p[2] - 2.0 * p[1] + p[0]);
+    let c = p[1] - p[0];
+    let turns = if a.abs() < 1e-12 {
+        [-c / b, f64::NAN]
+    } else {
+        let root = (b * b - 4.0 * a * c).sqrt();
+        [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
+    };
+    let at = |t: f64| {
+        let u = 1.0 - t;
+        u * u * u * p[0] + 3.0 * u * u * t * p[1] + 3.0 * u * t * t * p[2] + t * t * t * p[3]
+    };
+    let mut range = [p[0].min(p[3]), p[0].max(p[3])];
+    for t in turns.into_iter().filter(|t| (0.0..=1.0).contains(t)) {
+        range = [range[0].min(at(t)), range[1].max(at(t))];
+    }
+    range
+}
+
+/// AEGP_GetLayerMaskedBounds: the layer's content bounds, in its pixels; what its
+/// masks cover when it has some.
 unsafe extern "C" fn layer_masked_bounds(
     layer: ae::AEGP_LayerH,
     _: ae::AEGP_LTimeMode,
@@ -1038,7 +1097,11 @@ unsafe extern "C" fn layer_masked_bounds(
             }
         }
         (Some(when), Some(out)) => {
-            let [left, top, right, bottom] = when.layer.bounds;
+            // SAFETY: called while the plug-in runs a command or an idle hook.
+            let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+            let own = frame.filter(|f| f.when.layer.id == when.layer.id);
+            let masked = own.and_then(|f| masks_bounds(&f.masks));
+            let [left, top, right, bottom] = masked.unwrap_or(when.layer.bounds);
             *out = ae::A_FloatRect {
                 left,
                 top,
@@ -1068,7 +1131,7 @@ unsafe extern "C" fn layer_to_comp_time(
     } {
         (Some(when), Some(t), Some(out)) if t.scale > 0 => {
             let seconds = f64::from(t.value) / f64::from(t.scale);
-            let comp = when.layer.start + seconds * when.layer.stretch;
+            let comp = when.layer.to_comp(seconds);
             *out = ae::A_Time {
                 value: (comp * f64::from(t.scale)).round() as ae::A_long,
                 scale: t.scale,
@@ -1138,7 +1201,8 @@ unsafe extern "C" fn layer_is_3d<const THREE_D: bool>(
     // SAFETY: as in `layer_stretch`.
     match unsafe { (layer.cast::<When>().as_ref(), is.as_mut()) } {
         (Some(when), Some(out)) => {
-            *out = ae::A_Boolean::from(when.layer.three_d == THREE_D);
+            let camera = when.layer.kind == LayerKind::Camera;
+            *out = ae::A_Boolean::from((when.layer.three_d || camera) == THREE_D);
             ok()
         }
         _ => bad(),
@@ -1163,11 +1227,17 @@ unsafe extern "C" fn layer_video_active(
         (Some(when), Some(t), Some(out)) if t.scale > 0 => {
             let seconds = f64::from(t.value) / f64::from(t.scale);
             let comp = if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-                when.layer.start + seconds * when.layer.stretch
+                when.layer.to_comp(seconds)
             } else {
                 seconds
             };
-            *out = ae::A_Boolean::from((when.layer.in_point..when.layer.out_point).contains(&comp));
+            // SAFETY: called while the plug-in runs a command or an idle hook.
+            let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+            let other = frame.is_some_and(|f| f.when.layer.id != when.layer.id);
+            let on = !other
+                || layers::sent(layer).is_none_or(|(_, facts)| facts.enabled && facts.active);
+            let there = (when.layer.in_point..when.layer.out_point).contains(&comp);
+            *out = ae::A_Boolean::from(on && there);
             ok()
         }
         _ => bad(),
@@ -1504,8 +1574,9 @@ unsafe extern "C" fn cache_register(
         return bad();
     };
     let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    // (AE takes a class twice, and lets it go twice.)
     if classes.iter().any(|c| c.name == name) {
-        return bad();
+        return ok();
     }
     classes.push(CacheClass {
         name,
@@ -1531,7 +1602,7 @@ unsafe extern "C" fn cache_unregister(class: ae::AEGP_CCComputeClassIdP) -> ae::
     };
     let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(i) = classes.iter().position(|c| c.name == name) else {
-        return bad();
+        return ok();
     };
     let class = classes.remove(i);
     drop(classes);
@@ -1752,7 +1823,9 @@ static COMPUTE_CACHE_SUITE: ae::AEGP_ComputeCacheSuite1 = ae::AEGP_ComputeCacheS
 // ---------------------------------------------------------------- persistent data
 
 /// What plug-ins keep in AE's preferences (AEGP Persistent Data), by
-/// section and key, for the runner's life.
+/// section and key, for the runner's life. As in AE (26.2.1) everything is kept
+/// as text: a number asked for as text is its digits, a text asked for as a number
+/// is the number it begins with, 0 without one.
 static PREFERENCES: std::sync::Mutex<Preferences> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
@@ -1868,14 +1941,21 @@ unsafe extern "C" fn get_data(
         // SAFETY: a default holds `size` bytes.
         unsafe { std::slice::from_raw_parts(default.cast::<u8>(), n) }.to_vec()
     });
-    match (value_or(section, value_key, default), buf.is_null()) {
-        (Some(v), false) if v.len() == n => {
-            // SAFETY: `buf` holds `size` bytes.
-            unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), n) };
-            ok()
-        }
-        _ => bad(),
+    if buf.is_null() {
+        return bad();
     }
+    let v = match (value_or(section, value_key, default.clone()), default) {
+        (Some(v), _) if v.len() == n => v,
+        // Kept in another size: the default takes its place.
+        (Some(_), Some(default)) => {
+            set(section, value_key, default.clone());
+            default
+        }
+        _ => return bad(),
+    };
+    // SAFETY: `buf` holds `size` bytes.
+    unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), n) };
+    ok()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1904,7 +1984,12 @@ unsafe extern "C" fn get_string(
             *a = (v.len() + 1) as ae::A_u_long;
         }
         if !buf.is_null() && buf_size > 0 {
-            let n = v.len().min(buf_size as usize - 1);
+            // (One it does not fit into stays empty; `actual` says what it takes.)
+            let n = if v.len() < buf_size as usize {
+                v.len()
+            } else {
+                0
+            };
             std::ptr::copy_nonoverlapping(v.as_ptr(), buf.cast::<u8>(), n);
             *buf.add(n) = 0;
         }
@@ -1947,6 +2032,63 @@ fn bytes_of<T: Copy>(v: &T) -> Vec<u8> {
         .to_vec()
 }
 
+/// The number kept at `section`/`key`, read from its text with `read`;
+/// `default`, as text, when there is none.
+///
+/// # Safety
+/// `out` is null or the plug-in's out value.
+unsafe fn get_number<T>(
+    section: *const std::ffi::c_char,
+    value_key: *const std::ffi::c_char,
+    default: Vec<u8>,
+    out: *mut T,
+    read: impl FnOnce(&str) -> T,
+) -> ae::A_Err {
+    // SAFETY: the caller guarantees `out`.
+    match (value_or(section, value_key, Some(default)), unsafe {
+        out.as_mut()
+    }) {
+        (Some(v), Some(out)) => {
+            *out = read(&String::from_utf8_lossy(&v));
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The whole number `text` begins with (C's `strtol`, base 10).
+fn leading_long(text: &str) -> ae::A_long {
+    let text = text.trim_start();
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let end = digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let v = digits[..end].parse::<i64>().unwrap_or(0);
+    let v = if text.starts_with('-') { -v } else { v };
+    v.clamp(ae::A_long::MIN.into(), ae::A_long::MAX.into()) as ae::A_long
+}
+
+/// The number `text` begins with (C's `strtod`, which knows `0x1F`).
+fn leading_float(text: &str) -> f64 {
+    let text = text.trim_start();
+    if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        let end = hex
+            .find(|c: char| !c.is_ascii_hexdigit())
+            .unwrap_or(hex.len());
+        return u64::from_str_radix(&hex[..end], 16).map_or(0.0, |v| v as f64);
+    }
+    let may = |c: char| c.is_ascii_digit() || "+-.eE".contains(c);
+    let end = text.find(|c| !may(c)).unwrap_or(text.len());
+    (0..=end)
+        .rev()
+        .find_map(|end| text[..end].parse().ok())
+        .unwrap_or(0.0)
+}
+
+fn float_text(v: f64) -> Vec<u8> {
+    format!("{v:.6}").into_bytes()
+}
+
 unsafe extern "C" fn get_long(
     _: ae::AEGP_PersistentBlobH,
     section: *const std::ffi::c_char,
@@ -1954,8 +2096,9 @@ unsafe extern "C" fn get_long(
     default: ae::A_long,
     out: *mut ae::A_long,
 ) -> ae::A_Err {
+    let default = default.to_string().into_bytes();
     // SAFETY: `out` is the plug-in's out value.
-    unsafe { get_value(section, value_key, default, out) }
+    unsafe { get_number(section, value_key, default, out, leading_long) }
 }
 
 unsafe extern "C" fn get_fp_long(
@@ -1966,7 +2109,7 @@ unsafe extern "C" fn get_fp_long(
     out: *mut ae::A_FpLong,
 ) -> ae::A_Err {
     // SAFETY: as in `get_long`.
-    unsafe { get_value(section, value_key, default, out) }
+    unsafe { get_number(section, value_key, float_text(default), out, leading_float) }
 }
 
 unsafe extern "C" fn get_time(
@@ -2034,7 +2177,7 @@ unsafe extern "C" fn set_long(
     value_key: *const std::ffi::c_char,
     v: ae::A_long,
 ) -> ae::A_Err {
-    set(section, value_key, bytes_of(&v))
+    set(section, value_key, v.to_string().into_bytes())
 }
 
 unsafe extern "C" fn set_fp_long(
@@ -2043,7 +2186,53 @@ unsafe extern "C" fn set_fp_long(
     value_key: *const std::ffi::c_char,
     v: ae::A_FpLong,
 ) -> ae::A_Err {
-    set(section, value_key, bytes_of(&v))
+    set(section, value_key, float_text(v))
+}
+
+/// AEGP_GetNumKeys: how many the section has.
+unsafe extern "C" fn num_keys(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    count: *mut ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: `count` is the plug-in's out value.
+    match (keys(section), unsafe { count.as_mut() }) {
+        (Some(keys), Some(out)) => {
+            *out = keys.len() as ae::A_long;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetValueKeyByIndex: the section's keys by name.
+unsafe extern "C" fn key_by_index(
+    _: ae::AEGP_PersistentBlobH,
+    section: *const std::ffi::c_char,
+    index: ae::A_long,
+    size: ae::A_long,
+    name: *mut std::ffi::c_char,
+) -> ae::A_Err {
+    let key = keys(section).and_then(|keys| keys.into_iter().nth(usize::try_from(index).ok()?));
+    match key {
+        Some(key) if !name.is_null() && size > 0 => {
+            let n = key.len().min(size as usize - 1);
+            // SAFETY: `name` holds `size` bytes.
+            unsafe {
+                std::ptr::copy_nonoverlapping(key.as_ptr(), name.cast::<u8>(), n);
+                *name.add(n) = 0;
+            }
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+fn keys(section: *const std::ffi::c_char) -> Option<Vec<Vec<u8>>> {
+    let (section, _) = key(section, c"".as_ptr())?;
+    let prefs = PREFERENCES.lock().unwrap_or_else(|e| e.into_inner());
+    let own = prefs.keys().filter(|(s, _)| *s == section);
+    Some(own.map(|(_, k)| k.clone()).collect())
 }
 
 unsafe extern "C" fn set_time(
@@ -2113,6 +2302,9 @@ type GetArgb = unsafe extern "C" fn(
     *const ae::PF_PixelFloat,
     *mut ae::PF_PixelFloat,
 ) -> ae::A_Err;
+type NumKeys = unsafe extern "C" fn(Blob, Text, *mut ae::A_long) -> ae::A_Err;
+type KeyByIndex =
+    unsafe extern "C" fn(Blob, Text, ae::A_long, ae::A_long, *mut std::ffi::c_char) -> ae::A_Err;
 type Exists = unsafe extern "C" fn(Blob, Text, Text, *mut ae::A_Boolean) -> ae::A_Err;
 type SetData = unsafe extern "C" fn(Blob, Text, Text, ae::A_u_long, *const c_void) -> ae::A_Err;
 type SetString = unsafe extern "C" fn(Blob, Text, Text, Text) -> ae::A_Err;
@@ -2131,6 +2323,8 @@ static PERSISTENT_DATA_SUITE4: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
             &[
                 (0, slot!(application_blob4, App)),
                 (3, slot!(key_exists, Exists)),
+                (4, slot!(num_keys, NumKeys)),
+                (5, slot!(key_by_index, KeyByIndex)),
                 (7, slot!(get_data, GetData)),
                 (8, slot!(get_string, GetString)),
                 (9, slot!(get_long, GetLong)),
@@ -2157,6 +2351,8 @@ static PERSISTENT_DATA_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
             &[
                 (0, slot!(application_blob3, App)),
                 (3, slot!(key_exists, Exists)),
+                (4, slot!(num_keys, NumKeys)),
+                (5, slot!(key_by_index, KeyByIndex)),
                 (7, slot!(get_data, GetData)),
                 (8, slot!(get_string, GetString)),
                 (9, slot!(get_long, GetLong)),
@@ -2244,7 +2440,24 @@ static UTILITY_TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::n
 
 /// The Utility suite at `version`: each function in its slot of that
 /// version (AEGP_UtilitySuite1 to 6 move them).
+/// AEGP_GetDriverPluginInitFuncVersion (1.9) and
+/// AEGP_GetDriverImplementationVersion (126.2): AE 26.2.1's.
+unsafe extern "C" fn driver_version<const MAJOR: i16, const MINOR: i16>(
+    major: *mut ae::A_short,
+    minor: *mut ae::A_short,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out values.
+    match unsafe { (major.as_mut(), minor.as_mut()) } {
+        (Some(major), Some(minor)) => {
+            (*major, *minor) = (MAJOR, MINOR);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
 fn utility_suite(version: i32) -> Option<*const c_void> {
+    type Version = unsafe extern "C" fn(*mut ae::A_short, *mut ae::A_short) -> ae::A_Err;
     by_name(
         ae::kAEGPUtilitySuite,
         version,
@@ -2269,6 +2482,14 @@ fn utility_suite(version: i32) -> Option<*const c_void> {
                 slot!(end_undo_group, unsafe extern "C" fn() -> ae::A_Err),
             ),
             ("AEGP_RegisterWithAEGP", slot!(register_with_aegp, Register)),
+            (
+                "AEGP_GetDriverPluginInitFuncVersion",
+                slot!(driver_version::<1, 9>, Version),
+            ),
+            (
+                "AEGP_GetDriverImplementationVersion",
+                slot!(driver_version::<126, 2>, Version),
+            ),
             (
                 "AEGP_ExecuteScript",
                 slot!(script::execute_script, ExecuteScript),
@@ -2631,6 +2852,65 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+
+        // Played backwards from 3 s, as AE 26.2.1 says of one 4 s long: it
+        // begins at the end, a moment (1/3000 s) before, and lasts -4 s of comp.
+        when.at.scale = 384_000;
+        let l = &mut when.layer;
+        (l.start, l.in_point, l.out_point, l.stretch) = (3.0, -1.0, 3.0, -1.0);
+        assert_eq!(ask(layer_in_point, layer_time), (0, 384_000));
+        assert_eq!(ask(layer_duration, layer_time), (4 * 384_000, 384_000));
+        assert_eq!(ask(layer_in_point, comp_time), (1_151_872, 384_000));
+        assert_eq!(ask(layer_duration, comp_time), (-4 * 384_000, 384_000));
+        let (now, mut comp) = (
+            ae::A_Time {
+                value: 998_265,
+                scale: 384_000,
+            },
+            ae::A_Time { value: 0, scale: 1 },
+        );
+        // SAFETY: a live layer and times.
+        unsafe { layer_to_comp_time(layer, &now, &mut comp) };
+        assert_eq!((comp.value, comp.scale), (153_607, 384_000));
+    }
+
+    /// What masks cover: their paths, curves and all, whatever they do with it.
+    #[test]
+    fn masked_bounds_are_the_paths() {
+        let mask = |vertices: Vec<[f64; 6]>| bae_aex_host::ipc::MaskPath {
+            id: 1,
+            name: String::new(),
+            closed: true,
+            inverted: false,
+            mode: 0,
+            vertices,
+            opacity: 100.0,
+            feather: [10.0, 6.0],
+            expansion: 4.0,
+            linear_falloff: false,
+            feathers: Vec::new(),
+        };
+        let square = |x: f64| {
+            let at = |x: f64, y: f64| [x, y, 0.0, 0.0, 0.0, 0.0];
+            vec![
+                at(x, 10.0),
+                at(x + 100.0, 10.0),
+                at(x + 100.0, 80.0),
+                at(x, 80.0),
+            ]
+        };
+        assert_eq!(masks_bounds(&[]), None);
+        let all = masks_bounds(&[mask(square(20.0)), mask(square(40.0)), mask(square(60.0))]);
+        assert_eq!(all, Some([20.0, 10.0, 160.0, 80.0]));
+        // Half a circle to the right of x = 50, from its two ends.
+        let k = 0.552_284_75 * 40.0;
+        let arc = mask(vec![
+            [50.0, 10.0, 0.0, 0.0, k * 4.0 / 3.0, 0.0],
+            [50.0, 90.0, k * 4.0 / 3.0, 0.0, 0.0, 0.0],
+        ]);
+        let [x0, y0, x1, y1] = masks_bounds(&[arc]).unwrap();
+        assert_eq!((x0, y0, y1), (50.0, 10.0, 90.0));
+        assert!((x1 - (50.0 + k)).abs() < 1e-9, "{x1}");
     }
 
     /// Every version of the Effect, Utility and App suites has BAE's
@@ -2999,6 +3279,60 @@ mod tests {
             delete_entry(blob, section, key);
             get_long(blob, section, key, 5, &mut v);
             assert_eq!(v, 5);
+        }
+    }
+
+    /// Kept as text and read as every kind: what AE 26.2.1 answered our own
+    /// plug-in.
+    #[test]
+    fn persistent_data_is_text() {
+        let (section, key) = (c"Vendor Text".as_ptr(), c"value".as_ptr());
+        let blob = std::ptr::null_mut();
+        // SAFETY: C strings, and places of the sizes said.
+        unsafe {
+            let text = |size: u32| {
+                let (mut buf, mut actual) = ([b'#' as std::ffi::c_char; 32], 0);
+                let buffer = buf.as_mut_ptr();
+                let default = c"default".as_ptr();
+                get_string(blob, section, key, default, size as _, buffer, &mut actual);
+                let text = std::ffi::CStr::from_ptr(buffer).to_str().unwrap();
+                (text.to_owned(), actual as u32)
+            };
+            let numbers = || {
+                let (mut long, mut float) = (77, 77.0);
+                get_long(blob, section, key, 41, &mut long);
+                get_fp_long(blob, section, key, 9.0, &mut float);
+                (long, float)
+            };
+            assert_eq!(text(4), (String::new(), 8));
+            assert_eq!(text(32), ("default".into(), 8));
+            for (kept, long, float) in [
+                (c"12abc", 12, 12.0),
+                (c"-7.9", -7, -7.9),
+                (c"0x1F", 0, 31.0),
+                (c"ABC1", 0, 0.0),
+                (c"", 0, 0.0),
+            ] {
+                set_string(blob, section, key, kept.as_ptr());
+                assert_eq!(numbers(), (long, float), "{kept:?}");
+            }
+            set_long(blob, section, key, -3);
+            assert_eq!((text(32), numbers()), (("-3".into(), 3), (-3, -3.0)));
+            set_fp_long(blob, section, key, -1_234_567.891);
+            assert_eq!(text(32), ("-1234567.891000".into(), 16));
+            assert_eq!(numbers(), (-1_234_567, -1_234_567.891));
+            // Data asked for in another size is the default from then on.
+            let (default, mut got) = ([b'9'; 4], [0u8; 4]);
+            let (from, to) = (default.as_ptr().cast(), got.as_mut_ptr().cast());
+            assert_eq!(get_data(blob, section, key, 4, from, to), ok());
+            assert_eq!((got, text(32)), (default, ("9999".into(), 5)));
+            // The section's keys, by name.
+            set_long(blob, section, c"a number".as_ptr(), 1);
+            let (mut n, mut name) = (0, [0; 32]);
+            num_keys(blob, section, &mut n);
+            assert_eq!(n, 2);
+            assert_eq!(key_by_index(blob, section, 0, 32, name.as_mut_ptr()), ok());
+            assert_eq!(std::ffi::CStr::from_ptr(name.as_ptr()), c"a number");
         }
     }
 }

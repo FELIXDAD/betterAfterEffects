@@ -1479,8 +1479,7 @@ impl AexEffect {
         }
         let [scale, step] = stretched([scale, step], stretch);
         if stretch < 0.0 {
-            // A layer played backwards is asked for a moment before.
-            seconds -= 1.0 / 3000.0;
+            seconds -= bae_aex_host::ipc::BACKWARDS;
         }
         FrameTime {
             time: (seconds * f64::from(scale)).round() as i32,
@@ -2522,6 +2521,7 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         draft_3d: c.draft_3d,
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
+        preserve_frame_rate: c.preserve_frame_rate,
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
 }
@@ -2599,8 +2599,9 @@ fn layer_facts(
             .as_ref()
             .map(|(path, mode)| (ae_layer_id(layers, path), mode.token().to_owned())),
         parent: f.parent.as_ref().map(|p| ae_layer_id(layers, p)),
-        enabled: l.visible,
-        active: l.active,
+        enabled: f.enabled,
+        // (`visible` is the eye and no other layer's solo.)
+        active: l.active && (l.visible || !f.enabled),
         audio: f.audio,
         effects: f.effects,
         solo: f.solo,

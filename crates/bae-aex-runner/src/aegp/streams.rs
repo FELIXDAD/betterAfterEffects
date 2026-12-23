@@ -605,10 +605,12 @@ unsafe extern "C" fn effect_stream(
             out.as_mut(),
         )
     } {
-        (Some(frame), Some(out)) if (0..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
+        (Some(frame), Some(out)) if (1..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
             *out = new_stream(StreamRef::Param(index as usize));
             ok()
         }
+        // (AE has no stream for parameter 0, the layer itself.)
+        (Some(_), Some(_)) => crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err),
         _ => bad(),
     }
 }

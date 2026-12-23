@@ -965,7 +965,7 @@ pub struct When {
 impl When {
     /// The frame's comp time, in seconds.
     pub(crate) fn comp_seconds(&self) -> f64 {
-        self.layer.start + f64::from(self.at.time) / f64::from(self.at.scale) * self.layer.stretch
+        (self.layer).to_comp(f64::from(self.at.time) / f64::from(self.at.scale))
     }
 
     /// How long a frame of the comp is, in the frame's time scale.
@@ -1160,29 +1160,30 @@ fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
 
 /// [`comp_slot`] of a layer of a comp that is at `comp_seconds`.
 fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot {
-    let seconds = (comp_seconds - layer.start) / layer.stretch;
+    let info = LayerInfo {
+        start: layer.start,
+        in_point: layer.in_point,
+        out_point: layer.out_point,
+        stretch: layer.stretch,
+        draft: false,
+        pixel_aspect: 1.0,
+        duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
+        adjustment: layer.adjustment,
+        three_d: layer.three_d,
+        bounds: [f64::NAN; 4],
+        comp_background: frame.layer.comp_background,
+        to_world: layer.to_world,
+        kind: layer.kind,
+        id: layer.id,
+    };
+    let seconds = info.to_layer(comp_seconds);
     CompSlot {
         when: When {
             at: FrameTime {
                 time: (seconds * f64::from(frame.at.scale)).round() as i32,
                 ..frame.at
             },
-            layer: LayerInfo {
-                start: layer.start,
-                in_point: layer.in_point,
-                out_point: layer.out_point,
-                stretch: layer.stretch,
-                draft: false,
-                pixel_aspect: 1.0,
-                duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
-                adjustment: layer.adjustment,
-                three_d: layer.three_d,
-                bounds: [f64::NAN; 4],
-                comp_background: frame.layer.comp_background,
-                to_world: layer.to_world,
-                kind: layer.kind,
-                id: layer.id,
-            },
+            layer: info,
             ..*frame
         },
         effects: layer.effects.clone(),
@@ -5150,6 +5151,20 @@ impl Module {
         extra: *mut c_void,
         mut out: ae::PF_OutData,
     ) -> Result<ae::PF_OutData, Error> {
+        let caps = self.caps();
+        if [
+            ae::PF_Cmd_SMART_PRE_RENDER,
+            ae::PF_Cmd_SMART_RENDER,
+            ae::PF_Cmd_SMART_RENDER_GPU,
+        ]
+        .contains(&(cmd as _))
+            && caps.threaded_rendering
+            && !caps.mutable_render_sequence_data
+        {
+            // AE (26.2.1): what renders on several threads at once finds its data
+            // through PF_GetConstSequenceData only.
+            in_data.sequence_data = std::ptr::null_mut();
+        }
         // One that leaves it as it is keeps it; one that has no more says so.
         out.sequence_data = in_data.sequence_data;
         // AE (26.2.1) has it there in every command, and plug-ins read it there.

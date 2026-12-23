@@ -169,6 +169,8 @@ pub struct LayerFacts {
     pub parent: Option<PrimPath>,
     /// Label colour, 0 none.
     pub label: i64,
+    /// The video switch (the eye).
+    pub enabled: bool,
     pub audio: bool,
     /// The effects switch (fx).
     pub effects: bool,
@@ -202,6 +204,7 @@ impl LayerFacts {
         use std::hash::Hash;
         (&self.name, &self.kind, &self.parent, self.label).hash(h);
         (
+            self.enabled,
             self.audio,
             self.effects,
             self.solo,
@@ -506,6 +509,8 @@ pub struct CompFacts {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
 }
 
 impl NestedScene {

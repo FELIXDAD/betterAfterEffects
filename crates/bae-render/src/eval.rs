@@ -899,6 +899,7 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
         hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
         preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+        preserve_frame_rate: boolean(&view, "preserve_frame_rate", t).unwrap_or(false),
     })
 }
 
@@ -1003,6 +1004,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
         kind: kind.clone(),
         parent: prim_ref("parent"),
         label: int(&view, "label", t).unwrap_or(0),
+        enabled: on("enabled", true),
         audio: on("audio_enabled", true),
         effects: on("effects_enabled", true),
         solo: on("solo", false),
