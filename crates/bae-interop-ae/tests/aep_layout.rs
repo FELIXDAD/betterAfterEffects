@@ -590,6 +590,20 @@ fn what_old_versions_left_out_is_mended() {
     assert!(aes >= 40, "{aes}");
 }
 
+/// Of each layer in `file`: whether it is one of those (its type at byte
+/// 131), and where its switches are.
+fn switches(file: &[u8], nodes: &[Node<'_>], out: &mut Vec<(bool, usize)>) {
+    for n in nodes {
+        switches(file, &n.children, out);
+        if n.kind != Some(*b"Layr") {
+            continue;
+        }
+        let record = n.children.iter().find(|c| &c.id == b"ldta").unwrap();
+        let at = record.data.as_ptr() as usize - file.as_ptr() as usize;
+        out.push((matches!(record.data[131], 3 | 4 | 7), at + 39));
+    }
+}
+
 /// Continuously Rasterize is always on for text, shape and parametric mesh
 /// layers: AE lets no one turn it off, and draws no shape without it. BAE wrote
 /// its own switch, off in all it made, up to 0.2.0; those files have it when
@@ -598,19 +612,6 @@ fn what_old_versions_left_out_is_mended() {
 fn shapes_and_texts_are_always_rasterised() {
     use bae_interop_ae::aep::mended;
     use bae_model::{PrimTree, PrimType};
-    /// Of each layer in `file`: whether it is one of those (its type at byte
-    /// 131), and where its switches are.
-    fn switches(file: &[u8], nodes: &[Node<'_>], out: &mut Vec<(bool, usize)>) {
-        for n in nodes {
-            switches(file, &n.children, out);
-            if n.kind != Some(*b"Layr") {
-                continue;
-            }
-            let record = n.children.iter().find(|c| &c.id == b"ldta").unwrap();
-            let at = record.data.as_ptr() as usize - file.as_ptr() as usize;
-            out.push((matches!(record.data[131], 3 | 4 | 7), at + 39));
-        }
-    }
     let layers = |file: &[u8]| {
         let mut out = vec![];
         switches(file, &top(file), &mut out);
@@ -662,6 +663,124 @@ fn shapes_and_texts_are_always_rasterised() {
         }
     }
     assert!(vectors > 50 && others > 100, "{vectors} {others}");
+}
+
+/// The paragraphs in `old` that follow one another in the same style as one,
+/// as BAE wrote them until 0.2.0; how many.
+fn merge_paragraphs(old: &mut [u8]) -> usize {
+    // `… /1 22 >> << … /1 6 >>` of the same style as `… /1 28 >>`, as long.
+    let (start, end) = (&b"<< /0 << /0 << /0 (\xfe\xff) /5 << /0 "[..], &b" >> "[..]);
+    let find = |b: &[u8], what: &[u8]| b.windows(what.len()).position(|w| w == what);
+    let mut merged = 0;
+    let mut at = 0;
+    while let Some(found) = find(&old[at..], start) {
+        let from = at + found;
+        // A run: its style, then `/1` and its length.
+        let run = |from: usize| {
+            let close = from + find(&old[from..], b" >> >> /1 ").unwrap() + 10;
+            let len = find(&old[close..], end).unwrap();
+            let n: usize = std::str::from_utf8(&old[close..close + len])
+                .unwrap()
+                .parse()
+                .unwrap();
+            (close, n, close + len + end.len())
+        };
+        let (first, n, next) = run(from);
+        at = next;
+        if old[next..].starts_with(start) {
+            let (second, m, after) = run(next);
+            if old[from..first] == old[next..second] {
+                let mut whole = [&old[from..first], (n + m).to_string().as_bytes(), end].concat();
+                whole.resize(after - from, b' ');
+                old[from..after].copy_from_slice(&whole);
+                merged += 1;
+            }
+        }
+    }
+    merged
+}
+
+/// Until 0.2.0 paragraphs of the same style had one run of it: AE took them
+/// for one and put them on one line. Saved again each has its own.
+#[test]
+fn paragraphs_written_as_one_are_mended() {
+    use bae_interop_ae::aep::{mended, read_aep};
+    let written = written_by_bae("text_settings", &fixture("text_settings"));
+    let mut old = written.clone();
+    let merged = merge_paragraphs(&mut old);
+    assert!(merged > 60, "{merged}");
+    let new = mended(&old).unwrap();
+    assert!(mended(&new).is_none() && mended(&written).is_none());
+    let texts = |file: &[u8]| read_aep(file, "x.aep").unwrap().prims;
+    assert!(texts(&new) == texts(&written), "not as it is written now");
+    // For After Effects to open.
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        for (name, file) in [("old", &old), ("mended", &new), ("written", &written)] {
+            let name = format!("paragraphs_{name}.aep");
+            std::fs::write(std::path::Path::new(&out).join(name), file).unwrap();
+        }
+    }
+}
+
+/// Shapes that do not draw and paragraphs on one line, in one file of 0.2.0:
+/// saved once, it has neither.
+#[test]
+fn shapes_and_paragraphs_are_mended_in_one_go() {
+    use bae_interop_ae::aep::mended;
+    use bae_model::{AuthorId, Value};
+    let theirs = fixture("t41");
+    let file = Path::new("/nonexistent/t41.aep");
+    let doc = bae_interop_ae::read_project_bytes(file, &theirs).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+    let mut lines = 0;
+    for path in stage.traverse() {
+        let source = stage
+            .prim(&path)
+            .and_then(|p| p.value("text:source").cloned());
+        let Some(Value::TextDocument(mut text)) = source else {
+            continue;
+        };
+        text.set_text("one\ntwo\nthree");
+        let author = AuthorId::system();
+        let set = |tx: &mut bae_model::Transaction<'_>| {
+            tx.apply(bae_model::Op::SetValue {
+                path: path.clone(),
+                attr: "text:source".into(),
+                value: Some(Value::TextDocument(text)),
+            })
+        };
+        stage.transact(&author, "Lines", set).unwrap();
+        lines += 1;
+    }
+    let doc = export::export(&stage, &Default::default());
+    let defs = aep::effect_definitions(&theirs).unwrap();
+    let written = aep::encode(&doc, &|m: &str| defs.get(m).cloned()).unwrap();
+    let mut old = written.clone();
+    assert!(merge_paragraphs(&mut old) >= lines && lines > 0, "{lines}");
+    let (mut out, mut shapes) = (vec![], 0);
+    switches(&old, &top(&old), &mut out);
+    for (vector, at) in out {
+        if vector {
+            old[at] &= 0x7f;
+            shapes += usize::from(old[at + 131 - 39] == 4);
+        }
+    }
+    assert!(shapes > 0);
+    let new = mended(&old).unwrap();
+    assert!(mended(&new).is_none());
+    // Both as written now: the switches, and a run for each paragraph.
+    let (mut now, mut then) = (vec![], vec![]);
+    switches(&new, &top(&new), &mut now);
+    switches(&written, &top(&written), &mut then);
+    let on = |file: &[u8], all: &[(bool, usize)]| -> Vec<bool> {
+        all.iter().map(|(_, at)| file[*at] & 0x80 != 0).collect()
+    };
+    assert_eq!(on(&new, &now), on(&written, &then));
+    assert_eq!(
+        merge_paragraphs(&mut new.clone()),
+        merge_paragraphs(&mut written.clone())
+    );
 }
 
 /// A comp made between two saves was written without the view records AE needs

@@ -171,6 +171,7 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
 /// answering. A comp made between two saves can be without its view records.
 /// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
+/// The paragraphs of a text are one in it ([`crate::aep_text::with_paragraphs`]).
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -213,7 +214,16 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         let id = &raw[at..at + 4];
         let from = out.len();
         out.extend_from_slice(&raw[at..start]);
-        if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
+        if id == b"LIST"
+            && let Some(text) = data.strip_prefix(b"btdk")
+            && let Some(whole) = crate::aep_text::with_paragraphs(text)
+        {
+            out.extend_from_slice(b"btdk");
+            out.extend_from_slice(&whole);
+            let size = (whole.len() + 4) as u32;
+            out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
+            mended = true;
+        } else if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
             let defines = defines || kind == b"EfDf";
