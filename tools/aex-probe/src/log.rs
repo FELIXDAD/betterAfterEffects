@@ -73,6 +73,13 @@ pub fn asked(name: &str) -> bool {
     only.peek().is_none() || only.any(|o| o == name)
 }
 
+/// What a copy of the probe's data is to hold instead, while a scene is built: a
+/// script cannot set such data, so it leaves the number in the folder's `data.txt`.
+pub fn told_data() -> Option<f64> {
+    let text = std::fs::read_to_string(folder().join("data.txt")).ok()?;
+    text.trim().parse().ok()
+}
+
 /// Notes what is asked now.
 pub fn at(what: &str) {
     let _ = std::fs::write(path("at"), what);

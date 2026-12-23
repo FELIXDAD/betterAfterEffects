@@ -54,6 +54,8 @@ pub fn ask(m: &mut Moment<'_>) {
             event(m);
         } else if m.is(ae::PF_Cmd_ARBITRARY_CALLBACK as u32) && !m.extra.is_null() {
             arbitrary(m);
+        } else if m.renders() && matches!(m.case, Some(18..=20)) {
+            data_now(m);
         }
     }
 }
@@ -131,6 +133,27 @@ fn told(data: Option<Data>) -> String {
 
 // ------------------------------------------------------- arbitrary data
 
+/// What the host says the data is in this frame, and a second on.
+unsafe fn data_now(m: &mut Moment<'_>) {
+    let i = *m.i;
+    let (Some(out), Some(back)) = (i.inter.checkout_param, i.inter.checkin_param) else {
+        return;
+    };
+    for later in [0, 1] {
+        let time = i.current_time + later * i.time_scale as i32;
+        let mut p: ae::PF_ParamDef = std::mem::zeroed();
+        let index = crate::params::DATA as i32;
+        let err = out(i.effect_ref, index, time, i.time_step, i.time_scale, &mut p);
+        let said = format!(
+            "{}, default {}",
+            told(read(&i, p.u.arb_d.value)),
+            told(read(&i, p.u.arb_d.dephault))
+        );
+        m.note("data in a frame", &format!("{later} s on"), err, said);
+        back(i.effect_ref, &mut p);
+    }
+}
+
 /// (AE's places for an answer are not aligned: a keyframe's is in the middle of
 /// its stream's bytes.)
 unsafe fn arbitrary(m: &mut Moment<'_>) {
@@ -179,8 +202,9 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
             let p = &mut u.copy_func_params;
             let from = read(&i, p.src_arbH);
             let to = has(p.dst_arbPH.read_unaligned().is_null());
+            let value = crate::log::told_data().or(from.map(|d| d.value));
             p.dst_arbPH
-                .write_unaligned(make(&i, 2, from.map_or(-1.0, |d| d.value)));
+                .write_unaligned(make(&i, 2, value.unwrap_or(-1.0)));
             (
                 "COPY_FUNC",
                 told(from),

@@ -173,7 +173,9 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 }
 """
     jsx = work / "ae.jsx"
-    body = "(function () { app.beginSuppressDialogs(); var all = [];\n"
+    (work / "data.txt").unlink(missing_ok=True)
+    data = f"var DATA = {json.dumps(str(work / 'data.txt'))};\n"
+    body = "(function () { app.beginSuppressDialogs(); var all = [];\n" + data
     for depth in DEPTHS:
         body += f"(function () {{ app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.purge(PurgeTarget.ALL_CACHES); app.project.bitsPerChannel = {depth}; var DEPTH = {depth}, OUT = {json.dumps(str(pictures) + '/')};\n{scene}\n{draw}\nall.push(DEPTH + ': ' + scenes.length + ' scenes ' + bad.join('; ')); }}());\n"
     body += "app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return all.join(' | '); }())"
@@ -182,7 +184,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
     # selected, between two scripts. Then what the data is made into by a copy.
     (work / "ae-open.jsx").write_text(
         "(function () { app.beginSuppressDialogs(); app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject();\n"
-        f"{scene}\n"
+        f"{data}{scene}\n"
         "var i, c, l, fx; for (i = 1; i <= app.project.numItems; i += 1) if (app.project.item(i).name === 'c18') c = app.project.item(i);\n"
         "c.openInViewer(); l = c.layer(1); l.selected = true; fx = l.property('ADBE Effect Parade').property(1); fx.selected = true;\n"
         "i = app.findMenuCommandId('Effect Controls') || app.findMenuCommandId('效果控件'); if (i) app.executeCommand(i); c.time = 0.4; return 'open'; }())"
