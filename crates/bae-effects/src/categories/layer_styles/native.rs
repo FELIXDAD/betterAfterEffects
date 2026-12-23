@@ -55,6 +55,22 @@ pub(super) enum Entry {
     Plain,
     /// [`Steps::light`].
     Light,
+    /// `Main` and `Plain` for [`Steps::few`].
+    MainFew,
+    PlainFew,
+    /// [`Steps::light`] with a stroke.
+    LightStroke,
+}
+
+impl Entry {
+    pub const ALL: [Self; 6] = [
+        Self::Main,
+        Self::Plain,
+        Self::Light,
+        Self::MainFew,
+        Self::PlainFew,
+        Self::LightStroke,
+    ];
 }
 
 pub(super) fn stack_kernel(
@@ -77,6 +93,9 @@ pub(super) fn stack_kernel(
             Entry::Main => "main",
             Entry::Plain => "plain",
             Entry::Light => "light",
+            Entry::MainFew => "main_few",
+            Entry::PlainFew => "plain_few",
+            Entry::LightStroke => "light_stroke",
         },
         STACK_BYTES as u32,
         STACK_IMAGES as u32,
@@ -130,10 +149,13 @@ struct Steps {
 /// `LIGHT_SHADOW` and `LIGHT_COLOR` of `stack.wgsl`.
 const LIGHT_SHADOW: u32 = 64;
 const LIGHT_COLOR: u32 = 128;
+/// The shader has a program of its own for this one.
+const LIGHT_STROKE: u32 = 256;
 
 impl Steps {
-    /// Whether these are a soft drop shadow, the layer and a colour over it,
-    /// or some of that: which (`light_stack` in `stack.wgsl` draws them).
+    /// Whether these are a soft drop shadow, the layer, a colour over it and a
+    /// stroke, or some of that: which (`light_stack` in `stack.wgsl` draws
+    /// them).
     fn light(&self) -> Option<u32> {
         let plain_shadow = |op: &Op| {
             let [.., options, paint] = op.values;
@@ -149,13 +171,34 @@ impl Steps {
             [first, rest @ ..] if plain_shadow(first) => (LIGHT_SHADOW, rest),
             all => (0, all),
         };
+        let (stroke, rest) = match rest {
+            [rest @ .., last] if last.kind == STROKE => (LIGHT_STROKE, rest),
+            all => (0, all),
+        };
         match rest {
-            [fill] if fill.kind == FILL => Some(shadow),
+            [fill] if fill.kind == FILL => Some(shadow | stroke),
             [fill, color] if fill.kind == FILL && color.kind == COLOR_OVERLAY => {
-                Some(shadow | LIGHT_COLOR)
+                Some(shadow | stroke | LIGHT_COLOR)
             }
             _ => None,
         }
+    }
+
+    /// Whether these need only what most styles do, as AE sets them up:
+    /// Normal, Multiply and Screen, soft edges, no noise, no gradient, nothing
+    /// embossed on the stroke. The programs for that are smaller, so a GPU runs
+    /// more of them side by side.
+    fn few(&self) -> bool {
+        self.ops.iter().all(|op| {
+            let [.., options, paint] = op.values;
+            let edge = op.kind <= Kind::Bevel as u32;
+            matches!(op.mode, NORMAL | MULTIPLY | SCREEN)
+                && op.ramp == NO_RAMP
+                && (!edge || (options[2] == 1. && paint[0] == 0.))
+                && (op.kind != Kind::Bevel as u32
+                    || (options[1] != 5.
+                        && matches!(options[0] as u32, NORMAL | MULTIPLY | SCREEN)))
+        })
     }
 
     fn soft(&mut self, image: GpuImage) -> u32 {
@@ -321,6 +364,11 @@ impl<'a> Style<'a> {
         }
     }
 }
+
+// `blend.wgsl`'s numbers of these modes.
+const NORMAL: u32 = 2;
+const MULTIPLY: u32 = 5;
+const SCREEN: u32 = 6;
 
 /// `blend.wgsl`'s number of a style's Blend Mode, Photoshop's list with its
 /// dividers (which AE draws as Normal).
@@ -618,15 +666,19 @@ impl TargetEffect for Stack {
         let rt = gpu::runtime(target.gpu());
         let outline = reach > 0 && field.is_none();
         let only_opacity = matte.is_none() && !preserve && channels == [1.; 3] && ranges.is_empty();
-        let light = steps
-            .light()
-            .filter(|_| only_opacity && !outline && field.is_none());
+        let light = steps.light().filter(|_| only_opacity);
         #[cfg(test)]
         let light = tests::light(light);
-        let entry = match (light, outline) {
-            (Some(_), _) => Entry::Light,
-            (None, true) => Entry::Main,
-            (None, false) => Entry::Plain,
+        let few = only_opacity && steps.few();
+        #[cfg(test)]
+        let few = tests::few(few);
+        let entry = match (light, outline, few) {
+            (Some(with), ..) if with & LIGHT_STROKE != 0 => Entry::LightStroke,
+            (Some(_), ..) => Entry::Light,
+            (None, true, false) => Entry::Main,
+            (None, false, false) => Entry::Plain,
+            (None, true, true) => Entry::MainFew,
+            (None, false, true) => Entry::PlainFew,
         };
         let kernel = stack_kernel(&rt, target.format(), entry)?;
         let out = target.allocate(image_grid::pixel_rect(area, grid), grid)?;
