@@ -51,10 +51,9 @@ const IDLE: Duration = Duration::from_secs(600);
 const SILENCE: Duration = Duration::from_secs(120);
 /// The copy is made: it is on the clipboard by then.
 const ARRIVES: Duration = Duration::from_secs(3);
-/// How often Illustrator is asked to copy again where another program got in its way
-/// ([`clipboard::interrupted`]), and for how long. One time in five it gets through while a few
-/// such programs run: thirty times are enough for all but one paste in a thousand.
-const TRIES: u32 = 30;
+/// For how long Illustrator is asked to copy again where another program got in its way
+/// ([`clipboard::interrupted`]). While a few such programs run it gets through between one time
+/// in fourteen and one in two; a copy takes it 30 to 40 ms, a thousand objects too.
 const TRYING: Duration = Duration::from_secs(4);
 
 /// What only the document's thread can do.
@@ -265,7 +264,7 @@ fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
                         let mut tries = lock(&shared.tries);
                         let since = *tries.since.get_or_insert_with(Instant::now);
                         tries.count += 1;
-                        if tries.count < TRIES && since.elapsed() < TRYING {
+                        if since.elapsed() < TRYING {
                             return json!({"again": true});
                         }
                         *copy = Word::Interrupted;

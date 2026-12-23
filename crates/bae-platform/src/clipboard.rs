@@ -530,8 +530,9 @@ mod imp {
 
     impl Open {
         fn new() -> Option<Open> {
-            // Another program can hold it for a moment.
-            let open = (0..20).any(|i| {
+            // Another program can hold it for a moment, and several one after the other. (What
+            // the user had copied would be lost for giving up here.)
+            let open = (0..200).any(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
