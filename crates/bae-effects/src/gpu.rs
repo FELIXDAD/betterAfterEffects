@@ -185,6 +185,8 @@ pub(crate) struct Runtime {
     rings: [OnceLock<UniformRing>; RINGS],
     align: u64,
     later: Arc<bae_gpu::LaterWrites>,
+    /// [`GpuContext::loads_edge_texels`].
+    load_edge_texels: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -251,6 +253,7 @@ impl Runtime {
             rings: [const { OnceLock::new() }; RINGS],
             align,
             later: gpu.later_writes().clone(),
+            load_edge_texels: gpu.loads_edge_texels(),
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -434,6 +437,8 @@ impl Runtime {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let constants = [("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels))];
+        let reads_edges = src.wgsl.contains("override LOAD_EDGE_TEXELS");
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(src.label),
             layout: Some(&pipeline_layout),
@@ -443,7 +448,7 @@ impl Runtime {
             // default zero fill costs a serial store loop per workgroup.
             compilation_options: wgpu::PipelineCompilationOptions {
                 zero_initialize_workgroup_memory: false,
-                ..Default::default()
+                constants: if reads_edges { &constants } else { &[] },
             },
             cache: None,
         });
