@@ -4361,6 +4361,45 @@ mod tests {
         stop(&mut doc);
     }
 
+    /// The mark of the shared folder was not there in time ([`MARK_WAIT`], a
+    /// NAS that does not answer): the link starts without it. In an empty mount
+    /// point that link makes nothing, also with an edit to send and when it
+    /// closes.
+    #[test]
+    fn a_link_without_its_mark_makes_nothing_in_an_empty_mount_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let mut doc = Document::new(None);
+        doc.save_as_folder(&path).unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        // What `share` does once the wait is over.
+        doc.start_sharing(
+            SharedPlace::Folder(path.clone()),
+            Target::Folder(path.clone()),
+            ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        let mut other = Document::new(None);
+        let refused = |d: &Document, _: &Document| {
+            let state = d.sharing().unwrap().connection().unwrap().status().state;
+            assert!(!matches!(state, bae_sync::ConnectionState::Online { .. }));
+            matches!(state, bae_sync::ConnectionState::Offline { .. })
+        };
+        sync_until(&mut doc, &mut other, refused);
+        let edit = Invocation::with_params(
+            "comp.create",
+            serde_json::json!({"name": "Comp", "width": 240, "height": 160, "fps": 25, "duration": 705_600_000}),
+        );
+        assert!(matches!(doc.run(&edit), Outcome::Changed));
+        doc.pump_sync();
+        sync_until(&mut doc, &mut other, refused);
+        assert!(doc.is_dirty(), "the edit is in no file");
+        assert!(std::fs::read_dir(&path).unwrap().next().is_none());
+        stop(&mut doc);
+        assert!(std::fs::read_dir(&path).unwrap().next().is_none());
+    }
+
     /// Work Offline, edit, Work Online: what merged meanwhile is
     /// summarized (Alice's offline rename kept, Bob's rename merged).
     #[test]
