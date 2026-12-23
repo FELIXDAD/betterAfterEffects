@@ -177,6 +177,7 @@ impl Gpu {
                     sequence: (footage.kind == "sequence").then(|| footage.rate()),
                     // The footage panel shows source frames as they are.
                     blend: None,
+                    pass: bae_render::input::InPass::of(&view, time),
                     proxy_of: None,
                     color: bae_render::input::FootageColor::of(stage, &footage.asset),
                 }),

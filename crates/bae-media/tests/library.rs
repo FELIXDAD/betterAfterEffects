@@ -420,6 +420,99 @@ fn staggered_playheads_get_their_own_decoders() {
     assert_eq!(library.decoder_count(&path, &open), 2);
 }
 
+/// Plays the frames `asked`, up to a file's last one, until reading ahead has
+/// gone on with the next pass: more frames are there than were asked for. (One
+/// job may just have ended with the last frame, and none has begun since.)
+#[track_caller]
+fn reads_on(library: &MediaLibrary, asked: std::ops::Range<i64>, show: impl Fn(i64)) {
+    use std::time::{Duration, Instant};
+    for _ in 0..40 {
+        library.cache().clear();
+        for index in asked.clone() {
+            show(index);
+        }
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(200) {
+            if library.cache().stats().frames > asked.clone().count() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    panic!("nothing was read past the last frame");
+}
+
+/// A sequence that loops is read ahead over its end, in playback's order.
+#[test]
+fn a_sequence_that_loops_reads_on_with_its_first_files() {
+    use bae_media::sequence::SequencePlayback;
+
+    let Some(ctx) = common::gpu() else { return };
+    let gpu = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let path = sequence(dir.path(), "loop", 12);
+    let library = Arc::new(library());
+    let rate = FrameRate::FPS_24;
+    let open = OpenOptions::sequence(rate);
+    library.info(&path, &open).unwrap();
+    library.looped(&path, &open);
+    let request = FrameRequest::new(0);
+    reads_on(&library, 8..12, |index| {
+        let time = rate.frame_to_time(index);
+        let schedule = SequencePlayback {
+            at: time,
+            fps: 24.0,
+            speed: 1.0,
+            upcoming: (1..=6).map(|n| rate.frame_to_time(n)).collect(),
+        };
+        let wanted = [(path.clone(), open, request, time)];
+        library.prepare_frame(&gpu, wanted, Some(&schedule));
+        library
+            .frame_at_ahead(&path, &open, &request, time, &gpu)
+            .unwrap();
+    });
+}
+
+/// Footage that loops: near its end the first frames of the next pass are
+/// decoded ahead, on the same decoder, and the next pass finds all of its frames.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_movie_that_loops_reads_on_with_its_first_frames() {
+    use common::movie::{Codec, frame_of, write_movie};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loops.mov");
+    let rate = FrameRate::FPS_30;
+    write_movie(&path, Codec::H264 { gop: 30 }, 64, 16, rate, 60);
+    let library = library();
+    let open = OpenOptions::default();
+    let show = |index: i64| {
+        let (request, time) = (FrameRequest::new(0), rate.frame_to_time(index));
+        let got = library.frame_at_ahead(&path, &open, &request, time, &media);
+        let pixels = media.read_back(&got.unwrap()).unwrap();
+        assert_eq!(i64::from(frame_of(64, |x| pixels.pixel_f32(x, 8))), index);
+    };
+    library.info(&path, &open).unwrap();
+    library.looped(&path, &open);
+    reads_on(&library, 50..60, show);
+    let decoders = library.decoder_count(&path, &open);
+    let misses = library.cache().stats().misses;
+    show(0);
+    assert_eq!(library.cache().stats().misses, misses);
+    // Two passes and a bit, the second from the cache.
+    for index in 1..60 {
+        show(index);
+    }
+    let misses = library.cache().stats().misses;
+    for index in (0..60).chain(0..12) {
+        show(index);
+    }
+    assert_eq!(library.cache().stats().misses, misses);
+    assert_eq!(library.decoder_count(&path, &open), decoders);
+}
+
 /// Movie decoders hold pools of decoded pictures (GPU memory for hardware
 /// decoders): many playheads stay within the decoder budget, decoders
 /// unused for a while close (also with nobody asking the library), and a

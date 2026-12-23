@@ -453,6 +453,7 @@ impl RenderLayer {
             file_revision: bae_model::asset::file_revision(&view),
             psd_layer: Some(selection),
             blend: None,
+            pass: None,
             proxy_of: None,
             color: Default::default(),
         };
@@ -800,6 +801,10 @@ impl LayerContent {
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
+                // (Else a frame is the same in every pass.)
+                if f.blend.is_some() {
+                    f.pass.hash(h);
+                }
                 f.color.hash(h);
                 if f.proxy_of.is_some() {
                     f.size.hash(h);
@@ -859,6 +864,8 @@ pub struct FootageRef {
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
+    /// Footage that plays more than once: `source_time` is a time in one pass.
+    pub pass: Option<InPass>,
     /// The footage item or comp this proxy stands in for (AE File ▸ Set
     /// Proxy): `file` is the proxy, drawn at `size`, the item's own size,
     /// whatever the proxy's resolution.
@@ -954,6 +961,40 @@ pub struct FrameBlend {
     /// warning for now; a flow pass would replace the mix with a warp of the two
     /// nearest frames (the same flow as the Pixel Motion Blur effect).
     pub pixel_motion: bool,
+}
+
+/// The pass of a footage item that plays more than once (Interpret Footage's
+/// "Loop") a frame is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InPass {
+    /// Frames of a pass.
+    pub frames: i64,
+    pub first: bool,
+    pub last: bool,
+}
+
+impl InPass {
+    /// That of the footage item `item` at item time `time`.
+    pub fn of(item: &bae_model::PrimView<'_>, time: Time) -> Option<Self> {
+        let passes = bae_model::asset::Passes::of(item)?;
+        let (pass, _) = passes.at(time);
+        Some(InPass {
+            frames: passes.frames()?,
+            first: pass == 0,
+            last: pass + 1 == passes.count(),
+        })
+    }
+
+    /// The frame of the file for frame `frame` of the pass: past a seam one of
+    /// the pass before or after, past the item's ends the frame there.
+    pub fn frame(self, frame: i64) -> i64 {
+        let outside = if frame < 0 { self.first } else { self.last };
+        if outside {
+            frame.clamp(0, self.frames - 1)
+        } else {
+            frame.rem_euclid(self.frames)
+        }
+    }
 }
 
 /// Content drawn by a [`crate::source::SourceProvider`].
@@ -1213,6 +1254,7 @@ mod tests {
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,
+                pass: None,
                 proxy_of: None,
                 color: Default::default(),
             }),

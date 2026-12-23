@@ -144,6 +144,7 @@ fn an_unreadable_file_is_listed_with_its_layer() {
             source_time: Time::ZERO,
             sequence: None,
             blend: None,
+            pass: None,
             proxy_of: None,
             color: Default::default(),
         }),

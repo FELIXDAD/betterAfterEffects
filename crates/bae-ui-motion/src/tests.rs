@@ -13,6 +13,7 @@ use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
 mod effects_in_use;
+mod footage_loops;
 mod frame_rates;
 mod layer_cache;
 mod layer_panel;

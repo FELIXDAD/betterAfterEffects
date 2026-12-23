@@ -42,6 +42,8 @@ pub struct InterpretFootage {
     fps: f64,
     pixel_aspect: f64,
     loops: f64,
+    /// AE greys Loop out for still pictures.
+    can_loop: bool,
     /// Guess: the first frame's answer, read off the UI thread (`Some(None)`:
     /// the pixels did not tell).
     guess: Option<Guess>,
@@ -96,6 +98,7 @@ impl InterpretFootage {
             fps,
             pixel_aspect: get("pixel_aspect").and_then(|v| v.as_f64()).unwrap_or(1.0),
             loops: get("loop").and_then(|v| v.as_f64()).unwrap_or(1.0),
+            can_loop: bae_model::asset::can_loop(&view),
             guess: None,
         })
     }
@@ -323,18 +326,12 @@ impl InterpretFootage {
                     self.pixel_aspect = PIXEL_ASPECTS[i].1;
                 }
             });
-            dialog::row(ui, column, labels[3], |ui| {
-                let (loops, unit) = (&mut self.loops, format!(" {}", tr("Times")));
-                fields::value(
-                    ui,
-                    loops,
-                    1.0..=9999.0,
-                    0,
-                    &unit,
-                    tr("Loop"),
-                    &mut false,
-                    82.0,
-                );
+            dialog::enabled_ui(ui, self.can_loop, |ui| {
+                dialog::row(ui, column, labels[3], |ui| {
+                    let (loops, unit) = (&mut self.loops, format!(" {}", tr("Times")));
+                    let (range, name) = (1.0..=9999.0, tr("Loop"));
+                    fields::value(ui, loops, range, 0, &unit, name, &mut false, 82.0);
+                });
             });
         });
     }

@@ -5305,7 +5305,12 @@ impl Builder<'_, '_> {
                                 layer.path
                             ));
                         }
-                        let frames = frame_blend::weights(footage.source_time, blend.span, rate);
+                        let frames = frame_blend::weights(
+                            footage.source_time,
+                            blend.span,
+                            rate,
+                            footage.pass,
+                        );
                         match frames.as_slice() {
                             [(time, _)] => Content::Source(source, *time),
                             _ => Content::Mix(source, frames),

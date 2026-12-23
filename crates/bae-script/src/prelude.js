@@ -801,6 +801,17 @@
   Object.defineProperty(FileSource.prototype, "file", {
     configurable: true, get: function () { return this._item.file; },
   });
+  Object.defineProperty(FileSource.prototype, "loop", {
+    configurable: true,
+    get: function () { return this._item._i().loop; },
+    set: function (v) {
+      v = Number(v);
+      if (!(v >= 1 && v <= 9999)) badValue("loop", "Value " + v + " out of range 1 to 9999.");
+      if (this.isStill)
+        throw new Error("After Effects error: Unable to change loop, because the footage source is a still image.");
+      interpret(this._item, { loop_count: Math.floor(v) });
+    },
+  });
 
   // The Composition viewer a comp opens in (BAE has one per comp tab).
   function Viewer(type) { hide(this, "_type", type); }

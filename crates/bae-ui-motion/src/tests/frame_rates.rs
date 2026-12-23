@@ -21,7 +21,7 @@ fn grey(frame: i64) -> u8 {
 }
 
 /// A movie of [`FRAMES`] frames, each of its own grey.
-fn movie(path: &Path, rate: FrameRate) {
+pub(super) fn movie(path: &Path, rate: FrameRate) {
     let mut settings =
         bae_media::EncodeSettings::new(path, bae_media::VideoCodec::H264, W, H, rate);
     settings.keyframe_interval = Some(6);
@@ -48,9 +48,9 @@ fn movie(path: &Path, rate: FrameRate) {
     writer.finish().unwrap();
 }
 
-struct Scene {
-    h: Harness,
-    asset: PrimPath,
+pub(super) struct Scene {
+    pub(super) h: Harness,
+    pub(super) asset: PrimPath,
     registry: Arc<ViewportTextureRegistry>,
     worker: PlaybackPreview,
     gpu: Arc<bae_gpu::GpuContext>,
@@ -59,8 +59,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path, rate: FrameRate) -> Self {
-        let mut h = Harness::new();
+    pub(super) fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path, rate: FrameRate) -> Self {
         let source = bae_media::MediaFormats::builtin()
             .find(file)
             .and_then(|f| f.open(file))
@@ -72,8 +71,32 @@ impl Scene {
             "{}",
             file.display()
         );
-        let attrs: serde_json::Map<String, serde_json::Value> = source
-            .info()
+        Self::of(gpu, file, source.info())
+    }
+
+    /// A project with the image sequence of `file` at `rate`: all of it, or its
+    /// frames `range`.
+    pub(super) fn with(
+        gpu: Arc<bae_gpu::GpuContext>,
+        file: &Path,
+        rate: FrameRate,
+        range: Option<(i64, i64)>,
+    ) -> Self {
+        let options = bae_media::OpenOptions {
+            sequence_range: range,
+            ..bae_media::OpenOptions::sequence(rate)
+        };
+        let formats = bae_media::MediaFormats::builtin();
+        Self::of(gpu, file, formats.open(file, &options).unwrap().info())
+    }
+
+    pub(super) fn of(
+        gpu: Arc<bae_gpu::GpuContext>,
+        file: &Path,
+        info: &bae_media::MediaInfo,
+    ) -> Self {
+        let mut h = Harness::new();
+        let attrs: serde_json::Map<String, serde_json::Value> = info
             .asset_attributes()
             .into_iter()
             .map(|(k, v)| (k.to_owned(), serde_json::to_value(v).unwrap()))
@@ -98,7 +121,7 @@ impl Scene {
     /// Sees what the encoder and decoder made of each grey (some are off by
     /// half the way to the next), in a comp of the footage's own rate: each
     /// of its frames is one of the footage.
-    fn learn_greys(&mut self, rate: FrameRate) {
+    pub(super) fn learn_greys(&mut self, rate: FrameRate) {
         let comp = self.comp("Own rate", rate);
         let asset = self.asset.clone();
         self.layer(&comp, "footage", &asset);
@@ -117,7 +140,7 @@ impl Scene {
         PrimPath::new(value["path"].as_str().unwrap()).unwrap()
     }
 
-    fn comp(&mut self, name: &str, rate: FrameRate) -> PrimPath {
+    pub(super) fn comp(&mut self, name: &str, rate: FrameRate) -> PrimPath {
         Self::path(&self.h.run(
             "comp.create",
             json!({"name": name, "width": W, "height": H, "fps": rate.as_f64(),
@@ -125,7 +148,7 @@ impl Scene {
         ))
     }
 
-    fn layer(&mut self, comp: &PrimPath, kind: &str, source: &PrimPath) -> PrimPath {
+    pub(super) fn layer(&mut self, comp: &PrimPath, kind: &str, source: &PrimPath) -> PrimPath {
         Self::path(&self.h.run(
             "layer.create",
             json!({"comp": comp, "kind": kind, "source": source}),
@@ -133,7 +156,7 @@ impl Scene {
     }
 
     /// The footage frame `comp` shows at its `frame`, by its grey.
-    fn shown(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
+    pub(super) fn shown(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
         let value = self.grey_at(comp, rate, frame);
         let greys = self.greys.iter().map(|grey| (grey - value).abs());
         let (n, off) = greys.enumerate().min_by_key(|(_, off)| *off).unwrap();
@@ -145,7 +168,7 @@ impl Scene {
         n as i64
     }
 
-    fn grey_at(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
+    pub(super) fn grey_at(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
         let time = rate.frame_to_time(frame);
         let range = TimeRange::new(time, rate.frame_to_time(frame + 1));
         let mut patience = super::Patience::new(self.worker.debug_state());
