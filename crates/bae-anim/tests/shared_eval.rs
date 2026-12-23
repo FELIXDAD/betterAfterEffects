@@ -518,3 +518,105 @@ fn effect_parameters_that_do_not_animate_are_shared_between_frames() {
         }
     }
 }
+
+/// A shape layer of many groups, edited at random: what is taken from before is what a new
+/// evaluator finds.
+#[test]
+fn contents_that_change_a_little_are_what_they_are() {
+    fn below(dice: &mut u64, n: usize) -> usize {
+        *dice = dice.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(1);
+        (*dice >> 33) as usize % n
+    }
+    for seed in 0..40 {
+        let mut dice = seed * 7919 + 1;
+        let mut stage = project();
+        let shape = layer("drawing");
+        edit(&mut stage, |b| {
+            b.layer(MAIN, "drawing", "shape");
+            b.prim(&format!("{shape}/contents"), PrimType::FOLDER);
+        });
+        // (Looked at now and then, the two note other times which layers expressions read.)
+        let mut ev = [Evaluator::new(), Evaluator::new()];
+        let t = secs(1.0);
+        let check =
+            |ev: &mut [Evaluator; 2], stage: &Stage, overrides: &[AttrOverride], what: String| {
+                let [shared, plain] = ev;
+                let expected = fresh(stage, t, overrides);
+                let out = shared.evaluate_comp_shared(stage, &p(MAIN), t).unwrap();
+                assert_eq!(values(&out), expected, "seed {seed}, {what}");
+                let out = plain.evaluate_comp(stage, &p(MAIN), t).unwrap();
+                assert_eq!(values(&out), expected, "seed {seed}, {what}, plain");
+            };
+        check(&mut ev, &stage, &[], "first".into());
+        let mut made = 0;
+        for step in 0..60 {
+            let top = format!("{shape}/contents");
+            let all: Vec<String> = (stage.traverse().iter())
+                .map(|p| p.as_str().to_owned())
+                .filter(|p| p.starts_with(&format!("{top}/")))
+                .collect();
+            let of = |t: &PrimType| -> Vec<&String> {
+                let is = |p: &&String| stage.prim(&self::p(p)).unwrap().is_a(t);
+                all.iter().filter(is).collect()
+            };
+            let folders = [vec![&top], of(&PrimType::FOLDER)].concat();
+            let folder = folders[below(&mut dice, folders.len())].clone();
+            let fills = of(&PrimType::FILL);
+            let any = (!all.is_empty()).then(|| all[below(&mut dice, all.len())].clone());
+            let what = below(&mut dice, 10);
+            made += 1;
+            let mut overrides = Vec::new();
+            let event = match (what, any) {
+                (0..=3, _) | (_, None) => edit(&mut stage, |b| {
+                    let group = format!("{folder}/g{made}");
+                    b.prim(&group, PrimType::SHAPE_GROUP);
+                    b.prim(&format!("{group}/contents"), PrimType::FOLDER);
+                    let fill = format!("{group}/contents/fill");
+                    b.prim(&fill, PrimType::FILL);
+                    b.set(&fill, "opacity", made as f64 % 100.0);
+                }),
+                (4 | 5, Some(_)) if !fills.is_empty() => {
+                    let fill = fills[below(&mut dice, fills.len())].clone();
+                    edit(&mut stage, |b| match what {
+                        4 => _ = b.set(&fill, "opacity", made as f64 % 100.0),
+                        _ => _ = b.expr(&fill, "opacity", 5.0, "time * 7 + value"),
+                    })
+                }
+                (6, Some(_)) if !fills.is_empty() => {
+                    overrides.push(AttrOverride {
+                        prim: p(fills[below(&mut dice, fills.len())]),
+                        attr: "opacity".into(),
+                        spec: AttrSpec::with_value(Value::Float(33.0)),
+                    });
+                    edit(&mut stage, |b| {
+                        _ = b.set(&shape, "name", format!("n{made}"))
+                    })
+                }
+                (7, Some(from)) => {
+                    let to = format!("{folder}/m{made}");
+                    if folder.starts_with(&from) {
+                        continue;
+                    }
+                    edit(&mut stage, |b| {
+                        let index = Some(0);
+                        let (from, to) = (p(&from), p(&to));
+                        b.0.apply(Op::MovePrim { from, to, index }).unwrap();
+                    })
+                }
+                (_, Some(any)) => edit(&mut stage, |b| _ = b.remove(&any)),
+            };
+            for ev in &mut ev {
+                ev.invalidate(&event);
+                ev.set_overrides(overrides.clone());
+            }
+            // Sometimes nobody looks for a while.
+            if below(&mut dice, 3) > 0 {
+                check(&mut ev, &stage, &overrides, format!("step {step}"));
+            }
+            for ev in &mut ev {
+                ev.set_overrides(Vec::new());
+            }
+        }
+        check(&mut ev, &stage, &[], "the end".into());
+    }
+}
