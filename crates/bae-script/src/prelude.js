@@ -13,6 +13,7 @@
     : function (method, args) {
       return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
     };
+  __lib.host = H;
   var version = -1, snapshot;
   function reads() {
     var current = __generation();
@@ -393,7 +394,7 @@
     e.influence = influence;
     return e;
   }
-  function MarkerValue(comment, chapter, url, frameTarget, cuePointName) {
+  function MarkerValue(comment, chapter, url, frameTarget, cuePointName, parameters) {
     this.comment = String(comment || "");
     this.chapter = String(chapter || "");
     this.url = String(url || "");
@@ -402,7 +403,16 @@
     this.duration = 0;
     this.label = 0;
     this.protectedRegion = false;
+    this.eventCuePoint = true;
+    hide(this, "_parameters", {});
+    this.setParameters(parameters);
   }
+  // Names and values, all text (AE): setting them replaces those there were.
+  MarkerValue.prototype.getParameters = function () { return Object.assign({}, this._parameters); };
+  MarkerValue.prototype.setParameters = function (named) {
+    this._parameters = {};
+    if (named && typeof named === "object") for (var name in named) this._parameters[name] = String(named[name]);
+  };
   var fromHost = function (v) {
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
@@ -827,6 +837,12 @@
             source.setValue(d);
             return layer;
           },
+          // As the text tools for columns.
+          addVerticalText: function (t) { return vertical(this.addText(t)); },
+          addVerticalBoxText: function (size, t) {
+            if (!Array.isArray(size)) throw new Error("After Effects error: Unable to call \u201caddVerticalBoxText\u201d because of parameter 1. Value is not an array.");
+            return vertical(this.addBoxText(size, t));
+          },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
           addCamera: function (name) { return add({ kind: "camera", name: name }); },
@@ -1179,8 +1195,16 @@
     }
     Object.defineProperty(p, "numKeys", {get: function () { return rows().length; }});
     p.keyTime = function (i) { return at(i).time; };
-    p.keyValue = function (i) { return Object.assign(new MarkerValue(), at(i).value); };
-    p.setValueAtTime = function (t, v) { H("setMarker", {path: owner._p, time: t, value: v}); };
+    p.keyValue = function (i) {
+      var row = Object.assign({}, at(i).value), v = new MarkerValue();
+      v.setParameters(row.parameters);
+      delete row.parameters;
+      return Object.assign(v, row);
+    };
+    p.setValueAtTime = function (t, v) {
+      var given = v._parameters ? Object.assign({ parameters: v._parameters }, v) : v;
+      H("setMarker", {path: owner._p, time: t, value: given});
+    };
     p.setValueAtKey = function (i, v) { p.setValueAtTime(p.keyTime(i), v); };
     p.removeKey = function (i) { H("invoke", {id: "marker.delete", params: {markers: [at(i).path]}}); };
     p.nearestKeyIndex = function (t) {
@@ -1791,6 +1815,13 @@
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
+  function vertical(layer) {
+    var source = layer.text.sourceText, d = source.value;
+    d.lineOrientation = 13213;
+    d.baselineDirection = 11613;
+    source.setValue(d);
+    return layer;
+  }
   var mkLayer = function (path, kind) {
     if (path === null || path === undefined) return null;
     if (kind === undefined) kind = (reads().layerRows.get(path) || layerInfo(path)).kind;
@@ -1897,6 +1928,7 @@
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
       if (this._i().timeRemapEnabled) out.push(timeRemap(this));
       return out;
@@ -1912,9 +1944,9 @@
       }
       // Lenient: transform properties and Source Text directly on the layer.
       for (var j = 0; j < groups.length; j++) {
-        if (!(groups[j] instanceof PropertyGroup)) continue;
+        if (!(groups[j] instanceof PropertyGroup) || NAMED_BY_USERS.indexOf(groups[j].matchName) >= 0) continue;
         var p = groups[j].property(which);
-        if (p && groups[j].matchName !== "ADBE Effect Parade" && groups[j].matchName !== "ADBE Mask Parade") return p;
+        if (p) return p;
       }
       return null;
     },
@@ -1944,6 +1976,9 @@
       get: function () { return this.transform[d[3]]; },
     });
   });
+
+  // Groups whose members have names of the project's.
+  var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
 
   // Within the layer's time, and not left out by the solo switches of others.
   function shownAt(layer, t) {
@@ -2436,6 +2471,7 @@
       return g.$.evalFile(relative && name ? new g.File(name).parent.fsName + "/" + path : path);
     },
   };
+  Object.assign(__lib, { group: group, namedGroup: namedGroup, item: mkItem });
   g.bae = {
     get version() { return H("context").version; },
     copyLayersToComp: function (layers, comp) {

@@ -3,6 +3,8 @@
 //! Markers are `Marker` prims in the `markers` folder of a comp (comp markers, comp
 //! time) or of a layer (layer markers, layer time), as in AE.
 
+use std::collections::BTreeMap;
+
 use bae_model::{Command, CommandError, PrimPath, PrimType, Time, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,7 +94,19 @@ pub struct MarkerFields {
     /// Layer markers: a Segmentation Marker rather than a Comment Marker (AE 26).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub segment: Option<bool>,
+    /// The cue point is an event, not a place to go to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_cue_point: Option<bool>,
+    /// The cue point's parameters, instead of those there: values by name,
+    /// a name encoded as in `ae:` attributes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<BTreeMap<String, String>>,
 }
+
+/// The attribute of [`MarkerFields::event_cue_point`].
+pub const EVENT_CUE_POINT: &str = "ae:eventCuePoint";
+/// Prefix of the attributes of [`MarkerFields::parameters`].
+pub const PARAMETER: &str = "ae:param:";
 
 impl MarkerFields {
     pub(crate) fn write(
@@ -122,6 +136,21 @@ impl MarkerFields {
         }
         if let Some(seg) = self.segment {
             set(tx, path, "segment", Value::Bool(seg))?;
+        }
+        if let Some(event) = self.event_cue_point {
+            set(tx, path, EVENT_CUE_POINT, Value::Bool(event))?;
+        }
+        if let Some(parameters) = &self.parameters {
+            let view = tx.stage().require_prim(path)?;
+            let there = view.attr_names().into_iter();
+            let there = there.filter(|a| a.starts_with(PARAMETER));
+            for attr in there.map(str::to_owned).collect::<Vec<_>>() {
+                tx.clear_attr(path, &attr)?;
+            }
+            for (name, value) in parameters {
+                let attr = format!("{PARAMETER}{name}");
+                set(tx, path, &attr, Value::String(value.clone()))?;
+            }
         }
         Ok(())
     }

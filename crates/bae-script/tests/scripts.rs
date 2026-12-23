@@ -1235,15 +1235,20 @@ fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
         var second = [c.numLayers, c.layer(1).name, b.rotation.value];
         b.selected = false;
         b.applyPreset(new File({path:?}));
-        var made = c.layer(1);
-        first.concat(second, [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
-                              c.selectedLayers.length, made.selected])
+        var made = c.layer(1), last = [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
+                              c.selectedLayers.length, made.selected];
+        made.selected = false;
+        c.applyPreset(new File({path:?}));
+        c.applyPreset(new File({path:?}));
+        first.concat(second, last, [c.numLayers, c.layer(1).property("Effects").numProperties])
     "#,
         path = file.to_string_lossy()
     ));
     assert_eq!(
         out,
-        norm(json!([1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true]))
+        norm(json!([
+            1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true, 4, 2
+        ]))
     );
     let missing = fx.script(
         "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
@@ -1919,7 +1924,7 @@ fn text_documents_take_every_setting() {
         "TextDocument.direction = 10213 is not supported by BAE scripting yet",
         "After Effects error: Unable to set “boxTextSize”. The text is not box text.",
         "After Effects error: Unable to set “allCaps”. It is a readOnly attribute.",
-        "Setting TextDocument.fontObject is not supported by BAE scripting yet",
+        "After Effects error: Unable to set “fontObject”. 1 is not of the correct type.",
     ];
     assert_eq!(
         out,
@@ -2002,8 +2007,8 @@ fn settings_take_effect_or_say_so() {
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
             refused(solid.source, "duration", 7), refused(solid.source, "duration", 0), refused(solid.source.mainSource, "loop", 2),
-            refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 1),
-            refused(app, "version", "1"), refused(new MarkerValue("m"), "eventCuePoint", true)];
+            refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
+            refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
         [worked, no]
     "#,
     );
@@ -2028,9 +2033,9 @@ fn settings_take_effect_or_say_so() {
             yet("SolidSource.loop"),
             yet("SolidSource.removePulldown"),
             "Unable to set the item to use a proxy, because it has no proxy.",
-            yet("Project.displayStartFrame"),
+            "Unable to set “displayStartFrame”. Value 2 out of range 0 to 1.",
             fixed("version"),
-            yet("MarkerValue.eventCuePoint"),
+            yet("Project.workingGamma"),
         ])
     );
 }
@@ -2054,7 +2059,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
                 exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
             ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
-                xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213 }],
+                xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213, displayStartFrame: 1 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
             ["queue", function () { return app.project.renderQueue; }, { queueNotify: true }],
             ["group", function () { return app.project.item(1).layer(1).transform; }, { selected: true }],
@@ -2075,14 +2080,13 @@ fn settings_without_a_result_do_not_stop_a_script() {
         .iter()
         .map(|l| l.split(": ").next().unwrap())
         .collect();
-    assert_eq!(said.len(), 17, "once each: {said:?}");
+    assert_eq!(said.len(), 18, "once each: {said:?}");
     assert!(r.log[0].ends_with(
         "BAE has no such setting; the value is only kept for the script to read, the result is the same."
     ));
     // What would come out different stops it.
     for (member, value) in [
-        ("app.project.framesCountType", "FramesCountType.FC_START_1"),
-        ("app.project.item(1).motionGraphicsTemplateName", "'x'"),
+        ("app.project.colorManagementSystem", "1"),
         ("app.project.lutInterpolationMethod", "1"),
     ] {
         let error = fx
@@ -2445,4 +2449,145 @@ fn scripts_turn_shape_items_and_animators_off() {
     );
     let each = json!([true, true, false, false, true]);
     assert_eq!(out, json!([[each, each, each, each], false, false, false]));
+}
+
+/// The installed fonts and the project's (AE 26.2.1): by their exact names,
+/// one that is not installed as a substitute, and one for another in every
+/// text and key.
+#[test]
+fn scripts_read_and_replace_fonts() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), t = c.layers.addText("Hi"), u = c.layers.addText("Ho");
+        var all = app.fonts.allFonts, any = all[0][0], other = all[all.length - 1][0];
+        function same(list, f) { return list.length === 1 && list[0] === f; }
+        var found = [same(app.fonts.getFontsByPostScriptName(any.postScriptName), any),
+            app.fonts.getFontsByFamilyNameAndStyleName(any.familyName, any.styleName)[0] === any,
+            app.fonts.getFontsByPostScriptName("NoSuch-Bold").length, app.fonts.getFontsByFamilyNameAndStyleName("NoSuch", "Bold").length,
+            app.fonts.getFontByID(any.fontID) === any, any instanceof Font, any.isSubstitute, any.location.length > 0, any.version.length > 0];
+        var d = t.sourceText.value;
+        d.fontObject = any;
+        var names = [d.font === any.postScriptName, d.fontFamily === any.familyName, d.fontStyle === any.styleName, d.fontLocation === any.location];
+        d.font = "NoSuch-Bold"; t.sourceText.setValueAtTime(0, d);
+        d.fontObject = any; t.sourceText.setValueAtTime(1, d);
+        u.sourceText.setValue(d);
+        var missing = app.fonts.missingOrSubstitutedFonts, used = p.usedFonts;
+        var m = [missing.length, missing[0].postScriptName, missing[0].familyName, missing[0].styleName, missing[0].isSubstitute];
+        var at = []; for (var i = 0; i < used.length; i++) if (used[i].font === any)
+            for (var j = 0; j < used[i].usedAt.length; j++) at.push([used[i].usedAt[j].layerID === t.id ? "t" : "u", used[i].usedAt[j].layerTimeD]);
+        var done = [p.replaceFont(missing[0], other), t.sourceText.keyValue(1).font === other.postScriptName, t.sourceText.keyValue(2).font === any.postScriptName,
+            p.replaceFont(missing[0], other), app.fonts.missingOrSubstitutedFonts.length];
+        var wrong; try { p.replaceFont("x", other); } catch (e) { wrong = e.message; }
+        [found, names, m, at.sort().join("|"), done, wrong]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [true, true, 0.0, 0.0, true, true, false, true, true],
+            [true, true, true, true],
+            [1.0, "NoSuch-Bold", "NoSuch", "Bold", true],
+            "t,1|u,0",
+            [true, true, true, false, 0.0],
+            "After Effects error: Unable to call “replaceFont” because of parameter 1. x is not of the correct type."
+        ])
+    );
+}
+
+/// Essential Graphics from a script (AE 26.2.1): what can be published, the
+/// list, and another value and other media in one layer.
+#[test]
+fn scripts_publish_essential_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, inner = p.items.addComp("In", 50, 50, 1, 2, 24), pic = p.items.addComp("Pic", 50, 50, 1, 2, 24), other = p.items.addComp("Other", 80, 80, 1, 2, 24);
+        var s = inner.layers.addSolid([0, 1, 0], "S", 50, 50, 1), t = inner.layers.addText("Hi"), v = inner.layers.add(pic), out = p.items.addComp("Out", 100, 100, 1, 4, 24), l = out.layers.add(inner);
+        s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var can = [s.opacity, t.sourceText, v, s, s.transform, s.mask(1).maskPath, l.opacity];
+        for (var i = 0; i < can.length; i++) can[i] = can[i].canAddToMotionGraphicsTemplate(inner);
+        var empty = [inner.motionGraphicsTemplateName, inner.motionGraphicsTemplateControllerCount, l.essentialProperty.numProperties];
+        var add = [s.opacity.addToMotionGraphicsTemplate(inner), s.opacity.addToMotionGraphicsTemplate(inner), s.opacity.canAddToMotionGraphicsTemplate(inner),
+            t.sourceText.addToMotionGraphicsTemplateAs(inner, "Title"), v.addToMotionGraphicsTemplate(inner)];
+        inner.setMotionGraphicsControllerName(2, "Words"); inner.motionGraphicsTemplateName = "T";
+        var names = []; for (var i = 0; i <= inner.motionGraphicsTemplateControllerCount + 1; i++) names.push(String(inner.getMotionGraphicsTemplateControllerName(i)));
+        var g = l.essentialProperty, rows = []; for (var i = 1; i <= g.numProperties; i++) rows.push([g(i).name, g(i).matchName, g(i).canSetAlternateSource]);
+        var from = [g(1).essentialPropertySource.name, g(3).essentialPropertySource.matchName, s.opacity.essentialPropertySource];
+        g.property("S Opacity").setValue(30); g.property("ADBE EP Text Document").setValue("New");
+        var media = [g(1).alternateSource]; g(1).setAlternateSource(other); media.push(g(1).alternateSource === other); try { g(1).setAlternateSource(null); } catch (e) { media.push(e.message); }
+        var no; try { g(3).setAlternateSource(other); } catch (e) { no = e.message; }
+        [can, empty, add, names, rows, from, [g(3).value, s.opacity.value, g(2).value.text, t.sourceText.value.text], media, no, inner.motionGraphicsTemplateName, l.property("ADBE Layer Overrides").numProperties]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [true, true, true, false, false, false, false],
+            ["Untitled", 0.0, 0.0],
+            [true, null, false, true, true],
+            ["undefined", "Pic", "Words", "S Opacity", "undefined"],
+            [
+                ["Pic", "ADBE Layer Source Alternate", true],
+                ["Words", "ADBE EP Text Document", false],
+                ["S Opacity", "ADBE Opacity", false]
+            ],
+            ["Pic", "ADBE Opacity", null],
+            [30.0, 100.0, "New", "Hi"],
+            [
+                null,
+                true,
+                "After Effects error: Unable to call “setAlternateSource” because of parameter 1. null is not of the correct type."
+            ],
+            "After Effects error: Unable to replace the media of this layer.",
+            "T",
+            3.0
+        ])
+    );
+}
+
+/// Vertical text, a marker's cue point parameters, and the footage nothing
+/// uses (AE 26.2.1).
+#[test]
+fn scripts_add_columns_and_cue_points_and_clean_up() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 80, 1, 4, 24), v = c.layers.addVerticalText("Down"), b = c.layers.addVerticalBoxText([40, 20], "Box");
+        var d = v.sourceText.value, e = b.sourceText.value;
+        var text = [v.name, d.lineOrientation, d.boxText, d.baselineDirection, b.name, e.lineOrientation, e.boxTextSize, e.boxTextPos];
+        var m = new MarkerValue("m"), start = [m.eventCuePoint, m.getParameters()];
+        m.setParameters({ a: 1, "b c": true, "参数-1": null }); m.eventCuePoint = false;
+        c.markerProperty.setValueAtTime(1, m);
+        var k = c.markerProperty.keyValue(1), first = [k.getParameters(), k.eventCuePoint, k.comment];
+        k.setParameters({ z: "9" }); c.markerProperty.setValueAtKey(1, k);
+        var second = c.markerProperty.keyValue(1).getParameters(), given = new MarkerValue("m", "", "", "", "", { q: 5 }).getParameters().q;
+        var s1 = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), s2 = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), s3 = c.layers.addSolid([0, 0, 1], "T", 10, 10, 1);
+        p.items.addComp("Unused", 10, 10, 1, 1, 24);
+        s3.remove();
+        var gone = [p.consolidateFootage(), p.removeUnusedFootage(), p.reduceProject([c]), s1.source === s2.source];
+        [text, start, first, second, gone, p.dirty, p.listColorProfiles().length > 3, app.availableGPUAccelTypes.length, given]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                "Down",
+                13213.0,
+                false,
+                11613.0,
+                "Box",
+                13213.0,
+                [40.0, 20.0],
+                [-20.0, -10.0]
+            ],
+            [true, {}],
+            [{ "a": "1", "b c": "true", "参数-1": "null" }, false, "m"],
+            { "z": "9" },
+            [1.0, 1.0, 1.0, true],
+            true,
+            true,
+            2.0,
+            "5"
+        ])
+    );
 }

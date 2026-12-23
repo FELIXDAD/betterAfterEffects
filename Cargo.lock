@@ -1091,6 +1091,7 @@ dependencies = [
  "bae-interop-ae",
  "bae-model",
  "bae-motion",
+ "bae-text",
  "flate2",
  "rquickjs",
  "schemars",
