@@ -117,7 +117,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
 | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
 | Channel Blur | `ADBE Channel Blur` | Rust | 有实现，没对照 |
-| Compound Blur | `ADBE Compound Blur` | Rust | 有对照 6 组，最大差 20 / 平均差 4.78（有偏差） |
+| Compound Blur | `ADBE Compound Blur` | Rust | 有对照 155 组（宽 4 到 1000 像素，8 / 16 / 32 位）：16 位最大差 1，8 位最大差 3，最差平均 0.88（一致）。32 位用渐变控制图时最大差 54：AE 把控制图亮度取整到每两级一档，BAE 不取整 |
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
 | Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
 | Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |

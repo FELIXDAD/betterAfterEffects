@@ -557,13 +557,9 @@ pub fn level_factor(sigma: f64) -> i32 {
     }
 }
 
-/// σ at the pyramid level (in level texels) that gives σ overall.
-pub fn level_sigma(sigma: f64, factor: i32) -> f64 {
-    level_sigma_of(Shape::Gaussian, sigma, factor)
-}
-
-/// [`level_sigma`] for a shape whose variance is `shape.variance()` σ²: the
-/// downsample and upsample add their variance to the level kernel's.
+/// σ at the pyramid level (in level texels) that gives σ overall, for a shape
+/// whose variance is `shape.variance()` σ²: the downsample and upsample add
+/// their variance to the level kernel's.
 fn level_sigma_of(shape: Shape, sigma: f64, factor: i32) -> f64 {
     if factor <= 1 {
         return sigma;
@@ -1082,23 +1078,6 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
 }
 
 impl Plan {
-    /// Uses a tent in place of the Gaussian weights on the already-planned
-    /// direct passes. The Gaussian footprint must contain the tent.
-    pub(crate) fn with_tent(mut self, half_width: f64) -> Self {
-        for step in &mut self.steps {
-            if step.entry == "conv_line" {
-                for (offset, weight) in step.weights.iter_mut().enumerate() {
-                    *weight = (1. - offset as f64 / half_width).max(0.) as f32;
-                }
-                let sum = step.weights[0] + 2. * step.weights[1..].iter().sum::<f32>();
-                for weight in &mut step.weights {
-                    *weight /= sum;
-                }
-            }
-        }
-        self
-    }
-
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
     #[must_use]
@@ -1139,35 +1118,6 @@ impl Plan {
             self.steps.push(still);
         }
         self.encode_steps(target, input, Some((pixels, args)))
-    }
-
-    /// Encodes in the input texel grid and leaves the final bilinear upsample
-    /// to the caller. The returned rect and pixel scale describe that level in
-    /// the input grid, so a following pass can sample it directly.
-    pub(crate) fn encode_level(
-        mut self,
-        target: &mut dyn EffectTarget,
-        input: &GpuImage,
-    ) -> Result<GpuImage, RenderError> {
-        let last = self.steps.last().unwrap();
-        if last.entry != "upsample" || last.factor[0] != last.factor[1] {
-            return self.encode_steps(target, input, None);
-        }
-        let step = self.steps.pop().unwrap();
-        self.images.pop();
-        self.output = step.src_rect;
-        self.steps.last_mut().unwrap().dst = None;
-        let mut image = self.encode_steps(target, input, None)?;
-        let [x, y] = step.base;
-        let factor = step.factor[0];
-        image.rect = IRect::new(
-            x + image.rect.x0 * factor,
-            y + image.rect.y0 * factor,
-            x + image.rect.x1 * factor,
-            y + image.rect.y1 * factor,
-        );
-        image.pixel_scale *= f64::from(factor);
-        Ok(image)
     }
 
     fn encode_steps(
@@ -1388,7 +1338,7 @@ mod tests {
         assert_eq!(level_factor(30.0), 8);
         for s in [6.0, 8.0, 12.0, 30.0, 100.0, 900.0] {
             let f = level_factor(s);
-            let ls = level_sigma(s, f);
+            let ls = Shape::Gaussian.level_sigma(s, f);
             assert!((2.5..6.5).contains(&ls), "sigma {s}: level sigma {ls}");
         }
     }
