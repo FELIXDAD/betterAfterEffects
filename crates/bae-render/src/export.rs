@@ -2166,6 +2166,10 @@ pub struct ExportReport {
     /// (an AE plug-in that failed or crashed): those frames show the layer
     /// without the effect. Each is also among the warnings.
     pub failed_effects: Vec<FailedEffect>,
+    /// Effects that drew some frames with fewer pictures than their settings
+    /// ask for, as GPU memory has no room for more. Each is also among the
+    /// warnings.
+    pub short_effects: Vec<ShortEffect>,
     /// Footage that could not be read in some frames and was drawn as colour
     /// bars (a missing file, a codec the system lacks, a frame the decoder
     /// failed on). Each is also among the warnings.
@@ -2200,8 +2204,41 @@ impl FailedEffect {
     }
 }
 
+/// An effect that drew some frames of an export with fewer pictures than its
+/// settings ask for ([`ExportReport`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortEffect {
+    /// The effect, the fewest pictures it had in a frame and the most it
+    /// asked for.
+    pub shortage: crate::effect::EffectShortage,
+    /// The frames (frame numbers, or positions in the export).
+    pub frames: Vec<i64>,
+}
+
+impl ShortEffect {
+    /// The warning that says so: `effect “Echo” used 43 of the 60
+    /// pictures its settings ask for on frames 0–2: GPU memory has no room
+    /// for more`.
+    pub fn warning(&self) -> String {
+        format!(
+            "effect “{}” used {} of the {} pictures its settings ask for on {}: GPU memory has \
+             no room for more",
+            self.shortage.name,
+            self.shortage.used,
+            self.shortage.asked,
+            frames_text(&self.frames)
+        )
+    }
+}
+
 /// `frame 3`, `frames 0–2, 15`: runs of frames as spans.
 fn frames_text(frames: &[i64]) -> String {
+    let noun = if frames.len() == 1 { "frame" } else { "frames" };
+    format!("{noun} {}", frame_spans(frames))
+}
+
+/// `0–2, 15`: runs of frames as spans.
+pub fn frame_spans(frames: &[i64]) -> String {
     let mut spans: Vec<(i64, i64)> = Vec::new();
     for &f in frames {
         match spans.last_mut() {
@@ -2209,7 +2246,7 @@ fn frames_text(frames: &[i64]) -> String {
             _ => spans.push((f, f)),
         }
     }
-    let list = spans
+    spans
         .iter()
         .map(|&(a, b)| {
             if a == b {
@@ -2219,9 +2256,7 @@ fn frames_text(frames: &[i64]) -> String {
             }
         })
         .collect::<Vec<_>>()
-        .join(", ");
-    let noun = if frames.len() == 1 { "frame" } else { "frames" };
-    format!("{noun} {list}")
+        .join(", ")
 }
 
 /// Footage drawn as colour bars in some frames of an export
@@ -2487,6 +2522,7 @@ fn export_continuous(
     let mut warnings: Vec<String> = Vec::new();
     let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
         std::collections::BTreeMap::new();
+    let mut short_effects: Vec<ShortEffect> = Vec::new();
     // By file and reason: the layers and the frames.
     let mut footage_failures: std::collections::BTreeMap<
         (String, String),
@@ -2573,6 +2609,22 @@ fn export_continuous(
                     .push(frame.unwrap_or(index as i64));
             }
             let number = frame.unwrap_or(index as i64);
+            for s in &rendered.effect_shortages {
+                let known = short_effects.iter_mut().find(|e| e.shortage.path == s.path);
+                match known {
+                    Some(e) => {
+                        e.shortage.used = e.shortage.used.min(s.used);
+                        e.shortage.asked = e.shortage.asked.max(s.asked);
+                        if e.frames.last() != Some(&number) {
+                            e.frames.push(number);
+                        }
+                    }
+                    None => short_effects.push(ShortEffect {
+                        shortage: s.clone(),
+                        frames: vec![number],
+                    }),
+                }
+            }
             for f in &rendered.footage_failures {
                 let (layers, frames) = footage_failures
                     .entry((f.file.clone(), f.message.clone()))
@@ -2682,6 +2734,7 @@ fn export_continuous(
         })
         .collect();
     warnings.extend(failed_effects.iter().map(FailedEffect::warning));
+    warnings.extend(short_effects.iter().map(ShortEffect::warning));
     let failed_footage: Vec<FailedFootage> = footage_failures
         .into_iter()
         .map(|((file, message), (layers, frames))| FailedFootage {
@@ -2700,6 +2753,7 @@ fn export_continuous(
         stats,
         warnings,
         failed_effects,
+        short_effects,
         failed_footage,
         stopped,
     })

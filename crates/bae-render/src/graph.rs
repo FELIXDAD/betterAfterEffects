@@ -682,6 +682,8 @@ pub struct EffectNode {
     pub masks: Vec<(MaskSelect, NodeId)>,
     /// Raw mask paths and historical parameters, for effects that read them.
     pub(crate) samples: Option<Box<EffectSamples>>,
+    /// [`EffectParams::pictures`].
+    pub(crate) pictures: usize,
 }
 
 pub(crate) struct EffectSamples {
@@ -4493,8 +4495,10 @@ impl Builder<'_, '_> {
             ..params
         };
         let mut layers = Vec::new();
+        let pictures = self.pictures(frame.layer_bounds, scale);
         let with_scene = EffectParams {
             scene: scene.as_deref(),
+            pictures,
             ..params
         };
         let dependencies = effect.layer_dependencies(&with_scene);
@@ -4635,6 +4639,7 @@ impl Builder<'_, '_> {
                 aligned_layer_roi,
                 masks,
                 samples,
+                pictures,
             })),
             rect,
             pixel_scale: scale,
@@ -4681,6 +4686,14 @@ impl Builder<'_, '_> {
             key,
             cacheable: false,
         }))
+    }
+
+    /// How many pictures of a layer an effect may ask for at once: they show
+    /// all of it ([`Self::layer_image`]), also when only a tile is drawn.
+    fn pictures(&self, layer_bounds: IRect, scale: f64) -> usize {
+        let all = units(&layer_bounds.to_rect(), scale);
+        let texel = if self.float_output { 16 } else { 8 };
+        crate::effect::pictures_that_fit(u64::from(all.width()) * u64::from(all.height()) * texel)
     }
 
     /// The image `dep` asks for: the layer at that comp time (another frame

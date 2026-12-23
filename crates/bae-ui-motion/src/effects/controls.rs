@@ -198,6 +198,30 @@ fn shown_value(
         })
 }
 
+/// The warning for an effect that drew with fewer pictures than its settings
+/// ask for: only while they still ask for more (frames in the cache do not
+/// render again when the settings go back).
+pub(super) fn short_of_memory(
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    now: Time,
+) -> Option<String> {
+    let used = bae_render::effect::pictures_used(effect)?;
+    let eval = std::cell::RefCell::new(eval);
+    let value = |id| {
+        let eval = &mut eval.borrow_mut();
+        let v = shown_value(session, eval, stage, effect, def, id, now);
+        v.and_then(|v| v.as_f64())
+    };
+    (bae_effects::frames_asked(&def.match_name, value)? > used).then(|| {
+        tr("GPU memory has no room for the pictures these settings ask for: only {used} are used")
+            .replace("{used}", &used.to_string())
+    })
+}
+
 /// The value `attr` of `effect` is being dragged to. The session is free again
 /// when this returns: in one expression with what follows it stays locked for
 /// all of it, and whatever locks it there waits for ever.
@@ -513,7 +537,14 @@ pub(crate) fn show(
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
         let def = registries.as_ref().and_then(|r| r.def(&match_name));
-        header(ui, cx, state, effect, def.as_deref(), &match_name, now);
+        let warning = super::below_project_depth(cx.stage, &match_name)
+            .then(|| tr("This effect works in 8 bits per channel").to_owned())
+            .or_else(|| {
+                let def = def.as_deref()?;
+                short_of_memory(session, eval, cx.stage, effect, def, now)
+            });
+        let shown = def.as_deref();
+        header(ui, cx, state, effect, shown, &match_name, now, warning);
         if match_name == bae_motion::camera_track::MATCH_NAME {
             crate::tracker::camera::update(ui, cx, effect);
         }
@@ -601,6 +632,7 @@ fn header(
     def: Option<&EffectDef>,
     match_name: &str,
     now: Time,
+    warning: Option<String>,
 ) {
     let stage = cx.stage;
     let enabled = stage
@@ -674,8 +706,9 @@ fn header(
             }
             // AE's GPU badge: 12 x 11 pt, two points below the fx box's top;
             // the name moves past it. In its place, AE's yellow warning
-            // triangle when the effect works in fewer bits than the project.
-            if super::below_project_depth(cx.stage, match_name) {
+            // triangle when the effect works in fewer bits than the project
+            // (BAE: also when GPU memory has no room for what it needs).
+            if let Some(warning) = warning {
                 let badge = Rect::from_min_size(pos2(left + 37.0, top + 2.0), vec2(13.0, 12.0));
                 let p = ui.painter();
                 p.add(egui::Shape::convex_polygon(
@@ -698,10 +731,8 @@ fn header(
                     ui.id().with(("depth", effect.as_str())),
                     Sense::hover(),
                 )
-                .labeled(
-                    egui::WidgetType::Label,
-                    tr("This effect works in 8 bits per channel"),
-                );
+                .labeled(egui::WidgetType::Label, &warning)
+                .on_hover_text(warning);
                 goto(ui, left + 56.0);
             } else if super::gpu_accelerated(match_name, def) {
                 let badge = Rect::from_min_size(pos2(left + 37.0, top + 3.0), vec2(12.0, 11.0));
