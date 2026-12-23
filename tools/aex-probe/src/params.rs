@@ -112,6 +112,11 @@ pub fn add(m: &mut Moment<'_>) {
             (p.ui_flags, p.ui_width, p.ui_height) = (data.ui_flags, data.ui_width, data.ui_height);
             p.u.arb_d = data.u.arb_d;
         });
+        // AE keeps pictures from one run to the next: another number, another picture.
+        add("Salt", ae::PF_Param_FLOAT_SLIDER as i64, &|p| {
+            (p.u.fs_d.valid_max, p.u.fs_d.slider_max) = (1e6, 1e6);
+            p.ui_flags = ae::PF_PUI_INVISIBLE as _;
+        });
     }
     COUNT.store(count, std::sync::atomic::Ordering::Relaxed);
     m.o.num_params = count;

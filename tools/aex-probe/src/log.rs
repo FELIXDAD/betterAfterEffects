@@ -68,7 +68,7 @@ pub fn note(name: &str, condition: &str, err: &str, value: &str) {
 /// names some (`run.py ae callbacks events`). Read each time: the run goes from
 /// one group to the next while AE stays open.
 pub fn asked(name: &str) -> bool {
-    let only = std::fs::read_to_string(folder().join("only.txt")).unwrap_or_default();
+    let only = std::fs::read_to_string(path("only")).unwrap_or_default();
     let mut only = only.split_whitespace().peekable();
     only.peek().is_none() || only.any(|o| o == name)
 }

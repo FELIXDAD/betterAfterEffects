@@ -220,8 +220,8 @@ def ask_group(group):
     """One group in the AE that is open; what stopped it, if something did."""
     for end in ("txt", "at"):
         (work / f"ae.{end}").unlink(missing_ok=True)
-    (work / "only.txt").write_text(group)
-    salt = 0 if group == "frames" else ORDER.index(group) + 1
+    (work / "ae.only").write_text(group)
+    salt = int(time.time()) % 1000000
     (work / "group.jsx").write_text(f"SALT = {salt};\n" + (work / "ae.jsx").read_text())
     jobs = [("group.jsx", 500)]
     if group == "events":
@@ -262,7 +262,7 @@ def inside(groups):
         aectl("stop")
         MEDIACORE.mkdir(parents=True, exist_ok=True)
         shutil.copytree(work / "plug-ins" / "BAE Probe", there)
-        (work / "only.txt").write_text(groups[0])
+        (work / "ae.only").write_text(groups[0])
         if aectl("start").returncode:
             sys.exit("AE did not start with the probe")
         for group in groups:
@@ -279,7 +279,7 @@ def inside(groups):
         for p in made:
             if p.exists():
                 p.rmdir()
-        (work / "only.txt").write_text("")
+        (work / "ae.only").write_text("")
         aectl("stop")
         aectl("start")
 
@@ -321,5 +321,5 @@ if __name__ == "__main__":
     work.mkdir(parents=True, exist_ok=True)
     mode, *rest = sys.argv[1:] or ["help"]
     if mode in ("bae", "ae"):
-        (work / "only.txt").write_text(" ".join(rest))
+        (work / f"{mode}.only").write_text(" ".join(rest))
     {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
