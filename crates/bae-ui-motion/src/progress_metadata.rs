@@ -509,7 +509,7 @@ fn properties(stage: &Stage, item: &PrimPath) -> Vec<(&'static str, String)> {
     if let Some(rate) = rate {
         rows.push(("Frame Rate", fps(rate)));
     }
-    if let Some(Value::Time(d)) = get("duration") {
+    if let Some(d) = bae_model::asset::item_duration(&view) {
         rows.push(("Duration", duration(d, rate.unwrap_or(FrameRate::FPS_30))));
     }
     rows

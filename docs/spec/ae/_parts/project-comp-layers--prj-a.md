@@ -715,9 +715,10 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
     D    = N / rate                                            (footage duration, seconds)
     frame_index(t) = clamp(floor(t * rate + eps), 0, N - 1)    for 0 <= t < D
     ```
-    UNVERIFIED: AE's exact epsilon/rounding for t landing exactly on a frame boundary (BAE: compute in flicks with exact rational rates so no epsilon is needed).
-  - Conforming changes playback speed and item duration (15 -> 30 fps plays twice as fast, half as long). Audio of the same item is NOT conformed: it keeps its original speed and duration, so A/V sync changes (Adobe help). Keyframes on layers using the item stay at their comp times. UNVERIFIED: the item duration is then the video duration and audio beyond it is cut.
-  - Layers already using the item keep their In point and keyframe times; their Out point is re-derived from the new duration if the layer was not trimmed. UNVERIFIED.
+    Verified in AE 26.2.1 (2026-12-23: a 24 fps movie conformed to 12, 23.976, 48 and 60 in a 48 fps comp, every frame). BAE: `bae_model::asset::AssumedRate`, in flicks with exact rational rates.
+  - Conforming changes playback speed and item duration (15 -> 30 fps plays twice as fast, half as long). Audio of the same item is NOT conformed: it keeps its original speed, pitch and duration, so A/V sync changes (verified). Keyframes on layers using the item stay at their comp times. The item duration is the video's (`N / rate`): longer audio is cut there. Where the audio is shorter, AE repeats its last second up to the end of the layer; BAE is silent.
+  - Layers already using the item keep their start time, In and Out points and keyframes. When the item gets shorter, In and Out points past its end read as its end (`startTime + D * stretch`), and so do the values of Time Remap keyframes for scripts; the remap itself runs along its curve up to the item's end and stays there. Nothing is written: at a longer rate they are back. When it gets longer, nothing changes. A layer with Time Remap keeps its Out point (all verified).
+  - A proxy shows its frame number `frame_index(t)` of the main source; its own rate and `conformFrameRate` do nothing (verified with a 30 fps proxy of a 24 fps movie).
   - Variable-frame-rate sources are presented as constant-rate (AE-PRJ-063).
 - **Priority:** P0
 - **Owner:** bae-media (+ bae-anim)

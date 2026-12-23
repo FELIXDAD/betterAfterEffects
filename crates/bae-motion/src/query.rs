@@ -294,12 +294,23 @@ pub fn layer_timing(stage: &Stage, layer: &PrimPath) -> LayerTiming {
     let stretch = static_value(&view, "stretch")
         .and_then(|v| v.as_f64())
         .unwrap_or(100.0);
-    LayerTiming {
+    let timing = LayerTiming {
         start_time: time(&view, "start_time").unwrap_or(Time::ZERO),
         stretch,
         in_point: time(&view, "in_point").unwrap_or(Time::ZERO),
         out_point: time(&view, "out_point").unwrap_or(comp_end),
+    };
+    match bae_anim::assumed_end(&view) {
+        Some(end) if !is_remapped(stage, layer) => timing.ending_at(end),
+        _ => timing,
     }
+}
+
+/// Whether the layer's Time Remap is on.
+pub fn is_remapped(stage: &Stage, layer: &PrimPath) -> bool {
+    let view = stage.prim(layer);
+    let on = view.and_then(|v| static_value(&v, "time_remap_enabled"));
+    on.and_then(|v| v.as_bool()) == Some(true)
 }
 
 /// Duration of a layer's time-based source (a pre-comp, or footage with a duration),
@@ -312,7 +323,10 @@ pub fn source_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
         .and_then(|v| v.as_prim_ref())
         .cloned()?;
     let src = stage.prim(&source)?;
-    let d = time(&src, "duration")?;
+    let d = match time(&src, "duration")? {
+        d if src.is_a(&PrimType::ASSET) => bae_model::asset::item_duration(&src).unwrap_or(d),
+        d => d,
+    };
     (d > Time::ZERO).then_some(d)
 }
 
