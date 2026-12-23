@@ -71,10 +71,17 @@ fn run(h: &mut Ui, source: &str) {
     run_with(h, json!({"source":source,"interactive":true}));
 }
 
-fn run_with(h: &mut Ui, params: serde_json::Value) {
+/// So many seconds a script here may take: Windows' software adapter prepares a
+/// large shader for half a minute the first time, whoever asked for it, and a
+/// script that draws waits as long.
+const PATIENCE: u64 = 180;
+
+fn run_with(h: &mut Ui, mut params: serde_json::Value) {
+    let limits = params.as_object_mut().expect("script.run's parameters");
+    limits.entry("time_limit").or_insert(json!(PATIENCE));
     h.state_mut()
         .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(PATIENCE);
     loop {
         frame(h);
         if h.state()
