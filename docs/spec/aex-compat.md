@@ -441,6 +441,27 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 
 建议的实现顺序是 A → B → D → C（C 的不少厂商有 OFX 版本，可以先用 BAE 原生插件替代）。哪些级别值得做，要在 P3 前用真实工程统计验证（§10 问题 Q5）。此外插件还依赖一些 API 之外的宿主行为：宿主名和版本（`appl_id`，涉及合规，L-12）、插件目录位置、许可服务器、AE 的 UI 字体等。附录 §16。
 
+### 3.16 全表：AE 给插件的每一样，BAE 有没有、和 AE 量过没有
+
+[`aex-interface.tsv`](aex-interface.tsv) 列出接口里的每一样：每个 suite 每个版本的每个函数、每个回调、命令、参数类型和标志、`out_flags`、事件、传来传去的结构里的每个字段。最后两列是“BAE 有没有”（`yes`、`no`；`no suite` 是整个 suite 都不给）和“和 AE 26.2.1 比过，结果写在哪”。2026-12-23 的条数（suite 只算最新版本）：
+
+| | 和 AE 量过一样 | 有，没量过 | 没有 |
+|---|---|---|---|
+| suite 函数 | 7 | 456 | 554 |
+| 命令 | 4 | 18 | 7 |
+| 参数类型和标志 | 0 | 37 | 3 |
+| `out_flags`、`out_flags2` | 0 | 41 | 14 |
+| 事件 | 0 | 7 | 9 |
+| 回调 | 4 | 86 | 6 |
+| 结构字段 | 12 | 211 | 90 |
+| 其余 | 1 | 56 | 13 |
+| 合计 | 28 | 912 | 696 |
+
+- 表由 `crates/bae-aex-runner/gen/interface.py` 生成，用法写在文件头上。加了函数、测试 `the_list_is_of_this_runner` 就会要求重新生成。
+- 量过的手工记在 `gen/measured.tsv`：量一条记一条，写明 AE 的规则在哪里。
+- 字段、标志、命令的“有”只看代码里用没用到这个名字，偏宽；以探针插件量的为准。
+- AE（26.2.1）只给它有的版本：有 “AEGP Mask Suite” 第 1 版，要第 2 版就拒绝；“AEGP Layer Mask Suite” 有第 2 到 7 版，要第 1 版也拒绝。错误码是 `S!Fd`，没有这个 suite 时也是它。BAE 一样；接口定义里没有、又比最新版旧的两个（`PF Fill Matte Suite`、`PF Handle Suite` 第 1 版）仍然给，AE 有没有还没量。
+
 ## 4. 映射表与差距评审
 
 逐项对照 dev 上**已经合并**的接口：02 `bae_model`（`EffectDef`、`ParamKind`、`ParamFlags`、`Effect` Prim 的 `state` 等属性）、04 `bae_render`（`Effect` trait、`RenderRequest`、`WorkFormat`）、19 `sdk/c/bae_plugin.h`（`BaeEffectVTable1`、`BaeRenderInfo`、`BaePreRenderArgs/Result`、`checkout_input`）和 19 规格。

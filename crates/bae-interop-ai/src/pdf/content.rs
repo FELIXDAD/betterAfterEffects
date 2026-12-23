@@ -137,6 +137,8 @@ struct TextItem {
     layer: Vec<u32>,
     /// Origin of the current line (artboard space).
     line_start: Point,
+    /// How far down the last line is from the one before, 0 on the first.
+    step: f64,
     /// Estimated end of the last show.
     pen: Point,
     /// Size of the last show.
@@ -1041,6 +1043,18 @@ impl<'a, 'f> Interp<'a, 'f> {
             t.tm *= Affine::translate((advance / det.sqrt(), 0.0));
         }
 
+        let color = |src: &Source| match src {
+            Source::Color(cs, v) => {
+                let [r, g, b] = cs.to_rgb(v);
+                Some([round3(r), round3(g), round3(b), 1.0])
+            }
+            Source::Pattern(_) => Some([0.5, 0.5, 0.5, 1.0]),
+        };
+        let fill = match gs.render {
+            1 | 5 => None,
+            _ => color(&gs.fill),
+        };
+
         if let Some(cur) = t.items.last_mut()
             && cur.layer == layer
         {
@@ -1057,32 +1071,34 @@ impl<'a, 'f> Interp<'a, 'f> {
                 cur.last_size = size;
                 return;
             }
-            if rot_same && down > 0.5 * scale && down < 3.0 * scale && along.abs() < 40.0 * scale {
+            // The next line of the frame, not another frame below it (Illustrator writes
+            // neighbours into one text object): under the line before it, at the leading
+            // of the lines so far or a usual one, and not in another colour across a
+            // wide gap.
+            let length = (cur.pen - cur.line_start).dot(dir).max(scale);
+            let under = along > -length.max(advance) && along < length;
+            let near = if cur.step > 0.0 {
+                (down - cur.step).abs() < 0.35 * scale
+            } else {
+                down < 1.45 * scale || (down < 3.0 * scale && cur.text.fill == fill)
+            };
+            if rot_same && down > 0.5 * scale && near && under {
                 cur.text.text.push('\r');
                 cur.text.text.push_str(&s);
+                cur.step = down;
                 cur.line_start = origin;
                 cur.pen = origin + dir * advance;
                 cur.last_size = size;
                 return;
             }
         }
-        let color = |src: &Source| match src {
-            Source::Color(cs, v) => {
-                let [r, g, b] = cs.to_rgb(v);
-                Some([round3(r), round3(g), round3(b), 1.0])
-            }
-            Source::Pattern(_) => Some([0.5, 0.5, 0.5, 1.0]),
-        };
         let mut at = AiText::new(s, font.name.clone(), round3(size));
         at.position = [round3(origin.x), round3(origin.y)];
         at.rotation = rotation;
         if (hscale - 1.0).abs() > 0.005 {
             at.scale = [round3(hscale * 100.0), 100.0];
         }
-        at.fill = match gs.render {
-            1 | 5 => None,
-            _ => color(&gs.fill),
-        };
+        at.fill = fill;
         if matches!(gs.render, 1 | 2 | 5 | 6) {
             at.stroke = color(&gs.stroke).map(|c| (c, round3(gs.line_width * det.sqrt())));
         }
@@ -1091,6 +1107,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             clips: gs.clips.clone(),
             layer,
             line_start: origin,
+            step: 0.0,
             pen: origin + dir * advance,
             last_size: size,
         });

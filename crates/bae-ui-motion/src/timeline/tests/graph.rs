@@ -50,6 +50,21 @@ fn value_graph_key_drag_changes_time_and_value_in_one_undo_step() {
     assert_eq!(spec.keyframes.len(), 2);
 }
 
+/// AE has no keyframe above an Opacity of 100 %.
+#[test]
+fn a_dragged_key_stays_within_the_range_of_its_property() {
+    const OPACITY: &str = "transform:opacity";
+    let mut h = H::new();
+    h.keys(OPACITY, &[(0.0, float(0.0)), (1.0, float(90.0))]);
+    let mut tl = h.graph();
+    let from = key_pos(&mut tl, &h.key(OPACITY, 1.0), 0);
+    let to = pos2(from.x, vaxis(&mut tl, OPACITY).y(130.0));
+    let r = h.drag(&mut tl, from, to, Modifiers::NONE);
+    h.apply(&r);
+    let spec = h.spec(OPACITY);
+    assert_eq!(spec.keyframes[&Time(SEC)].value, Value::Float(100.0));
+}
+
 #[test]
 fn shift_constrains_a_key_drag_to_one_axis() {
     let mut h = H::new();

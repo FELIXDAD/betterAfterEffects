@@ -24,6 +24,7 @@
 pub mod actions;
 pub mod ae_panels;
 mod ae_shells;
+pub mod artwork;
 mod assist;
 mod audio_analysis;
 pub mod catalog;

@@ -39,6 +39,13 @@ pub trait FontFinder: Send + Sync + std::fmt::Debug {
     /// The file of the font with this PostScript name (as text layers store
     /// it) or family name; `None` when it is not installed.
     fn find(&self, name: &str) -> Option<FontFile>;
+
+    /// The PostScript name the font file `font`, one a package has, gives the
+    /// face that `name` stands for: an instance of a variable font, a family.
+    fn face_in(&self, font: Vec<u8>, name: &str) -> Option<String> {
+        let _ = (font, name);
+        None
+    }
 }
 
 static INSTALLED: RwLock<Option<Arc<dyn FontFinder>>> = RwLock::new(None);
