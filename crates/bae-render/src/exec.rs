@@ -1687,6 +1687,8 @@ struct Planned {
     /// start among the composite's until those have their place.
     records: [bool; 2],
     kind: BlendKind,
+    /// The blend mode, if there are pipelines for just that one.
+    mode: Option<BlendMode>,
     /// `None`: the shared empty texture group (batchable).
     textures: Option<wgpu::BindGroup>,
     /// Scissor (target texels), and whether the backdrop must be copied first.
@@ -2136,6 +2138,7 @@ impl ExecCtx<'_> {
                 records: [op.motion.is_some(), op.lighting.is_some()],
                 data,
                 kind,
+                mode: (reads && self.blend_gamma == 0.0 && variant.has_modes()).then_some(op.blend),
                 textures,
                 bounds,
                 backdrop,
@@ -2278,6 +2281,7 @@ impl ExecCtx<'_> {
                         && same_textures(&planned[end])
                         && !planned[end].backdrop
                         && planned[end].kind == p.kind
+                        && planned[end].mode == p.mode
                         && planned[end].variant == p.variant
                     {
                         end += 1;
@@ -2299,8 +2303,10 @@ impl ExecCtx<'_> {
                 } else {
                     variant
                 };
-                if current != Some((p.kind, variant)) {
-                    let Some(pipeline) = self.pipelines.composite(device, format, p.kind, variant)
+                if current != Some((p.kind, variant, p.mode)) {
+                    let Some(pipeline) = self
+                        .pipelines
+                        .composite(device, format, p.kind, variant, p.mode)
                     else {
                         // Still compiling for the UI thread: incomplete frame.
                         self.incomplete = true;
@@ -2309,7 +2315,7 @@ impl ExecCtx<'_> {
                         continue;
                     };
                     pass.set_pipeline(pipeline);
-                    current = Some((p.kind, variant));
+                    current = Some((p.kind, variant, p.mode));
                 }
                 match &p.textures {
                     Some(group) => pass.set_bind_group(1, group, &[]),
@@ -2400,9 +2406,9 @@ impl ExecCtx<'_> {
         } else {
             BlendKind::Replace
         };
-        let Some(pipeline) = self
-            .pipelines
-            .composite(device, self.format, kind, Variant::Plain)
+        let Some(pipeline) =
+            self.pipelines
+                .composite(device, self.format, kind, Variant::Plain, None)
         else {
             self.incomplete = true;
             return Ok(());

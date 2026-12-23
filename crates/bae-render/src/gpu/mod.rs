@@ -434,8 +434,7 @@ pub(crate) struct Pipelines {
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
     area: Option<wgpu::ComputePipeline>,
-    /// By target format, blend kind and motion blur (`fs_motion`).
-    composite: FxHashMap<(wgpu::TextureFormat, BlendKind, Variant), wgpu::RenderPipeline>,
+    composite: FxHashMap<CompositeKey, wgpu::RenderPipeline>,
     pub sampler: wgpu::Sampler,
     pub dummy: wgpu::TextureView,
     pub empty_textures: wgpu::BindGroup,
@@ -452,11 +451,58 @@ pub(crate) struct Pipelines {
     /// frame. Dropped two frames after their last use ([`Self::end_frame`]).
     bind_groups: FxHashMap<TextureKey, (wgpu::BindGroup, u64)>,
     frame: u64,
+    /// Wait for the pipelines of one blend mode, as a final render does: with
+    /// the others for the first frames, two renders would not be the same.
+    pub(crate) waits: bool,
     /// The device's shared compiled state (`None` only in the shared base).
     shared: Option<Arc<Shared>>,
 }
 
-type CompositeKey = (wgpu::TextureFormat, BlendKind, Variant);
+/// Target format, blend kind, fragment variant, and the mode of a pipeline that
+/// reads the backdrop and blends in one ([`Variant::has_modes`]).
+type CompositeKey = (wgpu::TextureFormat, BlendKind, Variant, Option<BlendMode>);
+
+/// The composite pipelines for one blend mode ([`Shared::of_mode`]).
+#[derive(Default)]
+struct Modes {
+    /// `None`: not compiled yet.
+    made: FxHashMap<CompositeKey, Option<wgpu::RenderPipeline>>,
+    queue: std::collections::VecDeque<CompositeKey>,
+    /// A thread works off the queue.
+    working: bool,
+}
+
+/// When the pipelines for one blend mode are used. What they draw differs in the
+/// last bit here and there: compilers join the arithmetic around the branches
+/// that are gone.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum ModePipelines {
+    /// Once they are compiled, which begins the first time.
+    Compiled,
+    #[cfg_attr(not(test), allow(dead_code))]
+    Never,
+    /// Compiled where they are needed.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Always,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests compare them with the pipelines for any mode.
+    pub(crate) static MODE_PIPELINES: std::cell::Cell<ModePipelines> =
+        const { std::cell::Cell::new(ModePipelines::Compiled) };
+}
+
+fn mode_pipelines() -> ModePipelines {
+    #[cfg(test)]
+    {
+        MODE_PIPELINES.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        ModePipelines::Compiled
+    }
+}
 
 /// Pipelines some frames need beside those that draw layers into composites
 /// ([`Shared::composite`]): compiled all together, before the frame is
@@ -531,6 +577,9 @@ pub(crate) struct Shared {
     base: Pipelines,
     /// `None`: being compiled in the background.
     composite: Mutex<FxHashMap<CompositeKey, Option<wgpu::RenderPipeline>>>,
+    modes: Mutex<Modes>,
+    /// Whether blend modes get pipelines of their own ([`Self::uses_modes`]).
+    uses_modes: bool,
     pub masks: Arc<Mutex<Option<MaskPipelines>>>,
     pub mix: Arc<Mutex<Option<crate::exec::adjust::MixPipelines>>>,
     pub dof: Arc<Mutex<Option<crate::exec::dof::DofPipelines>>>,
@@ -564,6 +613,8 @@ impl Shared {
             outputs: Default::default(),
             base: Pipelines::build(gpu),
             composite: Mutex::new(FxHashMap::default()),
+            modes: Mutex::default(),
+            uses_modes: Self::uses_modes(gpu),
             masks: Arc::new(Mutex::new(None)),
             mix: Arc::new(Mutex::new(None)),
             dof: Arc::new(Mutex::new(None)),
@@ -601,6 +652,7 @@ impl Shared {
             outputs: FxHashMap::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            waits: false,
             shared: Some(self.clone()),
         }
     }
@@ -631,6 +683,99 @@ impl Shared {
         let p = self.create(key);
         self.composite.lock().insert(key, Some(p.clone()));
         Some(p)
+    }
+
+    /// Only on Metal, the one they were timed on.
+    pub(crate) fn uses_modes(gpu: &bae_gpu::GpuContext) -> bool {
+        gpu.adapter_info().backend == wgpu::Backend::Metal
+    }
+
+    /// The pipeline of one blend mode: twice as fast as the one for any. `None`
+    /// until a thread of low priority has compiled it, which begins now: the
+    /// other does meanwhile. If the caller `waits`, it compiles it itself.
+    fn of_mode(self: &Arc<Self>, key: CompositeKey, waits: bool) -> Option<wgpu::RenderPipeline> {
+        match mode_pipelines() {
+            ModePipelines::Compiled if self.uses_modes => {}
+            ModePipelines::Compiled | ModePipelines::Never => return None,
+            ModePipelines::Always => return Some(self.create(key)),
+        }
+        let mut modes = self.modes.lock();
+        let known = modes.made.get(&key).cloned();
+        if let Some(Some(made)) = known {
+            return Some(made);
+        }
+        if waits && !crate::is_interactive_thread() {
+            drop(modes);
+            return Some(self.make_mode(key));
+        }
+        if known.is_some() {
+            return None;
+        }
+        modes.made.insert(key, None);
+        modes.queue.push_back(key);
+        if !std::mem::replace(&mut modes.working, true) {
+            let shared = self.clone();
+            let spawned = std::thread::Builder::new()
+                .name("bae-render-modes".into())
+                .spawn(move || {
+                    bae_gpu::warm_up::lower_priority();
+                    loop {
+                        let mut modes = shared.modes.lock();
+                        let Some(key) = modes.queue.pop_front() else {
+                            modes.working = false;
+                            return;
+                        };
+                        drop(modes);
+                        shared.make_mode(key);
+                    }
+                });
+            if let Err(e) = spawned {
+                tracing::warn!("pipeline compile thread: {e}");
+                modes.working = false;
+            }
+        }
+        None
+    }
+
+    fn make_mode(&self, key: CompositeKey) -> wgpu::RenderPipeline {
+        let started = std::time::Instant::now();
+        let pipeline = self.create(key);
+        self.modes.lock().made.insert(key, Some(pipeline.clone()));
+        tracing::debug!(
+            "compositor: {key:?} compiled in {:.1} ms",
+            started.elapsed().as_secs_f64() * 1e3
+        );
+        pipeline
+    }
+
+    /// Compiles the pipelines of the blend modes used most, but those that need
+    /// none (Normal, Screen: the GPU blends them).
+    fn warm_modes(&self, formats: &[(wgpu::TextureFormat, bool)]) {
+        let kind = self.base.shaded();
+        #[cfg(target_os = "macos")]
+        let images = Variant::IMAGES
+            .into_iter()
+            .filter(|_| kind == BlendKind::InPlace);
+        #[cfg(not(target_os = "macos"))]
+        let images = std::iter::empty();
+        let variants: Vec<Variant> = images.chain([Variant::Plain]).collect();
+        for &(format, _) in formats {
+            for mode in [
+                BlendMode::Multiply,
+                BlendMode::Add,
+                BlendMode::Overlay,
+                BlendMode::SoftLight,
+            ] {
+                for &variant in &variants {
+                    let key = (format, kind, variant, Some(mode));
+                    // One a frame asked for is in the queue.
+                    if !self.modes.lock().made.contains_key(&key) {
+                        bae_gpu::warm_up::give_way();
+                        self.make_mode(key);
+                    }
+                }
+            }
+        }
     }
 
     fn create(&self, key: CompositeKey) -> wgpu::RenderPipeline {
@@ -768,11 +913,7 @@ impl Shared {
     /// Compiles the composite pipelines of `formats` (with whether the format
     /// blends in fixed function), the mask passes and the adjustment mixes.
     pub fn warm(&self, formats: &[(wgpu::TextureFormat, bool)]) {
-        let shaded = if self.base.reads_in_place() {
-            BlendKind::InPlace
-        } else {
-            BlendKind::Replace
-        };
+        let shaded = self.base.shaded();
         for &(format, blendable) in formats {
             let kinds: &[BlendKind] = if blendable {
                 &[BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded]
@@ -782,17 +923,17 @@ impl Shared {
             #[cfg(target_os = "macos")]
             if blendable {
                 for variant in Variant::IMAGES {
-                    self.warm_one((format, BlendKind::Normal, variant));
-                    self.warm_one((format, BlendKind::Screen, variant));
+                    self.warm_one((format, BlendKind::Normal, variant, None));
+                    self.warm_one((format, BlendKind::Screen, variant, None));
                     if shaded == BlendKind::InPlace {
-                        self.warm_one((format, shaded, variant));
+                        self.warm_one((format, shaded, variant, None));
                     }
                 }
-                self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
+                self.warm_one((format, BlendKind::Normal, Variant::MotionImage, None));
             }
             for &kind in kinds {
                 for variant in [Variant::Plain, Variant::Lit, Variant::Motion] {
-                    self.warm_one((format, kind, variant));
+                    self.warm_one((format, kind, variant, None));
                 }
             }
         }
@@ -835,8 +976,22 @@ impl Shared {
 pub enum CompositorWarmUp {
     /// RGBA16F, normal blending, no lighting or motion blur.
     Basic,
-    /// Everything else.
+    /// Everything else a frame may have to wait for.
     Full,
+    /// Those that only draw faster: the usual blend modes'.
+    Modes,
+}
+
+impl CompositorWarmUp {
+    /// The working formats, with whether they blend in fixed function.
+    fn formats(gpu: &bae_gpu::GpuContext) -> Vec<(wgpu::TextureFormat, bool)> {
+        let float32 = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
+        let mut formats = vec![(wgpu::TextureFormat::Rgba16Float, true)];
+        if gpu.features().contains(float32) {
+            formats.push((wgpu::TextureFormat::Rgba32Float, true));
+        }
+        formats
+    }
 }
 
 impl bae_gpu::WarmUp for CompositorWarmUp {
@@ -844,6 +999,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
         match self {
             CompositorWarmUp::Basic => "compositor (text and shapes)",
             CompositorWarmUp::Full => "compositor",
+            CompositorWarmUp::Modes => "compositor (blend modes)",
         }
     }
 
@@ -851,7 +1007,12 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
         match self {
             CompositorWarmUp::Basic => 2,
             CompositorWarmUp::Full => 10,
+            CompositorWarmUp::Modes => 15,
         }
+    }
+
+    fn waits(&self) -> bool {
+        *self == CompositorWarmUp::Modes
     }
 
     fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
@@ -861,17 +1022,24 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 wgpu::TextureFormat::Rgba16Float,
                 BlendKind::Normal,
                 Variant::Plain,
+                None,
             ));
             #[cfg(target_os = "macos")]
             for variant in Variant::IMAGES {
-                shared.warm_one((wgpu::TextureFormat::Rgba16Float, BlendKind::Normal, variant));
+                shared.warm_one((
+                    wgpu::TextureFormat::Rgba16Float,
+                    BlendKind::Normal,
+                    variant,
+                    None,
+                ));
             }
             return Ok(());
         }
-        let float32 = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
-        let mut formats = vec![(wgpu::TextureFormat::Rgba16Float, true)];
-        if gpu.features().contains(float32) {
-            formats.push((wgpu::TextureFormat::Rgba32Float, true));
+        if *self == CompositorWarmUp::Modes {
+            if shared.uses_modes {
+                shared.warm_modes(&Self::formats(gpu));
+            }
+            return Ok(());
         }
         #[cfg(target_os = "macos")]
         {
@@ -883,13 +1051,24 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
                 pipelines.output_for(gpu.device(), format);
             }
         }
-        shared.warm(&formats);
+        shared.warm(&Self::formats(gpu));
         Ok(())
     }
 }
 
 /// The views of a texture bind group (src, matte, dst, mask, shadow).
 type TextureKey = [Option<wgpu::TextureView>; 5];
+
+impl Variant {
+    /// Whether it has pipelines for one blend mode: the usual layers.
+    pub(crate) fn has_modes(self) -> bool {
+        #[cfg(target_os = "macos")]
+        if Self::IMAGES.contains(&self) {
+            return true;
+        }
+        self == Self::Plain
+    }
+}
 
 #[cfg(target_os = "macos")]
 impl Variant {
@@ -1127,6 +1306,7 @@ impl Pipelines {
             outputs: Default::default(),
             bind_groups: FxHashMap::default(),
             frame: 0,
+            waits: false,
             shared: None,
         }
     }
@@ -1136,6 +1316,15 @@ impl Pipelines {
     /// new pass for each.
     pub fn reads_in_place(&self) -> bool {
         self.in_place.is_some()
+    }
+
+    /// How layers blend that the GPU's own blending has no word for.
+    fn shaded(&self) -> BlendKind {
+        if self.reads_in_place() {
+            BlendKind::InPlace
+        } else {
+            BlendKind::Replace
+        }
     }
 
     /// Ends a frame: forgets bind groups unused in the last two frames (they
@@ -1230,16 +1419,33 @@ impl Pipelines {
     }
 
     /// The composite pipeline for a target format, blend kind and fragment
-    /// variant, from the device's shared pipelines. `None` on an interactive
-    /// thread while it is still being compiled (the frame is incomplete).
+    /// variant, from the device's shared pipelines: the one for the draws' blend
+    /// `mode`, if they have one mode and it is compiled. `None` on an
+    /// interactive thread while the one for any is still being compiled (the
+    /// frame is incomplete).
     pub fn composite(
         &mut self,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         kind: BlendKind,
         variant: Variant,
+        mode: Option<BlendMode>,
     ) -> Option<&wgpu::RenderPipeline> {
-        let key = (format, kind, variant);
+        let key = (format, kind, variant, mode);
+        if mode.is_some()
+            && !self.composite.contains_key(&key)
+            && let Some(p) = self
+                .shared
+                .as_ref()
+                .and_then(|s| s.of_mode(key, self.waits))
+        {
+            self.composite.insert(key, p);
+        }
+        let key = if mode.is_some() && self.composite.contains_key(&key) {
+            key
+        } else {
+            (format, kind, variant, None)
+        };
         if !self.composite.contains_key(&key) {
             let pipeline = match &self.shared {
                 Some(shared) => shared.composite(key)?,
@@ -1692,13 +1898,12 @@ fn in_place(composite: &str) -> String {
     wgsl
 }
 
-/// A composite pipeline (`composite.wgsl`) for a target format, blend kind and
-/// fragment variant.
+/// A composite pipeline (`composite.wgsl`).
 fn composite_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layouts: &CompositeLayouts,
-    (format, kind, variant): CompositeKey,
+    (format, kind, variant, mode): CompositeKey,
     load_edge_texels: bool,
 ) -> wgpu::RenderPipeline {
     let (vertex, fragment) = match variant {
@@ -1730,6 +1935,7 @@ fn composite_pipeline(
     let layout = &layouts.draws;
     let constants = [
         ("LOAD_EDGE_TEXELS", f64::from(load_edge_texels)),
+        ("MODE", mode.map_or(255.0, |m| f64::from(m.index()))),
         #[cfg(target_os = "macos")]
         ("CLIPPED", f64::from(variant == Variant::AffineImage)),
         #[cfg(target_os = "macos")]

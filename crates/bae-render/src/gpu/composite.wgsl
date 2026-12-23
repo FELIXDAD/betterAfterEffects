@@ -114,6 +114,11 @@ const MODE_SILHOUETTE_LUMA: u32 = 35u;
 const MODE_ALPHA_ADD: u32 = 36u;
 const MODE_LUMINESCENT_PREMUL: u32 = 37u;
 
+// The mode of a pipeline that blends in one; those for any read it from the
+// draw. (The compiler leaves the others out: most of the shader.)
+const ANY_MODE: u32 = 255u;
+override MODE: u32 = 255u;
+
 const FLAG_DRAFT: u32 = 4096u;
 const FLAG_WIREFRAME: u32 = 8192u;
 const FLAG_TEXTURE: u32 = 1u;
@@ -805,7 +810,8 @@ fn over_backdrop(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k: 
     var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
     // blend below (it is inlined: a second call would double the shader).
-    let gamma = d.mask_val.z;
+    // (A pipeline of one mode blends the stored values.)
+    let gamma = select(0.0, d.mask_val.z, MODE == ANY_MODE);
     var lit = light;
     if gamma != 0.0 {
         src = regamma(src, gamma);
@@ -833,7 +839,7 @@ fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<
     let flags = d.mode.y;
     var src = src_in;
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
-    let mode = d.mode.x;
+    let mode = select(MODE, d.mode.x, MODE == ANY_MODE);
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
         var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));
         if mode >= MODE_SILHOUETTE_ALPHA { m = 1.0 - m; }
