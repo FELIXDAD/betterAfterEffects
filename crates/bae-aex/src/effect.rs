@@ -7,6 +7,7 @@
 //! on the next frame. Three crashes within a minute disable the effect for
 //! the session, as AE does.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -65,6 +66,7 @@ pub struct Plugin {
     /// sessions. The others' frames do not carry them.
     asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
+    asks_keys: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
@@ -223,14 +225,15 @@ struct AheadFrame {
 
 /// A frame rendered ahead, done: the runner back (`None`: it died), its
 /// output still in the runner's frame memory until the frame is taken.
-/// The times it asked for values at that it did not get ([`Runner::take_asked`]).
+/// The times it asked for values at, if it did not get one ([`Runner::take_asked`]).
 type Rendered = (Option<(Runner, MemoryBuffer)>, Result<Vec<f64>, String>);
 
 /// Times at which a frame gets the values of parameters with expressions: a
 /// simulation's steps up to it.
 const MOST_VALUE_TIMES: usize = 4096;
-/// Those learned from the frames before ([`AexEffect::learn_values`]).
-const MOST_LEARNED_TIMES: usize = 64;
+/// How often a frame is planned again with the values its plug-in asked for
+/// ([`AexEffect::again_with_values`]): one that asks elsewhere every time stays without.
+const MOST_VALUE_ROUNDS: u32 = 2;
 
 /// Bytes of a frame's pixels that are never too many ([`too_large`]).
 const ROOM_FOR_ANY_FRAME: u64 = 512 << 20;
@@ -783,6 +786,7 @@ impl Plugin {
             ahead: Mutex::default(),
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
+            asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -881,6 +885,7 @@ impl Plugin {
             Err(RunnerError::NeedsLayers(what)) => {
                 let seen = match what {
                     LayerDetail::Facts => &self.asks_layers,
+                    LayerDetail::Keys => &self.asks_keys,
                     LayerDetail::Trees => &self.walks_layers,
                 };
                 seen.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1316,9 +1321,13 @@ pub struct AexEffect {
     /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
     new_state: std::sync::OnceLock<Option<Vec<u8>>>,
     /// How far from the frame's (layer seconds) the plug-in asked for the
-    /// value of a parameter with an expression while it rendered
+    /// value of a parameter with an expression while it rendered, by effect
     /// ([`Self::learn_values`]).
-    values_off: Mutex<Vec<f64>>,
+    values_off: Mutex<HashMap<PrimPath, Vec<f64>>>,
+    /// The same of a small frame before the first ([`Self::try_values`]).
+    values_off_first: Mutex<Vec<f64>>,
+    /// Frames planned again for that, and how often ([`Self::again_with_values`]).
+    values_again: Mutex<HashMap<(PrimPath, Time), u32>>,
     /// It read a layer at another time while it drew, without SmartFX and without having
     /// declared that it does.
     read_times: std::sync::atomic::AtomicBool,
@@ -1422,6 +1431,8 @@ impl AexEffect {
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
+            values_off_first: Mutex::default(),
+            values_again: Mutex::default(),
             read_times: Default::default(),
             listening: Default::default(),
             values_tried: Default::default(),
@@ -1473,21 +1484,62 @@ impl AexEffect {
             Ok(runner.take_asked())
         });
         if let Ok(asked) = asked {
-            self.learn_values(params.time.as_seconds(), &asked);
+            let now = params.time.as_seconds();
+            *self.values_off_first.lock() = asked.iter().map(|t| t - now).collect();
         }
     }
 
-    /// The plug-in asked for the values of parameters with expressions at
-    /// `times` (layer seconds) while it rendered the frame at `now`, and got the
-    /// nearest ones: the next frames get them at the times as far from theirs.
-    fn learn_values(&self, now: f64, times: &[f64]) {
-        let mut off = self.values_off.lock();
-        for t in times {
-            let new = t - now;
-            if off.len() < MOST_LEARNED_TIMES && !off.iter().any(|o| (o - new).abs() < 1e-6) {
-                off.push(new);
-            }
+    /// The plug-in asked `effect` for the values of parameters with expressions at
+    /// `times` (layer seconds) while it rendered the frame at `now`, and did not get them
+    /// all: from now on frames get them at the times as far from theirs.
+    fn learn_values(&self, effect: &PrimPath, now: f64, times: &[f64]) {
+        if times.is_empty() {
+            return;
         }
+        let mut all = self.values_off.lock();
+        let off = all.entry(effect.clone()).or_default();
+        // What it asked for with other settings goes in time.
+        if off.len() > times.len().max(64) {
+            off.clear();
+        }
+        off.extend(times.iter().map(|t| t - now));
+        off.sort_unstable_by(f64::total_cmp);
+        off.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    }
+
+    /// [`Self::learn_values`] of `effect`, from its frames or the first small one.
+    fn learned_values(&self, effect: &PrimPath) -> Vec<f64> {
+        let all = self.values_off.lock();
+        let own = all.get(effect).cloned();
+        own.unwrap_or_else(|| self.values_off_first.lock().clone())
+    }
+
+    /// Whether the frame is to be planned again: its plug-in asked for the values of
+    /// parameters with expressions at `times`, and got wrong ones for some. After
+    /// [`MOST_VALUE_ROUNDS`] the frame stays, and says so.
+    fn again_with_values(&self, params: &EffectParams<'_>, times: &[f64]) -> bool {
+        let frame = (params.effect.path.clone(), params.time);
+        let mut again = self.values_again.lock();
+        if times.is_empty() {
+            again.remove(&frame);
+            return false;
+        }
+        self.learn_values(&frame.0, params.time.as_seconds(), times);
+        // (Only those that never came are left in it.)
+        if again.len() > 1000 {
+            again.clear();
+        }
+        let rounds = again.entry(frame).or_default();
+        *rounds += 1;
+        if *rounds <= MOST_VALUE_ROUNDS {
+            return true;
+        }
+        *rounds = MOST_VALUE_ROUNDS;
+        let why = "it asked for an animated parameter at other times in every try: \
+                   some values are of the nearest time";
+        tracing::warn!("{}: {why}", self.def.name);
+        bae_render::effect::effect_failed(&self.def.name, why);
+        false
     }
 
     /// The parameter values at this frame, in the plug-in's order; points in
@@ -1876,6 +1928,7 @@ impl AexEffect {
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
+                keys: l.curves.as_deref().map(key_set),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
@@ -2000,7 +2053,8 @@ impl AexEffect {
             && params.translated_values.is_none()
             && self.layer_inputs(params.effect).next().is_none()
             // Nor other values of parameters with expressions.
-            && (!Self::has_expression(params) || self.values_off.lock().is_empty())
+            && (!Self::has_expression(params)
+                || self.learned_values(&params.effect.path).is_empty())
     }
 
     /// The frame runners started to render ahead render first: this
@@ -2251,7 +2305,7 @@ impl AexEffect {
         let why = match &result {
             Err(e) => format!("the plug-in failed: {e}"),
             Ok(asked) if !asked.is_empty() => {
-                self.learn_values(params.time.as_seconds(), asked);
+                self.learn_values(&params.effect.path, params.time.as_seconds(), asked);
                 "it asked for parameters at other times".into()
             }
             Ok(_) if f.values != values || f.kept != Self::kept(params).id => {
@@ -2500,7 +2554,7 @@ impl AexEffect {
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
-        let (frames, frame_memory) = self.plugin.with_served(|runner, memory| {
+        let (frames, frame_memory, asked) = self.plugin.with_served(|runner, memory| {
             steps[0] = Instant::now();
             let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
             // The frame's pixels into the frame memory, on the GPU; the
@@ -2551,7 +2605,7 @@ impl AexEffect {
                 self.listening.lock().note(&params.effect.path, asks, now);
                 context.sounds.extend(self.listen(params, asks)?);
             }
-            self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            let asked = runner.take_asked();
             let unheard = runner.take_unheard();
             if !unheard.is_empty() {
                 let mut listening = self.listening.lock();
@@ -2559,8 +2613,11 @@ impl AexEffect {
             }
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
-            Ok((frames, frame_memory))
+            Ok((frames, frame_memory, asked))
         })?;
+        if self.again_with_values(params, &asked) {
+            return Err(MORE_VALUES.into());
+        }
         let image = self.read_output(
             ctx,
             &frames,
@@ -2708,7 +2765,18 @@ fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
 /// meaning, its value in AE's units; `None` for properties AE has no layer
 /// stream for.
 fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::ipc::LayerStream> {
-    let which = match p.attr {
+    let which = layer_stream_of(p.attr)?;
+    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
+    Some(bae_aex_host::ipc::LayerStream {
+        which,
+        value,
+        animated: p.animated,
+    })
+}
+
+/// The AEGP_LayerStream property `attr` is.
+fn layer_stream_of(attr: &str) -> Option<i32> {
+    Some(match attr {
         "transform:anchor_point" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
@@ -2761,29 +2829,40 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "light:background_blur" => 58,
         "material:shadow_color" => 59,
         _ => return None,
-    };
-    let value = match &p.value {
-        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
-        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
-        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
-        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
-        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
-        // AEGP_ColorVal: alpha first.
-        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
-        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
-        // The falloff's place in AE's menu.
-        Value::Enum(v) => {
-            let menu = ["none", "smooth", "inverse_square_clamped"];
-            let place = menu.iter().position(|m| m == v)?;
-            [place as f64 + 1.0, 0.0, 0.0, 0.0]
-        }
-        _ => return None,
-    };
-    Some(bae_aex_host::ipc::LayerStream {
-        which,
-        value,
-        animated: p.animated,
     })
+}
+
+/// The keyframes of a layer's own data as a runner has them, made once in a state of the
+/// document.
+fn key_set(curves: &bae_render::effect::LayerCurves) -> bae_aex_host::keys::KeySet {
+    use bae_aex_host::keys::{KeySet, StreamKeys};
+    type Made = std::collections::HashMap<u64, Arc<[StreamKeys]>>;
+    static MADE: Mutex<Option<Made>> = Mutex::new(None);
+    let mut made = MADE.lock();
+    let made = made.get_or_insert_default();
+    if made.len() >= 1024 && !made.contains_key(&curves.hash()) {
+        made.clear();
+    }
+    let streams = made.entry(curves.hash()).or_insert_with(|| {
+        let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
+        let own = curves.curves.iter().filter_map(|c| {
+            Some(StreamKeys {
+                which: layer_stream_of(c.attr)?,
+                keys: c.keys.clone(),
+                spatial: c.spatial,
+            })
+        });
+        let markers = StreamKeys {
+            which: 6,
+            keys: curves.markers.iter().map(marker).collect(),
+            spatial: false,
+        };
+        own.chain([markers]).collect()
+    });
+    KeySet {
+        id: curves.hash(),
+        streams: Some(streams.clone()),
+    }
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
@@ -2909,17 +2988,21 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
         .unwrap_or_else(|| layer_id(layer))
 }
 
+/// Why a frame is planned again with more values ([`AexEffect::again_with_values`]).
+const MORE_VALUES: &str = "the plug-in asks for an animated parameter at more times";
+
 /// Whether the frame failed (`e`) only for what BAE did not say of its
 /// `layers`, and can, or because CUDA crashed: planned again, it comes.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     let again = [RunnerError::NeedsTimes, RunnerError::CudaCrashed];
-    if e == ONCE_MORE || again.iter().any(|a| e == a.to_string()) {
+    if e == ONCE_MORE || e == MORE_VALUES || again.iter().any(|a| e == a.to_string()) {
         return true;
     }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
         && (asked(LayerDetail::Facts) && layers.iter().all(|l| l.facts.is_none())
+            || asked(LayerDetail::Keys) && layers.iter().all(|l| l.curves.is_none())
             || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none()))
 }
 
@@ -3134,6 +3217,8 @@ impl Effect for AexEffect {
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
         if on(&self.plugin.walks_layers) {
             Detail::Trees
+        } else if on(&self.plugin.asks_keys) {
+            Detail::Keys
         } else if on(&self.plugin.asks_layers) {
             Detail::Facts
         } else {
@@ -3203,7 +3288,8 @@ impl Effect for AexEffect {
         }
         self.try_values(params);
         let now = params.time.as_seconds();
-        let mut times: Vec<f64> = self.values_off.lock().iter().map(|o| now + o).collect();
+        let learned = self.learned_values(&params.effect.path);
+        let mut times: Vec<f64> = learned.iter().map(|o| now + o).collect();
         if self.caps.smart_render {
             match self.pre_render(params, Self::whole_input(params), None) {
                 Ok(pre) => times.extend(with_step_before(pre.values_at, now)),
@@ -3271,7 +3357,7 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 }
                 let own = self.own.as_ref();
-                let asks = [LayerDetail::Facts, LayerDetail::Trees];
+                let asks = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
                 let asks = asks.map(|what| RunnerError::NeedsLayers(what).to_string());
                 let own = own.filter(|_| !asks.contains(&e));
                 let Some(own) = own else {
@@ -3322,6 +3408,10 @@ mod tests {
         assert!(asked_more(&RunnerError::NeedsTimes.to_string(), &[]));
         layers[0].facts = Some(Arc::default());
         assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
+        let keys = RunnerError::NeedsLayers(LayerDetail::Keys).to_string();
+        assert!(asked_more(&keys, &layers));
+        layers[0].curves = Some(Arc::default());
+        assert!(!asked_more(&keys, &layers));
         layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {
             prim_type: "Layer".into(),
             attrs: Vec::new(),
@@ -4105,10 +4195,31 @@ mod tests {
             effect.parameter_times(&params)
         };
         assert_eq!(times(&driven, 2.0), []);
-        effect.learn_values(2.0, &[1.5, 1.75, 1.5]);
-        effect.learn_values(3.0, &[2.5]);
+        effect.learn_values(&instance.path, 2.0, &[1.5, 1.75, 1.5]);
+        effect.learn_values(&instance.path, 3.0, &[2.5]);
         assert_eq!(times(&driven, 4.0), [3.5, 3.75].map(Time::from_seconds));
         assert_eq!(times(&still, 4.0), []);
+
+        // Many more than 64 times, by another setting others: those of before go.
+        let steps = |n: u32| (0..n).map(move |k| 5.0 - f64::from(k) / f64::from(n));
+        let at = |n| steps(n).map(Time::from_seconds).rev().collect::<Vec<_>>();
+        let params = EffectParams {
+            time: Time::from_seconds(5.0),
+            ..EffectParams::new(&instance)
+        };
+        let ask = |n| effect.again_with_values(&params, &steps(n).collect::<Vec<_>>());
+        assert!(ask(300));
+        assert!(at(300).iter().all(|t| times(&driven, 5.0).contains(t)));
+        assert!(!effect.again_with_values(&params, &[]), "it got them");
+        assert!(ask(301) && ask(302));
+        let got = times(&driven, 5.0);
+        assert!(at(302).iter().all(|t| got.contains(t)) && got.len() < 700);
+        // Elsewhere in every try: the frame stays, and says so.
+        assert!(!ask(303));
+        assert_eq!(bae_render::effect::take_effect_failures().len(), 1);
+        // Another effect of the same plug-in has its own.
+        let other = PrimPath::new("/comp/layers/solid/effects/other").unwrap();
+        assert_eq!(effect.learned_values(&other), [0.0; 0]);
 
         let grid = with_step_before(vec![1.0, 0.5, 0.75], 1.25);
         assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);

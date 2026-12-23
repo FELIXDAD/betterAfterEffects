@@ -973,7 +973,11 @@ impl<'s, 'o> Planner<'s, 'o> {
             let path = self.names.unique_child(&inner, &name)?;
             self.create(&path, PrimType::PATH);
             self.set(&path, "name", Value::String(name));
-            self.set(&path, "path", Value::Bezier(offset_path(sub, center).into()));
+            self.set(
+                &path,
+                "path",
+                Value::Bezier(offset_path(sub, center).into()),
+            );
         }
         for paint in &p.paints {
             self.paint(&inner, paint, center, &mut c)?;

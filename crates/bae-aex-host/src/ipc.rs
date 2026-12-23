@@ -26,6 +26,7 @@ use bae_ipc::{read_message, write_message};
 use serde::{Deserialize, Serialize};
 
 use crate::caps::EffectCaps;
+use crate::keys::{KeySet, KeysHeld};
 use crate::params::{ParamDescriptor, ParamValue};
 use crate::turns::{Turn, Turns};
 use crate::ui::{Rgba, UiAnswer, UiEvent, UiEventKind};
@@ -657,6 +658,10 @@ pub struct CompLayer {
     /// The comp it shows, sent with the tree.
     #[serde(default)]
     pub nested: Option<NestedComp>,
+    /// The keyframes of its own properties, and its markers, for a plug-in that asks for
+    /// them ([`LayerDetail::Keys`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<KeySet>,
 }
 
 /// A comp in the effect's comp, for plug-ins that walk into it.
@@ -820,7 +825,7 @@ pub struct SourceItem {
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
 /// AE's units (colours alpha first), and whether it is animated.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LayerStream {
     /// The AEGP_LayerStream.
     pub which: i32,
@@ -828,6 +833,29 @@ pub struct LayerStream {
     pub value: [f64; 4],
     /// Keyframed or driven by an expression.
     pub animated: bool,
+}
+
+/// A layer property's value as its layer stream has it, in AE's units; `None` for what
+/// is no stream's.
+pub fn stream_numbers(value: &bae_model::Value) -> Option<[f64; 4]> {
+    use bae_model::Value;
+    Some(match value {
+        Value::Float(v) => [*v, 0.0, 0.0, 0.0],
+        Value::Int(v) => [*v as f64, 0.0, 0.0, 0.0],
+        Value::Bool(v) => [f64::from(u8::from(*v)), 0.0, 0.0, 0.0],
+        Value::Vec2([x, y]) => [*x, *y, 0.0, 0.0],
+        Value::Vec3([x, y, z]) => [*x, *y, *z, 0.0],
+        // AEGP_ColorVal: alpha first.
+        Value::Color([r, g, b, a]) => [*a, *r, *g, *b],
+        Value::Time(t) => [t.as_seconds(), 0.0, 0.0, 0.0],
+        // The falloff's place in AE's menu.
+        Value::Enum(v) => {
+            let menu = ["none", "smooth", "inverse_square_clamped"];
+            let place = menu.iter().position(|m| m == v)?;
+            [place as f64 + 1.0, 0.0, 0.0, 0.0]
+        }
+        _ => return None,
+    })
 }
 
 /// A layer rendered for a plug-in through AEGP's layer render options: the
@@ -1228,8 +1256,8 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
-    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
-    /// these times ([`PreRendered::values_at`]): it got the nearest ones. Or it did not
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, and got the
+    /// nearest ones: all times it asked at ([`PreRendered::values_at`]). Or it did not
     /// ask for these of the sounds it was sent ([`FrameContext::sounds`]).
     RenderedAsking(Vec<f64>, Vec<SoundAsk>),
     /// [`Request::Bounds`].
@@ -1264,6 +1292,9 @@ pub enum Reply {
 pub enum LayerDetail {
     /// Their names, switches and sources ([`CompLayer::facts`]).
     Facts,
+    /// The keyframes of their own properties, and their markers
+    /// ([`CompLayer::keys`]).
+    Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
 }
@@ -1306,6 +1337,9 @@ impl std::fmt::Display for RunnerError {
             RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
             RunnerError::NeedsLayers(LayerDetail::Facts) => {
                 write!(f, "the plug-in asks about layers what BAE did not send")
+            }
+            RunnerError::NeedsLayers(LayerDetail::Keys) => {
+                write!(f, "the plug-in asks for layers' keyframes BAE did not send")
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
@@ -1527,6 +1561,8 @@ pub struct Runner {
     /// The [`Kept::id`] it has of each instance: the data is sent once, not
     /// with every frame.
     kept: std::collections::HashMap<u64, u64>,
+    /// The layers' keyframes it has.
+    keys: KeysHeld,
     /// The plug-in and which of its effects.
     serves: String,
     /// The [`Kept::id`] sent with the request it works on.
@@ -1625,6 +1661,7 @@ impl Runner {
             load_timeout: LOAD_TIMEOUT,
             alone: None,
             kept: Default::default(),
+            keys: KeysHeld::default(),
             serves: String::new(),
             restores: None,
             cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
@@ -1690,6 +1727,13 @@ impl Runner {
         measure(&self.child).filter(|_| self.alive)
     }
 
+    /// `comp` as a message has it: keyframes the runner has are left out.
+    fn told_layers(&mut self, comp: &[CompLayer]) -> Vec<CompLayer> {
+        let mut comp = comp.to_vec();
+        self.keys.leave_out(&mut comp);
+        comp
+    }
+
     /// Waits for frames with `patience` instead of [`Patience::FRAME`].
     pub fn set_patience(&mut self, patience: Patience) {
         self.patience = patience;
@@ -1713,6 +1757,7 @@ impl Runner {
         self.serves = serves(&plugin, effect);
         let left_out = self.leaves_out(&dialog.context.kept);
         dialog.context = self.told(instance, &dialog.context);
+        dialog.comp = self.told_layers(&dialog.comp);
         self.send(&Request::Dialog {
             plugin,
             effect,
@@ -1970,7 +2015,7 @@ impl Runner {
             at,
             values: values.to_vec(),
             frame,
-            comp: comp.to_vec(),
+            comp: self.told_layers(comp),
             context: self.told(instance, context),
         };
         match self.exchange_frame(&request)? {
@@ -2040,7 +2085,7 @@ impl Runner {
             frame,
             others: others.to_vec(),
             shm: (!self.mapped).then(|| shm.spec()),
-            comp: comp.to_vec(),
+            comp: self.told_layers(comp),
             context,
         };
         match self.exchange_frame(&request)? {
@@ -2069,7 +2114,7 @@ impl Runner {
         }
     }
 
-    /// The times the last frame asked for values at that it did not get
+    /// The times the last frame asked for values at, if it did not get one of them
     /// ([`Reply::RenderedAsking`]).
     pub fn take_asked(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked)
@@ -2269,8 +2314,30 @@ mod ending_tests {
 }
 
 #[cfg(all(test, unix))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A layer about which nothing is said.
+    pub(crate) fn layer_of(id: u32) -> CompLayer {
+        CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 1.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Av,
+            to_world: None,
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
+            nested: None,
+            keys: None,
+        }
+    }
 
     /// Every region of a frame's memory has room after it, as AE's worlds
     /// have: also one exactly as long as the alignment (64 × 64, 8 bits).
