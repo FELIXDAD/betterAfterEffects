@@ -22,6 +22,7 @@ use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
 
+mod proportional;
 mod vertical;
 use parley::{
     Alignment, AlignmentOptions, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
@@ -1229,13 +1230,13 @@ pub fn pair_kerning(fonts: &mut FontSystem, doc: &TextDocument, at: usize) -> f6
     if pair.chars().count() < 2 || pair.contains(['\n', '\r']) {
         return 0.;
     }
-    let mut of_pair = TextDocument::new(pair, doc.style_at(at).font.clone(), 1000.);
-    let mut advance = |kern| {
-        of_pair.style.auto_kern = kern;
-        let layout = layout_text(fonts, &of_pair);
+    let first = pair.chars().take(1).collect();
+    let mut advance = |text| {
+        let doc = TextDocument::new(text, doc.style_at(at).font.clone(), 1000.);
+        let layout = layout_text(fonts, &doc);
         layout.chars.first().map_or(0., |c| c.advance)
     };
-    (advance(bae_model::AutoKern::Metrics) - advance(bae_model::AutoKern::None)).round()
+    (advance(pair) - advance(first)).round()
 }
 
 /// The box `b` without the room its text leaves at each edge; less than none
@@ -1342,13 +1343,15 @@ fn letter_height(
     Some(f64::from(height))
 }
 
-/// A character with Tsume: AE takes that much of the space on both sides of
-/// its outline off its advance, and moves it back by the part on its left.
+/// A character spaced on its own. With Tsume AE takes that much of the space on
+/// both sides of its outline off its advance, and moves it back by the part on
+/// its left; after a gap kerned by hand it has its whole width
+/// ([`proportional`]).
 struct Tight {
     /// Its bytes in the display text.
     at: Range<usize>,
-    /// Its letter spacing, with that and the pair kerning that is lost
-    /// when characters are spaced one by one.
+    /// Its letter spacing, with that, and the pair kerning and proportional
+    /// metrics that are lost when characters are spaced one by one.
     spacing: f32,
     back: f64,
 }
@@ -1374,14 +1377,26 @@ fn tightened<B: parley::Brush>(
             .iter()
             .map(|c| NormalizedCoord::from_bits(c.to_bits()))
             .collect();
-        let size = Size::new(run.font_size());
-        let metrics = font.glyph_metrics(size, LocationRef::new(&coords));
+        let size = run.font_size();
+        let metrics = font.glyph_metrics(Size::new(size), LocationRef::new(&coords));
+        let mut proportions = None;
         for cluster in run.clusters() {
             let at = cluster.text_range();
-            let tsume = doc.style_at(display.source_at(at.start)).tsume / 100.;
+            let source = display.source_at(at.start);
+            let tsume = doc.style_at(source).tsume.max(0.) / 100.;
             // An upright character of a column loses what is above and below it.
             let upright = |c| vertical && vertical::vertical_forms(c);
-            if tsume <= 0. || display.text[at.clone()].chars().any(upright) {
+            let whole = !vertical && proportional::is_whole(doc, source, false);
+            let whole = whole.then(|| {
+                let of = || proportional::Proportional::of(data, &coords, false);
+                let font = proportions.get_or_insert_with(of).as_ref()?;
+                let text = display.text[at.clone()].chars().map(|c| (c, 0));
+                let changes = font.changes(&text.collect::<Vec<_>>(), |_| true);
+                let less: f64 = changes.iter().map(|(_, c)| c.less).sum();
+                (less != 0.).then_some(less * f64::from(size))
+            });
+            let whole = whole.flatten();
+            if (tsume <= 0. && whole.is_none()) || display.text[at.clone()].chars().any(upright) {
                 continue;
             }
             let mut glyphs = cluster.glyphs();
@@ -1398,10 +1413,14 @@ fn tightened<B: parley::Brush>(
                 .bounds(id)
                 .filter(|b| b.x_max > b.x_min)
                 .map_or((0., 0.), |b| (b.x_min.max(0.), (advance - b.x_max).max(0.)));
+            // Its metrics go when it is spaced alone, and come back unless it has
+            // its whole width.
+            let shift = whole.map_or(-f64::from(glyph.x), |_| 0.);
             tight.push(Tight {
                 at,
-                spacing: cluster.advance() - advance - tsume as f32 * (left + right),
-                back: tsume * f64::from(left),
+                spacing: cluster.advance() - advance - tsume as f32 * (left + right)
+                    + whole.unwrap_or(0.) as f32,
+                back: tsume * f64::from(left) + shift,
             });
         }
     }
@@ -1471,6 +1490,23 @@ fn shape_paragraph(
         .collect();
     let locale = fonts.locale().to_owned();
     let FontSystem { fcx, lcx, .. } = fonts;
+    let tags = |style: &TextStyle, proportional: bool| {
+        let mut tags: Vec<&str> = Vec::new();
+        if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
+            tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
+        }
+        // A font without them has capitals there already ([`DisplayText`]).
+        if style.small_caps {
+            tags.push(r#""smcp" 1"#);
+        }
+        // Kerning None (AE's NO_AUTO_KERN) or by hand: the font's pairs off.
+        if style.auto_kern == bae_model::AutoKern::None || style.kerning != 0. {
+            tags.push(r#""kern" 0"#);
+        } else if proportional && !out.vertical() {
+            tags.push(r#""palt" 1"#);
+        }
+        tags
+    };
     let mut shape = |tight: &[Tight]| {
         let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
         if let Ok(lang) = fontique::Language::parse(&locale) {
@@ -1556,18 +1592,7 @@ fn shape_paragraph(
                 )),
                 range.clone(),
             );
-            let mut tags: Vec<&str> = Vec::new();
-            if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
-                tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
-            }
-            // A font without them has capitals there already ([`DisplayText`]).
-            if style.small_caps {
-                tags.push(r#""smcp" 1"#);
-            }
-            // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
-            if style.auto_kern == bae_model::AutoKern::None || style.kerning != 0. {
-                tags.push(r#""kern" 0"#);
-            }
+            let tags = tags(style, true);
             let features = (!tags.is_empty()).then(|| tags.join(", "));
             if out.vertical() {
                 // Apply vertical substitutions only to upright spans. A combined
@@ -1632,16 +1657,29 @@ fn shape_paragraph(
         }
         for t in tight {
             builder.push(StyleProperty::LetterSpacing(t.spacing), t.at.clone());
+            if !out.vertical() {
+                let style = doc.style_at(display.source_at(t.at.start));
+                let tags = tags(style, false).join(", ");
+                builder.push(
+                    StyleProperty::FontFeatures(tags.as_str().into()),
+                    t.at.clone(),
+                );
+            }
         }
         builder.build(&display.text)
     };
     let mut layout = shape(&[]);
     let mut tight = Vec::new();
-    if faces.iter().any(|(_, style, _)| style.tsume > 0.) {
+    let whole = |f: &(usize, &TextStyle, FontMatch)| {
+        !out.vertical() && proportional::is_whole(doc, f.0, false)
+    };
+    if faces.iter().any(|f| f.1.tsume > 0. || whole(f)) {
         // What goes beside a character shows once it is shaped.
         layout.break_all_lines(None);
         tight = tightened(&layout, doc, display, out.vertical());
-        layout = shape(&tight);
+        if !tight.is_empty() {
+            layout = shape(&tight);
+        }
     }
     let first_line_indent = p.first_line_indent + before;
     layout.set_text_indent(first_line_indent as f32, Default::default());

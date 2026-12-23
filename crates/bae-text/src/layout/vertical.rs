@@ -147,7 +147,13 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             let justify = available.is_some()
                 && alignment.is_justify()
                 && (end < cells.len() || alignment == Justification::JustifyAll);
-            let slack = available.unwrap_or(0.) - width;
+            // Kerning before the first character of all: more room there.
+            let before = if first_column && start == 0 {
+                size(&doc.style) * doc.first_kerning / 1000.
+            } else {
+                0.
+            };
+            let slack = available.unwrap_or(0.) - width - before;
             let extra = if justify {
                 slack.max(0.) / ink_end.unwrap_or(0).max(1) as f64
             } else {
@@ -155,6 +161,7 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             };
             let mut y = layout.box_rect.map_or(0., |r| r.y0)
                 + indent
+                + before
                 + if justify {
                     0.
                 } else {
@@ -289,6 +296,7 @@ fn cluster_metrics(
             }
         })
         .collect();
+    let mut fonts: Vec<(&GlyphRun, Option<proportional::Proportional>)> = Vec::new();
     for run in &layout.runs {
         let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
             continue;
@@ -349,6 +357,38 @@ fn cluster_metrics(
                 m.advance -= m.tsume * (above + below);
                 m.origin_y -= m.tsume * above;
             }
+        }
+        // The upright characters one after another that are kerned automatically.
+        let source = |i: usize| layout.chars[i].source.start;
+        let automatic = |i: usize| proportional::automatic(doc.style_at(source(i)), true);
+        let upright = |i: usize| !metrics[i].rotate && !metrics[i].combine && automatic(i);
+        let mut chars: Vec<_> = run.glyphs.iter().map(|g| g.char_index).collect();
+        chars.dedup();
+        let same =
+            |of: &GlyphRun| of.font == run.font && of.normalized_coords == run.normalized_coords;
+        if !fonts.iter().any(|(of, _)| same(of)) {
+            let font = proportional::Proportional::of(&run.font, &coords, true);
+            fonts.push((run, font));
+        }
+        let font = fonts
+            .iter()
+            .find(|(of, _)| same(of))
+            .and_then(|f| f.1.as_ref());
+        let mut changes = Vec::new();
+        for group in chars.chunk_by(|a, b| upright(*a) == upright(*b)) {
+            if let Some(font) = font.filter(|_| upright(group[0])) {
+                let text: Vec<_> = group
+                    .iter()
+                    .map(|i| (first(&layout.chars[*i]), *i))
+                    .collect();
+                changes
+                    .extend(font.changes(&text, |i| !proportional::is_whole(doc, source(i), true)));
+            }
+        }
+        for (i, change) in changes {
+            let m = &mut metrics[i];
+            m.advance -= change.less * m.em;
+            m.origin_y -= change.back * m.em;
         }
     }
     metrics
