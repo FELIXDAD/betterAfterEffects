@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 here = pathlib.Path(__file__).resolve().parent
 root = here.parent.parent
@@ -160,6 +161,7 @@ def ae():
     """Only what this needs of AE: aectl's own lock, start and stop."""
     bundle = work / "plug-ins" / "BAE Probe"
     build(["bae-aex-probe"])
+    groups = [g for g in ORDER if g in sys.argv[2:] or not sys.argv[2:]]
     pictures = fresh("ae")
     scene = (here / "scene.js").read_text()
     draw = """
@@ -173,7 +175,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
     jsx = work / "ae.jsx"
     body = "(function () { app.beginSuppressDialogs(); var all = [];\n"
     for depth in DEPTHS:
-        body += f"(function () {{ app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.project.bitsPerChannel = {depth}; var DEPTH = {depth}, OUT = {json.dumps(str(pictures) + '/')};\n{scene}\n{draw}\nall.push(DEPTH + ': ' + scenes.length + ' scenes ' + bad.join('; ')); }}());\n"
+        body += f"(function () {{ app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.purge(PurgeTarget.ALL_CACHES); app.project.bitsPerChannel = {depth}; var DEPTH = {depth}, OUT = {json.dumps(str(pictures) + '/')};\n{scene}\n{draw}\nall.push(DEPTH + ': ' + scenes.length + ' scenes ' + bad.join('; ')); }}());\n"
     body += "app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return all.join(' | '); }())"
     jsx.write_text(body)
     # Events come while AE draws its panels: a comp stays open, its effect
@@ -188,38 +190,94 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
     (work / "ae-close.jsx").write_text(
         "(function () { var c = app.project.activeItem, l = c.layer(1); l.duplicate(); c.time = 1.2; app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return 'closed'; }())"
     )
-    aectl = str(root / "tools/ae/aectl")
+    q = subprocess.run([AECTL, "lock", "--lock-timeout", "1500", "--", sys.executable, str(here / "run.py"), "ae-inside", *groups], cwd=root)
+    if (MEDIACORE / "BAE Probe").exists():
+        sys.exit("the probe is still in AE's folder")
+    merge(groups)
+    count("ae")
+    if q.returncode:
+        sys.exit(q.returncode)
+
+
+AECTL = str(root / "tools/ae/aectl")
+# The order they are asked in: what could stop AE comes last.
+ORDER = ["suites", "frames", "callbacks", "pixels", "aegp", "events"]
+
+
+def aectl(*args, **more):
+    return subprocess.run([AECTL, *args], cwd=root, capture_output=True, text=True, **more)
+
+
+def merge(groups):
+    """Each group's answers in a file of its own (ae.<group>.txt), and all in ae.txt."""
+    parts = [work / f"ae.{g}.txt" for g in ORDER]
+    (work / "ae.txt").write_text("".join(p.read_text() for p in parts if p.exists()))
+
+
+def ask_group(group):
+    """One group in the AE that is open; what stopped it, if something did."""
+    for end in ("txt", "at"):
+        (work / f"ae.{end}").unlink(missing_ok=True)
+    (work / "only.txt").write_text(group)
+    jobs = [("ae.jsx", 500)]
+    if group == "events":
+        jobs += [("ae-open.jsx", 120), (None, 6), ("ae-close.jsx", 60)]
+    stopped = None
+    for script, seconds in jobs:
+        if script is None:
+            time.sleep(seconds)
+            continue
+        p = subprocess.Popen([AECTL, "run", str(work / script), "--timeout", str(seconds)], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        while p.poll() is None and not stopped:
+            time.sleep(1)
+            at = work / "ae.at"
+            # A question AE does not come back from (its own thread waits for the
+            # render's), or it is gone.
+            if at.exists() and time.time() - at.stat().st_mtime > 30:
+                stopped = at.read_text()
+                (work / f"ae.{group}.stopped").write_text(stopped + "\n" + aectl("diagnose").stdout)
+                p.terminate()
+        said = p.stdout.read()
+        print(group, script, said.strip()[-400:].replace(str(root), ""), flush=True)
+        if stopped:
+            break
+    if (work / "ae.txt").exists():
+        (work / "ae.txt").replace(work / f"ae.{group}.txt")
+    return stopped
+
+
+def inside(groups):
+    """With AE's lock held: the probe goes in, every group is asked, it comes out."""
     there = MEDIACORE / "BAE Probe"
+    if aectl("free").returncode:
+        sys.exit("AE is not free")
     # Folders that are only made for this go again.
     made = [p for p in (MEDIACORE, *MEDIACORE.parents) if not p.exists()]
-    away = "".join(f"rmdir '{p}'; " for p in made)
-    steps = f"""
-set -u
-'{aectl}' free || exit 6
-'{aectl}' stop
-leave() {{ rm -rf '{there}'; {away}'{aectl}' stop; '{aectl}' start; }}
-trap leave EXIT
-mkdir -p '{MEDIACORE}' && cp -R '{bundle}' '{there}' || exit 8
-'{aectl}' start || {{ echo "AE did not start with the probe"; exit 7; }}
-'{aectl}' run '{jsx}' --timeout 400 &
-R=$!
-# A question AE does not come back from (its own thread waits for the render's).
-while kill -0 $R 2>/dev/null; do
-  sleep 2
-  if [ -f '{work}/ae.at' ] && [ $(( $(date +%s) - $(stat -f %m '{work}/ae.at') )) -gt 45 ]; then
-    echo "AE does not come back from: $(cat '{work}/ae.at')"; kill $R; exit 9
-  fi
-done
-wait $R
-'{aectl}' run '{work}/ae-open.jsx' --timeout 120
-sleep 6
-'{aectl}' run '{work}/ae-close.jsx' --timeout 60
-"""
-    q = subprocess.run([aectl, "lock", "--lock-timeout", "1500", "--", "/bin/bash", "-c", steps], cwd=root, capture_output=True, text=True)
-    print(q.stdout[-1500:], q.stderr[-1500:])
-    if there.exists():
-        sys.exit("the probe is still in AE's folder")
-    count("ae")
+    stops = 0
+    try:
+        aectl("stop")
+        MEDIACORE.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(work / "plug-ins" / "BAE Probe", there)
+        (work / "only.txt").write_text(groups[0])
+        if aectl("start").returncode:
+            sys.exit("AE did not start with the probe")
+        for group in groups:
+            began = time.time()
+            stopped = ask_group(group)
+            print(f"{group}: {time.time() - began:.0f} s" + (f", AE does not come back from: {stopped}" if stopped else ""), flush=True)
+            if stopped:
+                stops += 1
+                aectl("stop")
+                if stops == 3 or aectl("start").returncode:
+                    sys.exit("AE stopped too often")
+    finally:
+        shutil.rmtree(there, ignore_errors=True)
+        for p in made:
+            if p.exists():
+                p.rmdir()
+        (work / "only.txt").write_text("")
+        aectl("stop")
+        aectl("start")
 
 
 def read(host):
@@ -260,4 +318,4 @@ if __name__ == "__main__":
     mode, *rest = sys.argv[1:] or ["help"]
     if mode in ("bae", "ae"):
         (work / "only.txt").write_text(" ".join(rest))
-    {"bae": bae, "ae": ae, "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
+    {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
