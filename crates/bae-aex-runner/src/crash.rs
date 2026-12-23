@@ -556,7 +556,7 @@ mod platform {
         let _ = BEFORE.set(before);
     }
 
-    /// (`dlclose` keeps what is in use.)
+    /// (Not seen to be needed on macOS.)
     pub(super) fn keep_libraries() {}
 
     pub(super) fn write_error(bytes: &[u8]) {
