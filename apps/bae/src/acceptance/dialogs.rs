@@ -259,7 +259,7 @@ fn a_project_can_do_without_the_gpu() {
     let gpu = if cfg!(target_os = "macos") {
         "Mercury GPU Acceleration (Metal)"
     } else {
-        "Mercury GPU Acceleration (Direct3D)"
+        "Mercury GPU Acceleration (DirectX)"
     };
     let mut h = gui();
     for (now, next) in [(gpu, SOFTWARE), (SOFTWARE, gpu)] {

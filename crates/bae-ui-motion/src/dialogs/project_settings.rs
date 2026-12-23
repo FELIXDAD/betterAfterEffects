@@ -114,7 +114,7 @@ impl ProjectSettings {
                     let gpu = if cfg!(target_os = "macos") {
                         "Mercury GPU Acceleration (Metal)"
                     } else {
-                        "Mercury GPU Acceleration (Direct3D)"
+                        "Mercury GPU Acceleration (DirectX)"
                     };
                     let names = [gpu, "Mercury Software Only"].map(tr);
                     let current = usize::from(self.software);
@@ -251,6 +251,6 @@ pub(crate) const STRINGS: &[&str] = &[
     "Expressions Engine:",
     "Legacy ExtendScript",
     "Mercury GPU Acceleration (Metal)",
-    "Mercury GPU Acceleration (Direct3D)",
+    "Mercury GPU Acceleration (DirectX)",
     "Mercury Software Only",
 ];
