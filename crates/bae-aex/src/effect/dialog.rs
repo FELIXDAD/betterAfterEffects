@@ -106,6 +106,21 @@ pub fn registered(def: &EffectDef) -> Option<Arc<AexEffect>> {
     find(&def.match_name)
 }
 
+/// The plug-ins' effects as they are registered now.
+pub(crate) fn all() -> Vec<Arc<AexEffect>> {
+    let plugins = PLUGINS.lock();
+    let mut all: Vec<Arc<AexEffect>> = Vec::new();
+    for effect in plugins.iter().rev().filter_map(std::sync::Weak::upgrade) {
+        if all
+            .iter()
+            .all(|e| e.def.match_name != effect.def.match_name)
+        {
+            all.push(effect);
+        }
+    }
+    all
+}
+
 pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
     PLUGINS
         .lock()

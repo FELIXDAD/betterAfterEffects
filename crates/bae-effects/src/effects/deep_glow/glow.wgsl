@@ -24,7 +24,8 @@ struct Glow {
     // Colours of dim and bright light; how much of the first (w).
     tint: vec4<f32>,
     outer: vec4<f32>,
-    // Tint's way (0: none) and tone curve (0: none), how much of the curve.
+    // Tint's way (0: none) and tone curve (0: none), how much of the curve; how the
+    // result is written (`Store`).
     tone: vec4<f32>,
     // Texels of the finer level in one of the coarser, each way (xy).
     ratio: vec4<f32>,
@@ -41,8 +42,6 @@ struct Glow {
 
 const SCREEN: u32 = 1u;
 const UNMULT: u32 = 2u;
-// Light is not the picture's numbers: the exponents in `values` apply.
-const CURVED: u32 = 4u;
 const CUT: u32 = 8u;
 const LUMINANCE: u32 = 16u;
 const MOVED: u32 = 32u;
@@ -53,6 +52,12 @@ fn has(flag: u32) -> bool {
 }
 const HUGE: f32 = 30000.0;
 
+// Texture coordinates of `p` in an image (`rect`) at the start of a texture, which may
+// be larger: around it is what somebody else drew.
+fn within(p: vec2<f32>, rect: vec4<i32>) -> vec2<f32> {
+    return clamp(p, vec2(0.5), vec2<f32>(rect.zw) - 0.5);
+}
+
 fn powers(x: vec3<f32>, e: f32) -> vec3<f32> {
     return select(vec3(0.0), exp2(e * log2(max(x, vec3(1e-30)))), x > vec3(1e-30));
 }
@@ -60,7 +65,7 @@ fn powers(x: vec3<f32>, e: f32) -> vec3<f32> {
 // Texture A at `p` (its own texels), nothing around it.
 fn picture(p: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(u.a.zw);
-    let at = clamp(p, vec2(0.5), size - 0.5);
+    let at = within(p, u.a);
     var c = textureSampleLevel(tex_a, linear_clamp, (at + vec2<f32>(u.origin.xy)) / vec2<f32>(textureDimensions(tex_a)), 0.0);
     if u.origin.z == 2u { c.a = 1.0; }
     if u.origin.z == 1u { c = vec4(c.rgb * c.a, c.a); }
@@ -68,14 +73,14 @@ fn picture(p: vec2<f32>) -> vec4<f32> {
     return c * (inside.x * inside.y);
 }
 
-// What of a colour (the 2.4th root of its numbers) glows.
-fn passed(root: vec3<f32>) -> vec3<f32> {
+// What of a colour glows.
+fn passed(color: vec3<f32>) -> vec3<f32> {
     let low = u.cut.x;
     let high = max(u.cut.y, low + 1e-6);
-    let most = max(root.r, max(root.g, root.b));
-    let least = min(root.r, min(root.g, root.b));
-    var x = vec4(root, (most - least) / max(most, 1e-6));
-    if has(LUMINANCE) { x = vec4(vec3(dot(root, vec3(0.2126, 0.7152, 0.0722))), x.w); }
+    let most = max(color.r, max(color.g, color.b));
+    let least = min(color.r, min(color.g, color.b));
+    var x = vec4(color, (most - least) / max(most, 1e-6));
+    if has(LUMINANCE) { x = vec4(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), x.w); }
     let t = clamp((x - low) / (high - low), vec4(0.0), vec4(1.0));
     let on = t * t * (3.0 - 2.0 * t);
     if has(LUMINANCE) { return on.rgb; }
@@ -84,16 +89,9 @@ fn passed(root: vec3<f32>) -> vec3<f32> {
 
 // The light a (premultiplied) pixel gives.
 fn light(c: vec4<f32>) -> vec3<f32> {
-    if c.a <= 0.0 { return vec3(0.0); }
     var rgb = max(c.rgb, vec3(0.0));
-    if !has(CURVED | CUT) {
-        if c.a < 1.0 { rgb *= pow(c.a, 1.4); }
-    } else {
-        var root = powers(rgb / c.a, 1.0 / 2.4) * min(c.a, 1.0);
-        if has(CUT) { root *= passed(root); }
-        rgb = powers(root, u.values.x);
-    }
-    return min(rgb, vec3(select(HUGE, 1.0, has(SCREEN))));
+    if has(CUT) { rgb *= passed(rgb); }
+    return min(powers(rgb, u.values.x), vec3(select(HUGE, 1.0, has(SCREEN))));
 }
 
 // Pixel `q` of texture A, nothing around it.
@@ -116,13 +114,12 @@ fn gathered(p: vec2<f32>) -> vec3<f32> {
     let b = picture(p + vec2(0.75, -0.75));
     let c = picture(p + vec2(-0.75, 0.75));
     let d = picture(p + vec2(0.75, 0.75));
-    let least = min(min(a, b), min(c, d));
-    let most = max(max(a, b), max(c, d));
-    if most.a <= 0.0 { return vec3(0.0); }
-    // The light of pixels that are part transparent, or cut off, is not the light of
-    // their mean: a point would flicker as it moves.
-    let bright = has(SCREEN) && max(most.r, max(most.g, most.b)) > 1.0;
-    if !has(CURVED | CUT) && !bright && least.a > 0.999 {
+    let least = min(min(a, b), min(c, d)).rgb;
+    let most = max(max(a, b), max(c, d)).rgb;
+    if all(most <= vec3(0.0)) { return vec3(0.0); }
+    // Where they differ, their light is not the light of their mean: a point would
+    // flicker as it moves.
+    if !has(CUT) && all(most - least <= 0.06 * most) && all(most <= vec3(1.0)) {
         return light((a + b + c + d) * 0.25);
     }
     var sum = vec3(0.0);
@@ -159,10 +156,12 @@ fn reduce(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = (vec2<f32>(vec2<i32>(id.xy) + u.dst.xy) + 0.5) * u.ratio.xy - vec2<f32>(u.a.xy);
     let d = 0.75 * (u.ratio.xy - 1.0);
     let s = 1.0 / vec2<f32>(textureDimensions(tex_a));
-    var sum = textureSampleLevel(tex_a, linear_clamp, (p - d) * s, 0.0).rgb;
-    sum += textureSampleLevel(tex_a, linear_clamp, (p + vec2(d.x, -d.y)) * s, 0.0).rgb;
-    sum += textureSampleLevel(tex_a, linear_clamp, (p + vec2(-d.x, d.y)) * s, 0.0).rgb;
-    sum += textureSampleLevel(tex_a, linear_clamp, (p + d) * s, 0.0).rgb;
+    let low = within(p - d, u.a) * s;
+    let high = within(p + d, u.a) * s;
+    var sum = textureSampleLevel(tex_a, linear_clamp, low, 0.0).rgb;
+    sum += textureSampleLevel(tex_a, linear_clamp, vec2(high.x, low.y), 0.0).rgb;
+    sum += textureSampleLevel(tex_a, linear_clamp, vec2(low.x, high.y), 0.0).rgb;
+    sum += textureSampleLevel(tex_a, linear_clamp, high, 0.0).rgb;
     textureStore(out, id.xy, vec4(sum * 0.25, 1.0));
 }
 
@@ -181,8 +180,8 @@ fn enlarged(t: vec2<i32>) -> vec3<f32> {
     let low = w0 + w1;
     let high = w2 + w3;
     let s = 1.0 / vec2<f32>(textureDimensions(tex_b));
-    let p0 = select(i - 0.5 + w1 / low, i + 0.5, same) * s;
-    let p1 = select(i + 1.5 + w3 / high, i + 0.5, same) * s;
+    let p0 = within(select(i - 0.5 + w1 / low, i + 0.5, same), u.b) * s;
+    let p1 = within(select(i + 1.5 + w3 / high, i + 0.5, same), u.b) * s;
     return low.y * (low.x * textureSampleLevel(tex_b, linear_clamp, p0, 0.0).rgb
             + high.x * textureSampleLevel(tex_b, linear_clamp, vec2(p1.x, p0.y), 0.0).rgb)
         + high.y * (low.x * textureSampleLevel(tex_b, linear_clamp, vec2(p0.x, p1.y), 0.0).rgb
@@ -202,13 +201,13 @@ fn joined(own: vec3<f32>, w: vec3<f32>, there: vec3<f32>) -> vec3<f32> {
 // level.
 fn blurred(t: vec2<i32>, along: vec2<f32>) -> vec3<f32> {
     let s = 1.0 / vec2<f32>(textureDimensions(tex_a));
-    let p = (vec2<f32>(t - u.a.xy) + 0.5) * s;
-    var sum = textureSampleLevel(tex_a, linear_clamp, p, 0.0).rgb * u.values.rgb;
+    let p = vec2<f32>(t - u.a.xy) + 0.5;
+    var sum = textureSampleLevel(tex_a, linear_clamp, within(p, u.a) * s, 0.0).rgb * u.values.rgb;
     for (var i = 0u; i < u32(u.values.w); i++) {
         let tap = u.taps[i];
-        let d = along * tap.w * s;
-        sum += (textureSampleLevel(tex_a, linear_clamp, p + d, 0.0).rgb
-            + textureSampleLevel(tex_a, linear_clamp, p - d, 0.0).rgb) * tap.rgb;
+        let d = along * tap.w;
+        sum += (textureSampleLevel(tex_a, linear_clamp, within(p + d, u.a) * s, 0.0).rgb
+            + textureSampleLevel(tex_a, linear_clamp, within(p - d, u.a) * s, 0.0).rgb) * tap.rgb;
     }
     return sum;
 }
@@ -283,8 +282,8 @@ fn toned(g: vec3<f32>) -> vec3<f32> {
     }
 }
 
-// The picture (texture A) and the glow (level 1, texture B). Both are laid over
-// each other in the 2.4th root of their numbers.
+// The picture (texture A) and the glow (level 1, texture B), as the picture's
+// numbers.
 @compute @workgroup_size(8, 8)
 fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(vec2<i32>(id.xy) >= u.dst.zw) { return; }
@@ -294,17 +293,16 @@ fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
     if all(q >= vec2(0)) && all(q < u.a.zw) {
         c = textureLoad(tex_a, vec2<u32>(q) + u.origin.xy, 0);
         if u.origin.z == 2u { c.a = 1.0; }
-        if u.origin.z == 0u && c.a > 0.0 { c = vec4(max(c.rgb, vec3(0.0)) / c.a, c.a); }
+        if u.origin.z == 1u { c = vec4(c.rgb * c.a, c.a); }
     }
-    let root = powers(c.rgb, 1.0 / 2.4) * c.a;
     if has(INPUT) {
         var on = vec3(1.0);
-        if has(CUT) { on = passed(root); }
-        textureStore(out, id.xy, vec4(powers(root * on, 2.4), 1.0));
+        if has(CUT) { on = passed(c.rgb); }
+        textureStore(out, id.xy, fx_stored(vec4(c.rgb * on, 1.0), u32(u.tone.w)));
         return;
     }
     let opacity = u.values.w;
-    let under = root * opacity;
+    let under = c.rgb * opacity;
     var over = max(enlarged(t), vec3(0.0)) * u.values.y;
     if u.tone.x > 0.0 { over = tinted(over); }
     if u.tone.y > 0.0 { over = mix(over, toned(over), u.tone.z); }
@@ -317,5 +315,5 @@ fn compose(@builtin(global_invocation_id) id: vec3<u32>) {
         let glow = min(max(over.r, max(over.g, over.b)), 1.0);
         alpha = glow + c.a * opacity * (1.0 - glow);
     }
-    textureStore(out, id.xy, vec4(powers(sum / max(alpha, 1e-6), 2.4) * alpha, alpha));
+    textureStore(out, id.xy, fx_stored(vec4(sum, alpha), u32(u.tone.w)));
 }

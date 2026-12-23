@@ -1098,13 +1098,17 @@ impl Plugin {
 
 /// An AE effect in BAE's render graph.
 pub struct AexEffect {
-    def: EffectDef,
+    pub(crate) def: EffectDef,
     plugin: std::sync::Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
     /// BAE's own of it.
     pub(crate) own: Option<Own>,
+    /// What BAE draws in its place.
+    pub(crate) ours: Option<Ours>,
+    /// Where it is registered.
+    pub(crate) registries: Option<bae_plugin::AppEffectRegistries>,
     /// It is what renders the effect now: the plug-in failed.
     gave_up: std::sync::atomic::AtomicBool,
     /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
@@ -1118,6 +1122,36 @@ pub struct AexEffect {
     read_times: std::sync::atomic::AtomicBool,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
+}
+
+/// What BAE draws in the place of a plug-in's effect, for the effects that use
+/// nothing only the plug-in has (it says which: [`Effect::resolve_alias_by_keys`]).
+#[derive(Clone)]
+pub(crate) struct Ours {
+    pub effect: Arc<dyn Effect>,
+    /// An effect of the project has used something of that.
+    pub plugin_too: bool,
+}
+
+/// The plug-in draws after all, but not on the UI thread, which would wait for it: a
+/// frame without the effect, and then the next one elsewhere ([`Effect::may_wait`]).
+struct Elsewhere(EffectDef);
+
+impl Effect for Elsewhere {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        _input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        bae_gpu::warm_up::request_redraw();
+        Err(bae_render::warming_up(&self.0.name))
+    }
 }
 
 /// An effect of BAE's that a plug-in takes the place of, for when that fails.
@@ -1179,11 +1213,38 @@ impl AexEffect {
             caps,
             options_button: None,
             own: None,
+            ours: None,
+            registries: None,
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
             read_times: Default::default(),
             values_tried: Default::default(),
+        }
+    }
+
+    /// It again in the registry, with `ours` in its place (`None`: the plug-in draws
+    /// everything): viewers take it for another effect and draw their frames anew.
+    pub(crate) fn again(&self, ours: Option<Ours>) {
+        let Some(registries) = &self.registries else {
+            return;
+        };
+        let mut effect = Self::new(
+            self.def.clone(),
+            self.plugin.clone(),
+            self.params.clone(),
+            self.caps,
+        );
+        effect.options_button = self.options_button.clone();
+        effect.own = self.own.clone();
+        effect.ours = ours;
+        effect.registries = Some(registries.clone());
+        let effect = Arc::new(effect);
+        Self::track(&effect);
+        let id = bae_render::effect::registry_id(&self.def.match_name);
+        let owner = bae_app::Owner::plugin(crate::catalog::OWNER);
+        if let Err(e) = registries.effects.replace(owner, id.as_ref(), effect) {
+            tracing::warn!("{id}: {e}");
         }
     }
 
@@ -2717,14 +2778,43 @@ impl Effect for AexEffect {
         gave_up.then(|| (own.effect.item().clone(), instance.clone()))
     }
 
+    /// What BAE draws in its place, where it does.
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &bae_render::RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        if let Some(ours) = &self.ours {
+            let drawn = ours.effect.resolve_alias_by_keys(instance, keys);
+            if drawn.is_some() {
+                return drawn;
+            }
+            if !ours.plugin_too {
+                crate::catalog::plugin_draws_too(self, ours);
+                if bae_render::is_interactive_thread() {
+                    return Some((Arc::new(Elsewhere(self.def.clone())), instance.clone()));
+                }
+            }
+        }
+        self.resolve_alias(instance)
+    }
+
+    /// The frames BAE draws are other ones.
+    fn variant(&self) -> u64 {
+        u64::from(self.ours.is_some())
+    }
+
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
+        if self.ours.as_ref().is_some_and(|ours| !ours.plugin_too) {
+            return;
+        }
         self.plugin.prepare(|| default_warm_up(self.params.len()));
     }
 
     /// Its frames wait on its runner for as long as the plug-in works.
     fn may_wait(&self) -> bool {
-        true
+        self.ours.as_ref().is_none_or(|ours| ours.plugin_too)
     }
 
     /// AE's rule: a picture is reused across times unless the plug-in says

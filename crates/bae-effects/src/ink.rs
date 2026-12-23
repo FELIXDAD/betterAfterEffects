@@ -478,6 +478,18 @@ impl Effect for Told {
         self.0.resolve_alias(instance)
     }
 
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.0.resolve_alias_by_keys(instance, keys)
+    }
+
+    fn variant(&self) -> u64 {
+        self.0.variant()
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         self.0.output_bounds(params, input)
     }

@@ -5734,11 +5734,17 @@ impl Builder<'_, '_> {
         }
         for instance in layer.effects.iter().take(count).filter(|e| e.enabled) {
             match self.effects.get(&instance.effect) {
-                Some(effect) if effect.renders_pixels() => out.push(
-                    effect
-                        .resolve_alias(instance)
-                        .unwrap_or_else(|| (effect.clone(), instance.clone())),
-                ),
+                Some(effect) if effect.renders_pixels() => {
+                    let frames = self.frames.as_ref();
+                    let mut keys = |ids: &[u32]| match frames {
+                        Some(f) if f.animated_controls(&instance.path, ids) => {
+                            f.parameter_keys(&instance.path, ids)
+                        }
+                        _ => Vec::new(),
+                    };
+                    let alias = effect.resolve_alias_by_keys(instance, &mut keys);
+                    out.push(alias.unwrap_or_else(|| (effect.clone(), instance.clone())));
+                }
                 Some(_) => {}
                 // AE draws nothing for a pseudo effect (controls defined in XML).
                 None if bae_model::effect::is_pseudo(&instance.effect)

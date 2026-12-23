@@ -620,6 +620,9 @@ impl RenderLayer {
                 plugin.id.hash(h);
                 plugin.version.hash(h);
             }
+            if let Some(variant) = effect.map(|e| e.variant()).filter(|v| *v != 0) {
+                variant.hash(h);
+            }
         }
         for (effect, mask) in &self.effect_masks {
             effect.hash(h);

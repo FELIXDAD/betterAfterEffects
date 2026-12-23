@@ -1,41 +1,86 @@
-//! The glow BAE draws for Plugin Everything's Deep Glow 2 (`PEDG2`) where that
-//! is installed: an algorithm of our own, made to look like what the plug-in
-//! draws (`docs/effects/deep-glow.md` has the measurements).
+//! The glow BAE draws for Plugin Everything's Deep Glow and Deep Glow 2 where one is
+//! installed: an algorithm of our own, made to look like what version 2 draws
+//! (`docs/effects/deep-glow.md` has the measurements).
 //!
 //! Light falls off with the square of the distance and ends at the radius: a sum
 //! of Gaussians, each half as wide as the next, whose widest is 0.124 of the
 //! radius. Here each one is a level of a pyramid, blurred by the same few texels
 //! and laid over the coarser ones. That costs about the same for any radius.
+//!
+//! What the plug-in does and this does not is in [`controls`]: an effect that uses any of
+//! it is the plug-in's from its first frame to its last.
 
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::effect::{DEEP_GLOW_ID, ParameterKeys};
+use bae_render::{
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderEffect, RenderError,
+    Store,
+};
 
+use crate::effects::image_grid;
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
 use crate::target::{EffectTarget, TargetEffect, in_texel_space};
 
+mod controls;
 mod weights;
+
+use controls::{Control, Controls};
 
 const WGSL: &str = bae_gpu::wgsl!("glow.wgsl");
 const UNIFORM: u32 = 592;
 /// Places on each side a blur reads at most.
 const TAPS: usize = 24;
-/// The numbers of a picture are light to this power (AE without colour
-/// management), and are laid over each other as its root.
+/// The numbers of a picture are light to this power, unless the working space is
+/// linear.
 const GAMMA: f64 = 2.4;
-/// Deviation of the widest Gaussian for a radius of 1.
-const WIDEST: f64 = 0.124;
 /// How far the glow reaches around the layer, for a radius of 1.
 const REACH: f64 = 0.543;
 
-/// Deep Glow 2 as BAE draws it.
+/// Deep Glow as BAE draws it: in the registry ([`DEEP_GLOW_ID`]) for no plug-in, and
+/// for an installed one ([`Effect::stand_in`]) the glow with its controls.
 #[derive(Debug)]
-pub struct DeepGlow {
+pub struct DeepGlow(Arc<Glow>);
+
+/// The effect that draws.
+#[derive(Debug)]
+struct Glow {
     def: EffectDef,
+    controls: Option<Controls>,
+}
+
+impl Default for DeepGlow {
+    fn default() -> Self {
+        Self(Arc::new(Glow {
+            def: EffectDef {
+                match_name: DEEP_GLOW_ID.to_owned(),
+                name: "Deep Glow".to_owned(),
+                category: String::new(),
+                plugin: None,
+                params: Vec::new(),
+                thread_safe: true,
+                gpu: true,
+            },
+            controls: None,
+        }))
+    }
+}
+
+impl DeepGlow {
+    /// The glow for the effect `plugin` of an installed version, if it is one.
+    pub fn of(plugin: &EffectDef) -> Option<Self> {
+        Some(Self(Arc::new(Glow {
+            controls: Some(Controls::of(plugin)?),
+            ..Glow {
+                def: Self::default().0.def.clone(),
+                controls: None,
+            }
+        })))
+    }
 }
 
 /// The parameters of one frame.
@@ -44,6 +89,7 @@ struct Look {
     radius: f64,
     exposure: f64,
     screen: bool,
+    /// The picture's numbers are light to this power.
     gamma: f64,
     source: f64,
     unmult: bool,
@@ -68,78 +114,43 @@ struct Look {
     quality: usize,
     /// Shows what glows, without the glow.
     input_view: bool,
+    /// How the result is written.
+    store: Store,
 }
 
-/// The parameters' disk ids.
-mod id {
-    pub const RADIUS: u32 = 17;
-    pub const EXPOSURE: u32 = 18;
-    pub const THRESHOLD: u32 = 20;
-    pub const SOFT: u32 = 21;
-    pub const BLEND: u32 = 24;
-    pub const AUTO_GAMMA: u32 = 26;
-    pub const ASPECT: u32 = 31;
-    pub const ANGLED: u32 = 32;
-    pub const ANGLE: u32 = 33;
-    pub const MOVED: u32 = 36;
-    pub const MOVED_CHANNELS: u32 = 37;
-    pub const MOVED_BY: u32 = 38;
-    pub const COLOR: u32 = 42;
-    pub const TINT: u32 = 43;
-    pub const TINT_STRENGTH: u32 = 44;
-    pub const QUALITY: u32 = 48;
-    pub const SOURCE_OPACITY: u32 = 54;
-    pub const UNMULT: u32 = 55;
-    pub const OUTER: u32 = 66;
-    pub const TINT_BLEND: u32 = 67;
-    pub const TONE_MIX: u32 = 82;
-    pub const TONE: u32 = 93;
-    pub const BY_LUMINANCE: u32 = 95;
-    pub const SATURATION: u32 = 96;
-    pub const WIDTHS: [u32; 3] = [97, 98, 99];
-    pub const VIEW: u32 = 135;
-    pub const GAMMA: u32 = 154;
-    pub const WIDTHS_ON: u32 = 1036;
-}
-
-impl DeepGlow {
-    /// For the effect `def` describes (as the installed plug-in does).
-    pub fn new(def: EffectDef) -> Self {
-        Self { def }
-    }
-
-    fn look(params: &EffectParams<'_>) -> Look {
-        let f = |id, default| match params.value(id) {
+impl Glow {
+    /// A control the plug-in does not have is one that changes nothing.
+    fn look(&self, params: &EffectParams<'_>) -> Look {
+        use Control as C;
+        let controls = self.controls.as_ref();
+        let value = |c| controls.and_then(|all| all.value(c, |id| params.value(id)));
+        let choice = |c, default| {
+            let chosen = controls.and_then(|all| all.choice(c, |id| params.value(id)));
+            chosen.unwrap_or(default)
+        };
+        let number = |c, default| match value(c) {
             Some(Value::Float(v)) => *v,
             Some(Value::Int(v)) => *v as f64,
             Some(Value::Bool(b)) => f64::from(u8::from(*b)),
             _ => default,
         };
-        let part = |id, default: f64| f(id, default) / 100.0;
-        let on = |id, default: bool| f(id, f64::from(u8::from(default))) != 0.0;
-        let popup = |id, default: i64| f(id, default as f64).round() as i64;
-        let gamma = if on(id::AUTO_GAMMA, true) {
-            GAMMA
+        let part = |c, default: f64| number(c, default) / 100.0;
+        let on = |c, default: bool| number(c, f64::from(u8::from(default))) != 0.0;
+        let color = |c| match value(c) {
+            Some(Value::Color([r, g, b, _])) => [*r, *g, *b].map(|v| v.max(0.0) as f32),
+            _ => [1.0; 3],
+        };
+        let gamma = if on(C::AutoGamma, true) {
+            if params.linear { 1.0 } else { GAMMA }
         } else {
             // (2.2 at 100 %, none at 0 %.)
-            1.0 + 1.2 * part(id::GAMMA, 100.0)
+            1.0 + 1.2 * part(C::Gamma, 100.0)
         };
-        let color = |id, default: [f64; 3]| {
-            let [r, g, b] = match params.value(id) {
-                Some(Value::Color([r, g, b, _])) => [*r, *g, *b],
-                _ => default,
-            };
-            [r, g, b].map(|v| v.max(0.0).powf(gamma / GAMMA) as f32)
-        };
-        let inner = color(id::COLOR, [1.0, 0.0, 0.0]);
-        let tint = popup(id::TINT, 1);
-        let outer = match tint {
-            4 => color(id::OUTER, [1.0, 128.0 / 255.0, 0.0]),
-            _ => inner,
-        };
-        let moved = if on(id::MOVED, false) {
-            let by = f(id::MOVED_BY, 1.0);
-            match popup(id::MOVED_CHANNELS, 2) {
+        let tint = choice(C::Tint, 1);
+        let inner = color(C::Color);
+        let moved = if on(C::Moved, false) {
+            let by = number(C::MovedBy, 0.0);
+            match choice(C::MovedChannels, 2) {
                 1 => [-by, by, 0.0],
                 3 => [0.0, -by, by],
                 _ => [-by, 0.0, by],
@@ -147,46 +158,39 @@ impl DeepGlow {
         } else {
             [0.0; 3]
         };
-        let widths = if on(id::WIDTHS_ON, false) {
-            let [r, g, b] = id::WIDTHS;
-            [part(r, 80.0), part(g, 100.0), part(b, 120.0)]
+        let widths = if on(C::Widths, false) {
+            [C::WidthRed, C::WidthGreen, C::WidthBlue].map(|c| part(c, 100.0).max(0.0))
         } else {
             [1.0; 3]
         };
-        let across = f(id::ASPECT, 1.0).clamp(0.0, 2.0);
-        let angled = on(id::ANGLED, false);
+        let across = number(C::Aspect, 1.0).clamp(0.0, 2.0);
         Look {
-            radius: f(id::RADIUS, 1000.0).clamp(0.0, 2000.0),
-            exposure: f(id::EXPOSURE, 1.0).max(0.0),
-            screen: popup(id::BLEND, 1) != 2,
+            radius: number(C::Radius, 0.0).clamp(0.0, 2000.0),
+            exposure: number(C::Exposure, 1.0).max(0.0),
+            screen: choice(C::Blend, 1) == 1,
             gamma,
-            source: part(id::SOURCE_OPACITY, 100.0),
-            unmult: on(id::UNMULT, true),
-            threshold: part(id::THRESHOLD, 0.0),
-            soft: part(id::SOFT, 0.0),
-            saturation: part(id::SATURATION, 0.0),
-            luminance: popup(id::BY_LUMINANCE, 1) == 2,
+            source: part(C::SourceOpacity, 100.0),
+            unmult: on(C::Unmult, true),
+            threshold: part(C::Threshold, 0.0),
+            soft: part(C::Soft, 0.0),
+            saturation: part(C::Saturation, 0.0),
+            luminance: choice(C::By, 1) == 2,
             aspect: [across, 2.0 - across],
-            angle: if angled { f(id::ANGLE, 0.0) } else { 0.0 },
+            angle: if on(C::Angled, false) {
+                number(C::Angle, 0.0)
+            } else {
+                0.0
+            },
             moved,
             widths,
-            tint: if tint > 2 {
-                popup(id::TINT_BLEND, 1)
-            } else {
-                0
-            },
-            colors: [inner, outer],
-            tint_strength: part(id::TINT_STRENGTH, 100.0),
-            tone: match popup(id::TONE, 1) {
-                n @ 3..=7 => n,
-                _ => 0,
-            },
-            tone_mix: part(id::TONE_MIX, 100.0),
-            quality: match popup(id::QUALITY, 3) {
-                n @ 1..=6 => n as usize - 1,
-                _ => 6,
-            },
-            input_view: popup(id::VIEW, 1) == 2,
+            tint: if tint > 2 { choice(C::TintBlend, 1) } else { 0 },
+            colors: [inner, if tint == 4 { color(C::Outer) } else { inner }],
+            tint_strength: part(C::TintStrength, 100.0),
+            tone: choice(C::Tone, 0),
+            tone_mix: part(C::ToneMix, 100.0),
+            quality: choice(C::Quality, 2) as usize,
+            input_view: choice(C::View, 1) == 2,
+            store: params.store(),
         }
     }
 }
@@ -336,7 +340,9 @@ impl Passes<'_> {
             let format = crate::blur::format_name(self.format)?;
             Ok(KernelSource {
                 label: "bae.effects.deep_glow",
-                wgsl: WGSL.replace("WORKING_FORMAT", format),
+                wgsl: [crate::common::STORED, WGSL]
+                    .concat()
+                    .replace("WORKING_FORMAT", format),
                 entry,
                 bindings: vec![
                     (0, Binding::Uniform(UNIFORM)),
@@ -424,20 +430,19 @@ struct Step<'a> {
     along: [f32; 3],
     tint: [f32; 4],
     outer: [f32; 3],
-    tone: [f32; 3],
+    tone: [f32; 4],
     ratio: [f32; 2],
     taps: &'a [[f32; 4]],
 }
 
 const SCREEN: u32 = 1;
 const UNMULT: u32 = 2;
-const CURVED: u32 = 4;
 const CUT: u32 = 8;
 const LUMINANCE: u32 = 16;
 const MOVED: u32 = 32;
 const INPUT: u32 = 64;
 
-impl TargetEffect for DeepGlow {
+impl TargetEffect for Glow {
     fn encode(
         &self,
         target: &mut dyn EffectTarget,
@@ -445,8 +450,34 @@ impl TargetEffect for DeepGlow {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        let look = self.look(params);
+        let grid = image_grid::grid_scale(params, input);
+        // At a lower resolution footage still comes with all its pixels: the light of
+        // small bright things is not the light of what is left of them.
+        let texel = input.pixel_scale;
+        let origin = [input.rect.x0, input.rect.y0].map(|v| f64::from(v) / texel);
+        if texel >= 1.0
+            && texel < grid
+            && [texel, origin[0], origin[1]]
+                .iter()
+                .all(|v| v.fract() == 0.0)
+        {
+            let [width, height] = input.texel_size();
+            let [x, y] = origin.map(|v| v as i32);
+            let mut local = input.clone();
+            local.rect = IRect::new(x, y, x + width as i32, y + height as i32);
+            local.pixel_scale = 1.0;
+            let low = |v: i32| (f64::from(v) * grid / texel).floor() as i32;
+            let high = |v: i32| (f64::from(v) * grid / texel).ceil() as i32;
+            let r = output_roi;
+            let roi = IRect::new(low(r.x0), low(r.y0), high(r.x1), high(r.y1));
+            let mut out = glow(target, &look, 1.0 / texel, &local, roi)?;
+            out.rect = image_grid::pixel_rect(out.rect, texel);
+            out.pixel_scale = texel;
+            return Ok(out);
+        }
         in_texel_space(target, params, input, output_roi, |target, input, roi| {
-            glow(target, &Self::look(params), params.scale, input, roi)
+            glow(target, &look, params.scale, input, roi)
         })
     }
 }
@@ -467,7 +498,6 @@ fn glow(
     for (flag, on) in [
         (SCREEN, look.screen),
         (UNMULT, look.unmult),
-        (CURVED, (look.gamma - GAMMA).abs() > 1e-9),
         (CUT, look.threshold > 0.0),
         (LUMINANCE, look.luminance),
         (MOVED, look.moved != [0.0; 3]),
@@ -476,8 +506,10 @@ fn glow(
         flags |= if on { flag } else { 0 };
     }
     let soft = look.soft.min(look.threshold);
+    let store = look.store as u32 as f32;
     let all = Step {
         flags,
+        tone: [0.0, 0.0, 0.0, store],
         cut: [
             look.threshold - soft,
             look.threshold + soft,
@@ -585,7 +617,12 @@ fn glow(
         ],
         tint: [inner[0], inner[1], inner[2], look.tint_strength as f32],
         outer,
-        tone: [look.tint as f32, look.tone as f32, look.tone_mix as f32],
+        tone: [
+            look.tint as f32,
+            look.tone as f32,
+            look.tone_mix as f32,
+            store,
+        ],
         ratio: ratio(0),
         ..all
     };
@@ -598,16 +635,21 @@ fn glow(
     )
 }
 
-impl Effect for DeepGlow {
+impl Effect for Glow {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+
+    /// Around a shape or text there is nothing that glows.
+    fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
+        true
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
         }
-        let look = Self::look(params);
+        let look = self.look(params);
         let widest = |v: &[f64]| v.iter().fold(1.0, |a: f64, b| a.max(*b));
         let wide = widest(&look.aspect) * widest(&look.widths);
         let moved = widest(&look.moved.map(f64::abs));
@@ -627,5 +669,54 @@ impl Effect for DeepGlow {
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         self.encode(ctx, params, input, output_roi)
+    }
+}
+
+impl Effect for DeepGlow {
+    fn def(&self) -> &EffectDef {
+        &self.0.def
+    }
+
+    fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+        Some(Arc::new(Self::of(plugin)?))
+    }
+
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        let controls = self.0.controls.as_ref()?;
+        if !controls.draws(&instance.params, &keys(&controls.deciding)) {
+            return None;
+        }
+        // (Its frames are not the plug-in's: they are kept under its own name.)
+        let ours = RenderEffect {
+            effect: DEEP_GLOW_ID.to_owned(),
+            ..instance.clone()
+        };
+        Some((self.0.clone(), ours))
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.encode(ctx, params, input, output_roi)
+    }
+}
+
+impl TargetEffect for DeepGlow {
+    fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.encode(target, params, input, output_roi)
     }
 }

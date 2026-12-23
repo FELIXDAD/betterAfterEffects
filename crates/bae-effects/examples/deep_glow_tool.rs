@@ -8,14 +8,9 @@ use bae_render::{Effect, EffectParams, IRect, ImageAlpha, RenderEffect};
 fn main() {
     let gpu = bae_gpu::testing::shared_context().expect("a GPU");
     let jobs = std::fs::read_to_string(std::env::args().nth(1).unwrap()).unwrap();
-    let mut def = bae_effects::get("ADBE Gaussian Blur 2")
-        .unwrap()
-        .effect()
-        .def()
-        .clone();
-    def.match_name = "PEDG2".into();
-    def.params.clear();
-    let fx = DeepGlow::new(def);
+    // The installed version's parameters (an `EffectDef`).
+    let def = std::fs::read_to_string(std::env::var("DEEP_GLOW_DEF").unwrap()).unwrap();
+    let fx = DeepGlow::of(&serde_json::from_str(&def).unwrap()).unwrap();
     let f = wgpu::TextureFormat::Rgba16Float;
     let mut last = (String::new(), None);
     for job in jobs.lines() {
