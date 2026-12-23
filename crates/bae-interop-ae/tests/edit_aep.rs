@@ -902,6 +902,52 @@ fn comps_made_after_a_save_do_not_take_their_folders_place() {
     assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
 }
 
+/// AE leaves out a position that is its comp's middle: in a comp of another
+/// size it is written, or the layer moves. Also in a comp called "layers".
+#[test]
+fn layers_stay_where_they_are_in_a_comp_of_another_size() {
+    let original = fixtures().into_iter().find(|(name, _)| name == "settings");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let before = project.export();
+    for comp in ["/layers", "/lights"] {
+        let set = Op::SetValue {
+            path: PrimPath::new(comp).unwrap(),
+            attr: "width".into(),
+            value: Some(Value::Int(200)),
+        };
+        let author = project.author.clone();
+        project
+            .stage
+            .transact(&author, "Width", |tx| tx.apply(set))
+            .unwrap();
+    }
+    check(&name, &original, &before, &project).unwrap().unwrap();
+}
+
+/// All that is read of AE's own files is in the new ones they are written as.
+#[test]
+fn a_new_file_has_all_that_was_read() {
+    let mut wrong = vec![];
+    for (name, original) in fixtures() {
+        let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+        let project = Project::open(&original, &defs);
+        let doc = aep::with_ids(project.export(), Some((&project.export(), &original)));
+        let new = match aep::encode(&doc, &|m: &str| defs.get(m).cloned()) {
+            Ok(new) => new,
+            // Mesh Warp's data has no place in a new file; it says so.
+            Err(bae_interop_ae::Error::NotWritable(_)) => continue,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        let lost = differences(&project, &Project::open(&new, &defs));
+        wrong.extend(lost.into_iter().map(|l| format!("{name}: {l}")));
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// A project nothing was changed in is the one it was read as, ids and all:
 /// saved, its file stays as it is.
 #[test]

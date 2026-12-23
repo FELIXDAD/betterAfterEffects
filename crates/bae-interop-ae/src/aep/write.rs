@@ -1,6 +1,9 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
-use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
+use super::{
+    BLEND_MODES, LETTERS_ORIENT, LIGHT_TYPES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error,
+    settings, trackers,
+};
 use crate::mapping::mesh;
 use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, PrimType, Time, Value};
@@ -65,8 +68,6 @@ const OPTION_GROUPS: [&str; 6] = [
     "ADBE Extrsn Options Group",
     "ADBE Plane Options Group",
 ];
-/// Light types by their number in a light layer's `ldta` (byte 139).
-const LIGHT_TYPES: [&str; 4] = ["parallel", "spot", "point", "ambient"];
 /// The double at `ldta` byte 152 of every camera AE 26.2.1 writes, whatever
 /// the comp's size.
 const CAMERA_152: f64 = f64::from_bits(0x4059_8306_0c18_3062);
@@ -187,7 +188,7 @@ pub(super) fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
 fn number(t: &PrimTree, k: &str, d: f64) -> f64 {
     value(t, k).and_then(Value::as_f64).unwrap_or(d)
 }
-fn flag(t: &PrimTree, k: &str, d: bool) -> bool {
+pub(super) fn flag(t: &PrimTree, k: &str, d: bool) -> bool {
     value(t, k).and_then(Value::as_bool).unwrap_or(d)
 }
 fn time(t: &PrimTree, k: &str, d: f64) -> f64 {
@@ -583,7 +584,8 @@ impl<'a> Index<'a> {
         };
         let things = self.trees.iter().filter_map(|(path, t)| {
             let id = *self.ids.get(path)?;
-            let Some((comp, _)) = path.split_once("/layers/") else {
+            // `/comps/<comp>/layers/<layer>`; a comp may be called "layers".
+            let Some((comp, _)) = path.rsplit_once("/layers/") else {
                 let file = string(t, "file:original").map(str::to_owned);
                 return Some((id, vec![file, Some(published(t, false))]));
             };
@@ -691,7 +693,7 @@ impl<'a> Index<'a> {
             // Footage named after its file has no name of its own in AE
             // (AE names a sequence after its frames: `frame_[0010-0019].png`).
             let file_name = string(t, "file:original").map(|p| split_path(p).1);
-            item.text(if ty == 7 && file_name == Some(name(t)) && !self.marks {
+            item.text(if ty == 7 && file_name == Some(name(t)) {
                 ""
             } else {
                 name(t)
@@ -710,7 +712,7 @@ impl<'a> Index<'a> {
             // AE does not save a project whose footage items and comps
             // have no guide list.
             if ty != 1 {
-                item.list(b"Gide", guides());
+                item.list(b"Gide", guides(value(t, "guides")));
             }
             out.list(b"Item", item);
             out.0.extend(item_views(ty.into()));
@@ -747,7 +749,7 @@ impl<'a> Index<'a> {
         put(&mut data, 2, ry.to_be_bytes());
         clock.pair(&mut data, 4, rate.den * factor);
         clock.pair(&mut data, 12, 0);
-        clock.pair(&mut data, 20, 0);
+        time_pair(&mut data, 20, time(t, "ae:time", 0.), clock.base);
         let start = time(t, "work_area_start", 0.);
         clock.pair(&mut data, 28, clock.ticks(start)?);
         clock.pair(
@@ -866,7 +868,7 @@ impl<'a> Index<'a> {
                 group.subgroup("ADBE Camera Options Group", Chunks::group("-_0_/-"));
             }
             l.list(b"tdgp", group.end());
-            l.list(b"Gide", guides());
+            l.list(b"Gide", guides(None));
             out.layer(
                 match i {
                     0 => b"DLay",
@@ -963,6 +965,9 @@ impl<'a> Index<'a> {
             clock.base,
         );
         ld[38] = if kind == "null" { 128 } else { 0 };
+        if string(t, "ae:autoOrient") == Some(LETTERS_ORIENT) {
+            ld[37] |= 16;
+        }
         match string(t, "auto_orient") {
             Some("along_path") => ld[38] |= 1,
             // Towards the camera; a camera or light: its point of interest.
@@ -970,7 +975,7 @@ impl<'a> Index<'a> {
             _ => {}
         }
         if av {
-            ld[37] = 1;
+            ld[37] |= 1;
             switches(
                 &mut ld,
                 t,
@@ -979,6 +984,7 @@ impl<'a> Index<'a> {
                     (38, 1, "adjustment_layer", kind == "adjustment"),
                     (38, 2, "three_d", false),
                     (37, 3, "text:per_char_3d", false),
+                    (37, 5, "environment_layer", false),
                     (38, 3, "solo", false),
                     (39, 0, "enabled", true),
                     (39, 1, "audio_enabled", true),
@@ -1033,8 +1039,17 @@ impl<'a> Index<'a> {
                     (39, 6, "shy", false),
                 ],
             );
-            // A light's source is none, a camera's 0.
-            word(&mut ld, 40, if kind == "light" { u32::MAX } else { 0 });
+            // A light's source is none or, of an environment light, the layer
+            // with its picture; a camera's 0.
+            let picture = reference(t, "light:source").and_then(|p| self.layer_in(comp, p));
+            word(
+                &mut ld,
+                40,
+                match kind {
+                    "light" => picture.unwrap_or(u32::MAX),
+                    _ => 0,
+                },
+            );
         }
         ld[60] = u8::from(comment(t).is_some());
         ld[61] = label(
@@ -1049,7 +1064,7 @@ impl<'a> Index<'a> {
         // A layer named after its source has no name of its own in AE (it
         // shows the source's, as a sequence's `frame_[0010-0019].png`).
         let own_name = match reference(t, "source").and_then(|p| self.trees.get(p)) {
-            Some(src) if name(src) == name(t) && !self.marks => "",
+            Some(src) if name(src) == name(t) && !flag(t, "ae:isNameSet", false) => "",
             _ => name(t),
         };
         fixed(&mut ld[64..96], own_name);
@@ -1241,7 +1256,7 @@ impl<'a> Index<'a> {
         )?;
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
-        out.list(b"Gide", guides());
+        out.list(b"Gide", guides(value(t, "ae:guides")));
         out.comment(t);
         Ok(out)
     }
@@ -1294,13 +1309,13 @@ fn missing_footage() -> PrimTree {
     }
 }
 
-/// An empty guide list (`Gide`), as AE writes one in every footage item,
+/// The guide list (`Gide`), as AE writes one in every footage item,
 /// comp and layer: without them AE opens a project but does not save it
 /// (`Project.save` answers false).
-fn guides() -> Chunks {
+fn guides(guides: Option<&Value>) -> Chunks {
     let mut g = Chunks::default();
     g.leaf(b"gdta", &[0; 8]);
-    g.records(16, 2, &[]);
+    g.records(16, 2, &settings::guide_records(guides));
     g
 }
 
@@ -1660,10 +1675,9 @@ fn length_of(t: &PrimTree) -> f64 {
 /// rate's denominator) and its rate — numerator and denominator (29.97 is
 /// 2997/100), 16.16 fixed point, and frames per second.
 fn timing_of(t: &PrimTree) -> (u32, (u32, u32, u32, f64)) {
-    let rate = match value(t, "frame_rate") {
-        Some(Value::FrameRate(r)) if (1.0..=65535.).contains(&r.as_f64()) => *r,
-        _ => FrameRate::from_fps(30.),
-    };
+    let rate = settings::file_rate(t)
+        .filter(|r| (1.0..=65535.).contains(&r.as_f64()))
+        .unwrap_or(FrameRate::from_fps(30.));
     let fps = rate.as_f64();
     let duration = length_of(t);
     // AE's decimal rates: 30000/1001 is 2997/100.
@@ -1994,6 +2008,9 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             s[199] = 1;
             s[201] = 2;
         }
+        if w > 0 {
+            settings::interpret(t, importer.movie && !sequence, &mut s);
+        }
         let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
         let mut names = Vec::new();
         let target = if let Some((folder, (prefix, rest))) = numbers {
@@ -2193,27 +2210,26 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     let frames = doc
         .root("project")
         .is_some_and(|p| string(p, "time_display") == Some("frames"));
+    let project = doc.root("project");
     let mut nh = [0; 32];
     nh[7] = 5;
     nh[8] = u8::from(frames);
-    nh[9] = 1;
-    put(&mut nh, 12, [30, 16, 2, depth]);
-    out.leaf(b"nhed", &nh);
+    (nh[12], nh[15]) = (30, depth);
     let mut nnh = [0; 40];
     nnh[7] = 5;
     nnh[8] = u8::from(frames);
-    nnh[9] = 1;
-    nnh[15] = 30;
-    nnh[19] = 16;
-    nnh[20] = 2;
-    nnh[24] = depth;
+    (nnh[15], nnh[24]) = (30, depth);
+    settings::headers(project, &mut nh, &mut nnh);
+    out.leaf(b"nhed", &nh);
     out.leaf(b"nnhd", &nnh);
-    out.leaf(b"adfr", &48000f64.to_be_bytes());
+    out.leaf(b"adfr", &settings::sample_rate(project).to_be_bytes());
     out.leaf(b"qtlg", &[0]);
+    let mut gpu = Chunks::default();
+    gpu.text(settings::gpu(project));
+    out.list(b"gpuG", gpu);
     out.number(b"mrid", 0);
-    out.leaf(b"acer", &[1]);
+    out.leaf(b"acer", &[u8::from(settings::scene_referred(project))]);
     out.list(b"CPPl", Chunks::default());
-    let project = doc.root("project");
     let on = |a| project.is_some_and(|p| flag(p, a, false));
     let (profile, working_space) =
         super::color::written(project).ok_or_else(|| format_error("unsupported working space"))?;
@@ -2225,16 +2241,15 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
         out.leaf(b"lnrb", &[1]);
     }
     // AE 26 defaults to gamma 2.4. Without dwga AE assumes 2.2.
-    let gamma = doc
-        .root("project")
-        .map_or(2.4, |p| number(p, "ae:workingGamma", 2.4));
-    if gamma == 2.4 {
-        out.number(b"dwga", 1 << 24);
-    } else if gamma != 2.2 {
-        return Err(format_error("unsupported working gamma"));
-    }
+    let gamma =
+        settings::gamma_24(project).ok_or_else(|| format_error("unsupported working gamma"))?;
+    out.number(b"dwga", u32::from(gamma) << 24);
+    out.leaf(b"pcms", &[1]);
+    out.text(settings::text(project, b"pcms"));
     out.leaf(b"PwCs", &[1]);
     out.leaf(b"Utf8", &working_space);
+    out.leaf(b"pdvc", &[1]);
+    out.text(settings::text(project, b"pdvc"));
     // AE's names for the project's expression engine.
     let mut engine = Chunks::default();
     engine.text(

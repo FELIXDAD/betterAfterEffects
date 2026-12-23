@@ -253,6 +253,8 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         quality: 2,
         label: 0,
         light: 0,
+        towards_letters: false,
+        named: false,
     };
     // The layer size the preset was saved from, at bytes 28–31 of `beso`.
     // All 621 presets AE 26.2.1 ships (macOS) have a `beso` of 50 or 56
