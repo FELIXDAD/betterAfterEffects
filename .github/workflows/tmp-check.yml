@@ -1,0 +1,14 @@
+name: tmp storage check
+on:
+  push:
+    branches: ['tmp/lin-storage-*']
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: cargo test --locked --no-fail-fast -p bae-anim -p bae-motion 2>&1 | tail -400

@@ -5,6 +5,7 @@ use super::{
     worker::{FrameInput, pictures},
 };
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
+use bae_anim::camera_points::{LINK, Recorded, recorded as recorded_points};
 use bae_app::{AppBuilder, Resources};
 use bae_gpu::GpuContext;
 use bae_model::{PrimPath, Time, Value};
@@ -31,7 +32,41 @@ struct Analysis {
     resolve: BTreeMap<PrimPath, u64>,
     /// Waiting for the shaders to compile.
     waiting: std::collections::BTreeSet<PrimPath>,
+    covers: BTreeMap<PrimPath, Covered>,
 }
+/// What an effect has of its last analysis, looked up once per `revision`.
+struct Covered {
+    revision: u64,
+    recorded: Option<Arc<Recorded>>,
+    /// How many frames, the first of them when in the layer.
+    frames: Option<(usize, Time)>,
+}
+impl Covered {
+    fn new(stage: &bae_model::Stage, effect: &PrimPath) -> Self {
+        use bae_model::effect::{camera_tracks::DISPLAY_POINTS, param_attr};
+        let recorded = stage.prim(effect).and_then(|p| recorded_points(&p));
+        let frames = match &recorded {
+            Some(r) => Some((r.link().frames(), r.link().first_shown())),
+            // An analysis of an older version.
+            None => query::attr_spec(stage, effect, &param_attr(DISPLAY_POINTS)).and_then(|a| {
+                let (first, _) = a.keyframes.first_key_value()?;
+                Some((a.keyframes.len(), *first))
+            }),
+        };
+        Self {
+            revision: stage.revision(),
+            recorded,
+            frames,
+        }
+    }
+    /// The cameras are there, the points they were found with are not.
+    fn lost(&self) -> bool {
+        self.recorded
+            .as_ref()
+            .map_or(self.frames.is_none(), |r| r.damaged())
+    }
+}
+const LOST: &str = "Track points cannot be read; click Analyze.";
 const SOLVED: &str = "Camera solved";
 type Shared = Arc<Mutex<Analysis>>;
 struct Job {
@@ -122,6 +157,7 @@ pub(super) fn register(app: &mut AppBuilder) {
             "无法确定一致的摄像机运动。请遮住移动物体，或分割镜头后重新分析。",
         ),
         ("Analysis interrupted", "分析意外中断，请重新分析。"),
+        (LOST, "跟踪点无法读取，请点“分析”。"),
         (
             "Analysis stopped because the project changed",
             "工程已更改，分析已停止。请重新分析。",
@@ -187,7 +223,9 @@ fn start(
                         .map_err(|e| e.to_string())?;
                     serde_json::to_value(record).map_err(|e| e.to_string())
                 };
+                // Without the points it was found with it is measured again.
                 if let Ok(prior) = camera_track::attach::solution(&stage, &effect_path)
+                    && prior.frames.iter().any(|f| !f.samples.is_empty())
                     && prior.settings.detailed == settings.detailed
                     && (prior.settings != settings
                         || stage
@@ -197,6 +235,7 @@ fn start(
                 {
                     progress.again.store(true, Ordering::Relaxed);
                     ui.request_repaint();
+                    let kept = prior.kept;
                     let frames = prior
                         .frames
                         .into_iter()
@@ -206,10 +245,11 @@ fn start(
                             layer_from_comp: f.layer_from_comp,
                         })
                         .collect();
-                    return camera_track::solve(prior.size, frames, settings, || {
+                    let mut solved = camera_track::solve(prior.size, frames, settings, || {
                         stop.load(Ordering::Relaxed)
-                    })
-                    .and_then(prepare);
+                    })?;
+                    solved.kept = kept;
+                    return prepare(solved);
                 }
                 let (size, frames) = measure(
                     &ready,
@@ -421,7 +461,8 @@ pub(crate) const RESULT: u32 = 313;
 
 pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<Row> {
     let shared = shared(cx.resources);
-    let state = shared.lock().unwrap();
+    let mut state = shared.lock().unwrap();
+    let state = &mut *state;
     let job = state.jobs.get(effect);
     let settings = Settings::read(cx.stage, effect);
     let prim = cx.stage.prim(effect);
@@ -442,9 +483,16 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
                 }
                 Some(job) => tr(job.progress.label()).to_owned(),
                 None => {
+                    let revision = cx.stage.revision();
+                    let known = state.covers.get(effect);
+                    if known.is_none_or(|c| c.revision != revision) {
+                        let covered = Covered::new(cx.stage, effect);
+                        state.covers.insert(effect.clone(), covered);
+                    }
+                    let covered = &state.covers[effect];
                     let failed = state.finished.get(effect);
                     let failed = failed.filter(|(s, m)| *s == settings && m != SOLVED);
-                    match (failed, analyzed(cx.stage, effect)) {
+                    match (failed, analyzed(cx.stage, effect, covered)) {
                         (Some((_, message)), _) => {
                             let width = query::owning_comp(cx.stage, effect)
                                 .and_then(|c| query::comp_info(cx.stage, &c))
@@ -452,6 +500,7 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
                             let widest = camera_track::widest_angle(width);
                             tr(message).replace("@0", &widest.to_string())
                         }
+                        _ if solved && covered.lost() => tr(LOST).to_owned(),
                         (None, Some((text, current))) if solved => {
                             let again = tr("New frames need analysis; click Analyze.");
                             let text = if current { text } else { again.to_owned() };
@@ -508,16 +557,19 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
 }
 /// What the last analysis covers ("120 frames @ 0:00:00:00"), and whether
 /// that is still all of the layer.
-fn analyzed(stage: &bae_model::Stage, effect: &PrimPath) -> Option<(String, bool)> {
-    use bae_model::effect::{camera_tracks::DISPLAY_POINTS, param_attr};
-    let keys = &query::attr_spec(stage, effect, &param_attr(DISPLAY_POINTS))?.keyframes;
+fn analyzed(
+    stage: &bae_model::Stage,
+    effect: &PrimPath,
+    covered: &Covered,
+) -> Option<(String, bool)> {
+    let (count, first) = covered.frames?;
     let info = query::comp_info(stage, &query::owning_comp(stage, effect)?)?;
-    let first = query::to_comp_time(stage, effect, *keys.keys().next()?);
+    let first = query::to_comp_time(stage, effect, first);
     let layer = query::owning_layer(stage, effect)?;
     let mut now = frame_times(stage, &layer, &info);
-    let current = now.clone().count() == keys.len() && now.next() == Some(first.0);
+    let current = now.clone().count() == count && now.next() == Some(first.0);
     let text = tr("@0 frames @ @1")
-        .replace("@0", &keys.len().to_string())
+        .replace("@0", &count.to_string())
         .replace("@1", &crate::common::timecode(&info, first));
     Some((text, current))
 }
@@ -554,6 +606,7 @@ impl bae_ui::DialogHost for Host {
         let mut state = shared.lock().unwrap();
         let revision = cx.stage.revision();
         state.finished.retain(|p, _| cx.stage.has_prim(p));
+        state.covers.retain(|p, _| cx.stage.has_prim(p));
         let due: Vec<_> = state
             .resolve
             .iter()
@@ -594,7 +647,8 @@ impl bae_ui::DialogHost for Host {
                 // The points it solves changed (an undo or redo of a delete).
                 if let bae_model::Change::AttrChanged { attr, .. } = change
                     && path == p
-                    && (attr == camera_track::SOLUTION || attr == "tracker:needs_solve")
+                    && [camera_track::SOLUTION, LINK, "tracker:needs_solve"]
+                        .contains(&attr.as_str())
                 {
                     return Some(true);
                 }
@@ -789,6 +843,7 @@ mod tests {
             frames: frames.collect(),
             points: BTreeMap::new(),
             error: 0.251,
+            kept: None,
         };
         let record = Recording::prepare(&stage, &effect, &solution).unwrap();
         let record = serde_json::to_value(record).unwrap();

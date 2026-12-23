@@ -21,6 +21,7 @@
 
 mod bezier;
 mod bounds;
+pub mod camera_points;
 mod curve;
 pub mod edit;
 mod effect_params;

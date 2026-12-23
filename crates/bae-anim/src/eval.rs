@@ -622,6 +622,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) children: Vec<CompiledPrim>,
     /// [`bae_model::effect::MASK_ATTR`].
     pub(crate) mask: Option<PrimPath>,
+    /// What the tokens among `params` stand for stays in memory with them.
+    pub(crate) _recorded: Option<Arc<crate::camera_points::Recorded>>,
 }
 
 #[derive(Debug)]
@@ -1539,6 +1541,15 @@ fn compile_layer(
                 Some((id.to_owned(), prop.shared(share(name))))
             })
             .collect();
+        // What the 3D Camera Tracker shows is worked out from what it measured.
+        let recorded = crate::camera_points::recorded(&ev);
+        if let Some(recorded) = &recorded {
+            let shown = crate::camera_points::display_param();
+            let spec = crate::camera_points::keyframes(recorded);
+            params.retain(|(id, _)| *id != shown);
+            let attr = format!("{}{shown}", fx::PARAM_PREFIX);
+            params.extend(Prop::from_spec(&spec, &ev, &attr).map(|p| (shown, p)));
+        }
         // A parameter left at its default is not stored: it reads as the
         // default (`effect("Gain")("Slider")` on a new Slider Control is 0).
         if let Some(defs) = crate::effect_params::effect_params() {
@@ -1585,6 +1596,7 @@ fn compile_layer(
                 .into_iter()
                 .filter_map(|cp| compile_generic(stage, &cp, 0, None))
                 .collect(),
+            _recorded: recorded,
             path: ep,
         })
     };
