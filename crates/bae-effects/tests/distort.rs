@@ -332,6 +332,74 @@ fn split_can_open_each_side_independently() {
     }
 }
 
+/// Magnify in AE 26.2.1: the feather goes in and out of the edge, and in Normal the
+/// layer shows through what is transparent in the lens.
+#[test]
+fn magnify_feathers_both_ways_and_goes_over_the_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(400, 300);
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let draw = |center, more: &[(u32, Value)]| {
+        let mut params = vec![
+            (1, Value::Vec2(center)),
+            (2, Value::Float(100.)),
+            (3, Value::Float(200.)),
+        ];
+        params.extend(more.iter().cloned());
+        run(&gpu, F32, builtin("ADBE Magnify"), params, &white, rect, 1.)
+    };
+    // Blending Mode None: the lens alone.
+    let lens = draw([200., 150.], &[(4, Value::Float(40.)), (12, Value::Int(1))]);
+    for (from, want) in [
+        (60, 254.),
+        (75, 228.),
+        (90, 171.),
+        (100, 125.),
+        (115, 58.),
+        (130, 11.),
+        (140, 0.),
+    ] {
+        let got = 255. * lens.get(199 - from, 150)[3];
+        assert!((got - want).abs() < 2., "{from}: {got}, AE {want}");
+    }
+    // The lens reaches the corner, but shows what is beside the layer.
+    let over = draw([450., 340.], &[]);
+    assert_eq!(over.get(399, 299), [1.; 4]);
+}
+
+/// Bulge pushes the picture past the layer's edges (AE 26.2.1: 77 pixels to the left of a
+/// layer of 800 x 450, 60 above it), unless they are pinned.
+#[test]
+fn bulge_grows_past_the_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(800, 450);
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let fx = builtin("ADBE Bulge");
+    let set = |pinned| {
+        vec![
+            (1, Value::Float(600.)),
+            (2, Value::Float(400.)),
+            (3, Value::Vec2([400., 225.])),
+            (4, Value::Float(1.)),
+            (7, Value::Bool(pinned)),
+        ]
+    };
+    let bounds = |pinned| {
+        let inst = instance("ADBE Bulge", set(pinned));
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        fx.effect().output_bounds(&p, rect)
+    };
+    assert_eq!(bounds(true), rect);
+    let grown = bounds(false);
+    let out = run(&gpu, F32, fx, set(false), &white, grown, 1.);
+    let alpha = |x, y| out.get(x, y)[3];
+    assert_eq!([alpha(-76, 225), alpha(-79, 225)], [1., 0.]);
+    assert_eq!([alpha(400, -59), alpha(400, -62)], [1., 0.]);
+}
+
 /// A square with the default settings as in AE 26.2.1: it shows what lies downhill, so
 /// its edges come in, further on the right and below than on the left and above; the
 /// middle is flat and lit from the front.
