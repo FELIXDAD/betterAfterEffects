@@ -161,7 +161,9 @@ fn fragment(v: Vary) -> @location(0) vec4f {
         default: {}
     }
     alpha = clamp(alpha * sample_color.a, 0., 1.);
-    return vec4f(c.rgb * sample_color.rgb * alpha, alpha);
+    var rgb = c.rgb * sample_color.rgb;
+    if cfg.limited != 0u { rgb = saturate(rgb); }
+    return vec4f(rgb * alpha, alpha);
 }
 
 @compute @workgroup_size(128)

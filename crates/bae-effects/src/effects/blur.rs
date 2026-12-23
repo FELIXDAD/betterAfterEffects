@@ -268,7 +268,7 @@ impl TargetEffect for GaussianBlur {
         }
         let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
         if !self.legacy {
-            plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
+            plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA, p.float);
         }
         let mut image = plan.encode(target, &source)?;
         let px = |v: i32| origin[0] + (f64::from(v - x) * texel).round() as i32;

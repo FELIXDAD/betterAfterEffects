@@ -760,6 +760,8 @@ pub struct EffectFrame {
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
     pub float: bool,
+    /// The input can hold values outside `[0, 1]` though `float` is off.
+    pub open_input: bool,
     /// A 16-bpc integer render.
     pub sixteen_bpc: bool,
     /// Shutter angle and phase (degrees).
@@ -961,12 +963,27 @@ impl EffectFrame {
             self.time_step,
             self.linear,
             self.purpose,
-            self.float,
+            (self.float, self.open_input),
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
         )
             .hash(h);
+    }
+
+    /// This frame for each of a layer's `effects`: whether values outside
+    /// `[0, 1]` reach the next one in 8 and 16 bpc ([`Effect::keeps_range`]).
+    fn along(self, effects: &[(Arc<dyn Effect>, RenderEffect)]) -> Vec<Self> {
+        let open = |i: usize| {
+            effects[i].0.keeps_range() && effects.get(i + 1).is_some_and(|e| e.0.keeps_range())
+        };
+        (0..effects.len())
+            .map(|i| Self {
+                float: self.float || open(i),
+                open_input: !self.float && i > 0 && open(i - 1),
+                ..self
+            })
+            .collect()
     }
 
     /// Map a layer sample time to the corresponding composition time.
@@ -994,6 +1011,7 @@ impl EffectFrame {
             linear: self.linear,
             purpose: self.purpose,
             float: self.float,
+            open_input: self.open_input,
             sixteen_bpc: self.sixteen_bpc,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
@@ -3346,6 +3364,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            open_input: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -3634,6 +3653,7 @@ impl Builder<'_, '_> {
             op_mask = None;
         }
         self.resolving.push(layer.path.clone());
+        let frames = frame.along(&effects);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
@@ -3644,7 +3664,7 @@ impl Builder<'_, '_> {
                 layer,
                 effect,
                 instance,
-                frame,
+                frames[i],
                 input_id,
                 rois[i + 1],
                 scale,
@@ -4187,6 +4207,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            open_input: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -4284,6 +4305,7 @@ impl Builder<'_, '_> {
         });
         let mut over = base;
         let mut kept = KeptColors::new(&effects, &frame);
+        let frames = frame.along(&effects);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             over = self.next_effect(
                 &mut kept,
@@ -4291,7 +4313,7 @@ impl Builder<'_, '_> {
                 layer,
                 effect,
                 instance,
-                frame,
+                frames[i],
                 over,
                 rois[i + 1],
                 scale,
@@ -5027,6 +5049,7 @@ impl Builder<'_, '_> {
                 linear: self.linear,
                 purpose: self.purpose,
                 float: !self.clamp,
+                open_input: false,
                 sixteen_bpc: self.sixteen_bpc,
                 shutter: comp.shutter,
                 motion_blur: !layer.motion_samples.is_empty(),
@@ -5034,7 +5057,8 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             let mut kept = KeptColors::new(&effects, &frame);
-            for (effect, instance) in effects {
+            let frames = frame.along(&effects);
+            for ((effect, instance), frame) in effects.into_iter().zip(frames) {
                 let table = effect
                     .uses_comp_layers()
                     .then(|| self.scene_table(comp, effect.uses_layer_trees()));

@@ -58,6 +58,8 @@ struct Params {
     // axis, in texels, and the round from which on they are what is repeated.
     ends: vec2<f32>,
     ends_from: u32,
+    // Linear light: the output holds nothing above white (8 and 16 bpc).
+    limited: u32,
     args: array<vec4<f32>, 5>,
 }
 
@@ -128,7 +130,12 @@ fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     if (u.store_gamma != 1.0) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    textureStore(dst, p - u.dst_origin, last(p, regamma(v, u.store_gamma)));
+    v = regamma(v, u.store_gamma);
+    if (u.limited != 0u) {
+        // (The negative lobe overshoots next to hard edges.)
+        v = min(v, vec4<f32>(vec3<f32>(saturate(v.a)), 1.0));
+    }
+    textureStore(dst, p - u.dst_origin, last(p, v));
 }
 
 fn axis_step() -> vec2<i32> {

@@ -404,6 +404,7 @@ struct Step {
     /// (1 = none; linear-light blurs).
     load_gamma: f32,
     store_gamma: f32,
+    limited: bool,
     /// `conv_line` weights by |offset|, normalised (index 0..=radius).
     weights: Vec<f32>,
 }
@@ -435,6 +436,7 @@ impl Step {
             seg: 1,
             load_gamma: 1.0,
             store_gamma: 1.0,
+            limited: false,
             weights: Vec::new(),
         }
     }
@@ -1100,15 +1102,17 @@ impl Plan {
     }
 
     /// Filters in linear light: what the plan reads from the input is raised
-    /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
+    /// to `gamma` (straight colour), its output to `1 / gamma` and, unless
+    /// `float`, to what 8 and 16 bpc can hold. No extra passes.
     #[must_use]
-    pub fn in_linear_light(mut self, gamma: f64) -> Self {
+    pub fn in_linear_light(mut self, gamma: f64, float: bool) -> Self {
         for s in &mut self.steps {
             if s.src == 0 {
                 s.load_gamma = gamma as f32;
             }
             if s.dst.is_none() {
                 s.store_gamma = (1.0 / gamma) as f32;
+                s.limited = !float;
             }
         }
         self
@@ -1227,7 +1231,8 @@ impl Plan {
                 .i32s(544, &rect4(input.rect))
                 .f32(560, s.ends[0])
                 .f32(564, s.ends[1])
-                .u32(568, s.ends_from);
+                .u32(568, s.ends_from)
+                .u32(572, u32::from(s.limited));
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
                     w.f32(576 + i * 16 + j * 4, *v);
