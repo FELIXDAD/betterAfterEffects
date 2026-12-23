@@ -45,6 +45,8 @@ pub struct DeclarativeEffect {
     identity: Option<Expr>,
     /// Nanoseconds a pixel, for effects that can take long.
     cost: Option<Expr>,
+    /// Of each pass.
+    when: Vec<Option<Expr>>,
     /// Read margins `[left, top, right, bottom]`.
     margins: [Option<Expr>; 4],
     canvas_size: Option<[Expr; 2]>,
@@ -139,6 +141,8 @@ impl DeclarativeEffect {
         let parse = |src: &str| Expr::parse(src, &scalar_keys).expect("validated at load");
         let identity = decl.identity_when.as_deref().map(parse);
         let cost = decl.cost.as_deref().map(parse);
+        let when = decl.passes.iter().map(|p| p.when.as_deref().map(parse));
+        let when = when.collect();
         let (margins, grows) = match &decl.roi {
             Some(roi) => (roi.margin_sources().map(|m| m.map(parse)), roi.grows),
             None => ([None, None, None, None], false),
@@ -163,6 +167,7 @@ impl DeclarativeEffect {
             whole_input,
             identity,
             cost,
+            when,
             margins,
             grows,
             programs: Mutex::new(Vec::new()),
@@ -452,6 +457,16 @@ impl DeclarativeEffect {
         textures: &[GpuImage],
     ) -> Result<(), RenderError> {
         let device = gpu.device();
+        let runs = |index: usize| {
+            let when = self.when.get(index).and_then(Option::as_ref);
+            when.is_none_or(|e| e.is_true(&self.env(values)))
+        };
+        let mut passes = program.passes.iter().enumerate();
+        if !passes.any(|(i, pass)| pass.target == PassTarget::Output && runs(i)) {
+            return Err(RenderError::Other(
+                "no pass that writes `output` has a true `when`".into(),
+            ));
+        }
         // Frames, parameters and source descriptors occupy aligned slices of one lease.
         let pool = &program.uniforms;
         let buffer = pool
@@ -515,6 +530,9 @@ impl DeclarativeEffect {
         let pace = bae_gpu::Pace::default();
         let mut cpass = None;
         for (index, pass) in program.passes.iter().enumerate() {
+            if !runs(index) {
+                continue;
+            }
             let target = match pass.target {
                 PassTarget::Output => output,
                 PassTarget::Texture(k) => &textures[k],
@@ -1226,7 +1244,11 @@ impl GpuProgram {
                 layout: Some(&pipeline_layout),
                 module: &shader,
                 entry_point: Some(entry.as_str()),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: (effect.decl.passes.get(i))
+                        .is_none_or(|pass| pass.zero_workgroup_memory),
+                    ..Default::default()
+                },
                 cache: None,
             });
             passes.push(PassProgram {

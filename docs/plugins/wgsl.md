@@ -138,7 +138,7 @@ fn blur_horizontal(@builtin(global_invocation_id) id: vec3<u32>) {
 
 ## 表达式
 
-`identity_when`、`cost` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
+`identity_when`、`cost`、pass 的 `when` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
 
 ```text
 数字、params.<key>、frame.downsample_x、frame.downsample_y、true、false
