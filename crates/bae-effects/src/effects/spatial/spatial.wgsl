@@ -239,39 +239,69 @@ fn mosaic_output(@builtin(global_invocation_id) id:vec3<u32>) {
     store(p,mix(mix(a,b,frac.x),mix(c,d,frac.x),frac.y));
 }
 
+// Matte Choker (choker.rs), of the alpha only. arg[0] = (reach of the softness or 0,
+// 1 down or 0 across, 1 for the levels too); arg[1], arg[2]: what a pixel gets from
+// each distance when both blurs are on the layer; arg[3]: the levels' ends, whether
+// aux is straight.
+fn matte_alpha(p: vec2<i32>) -> f32 {
+    return load(src, f.src, p).a;
+}
+
+// One blur along `axis`: of what is on the layer.
+fn matte_soft(p: vec2<i32>, axis: vec2<i32>, n: i32) -> f32 {
+    var sum = 0.0;
+    var norm = 0.0;
+    for (var i = -n; i <= n; i++) {
+        let q = p + axis * i;
+        if any(q < f.src.xy) || any(q >= f.src.zw) { continue; }
+        let t = f32(i) / f.arg[0].x;
+        let w = max(exp(-2.4 * t * t) - 0.0907180, 0.0);
+        sum += w * matte_alpha(q);
+        norm += w;
+    }
+    return sum / norm;
+}
+
 @compute @workgroup_size(8,8)
 fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw) { return; }
-    let args=f.arg[0];
-    let vertical=args.w>0.0;
-    let axis=select(vec2<i32>(1,0),vec2<i32>(0,1),vertical);
-    let r=select(0,i32(ceil(args.x+2.0)),args.x>0.0);
-    let sigma=max(0.45,select(0.35*args.x+0.2,0.25*args.x+0.98,args.x>8.0));
-    var sum=load(src,f.src,p);
-    var norm=1.0;
-    for(var i=1;i<=r;i++) {
-        var w=exp(-0.5*f32(i*i)/(sigma*sigma));
-        let a=p-axis*i;
-        let b=p+axis*i;
-        // Measured impulse weights at the default radius.
-        if args.x==4.0 {
-            let weights=array<f32,7>(63.0,52.0,31.0,11.0,2.0,0.0,0.0);
-            w=weights[u32(i)]/weights[0];
+    let p = f.out.xy + vec2<i32>(id.xy);
+    if any(p >= f.out.zw) { return; }
+    let args = f.arg[0];
+    let axis = select(vec2<i32>(1, 0), vec2<i32>(0, 1), args.y > 0.0);
+    var alpha = 0.0;
+    if args.x <= 0.0 {
+        alpha = matte_alpha(p);
+    } else {
+        let n = i32(ceil(args.x)) - 1;
+        let far = axis * (2 * n);
+        if all(p - far >= f.src.xy) && all(p + far < f.src.zw) {
+            for (var d = -2 * n; d <= 2 * n; d++) {
+                let k = u32(abs(d));
+                alpha += f.arg[1u + k / 4u][k % 4u] * matte_alpha(p + axis * d);
+            }
+        } else {
+            var norm = 0.0;
+            for (var i = -n; i <= n; i++) {
+                let q = p + axis * i;
+                if any(q < f.src.xy) || any(q >= f.src.zw) { continue; }
+                let t = f32(i) / args.x;
+                let w = max(exp(-2.4 * t * t) - 0.0907180, 0.0);
+                alpha += w * matte_soft(q, axis, n);
+                norm += w;
+            }
+            alpha /= norm;
         }
-        sum+=w*(load(src,f.src,a)+load(src,f.src,b));
-        norm+=w*(f32(all(a>=f.src.xy))+f32(all(b<f.src.zw)));
-
     }
-    let b=sum/norm;
-    if !vertical {store(p,b); return;}
-    let width=clamp(2.0*floor(255.0*args.z),1.0,255.0);
-    // The full-width ramp passes continuous alpha through. Narrow ramps use
-    // the integer threshold center of the matte levels control.
-    let threshold=(b.a*255.0-127.0-255.0*args.y)/width+0.5;
-    let alpha=saturate(select(threshold,b.a-args.y,width==255.0));
-    let original=load(aux,f.aux,p);
-    store(p,vec4<f32>(select(straight(b),straight(original),original.a>0.0)*alpha,alpha));
+    if args.z == 0.0 {
+        store(p, vec4<f32>(0.0, 0.0, 0.0, alpha));
+        return;
+    }
+    let ends = f.arg[3].xy;
+    alpha = saturate((alpha - ends.x) / (ends.y - ends.x));
+    // A straight picture's own colours; of the others, black where it had nothing.
+    let original = load(aux, f.aux, p);
+    let rgb = select(straight(original), original.rgb, f.arg[3].z > 0.0);
+    store(p, vec4<f32>(rgb * alpha, alpha));
 }
 
 // Linear Wipe (arg[0].x = 0), Venetian Blinds (1) and Radial Wipe (2): the

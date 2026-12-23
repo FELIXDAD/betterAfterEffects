@@ -3,7 +3,7 @@ use super::{CONTROLS_CHANNEL, KEYING_MATTE, Suite};
 pub(super) const SUITE: Suite = Suite {
     golden_only: &[CONTROLS_CHANNEL, KEYING_MATTE],
     probes: &[("matte-edge", matte_edge)],
-    straight_inputs: &["ADBE Simple Choker"],
+    straight_inputs: &["ADBE Matte Choker", "ADBE Simple Choker"],
     ..Suite::EMPTY
 };
 
