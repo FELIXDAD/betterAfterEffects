@@ -9,10 +9,10 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{CompInfo, LayerKind};
+use bae_aex_host::ipc::{CompInfo, LayerFacts, LayerInfo, LayerKind, LayerStream};
 
 use super::{STUB_SLOTS, Stub, bad, by_name, call, ok};
-use crate::host::{FrameCall, When, unsupported};
+use crate::host::{CompSlot, FrameCall, When, unsupported};
 
 /// The zoom of AE's default comp camera (a 50 mm lens on 36 mm film).
 fn default_zoom(c: &CompInfo) -> f64 {
@@ -52,8 +52,71 @@ fn note_other_time(frame: &FrameCall) {
     }
 }
 
-/// AEGP_GetEffectCamera: the comp's active camera layer, null for AE's
-/// default camera.
+/// Where AE's default camera is: in front of the comp's middle, `zoom` away.
+fn default_place(comp: &CompInfo, zoom: f64) -> [[f64; 4]; 4] {
+    let mut mat = [[0.0; 4]; 4];
+    for (i, row) in mat.iter_mut().enumerate() {
+        row[i] = 1.0;
+    }
+    let [x, y] = [comp.width, comp.height].map(|n| f64::from(n) / 2.0);
+    mat[3] = [x, y, -zoom, 1.0];
+    mat
+}
+
+/// The camera layer AE (26.2.1) gives an effect on a 3D layer of a comp without a
+/// camera: a hidden one with an id of its own, where the default camera is.
+fn default_camera(frame: &FrameCall) -> CompSlot {
+    let comp = frame_comp(frame);
+    let zoom = default_zoom(&comp);
+    let ids = frame.comp.iter().map(|s| s.when.layer.id);
+    let id = ids.chain([frame.when.layer.id]).max().unwrap_or(0) + 1;
+    let stream = |which: i64, value| LayerStream {
+        which: which as i32,
+        value,
+        animated: false,
+    };
+    let [x, y] = [comp.width, comp.height].map(|n| f64::from(n) / 2.0);
+    CompSlot {
+        when: When {
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: comp.duration,
+                stretch: 1.0,
+                duration: comp.duration,
+                adjustment: false,
+                three_d: true,
+                bounds: [f64::NAN; 4],
+                to_world: Some(default_place(&comp, zoom)),
+                kind: LayerKind::Camera,
+                id,
+                ..frame.when.layer
+            },
+            ..frame.when
+        },
+        effects: Vec::new(),
+        // (Its anchor point is what it looks at.)
+        streams: vec![
+            stream(ae::AEGP_LayerStream_ANCHORPOINT as i64, [x, y, 0.0, 0.0]),
+            stream(ae::AEGP_LayerStream_POSITION as i64, [x, y, -zoom, 0.0]),
+            stream(ae::AEGP_LayerStream_ZOOM as i64, [zoom, 0.0, 0.0, 0.0]),
+        ],
+        facts: Some(LayerFacts {
+            enabled: true,
+            active: true,
+            auto_orient: "towards_point_of_interest".into(),
+            frame_blending: "off".into(),
+            quality: "best".into(),
+            ..LayerFacts::default()
+        }),
+        tree: Vec::new(),
+        text_outlines: Vec::new(),
+        nested: None,
+    }
+}
+
+/// AEGP_GetEffectCamera: the comp's active camera layer. Without one: AE's
+/// default camera for a 3D layer, null for a 2D one.
 pub(super) unsafe extern "C" fn effect_camera(
     effect_ref: ae::PF_ProgPtr,
     comp_time: *const ae::A_Time,
@@ -71,10 +134,17 @@ pub(super) unsafe extern "C" fn effect_camera(
     if !at_frame(&frame.when, t) {
         note_other_time(frame);
     }
-    *out = match active_camera(frame) {
-        Some(id) => frame.layer_handle(id).unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
+    let id = match active_camera(frame) {
+        None if frame.when.layer.three_d => {
+            if frame.default_camera.is_none() {
+                frame.default_camera = Some(Box::new(default_camera(frame)));
+            }
+            frame.default_camera.as_ref().map(|c| c.when.layer.id)
+        }
+        found => found,
     };
+    let handle = id.and_then(|id| frame.layer_handle(id));
+    *out = handle.unwrap_or(std::ptr::null_mut());
     ok()
 }
 
@@ -128,17 +198,7 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
         }
         None => {
             let zoom = default_zoom(&comp);
-            let mut mat = [[0.0; 4]; 4];
-            for (i, row) in mat.iter_mut().enumerate() {
-                row[i] = 1.0;
-            }
-            mat[3] = [
-                f64::from(comp.width) / 2.0,
-                f64::from(comp.height) / 2.0,
-                -zoom,
-                1.0,
-            ];
-            m.mat = mat;
+            m.mat = default_place(&comp, zoom);
             *d = zoom;
         }
     }
@@ -211,9 +271,7 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
 mod tests {
     use super::*;
     use crate::host::{Call, World};
-    use bae_aex_host::ipc::{
-        CompLayer, Depth, FrameTime, IDENTITY, LayerFacts, LayerInfo, LayerStream,
-    };
+    use bae_aex_host::ipc::{CompLayer, Depth, FrameTime, IDENTITY};
 
     fn when() -> When {
         When {
@@ -281,6 +339,49 @@ mod tests {
         ]
     }
 
+    /// AE's hidden camera, as AE 26.2.1 says of it: on, 3D, looking at its point of
+    /// interest, with an id of no layer.
+    ///
+    /// # Safety
+    /// In a command.
+    unsafe fn is_the_default(camera: ae::AEGP_LayerH) {
+        assert!(!camera.is_null());
+        // SAFETY: a handle of the frame's.
+        let when = unsafe { &*camera.cast::<When>() };
+        assert_eq!((when.layer.kind, when.layer.id), (LayerKind::Camera, 6));
+        let (id, facts) = super::super::layers::sent(camera).unwrap();
+        assert_eq!(id, 6);
+        let flags = super::super::layers::flags_of(&facts, when);
+        assert_eq!(flags as u32, 0x2801);
+        assert_eq!(when.layer.to_world.unwrap()[3][2], -320.0 * 50.0 / 36.0);
+    }
+
+    /// A 2D layer of a comp without a camera has none.
+    #[test]
+    fn a_2d_layer_has_no_default_camera() {
+        let mut pixels = [0u8; 64];
+        let mut input = World {
+            width: 4,
+            height: 4,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        let mut flat = when();
+        flat.layer.three_d = false;
+        Call::running_frame(flat, &mut input, &mut [], &comp(false), true, |call| {
+            let effect_ref: ae::PF_ProgPtr = std::ptr::from_mut(call).cast();
+            let t = ae::A_Time {
+                value: 15,
+                scale: 30,
+            };
+            let mut camera = effect_ref.cast();
+            // SAFETY: the running frame's call; the out value is a local.
+            let err = unsafe { effect_camera(effect_ref, &t, &mut camera) };
+            assert_eq!((err, camera.is_null()), (ok(), true));
+        });
+    }
+
     /// The effect sees the comp's camera layer, or AE's default camera
     /// (50 mm on 36 mm film) when it is off.
     #[test]
@@ -304,12 +405,14 @@ mod tests {
                 unsafe {
                     let mut camera = std::ptr::null_mut();
                     assert_eq!(effect_camera(effect_ref, &t, &mut camera), ok());
-                    let want = if camera_on {
-                        camera_handle
+                    if camera_on {
+                        assert_eq!(camera, camera_handle);
                     } else {
-                        std::ptr::null_mut()
-                    };
-                    assert_eq!(camera, want);
+                        is_the_default(camera);
+                        let mut again = std::ptr::null_mut();
+                        assert_eq!(effect_camera(effect_ref, &t, &mut again), ok());
+                        assert_eq!(again, camera);
+                    }
                     let mut m: ae::A_Matrix4 = std::mem::zeroed();
                     let (mut d, mut w, mut h) = (0.0, 0, 0);
                     let err = effect_camera_matrix(effect_ref, &t, &mut m, &mut d, &mut w, &mut h);

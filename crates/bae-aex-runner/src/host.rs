@@ -941,6 +941,7 @@ impl Call {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
@@ -1207,6 +1208,9 @@ pub(crate) struct FrameCall {
     /// The comp's layers, top first (none for an effect rendered on its
     /// own). The effect's own layer's handle is `when`, not its slot's.
     pub(crate) comp: Vec<CompSlot>,
+    /// The camera of a comp without one, once a plug-in asked for it (boxed: its
+    /// handle stays).
+    pub(crate) default_camera: Option<Box<CompSlot>>,
     /// Handles to other layers' effects handed out (boxed: the handles
     /// stay valid while more are added).
     #[allow(clippy::vec_box)]
@@ -1558,6 +1562,10 @@ impl FrameCall {
 
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
+        let hidden = self.default_camera.as_deref();
+        if let Some(camera) = hidden.filter(|c| c.when.layer.id == id) {
+            return Some(camera);
+        }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
         Some(unsafe { &*slot })
@@ -5547,6 +5555,7 @@ impl Module {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
