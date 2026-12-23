@@ -236,3 +236,19 @@ scene(134, [0.4], function (c, n) {
   v.addProperty("ADBE Vector Graphic - Fill"); l.inPoint = 0.4; l.outPoint = 1; probe(l, n);
 });
 scene(135, [0.4], function (c, n) { var l = solid(c, "trimmed", 200, 100); l.inPoint = 0.4; l.outPoint = 1; probe(l, n, LEGACY); });
+// 136 on: a path drawn into a world, at half resolution, on a layer of another size, and a parameter that chooses the second path (groups/masks.rs).
+function twoPaths(l) {
+  var i, m, s;
+  for (i = 0; i < 2; i += 1) {
+    m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); s = new Shape();
+    s.vertices = [[20 + 40 * i, 20], [120, 30 + 10 * i], [70, 120]]; s.inTangents = [[0, 0], [-20, -30], [0, 0]]; s.closed = true;
+    m.property("ADBE Mask Shape").setValue(s);
+  }
+  return l;
+}
+scene(136, null, function (c, n) { var fx = probe(twoPaths(solid(c, "paths, half")), n); c.resolutionFactor = [2, 2]; fx.property("Path").setValue(2); });
+scene(137, null, function (c, n) { var fx = probe(twoPaths(solid(c, "paths, half outside", 200, 140)), n); c.layer(1).property("ADBE Transform Group").property("ADBE Position").setValue([20, 30]); fx.property("Path").setValue(1); });
+scene(138, null, function (c, n) {
+  var l = solid(c, "path crossing itself"), m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"), s = new Shape();
+  s.vertices = [[80, 10], [115, 115], [22, 50], [138, 50], [45, 115]]; s.closed = true; m.property("ADBE Mask Shape").setValue(s); probe(l, n);
+});

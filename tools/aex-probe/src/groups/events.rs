@@ -48,6 +48,7 @@ const MADE: [&str; 7] = [
 pub fn ask(m: &mut Moment<'_>) {
     // SAFETY: the host's pointers, during its command.
     unsafe {
+        drawing_context(m);
         if m.is(ae::PF_Cmd_PARAMS_SETUP as u32) {
             register(m);
         } else if m.is(ae::PF_Cmd_EVENT as u32) && !m.extra.is_null() {
@@ -58,6 +59,37 @@ pub fn ask(m: &mut Moment<'_>) {
             data_now(m);
         }
     }
+}
+
+/// Whether an OpenGL context is current in this command (plug-ins make and delete
+/// what they draw with in it).
+unsafe fn drawing_context(m: &mut Moment<'_>) {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+        }
+        // (RTLD_DEFAULT: only where the host has it loaded.)
+        let everywhere = std::ptr::without_provenance_mut(-2isize as usize);
+        let f = dlsym(everywhere, c"CGLGetCurrentContext".as_ptr());
+        let now = if f.is_null() {
+            "OpenGL is not loaded"
+        } else if std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> *mut c_void>(f)()
+            .is_null()
+        {
+            "none"
+        } else {
+            "one is current"
+        };
+        let which = if m.is(ae::PF_Cmd_EVENT as u32) && !m.extra.is_null() {
+            format!("event {}", (*m.extra.cast::<ae::PF_EventExtra>()).e_type)
+        } else {
+            String::from("a command")
+        };
+        m.note("CGLGetCurrentContext", &which, OK, now);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = m;
 }
 
 // -------------------------------------------------- the two parameters

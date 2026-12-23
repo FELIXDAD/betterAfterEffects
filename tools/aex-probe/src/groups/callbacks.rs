@@ -737,7 +737,7 @@ unsafe fn addresses(cx: &Moment<'_>) {
         );
     }
     for quality in [ae::PF_Quality_LO as i32, ae::PF_Quality_HI as i32] {
-        for which in 0..64 {
+        for which in -3..64 {
             let mut f: ae::PF_CallbackFunc = std::mem::transmute(1usize);
             let err = get(me, quality as _, 0, which, &mut f);
             let f = std::mem::transmute::<ae::PF_CallbackFunc, usize>(f);
