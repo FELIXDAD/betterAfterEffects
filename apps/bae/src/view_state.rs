@@ -77,6 +77,9 @@ pub fn restore(app: &mut App, doc: &Document) {
                 .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
                 .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
         dialogs.check_project_fonts(stage, warn);
+        // (What an After Effects project misses is in its own report.)
+        let own = |place: &std::path::Path| !crate::files::is_ae_project(place);
+        dialogs.check_project_footage(doc.location().is_some_and(own));
     }
     let saved = doc
         .manifest_field(MANIFEST_KEY)

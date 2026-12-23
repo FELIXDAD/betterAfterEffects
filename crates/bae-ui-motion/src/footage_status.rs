@@ -84,6 +84,17 @@ impl Snapshot {
             }
         }
     }
+
+    /// The items whose file was not found, in the project's order. (A
+    /// placeholder never had one.)
+    pub fn missing(&self, stage: &Stage) -> Vec<PrimPath> {
+        let items = stage.prims_of(&PrimType::ASSET);
+        let had = |item: &PrimPath| AssetFile::from_prim(&stage.prim(item)?);
+        let missing = |item: &PrimPath| {
+            self.items.get(item) == Some(&Unavailable::Missing) && had(item).is_some()
+        };
+        items.iter().filter(|i| missing(i)).cloned().collect()
+    }
 }
 
 const RECHECK: Duration = Duration::from_secs(4);
