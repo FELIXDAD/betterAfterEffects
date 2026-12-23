@@ -76,6 +76,9 @@ pub struct Plugin {
     /// The most a runner of its held in a frame, with the frame's pixels, which
     /// BAE holds for it (0: none has rendered one).
     weighs: std::sync::atomic::AtomicU64,
+    /// It was seen writing into its input without saying so: its input is
+    /// written into the frame memory every frame ([`crate::input_reuse`]).
+    writes_input: std::sync::atomic::AtomicBool,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -101,6 +104,8 @@ struct State {
     once_more: Option<Instant>,
     /// It did not start for want of the graphics card's memory: not before then.
     not_before: Option<Instant>,
+    /// The input its runner's frame memory holds ([`crate::input_reuse`]).
+    last_input: crate::input_reuse::LastInput,
 }
 
 impl State {
@@ -792,6 +797,7 @@ impl Plugin {
             queued: std::sync::atomic::AtomicBool::new(false),
             holds: Default::default(),
             weighs: Default::default(),
+            writes_input: Default::default(),
         }
     }
 
@@ -830,6 +836,18 @@ impl Plugin {
         &self,
         call: impl FnOnce(&mut Runner, &mut MemoryBuffer) -> Result<T, RunnerError>,
     ) -> Result<T, String> {
+        self.with_served_input(|runner, memory, _| call(runner, memory))
+    }
+
+    /// [`Self::with_served`], with what input its frame memory holds.
+    fn with_served_input<T>(
+        &self,
+        call: impl FnOnce(
+            &mut Runner,
+            &mut MemoryBuffer,
+            &mut crate::input_reuse::LastInput,
+        ) -> Result<T, RunnerError>,
+    ) -> Result<T, String> {
         let mut state = self.state.lock();
         if state.disabled {
             return Err("disabled".into());
@@ -842,7 +860,7 @@ impl Plugin {
         // first seconds; an export's is not.
         let runner = state.runner.as_mut().unwrap();
         runner.set_wanted(bae_render::effect::frame_wanted());
-        let result = call(runner, &mut state.memory);
+        let result = call(runner, &mut state.memory, &mut state.last_input);
         if let Some(runner) = state.runner.as_mut() {
             runner.set_wanted(None);
         }
@@ -1479,7 +1497,9 @@ impl AexEffect {
             return;
         }
         let trial = self.warm_up(params, self.depth(params));
-        let asked = self.plugin.with_runner(|runner| {
+        // (It renders a frame of its own into the frame memory.)
+        let asked = self.plugin.with_served_input(|runner, _, last| {
+            last.forget();
             trial.run(runner);
             Ok(runner.take_asked())
         });
@@ -2554,22 +2574,46 @@ impl AexEffect {
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
-        let (frames, frame_memory, asked) = self.plugin.with_served(|runner, memory| {
+        let writes_input = self.caps.writes_input_buffer
+            || self
+                .plugin
+                .writes_input
+                .load(std::sync::atomic::Ordering::Relaxed);
+        let plugin = &self.plugin;
+        let (frames, frame_memory, asked) = plugin.with_served_input(|runner, memory, last| {
             steps[0] = Instant::now();
             let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
-            // The frame's pixels into the frame memory, on the GPU; the
-            // plug-in renders once they are there.
-            passes.to_ae(
-                ctx.gpu,
-                ctx.encoder(),
-                &input.texture,
-                [0, 0],
-                [w, h],
-                input.alpha,
-                depth,
-                frames.target(),
-                layout.input.start as u64,
-            );
+            // The same input as the frame memory holds (dragging a
+            // parameter) is not converted again.
+            let key = input
+                .content_key()
+                .filter(|_| !writes_input)
+                .map(|content| crate::input_reuse::InputKey {
+                    content,
+                    runner: runner.pid(),
+                    memory: frame_memory.id,
+                    at: (layout.input.start, layout.input.end),
+                    depth,
+                    size: [w, h],
+                    alpha: input.alpha,
+                });
+            let kept = key.as_ref().is_some_and(|k| last.holds(k));
+            if !kept {
+                last.forget();
+                // The frame's pixels into the frame memory, on the GPU; the
+                // plug-in renders once they are there.
+                passes.to_ae(
+                    ctx.gpu,
+                    ctx.encoder(),
+                    &input.texture,
+                    [0, 0],
+                    [w, h],
+                    input.alpha,
+                    depth,
+                    frames.target(),
+                    layout.input.start as u64,
+                );
+            }
             for ((o, image), r) in others.iter().zip(&layout.others) {
                 let Some(image) = image else { continue };
                 passes.to_ae(
@@ -2584,11 +2628,30 @@ impl AexEffect {
                     r.start as u64,
                 );
             }
-            frames.record_written(ctx.encoder(), 0..layout.output.start);
+            let written = match kept {
+                true => layout.input.end..layout.output.start,
+                false => 0..layout.output.start,
+            };
+            frames.record_written(ctx.encoder(), written.clone());
             flush(ctx).map_err(RunnerError::Failed)?;
             frames
-                .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
+                .deliver(ctx.gpu, frame_memory, written)
                 .map_err(RunnerError::Failed)?;
+            // What its rows held as the plug-in got it, to see after whether
+            // it wrote into it.
+            let row_bytes = depth.row_bytes(w);
+            // SAFETY: the input's rows in the frame memory, which is BAE's
+            // until the request (and the plug-in's during it).
+            let sample = || unsafe {
+                crate::input_reuse::sample(
+                    frame_memory.ptr.add(layout.input.start),
+                    row_bytes,
+                    h as usize,
+                )
+            };
+            if let (Some(key), false) = (key, kept) {
+                last.hold(key, sample());
+            }
             steps[1] = Instant::now();
             let mut rounds = 0;
             while let Err(e) =
@@ -2604,6 +2667,15 @@ impl AexEffect {
                 }
                 self.listening.lock().note(&params.effect.path, asks, now);
                 context.sounds.extend(self.listen(params, asks)?);
+            }
+            if key.is_some() && !last.unchanged(sample()) {
+                self.plugin
+                    .writes_input
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                tracing::info!(
+                    "{}: the plug-in writes into its input: it is written every frame",
+                    self.def.name
+                );
             }
             let asked = runner.take_asked();
             let unheard = runner.take_unheard();
@@ -3229,6 +3301,12 @@ impl Effect for AexEffect {
     /// Plug-ins may read keyframes and ask whether their inputs changed
     /// (the Param Utils suite).
     fn parameter_keys(&self) -> bool {
+        true
+    }
+
+    /// Its input is known by its content: the same input the runner's frame
+    /// memory holds is not converted again ([`crate::input_reuse`]).
+    fn traces_inputs(&self) -> bool {
         true
     }
 
