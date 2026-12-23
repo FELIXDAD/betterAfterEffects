@@ -94,6 +94,39 @@ fn solids_transforms_keyframes(eval: &mut dyn CompEvaluator) {
     assert!(!rc.layers[0].active);
 }
 
+/// An effect that reads its own layer at another time gets it before its in point and
+/// after its out point too (AE 26.2.1: S_Retime, S_Trails on a trimmed clip). The comp
+/// does not show it there, and no other layer goes on.
+#[test]
+fn a_layer_goes_on_past_its_points_for_its_own_effects() {
+    let mut b = SceneBuilder::new();
+    let length = Time::from_flicks(4 * S);
+    let comp = b.comp("main", 40, 30, FrameRate::FPS_30, length).unwrap();
+    let [own, other] = ["own", "other"].map(|name| {
+        let l = b
+            .solid_layer(&comp, name, [1.0, 0.0, 0.0, 1.0], [10, 10], [5.0, 5.0])
+            .unwrap();
+        b.set(&l, "in_point", Value::Time(t(1.0))).unwrap();
+        b.set(&l, "out_point", Value::Time(t(2.0))).unwrap();
+        l
+    });
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let there = |rc: &bae_render::RenderComp, layer: &PrimPath| {
+        let l = rc.layers.iter().find(|l| l.path == *layer).unwrap();
+        let drawn = matches!(l.content, LayerContent::Solid { .. });
+        assert_eq!(l.active, drawn);
+        drawn
+    };
+    for (at, shows) in [(0.5, false), (1.5, true), (2.0, false), (3.5, false)] {
+        let read = eval.evaluate_beyond(&stage, &comp, t(at), &own).unwrap();
+        assert!(there(&read, &own), "at {at}");
+        assert_eq!(there(&read, &other), shows, "at {at}");
+        let shown = eval.evaluate(&stage, &comp, t(at)).unwrap();
+        assert_eq!(there(&shown, &own), shows, "at {at}");
+    }
+}
+
 fn precomps_parents_mattes(eval: &mut dyn CompEvaluator) {
     let mut b = SceneBuilder::new();
     let inner = b
