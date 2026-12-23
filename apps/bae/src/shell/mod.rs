@@ -227,8 +227,9 @@ enum UserEvent {
     ),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
-    /// The recent projects that exist, for File ▸ Open Recent.
-    Recent(Vec<std::path::PathBuf>),
+    /// The recent projects that exist, for File ▸ Open Recent, and the one
+    /// opened or saved now, if any.
+    Recent(Vec<std::path::PathBuf>, Option<std::path::PathBuf>),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -1349,14 +1350,18 @@ impl Shell {
     }
 
     /// Has File ▸ Open Recent list the recent projects, `opened` on top
-    /// ([`UserEvent::Recent`]).
+    /// ([`UserEvent::Recent`]), and macOS its own list. macOS looks into the
+    /// project for that, on this, the UI, thread: only after the list's thread
+    /// found the project there, so not on a NAS that stopped answering.
     fn list_recent(&self, opened: Option<&std::path::Path>) {
         let Some(dirs) = self.app.resource::<AppDirs>() else {
             return;
         };
         let proxy = self.proxy.clone();
+        let noted = opened.map(std::path::Path::to_owned);
         crate::recent::note_aside(dirs, opened, move |paths| {
-            let _ = proxy.send_event(UserEvent::Recent(paths));
+            let noted = noted.filter(|n| paths.contains(n));
+            let _ = proxy.send_event(UserEvent::Recent(paths, noted));
         });
     }
 
@@ -1368,8 +1373,6 @@ impl Shell {
                 && let Some(path) = self.document.location()
             {
                 self.list_recent(Some(path));
-                #[cfg(target_os = "macos")]
-                open_documents::note_recent(path);
             }
             // A save or another project restarts the auto-save interval (as
             // in After Effects 26).
@@ -3187,8 +3190,6 @@ impl Shell {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
                     self.list_recent(Some(&recent));
-                    #[cfg(target_os = "macos")]
-                    open_documents::note_recent(&recent);
                 }
                 self.autosave.reset();
                 self.autosave.opened(&job.path);
@@ -4518,7 +4519,13 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
             }
-            UserEvent::Recent(paths) => {
+            UserEvent::Recent(paths, noted) => {
+                #[cfg(target_os = "macos")]
+                if let Some(path) = &noted {
+                    open_documents::note_recent(path);
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = noted;
                 if let Some(menu) = &mut self.menu {
                     menu.set_recent(paths);
                 }
