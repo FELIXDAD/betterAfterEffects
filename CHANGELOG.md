@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 新增
+
+- 脚本能只改一段文字里的几个字了：`characterRange`、`paragraphRange`、`composedLineRange`（AE 24.3 起的接口），规则和 AE 26.2.1 一样。各段不一样的段落属性，`TextDocument` 自己读到 `undefined`，和 AE 一样，以前读到第一段的（#PRNUM）。
+
 ## [0.2.2] - 2026-12-23
 
 先看哪些、旧工程会怎么变，见[发布说明](docs/releases/0.2.2.md)。

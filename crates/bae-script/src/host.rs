@@ -1855,6 +1855,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // A TextDocument's characterRange, paragraphRange and composedLineRange.
+        "textRead" => crate::text_ranges::read(args),
+        "textWrite" => crate::text_ranges::write(args),
+        "textPaste" => crate::text_ranges::paste(args),
+        "textLines" => crate::text_ranges::lines(args),
         // `Property.isModified`: animated, or not at the value it starts
         // with. One whose start is not known counts as changed.
         "isModified" => {

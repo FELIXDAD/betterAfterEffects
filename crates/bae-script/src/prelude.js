@@ -395,6 +395,21 @@
     for (var k in this._v) o[k] = this[k];
     return o;
   };
+  // For the ranges of a text (text_ranges.js): what checks a value, and the
+  // text as it stands, everything written so far in it.
+  __lib.text = {
+    fields: Object.assign({}, CHARACTER_FIELDS, PARAGRAPH_FIELDS),
+    become: function (doc, v) {
+      doc._doc = v._doc;
+      delete v._doc;
+      doc._v = v;
+      doc._set = {};
+    },
+    now: function (doc) {
+      if (Object.keys(doc._set).length) __lib.text.become(doc, H("textWrite", toHost(doc)));
+      return doc._doc;
+    },
+  };
   // A mask path's feather points, a list for each of what they have.
   var FEATHER = ["featherSegLocs", "featherRelSegLocs", "featherRadii", "featherInterps", "featherTensions",
     "featherTypes", "featherRelCornerAngles"];
@@ -442,9 +457,8 @@
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
       var d = new TextDocument();
-      d._doc = v._doc;
-      delete v._doc;
-      d._v = v;
+      __lib.text.become(d, v);
+      hide(d, "_read", d._doc);
       return d;
     }
     return v;
