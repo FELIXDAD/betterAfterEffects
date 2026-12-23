@@ -139,6 +139,19 @@ fn a_style_needs_no_font_or_size() {
     )["path"]);
     let d = fx.doc(&layer);
     assert_eq!(d.style.font, bae_motion::text::DEFAULT_FONT);
+    // A family's name is stored as its PostScript name, where it is installed.
+    fx.run(
+        "text.set_style",
+        json!({"layers": [layer], "font": "Arial"}),
+    );
+    assert!(["ArialMT", "Arial"].contains(&fx.doc(&layer).style.font.as_str()));
+    if bae_text::FontSystem::new()
+        .postscript_name("Arial")
+        .is_some()
+    {
+        assert_eq!(fx.doc(&layer).style.font, "ArialMT");
+    }
+    let d = fx.doc(&layer);
     assert_eq!(d.style.font_size, bae_motion::text::DEFAULT_SIZE);
     assert_eq!(
         (d.style.tracking, d.style.fill_color),

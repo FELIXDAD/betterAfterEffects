@@ -512,6 +512,10 @@ const ZH: &[(&str, &str)] = &[
         "已保存，但 AE 文件里少了关键帧（{what}）。请再存一份 .bae 项目保留它们。",
     ),
     (
+        "Saved. These fonts are not on this computer; their names are in the AE file as they were: {fonts}. After Effects may show others.",
+        "已保存。这台电脑上没有这些字体，字体名照原样写进了 AE 文件：{fonts}。AE 里可能显示成别的字体。",
+    ),
+    (
         "Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.",
         "已保存。这次是整份重写的：原来文件里 BAE 不认识的内容只在“{file}”里。",
     ),
