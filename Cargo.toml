@@ -384,10 +384,8 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.zip]
 opt-level = "s"
-[profile.release.package.flate2]
-opt-level = "s"
-[profile.release.package.zlib-rs]
-opt-level = "s"
+# flate2 and zlib-rs stay at 3: they inflate every frame of an EXR sequence
+# (a 4K frame in 31 ms against 41 at "s", at the same size).
 [profile.release.package.blake3]
 opt-level = "s"
 # CEP panels: the bridge answers a page's calls, the system WebView renders;

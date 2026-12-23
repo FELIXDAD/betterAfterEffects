@@ -261,6 +261,35 @@ fn exr_pixels_are_finite_like_ae() {
     }
 }
 
+/// A row is searched for them several bytes at a time: one that has a single
+/// NaN, at each place of a row that is no multiple of eight or sixteen wide.
+#[test]
+fn a_single_nan_in_a_row_of_an_exr_is_found() {
+    use exr::prelude::{
+        Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2, WritableImage as _, f16,
+    };
+
+    let (dir, width) = (tempfile::tempdir().unwrap(), 45);
+    let path = dir.path().join("one.exr");
+    let level =
+        |p: Vec2<usize>| [f16::from_f32(p.0 as f32 / 64.0), f16::NAN][usize::from(p.0 == p.1)];
+    let one = f16::ONE;
+    let pixels = SpecificChannels::rgb(|p| (one, level(p), one));
+    let (attributes, encoding) = (LayerAttributes::default(), Encoding::SMALL_LOSSLESS);
+    let layer = Layer::new((width, width), attributes, encoding, pixels);
+    Image::from_layer(layer).write().to_file(&path).unwrap();
+    let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+    for i in 0..width * width {
+        let (x, y) = (i % width, i / width);
+        let want = if x == y {
+            [0.0, 0.0, 0.0, 1.0]
+        } else {
+            [1.0, x as f32 / 64.0, 1.0, 1.0]
+        };
+        assert_eq!(frame.pixel_f32(x as u32, y as u32), want, "{x}, {y}");
+    }
+}
+
 #[test]
 fn exr_image_is_the_root_rgba_like_ae() {
     use exr::prelude::{
