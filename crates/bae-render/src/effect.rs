@@ -88,6 +88,9 @@ pub struct SceneLayer {
     /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]),
     /// for effects that ask ([`LayerDetail::Facts`]).
     pub facts: Option<Arc<LayerFacts>>,
+    /// The keyframes of its own properties, and its markers, for effects that ask
+    /// ([`LayerDetail::Keys`]).
+    pub curves: Option<Arc<LayerCurves>>,
     /// Its prims and their properties, for effects that walk them
     /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
@@ -107,6 +110,10 @@ pub enum LayerDetail {
     /// Their names, switches and sources too ([`SceneLayer::facts`]): AE
     /// plug-ins that ask AEGP's Layer suite.
     Facts,
+    /// And the keyframes of their own properties and their markers
+    /// ([`SceneLayer::curves`]): AE plug-ins that ask AEGP's Keyframe suite, or for a
+    /// moving layer's place at another time.
+    Keys,
     /// And their prims and properties ([`SceneLayer::tree`]), those of nested
     /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
     Trees,
@@ -271,6 +278,66 @@ pub struct SourceFacts {
 
 pub use crate::source_sound::SourceSound;
 
+/// The keyframes of a layer's own properties, and its markers, by layer time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerCurves {
+    pub curves: Vec<LayerCurve>,
+    pub markers: Vec<Time>,
+    /// Of all of it: effect caches key on it.
+    pub(crate) hash: u64,
+    /// What effects make of it ([`Self::made`]).
+    pub(crate) made: Made,
+}
+
+/// What was made of something, as long as that is there.
+#[derive(Default)]
+pub(crate) struct Made(std::sync::OnceLock<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.get().is_some() {
+            "made"
+        } else {
+            "not made"
+        })
+    }
+}
+
+impl Clone for Made {
+    fn clone(&self) -> Self {
+        Made(self.0.clone())
+    }
+}
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl LayerCurves {
+    /// A number for what is in it.
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+
+    /// What `make` makes of it: made once, and gone with it. `None` when something else
+    /// was made of it.
+    pub fn made<T: Send + Sync + 'static>(&self, make: impl FnOnce() -> T) -> Option<Arc<T>> {
+        let made = self.made.0.get_or_init(|| Arc::new(make()));
+        made.clone().downcast().ok()
+    }
+}
+
+/// A keyframed property of a layer, as [`LayerProperty::attr`] names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerCurve {
+    pub attr: &'static str,
+    pub keys: Vec<(Time, bae_model::Keyframe)>,
+    /// Interpolated along a spatial path (`bae_anim::CurveKind::Spatial`).
+    pub spatial: bool,
+}
+
 /// A layer property at the frame's time, before expressions (what AE's
 /// layer streams read).
 #[derive(Clone, Debug, PartialEq)]
@@ -280,6 +347,17 @@ pub struct LayerProperty {
     pub value: Value,
     /// It is keyframed or has an expression.
     pub animated: bool,
+    /// It has an expression that is on.
+    pub expression: Option<LayerExpression>,
+}
+
+/// The expression of a [`LayerProperty`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerExpression {
+    pub source: Arc<str>,
+    /// What it gives at the frame's time, for effects that ask ([`LayerDetail::Keys`]);
+    /// nothing when it fails.
+    pub value: Option<Value>,
 }
 
 /// Composition projection and lighting for effects with an internal 3D scene.

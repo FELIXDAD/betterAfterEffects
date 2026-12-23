@@ -839,6 +839,7 @@ pub fn scene_layers(
             visible: l.visible,
             active: l.active,
             facts: None,
+            curves: None,
             tree: None,
             text_outlines: None,
             nested: None,
@@ -850,6 +851,9 @@ pub fn scene_layers(
             l.ae_id = frames.ae_id(&l.path);
             if detail >= LayerDetail::Facts {
                 l.facts = layer_facts(frames, &l.path);
+            }
+            if detail >= LayerDetail::Keys {
+                l.curves = layer_curves(frames, &l.path);
             }
             if detail == LayerDetail::Trees {
                 l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
@@ -865,31 +869,55 @@ fn layer_facts(
     frames: &dyn CompFrames,
     layer: &PrimPath,
 ) -> Option<Arc<crate::effect::LayerFacts>> {
-    type Facts = FxHashMap<PrimPath, Option<Arc<crate::effect::LayerFacts>>>;
     thread_local! {
-        static KEPT: std::cell::RefCell<(u64, Facts)> = Default::default();
+        static KEPT: Kept<crate::effect::LayerFacts> = Default::default();
     }
-    let read = || frames.layer_facts(layer).map(Arc::new);
+    // (A file that is still looked for is there later, in the same state.)
+    let sound = |f: &crate::effect::LayerFacts| f.source.as_ref()?.sound.clone();
+    let settled = |f: &crate::effect::LayerFacts| sound(f).is_none_or(|s| s.file.is_some());
+    KEPT.with(|kept| once(kept, frames, layer, || frames.layer_facts(layer), settled))
+}
+
+/// [`CompFrames::layer_curves`], as [`layer_facts`].
+fn layer_curves(
+    frames: &dyn CompFrames,
+    layer: &PrimPath,
+) -> Option<Arc<crate::effect::LayerCurves>> {
+    thread_local! {
+        static KEPT: Kept<crate::effect::LayerCurves> = Default::default();
+    }
+    KEPT.with(|kept| once(kept, frames, layer, || frames.layer_curves(layer), |_| true))
+}
+
+/// What was read of layers in a state of the document.
+type Kept<T> = std::cell::RefCell<(u64, FxHashMap<PrimPath, Option<Arc<T>>>)>;
+
+/// What `read` says of `layer`, read once in a state of the document unless it is not
+/// `settled`.
+fn once<T>(
+    kept: &Kept<T>,
+    frames: &dyn CompFrames,
+    layer: &PrimPath,
+    read: impl Fn() -> Option<T>,
+    settled: impl Fn(&T) -> bool,
+) -> Option<Arc<T>> {
+    let read = || read().map(Arc::new);
     let document = frames.document();
     if document == 0 {
         return read();
     }
-    KEPT.with_borrow_mut(|(of, facts)| {
-        if *of != document {
-            *of = document;
-            facts.clear();
-        }
-        if let Some(kept) = facts.get(layer) {
-            return kept.clone();
-        }
-        let new = read();
-        // (A file that is still looked for is there later, in the same state.)
-        let sound = |f: &Arc<crate::effect::LayerFacts>| f.source.as_ref()?.sound.clone();
-        if (new.as_ref().and_then(sound)).is_none_or(|s| s.file.is_some()) {
-            facts.insert(layer.clone(), new.clone());
-        }
-        new
-    })
+    let mut kept = kept.borrow_mut();
+    if kept.0 != document {
+        *kept = (document, FxHashMap::default());
+    }
+    if let Some(kept) = kept.1.get(layer) {
+        return kept.clone();
+    }
+    let new = read();
+    if new.as_ref().is_none_or(|n| settled(n)) {
+        kept.1.insert(layer.clone(), new.clone());
+    }
+    new
 }
 
 /// The masks of `layer` an effect reads raw ([`Effect::path_dependencies`]).
@@ -970,6 +998,12 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         for p in &l.properties {
             (p.attr, p.animated).hash(h);
             crate::input::hash_value(&p.value, h);
+            if let Some(e) = &p.expression {
+                e.source.hash(h);
+                if let Some(v) = &e.value {
+                    crate::input::hash_value(v, h);
+                }
+            }
         }
         l.ae_id.hash(h);
         (l.blend_mode, l.preserve_transparency, l.visible, l.active).hash(h);
@@ -977,6 +1011,7 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         if let Some(f) = &l.facts {
             f.hash_into(h);
         }
+        l.curves.as_ref().map(|c| c.hash).hash(h);
         if let Some(paths) = &l.text_outlines {
             for p in paths.iter() {
                 p.closed.hash(h);
@@ -1193,6 +1228,22 @@ pub trait CompFrames {
     /// Layer `layer`'s name, switches and source, for effects that read
     /// the comp's layers ([`Effect::uses_comp_layers`]).
     fn layer_facts(&self, _layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+        None
+    }
+
+    /// The keyframes of `layer`'s own properties and its markers, for effects that ask
+    /// for them ([`LayerDetail::Keys`]).
+    fn layer_curves(&self, _layer: &PrimPath) -> Option<crate::effect::LayerCurves> {
+        None
+    }
+
+    /// What property `attr` of `layer` is at comp time `time`, after its expression.
+    fn expressed(
+        &mut self,
+        _layer: &PrimPath,
+        _attr: &str,
+        _time: Time,
+    ) -> Option<bae_model::Value> {
         None
     }
 
@@ -5843,6 +5894,17 @@ impl Builder<'_, '_> {
             return table.clone();
         }
         let mut layers = scene_layers(comp, self.frames.as_deref(), detail);
+        if detail >= LayerDetail::Keys
+            && let Some(frames) = self.frames.as_deref_mut()
+        {
+            for l in &mut layers {
+                for p in &mut l.properties {
+                    if let Some(e) = &mut p.expression {
+                        e.value = frames.expressed(&l.path, p.attr, comp.time);
+                    }
+                }
+            }
+        }
         if detail == LayerDetail::Trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content

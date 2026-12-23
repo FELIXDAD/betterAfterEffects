@@ -123,8 +123,11 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
                 which: which as i32,
                 value,
                 animated: false,
+                expression: None,
             })
             .collect(),
+        // (It does not move.)
+        keys: Some(Default::default()),
         facts: Some(LayerFacts {
             enabled: true,
             active: true,
@@ -382,11 +385,13 @@ mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            keys: None,
         };
         let zoom = LayerStream {
             which: ae::AEGP_LayerStream_ZOOM as i32,
             value: [500.0, 0.0, 0.0, 0.0],
             animated: false,
+            expression: None,
         };
         [
             layer(5, LayerKind::Camera, placed, camera_on, vec![zoom]),

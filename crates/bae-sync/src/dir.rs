@@ -49,6 +49,8 @@ pub const LOG_FORMAT: &str = "bae.sync.log";
 pub const LOG_VERSION: u32 = 1;
 
 const UPDATES: &str = "updates";
+/// What a project folder has from its first save on.
+const MANIFEST: &str = "project.json";
 const PRESENCE: &str = "presence";
 const PRESENCE_EXT: &str = "presence";
 /// Presence files untouched this long (on the file server's clock) are deleted
@@ -168,6 +170,12 @@ pub struct DirConfig {
     /// (spec 4.4, 7.4). `false` (the default): the first join, which creates
     /// `updates/` and `presence/` in an existing project directory.
     pub rejoin: bool,
+    /// With [`rejoin`](Self::rejoin): nobody may have shared the folder yet.
+    /// [`DirTransport::open`] makes `updates/` if the project itself is there
+    /// (its `project.json`), so an empty directory in its place is still not
+    /// taken for it (spec 7.4). [`crate::Connection`] does this until its first
+    /// link.
+    pub first: bool,
     /// When the app was last busy ([`Activity`]: input, playback). With it, a
     /// snapshot to compact our log of a document, or to take a departed
     /// client's log over (both can wait), is asked of the session only once
@@ -275,6 +283,7 @@ impl Default for DirConfig {
             cleanup_budget: Duration::from_millis(50),
             record_limit: MAX_RECORD,
             rejoin: false,
+            first: false,
             activity: None,
             defer_exports_over: 16 << 20,
             quiet_before_export: Duration::from_secs(2),
@@ -718,7 +727,8 @@ impl DirTransport {
     /// are not there yet, never the project directory itself. With
     /// [`DirConfig::rejoin`] `updates/` must be there already: a folder
     /// without it fails with [`SyncError::Io`] of kind `NotFound`, and
-    /// nothing is created (spec 7.4).
+    /// nothing is created (spec 7.4); with [`DirConfig::first`] it is made if
+    /// the project is there.
     ///
     /// Blocks: besides creating directories on the share, a lock that is held
     /// is retried for up to 2 seconds before `ClientIdInUse` (another client's
@@ -741,7 +751,7 @@ impl DirTransport {
         let root = place.root;
         let updates = root.join(UPDATES);
         if config.rejoin && file.is_none() {
-            require_dir(&updates)?;
+            require_updates(&root, config.first)?;
         } else {
             make_dir(&updates)?;
         }
@@ -3552,6 +3562,29 @@ fn require_dir(dir: &Path) -> Result<(), SyncError> {
         ))),
         Err(e) => Err(SyncError::io(dir)(e)),
     }
+}
+
+/// The `updates/` of the project folder `root`, for a [`DirConfig::rejoin`].
+/// `first` ([`DirConfig::first`]): made if there is none, when the project is
+/// there; [`SyncError::NotShared`] if this user may not.
+fn require_updates(root: &Path, first: bool) -> Result<(), SyncError> {
+    let updates = root.join(UPDATES);
+    let missing = |e: &SyncError| matches!(e, SyncError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound);
+    match require_dir(&updates) {
+        Err(e) if first && missing(&e) => {}
+        there => return there,
+    }
+    let manifest = root.join(MANIFEST);
+    fs::metadata(&manifest).map_err(SyncError::io(&manifest))?;
+    make_dir(&updates).map_err(|e| match e {
+        SyncError::Io { source, .. } if crate::connection::read_only_error(&source) => {
+            SyncError::NotShared {
+                path: root.to_owned(),
+                source,
+            }
+        }
+        e => e,
+    })
 }
 
 /// Take the advisory lock at `path` for `client`'s session. File systems without
@@ -7685,6 +7718,37 @@ mod tests {
         assert!(tmp.path().join(PRESENCE).is_dir());
         DirTransport::open(tmp.path(), id.clone(), rejoin.clone()).unwrap();
         DirTransport::open_read_only(tmp.path(), id, rejoin).unwrap();
+    }
+
+    /// [`DirConfig::first`]: `updates/` is made where the project is, in no
+    /// other folder, and not where this user may not write.
+    #[test]
+    fn the_first_link_shares_a_project_folder_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = || {
+            let first = DirConfig {
+                rejoin: true,
+                first: true,
+                ..quick()
+            };
+            DirTransport::open(tmp.path(), ClientId::new("a").unwrap(), first).map(drop)
+        };
+        assert!(not_found(open()));
+        assert!(fs::read_dir(tmp.path()).unwrap().next().is_none());
+
+        fs::write(tmp.path().join(MANIFEST), "{}").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let may = |mode| fs::set_permissions(tmp.path(), fs::Permissions::from_mode(mode));
+            may(0o555).unwrap();
+            assert!(matches!(open(), Err(SyncError::NotShared { .. })));
+            assert!(!tmp.path().join(UPDATES).exists());
+            may(0o755).unwrap();
+        }
+        open().unwrap();
+        assert!(tmp.path().join(UPDATES).is_dir());
+        open().unwrap();
     }
 
     /// A folder opened read-only with `updates/` in it: once `updates/` is
