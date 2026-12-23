@@ -314,6 +314,7 @@ pub struct GpuContext {
     lost: Arc<LostState>,
     uncaptured_errors: Arc<AtomicU64>,
     later_writes: Arc<crate::LaterWrites>,
+    uniforms: Arc<crate::Uniforms>,
 }
 
 impl fmt::Debug for GpuContext {
@@ -583,6 +584,8 @@ impl GpuContext {
             );
         }
         LIVE_CONTEXTS.lock().push(Arc::downgrade(&lost));
+        let later_writes = Arc::<crate::LaterWrites>::default();
+        let uniforms = Arc::new(crate::Uniforms::new(&device, later_writes.clone()));
         Ok(Arc::new(Self {
             instance,
             adapter,
@@ -597,13 +600,19 @@ impl GpuContext {
             adapters,
             lost,
             uncaptured_errors,
-            later_writes: Arc::default(),
+            later_writes,
+            uniforms,
         }))
     }
 
     /// Small buffer writes collected for the next submission.
     pub fn later_writes(&self) -> &Arc<crate::LaterWrites> {
         &self.later_writes
+    }
+
+    /// Places for the parameters of draws and dispatches.
+    pub fn uniforms(&self) -> &Arc<crate::Uniforms> {
+        &self.uniforms
     }
 
     /// Puts the writes this thread collected ([`Self::later_writes`]) on the

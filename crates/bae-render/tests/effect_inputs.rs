@@ -497,7 +497,11 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
 
 /// Hands its input on, asked for a tenth of the comp more than is seen, as AE
 /// asks plug-ins; notes what it is asked for.
-struct Asked(EffectDef, Arc<std::sync::Mutex<Vec<IRect>>>);
+struct Asked(
+    EffectDef,
+    Arc<std::sync::Mutex<Vec<IRect>>>,
+    Arc<std::sync::Mutex<Option<IRect>>>,
+);
 
 impl Effect for Asked {
     fn def(&self) -> &EffectDef {
@@ -508,8 +512,9 @@ impl Effect for Asked {
         0.1
     }
 
-    fn required_input(&self, _: &EffectParams<'_>, output: IRect, _: IRect) -> IRect {
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, _: IRect) -> IRect {
         self.1.lock().unwrap().push(output);
+        *self.2.lock().unwrap() = params.asked;
         output
     }
 
@@ -531,9 +536,12 @@ fn a_plug_in_is_asked_for_a_tenth_of_the_comp_more_than_is_seen() {
     let Some(gpu) = gpu() else { return };
     let mut renderer = renderer(gpu);
     let asked = Arc::default();
-    renderer
-        .effects_mut()
-        .register(Arc::new(Asked(def("test.asked"), Arc::clone(&asked))));
+    let told: Arc<std::sync::Mutex<Option<IRect>>> = Arc::default();
+    renderer.effects_mut().register(Arc::new(Asked(
+        def("test.asked"),
+        Arc::clone(&asked),
+        Arc::clone(&told),
+    )));
     let mut ask = |size: [u32; 2], scale: [f64; 2], turned: f64, at: [f64; 2]| {
         let mut layer = RenderLayer::new(
             p("/comps/main/layers/a"),
@@ -579,6 +587,78 @@ fn a_plug_in_is_asked_for_a_tenth_of_the_comp_more_than_is_seen() {
     // Turned, AE asks for a row less at the top and the bottom.
     assert_eq!(ask(big, [1.0; 2], 30.0, middle), [258, 79, 702, 461]);
     assert_eq!(ask([320, 180], [1.0; 2], 0.0, middle), [0, 0, 320, 180]);
+}
+
+/// What AE 26.2.1 asks a plug-in for (`output_request` of SMART_PRE_RENDER and
+/// SMART_RENDER): the comp and a tenth of it around, in the layer's pixels, wherever the
+/// layer ends. A 320×180 comp; the layer's size, its scale, turn and place, then the
+/// resolution.
+#[test]
+fn a_plug_in_is_told_where_the_comp_is_on_its_layer() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = renderer(gpu);
+    let told: Arc<std::sync::Mutex<Option<IRect>>> = Arc::default();
+    renderer.effects_mut().register(Arc::new(Asked(
+        def("test.asked"),
+        Arc::default(),
+        Arc::clone(&told),
+    )));
+    let mut ask_in = |size: [u32; 2],
+                      [w, h]: [u32; 2],
+                      scale: [f64; 2],
+                      turned: f64,
+                      at: [f64; 2],
+                      every: u32| {
+        let mut layer = solid("a", RED);
+        layer.content = LayerContent::Solid {
+            color: RED,
+            width: w,
+            height: h,
+        };
+        layer.transform = glam::DAffine2::from_scale_angle_translation(
+            glam::DVec2::ONE,
+            turned.to_radians(),
+            at.into(),
+        ) * glam::DAffine2::from_scale(scale.into())
+            * glam::DAffine2::from_translation(glam::DVec2::new(
+                -f64::from(w) / 2.0,
+                -f64::from(h) / 2.0,
+            ));
+        layer.effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/asked"),
+            effect: "test.asked".into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        let mut comp = RenderComp::new(p("/comps/main"), size[0], size[1]);
+        comp.layers = vec![layer];
+        let request = RenderRequest {
+            resolution: bae_render::Resolution::Custom(every),
+            ..RenderRequest::default()
+        };
+        renderer.render_frame(&comp, &request).unwrap();
+        let r = told.lock().unwrap().take().unwrap();
+        [r.x0, r.y0, r.x1, r.y1]
+    };
+    let (one, middle) = ([1.0; 2], [160.0, 90.0]);
+    let small = ask_in([64, 40], [64, 40], one, 0.0, [32.0, 20.0], 1);
+    assert_eq!(small, [-6, -5, 70, 45], "5 pixels at least");
+    let mut ask =
+        |size, scale, turned, at, every| ask_in([320, 180], size, scale, turned, at, every);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 1), [-32, -18, 352, 198]);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 2), [-16, -9, 176, 99]);
+    assert_eq!(ask([320, 180], one, 0.0, middle, 3), [-10, -6, 117, 66]);
+    // Smaller than the comp, half beside it, larger and turned.
+    assert_eq!(ask([200, 100], one, 0.0, middle, 1), [-93, -59, 293, 159]);
+    assert_eq!(
+        ask([200, 120], one, 0.0, [10.0, 170.0], 1),
+        [57, -129, 443, 89]
+    );
+    // (AE rounds a turned one its own way, a row further.)
+    let turned = ask([500, 300], [0.5, 0.8], 20.0, middle, 1);
+    for (is, ae) in turned.iter().zip([-186, -61, 686, 361]) {
+        assert!((is - ae).abs() <= 1, "{turned:?}");
+    }
 }
 
 /// Starts on the frames that come next, as an AE plug-in in several processes;

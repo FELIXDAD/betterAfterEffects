@@ -25,7 +25,7 @@ use crate::host::{Call, OtherEffect, When, call, running, unsupported};
 /// Suites AE always has whose functions the runner does not give yet:
 /// plug-ins get them, and every function says which one was called (its
 /// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 37] = [
+const STUBBED_SUITES: [&[u8]; 36] = [
     b"AEGP Stream Suite\0",
     b"AEGP Keyframe Suite\0",
     b"AEGP Dynamic Stream Suite\0",
@@ -62,7 +62,6 @@ const STUBBED_SUITES: [&[u8]; 37] = [
     b"AEGP Item View Suite\0",
     b"AEGP QueryXform Suite\0",
     b"PF AE App Suite\0",
-    b"AEGP Mask Suite\0",
 ];
 
 /// Where the Color Settings suite is in [`STUBBED_SUITES`].
@@ -855,11 +854,13 @@ mod adv_app;
 mod camera;
 mod collections;
 mod comp;
+mod composite;
 mod dynamic;
 mod hash;
 mod idle;
 mod items;
 mod iterate;
+mod keyframes;
 mod layers;
 mod masks;
 pub(crate) mod render;
@@ -952,6 +953,8 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPIterateSuite && (v(1) || v(2)) => (&raw const iterate::SUITE).cast(),
         n if n == ae::kAEGPCompSuite => comp::suite(version)?,
+        n if n == ae::kAEGPCompositeSuite => composite::suite(version)?,
+        n if n == ae::kAEGPKeyframeSuite => keyframes::suite(version)?,
         n if n == ae::kAEGPLayerRenderOptionsSuite
             && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>
         {
@@ -1035,49 +1038,35 @@ unsafe extern "C" fn layer_flags(
 }
 
 /// What the masks' paths cover, whatever the masks do with it (AE 26.2.1: an
-/// added, a subtracted and an intersected one count alike, feather and expansion
-/// do not).
+/// added, a subtracted and an intersected one count alike, feather and expansion do
+/// not; of a curve all its control points). `None`: the whole layer, also with an
+/// inverted mask.
 fn masks_bounds(masks: &[bae_aex_host::ipc::MaskPath]) -> Option<[f64; 4]> {
     let mut all = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-    for mask in masks {
-        let n = mask.vertices.len();
-        for (i, a) in mask.vertices.iter().enumerate() {
-            // (An open path ends in a piece without a length.)
-            let last = i + 1 == n && !mask.closed;
-            let b = if last { a } else { &mask.vertices[(i + 1) % n] };
+    let used = |m: &&bae_aex_host::ipc::MaskPath| m.mode != ae::PF_MaskMode_NONE as u8;
+    if masks.iter().filter(used).any(|m| m.inverted) {
+        return None;
+    }
+    for mask in masks.iter().filter(used) {
+        let last = mask.vertices.len().saturating_sub(1);
+        for (i, v) in mask.vertices.iter().enumerate() {
+            // (An open path has no tangents at its two ends.)
+            let into = mask.closed || i > 0;
+            let out = mask.closed || i < last;
             for axis in 0..2 {
-                let out = if last { 0.0 } else { a[axis + 4] };
-                let into = if last { 0.0 } else { b[axis + 2] };
-                let [low, high] = piece_range([a[axis], a[axis] + out, b[axis] + into, b[axis]]);
-                all[axis] = all[axis].min(low);
-                all[axis + 2] = all[axis + 2].max(high);
+                let points = [
+                    Some(v[axis]),
+                    into.then(|| v[axis] + v[axis + 2]),
+                    out.then(|| v[axis] + v[axis + 4]),
+                ];
+                for p in points.into_iter().flatten() {
+                    all[axis] = all[axis].min(p);
+                    all[axis + 2] = all[axis + 2].max(p);
+                }
             }
         }
     }
     (all[0] <= all[2]).then_some(all)
-}
-
-/// The least and the greatest value of a cubic Bézier.
-fn piece_range(p: [f64; 4]) -> [f64; 2] {
-    // Its slope is a t² + b t + c (over three).
-    let a = p[3] - 3.0 * p[2] + 3.0 * p[1] - p[0];
-    let b = 2.0 * (p[2] - 2.0 * p[1] + p[0]);
-    let c = p[1] - p[0];
-    let turns = if a.abs() < 1e-12 {
-        [-c / b, f64::NAN]
-    } else {
-        let root = (b * b - 4.0 * a * c).sqrt();
-        [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
-    };
-    let at = |t: f64| {
-        let u = 1.0 - t;
-        u * u * u * p[0] + 3.0 * u * u * t * p[1] + 3.0 * u * t * t * p[2] + t * t * t * p[3]
-    };
-    let mut range = [p[0].min(p[3]), p[0].max(p[3])];
-    for t in turns.into_iter().filter(|t| (0.0..=1.0).contains(t)) {
-        range = [range[0].min(at(t)), range[1].max(at(t))];
-    }
-    range
 }
 
 /// AEGP_GetLayerMaskedBounds: the layer's content bounds, in its pixels; what its
@@ -1091,11 +1080,30 @@ unsafe extern "C" fn layer_masked_bounds(
     // SAFETY: the layer handle is a `When` from `effect_layer`; `bounds` is
     // the plug-in's out value.
     match unsafe { (layer.cast::<When>().as_ref(), bounds.as_mut()) } {
-        (Some(when), Some(_)) if when.layer.bounds[0].is_nan() => {
+        (Some(when), Some(out)) if when.layer.bounds[0].is_nan() => {
+            // Another layer without masks: its source.
+            let source = layers::sent(layer).and_then(|(_, facts)| facts.source);
             // SAFETY: called while the plug-in runs a command.
-            match unsafe { running() } {
-                Some(call) => unsupported(call, "another layer's bounds"),
-                None => bad(),
+            let Some(call) = (unsafe { running() }) else {
+                return bad();
+            };
+            let masks = call
+                .frame
+                .as_mut()
+                .and_then(|f| masks::of(f, when.layer.id));
+            match (source, masks) {
+                (Some(source), Some(0)) => {
+                    let [width, height] = source.size.map(f64::from);
+                    *out = ae::A_FloatRect {
+                        left: 0.0,
+                        top: 0.0,
+                        right: width,
+                        bottom: height,
+                    };
+                    ok()
+                }
+                (Some(_), None) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
+                _ => unsupported(call, "another layer's bounds"),
             }
         }
         (Some(when), Some(out)) => {
@@ -1349,9 +1357,113 @@ unsafe fn own_effect<'a>(effect: ae::AEGP_EffectRefH) -> Option<&'a mut Call> {
                 .iter()
                 .any(|e| std::ptr::eq(&**e, effect.cast::<OtherEffect>()))
         });
+    if other {
+        // SAFETY: as the caller accepts; a handle just found.
+        let (call, place) = unsafe { (running()?, &*effect.cast::<OtherEffect>()) };
+        return is_own(call, place).then_some(call);
+    }
     // SAFETY: as the caller accepts: handles that are not other layers'
     // effects are calls (`new_effect_for_effect`).
-    (!other && !effect.is_null()).then(|| unsafe { call(effect.cast()) })
+    (!effect.is_null()).then(|| unsafe { call(effect.cast()) })
+}
+
+/// Whether the effect at `place` is the one `call` runs: the only one of its name
+/// on its layer.
+fn is_own(call: &Call, place: &OtherEffect) -> bool {
+    let Some(frame) = call.frame.as_ref() else {
+        return false;
+    };
+    let Some(name) = frame.names().map(|[match_name, ..]| match_name) else {
+        return false;
+    };
+    let effects = frame.layer_effects(place.layer).unwrap_or(&[]);
+    frame.when.layer.id == place.layer
+        && effects.get(place.index as usize) == Some(&name)
+        && effects.iter().filter(|e| **e == name).count() == 1
+}
+
+/// The effects whose keys plug-ins have: match name, name and category. A key is
+/// the place here, from 1.
+static INSTALLED: Mutex<Vec<[String; 3]>> = Mutex::new(Vec::new());
+
+/// AEGP_GetInstalledKeyFromLayerEffect.
+unsafe extern "C" fn installed_key(
+    effect: ae::AEGP_EffectRefH,
+    key: *mut ae::AEGP_InstalledEffectKey,
+) -> ae::A_Err {
+    // SAFETY: a handle the runner gave out, in a command.
+    let names = match unsafe { own_effect(effect) } {
+        Some(call) => call.frame.as_ref().and_then(|f| f.names()),
+        None => {
+            // SAFETY: called in a command.
+            let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+            frame.and_then(|f| {
+                let place = f.other_effects.iter();
+                let mut place = place.filter(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()));
+                let place = place.next()?;
+                let name = f.layer_effects(place.layer)?.get(place.index as usize)?;
+                // (BAE says its match name only.)
+                Some([name.clone(), name.clone(), String::new()])
+            })
+        }
+    };
+    // SAFETY: the plug-in's out value.
+    let (Some(names), Some(out)) = (names, unsafe { key.as_mut() }) else {
+        return bad();
+    };
+    let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+    let at = all.iter().position(|n| n[0] == names[0]);
+    let at = at.unwrap_or_else(|| {
+        all.push(names);
+        all.len() - 1
+    });
+    *out = at as ae::AEGP_InstalledEffectKey + 1;
+    ok()
+}
+
+/// AEGP_GetEffectMatchName (`WHICH` 0), AEGP_GetEffectName (1) and
+/// AEGP_GetEffectCategory (2) of an installed effect.
+unsafe extern "C" fn installed_name<const WHICH: usize>(
+    key: ae::AEGP_InstalledEffectKey,
+    out: *mut std::ffi::c_char,
+) -> ae::A_Err {
+    let all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+    let at = usize::try_from(key).ok().and_then(|k| k.checked_sub(1));
+    let (Some(names), false) = (at.and_then(|i| all.get(i)), out.is_null()) else {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
+    };
+    let bytes = match WHICH {
+        // (A match name is UTF-8, the others the system's text.)
+        0 => names[0].clone().into_bytes(),
+        _ => crate::host::to_platform_text(&names[WHICH]),
+    };
+    let most = [
+        ae::AEGP_MAX_EFFECT_MATCH_NAME_SIZE,
+        ae::AEGP_MAX_EFFECT_NAME_SIZE,
+        ae::AEGP_MAX_EFFECT_CATEGORY_NAME_SIZE,
+    ][WHICH] as usize;
+    let n = bytes.len().min(most - 1);
+    // SAFETY: the plug-in's buffer of that size.
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr().cast(), out, n);
+        *out.add(n) = 0;
+    }
+    ok()
+}
+
+/// AEGP_GetEffectFlags: BAE sends the effects that are on.
+unsafe extern "C" fn effect_flags(
+    effect: ae::AEGP_EffectRefH,
+    flags: *mut ae::AEGP_EffectFlags,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    match (effect.is_null(), unsafe { flags.as_mut() }) {
+        (false, Some(out)) => {
+            *out = ae::AEGP_EffectFlags_ACTIVE as ae::AEGP_EffectFlags;
+            ok()
+        }
+        _ => bad(),
+    }
 }
 
 /// AEGP_GetLayerNumEffects: the effects of a layer of the comp BAE sent.
@@ -1489,6 +1601,11 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
         ae::AEGP_EffectIndex,
         *mut ae::AEGP_EffectRefH,
     ) -> ae::A_Err;
+    type Flags = unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::AEGP_EffectFlags) -> ae::A_Err;
+    type Key =
+        unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::AEGP_InstalledEffectKey) -> ae::A_Err;
+    type Name =
+        unsafe extern "C" fn(ae::AEGP_InstalledEffectKey, *mut std::ffi::c_char) -> ae::A_Err;
     by_name(
         ae::kAEGPEffectSuite,
         version,
@@ -1503,6 +1620,14 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
                 slot!(effect_param, Param),
             ),
             ("AEGP_DisposeEffect", slot!(dispose_effect, Dispose)),
+            ("AEGP_GetEffectFlags", slot!(effect_flags, Flags)),
+            (
+                "AEGP_GetInstalledKeyFromLayerEffect",
+                slot!(installed_key, Key),
+            ),
+            ("AEGP_GetEffectMatchName", slot!(installed_name::<0>, Name)),
+            ("AEGP_GetEffectName", slot!(installed_name::<1>, Name)),
+            ("AEGP_GetEffectCategory", slot!(installed_name::<2>, Name)),
         ],
         &EFFECT_TABLES,
     )
@@ -2836,6 +2961,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let layer: ae::AEGP_LayerH = (&raw mut when).cast();
         type Ask =
@@ -2876,7 +3002,7 @@ mod tests {
         assert_eq!((comp.value, comp.scale), (153_607, 384_000));
     }
 
-    /// What masks cover: their paths, curves and all, whatever they do with it.
+    /// What masks cover: their paths, whatever they do with it.
     #[test]
     fn masked_bounds_are_the_paths() {
         let mask = |vertices: Vec<[f64; 6]>| bae_aex_host::ipc::MaskPath {
@@ -2884,7 +3010,7 @@ mod tests {
             name: String::new(),
             closed: true,
             inverted: false,
-            mode: 0,
+            mode: ae::PF_MaskMode_ADD as u8,
             vertices,
             opacity: 100.0,
             feather: [10.0, 6.0],
@@ -2904,15 +3030,15 @@ mod tests {
         assert_eq!(masks_bounds(&[]), None);
         let all = masks_bounds(&[mask(square(20.0)), mask(square(40.0)), mask(square(60.0))]);
         assert_eq!(all, Some([20.0, 10.0, 160.0, 80.0]));
-        // Half a circle to the right of x = 50, from its two ends.
-        let k = 0.552_284_75 * 40.0;
+        // Half a circle to the right of x = 50: as far as its tangents.
         let arc = mask(vec![
-            [50.0, 10.0, 0.0, 0.0, k * 4.0 / 3.0, 0.0],
-            [50.0, 90.0, k * 4.0 / 3.0, 0.0, 0.0, 0.0],
+            [50.0, 10.0, 0.0, 0.0, 30.0, 0.0],
+            [50.0, 90.0, 30.0, 0.0, 0.0, 0.0],
         ]);
-        let [x0, y0, x1, y1] = masks_bounds(&[arc]).unwrap();
-        assert_eq!((x0, y0, y1), (50.0, 10.0, 90.0));
-        assert!((x1 - (50.0 + k)).abs() < 1e-9, "{x1}");
+        assert_eq!(masks_bounds(&[arc]), Some([50.0, 10.0, 80.0, 90.0]));
+        let mut inverted = mask(square(20.0));
+        inverted.inverted = true;
+        assert_eq!(masks_bounds(&[mask(square(40.0)), inverted]), None);
     }
 
     /// Every version of the Effect, Utility and App suites has BAE's
@@ -3136,6 +3262,7 @@ mod tests {
                 id: 42,
             },
             linear: false,
+            asked: None,
         }
     }
 
@@ -3199,6 +3326,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let layer: ae::AEGP_LayerH = (&raw mut when).cast();
         let mut m = ae::A_Matrix4 { mat: [[0.0; 4]; 4] };
@@ -3241,6 +3369,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         // SAFETY: all-zero is a valid PF_ParamDef; each write and read is
         // the union member of the definition's type.

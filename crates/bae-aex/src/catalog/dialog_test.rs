@@ -102,7 +102,7 @@ fn every_installed_plugin_draws() {
     let runner = built.into_iter().find(|p| p.is_file());
     let runner = runner.or_else(crate::runner_exe).unwrap();
     let only = std::env::var("BAE_AEX_EVERY").unwrap_or_default();
-    let (mut all, _) = bae_aex_host::scan::scan(&bae_aex_host::scan::ae_folders());
+    let mut all = bae_aex_host::scan::scan(&bae_aex_host::scan::ae_folders()).effects;
     all.retain(|i| i.path.to_string_lossy().contains(&only));
     let one = |installed: &Installed| -> Result<Option<usize>, String> {
         let a = applied_of(&runner, installed)?;
