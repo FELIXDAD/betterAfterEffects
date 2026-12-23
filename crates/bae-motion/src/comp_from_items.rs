@@ -104,10 +104,7 @@ pub(crate) fn item(stage: &Stage, path: &PrimPath) -> Result<Item, CommandError>
         }
         _ => LayerKind::Footage,
     };
-    let duration = match get("duration") {
-        Some(Value::Time(t)) if t > Time::ZERO => Some(t),
-        _ => None,
-    };
+    let duration = bae_model::asset::item_duration(&view).filter(|d| *d > Time::ZERO);
     let fps = match get("frame_rate") {
         Some(Value::FrameRate(r)) if duration.is_some() => Some(r.as_f64()),
         _ => None,

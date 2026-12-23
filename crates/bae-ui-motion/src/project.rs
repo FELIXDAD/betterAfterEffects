@@ -589,7 +589,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
     let duration = comp
         .as_ref()
         .map(|c| c.duration)
-        .or_else(|| time("duration"));
+        .or_else(|| bae_model::asset::item_duration(&v));
     let start = comp
         .as_ref()
         .map(|c| c.display_start)

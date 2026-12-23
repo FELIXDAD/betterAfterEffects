@@ -284,9 +284,7 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
         "folder" => {}
         _ => {
             let num = |a: &str| query::static_value(&v, a).and_then(|x| x.as_f64());
-            let duration = query::static_value(&v, "duration")
-                .and_then(|x| x.as_time())
-                .map_or(0.0, secs);
+            let duration = bae_model::asset::item_duration(&v).map_or(0.0, secs);
             let rate = match query::static_value(&v, "frame_rate") {
                 Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
                 _ => 0.0,

@@ -691,6 +691,12 @@ impl Plan {
             let mut whole = false;
             for &m in &members {
                 let item = &self.items[m];
+                // What is seen and what is heard of a movie with an assumed frame
+                // rate are different parts of the file: it is packed whole.
+                let asset = stage.prim(&item.entry.path);
+                if asset.is_some_and(|a| bae_model::asset::AssumedRate::of(&a).is_some()) {
+                    whole = true;
+                }
                 match usage.get(&item.entry.path) {
                     Some(Usage::Range(a, b)) if item.entry.kind == kind => {
                         hull = Some(hull.map_or((*a, *b), |(x, y)| (x.min(*a), y.max(*b))));

@@ -54,7 +54,7 @@ impl Footage {
             return None;
         }
         let dim = |attr: &str| get(attr).and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as u32;
-        let duration = get("duration").and_then(|v| v.as_time());
+        let duration = bae_model::asset::item_duration(&view);
         Some(Footage {
             asset: asset.clone(),
             name: bae_motion::query::display_name_of(stage, asset),
@@ -168,9 +168,7 @@ impl Gpu {
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    // A packaged trimmed clip starts later in the item's time.
-                    source_time: bae_model::AssetFile::from_prim(&view)
-                        .map_or(time, |f| f.file_time(time)),
+                    source_time: bae_model::asset::picture_time(&view, time),
                     alphabetical: view
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
