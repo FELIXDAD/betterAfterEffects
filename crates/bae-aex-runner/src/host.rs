@@ -1785,6 +1785,9 @@ fn stable_cell() -> ae::PF_ProgPtr {
     (&raw const STABLE_REF).cast_mut().cast()
 }
 
+static mut STABLE_IN: std::mem::MaybeUninit<ae::PF_InData> = std::mem::MaybeUninit::uninit();
+static mut STABLE_OUT: std::mem::MaybeUninit<ae::PF_OutData> = std::mem::MaybeUninit::uninit();
+
 /// The call an effect_ref stands for.
 pub(crate) fn resolve(effect_ref: ae::PF_ProgPtr) -> *mut Call {
     if std::ptr::eq(effect_ref, stable_cell()) {
@@ -5280,9 +5283,25 @@ impl Module {
         crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
+        // Lab (`BAE_AEX_STABLE_IN=1`): one in_data and out_data for the process,
+        // as AE may have one for an instance.
+        let stable_in = std::env::var_os("BAE_AEX_STABLE_IN").is_some();
         // SAFETY: the protocol call; every pointer is valid for its duration.
-        let code =
-            unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
+        let code = if stable_in {
+            // SAFETY: commands run on one thread; the statics are copied in and out.
+            unsafe {
+                let (i, o) = (&raw mut STABLE_IN, &raw mut STABLE_OUT);
+                i.write(std::mem::MaybeUninit::new(*in_data));
+                o.write(std::mem::MaybeUninit::new(out));
+                let (i, o) = (i.cast::<ae::PF_InData>(), o.cast::<ae::PF_OutData>());
+                let code = (self.entry)(cmd as ae::PF_Cmd, i, o, params, output, extra);
+                *in_data = *i;
+                out = *o;
+                code
+            }
+        } else {
+            unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) }
+        };
         if let Some(began) = began {
             eprintln!(
                 "bae-aex-runner timing: {name} {:.2} ms",
