@@ -236,7 +236,7 @@ callback	in_data->utils		new_world	yes
 callback	in_data->utils		dispose_world	yes	
 callback	in_data->utils		iterate_origin	yes	
 callback	in_data->utils		iterate_lut	yes	
-callback	in_data->utils		transfer_rect	yes	
+callback	in_data->utils		transfer_rect	yes	aex-runner host/transfer_test.rs: AE's answers
 callback	in_data->utils		transform_world	yes	
 callback	in_data->utils		host_new_handle	yes	
 callback	in_data->utils		host_lock_handle	yes	
@@ -3744,7 +3744,7 @@ suite	PF World Transform Suite	1	blend	yes	aex-runner host/copy_test.rs: AE's an
 suite	PF World Transform Suite	1	convolve	yes	
 suite	PF World Transform Suite	1	copy	yes	aex-runner host/copy_test.rs: AE's answers
 suite	PF World Transform Suite	1	copy_hq	yes	aex-runner host/copy_test.rs: AE's answers
-suite	PF World Transform Suite	1	transfer_rect	yes	
+suite	PF World Transform Suite	1	transfer_rect	yes	aex-runner host/transfer_test.rs: AE's answers
 suite	PF World Transform Suite	1	transform_world	yes	
 suite	SP Basic Suite	4	AcquireSuite	no suite	
 suite	SP Basic Suite	4	ReleaseSuite	no suite	

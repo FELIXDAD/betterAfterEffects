@@ -58,7 +58,7 @@ const BLENDS: &[(u32, f64, &str)] = &[
 ];
 
 /// What is copied from.
-fn pattern(x: i32, y: i32) -> [f64; 4] {
+pub(super) fn pattern(x: i32, y: i32) -> [f64; 4] {
     let part = |v: i32| f64::from(v.rem_euclid(256)) / 255.0;
     let alpha = [1.0, 0.4, 1.0, 0.0, 0.8][(x + 2 * y).rem_euclid(5) as usize];
     [
