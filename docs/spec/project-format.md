@@ -90,13 +90,13 @@ MyFilm.bae                           一个 zip
 
 | 属性 | 类型 | 说明 |
 |---|---|---|
-| `file:relative` | string | 相对工程基准目录的路径，`/` 分隔；`assets/…` 是工程文件里的条目。`.baez` 里只有后一种；`.bae` 在素材不在同一卷上、隔了 4 层以上或要经过用户文件夹时没有 |
+| `file:relative` | string | 相对工程基准目录的路径，`/` 分隔；`assets/…` 是工程文件里的条目。`.baez` 里只有后一种；`.bae` 在素材不在同一卷上或要经过用户文件夹时没有 |
 | `file:original` | string | 导入时的绝对路径，`/` 分隔，保留 Windows 盘符（`Z:/footage/a.mov`）；多数情况下写成 `local:<代号>/<文件名>`，见下 |
 | `file:size` | int | 字节数 |
 | `file:mtime` | int | 修改时间，Unix 毫秒 |
 | `file:hash` | string | 内容的 BLAKE3（可选，大文件较慢） |
 
-`file:original` 不写这台电脑的路径（`bae_model::asset::places`）：`.baez` 里一律写 `local:<代号>/<文件名>`，`.bae` 里有 `file:relative` 时也这样写，只有相对路径说不清时才写绝对路径。代号对应的路径记在这台电脑的状态目录里（`footage-places`，应用和 MCP 共用），别的电脑只看得到文件名。命令写引用时就这样写，所以编辑历史里也没有路径。`AssetFile::from_prim` 把认得的代号换回路径；直接读属性的代码用 `asset::known`，给人看的用 `asset::shown`。没有这份清单的进程（测试、只读工具）按原样写。
+`file:original` 不写这台电脑的路径（`bae_model::asset::places`）：`.baez` 里一律写 `local:<代号>/<文件名>`，`.bae` 里有 `file:relative` 时也这样写；没有时，或者要往上走 4 层以上时，才写绝对路径（往上走得远的两样都写：同一个 NAS 在 Mac 上是 `/Volumes/NAS`，在 Windows 上是 `Z:`，绝对路径只有一边认得）。代号对应的路径记在这台电脑的状态目录里（`footage-places`，应用和 MCP 共用），别的电脑只看得到文件名。命令写引用时就这样写，所以编辑历史里也没有路径。`AssetFile::from_prim` 把认得的代号换回路径；直接读属性的代码用 `asset::known`，给人看的用 `asset::shown`。没有这份清单的进程（测试、只读工具）按原样写。
 
 先看工程文件里有没有副本（`bae_package::AssetLocator::locate`）：`file:relative` 指着文件里的 `assets/…` 时，来源还在这台电脑上并且大小和修改时间都没变就直接用来源，否则用副本。
 
