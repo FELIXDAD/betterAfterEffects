@@ -230,6 +230,7 @@ fn try_cli(path: &Path) -> u8 {
             id: 1,
         },
         linear: false,
+        asked: None,
     };
     let mut failed = false;
     for i in 0..file.effects.len() {
@@ -566,6 +567,7 @@ impl State {
                         scale: frame.scale,
                         layer: frame.layer,
                         linear: frame.linear,
+                        asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                     };
                     let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
                     let size = [frame.width as i32, frame.height as i32];
@@ -627,6 +629,7 @@ impl State {
                     scale: frame.scale,
                     layer: frame.layer,
                     linear: frame.linear,
+                    asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                 };
                 let size = [frame.width as i32, frame.height as i32];
                 let kept = std::mem::take(&mut context.kept);

@@ -85,6 +85,7 @@ const WHEN: When = When {
     scale: 1.0,
     layer: LAYER,
     linear: false,
+    asked: None,
 };
 
 #[test]
@@ -156,6 +157,7 @@ fn simplest_renders_in_the_runner_process() {
             scale: 1.0,
             origin: [0, 0],
             output: Rect::sized(4, 2),
+            asked: None,
             layer: LAYER,
             linear: false,
         };

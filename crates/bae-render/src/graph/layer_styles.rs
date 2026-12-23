@@ -46,6 +46,7 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            asked: None,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,

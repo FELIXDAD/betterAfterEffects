@@ -276,6 +276,7 @@ mod tests {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
             layer_3d: false,
             layer_kind: crate::effect::LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],

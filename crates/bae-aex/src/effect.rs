@@ -259,6 +259,7 @@ fn default_warm_up(params: usize) -> WarmUp {
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::sized(side, side),
+            asked: None,
             layer: LayerInfo {
                 start: 0.0,
                 in_point: 0.0,
@@ -1427,6 +1428,17 @@ impl AexEffect {
         self.caps.smart_render || self.caps.expands_buffer || self.caps.shrinks_buffer
     }
 
+    /// [`EffectParams::asked`], `s` layer pixels to a texel.
+    fn asked(params: &EffectParams<'_>, s: f64) -> Option<Rect> {
+        let a = roi_at_input_scale(params.asked?, params.scale, s);
+        Some(Rect {
+            left: a.x0,
+            top: a.y0,
+            right: a.x1,
+            bottom: a.y1,
+        })
+    }
+
     fn at(params: &EffectParams<'_>) -> FrameTime {
         let [scale, step] = ae_time_base(params.frame_rate);
         FrameTime {
@@ -1468,6 +1480,7 @@ impl AexEffect {
                 right: r.x1,
                 bottom: r.y1,
             }),
+            asked: Self::asked(params, 1.0 / params.scale),
             layer: Self::layer(params),
             linear: params.linear,
         };
@@ -1662,6 +1675,7 @@ impl AexEffect {
                 depth,
                 scale: params.scale,
                 output: Rect::sized(side, side),
+                asked: None,
                 layer: Self::layer(params),
                 linear: params.linear,
             },
@@ -1888,6 +1902,7 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
+            asked: f.frame.asked,
             ..*frame
         };
         let why = match &result {
@@ -2028,6 +2043,7 @@ impl AexEffect {
         } else if self.says_size() {
             let at_input = EffectParams {
                 scale: 1.0 / s,
+                asked: params.asked.map(|a| roi_at_input_scale(a, params.scale, s)),
                 ..*params
             };
             let b = self.pre_render(&at_input, input_rect, None)?.bounds;

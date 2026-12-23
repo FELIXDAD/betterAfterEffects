@@ -751,6 +751,8 @@ pub struct EffectFrame {
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
     pub comp_background: [f32; 4],
+    /// [`EffectParams::asked`].
+    pub asked: Option<IRect>,
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -1043,6 +1045,7 @@ impl EffectFrame {
             layer_in: self.layer_in,
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
+            asked: self.asked,
             layer_3d: self.layer_3d,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
@@ -1706,6 +1709,53 @@ fn seen(layer: &RenderLayer, canvas: IRect, scale: f64) -> Option<Rect> {
         .fold(None, |r, t| {
             Some(rect_union(r, drawn.transformed_bounds(&t.inverse())))
         })
+}
+
+/// What AE 26.2.1 asks a plug-in for on a 3D layer, however it stands: the layer, a
+/// tenth of it on each side, and 2400 pixels.
+fn asked_for_in_3d(layer: &Rect, scale: f64) -> IRect {
+    let (x, y) = (
+        0.1 * (layer.x1 - layer.x0) + 2400.0,
+        0.1 * (layer.y1 - layer.y0) + 2400.0,
+    );
+    let [x0, y0, x1, y1] =
+        [layer.x0 - x, layer.y0 - y, layer.x1 + x, layer.y1 + y].map(|v| (v / scale) as i32);
+    IRect::new(x0, y0, x1, y1)
+}
+
+/// What AE 26.2.1 asks a plug-in for: the comp and `beyond` of its size around it, in
+/// the pixels of a layer drawn at `transform`; a pixel more unless the layer lies as the
+/// comp. The same whatever of it the layer covers. (`canvas`: what of the comp is drawn.)
+fn asked_for(
+    comp: &RenderComp,
+    transform: &DAffine2,
+    canvas: IRect,
+    scale: f64,
+    beyond: f64,
+) -> Option<IRect> {
+    let to_units = scale_affine(1.0 / scale) * *transform * scale_affine(scale);
+    if !is_invertible(&to_units) {
+        return None;
+    }
+    let [w, h] = [comp.width, comp.height].map(|n| f64::from(n) / scale);
+    let (x, y, c) = (beyond * w, beyond * h, canvas.to_rect());
+    let asked = Rect::new(
+        c.x0 - x,
+        c.y0 - y,
+        c.x1.min(w.max(c.x0)) + x,
+        c.y1.min(h.max(c.y0)) + y,
+    );
+    if to_units == DAffine2::IDENTITY {
+        // Whole pixels, the fractions left out.
+        let [x0, y0, x1, y1] = [asked.x0, asked.y0, asked.x1, asked.y1].map(|v| v as i32);
+        return Some(IRect::new(x0, y0, x1, y1));
+    }
+    Some(
+        asked
+            .transformed_bounds(&to_units.inverse())
+            .round_out()
+            .inflate(1),
+    )
 }
 
 /// `masks` moved to composition pixels by `transform`, for a layer drawn at
@@ -3440,6 +3490,19 @@ impl Builder<'_, '_> {
             // Seen exactly edge-on.
             return Ok(None);
         }
+        let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
+        let on_the_comp = surface || vector || compact;
+        let asked = (beyond > 0.0 && pass == LayerPass::Composite)
+            .then(|| {
+                if on_the_comp {
+                    Some(canvas)
+                } else if layer.matrix_3d.is_some() {
+                    Some(asked_for_in_3d(&content_rect, scale))
+                } else {
+                    asked_for(comp, &layer.transform, canvas, scale, beyond)
+                }
+            })
+            .flatten();
         // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
@@ -3449,6 +3512,7 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            asked,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -3605,7 +3669,6 @@ impl Builder<'_, '_> {
             (Some(roi), _) => roi,
             (None, Placement::Affine(t)) => {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
                 let [x, y] = [comp.width, comp.height].map(|n| beyond * f64::from(n) / scale);
                 let seen = bounds.to_rect();
                 // (AE: no texel more where the layer lies as the comp.)
@@ -4322,6 +4385,7 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            asked: Some(canvas.intersect(&domain)),
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4641,6 +4705,13 @@ impl Builder<'_, '_> {
         }
         rect.hash(&mut h);
         frame.layer_bounds.hash(&mut h);
+        // Where all of the layer is asked for the effect makes the same picture
+        // wherever the layer goes.
+        if let Some(asked) = frame.asked
+            && !asked.contains(&units(&frame.layer_bounds.to_rect(), scale))
+        {
+            asked.hash(&mut h);
+        }
         // Only the rendered comp's own effects at its time see the times
         // that come next (not those of other times or nested comps).
         let ahead = match &self.ahead {
@@ -5167,6 +5238,7 @@ impl Builder<'_, '_> {
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
+                asked: None,
                 layer_3d: layer.matrix_3d.is_some(),
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,

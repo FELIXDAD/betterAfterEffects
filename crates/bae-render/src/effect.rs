@@ -591,6 +591,10 @@ pub struct EffectParams<'a> {
     pub layer_out: Time,
     /// The effect's layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// What the effect is asked for: what the comp shows of the layer and some of it
+    /// around ([`Effect::beyond_seen`]), in the layer's pixels at the render scale; the
+    /// layer need not reach that far. `None`: just what is needed of its output.
+    pub asked: Option<IRect>,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
     /// What the effect's layer holds.
@@ -688,6 +692,7 @@ impl<'a> EffectParams<'a> {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
             layer_3d: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],

@@ -311,6 +311,7 @@ impl Module {
             layer: dialog.layer,
             scale: 1.0,
             linear: false,
+            asked: None,
         };
         (when, layer_size(when.layer.bounds, false, [1, 1], 1.0))
     }

@@ -735,6 +735,10 @@ pub struct Frame {
     pub scale: f64,
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
+    /// What the plug-in is asked for, wherever its layer ends: AE asks for the same
+    /// all through a frame. `None`: for the output.
+    #[serde(default)]
+    pub asked: Option<Rect>,
     /// Where the effect's layer is in its comp.
     pub layer: LayerInfo,
     /// The working colour space is linear (else gamma-encoded).
@@ -2145,6 +2149,7 @@ done"#;
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::default(),
+            asked: None,
             layer: layer(),
             linear: false,
         };
