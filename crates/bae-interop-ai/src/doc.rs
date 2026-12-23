@@ -135,6 +135,8 @@ pub struct AiGroup {
     /// Clipping path of a clip group (Ai "Make Clipping Mask"); the sub-paths
     /// are combined with the non-zero rule.
     pub clip: Option<Vec<BezierPath>>,
+    /// More clipping paths that cut it: of the clip groups it was in.
+    pub clips: Vec<Vec<BezierPath>>,
     /// Topmost item first.
     pub items: Vec<AiItem>,
 }
@@ -148,6 +150,7 @@ impl AiGroup {
             blend: BlendMode::Normal,
             hidden: false,
             clip: None,
+            clips: Vec::new(),
             items: Vec::new(),
         }
     }
@@ -213,6 +216,9 @@ pub struct AiText {
     pub stroke: Option<([f64; 4], f64)>,
     /// `left`, `center` or `right` (bae-model `TextDocument::justification`).
     pub justification: String,
+    /// `[0, 1]`.
+    pub opacity: f64,
+    pub blend: BlendMode,
     pub hidden: bool,
 }
 
@@ -230,6 +236,8 @@ impl AiText {
             fill: Some([0.0, 0.0, 0.0, 1.0]),
             stroke: None,
             justification: "left".to_owned(),
+            opacity: 1.0,
+            blend: BlendMode::Normal,
             hidden: false,
         }
     }
