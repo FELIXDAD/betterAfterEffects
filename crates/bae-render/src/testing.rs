@@ -53,6 +53,39 @@ pub(crate) fn writable_inputs_allowed() -> bool {
 }
 
 thread_local! {
+    static FEW_RECORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with room for a single draw reserved for each frame of this
+/// thread, as if the others had not been counted.
+pub fn with_few_records<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FEW_RECORDS.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(FEW_RECORDS.with(|b| b.replace(true)));
+    f()
+}
+
+pub(crate) fn few_records() -> bool {
+    FEW_RECORDS.with(std::cell::Cell::get)
+}
+
+static WITHOUT_ROOM: parking_lot::Mutex<std::collections::BTreeSet<&'static str>> =
+    parking_lot::Mutex::new(std::collections::BTreeSet::new());
+
+pub(crate) fn note_without_room(what: &'static str) {
+    WITHOUT_ROOM.lock().insert(what);
+}
+
+/// The kinds of records some frame found no room for in [`with_few_records`].
+pub fn records_without_room() -> Vec<&'static str> {
+    WITHOUT_ROOM.lock().iter().copied().collect()
+}
+
+thread_local! {
     static FRAME_BUDGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
     static LAST_PLAN: std::cell::Cell<FramePlan> = const { std::cell::Cell::new(FramePlan::NONE) };
 }
