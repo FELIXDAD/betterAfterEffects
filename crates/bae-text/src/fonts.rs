@@ -144,6 +144,8 @@ pub struct FontSystem {
     resolved: FxHashMap<String, FontMatch>,
     /// Stored name → what the font has of its own ([`Self::has`]).
     own: FxHashMap<String, OwnGlyphs>,
+    /// Stored name → the font's file and its index there.
+    files: FxHashMap<String, Option<(Blob<u8>, u32)>>,
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
@@ -274,6 +276,7 @@ impl FontSystem {
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
             own: FxHashMap::default(),
+            files: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
@@ -295,6 +298,7 @@ impl FontSystem {
             self.project_fonts = 0;
             self.resolved.clear();
             self.own.clear();
+            self.files.clear();
             self.postscript_index = None;
             self.substitutes.clear();
             self.forget_shaped();
@@ -309,6 +313,7 @@ impl FontSystem {
         }
         self.resolved.clear();
         self.own.clear();
+        self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -418,6 +423,7 @@ impl FontSystem {
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
         self.own.clear();
+        self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -631,6 +637,41 @@ impl FontSystem {
             };
         }
         OwnGlyphs::default()
+    }
+
+    /// The indices in `chars` of the characters the installed font `name` has
+    /// no glyph for (none when it is not installed), but for those that draw
+    /// nothing in any font.
+    pub(crate) fn without_glyph(&mut self, name: &str, chars: &[char]) -> Vec<usize> {
+        self.sync_fonts();
+        if !self.files.contains_key(name) {
+            let file = self.reads_file(name);
+            self.files.insert(name.to_owned(), file);
+        }
+        let file = self.files[name].as_ref();
+        let Some(font) =
+            file.and_then(|(data, i)| skrifa::FontRef::from_index(data.as_ref(), *i).ok())
+        else {
+            return Vec::new();
+        };
+        let map = font.charmap();
+        let lacks = |ch: char| map.map(ch).is_none_or(|g| g.to_u32() == 0);
+        (chars.iter().enumerate())
+            .filter(|(_, ch)| !crate::named::draws_nothing(**ch) && lacks(**ch))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    fn reads_file(&mut self, name: &str) -> Option<(Blob<u8>, u32)> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        let info = self.fcx.collection.family_by_name(&face.family)?;
+        info.fonts().iter().find_map(|font| {
+            let data = font.load(Some(&mut self.fcx.source_cache))?;
+            let name = postscript_name(data.as_ref(), font.index())?;
+            (name == face.postscript_name).then(|| (data, font.index()))
+        })
     }
 
     /// The variation axes of the face `name` resolves to (Animate Text >
