@@ -673,6 +673,12 @@ impl Sublayer {
         self.child_ids(parent).iter().position(|c| *c == id)
     }
 
+    /// The child of `parent` at `place`.
+    pub(crate) fn child_at(&self, parent: &PrimPath, place: usize) -> Option<&PrimPath> {
+        let id = self.child_ids(self.parent_id(parent)?).get(place)?;
+        self.nodes.get(id).map(|n| &n.path)
+    }
+
     /// The spec at `path` with all descendants.
     pub fn subtree(&self, path: &PrimPath) -> Option<PrimTree> {
         let id = *self.by_path.get(path)?;
