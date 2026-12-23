@@ -350,6 +350,7 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
         }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
+        Unwritable::WorkingSpace(s) => tr("the working space {name}").replace("{name}", s),
         Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
         Unwritable::LayerStyles => {
             tr("layer styles read from an AE project (BAE does not take them over yet)").to_owned()

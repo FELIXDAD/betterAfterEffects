@@ -167,10 +167,10 @@ impl Chunks {
     }
 }
 
-fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
+pub(super) fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
     t.spec.attrs.get(k)?.value.as_ref()
 }
-fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
+pub(super) fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
     value(t, k)?.as_str()
 }
 fn number(t: &PrimTree, k: &str, d: f64) -> f64 {
@@ -2059,7 +2059,17 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     out.number(b"mrid", 0);
     out.leaf(b"acer", &[1]);
     out.list(b"CPPl", Chunks::default());
-    out.leaf(b"cpid", &[255; 16]);
+    let project = doc.root("project");
+    let on = |a| project.is_some_and(|p| flag(p, a, false));
+    let (profile, working_space) =
+        super::color::written(project).ok_or_else(|| format_error("unsupported working space"))?;
+    out.leaf(b"cpid", &profile);
+    // One of the two: BAE does not blend with a gamma of 1 in a linear space.
+    if on("linearize") {
+        out.leaf(b"lnrp", &[1]);
+    } else if on("blend_colors_using_gamma_1") {
+        out.leaf(b"lnrb", &[1]);
+    }
     // AE 26 defaults to gamma 2.4. Without dwga AE assumes 2.2.
     let gamma = doc
         .root("project")
@@ -2069,6 +2079,8 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     } else if gamma != 2.2 {
         return Err(format_error("unsupported working gamma"));
     }
+    out.leaf(b"PwCs", &[1]);
+    out.leaf(b"Utf8", &working_space);
     // AE's names for the project's expression engine.
     let mut engine = Chunks::default();
     engine.text(
