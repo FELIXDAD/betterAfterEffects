@@ -11,7 +11,7 @@ fn vr_digital_glitch(@builtin(global_invocation_id) id: vec3u) {
     let distance = length(displacement*vec3f(1.0/aspect,aspect,1));
     let mask = 1.0-smoothstep(params.poi_scale*0.018,params.poi_scale*0.022+0.00001,distance);
     let amp = mask*params.master_amplitude*0.01;
-    if amp<=0.0 { bae_store(p,texel(p)); return; }
+    if amp<=0.0 { bae_store(p,bae_depth_clamp(texel(p))); return; }
     let scale = vec3f(params.scale_x,params.scale_y,params.scale_z)*0.07+0.25;
     let shift = vec3f(params.translate_x,params.translate_y,params.translate_z);
     let phase = i32(floor(params.distortion_evolution/15.0));

@@ -2,7 +2,7 @@
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
 //! try <plugin>` checks that BAE registers each effect and renders a test
-//! frame with it; `bae-aex-runner
+//! frame with it (`--frames 3840x2160x20`: how long each of 20 takes); `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -31,6 +31,7 @@ use bae_ipc::{protocol_output, read_message, write_message};
 fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
         bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
+        bae_aex_runner::host::Error::NeedsTimes => Reply::NeedsTimes,
         e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }
@@ -47,10 +48,19 @@ fn main() {
     let code = match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
-        [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
+        [command, plugin] if command == "try" => try_cli(Path::new(plugin), &Trial::default()),
+        [command, flag, frames, plugin] if command == "try" && flag == "--frames" => {
+            match Trial::parse(frames) {
+                Some(trial) => try_cli(Path::new(plugin), &trial),
+                None => {
+                    eprintln!("--frames is <width>x<height>x<number of frames>");
+                    1
+                }
+            }
+        }
         [command, flag, plugin] if command == "try" && flag == "--discover" => {
             bae_aex_runner::discover();
-            let code = try_cli(Path::new(plugin));
+            let code = try_cli(Path::new(plugin), &Trial::default());
             println!("Functions BAE does not provide yet, as first called (calls):");
             for (call, n) in bae_aex_runner::discovered() {
                 println!("  {call} ({n})");
@@ -60,7 +70,8 @@ fn main() {
         [command] if command == "scan" => scan_cli(),
         _ => {
             eprintln!(
-                "usage: bae-aex-runner [describe <plugin> | try [--discover] <plugin> | scan]"
+                "usage: bae-aex-runner [describe <plugin> | \
+                 try [--discover | --frames <width>x<height>x<n>] <plugin> | scan]"
             );
             1
         }
@@ -182,8 +193,34 @@ fn describe_cli(path: &Path) -> u8 {
     }
 }
 
-/// A 64 × 64 grey frame at `depth`, opaque.
-fn grey(depth: Depth) -> Vec<u8> {
+/// What `try` renders.
+struct Trial {
+    size: [u32; 2],
+    frames: i32,
+}
+
+impl Default for Trial {
+    fn default() -> Self {
+        Trial {
+            size: [64, 64],
+            frames: 1,
+        }
+    }
+}
+
+impl Trial {
+    fn parse(said: &str) -> Option<Self> {
+        let mut n = said.split('x').map(|n| n.parse().ok().filter(|n| *n > 0));
+        let trial = Trial {
+            size: [n.next()??, n.next()??],
+            frames: n.next()??.try_into().ok()?,
+        };
+        n.next().is_none().then_some(trial)
+    }
+}
+
+/// A grey frame at `depth`, opaque.
+fn grey(depth: Depth, [w, h]: [u32; 2]) -> Vec<u8> {
     let pixel: Vec<u8> = match depth {
         Depth::Eight => vec![255, 128, 128, 128],
         Depth::Sixteen => [32768u16, 16384, 16384, 16384]
@@ -195,14 +232,14 @@ fn grey(depth: Depth) -> Vec<u8> {
             .flat_map(|v| v.to_ne_bytes())
             .collect(),
     };
-    // (Rows of 64 pixels have no padding.)
-    pixel.repeat(64 * 64)
+    pixel.repeat(depth.world_bytes(w, h) / pixel.len())
 }
 
-/// Loads each effect of `path` and renders a grey 64 × 64 frame with its
-/// defaults at every depth it supports; says what worked. What the plug-in
+/// Loads each effect of `path` and renders grey frames, one of 64 × 64 unless `trial`
+/// says otherwise, with its defaults at every depth it supports; says what worked. What the plug-in
 /// asked for that the runner does not give goes to stderr.
-fn try_cli(path: &Path) -> u8 {
+fn try_cli(path: &Path, trial: &Trial) -> u8 {
+    let [w, h] = trial.size;
     let file = match read_plugin(path) {
         Ok(f) => f,
         Err(e) => {
@@ -227,7 +264,7 @@ fn try_cli(path: &Path) -> u8 {
             duration: 10.0,
             adjustment: false,
             three_d: false,
-            bounds: [0.0, 0.0, 64.0, 64.0],
+            bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
             kind: LayerKind::Av,
@@ -265,7 +302,12 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.render_instance(0, &when, [64, 64], &Kept::default()) {
+        let mut instance = match module.render_instance(
+            0,
+            &when,
+            trial.size.map(|n| n as i32),
+            &Kept::default(),
+        ) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -282,10 +324,14 @@ fn try_cli(path: &Path) -> u8 {
             depths.push(Depth::Float);
         }
         for depth in depths {
-            let rendering = std::time::Instant::now();
-            let input_rect = Rect::sized(64, 64);
-            let rendered = module
-                .bounds(
+            let input_rect = Rect::sized(w, h);
+            // The frame, and how long the plug-in took for it.
+            let mut frame = |time: i32| {
+                let mut when = when;
+                when.at.time = time;
+                let context = FrameContext::default();
+                let asked = std::time::Instant::now();
+                let pre = module.bounds(
                     &mut instance,
                     &when,
                     &values,
@@ -293,77 +339,94 @@ fn try_cli(path: &Path) -> u8 {
                     None,
                     depth,
                     &[],
-                    &FrameContext::default(),
-                )
-                .and_then(|pre| {
-                    let bounds = pre.bounds;
-                    // The layer at the other times it asks for (BAE renders
-                    // them first): here the same grey frame.
-                    let mut other_pixels: Vec<Vec<u8>> =
-                        pre.times.iter().map(|_| grey(depth)).collect();
-                    let mut others: Vec<_> = pre
-                        .times
-                        .iter()
-                        .zip(other_pixels.iter_mut())
-                        .map(|((param, t), p)| {
-                            (
-                                *param,
-                                *t,
-                                World {
-                                    width: 64,
-                                    height: 64,
-                                    depth,
-                                    origin: [0, 0],
-                                    pixels: p,
-                                },
-                            )
-                        })
-                        .collect();
-                    let mut pixels = grey(depth);
-                    let mut out = vec![0; depth.world_bytes(bounds.width(), bounds.height())];
-                    module
-                        .render(
-                            &mut instance,
-                            &when,
-                            &values,
-                            &mut World {
-                                width: 64,
-                                height: 64,
-                                depth,
-                                origin: [0, 0],
-                                pixels: &mut pixels,
-                            },
-                            &mut others,
-                            &mut [],
-                            &[],
-                            &FrameContext::default(),
-                            &mut World {
-                                width: bounds.width(),
-                                height: bounds.height(),
-                                depth,
-                                origin: [bounds.left, bounds.top],
-                                pixels: &mut out,
-                            },
-                        )
-                        .map(|()| (bounds, pre.times.len()))
-                });
-            match rendered {
-                Ok((b, times)) => println!(
-                    "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
-                    b.width(),
-                    b.height(),
-                    b.left,
-                    b.top,
-                    if times > 0 {
-                        format!(", with the layer at {times} other times")
-                    } else {
-                        String::new()
-                    },
-                    seconds(rendering)
-                ),
-                Err(e) => {
-                    println!("  {depth:?}: {e}");
-                    failed = true;
+                    &context,
+                );
+                let took = asked.elapsed();
+                let pre = match pre {
+                    Ok(pre) => pre,
+                    Err(e) => return (Err(e), took),
+                };
+                // The layer at the other times it asks for (BAE renders them first):
+                // here the same grey frame.
+                let grey = || grey(depth, trial.size);
+                let mut other_pixels: Vec<Vec<u8>> = pre.times.iter().map(|_| grey()).collect();
+                let world = |pixels| World {
+                    width: w,
+                    height: h,
+                    depth,
+                    origin: [0, 0],
+                    pixels,
+                };
+                let mut others: Vec<_> = pre
+                    .times
+                    .iter()
+                    .zip(&mut other_pixels)
+                    .map(|((param, t), p)| (*param, *t, world(p)))
+                    .collect();
+                let (mut pixels, b) = (grey(), pre.bounds);
+                let mut out = vec![0; depth.world_bytes(b.width(), b.height())];
+                let mut output = World {
+                    width: b.width(),
+                    height: b.height(),
+                    depth,
+                    origin: [b.left, b.top],
+                    pixels: &mut out,
+                };
+                let drawing = std::time::Instant::now();
+                let drawn = module.render(
+                    &mut instance,
+                    &when,
+                    &values,
+                    &mut world(&mut pixels),
+                    &mut others,
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut output,
+                );
+                let took = took + drawing.elapsed();
+                (drawn.map(|()| (b, pre.times.len())), took)
+            };
+            let (mut again, mut took) = (0, Vec::new());
+            let mut shown = String::new();
+            for time in 0..trial.frames {
+                let mut spent = std::time::Duration::ZERO;
+                let drawn = loop {
+                    match frame(time) {
+                        // Known from now on: BAE draws it again, too.
+                        (Err(bae_aex_runner::host::Error::NeedsTimes), t) => {
+                            (spent, again) = (spent + t, again + 1);
+                        }
+                        (drawn, t) => {
+                            spent += t;
+                            break drawn;
+                        }
+                    }
+                };
+                match drawn {
+                    Ok((b, times)) => {
+                        took.push(spent.as_secs_f64() * 1000.0);
+                        shown = format!("rendered {}×{}", b.width(), b.height());
+                        shown += &format!(" at ({}, {})", b.left, b.top);
+                        if times > 0 {
+                            shown += &format!(", with the layer at {times} other times");
+                        }
+                    }
+                    Err(e) => {
+                        println!("  {depth:?}: {e}");
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if let [first, rest @ ..] = &mut took[..] {
+                rest.sort_by(f64::total_cmp);
+                println!("  {depth:?}: {shown} in {:.2} s", *first / 1000.0);
+                if let Some(middle) = rest.get(rest.len() / 2) {
+                    println!(
+                        "    the next {}: {middle:.1} ms each; {again} drawn again",
+                        rest.len()
+                    );
                 }
             }
         }

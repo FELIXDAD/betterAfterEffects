@@ -1,6 +1,6 @@
 struct Settings {
   input_rect:vec4<i32>, output_rect:vec4<i32>, inner:vec4<f32>, outer:vec4<f32>,
-  radius:f32, softness:f32, composite:u32, blend:u32, count:u32, pad0:u32, pad1:u32, pad2:u32,
+  radius:f32, softness:f32, composite:u32, blend:u32, count:u32, store:u32, pad1:u32, pad2:u32,
 }
 struct Node { bounds:vec4<f32>, segment:vec4<f32>, traversal:vec4<f32> }
 @group(0) @binding(0) var<uniform> u:Settings;
@@ -69,5 +69,5 @@ fn draw(@builtin(global_invocation_id) gid:vec3<u32>){
     ink*=best;
     alpha=best;
   }
-  textureStore(result,local,vec4<f32>(ink,alpha)+base*(1.0-alpha));
+  textureStore(result,local,fx_stored(vec4<f32>(ink,alpha)+base*(1.0-alpha),u.store));
 }

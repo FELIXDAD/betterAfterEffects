@@ -1,15 +1,13 @@
 struct Uniforms {
-    rect: vec4i, kind: u32, mode: u32, original: f32, limited: u32, ripple: vec4f, material: vec4f, light: vec4f, position: vec4f, metal: vec4f, unused: vec4f
+    rect: vec4i, kind: u32, mode: u32, original: f32, how: u32, ripple: vec4f, material: vec4f, light: vec4f, position: vec4f, metal: vec4f, unused: vec4f
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var input_tex: texture_2d<f32>;
 @group(0) @binding(2) var overlay: texture_2d<f32>;
 @group(0) @binding(3) var output_tex: texture_storage_2d<WORKING_FORMAT, write>;
-// In 8 and 16 bpc (`limited`), only what those can hold.
 fn store(xy: vec2i, c: vec4f) {
-    let a = saturate(c.a);
-    textureStore(output_tex, xy, select(c, vec4f(clamp(c.rgb, vec3f(0.), vec3f(a)), a), u.limited != 0u));
+    textureStore(output_tex, xy, fx_stored(c, u.how));
 }
 @compute @workgroup_size(8, 8)
 fn composite(@builtin(global_invocation_id) tid: vec3u) {

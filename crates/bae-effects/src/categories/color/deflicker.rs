@@ -170,6 +170,6 @@ impl TargetEffect for Deflicker {
                 );
             },
         )?;
-        SHADER.dispatch(target, v, roi, input, [Some(&stats)], [0, 0])
+        SHADER.dispatch_last(target, v, roi, input, [Some(&stats)], [0, 0])
     }
 }

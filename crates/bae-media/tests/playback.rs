@@ -1,5 +1,6 @@
-//! Playback of one movie on several layers that start a second apart (the
-//! layers show different frames of the same file at every comp frame).
+//! Playback of one movie on several layers that start a second apart, many of
+//! them about a quarter of one (the layers show different frames of the same
+//! file at every comp frame).
 //!
 //! The benchmark plays each case twice through [`MediaLibrary::frame_at_ahead`]
 //! (the path footage layers use): flat out (frames per second the decoders
@@ -37,8 +38,11 @@ use bae_media::{
 use common::pattern::{Content, frame_of, pixel};
 
 const RATE: FrameRate = FrameRate::FPS_30;
-/// Layer `k` starts at `k` seconds.
-const STAGGER_SECONDS: i64 = 1;
+/// Layer `k` starts `k` times so many frames in: a second, for more than five
+/// about a quarter of one (16 of them fit in the movie).
+fn stagger(layers: i64) -> i64 {
+    if layers > 5 { 8 } else { 30 }
+}
 
 fn library() -> Arc<MediaLibrary> {
     Arc::new(MediaLibrary::new(
@@ -47,9 +51,9 @@ fn library() -> Arc<MediaLibrary> {
     ))
 }
 
-/// The source time layer `layer` shows at comp frame `frame`.
-fn layer_time(frame: i64, layer: i64) -> Time {
-    RATE.frame_to_time(frame - layer * STAGGER_SECONDS * i64::from(RATE.num) / i64::from(RATE.den))
+/// The source time layer `layer` of `layers` shows at comp frame `frame`.
+fn layer_time(frame: i64, layer: i64, layers: i64) -> Time {
+    RATE.frame_to_time(frame - layer * stagger(layers))
 }
 
 struct Run {
@@ -76,11 +80,12 @@ fn show(
         ..FrameRequest::new(0)
     };
     for layer in 0..layers {
-        library.prefetch(path, &open, &request, layer_time(frame, layer), gpu);
+        let time = layer_time(frame, layer, layers);
+        library.prefetch(path, &open, &request, time, gpu);
     }
     for layer in 0..layers {
         library
-            .frame_at_ahead(path, &open, &request, layer_time(frame, layer), gpu)
+            .frame_at_ahead(path, &open, &request, layer_time(frame, layer, layers), gpu)
             .unwrap();
     }
     ctx.wait_idle().unwrap();
@@ -196,7 +201,7 @@ fn stages() -> String {
 /// Each staggered layer gets its own frame (not a neighbour's).
 fn check_frames(library: &MediaLibrary, gpu: &Arc<MediaGpu>, path: &Path, width: u32, frame: i64) {
     for layer in 0..3 {
-        let time = layer_time(frame, layer);
+        let time = layer_time(frame, layer, 3);
         let got = library
             .frame_at_ahead(
                 path,
@@ -220,7 +225,7 @@ fn staggered_layers_of_one_movie() {
     let gpu = Arc::new(MediaGpu::new(ctx.clone()));
     let dir = tempfile::tempdir().unwrap();
     let only = std::env::var("BAE_PLAYBACK_CASES").ok();
-    // Long enough for 5 layers: comp seconds 4..7 show source seconds 0..7.
+    // Long enough for all: comp seconds 4..7 show source seconds 0..7.
     let seconds = 7;
     let frames = seconds * RATE.num / RATE.den;
     let (first, end) = (4 * 30, i64::from(frames));
@@ -285,9 +290,9 @@ fn staggered_layers_of_one_movie() {
             let mb = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
             // (layers, downscale): Half resolution asks for half-size frames.
             let counts: &[(i64, u8)] = if height > 1080 {
-                &[(1, 1), (2, 1), (4, 1), (4, 2)]
+                &[(1, 1), (2, 1), (4, 1), (8, 1), (16, 1), (4, 2)]
             } else {
-                &[(1, 1), (3, 1), (5, 1)]
+                &[(1, 1), (3, 1), (5, 1), (8, 1), (16, 1)]
             };
             for &layers in counts {
                 bae_media::timing::take();
@@ -316,8 +321,5 @@ fn staggered_layers_of_one_movie() {
             }
         }
     }
-    println!(
-        "Staggered playback ({STAGGER_SECONDS} s apart):\n  {}",
-        report.join("\n  ")
-    );
+    println!("Staggered playback:\n  {}", report.join("\n  "));
 }

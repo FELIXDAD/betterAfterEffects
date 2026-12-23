@@ -79,7 +79,7 @@
     - SDK_Noise：8 / 16 / 32 位都能渲染，32 位工程里亮度 2.0 原样通过。
     - Resizer：结果范围超出图层，边框是插件的颜色，图层原样留在里面。
     - 另有一个测试把文件夹里每个示例按默认值在它支持的每种位深各渲染一遍。
-  - `bae-aex-runner try <插件>`：载入插件里的每个效果，按默认值在它支持的每种位深各渲染一帧 64×64 灰图，打印结果。辅助进程没提供的 suite 和回调打印到 stderr。在别的机器上排查真实插件时，只需要回传文字。
+  - `bae-aex-runner try <插件>`：载入插件里的每个效果，按默认值在它支持的每种位深各渲染一帧 64×64 灰图，打印结果。辅助进程没提供的 suite 和回调打印到 stderr。在别的机器上排查真实插件时，只需要回传文字。`try --frames 3840x2160x20 <插件>`：改成这么大、连续画这么多帧，打印第一帧和后面每帧要多少毫秒、有几帧因为要了没准备的图层重画过。
     - AE 自带的 Mocha AE：在 SEQUENCE_SETUP 失败，之前要过 AEGP Stream、Keyframe、Dynamic Stream、Comp 和 PF Color Settings。
     - mocha shape：要 PF AE Private Effect Suite。
   - 还没做：Paramarama 要 PF_CONVOLVE，Supervisor 要 AEGP Utility / App / Param Utils，等真实插件用到时再补。不是 SmartFX 的老式扩展缓冲（FRAME_SETUP 改输出尺寸）也还没做。
@@ -345,9 +345,23 @@
     - `GLOBAL_SETUP`、`PARAMS_SETUP` 时还没有图层，`SEQUENCE_SETDOWN` 时已经没有了：时间、步长、分辨率、宽高比、画质都是 0。
     - 像素的行：每行补到 64 字节的整数倍。checkout 图层的一部分时，给的是整张图里的那一块，行宽是整张图的，不另外拷贝。还回去（checkin）以后 AE 就把这张图放掉了，再读会崩。
     - 新建的像素世界：宽高要在 1 到 30000 之间，否则报 516；16 位的标志是 `0x1000001`，32 位是 `0x2000000`；宽高比是 0/0；dispose 后整个结构清零。
+  - **合成、图层和存着的值怎么回答（what the comp, its layers and saved values answer）**：自己写的探针插件在 AE 26.2.1 的 82 个场景里问来的，AEGP 的合成、图层、项目、效果、存储数据、计算缓存各套件，最新版本和插件还在要的旧版本（图层 11–15、合成 9–26、数据流 7 等）回答一样。
+    - 快门：角度、相位是分数，分母 360（180/360）。`GetCompShutterFrameRange`：合成开了运动模糊，从“这一帧加相位”起、长“角度”那么多；没开，就是整整一帧。
+    - 合成的开关：`SHOW_ALL_SHY` 在“隐藏消隐图层”**打开**时才有（名字是反的）；“嵌套时保留帧速率”是 `GRID_TO_FRAMES`。
+    - 倒放的图层：图层时间 0 对应它在合成里的出点，早 1/3000 秒；入点就是那里，合成时间里的长度是负数。
+    - 摄像机图层：是三维的，没有音频和效果的开关，画质 0，混合模式 0；问采样质量报 1，问轨道蒙版报 3。问不存在的图层序号报 3。
+    - `IsVideoActive`：眼睛开着、在入点出点之间、没有被别的图层的独奏挡掉。
+    - `GetLayerMaskedBounds`：有蒙版时是所有蒙版路径的范围，相加、相减、相交都算，羽化和扩展不算。文字、形状图层在 AE 里是字和形状的实际范围，BAE 给的是整个合成，还没做。
+    - `GetNewEffectStreamByIndex` 问第 0 个（图层自己）报 3。计算缓存的同一个类登记两次、注销两次都不报错。
+    - 存储数据（Persistent Data）全按文本存：整数是数字，小数是 6 位小数；文本当数字读，读开头的数字，没有就是 0（`0x1F` 当小数读是 31）；缓冲区放不下就给空字符串，仍然说要多长；按别的长度读数据，得到默认值，并且从此就是默认值。
+    - 支持多线程渲染的 SmartFX 插件，`SMART_PRE_RENDER`、`SMART_RENDER` 里的 `in_data->sequence_data` 是空的，要用 `PF_GetConstSequenceData` 拿。不支持的照旧。
+    - 还不一样的：图层时间的长度在 23.976、29.97 帧的合成里 AE 凑成整帧；没有摄像机的三维图层，AE 的 `GetEffectCamera` 仍给一个（默认摄像机），BAE 给空；折叠的预合成，AE 的矩阵是图层自己的，BAE 是合成的；横向、纵向分辨率不同时 BAE 只有一个数。
+    - 新建的像素世界：宽高要在 1 到 30000 之间，否则报 516；不认识的像素格式（BGRA 这些）报 3；16 位的标志是 `0x1000001`，32 位是 `0x2000000`；宽高比是 0/0；dispose 后整个结构清零。
   - **取样和 iterate_origin（samples and iterate origins）**：自己写的探针插件在 AE 26.2.1 里问来的，三种位深一样。
     - `area_sample`：以 (x, y) 为中心、左右各 `x_radius`、上下各 `y_radius` 的方框，每个像素按它落在框里的面积和透明度算；图外当透明。半径不到半个像素按半个算，是 0 就什么都没有。`area` 不影响结果。
     - `nn_sample`：四舍五入到最近的像素，正好一半取后一个（-0.5 是第 0 个）；像素照原样给，透明像素的颜色也留着。`subpixel_sample` 以前就一样。
+    - 草图画质的图层，`in_data->utils` 里的 `subpixel_sample`、`area_sample` 都取最近的像素，`copy` 也是（套件里的不看画质）。
+    - `get_callback_addr` 给的取样函数看两样：画质是草图时取最近像素；最佳时，alpha 模式是直通（`PF_MF_Alpha_STRAIGHT`）给和套件一样的，是预乘（0）给不管透明度、各通道直接平均的，这时 `area_sample` 除以插件写的 `area`，写 0 就什么都没有。
     - `iterate_origin`、`iterate_origin_non_clip_src`：`origin` 是源图左上角在目标图里的位置，目标的 (x, y) 对着源的 (x - h, y - v)。
   - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。

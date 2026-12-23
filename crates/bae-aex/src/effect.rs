@@ -746,6 +746,8 @@ impl Plugin {
                 self.learned.learn_layers(&self.match_name, what);
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
+            // Nor is this one: its runner knows of them now.
+            Err(e @ RunnerError::NeedsTimes) => Err(e.to_string()),
             // No fault: FMT Metallic Paint does until its idle hook has made
             // the layer it needs. The frame is without the effect all the same.
             Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
@@ -1111,6 +1113,9 @@ pub struct AexEffect {
     /// value of a parameter with an expression while it rendered
     /// ([`Self::learn_values`]).
     values_off: Mutex<Vec<f64>>,
+    /// It read a layer at another time while it drew, without SmartFX and without having
+    /// declared that it does.
+    read_times: std::sync::atomic::AtomicBool,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1177,6 +1182,7 @@ impl AexEffect {
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
+            read_times: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1446,6 +1452,14 @@ impl AexEffect {
             .collect()
     }
 
+    /// Whether the plug-in may read layers at other times: with SmartFX, or without it
+    /// when it declared that, or did.
+    fn reads_times(&self) -> bool {
+        self.caps.smart_render
+            || self.caps.wide_time_input
+            || self.read_times.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// Whether the plug-in says how large its picture is: with SmartFX, or without it
     /// when it declared that it makes a larger or a smaller one.
     fn says_size(&self) -> bool {
@@ -1477,8 +1491,7 @@ impl AexEffect {
         }
         let [scale, step] = stretched([scale, step], stretch);
         if stretch < 0.0 {
-            // A layer played backwards is asked for a moment before.
-            seconds -= 1.0 / 3000.0;
+            seconds -= bae_aex_host::ipc::BACKWARDS;
         }
         FrameTime {
             time: (seconds * f64::from(scale)).round() as i32,
@@ -1800,7 +1813,7 @@ impl AexEffect {
                 origin[0] + w as i32,
                 origin[1] + h as i32,
             );
-            let out = if self.says_size() {
+            let out = if self.says_size() || self.reads_times() {
                 match self.pre_render(&p, input, None) {
                     Ok(pre)
                         if pre.times.is_empty()
@@ -2155,7 +2168,7 @@ impl AexEffect {
             };
             others.push(other(at, param, None, image));
         }
-        if self.caps.smart_render {
+        if self.reads_times() {
             let pre = self.pre_render(params, input_rect, None)?;
             for r in pre.renders {
                 let image =
@@ -2526,6 +2539,7 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         draft_3d: c.draft_3d,
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
+        preserve_frame_rate: c.preserve_frame_rate,
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
 }
@@ -2578,6 +2592,9 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 /// Whether the frame failed (`e`) only for what BAE did not say of its
 /// `layers`, and can: planned again, it comes with that.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
+    if e == RunnerError::NeedsTimes.to_string() {
+        return true;
+    }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
@@ -2600,8 +2617,9 @@ fn layer_facts(
             .as_ref()
             .map(|(path, mode)| (ae_layer_id(layers, path), mode.token().to_owned())),
         parent: f.parent.as_ref().map(|p| ae_layer_id(layers, p)),
-        enabled: l.visible,
-        active: l.active,
+        enabled: f.enabled,
+        // (`visible` is the eye and no other layer's solo.)
+        active: l.active && (l.visible || !f.enabled),
         audio: f.audio,
         effects: f.effects,
         solo: f.solo,
@@ -2775,7 +2793,7 @@ impl Effect for AexEffect {
         Some(MaskSelect::All)
     }
 
-    /// The effect's layer at the other times a SmartFX plug-in checks it
+    /// The effect's layer at the other times a plug-in checks it
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -2784,7 +2802,7 @@ impl Effect for AexEffect {
         let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         let param_layers = param_layers.chain(own);
-        if !self.caps.smart_render {
+        if !self.reads_times() {
             return param_layers.collect();
         }
         let input = Self::whole_input(params);
@@ -2878,6 +2896,10 @@ impl Effect for AexEffect {
             // From now on frames come with what it asked for: this one again,
             // too, not without the effect.
             Err(e) if asked_more(&e, params.comp_layers) => {
+                if e == RunnerError::NeedsTimes.to_string() {
+                    self.read_times
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 bae_gpu::warm_up::request_redraw();
                 Err(RenderError::Unfinished(e))
             }
@@ -2938,6 +2960,7 @@ mod tests {
         layers[0].ae_id = Some(7);
         assert!(asked_more(&facts, &layers) && asked_more(&trees, &layers));
         assert!(!asked_more("SMART_RENDER failed (512)", &layers));
+        assert!(asked_more(&RunnerError::NeedsTimes.to_string(), &[]));
         layers[0].facts = Some(Arc::default());
         assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
         layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {

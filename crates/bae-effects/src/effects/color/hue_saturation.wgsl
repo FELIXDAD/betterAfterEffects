@@ -7,7 +7,7 @@ struct Range {
 }
 struct HueSat {
     origin: vec2<i32>,
-    hdr: u32,
+    store: u32,
     colorize: u32,
     // Hue in turns, saturation gain, lightness.
     master: vec4<f32>,
@@ -113,11 +113,11 @@ fn hue_saturation(@builtin(global_invocation_id) id: vec3<u32>) {
             mx = max(rgb.r, max(rgb.g, rgb.b));
             mn = min(rgb.r, min(rgb.g, rgb.b));
             let mid = 0.5 * (mn + mx);
-            if k > 1.0 && u.hdr == 0u {
+            if k > 1.0 && u.store != 1u {
                 k = max(1.0, min(k, max(min(mid, 1.0 - mid), 0.0) / max(mx - mn, 1e-4) * 2.0));
             }
             rgb = vec3<f32>(mid) + (rgb - vec3<f32>(mid)) * k;
         }
     }
-    textureStore(dst, vec2<i32>(id.xy), vec4<f32>(rgb * c.a, c.a));
+    textureStore(dst, vec2<i32>(id.xy), fx_stored(vec4<f32>(rgb * c.a, c.a), u.store));
 }

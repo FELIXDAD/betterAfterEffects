@@ -63,6 +63,7 @@ pub mod host;
 mod interface;
 mod param_utils;
 mod paths;
+mod sample;
 mod spy;
 #[rustfmt::skip]
 mod suite_table;

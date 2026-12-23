@@ -236,6 +236,6 @@ impl TargetEffect for ThreeWay {
         } else {
             None
         };
-        SHADER.dispatch(t, v, roi, input, [mask.as_ref()], [0, 0])
+        SHADER.dispatch_last(t, v, roi, input, [mask.as_ref()], [0, 0])
     }
 }

@@ -41,10 +41,8 @@ fn fx_bilinear(t: texture_2d<f32>, img: FxImage, p: vec2f, straight: bool) -> ve
         f.y);
 }
 
-fn fx_output(rgb: vec3f, alpha: f32, is_float: bool) -> vec4f {
-    if is_float {
-        return vec4f(rgb * alpha, alpha);
-    }
-    let a = clamp(alpha, 0.0, 1.0);
-    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)) * a, a);
+fn fx_output(rgb: vec3f, alpha: f32, how: u32) -> vec4f {
+    if how == 1u { return vec4f(rgb * alpha, alpha); }
+    let a = saturate(alpha);
+    return fx_stored(vec4f(saturate(rgb) * a, a), how);
 }

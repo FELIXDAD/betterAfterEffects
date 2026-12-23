@@ -21,7 +21,7 @@ fn cc_radial_scalewipe(@builtin(global_invocation_id) id: vec3u) {
     if !bae_in_target(p) { return; }
     let t = params.completion;
     if t <= 0.0 {
-        bae_store(p, bae_premultiply(bae_input_straight(bae_load_input(p))));
+        bae_store(p, bae_depth_clamp(bae_premultiply(bae_input_straight(bae_load_input(p)))));
         return;
     }
     if t >= 1.0 { bae_store(p, vec4f(0.0)); return; }

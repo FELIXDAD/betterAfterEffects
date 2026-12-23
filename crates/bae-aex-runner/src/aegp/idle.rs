@@ -113,7 +113,7 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
          c.duration, c.bgColor, c.workAreaStart, c.workAreaDuration, c.displayStartTime, \
          c.shutterAngle, c.shutterPhase, c.motionBlur, c.motionBlurSamplesPerFrame, \
          c.motionBlurAdaptiveSampleLimit, c.frameBlending, c.draft3d, c.hideShyLayers, \
-         c.preserveNestedResolution, c.resolutionFactor[0]]); }})()",
+         c.preserveNestedResolution, c.resolutionFactor[0], c.preserveNestedFrameRate]); }})()",
         comp_expr(id)
     );
     let facts: Vec<Json> = serde_json::from_str(&run(&source).ok()?).ok()?;
@@ -141,6 +141,7 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
         hide_shy_layers: on(17),
         preserve_resolution: on(18),
         downsample: f(19).max(1.0) as u32,
+        preserve_frame_rate: on(20),
     };
     cache.push((stamp.now, info.clone()));
     Some(info)

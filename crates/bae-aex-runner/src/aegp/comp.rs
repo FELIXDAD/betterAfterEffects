@@ -64,6 +64,7 @@ pub(super) fn alone(when: &When) -> CompInfo {
         draft_3d: false,
         hide_shy_layers: false,
         preserve_resolution: false,
+        preserve_frame_rate: false,
         downsample: (1.0 / when.scale).round() as u32,
     }
 }
@@ -81,18 +82,11 @@ fn seconds(t: &ae::A_Time) -> Option<f64> {
     (t.scale != 0).then(|| f64::from(t.value) / f64::from(t.scale))
 }
 
-/// A degree value as a ratio (thousandths when not whole).
-fn ratio(v: f64) -> ae::A_Ratio {
-    if v.fract() == 0.0 {
-        ae::A_Ratio {
-            num: v as ae::A_long,
-            den: 1,
-        }
-    } else {
-        ae::A_Ratio {
-            num: (v * 1000.0).round() as ae::A_long,
-            den: 1000,
-        }
+/// Degrees as part of a frame, as AE (26.2.1) says the shutter's: 180/360.
+fn ratio(degrees: f64) -> ae::A_Ratio {
+    ae::A_Ratio {
+        num: degrees.round() as ae::A_long,
+        den: 360,
     }
 }
 
@@ -184,13 +178,14 @@ unsafe extern "C" fn bg_color(comp: ae::AEGP_CompH, color: *mut ae::AEGP_ColorVa
     }
 }
 
-/// AEGP_GetCompFlags.
+/// AEGP_GetCompFlags. (The flag called SHOW_ALL_SHY is on when shy layers are
+/// hidden: AE 26.2.1.)
 unsafe extern "C" fn flags(comp: ae::AEGP_CompH, flags: *mut ae::AEGP_CompFlags) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
     unsafe {
         answer(comp, flags, |c| {
             let bit = |on: bool, flag: u32| if on { flag as ae::AEGP_CompFlags } else { 0 };
-            bit(!c.hide_shy_layers, ae::AEGP_CompFlag_SHOW_ALL_SHY as u32)
+            bit(c.hide_shy_layers, ae::AEGP_CompFlag_SHOW_ALL_SHY as u32)
                 | bit(c.motion_blur, ae::AEGP_CompFlag_ENABLE_MOTION_BLUR as u32)
                 | bit(
                     c.frame_blending,
@@ -199,6 +194,11 @@ unsafe extern "C" fn flags(comp: ae::AEGP_CompH, flags: *mut ae::AEGP_CompFlags)
                 | bit(
                     c.preserve_resolution,
                     ae::AEGP_CompFlag_USE_LOCAL_DSF as u32,
+                )
+                // (Its name is of another time: AE has it on for Preserve frame rate.)
+                | bit(
+                    c.preserve_frame_rate,
+                    ae::AEGP_CompFlag_GRID_TO_FRAMES as u32,
                 )
                 | bit(c.draft_3d, ae::AEGP_CompFlag_DRAFT_3D as u32)
         })
@@ -272,12 +272,19 @@ unsafe extern "C" fn shutter_range(
             return bad();
         };
         let frame = f64::from(c.frame_rate[1]) / f64::from(c.frame_rate[0].max(1));
-        let in_units = |v: f64| ae::A_Time {
-            value: (v * f64::from(t.scale)).round() as ae::A_long,
-            scale: t.scale,
+        // The whole frame without motion blur.
+        let ([angle, phase], parts) = if c.motion_blur {
+            (c.shutter, 360)
+        } else {
+            ([360.0, 0.0], 1)
         };
-        *s = in_units(now + c.shutter[1] / 360.0 * frame);
-        *d = in_units(c.shutter[0] / 360.0 * frame);
+        let scale = c.frame_rate[0].max(1).saturating_mul(parts);
+        let in_units = |v: f64| ae::A_Time {
+            value: (v * f64::from(scale)).round() as ae::A_long,
+            scale: scale as ae::A_u_long,
+        };
+        *s = in_units(now + phase / 360.0 * frame);
+        *d = in_units(angle / 360.0 * frame);
         ok()
     }
 }
@@ -1227,6 +1234,7 @@ mod tests {
             draft_3d: true,
             hide_shy_layers: true,
             preserve_resolution: false,
+            preserve_frame_rate: true,
             downsample: 2,
         }
     }
@@ -1286,7 +1294,11 @@ mod tests {
                 assert_eq!((t.value, t.scale), (1001, 30000));
                 let mut f = 0;
                 assert_eq!(flags(handle, &mut f), ok());
-                let want = ae::AEGP_CompFlag_ENABLE_MOTION_BLUR | ae::AEGP_CompFlag_DRAFT_3D;
+                // (Shy layers are hidden.)
+                let want = ae::AEGP_CompFlag_ENABLE_MOTION_BLUR
+                    | ae::AEGP_CompFlag_DRAFT_3D
+                    | ae::AEGP_CompFlag_SHOW_ALL_SHY
+                    | ae::AEGP_CompFlag_GRID_TO_FRAMES;
                 assert_eq!(f, want as ae::AEGP_CompFlags);
                 let mut dsf: ae::AEGP_DownsampleFactor = std::mem::zeroed();
                 assert_eq!(downsample(handle, &mut dsf), ok());
@@ -1305,8 +1317,17 @@ mod tests {
                 // 3 s − ¼ frame, for half a frame (1001/30000 s).
                 let frame_s = 1001.0 / 30000.0;
                 let s = |t: ae::A_Time| f64::from(t.value) / f64::from(t.scale);
-                assert!((s(start) - (3.0 - frame_s / 4.0)).abs() < 0.01);
-                assert!((s(span) - frame_s / 2.0).abs() < 0.01);
+                assert!((s(start) - (3.0 - frame_s / 4.0)).abs() < 1e-6);
+                assert!((s(span) - frame_s / 2.0).abs() < 1e-6);
+                let (mut angle, mut phase) = (std::mem::zeroed(), std::mem::zeroed());
+                assert_eq!(shutter(handle, &mut angle, &mut phase), ok());
+                let parts = |r: ae::A_Ratio| (r.num, r.den);
+                assert_eq!((parts(angle), parts(phase)), ((180, 360), (-90, 360)));
+                // Without motion blur: the whole frame.
+                let running = running().and_then(|c| c.frame.as_mut()).unwrap();
+                running.comp_info.as_mut().unwrap().motion_blur = false;
+                assert_eq!(shutter_range(handle, &now, &mut start, &mut span), ok());
+                assert!((s(start) - 3.0).abs() < 1e-6 && (s(span) - frame_s).abs() < 1e-4);
                 // Changing the comp while rendering is refused.
                 assert_eq!(
                     set_blur_samples(handle, 8),

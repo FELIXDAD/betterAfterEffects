@@ -221,6 +221,40 @@ pub struct LayerInfo {
     pub id: u32,
 }
 
+/// A layer played backwards is asked for this much before (AE 26.2.1), in
+/// layer seconds: at an edge, the frame that ends there.
+pub const BACKWARDS: f64 = 1.0 / 3000.0;
+
+impl LayerInfo {
+    fn back(&self) -> f64 {
+        if self.stretch < 0.0 { BACKWARDS } else { 0.0 }
+    }
+
+    /// The comp time of layer time `t`, seconds.
+    pub fn to_comp(&self, t: f64) -> f64 {
+        self.start + (t + self.back()) * self.stretch
+    }
+
+    /// The layer time at comp time `t`, seconds.
+    pub fn to_layer(&self, t: f64) -> f64 {
+        (t - self.start) / self.stretch - self.back()
+    }
+
+    /// The layer time it begins at and how long it lasts, layer seconds: one
+    /// played backwards begins at its comp out point.
+    pub fn span(&self) -> [f64; 2] {
+        let first = if self.stretch < 0.0 {
+            self.out_point
+        } else {
+            self.in_point
+        };
+        [
+            (first - self.start) / self.stretch,
+            (self.out_point - self.in_point) / self.stretch.abs(),
+        ]
+    }
+}
+
 /// What a layer holds (AE's layer object types).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LayerKind {
@@ -439,6 +473,8 @@ pub struct CompInfo {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
 }
@@ -1104,6 +1140,9 @@ pub enum Reply {
     /// The plug-in asked more about the comp's layers than BAE sent (no
     /// [`CompLayer::facts`] or [`CompLayer::tree`]): render again with it.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered: from now
+    /// on [`Request::Bounds`] says so before. Render again.
+    NeedsTimes,
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1138,6 +1177,9 @@ pub enum RunnerError {
     /// The plug-in asked more about layers than BAE sent
     /// ([`Reply::NeedsLayers`]).
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for layers at other times than BAE knew of
+    /// ([`Reply::NeedsTimes`]).
+    NeedsTimes,
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
     /// The frame was no longer wanted past [`Patience::min`]
@@ -1156,6 +1198,9 @@ impl std::fmt::Display for RunnerError {
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
+            RunnerError::NeedsTimes => {
+                write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
             RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
             RunnerError::Abandoned => write!(
@@ -1844,6 +1889,10 @@ impl Runner {
             Reply::NeedsLayers(what) => {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayers(what))
+            }
+            Reply::NeedsTimes => {
+                self.mapped = true;
+                Err(RunnerError::NeedsTimes)
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }

@@ -2270,11 +2270,9 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     out.leaf(b"nnhd", &nnh);
     out.leaf(b"adfr", &settings::sample_rate(project).to_be_bytes());
     out.leaf(b"qtlg", &[0]);
-    if let Some(id) = settings::gpu(project) {
-        let mut gpu = Chunks::default();
-        gpu.text(id);
-        out.list(b"gpuG", gpu);
-    }
+    let mut gpu = Chunks::default();
+    gpu.text(settings::gpu(project));
+    out.list(b"gpuG", gpu);
     out.number(b"mrid", 0);
     out.leaf(b"acer", &[u8::from(settings::scene_referred(project))]);
     out.list(b"CPPl", Chunks::default());

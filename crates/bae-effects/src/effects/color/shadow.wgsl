@@ -13,7 +13,7 @@ struct Params {
     origin:vec2<i32>, size:vec2<u32>, small:vec2<u32>, stride:u32, automatic:u32,
     lifts:vec2<f32>, wide:vec2<f32>, shapes:vec4<f32>,
     colour:f32, power:f32, black:f32, white:f32, blend:f32,
-    step:u32, counted:u32, alike:u32,
+    step:u32, counted:u32, alike:u32, store:u32,
 }
 @group(0) @binding(0) var<uniform> u:Params;
 @group(0) @binding(1) var dst:texture_storage_2d<WORKING_FORMAT,write>;
@@ -261,5 +261,6 @@ fn shadow_highlight(@builtin(global_invocation_id) id:vec3<u32>) {
     let correction=tone+chroma*select(clamp(limit,0.,1.),1.,above>0.);
     // No more than a half float holds: the clips stretch bright pixels too.
     let most=vec3<f32>(65504.);
-    textureStore(dst,vec2<i32>(id.xy),vec4<f32>(clamp(mix(correction,plain,u.blend)*c.a,-most,most),c.a));
+    let result=vec4<f32>(clamp(mix(correction,plain,u.blend)*c.a,-most,most),c.a);
+    textureStore(dst,vec2<i32>(id.xy),fx_stored(result,u.store));
 }
