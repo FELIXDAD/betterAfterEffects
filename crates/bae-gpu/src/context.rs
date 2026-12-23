@@ -588,8 +588,8 @@ impl GpuContext {
         &self.later_writes
     }
 
-    /// Puts the collected writes ([`Self::later_writes`]) on the queue: before
-    /// commands that read them are submitted.
+    /// Puts the writes this thread collected ([`Self::later_writes`]) on the
+    /// queue: before commands that read them are submitted.
     pub fn flush_writes(&self) {
         self.later_writes.flush(&self.queue);
     }
