@@ -127,14 +127,15 @@ impl Attachments {
         }
     }
 
+    /// `output` is `None` where nobody reads it: only the samples have it.
     fn color<'a>(
         &'a self,
         slot: usize,
-        output: &'a wgpu::TextureView,
+        output: Option<&'a wgpu::TextureView>,
     ) -> Option<wgpu::RenderPassColorAttachment<'a>> {
         let (view, resolve_target, store) = match &self.msaa {
-            Some(msaa) => (&msaa[slot], Some(output), wgpu::StoreOp::Discard),
-            None => (output, None, wgpu::StoreOp::Store),
+            Some(msaa) => (&msaa[slot], output, wgpu::StoreOp::Discard),
+            None => (output?, None, wgpu::StoreOp::Store),
         };
         Some(wgpu::RenderPassColorAttachment {
             view,
@@ -1161,7 +1162,8 @@ fn frame_uniform(
             Falloff::Smooth => 1.0,
             Falloff::InverseSquareClamped => 2.0,
         };
-        let k = l.intensity / 100.0;
+        // A lamp below 0 takes no light from a model (After Effects 26.2.1).
+        let k = (l.intensity / 100.0).max(0.0);
         let outer = (f64::from(l.cone_angle) / 2.0).to_radians();
         let inner = outer * (1.0 - f64::from(l.cone_feather) / 100.0);
         let p = l.position();
@@ -1265,8 +1267,20 @@ fn light_view_projection(light: &crate::light::Light, points: &[DVec3]) -> Optio
     Some(DMat4::from_cols_array_2d(&rows).transpose() * view)
 }
 
+/// The samples per pixel of `node`'s pass.
+pub(crate) fn samples(node: &MeshNode, format: wgpu::TextureFormat) -> u32 {
+    // RGBA32F has no portable hardware resolve. The graph supersamples
+    // those projects at four subpixel positions instead.
+    if node.msaa && format == wgpu::TextureFormat::Rgba16Float {
+        4
+    } else {
+        1
+    }
+}
+
 /// Records the models of `node` into `target`, with each pixel's camera
-/// depth and alpha into `depth_out` ([`DEPTH_OUT`], same size).
+/// depth and alpha into `depth_out` ([`DEPTH_OUT`], same size; `None`, with
+/// several [`samples`] only: nothing reads it).
 /// `environments`: per model, its environment picture's node key and image
 /// (`None` when its maps are built). Returns the number of draws.
 #[allow(clippy::too_many_arguments)]
@@ -1280,17 +1294,11 @@ pub(crate) fn encode(
     environments: &[Option<(u64, Option<GpuImage>)>],
     planes: &[(u64, Option<GpuImage>)],
     target: &GpuImage,
-    depth_out: &GpuImage,
+    depth_out: Option<&GpuImage>,
 ) -> usize {
     let p = pipelines.get_or_insert_with(|| MeshPipelines::new(device));
     let size = target.texture_size();
-    // RGBA32F has no portable hardware resolve. The graph supersamples
-    // those projects at four subpixel positions instead.
-    let samples = if node.msaa && format == wgpu::TextureFormat::Rgba16Float {
-        4
-    } else {
-        1
-    };
+    let samples = samples(node, format);
     p.pipeline(device, format, None, samples);
     let shadows = light_shadows(node);
     let (light_maps, map_draws) = if shadows.is_empty() {
@@ -1388,8 +1396,8 @@ pub(crate) fn encode(
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("bae-render.mesh"),
         color_attachments: &[
-            attachments.color(0, &target.view),
-            attachments.color(1, &depth_out.view),
+            attachments.color(0, Some(&target.view)),
+            attachments.color(1, depth_out.map(|d| &d.view)),
         ],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &attachments.depth,

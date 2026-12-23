@@ -174,14 +174,14 @@ struct Studio {
     matte: vec3<f32>,
 }
 const STUDIO_FRONT = Studio(
-    mat3x3<f32>(0.41655, -0.61885, -0.66597, 0.37253, -0.615, -0.69498, -0.30482, -0.18349, 0.93457),
-    vec3<f32>(80.0, 7.075, 42.951), vec3<f32>(54.834, 0.934, 1.4248), vec3<f32>(0.077641, 0.261073, 0.105962),
-    vec3<f32>(8.9443, 2.66, 6.5537), vec3<f32>(1.353708, 0.226695, 0.064801));
+    mat3x3<f32>(0.41733, -0.61886, -0.66547, 0.3684, -0.61609, -0.69621, -0.30306, -0.18328, 0.93518),
+    vec3<f32>(80.0, 7.7756, 42.516), vec3<f32>(54.529, 1.0526, 1.418), vec3<f32>(0.077641, 0.24904, 0.1065),
+    vec3<f32>(8.9443, 2.7885, 6.5204), vec3<f32>(1.3462, 0.23593, 0.065134));
 const STUDIO_BACK = Studio(
-    mat3x3<f32>(-0.77517, -0.57282, -0.26644, 0.51671, -0.15446, 0.84211, 0.45829, 0.59723, -0.65825),
-    vec3<f32>(80.0, 9.82, 11.434), vec3<f32>(1.182, 0.5122, 0.1444), vec3<f32>(0.077641, 0.221606, 0.20537),
-    vec3<f32>(8.9443, 3.1337, 3.3814), vec3<f32>(0.029181, 0.09369, 0.023049));
-const STUDIO_EVERYWHERE: f32 = 0.0254;
+    mat3x3<f32>(-0.77475, -0.57284, -0.26761, 0.5182, -0.1549, 0.84112, 0.45898, 0.58207, -0.67122),
+    vec3<f32>(80.0, 9.8014, 11.074), vec3<f32>(1.1893, 0.51465, 0.14698), vec3<f32>(0.077641, 0.22182, 0.20868),
+    vec3<f32>(8.9443, 3.1307, 3.3278), vec3<f32>(0.02936, 0.094302, 0.024148));
+const STUDIO_EVERYWHERE: f32 = 0.02501;
 const STUDIO_COLOR: vec3<f32> = vec3<f32>(1.048, 1.0, 0.956);
 
 // Three of them on a matt surface facing `n`, and around the mirrored
@@ -190,12 +190,10 @@ fn studio(l: Studio, n: vec3<f32>, r: vec3<f32>, sharp: f32) -> vec2<f32> {
     let facing = n * l.dir;
     let near = 0.36 * facing + l.round;
     let shade = select(saturate(facing), near * near * l.round_scale, abs(0.36 * facing) <= l.round);
-    // `along`, how long both lobes' sum is, against their lengths' sum.
-    let both = l.sharp + sharp;
-    let away = 2.0 * sharp * l.sharp * (1.0 - r * l.dir);
-    let along = sqrt(max(both * both - away, vec3<f32>(1e-6)));
-    let seen = l.strength / along * exp(-away / (both + along));
-    return vec2<f32>(dot(shade, l.matte), dot(seen, vec3<f32>(sharp)));
+    // Both lobes' product, much as sharp as the softer one.
+    let part = sharp / (l.sharp + sharp);
+    let seen = l.strength * part * exp(l.sharp * part * (r * l.dir - 1.0));
+    return vec2<f32>(dot(shade, l.matte), dot(seen, vec3<f32>(1.0)));
 }
 
 // The squared GGX width of a light's highlight, widened by how much the surface
@@ -214,6 +212,8 @@ fn highlight_width(rough: f32, normal: vec3<f32>) -> f32 {
 @fragment
 fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     let facing = front == (f.out.w > 0.0);
+    // The inside of a closed shape is behind it: nothing to work out.
+    if !facing && m.surface.z < 0.5 { discard; }
     let base = albedo(i.uv, i.color);
     let mr = metal_rough(i.uv);
     let metallic = clamp(mr.x * f.out.z, 0.0, 1.0);
@@ -248,7 +248,7 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
         ao = mix(1.0,textureSample(t_ao, s_mat, coord(4u,i.uv)).r,m.pbr.w);
     }
     let a2 = highlight_width(rough, i.normal);
-    if a <= 0.0 || (!facing && m.surface.z < 0.5) { discard; }
+    if a <= 0.0 { discard; }
     let v = normalize(f.eye.xyz - i.world);
     let dielectric = (m.emissive.w - 1.0) / (m.emissive.w + 1.0);
     let f0 = mix(vec3<f32>(dielectric * dielectric), base.rgb, metallic);
@@ -268,7 +268,7 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     if f.layer.x < 0.0 {
         color += base.rgb;
     } else if count == 0u && levels == 0.0 {
-        let sharp = 0.361 / a2 + 2.51;
+        let sharp = 0.3623 / a2 + 2.517;
         let r = reflect(-v, n);
         let light = studio(STUDIO_FRONT, n, r, sharp) + studio(STUDIO_BACK, n, r, sharp);
         let matte = light.x * STUDIO_COLOR + STUDIO_EVERYWHERE;

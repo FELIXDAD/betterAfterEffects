@@ -511,6 +511,12 @@ fn a_model_under_lamps_is_lit_as_in_after_effects() {
             [205, 239, 212, 198, 112, 233],
         ),
         (
+            "matt, and a lamp below 0",
+            matt,
+            vec![point(above, 100.), point(above, -50.)],
+            [171, 202, 211, 63, 109, 231],
+        ),
+        (
             "matt, a cone",
             matt,
             vec![cone],
