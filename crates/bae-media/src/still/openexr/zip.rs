@@ -1,7 +1,7 @@
 //! Flat half-float ZIP scanlines. Inflate and pack each band directly into
 //! the upload buffer. Other channel layouts use the general EXR reader.
 
-use super::{ChunksReader, ExrType, Header, Mutex, UnitResult, f16};
+use super::{ChunksReader, ExrType, Header, Mutex, UnitResult, f16, finite};
 use exr::block::chunk::CompressedBlock;
 use exr::compression::Compression;
 use flate2::{Decompress, FlushDecompress, Status};
@@ -90,6 +90,7 @@ pub(super) fn read(
                         let [al, ah] = if alpha { a[i] } else { f16::ONE.to_le_bytes() };
                         out[i] = [r[i][0], r[i][1], g[i][0], g[i][1], b[i][0], b[i][1], al, ah];
                     }
+                    finite::halves(out);
                 }
                 continue;
             }
@@ -110,6 +111,7 @@ pub(super) fn read(
                 .zip(dst.chunks_exact_mut(width))
             {
                 pack(l, h, out, alpha);
+                finite::halves(out);
             }
         }
     };

@@ -16,6 +16,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use rquickjs::Ctx;
 
 use crate::curve::Curve;
+use crate::effect_params::Share;
 use crate::error::EvalError;
 use crate::evaluated::{
     AssetInfo, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
@@ -43,12 +44,15 @@ pub(crate) enum Prop {
 /// attribute's identity (memo key, error reports).
 #[derive(Clone, Debug)]
 pub(crate) struct ExprProp {
+    /// As the expression sees it ([`ExprProp::share`]).
     pub base: Prop,
     pub source: Arc<str>,
     pub prim: PrimPath,
     pub attr: Arc<str>,
     /// Range the result is clamped to (Opacity), as after interpolation.
     pub clamp: Option<(f64, f64)>,
+    /// A slider of percentages: `base` and the result are those.
+    pub share: Option<Share>,
     /// The source compiled for the Rust fast path, when it is one of its shapes.
     pub fast: Option<crate::expr::fast::Fast>,
     /// Random seed state after `prim` and `attr` (see `expr::seed_prefix`).
@@ -107,6 +111,14 @@ fn next_epoch() -> u64 {
 }
 
 impl ExprProp {
+    /// What the property's value is for what the expression sees or gives.
+    fn value(&self, shown: Value) -> Value {
+        match self.share {
+            Some(share) => share.value(shown),
+            None => shown,
+        }
+    }
+
     /// It may read other properties (JavaScript, or a compiled expression
     /// reading other layers), so it is warmed up before a comp's pass.
     pub(crate) fn chains(&self) -> bool {
@@ -175,6 +187,7 @@ impl Prop {
                     prim: prim.clone(),
                     attr: attr.into(),
                     clamp: schema::clamp_range(prim_type, attr),
+                    share: None,
                     fast: crate::expr::fast::Fast::compile(&e.source),
                     seed: crate::expr::seed_prefix(prim.as_str(), attr),
                     settled: Settled::default(),
@@ -199,6 +212,23 @@ impl Prop {
         }
     }
 
+    /// With an expression on a slider of percentages working in those.
+    fn shared(self, share: Option<Share>) -> Prop {
+        match (self, share) {
+            (Prop::Expr(mut e), Some(share)) => {
+                e.base = match e.base {
+                    Prop::Static(v) => Prop::Static(share.shown(v)),
+                    Prop::Curve(curve) => Prop::Curve(Box::new(curve.shown(share))),
+                    base => base,
+                };
+                e.clamp = Some((0.0, 100.0));
+                e.share = Some(share);
+                Prop::Expr(e)
+            }
+            (prop, _) => prop,
+        }
+    }
+
     fn from_spec_no_expr(
         spec: &AttrSpec,
         prim_type: Option<&PrimType>,
@@ -219,21 +249,22 @@ impl Prop {
         match self {
             Prop::Static(v) => v.clone(),
             Prop::Curve(c) => c.sample(cx.lt),
-            Prop::Expr(e) => match cx.js {
+            Prop::Expr(e) => e.value(match cx.js {
                 Some(ctx) => crate::expr::evaluate(ctx, cx, e),
                 None => e.base.sample(cx),
-            },
+            }),
         }
     }
 
     /// Value before expressions.
     pub(crate) fn sample_pre(&self, cx: &Cx<'_, '_>) -> Value {
         match self {
-            Prop::Expr(e) => e.base.sample(cx),
+            Prop::Expr(e) => e.value(e.base.sample(cx)),
             other => other.sample(cx),
         }
     }
 
+    /// The keys; with an expression, as it sees them.
     pub(crate) fn curve(&self) -> Option<&Curve> {
         match self {
             Prop::Curve(c) => Some(c),
@@ -525,6 +556,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) params: Vec<(String, Prop)>,
     /// What expressions call them ([`crate::expr::ParamNames`]).
     pub(crate) names: crate::expr::ParamNames,
+    /// Its sliders of percentages, by `param:<id>`.
+    pub(crate) shares: Vec<(String, Share)>,
     /// The evaluated parameters when none animates: every frame shares them
     /// (1000 layers' effects used to rebuild every parameter map each frame).
     pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
@@ -1400,13 +1433,19 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             }
         }
         let match_name = setting_str(&ev, et, fx::MATCH_NAME).unwrap_or_default();
+        let shares: Vec<(String, Share)> = crate::effect_params::effect_params()
+            .map_or_else(Vec::new, |defs| defs.shares(&match_name))
+            .into_iter()
+            .map(|(id, range)| (bae_model::effect::param_attr(id), Share::new(range)))
+            .collect();
+        let share = |name: &str| Some(shares.iter().find(|(attr, _)| attr == name)?.1);
         let mut params: Vec<(String, Prop)> = names
             .iter()
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
                 let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
-                Some((id.to_owned(), prop.counting(&ev, name)))
+                Some((id.to_owned(), prop.counting(&ev, name).shared(share(name))))
             })
             .collect();
         // A parameter left at its default is not stored: it reads as the
@@ -1438,6 +1477,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         Some(CompiledEffect {
             fixed_params,
             names: Default::default(),
+            shares,
             name: ev
                 .value(fx::NAME)
                 .and_then(Value::as_str)
@@ -3399,9 +3439,10 @@ impl Evaluator {
         };
         let prim_type = view.prim_type();
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
-            Some(spec) => {
-                Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| prop.counting(&view, attr))
-            }
+            Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| {
+                prop.counting(&view, attr)
+                    .shared(crate::effect_params::share(&view, attr))
+            }),
             None => None,
         }
         .or_else(|| default_of(prim_type, attr).map(Prop::Static))
@@ -3447,7 +3488,9 @@ impl Evaluator {
         let spec = spec_of(&view, attr)?;
         spec.expression.as_ref().filter(|e| e.enabled)?;
         let (layer, comp) = enclosing_layer(stage, prim)?;
-        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?.counting(&view, attr);
+        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?
+            .counting(&view, attr)
+            .shared(crate::effect_params::share(&view, attr));
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
         result?
@@ -3656,6 +3699,13 @@ impl CompiledPrim {
 }
 
 impl CompiledLayer {
+    /// How an expression sees property `attr` of `prim`, if as a share.
+    pub(crate) fn share(&self, prim: &str, attr: &str) -> Option<Share> {
+        let shares = || self.effects.iter().filter(|e| !e.shares.is_empty());
+        let effect = shares().find(|e| e.path.as_str() == prim)?;
+        Some(effect.shares.iter().find(|(a, _)| a == attr)?.1)
+    }
+
     /// The compiled property `attr` of `prim` (this layer or a prim below it).
     pub(crate) fn find_prop(&self, prim: &str, attr: &str) -> Option<&Prop> {
         if self.path.as_str() == prim {

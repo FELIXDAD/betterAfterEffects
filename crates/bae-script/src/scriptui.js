@@ -404,6 +404,13 @@
       if (error !== null) { tree.error = error; error = null; }
       var event = JSON.parse(__uiWait(JSON.stringify(tree)));
       if (event.close) { root.close(2); continue; }
+      if (event.task !== undefined) {
+        try { (0, eval)(event.task); } catch (e) {
+          if (!root.visible) throw e;
+          error = describe(e);
+        }
+        continue;
+      }
       var keys = event.modifiers || {};
       g.ScriptUI.environment.keyboardState = { shiftKey: !!keys.shift, altKey: !!keys.alt,
         ctrlKey: !!keys.ctrl, metaKey: !!keys.meta, keyName: null };
@@ -475,9 +482,23 @@
     environment: { keyboardState: { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, keyName: null } },
     FontStyle: { REGULAR: 0, BOLD: 1, ITALIC: 2, BOLDITALIC: 3 }
   };
+  // The tasks of app.scheduleTask run where the functions are that they call: a
+  // script without windows (any more) waits here for those that are to come.
+  function runTasks() {
+    var error = null;
+    while (g.__tasksLeft()) {
+      var tree = { type: "background" };
+      if (error !== null) { tree.error = error; error = null; }
+      var event = JSON.parse(__uiWait(JSON.stringify(tree)));
+      if (event.task === undefined) continue;
+      try { (0, eval)(event.task); } catch (e) { error = describe(e); }
+    }
+    if (error !== null) throw new Error(error);
+  }
   g.__finishUI = function (panel) {
     if (panel && panel.children.length) interact(panel);
     else if (palette && palette.visible) interact(palette);
+    runTasks();
   };
   // confirm/prompt windows; the host translates the default title and the buttons.
   g.__scriptQuestion = function (type, message, initial, title) {

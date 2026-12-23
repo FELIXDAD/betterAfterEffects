@@ -36,6 +36,8 @@ mod native;
 mod panel_program;
 mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};
+#[doc(hidden)]
+pub use native::COLLECT_ALWAYS;
 pub use panel_program::PanelProgram;
 pub use sessions::{ScriptSessions, target_engine};
 
@@ -302,6 +304,7 @@ fn new_state<'a, 'e, 't>(
         access,
         sessions: None,
         engine_name: None,
+        window: None,
         application: None,
         scope: Arc::default(),
         selected: env.selected_layers.clone(),
@@ -629,6 +632,9 @@ impl AppModule for ScriptModule {
         });
     }
 }
+
+#[cfg(test)]
+mod callbacks;
 
 #[cfg(test)]
 mod tests {

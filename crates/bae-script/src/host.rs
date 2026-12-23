@@ -21,6 +21,8 @@ use crate::{ScriptEnv, ScriptReport};
 pub(crate) struct RunState<'a, 'e, 't> {
     pub sessions: Option<&'a crate::ScriptSessions>,
     pub engine_name: Option<&'a str>,
+    /// The interactive run ([`crate::ScriptWindows`]) this is a part of.
+    pub window: Option<u64>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
     /// The engine's; that of the window or session the run goes on in.
     pub scope: std::sync::Arc<crate::RunScope>,
@@ -1464,12 +1466,23 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "scheduleTask" | "cancelTask" if s.application.is_some() => {
             let sessions = s.sessions.ok_or("script sessions are unavailable")?;
             if method == "scheduleTask" {
-                sessions.schedule(args, s.engine_name.unwrap_or("main"), s.file.as_deref())
+                let place = match (s.window, s.engine_name) {
+                    (Some(id), _) => crate::sessions::TaskPlace::Window(id),
+                    (None, Some(name)) => crate::sessions::TaskPlace::Session(name.to_owned()),
+                    (None, None) => crate::sessions::TaskPlace::Main,
+                };
+                sessions.schedule(args, place, s.file.as_deref(), &s.scope)
             } else {
                 sessions.cancel(args["id"].as_u64().ok_or("invalid task id")?);
                 Ok(Json::Null)
             }
         }
+        // Whether tasks of this interactive run are still to come.
+        "tasksLeft" => Ok(json!(
+            s.window
+                .zip(s.sessions)
+                .is_some_and(|(id, sessions)| sessions.has_tasks(id))
+        )),
         "undoGroup" => {
             let name = string(args, "name").unwrap_or_default();
             if s.report.undo_group.is_none() {

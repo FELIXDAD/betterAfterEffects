@@ -1648,6 +1648,8 @@
     },
   });
   g.app = app;
+  // Whether this engine still has tasks of app.scheduleTask to run.
+  g.__tasksLeft = function () { return H("tasksLeft", {}) === true; };
   g.Viewer = Viewer;
   g.Application = Application;
   g.Project = Project;

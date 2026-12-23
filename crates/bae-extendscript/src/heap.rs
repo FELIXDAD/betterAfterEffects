@@ -14,6 +14,15 @@ use crate::compile::Code;
 use crate::regexp::Regex;
 use crate::vm::NativeFn;
 
+thread_local! {
+    /// Bytes this thread's strings take.
+    static STRINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn strings_take(bytes: usize) {
+    STRINGS.with(|s| s.set(s.get().saturating_add(bytes)));
+}
+
 /// An immutable UTF-16 string.
 pub struct JsString {
     /// Growable: a string only one value holds is appended to in place
@@ -23,11 +32,31 @@ pub struct JsString {
 
 pub type Str = Rc<JsString>;
 
+impl Drop for JsString {
+    fn drop(&mut self) {
+        let bytes = self.bytes();
+        STRINGS.with(|s| s.set(s.get().saturating_sub(bytes)));
+    }
+}
+
 impl JsString {
     pub fn new(units: impl Into<Vec<u16>>) -> Str {
-        Rc::new(JsString {
+        let s = JsString {
             units: units.into(),
-        })
+        };
+        strings_take(s.bytes());
+        Rc::new(s)
+    }
+
+    fn bytes(&self) -> usize {
+        size_of::<Self>() + self.units.capacity() * size_of::<u16>()
+    }
+
+    /// Adds `more` to a string nobody else holds.
+    pub(crate) fn append(&mut self, more: &[u16]) {
+        let before = self.bytes();
+        self.units.extend_from_slice(more);
+        strings_take(self.bytes() - before);
     }
 
     pub fn of(s: &str) -> Str {
@@ -360,6 +389,20 @@ pub struct Object {
 }
 
 impl Object {
+    /// The memory it takes, about.
+    fn bytes(&self) -> usize {
+        let list = match &self.kind {
+            Kind::Array { elems, .. } => elems.capacity(),
+            Kind::Env { slots, .. } => slots.capacity(),
+            Kind::Keys(keys, _) => keys.capacity(),
+            Kind::Map(m) => 2 * m.entries.capacity(),
+            _ => 0,
+        };
+        // (With its place in the index.)
+        let prop = size_of::<Key>() + size_of::<Prop>() + 16;
+        size_of::<Option<Self>>() + list * size_of::<Value>() + self.props.props.capacity() * prop
+    }
+
     pub fn new(proto: Option<Obj>, class: Class, kind: Kind) -> Self {
         Self {
             proto,
@@ -404,6 +447,11 @@ impl Atoms {
         a
     }
 
+    /// The memory the names take besides the strings themselves, about.
+    pub(crate) fn bytes(&self) -> usize {
+        self.names.len() * 128
+    }
+
     pub fn name(&self, a: Atom) -> &Str {
         &self.names[a.0 as usize]
     }
@@ -432,7 +480,6 @@ pub fn array_index(units: &[u16]) -> Option<u32> {
     (v < u64::from(u32::MAX)).then_some(v as u32)
 }
 
-#[derive(Default)]
 pub struct Heap {
     objects: Vec<Option<Object>>,
     free: Vec<u32>,
@@ -441,6 +488,36 @@ pub struct Heap {
     pub live: usize,
     /// A collection was asked for (`$.gc()`).
     pub requested: bool,
+    /// Tests: a collection wherever one may be.
+    #[doc(hidden)]
+    pub always: bool,
+    /// Bytes a script may keep in memory: with more it ends in an error,
+    /// before the computer runs out of it.
+    #[doc(hidden)]
+    pub most: usize,
+    /// Bytes objects and lists took since the last collection.
+    taken: usize,
+    /// Bytes all that was in use took at the last collection.
+    held: usize,
+    /// Bytes the names of properties take (they stay).
+    pub(crate) names: usize,
+}
+
+impl Default for Heap {
+    fn default() -> Self {
+        Heap {
+            objects: Vec::new(),
+            free: Vec::new(),
+            allocated: 0,
+            live: 0,
+            requested: false,
+            always: false,
+            most: 2 << 30,
+            taken: 0,
+            held: 0,
+            names: 0,
+        }
+    }
 }
 
 impl Heap {
@@ -449,7 +526,7 @@ impl Heap {
             self.get_mut(p).props.watched = true;
         }
         self.allocated += 1;
-        self.live += 1;
+        self.taken += object.bytes();
         match self.free.pop() {
             Some(i) => {
                 self.objects[i as usize] = Some(object);
@@ -470,9 +547,29 @@ impl Heap {
         self.objects[o.0 as usize].as_mut().expect("live object")
     }
 
+    /// A list grew by `items`.
+    pub(crate) fn grew(&mut self, items: usize) {
+        self.taken += items * size_of::<Value>();
+    }
+
     /// Whether a collection is due.
     pub fn wants_gc(&self) -> bool {
-        self.requested || self.allocated > 20_000.max(self.live)
+        self.requested
+            || self.allocated > 20_000.max(self.live)
+            || self.taken > (self.most / 8).max(self.held)
+            || self.always
+    }
+
+    /// Whether there may be more in memory than a script is given, which a
+    /// collection has to tell.
+    pub(crate) fn may_be_full(&self) -> bool {
+        self.held + self.taken + self.names + STRINGS.get() > self.most
+    }
+
+    /// Whether what is still in use is more than a script is given (after a
+    /// collection).
+    pub(crate) fn is_full(&self) -> bool {
+        self.held + self.names + STRINGS.get() > self.most
     }
 
     /// Marks everything reachable from `roots`, frees the rest.
@@ -536,12 +633,13 @@ impl Heap {
                 | Kind::Date(_) => {}
             }
         }
-        let mut live = 0;
+        let (mut live, mut held) = (0, 0);
         for (i, slot) in self.objects.iter_mut().enumerate() {
             match slot {
                 Some(object) if object.marked => {
                     object.marked = false;
                     live += 1;
+                    held += object.bytes();
                 }
                 Some(_) => {
                     *slot = None;
@@ -551,6 +649,8 @@ impl Heap {
             }
         }
         self.live = live;
+        self.held = held;
         self.allocated = 0;
+        self.taken = 0;
     }
 }

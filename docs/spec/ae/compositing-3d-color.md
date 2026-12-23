@@ -324,11 +324,11 @@
 - **What it does:** Non-separable modes that pick the whole source or whole backdrop colour, whichever is darker (or lighter).
 - **Exact semantics:**
   ```
-  sum(C) = C.r + C.g + C.b            # Photoshop: "compares the total of all channel values"
-  Darker Color:  B = (sum(Cs) < sum(Cb)) ? Cs : Cb
-  Lighter Color: B = (sum(Cs) > sum(Cb)) ? Cs : Cb
+  light(C) = round(levels * (0.299 C.r + 0.587 C.g + 0.114 C.b))   # levels: 255 or 32768; float: not rounded
+  Darker Color:  B = (light(Cs) < light(Cb)) ? Cs : Cb
+  Lighter Color: B = (light(Cs) > light(Cb)) ? Cs : Cb
   ```
-  - UNVERIFIED: AE compares channel sums (as documented for Photoshop) rather than luminosity; tie-break (equal sums) keeps the backdrop (UNVERIFIED).
+  - Measured in AE 26.2.1 at 8 bpc with 160 pairs of colours, 60 of them nearly as light as each other: equally light keeps the backdrop. (Photoshop's help speaks of "the total of all channel values"; AE does not follow the sum where the two disagree.)
 - **Priority:** P2
 - **Owner:** bae-render
 - **Notes:** Not in Lottie. Unlike Darken/Lighten no new colours are created.

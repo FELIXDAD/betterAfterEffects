@@ -1,7 +1,7 @@
 //! Read the root RGBA and auxiliary channels from the flat parts that contain them.
 mod zip;
 
-use super::*;
+use super::{finite, *};
 use bae_gpu::{
     channels::{Channel, ChannelInfo, ChannelKind, ChannelPlanes, FootageChannels},
     transfer, wgpu,
@@ -67,6 +67,26 @@ fn visit_lines(
         copy((loc.layer, loc.channel), kind, dst..dst + len, bytes);
     }
     Ok(())
+}
+
+/// The pixels of a block inside the display window, row by row.
+fn rows(
+    meta: &exr::meta::MetaData,
+    block: exr::block::BlockIndex,
+    size: [usize; 2],
+) -> impl Iterator<Item = std::ops::Range<usize>> + use<> {
+    let h = &meta.headers[block.layer];
+    let display = h.shared_attributes.display_window.position;
+    let place = h.own_attributes.layer_position;
+    let span = |place: i32, display: i32, first: usize, len: usize, most: usize| {
+        let start = i64::from(place) - i64::from(display) + first as i64;
+        let inside = |v: i64| v.clamp(0, most as i64) as usize;
+        inside(start)..inside(start + len as i64)
+    };
+    let (at, len) = (block.pixel_position, block.pixel_size);
+    let x = span(place.0, display.0, at.0, len.0, size[0]);
+    let y = span(place.1, display.1, at.1, len.1, size[1]);
+    y.map(move |y| y * size[0] + x.start..y * size[0] + x.end)
 }
 
 /// Read just the chunks containing the requested channels. Copy complete scanline
@@ -234,7 +254,8 @@ pub(super) fn decode(
             zip::read(chunks, rgba, size[0], part, ids[3].is_some())
         } else {
             unpack(chunks, size, |meta, block| {
-                if block.index.layer != part {
+                let index = block.index;
+                if index.layer != part {
                     return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
                 }
                 visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
@@ -256,11 +277,15 @@ pub(super) fn decode(
                                 } else {
                                     u32::from_ne_bytes(*b) as f32
                                 };
-                                px[slot.clone()].copy_from_slice(&f16::from_f32(v).to_ne_bytes());
+                                px[slot.clone()].copy_from_slice(&finite::half(v).to_ne_bytes());
                             }
                         }
                     }
-                })
+                })?;
+                for row in rows(meta, index, size) {
+                    finite::halves(&mut rgba[row]);
+                }
+                Ok(())
             })
         }
         .map_err(|e| MediaError::decode(path, e))?;

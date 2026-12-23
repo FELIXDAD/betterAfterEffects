@@ -41,7 +41,7 @@ HOLD = 240
 def arguments():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--seeds", help="one seed (7) or from..to, the last left out (7..9); default: a new one")
-    p.add_argument("--steps", type=int, default=240, help="changes made to each project (240)")
+    p.add_argument("--steps", type=int, default=240, help="changes made to each project (240); 0: AE's own file against the same project written anew")
     p.add_argument("--each", type=int, default=10, help="changes between two saves (10)")
     p.add_argument("--only", default="", help="one project of tests/aep (t32)")
     p.add_argument("--projects", help="a folder of .aep files instead of tests/aep")
@@ -190,6 +190,10 @@ def main():
                 continue
             pairs += 1
             for at, what, values in compare(folder, name):
+                # AE looks for a sequence beside the project first, and does not find the file by its path then: that is
+                # of where the files are.
+                if what in ("file", "missing", "settings footageMissing"):
+                    continue
                 # `ADBE Effect Parade[2 Glow]`: whichever effect it is.
                 kind = kinds.setdefault(re.sub(r"\[\d+ [^/]*\]", "[]", what), [0, f"{folder}/{name}: {at}: {what} {values}"])
                 kind[0] += 1

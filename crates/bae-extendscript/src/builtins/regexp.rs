@@ -211,6 +211,7 @@ fn string_replace(vm: &mut Vm, c: &NativeCall) -> R {
     let mut done = 0;
     for m in &matches {
         let (a, b) = m[0].unwrap();
+        vm.room(size_of_val(&out[..]))?;
         out.extend_from_slice(&text.units[done..a]);
         match &template {
             Some(t) => expand(&mut out, &t.units, &text.units, m),

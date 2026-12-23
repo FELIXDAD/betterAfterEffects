@@ -6,7 +6,7 @@
 //! new file is.
 //!
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
-//! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
+//! `BAE_EDIT_STEPS=300` (0: nothing is changed), `BAE_EDIT_EACH=1` (check after each),
 //! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
 //! it instead, `BAE_EDIT_PART=2/4` for the second of four parts of them;
 //! `BAE_NEW_AEP_OUT=<folder>` keeps the files, for After Effects to open.
@@ -807,12 +807,15 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
             // As it was read or saved last.
             let (mut file, mut before) = (original.clone(), project.export());
             let mut did = vec![];
-            for step in 1..=steps {
+            // Of no steps, what was not changed: AE's file and a new one.
+            for step in steps.min(1)..=steps {
                 let undo = project.tree_of_all();
-                let Some(what) = project.change(&mut rng) else {
-                    continue;
-                };
-                did.push(what);
+                if step > 0 {
+                    let Some(what) = project.change(&mut rng) else {
+                        continue;
+                    };
+                    did.push(what);
+                }
                 if step % each != 0 && step != steps {
                     continue;
                 }
@@ -1065,5 +1068,102 @@ impl Project {
             })
             .unwrap();
         self.stage = stage;
+    }
+}
+
+/// A comp's published properties stay what and where they are over many saves,
+/// opened again in between: those of a list BAE has written once have ids
+/// made from their names then, which may be other entries' names now.
+#[test]
+fn published_properties_stay_over_saves() {
+    let original = fixtures()
+        .into_iter()
+        .find(|(n, _)| n == "essential_groups");
+    let Some((_, mut file)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&file).unwrap());
+    let kinds = PrimPath::new("/Kinds").unwrap();
+    // Each entry: its group, its name, the property; and a layer's values.
+    let listed = |project: &Project| {
+        let text = |p: &PrimPath, a: &str| {
+            let v = project.stage.prim(p).and_then(|v| v.value(a));
+            v.map(|v| format!("{v:?}")).unwrap_or_default()
+        };
+        let (mut out, mut names) = (Vec::new(), Vec::new());
+        let mut next = vec![kinds.child("essential").unwrap()];
+        while let Some(group) = next.pop() {
+            for entry in project.stage.children(&group) {
+                let line = [&group, &entry]
+                    .map(|p| text(p, "name"))
+                    .into_iter()
+                    .chain([text(&entry, "target"), text(&entry, "target_attr")]);
+                out.push(line.collect::<Vec<_>>().join(" "));
+                names.push(format!("essential:{}", entry.name()));
+                next.push(entry);
+            }
+        }
+        for name in ["set", "plain"] {
+            let layer = PrimPath::new("/Main/layers").unwrap();
+            let tree = project.tree(&layer.child(name).unwrap()).unwrap();
+            let own = tree.spec.attrs.iter();
+            let own = own.filter(|(a, _)| names.contains(&a.to_string()));
+            let mut values: Vec<_> = own.map(|(_, a)| format!("{:?}", a.value)).collect();
+            values.sort();
+            out.push(format!("{name}: {values:?}"));
+        }
+        out
+    };
+    for round in 0..6 {
+        let mut project = Project::open(&file, &defs);
+        let before = project.export();
+        let author = project.author.clone();
+        // Every other time an entry goes, or one comes; else only a layer
+        // changes that is not in the list.
+        let entries = project.stage.children(&kinds.child("essential").unwrap());
+        let change = |tx: &mut bae_model::Transaction<'_>| match round % 4 {
+            0 => tx.apply(Op::DeletePrim {
+                path: entries[3].clone(),
+            }),
+            2 => {
+                let path = kinds.child("essential")?.child("New")?;
+                tx.apply(Op::CreatePrim {
+                    path: path.clone(),
+                    specifier: Default::default(),
+                    prim_type: Some(PrimType::new("EssentialProperty")),
+                    index: Some(0),
+                })?;
+                for (attr, value) in [
+                    ("name", Value::String("New".into())),
+                    (
+                        "target",
+                        Value::PrimRef(kinds.child("layers")?.child("shape")?),
+                    ),
+                    ("target_attr", Value::String("transform:opacity".into())),
+                ] {
+                    tx.apply(Op::SetValue {
+                        path: path.clone(),
+                        attr: attr.into(),
+                        value: Some(value),
+                    })?;
+                }
+                Ok(())
+            }
+            _ => tx.apply(Op::SetValue {
+                path: kinds.child("layers")?.child("title")?,
+                attr: "transform:opacity".into(),
+                value: Some(Value::Float(10. + f64::from(round))),
+            }),
+        };
+        project.stage.transact(&author, "Change", change).unwrap();
+        let want = listed(&project);
+        (file, _) = check("essential", &file, &before, &project)
+            .unwrap()
+            .unwrap();
+        let is = listed(&Project::open(&file, &defs));
+        for (is, want) in is.iter().zip(&want) {
+            assert_eq!(is, want, "save {round}");
+        }
+        assert_eq!(is.len(), want.len(), "save {round}");
     }
 }

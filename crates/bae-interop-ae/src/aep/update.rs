@@ -98,29 +98,48 @@ pub(super) fn last_of(ids: impl Iterator<Item = u32>) -> u32 {
     ids.filter(|id| *id < 1 << 30).max().unwrap_or(0)
 }
 
+/// The length of a published property's id: a UUID in letters.
+const LEN: usize = 36;
+
+/// The ids in the list of what `comp` publishes, in their order.
+fn uuids(comp: &Chunk<'_>) -> Vec<[u8; LEN]> {
+    let list = comp.list_child(b"CIF3").map_or(&[][..], |l| l.data);
+    let is = |w: &[u8]| {
+        let dash = |i| matches!(i, 8 | 13 | 18 | 23);
+        let hex = |b: &u8| b.is_ascii_hexdigit();
+        w.iter()
+            .enumerate()
+            .all(|(i, b)| if dash(i) { *b == b'-' } else { hex(b) })
+    };
+    let mut found: Vec<[u8; LEN]> = Vec::new();
+    for w in list.windows(LEN).filter(|w| is(w)) {
+        let id = w.try_into().expect("its length");
+        if !found.contains(&id) {
+            found.push(id);
+        }
+    }
+    found
+}
+
+/// A number for the ids of the properties the comps of `file` publish:
+/// another one when there are others.
+pub(super) fn controllers_hash(file: &[u8]) -> u64 {
+    let mut items = HashMap::new();
+    if let Some(chunks) = body(file).ok().and_then(|b| parse_chunks(b, 0).ok()) {
+        by_id(&chunks, &mut items);
+        let mut ids: Vec<_> = items.values().flatten().flat_map(|c| uuids(c)).collect();
+        ids.sort_unstable();
+        return ids.iter().flatten().fold(ids.len() as u64, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    }
+    0
+}
+
 /// The properties a comp publishes go by random ids in AE's file, which the
 /// layers showing the comp give their values by. What BAE wrote anew has
 /// BAE's ids for them.
 fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
-    const LEN: usize = 36;
-    let uuids = |comp: &Chunk<'_>| -> Vec<[u8; LEN]> {
-        let list = comp.list_child(b"CIF3").map_or(&[][..], |l| l.data);
-        let is = |w: &[u8]| {
-            let dash = |i| matches!(i, 8 | 13 | 18 | 23);
-            let hex = |b: &u8| b.is_ascii_hexdigit();
-            w.iter()
-                .enumerate()
-                .all(|(i, b)| if dash(i) { *b == b'-' } else { hex(b) })
-        };
-        let mut found: Vec<[u8; LEN]> = Vec::new();
-        for w in list.windows(LEN).filter(|w| is(w)) {
-            let id = w.try_into().expect("its length");
-            if !found.contains(&id) {
-                found.push(id);
-            }
-        }
-        found
-    };
     let mut theirs: HashMap<Vec<u8>, [u8; LEN]> = HashMap::new();
     for (key, comp) in files.before {
         let source = files.source.get(key).copied().flatten();
