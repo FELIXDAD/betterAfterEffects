@@ -61,7 +61,12 @@ impl Document {
             export::export(self.stage(), &options),
             source.map(|s| (&s.model, &s.bytes[..])),
         );
-        let unknown_fonts = name_fonts_for_ae(&mut model, source.map(|s| &s.model));
+        let unknown_fonts = {
+            let fonts = bae_text::system_fonts();
+            let mut fonts = fonts.lock();
+            let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+            name_fonts_for_ae(&mut model, source, fonts)
+        };
         // Effects BAE has are matched by the registries the effect crates
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
@@ -183,18 +188,45 @@ impl Document {
 /// Every text of `model` as After Effects finds its fonts
 /// ([`bae_text::name_fonts`]): by PostScript names, not families' (`Arial`, as
 /// text had it up to BAE 0.2.0 when no font was chosen), and each character
-/// under a font that has it. Returns the names no font here has that are not
-/// in the AE file (`before`) already, for the user to know of.
-fn name_fonts_for_ae(model: &mut Interchange, before: Option<&Interchange>) -> Vec<String> {
-    let fonts = bae_text::system_fonts();
-    let mut fonts = fonts.lock();
-    let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+/// under a font that has it. A text that is as it was in the AE file
+/// (`source`) stays so, whatever fonts are here, unless BAE wrote it there by
+/// 0.2.0's names. Returns the names no font here has that are not in the AE
+/// file already, for the user to know of.
+fn name_fonts_for_ae(
+    model: &mut Interchange,
+    source: Option<&AepSource>,
+    fonts: &mut bae_text::FontSystem,
+) -> Vec<String> {
+    // Of a text what its fonts' names are for.
+    let named = |doc: &bae_model::TextDocument| {
+        let text = doc.text.replace('\r', "\n");
+        let runs = doc.runs.iter().map(|r| (r.start, r.style.font.clone()));
+        let fonts: Vec<_> = std::iter::once((0, doc.style.font.clone()))
+            .chain(runs)
+            .collect();
+        (text, fonts)
+    };
+    let whole = |doc: &bae_model::TextDocument| serde_json::to_string(doc).unwrap_or_default();
+    let mut as_it_was = std::collections::HashSet::new();
+    if let Some(source) = source {
+        let texts = aep::plainly_named_texts(&source.bytes);
+        let ours: std::collections::HashSet<_> = texts.iter().map(named).collect();
+        each_text(&mut source.model.prims.clone(), &mut |doc| {
+            if !ours.contains(&named(doc)) {
+                as_it_was.insert(whole(doc));
+            }
+        });
+    }
     let mut unknown = std::collections::BTreeSet::new();
     each_text(&mut model.prims, &mut |doc| {
+        if as_it_was.contains(&whole(doc)) {
+            return;
+        }
         bae_text::name_fonts(fonts, doc, |font| {
             unknown.insert(font.to_owned());
         });
     });
+    let before = source.map(|s| &s.model);
     if let Some(before) = before.filter(|_| !unknown.is_empty()) {
         each_text(&mut before.prims.clone(), &mut |doc| {
             unknown.remove(&doc.style.font);
@@ -638,6 +670,63 @@ mod tests {
         doc.save().unwrap();
         assert_eq!(fonts_in(&file), want);
         assert!(doc.take_save_notes().is_empty());
+    }
+
+    /// What After Effects wrote stays as it is on any computer, with none of
+    /// its fonts too: a project nothing was changed in is the same file, and
+    /// a text that was not changed keeps its fonts when something else is.
+    #[test]
+    fn texts_of_ae_keep_their_fonts_on_a_computer_without_them() {
+        let mut none = bae_text::FontSystem::without_system_fonts();
+        let mut fonts = bae_text::FontSystem::new();
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/bae-interop-ae/tests/aep");
+        let (mut texts, mut projects) = (0, 0);
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let Some(name) = name.strip_suffix(".aep.gz") else {
+                continue;
+            };
+            let mut bytes = Vec::new();
+            let file = std::fs::File::open(&path).unwrap();
+            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(file), &mut bytes)
+                .unwrap();
+            assert!(aep::plainly_named_texts(&bytes).is_empty(), "{name}");
+            let file = Path::new("/nonexistent").join(name).with_extension("aep");
+            let input = bae_interop_ae::read_project_bytes(&file, &bytes).unwrap();
+            let mut project = Project::new();
+            bae_interop_ae::open_document_into(&input, &file, &mut project.stage, &|_| None)
+                .unwrap();
+            let source = AepSource {
+                path: file,
+                model: export::export(&project.stage, &Default::default()),
+                bytes,
+            };
+            for fonts in [&mut none, &mut fonts] {
+                let mut model = source.model.clone();
+                assert!(name_fonts_for_ae(&mut model, Some(&source), fonts).is_empty());
+                assert!(model.prims == source.model.prims, "{name}");
+                assert!(
+                    aep::with_font_records(&source.bytes, &mut |f| fonts.cool_type(f)).is_none()
+                );
+            }
+            each_text(&mut source.model.prims.clone(), &mut |_| texts += 1);
+            projects += 1;
+        }
+        assert!(texts > 100 && projects > 60, "{texts} texts in {projects}");
+
+        // A text of BAE 0.2.0 is named, where its font is here.
+        let mut text = bae_model::TextDocument::new("Ab", "Arial", 40.0);
+        if let Some(arial) = fonts.postscript_name("Arial") {
+            let changed = |fonts: &mut bae_text::FontSystem, text: &mut _| {
+                bae_text::name_fonts(fonts, text, |_| {});
+            };
+            changed(&mut none, &mut text);
+            assert_eq!(text.style.font, "Arial");
+            changed(&mut fonts, &mut text);
+            assert_eq!(text.style.font, arial);
+        }
     }
 
     /// A `.aep` BAE wrote before 0.2, whose keyframe lists say there is room
