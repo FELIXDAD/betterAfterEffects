@@ -563,6 +563,33 @@ impl RunState<'_, '_, '_> {
         .flatten()
     }
 
+    /// The value a new layer, effect or mask has: a layer is in the middle
+    /// of its comp and turns around the middle of its source.
+    fn starting_value(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        let stage = self.stage();
+        let middle = |[w, h]: [f64; 2]| Some(Value::Vec3([w / 2.0, h / 2.0, 0.0]));
+        match attr {
+            "transform:position" => {
+                let comp = query::comp_info(stage, &query::owning_comp(stage, path)?)?;
+                return middle([f64::from(comp.width), f64::from(comp.height)]);
+            }
+            "transform:anchor_point" => {
+                let layer = stage.prim(path)?;
+                let source = layer.value("source").and_then(Value::as_prim_ref);
+                if let Some(source) = source {
+                    let source = stage.prim(source)?;
+                    let side = |a: &str| query::static_value(&source, a).and_then(|v| v.as_f64());
+                    return middle([side("width")?, side("height")?]);
+                }
+            }
+            _ => {}
+        }
+        let kind = stage.prim(path)?.prim_type().cloned()?;
+        bae_model::schema::attr_def(&kind, attr)
+            .and_then(|d| d.default.to_value())
+            .or_else(|| self.effect_default(path, attr))
+    }
+
     fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
         if attr == "light:source" {
             return query::layer_kind(self.stage(), path).as_deref() == Some("light");
@@ -1232,6 +1259,7 @@ impl RunState<'_, '_, '_> {
                         "name": p.name,
                         "matchName": p.match_name,
                         "attr": bae_model::effect::param_attr(p.id),
+                        "range": param_range(&p.kind),
                     })
                 })
                 .collect(),
@@ -1255,6 +1283,38 @@ impl RunState<'_, '_, '_> {
             "params": params,
             "pointSpace": bae_model::effect::point_space(stage, path),
         }))
+    }
+}
+
+/// What AE says of an effect parameter's least and greatest value and unit
+/// (`property_data.js` has the other properties').
+fn param_range(kind: &bae_model::ParamKind) -> Json {
+    use bae_model::ParamKind;
+    const COLOR: f64 = 3_921_568.627_450_98;
+    let range = |min: f64, max: f64, unit: &str| json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true});
+    let plain = |unit: &str, expression: bool| json!({"unit": unit, "varies": expression, "expression": expression});
+    match kind {
+        ParamKind::Slider {
+            valid_min,
+            valid_max,
+            display,
+            ..
+        } => {
+            let unit = match display.as_str() {
+                "percent" | "fraction" => "%",
+                "pixels" => "px",
+                "degrees" => "deg",
+                _ => "",
+            };
+            range(*valid_min, *valid_max, unit)
+        }
+        ParamKind::Checkbox => range(0.0, 1.0, ""),
+        ParamKind::Popup { options } => range(1.0, options.len() as f64, ""),
+        ParamKind::Color => range(-COLOR, COLOR, ""),
+        ParamKind::Angle => plain("deg", true),
+        ParamKind::Point | ParamKind::Point3d => plain("px", true),
+        ParamKind::Layer | ParamKind::Path => plain("", false),
+        _ => plain("", true),
     }
 }
 
@@ -1649,6 +1709,18 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // `Property.isModified`: animated, or not at the value it starts
+        // with. One whose start is not known counts as changed.
+        "isModified" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            let spec = query::attr_spec(s.stage(), &prim, &attr);
+            if spec.is_some_and(|a| a.is_animated() || a.expression.is_some()) {
+                return Ok(json!(true));
+            }
+            let start = s.starting_value(&prim, &attr);
+            let now = s.sample(&prim, &attr, s.now(&prim));
+            Ok(json!(start.is_none() || now != start))
+        }
         // `AVItem.proxySource`: the proxy's own footage.
         "proxy" => {
             let item = path(args, "path")?;

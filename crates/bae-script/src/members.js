@@ -123,7 +123,7 @@
   };
   // What a member says that BAE has no setting for; setting that is fine.
   var STANDS = {
-    "PropertyGroup.enabled": true, "MarkerValue.eventCuePoint": false,
+    "MarkerValue.eventCuePoint": false,
     "FileSource.loop": 1, "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
     "Project.displayStartFrame": 0, "Project.framesCountType": 2612,
   };

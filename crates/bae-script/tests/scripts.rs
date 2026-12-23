@@ -2020,9 +2020,9 @@ fn settings_take_effect_or_say_so() {
             fixed("id"),
             fixed("value"),
             fixed("matchName"),
-            yet("PropertyGroup.name"),
+            "Can not “set name” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP).",
             "taken",
-            yet("PropertyGroup.enabled"),
+            "Can not set enabled on this property, because canSetEnabled is false.",
             yet("FootageItem.duration"),
             "taken",
             yet("SolidSource.loop"),
@@ -2169,6 +2169,143 @@ fn mask_paths_keep_their_feather_points() {
             [5.0, 5.0],
             "featherRadii: 7 is not the radius of an inner feather point",
             []
+        ])
+    );
+}
+
+/// Members of lists (effects, masks, shape items, text animators) are copied,
+/// moved, renamed and removed; a property that stays where it is says so.
+/// The orders are AE 26.2.1's.
+#[test]
+fn list_members_are_copied_moved_and_removed() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 24);
+        var s = c.layers.addSolid([1, 0, 0], "S", 100, 100, 1), t = c.layers.addText("Hi"), h = c.layers.addShape();
+        function names(g) { var r = []; for (var i = 1; i <= g.numProperties; i++) r.push(g.property(i).name); return r; }
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        function list(g) {
+            var first = g().property(1), copy = first.duplicate(), r = [names(g()), copy.propertyIndex];
+            g().property(1).moveTo(g().numProperties); r.push(names(g()));
+            r.push(no(function () { g().property(1).moveTo(0); }));
+            g().property(1).name = "Renamed"; g().property(1).name = ""; r.push(g().property(1).name);
+            g().property(1).remove(); r.push(names(g()));
+            return r;
+        }
+        var fx = function () { return s.property("ADBE Effect Parade"); }, masks = function () { return s.property("ADBE Mask Parade"); };
+        var contents = function () { return h.property("ADBE Root Vectors Group"); };
+        var animators = function () { return t.property("ADBE Text Properties").property("ADBE Text Animators"); };
+        fx().addProperty("ADBE Gaussian Blur 2"); fx().addProperty("ADBE Layer Control");
+        masks().addProperty("ADBE Mask Atom"); masks().addProperty("ADBE Mask Atom");
+        contents().addProperty("ADBE Vector Group"); contents().addProperty("ADBE Vector Graphic - Fill");
+        animators().addProperty("ADBE Text Animator"); animators().property(1).property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+        var lists = [list(fx), list(masks), list(contents)], fill = contents().property("Fill 1").duplicate();
+        lists.push([names(contents()), fill.name, fill.propertyIndex]);
+        var props = animators().property(1).duplicate().property("ADBE Text Animator Properties"), had = names(props);
+        props.property(1).remove();
+        [lists, [animators().numProperties, had, names(props)],
+         [no(function () { s.transform.remove(); }), no(function () { s.opacity.duplicate(); }), no(function () { s.transform.moveTo(1); }),
+          no(function () { s.moveTo(1); }), no(function () { s.transform.name = "x"; }), no(function () { s.opacity.enabled = false; }),
+          no(function () { masks().property(1).enabled = false; })]]
+    "#,
+    );
+    let fixed = |what: &str| {
+        format!(
+            "Can not “{what}” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP)."
+        )
+    };
+    let moved = |n: u32| {
+        format!(
+            "Can not move this property to index 0, because the parent property has only {n} child properties."
+        )
+    };
+    let disabled = "Can not set enabled on this property, because canSetEnabled is false.";
+    assert_eq!(
+        out,
+        json!([
+            [
+                [
+                    ["Gaussian Blur", "Gaussian Blur 2", "Layer Control"],
+                    2.0,
+                    ["Gaussian Blur 2", "Layer Control", "Gaussian Blur"],
+                    moved(3),
+                    "Renamed",
+                    ["Layer Control", "Gaussian Blur"]
+                ],
+                [
+                    ["Mask 1", "Mask 3", "Mask 2"],
+                    2.0,
+                    ["Mask 3", "Mask 2", "Mask 1"],
+                    moved(3),
+                    "Renamed",
+                    ["Mask 2", "Mask 1"]
+                ],
+                [
+                    ["Group 2", "Group 1", "Fill 1"],
+                    1.0,
+                    ["Group 1", "Fill 1", "Group 2"],
+                    moved(3),
+                    "Renamed",
+                    ["Fill 1", "Group 2"]
+                ],
+                [["Fill 1", "Fill 2", "Group 2"], "Fill 2", 2.0]
+            ],
+            [2.0, ["Opacity"], []],
+            [
+                fixed("remove"),
+                fixed("duplicate"),
+                fixed("moveTo"),
+                fixed("moveTo"),
+                fixed("set name"),
+                disabled,
+                disabled
+            ]
+        ])
+    );
+}
+
+/// What a property says of itself: its range and unit, whether it was
+/// changed, and what kind of member it is (AE 26.2.1).
+#[test]
+fn properties_know_their_range_and_state() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1);
+        var blur = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2"), mask = s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        function range(p) {
+            function end(name) { try { return p[name]; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+            return [p.hasMin, p.hasMax, end("minValue"), end("maxValue"), p.unitsText];
+        }
+        var ranges = [range(s.opacity), range(s.position), range(mask.maskExpansion), range(blur.property(1))];
+        var changed = [s.opacity.isModified, s.position.isModified, s.anchorPoint.isModified, blur.isModified];
+        s.opacity.setValue(50); changed.push(s.opacity.isModified); s.opacity.setValue(100); changed.push(s.opacity.isModified);
+        s.opacity.setValueAtTime(0, 100); s.rotation.expression = "0"; blur.property(1).setValue(3);
+        changed.push(s.opacity.isModified, s.rotation.isModified, s.transform.isModified, blur.isModified, s.property("ADBE Mask Parade").isModified);
+        blur.enabled = false;
+        [ranges, changed, [blur.isEffect, blur.isMask, mask.isMask, blur.canSetEnabled, mask.canSetEnabled, s.canSetEnabled],
+         [blur.active, blur.property(1).active, s.transform.active, s.opacity.elided, s.parentProperty, s.propertyType === PropertyType.NAMED_GROUP]]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                [true, true, 0.0, 100.0, "percent"],
+                [
+                    false,
+                    false,
+                    "The property has no minimum value.",
+                    "The property has no maximum value.",
+                    "pixels"
+                ],
+                [true, true, -32000.0, 32000.0, "pixels"],
+                [true, true, 0.0, 1000.0, ""]
+            ],
+            [
+                false, false, false, false, true, false, true, true, true, true, true
+            ],
+            [true, false, true, true, false, true],
+            [false, true, true, false, null, true]
         ])
     );
 }
