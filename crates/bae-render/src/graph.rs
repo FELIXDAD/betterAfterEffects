@@ -1767,6 +1767,15 @@ fn asked_for_in_3d(layer: &Rect, scale: f64) -> IRect {
     IRect::new(x0, y0, x1, y1)
 }
 
+/// How many times the comp's pixels the ink of a shape or text may have for a plug-in to
+/// get all of it.
+const MOST_INK: f64 = 4.0;
+
+fn larger_than(rect: &IRect, comp: &IRect, times: f64) -> bool {
+    let area = |r: &IRect| f64::from(r.width()) * f64::from(r.height());
+    area(rect) > times * area(comp)
+}
+
 /// What AE asks for around a comp is at least this wide (64 × 40: 6 and 5 pixels).
 const LEAST_BEYOND: f64 = 5.0;
 
@@ -3331,8 +3340,8 @@ impl Builder<'_, '_> {
             return Ok(surface);
         };
         let rect = source.bounds().to_rect();
-        let support = MaskStack::new(&layer.masks)
-            .and_then(|masks| masks.support(mask_unit(layer, scale)));
+        let support =
+            MaskStack::new(&layer.masks).and_then(|masks| masks.support(mask_unit(layer, scale)));
         let visible = match support {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
@@ -3346,7 +3355,13 @@ impl Builder<'_, '_> {
                 let support = support.transformed_bounds(&layer.transform);
                 ink = crate::mask::intersect(&ink, &support);
             }
-            return Ok(units(&ink, scale).intersect(&surface));
+            // What reaches out of the comp too.
+            let ink = units(&ink, scale);
+            return Ok(if larger_than(&ink, &surface, MOST_INK) {
+                ink.intersect(&surface)
+            } else {
+                ink
+            });
         }
         let placement = placement(comp, layer, motion_samples, &rect, scale);
         Ok(
@@ -3746,7 +3761,9 @@ impl Builder<'_, '_> {
             (Some(roi), _) => roi,
             (None, Placement::Affine(t)) => {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                let [x, y] = [comp.width, comp.height].map(|n| beyond * f64::from(n) / scale);
+                // (Around a comp-sized surface there is nothing.)
+                let around = if on_the_comp { 0.0 } else { beyond };
+                let [x, y] = [comp.width, comp.height].map(|n| around * f64::from(n) / scale);
                 let seen = bounds.to_rect();
                 // (AE: no texel more where the layer lies as the comp.)
                 let as_comp = beyond > 0.0 && to_units == DAffine2::IDENTITY;
