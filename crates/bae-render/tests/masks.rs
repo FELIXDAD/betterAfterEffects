@@ -1185,9 +1185,7 @@ fn moving_masked_layers_reuse_their_rasters_bit_for_bit() {
 #[test]
 fn changed_mask_inputs_draw_the_raster_again() {
     let Some(gpu) = gpu() else { return };
-    let mut r = uncached(&gpu);
     let rasters = 18;
-    texels(&mut r, &masked_layers([0.0, 0.0]));
     type Change = fn(&mut RenderMask);
     let changes: [(&str, Change, Option<usize>); 5] = [
         // Another shape in the same bounds: the layout stays, one is drawn.
@@ -1202,10 +1200,25 @@ fn changed_mask_inputs_draw_the_raster_again() {
         ("inverted", |m| m.inverted = true, Some(0)),
         ("opacity", |m| m.opacity = 0.5, Some(0)),
     ];
-    for (what, change, drawn) in changes {
+    // With hard edges, too: those are drawn through one image less.
+    let scene = |hard: bool| {
         let mut comp = masked_layers([0.0, 0.0]);
+        if hard {
+            for m in comp.layers.iter_mut().flat_map(|l| &mut l.masks) {
+                m.feather = [0.0; 2];
+            }
+        }
+        comp
+    };
+    let mut renderers = [uncached(&gpu), uncached(&gpu)];
+    let cases = changes.into_iter().flat_map(|c| [(c, false), (c, true)]);
+    for ((what, change, drawn), hard) in cases {
+        let r = &mut renderers[usize::from(hard)];
+        texels(r, &scene(hard));
+        let what = format!("{what}, hard edges: {hard}");
+        let mut comp = scene(hard);
         change(&mut comp.layers[5].masks[0]);
-        let (changed, stats) = texels(&mut r, &comp);
+        let (changed, stats) = texels(r, &comp);
         match drawn {
             Some(n) => assert_eq!(
                 (stats.masks_drawn, stats.masks_reused),
@@ -1217,9 +1230,13 @@ fn changed_mask_inputs_draw_the_raster_again() {
         let (scratch, _) = texels(&mut uncached(&gpu), &comp);
         assert!(changed == scratch, "{what}: differs from a fresh render");
         // Back to the original: only what changed is drawn again.
-        let (_, stats) = texels(&mut r, &masked_layers([0.0, 0.0]));
+        let (_, stats) = texels(r, &scene(hard));
+        // (Or nothing: with hard edges others have the same mask.)
         if let Some(n) = drawn {
-            assert_eq!(stats.masks_drawn, n, "{what} undone");
+            assert!(
+                stats.masks_drawn == n || hard && stats.masks_drawn == 0,
+                "{what} undone"
+            );
         }
     }
 }

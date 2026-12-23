@@ -42,7 +42,7 @@ impl Conv {
     pub fn import(self, v: &Value) -> Option<Value> {
         match self {
             Conv::Same => Some(v.clone()),
-            Conv::Bool => number(v).map(|f| Value::Bool(f != 0.0)),
+            Conv::Bool => number(v).map(|f| Value::Bool(f >= 0.5)),
             Conv::Int => number(v).map(|f| Value::Int(f.round() as i64)),
             Conv::Menu(menu) => {
                 let n = number(v)?.round() as i64;
@@ -2333,6 +2333,54 @@ mod tests {
             ..Default::default()
         };
         assert!(area(&lens) < -1000.0, "{}", area(&lens));
+    }
+
+    /// The schema has AE's least and greatest value of every number
+    /// (`tests/ranges.txt`: "matchName|min|max" as AE 26.2.1 says them to
+    /// scripts; what it gives was measured to stay within them).
+    #[test]
+    fn ranges_are_those_of_after_effects() {
+        let ae: BTreeMap<&str, [Option<f64>; 2]> = include_str!("../tests/ranges.txt")
+            .lines()
+            .map(|line| {
+                let mut parts = line.split('|');
+                let name = parts.next().unwrap();
+                let mut end = || match parts.next().unwrap() {
+                    "" => None,
+                    n => Some(n.parse().unwrap()),
+                };
+                (name, [end(), end()])
+            })
+            .collect();
+        let mut wrong = Vec::new();
+        for m in PROPERTIES.iter().chain(mesh::all()) {
+            use bae_model::ValueType::{Float, Int, Time, Vec2, Vec3};
+            let ty = bae_model::PrimType::new(m.prim);
+            let def = bae_model::schema::attr_def(&ty, m.attr).unwrap();
+            let name = *m.ae.last().unwrap();
+            // Index Start … share an attribute with Percent Start …
+            // (`bae_anim::value_range`).
+            if !matches!(def.value_type, Float | Int | Time | Vec2 | Vec3)
+                || name.starts_with("ADBE Text Index ")
+                || matches!(m.conv, Conv::Flat(_))
+            {
+                continue;
+            }
+            let Some(want) = ae.get(name) else {
+                wrong.push(format!("{name}: not measured"));
+                continue;
+            };
+            let got = def
+                .range
+                .map_or([None; 2], |r| r.map(|n| n.is_finite().then_some(n)));
+            if got != *want {
+                wrong.push(format!(
+                    "{} {} ({name}): {got:?}, AE {want:?}",
+                    m.prim, m.attr
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Every BAE attribute in the tables is in the bae-model schema of its

@@ -1614,6 +1614,7 @@ impl TimelinePanel {
                     expression,
                     common::NumStyle {
                         unlinked: chained && !query::constrained(stage, path, attr),
+                        range: common::value_range(stage, path, attr),
                         ..Default::default()
                     },
                 )

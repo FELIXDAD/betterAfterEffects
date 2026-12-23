@@ -52,6 +52,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `app.project` | 当前工程 |
 | `app.activeItem` | 当前活动项目 |
 | `app.findMenuCommandId(name)`、`app.executeCommand(id)` | 按菜单标题查询 AE 脚本命令编号，或用已知编号执行 BAE 对应菜单动作 |
+| `app.setTimeout(函数, 毫秒)`、`app.cancelTimeout(编号)`、`app.scheduleTask(代码, 毫秒, 重复)`、`app.cancelTask(编号)` | 过一会儿再运行：前者跑一次函数，后者跑一段代码，可以重复。脚本结束后照样运行；对话框开着、渲染队列在渲染时先等着 |
 | `app.settings.haveSetting(section, key)`、`getSetting`、`saveSetting` | 按分组读写字符串；设置随当前用户保存。单个值最多 1 MiB，全部设置合计最多 4 MiB；设置文件损坏时改名为 `jsx-settings.json.corrupt` 保留，脚本从空设置开始 |
 | `app.version`、`app.buildName` | BAE 版本 |
 | `app.beginUndoGroup(name)`、`app.endUndoGroup()` | 见“撤销” |
@@ -71,6 +72,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
 | `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
 | `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` |
+| `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。只在从「文件 ▸ 脚本」运行的脚本和 ScriptUI 面板里能用；CEP 面板和 MCP 里 `close` 在脚本结束后才关，另外三个会报错 |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
 ### Item、FolderItem、FootageItem、CompItem
@@ -150,6 +152,22 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `isTimeVarying`、`name`、`matchName`、`parentProperty` | 只读 |
 
 源文本的值是 `TextDocument`：`text`、`font`、`fontSize`、`fillColor`、`strokeColor`、`strokeWidth`。`setValue("新文字")` 只改字符；`setValue(doc)` 可以同时改字号、颜色等。`new TextDocument("文字")` 可以新建。
+
+只改一部分文字时，用 AE 24.3 起的三种范围（规则按 AE 26.2.1 实测）：
+
+```js
+var p = layer.sourceText, d = p.value;
+d.characterRange(0, 5).fillColor = [1, 0, 0];      // 前 5 个字变红
+d.characterRange(6, -1).text = "world";            // -1 是文字末尾
+d.paragraphRange(1, 2).characterRange().justification = ParagraphJustification.CENTER_JUSTIFY;
+p.setValue(d);                                     // 到这里才写进工程
+```
+
+- `characterRange(开始, 结束)`：能读写所有字符属性和段落属性、`text`，还有 `pasteFrom(另一个范围)`、`resetCharStyle()`、`resetParagraphStyle()`。范围里不一致的属性读到 `undefined`；自动的字偶间距和行距也是 `undefined`。段落属性写到范围碰到的每一段。
+- `paragraphRange`、`composedLineRange`：按段、按排好的行取，只有 `characterStart`、`characterEnd`、`isRangeValid` 和 `characterRange()`。行是读出文字那一刻排的，`composedLineCount` 也是。
+- `paragraphCharacterIndexesAt(第几个字)`、`composedLineCharacterIndexesAt(第几个字)`：这个字所在的段、行的开始和结束。
+- 范围记的是位置，文字变长变短它不跟着动；位置超出文字时 `isRangeValid` 是 `false`，读写都报错。位置按 JavaScript 字符串算，一个表情符号占 2。
+- 各段不一致的段落属性，`TextDocument` 自己也读到 `undefined`（`justification` 是 `MULTIPLE_JUSTIFICATIONS`）。
 
 字偶间距和文本框也能读写，规则和 AE 26.2.1 一样：
 

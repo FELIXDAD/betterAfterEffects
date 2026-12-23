@@ -202,6 +202,8 @@ mod imp {
         color_hash: u64,
         /// Its pixels are floats, which may be linear light and pass 1.
         float: bool,
+        /// The file has no alpha.
+        opaque: bool,
         /// An image or a sequence of them, and the id of its format.
         image: bool,
         format: String,
@@ -262,6 +264,7 @@ mod imp {
             Ok(Self {
                 size: [video.width, video.height],
                 float: video.sample_type != bae_media::SampleType::UInt,
+                opaque: video.alpha == AlphaMode::Opaque,
                 image: info.kind != bae_media::MediaKind::Movie,
                 format: info.format.clone(),
                 clips,
@@ -386,6 +389,14 @@ mod imp {
             self.rate
         }
 
+        fn opaque(&self) -> bool {
+            !self.request.invert_alpha
+                && match self.request.alpha_override {
+                    None => self.opaque,
+                    Some(alpha) => alpha == AlphaMode::Ignore,
+                }
+        }
+
         /// Its frames' colours are converted (known after the first).
         fn takes_texture(&self) -> bool {
             matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
@@ -410,6 +421,10 @@ mod imp {
                 self.frame_request(request),
                 request.time,
             ));
+        }
+
+        fn keep_ready(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
+            self.batch(batches, request);
         }
 
         fn render(

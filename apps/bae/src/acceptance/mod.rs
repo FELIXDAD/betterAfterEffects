@@ -440,6 +440,11 @@ impl Gui {
                             opened,
                             report.map(|(source, _)| source),
                         ),
+                        Err(error)
+                            if crate::view_state::script_opens_nothing(
+                                app,
+                                &files::open_error(&path, &error),
+                            ) => {}
                         Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
                             bae_ui::dialog::Alert::ok(
                                 bae_ui::dialog::AlertKind::Error,

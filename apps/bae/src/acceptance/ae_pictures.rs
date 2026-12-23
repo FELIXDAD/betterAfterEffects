@@ -589,7 +589,7 @@ fn open_exr() -> Vec<u8> {
 }
 
 /// A project made in After Effects, from the tests of its reader.
-fn from_ae(name: &str, to: &Path) -> PathBuf {
+pub(super) fn from_ae(name: &str, to: &Path) -> PathBuf {
     let packed = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../crates/bae-interop-ae/tests/aep")
         .join(format!("{name}.aep.gz"));
