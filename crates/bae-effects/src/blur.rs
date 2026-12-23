@@ -273,7 +273,8 @@ pub(crate) struct Pixels {
 /// Which pixel of a source each of its pixels has its colour from, and what is
 /// lost of its alpha on the way (spread.wgsl).
 pub(crate) struct Givers {
-    /// For each pixel, row by row: the giver's column << 15 | its row.
+    /// For each pixel, row by row: the giver's column << 15 | its row, both in
+    /// the area the pixels are those of (the plan's input).
     pub buffer: wgpu::Buffer,
     /// Alpha lost for every pixel of the way.
     pub step: f32,
@@ -294,7 +295,10 @@ fn source(q: vec2<i32>) -> vec4<f32> {
     let at = vec2<i32>(i32(giver >> 15u), i32(giver & 32767u));
     let c = premultiplied(textureLoad(src, start + at, 0), u.source_alpha);
     let way = abs(at - p);
-    return vec4<f32>(c.rgb, c.a - f32(way.x + way.y) * u.giver_step);
+    let lost = f32(way.x + way.y) * u.giver_step;
+    // Too far from anything.
+    if lost > 0.0 && c.a - lost < 0.5 * u.giver_step { return vec4<f32>(0.0); }
+    return vec4<f32>(c.rgb, c.a - lost);
 }
 ";
 

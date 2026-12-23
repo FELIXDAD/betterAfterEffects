@@ -10,7 +10,7 @@ use bae_gpu::wgpu;
 use bae_render::ImageAlpha;
 use std::sync::Arc;
 
-const UNIFORM_SIZE: u32 = 32;
+const UNIFORM_SIZE: u32 = 48;
 /// Invocations to a line.
 const PARTS: u32 = 256;
 /// Pixels to each side that can lend a pixel their colour: all there are at
@@ -32,19 +32,23 @@ fn unkept(v: Kept) -> Heights {
 }
 fn count() -> i32 { return u.size.y; }
 fn alpha(x: i32, y: i32) -> f32 { return textureLoad(src, u.origin + vec2<i32>(x, y), 0).a; }
+// The picture's columns only: `between` is as wide as it.
 fn heights(line: i32, i: i32) -> Heights {
+    if i < u.picture.y || i >= u.picture.w { return Heights(0); }
     let x = 4 * line;
-    let a = vec4<f32>(alpha(x, i), alpha(x + 1, i), alpha(x + 2, i), alpha(x + 3, i));
+    let y = i - u.picture.y;
+    let a = vec4<f32>(alpha(x, y), alpha(x + 1, y), alpha(x + 2, y), alpha(x + 3, y));
     return Heights(round(saturate(a) * u.steps));
 }
 fn store(line: i32, i: i32, giver: Keys, height: Heights) {
     let x = 4 * line;
-    let at = i * u.size.x + x;
+    let width = u.picture.z - u.picture.x;
+    let at = i * width + x;
     let v = (Keys(height) << Keys(15u)) | giver;
     between[at] = v.x;
-    if x + 1 < u.size.x { between[at + 1] = v.y; }
-    if x + 2 < u.size.x { between[at + 2] = v.z; }
-    if x + 3 < u.size.x { between[at + 3] = v.w; }
+    if x + 1 < width { between[at + 1] = v.y; }
+    if x + 2 < width { between[at + 2] = v.z; }
+    if x + 3 < width { between[at + 3] = v.w; }
 }
 ";
 const ROWS: &str = "
@@ -55,12 +59,19 @@ const BLOCK: i32 = 8;
 fn kept(h: Heights) -> Kept { return h; }
 fn unkept(v: Kept) -> Heights { return v; }
 fn count() -> i32 { return u.size.x; }
-fn heights(line: i32, i: i32) -> Heights {
-    return i32(between[line * u.size.x + i] >> 15u);
+fn column(line: i32, i: i32) -> u32 {
+    return between[line * (u.picture.z - u.picture.x) + i - u.picture.x];
 }
+fn heights(line: i32, i: i32) -> Heights {
+    if i < u.picture.x || i >= u.picture.z { return 0; }
+    return i32(column(line, i) >> 15u);
+}
+// (One with nothing in reach gives itself: outside the picture that is the
+// picture's nearest, which is as transparent from there.)
 fn store(line: i32, i: i32, giver: Keys, height: Heights) {
-    let row = between[line * u.size.x + i32(giver)] & 32767u;
-    givers[line * u.size.x + i] = (giver << 15u) | row;
+    let x = clamp(i32(giver), u.picture.x, u.picture.z - 1);
+    let y = clamp(i32(column(line, x) & 32767u), u.picture.y, u.picture.w - 1);
+    givers[line * u.size.x + i] = (u32(x) << 15u) | u32(y);
 }
 ";
 
@@ -95,14 +106,15 @@ pub(super) fn prewarm(rt: &Runtime) -> Result<(), RenderError> {
     kernel(rt, false).map(|_| ())
 }
 
-/// Which pixel of `input` each of them has its colour from: its own where all
-/// of it is opaque (`None`).
+/// Which pixel of `input` each pixel of `area` around it has its colour from:
+/// its own where all of it is opaque (`None`).
 pub(super) fn encode(
     target: &mut dyn EffectTarget,
     params: &EffectParams<'_>,
     input: &GpuImage,
+    area: IRect,
 ) -> Result<Option<Givers>, RenderError> {
-    if input.alpha == ImageAlpha::Opaque || input.rect.is_empty() {
+    if input.rect.is_empty() || input.alpha == ImageAlpha::Opaque && area == input.rect {
         return Ok(None);
     }
     let steps = if params.float || params.sixteen_bpc {
@@ -111,11 +123,12 @@ pub(super) fn encode(
         255.
     };
     let rt = gpu::runtime(target.gpu());
-    let [w, h] = input.rect.size();
-    let size = 4 * u64::from(w) * u64::from(h);
-    let between = rt.scratch("bae.effects.spread columns", size);
-    let buffer = rt.scratch("bae.effects.spread", size);
-    record(&rt, target.compute_pass(), input, steps, &between, &buffer)?;
+    let [w, h] = area.size().map(u64::from);
+    let columns = 4 * u64::from(input.rect.width()) * h;
+    let between = rt.scratch("bae.effects.spread columns", columns);
+    let buffer = rt.scratch("bae.effects.spread", 4 * w * h);
+    let pass = target.compute_pass();
+    record(&rt, pass, input, area, steps, &between, &buffer)?;
     let step = 1. / steps;
     Ok(Some(Givers { buffer, step }))
 }
@@ -124,17 +137,26 @@ fn record(
     rt: &Runtime,
     pass: &mut wgpu::ComputePass<'_>,
     input: &GpuImage,
+    area: IRect,
     steps: f32,
     between: &wgpu::Buffer,
     givers: &wgpu::Buffer,
 ) -> Result<(), RenderError> {
-    let [w, h] = input.rect.size();
+    let [w, h] = area.size();
+    let r = input.rect;
+    let picture = [
+        r.x0 - area.x0,
+        r.y0 - area.y0,
+        r.x1 - area.x0,
+        r.y1 - area.y0,
+    ];
     let mut u = UniformWriter::with_size(UNIFORM_SIZE as usize);
     u.i32s(0, &[w as i32, h as i32])
         .i32s(8, &input.origin.map(|v| v as i32))
-        .f32(16, steps);
+        .i32s(16, &picture)
+        .f32(32, steps);
     let offset = gpu::push_uniform(rt, &u);
-    for (columns, lines) in [(true, w.div_ceil(4)), (false, h)] {
+    for (columns, lines) in [(true, r.width().div_ceil(4)), (false, h)] {
         let kernel = kernel(rt, columns)?;
         let group = rt.bind_group(
             &kernel,
@@ -172,8 +194,8 @@ mod tests {
         out
     }
 
-    /// Lines too long for one block of an invocation, for one stretch, and
-    /// ends that are no multiple of anything.
+    /// Lines too long for one block of an invocation, for one stretch, ends
+    /// that are no multiple of anything, and pictures with room around them.
     #[test]
     fn every_pixel_has_the_giver_a_walk_there_and_back_finds() {
         let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -181,14 +203,19 @@ mod tests {
         };
         let rt = gpu::runtime(&gpu);
         let most = gpu.limits().max_texture_dimension_2d as usize;
-        for (w, h, steps) in [
-            (301, 7, 255),
-            (6, 299, 255),
-            (2563, 5, 32768),
-            (3, 2561, 255),
-            (most, 2, 32768),
-            (5, most, 32768),
+        // The area, and the columns and rows of it the picture is.
+        for (w, h, steps, across, down) in [
+            (301, 7, 255, 0..301, 0..7),
+            (6, 299, 255, 0..6, 0..299),
+            (2563, 5, 32768, 0..2563, 0..5),
+            (3, 2561, 255, 0..3, 0..2561),
+            (most, 2, 32768, 0..most, 0..2),
+            (5, most, 32768, 0..5, 0..most),
+            (701, 9, 255, 290..351, 3..8),
+            (11, 640, 255, 2..9, 300..340),
+            (900, 6, 32768, 0..13, 5..6),
         ] {
+            let inside = |x: usize, y: usize| across.contains(&x) && down.contains(&y);
             let mut seed = 7u32;
             let mut random = || {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -197,21 +224,23 @@ mod tests {
             // Mostly nothing, with colours from anywhere on the way.
             let levels = if steps == 255 { 255 } else { 1024 };
             let heights: Vec<i32> = (0..w * h)
-                .map(|_| match random() % 40 {
-                    0 => (random() % (levels + 1)) as i32 * (steps / levels as i32),
+                .map(|i| match random() % 40 {
+                    0 if inside(i % w, i / w) => {
+                        (random() % (levels + 1)) as i32 * (steps / levels as i32)
+                    }
                     _ => 0,
                 })
                 .collect();
-            let bytes: Vec<u8> = heights
-                .iter()
-                .flat_map(|&v| [0., 0., 0., v as f32 / steps as f32])
+            let bytes: Vec<u8> = (0..w * h)
+                .filter(|i| inside(i % w, i / w))
+                .flat_map(|i| [0., 0., 0., heights[i] as f32 / steps as f32])
                 .flat_map(|v| half::f16::from_f32(v).to_le_bytes())
                 .collect();
             let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d {
-                    width: w as u32,
-                    height: h as u32,
+                    width: across.len() as u32,
+                    height: down.len() as u32,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -223,7 +252,10 @@ mod tests {
             });
             let region = bae_gpu::transfer::TextureRegion::full(&texture);
             bae_gpu::transfer::upload_texture(&gpu, &texture, region, &bytes).unwrap();
-            let rect = IRect::from_size(w as u32, h as u32);
+            let [x0, x1] = [across.start, across.end].map(|v| v as i32);
+            let [y0, y1] = [down.start, down.end].map(|v| v as i32);
+            let rect = IRect::new(x0, y0, x1, y1);
+            let area = IRect::from_size(w as u32, h as u32);
             let image = crate::Standalone::image(texture, rect, ImageAlpha::Premultiplied);
             let size = 4 * (w * h) as u64;
             let buffer = |usage| {
@@ -239,7 +271,8 @@ mod tests {
             let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
             let mut encoder = rt.device.create_command_encoder(&Default::default());
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            record(&rt, &mut pass, &image, steps as f32, &between, &givers).unwrap();
+            let steps = steps as f32;
+            record(&rt, &mut pass, &image, area, steps, &between, &givers).unwrap();
             drop(pass);
             encoder.copy_buffer_to_buffer(&givers, 0, &read, 0, size);
             rt.submit(encoder.finish());
@@ -255,7 +288,9 @@ mod tests {
                 let expected = line(&columns.iter().map(|c| c[y].1).collect::<Vec<_>>());
                 for (x, (bytes, (giver, _))) in row.as_chunks().0.iter().zip(expected).enumerate() {
                     let found = u32::from_le_bytes(*bytes);
-                    let expected = (giver << 15 | columns[giver][y].0) as u32;
+                    let giver = giver.clamp(across.start, across.end - 1);
+                    let row = columns[giver][y].0.clamp(down.start, down.end - 1);
+                    let expected = (giver << 15 | row) as u32;
                     assert_eq!(found, expected, "{w}x{h}, pixel {x}, {y}");
                 }
             }
