@@ -17,7 +17,7 @@ pub fn ask(m: &mut Moment<'_>) {
     unsafe {
         sequence(m);
         active(m);
-        default_camera(m);
+        default_camera(m, false);
         if m.is(ae::PF_Cmd_GLOBAL_SETUP as u32) {
             register(m);
             persistent(m);
@@ -128,8 +128,14 @@ unsafe fn active(m: &mut Moment<'_>) {
     ask!(AEGP_LayerSuite5 11 AEGP_LayerSuite9 15);
 }
 
+/// All of what `AEGP_GetEffectCamera` gives when the comp has no camera.
+pub fn camera(m: &mut Moment<'_>) {
+    // SAFETY: in a command of the host's.
+    unsafe { default_camera(m, true) }
+}
+
 /// What `AEGP_GetEffectCamera` gives for a 3D layer in a comp without a camera.
-unsafe fn default_camera(m: &mut Moment<'_>) {
+unsafe fn default_camera(m: &mut Moment<'_>, all: bool) {
     if !m.renders() || !matches!(m.case, Some(7 | 100..=103 | 116)) {
         return;
     }
@@ -206,6 +212,49 @@ unsafe fn default_camera(m: &mut Moment<'_>) {
             err,
             format!("{} {:.4}", kind as i32, v.one_d),
         );
+        if !all {
+            return;
+        }
+        for which in 0..=ae::AEGP_LayerStream_NUMTYPES as i32 {
+            let which = which as ae::AEGP_LayerStream;
+            let at = format!("camera's stream {which:02}");
+            crate::log::at(&format!("{at} {}", m.condition()));
+            let mut legal: ae::A_Boolean = 9;
+            let err = s.AEGP_IsStreamLegal.unwrap()(camera, which, &mut legal);
+            m.note("AEGP Stream Suite.AEGP_IsStreamLegal", &at, err, legal);
+            if err != 0 || legal != 1 {
+                continue;
+            }
+            let (mut v, mut kind): (ae::AEGP_StreamVal2, ae::AEGP_StreamType) =
+                (zeroed(), zeroed());
+            let err = s.AEGP_GetLayerStreamValue.unwrap()(
+                camera, which, mode, &now, 0, &mut v, &mut kind,
+            );
+            let n = [v.three_d.x, v.three_d.y, v.three_d.z].map(|n| format!("{n:.4}"));
+            m.note(
+                "AEGP Stream Suite.AEGP_GetLayerStreamValue",
+                &at,
+                err,
+                format!("{} {}", kind as i32, n.join(" ")),
+            );
+        }
+        let mut item: ae::AEGP_ItemH = std::ptr::null_mut();
+        let err = l.AEGP_GetLayerSourceItem.unwrap()(camera, &mut item);
+        m.note("AEGP Layer Suite.AEGP_GetLayerSourceItem", at, err, null(item));
+        let mut parent: ae::AEGP_LayerH = std::ptr::null_mut();
+        let err = l.AEGP_GetLayerParent.unwrap()(camera, &mut parent);
+        m.note("AEGP Layer Suite.AEGP_GetLayerParent", at, err, null(parent));
+        let mut index = -9;
+        let err = l.AEGP_GetLayerIndex.unwrap()(camera, &mut index);
+        m.note("AEGP Layer Suite.AEGP_GetLayerIndex", at, err, index);
+        if let Ok(c) = m.suite::<ae::AEGP_CameraSuite2>(ae::kAEGPCameraSuite, 2) {
+            let mut kind: ae::AEGP_CameraType = zeroed();
+            let err = c.AEGP_GetCameraType.unwrap()(camera, &mut kind);
+            m.note("AEGP Camera Suite.AEGP_GetCameraType", at, err, kind);
+            let (mut units, mut film): (ae::AEGP_FilmSizeUnits, ae::A_FpLong) = (zeroed(), 0.0);
+            let err = c.AEGP_GetCameraFilmSize.unwrap()(camera, &mut units, &mut film);
+            m.note("AEGP Camera Suite.AEGP_GetCameraFilmSize", at, err, format!("{units} {film}"));
+        }
     }
 }
 

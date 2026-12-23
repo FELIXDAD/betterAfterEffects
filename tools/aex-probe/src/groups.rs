@@ -28,6 +28,7 @@ const GROUPS: &[Group] = &[
     ("older", older::ask),
     ("blur", blur::ask),
     ("audio", audio::ask),
+    ("camera", older::camera),
     ("masks", masks::ask),
 ];
 
