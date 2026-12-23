@@ -14,10 +14,11 @@ fn surface_color(st:vec2f)->vec4f {
     return sample_source(layer_position(vec2f(clamp(fract(st.x),margin.x,1.-margin.x),clamp(st.y,margin.y,1.-margin.y))));
 }
 // Light Height is how far the light leans from the layer (0) to the viewer (100).
-fn illumination(color:vec4f,n:vec3f,light:u32,shading:u32)->vec4f {
+// `eye`: the way to the camera.
+fn illumination(color:vec4f,n:vec3f,eye:vec3f,light:u32,shading:u32)->vec4f {
     let up=value(light+2u)*.01;let dir=rotate_2d(vec2f(0,-1),radians(value(light+3u)));
     let l=normalize(vec3f(dir*(1.-abs(up)),up));
-    let facing=dot(n,l);let mirrored=max(0.,2.*facing*n.z-l.z);
+    let facing=dot(n,l);let mirrored=max(0.,dot(2.*facing*n-l,eye));
     let specular=pow(mirrored,1./max(.0001,value(shading+3u)));
     let light_rgb=u.values[light+1u].rgb*value(light)*.01;
     let tint=mix(vec3f(color.a),color.rgb,value(shading+4u)*.01);
