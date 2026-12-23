@@ -243,6 +243,7 @@ impl BlockDissolve {
         if completion == 0.0 {
             return Ok(input.clone());
         }
+        let input = &crate::common::premultiplied(target, input)?;
         let layer = layer(params, input.rect);
         let size = [layer.width(), layer.height()].map(|v| f64::from(v) / params.scale);
         let block = [p.f(2).max(1.0), p.f(3).max(1.0)];
