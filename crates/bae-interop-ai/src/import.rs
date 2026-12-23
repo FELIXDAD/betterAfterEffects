@@ -211,19 +211,12 @@ pub(crate) fn plan_writes(
             })
             .collect::<Result<_, _>>()?
     };
-    let mut p = Planner {
-        names: Names {
-            stage,
-            planned: HashSet::new(),
-        },
-        writes: Vec::new(),
-        options,
-        report: ImportReport {
-            name: doc.name.clone(),
-            source: source_token(doc.source).to_owned(),
-            warnings: doc.warnings.clone(),
-            ..ImportReport::default()
-        },
+    let mut p = Planner::new(stage, options);
+    p.report = ImportReport {
+        name: doc.name.clone(),
+        source: source_token(doc.source).to_owned(),
+        warnings: doc.warnings.clone(),
+        ..ImportReport::default()
     };
     let multi = doc.artboards.len() > 1;
     for (index, artboard) in selected {
@@ -249,15 +242,7 @@ pub fn write_vector_contents(
     contents: &PrimPath,
 ) -> Result<Vec<String>, Error> {
     let options = ImportOptions::default();
-    let mut p = Planner {
-        names: Names {
-            stage: tx.stage(),
-            planned: HashSet::new(),
-        },
-        writes: Vec::new(),
-        options: &options,
-        report: ImportReport::default(),
-    };
+    let mut p = Planner::new(tx.stage(), &options);
     let mut counters = Counters::default();
     let mut text = false;
     for layer in artboard.layers.iter().filter(|l| l.visible) {
@@ -385,14 +370,35 @@ enum Unit<'d> {
     Text(&'d AiText, bool),
 }
 
-struct Planner<'s, 'o> {
+pub(crate) struct Planner<'s, 'o> {
     names: Names<'s>,
-    writes: Vec<Write>,
+    pub(crate) writes: Vec<Write>,
     options: &'o ImportOptions,
-    report: ImportReport,
+    pub(crate) report: ImportReport,
+    /// Every object of an Illustrator layer is a layer of its own.
+    pub(crate) own_layers: bool,
+    /// A shape layer's anchor point is the middle of its artwork.
+    pub(crate) recentre: bool,
+    /// Where the artboard's corner is in the comp.
+    pub(crate) shift: [f64; 2],
 }
 
-impl Planner<'_, '_> {
+impl<'s, 'o> Planner<'s, 'o> {
+    pub(crate) fn new(stage: &'s Stage, options: &'o ImportOptions) -> Self {
+        Planner {
+            names: Names {
+                stage,
+                planned: HashSet::new(),
+            },
+            writes: Vec::new(),
+            options,
+            report: ImportReport::default(),
+            own_layers: false,
+            recentre: false,
+            shift: [0.0; 2],
+        }
+    }
+
     fn create(&mut self, path: &PrimPath, ty: PrimType) {
         self.writes.push(Write::Create(path.clone(), ty));
     }
@@ -542,7 +548,7 @@ impl Planner<'_, '_> {
             || (matches!(item, AiItem::Text(_)) && self.options.text == TextMode::Skip)
     }
 
-    fn ai_layer(
+    pub(crate) fn ai_layer(
         &mut self,
         layers: &PrimPath,
         layer: &AiLayer,
@@ -563,12 +569,25 @@ impl Planner<'_, '_> {
                     self.text_layer(layers, t, layer)?;
                 }
                 Unit::Shapes(items) => {
-                    shape_units += 1;
-                    let name = numbered(&layer.name, shape_units);
-                    let (_, contents) = self.shape_layer(layers, &name, layer, center)?;
-                    let mut counters = Counters::default();
-                    for item in items {
-                        self.item(&contents, item, center, &mut counters)?;
+                    let each = if self.own_layers { 1 } else { items.len() };
+                    for items in items.chunks(each) {
+                        shape_units += 1;
+                        let name = match items {
+                            [AiItem::Group(AiGroup { name, .. })]
+                            | [AiItem::Path(AiPath { name, .. })]
+                                if self.own_layers =>
+                            {
+                                name.clone()
+                            }
+                            _ => None,
+                        };
+                        let name = name.unwrap_or_else(|| numbered(&layer.name, shape_units));
+                        let center = self.middle(items.iter().copied(), center);
+                        let (_, contents) = self.shape_layer(layers, &name, layer, center)?;
+                        let mut counters = Counters::default();
+                        for item in items {
+                            self.item(&contents, item, center, &mut counters)?;
+                        }
                     }
                 }
                 Unit::Clipped(g) => {
@@ -577,6 +596,10 @@ impl Planner<'_, '_> {
                         .name
                         .clone()
                         .unwrap_or_else(|| numbered(&layer.name, shape_units));
+                    let center = match g.clip.as_deref() {
+                        Some(clip) if self.recentre => bounds_of(clip).map_or(center, middle_of),
+                        _ => center,
+                    };
                     let (lpath, contents) = self.shape_layer(layers, &display, layer, center)?;
                     self.masks(&lpath, g.clip.as_deref().unwrap_or(&[]), center)?;
                     if g.opacity < 1.0 {
@@ -602,7 +625,17 @@ impl Planner<'_, '_> {
         Ok(())
     }
 
-    /// A shape layer at the comp centre; returns the layer and its `contents`.
+    /// The point of the artboard a shape layer of `items` has its anchor point at.
+    fn middle<'d>(&self, items: impl Iterator<Item = &'d AiItem>, center: [f64; 2]) -> [f64; 2] {
+        if !self.recentre {
+            return center;
+        }
+        let bounds = items.filter_map(item_bounds).reduce(|a, b| a.union(b));
+        bounds.map_or(center, middle_of)
+    }
+
+    /// A shape layer with `center` of the artboard at its anchor point; returns the
+    /// layer and its `contents`.
     fn shape_layer(
         &mut self,
         layers: &PrimPath,
@@ -624,7 +657,7 @@ impl Planner<'_, '_> {
         self.set(
             &path,
             "transform:position",
-            Value::Vec3([center[0], center[1], 0.0]),
+            Value::Vec3([center[0] + self.shift[0], center[1] + self.shift[1], 0.0]),
         );
         let contents = self.names.fixed_child(&path, "contents")?;
         self.create(&contents, PrimType::FOLDER);
@@ -910,7 +943,11 @@ impl Planner<'_, '_> {
         self.set(
             &path,
             "transform:position",
-            Value::Vec3([t.position[0], t.position[1], 0.0]),
+            Value::Vec3([
+                t.position[0] + self.shift[0],
+                t.position[1] + self.shift[1],
+                0.0,
+            ]),
         );
         if t.rotation != 0.0 {
             self.set(&path, "transform:rotation", Value::Float(t.rotation));
@@ -925,6 +962,32 @@ impl Planner<'_, '_> {
         self.report.text_layers += 1;
         Ok(())
     }
+}
+
+fn bounds_of(paths: &[BezierPath]) -> Option<kurbo::Rect> {
+    use kurbo::Shape;
+    let one = |p: &BezierPath| bae_vector::path::to_bez_path(p).bounding_box();
+    paths.iter().map(one).reduce(|a, b| a.union(b))
+}
+
+fn item_bounds(item: &AiItem) -> Option<kurbo::Rect> {
+    match item {
+        AiItem::Path(p) => bounds_of(&p.subpaths),
+        AiItem::Group(g) => {
+            let inside = g.items.iter().filter_map(item_bounds);
+            let inside = inside.reduce(|a, b| a.union(b));
+            match (inside, g.clip.as_deref().and_then(bounds_of)) {
+                (Some(a), Some(clip)) => Some(a.intersect(clip)),
+                (a, _) => a,
+            }
+        }
+        AiItem::Text(_) => None,
+    }
+}
+
+fn middle_of(r: kurbo::Rect) -> [f64; 2] {
+    let c = r.center();
+    [c.x, c.y]
 }
 
 /// "Layer", "Layer 2", "Layer 3" … for the shape layers one Ai layer splits into.
