@@ -98,6 +98,13 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument) {
     out.extend(b">> >> >> ");
 }
 
+/// A number of `data` that other data is most unlikely to have (FNV-1a).
+pub(in crate::aep) fn fingerprint(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |n, b| {
+        (n ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
     let mut out = b" /98 << /0 13 >> /0 << /1 << /0 [ ".to_vec();
     let mut fonts = Vec::new();
@@ -314,8 +321,12 @@ impl Chunks {
         self.match_name(mn);
         self.list(b"btds", source);
         let mut guids = Self::default();
-        for i in 0..docs.len() {
-            guids.leaf(b"pgui", &((i as u128) << 32 | u128::from(id)).to_be_bytes());
+        for (i, doc) in docs.iter().enumerate() {
+            // AE knows a text by this number alone: with the same one it shows
+            // the picture it drew of the layer before, whatever is in the file.
+            let content = u128::from(fingerprint(&engine(&[doc])?));
+            let place = (i as u128) << 32 | u128::from(id);
+            guids.leaf(b"pgui", &(content << 64 | place).to_be_bytes());
         }
         guids.leaf(b"pgui", &[0; 16]);
         self.list(b"btgu", guids);
@@ -372,6 +383,48 @@ impl Chunks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A text has another number when anything of it is another.
+    #[test]
+    fn a_changed_text_has_another_number() {
+        let numbers = |docs: &[&TextDocument]| {
+            let mut attr = AttrSpec::default();
+            for (i, d) in docs.iter().enumerate() {
+                let key = bae_model::Keyframe::hold(Value::TextDocument(Box::new((*d).clone())));
+                let time = bae_model::Time::from_seconds(i as f64);
+                attr.keyframes.insert(time, key);
+            }
+            let mut out = Chunks::default();
+            let timing = Timing {
+                base: 600,
+                start: 0.,
+                stretch: 100.,
+            };
+            out.source_text("ADBE Text Document", &attr, timing, 7)
+                .unwrap();
+            let at = out.0.windows(4).position(|w| w == b"btgu").unwrap();
+            let list = out.0[at + 4..].chunks(24);
+            list.map(|c| c[8..24].to_vec())
+                .take(docs.len())
+                .collect::<Vec<_>>()
+        };
+        let one = TextDocument::new("One", "ArialMT", 40.0);
+        let mut red = one.clone();
+        red.style.fill_color = [1.0, 0.0, 0.0, 1.0];
+        let other = TextDocument::new("Two", "ArialMT", 40.0);
+        let first = numbers(&[&one, &one, &red, &other]);
+        assert_eq!(
+            first,
+            numbers(&[&one, &one, &red, &other]),
+            "of what it is only"
+        );
+        for (i, a) in first.iter().enumerate() {
+            assert!(first[i + 1..].iter().all(|b| a != b), "{first:?}");
+        }
+        assert_ne!(numbers(&[&one]), numbers(&[&other]));
+        assert_ne!(numbers(&[&one]), numbers(&[&red]));
+        assert_eq!(numbers(&[&one])[0], first[0]);
+    }
 
     /// AE makes one line of the paragraphs that have a run in common.
     #[test]

@@ -57,15 +57,22 @@ impl Document {
         };
         // What is new gets AE's ids here, the same ones at the next save.
         let source = source.filter(|s| aep::is_aep(&s.bytes));
-        let model = aep::with_ids(
+        let mut model = aep::with_ids(
             export::export(self.stage(), &options),
             source.map(|s| (&s.model, &s.bytes[..])),
         );
+        let unknown_fonts = name_fonts_for_ae(&mut model, source.map(|s| &s.model));
         // Effects BAE has are matched by the registries the effect crates
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
         let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
         let mut notes = Vec::new();
+        if !unknown_fonts.is_empty() {
+            notes.push(
+                tr("Saved. These fonts are not on this computer; their names are in the AE file as they were: {fonts}. After Effects may show others.")
+                    .replace("{fonts}", &unknown_fonts.join(", ")),
+            );
+        }
         let mut anew = false;
         let mut bytes = match source {
             Some(prev)
@@ -143,6 +150,16 @@ impl Document {
         if let Some(mended) = aep::mended(&bytes) {
             bytes = mended;
         }
+        // The fonts of BAE's texts as AE finds them.
+        let found = {
+            let fonts = bae_text::system_fonts();
+            let mut fonts = fonts.lock();
+            let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+            aep::with_font_records(&bytes, &mut |name| fonts.cool_type(name))
+        };
+        if let Some(found) = found {
+            bytes = found;
+        }
         let expected = source
             .filter(|s| same_path(&s.path, path))
             .map(|s| s.bytes.as_slice());
@@ -163,6 +180,47 @@ impl Document {
         Ok((saved, notes))
     }
 }
+/// Every text of `model` as After Effects finds its fonts
+/// ([`bae_text::name_fonts`]): by PostScript names, not families' (`Arial`, as
+/// text had it up to BAE 0.2.0 when no font was chosen), and each character
+/// under a font that has it. Returns the names no font here has that are not
+/// in the AE file (`before`) already, for the user to know of.
+fn name_fonts_for_ae(model: &mut Interchange, before: Option<&Interchange>) -> Vec<String> {
+    let fonts = bae_text::system_fonts();
+    let mut fonts = fonts.lock();
+    let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+    let mut unknown = std::collections::BTreeSet::new();
+    each_text(&mut model.prims, &mut |doc| {
+        bae_text::name_fonts(fonts, doc, |font| {
+            unknown.insert(font.to_owned());
+        });
+    });
+    if let Some(before) = before.filter(|_| !unknown.is_empty()) {
+        each_text(&mut before.prims.clone(), &mut |doc| {
+            unknown.remove(&doc.style.font);
+            doc.runs.iter().for_each(|r| {
+                unknown.remove(&r.style.font);
+            });
+        });
+    }
+    unknown.into_iter().collect()
+}
+
+/// Every text in `trees`, keyframes and published ones too.
+fn each_text(trees: &mut [bae_model::PrimTree], f: &mut impl FnMut(&mut bae_model::TextDocument)) {
+    for tree in trees {
+        for attr in tree.spec.attrs.values_mut() {
+            let keys = attr.keyframes.values_mut().map(|k| &mut k.value);
+            for value in attr.value.iter_mut().chain(keys) {
+                if let bae_model::Value::TextDocument(doc) = value {
+                    f(doc);
+                }
+            }
+        }
+        each_text(&mut tree.children, f);
+    }
+}
+
 /// BAE's effect definitions (the registries the effect crates published),
 /// and the names AE shows for each of its effects that is not renamed (in
 /// English and in Chinese).
@@ -504,6 +562,82 @@ mod tests {
         doc.save_as(&bae).unwrap();
         assert_eq!(doc.location(), Some(bae.as_path()));
         assert!(doc.origin().is_none());
+    }
+
+    /// After Effects finds a font by its PostScript name. A project of BAE
+    /// 0.2.0 has the family's, `Arial`, in a text nobody chose a font for: in
+    /// the `.aep` it is `ArialMT`, in a file 0.2.0 wrote too once saved again.
+    /// The user is told of a font no one has here, once.
+    #[test]
+    fn fonts_are_in_the_aep_by_their_postscript_names() {
+        let fonts = bae_text::FontSystem::new().postscript_name("Arial");
+        let arial = fonts.unwrap_or_else(|| "Arial".into());
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Fonts.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let text = |font: &str| {
+            let mut text = bae_model::TextDocument::new("Ab", font, 40.0);
+            let mut run = text.style.clone();
+            run.font = "Arial".into();
+            text.runs = vec![bae_model::StyleRun {
+                start: 1,
+                style: run,
+            }];
+            text
+        };
+        doc.run(&Invocation::with_params(
+            "comp.create",
+            json!({"name": "Main", "width": 320, "height": 180, "fps": 25}),
+        ));
+        for (name, font) in [("One", "Arial"), ("Two", "No Such Font 26")] {
+            let made = doc.run(&Invocation::with_params(
+                "text.create",
+                json!({"comp": "/comps/Main", "name": name, "text": "Ab", "position": [0, 100]}),
+            ));
+            assert!(matches!(made, Outcome::Changed));
+            let value = bae_model::Value::TextDocument(Box::new(text(font)));
+            let path = format!("/comps/Main/layers/{name}");
+            doc.run(&Invocation::with_params(
+                "attr.set",
+                json!({"path": path, "attr": "text:source", "value": value}),
+            ));
+        }
+        // As 0.2.0 wrote it.
+        let old = aep::encode(
+            &export::export(doc.stage(), &Default::default()),
+            &|_: &str| None,
+        );
+        doc.save_as(&file).unwrap();
+        let fonts_in = |file: &Path| {
+            let mut doc = Document::new(None);
+            doc.open(file).unwrap();
+            let mut trees = doc.stage().flatten();
+            let mut fonts = Vec::new();
+            each_text(&mut trees, &mut |t| {
+                let runs = t.runs.iter().map(|r| r.style.font.clone());
+                fonts.extend(runs.chain([t.style.font.clone()]));
+            });
+            fonts.sort();
+            fonts.dedup();
+            fonts
+        };
+        let want = [arial.as_str(), "No Such Font 26"];
+        assert_eq!(fonts_in(&file), want);
+        let notes = doc.take_save_notes();
+        assert!(
+            notes[0].contains("No Such Font 26") && notes.len() == 1,
+            "{notes:?}"
+        );
+        doc.save().unwrap();
+        assert!(doc.take_save_notes().is_empty());
+
+        std::fs::write(&file, old.unwrap()).unwrap();
+        assert_eq!(fonts_in(&file), ["Arial", "No Such Font 26"]);
+        doc.open(&file).unwrap();
+        doc.save().unwrap();
+        assert_eq!(fonts_in(&file), want);
+        assert!(doc.take_save_notes().is_empty());
     }
 
     /// A `.aep` BAE wrote before 0.2, whose keyframe lists say there is room

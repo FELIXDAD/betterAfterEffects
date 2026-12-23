@@ -200,11 +200,30 @@ fn ends_whole(chunks: &[u8]) -> bool {
     at == chunks.len()
 }
 
+/// BAE 0.2.0 numbered the texts of a layer by their place alone, and AE shows
+/// the picture it has of a number: these `numbers` (`pgui`, of the text list
+/// `text`) are of the content too then, as they are written now. Whether any
+/// was such a one.
+fn number_by_content(text: &[u8], numbers: &mut [u8]) -> bool {
+    let content = super::write::fingerprint(text).to_be_bytes();
+    let mut any = false;
+    for number in numbers.chunks_exact_mut(24) {
+        let (head, number) = number.split_at_mut(8);
+        if head == b"pgui\0\0\0\x10" && number[..8] == [0; 8] && number[8..] != [0; 8] {
+            number[..8].copy_from_slice(&content);
+            any = true;
+        }
+    }
+    any
+}
+
 /// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
 /// the parameters of the effect they are in that are sliders. `defines`: they
 /// are of an effect's definition, not of one on a layer.
 fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines: bool) -> bool {
     let (mut at, mut mended, mut name) = (0, false, &[][..]);
+    // The text last written to `out`: AE knows it by the numbers after it.
+    let mut text = 0..0;
     while depth < 64
         && let Some(len) = Fields(raw).u32(at + 4)
         && let start = at + 8
@@ -249,6 +268,12 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             let size = (out.len() - from - 8) as u32;
             out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
+            if kind == b"btds" {
+                text = from..out.len();
+            } else if kind == b"btgu" {
+                let (written, numbers) = out.split_at_mut(from + 12);
+                mended |= number_by_content(&written[text.clone()], numbers);
+            }
         } else {
             out.extend_from_slice(data);
             if id == b"tdmn" {

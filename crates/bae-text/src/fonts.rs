@@ -144,6 +144,8 @@ pub struct FontSystem {
     resolved: FxHashMap<String, FontMatch>,
     /// Stored name → what the font has of its own ([`Self::has`]).
     own: FxHashMap<String, OwnGlyphs>,
+    /// Stored name → the font's file and its index there.
+    files: FxHashMap<String, Option<(Blob<u8>, u32)>>,
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
@@ -195,6 +197,29 @@ pub fn postscript_name(data: &[u8], index: u32) -> Option<String> {
         .english_or_first()?
         .to_string();
     (!name.is_empty()).then_some(name)
+}
+
+/// Whether the glyphs of the `CFF ` table `cff` are listed by character ID: its
+/// top dictionary begins with the collection they are of (operator 12 30).
+fn by_character_id(cff: &[u8]) -> Option<bool> {
+    /// Where the list at `at` ends, and its first entry.
+    fn list(cff: &[u8], at: usize) -> Option<(usize, &[u8])> {
+        let count = usize::from(u16::from_be_bytes(cff.get(at..at + 2)?.try_into().ok()?));
+        if count == 0 {
+            return Some((at + 2, &[]));
+        }
+        let size = usize::from(*cff.get(at + 2)?);
+        let offset = |i: usize| -> Option<usize> {
+            let bytes = cff.get(at + 3 + i * size..at + 3 + (i + 1) * size)?;
+            Some(bytes.iter().fold(0, |n, b| n << 8 | usize::from(*b)))
+        };
+        let data = at + 2 + (count + 1) * size;
+        let first = cff.get(data + offset(0)?..data + offset(1)?)?;
+        Some((data + offset(count)?, first))
+    }
+    let (after_names, _) = list(cff, usize::from(*cff.get(2)?))?;
+    let (_, top) = list(cff, after_names)?;
+    Some(top.windows(2).any(|w| w == [12, 30]))
 }
 
 /// Whether a name-table language (BCP 47, as skrifa reports it) is Chinese:
@@ -274,6 +299,7 @@ impl FontSystem {
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
             own: FxHashMap::default(),
+            files: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
@@ -295,6 +321,7 @@ impl FontSystem {
             self.project_fonts = 0;
             self.resolved.clear();
             self.own.clear();
+            self.files.clear();
             self.postscript_index = None;
             self.substitutes.clear();
             self.forget_shaped();
@@ -309,6 +336,7 @@ impl FontSystem {
         }
         self.resolved.clear();
         self.own.clear();
+        self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -355,7 +383,7 @@ impl FontSystem {
 
     /// The family that draws `ch` in place of a missing font: the system's
     /// sans serif or its fallback for the character's script and the locale,
-    /// else any font that has the glyph (AE draws missing fonts with a
+    /// its emoji, else any font that has the glyph (AE draws missing fonts with a
     /// substitute and keeps the font's name).
     pub(crate) fn substitute(&mut self, ch: char) -> Option<&str> {
         if !self.substitutes.contains_key(&ch) {
@@ -386,7 +414,13 @@ impl FontSystem {
             query.set_fallbacks(key);
             let native = has_glyph(&mut query);
             drop(query);
-            let family = native.or_else(|| {
+            // The system's emoji before any font that has some of them.
+            let emoji = native.or_else(|| {
+                let mut query = fcx.collection.query(&mut fcx.source_cache);
+                query.set_families([GenericFamily::Emoji]);
+                has_glyph(&mut query)
+            });
+            let family = emoji.or_else(|| {
                 let all: Vec<_> = fcx.collection.family_ids().collect();
                 let mut query = fcx.collection.query(&mut fcx.source_cache);
                 query.set_families(all);
@@ -418,6 +452,7 @@ impl FontSystem {
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
         self.own.clear();
+        self.files.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -549,6 +584,24 @@ impl FontSystem {
         }
     }
 
+    /// The PostScript name of the installed face `name` stands for: `name`
+    /// itself when a face has it, a family's regular face for the family's
+    /// name (`Arial` is `ArialMT`). It is what a `TextDocument` stores, and
+    /// the only name After Effects finds a font by. `None`: not installed.
+    pub fn postscript_name(&mut self, name: &str) -> Option<String> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        // A face can have the name of its family without being its regular one.
+        let itself = face.postscript_name != name
+            && (self.faces(&face.family).iter()).any(|f| f.postscript_name == name);
+        Some(if itself {
+            name.to_owned()
+        } else {
+            face.postscript_name
+        })
+    }
+
     /// The file of the installed face `name` resolves to and its index in a
     /// collection (packaging embeds it); `None` when it is missing or not
     /// from a file (registered data).
@@ -613,6 +666,93 @@ impl FontSystem {
             };
         }
         OwnGlyphs::default()
+    }
+
+    /// The script and the kind of outlines After Effects keeps with the name
+    /// of the installed font `name` in a text; it finds the font only by all
+    /// three. Measured in 26.2.1 with 330 fonts of macOS and Adobe. Scripts: 0
+    /// Latin and all not told apart here, 1 Japanese, 2 traditional and 3
+    /// simplified Chinese, 4 Korean, 37 emoji. Outlines: 0 `CFF`, 1 TrueType, 2
+    /// `CFF` by character ID, and what else there is.
+    pub fn cool_type(&mut self, name: &str) -> Option<[u8; 2]> {
+        use skrifa::raw::TableProvider;
+        if name == crate::named::EMOJI {
+            return Some([37, 0]);
+        }
+        let font = self.font(name)?;
+        let map = font.charmap();
+        let has = |ch: char| map.map(ch).is_some_and(|g| g.to_u32() != 0);
+        let samples = ['の', '的', '한', '的', '한'];
+        let pages = match font.os2() {
+            Ok(os2) => os2.ul_code_page_range_1().unwrap_or_default() >> 17,
+            // As old Macintosh fonts are.
+            Err(_) => 0b110,
+        };
+        let [ja, zh, ko, zh_hant, johab] =
+            std::array::from_fn(|i| pages >> i & 1 == 1 && has(samples[i]));
+        let named = |parts: &[&str]| parts.iter().any(|p| name.contains(p));
+        let script = if !(ja || zh || ko || zh_hant || johab) {
+            0
+        } else if named(&["TC", "HK", "MO-"]) {
+            2
+        } else if named(&["SC", "GB"]) {
+            3
+        } else if ko || johab {
+            4
+        } else if zh_hant {
+            2
+        } else if zh {
+            3
+        } else {
+            1
+        };
+        let cff = font.table_data(skrifa::Tag::new(b"CFF "));
+        let kind = if font.table_data(skrifa::Tag::new(b"glyf")).is_some() {
+            1
+        } else if cff.is_some_and(|t| !by_character_id(t.as_bytes()).unwrap_or(true)) {
+            0
+        } else {
+            2
+        };
+        Some([script, kind])
+    }
+
+    /// The indices in `chars` of the characters the installed font `name` has
+    /// no glyph for (none when it is not installed), but for those that draw
+    /// nothing in any font.
+    pub(crate) fn without_glyph(&mut self, name: &str, chars: &[char]) -> Vec<usize> {
+        let Some(font) = self.font(name) else {
+            return Vec::new();
+        };
+        let map = font.charmap();
+        let lacks = |ch: char| map.map(ch).is_none_or(|g| g.to_u32() == 0);
+        (chars.iter().enumerate())
+            .filter(|(_, ch)| !crate::named::draws_nothing(**ch) && lacks(**ch))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The installed font `name`.
+    fn font(&mut self, name: &str) -> Option<skrifa::FontRef<'_>> {
+        self.sync_fonts();
+        if !self.files.contains_key(name) {
+            let file = self.reads_file(name);
+            self.files.insert(name.to_owned(), file);
+        }
+        let (data, index) = self.files[name].as_ref()?;
+        skrifa::FontRef::from_index(data.as_ref(), *index).ok()
+    }
+
+    fn reads_file(&mut self, name: &str) -> Option<(Blob<u8>, u32)> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        let info = self.fcx.collection.family_by_name(&face.family)?;
+        info.fonts().iter().find_map(|font| {
+            let data = font.load(Some(&mut self.fcx.source_cache))?;
+            let name = postscript_name(data.as_ref(), font.index())?;
+            (name == face.postscript_name).then(|| (data, font.index()))
+        })
     }
 
     /// The variation axes of the face `name` resolves to (Animate Text >
@@ -736,6 +876,77 @@ mod tests {
         }
         if families.iter().any(|f| f == "Arial") {
             assert_eq!(fs.chinese_family_name("Arial"), None);
+        }
+    }
+
+    /// Every installed family's name, in Chinese too, gives the PostScript
+    /// name of one of its faces, which stands for itself: After Effects finds
+    /// fonts by nothing else.
+    #[test]
+    fn a_familys_name_becomes_a_postscript_name() {
+        let mut fs = FontSystem::new();
+        assert_eq!(fs.postscript_name("No Such Font 26"), None);
+        let families = fs.families();
+        for (name, postscript) in [
+            ("Arial", "ArialMT"),
+            ("Times New Roman", "TimesNewRomanPSMT"),
+            ("Helvetica Neue", "HelveticaNeue"),
+            ("PingFang SC", "PingFangSC-Regular"),
+            ("Songti SC", "STSongti-SC-Regular"),
+            ("Microsoft YaHei", "MicrosoftYaHei"),
+            ("SimSun", "SimSun"),
+        ] {
+            if families.iter().any(|f| f == name) {
+                assert_eq!(fs.postscript_name(name).as_deref(), Some(postscript));
+                if let Some(chinese) = fs.chinese_family_name(name) {
+                    let got = fs.postscript_name(&chinese);
+                    assert_eq!(got.as_deref(), Some(postscript), "{chinese}");
+                }
+            }
+        }
+        for family in families {
+            let faces = fs.faces(&family);
+            let Some(name) = fs.postscript_name(&family).filter(|_| !faces.is_empty()) else {
+                continue;
+            };
+            assert!(faces.iter().any(|f| f.postscript_name == name), "{family}");
+            for face in &faces {
+                let name = &face.postscript_name;
+                assert_eq!(fs.postscript_name(name).as_ref(), Some(name), "{family}");
+            }
+        }
+    }
+
+    /// As After Effects 26.2.1 has them in its files.
+    #[test]
+    fn fonts_have_after_effects_script_and_outlines() {
+        let mut fs = FontSystem::new();
+        assert_eq!(fs.cool_type("No Such Font 26"), None);
+        for (name, record) in [
+            ("ArialMT", [0, 1]),
+            ("BrushScriptMT", [0, 1]),
+            ("KohinoorBangla-Light", [0, 0]),
+            ("HiraginoSans-W3", [1, 2]),
+            ("HiraginoSansGB-W3", [3, 2]),
+            ("PingFangTC-Regular", [2, 2]),
+            ("PingFangSC-Regular", [3, 2]),
+            ("PingFangSC-Medium", [3, 2]),
+            ("STHeitiTC-Light", [2, 1]),
+            ("STHeitiSC-Light", [3, 1]),
+            ("STSong", [3, 1]),
+            ("AppleGothic", [4, 1]),
+            ("AppleSDGothicNeo-Regular", [4, 2]),
+            ("ArialUnicodeMS", [4, 1]),
+            ("EmojiOneColor", [37, 0]),
+            // By the same rule; not measured on Windows.
+            ("MicrosoftYaHei", [3, 1]),
+            ("MicrosoftJhengHeiRegular", [2, 1]),
+            ("MalgunGothic", [4, 1]),
+            ("MS-Gothic", [1, 1]),
+        ] {
+            if let Some(got) = fs.cool_type(name) {
+                assert_eq!(got, record, "{name}");
+            }
         }
     }
 
