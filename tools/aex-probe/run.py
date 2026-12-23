@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the probe in BAE and in After Effects and compares what they answered.
 
-    python3 tools/aex-probe/run.py bae     # builds, then BAE's answers
+    python3 tools/aex-probe/run.py bae     # builds, then BAE's answers (macOS and Windows)
     python3 tools/aex-probe/run.py ae      # AE's (macOS, through tools/ae/aectl)
     python3 tools/aex-probe/run.py diff [name ...]
 
@@ -9,6 +9,8 @@
 
 Answers and pictures go to target/aex-probe/. `ae` puts one plug-in into AE's
 MediaCore folder, restarts the AE that aectl started, and takes it out again.
+On Windows the plug-in is an `.aex` (its PiPLs come from build.rs) and cargo
+builds; BAE_PROBE_BUILT=1 uses what is built already.
 """
 import collections
 import concurrent.futures
@@ -25,7 +27,8 @@ import threading
 here = pathlib.Path(__file__).resolve().parent
 root = here.parent.parent
 work = root / "target" / "aex-probe"
-CARGO = os.environ.get("BAE_CARGO", str(pathlib.Path.home() / "orca/bae-leader/tools/bcargo"))
+WINDOWS = os.name == "nt"
+CARGO = os.environ.get("BAE_CARGO", "cargo" if WINDOWS else str(pathlib.Path.home() / "orca/bae-leader/tools/bcargo"))
 MEDIACORE = pathlib.Path.home() / "Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"
 DEPTHS = (8, 16, 32)
 
@@ -68,8 +71,20 @@ def resources(pipls):
     return head + bytes(240) + data + table
 
 
+def exe(name):
+    return root / "target" / "debug" / (name + (".exe" if WINDOWS else ""))
+
+
 def build(crates=("bae", "bae-aex-runner", "bae-aex-probe")):
-    subprocess.run([CARGO, "build", *(a for c in crates for a in ("-p", c))], check=True, cwd=root)
+    if not os.environ.get("BAE_PROBE_BUILT"):
+        subprocess.run([CARGO, "build", *(a for c in crates for a in ("-p", c))], check=True, cwd=root)
+    if WINDOWS:
+        folder = work / "plug-ins" / "BAE Probe"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        shutil.copy(root / "target/debug/bae_aex_probe.dll", folder / "BAE Probe.aex")
+        (folder / "bae-probe-dir.txt").write_text(str(work))
+        return folder
     bundle = work / "plug-ins" / "BAE Probe" / "BAE Probe.plugin"
     shutil.rmtree(bundle, ignore_errors=True)
     inside = bundle / "Contents"
@@ -101,8 +116,8 @@ def fresh(host):
 
 def script(project, source):
     """Runs `source` in a new BAE project through its MCP server."""
-    env = dict(os.environ, BAE_AEX_PLUGIN_PATH=str(work / "plug-ins"), BAE_AEX_RUNNER=str(root / "target/debug/bae-aex-runner"), BAE_PROBE_DIR=str(work))
-    p = subprocess.Popen([root / "target/debug/bae", "mcp", "--permission", "any-layer", "--create", str(project)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "mcp.log", "w"), text=True, env=env)
+    env = dict(os.environ, BAE_AEX_PLUGIN_PATH=str(work / "plug-ins"), BAE_AEX_RUNNER=str(exe("bae-aex-runner")), BAE_PROBE_DIR=str(work))
+    p = subprocess.Popen([exe("bae"), "mcp", "--permission", "any-layer", "--create", str(project)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "mcp.log", "w"), text=True, encoding="utf-8", env=env)
     threading.Timer(200, p.kill).start()
     sent = 0
 
@@ -133,7 +148,7 @@ def script(project, source):
 def bae():
     build()
     pictures = fresh("bae")
-    scene = (here / "scene.js").read_text()
+    scene = (here / "scene.js").read_text(encoding="utf-8")
     jobs = []
     for depth in DEPTHS:
         project = work / f"probe{depth}.bae"
@@ -147,7 +162,7 @@ def bae():
     def frame(job):
         project, depth, name, time = job
         out = pictures / f"{name}-{depth}-{time}.png"
-        q = subprocess.run([root / "target/debug/bae", "render", project, "--comp", name, "--time", time, "-o", out, "--json", "--log", "error"], capture_output=True, text=True, env=env)
+        q = subprocess.run([exe("bae"), "render", project, "--comp", name, "--time", time, "-o", out, "--json", "--log", "error"], capture_output=True, text=True, env=env)
         return f"{out.name}: {q.stderr[-200:]}" if q.returncode else None
 
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
@@ -161,7 +176,7 @@ def ae():
     bundle = work / "plug-ins" / "BAE Probe"
     build(["bae-aex-probe"])
     pictures = fresh("ae")
-    scene = (here / "scene.js").read_text()
+    scene = (here / "scene.js").read_text(encoding="utf-8")
     draw = """
 var bad = [], i, t, f, w, n, c;
 for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t += 1) {
@@ -224,7 +239,7 @@ sleep 6
 
 def read(host):
     said = collections.defaultdict(set)
-    for line in (work / f"{host}.txt").read_text().splitlines():
+    for line in (work / f"{host}.txt").read_text(encoding="utf-8").splitlines():
         name, condition, err, value = (line.split("\t") + ["", "", ""])[:4]
         said[name, condition].add((err, value))
     return said
