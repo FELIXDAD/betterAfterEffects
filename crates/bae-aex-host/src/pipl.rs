@@ -31,11 +31,13 @@ impl MatchName {
 
     /// Validate and wrap. Match names are compared byte-for-byte; no case
     /// folding or Unicode normalisation is applied (AE treats them as opaque).
+    /// Of a longer name AE knows the first 31 bytes, and so does this.
     pub fn new(s: impl Into<String>) -> Result<MatchName> {
-        let s = s.into();
+        let mut s = s.into();
         if s.is_empty() || s.len() > Self::MAX_BYTES || s.contains('\0') {
             return Err(HostError::OutOfRange { what: "match name" });
         }
+        s.truncate(bae_model::effect::ae_name(&s).len());
         Ok(MatchName(s))
     }
 
@@ -269,6 +271,9 @@ mod tests {
             MatchName::new("VENDOR Fancy Glow").unwrap().as_str(),
             "VENDOR Fancy Glow"
         );
+        // What AE knows of a longer one.
+        let long = MatchName::new("Universe_Transitions_Knoll_Light_Transition").unwrap();
+        assert_eq!(long.as_str(), "Universe_Transitions_Knoll_Ligh");
     }
 
     #[test]
