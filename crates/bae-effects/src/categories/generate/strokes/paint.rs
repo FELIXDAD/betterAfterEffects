@@ -16,6 +16,46 @@ const TILE: u32 = 32;
 const UNIFORM_SIZE: u32 = 80;
 /// Style: the marks alone.
 pub(super) const ONLY: u32 = 0;
+/// More marks than any picture needs; a damaged project can ask for more than
+/// there is memory for.
+const MAX_MARKS: usize = 1 << 22;
+/// Bytes of the lists of what is in each tile.
+const MAX_BINS: u64 = 1 << 30;
+
+/// Where marks are seen, in layer pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Seen {
+    min: DVec2,
+    max: DVec2,
+    /// A render pixel.
+    grid: f64,
+}
+
+impl Seen {
+    pub fn new(p: &EffectParams<'_>, input: &GpuImage, roi: IRect) -> Self {
+        let grid = image_grid::grid_scale(p, input);
+        let corner = |x, y| DVec2::new(f64::from(x), f64::from(y)) * grid;
+        Self {
+            min: corner(roi.x0, roi.y0),
+            max: corner(roi.x1, roi.y1),
+            grid,
+        }
+    }
+
+    pub fn corners(&self) -> [DVec2; 4] {
+        let (a, b) = (self.min, self.max);
+        [a, DVec2::new(b.x, a.y), b, DVec2::new(a.x, b.y)]
+    }
+
+    /// How far a brush of `radius` at `center` is from being seen, 0 when it
+    /// is.
+    pub fn away(&self, center: DVec2, radius: f64) -> f64 {
+        // As far as the shader's brush reaches, and a little more.
+        let reach = radius + 3. * self.grid;
+        let nearest = center.clamp(self.min, self.max);
+        (center.distance(nearest) - reach).max(0.)
+    }
+}
 
 pub(super) struct Paint {
     pub marks: Vec<Mark>,
@@ -60,6 +100,11 @@ impl Paint {
         }
     }
 
+    /// Whether there is room for more marks.
+    pub fn has_room(&self) -> bool {
+        self.marks.len() < MAX_MARKS
+    }
+
     pub fn render(
         self,
         target: &mut dyn EffectTarget,
@@ -75,6 +120,9 @@ impl Paint {
         let mut tiles = vec![Vec::new(); (width * height) as usize];
         let origin = DVec2::new(f64::from(roi.x0), f64::from(roi.y0));
         let mut marks = Vec::new();
+        let limits = target.gpu().device().limits();
+        let room = limits.max_storage_buffer_binding_size.min(MAX_BINS) / 4;
+        let mut entries = 0u64;
         for mark in self.marks {
             if mark.radius <= 0. {
                 continue;
@@ -106,8 +154,14 @@ impl Paint {
                     let t = (relative.dot(direction) / length_sq.max(f64::EPSILON)).clamp(0., 1.);
                     if (relative - t * direction).length_squared() <= reach * reach {
                         tiles[(y as u32 * width + x as u32) as usize].push(index);
+                        entries += 1;
                     }
                 }
+            }
+            if entries > room {
+                return Err(RenderError::Other(
+                    "paint geometry exceeds the GPU buffer limit".into(),
+                ));
             }
             marks.extend(
                 [
