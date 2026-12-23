@@ -27,8 +27,9 @@ libc.workspace = true
 
 # The clipboard; what arboard (Edit ▸ Paste Text) links already.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { workspace = true, features = ["NSPasteboard"] }
-objc2-foundation = { workspace = true, features = ["NSArray", "NSData", "NSString"] }
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSPasteboard", "NSPasteboardItem"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSData", "NSEnumerator", "NSString"] }
 
 [dev-dependencies]
 tempfile.workspace = true

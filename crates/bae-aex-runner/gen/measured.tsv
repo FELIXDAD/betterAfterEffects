@@ -37,3 +37,7 @@ suite	PF World Transform Suite	blend	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill16	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill_float	aex-runner host/copy_test.rs: AE's answers
+callback	in_data->utils->colorCB	*	aex-runner color.rs: AE's answers
+suite	PF Color Suite	*	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	*	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	*	aex-runner color.rs: AE's answers
