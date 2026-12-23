@@ -246,7 +246,7 @@ fn given(m: &mut Moment<'_>) {
     m.note("command.output", "", 0, null(m.output));
     m.note("command.extra", "", 0, null(m.extra));
     if !m.params.is_null() {
-        for k in 0..m.i.num_params.clamp(0, 64) as usize {
+        for k in 0..count() as usize {
             // SAFETY: the host gives as many as it says.
             let p = unsafe { *m.params.add(k) };
             if p.is_null() {
@@ -484,17 +484,17 @@ unsafe fn words(p: *const c_char) -> String {
     format!("{:?}", unsafe { CStr::from_ptr(p) }.to_string_lossy())
 }
 
+/// How many parameters the probe has, its input layer too.
+fn count() -> i32 {
+    params::COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Parameters asked for with `checkout_param`: now, at other times, what is not there.
 fn checked_out(m: &mut Moment<'_>) {
     let (Some(out), Some(back)) = (m.i.inter.checkout_param, m.i.inter.checkin_param) else {
         return m.note("inter.checkout_param", "", 0, "null");
     };
-    let (now, step, scale, count) = (
-        m.i.current_time,
-        m.i.time_step,
-        m.i.time_scale,
-        m.i.num_params,
-    );
+    let (now, step, scale, count) = (m.i.current_time, m.i.time_step, m.i.time_scale, count());
     let effect = m.i.effect_ref;
     let get = |k: i32, time: i32, scale: u32| {
         log::at(&format!("frames: checkout_param {k} at {time}/{scale}"));

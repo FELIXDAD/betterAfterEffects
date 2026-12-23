@@ -15,6 +15,9 @@ pub const CHECKBOX: usize = 6;
 pub const POPUP: usize = 7;
 pub const FLOAT: usize = 8;
 
+/// How many there are, the input layer too: `in_data` does not say it (0 in AE).
+pub static COUNT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+
 /// PARAMS_SETUP.
 pub fn add(m: &mut Moment<'_>) {
     let add_param = m.i.inter.add_param.expect("a host has it");
@@ -109,5 +112,6 @@ pub fn add(m: &mut Moment<'_>) {
             p.u.arb_d = data.u.arb_d;
         });
     }
+    COUNT.store(count, std::sync::atomic::Ordering::Relaxed);
     m.o.num_params = count;
 }
