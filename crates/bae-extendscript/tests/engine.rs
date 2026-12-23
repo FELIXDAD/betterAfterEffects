@@ -1108,6 +1108,12 @@ fn stopping_is_not_caught() {
         let error = e.run(&source, "loop.jsx").map(|_| ()).unwrap_err();
         assert!(error.message.contains("Execution halted"), "{error}");
         assert!(e.vm.is_halted());
+        // The host's own code goes on; the script's does not.
+        let host = "var m = 0; for (var i = 0; i < 5000; i++) { m += i % 2; } m";
+        let m = e.run_host(host, "host.js").unwrap();
+        assert_eq!(e.display(&m), "2500");
+        let user = "try { while (true) {} } catch (e) { n = 0; }";
+        e.run(user, "user.jsx").map(|_| ()).unwrap_err();
         e.vm.interrupt
             .store(false, std::sync::atomic::Ordering::Relaxed);
         e.vm.begin(None);

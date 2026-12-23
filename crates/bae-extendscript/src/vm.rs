@@ -2081,16 +2081,19 @@ impl Vm {
         self.heap.requested |= self.heap.may_be_full();
         let stops = self.stops();
         if stops {
-            // It does until it has: host code may catch the error on its way.
+            // Until it has stopped: host code may catch the error on its way.
             self.ticks = self.ticks.wrapping_sub(1);
         }
         stops
     }
 
     /// Whether the script is to stop here: the host asked it to
-    /// ([`Vm::interrupt`]), or its time is up.
+    /// ([`Vm::interrupt`]), or its time is up. The host's own code, once it
+    /// caught that ([`Vm::halt`]), goes on.
     pub fn stops(&self) -> bool {
-        self.interrupt.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
+        let asked = self.interrupt.load(Ordering::Relaxed)
+            || self.deadline.is_some_and(|d| Instant::now() >= d);
+        asked && !(self.halted && self.frames.last().is_some_and(|f| f.code.host))
     }
 
     /// Stops the script: unlike what it throws itself, no `catch` or `finally`
