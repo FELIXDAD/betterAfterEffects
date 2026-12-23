@@ -3960,6 +3960,76 @@ fn footage_beside_the_project_is_found() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A project moved with its footage, two files of one name in their own
+/// folders (sequences often start with `0001.png`): the folder tells which is
+/// which. Where it does not, none is taken for the other.
+#[test]
+fn moved_files_of_one_name_are_told_apart_by_their_folders() {
+    let gone = "/nonexistent/disk/film";
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    let (project, film) = (dir.join("film/film.aep"), dir.join("film"));
+    for folder in ["run", "walk"] {
+        std::fs::create_dir_all(film.join(folder)).unwrap();
+        std::fs::write(film.join(folder).join("frame_5.png"), b"png").unwrap();
+    }
+    let at = |folder: &str| bae_model::asset::to_slash(&film.join(folder).join("frame_5.png"));
+    let old = |folder: &str| format!("{gone}/{folder}/frame_5.png");
+    for (recorded, found) in [
+        // Both moved with the project.
+        ([old("run"), old("walk")], [at("run"), at("walk")]),
+        // One was found and saved since; the other is the same file.
+        ([at("run"), old("run")], [at("run"), at("run")]),
+        ([at("walk"), old("run")], [at("walk"), at("run")]),
+        // Two folders of the same name: which of them is here?
+        ([old("a/run"), old("b/run")], [old("a/run"), old("b/run")]),
+        // Beside the project, not in a folder of the recorded name.
+        ([old("run"), old("jump")], [at("run"), old("jump")]),
+    ] {
+        let mut r = Run::new();
+        let report = import_aep(&mut r, "sequences");
+        let sequence = |a: &&PrimPath, is: bool| {
+            let numbered = r.value(a.as_str(), "sequence:pattern").is_some();
+            let listed = r.value(a.as_str(), "ae:footage_source").is_some();
+            numbered == is && !listed
+        };
+        let one = |is| report.assets.iter().find(|a| sequence(a, is)).unwrap();
+        let assets = [one(true).clone(), one(false).clone()];
+        let changes = assets.iter().zip(&recorded);
+        let changes: Vec<_> = changes.map(|(a, f)| (a.clone(), f.clone())).collect();
+        r.stage
+            .transact(&r.author, "Footage", |tx| {
+                changes.into_iter().try_for_each(|(path, file)| {
+                    tx.apply(bae_model::Op::SetValue {
+                        path,
+                        attr: "file:original".into(),
+                        value: Some(Value::String(file)),
+                    })
+                })
+            })
+            .unwrap();
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let bytes = bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap();
+        std::fs::write(&project, bytes).unwrap();
+
+        let mut back = Run::new();
+        let report = back.import(&project);
+        let files: Vec<_> = report
+            .assets
+            .iter()
+            .filter_map(|a| match back.value(a.as_str(), "file:original") {
+                Some(Value::String(f)) if f.ends_with("frame_5.png") => Some(f),
+                _ => None,
+            })
+            .collect();
+        let sorted = |mut l: Vec<String>| {
+            l.sort();
+            l
+        };
+        assert_eq!(sorted(files), sorted(found.to_vec()), "{recorded:?}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_real_size.jsx: the project says when AE last read a footage file and
 /// how long it was. A file of another length by now is kept as the project
 /// knew it, so that it is found changed and read again in the background;
