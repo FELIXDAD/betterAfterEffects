@@ -21,8 +21,8 @@ use bae_model::loro::{
     LoroValue, TreeID, ValueOrContainer, VersionVector,
 };
 use bae_model::{
-    AE_ID, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType,
-    Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
+    AE_ID, AttrName, AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree,
+    PrimType, Reference, Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1697,12 +1697,15 @@ fn diff_layers(
 
 /// Attribute names a diff reports: the layer's AE id is bookkeeping the model
 /// writes on its own, not an edit anyone made.
-fn listed<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
-    names.filter(|n| *n != AE_ID).cloned().collect()
+fn listed<'a>(names: impl Iterator<Item = &'a AttrName>) -> Vec<String> {
+    names
+        .filter(|n| **n != AE_ID)
+        .map(|n| n.to_string())
+        .collect()
 }
 
 fn spec_diff(a: &PrimSpec, b: &PrimSpec) -> (Vec<String>, Vec<&'static str>) {
-    let names: BTreeSet<&String> = a.attrs.keys().chain(b.attrs.keys()).collect();
+    let names: BTreeSet<&AttrName> = a.attrs.keys().chain(b.attrs.keys()).collect();
     let attrs = listed(
         names
             .into_iter()
@@ -2077,11 +2080,11 @@ fn revert_steps(live: &Sublayer, past: &Sublayer, scope: &RevertScope) -> Vec<St
             if now.references != then.references {
                 steps.push(Step::Set(node, Field::References(then.references.clone())));
             }
-            let names: BTreeSet<&String> = now.attrs.keys().chain(then.attrs.keys()).collect();
+            let names: BTreeSet<&AttrName> = now.attrs.keys().chain(then.attrs.keys()).collect();
             for name in names {
                 let old = then.attrs.get(name);
                 if now.attrs.get(name) != old {
-                    steps.push(Step::Set(node, Field::Attr(name.clone(), old.cloned())));
+                    steps.push(Step::Set(node, Field::Attr(name.to_string(), old.cloned())));
                 }
             }
         }

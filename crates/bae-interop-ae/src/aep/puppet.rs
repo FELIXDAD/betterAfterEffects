@@ -294,7 +294,7 @@ fn read_pins(
                 };
                 let a = raw_prop(c).into_attr(&mn, units, cx.clock, cx.layer, report, &path);
                 if let Some(a) = a {
-                    s.attrs.insert(key.to_owned(), reshape(a, ty));
+                    s.attrs.insert(key.to_owned().into(), reshape(a, ty));
                 }
             }
             set(s, "pin_type", Value::Enum(kind.into()));

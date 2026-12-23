@@ -212,7 +212,7 @@ pub(crate) fn grown(writes: Vec<Write>) -> (Vec<(PrimPath, PrimTree)>, Vec<Write
             Write::Set(path, attr, value) => match at.get(&path) {
                 Some(&i) => {
                     let attrs = &mut prims[i].1.spec.attrs;
-                    attrs.insert(attr.to_owned(), AttrSpec::with_value(value));
+                    attrs.insert(attr.to_owned().into(), AttrSpec::with_value(value));
                 }
                 None => others.push(Write::Set(path, attr, value)),
             },

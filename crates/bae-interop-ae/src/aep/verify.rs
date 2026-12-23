@@ -129,7 +129,7 @@ fn count(t: &PrimTree, ty: impl Fn(&PrimTree) -> usize + Copy) -> usize {
 fn layer(t: &PrimTree) -> Layer {
     let effects = list(t, "effects");
     // Those a layer has in 2D and in 3D, its position together or not.
-    let transform = |(name, _): &(&String, _)| {
+    let transform = |(name, _): &(&bae_model::AttrName, _)| {
         let name = name.strip_prefix("ae:ADBE_Transform_Group:ADBE_");
         name.is_some_and(|n| matches!(n, "Scale" | "Rotate_Z" | "Opacity"))
     };

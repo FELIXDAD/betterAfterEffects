@@ -485,10 +485,10 @@ pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> 
         if let Some((id, own)) = ids.get(path) {
             let value = |id: u32| AttrSpec::with_value(Value::Int(i64::from(id)));
             t.spec.attrs.remove(bae_model::AE_ID);
-            t.spec.attrs.insert("ae:id".to_owned(), value(*id));
+            t.spec.attrs.insert("ae:id".to_owned().into(), value(*id));
             if *own != Some(*id) {
                 let own = own.unwrap_or(0);
-                t.spec.attrs.insert(OWN_ID.to_owned(), value(own));
+                t.spec.attrs.insert(OWN_ID.to_owned().into(), value(own));
             }
         }
     };
@@ -1170,7 +1170,7 @@ impl<'a> Index<'a> {
             _ => comp_size,
         };
         let attrs = |prefix: &str| -> Vec<_> {
-            let of = |(k, _): &(&String, _)| k.starts_with(prefix);
+            let of = |(k, _): &(&bae_model::AttrName, _)| k.starts_with(prefix);
             t.spec.attrs.iter().filter(of).collect()
         };
         // Layers by their id.
@@ -1269,8 +1269,9 @@ impl<'a> Index<'a> {
             root.materials(t, timing)?;
         }
         for mn in groups {
-            let prefix =
-                |k: &String| names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn);
+            let prefix = |k: &bae_model::AttrName| {
+                names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn)
+            };
             if t.spec.attrs.keys().any(prefix) {
                 let mut group = Chunks::group("-_0_/-");
                 if mn == "ADBE Camera Options Group" {
@@ -1332,7 +1333,10 @@ fn needs_source(kind: &str) -> bool {
 /// The item for layers whose source is not there: AE's placeholder.
 fn missing_footage() -> PrimTree {
     let mut spec = bae_model::PrimSpec::def(PrimType::ASSET);
-    let mut set = |k: &str, v| spec.attrs.insert(k.to_owned(), AttrSpec::with_value(v));
+    let mut set = |k: &str, v| {
+        spec.attrs
+            .insert(k.to_owned().into(), AttrSpec::with_value(v))
+    };
     set("name", Value::String("Missing".into()));
     set("kind", Value::Enum("placeholder".into()));
     PrimTree {

@@ -1688,7 +1688,7 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
     let index = |m: &str| bae_interop_ae::names::encode_names(&[m]);
     let mut after = before.clone();
     find(&mut after.prims, "Range").unwrap().spec.attrs.insert(
-        index("ADBE Text Index End"),
+        index("ADBE Text Index End").into(),
         bae_model::AttrSpec::with_value(Value::Float(4.0)),
     );
     let saved =
@@ -2984,9 +2984,10 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
             let key =
                 bae_interop_ae::names::encode_names(&["ADBE Layer Styles", "dropShadow/enabled"]);
-            t.spec
-                .attrs
-                .insert(key, bae_model::AttrSpec::with_value(Value::Float(1.)));
+            t.spec.attrs.insert(
+                key.into(),
+                bae_model::AttrSpec::with_value(Value::Float(1.)),
+            );
             return Some(t.name.clone());
         }
         t.children.iter_mut().find_map(style)
@@ -3183,7 +3184,8 @@ fn bae_styles(params: &[(u32, Value)]) -> bae_model::PrimTree {
         ..Default::default()
     };
     let mut set = |k: String, v: Value| {
-        spec.attrs.insert(k, bae_model::AttrSpec::with_value(v));
+        spec.attrs
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
     };
     set("match_name".into(), Value::String(styles::RENDER_ID.into()));
     set("name".into(), Value::String("Layer Styles".into()));
@@ -3268,10 +3270,10 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         "patternFill/enabled",
         "patternFill/opacity",
     ]);
-    layer(4)
-        .spec
-        .attrs
-        .insert(pattern, bae_model::AttrSpec::with_value(Value::Float(50.)));
+    layer(4).spec.attrs.insert(
+        pattern.into(),
+        bae_model::AttrSpec::with_value(Value::Float(50.)),
+    );
     layer(5).children.push(bae_model::PrimTree {
         name: "mystery".into(),
         spec: bae_model::PrimSpec {
@@ -3515,7 +3517,7 @@ fn a_pattern_overlay_is_kept_as_ae_data_and_reported() {
         layer
             .spec
             .attrs
-            .insert(k, bae_model::AttrSpec::with_value(v));
+            .insert(k.into(), bae_model::AttrSpec::with_value(v));
     }
     let dir = tempdir();
     let file = dir.join("t27.aep");
@@ -4688,7 +4690,7 @@ fn puppets_made_in_bae_go_to_ae() {
             puppet(t, &|t| {
                 let mut set = |key: &str, v: Value| {
                     let v = bae_model::AttrSpec::with_value(v);
-                    t.spec.attrs.insert(key.to_owned(), v);
+                    t.spec.attrs.insert(key.to_owned().into(), v);
                 };
                 set("param:0001", Value::Float(engine));
                 set("param:0007", Value::Bytes(vec![]));
