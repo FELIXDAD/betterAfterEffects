@@ -6,6 +6,29 @@ pub fn sequence() -> Option<u64> {
     imp::sequence()
 }
 
+/// The clipboard for the caller's thread alone, while it uses it through another library
+/// (`arboard`, egui). Windows lets two threads of one program have it open at once, and one then
+/// frees what the other reads. What is in this module sees to that itself, and is not to be
+/// called meanwhile.
+pub fn alone() -> Alone {
+    Alone {
+        #[cfg(windows)]
+        _lock: imp::alone(),
+    }
+}
+
+/// See [`alone`]; ends when dropped.
+#[must_use]
+pub struct Alone {
+    #[cfg(windows)]
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Drop for Alone {
+    /// Something to end on every system, so that ending it early reads the same.
+    fn drop(&mut self) {}
+}
+
 /// Whether artwork is on the clipboard; asks for its kinds only, not for the data.
 pub fn has_artwork() -> bool {
     imp::has_artwork()

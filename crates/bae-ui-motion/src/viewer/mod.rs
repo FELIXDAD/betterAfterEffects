@@ -135,6 +135,7 @@ fn clipboard_image(image: bae_gpu::transfer::ImageData) {
                 height,
                 bytes: pixels.into(),
             };
+            let _alone = bae_platform::clipboard::alone();
             if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_image(image)) {
                 tracing::warn!("Copy Frame to Clipboard: {e}");
             }
