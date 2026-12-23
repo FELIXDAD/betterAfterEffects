@@ -108,6 +108,9 @@ pub struct CameraSettings {
     pub blur_level: Option<f64>,
 }
 
+/// The shortest zoom (px) a camera can have.
+pub(crate) const MIN_ZOOM: f64 = 1.0;
+
 fn finite(v: f64, what: &str) -> Result<f64, CommandError> {
     v.is_finite()
         .then_some(v)
@@ -150,7 +153,7 @@ impl CameraSettings {
             ));
         }
         if let Some(v) = self.zoom {
-            out.push(("camera:zoom", Value::Float(at_least(v, 1.0, "zoom")?)));
+            out.push(("camera:zoom", Value::Float(at_least(v, MIN_ZOOM, "zoom")?)));
         }
         if let Some(v) = self.depth_of_field {
             out.push(("camera:depth_of_field", Value::Bool(v)));

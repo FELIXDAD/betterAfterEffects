@@ -198,6 +198,12 @@ doing() {
 # The open project and what AE's dialogs say, a line each (nothing without Accessibility).
 ae_windows() { /usr/bin/osascript -l JavaScript "$HERE/ae_windows.js" "$1" 2>/dev/null; }
 
+# Whether the main thread `text` (one sample) can be of a hang: there is one, and it runs
+# no script code.
+says_frozen() {
+  [[ -n "$1" ]] && ! grep -E 'ScScript|evalFile|jsRunner' >/dev/null <<<"$1"
+}
+
 last_dialog_text() {
   local db="$HOME/Library/Caches/Adobe/After Effects/${MAJMIN%.*}.0/SentryIO-db" run
   run=$(ls -td "$db"/*.run 2>/dev/null | head -1)
@@ -464,8 +470,10 @@ EOF
     if (( i % 6 == 0 )); then
       text=$(main_thread "$pid")
       if grep -E "$MODAL_RE" >/dev/null <<<"$text"; then hits=$((hits + 1)); else hits=0; fi
-      # Frozen: not running script code, and the stack does not change at all.
-      if grep -E 'ScScript|evalFile|jsRunner' >/dev/null <<<"$text"; then
+      # Frozen: not running script code, and the stack does not change at all. No stack
+      # says nothing: `sample` gave none for 30 s on a busy Mac while the script went on
+      # (2026-12-23).
+      if ! says_frozen "$text"; then
         frozen=0; prev_sig=""
       else
         sig=$(grep -oE '\(in [^)]+\) \+ [0-9]+' <<<"$text" | md5 -q)

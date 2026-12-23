@@ -110,6 +110,8 @@ fn levels(source: &str) -> usize {
                 i = end.map_or(b.len(), |end| i + end + 3);
             }
             b'(' | b'[' | b'{' => {
+                // `a(1)(2)`, `a[1][2]`: a chain, too.
+                now.operators += usize::from(!operator && c != b'{');
                 outside += 1 + now.operators + now.heads;
                 open.push(std::mem::take(&mut now));
                 operator = true;
@@ -141,7 +143,12 @@ fn levels(source: &str) -> usize {
                 }
             }
             c if c.is_ascii_whitespace() => {}
-            c if c.is_ascii_punctuation() && !matches!(c, b'_' | b'$' | b'`') => {
+            // (What is in a template is counted as if it were outside.)
+            b'`' => {
+                now.operators += 1;
+                operator = false;
+            }
+            c if c.is_ascii_punctuation() && !matches!(c, b'_' | b'$') => {
                 now.operators += 1;
                 operator = true;
             }
@@ -167,11 +174,14 @@ mod tests {
         assert_eq!(levels("value"), 0);
         assert_eq!(levels("((((1))))"), 4);
         assert_eq!(levels("1 + 2 + 3 + 4"), 3);
-        assert_eq!(levels(&"if (a) 1; else ".repeat(500)), 1000);
+        assert!((1000..1010).contains(&levels(&"if (a) 1; else ".repeat(500))));
         assert!(levels(&"if (a) { 1 } else ".repeat(500)) >= 1000);
         assert!(levels(&"if (a)\n  1\nelse ".repeat(500)) >= 1000);
         assert!(levels(&"1 ? 1 : ".repeat(500)) >= 1000);
         assert!(levels(&"new ".repeat(500)) >= 500);
+        assert!(levels(&format!("a{}", "[1]".repeat(500))) >= 500);
+        assert!(levels(&format!("a{}", "(1)".repeat(500))) >= 500);
+        assert!(levels(&format!("a{}", "`1`".repeat(500))) >= 500);
         // Long, but not deep.
         for flat in [
             "a = b + c * 2;\n",
@@ -182,6 +192,8 @@ mod tests {
             "a = '((((';\n",
             "/* (((( */ x = [1, 2, 3];\n",
             "[1 + 2, 3 + 4], ",
+            "a = f(1)[2];\n",
+            "f(1)[2]\n",
         ] {
             assert!(levels(&flat.repeat(500)) < 12, "{flat}");
         }

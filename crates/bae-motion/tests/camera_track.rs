@@ -1,6 +1,8 @@
 use bae_anim::glam::{DQuat, DVec3};
 use bae_model::Time;
-use bae_motion::camera_track::{Measurements, Pose, Sample, Settings, solve};
+use bae_motion::camera_track::{
+    ANGLE, Measurements, Pose, Sample, Settings, UNSTABLE, WIDE, solve, widest_angle,
+};
 #[test]
 fn reconstructs_perspective_and_zoom_from_image_measurements() {
     for (shot, method) in [(4, 3), (1, 1), (2, 5)] {
@@ -80,6 +82,36 @@ fn empty_measurements_and_cancellation_do_not_produce_cameras() {
         solve([640, 360], empty(), settings, || true).unwrap_err(),
         "Tracking stopped"
     );
+}
+
+#[test]
+fn an_angle_too_wide_for_a_camera_is_reported() {
+    let specified = |angle| Settings {
+        shot: 4,
+        angle,
+        ..auto()
+    };
+    for (width, widest) in [(640, 179.64), (1920, 179.88), (3840, 179.94)] {
+        assert_eq!(widest_angle(width), widest);
+        assert!(specified(widest).zoom(width).unwrap().unwrap() >= 1.);
+        assert_eq!(specified(widest + 0.01).zoom(width), Err(WIDE));
+    }
+    assert_eq!(specified(180.).zoom(1920), Err(WIDE));
+    assert_eq!(specified(0.).zoom(1920), Err(ANGLE));
+    assert_eq!(auto().zoom(1920), Ok(None));
+    let frames = sequence(8, |i| camera(i * 0.08, 0.), scene);
+    let wide = solve([1920, 1080], frames, specified(179.95), || false);
+    assert_eq!(wide.unwrap_err(), WIDE);
+}
+
+#[test]
+fn a_solved_zoom_too_short_for_a_camera_is_a_failure() {
+    let pan = |i| Pose {
+        zoom: 0.6,
+        ..camera(0., i * 0.01)
+    };
+    let solved = solve([1, 1], sequence(20, pan, scene), auto(), || false);
+    assert_eq!(solved.unwrap_err(), UNSTABLE);
 }
 
 fn auto() -> Settings {

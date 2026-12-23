@@ -692,65 +692,79 @@ fn error<T>(line: u32, message: &str) -> R<T> {
     })
 }
 
+/// Runs `compile` where there is room for a tree as deep as `script`.
+fn with_room<T>(script: &Script, compile: impl FnOnce() -> T) -> T {
+    match script.deep {
+        true => crate::with_stack_here(compile),
+        false => compile(),
+    }
+}
+
 /// Compiles a whole script (its variables are global properties).
 pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
-    let f = Function {
-        name: None,
-        params: Vec::new(),
-        body: script.body.clone(),
-        line: script.body.first().map_or(1, |s| s.line),
-        text: None,
-    };
-    compile_function(
-        &f,
-        atoms,
-        &[],
-        true,
-        false,
-        script.source.as_ref(),
-        script.host,
-    )
+    with_room(script, || {
+        let f = Function {
+            name: None,
+            params: Vec::new(),
+            body: script.body.clone(),
+            line: script.body.first().map_or(1, |s| s.line),
+            text: None,
+        };
+        compile_function(
+            &f,
+            atoms,
+            &[],
+            true,
+            false,
+            script.source.as_ref(),
+            script.host,
+        )
+    })
 }
 
 /// Compiles a script's body as the body of a function (its variables are
 /// the function's), to call with a chosen `this`.
 pub fn compile_body(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
-    let f = Function {
-        name: None,
-        params: Vec::new(),
-        body: script.body.clone(),
-        line: script.body.first().map_or(1, |s| s.line),
-        text: None,
-    };
-    compile_function(
-        &f,
-        atoms,
-        &[],
-        false,
-        false,
-        script.source.as_ref(),
-        script.host,
-    )
+    with_room(script, || {
+        let f = Function {
+            name: None,
+            params: Vec::new(),
+            body: script.body.clone(),
+            line: script.body.first().map_or(1, |s| s.line),
+            text: None,
+        };
+        compile_function(
+            &f,
+            atoms,
+            &[],
+            false,
+            false,
+            script.source.as_ref(),
+            script.host,
+        )
+    })
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
 pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
-    let f = Function {
-        name: None,
-        params: Vec::new(),
-        body: script.body.clone(),
-        line: script.body.first().map_or(1, |s| s.line),
-        text: None,
-    };
-    compile_function(
-        &f,
-        atoms,
-        &[],
-        false,
-        true,
-        script.source.as_ref(),
-        script.host,
-    )
+    with_room(script, || {
+        let f = Function {
+            name: None,
+            params: Vec::new(),
+            body: script.body.clone(),
+            line: script.body.first().map_or(1, |s| s.line),
+            text: None,
+        };
+        compile_function(
+            &f,
+            atoms,
+            &[],
+            false,
+            true,
+            script.source.as_ref(),
+            script.host,
+        )
+    })
 }
 
 fn compile_function(

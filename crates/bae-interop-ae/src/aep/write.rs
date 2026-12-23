@@ -14,6 +14,7 @@ mod essential;
 mod layer_styles;
 mod leave_out;
 mod paint;
+mod param_names;
 mod property;
 mod puppet;
 mod streams;
@@ -2099,6 +2100,7 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
     if !problems.is_empty() {
         return Err(Error::NotWritable(problems));
     }
+    let doc = &*param_names::numbered(doc, defs);
     let defs = Definitions::new(doc, defs);
     let missing = missing_footage();
     let index = Index::new(doc, &defs, &missing, &HashMap::new(), 1);
@@ -2118,6 +2120,11 @@ pub fn encode_edits(
     after: &Interchange,
     defs: &dyn EffectDefs,
 ) -> Result<Vec<u8>> {
+    // Both, so that an expression nobody changed stays as the file has it.
+    let (before, after) = (
+        &*param_names::numbered(before, defs),
+        &*param_names::numbered(after, defs),
+    );
     let (was, is) = (
         Definitions::new(before, defs),
         Definitions::new(after, defs),

@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use bae_model::{AttrSpec, PrimView};
+use bae_model::{AttrSpec, PrimView, Value};
 
 use crate::curve::Curve;
 
@@ -41,6 +41,14 @@ pub trait EffectParams: Send + Sync {
         let _ = (match_name, id);
         false
     }
+    /// The sliders of effect `match_name` AE shows as their value's share of
+    /// their valid range, in percent (Fill's Opacity is 0 to 1, Drop Shadow's
+    /// 0 to 255), by id with that range: expressions read and give the
+    /// percentage (AE 26.2.1).
+    fn shares(&self, match_name: &str) -> Vec<(u32, [f64; 2])> {
+        let _ = match_name;
+        Vec::new()
+    }
     /// Whether a plug-in renders the effect: it gets what it keeps besides the
     /// parameters ([`bae_model::effect::STATE_ATTR`]) with them.
     fn is_plugin(&self, match_name: &str) -> bool {
@@ -58,6 +66,51 @@ pub fn set_effect_params(params: Arc<dyn EffectParams>) {
 
 pub(crate) fn effect_params() -> Option<Arc<dyn EffectParams>> {
     PARAMS.read().unwrap().clone()
+}
+
+/// How expressions see a slider of [`EffectParams::shares`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Share {
+    min: f64,
+    max: f64,
+}
+
+impl Share {
+    pub(crate) fn new([min, max]: [f64; 2]) -> Self {
+        Share { min, max }
+    }
+
+    /// `v` as its percentage.
+    pub(crate) fn shown(self, v: Value) -> Value {
+        self.map(v, |v| (v - self.min) * 100.0 / (self.max - self.min))
+    }
+
+    /// The value a percentage stands for.
+    pub(crate) fn value(self, shown: Value) -> Value {
+        self.map(shown, |v| self.min + v * (self.max - self.min) / 100.0)
+    }
+
+    pub(crate) fn speed(self, speed: f64) -> f64 {
+        speed * 100.0 / (self.max - self.min)
+    }
+
+    fn map(self, v: Value, f: impl Fn(f64) -> f64) -> Value {
+        match v {
+            Value::Float(v) => Value::Float(f(v)),
+            Value::Int(v) => Value::Float(f(v as f64)),
+            v => v,
+        }
+    }
+}
+
+/// How expressions see parameter `attr` of the effect `view`, if as a share.
+pub(crate) fn share(view: &PrimView<'_>, attr: &str) -> Option<Share> {
+    let id = attr.strip_prefix(crate::schema::effect::PARAM_PREFIX)?;
+    let id: u32 = id.parse().ok()?;
+    let name = view.value(crate::schema::effect::MATCH_NAME)?.as_str()?;
+    let shares = effect_params()?.shares(name);
+    let (_, range) = shares.into_iter().find(|(i, _)| *i == id)?;
+    Some(Share::new(range))
 }
 
 /// The keyframes of `attr` of `view` as a curve (`None`: there are none), with

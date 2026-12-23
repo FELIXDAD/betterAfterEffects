@@ -46,6 +46,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The Windows runner takes about two hours for all of it.
     timeout-minutes: 200
+    env:
+      # Windows: test programs run once more after the software GPU's known crash.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: python ${{ github.workspace }}/tools/ci/rerun_warp_crash.py
     strategy:
       fail-fast: false
       matrix:

@@ -222,6 +222,47 @@ fn turbulent_noise_is_gradient_noise() {
     }
 }
 
+/// Contrast, then Invert, then Brightness, and Threads as bright as Sub
+/// Influence says (AE 26.2.1, pixel by pixel on renders of one seed).
+#[test]
+fn invert_comes_after_contrast_and_before_brightness() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 120);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let render = |name: &str, fractal_type, invert, contrast, brightness, influence| {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (3, Value::Bool(invert)),
+            (4, Value::Float(contrast)),
+            (5, Value::Float(brightness)),
+            (10, Value::Float(60.)),
+            (15, Value::Float(1.)),
+            (17, Value::Float(influence)),
+        ];
+        run(&gpu, F32, builtin(name), params, &src, rect, 1.)
+    };
+    let same = |a: &Pixels, b: &Pixels, of: &dyn Fn(f32) -> f32, what: &str| {
+        for (a, b) in a.data.iter().zip(&b.data) {
+            assert!((of(a[0]) - b[0]).abs() < 1e-3, "{what}: {} {}", a[0], b[0]);
+        }
+    };
+    for name in ["ADBE Fractal Noise", "ADBE AIF Perlin Noise 3D"] {
+        // Contrast is about 0.5, 0, 1 and 0.
+        for (fractal_type, pivot) in [(1, 0.5), (3, 0.), (12, 1.), (20, 0.)] {
+            let what = format!("{name}, type {fractal_type}");
+            let render = |i, c, b| render(name, fractal_type, i, c, b, 70.);
+            let plain = render(false, 100., 0.);
+            let strong = render(false, 250., 0.);
+            let inverted = render(true, 250., 0.);
+            same(&plain, &strong, &|v| (v - pivot) * 2.5 + pivot, &what);
+            same(&strong, &inverted, &|v| 1. - v, &what);
+            same(&inverted, &render(true, 250., 30.), &|v| v + 0.3, &what);
+        }
+        let threads = |influence| render(name, 20, false, 100., 0., influence);
+        same(&threads(70.), &threads(35.), &|v| v * 0.5, name);
+    }
+}
+
 #[test]
 fn unsupported_sample_controls_are_disabled() {
     for id in [60, 61, 62, 63] {
