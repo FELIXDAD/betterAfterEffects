@@ -2,7 +2,7 @@
 
 BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模型沿用 AE 脚本的名字（`app.project`、`CompItem`、`layers`、`property()`、`setValue`、`setValueAtTime`……），大部分常用的 AE 脚本稍作修改就能运行。
 
-- 脚本引擎是 QuickJS，和表达式用的是同一个引擎，没有引入新的运行时。
+- 脚本由 BAE 自己的 ExtendScript 引擎运行（`crates/bae-extendscript`），语言规则照 AE 用的 ExtendScript，`.jsxbin` 也能直接运行。
 - 脚本对工程的**每一次修改都是一个 BAE 命令**（`layer.create`、`attr.set_at`、`attr.set_animated`、`key.delete`、`effect.apply`……），和菜单、快捷键、MCP 工具执行的是同一批命令。
 - **一次运行 = 一个撤销步骤**：脚本做了多少修改，“编辑 ▸ 撤销”一次全部撤回。
 
@@ -39,7 +39,12 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 - 从「文件 ▸ 脚本」运行的 JSX 文件和 ScriptUI 面板例外：`confirm`、`prompt` 和对话框的 `show()` 会停下来等用户回答，保存、渲染、选择文件时也会等应用完成。等待前后的修改仍是同一个撤销步骤（中间没有做别的操作时）。浮动窗口和面板里每次点击是一个撤销步骤；回调里 `app.beginUndoGroup` 之后还没有 `app.endUndoGroup` 时，之后的点击并入同一步。回调出错时弹窗显示错误，面板继续可用。
 - ScriptUI 的编辑框输入时触发 `onChanging`，按回车或失去焦点时才触发 `onChange`；滑块拖动时触发 `onChanging`，松手时触发 `onChange`。
 - `$.writeln()`、`$.write()`、`console.log()` 写入日志（日志文件里的 `script` 目标），MCP 的返回结果里也有。
-- 限制：每次运行最多 30 秒（死循环会被停下，之前的修改保留）、128 MiB 内存。脚本不参与逐帧渲染。
+- **运行多久**：你自己运行的脚本（「文件 ▸ 脚本」、脚本编辑器、ScriptUI 面板和窗口里的按钮）没有时间限制，和 AE 一样。运行超过约 1 秒，BAE 弹出“正在运行脚本”的小窗口，写着脚本的名字；按 Esc 或“取消”停下，脚本自己的 `try … catch` 拦不住。停下之前的修改保留，算一个撤销步骤；脚本开着的窗口和面板也留着。等渲染队列时小窗口不挡住别的面板，按 Esc 会把渲染和脚本一起停下。
+  - 小窗口可以在「首选项 ▸ 脚本和表达式 ▸ 显示脚本进度对话框」里关掉，Esc 照样有效。
+  - 脚本运行时，窗口大约每 0.2–0.5 秒刷新一次；一步就要很久的操作（例如导入一个很大的文件）做完了才停得下来。
+  - 其余的仍有时限，默认 30 秒，到了就停下，之前的修改保留：`app.scheduleTask`、`app.setTimeout` 安排的任务，MCP 的 `script.run`（可以用 `time_limit` 改），`bae --headless`，插件里的脚本。
+- **内存**：一个脚本最多用 2 GB，超过时停下并说明原因。
+- 脚本不参与逐帧渲染。
 
 ## API 参考
 
