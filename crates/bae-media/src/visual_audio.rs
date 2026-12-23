@@ -1,9 +1,9 @@
 //! Sample the chosen layer for the two audio-driven Generate effects.
 use crate::audio::sample_to_time;
+use crate::item_sound::ItemSound;
 use crate::{AudioSource, FileAudio, MediaError};
 use bae_anim::LayerTiming;
 use bae_model::Time;
-use bae_model::asset::Passes;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use symphonia::core::dsp::{complex::Complex, fft::Fft};
@@ -26,7 +26,7 @@ impl AudioWindows {
     pub fn read(
         &mut self,
         path: &Path,
-        passes: Option<Passes>,
+        sound: ItemSound,
         timing: LayerTiming,
         start: Time,
         count: usize,
@@ -36,14 +36,14 @@ impl AudioWindows {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => e.insert(FileAudio::open(path)?),
         };
-        Self::read_source(source, passes, timing, start, count, channel)
+        Self::read_source(source, sound, timing, start, count, channel)
     }
 
     /// Sample an already prepared source, including its decoder's PCM read-ahead.
-    /// `passes`: of a footage item that loops.
+    /// `sound`: what its footage item makes of it.
     pub fn read_source(
         source: &mut FileAudio,
-        passes: Option<Passes>,
+        sound: ItemSound,
         timing: LayerTiming,
         start: Time,
         count: usize,
@@ -71,7 +71,7 @@ impl AudioWindows {
             let first = x.min(y).max(0.0).floor() as u64;
             let ch = usize::from(source.info().channels);
             let count = x.max(y).floor() as u64 - first + 2;
-            let pcm = crate::looped::read(source, passes, &mut joined, first, count)?;
+            let pcm = sound.read(source, &mut joined, first, count)?;
             let frames = pcm.len() / ch;
             for j in a..=b {
                 let p = pos(j) - first as f64;

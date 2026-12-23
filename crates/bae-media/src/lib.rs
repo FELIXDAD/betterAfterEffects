@@ -54,8 +54,8 @@ pub mod conform;
 pub mod export;
 mod frame;
 mod gpu;
+mod item_sound;
 mod library;
-mod looped;
 #[cfg(windows)]
 pub mod media_foundation;
 pub mod memory;
@@ -88,6 +88,7 @@ use std::sync::Arc;
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
+pub use item_sound::ItemSound;
 pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, SourceInfo};
 pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
