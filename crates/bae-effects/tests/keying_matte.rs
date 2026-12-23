@@ -507,9 +507,22 @@ fn keyed(
     c: [i32; 3],
     sixteen_bpc: bool,
 ) -> [f32; 4] {
+    keyed_thin(gpu, name, params, c, 255, sixteen_bpc)
+}
+
+/// [`keyed`] of a colour with this alpha, of 255.
+fn keyed_thin(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    name: &str,
+    params: &[(u32, Value)],
+    c: [i32; 3],
+    alpha: i32,
+    sixteen_bpc: bool,
+) -> [f32; 4] {
     let rect = IRect::from_size(4, 4);
-    let [r, g, b] = c.map(|v| v as f32 / 255.);
-    let input = Pixels::new(rect, |_, _| [r, g, b, 1.]).upload(gpu, Rgba16Float);
+    let a = alpha as f32 / 255.;
+    let [r, g, b] = c.map(|v| a * v as f32 / 255.);
+    let input = Pixels::new(rect, |_, _| [r, g, b, a]).upload(gpu, Rgba16Float);
     let inst = instance(name, params.to_vec());
     let p = EffectParams {
         sixteen_bpc,
@@ -699,6 +712,143 @@ fn difference_matte_goes_by_the_square_of_the_distance() {
         let want = 255. * 1.5 * share * share;
         let got = out.get(x, 15)[0];
         assert!((got - want).abs() < 0.4, "{x}: {got}, not {want}");
+    }
+}
+
+/// Advanced Spill Suppressor's Ultra at 16 bpc, of 255, as AE 26.2.1 has it.
+#[test]
+fn ultra_spill_goes_by_the_distance_to_the_key() {
+    let Some(gpu) = context() else { return };
+    let green = [0., 1., 0., 1.];
+    let colours = [[65, 196, 131], [131, 255, 0], [26, 92, 163], [196, 65, 33]];
+    // Key, a control and its value, and what comes of the colours.
+    for (key, control, amount, want) in [
+        (
+            green,
+            4,
+            50.,
+            [
+                [130.8, 169.8, 196.8],
+                [248.7, 208.1, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            [0.1, 0.3, 0.7, 1.],
+            4,
+            50.,
+            [
+                [74.5, 195.3, 109.8],
+                [131., 255., 0.],
+                [66.3, 89., 73.6],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            4,
+            20.,
+            [
+                [128.2, 170.8, 194.2],
+                [238.1, 212.4, 107.1],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            5,
+            20.,
+            [
+                [108.8, 174.1, 219.3],
+                [255., 205.4, 0.],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            5,
+            80.,
+            [
+                [150.4, 166., 176.8],
+                [225.6, 209.4, 173.2],
+                [54.9, 87.5, 122.5],
+                [157.5, 74.3, 54.],
+            ],
+        ),
+        (
+            green,
+            6,
+            0.,
+            [
+                [117.8, 176.3, 170.6],
+                [222.5, 215.9, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            6,
+            100.,
+            [
+                [147.1, 161.6, 229.6],
+                [255., 198.4, 117.7],
+                [26.4, 91.7, 165.2],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            7,
+            100.,
+            [
+                [157., 156.7, 249.5],
+                [255., 186.3, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            1001,
+            50.,
+            [
+                [97.9, 182.9, 163.9],
+                [189.9, 231.6, 58.9],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+    ] {
+        let params = [
+            (1, Value::Int(2)),
+            (3, color(key)),
+            (control, Value::Float(amount)),
+        ];
+        for (c, want) in colours.into_iter().zip(want) {
+            let got = keyed(&gpu, "ADBE Spill2", &params, c, true);
+            let near = (0..3).all(|k| (got[k] - want[k]).abs() < 0.4);
+            assert!(
+                near,
+                "{key:?} {control} {amount} {c:?}: {got:?}, not {want:?}"
+            );
+        }
+    }
+    // Luma Correction, on what is translucent only.
+    let params = [(1, Value::Int(2)), (8, Value::Float(50.))];
+    for (alpha, c, want) in [
+        (255, [65, 196, 131], [130.8, 169.8, 196.8]),
+        (224, [124, 177, 65], [175.8, 151.4, 118.1]),
+        (224, [99, 99, 99], [87.5; 3]),
+        (128, [105, 170, 190], [98.2, 139.7, 170.]),
+        (128, [163, 163, 52], [159.3, 124.5, 67.8]),
+    ] {
+        let got = keyed_thin(&gpu, "ADBE Spill2", &params, c, alpha, true);
+        let near = (0..3).all(|k| (got[k] * 255. / alpha as f32 - want[k]).abs() < 0.5);
+        assert!(near, "{c:?} {alpha}: {got:?}, not {want:?}");
     }
 }
 

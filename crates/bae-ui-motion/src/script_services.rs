@@ -1,6 +1,10 @@
 //! Desktop services for user-run JSX files. Plugin entries have no access to these.
 mod actions;
+#[cfg(test)]
+mod footage_tests;
 mod sockets;
+#[cfg(test)]
+pub(crate) mod test_app;
 pub use actions::Requests;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -270,6 +274,8 @@ struct State {
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
+    /// The render queue's templates.
+    templates: Mutex<Option<Arc<crate::render_queue::Store>>>,
     project: bae_ui::files::ProjectFile,
     /// The system's file and folder dialogs for scripts in a session (a CEP
     /// page's `evalScript`), once the app has a window (`use_file_picker`).
@@ -307,6 +313,8 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder) {
     );
     *desktop.0.sources.lock().unwrap() = Some(app.registry::<dyn bae_render::SourceProvider>());
     *desktop.0.effects.lock().unwrap() = Some(app.registry::<dyn bae_render::Effect>());
+    *desktop.0.templates.lock().unwrap() =
+        app.resource::<Arc<crate::render_queue::Store>>().cloned();
     app.insert_resource::<Arc<dyn bae_script::ScriptApplication>>(Arc::new(desktop.clone()));
     // The app attaches its preferences (`Desktop::use_preferences`) once loaded.
     app.insert_resource(desktop.clone());
@@ -328,6 +336,7 @@ impl Desktop {
             settings: Mutex::new(settings),
             settings_file: file,
             queue,
+            templates: Mutex::default(),
             project,
             picker: Mutex::default(),
             gpu: Mutex::default(),
@@ -559,6 +568,83 @@ impl Desktop {
     /// preference for these.
     pub fn output(&self, path: &Path) -> PathBuf {
         self.resolve(&path.to_string_lossy())
+    }
+
+    /// The file a footage item (or a proxy) refers to, and where it is found.
+    fn asset_file(
+        &self,
+        stage: &Stage,
+        args: &Value,
+    ) -> Result<(Option<bae_model::asset::AssetFile>, Option<PathBuf>)> {
+        let item = PrimPath::new(args["item"].as_str().ok_or("expected an item")?)
+            .map_err(|e| e.to_string())?;
+        let view = stage.prim(&item).ok_or("the item is gone")?;
+        let file = bae_model::asset::AssetFile::from_prim(&view);
+        let project = self.0.project.get();
+        let assets = bae_render::AssetFiles::open(project.as_deref());
+        let found = file
+            .as_ref()
+            .and_then(|f| assets.resolve_file(f).ok().flatten());
+        Ok((file, found))
+    }
+
+    /// `app.project.renderQueue` and what is in it.
+    fn queue(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
+        use crate::render_queue::scripting;
+        let store = self.0.templates.lock().unwrap().clone();
+        let library = store.and_then(|store| {
+            store.load();
+            store.snapshot()
+        });
+        let library = library.as_deref();
+        let mut queue = self.0.queue.lock();
+        match op {
+            "queueRunning" => return Ok(json!(queue.is_running())),
+            "queueItems" => return Ok(scripting::items(&mut queue, stage, library)),
+            "queueTemplates" => return Ok(scripting::template_names(library)),
+            _ if queue.is_running() => return Err("render queue is running".into()),
+            "queueAdd" => {
+                let p = PrimPath::new(args["comp"].as_str().ok_or("expected composition")?)
+                    .map_err(|e| e.to_string())?;
+                let info = bae_motion::query::comp_info(stage, &p).ok_or("expected composition")?;
+                return Ok(json!(
+                    queue.add(&info, &crate::render_queue::default_output_dir())
+                ));
+            }
+            _ => {}
+        }
+        let id = args["id"].as_u64().ok_or("expected queue item")?;
+        match op {
+            "queueRemove" => queue
+                .remove(id)
+                .then_some(Value::Null)
+                .ok_or_else(|| "invalid queue item".into()),
+            "queueDuplicate" => scripting::duplicate(&mut queue, id).map(|id| json!(id)),
+            "queueAddOutput" => scripting::add_output(&mut queue, id).map(|n| json!(n)),
+            "queueSet" => {
+                let module = args["module"].as_u64().map(|n| n as usize);
+                let mut values = args["set"]
+                    .as_object()
+                    .cloned()
+                    .ok_or("expected settings")?;
+                if let Some(path) = values.get_mut("path") {
+                    let name = path.as_str().ok_or("expected a file")?;
+                    *path = json!(self.output(Path::new(name)));
+                }
+                let project = self.0.project.get();
+                let item = (id, module);
+                scripting::set(
+                    &mut queue,
+                    stage,
+                    library,
+                    project.as_deref(),
+                    item,
+                    &values,
+                )?;
+                Ok(Value::Null)
+            }
+            _ => Err(format!("unknown application operation: {op}")),
+        }
     }
 
     fn path(&self, args: &Value) -> Result<PathBuf> {
@@ -932,67 +1018,46 @@ impl bae_script::ScriptApplication for Desktop {
                         .map_or(0, |i| script_id(&i))
                 ))
             }
-            "queueRunning" => Ok(json!(self.0.queue.lock().is_running())),
-            "queueItems" => Ok(Value::Array(
-                self.0
-                    .queue
-                    .lock()
-                    .items()
-                    .iter()
-                    .map(|i| {
-                        let outputs: Vec<_> =
-                            i.outputs.iter().map(|module| &module.output).collect();
-                        json!({"id":i.id,"comp":i.comp,"outputs":outputs,"render":i.render})
-                    })
-                    .collect(),
-            )),
-            "queueAdd" => {
-                let p = PrimPath::new(args["comp"].as_str().ok_or("expected composition")?)
-                    .map_err(|e| e.to_string())?;
-                let info = bae_motion::query::comp_info(stage, &p).ok_or("expected composition")?;
-                let mut queue = self.0.queue.lock();
-                if queue.is_running() {
-                    return Err("render queue is running".into());
-                }
-                Ok(json!(
-                    queue.add(&info, &crate::render_queue::default_output_dir())
-                ))
+            op if op.starts_with("queue") => self.queue(stage, op, args),
+            "assetFile" => {
+                let (file, found) = self.asset_file(stage, args)?;
+                let kind = asset_attr(stage, args, "kind");
+                // A placeholder stands for footage that is missing; a solid
+                // has none.
+                let missing = match &file {
+                    Some(_) => found.is_none(),
+                    None => kind == Some(bae_model::Value::Enum("placeholder".into())),
+                };
+                let shown = found.or(file.map(|f| f.original.into()));
+                let sequence = asset_attr(stage, args, "sequence:pattern").is_some();
+                Ok(json!({"file": shown, "missing": missing, "sequence": sequence}))
             }
-            "queueSet" | "queueRemove" => {
-                let id = args["id"].as_u64().ok_or("expected queue item")?;
-                let mut queue = self.0.queue.lock();
-                if queue.is_running() {
-                    return Err("render queue is running".into());
-                }
-                if op == "queueRemove" {
-                    return queue
-                        .remove(id)
-                        .then_some(Value::Null)
-                        .ok_or_else(|| "invalid queue item".into());
-                }
-                let item = queue.item_mut(id).ok_or("invalid queue item")?;
-                if let Some(path) = args["path"].as_str() {
-                    let index: usize = serde_json::from_value(args["module"].clone())
-                        .map_err(|_| "invalid output module index")?;
-                    let output = item
-                        .outputs
-                        .get_mut(index)
-                        .ok_or("invalid output module index")?;
-                    output.output = self.output(Path::new(path)).to_string_lossy().into_owned();
-                }
-                if let Some(render) = args["render"].as_bool() {
-                    item.render = render;
-                }
-                Ok(Value::Null)
+            "guessAlpha" => {
+                let (_, found) = self.asset_file(stage, args)?;
+                let library = crate::media_library::own();
+                let alpha = found.and_then(|path| crate::import::guess_alpha(&library, &path));
+                Ok(match alpha {
+                    Some(bae_media::AlphaMode::Premultiplied) => json!("premultiplied"),
+                    Some(bae_media::AlphaMode::Straight) => json!("straight"),
+                    _ => Value::Null,
+                })
             }
             "import" => {
                 let path = self.path(args)?;
-                let file = crate::import::script_footage(&path, args["sequence"] == true)?;
+                let (sequence, alphabetical) = (&args["sequence"], &args["alphabetical"]);
+                let file =
+                    crate::import::script_footage(&path, *sequence == true, *alphabetical == true)?;
                 Ok(json!(file))
             }
             _ => self.file(op, args),
         }
     }
+}
+
+/// An attribute the asset `args["item"]` has.
+fn asset_attr(stage: &Stage, args: &Value, attr: &str) -> Option<bae_model::Value> {
+    let item = PrimPath::new(args["item"].as_str()?).ok()?;
+    stage.prim(&item)?.value(attr).cloned()
 }
 
 #[cfg(test)]

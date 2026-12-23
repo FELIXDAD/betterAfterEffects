@@ -240,6 +240,10 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
         "name": query::display_name(&v),
         "parent": parent_folder(stage, path),
         "comment": v.value("comment").and_then(|c| c.as_str().map(str::to_owned)),
+        "guides": match v.value("guides") {
+            Some(Value::FloatList(list)) => json!(list),
+            _ => Json::Null,
+        },
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
     });
     match ty {
@@ -284,48 +288,66 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "dropFrame": on("drop_frame"),
                 "preserveNestedFrameRate": on("preserve_frame_rate"),
                 "renderer": at("renderer").and_then(|r| r.as_str().map(str::to_owned)),
+                "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
             });
             merge(&mut out, o);
         }
         "folder" => {}
         _ => {
-            let num = |a: &str| query::static_value(&v, a).and_then(|x| x.as_f64());
-            let duration = bae_model::asset::item_duration(&v).map_or(0.0, secs);
-            let rate = match query::static_value(&v, "frame_rate") {
-                Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
-                _ => 0.0,
-            };
-            let color = match query::static_value(&v, "solid_color") {
-                Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                _ => Json::Null,
-            };
+            merge(&mut out, asset(&v));
             merge(
                 &mut out,
                 json!({
-                    "width": num("width").unwrap_or(0.0),
-                    "height": num("height").unwrap_or(0.0),
-                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
-                    "duration": duration,
-                    "frameRate": rate,
-                    "kind": query::static_value(&v, "kind").and_then(|k| k.as_str().map(str::to_owned)),
-                    "color": color,
-                    "file": query::static_value(&v, "file").and_then(|f| f.as_str().map(str::to_owned)),
-                    "alphaMode": query::static_value(&v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
-                    "premulColor": match query::static_value(&v, "premultiply_color") {
-                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                        _ => json!([0.0, 0.0, 0.0]),
-                    },
-                    "invertAlpha": bool_attr(&v, "invert_alpha", false),
-                    // The file's own rate, once another is assumed.
-                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
-                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
-                        _ => Json::Null,
-                    },
+                    "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                    "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
                 }),
             );
         }
     }
     Ok(out)
+}
+
+/// What scripts read of an asset: footage, a solid, a placeholder or a proxy.
+fn asset(v: &PrimView<'_>) -> Json {
+    let num = |a: &str| query::static_value(v, a).and_then(|x| x.as_f64());
+    let duration = bae_model::asset::item_duration(v).map_or(0.0, secs);
+    let rate = match query::static_value(v, "frame_rate") {
+        Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
+        _ => 0.0,
+    };
+    let kind = query::static_value(v, "kind").and_then(|k| k.as_str().map(str::to_owned));
+    let color = match query::static_value(v, "solid_color") {
+        Some(Value::Color(c)) if kind.as_deref() == Some("solid") => json!([c[0], c[1], c[2]]),
+        _ => Json::Null,
+    };
+    json!({
+                    "width": num("width").unwrap_or(0.0),
+                    "height": num("height").unwrap_or(0.0),
+                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
+                    "duration": duration,
+                    "frameRate": rate,
+                    "kind": kind,
+                    "color": color,
+                    // Where the project says it is; the app finds it
+                    // (`assetFile`).
+                    "file": bae_model::asset::AssetFile::from_prim(v).map(|f| f.original),
+                    "alphaMode": query::static_value(v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
+                    "premulColor": match query::static_value(v, "premultiply_color") {
+                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
+                        _ => json!([0.0, 0.0, 0.0]),
+                    },
+                    "invertAlpha": bool_attr(v, "invert_alpha", false),
+                    // Set for a file with alpha.
+                    "hasAlpha": v.value("alpha_mode").is_some(),
+                    "hasVideo": bool_attr(v, "has_video", true),
+                    "hasAudio": bool_attr(v, "has_audio", false),
+                    // The file's own rate, once another is assumed.
+                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
+                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
+                        _ => Json::Null,
+                    },
+    })
 }
 
 fn merge(out: &mut Json, more: Json) {
@@ -543,6 +565,33 @@ impl RunState<'_, '_, '_> {
                 .or_else(|| p.kind.value_type().and_then(zero_of))
         })
         .flatten()
+    }
+
+    /// The value a new layer, effect or mask has: a layer is in the middle
+    /// of its comp and turns around the middle of its source.
+    fn starting_value(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        let stage = self.stage();
+        let middle = |[w, h]: [f64; 2]| Some(Value::Vec3([w / 2.0, h / 2.0, 0.0]));
+        match attr {
+            "transform:position" => {
+                let comp = query::comp_info(stage, &query::owning_comp(stage, path)?)?;
+                return middle([f64::from(comp.width), f64::from(comp.height)]);
+            }
+            "transform:anchor_point" => {
+                let layer = stage.prim(path)?;
+                let source = layer.value("source").and_then(Value::as_prim_ref);
+                if let Some(source) = source {
+                    let source = stage.prim(source)?;
+                    let side = |a: &str| query::static_value(&source, a).and_then(|v| v.as_f64());
+                    return middle([side("width")?, side("height")?]);
+                }
+            }
+            _ => {}
+        }
+        let kind = stage.prim(path)?.prim_type().cloned()?;
+        bae_model::schema::attr_def(&kind, attr)
+            .and_then(|d| d.default.to_value())
+            .or_else(|| self.effect_default(path, attr))
     }
 
     fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
@@ -1214,6 +1263,7 @@ impl RunState<'_, '_, '_> {
                         "name": p.name,
                         "matchName": p.match_name,
                         "attr": bae_model::effect::param_attr(p.id),
+                        "range": param_range(&p.kind),
                     })
                 })
                 .collect(),
@@ -1237,6 +1287,38 @@ impl RunState<'_, '_, '_> {
             "params": params,
             "pointSpace": bae_model::effect::point_space(stage, path),
         }))
+    }
+}
+
+/// What AE says of an effect parameter's least and greatest value and unit
+/// (`property_data.js` has the other properties').
+fn param_range(kind: &bae_model::ParamKind) -> Json {
+    use bae_model::ParamKind;
+    const COLOR: f64 = 3_921_568.627_450_98;
+    let range = |min: f64, max: f64, unit: &str| json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true});
+    let plain = |unit: &str, expression: bool| json!({"unit": unit, "varies": expression, "expression": expression});
+    match kind {
+        ParamKind::Slider {
+            valid_min,
+            valid_max,
+            display,
+            ..
+        } => {
+            let unit = match display.as_str() {
+                "percent" | "fraction" => "%",
+                "pixels" => "px",
+                "degrees" => "deg",
+                _ => "",
+            };
+            range(*valid_min, *valid_max, unit)
+        }
+        ParamKind::Checkbox => range(0.0, 1.0, ""),
+        ParamKind::Popup { options } => range(1.0, options.len() as f64, ""),
+        ParamKind::Color => range(-COLOR, COLOR, ""),
+        ParamKind::Angle => plain("deg", true),
+        ParamKind::Point | ParamKind::Point3d => plain("px", true),
+        ParamKind::Layer | ParamKind::Path => plain("", false),
+        _ => plain("", true),
     }
 }
 
@@ -1451,13 +1533,30 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
-            if op != "import" {
-                return Ok(value);
+            let given = &args["args"];
+            if !matches!(op.as_str(), "import" | "replaceFile" | "setProxy") {
+                return desktop.call(&s.scope, s.stage(), &op, given);
             }
-            // Only the host can produce this scoped, probed import descriptor.
-            let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
-            let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
+            // Only the host can produce a file's scoped, probed import
+            // descriptor, so the commands that take one run from here.
+            let file = if given["path"].is_null() {
+                Json::Null
+            } else {
+                desktop.call(&s.scope, s.stage(), "import", given)?
+            };
+            let item = &given["item"];
+            let (id, params) = match op.as_str() {
+                "import" => ("item.import", json!({ "files": [file] })),
+                "replaceFile" => {
+                    let keep = given["keep"] == true;
+                    let params = json!({ "item": item, "file": file, "keep_name": keep,
+                        "keep_interpretation": keep });
+                    ("item.replace_file", params)
+                }
+                _ => ("item.set_proxy", json!({ "items": [item], "file": file })),
+            };
+            let cmd = (s.env.commands)(id).ok_or_else(|| format!("{id} unavailable"))?;
+            let out = cmd.run_json(s.tx, params).map_err(|e| e.to_string())?;
             s.generation += 1;
             Ok(out["items"][0].clone())
         }
@@ -1614,6 +1713,24 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // `Property.isModified`: animated, or not at the value it starts
+        // with. One whose start is not known counts as changed.
+        "isModified" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            let spec = query::attr_spec(s.stage(), &prim, &attr);
+            if spec.is_some_and(|a| a.is_animated() || a.expression.is_some()) {
+                return Ok(json!(true));
+            }
+            let start = s.starting_value(&prim, &attr);
+            let now = s.sample(&prim, &attr, s.now(&prim));
+            Ok(json!(start.is_none() || now != start))
+        }
+        // `AVItem.proxySource`: the proxy's own footage.
+        "proxy" => {
+            let item = path(args, "path")?;
+            let proxy = bae_model::asset::proxy_of(s.stage(), &item).ok_or("no proxy")?;
+            Ok(asset(&view(s.stage(), &proxy)?))
+        }
         "selectItem" => {
             let item = path(args, "path")?;
             s.selected_items.retain(|i| *i != item);

@@ -172,21 +172,11 @@ impl InterpretFootage {
             .name("bae-alpha-guess".into())
             .spawn(move || {
                 let assets = bae_render::AssetFiles::open(project.as_deref());
-                let request = bae_media::FrameRequest {
-                    alpha_output: bae_media::AlphaOutput::Straight,
-                    alpha_override: Some(bae_media::AlphaMode::Straight),
-                    ..bae_media::FrameRequest::new(0)
-                };
                 let answer = assets
                     .resolve_file(&file)
                     .ok()
                     .flatten()
-                    .and_then(|path| {
-                        library
-                            .frame_cpu(&path, &bae_media::OpenOptions::default(), &request)
-                            .ok()
-                    })
-                    .and_then(|frame| frame.guess_alpha());
+                    .and_then(|path| crate::import::guess_alpha(&library, &path));
                 *guess.lock().unwrap() = Some(answer);
                 ctx.request_repaint();
             });

@@ -992,6 +992,17 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
 
   Advanced Spill Suppressor, Standard (AE 26.2.1): where the layer has more green than blue on the whole, G = min(G, (R + B) / 2), else B = min(B, (R + G) / 2).
 
+  Advanced Spill Suppressor, Ultra (AE 26.2.1, the same at every depth):
+
+  ```
+  Y = 0.2126 R + 0.7152 G + 0.0722 B ; c = the straight colour, k = Key Color rounded to 8 bits ; t, d, r, s = Tolerance, Desaturate, Spill Range, Spill Color Correction, 0 to 1
+  q(c) = c/Y(c) without its mean ; D = (1-t) |q(c) - q(k)| / |q(k)| + t max(0, 1 - q(c)·q(k) / |q(k)|²)       // 0 at the key's hue and saturation, 1 at grey
+  h = d <= 0.5 ? 0.5/d : 2(1-d) ; R = r <= 0.5 ? 0.8 + 0.4 r : 1 / (1.2 - 0.4 r)
+  c' = Y + min(1, D h) (c - Y) + 2 s max(0, R - D) min(h, 1/D) ((c - Y) - Y (k/Y(k) - 1))
+  c' *= max(0, 1 + 2 LumaCorrection (1/alpha - 1) (1 - Y(k)/Y))          // translucent pixels only
+  out = mix(c, clamp(c', 0, 1), Suppression) ; a grey key, and pixels with a channel above 1 (32 bpc), change nothing
+  ```
+
   Color Difference Key (AE 26.2.1; the same at every depth, 8 bpc rounded in each step):
 
   ```

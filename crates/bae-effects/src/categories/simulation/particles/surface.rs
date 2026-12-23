@@ -174,7 +174,8 @@ pub(super) fn composite(
     );
     u.u32(16, kind as u32)
         .u32(20, mode as u32)
-        .f32(24, original);
+        .f32(24, original)
+        .u32(28, u32::from(!p.p.float));
     if kind == Kind::Mercury {
         let mut light = p
             .value(18)

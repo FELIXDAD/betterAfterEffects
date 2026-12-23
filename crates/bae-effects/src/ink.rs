@@ -264,6 +264,25 @@ const ALPHA_ONLY: &[&str] = &[
     "CS LineSweep",
 ];
 
+/// Effects that After Effects runs on the GPU without limiting what they make:
+/// in 8 and 16 bpc, values outside black and white pass from one of these to
+/// the next, and nowhere else (26.2.1, GPU acceleration on as it is by
+/// default; each effect between two Exposures, 153 effects).
+const KEEPS_RANGE: &[&str] = &[
+    "ADBE Drop Shadow",
+    "ADBE Exposure2",
+    "ADBE GROW BOUNDS",
+    "ADBE Linear Wipe",
+    "ADBE Minimax",
+    "ADBE Posterize",
+    "ADBE Roughen Edges",
+    "ADBE Set Channels",
+    "ADBE Set Matte3",
+    "ADBE Shift Channels",
+    "ADBE Tritone",
+    "ADBE Venetian Blinds",
+];
+
 /// Those whose controls tell what they do to alpha and colours.
 const BY_CONTROLS: &[&str] = &[
     "ADBE Easy Levels2",
@@ -321,17 +340,23 @@ pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
         _ if BY_CONTROLS.contains(&name) => None,
         _ => Some(Colors::Lost),
     };
-    if !ink && colors == Some(Colors::Lost) {
+    let range = KEEPS_RANGE.contains(&name);
+    if !ink && !range && colors == Some(Colors::Lost) {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors))
+    Arc::new(Told(effect, ink, colors, range))
 }
 
-/// An effect, whether it is one of [`FROM_INK`], and what it does to the
-/// colours under transparent pixels (`None`: its controls tell).
-struct Told(Arc<dyn Effect>, bool, Option<Colors>);
+/// An effect, whether it is one of [`FROM_INK`], what it does to the colours
+/// under transparent pixels (`None`: its controls tell), and whether it is one
+/// of [`KEEPS_RANGE`].
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, bool);
 
 impl Effect for Told {
+    fn keeps_range(&self) -> bool {
+        self.3
+    }
+
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
         if !self.1 {
             return self.0.ink_output(params, ink);
@@ -469,6 +494,11 @@ impl Effect for Told {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        self.0.render(ctx, params, input, output_roi)
+        let out = self.0.render(ctx, params, input, output_roi)?;
+        // Settings that change nothing hand the input on as it is.
+        if params.open_input && !params.float && out.texture == input.texture {
+            return crate::common::in_range(ctx, &out);
+        }
+        Ok(out)
     }
 }

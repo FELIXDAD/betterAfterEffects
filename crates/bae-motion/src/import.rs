@@ -421,6 +421,9 @@ impl Command for NewItem {
                 })
                 .collect();
             let old_size = crate::source_size::size_of(tx.stage(), &old);
+            let old_name = query::display_name_of(tx.stage(), &old);
+            let new_name = query::display_name_of(tx.stage(), &item);
+            follow_name(tx, &users, &old_name, &new_name)?;
             tx.allow_locked(|tx| -> Result<(), CommandError> {
                 for layer in &users {
                     set(tx, layer, "source", Value::PrimRef(item.clone()))?;
@@ -433,6 +436,29 @@ impl Command for NewItem {
         }
         Ok(NewItemOutput { item })
     }
+}
+
+/// The `layers` still named `old`, after their source, take its `new` name,
+/// and the expressions that name them with them.
+fn follow_name(
+    tx: &mut Transaction<'_>,
+    layers: &[PrimPath],
+    old: &str,
+    new: &str,
+) -> Result<(), CommandError> {
+    tx.allow_locked(|tx| {
+        for layer in layers {
+            if query::display_name_of(tx.stage(), layer) == old {
+                let name = bae_model::commands::SetAttrParams {
+                    path: layer.clone(),
+                    attr: "name".into(),
+                    value: Value::String(new.to_owned()),
+                };
+                bae_model::commands::SetAttr.run(tx, name)?;
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn add_imported_layer(
@@ -565,7 +591,10 @@ impl Command for ReplaceFile {
             crate::effect::delete_all(tx, &[styles, child(&p.item, "masks")?])?;
         }
         if !p.keep_name {
-            set(tx, &p.item, "name", Value::String(name))?;
+            let layers = crate::layer::layers_showing(tx.stage(), std::slice::from_ref(&p.item));
+            let old = query::display_name_of(tx.stage(), &p.item);
+            set(tx, &p.item, "name", Value::String(name.clone()))?;
+            follow_name(tx, &layers, &old, &name)?;
         }
         // What the old file had and the new one does not say goes back to its
         // default (a sequence pattern, a duration of a movie …); the label stays.
