@@ -34,15 +34,33 @@ pub(super) enum StreamRef {
     Mask { index: usize, which: i32 },
 }
 
+/// The stream handles given out and not disposed of: a plug-in passes others
+/// too (what it left in a value a call did not fill), and AE goes on.
+static LIVE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
 pub(super) fn new_stream(s: StreamRef) -> ae::AEGP_StreamRefH {
-    Box::into_raw(Box::new(s)).cast()
+    let h: ae::AEGP_StreamRefH = Box::into_raw(Box::new(s)).cast();
+    LIVE.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(h as usize);
+    h
 }
 
+fn live(h: ae::AEGP_StreamRefH) -> bool {
+    !h.is_null()
+        && LIVE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&(h as usize))
+}
+
+/// What stream handle `h` reads; `None` for one that is not a live handle.
+///
 /// # Safety
-/// `h` is null or from [`new_stream`], not disposed.
+/// Called on the plug-in's handles only.
 pub(super) unsafe fn stream(h: ae::AEGP_StreamRefH) -> Option<StreamRef> {
-    // SAFETY: as the caller accepts.
-    unsafe { h.cast::<StreamRef>().as_ref() }.copied()
+    // SAFETY: a live handle is a box from `new_stream`.
+    live(h).then(|| unsafe { *h.cast::<StreamRef>() })
 }
 
 /// # Safety
@@ -637,10 +655,12 @@ unsafe extern "C" fn new_mask_stream(
 
 /// AEGP_DisposeStream.
 unsafe extern "C" fn dispose_stream(h: ae::AEGP_StreamRefH) -> ae::A_Err {
-    if h.is_null() {
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(at) = live.iter().position(|l| *l == h as usize) else {
         return bad();
-    }
-    // SAFETY: streams are boxes from `new_stream`, disposed once.
+    };
+    live.swap_remove(at);
+    // SAFETY: a live handle is a box from `new_stream`, disposed of once.
     drop(unsafe { Box::from_raw(h.cast::<StreamRef>()) });
     ok()
 }
@@ -938,6 +958,13 @@ unsafe extern "C" fn new_value(
     pre_expression: ae::A_Boolean,
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
+    // A value that is not filled is empty: plug-ins dispose of it all the
+    // same.
+    // SAFETY: the plug-in's out value, or null.
+    if let Some(out) = unsafe { value.as_mut() } {
+        // SAFETY: all-zero is a valid AEGP_StreamValue2.
+        *out = unsafe { std::mem::zeroed() };
+    }
     // SAFETY: called in a command or idle hook; the plug-in's handle, time
     // and out value.
     let (frame, Some(s), Some(t), Some(out)) = (
@@ -960,12 +987,49 @@ unsafe extern "C" fn new_value(
             Err(e) => e,
         };
     };
+    // Arbitrary data: a copy, which the plug-in disposes of (AE).
+    if let StreamRef::Param(i) = s
+        && let Some(def) = frame.defs.get(i)
+        && def.param_type == ae::PF_Param_ARBITRARY_DATA
+    {
+        let later = (!is_now(&frame.when, mode, t))
+            .then(|| frame.data_at(i, param_seconds(frame, mode, t)))
+            .flatten();
+        // SAFETY: an arbitrary definition's member is `arb_d`; the handles are
+        // ours.
+        let arb = unsafe {
+            let copy = crate::host::copy_handle(later.unwrap_or(def.u.arb_d.value));
+            if let Some(made) = later {
+                crate::host::dispose_handle(made);
+            }
+            copy
+        };
+        *out = ae::AEGP_StreamValue2 {
+            streamH: h,
+            val: ae::AEGP_StreamVal2 { arbH: arb.cast() },
+        };
+        return ok();
+    }
     match value_at(frame, s, mode, t) {
         Ok(val) => {
             *out = ae::AEGP_StreamValue2 { streamH: h, val };
             ok()
         }
         Err(what) => not_given(what),
+    }
+}
+
+/// The layer seconds of time `t` in `mode`.
+fn param_seconds(frame: &FrameCall, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> f64 {
+    let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
+    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+        seconds
+    } else {
+        layer_seconds(
+            &frame.when,
+            ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode,
+            seconds,
+        )
     }
 }
 
@@ -976,7 +1040,24 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         return bad();
     };
     // SAFETY: as above: its stream is still a live handle.
-    let kind = match unsafe { stream(v.streamH) } {
+    let s = unsafe { stream(v.streamH) };
+    // SAFETY: called while the plug-in runs a command.
+    let arbitrary = match (s, unsafe { frame() }) {
+        (Some(StreamRef::Param(i)), Some(f)) => f
+            .defs
+            .get(i)
+            .is_some_and(|d| d.param_type == ae::PF_Param_ARBITRARY_DATA),
+        _ => false,
+    };
+    if arbitrary {
+        // SAFETY: an arbitrary value's member is `arbH`, from `new_value`.
+        unsafe {
+            crate::host::dispose_handle(v.val.arbH.cast());
+            v.val.arbH = std::ptr::null_mut();
+        }
+        return ok();
+    }
+    let kind = match s {
         Some(StreamRef::Mask { which: OUTLINE, .. }) => Some(StreamKind::Path),
         // SAFETY: called while the plug-in runs a command.
         Some(StreamRef::Tree { layer, index }) => unsafe { frame() }
@@ -1563,6 +1644,53 @@ mod tests {
             }];
             f(frame)
         })
+    }
+
+    /// Arbitrary data is a copy the plug-in disposes of; a value no call
+    /// filled, or a handle that is not one, is passed over (Trapcode
+    /// Particular disposes of a value whose call failed).
+    #[test]
+    fn arbitrary_data_and_values_left_unfilled() {
+        with_frame(|frame| {
+            let data = crate::host::handle_with(&[1, 2, 3, 4]);
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            let mut arb: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            arb.param_type = ae::PF_Param_ARBITRARY_DATA;
+            arb.u.arb_d.value = data;
+            frame.defs.push(arb);
+            let now = ae::A_Time {
+                value: 0,
+                scale: 30,
+            };
+            let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
+            let h = new_stream(StreamRef::Param(2));
+            // SAFETY: a stream of the running frame; out values are locals.
+            unsafe {
+                let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                assert_eq!(new_value(0, h, layer_time, &now, 0, &mut v), ok());
+                let copy: ae::PF_Handle = v.val.arbH.cast();
+                assert!(!copy.is_null() && copy != data);
+                assert_eq!(crate::host::handle_bytes(copy), [1, 2, 3, 4]);
+                assert_eq!(dispose_value(&mut v), ok());
+                assert!(v.val.arbH.is_null());
+                assert_eq!(crate::host::handle_bytes(data), [1, 2, 3, 4]);
+                // A value whose call failed is empty; stale bytes are not a
+                // stream.
+                let mut stale: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
+                assert_ne!(
+                    new_value(0, stale.streamH, layer_time, &now, 0, &mut stale),
+                    ok()
+                );
+                assert!(stale.streamH.is_null());
+                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
+                assert_eq!(dispose_value(&mut stale), ok());
+                assert_ne!(dispose_stream(stale.streamH), ok());
+                assert_eq!(dispose_stream(h), ok());
+                assert_ne!(dispose_stream(h), ok(), "once");
+                crate::host::dispose_handle(data);
+            }
+        });
     }
 
     #[test]

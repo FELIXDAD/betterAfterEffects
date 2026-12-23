@@ -167,9 +167,53 @@ unsafe fn block<'a>(h: ae::PF_Handle) -> Option<&'a mut HandleBlock> {
     unsafe { h.cast::<HandleBlock>().as_mut() }
 }
 
+/// A handle holding `bytes` (tests).
+#[cfg(test)]
+pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
+    let h = new_handle(bytes.len());
+    // SAFETY: a new handle of that size.
+    if let Some(b) = unsafe { block(h) } {
+        // SAFETY: the handle holds `bytes.len()` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), b.data.cast::<u8>(), bytes.len()) };
+    }
+    h
+}
+
+/// What handle `h` holds (tests).
+///
+/// # Safety
+/// `h` came from [`new_handle`].
+#[cfg(test)]
+pub(crate) unsafe fn handle_bytes(h: ae::PF_Handle) -> Vec<u8> {
+    // SAFETY: as the caller accepts.
+    unsafe { block(h) }.map_or(Vec::new(), |b| unsafe {
+        std::slice::from_raw_parts(b.data.cast::<u8>(), b.size).to_vec()
+    })
+}
+
+/// A new handle with what `h` holds; null for null.
+///
+/// # Safety
+/// `h` is null or came from [`new_handle`].
+pub(crate) unsafe fn copy_handle(h: ae::PF_Handle) -> ae::PF_Handle {
+    // SAFETY: as the caller accepts.
+    let Some(from) = (unsafe { block(h) }) else {
+        return std::ptr::null_mut();
+    };
+    let to = new_handle(from.size);
+    // SAFETY: a new handle of the same size; `from` holds `size` bytes.
+    if let Some(b) = unsafe { block(to) } {
+        // SAFETY: both hold `from.size` bytes, apart.
+        unsafe {
+            std::ptr::copy_nonoverlapping(from.data.cast::<u8>(), b.data.cast::<u8>(), from.size)
+        };
+    }
+    to
+}
+
 /// # Safety
 /// `h` is null or came from [`new_handle`] and is not used afterwards.
-unsafe fn dispose_handle(h: ae::PF_Handle) {
+pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
     if h.is_null() {
         return;
     }
@@ -1278,7 +1322,7 @@ impl FrameCall {
     }
 
     /// Arbitrary data `index` at layer seconds `t`, if it is animated.
-    fn data_at(&self, index: usize, t: f64) -> Option<ae::PF_ArbitraryH> {
+    pub(crate) fn data_at(&self, index: usize, t: f64) -> Option<ae::PF_ArbitraryH> {
         let mut keys = self.animation.params.iter();
         let keys = keys.find(|k| k.param as usize + 1 == index)?;
         let Some(ParamValue::Arbitrary(now)) = self.values.get(index - 1) else {
