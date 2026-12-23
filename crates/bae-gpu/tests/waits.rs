@@ -149,6 +149,8 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
     };
     // As much as takes this GPU a quarter of a second.
     let numbers = texture(&gpu, "", |n| n);
+    // (The first time it also prepares the shader.)
+    wait(submit(&numbers, 1));
     let mut dispatches = 1;
     let took = loop {
         let took = wait(submit(&numbers, dispatches));
