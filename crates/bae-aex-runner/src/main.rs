@@ -195,6 +195,7 @@ fn grey(depth: Depth) -> Vec<u8> {
             .flat_map(|v| v.to_ne_bytes())
             .collect(),
     };
+    // (Rows of 64 pixels have no padding.)
     pixel.repeat(64 * 64)
 }
 
@@ -221,6 +222,9 @@ fn try_cli(path: &Path) -> u8 {
             in_point: 0.0,
             out_point: 10.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 10.0,
             adjustment: false,
             three_d: false,
             bounds: [0.0, 0.0, 64.0, 64.0],
@@ -315,12 +319,7 @@ fn try_cli(path: &Path) -> u8 {
                         })
                         .collect();
                     let mut pixels = grey(depth);
-                    let mut out = vec![
-                        0;
-                        bounds.width() as usize
-                            * bounds.height() as usize
-                            * depth.pixel_bytes()
-                    ];
+                    let mut out = vec![0; depth.world_bytes(bounds.width(), bounds.height())];
                     module
                         .render(
                             &mut instance,
@@ -941,6 +940,9 @@ mod tests {
             in_point: 0.0,
             out_point: 10.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 10.0,
             adjustment: false,
             three_d: false,
             // A 512 × 385 text layer around its anchor.
