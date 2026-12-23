@@ -8,7 +8,7 @@
 // `lifts`: how often shadows and highlights double their power (`lifted`).
 // `alike`: both look at the same distance around.
 // `step`: how many pixels lie between those the histograms count, both ways;
-// `counted`: whether there are any histograms.
+// `counted`: whether there are any histograms (2: for Temporal Smoothing).
 struct Params {
     origin:vec2<i32>, size:vec2<u32>, small:vec2<u32>, stride:u32, automatic:u32,
     lifts:vec2<f32>, wide:vec2<f32>, shapes:vec4<f32>,
@@ -133,8 +133,31 @@ fn percentiles(@builtin(local_invocation_index) lane:u32) {
         var lo=min(ends[0].x,min(ends[1].x,ends[2].x))/255.;
         var hi=max(1.-u.white,min(max(ends[0].y,max(ends[1].y,ends[2].y))/255.,1.));
         if hi<=lo { lo=0.; hi=1.; }
-        textureStore(dst,vec2<i32>(0),vec4<f32>(lo,hi,doublings(amount.x),doublings(amount.y)));
+        if u.counted==2u {
+            // For `smooth_levels.wgsl`: the amounts, and after the clips the
+            // share of the pixels at each brightness.
+            textureStore(dst,vec2<i32>(0),vec4<f32>(amount,0.,1.));
+            textureStore(dst,vec2<i32>(1,0),vec4<f32>(lo,hi,0.,1.));
+        } else {
+            textureStore(dst,vec2<i32>(0),vec4<f32>(lo,hi,doublings(amount.x),doublings(amount.y)));
+        }
     }
+    if u.counted==2u {
+        for(var k=0u;k<4u;k++) {
+            let share=sums[192u+lane][k]/max(ends[3].z,1e-8);
+            textureStore(dst,vec2<u32>(2u+lane*4u+k,0u),vec4<f32>(vec3<f32>(share),1.));
+        }
+    }
+}
+
+// The clips of this frame (`src`) and the smoothed amounts (`shadows`), as
+// `percentiles` has them of one frame.
+@compute @workgroup_size(8,8)
+fn smoothed(@builtin(local_invocation_index) lane:u32) {
+    if lane!=0u { return; }
+    let amount=textureLoad(shadows,vec2<i32>(0),0).xy;
+    let clips=textureLoad(src,vec2<i32>(1,0),0).xy;
+    textureStore(dst,vec2<i32>(0),vec4<f32>(clips,doublings(amount.x),doublings(amount.y)));
 }
 
 // The brightness around a pixel comes from a small picture (one pixel of 4 × 4,

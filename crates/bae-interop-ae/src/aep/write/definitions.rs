@@ -8,7 +8,7 @@ use super::super::pard;
 use super::effects::{self, EffectDefs};
 use super::*;
 use bae_model::EffectDef;
-use bae_model::effect::{DEFINITION_ATTR, param_id};
+use bae_model::effect::DEFINITION_ATTR;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
@@ -46,6 +46,12 @@ impl<'a> Definitions<'a> {
         Definitions { app, kept, quoted }
     }
 
+    /// What effect `mn` has besides its parameters when it is new: an installed
+    /// plug-in's own, without which some end the AE that opens the project.
+    pub(super) fn new_state(&self, mn: &str) -> Option<Vec<u8>> {
+        effects::new_state(mn).or_else(|| self.app.new_state(mn))
+    }
+
     pub(super) fn of(&self, effect: &PrimTree) -> Definition<'_> {
         let of = |def| Definition { def, part: None };
         if let Some(own) =
@@ -60,19 +66,15 @@ impl<'a> Definitions<'a> {
             return of(self.app.def(mn).map(Cow::Owned));
         }
         if let Some(kept) = self.kept.get(mn)
-            && fits(effect, mn, &kept.def)
+            && effects::misfit(effect, mn, &kept.def).is_none()
         {
             return Definition {
                 def: Some(Cow::Borrowed(&kept.def)),
                 part: Some(&kept.part),
             };
         }
-        // Parameters of another version of the plug-in: as their values are.
-        of(self
-            .app
-            .def(mn)
-            .filter(|d| fits(effect, mn, d))
-            .map(Cow::Owned))
+        // None: a plug-in that is not installed (`effects::plan` says so).
+        of(self.app.def(mn).map(Cow::Owned))
     }
 
     pub(super) fn default_names(&self, mn: &str) -> Vec<String> {
@@ -100,29 +102,4 @@ fn quotes<'a>(tree: &'a PrimTree, out: &mut HashSet<&'a str>) {
         }
     }
     tree.children.iter().for_each(|c| quotes(c, out));
-}
-
-/// Whether `def` has each parameter `effect` has a value of, as a kind the
-/// value can be of.
-fn fits(effect: &PrimTree, mn: &str, def: &EffectDef) -> bool {
-    use effects::*;
-    let number = |kind| {
-        matches!(
-            kind,
-            SLIDER | FIX_SLIDER | FLOAT_SLIDER | ANGLE | CHECKBOX | POPUP
-        )
-    };
-    effect.spec.attrs.iter().all(|(name, a)| {
-        let Some(id) = param_id(name) else {
-            return true;
-        };
-        let Some(kind) = def.param(id).and_then(kind_of) else {
-            return false;
-        };
-        match kind_of_value(mn, a) {
-            Some(value @ (COLOR | POINT | POINT_3D)) => value == kind,
-            Some(value) if number(value) => number(kind),
-            _ => !number(kind) && !matches!(kind, COLOR | POINT | POINT_3D),
-        }
-    })
 }

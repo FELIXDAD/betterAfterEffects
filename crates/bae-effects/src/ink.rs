@@ -420,8 +420,8 @@ impl Effect for Told {
         self.0.uses_comp_layers()
     }
 
-    fn uses_layer_trees(&self) -> bool {
-        self.0.uses_layer_trees()
+    fn layer_detail(&self) -> bae_render::effect::LayerDetail {
+        self.0.layer_detail()
     }
 
     fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {

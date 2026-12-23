@@ -144,7 +144,7 @@ struct Block {
     bytes: Vec<u8>,
 }
 
-fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
+pub(super) fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
     Box::into_raw(Box::new(Block { bytes })).cast()
 }
 
@@ -164,6 +164,16 @@ pub(super) fn utf16_handle(text: &str) -> ae::AEGP_MemHandle {
 unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
     // SAFETY: as the caller accepts.
     unsafe { handle.cast::<Block>().as_mut() }
+}
+
+/// The bytes of `handle`, which is freed.
+///
+/// # Safety
+/// As [`block`].
+#[cfg(test)]
+pub(super) unsafe fn taken_block(handle: ae::AEGP_MemHandle) -> Vec<u8> {
+    // SAFETY: a box `new_block` made, freed once.
+    unsafe { Box::from_raw(handle.cast::<Block>()) }.bytes
 }
 
 /// AEGP_NewMemHandle: zeroed.
@@ -435,7 +445,8 @@ pub(super) fn run_script(source: &str) -> Option<Result<String, String>> {
     Some(unsafe { (*script)(source) })
 }
 
-/// AEGP_GetCurrentTimestamp: changes when the project does.
+/// AEGP_GetCurrentTimestamp: changes when the project does (for a frame: the
+/// project the frame is of).
 pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     let Some(out) = (unsafe { stamp.as_mut() }) else {
@@ -445,7 +456,10 @@ pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .map_or(0, |i| i.stamp);
+        .map(|i| i.stamp);
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = || unsafe { running() }.and_then(|call| call.frame.as_ref());
+    let s = s.or_else(|| Some(frame()?.document())).unwrap_or_default();
     let folded = (s ^ (s >> 32)) as u32;
     out.a = folded.to_ne_bytes().map(|b| b as c_char);
     ok()

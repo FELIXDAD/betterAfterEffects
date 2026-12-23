@@ -378,6 +378,52 @@ impl AexEffect {
     }
 }
 
+/// What the AE plug-in of effect `name` keeps of a new one besides its
+/// parameters, packed up: an AE project has it from the start, and some plug-ins
+/// count on it when it is opened. `None` when it keeps nothing. Waits for the
+/// plug-in, the first time.
+pub fn new_state(name: &str) -> Option<Vec<u8>> {
+    let fx = find(name)?;
+    if let Some(state) = fx.new_state.get() {
+        return state.clone();
+    }
+    let instance = bae_render::RenderEffect {
+        path: PrimPath::root(),
+        effect: name.to_owned(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let mut params = EffectParams::new(&instance);
+    params.layer_bounds = IRect::from_size(1920, 1080);
+    let dialog = Dialog {
+        action: DialogAction::New,
+        instance: 0,
+        owner: 0,
+        at: AexEffect::at(&params),
+        layer: AexEffect::layer(&params),
+        values: fx.values(&params, 1.0),
+        controls: ParamControls::new(),
+        comp: Vec::new(),
+        context: fx.context(&params),
+    };
+    // Asked once: no runner stays for it.
+    let (path, pick) = (fx.plugin.path.clone(), &mut super::drawn::pick);
+    let asked = fx
+        .plugin
+        .start_runner()
+        .and_then(|mut runner| runner.dialog(path, fx.plugin.effect, dialog, |_, _| None, pick));
+    match asked {
+        Ok(result) => {
+            let state = result.kept.map(|KeptData(data)| data);
+            fx.new_state.get_or_init(|| state).clone()
+        }
+        Err(e) => {
+            tracing::warn!("what plug-in {name} keeps of a new effect is not known: {e}");
+            None
+        }
+    }
+}
+
 /// Called off the event loop on the document snapshot taken at the click.
 /// A dialog never borrows a render runner, its lock, or its watchdog.
 pub fn run(
@@ -446,7 +492,11 @@ pub fn run(
         stage,
         evaluator: &mut eval,
     };
-    let layers = bae_render::graph::scene_layers(&scene, Some(&frames), true);
+    let layers = bae_render::graph::scene_layers(
+        &scene,
+        Some(&frames),
+        bae_render::effect::LayerDetail::Trees,
+    );
     let facts = frames.comp_facts(&comp);
     let keys = frames.parameter_keys(&effect, &[]);
     // BeforeEffect already places text and shapes in the composition. Use
@@ -819,6 +869,7 @@ mod tests {
         let param = |index: u32, id: u32, supervise: bool| ParamDescriptor {
             index,
             disk_id: bae_aex_host::params::DiskId(id),
+            former_id: None,
             name: bae_aex_host::params::ParamName::new(format!("p{index}")).unwrap(),
             kind: ParamKind::NoData,
             flags: bae_aex_host::params::ParamFlags {

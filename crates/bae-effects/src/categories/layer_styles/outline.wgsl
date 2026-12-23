@@ -56,8 +56,7 @@ fn height(soft: u32, technique: u32, size: f32, p: vec2f) -> f32 {
 
 // How steep the bevel is at `p`. Summed up, not kept in a table: Windows'
 // shader compiler does not write a vector's component by a variable index.
-fn slope(op: Op, p: vec2f) -> vec2f {
-    let technique=u32(op.options.z);
+fn slope(op: Op, p: vec2f, technique: u32) -> vec2f {
     var sum=vec2f(0);
     for(var i=0u;i<9u;i++) {
         let d=vec2f(f32(i%3u),f32(i/3u))-1.;

@@ -3,14 +3,50 @@
 //! a comp time. While BAE only asks a frame's bounds the render is noted and
 //! its receipt has no world; BAE renders it and sends it with the frame.
 
+use std::hash::{DefaultHasher, Hasher as _};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{LayerRender, LayerTime};
 
 use super::{STUB_SLOTS, Stub, bad, ok, stubs_of, table};
 use crate::host::{
-    ARGB32, ARGB64, ARGB128, OtherEffect, When, free_world, load_pixel, make_world, running,
-    store_pixel, unsupported, world_format,
+    ARGB32, ARGB64, ARGB128, OtherEffect, When, free_world, load_pixel, make_world, pixel_bytes,
+    running, store_pixel, unsupported, world_format,
 };
+
+/// Whether the plug-in took the Layer Render Options suite, which a layer
+/// render cannot do without, for a frame. (Sapphire takes every suite there is
+/// when it starts and renders no layers.)
+#[cfg(not(test))]
+static MAY_RENDER_LAYERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Tests run plug-ins side by side, which a runner never does.
+#[cfg(test)]
+thread_local! {
+    static MAY_RENDER_LAYERS: std::sync::atomic::AtomicBool =
+        const { std::sync::atomic::AtomicBool::new(false) };
+}
+
+/// The plug-in takes the Layer Render Options suite.
+pub(super) fn options_taken() {
+    // SAFETY: called while the plug-in runs a command.
+    if unsafe { running() }.is_none_or(|call| call.frame.is_none()) {
+        return;
+    }
+    #[cfg(not(test))]
+    MAY_RENDER_LAYERS.store(true, Ordering::Relaxed);
+    #[cfg(test)]
+    MAY_RENDER_LAYERS.with(|may| may.store(true, Ordering::Relaxed));
+}
+
+/// Whether it did.
+pub(crate) fn renders_layers() -> bool {
+    #[cfg(not(test))]
+    return MAY_RENDER_LAYERS.load(Ordering::Relaxed);
+    #[cfg(test)]
+    MAY_RENDER_LAYERS.with(|may| may.load(Ordering::Relaxed))
+}
 
 /// What a layer render options handle holds.
 #[derive(Clone, Copy)]
@@ -238,9 +274,14 @@ unsafe extern "C" fn get_downsample(
     }
 }
 
-/// `pixels` (a frame BAE sent, premultiplied) as a new AEGP world of
-/// `format`, straight when `straight`.
-fn world_from(pixels: &ae::PF_EffectWorld, format: u32, straight: bool) -> ae::AEGP_WorldH {
+/// `pixels` (BAE sent them `premultiplied`, or straight as a frame's are) as a
+/// new AEGP world of `format`, straight when `straight`.
+fn world_from(
+    pixels: &ae::PF_EffectWorld,
+    premultiplied: bool,
+    format: u32,
+    straight: bool,
+) -> ae::AEGP_WorldH {
     let mut world = Box::new(
         // SAFETY: all-zero is a valid PF_EffectWorld.
         unsafe { std::mem::zeroed::<ae::PF_EffectWorld>() },
@@ -251,11 +292,12 @@ fn world_from(pixels: &ae::PF_EffectWorld, format: u32, straight: bool) -> ae::A
             // SAFETY: (x, y) is inside both worlds, which are the same size.
             unsafe {
                 let [a, r, g, b] = load_pixel(pixels, x, y);
-                let v = if straight && a > 0.0 {
-                    [a, r / a, g / a, b / a]
-                } else {
-                    [a, r, g, b]
+                let by = match (premultiplied, straight) {
+                    (true, true) if a > 0.0 => 1.0 / a,
+                    (false, false) => a,
+                    _ => 1.0,
                 };
+                let v = [a, r * by, g * by, b * by];
                 store_pixel(&world, x, y, v);
             }
         }
@@ -317,7 +359,7 @@ unsafe extern "C" fn render_layer(
         };
         let straight = o.matte == ae::AEGP_MatteMode_STRAIGHT as ae::AEGP_MatteMode;
         *out = Box::into_raw(Box::new(Receipt {
-            world: world_from(&world.layer(), format, straight),
+            world: world_from(&world.layer(), true, format, straight),
             region: ae::A_LRect {
                 left: 0,
                 top: 0,
@@ -349,7 +391,7 @@ unsafe extern "C" fn render_layer(
     let straight = o.matte == ae::AEGP_MatteMode_STRAIGHT as ae::AEGP_MatteMode;
     let made = match frame.rendered(&r) {
         Some(pixels) => Receipt {
-            world: world_from(pixels, format, straight),
+            world: world_from(pixels, false, format, straight),
             region: ae::A_LRect {
                 left: pixels.origin_x,
                 top: pixels.origin_y,
@@ -404,6 +446,55 @@ unsafe extern "C" fn receipt_world(
         }
         _ => bad(),
     }
+}
+
+/// AEGP_GetReceiptGuid: the same for the same pixels at the same place. Two
+/// frames there are no pixels of yet are never the same.
+unsafe extern "C" fn receipt_guid(
+    receipt: ae::AEGP_FrameReceiptH,
+    guid: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: a receipt; `guid` is the plug-in's out value.
+    let (Some(r), Some(out)) = (unsafe { (receipt.cast::<Receipt>().as_ref(), guid.as_mut()) })
+    else {
+        return bad();
+    };
+    // SAFETY: the receipt's own world.
+    let of = match unsafe { world_ref(r.world) } {
+        None => {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            [NEXT.fetch_add(1, Ordering::Relaxed), 0]
+        }
+        Some(w) => {
+            // Every other row in each half.
+            let mut halves = [DefaultHasher::new(), DefaultHasher::new()];
+            let row = w.width.max(0) as usize * pixel_bytes(world_format(w));
+            for y in 0..w.height.max(0) as usize {
+                // SAFETY: row `y` of the world.
+                halves[y & 1].write(unsafe {
+                    std::slice::from_raw_parts(
+                        w.data.cast::<u8>().add(y * w.rowbytes as usize),
+                        row,
+                    )
+                });
+            }
+            halves.map(|h| h.finish())
+        }
+    };
+    let at = &r.region;
+    let facts = [at.left, at.top, at.right, at.bottom];
+    let facts = [
+        facts.map(i64::from),
+        [of[0] as i64, of[1] as i64, i64::from(r.world.is_null()), 0],
+    ];
+    let bytes: Vec<u8> = facts
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_ne_bytes())
+        .collect();
+    let id = super::hash::mix([0; 4], &bytes);
+    *out = super::script::new_block(id.iter().flat_map(|v| v.to_ne_bytes()).collect());
+    ok()
 }
 
 /// AEGP_GetRenderedRegion: where the world is in the layer's pixels.
@@ -614,6 +705,7 @@ type Region = unsafe extern "C" fn(ae::AEGP_FrameReceiptH, *mut ae::A_LRect) -> 
 /// the asynchronous render and its cancel after RenderAndCheckoutLayerFrame.
 fn render_table(async_slots: usize) -> [Stub; STUB_SLOTS] {
     type Stamp = unsafe extern "C" fn(*mut ae::AEGP_TimeStamp) -> ae::A_Err;
+    type Guid = unsafe extern "C" fn(ae::AEGP_FrameReceiptH, *mut ae::AEGP_MemHandle) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPRenderSuite),
         &[
@@ -641,6 +733,7 @@ fn render_table(async_slots: usize) -> [Stub; STUB_SLOTS] {
                 7 + async_slots,
                 slot!(super::script::current_timestamp, Stamp),
             ),
+            (11 + async_slots, slot!(receipt_guid, Guid)),
         ],
     )
 }
@@ -736,6 +829,7 @@ mod tests {
             facts: None,
             tree: None,
             text_outlines: Vec::new(),
+            nested: None,
         }
     }
 
@@ -914,7 +1008,8 @@ mod tests {
         );
         assert_eq!((pixel, wanted), (None, vec![asked]));
 
-        let mut below = [128u8, 64, 0, 0];
+        // Straight, as all a frame's pixels are.
+        let mut below = [51u8, 204, 0, 0];
         let mut sent = [(
             asked,
             World {
@@ -934,11 +1029,52 @@ mod tests {
             capture,
         );
         let [a, r, g, b] = pixel.unwrap();
-        assert!((a - 128.0 / 255.0).abs() < 1e-6 && (r - 0.5).abs() < 1e-6 && g == 0.0 && b == 0.0);
+        assert!((a - 0.2).abs() < 1e-6 && (r - 0.8).abs() < 1e-6 && g == 0.0 && b == 0.0);
         assert_eq!(
             (region.left, region.top, region.right, region.bottom),
             (3, 4, 4, 5)
         );
+
+        // The same pixels at the same place have the same GUID; frames without
+        // pixels have none in common.
+        let id = |red: Option<u8>, left| {
+            // SAFETY: all-zero is a valid PF_EffectWorld; it has one pixel.
+            let mut world = unsafe {
+                let mut world: ae::PF_EffectWorld = std::mem::zeroed();
+                make_world(1, 1, ARGB32, &mut world);
+                (*world.data).red = red.unwrap_or(0);
+                world
+            };
+            let mut receipt = Receipt {
+                world: red.map_or(std::ptr::null_mut(), |_| (&raw mut world).cast()),
+                region: ae::A_LRect {
+                    left,
+                    top: 0,
+                    right: left + 1,
+                    bottom: 1,
+                },
+            };
+            let mut guid = std::ptr::null_mut();
+            // SAFETY: a receipt and an out value; the block and the world are
+            // the test's.
+            unsafe {
+                assert_eq!(receipt_guid((&raw mut receipt).cast(), &mut guid), ok());
+                free_world(&mut world);
+                super::super::script::taken_block(guid)
+            }
+        };
+        assert_eq!(id(Some(5), 0), id(Some(5), 0));
+        assert_eq!(id(Some(5), 0).len(), 16);
+        let others = [
+            id(Some(5), 0),
+            id(Some(6), 0),
+            id(Some(5), 1),
+            id(None, 0),
+            id(None, 0),
+        ];
+        for (i, a) in others.iter().enumerate() {
+            assert!(!others[i + 1..].contains(a));
+        }
 
         let failed =
             Call::running_frame(WHEN, &mut world(&mut input), &mut [], &comp, true, |call| {

@@ -390,6 +390,9 @@ impl Curve {
         match (self.clamp, v) {
             (Some((lo, hi)), Value::Float(x)) => Value::Float(x.clamp(lo, hi)),
             (Some((lo, hi)), Value::Int(n)) => Value::Int((n as f64).clamp(lo, hi) as i64),
+            (Some((lo, hi)), Value::Time(t)) if !(lo..=hi).contains(&t.as_seconds()) => {
+                Value::Time(Time::from_seconds(t.as_seconds().clamp(lo, hi)))
+            }
             (Some((lo, hi)), Value::Vec2(x)) => Value::Vec2(x.map(|c| c.clamp(lo, hi))),
             (Some((lo, hi)), Value::Vec3(x)) => Value::Vec3(x.map(|c| c.clamp(lo, hi))),
             (_, v) => v,

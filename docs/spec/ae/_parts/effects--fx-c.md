@@ -703,7 +703,7 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
 
   | Effect (中文) | matchName | bpc | GPU | Summary |
   |---|---|---|---|---|
-  | Card Wipe (卡片擦除) | `APC CardWipeCam` | 8 | — | Splits the layer into a grid of cards that flip to reveal a Back Layer; Rows & Columns, Card Scale, Flip Axis/Direction/Order, Gradient Layer, Timing Randomness, Camera System (Camera Position / Corner Pins / Comp Camera), Lighting, Material, Position/Rotation Jitter. |
+  | Card Wipe (卡片擦除) | `APC CardWipeCam` | 8 | — | Splits the layer into a grid of cards that flip to reveal a Back Layer; Rows & Columns, Card Scale, Flip Axis/Direction/Order, Gradient Layer, Timing Randomness, Camera System (Camera Position / Corner Pins / Comp Camera), Lighting, Material, Position/Rotation Jitter. Jitter (measured in AE 26.2.1): each card moves by `amount * A * sin(2π(φ + F * speed * t))` with its own random φ, F in 0…1 and A; A is up to half a card for X and Y, up to `(W + H) / 8 * (1/columns + 1/rows)` layer pixels for Z, and up to 1 (degrees: the amount) for the rotations. |
   | CC Glass Wipe (CC Glass Wipe) | `CC Glass Wipe` | 16 | — | Wipe driven by a gradient layer with glass-like refraction at the edge. |
   | CC Grid Wipe (CC Grid Wipe) | `CC Grid Wipe` | 32 | — | Grid of diamond/square cells wiping in. |
   | CC Image Wipe (CC Image Wipe) | `CC Image Wipe` | 16 | — | Gradient-wipe using another layer's channel with border softness. |
@@ -1147,7 +1147,7 @@ Effect > Noise & Grain（杂色和颗粒）. Fractal Noise and Turbulent Noise a
   |---|---|---|---|---|---|---|---|
   | 1 | Amount of Noise (杂色数量) | `ADBE Noise-0001` / `ADBE Noise2-0001` | Float slider | 0.0% | 0-100 | % | |
   | 2 | Noise Type (杂色类型) | `-0002` | Checkbox "Use Color Noise" (使用杂色) | on | — | — | Lottie stores 1 = on. |
-  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | No effect in 32 bpc projects (help). |
+  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | Clips in 32 bpc too. Off: 32 bpc keeps what is past black and white, 8 and 16 bpc look the same as with it; nothing wraps around (AE 26.2.1). |
 
   ```
   // UNVERIFIED reconstruction; values straight (un-premultiplied), normalised 0..1

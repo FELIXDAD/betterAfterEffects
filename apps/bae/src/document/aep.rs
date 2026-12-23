@@ -87,6 +87,7 @@ impl Document {
                 prev.bytes.clone()
             }
             _ => {
+                ask_plug_ins(self.stage(), &effects);
                 // The changes, put into the file as AE wrote it. Where that
                 // cannot be done, or something of the project is not there
                 // when it is read again, the whole project anew: without what
@@ -277,6 +278,41 @@ impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects
             .flat_map(|e| [e.name.to_owned(), e.name_zh.to_owned()])
             .collect()
     }
+    fn new_state(&self, match_name: &str) -> Option<Vec<u8>> {
+        // (Read by now, wherever the scan is.)
+        self.def(match_name)?;
+        bae_aex::effect::dialog::new_state(match_name)
+    }
+}
+
+/// Asks the plug-ins of the effects that have nothing of their plug-in's own
+/// yet what a new one has, a few at once: one after another, the first save with
+/// ten of Sapphire's took seconds.
+fn ask_plug_ins(stage: &bae_model::Stage, effects: &(impl aep::EffectDefs + Sync)) {
+    const AT_ONCE: usize = 4;
+    let mut names = std::collections::BTreeSet::new();
+    for path in stage.traverse() {
+        if let Some(effect) = stage.prim(&path)
+            && effect.is_a(&bae_model::PrimType::EFFECT)
+            && effect.value(bae_model::effect::STATE_ATTR).is_none()
+            && let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    let workers = names.len().min(AT_ONCE);
+    let names = std::sync::Mutex::new(names.into_iter());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let name = names.lock().unwrap().next();
+                    let Some(name) = name else { break };
+                    effects.new_state(&name);
+                }
+            });
+        }
+    });
 }
 
 /// "Save as AE project" refused, with what and where in the UI's language
@@ -446,6 +482,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         }
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
+        Unwritable::NoPlugIn(e) => {
+            tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
+                .replace("{effect}", e)
         }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
         Unwritable::WorkingSpace(s) => tr("the working space {name}").replace("{name}", s),

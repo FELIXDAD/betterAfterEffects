@@ -38,6 +38,18 @@
   {"name": "cc_photo_filter", "input": "chart", "effect": "ADBE PhotoFilterPS", "params": {}, "tolerance": 8, "mean": 0.8},
   {"name": "cc_photo_filter_cooling", "input": "chart", "effect": "ADBE PhotoFilterPS", "params": {"1": 4, "3": 65, "4": 0}, "tolerance": 5, "mean": 0.25},
   {"name": "cc_photo_filter_cooling_preserve", "input": "chart", "effect": "ADBE PhotoFilterPS", "params": {"1": 4, "3": 65}, "tolerance": 5, "mean": 0.85},
-  {"name": "cc_color_balance", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": 40, "5": 25, "9": -35}, "tolerance": 2, "mean": 0.5},
-  {"name": "cc_color_balance_preserve", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": 40, "5": 25, "9": -35, "10": 1}, "tolerance": 2, "mean": 0.5}
+  {"name": "cc_color_balance", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": 40, "5": 25, "9": -35}, "tolerance": 1, "mean": 0.1},
+  {"name": "cc_color_balance_preserve", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": 40, "5": 25, "9": -35, "10": 1}, "tolerance": 1, "mean": 0.4},
+  {"name": "cc_color_balance_strong", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": -80, "2": 60, "3": 100, "4": 70, "5": -90, "6": 40, "7": 90, "8": -50, "9": -100}, "tolerance": 1, "mean": 0.1},
+  {"name": "cc_color_balance_strong_16bpc", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": -80, "2": 60, "3": 100, "4": 70, "5": -90, "6": 40, "7": 90, "8": -50, "9": -100}, "bpc": 16, "tolerance": 1, "mean": 0.1},
+  {"name": "cc_color_balance_mids", "input": "soft", "effect": "ADBE Color Balance 2", "params": {"4": -100, "5": 60, "6": 25}, "tolerance": 1, "mean": 0.1},
+  {"name": "cc_color_balance_strong_preserve", "input": "chart", "effect": "ADBE Color Balance 2", "params": {"1": -80, "2": 60, "3": 20, "4": 70, "5": -90, "6": 40, "7": 60, "8": -50, "9": -30, "10": 1}, "tolerance": 1, "mean": 0.1},
+  {"name": "cc_solid_dodge", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 10}, "tolerance": 2, "mean": 1},
+  {"name": "cc_solid_burn", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 11}, "tolerance": 5, "mean": 1},
+  {"name": "cc_solid_difference", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 15}, "tolerance": 2, "mean": 1},
+  {"name": "cc_solid_hue", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 18}, "tolerance": 2, "mean": 1},
+  {"name": "cc_solid_saturation", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 19}, "tolerance": 5, "mean": 1},
+  {"name": "cc_solid_color", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 20}, "tolerance": 4, "mean": 1},
+  {"name": "cc_solid_luminosity", "input": "chart", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 21}, "tolerance": 3, "mean": 1},
+  {"name": "cc_solid_soft_burn", "input": "soft", "effect": "ADBE Solid Composite", "params": {"1": 70, "2": [0.2, 0.5, 0.9, 1], "3": 60, "4": 11}, "tolerance": 2, "mean": 0.5}
 ]}

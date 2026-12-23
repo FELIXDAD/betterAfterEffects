@@ -63,7 +63,7 @@
     - 用 `bae mcp` 在真实渲染管线里给白色纯色层加 simplest：不透明度 50% 时得 127，25% 时得 63，和插件自己的算法一致。
 - [x] P3b 第三批（2026-12-08）：SmartFX 和 32 位。
   - 辅助进程像 AE 一样给 SmartFX 效果发 SMART_PRE_RENDER 和 SMART_RENDER：
-    - `checkout_layer` 交出整个输入；图层参数默认是效果自己的图层时同样交出输入，设为"无"时没有像素。
+    - `checkout_layer` 交出整个输入（2026-12-23 起只交出要的那一块）；图层参数默认是效果自己的图层时同样交出输入，设为"无"时没有像素。
     - 输出世界按插件报的结果范围给；插件声明会返回额外像素时（RETURNS_EXTRA_PIXELS）给出整个结果范围，再把请求的部分拷进输出。
     - `checkout_param` 给出当前帧的参数。插件要别的时间的参数或像素时，渲染失败并说明 BAE 还不提供。
   - 新增 suite 和回调：
@@ -117,7 +117,7 @@
     - get_platform_data 的 0（主窗口）和 1、2（插件路径的窄字符串）。
   - Windows 测试用的 `.aex` 改成和 Deep Glow 2 一样的真实布局：字符串的补齐算在 length 里，eINF 两个字节，补齐在 length 后面。
 - [x] P3b 第六批（2026-12-09）：5090 实测之后的修复。
-  - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
+  - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键（0.2.2 起改成和 AE 一样的 id + 1000，见 `docs/spec/aex-compat.md` 3.5；旧工程里存在旧键下的值由 `effect.renumber_params` 自动搬过来）。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
   - SmartFX 插件可以拿到本图层在别的时间点的像素：预渲染时记下它要的时间点，BAE 先渲出来，随这一帧交给插件。
   - 新增：Layer Suite 的 GetLayerMaskedBounds、ConvertLayerToCompTime；Comp Suite 的 GetCompBGColor；Utility v7；Register v6 的空闲回调（接受注册，但不会调用）；PF Pixel Data Suite。
   - Windows 上加载插件时，也在插件自己的目录里找它依赖的 DLL；失败时写出系统给的原因。Sapphire 仍然报 126，等 5090 的依赖信息。
@@ -314,6 +314,29 @@
   - 读插件效果时 runner 没有按时回答（卡住），不再当场重读（以前一个卡住的文件要等两倍时间），照 #1219 的规则记一次“插件无法加载”，下次启动再试，连续 3 次放弃；扫描接着读下一个文件。真崩溃仍然当场重读一次。
 - [x] 插件扫描中途退出后继续使用已读的效果（2026-12-20）。正常退出时原子保存已完成的描述，不等仍在运行的插件。再次启动先注册命中缓存的效果，再处理需要启动辅助进程的文件。工程读取仍可按 matchName 直接请求任意一个文件。回归测试覆盖后台插件阻塞时退出和重启。
 - [x] 插件按钮、选项和关于（2026-12-22，[interface]）。独立辅助进程在主线程调用插件，按需从工程快照读取效果之前的图层。参数和界面变化作为一步修改写入工程。窗口打开时的其他编辑保留，同一参数冲突用插件值并提示，撤消恢复写入前的值。Windows 已实测 S_Effect 的预设浏览器、保存窗口和编辑器，另测了 S_Glow、S_LensFlare、Edit Mocha、Deep Glow 2 和 Thermal Map。macOS 窗口与焦点待验证。
+- [ ] 四个插件在 Windows 上新加到图层上就坏（2026-12-23，待 Windows 实测）。用自己写的测试插件在 AE 26.2.1 里量，再照着改：
+  - **`out_data` 里的全局数据**：AE 进入每一条命令时，`out_data->global_data` 已经是插件的全局数据，和 `in_data` 里的一样；`sequence_data` 也是。BAE 以前只填后一个，前一个是空的，从 `out_data` 取全局数据的插件会读空指针。
+  - **按另一种位深取像素**（`PF_GET_PIXEL_DATA8/16`、Pixel Data 套件）：AE 给空指针，错误号是 0。BAE 以前拒绝（516），插件就不再试下一种位深。
+  - **渲染用的那份序列数据总是展开来的**。AE 从不拿 `SEQUENCE_SETUP` 建的那份直接渲染：先打包（插件能给副本就用 `GET_FLATTENED_SEQUENCE_DATA`，不能就用 `SEQUENCE_FLATTEN`，和有没有 `SEQUENCE_DATA_NEEDS_FLATTENING` 标记无关，没有数据也一样），再用 `SEQUENCE_RESETUP` 展开，`in_flags` 里带 `PF_InFlag_PROJECT_IS_RENDER_ONLY`。界面用的那份不带这个标记。声明了多帧渲染的插件，AE 渲染时 `in_data->sequence_data` 是空的，只能用 Effect Sequence Data 套件取；BAE 两边都给。
+  - **`SMART_PRE_RENDER`、`SMART_RENDER` 里的 `params` 和 `output`** 在 AE 里也是空指针；没有 GPU 时 `device_index` 是 −1。
+  - **要哪一块给哪一块**：`checkout_layer` 的 `result_rect` 是要的矩形和图层的交集（没有交集就是空的），`max_result_rect`、`ref_width`、`ref_height` 才是整个图层；`checkout_layer_pixels` 给的图也只有这一块，`origin` 是它的左上角。BAE 以前不管要哪块都回整层。图层比合成大时，输入是整层、输出只有合成那么大，Pixel Sorter 4 把两张图当成一样大，画面就错行；现在和 AE 一样，GPU 渲染时也只上传这一块。
+  - **给多大一块**：合成里露出来的那块，四边各多合成宽高的 10%，按图层的缩放换算，再加 1 个像素（图层和合成对齐、没有缩放时不加）。查看器和渲染队列都一样，和插件的标记无关。缩放 50%、200%、40%×80%、旋转 30°、半分辨率、小数位置都量过，`effect_inputs.rs` 里有对照。按这个给以后，S_FilmEffect 和 AE 逐像素相同（以前颗粒平均差 3.4 级）。三维图层和开了运动模糊的图层还没有多给。
+  - **AE 的缓存会改变结果**：同一张图、同样参数的效果先在大合成里整层渲过，再渲小合成时，AE 不再调用插件，直接从整层的结果里裁一块。拿 AE 的画面作标准时，要用没渲过的图，工程里只放要比的那个合成。
+  - **runner 在 BAE 之后退出**：BAE 渲完就结束，runner 可能还在提前画后面的帧。日志的管道已经没人读，`eprintln!` 会 panic，发生在插件调用的函数里就直接中止进程（0.2.1 也有）。runner 里的 `eprintln!` 换成了写不进就算了的。
+  - **行宽**（没有改）：Mac 的 AE 把每行补齐到 64 字节，8、16、32 位都是；几个 checkout 有重叠时，图是同一块内存里的一部分，行宽按那一块算。BAE 的行没有补齐。
+  - **图层信息问了才发**：每帧把 200 个图层的名字、开关、源发给插件要 1.4–2.9 毫秒，多数插件从不问。分三档（`LayerDetail`）：只有位置；名字、开关和源（问过 Layer 套件的）；整棵属性树和预合成（走过 Dynamic Stream 的）。插件第一次问，BAE 记住（`aex-learned.json`，下次启动还在），同一帧带上再画一遍；以前这一帧没有效果，导出时记成失败。
+  - **图层参数是“无”**：`checkout_layer` 成功、范围为空，`checkout_layer_pixels` 给空指针。BAE 一样。
+  - **“AEGP Mask Suite”** 在 AE 里只有第 1 版，和 “AEGP Layer Mask Suite”（第 2 版起）不是一个。
+  - **给插件渲染的图层**（`AEGP_RenderAndCheckoutLayerFrame`）：文字、形状图层在合成坐标里，AE 只裁到有内容的范围；纯色、素材、预合成在自己的坐标里；折叠变换的预合成没有画面。文字轮廓（Text Layer 套件）也在合成坐标里，形状的路径在图层坐标里。文字、形状图层带 `AEGP_LayerFlag_COLLAPSE`，没有音频的图层也带 `AUDIO_ACTIVE`。没改过名的图层，`AEGP_GetLayerName` 给空名字。
+  - **半透明边缘的颜色**：发给插件的画面早就是直通颜色，这条路又除了一次透明度，边缘偏亮（FMT 的玻璃类效果也走这里）。
+  - **到 `SMART_RENDER` 才渲染别的图层的插件**（Swarm Builder）：AE 当场渲染，BAE 要事先知道。插件在一帧的命令里取过 Layer Render Options 套件、预渲染时又没有要任何图层，runner 就让它对着空白画面先跑一次 `SMART_RENDER`，记下它要的图层，BAE 渲好再正式渲染。蓝宝石只在启动时取这个套件，不会多跑。试跑时算出来的 Compute Cache 值用完就删。
+  - **别的图层的信息，三条路都要给全**：界面预览（`SampledFrames`）和导出（`Ahead`）各包了一层取帧的接口，漏转了 `layer_facts` 和 `layer_tree`，Layer 套件和 Dynamic Stream 套件在这两条路上问不到东西；只有 `render_frame`（MCP）是全的。给 `CompFrames` 加方法时，两个包装都要转，各有一个测试拿 `scene_layers` 和不包装的比。
+  - **走进预合成**：图层显示的合成跟着属性树一起发，`AEGP_GetCompFromItem` 能拿到它，里面的图层、属性和主合成的一样读。
+  - **补上的接口**：Hash 套件、`AEGP_GetReceiptGuid`（同样的像素、同样的位置，编号相同）、文字图层的 Source Text 流。渲染时的 `AEGP_GetCurrentTimestamp` 以前总是 0，现在跟着工程变。`effect_ref` 传空（AE 允许）不再崩。
+  - **插件自己取消一帧**（517，没有写原因）：AE 那一帧不出图，也不提示。BAE 显示没加效果的图层，不再弹“插件渲染失败”；导出仍会写明哪些帧没有效果。FMT Metallic Paint 在它的背景取样图层建好之前就是这样。
+  - **插件自己的数据（sequence data）从一开始就在 AE 工程里**：AE 加效果时调 `SEQUENCE_SETUP`，把结果打包写进 `sdat`。BAE 工程里没有它时（没人改过），存 `.aep` 前向插件要一份新的（`DialogAction::New`，每个插件每次启动只问一次，四个一起）。本机 128 个插件效果和 AE 26.2.1 逐个比：有数据的 52 个里 48 个逐字节一样，CC Particle World 长度一样、只差内存地址；CC Split 2、Cryptomatte、Keylight 是 BAE 自己实现的，不写，AE 照样能开。
+  - **快门**：图层开了运动模糊（图层开关和合成的总开关都开）时，`in_data->shutter_angle` 是合成快门角度 / 360、`shutter_phase` 是相位 / 360，都是 16.16 定点；没开时两个都是 0。AE 26.2.1 里 16 个效果各关、开、360°/0° 出图对过：蓝宝石 9 个从最多差 242 级变成 1 级以内（一处 17 级）。以前 BAE 一直给 0，这类插件的运动模糊都不起作用。
+  - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

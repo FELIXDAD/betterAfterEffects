@@ -107,13 +107,15 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
 }
 
 /// BAE's effect definitions by AE matchName, for reading an AE project off
-/// the UI thread. Resolve a missing name from the installed AE plug-ins
-/// before deciding whether to keep a placeholder.
+/// the UI thread, and for writing one. Resolve a missing name from the
+/// installed AE plug-ins before deciding whether to keep a placeholder, or
+/// that its parameters cannot be written: they may not have been read yet.
 pub fn ae_effect_lookup(
     resources: &bae_app::Resources,
 ) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
     let effects = crate::effects::registries(resources);
     let pending = resources.get::<bae_app::PendingRegistrations>().cloned();
+    let pending = pending.or_else(bae_app::PendingRegistrations::published);
     move |name| {
         let effects = effects.as_ref()?;
         let def = effects.def(name).or_else(|| {
@@ -130,22 +132,22 @@ const NAMED_EFFECTS: usize = 5;
 /// AE's warnings when a project opens with footage or effects missing
 /// (`$$$/AE/Egg/Dialog/Progress/ProjectLoad/…`, `$$$/AE/BEE/LStr/0273–0290`).
 fn open_warnings(report: &ImportReport) -> Option<String> {
-    let files = report.of(EntryKind::Footage).count();
+    let files: Vec<&str> = report
+        .of(EntryKind::Footage)
+        .map(|e| e.what.as_str())
+        .collect();
     let mut effects: Vec<&str> = Vec::new();
     for e in report.of(EntryKind::Effect) {
         if !effects.contains(&e.what.as_str()) {
             effects.push(&e.what);
         }
     }
-    if files == 0 && effects.is_empty() {
+    if files.is_empty() && effects.is_empty() {
         return None;
     }
-    let mut lines = vec![tr("Warnings were encountered while opening the project.").to_owned()];
-    if files > 0 {
-        lines.push(
-            tr("{n} file(s) missing since the project was last saved.")
-                .replace("{n}", &files.to_string()),
-        );
+    let mut lines = vec![tr(super::missing_footage::WARNINGS).to_owned()];
+    if !files.is_empty() {
+        lines.push(super::missing_footage::text(&files));
     }
     if !effects.is_empty() {
         let key = match (effects.len(), effects.len() > NAMED_EFFECTS) {
@@ -323,14 +325,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects opened.",
         "已打开 {comps} 个合成、{layers} 个图层、{keys} 个关键帧、{expressions} 个表达式和 {effects} 个效果。",
-    ),
-    (
-        "Warnings were encountered while opening the project.",
-        "打开项目时遇到警告。",
-    ),
-    (
-        "{n} file(s) missing since the project was last saved.",
-        "上次保存此项目之后，{n} 个文件丢失。",
     ),
     (
         "This project contains {n} reference to a missing effect. Please install the following effect to restore this reference. ({names})",

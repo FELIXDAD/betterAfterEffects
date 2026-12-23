@@ -297,12 +297,13 @@ fn time_remap_and_nested_comps_widen_the_range() {
         "/assets/plate",
         (t(0.0), t(20.0)),
     );
-    // Outer comp: the inner comp remapped to show its 6 s – 7 s.
+    // Outer comp: the inner comp remapped to 1 s – 7 s, which stays at its end from
+    // 2 s on, as in After Effects.
     fx.comp("/comps/outer", t(1.0), 30);
     fx.layer("/comps/outer/layers/nest", "/comps/inner", (t(0.0), t(1.0)));
     fx.remap(
         "/comps/outer/layers/nest",
-        &[(t(0.0), t(6.0)), (t(1.0), t(7.0))],
+        &[(t(0.0), t(1.0)), (t(1.0), t(7.0))],
     );
     fx.project.save().unwrap();
 
@@ -317,9 +318,9 @@ fn time_remap_and_nested_comps_widen_the_range() {
     .unwrap();
     let (_, start, end) = trimmer.requests.lock().unwrap()[0].clone();
     assert_eq!(start, Time::ZERO, "the inner comp's own duration counts");
-    // Remapped samples reach 7 s + margins; the inner layer adds its own.
-    assert!(end >= t(7.0) + f30(2), "{end:?}");
-    assert!(end <= t(7.0) + f30(8), "{end:?}");
+    // Remapped samples reach 2 s + margins; the inner layer adds its own.
+    assert!(end >= t(2.0) + f30(2), "{end:?}");
+    assert!(end <= t(2.0) + f30(8), "{end:?}");
 
     // A remapped footage layer: only the remapped source times.
     let mut fx = Fx::new();

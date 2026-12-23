@@ -1038,15 +1038,33 @@
     get enabled() { return true; },
     get value() { return fromHost(H("sample", { path: this._p, attr: this._a })); },
     valueAtTime: function (t, preExpression) { return fromHost(H("sample", { path: this._p, attr: this._a, time: t, preExpression: !!preExpression })); },
-    setValue: function (v) { H("set", { path: this._p, attr: this._a, value: toHost(v) }); },
-    setValueAtTime: function (t, v) {
+    setValue: function (v) { this._write(g.__within(this, "setValue", 1, v)); },
+    _write: function (v) { H("set", { path: this._p, attr: this._a, value: toHost(v) }); },
+    _writeAt: function (t, v) {
       H("set", { path: this._p, attr: this._a, value: toHost(v), time: t, key: true });
     },
-    setValuesAtTimes: function (times, values) {
-      if (times.length !== values.length) throw new RangeError("expected one value per time");
-      for (var i = 0; i < times.length; i++) this.setValueAtTime(times[i], values[i]);
+    setValueAtTime: function (t, v) {
+      try { v = g.__within(this, "setValueAtTime", 2, v); }
+      catch (e) {
+        // AE has set the key before it looks at the value: it stays, with
+        // the value there was.
+        this.addKey(t);
+        throw e;
+      }
+      this._writeAt(t, v);
     },
-    setValueAtKey: function (i, v) { this.setValueAtTime(this.keyTime(i), v); },
+    // One after the other, up to one that is refused (AE).
+    setValuesAtTimes: function (times, values) {
+      if (times.length !== values.length)
+        g.__refuse("setValuesAtTimes", 2, "Value array does not have " + times.length + " elements.");
+      for (var i = 0; i < times.length; i++)
+        this._writeAt(times[i], g.__within(this, "setValuesAtTimes", 2, values[i]));
+    },
+    setValueAtKey: function (i, v) {
+      var count = this.numKeys;
+      if (!(i >= 1 && i <= count)) g.__refuse("setValueAtKey", 1, "Value " + i + " out of range 1 to " + count + ".");
+      this._writeAt(this.keyTime(i), g.__within(this, "setValueAtKey", 2, v));
+    },
     get numKeys() { return keyTimes(this).length; },
     get isTimeVarying() { return keyTimes(this).length > 0 || this.expressionEnabled; },
     keyTime: function (i) {
@@ -1440,6 +1458,9 @@
       return effectInfo(e.path).params.map(function (p) {
         var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
         hide(made, "_range", p.range);
+        // A Dropdown Menu Control's own items count.
+        if (e.matchName === "ADBE Dropdown Control" && p.attr === "param:0001")
+          Object.defineProperty(made, "_range", { get: function () { return Object.assign({}, p.range, { max: made.propertyParameters.length }); } });
         hide(made, "_menu", p.menu);
         return made;
       });
@@ -1849,7 +1870,7 @@
       var p = new Property(layer._p + "/layer_styles", f.attr, f.name, f.matchName, parent);
       Object.defineProperties(p, {
         value: { get: function () { return H("layerStyleField", { layer: layer._p, attr: f.attr }); } },
-        setValue: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
+        _write: { value: function (v) { H("setLayerStyleField", { layer: layer._p, attr: f.attr, value: v }); } },
       });
       return p;
     };

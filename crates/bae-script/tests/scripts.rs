@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use bae_app::{Owner, Registry};
-use bae_model::{AuthorId, CommandRegistry, EffectDef, PrimPath, Stage, Time, Value};
+use bae_model::effect::OWN_LAYER;
+use bae_model::{AuthorId, CommandRegistry, EffectDef, ParamKind, PrimPath, Stage, Time, Value};
 use bae_motion::query;
 use bae_script::{RUN_SCRIPT, RunScript, ScriptEnv, ScriptReport};
 use serde_json::{Value as Json, json};
@@ -1426,6 +1427,63 @@ fn layer_controls_take_layer_indices() {
     assert_eq!(out, norm(json!([0, 1, 1, true, 40, 0])));
 }
 
+/// AE 26.2.1: a layer parameter that starts on the effect's own layer says so
+/// (Deep Glow 2's Iris Layer), a path parameter is a mask by its index, 0 for
+/// none (Sapphire's Mask from Path), and both take 0.
+#[test]
+fn layer_and_path_parameters_are_indices() {
+    let mut fx = Fx::new();
+    let param = |id: u32, name: &str, kind, default_ref| bae_model::EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: Some(format!("PEDG2-{id:04}")),
+        kind,
+        default: None,
+        flags: bae_model::effect::ParamFlags {
+            default_ref,
+            ..Default::default()
+        },
+    };
+    let glow = EffectDef {
+        match_name: "PEDG2".into(),
+        name: "Deep Glow 2".into(),
+        category: "Plugin Everything".into(),
+        plugin: None,
+        params: vec![
+            param(1, "Iris Layer", ParamKind::Layer, OWN_LAYER),
+            param(2, "Dirt Layer", ParamKind::Layer, 0),
+            param(3, "Mask from Path", ParamKind::Path, 0),
+        ],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs.register(Owner::Core, "PEDG2", glow).unwrap();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        c.layers.addSolid([0, 0, 0], "Below", 200, 100, 1);
+        var l = c.layers.addSolid([1, 1, 1], "R", 200, 100, 1); c.layers.addNull(2);
+        var mask = new Shape(); mask.vertices = [[0, 0], [9, 0], [9, 9]]; mask.closed = true;
+        for (var i = 0; i < 2; i++) l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").property("ADBE Mask Shape").setValue(mask);
+        var e = l.property("ADBE Effect Parade").addProperty("PEDG2");
+        function all() { return [e.property(1).value, e.property(2).value, e.property(3).value]; }
+        function set(a, b, c) { e.property(1).setValue(a); e.property(2).setValue(b); e.property(3).setValue(c); return all(); }
+        var types = [e.property(1).propertyValueType === PropertyValueType.LAYER_INDEX, e.property(3).propertyValueType === PropertyValueType.MASK_INDEX];
+        var wrong; try { e.property(3).setValue(3); wrong = "taken"; } catch (x) { wrong = x.message.indexOf("not a mask") >= 0; }
+        [all(), set(0, 3, 2), set(3, 0, 0), set(2, 2, 1), types, wrong]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [2, 0, 0],
+            [0, 3, 2],
+            [3, 0, 0],
+            [2, 2, 1],
+            [true, true],
+            true
+        ]))
+    );
+}
+
 /// A solid's mainSource is a SolidSource (FMT's Glyph Flow tells solids
 /// from footage by it).
 #[test]
@@ -2161,6 +2219,199 @@ fn settings_without_a_result_do_not_stop_a_script() {
 
 /// Interpret Footage from a script: an assumed frame rate (0 gives the file's
 /// back), alpha and pixel aspect ratio.
+/// `inPoint` and `outPoint` past a layer's source, as AE 26.2.1 reads them back.
+#[test]
+fn out_points_stop_at_the_source() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24));
+        var s = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 2), r = [];
+        l.outPoint = 5; r.push(l.outPoint); l.outPoint = 1.5; r.push(l.outPoint); l.startTime = 1; l.outPoint = 9; r.push(l.outPoint);
+        l.inPoint = 0; r.push(l.inPoint); s.outPoint = 9; r.push(s.outPoint); l.timeRemapEnabled = true; l.outPoint = 6; r.push(l.outPoint);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([2.0, 1.5, 3.0, 1.0, 9.0, 6.0]));
+}
+
+/// Setting `inPoint` moves the out point along, by AE 26.2.1's own reckoning.
+#[test]
+fn an_in_point_takes_the_out_point_along() {
+    // Start, stretch, in and out; the new in point; what AE reads then.
+    let rows = [
+        ([0.0, 100.0, 1.0, 4.0], 2.0, [2.0, 5.0]),
+        ([1.0, 100.0, 1.0, 4.0], 2.0, [2.0, 6.0]),
+        ([2.0, 100.0, 3.0, 5.0], 1.0, [1.0, 5.0]),
+        ([-1.0, 100.0, 0.0, 3.0], 1.0, [1.0, 3.0]),
+        ([-1.0, 100.0, 0.0, 3.0], -2.0, [-2.0, 0.0]),
+        ([0.0, 200.0, 1.0, 4.0], 2.0, [2.0, 7.0]),
+        ([1.0, 200.0, 1.0, 5.0], 2.0, [2.0, 9.0]),
+        ([3.0, 200.0, 4.0, 8.0], 5.0, [5.0, 17.0]),
+        ([0.0, 50.0, 1.0, 4.0], 2.0, [2.0, 4.0]),
+        ([2.0, 50.0, 3.0, 5.0], 4.0, [4.0, 6.0]),
+        ([0.5, 100.0, 1.0, 4.0], 1.3, [1.3, 4.8]),
+    ];
+    let mut fx = Fx::new();
+    for (was, to, want) in rows {
+        let out = fx.ok(&format!(
+            r#"
+            var c = app.project.items.addComp("C", 64, 64, 1, 20, 24), l = c.layers.addSolid([1, 0, 0], "s", 10, 10, 1, 3), w = {was:?};
+            l.stretch = w[1]; l.startTime = w[0]; l.inPoint = w[2]; l.outPoint = w[3];
+            l.inPoint = {to}; [l.startTime, l.inPoint, l.outPoint]
+        "#
+        ));
+        for (got, want) in [out[1].clone(), out[2].clone()].iter().zip(want) {
+            let got = got.as_f64().unwrap();
+            assert!(
+                (got - want).abs() < 1e-6,
+                "{was:?} to {to}: {out}, not {want}"
+            );
+        }
+    }
+    // A pre-comp: no further than it lasts.
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 64, 64, 1, 10, 24), l = c.layers.add(app.project.items.addComp("in", 64, 64, 1, 2, 24)), r = [];
+        l.inPoint = 0.5; r.push([l.inPoint, l.outPoint]); l.outPoint = 1.5; l.inPoint = 1; r.push([l.inPoint, l.outPoint]);
+        r
+    "#,
+    );
+    assert_eq!(out, json!([[0.5, 2.0], [1.0, 2.0]]));
+}
+
+/// Values past a property's limits, as AE 26.2.1 takes them: one number is
+/// refused with AE's words and nothing changes, those of a list are brought back
+/// to the limit, and a refused `setValueAtTime` leaves the key AE has set by then.
+#[test]
+fn values_past_a_propertys_limits_are_refused() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 25), s = c.layers.addSolid([1, 0, 0], "s", 100, 100, 1);
+        var op = s.opacity, mask = s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var blur = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1);
+        var feather = mask.property("ADBE Mask Feather");
+        var items = c.layers.addShape().property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");
+        var box = items.addProperty("ADBE Vector Shape - Rect"), points = items.addProperty("ADBE Vector Shape - Star").property("ADBE Vector Star Points");
+        function keys(p) { var r = []; for (var i = 1; i <= p.numKeys; i++) r.push(p.keyTime(i) + "=" + p.keyValue(i)); return r.join(" "); }
+        function said(p, f) {
+            try { f(); return p.numKeys ? keys(p) : p.value; }
+            catch (e) { return [e.message.replace("After Effects error: Unable to call ", ""), e.number, p.numKeys ? keys(p) : p.value]; }
+        }
+        function at(p) {
+            var r = [];
+            for (var i = 1; i < arguments.length; i++) { var v = arguments[i]; r.push(said(p, function () { p.setValue(v); })); }
+            return r;
+        }
+        var r = { opacity: at(op, 0, 100, 40, 101, -5, 123.456, -0.001, 1e30, "60", "x", [70], [50, 60], true, NaN, undefined),
+            // 32 bits: this is 100.
+            nearly: at(op, 100.0000001),
+            blur: at(blur, 1000, 1000.01, -1), feather: at(feather, [-5, 40000], [3, 4]),
+            points: at(points, 3, 2.5), round: at(box.property("ADBE Vector Rect Roundness"), 5, -1), size: at(box.property("ADBE Vector Rect Size"), [-3, 9]),
+            free: at(s.rotation, 1e6, -1e6) };
+        op.setValue(50);
+        r.time = [said(op, function () { op.setValueAtTime(1, 150); }), said(op, function () { op.setValueAtTime(1, 20); }),
+            said(op, function () { op.setValuesAtTimes([2, 2.5, 3], [60, 150, 70]); }), said(op, function () { op.setValuesAtTimes([2, 3], [60]); }),
+            said(op, function () { op.setValueAtKey(1, 101); }), said(op, function () { op.setValueAtKey(9, 10); }),
+            said(op, function () { op.setValueAtKey(2, 80); }), said(op, function () { op.setValue(1000); }), said(op, function () { op.setValue(10); })];
+        r
+    "#,
+    );
+    let no = |call: &str, n: i32, why: &str, now: Json| {
+        json!([
+            format!("“{call}” because of parameter {n}. {why}"),
+            1.0,
+            now
+        ])
+    };
+    let set = |why: &str, now: f64| no("setValue", 1, why, json!(now));
+    assert_eq!(
+        out["opacity"],
+        json!([
+            0.0,
+            100.0,
+            40.0,
+            set("Value 101 out of range 0 to 100.", 40.0),
+            set("Value -5 out of range 0 to 100.", 40.0),
+            set("Value 123.46 out of range 0 to 100.", 40.0),
+            set("Value -0 out of range 0 to 100.", 40.0),
+            set("Value 1.000000e+30 out of range 0 to 100.", 40.0),
+            60.0,
+            set("x is not a number.", 60.0),
+            70.0,
+            set("Array is not a number.", 70.0),
+            1.0,
+            set("NaN is not a number.", 1.0),
+            set("Value is undefined.", 1.0),
+        ])
+    );
+    assert_eq!(out["nearly"], json!([100.0]));
+    assert_eq!(
+        out["blur"],
+        json!([
+            1000.0,
+            set("Value 1000.01 out of range 0 to 1000.", 1000.0),
+            set("Value -1 out of range 0 to 1000.", 1000.0),
+        ])
+    );
+    assert_eq!(out["feather"], json!([[0.0, 32000.0], [3.0, 4.0]]));
+    assert_eq!(
+        out["points"],
+        json!([3.0, set("The range has no values.", 3.0)])
+    );
+    assert_eq!(
+        out["round"],
+        json!([5.0, set("Value -1 is less-than-0.", 5.0)])
+    );
+    assert_eq!(out["size"], json!([[0.0, 9.0]]));
+    assert_eq!(out["free"], json!([1e6, -1e6]));
+    let keyed = "After Effects error: Can not call setValue() on a property with keyframes. \
+                 Use setValueAtTime() or setValueAtKey() instead.";
+    let time = out["time"].as_array().unwrap();
+    assert_eq!(
+        time[..7],
+        [
+            no(
+                "setValueAtTime",
+                2,
+                "Value 150 out of range 0 to 100.",
+                json!("1=50")
+            ),
+            json!("1=20"),
+            no(
+                "setValuesAtTimes",
+                2,
+                "Value 150 out of range 0 to 100.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValuesAtTimes",
+                2,
+                "Value array does not have 2 elements.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValueAtKey",
+                2,
+                "Value 101 out of range 0 to 100.",
+                json!("1=20 2=60")
+            ),
+            no(
+                "setValueAtKey",
+                1,
+                "Value 9 out of range 1 to 2.",
+                json!("1=20 2=60")
+            ),
+            json!("1=20 2=80"),
+        ]
+    );
+    for refused in &time[7..] {
+        assert_eq!(refused[0].as_str(), Some(keyed));
+        assert_eq!(refused[2], json!("1=20 2=80"));
+    }
+}
+
 #[test]
 fn footage_is_interpreted_from_scripts() {
     let mut fx = Fx::new();

@@ -134,6 +134,10 @@ impl SourceProvider for VectorFootageProvider {
             Some(file) => self.scene(file),
             None => Arc::new(VectorScene::default()),
         };
+        let scene = match footage.color.of_drawing() {
+            Some(to) => Arc::new(scene.in_colors(&|c| to.apply(c).map(|v| v.clamp(0.0, 1.0)))),
+            None => scene,
+        };
         let shapes = ShapeSource::new(scene);
         let size = content.size.unwrap_or_else(|| shapes.size());
         let source = Arc::new(ArtboardSource { shapes, size });

@@ -315,6 +315,16 @@ impl Runtime {
         })
     }
 
+    /// The kernels compiled so far.
+    #[cfg(test)]
+    pub fn compiled(&self) -> Vec<String> {
+        let mut all: Vec<_> = (self.kernels.lock().keys())
+            .map(|k| format!("{} {} {}", k.owner, k.entry, k.variant))
+            .collect();
+        all.sort();
+        all
+    }
+
     /// The kernel for `key`, built from `source` on first use.
     pub fn kernel(
         &self,

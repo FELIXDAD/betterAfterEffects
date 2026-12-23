@@ -1939,3 +1939,80 @@ fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
 fn title_of(h: &Ui) -> String {
     title(h)
 }
+
+/// A project whose footage was moved away says so when it opens, by name and
+/// with how to find it again; one whose footage is there says nothing.
+#[test]
+fn opening_a_project_says_which_footage_is_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tricky_dir(tmp.path());
+    let footage = dir.join("素材");
+    std::fs::create_dir(&footage).unwrap();
+    let mut files = Vec::new();
+    for i in 0..11 {
+        let file = footage.join(format!("镜头 {i:02}.wav"));
+        std::fs::write(&file, silence()).unwrap();
+        files.push(file);
+    }
+    let mut h = gui();
+    let probed = bae_ui_motion::import::probe(&files, &Default::default());
+    assert_eq!(probed.files.len(), 11);
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": probed.files}),
+    ));
+    let (bae, baez) = (dir.join("片子.bae"), dir.join("片子.baez"));
+    save_as(&mut h, bae.clone());
+    // (Not next to the project: a package looks for its footage there.)
+    let elsewhere = tmp.path().join("别处");
+    std::fs::rename(&footage, &elsewhere).unwrap();
+    // With them missing it is saved as a package too.
+    save_as(&mut h, baez.clone());
+    let warning = |text: &str| text.contains("镜头 00.wav");
+    for project in [&bae, &baez] {
+        reopen(&mut h, project);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !dialog_open(&h) {
+            assert!(std::time::Instant::now() < deadline, "nothing was said");
+            frame(&mut h);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut h);
+        let said = painted_texts(&h);
+        let said = said.iter().find(|t| warning(t) && t.contains("11"));
+        let said = said.unwrap_or_else(|| panic!("{:?}", painted_texts(&h)));
+        assert!(
+            said.contains("镜头 07.wav") && !said.contains("镜头 08.wav"),
+            "{said}"
+        );
+        assert!(said.contains("3 more"), "{said}");
+        key(&mut h, Modifiers::NONE, Key::Enter);
+        assert!(!dialog_open(&h));
+        // Once.
+        settle(&mut h);
+        assert!(!dialog_open(&h));
+        assert!(!h.state().doc.is_dirty());
+    }
+    std::fs::rename(&elsewhere, &footage).unwrap();
+    reopen(&mut h, &bae);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while std::time::Instant::now() < until {
+        frame(&mut h);
+        assert!(!dialog_open(&h));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A tenth of a second of silence (WAV).
+fn silence() -> Vec<u8> {
+    let data = 9600u32;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48_000u32.to_le_bytes());
+    wav.extend(96_000u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend(data.to_le_bytes());
+    wav.resize(44 + data as usize, 0);
+    wav
+}

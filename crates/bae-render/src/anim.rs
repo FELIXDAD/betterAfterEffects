@@ -881,15 +881,8 @@ impl AnimEvaluator {
             .and_then(|v| v.value("duration"))
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
-        let mut timing = bae_anim::layer_timing(&view, comp_duration);
-        let passes = bae_model::asset::Passes::of(&asset);
-        // A packaged trimmed clip: layer time `trim_start` is the file's start.
-        // (One that loops is packed whole.)
-        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start)
-            && passes.is_none()
-        {
-            timing.start_time = timing.comp_time(start);
-        }
+        let timing = bae_anim::layer_timing(&view, comp_duration);
+        let sound = bae_media::ItemSound::of(&asset);
         // AE's waveform reads the whole samples within the duration.
         let count = if spectrum {
             (duration * f64::from(RATE)).round()
@@ -898,12 +891,10 @@ impl AnimEvaluator {
         }
         .max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
-            let at = passes.map_or(timing.layer_time(ec.time), |p| {
-                p.at(timing.layer_time(ec.time)).1
-            });
+            let at = bae_model::asset::sound_time(&asset, timing.layer_time(ec.time));
             match preview.source(&asset, at, &mut self.spectrum_plans) {
                 Ok(Some(source)) => visual_audio::AudioWindows::read_source(
-                    source, passes, timing, start, count, channel,
+                    source, sound, timing, start, count, channel,
                 )
                 .map_err(|e| e.to_string()),
                 Ok(None) => return,
@@ -913,7 +904,7 @@ impl AnimEvaluator {
             match self.assets.file(&asset) {
                 Ok(Some(file)) => self
                     .audio_windows
-                    .read(&file, passes, timing, start, count, channel)
+                    .read(&file, sound, timing, start, count, channel)
                     .map_err(|e| e.to_string()),
                 Ok(None) => return,
                 Err(e) => Err(e),
@@ -1132,6 +1123,8 @@ impl AnimEvaluator {
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v))
                         .hash(&mut h);
+                    let color = crate::input::FootageColor::of(stage, asset);
+                    color.hash(&mut h);
                     LayerContent::Custom(CustomContent {
                         provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
                         prim: l.path.clone(),
@@ -1141,6 +1134,7 @@ impl AnimEvaluator {
                         data: Arc::new(crate::input::VectorFootageRef {
                             asset: asset.clone(),
                             file,
+                            color,
                         }),
                     })
                 }

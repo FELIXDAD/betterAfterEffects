@@ -8,6 +8,9 @@
 //!
 //! `list.txt`: a path per line. Prints a line per project; what went wrong is
 //! marked `!!`. `BAE_CORPUS_PART=2/6`: the second of six parts.
+//! `BAE_CORPUS_PLUGINS=1`: with the AE plug-ins installed here, as in the app
+//! (their list of parameters goes into an `.aep`); the runner is
+//! `BAE_AEX_RUNNER`, or next to the test program.
 //! `BAE_CORPUS_KEEP=<folder>`: keeps each `.aep` BAE wrote there, named by its
 //! line, to open in After Effects (`tools/ae/open_all.jsx`): BAE reads its own
 //! files even where AE says that they are damaged.
@@ -64,12 +67,36 @@ pub(super) fn counts(stage: &Stage) -> Counts {
 fn open(file: &Path, notes: &mut Vec<String>) -> Ui {
     let mut gui = Gui::new();
     gui.with_gpu();
+    if std::env::var_os("BAE_CORPUS_PLUGINS").is_some() {
+        let dirs = bae_platform::AppDirs::resolve().unwrap();
+        gui.app.insert_resource(dirs);
+        assert!(bae_aex::runner_exe().is_some(), "no bae-aex-runner");
+        bae_aex::load_installed(&mut gui.app, true);
+    }
     let mut h = gui_with(gui);
     h.state_mut().dialogs.open.push_back(Some(file.to_owned()));
     h.state_mut().invoke(Invocation::new(ids::OPEN_PROJECT));
     settle(&mut h);
     notes.extend(h.state().dialogs.errors.iter().map(|e| format!("!! {e}")));
     h
+}
+
+/// The project as text to compare with what was saved, without what saving adds:
+/// where a footage file lies from the project's folder.
+fn saved_lines(stage: &Stage) -> String {
+    fn strip(json: &mut serde_json::Value) {
+        match json {
+            serde_json::Value::Object(map) => {
+                map.remove(bae_model::asset::attrs::RELATIVE);
+                map.values_mut().for_each(strip);
+            }
+            serde_json::Value::Array(list) => list.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut json = bae_model::export_flattened_json(stage);
+    strip(&mut json);
+    format!("{json:#}")
 }
 
 fn one(line: usize, file: &Path, dir: &Path, notes: &mut Vec<String>) {
@@ -107,22 +134,26 @@ fn one(line: usize, file: &Path, dir: &Path, notes: &mut Vec<String>) {
         if slowest > Duration::from_secs(2) {
             notes.push(format!("!! {name}: a UI frame of {slowest:.1?}"));
         }
-        let errors = h.state().session().lock().expr_errors.len();
-        if errors > 0 {
-            notes.push(format!("{name}: {errors} expression errors"));
+        let errors = h.state().session().lock().expr_errors.clone();
+        if !errors.is_empty() {
+            notes.push(format!("{name}: {} expression errors", errors.len()));
+        }
+        for e in errors.iter().take(4) {
+            let why = e.message.lines().next().unwrap_or("");
+            notes.push(format!("  {} {}: {why}", e.prim, e.attr));
         }
         let _ = began;
     }
 
     // As BAE's own project, and back.
-    let before = monkey::lines(h.state().stage());
+    let before = saved_lines(h.state().stage());
     let bae = dir.join("saved.bae");
     if let Err(e) = h.state_mut().doc.save_as(&bae) {
         notes.push(format!("!! not saved as .bae: {e:#}"));
         return;
     }
     let again = open(&bae, notes);
-    if let Some(how) = monkey::difference(&before, &monkey::lines(again.state().stage())) {
+    if let Some(how) = monkey::difference(&before, &saved_lines(again.state().stage())) {
         notes.push(format!("!! .bae: not what was saved {how}"));
     }
     drop(again);

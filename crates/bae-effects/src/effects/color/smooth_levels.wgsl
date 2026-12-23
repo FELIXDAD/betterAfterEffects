@@ -1,5 +1,5 @@
-// Temporal Smoothing of Auto Levels, Auto Contrast and Auto Color, as AE
-// 26.2.1 does it: on each side of the current frame, from the far end of the
+// Temporal Smoothing of Auto Levels, Auto Contrast, Auto Color and the automatic
+// amounts of Shadow/Highlight, as AE 26.2.1 does it: on each side of the current frame, from the far end of the
 // window towards it, v = s v + (1 - s) v(next), where s is how much the
 // histograms of the two frames have in common, in each channel; then the mean
 // of both sides. Here from the current frame outwards, which is the same: of
@@ -11,7 +11,8 @@ struct Settings {
     // `follow_levels`: 1 if `first` has what the nearer frames came to.
     // `join_levels`: 1 for the side before, 2 for the one after.
     so_far: u32,
-    unused: u32,
+    // What the difference of two histograms counts.
+    apart: f32,
 }
 @group(0) @binding(0) var<uniform> u: Settings;
 @group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT, write>;
@@ -30,7 +31,7 @@ fn follow_levels(@builtin(global_invocation_id) id: vec3u) {
         let at = vec2u(u.histogram + k, 0u);
         apart += abs(textureLoad(third, at, 0).rgb - textureLoad(fourth, at, 0).rgb);
     }
-    let alike = max(1.0 - apart, vec3f(0.0));
+    let alike = max(1.0 - u.apart * apart, vec3f(0.0));
     var left = vec3f(1.0);
     var sum = vec3f(0.0);
     if u.so_far != 0u {

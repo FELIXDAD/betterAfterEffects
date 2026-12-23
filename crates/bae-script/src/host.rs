@@ -450,19 +450,34 @@ fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae:
     matches!(conv, Conv::Menu(_) | Conv::Bool | Conv::Int).then_some(conv)
 }
 
+/// AE's LAYER_INDEX of `layer`: its place in its comp, from 1.
+fn layer_index(stage: &Stage, layer: &PrimPath) -> usize {
+    let place = |c| {
+        query::comp_layers(stage, &c)
+            .iter()
+            .position(|l| l == layer)
+    };
+    let comp = query::owning_comp(stage, layer);
+    comp.and_then(place).map_or(0, |i| i + 1)
+}
+
+/// AE's MASK_INDEX of `mask`: its place on its layer, from 1.
+fn mask_index(stage: &Stage, mask: &PrimPath) -> usize {
+    let masks = mask.parent().map(|m| stage.children(&m));
+    let place = masks.and_then(|m| m.iter().position(|m| m == mask));
+    place.map_or(0, |i| i + 1)
+}
+
 /// A stored value as the script sees it.
 fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
-    if let Value::PrimRef(layer) = v
-        && query::is_layer(stage, layer)
-    {
-        // AE's LAYER_INDEX.
-        return json!(
-            query::owning_comp(stage, layer)
-                .and_then(|c| query::comp_layers(stage, &c)
-                    .iter()
-                    .position(|l| l == layer))
-                .map_or(0, |i| i + 1)
-        );
+    if let Value::PrimRef(on) = v {
+        if query::is_layer(stage, on) {
+            return json!(layer_index(stage, on));
+        }
+        let mask = stage.prim(on).is_some_and(|m| m.is_a(&PrimType::MASK));
+        if mask {
+            return json!(mask_index(stage, on));
+        }
     }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
@@ -626,6 +641,33 @@ impl RunState<'_, '_, '_> {
             matches!(p.kind, bae_model::ParamKind::Layer)
         })
         .unwrap_or(false)
+    }
+
+    /// What layer or path parameter `attr` of effect `path` is on, by its
+    /// index as AE says it, 0 for none; `None` for others. Unset, a layer
+    /// parameter may be on the effect's own layer.
+    fn reference(&self, path: &PrimPath, attr: &str, value: Option<&Value>) -> Option<Json> {
+        use bae_model::ParamKind;
+        let own = self.effect_param(path, attr, |p| match p.kind {
+            ParamKind::Layer => Some(p.flags.default_ref == bae_model::effect::OWN_LAYER),
+            ParamKind::Path => Some(false),
+            _ => None,
+        })??;
+        Some(match value {
+            Some(v @ Value::PrimRef(_)) => to_script(self.stage(), path, attr, v),
+            // "None", chosen.
+            Some(_) => json!(0),
+            None if own => {
+                let layer = path.parent().and_then(|effects| effects.parent());
+                json!(layer.map_or(0, |l| layer_index(self.stage(), &l)))
+            }
+            None => json!(0),
+        })
+    }
+
+    fn is_path_param(&self, path: &PrimPath, attr: &str) -> bool {
+        self.effect_param(path, attr, |p| matches!(p.kind, bae_model::ParamKind::Path))
+            .unwrap_or(false)
     }
 
     /// `f` of the definition of `attr` when `path` is an effect.
@@ -880,7 +922,8 @@ impl RunState<'_, '_, '_> {
                 .flatten()
         });
         let (value_type, interpolates) = match sampled {
-            None if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
+            _ if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
+            _ if self.is_path_param(path, attr) => ("MASK_INDEX", false),
             None => ("NO_VALUE", false),
             Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
             Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
@@ -916,7 +959,7 @@ impl RunState<'_, '_, '_> {
             query::attr_spec(self.stage(), &path, &attr).is_some_and(|s| s.is_animated());
         if !key && animated {
             return Err(
-                "setValue cannot be used on a property that has keyframes; use setValueAtTime"
+                "After Effects error: Can not call setValue() on a property with keyframes. Use setValueAtTime() or setValueAtKey() instead."
                     .into(),
             );
         }
@@ -926,8 +969,15 @@ impl RunState<'_, '_, '_> {
         } else if self.is_layer_param(&path, &attr) {
             // AE's LAYER_INDEX: a layer of the comp by its index, 0 for none.
             let index = value.as_u64().ok_or("expected a layer index")?;
-            if index == 0 {
+            let unset = self.reference(&path, &attr, None);
+            if index == 0 && unset.is_none_or(|on| on == json!(0)) {
                 self.invoke("attr.clear", json!({ "path": path, "attr": attr }))?;
+            } else if index == 0 {
+                // Unset is the effect's own layer: "None" as its menu says it.
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": Value::String(String::new()) }),
+                )?;
             } else {
                 let stage = self.stage();
                 let layer = query::owning_comp(stage, &path)
@@ -942,6 +992,26 @@ impl RunState<'_, '_, '_> {
                     json!({ "path": path, "attr": attr, "time": kt, "value": Value::PrimRef(layer) }),
                 )?;
             }
+        } else if self.is_path_param(&path, &attr) {
+            // AE's MASK_INDEX: a mask of the layer by its index, 0 for none.
+            let index = value.as_u64().ok_or("expected a mask index")?;
+            let stage = self.stage();
+            let layer = path.parent().and_then(|effects| effects.parent());
+            let masks = layer.and_then(|l| l.child("masks").ok());
+            let masks = masks.map(|m| stage.children(&m)).unwrap_or_default();
+            let v = match index {
+                0 => Value::String(String::new()),
+                n => Value::PrimRef(
+                    masks
+                        .get(n as usize - 1)
+                        .cloned()
+                        .ok_or_else(|| format!("{n} is not a mask of the layer"))?,
+                ),
+            };
+            self.invoke(
+                "attr.set_at",
+                json!({ "path": path, "attr": attr, "time": kt, "value": v }),
+            )?;
         } else {
             let template = self.sample(&path, &attr, t);
             let v = match ae_conv(self.stage(), &path, &attr) {
@@ -1060,10 +1130,25 @@ impl RunState<'_, '_, '_> {
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "blend_mode", "value": {"type": "enum", "value": value.as_str().unwrap_or("normal")} }),
             ),
-            "inPoint" | "outPoint" => {
+            // AE moves the out point with it, so the layer lasts as long as it
+            // did. It counts the new in point as layer time (26.2.1): that is
+            // off where the layer does not start at 0 or is stretched, and
+            // scripts are written for it.
+            "inPoint" => {
+                let to = Time(flicks(value.as_f64().ok_or("expected seconds")?).0);
+                let was = query::layer_timing(self.stage(), &path);
+                let long = was.out_point - was.in_point;
+                let moved = was.start_time + Time((to.0 as f64 * was.stretch / 100.0) as i64) + long;
+                // (A layer that ends before it starts, BAE has not.)
+                let out = if was.stretch > 0.0 && moved > to { moved } else { to + long };
+                self.invoke(
+                    "layer.trim",
+                    json!({ "layers": [&path], "in_point": to, "out_point": out }),
+                )
+            }
+            "outPoint" => {
                 let t = flicks(value.as_f64().ok_or("expected seconds")?);
-                let key = if field == "inPoint" { "in_point" } else { "out_point" };
-                self.invoke("layer.trim", json!({ "layers": [&path], key: t }))
+                self.invoke("layer.trim", json!({ "layers": [&path], "out_point": t }))
             }
             "startTime" => {
                 let old = query::layer_timing(self.stage(), &path).start_time;
@@ -1953,9 +2038,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             } else {
                 s.evaluate(&p, &attr, t)?
             };
+            if let Some(on) = s.reference(&p, &attr, value.as_ref()) {
+                return Ok(on);
+            }
             Ok(match value {
                 Some(v) => to_script(s.stage(), &p, &attr, &v),
-                // No layer chosen.
+                // No layer chosen (a light's).
                 None if s.is_layer_param(&p, &attr) => json!(0),
                 None => Json::Null,
             })
@@ -1985,6 +2073,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 })
                 .collect()
         }))),
+        // The least and greatest number a property's values can be, `null`
+        // where there is no limit ([`bae_anim::value_range`]).
+        "range" => {
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            let range = match s.stage().prim(&p) {
+                Some(view) => bae_anim::value_range(&view, &attr),
+                // A layer's styles before it has any.
+                None if p.name() == bae_model::layer_styles::PRIM => attr
+                    .strip_prefix("param:")
+                    .and_then(|id| bae_model::layer_styles::range(id.parse().ok()?))
+                    .map(|[min, max]| (min, max)),
+                None => None,
+            };
+            Ok(range.map_or(Json::Null, |(min, max)| json!([min, max])))
+        }
         // The AE properties of a prim type: matchName paths and attributes.
         "aeProps" => {
             let ty = string(args, "type")?;

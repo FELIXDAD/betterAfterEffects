@@ -33,6 +33,9 @@ pub enum Unwritable {
     /// One of AE's own effects BAE has no definition of (its parameters'
     /// defaults and ranges are not known).
     UnknownEffect(String),
+    /// A plug-in's effect whose list of parameters is not at hand: the
+    /// plug-in is not installed, and the effect is not from an AE project.
+    NoPlugIn(String),
     /// A working gamma other than 2.2 and 2.4.
     WorkingGamma,
     /// A working space (its name) BAE has no profile of.
@@ -66,6 +69,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::EffectData(e) => format!("the data of the effect {e}"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
+            Unwritable::NoPlugIn(e) => format!("the effect {e}, whose plug-in is not installed"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
             Unwritable::WorkingSpace(s) => format!("the working space {s}"),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
@@ -247,7 +251,11 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                 match effects::plan(effect, mn, def.as_deref()) {
                     Ok(_) => {}
                     Err(effects::Problem::NoDefinition) => {
-                        push(&here, Unwritable::UnknownEffect(label.to_owned()));
+                        let what = match effects::ae_params(mn) {
+                            Some(_) => Unwritable::UnknownEffect,
+                            None => Unwritable::NoPlugIn,
+                        };
+                        push(&here, what(label.to_owned()));
                         continue;
                     }
                     Err(effects::Problem::Parameter(_)) => {

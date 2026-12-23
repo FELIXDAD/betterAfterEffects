@@ -16,19 +16,52 @@ impl Module {
         input: [i32; 2],
         kept: &Kept,
     ) -> Result<Instance, Error> {
-        let flat = kept.data.as_ref().map(|KeptData(data)| {
-            let handle = new_handle(data.len());
-            // SAFETY: a new handle of that size.
-            if let Some(b) = unsafe { block(handle) } {
-                // SAFETY: as above.
-                unsafe { std::slice::from_raw_parts_mut(b.data.cast(), data.len()) }
-                    .copy_from_slice(data);
+        self.instance_for(id, when, input, kept, false)
+    }
+
+    /// [`Self::instance`] for rendering only. AE (26.2.1) never renders with what
+    /// SEQUENCE_SETUP made, whatever the plug-in's flags say and also when it made
+    /// nothing: it has it packed up and renders with what the plug-in unpacks. A
+    /// plug-in may get ready to render only there.
+    pub fn render_instance(
+        &self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+        kept: &Kept,
+    ) -> Result<Instance, Error> {
+        let mut instance = self.instance_for(id, when, input, kept, true)?;
+        if kept.data.is_some() {
+            return Ok(instance);
+        }
+        match self.pack(instance.sequence) {
+            Ok(flat) => {
+                let made = instance.sequence;
+                instance.sequence = std::ptr::null_mut();
+                if !self.flattens_in_place() && flat != made {
+                    instance.first = made;
+                }
+                instance.sequence = self.sequence(when, input, Some(flat), true)?;
             }
-            handle
-        });
+            Err(e) => eprintln!("bae-aex-runner: it renders as it was set up: {e}"),
+        }
+        Ok(instance)
+    }
+
+    fn instance_for(
+        &self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+        kept: &Kept,
+        render_only: bool,
+    ) -> Result<Instance, Error> {
+        let flat = kept.data.as_ref().map(|KeptData(data)| packed(data));
         Ok(Instance {
             id,
-            sequence: self.sequence(when, input, flat)?,
+            sequence: self.sequence(when, input, flat, render_only)?,
+            first: std::ptr::null_mut(),
+            render_only,
             made_on: (*when, input),
             kept: kept.id,
             pre_renders: Vec::new(),
@@ -36,15 +69,35 @@ impl Module {
         })
     }
 
+    /// Has the plug-in pack up `sequence`, as a copy or else in place.
+    fn pack(&self, sequence: ae::PF_Handle) -> Result<ae::PF_Handle, Error> {
+        let mut call = Call {
+            sequence,
+            ..Call::default()
+        };
+        let mut in_data = self.in_data(&mut call);
+        in_data.sequence_data = sequence;
+        let (cmd, name) = if self.flattens_in_place() {
+            (ae::PF_Cmd_SEQUENCE_FLATTEN as u32, "SEQUENCE_FLATTEN")
+        } else {
+            let copy = ae::PF_Cmd_GET_FLATTENED_SEQUENCE_DATA as u32;
+            (copy, "GET_FLATTENED_SEQUENCE_DATA")
+        };
+        let null = std::ptr::null_mut();
+        let out = self.run(cmd, name, &mut in_data, null, null.cast(), null.cast())?;
+        Ok(out.sequence_data)
+    }
+
     /// The sequence data of an instance, from the `flat` one AE has in a
-    /// project, or new.
+    /// project (null: it has nothing), or new.
     fn sequence(
         &self,
         when: &When,
         input: [i32; 2],
         flat: Option<ae::PF_Handle>,
+        render_only: bool,
     ) -> Result<ae::PF_Handle, Error> {
-        let run = |cmd, name, sequence| {
+        let run = |cmd, name, sequence, in_flags| {
             let mut call = Call {
                 setup_layer: Some(*when),
                 sequence,
@@ -54,12 +107,18 @@ impl Module {
             layer_in_data(&mut in_data, when, self.smart(), input);
             in_data.current_time = 0;
             in_data.sequence_data = sequence;
+            in_data.in_flags = in_flags;
             let null = std::ptr::null_mut();
             let out = self.run(cmd, name, &mut in_data, null, null.cast(), null.cast())?;
             Ok(out.sequence_data)
         };
         if let Some(flat) = flat {
-            let again = run(ae::PF_Cmd_SEQUENCE_RESETUP as u32, "SEQUENCE_RESETUP", flat);
+            let flags = match render_only {
+                true => ae::PF_InFlag_PROJECT_IS_RENDER_ONLY as _,
+                false => ae::PF_InFlag_NONE as _,
+            };
+            let cmd = ae::PF_Cmd_SEQUENCE_RESETUP as u32;
+            let again = run(cmd, "SEQUENCE_RESETUP", flat, flags);
             match again {
                 // (The same one: it has nothing to unpack.)
                 Ok(live) => return Ok(live),
@@ -71,6 +130,7 @@ impl Module {
             ae::PF_Cmd_SEQUENCE_SETUP as u32,
             "SEQUENCE_SETUP",
             std::ptr::null_mut(),
+            ae::PF_InFlag_NONE as _,
         )
     }
 
@@ -80,16 +140,6 @@ impl Module {
         if instance.sequence.is_null() {
             return Ok(None);
         }
-        let mut call = Call {
-            sequence: instance.sequence,
-            ..Call::default()
-        };
-        let mut in_data = self.in_data(&mut call);
-        in_data.sequence_data = instance.sequence;
-        let mut run = |cmd: u32, name| {
-            let null = std::ptr::null_mut();
-            self.run(cmd, name, &mut in_data, null, null.cast(), null.cast())
-        };
         let bytes = |flat| {
             // SAFETY: a handle of the runner's.
             unsafe { block(flat) }.map(|b| {
@@ -97,35 +147,29 @@ impl Module {
                 unsafe { std::slice::from_raw_parts(b.data.cast::<u8>(), b.size) }.to_vec()
             })
         };
-        if self.caps().get_flattened_sequence_data {
-            let cmd = ae::PF_Cmd_GET_FLATTENED_SEQUENCE_DATA as u32;
-            let copy = run(cmd, "GET_FLATTENED_SEQUENCE_DATA")?.sequence_data;
-            if copy == instance.sequence {
+        let flat = self.pack(instance.sequence)?;
+        let bytes = bytes(flat);
+        if !self.flattens_in_place() {
+            if flat == instance.sequence {
                 return Ok(None);
             }
-            let bytes = bytes(copy);
             // SAFETY: the copy was made for us.
-            unsafe { host_dispose_handle(copy) };
+            unsafe { host_dispose_handle(flat) };
             return Ok(bytes);
         }
-        if !self.flattens_in_place() {
-            return Ok(bytes(instance.sequence));
-        }
-        let flat = run(ae::PF_Cmd_SEQUENCE_FLATTEN as u32, "SEQUENCE_FLATTEN")?.sequence_data;
-        let bytes = bytes(flat);
         // The one it worked with is gone.
         instance.sequence = std::ptr::null_mut();
         let (when, input) = instance.made_on;
         let flat = Some(flat).filter(|flat| !flat.is_null());
-        instance.sequence = self.sequence(&when, input, flat)?;
+        instance.sequence = self.sequence(&when, input, flat, instance.render_only)?;
         Ok(bytes)
     }
 
     /// To save what it keeps the plug-in packs up what it works with: not while
-    /// a drag goes on.
+    /// a drag goes on. AE (26.2.1) has every plug-in do so that makes no copies,
+    /// also one that does not say its data needs it.
     pub(crate) fn flattens_in_place(&self) -> bool {
-        self.out_flags & ae::PF_OutFlag_SEQUENCE_DATA_NEEDS_FLATTENING as u32 != 0
-            && !self.caps().get_flattened_sequence_data
+        !self.caps().get_flattened_sequence_data
     }
 
     /// What the plug-in keeps of `instance`, if it is not as `before` any more; or
@@ -147,6 +191,17 @@ impl Module {
             }
         }
     }
+}
+
+/// A handle of the runner's with `data`.
+fn packed(data: &[u8]) -> ae::PF_Handle {
+    let handle = new_handle(data.len());
+    // SAFETY: a new handle of that size.
+    if let Some(b) = unsafe { block(handle) } {
+        // SAFETY: as above.
+        unsafe { std::slice::from_raw_parts_mut(b.data.cast(), data.len()) }.copy_from_slice(data);
+    }
+    handle
 }
 
 #[cfg(test)]
@@ -277,6 +332,105 @@ mod tests {
         0
     }
 
+    /// An effect that says which commands it got about its sequence data: the
+    /// command, whether it is told the project is for rendering only, and the
+    /// data's first byte, which is `b'S'` once set up, `b'F'` packed and `b'R'`
+    /// unpacked. `COPIES`: it packs up a copy. `MAKES`: its setup makes some.
+    unsafe extern "C" fn unpacked<const COPIES: bool, const MAKES: bool>(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let had = block(i.sequence_data).map_or(b'-', |b| *b.data.cast::<u8>());
+            let c = cmd as u32;
+            if c == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.global_data = packed(b"W");
+                if COPIES {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_GET_FLATTENED_SEQUENCE_DATA as _;
+                }
+                return 0;
+            }
+            // Where plug-ins read it as often as in `in_data`.
+            assert!(!o.global_data.is_null() && o.global_data == i.global_data);
+            let (name, now) = match c {
+                c if c == ae::PF_Cmd_SEQUENCE_SETUP as u32 => ("setup", b'S'),
+                c if c == ae::PF_Cmd_SEQUENCE_RESETUP as u32 => ("resetup", b'R'),
+                c if c == ae::PF_Cmd_SEQUENCE_FLATTEN as u32 => ("flatten", b'F'),
+                c if c == ae::PF_Cmd_GET_FLATTENED_SEQUENCE_DATA as u32 => ("copy", b'F'),
+                c if c == ae::PF_Cmd_SEQUENCE_SETDOWN as u32 => ("setdown", 0),
+                _ => return 0,
+            };
+            TOLD.with_borrow_mut(|told| {
+                told.push(format!("{name} {} {}", i.in_flags, had as char));
+            });
+            if name != "copy" {
+                host_dispose_handle(i.sequence_data);
+            }
+            // (Nothing stays nothing until it is unpacked.)
+            o.sequence_data = match now {
+                0 => std::ptr::null_mut(),
+                b'S' if !MAKES => std::ptr::null_mut(),
+                b'F' if had == b'-' => std::ptr::null_mut(),
+                now => packed(&[now]),
+            };
+        }
+        0
+    }
+
+    thread_local! {
+        static TOLD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Measured in AE 26.2.1 with an effect just added: SEQUENCE_SETUP, packed,
+    /// then unpacked for the render project; one from a project is unpacked for
+    /// it straight away. What the user works with is told otherwise.
+    #[test]
+    fn what_is_rendered_was_unpacked() {
+        let when = crate::host::tests::still_frame();
+        let told = |module: &Module, kept: &Kept, renders: bool| {
+            let instance = match renders {
+                true => module.render_instance(1, &when, [4, 2], kept),
+                false => module.instance(1, &when, [4, 2], kept),
+            };
+            let instance = instance.unwrap();
+            // SAFETY: the instance's handle.
+            let has = unsafe { *block(instance.sequence).unwrap().data.cast::<u8>() };
+            assert_eq!(has, if renders || kept.id != 0 { b'R' } else { b'S' });
+            module.forget(instance);
+            TOLD.take().join(", ")
+        };
+        let new = Kept::default();
+        let saved = Kept::new(b"F".to_vec());
+        let in_place = set_up("InPlace", unpacked::<false, true>);
+        assert_eq!(
+            told(&in_place, &new, true),
+            "setup 0 -, flatten 0 S, resetup 1 F, setdown 0 R"
+        );
+        let copies = set_up("Copies", unpacked::<true, true>);
+        assert_eq!(
+            told(&copies, &new, true),
+            "setup 0 -, copy 0 S, resetup 1 F, setdown 0 R, setdown 0 S"
+        );
+        for module in [&in_place, &copies] {
+            assert_eq!(told(module, &new, false), "setup 0 -, setdown 0 S");
+            assert_eq!(told(module, &saved, false), "resetup 0 F, setdown 0 R");
+            assert_eq!(told(module, &saved, true), "resetup 1 F, setdown 0 R");
+        }
+        let nothing = set_up("Nothing", unpacked::<false, false>);
+        assert_eq!(
+            told(&nothing, &new, true),
+            "setup 0 -, flatten 0 -, resetup 1 -, setdown 0 R"
+        );
+        let new = nothing.answer(dialog(DialogAction::New, vec![]), Asks::none());
+        assert_eq!(bytes(&new.unwrap()), None);
+    }
+
     /// The question of `action`, about an effect whose plug-in kept `kept`.
     fn question(action: DialogAction, value: f64, kept: Option<&[u8]>) -> Dialog {
         let mut question = dialog(action, vec![ParamValue::Float(value)]);
@@ -346,6 +500,10 @@ mod tests {
         };
         assert_eq!(change(50.0, b"F\x14").as_deref(), Some(&b"F\x32"[..]));
         assert_eq!(change(20.0, b"F\x14"), None);
+        // What an AE project has of a new one.
+        let new = question(DialogAction::New, 0.0, None);
+        let new = module.answer(new, Asks::none()).unwrap();
+        assert_eq!(bytes(&new), Some(&b"F\x01"[..]));
         // What it let go of is not looked at again.
         let none = change(0.0, b"F\x14");
         assert_eq!(none.as_deref(), COPIES.then_some(&b"F\0"[..]));

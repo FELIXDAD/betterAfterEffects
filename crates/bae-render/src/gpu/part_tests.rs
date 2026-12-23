@@ -265,6 +265,19 @@ fn the_ui_thread_compiles_nothing() {
         let reference = third(&mut there);
         let (a, b) = (pixels(&ready), pixels(&reference));
         assert!(b.iter().any(|p| p[3] != 0.0), "{what}: nothing drawn");
-        assert!(a == b, "{what}: another picture");
+        // Rounding is no other picture: a driver may put a faster version of a
+        // shader in place while it runs (NVIDIA: up to an eighth of a level).
+        let off = a.iter().zip(&b).enumerate().filter_map(|(i, (p, q))| {
+            let off = p.iter().zip(q).map(|(p, q)| (p - q).abs());
+            let (i, off) = (i as u32, off.fold(0.0, f32::max) * 255.0);
+            (off > 0.5).then_some((i % comp.width, i / comp.width, off))
+        });
+        let off: Vec<_> = off.collect();
+        assert!(
+            off.is_empty(),
+            "{what}: another picture in {} pixels: (x, y, levels) {:?}",
+            off.len(),
+            &off[..off.len().min(12)]
+        );
     }
 }
