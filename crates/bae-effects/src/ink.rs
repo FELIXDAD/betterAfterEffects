@@ -265,14 +265,17 @@ const ALPHA_ONLY: &[&str] = &[
     "CS LineSweep",
 ];
 
-/// The effects that say more than their own code does.
-pub(crate) fn wraps(match_name: &str) -> bool {
-    [FROM_INK, PER_PIXEL, ALPHA_ONLY]
-        .iter()
-        .any(|names| names.contains(&match_name))
-}
+/// Those whose controls tell what they do to alpha and colours.
+const BY_CONTROLS: &[&str] = &[
+    "ADBE Easy Levels2",
+    "ADBE Invert",
+    "ADBE Minimax",
+    "ADBE Shift Channels",
+    "ADBE Simple Choker",
+];
 
-/// What After Effects does to the colours under transparent pixels (26.2.1).
+/// What After Effects does to the colours under transparent pixels (26.2.1),
+/// for an effect of [`BY_CONTROLS`].
 fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     let name = def.match_name.as_str();
     let p = Params::new(def, params);
@@ -297,8 +300,6 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
             let from = [2, 3, 4, 1].map(|id| p.popup(id));
             (from[..3] == [2, 3, 4], from[3] == 1)
         }
-        _ if ALPHA_ONLY.contains(&name) => return Colors::Kept.into(),
-        _ if PER_PIXEL.contains(&name) => return Colors::PerPixel.into(),
         _ => return Transparency::default(),
     };
     Transparency {
@@ -311,12 +312,29 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     }
 }
 
-/// An effect of [`wraps`].
-pub(crate) struct Told(pub(crate) Arc<dyn Effect>);
+/// `effect` with what the lists above say of it, where they do.
+pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
+    let name = effect.def().match_name.as_str();
+    let ink = FROM_INK.contains(&name);
+    let colors = match name {
+        _ if ALPHA_ONLY.contains(&name) => Some(Colors::Kept),
+        _ if PER_PIXEL.contains(&name) => Some(Colors::PerPixel),
+        _ if BY_CONTROLS.contains(&name) => None,
+        _ => Some(Colors::Lost),
+    };
+    if !ink && colors == Some(Colors::Lost) {
+        return effect;
+    }
+    Arc::new(Told(effect, ink, colors))
+}
+
+/// An effect, whether it is one of [`FROM_INK`], and what it does to the
+/// colours under transparent pixels (`None`: its controls tell).
+struct Told(Arc<dyn Effect>, bool, Option<Colors>);
 
 impl Effect for Told {
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
-        if !FROM_INK.contains(&self.0.def().match_name.as_str()) {
+        if !self.1 {
             return self.0.ink_output(params, ink);
         }
         keeps_transparency(self.0.def(), params).then(|| {
@@ -326,7 +344,10 @@ impl Effect for Told {
     }
 
     fn transparency(&self, params: &EffectParams<'_>) -> Transparency {
-        transparency(self.0.def(), params)
+        match self.2 {
+            Some(colors) => colors.into(),
+            None => transparency(self.0.def(), params),
+        }
     }
 
     fn filters_transformed_vectors(&self, instance: &RenderEffect) -> bool {

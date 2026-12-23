@@ -199,11 +199,7 @@ impl Builtin {
             Implementation::Declarative(fx) => fx.clone(),
             Implementation::Rust(fx) => fx.clone(),
         };
-        if ink::wraps(&self.info.match_name) {
-            Arc::new(ink::Told(effect))
-        } else {
-            effect
-        }
+        ink::told(effect)
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
