@@ -6512,6 +6512,111 @@ pub(crate) mod tests {
         }
     }
 
+    /// Without SmartFX: a picture 1 wider on the left and 2 on the right, 1 higher at
+    /// the bottom, all of it 9 but for the input's pixels, where the host says they are.
+    unsafe extern "C" fn larger(
+        cmd: ae::PF_Cmd,
+        i: *mut ae::PF_InData,
+        o: *mut ae::PF_OutData,
+        params: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the structs of the runner's calls, 8 bits a channel.
+        unsafe {
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                (*o).out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                ((*o).width, (*o).height) = ((*i).width + 3, (*i).height + 1);
+                (*o).origin.h = 1;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (from, to) = ((**params).u.ld, *output);
+                let bytes = (to.rowbytes * to.height) as usize;
+                std::ptr::write_bytes(to.data.cast::<u8>(), 9, bytes);
+                for y in 0..from.height {
+                    let row = |w: &ae::PF_LayerDef, x: i32, y: i32| {
+                        w.data.cast::<u8>().add((y * w.rowbytes + 4 * x) as usize)
+                    };
+                    let (ox, oy) = ((*i).output_origin_x, (*i).output_origin_y);
+                    let at = row(&to, ox, y + oy);
+                    std::ptr::copy_nonoverlapping(row(&from, 0, y), at, 4 * from.width as usize);
+                }
+            }
+        }
+        0
+    }
+
+    #[test]
+    fn a_picture_larger_than_its_input_without_smartfx() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-larger-{}", std::process::id()));
+        let path = dir.join("Larger.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Larger", "Larger", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(larger, descriptor, this.into()).unwrap();
+        let when = still_frame();
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        let context = FrameContext::default();
+        let pre = module.bounds(
+            &mut instance,
+            &when,
+            &[],
+            Rect::sized(4, 2),
+            None,
+            Depth::Eight,
+            &[],
+            &context,
+        );
+        let all = Rect {
+            left: -1,
+            top: 0,
+            right: 6,
+            bottom: 3,
+        };
+        assert_eq!(pre.unwrap().bounds, all);
+        let mut render = |r: Rect| {
+            let mut input = [1u8; 4 * 2 * 4];
+            let mut out = vec![5u8; (4 * r.width() * r.height()) as usize];
+            let world = |pixels, origin: [i32; 2], width, height| World {
+                width,
+                height,
+                depth: Depth::Eight,
+                origin,
+                pixels,
+            };
+            let drawn = module.render(
+                &mut instance,
+                &when,
+                &[],
+                &mut world(&mut input[..], [0, 0], 4, 2),
+                &mut [],
+                &mut [],
+                &[],
+                &context,
+                &mut world(&mut out[..], [r.left, r.top], r.width(), r.height()),
+            );
+            drawn.unwrap();
+            out.chunks(4).map(|p| p[1]).collect::<Vec<_>>()
+        };
+        let whole = [9, 1, 1, 1, 1, 9, 9].repeat(2);
+        assert_eq!(render(all), [whole, vec![9; 7]].concat());
+        // A part of it, and what is beyond it.
+        let part = Rect {
+            left: 3,
+            top: 1,
+            right: 8,
+            bottom: 3,
+        };
+        assert_eq!(render(part), [1, 9, 9, 0, 0, 9, 9, 9, 0, 0]);
+        module.forget(instance);
+    }
+
     /// A simulation reads the layer of a layer parameter at every step up to
     /// the frame: it says so before it renders and gets each, one image where
     /// the layer did not change; a step it did not get fails the frame.
