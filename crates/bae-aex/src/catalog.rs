@@ -12,7 +12,8 @@ use std::time::UNIX_EPOCH;
 pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
-use bae_aex_host::scan::{Installed, scan};
+use bae_aex_host::pipl::{MatchName, PluginDescriptor};
+use bae_aex_host::scan::{Found, Installed, scan};
 use bae_app::Owner;
 use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
 use bae_render::effect::registry_id;
@@ -308,16 +309,21 @@ fn register_with(
     notices: &Notices,
     runner_exe: &Path,
     cache_file: &CacheFile,
-    (found, skipped): (Vec<Installed>, Vec<String>),
+    found: Found,
     registering: bae_app::Registering,
     describe: Describe,
 ) -> Registered {
-    let done = Registered {
+    let Found {
+        effects: mut found,
+        skipped,
+        unread,
+    } = found;
+    let mut done = Registered {
         problems: skipped,
         ..Registered::default()
     };
     let runner = stamp(runner_exe);
-    let cache = match std::fs::read(&cache_file.path)
+    let mut cache = match std::fs::read(&cache_file.path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
     {
@@ -345,6 +351,16 @@ fn register_with(
             }
         }
     };
+    for (path, in_ae) in unread {
+        match says_itself(&path, in_ae, &mut cache, &describe) {
+            // (BAE has Adobe's own effects itself.)
+            Ok(effects) => found.extend(
+                (effects.into_iter())
+                    .filter(|e| !(in_ae && e.descriptor.match_name.as_str().starts_with("ADBE "))),
+            ),
+            Err(e) => done.problems.push(e),
+        }
+    }
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
@@ -397,6 +413,49 @@ fn register_with(
     });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
+}
+
+/// The effects of a file without a PiPL that can be read: it is asked, in a
+/// runner, unless the cache has what it said. (Few plug-ins are like this; AE
+/// takes them.)
+fn says_itself(
+    path: &Path,
+    in_ae: bool,
+    cache: &mut Cache,
+    describe: &Describe,
+) -> Result<Vec<Installed>, String> {
+    let stamp = stamp(path);
+    let known = cache.files.get(path).filter(|f| f.stamp == stamp);
+    let effects = match known {
+        Some(file) => file.effects.clone(),
+        None => {
+            // (One that cannot be asked is left alone until it or BAE changes.)
+            let effects = describe(path, false)
+                .unwrap_or_else(|e| vec![Err(format!("{}: {e}", path.display()))]);
+            cache.changed = true;
+            let file = CachedFile {
+                stamp,
+                effects: effects.clone(),
+            };
+            cache.files.insert(path.to_owned(), file);
+            effects
+        }
+    };
+    let effect = |(i, info): (usize, Result<EffectInfo, String>)| {
+        let info = info?;
+        let match_name = MatchName::new(info.match_name).map_err(|e| e.to_string())?;
+        Ok(Installed {
+            path: path.to_owned(),
+            effect: i as u32,
+            descriptor: PluginDescriptor {
+                name: info.name,
+                category: info.category,
+                ..PluginDescriptor::registered(match_name)
+            },
+            in_ae,
+        })
+    };
+    effects.into_iter().enumerate().map(effect).collect()
 }
 
 struct Scan {
@@ -707,7 +766,7 @@ mod tests {
                     &Notices::default(),
                     &runner,
                     &cache,
-                    (files, Vec::new()),
+                    files.into(),
                     registering,
                     Box::new(move |file, _| {
                         if file.ends_with("Blocked.plugin") {
@@ -737,7 +796,7 @@ mod tests {
                 &Notices::default(),
                 &runner,
                 &CacheFile::new(path),
-                (found, Vec::new()),
+                found.into(),
                 bae_app::PendingRegistrations::start().1,
                 Box::new(move |file, _| {
                     assert!(file.ends_with("Blocked.plugin"));
@@ -895,7 +954,7 @@ mod tests {
                 &notices,
                 &runner,
                 &CacheFile::new(root.join("cache.json")),
-                (found.clone(), Vec::new()),
+                found.clone().into(),
                 bae_app::PendingRegistrations::start().1,
                 Box::new(move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
@@ -917,6 +976,70 @@ mod tests {
         std::fs::write(&runner, "another build").unwrap();
         assert_eq!(start().len(), 1);
         assert_eq!(reads.load(Ordering::SeqCst), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A file without a PiPL that can be read says itself which effects it has: it
+    /// is asked once, its effects are there under the names it says, and at the
+    /// next start too without asking.
+    #[test]
+    fn a_file_that_says_itself_what_it_is_is_asked_once() {
+        use bae_aex_host::caps::EffectCaps;
+        let root = std::env::temp_dir().join(format!("bae-aex-says-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Plug-ins");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("Told.aex");
+        std::fs::write(&file, b"code \0PluginDataEntryFunction2\0 more").unwrap();
+        std::fs::write(folder.join("Other.aex"), b"code of something else").unwrap();
+        let found = || Found {
+            unread: vec![(file.clone(), false)],
+            ..Found::default()
+        };
+        assert_eq!(
+            bae_aex_host::binary::registers_itself(&file).as_deref(),
+            Some(&*file)
+        );
+        assert_eq!(
+            bae_aex_host::binary::registers_itself(&folder.join("Other.aex")),
+            None
+        );
+        let runner = root.join("runner");
+        std::fs::write(&runner, "1").unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let start = || {
+            let registries = AppEffectRegistries {
+                definitions: Arc::new(bae_app::Registry::default()),
+                effects: Arc::new(bae_app::Registry::default()),
+            };
+            let counted = reads.clone();
+            let done = register_with(
+                &registries,
+                &Notices::default(),
+                &runner,
+                &CacheFile::new(root.join("cache.json")),
+                found(),
+                bae_app::PendingRegistrations::start().1,
+                Box::new(move |_, _| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    Ok(vec![Ok(EffectInfo {
+                        name: "Told".into(),
+                        category: "Test".into(),
+                        match_name: "Vendor Told".into(),
+                        caps: EffectCaps::default(),
+                        params: Vec::new(),
+                        options_button: None,
+                        idle: false,
+                    })])
+                }),
+            );
+            assert_eq!(done.effects, 1, "{:?}", done.problems);
+            let there = registries.effects.get(&registry_id("Vendor Told"));
+            assert!(there.is_some());
+        };
+        start();
+        start();
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
