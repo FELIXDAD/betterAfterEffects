@@ -33,6 +33,8 @@ enum Kind {
     CcGriddler,
     CcTiler,
     DetailPreservingUpscale,
+    /// The small picture [`Kind::CcTiler`] repeats.
+    CcTilerShrunk,
 }
 struct Warp {
     def: EffectDef,
@@ -191,25 +193,59 @@ impl TargetEffect for Warp {
         if roi.is_empty() {
             return Ok(input.clone());
         }
+        if self.kind != Kind::CcTiler {
+            return self.draw(target, params, self.kind, input, None, roi);
+        }
+        let p = Params::new(&self.def, params);
+        let grid = image_grid::grid_scale(params, input);
+        let (_, size) = layer(p, image_grid::pixel_rect(input.rect, 1. / grid));
+        let [w, h] = shrunk_size(p.f(1), size).map(|n| n as i32);
+        let small = IRect::new(0, 0, w, h);
+        let small = self.draw(target, params, Kind::CcTilerShrunk, input, None, small)?;
+        self.draw(target, params, self.kind, input, Some(small), roi)
+    }
+}
+
+/// How many pixels CC Tiler shrinks a layer of `size` to at `scale`: one more than its
+/// tiles have, and 4 at least.
+fn shrunk_size(scale: f64, size: DVec2) -> [u32; 2] {
+    let scale = (scale.clamp(0., 1.) * 65536.).round() / 65536.;
+    let n = (size * scale + 0.5).floor().max(DVec2::splat(4.));
+    [n.x as u32, n.y as u32]
+}
+
+impl Warp {
+    /// One step: `kind` of `input`, with `back` as its second picture.
+    fn draw(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        kind: Kind,
+        input: &GpuImage,
+        back: Option<GpuImage>,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         let p = Params::new(&self.def, params);
         let grid = image_grid::grid_scale(params, input);
         let fallback = image_grid::pixel_rect(input.rect, 1. / grid);
         let (origin, size) = layer(p, fallback);
-        let back = self
-            .layer_input(params)
-            .and_then(|dep| target.effect_layer(&dep).cloned())
+        let back = back
             .or_else(|| {
-                (self.kind == Kind::CcPageTurn
+                let dep = self.layer_input(params)?;
+                target.effect_layer(&dep).cloned()
+            })
+            .or_else(|| {
+                (kind == Kind::CcPageTurn
                     && params.layer_bounds.is_empty()
                     && params.value(5).is_none())
                 .then(|| input.clone())
             });
-        let mesh = self.kind == Kind::MeshWarp;
-        let style = self.kind == Kind::Warp;
-        let group = match self.kind {
+        let mesh = kind == Kind::MeshWarp;
+        let style = kind == Kind::Warp;
+        let group = match kind {
             Kind::MeshWarp => 0,
             Kind::Warp => 4,
-            Kind::CcBendIt | Kind::CcTiler | Kind::CcGriddler => 2,
+            Kind::CcBendIt | Kind::CcTiler | Kind::CcTilerShrunk | Kind::CcGriddler => 2,
             Kind::DetailPreservingUpscale => 3,
             _ => 1,
         };
@@ -232,7 +268,7 @@ impl TargetEffect for Warp {
                     size.y as f32,
                 ],
             )
-            .u32(96, self.kind as u32)
+            .u32(96, kind as u32)
             .u32(100, params.store() as u32)
             .f32(104, params.scale as f32)
             .f32(108, params.time.as_seconds() as f32);
@@ -293,6 +329,9 @@ impl TargetEffect for Warp {
             for (i, point) in patch.into_iter().flatten().chain(seeds).enumerate() {
                 w.f32s(HEADER + i * 8, &[point.x as f32, point.y as f32]);
             }
+        }
+        if matches!(kind, Kind::CcTiler | Kind::CcTilerShrunk) {
+            w.f32s(352, &shrunk_size(p.f(1), size).map(|n| n as f32));
         }
         let offset = gpu::push_uniform(&rt, &w);
         let resources = [
