@@ -46,11 +46,12 @@ fn image_px(u: vec2<f32>, rect: vec4<f32>, sampling: vec4<f32>, straight: bool) 
     } else {
         // (One side of the two is always half a texel and more away.)
         let coverage = saturate(min(u - rect.xy, rect.zw - u) + 0.5);
-        out.k = coverage.x * coverage.y;
+        out.k = whole(coverage.x * coverage.y);
         let lo = rect.xy + 0.5;
         let hi = max(rect.zw - 0.5, lo);
         src = src_linear(clamp(u, lo, hi), rect.zw, sampling.xy);
     }
+    src.a = whole(src.a);
     out.light = src.rgb;
     out.src = vec4<f32>(src.rgb * select(1.0, src.a, straight), src.a);
     return out;
