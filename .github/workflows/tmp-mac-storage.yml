@@ -1,0 +1,38 @@
+name: tmp mac storage
+on:
+  push:
+    branches: ['tmp/mac-storage-*']
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  tests:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: aarch64-apple-darwin-build, save-if: false }
+      - run: cargo test --locked --no-fail-fast -p bae-anim -p bae-motion 2>&1 | tail -150
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-ui-motion --lib -- tracker:: camera_tracks 2>&1 | tail -80
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-effects --test perspective 2>&1 | tail -80
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae -- camera_tracker i18n menus shortcut ui_text release_001::every_enabled_menu_item controls_have_accessibility_labels 2>&1 | tail -120
+      - if: '!cancelled()'
+        run: cargo clippy --locked --all-targets -p bae-anim -p bae-motion -p bae-effects -p bae-ui-motion -p bae -- -D warnings 2>&1 | tail -80
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: aarch64-apple-darwin-build, save-if: false }
+      - run: cargo build --locked --release -p bae
+      - run: mkdir out && cp target/release/bae out/ && git rev-parse HEAD > out/commit && ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: out }

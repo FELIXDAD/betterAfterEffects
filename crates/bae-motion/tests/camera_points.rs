@@ -27,6 +27,7 @@ impl Shown {
     fn new(who: &str) -> Self {
         let mut registry = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut registry);
+        bae_motion::effect::register_effect_commands(&mut registry, Default::default());
         let path = |p: &str| PrimPath::new(p).unwrap();
         Self {
             stage: Stage::new(),
