@@ -434,9 +434,11 @@ pub(super) fn looks_different(sent: &Stage, back: &Stage) -> Vec<String> {
                 let look = |stage: &Stage, comp| {
                     let mut eval = bae_anim::Evaluator::new();
                     let done = eval.evaluate_comp(stage, comp, time).unwrap();
-                    let layers = done.layers.iter();
-                    layers
-                        .map(|l| plain(&format!("{l:#?}")))
+                    let own = format!("name: comp\n{:#?}\n{:?}", done.motion_blur, done.bg_color);
+                    let layers = done.layers.iter().map(|l| format!("{l:#?}"));
+                    std::iter::once(own)
+                        .chain(layers)
+                        .map(|text| plain(&text))
                         .collect::<Vec<_>>()
                 };
                 let (a, b) = (look(sent, a), look(back, b));

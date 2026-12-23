@@ -798,7 +798,11 @@ impl<'a> Index<'a> {
         }
         word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
         word(&mut data, 176, 360);
-        word(&mut data, 180, number(t, "shutter_phase", 0.) as i32 as u32);
+        word(
+            &mut data,
+            180,
+            number(t, "shutter_phase", -90.) as i32 as u32,
+        );
         word(&mut data, 184, 360);
         word(
             &mut data,
