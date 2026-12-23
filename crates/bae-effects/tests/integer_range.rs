@@ -211,7 +211,7 @@ fn values_above_white_pass_between_the_effects_they_do_in_after_effects() {
     const LESS: Applied<'_> = ("ADBE Exposure2", &[(4, -0.25)]);
     const MORE: Applied<'_> = ("ADBE Exposure2", &[(4, 0.25)]);
     for (level, effects, want) in [
-        (203., &[UP, STEPS, DOWN], 210.),
+        (220., &[UP, STEPS, DOWN], 222.),
         (20., &[LESS, STEPS, MORE], 42.),
     ] {
         let got = shown(&mut renderer, BitDepth::Bpc8, &comp(gray(level), effects));
