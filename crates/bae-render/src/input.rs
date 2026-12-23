@@ -764,6 +764,8 @@ pub struct VectorFootageRef {
     pub asset: PrimPath,
     /// The resolved file (`None` when missing; draws nothing).
     pub file: Option<PathBuf>,
+    /// How its colors enter the buffers.
+    pub color: Arc<FootageColor>,
 }
 
 impl LayerContent {
@@ -948,6 +950,19 @@ impl FootageColor {
             matte,
             whole: false,
         })
+    }
+
+    /// How the colors of a drawing (Illustrator, PDF) enter the buffers: they
+    /// are sRGB, as After Effects takes them. `None`: as they are.
+    pub fn of_drawing(&self) -> Option<bae_color::ColorTransform> {
+        let to = bae_color::interpret::input_transform(
+            &bae_color::interpret::SourceTags::srgb(),
+            &self.interpretation,
+            &self.working,
+            bae_color::interpret::Samples::Whole,
+            bae_color::ae_working_space,
+        );
+        to.ok().filter(|to| !to.is_identity())
     }
 }
 
