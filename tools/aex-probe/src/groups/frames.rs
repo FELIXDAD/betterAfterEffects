@@ -8,7 +8,7 @@ use std::ffi::{CStr, c_char};
 use after_effects_sys as ae;
 
 use crate::moment::null;
-use crate::{Kind, Moment, params};
+use crate::{Kind, Moment, log, params};
 
 pub fn ask(m: &mut Moment<'_>) {
     order(m);
@@ -497,6 +497,7 @@ fn checked_out(m: &mut Moment<'_>) {
     );
     let effect = m.i.effect_ref;
     let get = |k: i32, time: i32, scale: u32| {
+        log::at(&format!("frames: checkout_param {k} at {time}/{scale}"));
         // SAFETY: all-zero is a valid definition; the call of the protocol.
         unsafe {
             let mut d: ae::PF_ParamDef = std::mem::zeroed();
@@ -526,17 +527,6 @@ fn checked_out(m: &mut Moment<'_>) {
             seen.push((what.to_owned(), k, err, d));
         }
     }
-    for k in [-1, count, count + 5] {
-        let (err, d) = get(k, now, scale);
-        seen.push((
-            if k < 0 { "index -1" } else { "past the last" }.to_owned(),
-            k,
-            err,
-            d,
-        ));
-    }
-    let (err, d) = get(params::FLOAT as i32, now, 0);
-    seen.push(("time scale 0".to_owned(), params::FLOAT as i32, err, d));
     for (what, k, err, mut d) in seen {
         let how = format!(
             "{what} [{}]",
@@ -626,7 +616,7 @@ fn pre_render(m: &mut Moment<'_>) {
     let layer = params::LAYER as i32;
     let (now, step, scale) = (m.i.current_time, m.i.time_step, m.i.time_scale);
     let same = |time| (time, scale);
-    let asks: [(&str, i32, ae::PF_RenderRequest, (i32, u32)); 16] = [
+    let asks: [(&str, i32, ae::PF_RenderRequest, (i32, u32)); 15] = [
         ("as asked", 0, whole, same(now)),
         (
             "a part",
@@ -668,9 +658,9 @@ fn pre_render(m: &mut Moment<'_>) {
             same(now),
         ),
         ("not a layer", params::FLOAT as i32, whole, same(now)),
-        ("no such parameter", 900, whole, same(now)),
     ];
     for (n, (what, index, req, (time, scale))) in asks.into_iter().enumerate() {
+        log::at(&format!("frames: checkout_layer {what}"));
         // SAFETY: all-zero is a valid result; the call of the protocol.
         let (err, res) = unsafe {
             let mut res: ae::PF_CheckoutResult = std::mem::zeroed();
@@ -708,13 +698,6 @@ fn pre_render(m: &mut Moment<'_>) {
             format!("{} x {}", res.ref_width, res.ref_height),
         );
     }
-    // An id twice.
-    // SAFETY: as above.
-    let err = unsafe {
-        let mut res: ae::PF_CheckoutResult = std::mem::zeroed();
-        checkout(m.i.effect_ref, 0, MINE, &whole, now, step, scale, &mut res)
-    };
-    m.note("pre_render.checkout_layer", "an id twice", err, "");
     if let Some(mix) = cb.GuidMixInPtr {
         let bytes = [1u8; 16];
         // SAFETY: as many bytes as said.
@@ -764,9 +747,13 @@ fn smart_render(m: &mut Moment<'_>) {
         "the layer parameter",
         "the layer parameter, far more",
         "not a layer",
-        "no such parameter",
     ];
     for (n, what) in whats.iter().enumerate() {
+        if *what == "not a layer" {
+            // (AE refused it.)
+            continue;
+        }
+        log::at(&format!("frames: checkout_layer_pixels {what}"));
         let id = MINE + n as i32;
         let mut w = mark;
         // SAFETY: the calls of the protocol.
@@ -797,31 +784,7 @@ fn smart_render(m: &mut Moment<'_>) {
     }
     // SAFETY: as above.
     unsafe {
-        let err = back(effect, MINE);
-        m.note("smart_render.checkin_layer_pixels", "twice", err, "");
-        let mut w = mark;
-        let err = pixels(effect, MINE, &mut w);
-        m.note(
-            "smart_render.checkout_layer_pixels",
-            "after it is checked in",
-            err,
-            if w == mark { "untouched" } else { null(w) },
-        );
-        let mut w = mark;
-        let err = pixels(effect, 9999, &mut w);
-        m.note(
-            "smart_render.checkout_layer_pixels",
-            "an id never asked for",
-            err,
-            if w == mark { "untouched" } else { null(w) },
-        );
-        let err = back(effect, 9999);
-        m.note(
-            "smart_render.checkin_layer_pixels",
-            "an id never asked for",
-            err,
-            "",
-        );
+        log::at("frames: checkout_output");
         let mut o = mark;
         let err = output(effect, &mut o);
         m.note(
