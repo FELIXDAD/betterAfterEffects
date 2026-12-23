@@ -592,6 +592,7 @@ fn one_layer(
         tree: None,
         text_outlines: Vec::new(),
         nested: None,
+        keys: None,
     };
     let comp = CompInfo {
         id: 3,
@@ -1009,13 +1010,22 @@ fn serve() -> u8 {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
         };
-        let request: Request = match serde_json::from_slice(&bytes) {
+        let mut request: Request = match serde_json::from_slice(&bytes) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("bae-aex-runner: bad request: {e}");
                 return 1;
             }
         };
+        match &mut request {
+            Request::Render { comp, .. } | Request::Bounds { comp, .. } => {
+                bae_aex_runner::host::receive_keys(comp);
+            }
+            Request::Dialog { dialog, .. } => {
+                bae_aex_runner::host::receive_keys(&mut dialog.comp);
+            }
+            _ => {}
+        }
         let reply = match request {
             // Nothing to look at: the plug-in stays loaded for the next change.
             Request::Dialog {

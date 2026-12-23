@@ -569,6 +569,7 @@ mod tests {
             tree,
             text_outlines: Vec::new(),
             nested: None,
+            keys: None,
         }
     }
 
