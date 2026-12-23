@@ -250,6 +250,22 @@ impl Engine {
 /// readers recurse once per nesting level.
 const READ_STACK: usize = 256 << 20;
 
+/// [`with_stack`] for what one thread keeps to itself.
+fn with_stack_here<T>(f: impl FnOnce() -> T) -> T {
+    struct Lent<T>(T);
+    // SAFETY: this thread does nothing until the other one has ended
+    // (`with_stack`): what is lent to it and back is never used by two at
+    // once, and starting and joining a thread order what they do.
+    unsafe impl<T> Send for Lent<T> {}
+    impl<T> Lent<T> {
+        fn take(self) -> T {
+            self.0
+        }
+    }
+    let f = Lent(f);
+    with_stack(move || Lent((f.take())())).take()
+}
+
 /// Runs `f` on a thread with [`READ_STACK`], whichever thread asks.
 fn with_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {

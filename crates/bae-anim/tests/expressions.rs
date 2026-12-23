@@ -4032,6 +4032,8 @@ fn deep_expressions_are_a_value_or_an_error() {
         deep("new ", "", 5000),
         deep("`${", "}`", 1000),
         format!("x{}", ".x".repeat(50_000)),
+        format!("x{}", "[1]".repeat(5000)),
+        format!("x{}", "(1)".repeat(20_000)),
     ] {
         let (value, errors) = run(&source);
         assert!(value == 7.0 || errors == 0, "{}", &source[..30]);
