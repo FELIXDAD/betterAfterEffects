@@ -1787,6 +1787,7 @@ unsafe fn checkouts(cx: &Moment<'_>, indices: &[i32]) {
         for (when, t, st, sc) in [
             ("now", now, step, scale),
             ("a frame later", now + step, step, scale),
+            ("a frame before", now - step, step, scale),
             ("before the layer", -10 * step, step, scale),
             ("far later", now + 1000 * step, step, scale),
             (

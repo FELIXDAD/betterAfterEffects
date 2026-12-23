@@ -207,3 +207,20 @@ scene(119, null, function (c, n) {
 });
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
+// 130 on: the first frame of layers that are trimmed, or start late: what there is of them a frame before it.
+// (The pre-comp is red up to 0.9 s, then green.)
+function trimmedComp(c, n, name) {
+  var inner = comp("inner" + n, 200, 100, 2), red, l;
+  solid(inner, "green", 200, 100, [0, 1, 0]); red = solid(inner, "red", 200, 100, [1, 0, 0]); red.outPoint = 0.9;
+  l = c.layers.add(inner); l.inPoint = 0.4; l.outPoint = 1.5; probe(l, n, name); return l;
+}
+scene(130, [0.4, 1.48], function (c, n) { trimmedComp(c, n); });
+scene(131, [0.4, 1.48], function (c, n) { trimmedComp(c, n, LEGACY); });
+scene(132, [1], function (c, n) { trimmedComp(c, n).startTime = 1; c.layer(1).inPoint = 1; });
+scene(133, [0.4], function (c, n) { var l = c.layers.addText("MMMM"); l.inPoint = 0.4; l.outPoint = 1; probe(l, n); });
+scene(134, [0.4], function (c, n) {
+  var l = c.layers.addShape(), g = l.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group"), v = g.property("ADBE Vectors Group");
+  v.addProperty("ADBE Vector Shape - Rect").property("ADBE Vector Rect Size").setValue([120, 70]);
+  v.addProperty("ADBE Vector Graphic - Fill"); l.inPoint = 0.4; l.outPoint = 1; probe(l, n);
+});
+scene(135, [0.4], function (c, n) { var l = solid(c, "trimmed", 200, 100); l.inPoint = 0.4; l.outPoint = 1; probe(l, n, LEGACY); });
