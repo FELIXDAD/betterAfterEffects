@@ -572,6 +572,11 @@ fn what_old_versions_left_out_is_mended() {
     assert_eq!(mended(&effect(10, &without)), Some(whole));
     // Not one: an angle.
     assert_eq!(mended(&effect(3, &without)), None);
+    // In a damaged file: some bytes after the last chunk, which one more would
+    // be out of step with.
+    let [value] = without;
+    let damaged = effect(10, &[value, vec![0; 4]]);
+    assert_eq!(mended(&damaged), None);
 
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let mut aes = 0;
