@@ -1126,6 +1126,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Asked for a part of its picture, it draws the same to the last bit as that part of
+    /// the whole: only what shows of it is drawn then (behind a track matte).
+    fn same_in_parts(&self) -> bool {
+        false
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
