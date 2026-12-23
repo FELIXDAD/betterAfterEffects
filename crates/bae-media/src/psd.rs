@@ -126,12 +126,16 @@ impl MediaSource for Source {
     fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let pixels =
             decode(&self.doc, self.layer).map_err(|e| MediaError::decode(&self.info.path, e))?;
+        let mut rgba = pixels.rgba;
+        for px in &mut rgba {
+            *px = crate::still::finite::floats(*px);
+        }
         let video = self.info.video.as_ref().expect("PSD video metadata");
         Ok(CpuFrame {
             width: pixels.width,
             height: pixels.height,
             format: PixelFormat::Rgba32Float,
-            data: bytemuck::cast_slice(&pixels.rgba).to_vec(),
+            data: bytemuck::cast_slice(&rgba).to_vec(),
             alpha: video.alpha,
             color: video.color.clone(),
             pixel_aspect: video.pixel_aspect,

@@ -408,6 +408,29 @@ fn set_extra_samples(path: &Path, value: u16) {
     std::fs::write(path, bytes).unwrap();
 }
 
+/// The GPU keeps half floats of what is decoded.
+#[test]
+fn float_tiff_pixels_are_finite() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.tif");
+    let pixels = [
+        [f32::NAN, 0.5, 0.5, 0.75],
+        [0.5, f32::INFINITY, 0.5, 1.0],
+        [1e10, -1e10, 0.1, 1.0],
+    ];
+    let bytes = bytemuck::cast_slice(&pixels);
+    save_tiff(&path, bytes, 3, 1, image::ExtendedColorType::Rgba32F);
+    let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_eq!(
+        [0, 1, 2].map(|x| frame.pixel_f32(x, 0)),
+        [
+            [0.0, 0.0, 0.0, 0.75],
+            [0.0, 65504.0, 0.0, 1.0],
+            [65504.0, -65504.0, 0.1, 1.0],
+        ]
+    );
+}
+
 #[test]
 fn tiff_depths_and_alpha_modes() {
     let dir = tempfile::tempdir().unwrap();

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use half::f16;
 
 mod dpx;
-mod finite;
+pub(crate) mod finite;
 mod hdr;
 mod openexr;
 

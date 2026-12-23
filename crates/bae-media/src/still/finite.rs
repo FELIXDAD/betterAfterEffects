@@ -7,6 +7,9 @@
 
 use half::f16;
 
+/// The largest half float.
+const MOST: f32 = 65504.0;
+
 /// Half floats of a row, RGBA in the machine's byte order, with every value
 /// finite afterwards. Nearly free where all of them are.
 pub(super) fn halves(row: &mut [[u8; 8]]) {
@@ -27,19 +30,18 @@ pub(super) fn halves(row: &mut [[u8; 8]]) {
     }
 }
 
-/// A pixel of a 32-bit float TIFF, by the rule of EXR files.
-pub(super) fn floats(px: [f32; 4]) -> [f32; 4] {
-    if px.iter().all(|v| v.is_finite()) {
-        return px;
-    }
-    let shown = repaired(px.map(half)).map(f16::to_f32);
+/// A pixel of a TIFF or PSD of 32-bit floats, by the rule of EXR files. The
+/// GPU makes it half floats, so the colours stay within those.
+pub(crate) fn floats(px: [f32; 4]) -> [f32; 4] {
+    let shown = if px.iter().all(|v| v.is_finite()) {
+        px
+    } else {
+        repaired(px.map(half)).map(f16::to_f32)
+    };
+    let [r, g, b] = [shown[0], shown[1], shown[2]].map(|c| c.clamp(-MOST, MOST));
     // An alpha the file has keeps all its bits.
-    [
-        shown[0],
-        shown[1],
-        shown[2],
-        if px[3].is_finite() { px[3] } else { shown[3] },
-    ]
+    let a = if px[3].is_finite() { px[3] } else { shown[3] };
+    [r, g, b, a]
 }
 
 /// A value of a half-float TIFF: there AE goes by the single value.
@@ -54,9 +56,8 @@ pub(super) fn tiff_half(v: f16) -> f16 {
 /// The nearest half float, or `v` where it is no finite number: only what the
 /// file calls infinite is.
 pub(super) fn half(v: f32) -> f16 {
-    let most = f16::MAX.to_f32();
     f16::from_f32(if v.is_finite() {
-        v.clamp(-most, most)
+        v.clamp(-MOST, MOST)
     } else {
         v
     })
@@ -118,12 +119,9 @@ mod tests {
         for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
             assert_eq!(*px, shown, "{file:?}");
             let shown = bytemuck::cast::<_, [[u8; 2]; 4]>(shown).map(f16::from_ne_bytes);
-            // (Floats keep what is finite but too bright for a half float.)
-            if !file.contains(&1e10) {
-                assert_eq!(floats(file), shown.map(f16::to_f32), "{file:?}");
-            }
+            assert_eq!(floats(file), shown.map(f16::to_f32), "{file:?}");
         }
-        assert_eq!(floats([1e10, 0.1, 0.1, 0.7]), [1e10, 0.1, 0.1, 0.7]);
+        assert_eq!(floats([0.1, 0.1, 0.1, 0.7]), [0.1, 0.1, 0.1, 0.7]);
         assert_eq!(
             [f16::NAN, f16::INFINITY, f16::NEG_INFINITY, f16::ONE].map(tiff_half),
             [f16::ZERO, f16::MAX, f16::MIN, f16::ONE]
