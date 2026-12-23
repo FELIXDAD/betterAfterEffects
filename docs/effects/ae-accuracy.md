@@ -25,7 +25,7 @@
 
 | # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
 |---:|---|---|---:|---|---|
-| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组最大差 1（双立方已修）；全部对照见下表 | — |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
 | 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9。线性化工程里 AE 的数值和不线性化时一样（它自己的线性光步骤照样做），BAE 原来在线性化时跳过，差 79，已改。32 bpc 下 AE 的线性光求和在黑处截住，BAE 原来在硬边旁出负值（−0.22），差 56→8 | 重复边缘像素时的边缘亮带；32 bpc 下 AE 对均匀白色模糊后是 1.017–1.022（不是 1） |
@@ -236,12 +236,12 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
 | Smear | `ADBE SCHMEAR` | — | 没有 |
 | Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致） |
-| Transform | `ADBE Geometry2` | Rust | 有对照 8 组，最大差 4 / 平均差 0.25（有偏差） |
+| Transform | `ADBE Geometry2` | Rust | 有对照 237 组（8 / 16 / 32 位，含快门模糊、双立方）：平均差的平均 0.12，最大差 18，在双立方加快门模糊的硬边上（基本一致） |
 | Turbulent Displace | `ADBE Turbulent Displace` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
-| Twirl | `ADBE Twirl` | Rust | 有对照 8 组，最大差 3 / 平均差 0.50（有偏差） |
+| Twirl | `ADBE Twirl` | Rust | 有对照 72 组（8 / 16 / 32 位，到 720°）：平均差的平均 0.07，最大差 9，只在 720° 时大于 3（一致） |
 | Warp | `ADBE WRPMESH` | Rust | 有实现，没对照 |
 | Warp Stabilizer | `ADBE SubspaceStabilizer` | Rust | 有实现，没对照 |
-| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 26 组：九种波形（含两种杂色）平均差 ≤ 0.24，其中八种逐像素一致；固定边缘的细网格最大差 120 / 平均差 0.67（有偏差） |
+| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 156 组（九种波形、三档消除锯齿、各种固定，8 / 16 / 32 位）：平均差的平均 0.20，按 AE 的取样点逐个算；零星像素正好压在取样边界，往另一边取整（基本一致） |
 
 ### Expression Controls
 
