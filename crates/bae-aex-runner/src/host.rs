@@ -1316,6 +1316,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
         adjustment: layer.adjustment,
         three_d: layer.three_d,
+        solid: false,
         bounds: [f64::NAN; 4],
         comp_background: frame.layer.comp_background,
         to_world: layer.to_world,
@@ -1802,11 +1803,16 @@ fn same_rect(a: &ae::PF_LRect, b: &ae::PF_LRect) -> bool {
 }
 
 impl FrameCall {
-    /// The picture `checkout` is of.
     /// The layer, of which the input is what masks leave (or more, after effects that
     /// made it larger). A shape or text is as large as its comp, whatever reaches out.
     fn whole_rect(&self) -> ae::PF_LRect {
         self.whole_of(&self.input)
+    }
+
+    /// How large the layer is, at full resolution.
+    fn layer_size(&self) -> [i32; 2] {
+        let [x0, y0, x1, y1] = self.when.layer.bounds;
+        [x1 - x0, y1 - y0].map(|v| v.max(0.0).ceil() as i32)
     }
 
     /// The same for its layer at another time, `world`.
@@ -1837,6 +1843,7 @@ impl FrameCall {
         Some(*part.0)
     }
 
+    /// The picture `checkout` is of.
     fn checked_out(&self, checkout: Checkout) -> Option<&ae::PF_EffectWorld> {
         match checkout {
             Checkout::Input => Some(&self.input),
@@ -2022,7 +2029,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
             let Some(out) = (unsafe { param.as_mut() }) else {
                 return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             };
-            *out = now;
+            *out = as_checked_out(&now);
             out.u.ld = frame.layer_then(
                 index,
                 LayerTime {
@@ -2383,13 +2390,21 @@ unsafe extern "C" fn checkout_layer(
         Checkout::Other(i) => frame.others[i].2.pix_aspect_ratio,
         Checkout::Nothing => ae::PF_RationalScale { num: 0, den: 0 },
     };
-    // Masks leave less of the layer, and it is as large as before.
-    let whole = match checkout {
-        Checkout::Input => frame.whole_rect(),
-        _ => bounds,
+    // The layer, whatever masks leave of it, and at full resolution at any.
+    [result.ref_width, result.ref_height] = match checkout {
+        Checkout::Other(i) if frame.others[i].0 != 0 => {
+            let full = |side: i32| (f64::from(side) / frame.when.scale).round() as i32;
+            [full(bounds.right), full(bounds.bottom)]
+        }
+        Checkout::Nothing => [0, 0],
+        _ => frame.layer_size(),
     };
-    result.ref_width = whole.right - whole.left;
-    result.ref_height = whole.bottom - whole.top;
+    let own = match checkout {
+        Checkout::Input | Checkout::Missing => true,
+        Checkout::Other(i) => frame.others[i].0 == 0,
+        Checkout::Nothing => false,
+    };
+    result.solid = (own && frame.when.layer.solid).into();
     frame.checkouts.push((checkout_id, checkout, asked));
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -7175,6 +7190,7 @@ pub(crate) mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: Some(bae_aex_host::ipc::IDENTITY),
@@ -8715,6 +8731,16 @@ pub(crate) mod tests {
                 let r = result.result_rect;
                 assert_eq!([r.left, r.top, r.right, r.bottom], [1, 1, 3, 2]);
                 assert_eq!([result.ref_width, result.ref_height], [4, 2]);
+                assert_eq!(result.solid, 0);
+                // At half resolution the layer is as large as ever.
+                let frame = call.frame.as_mut().unwrap();
+                (frame.when.scale, frame.when.layer.solid) = (0.5, true);
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let err = checkout_layer(effect, 0, 2, &whole, 0, 1, 30, &mut result);
+                let size = [result.ref_width, result.ref_height];
+                assert_eq!((err, size, result.solid), (0, [4, 2], 1));
+                call.frame.as_mut().unwrap().when.scale = 1.0;
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
                 let mut def: ae::PF_ParamDef = std::mem::zeroed();
                 assert_eq!(checkout_param(effect, 0, 0, 1, 30, &mut def), 0);
                 let world = def.u.ld;
@@ -8798,7 +8824,8 @@ pub(crate) mod tests {
             origin: [0, 0],
             pixels: &mut pixels[..],
         };
-        let when = still_frame();
+        let mut when = still_frame();
+        when.layer.bounds = [0.0, 0.0, 4.0, 3.0];
         Call::running_frame(when, &mut input, &mut [], &[], false, |call| {
             let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
             let checkout = |id: i32, [left, top, right, bottom]: [i32; 4]| {

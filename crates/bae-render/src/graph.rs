@@ -753,6 +753,9 @@ pub struct EffectFrame {
     pub layer_duration: Time,
     /// The layer is 3D.
     pub layer_3d: bool,
+    /// The effect that gets a solid's one colour all over, the hash of its path: the
+    /// first, without masks.
+    pub first_of_solid: Option<u64>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1078,6 +1081,7 @@ impl EffectFrame {
             layer_pixel_aspect: self.layer_pixel_aspect,
             layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
+            layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -3339,6 +3343,10 @@ impl Builder<'_, '_> {
         let Some(Content::Source(source, _)) = self.plan_content(layer, false)? else {
             return Ok(surface);
         };
+        if told && layer.matrix_3d.is_some() {
+            // (AE 26.2.1 gives all the comp shows of a 3D one.)
+            return Ok(surface);
+        }
         let rect = source.bounds().to_rect();
         let support =
             MaskStack::new(&layer.masks).and_then(|masks| masks.support(mask_unit(layer, scale)));
@@ -3349,12 +3357,24 @@ impl Builder<'_, '_> {
         if visible.is_empty() {
             return Ok(IRect::EMPTY);
         }
-        if told && layer.matrix_3d.is_none() && motion_samples.is_empty() {
-            let mut ink = source.effect_box(layer.transform.to_cols_array());
-            if let Some(support) = support {
-                let support = support.transformed_bounds(&layer.transform);
-                ink = crate::mask::intersect(&ink, &support);
-            }
+        if told {
+            let ink_at = |at: &DAffine2| {
+                let ink = source.effect_box(at.to_cols_array());
+                support.map_or(ink, |support| {
+                    crate::mask::intersect(&ink, &support.transformed_bounds(at))
+                })
+            };
+            let ink = match motion_samples {
+                [] => ink_at(&layer.transform),
+                // A pixel around where it moves in the shutter's time.
+                [first, rest @ ..] => (rest.iter())
+                    .fold(ink_at(&first.transform), |ink, sample| {
+                        rect_union(Some(ink), ink_at(&sample.transform))
+                    })
+                    .round_out()
+                    .inflate(scale.ceil() as i32)
+                    .to_rect(),
+            };
             // What reaches out of the comp too.
             let ink = units(&ink, scale);
             return Ok(if larger_than(&ink, &surface, MOST_INK) {
@@ -3593,6 +3613,14 @@ impl Builder<'_, '_> {
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
+            first_of_solid: effects
+                .first()
+                .filter(|_| {
+                    matches!(layer.content, LayerContent::Solid { .. })
+                        && layer.masks.is_empty()
+                        && !layer.adjustment
+                })
+                .map(|(_, first)| hash_of(&first.path)),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -4486,6 +4514,7 @@ impl Builder<'_, '_> {
             layer_pixel_aspect: layer.pixel_aspect,
             layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
+            first_of_solid: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5353,6 +5382,7 @@ impl Builder<'_, '_> {
                 layer_pixel_aspect: layer.pixel_aspect,
                 layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
+                first_of_solid: None,
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
                 scale: 1.0 / scale,

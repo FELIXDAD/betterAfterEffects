@@ -278,6 +278,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             duration: 10.0,
             adjustment: false,
             three_d: trial.deep,
+            solid: false,
             bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
@@ -1168,6 +1169,7 @@ mod tests {
             duration: 10.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             // A 512 × 385 text layer around its anchor.
             bounds: [-256.0, -384.0, 256.0, 1.0],
             comp_background: [0.0; 3],
