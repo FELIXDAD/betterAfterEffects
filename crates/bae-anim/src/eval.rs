@@ -937,7 +937,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
     let places = places(&paths);
     let mut layers = Vec::with_capacity(paths.len());
     for path in &paths {
-        layers.push(compile_layer_at(stage, path, &places, duration)?);
+        layers.push(compile_layer_at(stage, path, &places, duration, None)?);
     }
     let deps = comp_deps(path, &layers);
     let (has_expressions, has_js_expressions) = expression_flags(&layers);
@@ -977,12 +977,13 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
 }
 
 /// Layer `path` of a comp whose layers are at `places` (top first), with its
-/// parent, light source and track matte resolved to layer indices.
+/// parent, light source and track matte resolved to layer indices. `before`: what is known of it.
 fn compile_layer_at(
     stage: &Stage,
     path: &PrimPath,
     places: &Places,
     duration: Time,
+    before: Option<Before<'_>>,
 ) -> Result<Box<CompiledLayer>, EvalError> {
     let mut unresolved = false;
     let mut index_of = |p: &PrimPath| {
@@ -993,7 +994,7 @@ fn compile_layer_at(
     let lv = stage
         .prim(path)
         .ok_or_else(|| EvalError::NoSuchPrim(path.clone()))?;
-    let mut layer = compile_layer(stage, &lv, duration);
+    let mut layer = compile_layer(stage, &lv, duration, before);
     // AE's Cinema 4D renderer shows an environment layer only in
     // reflections, which BAE does not draw: it is not seen.
     if setting_bool(&lv, &PrimType::LAYER, l::ENVIRONMENT_LAYER)
@@ -1047,21 +1048,66 @@ fn expression_flags(layers: &[Box<CompiledLayer>]) -> (bool, bool) {
     (flags().any(|f| f.0), flags().any(|f| f.1))
 }
 
-/// `comp` with the layers `dirty` compiled again from `stage`, the others
-/// kept, wherever they are in the comp now: layers that come (somebody else's
+/// A prim of a layer that changed: what it says, or (`true`) it came, went, moved or is another
+/// one now, with all that is in it.
+type Dirty = (PrimPath, bool);
+
+/// The contents a layer was compiled to, and what changed in it since. All else of them is used
+/// again: a drawing of a thousand groups is one layer, and a point moved in one of them, or one
+/// more, is not to cost what the drawing does.
+struct Before<'d> {
+    contents: Vec<CompiledPrim>,
+    changed: Changed<'d>,
+}
+
+#[derive(Default)]
+struct Changed<'d> {
+    /// The prims that changed, and all they are in.
+    holds: FxHashSet<&'d str>,
+    /// Those of which nothing is as it was.
+    whole: FxHashSet<&'d str>,
+}
+
+impl<'d> Before<'d> {
+    fn new(layer: &mut CompiledLayer, dirty: &[&'d Dirty]) -> Self {
+        let mut changed = Changed::default();
+        for (path, whole) in dirty {
+            changed.holds.extend(path.self_and_ancestors());
+            if *whole {
+                changed.whole.insert(path.as_str());
+            }
+        }
+        Before {
+            contents: std::mem::take(&mut layer.contents),
+            changed,
+        }
+    }
+}
+
+/// `comp` with the layers compiled again from `stage` in which something of `dirty` is, the
+/// others kept, wherever they are in the comp now: layers that come (somebody else's
 /// paste, by the piece) cost what they are, not what the comp is. `None` when
 /// a layer fails to compile: the caller compiles the whole comp.
 fn recompile_layers(
     stage: &Stage,
     mut comp: CompiledComp,
-    dirty: &[PrimPath],
+    dirty: &[Dirty],
 ) -> Option<CompiledComp> {
-    let dirty: FxHashSet<&PrimPath> = dirty.iter().collect();
+    let folder = comp.path.child(c::LAYERS).ok()?;
+    let mut layers: FxHashMap<PrimPath, Vec<&Dirty>> = FxHashMap::default();
+    for prim in dirty {
+        let layer = prim.0.child_of_holding(&folder)?;
+        layers.entry(layer).or_default().push(prim);
+    }
+    let dirty = layers;
     let paths = comp_layers(stage, &comp.path);
     if paths.iter().eq(comp.layers.iter().map(|l| &l.path)) {
-        for path in dirty {
+        for (path, changed) in &dirty {
             if let Some(&i) = comp.places.get(path) {
-                comp.layers[i] = compile_layer_at(stage, path, &comp.places, comp.duration).ok()?;
+                let before = Before::new(&mut comp.layers[i], changed);
+                comp.layers[i] =
+                    compile_layer_at(stage, path, &comp.places, comp.duration, Some(before))
+                        .ok()?;
             }
         }
     } else {
@@ -1076,14 +1122,19 @@ fn recompile_layers(
         let old = std::mem::replace(&mut comp.layers, Vec::with_capacity(paths.len()));
         let mut old: Vec<Option<Box<CompiledLayer>>> = old.into_iter().map(Some).collect();
         for path in &paths {
-            let from = was.get(path).filter(|_| !dirty.contains(path));
-            let kept = from
-                .and_then(|&from| old[from].take())
-                .filter(|l| !(grown && l.unresolved))
+            let mut known = was.get(path).and_then(|&from| old[from].take());
+            let before = match (dirty.get(path), &mut known) {
+                (Some(changed), Some(layer)) => Some(Before::new(layer, changed)),
+                _ => None,
+            };
+            let kept = known
+                .filter(|l| {
+                    before.is_none() && !dirty.contains_key(path) && !(grown && l.unresolved)
+                })
                 .and_then(|l| moved(l, &now));
             comp.layers.push(match kept {
                 Some(layer) => layer,
-                None => compile_layer_at(stage, path, &comp.places, comp.duration).ok()?,
+                None => compile_layer_at(stage, path, &comp.places, comp.duration, before).ok()?,
             });
         }
     }
@@ -1110,12 +1161,26 @@ fn moved(mut layer: Box<CompiledLayer>, now: &[Option<usize>]) -> Option<Box<Com
     Some(layer)
 }
 
-/// The layers of `comp` that `changes` changed, came, went or moved, for
-/// [`recompile_layers`]; `None` when they changed something else of it.
+/// The layers of `comp` that `changes` changed, came, went or moved; `None` when they changed
+/// something else of it.
 fn layers_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<PrimPath>> {
-    use bae_model::Change;
     let folder = comp.path.child(c::LAYERS).ok()?;
     let mut out: Vec<PrimPath> = Vec::new();
+    for (path, _) in prims_to_compile(comp, changes)? {
+        let layer = path.child_of_holding(&folder)?;
+        if out.last() != Some(&layer) {
+            out.push(layer);
+        }
+    }
+    Some(out)
+}
+
+/// What `changes` changed in the layers of `comp`, for [`recompile_layers`]; `None` when they
+/// changed something else of it.
+fn prims_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<Dirty>> {
+    use bae_model::Change;
+    let folder = comp.path.child(c::LAYERS).ok()?;
+    let mut out: Vec<Dirty> = Vec::new();
     for change in changes {
         if !comp.deps.touched_by(change) {
             continue;
@@ -1124,17 +1189,26 @@ fn layers_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Opti
             Change::PrimMoved { from, .. } => Some(from),
             _ => None,
         };
+        let whole = !matches!(change, Change::AttrChanged { .. });
         for path in from.into_iter().chain([change.path()]) {
-            let layer = path.child_of_holding(&folder)?;
-            if out.last() != Some(&layer) {
-                out.push(layer);
+            path.child_of_holding(&folder)?;
+            if out
+                .last()
+                .is_none_or(|(last, w)| last != path || *w != whole)
+            {
+                out.push((path.clone(), whole));
             }
         }
     }
     Some(out)
 }
 
-fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> CompiledLayer {
+fn compile_layer(
+    stage: &Stage,
+    v: &PrimView<'_>,
+    comp_duration: Time,
+    before: Option<Before<'_>>,
+) -> CompiledLayer {
     let lt = &PrimType::LAYER;
     let ty = Some(lt);
     let kind = layer_kind(setting_str(v, lt, l::KIND).as_deref().unwrap_or("solid"));
@@ -1501,7 +1575,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             children: stage
                 .children(&ep)
                 .into_iter()
-                .filter_map(|cp| compile_generic(stage, &cp, 0))
+                .filter_map(|cp| compile_generic(stage, &cp, 0, None))
                 .collect(),
             path: ep,
         })
@@ -1514,18 +1588,26 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         bae_model::layer_styles::effective_styles(stage, v.path()).and_then(compile_effect);
     let trackers = child_prims(l::TRACKERS)
         .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .filter_map(|cp| compile_generic(stage, &cp, 0, None))
         .collect();
-    let contents: Vec<CompiledPrim> = child_prims(l::CONTENTS)
-        .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
-        .collect();
+    let folder = lpath.child(l::CONTENTS).ok();
+    let known = before.filter(|b| {
+        let mut above = folder.iter().flat_map(PrimPath::self_and_ancestors);
+        !above.any(|p| b.changed.whole.contains(p))
+    });
+    let (known, changed) = known.map(|b| (b.contents, b.changed)).unzip();
+    let contents = compile_prims(
+        stage,
+        child_prims(l::CONTENTS),
+        0,
+        known.zip(changed.as_ref()),
+    );
     let text = (kind == LayerKind::Text)
         .then(|| spec_of(v, l::TEXT_SOURCE).and_then(|s| Prop::from_spec(&s, v, l::TEXT_SOURCE)))
         .flatten();
     let mut text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
         .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .filter_map(|cp| compile_generic(stage, &cp, 0, None))
         .collect();
     let live_selectors = prepare_selectors(&mut text_animators);
     let text_path = (kind == LayerKind::Text)
@@ -1733,10 +1815,20 @@ fn holds(attr: &str) -> bool {
 
 /// Shape contents (and any other prim tree under a layer): every attribute compiled,
 /// children recursively (prim folders such as a group's `contents` are flattened in).
-fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<CompiledPrim> {
+/// `before`: what it was compiled to, and what changed since.
+fn compile_generic(
+    stage: &Stage,
+    path: &PrimPath,
+    depth: usize,
+    before: Option<(CompiledPrim, &Changed<'_>)>,
+) -> Option<CompiledPrim> {
     if depth > 64 {
         return None;
     }
+    let before = match before {
+        Some((prim, changed)) if !changed.holds.contains(path.as_str()) => return Some(prim),
+        other => other.filter(|(_, changed)| !changed.whole.contains(path.as_str())),
+    };
     let v = stage.prim(path)?;
     let prim_type = v.prim_type().cloned();
     let mut names: Vec<&str> = v.attr_names();
@@ -1767,11 +1859,8 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
             Some((name.to_owned(), prop))
         })
         .collect();
-    let children = stage
-        .children(path)
-        .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, depth + 1))
-        .collect();
+    let known = before.map(|(prim, changed)| (prim.children, changed));
+    let children = compile_prims(stage, stage.children(path), depth + 1, known);
     let mut prim = CompiledPrim {
         path: path.clone(),
         prim_type,
@@ -1782,6 +1871,22 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
     };
     prim.fixed = prim.fixed_form();
     Some(prim)
+}
+
+/// The prims at `paths` ([`compile_generic`]).
+fn compile_prims(
+    stage: &Stage,
+    paths: Vec<PrimPath>,
+    depth: usize,
+    before: Option<(Vec<CompiledPrim>, &Changed<'_>)>,
+) -> Vec<CompiledPrim> {
+    let (known, changed) = before.unzip();
+    let known = known.unwrap_or_default().into_iter();
+    let mut known: FxHashMap<PrimPath, CompiledPrim> = known.map(|p| (p.path.clone(), p)).collect();
+    let paths = paths.iter();
+    paths
+        .filter_map(|p| compile_generic(stage, p, depth, known.remove(p).zip(changed)))
+        .collect()
 }
 
 /// `prims` evaluated, shared as is when none of them animates.
@@ -2705,9 +2810,9 @@ pub struct Evaluator {
     /// this pass actually visits every expression on the requested frame.
     frame_reads: Option<crate::FrameReads>,
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
-    /// Compiled comps of which only some layers changed since (those
-    /// layers): on next use only they are compiled again.
-    stale: HashMap<PrimPath, (Arc<CompiledComp>, Vec<PrimPath>)>,
+    /// Compiled comps of which only some layers changed since (what
+    /// changed in them): on next use only that is compiled again.
+    stale: HashMap<PrimPath, (Arc<CompiledComp>, Vec<Dirty>)>,
     /// Project settings and items for expressions (`colorDepth`, `footage()`);
     /// rebuilt after an edit of one, and when there are others.
     project: Option<Project>,
@@ -2817,18 +2922,29 @@ impl Evaluator {
         let mut stale = Vec::with_capacity(touched.len());
         for path in touched {
             let c = self.comps.remove(&path).expect("listed");
-            if let Some(dirty) = layers_to_compile(&c, changes) {
+            if let Some(dirty) = prims_to_compile(&c, changes) {
                 stale.push((path, (c, dirty)));
             }
         }
         self.stale
-            .retain(|_, (c, dirty)| match layers_to_compile(c, changes) {
+            .retain(|_, (c, dirty)| match prims_to_compile(c, changes) {
                 Some(more) => {
                     dirty.extend(more);
-                    // Kept to what it says, however long nobody looks.
-                    if dirty.len() > 2 * c.layers.len().max(64) {
+                    // Kept to what it says, however long nobody looks: of very many prims
+                    // only which layers they are in.
+                    let many = c.layers.len().max(512);
+                    if dirty.len() > 2 * many {
                         dirty.sort_unstable();
                         dirty.dedup();
+                        if dirty.len() > many {
+                            let folder = c.path.child(c::LAYERS).ok();
+                            let layer = |p: &PrimPath| p.child_of_holding(folder.as_ref()?);
+                            *dirty = dirty
+                                .iter()
+                                .filter_map(|(p, _)| Some((layer(p)?, true)))
+                                .collect();
+                            dirty.dedup();
+                        }
                     }
                     true
                 }

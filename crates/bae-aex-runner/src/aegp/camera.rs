@@ -240,6 +240,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         }
     }
 

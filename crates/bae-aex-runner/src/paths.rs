@@ -13,11 +13,11 @@ use bae_aex_host::ipc::MaskPath;
 
 use crate::host::{FrameCall, call, unsupported};
 
-fn ok() -> ae::PF_Err {
+pub(crate) fn ok() -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-fn bad() -> ae::PF_Err {
+pub(crate) fn bad() -> ae::PF_Err {
     crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
 }
 
@@ -25,7 +25,7 @@ fn bad() -> ae::PF_Err {
 ///
 /// # Safety
 /// `effect_ref` is null or the running command's call.
-unsafe fn frame<'a>(effect_ref: ae::PF_ProgPtr) -> Option<&'a mut FrameCall> {
+pub(crate) unsafe fn frame<'a>(effect_ref: ae::PF_ProgPtr) -> Option<&'a mut FrameCall> {
     if effect_ref.is_null() {
         return None;
     }
@@ -47,7 +47,7 @@ unsafe fn mask<'a>(effect_ref: ae::PF_ProgPtr, id: ae::PF_PathID) -> Option<&'a 
 ///
 /// # Safety
 /// `path` is null or a handle [`checkout_path`] gave, while its frame runs.
-unsafe fn outline<'a>(path: ae::PF_PathOutlinePtr) -> Option<&'a MaskPath> {
+pub(crate) unsafe fn outline<'a>(path: ae::PF_PathOutlinePtr) -> Option<&'a MaskPath> {
     // SAFETY: as the caller accepts.
     unsafe { path.cast::<MaskPath>().as_ref() }
 }
@@ -139,7 +139,7 @@ pub(crate) static PATH_QUERY_SUITE: ae::PF_PathQuerySuite1 = ae::PF_PathQuerySui
 
 /// Segments of `m`: from each vertex to the next, and back to the first
 /// when closed.
-fn segments(m: &MaskPath) -> usize {
+pub(crate) fn segments(m: &MaskPath) -> usize {
     match m.vertices.len() {
         0 => 0,
         n if m.closed => n,
@@ -148,7 +148,7 @@ fn segments(m: &MaskPath) -> usize {
 }
 
 /// Segment `seg`'s Bézier control points.
-fn bezier(m: &MaskPath, seg: ae::A_long) -> Option<[[f64; 2]; 4]> {
+pub(crate) fn bezier(m: &MaskPath, seg: ae::A_long) -> Option<[[f64; 2]; 4]> {
     let seg = usize::try_from(seg).ok().filter(|s| *s < segments(m))?;
     let a = m.vertices[seg];
     let b = m.vertices[(seg + 1) % m.vertices.len()];
@@ -160,7 +160,7 @@ fn bezier(m: &MaskPath, seg: ae::A_long) -> Option<[[f64; 2]; 4]> {
     ])
 }
 
-fn point(p: &[[f64; 2]; 4], t: f64) -> [f64; 2] {
+pub(crate) fn point(p: &[[f64; 2]; 4], t: f64) -> [f64; 2] {
     let u = 1.0 - t;
     let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
     [0, 1].map(|k| (0..4).map(|i| w[i] * p[i][k]).sum())

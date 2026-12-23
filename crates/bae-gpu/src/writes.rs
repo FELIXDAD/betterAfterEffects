@@ -71,6 +71,11 @@ impl LaterWrites {
 }
 
 impl Writes {
+    /// How many writes to the queue they are.
+    pub fn count(&self) -> usize {
+        self.list.len()
+    }
+
     /// Puts them on the queue: right before the commands that read them are
     /// submitted, and after all the commands before those. A write takes
     /// effect before whatever is submitted next.
@@ -114,10 +119,10 @@ mod tests {
         assert_eq!(later.waiting(), 24);
         // Another thread has none of them.
         std::thread::scope(|scope| {
-            scope.spawn(|| assert!(later.take().list.is_empty()));
+            scope.spawn(|| assert_eq!(later.take().count(), 0));
         });
         let writes = later.take();
-        assert_eq!((writes.list.len(), later.waiting()), (4, 0));
+        assert_eq!((writes.count(), later.waiting()), (4, 0));
         writes.put(gpu.queue());
 
         let out = buffer(wgpu::BufferUsages::MAP_READ);

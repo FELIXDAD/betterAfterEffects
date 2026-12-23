@@ -13,10 +13,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
-    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, Kept,
-    KeptData, LayerInfo, LayerKind, Rect, Reply, Request,
+    CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
+    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, Rect, Reply, Request, SourceItem,
 };
 use bae_aex_host::params::ParamValue;
+use bae_aex_host::pipl::PluginKind;
 use bae_aex_runner::eprintln;
 use bae_aex_runner::host::{
     Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
@@ -271,9 +272,15 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             id: 1,
         },
         linear: false,
+        asked: None,
     };
     let mut failed = false;
-    for i in 0..file.effects.len() {
+    for (i, found) in file.effects.iter().enumerate() {
+        if found.kind != PluginKind::Effect {
+            // Its entry point takes other arguments than an effect's.
+            println!("{}: not an effect; BAE does not load it", found.name);
+            continue;
+        }
         let loading = std::time::Instant::now();
         let module = match Module::load(path, i) {
             Ok(m) => m,
@@ -315,6 +322,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             }
         };
         let values = vec![ParamValue::None; module.params().len()];
+        let (comp, context) = one_layer(&when, module.descriptor.match_name.as_str(), trial.size);
         let mut depths = vec![Depth::Eight];
         if caps.deep_color {
             depths.push(Depth::Sixteen);
@@ -328,7 +336,6 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             let mut frame = |time: i32| {
                 let mut when = when;
                 when.at.time = time;
-                let context = FrameContext::default();
                 let asked = std::time::Instant::now();
                 let pre = module.bounds(
                     &mut instance,
@@ -337,7 +344,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     input_rect,
                     None,
                     depth,
-                    &[],
+                    &comp,
                     &context,
                 );
                 let took = asked.elapsed();
@@ -379,7 +386,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     &mut world(&mut pixels),
                     &mut others,
                     &mut [],
-                    &[],
+                    &comp,
                     &context,
                     &mut output,
                 );
@@ -453,6 +460,83 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
     if failed { 1 } else { 0 }
 }
 
+/// The comp of `try`: one solid of the size of the picture with the effect, as
+/// BAE says it, so that a plug-in that asks about its comp gets as far as in BAE.
+fn one_layer(
+    when: &When,
+    effect: &str,
+    [width, height]: [u32; 2],
+) -> (Vec<CompLayer>, FrameContext) {
+    let l = when.layer;
+    let layer = CompLayer {
+        id: l.id,
+        start: l.start,
+        in_point: l.in_point,
+        out_point: l.out_point,
+        stretch: l.stretch,
+        adjustment: false,
+        three_d: false,
+        kind: l.kind,
+        to_world: l.to_world,
+        effects: vec![effect.to_owned()],
+        streams: Vec::new(),
+        facts: Some(LayerFacts {
+            name: "solid".into(),
+            blend: "normal".into(),
+            enabled: true,
+            active: true,
+            audio: true,
+            effects: true,
+            frame_blending: "off".into(),
+            auto_orient: "off".into(),
+            quality: "best".into(),
+            source: Some(SourceItem {
+                id: 2,
+                kind: "solid".into(),
+                name: "solid".into(),
+                size: [width, height],
+                frame_rate: [when.at.scale, when.at.step.max(1) as u32],
+                pixel_aspect: 1.0,
+                has_video: true,
+                ..SourceItem::default()
+            }),
+            ..LayerFacts::default()
+        }),
+        tree: None,
+        text_outlines: Vec::new(),
+        nested: None,
+    };
+    let comp = CompInfo {
+        id: 3,
+        name: "comp".into(),
+        width,
+        height,
+        pixel_aspect: 1.0,
+        frame_rate: [when.at.scale, when.at.step.max(1) as u32],
+        duration: l.out_point,
+        background: l.comp_background,
+        work_area: [0.0, l.out_point],
+        display_start: 0.0,
+        shutter: [180.0, -90.0],
+        motion_blur: false,
+        motion_blur_samples: 16,
+        motion_blur_adaptive_limit: 128,
+        frame_blending: false,
+        draft_3d: false,
+        hide_shy_layers: false,
+        preserve_resolution: false,
+        preserve_frame_rate: false,
+        downsample: 1,
+        label: 15,
+        comment: String::new(),
+    };
+    let context = FrameContext {
+        comp: Some(comp),
+        ..FrameContext::default()
+    };
+    (vec![layer], context)
+}
+
 /// Time since `start`, for people.
 fn seconds(start: std::time::Instant) -> String {
     format!("{:.2} s", start.elapsed().as_secs_f64())
@@ -464,7 +548,11 @@ const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 /// The effects BAE finds in AE's plug-in folders.
 fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
-    let (found, skipped) = bae_aex_host::scan::scan(&folders);
+    let bae_aex_host::scan::Found {
+        effects: found,
+        skipped,
+        unread,
+    } = bae_aex_host::scan::scan(&folders);
     for f in &folders {
         println!("folder {}", f.display());
     }
@@ -488,6 +576,9 @@ fn scan_cli() -> u8 {
             e.path.display(),
             e.effect
         );
+    }
+    for (f, _) in &unread {
+        println!("says itself {}", f.display());
     }
     for s in &skipped {
         println!("skipped {s}");
@@ -631,6 +722,7 @@ impl State {
                         scale: frame.scale,
                         layer: frame.layer,
                         linear: frame.linear,
+                        asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                     };
                     let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
                     let size = [frame.width as i32, frame.height as i32];
@@ -692,6 +784,7 @@ impl State {
                     scale: frame.scale,
                     layer: frame.layer,
                     linear: frame.linear,
+                    asked: frame.asked.map(|a| moved(a, [-c[0], -c[1]])),
                 };
                 let size = [frame.width as i32, frame.height as i32];
                 let kept = std::mem::take(&mut context.kept);
