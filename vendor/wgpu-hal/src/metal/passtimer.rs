@@ -58,7 +58,7 @@ impl Timer {
             let cb = unsafe { cb.as_ref() };
             let mut log = LOG.lock();
             let f = log.get_or_insert_with(|| std::io::BufWriter::new(std::fs::File::create(std::env::var_os("BAE_PASS_LOG").unwrap()).unwrap()));
-            let _ = writeln!(f, "CB {:.6} {:.6}", cb.GPUStartTime() * 1e3, cb.GPUEndTime() * 1e3);
+            let _ = cb;
             if let Some(data) = unsafe { buf.0.resolveCounterRange(NSRange::new(0, passes.len() * 4)) } {
                 let bytes = data.to_vec();
                 let t = |i: usize| u64::from_le_bytes(bytes[i * 8..i * 8 + 8].try_into().unwrap());

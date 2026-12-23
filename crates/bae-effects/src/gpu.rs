@@ -47,7 +47,7 @@ pub(crate) enum Binding {
 
 /// A compute pipeline and its bind group layout.
 #[derive(Debug)]
-pub(crate) struct Kernel {
+pub(crate) struct Kernel { pub label: String,
     pub pipeline: wgpu::ComputePipeline,
     pub layout: wgpu::BindGroupLayout,
     pub bindings: Vec<(u32, Binding)>,
@@ -463,7 +463,7 @@ impl Runtime {
             pipeline,
             layout,
             bindings: src.bindings.clone(),
-            workgroup: src.workgroup,
+            workgroup: src.workgroup, label: src.label.to_owned(),
         })
     }
 
