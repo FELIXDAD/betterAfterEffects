@@ -9,9 +9,12 @@
 // many pixels (`BLOCK`, `Kept`), and what it reads and writes (`count`,
 // `heights`, `store`).
 struct Spread {
+    // Of what colours are for: the layer's picture and what is around it.
     size: vec2<i32>,
-    // Where the layer is in its texture.
+    // Where the first pixel of the picture is in its texture.
     origin: vec2<i32>,
+    // Where the picture is in that; around it all is transparent.
+    picture: vec4<i32>,
     // Steps from nothing to opaque.
     steps: f32,
 }

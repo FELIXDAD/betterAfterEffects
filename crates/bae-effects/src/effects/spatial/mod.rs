@@ -372,8 +372,16 @@ impl Spatial {
                 dispatch(target, "mosaic_output", &input, &cells, out, &grid, float)
             }
             Kind::Unsharp => {
-                let givers = spread::encode(target, params, &input)?;
-                unsharp_plan(p, input.rect, Edge::Repeat, out).encode_given(
+                // A picture cropped to what a layer draws (a text's letters):
+                // what the blur reads around it has colours from it as well.
+                let read = unsharp_plan(p, IRect::EMPTY, Edge::Transparent, out).read;
+                let mut around = read.intersect(&super::image_grid::layer_rect(params));
+                if !float && !params.sixteen_bpc {
+                    around = around.intersect(&input.rect.inflate(spread::REACH));
+                }
+                let area = input.rect.union(&around);
+                let givers = spread::encode(target, params, &input, area)?;
+                unsharp_plan(p, area, Edge::Repeat, out).encode_given(
                     target,
                     &input,
                     givers.as_ref(),
