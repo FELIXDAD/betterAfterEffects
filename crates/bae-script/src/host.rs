@@ -1739,6 +1739,27 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "expressionEngine": word("expression_engine"),
             }))
         }
+        // AE's words for what is wrong with the expression; empty: nothing.
+        "expressionError" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.catch_up();
+            let at = flicks(s.now(&prim));
+            let error = s.evaluator.expression_error(s.tx.stage(), &prim, &attr, at);
+            Ok(json!(error.unwrap_or_default()))
+        }
+        "fixExpressions" => {
+            if s.access != crate::ProjectAccess::Write {
+                return Err("this plugin requires project write permission".into());
+            }
+            let (old, new) = (string(args, "old")?, string(args, "new")?);
+            let fixed = if s.tx.by_user() {
+                s.tx.lift_locks(|tx| bae_anim::fix_expressions(tx, &old, &new))
+            } else {
+                bae_anim::fix_expressions(s.tx, &old, &new)
+            };
+            s.generation += 1;
+            Ok(json!(fixed.len()))
+        }
         "essentials" => Ok(crate::essential::list(s.stage(), &path(args, "comp")?)),
         "canPublish" => {
             let (comp, prim) = (path(args, "comp")?, path(args, "path")?);

@@ -2692,3 +2692,31 @@ fn scripts_add_columns_and_cue_points_and_clean_up() {
         ])
     );
 }
+
+/// What is wrong with an expression, and names put right in those that are
+/// broken only (AE 26.2.1).
+#[test]
+fn scripts_find_and_fix_broken_expressions() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), s = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), t = c.layers.addText("Hi");
+        var start = [s.opacity.expressionError, (s.opacity.expression = "50", s.opacity.expressionError)];
+        s.opacity.expression = 'thisComp.layer("Nope").opacity'; s.rotation.expression = "foo + 1"; t.opacity.expression = "thisComp.layer('Nope').opacity * 1";
+        var broken = [s.opacity.expressionError.indexOf("Nope") >= 0, s.rotation.expressionError.indexOf("foo") >= 0, t.opacity.expressionError.length > 0];
+        p.autoFixExpressions("Nope", "Hi"); p.autoFixExpressions("50", "60");
+        t.opacity.expression = "";
+        [start, broken, s.opacity.expression, s.opacity.expressionError, s.rotation.expressionError.length > 0, t.opacity.expressionError]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            ["", ""],
+            [true, true, true],
+            "thisComp.layer(\"Hi\").opacity",
+            "",
+            true,
+            ""
+        ])
+    );
+}
