@@ -370,6 +370,80 @@ pub struct FrameContext {
     /// blurred: a plug-in that blurs its own motion goes by them.
     #[serde(default)]
     pub shutter: Option<[f64; 2]>,
+    /// What its layers sound like, as far as the plug-in asked before.
+    #[serde(default)]
+    pub sounds: Vec<Sound>,
+}
+
+impl FrameContext {
+    /// All of it but the sounds.
+    pub fn silent(&self) -> Self {
+        FrameContext {
+            animation: self.animation.clone(),
+            comp: self.comp.clone(),
+            masks: self.masks.clone(),
+            same: self.same.clone(),
+            kept: self.kept.clone(),
+            shutter: self.shutter,
+            sounds: Vec::new(),
+        }
+    }
+}
+
+/// A stretch of a layer's sound that a plug-in asks for (PF_CHECKOUT_LAYER_AUDIO).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SoundAsk {
+    /// The layer parameter (0: the effect's own layer).
+    pub param: u32,
+    /// From when, in the effect's layer's time: `start` / `scale` seconds.
+    pub start: i64,
+    /// How long, over the same `scale`.
+    pub duration: i64,
+    /// Parts of a second.
+    pub scale: u32,
+    /// Samples a second.
+    pub rate: u32,
+}
+
+impl SoundAsk {
+    /// How many samples that is (AE cuts a part of one).
+    pub fn samples(&self) -> i64 {
+        let all = self.duration.max(0) as u128 * u128::from(self.rate);
+        (all / u128::from(self.scale.max(1))) as i64
+    }
+}
+
+/// [`SoundAsk`]'s sound: stereo samples at its rate, -1 to 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    /// What was asked for.
+    pub ask: SoundAsk,
+    /// How many samples there are: what was asked for by the layer's stretch, below 0
+    /// for one that is played backwards.
+    pub samples: i64,
+    /// Left, right, left, right …; silence follows when there are fewer.
+    pub pcm: Pcm,
+}
+
+/// The samples of [`Sound`], sent as bytes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pcm(pub Vec<f32>);
+
+#[derive(Serialize, Deserialize)]
+struct PcmBytes(#[serde(with = "bae_model::base64_bytes")] Vec<u8>);
+
+impl Serialize for Pcm {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        PcmBytes(self.0.iter().flat_map(|v| v.to_le_bytes()).collect()).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pcm {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let bytes = PcmBytes::deserialize(d)?.0;
+        let (each, _) = bytes.as_chunks::<4>();
+        Ok(Pcm(each.iter().map(|b| f32::from_le_bytes(*b)).collect()))
+    }
 }
 
 /// What a plug-in keeps of one use of its effect besides the parameters (AE's
@@ -1152,8 +1226,9 @@ pub enum Reply {
     /// The output is in the shared memory.
     Rendered,
     /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
-    /// these times ([`PreRendered::values_at`]): it got the nearest ones.
-    RenderedAsking(Vec<f64>),
+    /// these times ([`PreRendered::values_at`]): it got the nearest ones. Or it did not
+    /// ask for these of the sounds it was sent ([`FrameContext::sounds`]).
+    RenderedAsking(Vec<f64>, Vec<SoundAsk>),
     /// [`Request::Bounds`].
     Bounds(PreRendered),
     /// Done.
@@ -1166,6 +1241,9 @@ pub enum Reply {
     /// The plug-in asked for a layer at another time only when it rendered: from now
     /// on [`Request::Bounds`] says so before. Render again.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send ([`FrameContext::sounds`]).
+    /// Render again with them.
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1203,6 +1281,8 @@ pub enum RunnerError {
     /// The plug-in asked for layers at other times than BAE knew of
     /// ([`Reply::NeedsTimes`]).
     NeedsTimes,
+    /// The plug-in asked for these sounds ([`Reply::NeedsSounds`]).
+    NeedsSounds(Vec<SoundAsk>),
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
     /// NVIDIA's CUDA driver crashed under the plug-in, as it does when the
@@ -1227,6 +1307,7 @@ impl std::fmt::Display for RunnerError {
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
             RunnerError::NeedsTimes => {
                 write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
@@ -1434,6 +1515,8 @@ pub struct Runner {
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
     /// [`Runner::take_asked`].
     asked: Vec<f64>,
+    /// [`Runner::take_unheard`].
+    unheard: Vec<SoundAsk>,
     /// How long a plug-in may take to load.
     load_timeout: Duration,
     /// [`Runner::starts_alone`], until it has started.
@@ -1535,6 +1618,7 @@ impl Runner {
             answer_within: Duration::from_secs(60),
             wanted: None,
             asked: Vec::new(),
+            unheard: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
             alone: None,
             kept: Default::default(),
@@ -1956,9 +2040,9 @@ impl Runner {
                 self.mapped = true;
                 Ok(())
             }
-            Reply::RenderedAsking(times) => {
+            Reply::RenderedAsking(times, unheard) => {
                 self.mapped = true;
-                self.asked = times;
+                (self.asked, self.unheard) = (times, unheard);
                 Ok(())
             }
             Reply::NeedsLayers(what) => {
@@ -1969,6 +2053,10 @@ impl Runner {
                 self.mapped = true;
                 Err(RunnerError::NeedsTimes)
             }
+            Reply::NeedsSounds(asks) => {
+                self.mapped = true;
+                Err(RunnerError::NeedsSounds(asks))
+            }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
@@ -1977,6 +2065,12 @@ impl Runner {
     /// ([`Reply::RenderedAsking`]).
     pub fn take_asked(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked)
+    }
+
+    /// The sounds the last frame was sent and did not ask for
+    /// ([`Reply::RenderedAsking`]).
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     /// Renders `input` (`frame.input_len()` bytes) and `others` for

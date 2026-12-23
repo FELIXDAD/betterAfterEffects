@@ -72,6 +72,7 @@ mod renderer;
 pub mod request;
 mod sample;
 pub mod source;
+mod source_sound;
 pub mod testing;
 pub mod three_d;
 

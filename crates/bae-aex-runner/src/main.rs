@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
     CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
-    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Rect, Reply, Request,
-    SourceItem, WORLD_SLACK,
+    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Pcm, Rect, Reply,
+    Request, Sound, SoundAsk, SourceItem, WORLD_SLACK,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
@@ -34,6 +34,7 @@ fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
         bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
         bae_aex_runner::host::Error::NeedsTimes => Reply::NeedsTimes,
+        bae_aex_runner::host::Error::NeedsSounds(asks) => Reply::NeedsSounds(asks),
         e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }
@@ -358,8 +359,9 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
         }
         for depth in depths {
             let input_rect = Rect::sized(w, h);
+            let mut context = context.clone();
             // The frame, and how long the plug-in took for it.
-            let mut frame = |time: i32| {
+            let mut frame = |time: i32, context: &FrameContext| {
                 let mut when = when;
                 when.at.time = time;
                 let asked = std::time::Instant::now();
@@ -371,7 +373,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     None,
                     depth,
                     &comp,
-                    &context,
+                    context,
                 );
                 let took = asked.elapsed();
                 let pre = match pre {
@@ -413,7 +415,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     &mut others,
                     &mut [],
                     &comp,
-                    &context,
+                    context,
                     &mut output,
                 );
                 let took = took + drawing.elapsed();
@@ -421,13 +423,29 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             };
             let (mut again, mut took) = (0, Vec::new());
             let mut shown = String::new();
+            let (mut idled, started) = (0, std::time::Instant::now());
             for time in 0..trial.frames {
                 let mut spent = std::time::Duration::ZERO;
                 let drawn = loop {
-                    match frame(time) {
+                    match frame(time, &context) {
                         // Known from now on: BAE draws it again, too.
                         (Err(bae_aex_runner::host::Error::NeedsTimes), t) => {
                             (spent, again) = (spent + t, again + 1);
+                        }
+                        (Err(bae_aex_runner::host::Error::NeedsSounds(asks)), t) => {
+                            context.sounds.extend(asks.into_iter().map(hum));
+                            (spent, again) = (spent + t, again + 1);
+                        }
+                        // It works on it in the time AE gives it between frames.
+                        (Err(e), t)
+                            if e.cancelled()
+                                && bae_aex_runner::has_idle_hooks()
+                                && started.elapsed() < WORKING =>
+                        {
+                            let mut none = |_: &str| Err("there is no project here".to_owned());
+                            bae_aex_runner::idle(context.comp.clone(), 1, &mut none);
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            (spent, idled) = (spent + t, idled + 1);
                         }
                         (drawn, t) => {
                             spent += t;
@@ -450,6 +468,12 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                         break;
                     }
                 }
+            }
+            if idled > 0 {
+                println!(
+                    "    cancelled {idled} times in {:.1} s, with idle time in between",
+                    started.elapsed().as_secs_f64()
+                );
             }
             if let [first, rest @ ..] = &mut took[..] {
                 rest.sort_by(f64::total_cmp);
@@ -593,6 +617,21 @@ fn one_layer(
 fn seconds(start: std::time::Instant) -> String {
     format!("{:.2} s", start.elapsed().as_secs_f64())
 }
+
+/// A layer's sound for `try`: a hum of 220 Hz.
+fn hum(ask: SoundAsk) -> Sound {
+    let samples = ask.samples();
+    let step = 220.0 * std::f64::consts::TAU / f64::from(ask.rate.max(1));
+    let wave = (0..samples).map(|i| (i as f64 * step).sin() as f32 * 0.5);
+    Sound {
+        ask,
+        samples,
+        pcm: Pcm(wave.flat_map(|v| [v, v]).collect()),
+    }
+}
+
+/// How long `try` lets an effect work on a frame it cancels.
+const WORKING: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// How long `try` waits for an effect's setdowns.
 const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
@@ -794,10 +833,12 @@ impl State {
                                 &context,
                                 &mut output,
                             )?;
-                            Ok(instance.take_asked_values())
+                            Ok((instance.take_asked_values(), instance.take_unheard()))
                         }) {
-                        Ok(asked) if asked.is_empty() => Reply::Rendered,
-                        Ok(asked) => Reply::RenderedAsking(asked),
+                        Ok((asked, unheard)) if asked.is_empty() && unheard.is_empty() => {
+                            Reply::Rendered
+                        }
+                        Ok((asked, unheard)) => Reply::RenderedAsking(asked, unheard),
                         Err(e) => failure(e),
                     };
                     if let Some(began) = began {
