@@ -1150,16 +1150,29 @@ pub fn effect_failed(effect: &str, message: &str) {
 /// Effects shown without, [`no_pipeline`].
 static WITHOUT: std::sync::Mutex<std::collections::BTreeSet<PrimPath>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// Whether there may be any: the lock is not worth taking for every effect drawn.
+static ANY_WITHOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The graphics driver took no shader of `effect`, `name`: the frame this thread
-/// renders shows the layer without it ([`effect_failed`]), and so will every other.
+/// renders shows the layer without it ([`effect_failed`]), and so will every other with
+/// settings that need this shader.
 pub(crate) fn no_pipeline(effect: &PrimPath, name: &str, why: &str) {
     let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
     if without.insert(effect.clone()) {
         tracing::error!("{effect} is left out, its shader failed: {why}");
     }
+    ANY_WITHOUT.store(true, std::sync::atomic::Ordering::Release);
     drop(without);
     effect_failed(name, why);
+}
+
+/// `effect` was drawn: with other settings its shader is another one.
+pub(crate) fn drew(effect: &PrimPath) {
+    if ANY_WITHOUT.load(std::sync::atomic::Ordering::Acquire) {
+        let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
+        without.remove(effect);
+        ANY_WITHOUT.store(!without.is_empty(), std::sync::atomic::Ordering::Release);
+    }
 }
 
 /// Whether the graphics driver took no shader of `effect` when it last rendered.

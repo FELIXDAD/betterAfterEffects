@@ -135,7 +135,8 @@ fn an_effect_without_a_pipeline_leaves_the_layer() {
         return;
     };
     let mut r = Renderer::new(gpu.clone());
-    let mut effect = flaky(Arc::new(AtomicBool::new(true)));
+    let fail = Arc::new(AtomicBool::new(true));
+    let mut effect = flaky(fail.clone());
     Arc::get_mut(&mut effect).unwrap().def.match_name = "test.no-pipeline".into();
     r.effects_mut().register(effect);
     let mut layer = RenderLayer::new(
@@ -162,6 +163,12 @@ fn an_effect_without_a_pipeline_leaves_the_layer() {
     let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
     let red = half::f16::from_le_bytes(raw.pixel(8, 8)[..2].try_into().unwrap());
     assert_eq!(red.to_f32(), 1.0);
+    // With other settings the driver takes it: the note is gone.
+    fail.store(false, Ordering::Relaxed);
+    comp.time = bae_model::Time::from_flicks(1);
+    let frame = r.render_frame(&comp, &RenderRequest::default()).unwrap();
+    assert!(frame.effect_failures.is_empty());
+    assert!(!without_pipeline(&comp.layers[0].effects[0].path));
 }
 
 /// An export lists an effect that made do with fewer pictures once, with the
