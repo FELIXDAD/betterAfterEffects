@@ -45,6 +45,59 @@ fn query(_: &Path) -> Option<u64> {
     None
 }
 
+/// Whether `path` is on a network volume (SMB, AFP, NFS, WebDAV; on Windows a
+/// UNC path or a drive letter given to a share). Touches the disk: not on the
+/// UI thread.
+pub fn on_network_volume(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: a zeroed statfs is a valid out parameter; `c` outlives the call.
+        let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c` is a NUL-terminated path, `fs` a valid buffer.
+        if unsafe { libc::statfs(c.as_ptr(), &mut fs) } != 0 {
+            return false;
+        }
+        let name: Vec<u8> = fs
+            .f_fstypename
+            .iter()
+            .take_while(|b| **b != 0)
+            .map(|b| *b as u8)
+            .collect();
+        matches!(
+            name.as_slice(),
+            b"smbfs" | b"afpfs" | b"nfs" | b"webdav" | b"cifs"
+        )
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+        /// `DRIVE_REMOTE` of `winbase.h`.
+        const REMOTE: u32 = 4;
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return false;
+        };
+        match prefix.kind() {
+            Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+                // SAFETY: `root` is a NUL-terminated root path that outlives the call.
+                unsafe { GetDriveTypeW(root.as_ptr()) == REMOTE }
+            }
+            _ => false,
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Why writing a file failed, in the terms a user can act on. Saving a project
 /// (the app's `file_error`) and the Render Queue (bae-ui-motion) classify write
 /// errors with it, so both call the same failure the same thing; each words its
