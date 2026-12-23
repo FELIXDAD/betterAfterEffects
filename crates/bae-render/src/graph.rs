@@ -1027,6 +1027,18 @@ impl EffectFrame {
             .hash(h);
     }
 
+    /// The same but for what [`Self::along`] makes different.
+    pub(crate) fn same_but_range(&self, other: &Self) -> bool {
+        let (float, input, whole) = (other.float, other.input, other.whole);
+        let this = Self {
+            float,
+            input,
+            whole,
+            ..*self
+        };
+        this == *other
+    }
+
     /// This frame for each of a layer's `effects`: what reaches the next one
     /// in 8 and 16 bpc ([`Effect::range`]). `software`: the project does
     /// without GPU acceleration. `limited`: whether an effect is mixed with

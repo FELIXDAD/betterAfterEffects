@@ -14,9 +14,6 @@ struct Levels {
     channels: array<Channel, 5>,
     store: u32,
 }
-@group(0) @binding(0) var<uniform> u: Levels;
-@group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT,write>;
-@group(0) @binding(2) var src: texture_2d<f32>;
 
 fn levels_map(x: f32, ch: Channel) -> f32 {
     let ib = ch.a.x;
@@ -47,10 +44,7 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     return y;
 }
 
-@compute @workgroup_size(8,8)
-fn levels(@builtin(global_invocation_id) id: vec3<u32>) {
-    if any(id.xy >= textureDimensions(dst)) { return; }
-    let c = textureLoad(src, vec2<i32>(id.xy) + u.origin, 0);
+fn levels(c: vec4<f32>) -> vec4<f32> {
     var s = select(vec3<f32>(0.0), c.rgb / max(c.a, 1e-12), c.a > 0.0);
     s = vec3<f32>(
         levels_map(levels_map(s.r, u.channels[1]), u.channels[0]),
@@ -62,5 +56,5 @@ fn levels(@builtin(global_invocation_id) id: vec3<u32>) {
     let a = clamp(levels_map(c.a, u.channels[4]), 0.0, 1.0);
     // (Without clipping a low gamma makes black infinite, and times 0 NaN.)
     let rgb = select(vec3<f32>(0.0), s * a, a > 0.0);
-    textureStore(dst, vec2<i32>(id.xy), fx_stored(vec4<f32>(rgb, a), u.store));
+    return fx_stored(vec4<f32>(rgb, a), u.store);
 }

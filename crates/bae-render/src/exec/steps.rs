@@ -18,6 +18,7 @@ use std::ops::Range;
 use bae_gpu::wgpu;
 use rustc_hash::FxHashMap;
 
+use super::chain::Chains;
 use super::masks::{largest_texels, page_texels, texels_of};
 use crate::graph::{CompositeNode, NodeId, NodeKind, OpInput, RenderGraph};
 use crate::pool::bucket;
@@ -48,8 +49,13 @@ pub(super) struct Plan {
 }
 
 /// The nodes `step` reads.
-pub(super) fn for_each_read(graph: &RenderGraph, step: &Step, mut f: impl FnMut(NodeId)) {
-    match &graph.nodes[step.node].kind {
+pub(super) fn for_each_read(
+    graph: &RenderGraph,
+    chains: &Chains,
+    step: &Step,
+    mut f: impl FnMut(NodeId),
+) {
+    match chains.reads_for(graph, step.node) {
         NodeKind::Composite(c) => {
             for op in &c.ops[step.ops.clone()] {
                 op.for_each_input(&mut f);
@@ -65,10 +71,11 @@ fn in_rows(texels: u64) -> [u32; 2] {
 }
 
 /// How often each node is read by the nodes that are drawn.
-pub(super) fn uses(graph: &RenderGraph, drawn: &[bool]) -> Vec<u32> {
+pub(super) fn uses(graph: &RenderGraph, chains: &Chains, drawn: &[bool]) -> Vec<u32> {
     let mut uses = vec![0; graph.nodes.len()];
-    for (node, _) in graph.nodes.iter().zip(drawn).filter(|(_, d)| **d) {
-        node.kind.for_each_input(|id| uses[id.index()] += 1);
+    for (node, _) in drawn.iter().enumerate().filter(|(_, d)| **d) {
+        let reads = chains.reads_for(graph, node);
+        reads.for_each_input(|id| uses[id.index()] += 1);
     }
     uses
 }
@@ -155,6 +162,7 @@ impl Memory {
 
 struct Planner<'a> {
     graph: &'a RenderGraph,
+    chains: &'a Chains,
     /// Neither left out nor found in a cache, by node.
     drawn: &'a [bool],
     needed: &'a [bool],
@@ -175,8 +183,10 @@ struct Planner<'a> {
 /// The steps of `graph`'s frame. `needed` nodes are drawn or, without
 /// `drawn`, taken from a cache. `masks`: they are drawn as any other node (else
 /// they are there already).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn plan(
     graph: &RenderGraph,
+    chains: &Chains,
     needed: &[bool],
     drawn: &[bool],
     format: wgpu::TextureFormat,
@@ -193,6 +203,7 @@ pub(super) fn plan(
     }
     let mut planner = Planner {
         graph,
+        chains,
         drawn,
         needed,
         backdrop,
@@ -202,7 +213,7 @@ pub(super) fn plan(
         place,
         planned: vec![false; nodes],
         memory: Memory {
-            uses: uses(graph, drawn),
+            uses: uses(graph, chains, drawn),
             holder: (0..nodes).collect(),
             images: vec![0; nodes],
             ..Memory::default()
@@ -354,7 +365,7 @@ impl Planner<'_> {
             self.take(memory, kind);
             self.give(memory, kind);
         }
-        for_each_read(self.graph, step, |id| {
+        for_each_read(self.graph, self.chains, step, |id| {
             let uses = &mut memory.uses[id.index()];
             *uses = uses.saturating_sub(1);
             if *uses > 0 {
@@ -431,7 +442,7 @@ impl Planner<'_> {
             seen[node] = true;
             found.push(node);
             if self.drawn[node] {
-                let kind = &self.graph.nodes[node].kind;
+                let kind = self.chains.reads_for(self.graph, node);
                 kind.for_each_input(|id| open.push(id.index()));
             }
         }
@@ -476,7 +487,7 @@ impl Planner<'_> {
             return self.commit_all(memory, &nodes, None);
         }
         if let [root] = *roots {
-            match &self.graph.nodes[root].kind {
+            match self.chains.reads_for(self.graph, root) {
                 NodeKind::Composite(c) if in_parts(c) => return self.parts(root, c.ops.len()),
                 kind => {
                     let mut inputs = Vec::new();
@@ -505,7 +516,9 @@ impl Planner<'_> {
             };
             let reads = |to: usize| {
                 let mut read = Vec::new();
-                for_each_read(self.graph, &part(to), |id| read.push(id.index()));
+                for_each_read(self.graph, self.chains, &part(to), |id| {
+                    read.push(id.index())
+                });
                 read
             };
             let attempt = |to: usize| {

@@ -378,6 +378,14 @@ pub struct EffectDecl {
     /// Data migrations from older plugin versions.
     #[serde(default, rename = "migration")]
     pub migrations: Vec<MigrationDecl>,
+    /// Made by the host (several effects in one): more fields of `BaeParams`,
+    /// names and WGSL types.
+    #[serde(skip)]
+    pub(crate) own_params: Vec<(String, String)>,
+    /// Made by the host: what the pixel function returns is stored as it is,
+    /// also outside [0, 1] in 8 and 16 bpc.
+    #[serde(skip)]
+    pub(crate) stores_as_is: bool,
 }
 
 impl EffectDecl {

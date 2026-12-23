@@ -1,16 +1,26 @@
 use super::curve_settings::{CHANNELS, CurveSettings};
+use super::{PixelCode, STORED};
 use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
+use bae_plugin::declarative::{PixelFunction, render_chain};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
-pub(super) const UNIFORM_BYTES: usize = SAMPLES + 5 * 2048;
+pub(super) static CODE: PixelCode = PixelCode {
+    source: &[STORED, bae_gpu::wgsl!("curves.wgsl")],
+    uniform: "Curves",
+    function: "curves",
+    bytes: SAMPLES + 5 * 2048,
+};
 /// Where the curves' samples start.
 const SAMPLES: usize = 16 + 5 * 16;
 
 #[derive(Debug)]
-pub(crate) struct Curves(pub EffectDef);
+pub(crate) struct Curves {
+    pub def: EffectDef,
+    in_chain: PixelFunction,
+}
 
 impl Curves {
     pub fn new() -> (Self, Vec<(u32, String)>) {
@@ -29,7 +39,11 @@ impl Curves {
             Some(Value::FloatList(vec![])),
         );
         let (def, zh) = b.build();
-        (Self(def), zh)
+        let curves = Self {
+            def,
+            in_chain: CODE.in_chain(uniform),
+        };
+        (curves, zh)
     }
 }
 
@@ -107,7 +121,19 @@ pub(super) fn spline(points: &mut Vec<[f64; 2]>, open: bool) -> Sampled {
 
 impl Effect for Curves {
     fn def(&self) -> &EffectDef {
-        &self.0
+        &self.def
+    }
+    fn per_pixel(&self, _p: &EffectParams<'_>) -> Option<&dyn std::any::Any> {
+        Some(&self.in_chain)
+    }
+    fn render_chain(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        chain: &[(&dyn std::any::Any, EffectParams<'_>)],
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        render_chain(ctx, chain, input, roi)
     }
     fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
         CurveSettings::from_value(instance.param(1)).is_identity(4)
@@ -133,63 +159,55 @@ impl TargetEffect for Curves {
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
         crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
-            self.encode_texels(target, p, input, roi)
+            let roi = roi.intersect(&input.rect);
+            match uniform(p) {
+                Some(u) if !roi.is_empty() => CODE.draw(target, u, input, roi),
+                _ => Ok(input.clone()),
+            }
         })
     }
 }
 
-impl Curves {
-    fn encode_texels(
-        &self,
-        target: &mut dyn EffectTarget,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        let roi = roi.intersect(&input.rect);
-        let settings = CurveSettings::from_value(p.value(1));
-        let changed: Vec<usize> = (0..CHANNELS)
-            .filter(|&ch| !settings.is_identity(ch))
-            .collect();
-        if changed.is_empty() || roi.is_empty() {
-            return Ok(input.clone());
-        }
-        let input = crate::common::premultiplied(target, input)?;
-        let out = super::output(target, "apply_curves", roi, input.pixel_scale)?;
-        // Two 16-bit samples per word keep all five 1024-entry curves inside
-        // the portable 16 KiB uniform limit. No image pixels leave the GPU.
-        let mut u = UniformWriter::with_size(UNIFORM_BYTES);
-        u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, p.store() as u32);
-        let mut active = 0;
-        for ch in changed {
-            active |= 1 << ch;
-            let curve = settings.sampled(ch, p.float);
-            // In 32 bpc a curve can go past black and white between its points.
-            let (least, most) = if p.float {
-                let of = |f: fn(f64, f64) -> f64| curve.values.into_iter().fold(curve.values[0], f);
-                (of(f64::min), of(f64::max))
-            } else {
-                (0., 1.)
-            };
-            let span = most - least;
-            let [below, above] = curve.ends;
-            u.f32s(16 + ch * 16, &[least, span, below, above].map(|v| v as f32));
-            for (i, pair) in curve.values.as_chunks::<2>().0.iter().enumerate() {
-                let pack = |x: f64| {
-                    let part = (x - least) / span.max(1e-12);
-                    (part.clamp(0., 1.) * 65535.).round() as u32
-                };
-                u.u32(
-                    SAMPLES + ch * 2048 + i * 4,
-                    pack(pair[0]) | pack(pair[1]) << 16,
-                );
-            }
-        }
-        u.u32(12, active);
-        super::dispatch(target, "apply_curves", &u, &[&input], &out, roi.size())?;
-        Ok(out)
+/// What the shader needs but the origin. `None`: nothing changes.
+fn uniform(p: &EffectParams<'_>) -> Option<UniformWriter> {
+    let settings = CurveSettings::from_value(p.value(1));
+    let changed: Vec<usize> = (0..CHANNELS)
+        .filter(|&ch| !settings.is_identity(ch))
+        .collect();
+    if changed.is_empty() {
+        return None;
     }
+    // Two 16-bit samples per word keep all five 1024-entry curves inside
+    // the portable 16 KiB uniform limit. No image pixels leave the GPU.
+    let mut u = UniformWriter::with_size(CODE.bytes);
+    u.u32(8, p.store() as u32);
+    let mut active = 0;
+    for ch in changed {
+        active |= 1 << ch;
+        let curve = settings.sampled(ch, p.float);
+        // In 32 bpc a curve can go past black and white between its points.
+        let (least, most) = if p.float {
+            let of = |f: fn(f64, f64) -> f64| curve.values.into_iter().fold(curve.values[0], f);
+            (of(f64::min), of(f64::max))
+        } else {
+            (0., 1.)
+        };
+        let span = most - least;
+        let [below, above] = curve.ends;
+        u.f32s(16 + ch * 16, &[least, span, below, above].map(|v| v as f32));
+        for (i, pair) in curve.values.as_chunks::<2>().0.iter().enumerate() {
+            let pack = |x: f64| {
+                let part = (x - least) / span.max(1e-12);
+                (part.clamp(0., 1.) * 65535.).round() as u32
+            };
+            u.u32(
+                SAMPLES + ch * 2048 + i * 4,
+                pack(pair[0]) | pack(pair[1]) << 16,
+            );
+        }
+    }
+    u.u32(12, active);
+    Some(u)
 }
 
 #[cfg(test)]

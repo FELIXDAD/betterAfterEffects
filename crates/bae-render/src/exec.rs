@@ -37,6 +37,7 @@ pub(crate) mod adjust;
 mod area;
 #[cfg(test)]
 mod backdrop_tests;
+mod chain;
 pub(crate) mod dof;
 #[cfg(test)]
 mod dof_tests;
@@ -424,6 +425,8 @@ pub(crate) fn execute(
         .as_ref()
         .map(|l| l.find(graph, &mut needed))
         .unwrap_or_default();
+    hits.resize(graph.nodes.len(), None);
+    let chains = chain::find(graph, &mut needed, &hits, probe.map(|(node, _)| node));
     // What this frame draws for the layered cache, kept until it is
     // submitted (at most what the cache can hold).
     let mut fresh: std::collections::VecDeque<(u64, GpuImage)> = Default::default();
@@ -506,7 +509,7 @@ pub(crate) fn execute(
     let drawn: Vec<bool> = (needed.iter().enumerate())
         .map(|(i, needed)| *needed && hits.get(i).is_none_or(Option::is_none))
         .collect();
-    let mut uses = steps::uses(graph, &drawn);
+    let mut uses = steps::uses(graph, &chains, &drawn);
     // Only a worker's frames and an export's may wait for the GPU: others are
     // drawn on the UI thread.
     let may_wait = paced || pool.is_output();
@@ -514,6 +517,7 @@ pub(crate) fn execute(
     let budget = steps::budget(gpu, spare);
     let plan = steps::plan(
         graph,
+        &chains,
         &needed,
         &drawn,
         format,
@@ -557,12 +561,14 @@ pub(crate) fn execute(
         }
         // Whether anything before this node was incomplete.
         let earlier = std::mem::take(&mut incomplete) | std::mem::take(&mut ctx.incomplete);
-        node.kind
-            .for_each_input(|id| late[index] |= late[id.index()]);
+        let reader = chains.reads_for(graph, index);
+        reader.for_each_input(|id| late[index] |= late[id.index()]);
         // Depth of field waiting for its batch: encoded before its readers.
         if !ctx.dof_batch.is_empty() {
             let mut reads = false;
-            steps::for_each_read(graph, step, |id| reads |= ctx.dof_waiting[id.index()]);
+            steps::for_each_read(graph, &chains, step, |id| {
+                reads |= ctx.dof_waiting[id.index()]
+            });
             if reads {
                 ctx.flush_dof(&mut encoder, format);
             }
@@ -622,7 +628,37 @@ pub(crate) fn execute(
         let mut effect_owned = false;
         // Only what was complete is kept.
         late[index] &= cached.is_none();
-        let image = match (&node.kind, cached) {
+        let chained = if cached.is_none() && !chains.of(index).is_empty() {
+            let NodeKind::Effect(first) = reader else {
+                unreachable!("chains are effects")
+            };
+            let mut input = outputs[first.input.index()]
+                .clone()
+                .ok_or_else(|| RenderError::Other("effect input missing".into()))?;
+            if input.is_part() {
+                input = whole(&mut encoder, pool, device, &input)?;
+            }
+            let mut ectx = EncodeContext {
+                gpu,
+                encoder: &mut encoder,
+                format,
+                allocator: &mut PoolAllocator { pool, device },
+                effect_inputs: &[],
+                writable_inputs: &[],
+                intermediates: None,
+                effect_masks: &[],
+                compute: None,
+                before: Some(&*submitter),
+                late: late[index],
+            };
+            let drawn = chain::render(&mut ectx, graph, chains.of(index), input)?;
+            incomplete |= drawn.incomplete;
+            unfinished |= drawn.unfinished;
+            Some(drawn.image)
+        } else {
+            None
+        };
+        let image = match (&node.kind, cached.or(chained)) {
             (_, Some(image)) => {
                 surface_key = None;
                 image
@@ -1214,8 +1250,7 @@ pub(crate) fn execute(
                 use std::hash::{Hash, Hasher};
                 let mut identity = rustc_hash::FxHasher::default();
                 node.key.hash(&mut identity);
-                node.kind
-                    .for_each_input(|id| content[id.index()].hash(&mut identity));
+                reader.for_each_input(|id| content[id.index()].hash(&mut identity));
                 image.content_key = Some(identity.finish());
             }
             own[index] = candidate && !kept;
@@ -1255,13 +1290,19 @@ pub(crate) fn execute(
             dropped = 0;
         }
         if let Some(started) = started {
-            node_times[index] += started.elapsed();
+            // A chain's effects share what it took.
+            let chain = chains.of(index);
+            let each = started.elapsed() / chain.len().max(1) as u32;
+            node_times[index] += each;
+            for &i in chain.iter().filter(|&&i| i != index) {
+                node_times[i] = each;
+            }
         }
         // Free inputs whose last consumer this was.
         if !drawn[index] {
             continue;
         }
-        steps::for_each_read(graph, step, |id| {
+        steps::for_each_read(graph, &chains, step, |id| {
             let u = &mut uses[id.index()];
             *u = u.saturating_sub(1);
             if *u == 0 {

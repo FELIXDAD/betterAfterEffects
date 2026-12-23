@@ -571,6 +571,20 @@ impl Effect for Told {
         self.0.starts_ahead(params)
     }
 
+    fn per_pixel(&self, params: &EffectParams<'_>) -> Option<&dyn std::any::Any> {
+        self.0.per_pixel(params)
+    }
+
+    fn render_chain(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        chain: &[(&dyn std::any::Any, EffectParams<'_>)],
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        self.0.render_chain(ctx, chain, input, output_roi)
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
