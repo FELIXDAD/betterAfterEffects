@@ -745,7 +745,7 @@ impl Plugin {
                 self.learned.learn_layers(&self.match_name, what);
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
-            // Nor is this one: its runner knows from now on.
+            // Nor is this one: its runner knows of them now.
             Err(e @ RunnerError::NeedsTimes) => Err(e.to_string()),
             // No fault: FMT Metallic Paint does until its idle hook has made
             // the layer it needs. The frame is without the effect all the same.
@@ -1112,6 +1112,9 @@ pub struct AexEffect {
     /// value of a parameter with an expression while it rendered
     /// ([`Self::learn_values`]).
     values_off: Mutex<Vec<f64>>,
+    /// It read a layer at another time while it drew, without SmartFX and without having
+    /// declared that it does.
+    read_times: std::sync::atomic::AtomicBool,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1178,6 +1181,7 @@ impl AexEffect {
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
+            read_times: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1447,10 +1451,12 @@ impl AexEffect {
             .collect()
     }
 
-    /// Whether the plug-in says before it draws which layers it reads at other times:
-    /// with SmartFX, or without it when it declared that it reads some.
-    fn says_times(&self) -> bool {
-        self.caps.smart_render || self.caps.wide_time_input
+    /// Whether the plug-in may read layers at other times: with SmartFX, or without it
+    /// when it declared that, or did.
+    fn reads_times(&self) -> bool {
+        self.caps.smart_render
+            || self.caps.wide_time_input
+            || self.read_times.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Whether the plug-in says how large its picture is: with SmartFX, or without it
@@ -1794,7 +1800,7 @@ impl AexEffect {
                 origin[0] + w as i32,
                 origin[1] + h as i32,
             );
-            let out = if self.says_size() {
+            let out = if self.says_size() || self.reads_times() {
                 match self.pre_render(&p, input, None) {
                     Ok(pre)
                         if pre.times.is_empty()
@@ -2145,7 +2151,7 @@ impl AexEffect {
             };
             others.push(other(at, param, None, image));
         }
-        if self.says_times() {
+        if self.reads_times() {
             let pre = self.pre_render(params, input_rect, None)?;
             for r in pre.renders {
                 let image =
@@ -2777,7 +2783,7 @@ impl Effect for AexEffect {
         let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         let param_layers = param_layers.chain(own);
-        if !self.says_times() {
+        if !self.reads_times() {
             return param_layers.collect();
         }
         let input = Self::whole_input(params);
@@ -2871,6 +2877,10 @@ impl Effect for AexEffect {
             // From now on frames come with what it asked for: this one again,
             // too, not without the effect.
             Err(e) if asked_more(&e, params.comp_layers) => {
+                if e == RunnerError::NeedsTimes.to_string() {
+                    self.read_times
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 bae_gpu::warm_up::request_redraw();
                 Err(RenderError::Unfinished(e))
             }
