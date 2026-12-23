@@ -59,7 +59,7 @@ unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
     if let Some(keyed) = unsafe { streams::keyed(h) } {
         return match keyed {
             Ok(k) => {
-                *out = k.keys.map_or(0, |k| k.keys.len() as ae::A_long);
+                *out = k.keys.map_or(0, |k| k.len() as ae::A_long);
                 ok()
             }
             Err(e) => e,
@@ -105,9 +105,7 @@ unsafe fn layer_key<'a>(h: Stream, at: Index) -> Option<Result<LayerKey<'a>, ae:
         Ok(k) => k,
         Err(e) => return Some(Err(e)),
     };
-    let key = usize::try_from(at)
-        .ok()
-        .and_then(|i| keyed.keys?.keys.get(i));
+    let key = usize::try_from(at).ok().and_then(|i| keyed.keys?.get(i));
     Some(key.map(|(t, k)| (keyed, t.as_seconds(), k)).ok_or_else(bad))
 }
 
@@ -339,6 +337,8 @@ pub(super) fn suite(version: i32) -> Option<*const c_void> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::super::streams::tests::with_frame;
     use super::*;
 
@@ -388,7 +388,8 @@ mod tests {
     /// them, and its place at another time by them.
     #[test]
     fn a_layers_keyframes_are_told() {
-        use bae_aex_host::ipc::{LayerDetail, LayerKeys, LayerStream};
+        use bae_aex_host::ipc::LayerDetail;
+        use bae_aex_host::keys::StreamKeys;
         use bae_model::{Keyframe, Time, Value};
         with_frame(|frame| {
             let (comp, layer) = (
@@ -412,19 +413,18 @@ mod tests {
             let layer_starts = 2.0;
             let slot = &mut frame.comp[0];
             slot.when.layer.start = layer_starts;
-            slot.streams[0].keys = Some(LayerKeys {
+            let place_keys = StreamKeys {
+                which: 1,
                 keys: vec![at(0.0, [0.0; 3]), at(1.0, [60.0, 20.0, 0.0])],
                 spatial: true,
-            });
-            slot.streams.push(LayerStream {
+            };
+            let markers = StreamKeys {
                 which: 6,
-                value: [0.0; 4],
-                animated: true,
-                keys: Some(LayerKeys {
-                    keys: vec![at(0.3, [0.0; 3]), at(0.8, [0.0; 3]), at(1.3, [0.0; 3])],
-                    spatial: false,
-                }),
-            });
+                keys: vec![at(0.3, [0.0; 3]), at(0.8, [0.0; 3]), at(1.3, [0.0; 3])],
+                spatial: false,
+            };
+            let keys = Arc::from([place_keys, markers]);
+            slot.keys = Some(Arc::new(crate::host::keys::Keyed::new(keys)));
             assert_eq!([place, marks].map(count_of), [(true, 2), (true, 3)]);
             // SAFETY: live streams and out values.
             unsafe {
@@ -451,6 +451,96 @@ mod tests {
             // Halfway between them, in comp time.
             let halfway = streams::tests::value_of(1, comp, 2.5);
             assert_eq!([halfway.x, halfway.y].map(f64::round), [30.0, 10.0]);
+        });
+    }
+
+    /// What a tracked camera costs a frame: 600 keyframes of its place and its
+    /// direction, ten layers with 100, and a plug-in that asks for the camera at 32
+    /// times. Prints it: `cargo test -p bae-aex-runner --lib keys_cost -- --ignored
+    /// --nocapture`, optimized (CARGO_PROFILE_TEST_OPT_LEVEL=3).
+    #[test]
+    #[ignore = "a measurement"]
+    fn keys_cost() {
+        use bae_aex_host::ipc::{CompLayer, LayerKind, LayerStream};
+        use bae_aex_host::keys::{KeySet, KeysHeld, StreamKeys};
+        use bae_model::{Keyframe, Time, Value};
+        let keyed = |which, n: u32| StreamKeys {
+            which,
+            keys: (0..n)
+                .map(|i| {
+                    let t = f64::from(i) / 25.0;
+                    let v = Value::Vec3([t.sin() * 400.0, t.cos() * 300.0, t * 17.3]);
+                    (Time::from_seconds(t), Keyframe::linear(v))
+                })
+                .collect(),
+            spatial: which == 1,
+        };
+        let layer = |id: u32, kind, keys: Vec<StreamKeys>| CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 30.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: true,
+            kind,
+            to_world: None,
+            effects: Vec::new(),
+            streams: (keys.iter())
+                .map(|k| LayerStream {
+                    which: k.which,
+                    value: [1.0; 4],
+                    animated: true,
+                })
+                .collect(),
+            facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
+            nested: None,
+            keys: Some(KeySet {
+                id: 90_000 + u64::from(id),
+                streams: Some(keys.into()),
+            }),
+        };
+        let camera = layer(1, LayerKind::Camera, vec![keyed(1, 600), keyed(10, 600)]);
+        let others = (2..12).map(|id| layer(id, LayerKind::Av, vec![keyed(1, 100)]));
+        let comp: Vec<_> = [camera].into_iter().chain(others).collect();
+        let took = |name: &str, f: &mut dyn FnMut()| {
+            f();
+            let began = std::time::Instant::now();
+            for _ in 0..50 {
+                f();
+            }
+            println!("{name}: {:.3} ms", began.elapsed().as_secs_f64() * 20.0);
+        };
+        let mut held = KeysHeld::default();
+        let mut size = 0;
+        let mut there = || {
+            let mut comp = comp.clone();
+            held.leave_out(&mut comp);
+            let bytes = serde_json::to_vec(&comp).unwrap();
+            let mut read: Vec<CompLayer> = serde_json::from_slice(&bytes).unwrap();
+            crate::host::receive_keys(&mut read);
+            assert_eq!(read.len(), 11);
+            size = bytes.len();
+        };
+        let began = std::time::Instant::now();
+        there();
+        let first = began.elapsed().as_secs_f64() * 1000.0;
+        took("there and read", &mut there);
+        println!("{size} bytes, the first time {first:.3} ms");
+        with_frame(|frame| {
+            frame.comp[0].streams = comp[0].streams.clone();
+            frame.comp[0].keys = crate::host::keys::keyed(comp[0].keys.as_ref().unwrap());
+            frame.comp[0].when.layer.kind = LayerKind::Camera;
+            let mode = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+            took("the camera at 32 times", &mut || {
+                for i in 0..32 {
+                    let t = 3.0 + f64::from(i) / 800.0;
+                    let v = [1, 10].map(|which| streams::tests::value_of(which, mode, t));
+                    assert!(v[0].x.is_finite() && v[1].x.is_finite());
+                }
+            });
         });
     }
 }

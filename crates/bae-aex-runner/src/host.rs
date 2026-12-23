@@ -41,6 +41,8 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+pub(crate) mod keys;
+pub use keys::receive_keys;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -1223,6 +1225,8 @@ pub(crate) struct CompSlot {
     pub(crate) effects: Vec<String>,
     /// Its layer streams now.
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
+    /// The keyframes of its own data, once BAE sent them.
+    pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
     /// Its property tree, flattened (the root first; empty when BAE sent
@@ -1350,6 +1354,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         },
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
+        keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
         tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
         text_outlines: layer.text_outlines.clone(),
@@ -8285,6 +8290,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            keys: None,
         });
         let context = |document| FrameContext {
             animation: Animation {

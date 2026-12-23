@@ -287,6 +287,13 @@ pub struct LayerCurves {
     pub(crate) hash: u64,
 }
 
+impl LayerCurves {
+    /// A number for what is in it.
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+}
+
 /// A keyframed property of a layer, as [`LayerProperty::attr`] names it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerCurve {

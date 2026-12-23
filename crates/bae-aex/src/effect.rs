@@ -1878,7 +1878,8 @@ impl AexEffect {
                 },
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
-                streams: layer_streams(l),
+                streams: l.properties.iter().filter_map(layer_stream).collect(),
+                keys: l.curves.as_deref().map(key_set),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
@@ -2711,7 +2712,18 @@ fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
 /// meaning, its value in AE's units; `None` for properties AE has no layer
 /// stream for.
 fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::ipc::LayerStream> {
-    let which = match p.attr {
+    let which = layer_stream_of(p.attr)?;
+    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
+    Some(bae_aex_host::ipc::LayerStream {
+        which,
+        value,
+        animated: p.animated,
+    })
+}
+
+/// The AEGP_LayerStream property `attr` is.
+fn layer_stream_of(attr: &str) -> Option<i32> {
+    Some(match attr {
         "transform:anchor_point" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
@@ -2764,43 +2776,40 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "light:background_blur" => 58,
         "material:shadow_color" => 59,
         _ => return None,
-    };
-    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
-    Some(bae_aex_host::ipc::LayerStream {
-        which,
-        value,
-        animated: p.animated,
-        keys: None,
     })
 }
 
-/// The layer streams of `l`, with their keyframes when they are known.
-fn layer_streams(l: &bae_render::effect::SceneLayer) -> Vec<bae_aex_host::ipc::LayerStream> {
-    use bae_aex_host::ipc::{LayerKeys, LayerStream};
-    let Some(curves) = &l.curves else {
-        return l.properties.iter().filter_map(layer_stream).collect();
-    };
-    let keys_of = |attr| curves.curves.iter().find(|c| c.attr == attr);
-    let streams = l.properties.iter().filter_map(|p| {
-        let mut stream = layer_stream(p)?;
-        stream.keys = keys_of(p.attr).map(|c| LayerKeys {
-            keys: c.keys.clone(),
-            spatial: c.spatial,
+/// The keyframes of a layer's own data as a runner has them, made once in a state of the
+/// document.
+fn key_set(curves: &bae_render::effect::LayerCurves) -> bae_aex_host::keys::KeySet {
+    use bae_aex_host::keys::{KeySet, StreamKeys};
+    type Made = std::collections::HashMap<u64, Arc<[StreamKeys]>>;
+    static MADE: Mutex<Option<Made>> = Mutex::new(None);
+    let mut made = MADE.lock();
+    let made = made.get_or_insert_default();
+    if made.len() >= 1024 && !made.contains_key(&curves.hash()) {
+        made.clear();
+    }
+    let streams = made.entry(curves.hash()).or_insert_with(|| {
+        let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
+        let own = curves.curves.iter().filter_map(|c| {
+            Some(StreamKeys {
+                which: layer_stream_of(c.attr)?,
+                keys: c.keys.clone(),
+                spatial: c.spatial,
+            })
         });
-        Some(stream)
-    });
-    // (There whether it has markers or not: the plug-in need not ask again.)
-    let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
-    let markers = LayerStream {
-        which: 6,
-        value: [0.0; 4],
-        animated: !curves.markers.is_empty(),
-        keys: Some(LayerKeys {
+        let markers = StreamKeys {
+            which: 6,
             keys: curves.markers.iter().map(marker).collect(),
             spatial: false,
-        }),
-    };
-    streams.chain([markers]).collect()
+        };
+        own.chain([markers]).collect()
+    });
+    KeySet {
+        id: curves.hash(),
+        streams: Some(streams.clone()),
+    }
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
