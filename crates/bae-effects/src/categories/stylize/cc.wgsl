@@ -42,7 +42,7 @@ fn channel(c:vec4f, index:u32)->f32 {
 // As AE's plug-in: how steep the bump is for how bright it is, so its logarithm.
 fn relief(p:vec2f)->f32 {
     let low=value(6u)*0.01;
-    let h=min(channel(aux_a(p),u32(value(3u))),value(7u)*0.01)-low;
+    let h=min(cc_height(p),value(7u)*0.01)-low;
     return log(max(h,max(0.004,0.25*low)));
 }
 fn plastic(p:vec2f)->vec4f {
@@ -88,29 +88,6 @@ fn block_load(p:vec2f)->vec4f {
     let d=fx_sample(input_tex,u.images[0],min(pos+step_size,hi),false);
     return mix(mix(a,b,fract(grid.x)),mix(c,d,fract(grid.x)),fract(grid.y));
 }
-fn smoothie(p:vec2f)->vec4f {
-    if !has(0u) { return fx_sample(input_tex,u.images[0],p,false); }
-    // The flow arrives blurred by Smoothness, and is stretched to this layer's size.
-    let flow=u.images[1];
-    let share=(p-vec2f(u.layer.xy))/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));
-    let v=saturate(channel(aux_a(flow.origin+share*vec2f(flow.size)/flow.scale),u32(value(2u))));
-    // 255 is one step short of Sample B.
-    var t=v*255.0/256.0;
-    let phase=value(6u)/360.0;
-    if phase!=0.0 { t=fract(t+phase); }
-    if value(7u)>=3.0 { t=1.0-abs(2.0*t-1.0); }
-    if value(7u)==2.0 || value(7u)==4.0 { t=1.0-t; }
-    // The colors between the samples go through a table of 128.
-    let cell=(u.values[5].xy-u.values[4].xy)/128.0;
-    var rgb=vec3f(0);
-    for(var i=-6;i<=6;i++) {
-        let along=f32(i)*0.25;
-        let near=0.5*(1.5-abs(along))*(1.5-abs(along));
-        let weight=0.25*select(near,0.75-along*along,abs(along)<=0.5);
-        rgb+=weight*src(mix(u.values[4].xy,u.values[5].xy,t)+0.5+cell*along).rgb;
-    }
-    return output(rgb,fx_sample(input_tex,u.images[0],p,true).a);
-}
 // As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of
 // View being as wide as the layer. Pinned highlights keep theirs.
 fn vignette(p:vec2f)->vec4f {
@@ -129,7 +106,6 @@ fn evaluate(p:vec2f)->vec4f {
         case 0u: { return hex_tile(p); }
         case 1u: { return plastic(p); }
         case 2u: { return block_load(p); }
-        case 4u: { return vignette(p); }
-        default: { return smoothie(p); }
+        default: { return vignette(p); }
     }
 }

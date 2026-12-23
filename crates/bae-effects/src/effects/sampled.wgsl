@@ -26,6 +26,11 @@ fn src(p:vec2f) -> vec4f { return fx_bilinear(input_tex,u.images[0],p,true); }
 fn aux_a(p:vec2f) -> vec4f { return fx_bilinear(map_a,u.images[1],p,true); }
 fn aux_b(p:vec2f) -> vec4f { return fx_bilinear(map_b,u.images[2],p,true); }
 fn aux_c(p:vec2f) -> vec4f { return fx_bilinear(map_c,u.images[3],p,true); }
+// Of a map made by cc_map.wgsl, whose edge pixels go on outside the layer.
+fn cc_height(p: vec2f) -> f32 {
+    let q = clamp(p, vec2f(u.layer.xy) + 0.5, vec2f(u.layer.zw) - 0.5);
+    return fx_sample(map_a, u.images[1], q, false).r;
+}
 fn gray(x:f32) -> vec4f { return vec4f(vec3f(x),1.0); }
 fn output(rgb:vec3f, alpha:f32) -> vec4f { return fx_output(rgb,alpha,u.float_depth!=0u); }
 @compute @workgroup_size(8,8)

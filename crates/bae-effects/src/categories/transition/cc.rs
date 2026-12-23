@@ -328,7 +328,8 @@ fn warp(
     // a part of that, which softens them by the rest.
     let sigma = v.f(4) * p.scale * 0.375;
     let far = (0.5 * sigma).round().max(1.0);
-    let radius = 2.0 * (sigma * sigma - far * far / 3.0).max(0.0).sqrt();
+    // (In pixels of the layer.)
+    let radius = 2.0 * (sigma * sigma - far * far / 3.0).max(0.0).sqrt() / p.scale;
     let own = common::blurred(target, input, radius)?;
     let soft = second
         .as_ref()
