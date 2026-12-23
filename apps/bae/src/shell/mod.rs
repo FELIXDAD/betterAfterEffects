@@ -1089,6 +1089,11 @@ impl Shell {
             let picker = bae_ui::files::SharedFilePicker::new(dialogs::NativePicker::new(Some(
                 window.clone(),
             )));
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let actions = bae_ui::Actions::new(move |inv| {
+                let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
+            });
+            self.app.insert_resource(actions.clone());
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -1097,10 +1102,7 @@ impl Shell {
                 desktop.use_file_picker(&picker);
                 // Scripts' `app.quit()`, `project.close()` and a session's menu
                 // commands: run after the script, as from the menu.
-                let proxy = std::sync::Mutex::new(self.proxy.clone());
-                desktop.use_actions(move |inv| {
-                    let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
-                });
+                desktop.use_actions(move |inv| actions.send(inv));
             }
             self.app.insert_resource(picker);
         }

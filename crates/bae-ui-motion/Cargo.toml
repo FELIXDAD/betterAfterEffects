@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 bae-vision.workspace = true
 half.workspace = true
+parking_lot.workspace = true
 png.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 bae-interop-ae.workspace = true

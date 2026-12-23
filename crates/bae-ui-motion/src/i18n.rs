@@ -4,6 +4,21 @@
 //! table (`<module>::ZH` / `<module>/zh.rs`); only common words stay here.
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "What was copied could not be read as artwork",
+        "复制的内容不能作为矢量图读取",
+    ),
+    // Why artwork was not pasted (Illustrator's transfer panel shows them).
+    ("there is no artwork to paste", "剪贴板里没有矢量图"),
+    (
+        "something else was copied meanwhile",
+        "这时又复制了别的内容",
+    ),
+    ("there is nothing to see in it", "里面没有能显示的内容"),
+    ("the layers were not made", "图层没有建成"),
+    ("there is no comp to paste into", "没有可以放进去的合成"),
+    ("the project is read-only", "工程是只读的"),
+    ("nothing changed", "工程没有变化"),
     ("Project Columns", "项目面板列"),
     ("Scroll Project Columns", "滚动项目面板列"),
     ("Timeline Layer Pane Width", "时间轴图层列表宽度"),

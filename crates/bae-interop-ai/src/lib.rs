@@ -50,7 +50,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 
-pub use paste::{Artwork, Copied, artwork_layers, read_clipboard};
+pub use paste::{Artwork, Copied, Fit, Placing, artwork_layers, read_clipboard, read_native};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
