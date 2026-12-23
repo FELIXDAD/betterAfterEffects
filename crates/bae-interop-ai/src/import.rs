@@ -379,8 +379,38 @@ pub(crate) struct Planner<'s, 'o> {
     pub(crate) own_layers: bool,
     /// A shape layer's anchor point is the middle of its artwork.
     pub(crate) recentre: bool,
-    /// Where the artboard's corner is in the comp.
-    pub(crate) shift: [f64; 2],
+    pub(crate) place: Place,
+}
+
+/// Where in the comp a point of the artboard is.
+#[derive(Default)]
+pub(crate) struct Place {
+    /// The artboard's corner, for what is on none of `boards`.
+    pub around: [f64; 2],
+    /// The comp's.
+    pub size: [f64; 2],
+    /// Artboards that the comp is one of.
+    pub boards: Vec<kurbo::Rect>,
+}
+
+impl Place {
+    /// The position and the scale of an object with its anchor point at `at`, which covers
+    /// `bounds`.
+    fn of(&self, at: [f64; 2], bounds: Option<kurbo::Rect>) -> ([f64; 2], f64) {
+        let on = |b: &&kurbo::Rect| {
+            let object = bounds.unwrap_or(kurbo::Rect::new(at[0], at[1], at[0], at[1]));
+            let common = b.intersect(object.inflate(0.5, 0.5));
+            common.width().max(0.0) * common.height().max(0.0)
+        };
+        let area = |b: &&kurbo::Rect| (on(b) * 1e3) as u64;
+        match self.boards.iter().max_by_key(area).filter(|b| on(b) > 0.0) {
+            Some(b) => {
+                let scale = self.size[0] / b.width();
+                ([(at[0] - b.x0) * scale, (at[1] - b.y0) * scale], scale)
+            }
+            None => ([at[0] + self.around[0], at[1] + self.around[1]], 1.0),
+        }
+    }
 }
 
 impl<'s, 'o> Planner<'s, 'o> {
@@ -395,7 +425,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             report: ImportReport::default(),
             own_layers: false,
             recentre: false,
-            shift: [0.0; 2],
+            place: Place::default(),
         }
     }
 
@@ -582,8 +612,11 @@ impl<'s, 'o> Planner<'s, 'o> {
                             _ => None,
                         };
                         let name = name.unwrap_or_else(|| numbered(&layer.name, shape_units));
-                        let center = self.middle(items.iter().copied(), center);
-                        let (_, contents) = self.shape_layer(layers, &name, layer, center)?;
+                        let all = items.iter().filter_map(|i| item_bounds(i));
+                        let bounds = all.reduce(|a, b| a.union(b));
+                        let center = self.middle(bounds, center);
+                        let (_, contents) =
+                            self.shape_layer(layers, &name, layer, center, bounds)?;
                         let mut counters = Counters::default();
                         for item in items {
                             self.item(&contents, item, center, &mut counters)?;
@@ -596,12 +629,11 @@ impl<'s, 'o> Planner<'s, 'o> {
                         .name
                         .clone()
                         .unwrap_or_else(|| numbered(&layer.name, shape_units));
-                    let center = match g.clip.as_deref() {
-                        Some(clip) if self.recentre => bounds_of(clip).map_or(center, middle_of),
-                        _ => center,
-                    };
-                    let (lpath, contents) = self.shape_layer(layers, &display, layer, center)?;
-                    self.masks(&lpath, g.clip.as_deref().unwrap_or(&[]), center)?;
+                    let bounds = g.clip.as_deref().and_then(bounds_of);
+                    let center = self.middle(bounds, center);
+                    let (lpath, contents) =
+                        self.shape_layer(layers, &display, layer, center, bounds)?;
+                    self.masks(&lpath, g.clip.as_deref().unwrap_or(&[]), &g.clips, center)?;
                     if g.opacity < 1.0 {
                         self.set(&lpath, "transform:opacity", Value::Float(pct(g.opacity)));
                     }
@@ -625,13 +657,12 @@ impl<'s, 'o> Planner<'s, 'o> {
         Ok(())
     }
 
-    /// The point of the artboard a shape layer of `items` has its anchor point at.
-    fn middle<'d>(&self, items: impl Iterator<Item = &'d AiItem>, center: [f64; 2]) -> [f64; 2] {
-        if !self.recentre {
-            return center;
-        }
-        let bounds = items.filter_map(item_bounds).reduce(|a, b| a.union(b));
-        bounds.map_or(center, middle_of)
+    /// The point of the artboard a shape layer covering `bounds` has its anchor point at.
+    fn middle(&self, bounds: Option<kurbo::Rect>, center: [f64; 2]) -> [f64; 2] {
+        bounds.filter(|_| self.recentre).map_or(center, |r| {
+            let c = r.center();
+            [c.x, c.y]
+        })
     }
 
     /// A shape layer with `center` of the artboard at its anchor point; returns the
@@ -642,6 +673,7 @@ impl<'s, 'o> Planner<'s, 'o> {
         name: &str,
         layer: &AiLayer,
         center: [f64; 2],
+        bounds: Option<kurbo::Rect>,
     ) -> Result<(PrimPath, PrimPath), Error> {
         let path = self.names.unique_child(layers, name)?;
         self.create(&path, PrimType::LAYER);
@@ -654,11 +686,12 @@ impl<'s, 'o> Planner<'s, 'o> {
         if layer.locked {
             self.set(&path, "locked", Value::Bool(true));
         }
-        self.set(
-            &path,
-            "transform:position",
-            Value::Vec3([center[0] + self.shift[0], center[1] + self.shift[1], 0.0]),
-        );
+        let ([x, y], scale) = self.place.of(center, bounds);
+        self.set(&path, "transform:position", Value::Vec3([x, y, 0.0]));
+        if (scale - 1.0).abs() > 1e-9 {
+            let v = Value::Vec3([scale * 100.0, scale * 100.0, 100.0]);
+            self.set(&path, "transform:scale", v);
+        }
         let contents = self.names.fixed_child(&path, "contents")?;
         self.create(&contents, PrimType::FOLDER);
         self.report.shape_layers += 1;
@@ -669,12 +702,13 @@ impl<'s, 'o> Planner<'s, 'o> {
         &mut self,
         layer: &PrimPath,
         clip: &[BezierPath],
+        more: &[Vec<BezierPath>],
         center: [f64; 2],
     ) -> Result<(), Error> {
         if clip.is_empty() {
             return Ok(());
         }
-        if clip.len() > 1 {
+        if clip.len() > 1 || more.iter().any(|c| c.len() > 1) {
             self.warn(format!(
                 "{layer}: compound clipping path imported as {} added masks (holes are not cut)",
                 clip.len()
@@ -682,13 +716,15 @@ impl<'s, 'o> Planner<'s, 'o> {
         }
         let folder = self.names.fixed_child(layer, "masks")?;
         self.create(&folder, PrimType::FOLDER);
-        for (i, sub) in clip.iter().enumerate() {
+        let own = clip.iter().map(|sub| (sub, "add"));
+        let more = more.iter().flatten().map(|sub| (sub, "intersect"));
+        for (i, (sub, mode)) in own.chain(more).enumerate() {
             let display = format!("Mask {}", i + 1);
             let mask = self.names.unique_child(&folder, &display)?;
             self.create(&mask, PrimType::MASK);
             self.set(&mask, "name", Value::String(display));
             self.set(&mask, "path", Value::Bezier(offset_path(sub, center)));
-            self.set(&mask, "mode", Value::Enum("add".into()));
+            self.set(&mask, "mode", Value::Enum(mode.into()));
         }
         Ok(())
     }
@@ -957,23 +993,17 @@ impl<'s, 'o> Planner<'s, 'o> {
             _ => "left".to_owned(),
         };
         self.set(&path, "text:source", Value::TextDocument(Box::new(doc)));
-        self.set(
-            &path,
-            "transform:position",
-            Value::Vec3([
-                t.position[0] + self.shift[0],
-                t.position[1] + self.shift[1],
-                0.0,
-            ]),
-        );
+        let ([x, y], scale) = self.place.of(t.position, None);
+        self.set(&path, "transform:position", Value::Vec3([x, y, 0.0]));
         if t.rotation != 0.0 {
             self.set(&path, "transform:rotation", Value::Float(t.rotation));
         }
-        if t.scale != [100.0, 100.0] {
+        let scale = t.scale.map(|v| v * scale);
+        if scale != [100.0, 100.0] {
             self.set(
                 &path,
                 "transform:scale",
-                Value::Vec3([t.scale[0], t.scale[1], 100.0]),
+                Value::Vec3([scale[0], scale[1], 100.0]),
             );
         }
         if t.opacity < 1.0 {
@@ -1007,11 +1037,6 @@ fn item_bounds(item: &AiItem) -> Option<kurbo::Rect> {
         }
         AiItem::Text(_) => None,
     }
-}
-
-fn middle_of(r: kurbo::Rect) -> [f64; 2] {
-    let c = r.center();
-    [c.x, c.y]
 }
 
 /// "Layer", "Layer 2", "Layer 3" … for the shape layers one Ai layer splits into.
