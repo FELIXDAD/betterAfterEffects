@@ -722,6 +722,7 @@ impl Call {
                 output: unsafe { std::mem::zeroed() },
                 checkouts: Vec::new(),
                 parts: Vec::new(),
+                blanks: Vec::new(),
                 others: Vec::new(),
                 layer_ids: Vec::new(),
                 input_asked: None,
@@ -897,6 +898,8 @@ pub(crate) struct FrameCall {
     checkouts: Vec<LayerCheckout>,
     /// The pictures of the checkouts of a part of a layer, by checkout id.
     parts: Vec<(ae::A_long, Part)>,
+    /// Pictures of layers at times there is nothing of them.
+    blanks: Vec<Part>,
     /// The layer at other times BAE sent.
     /// The other layers BAE sent: whose (0 the effect's own, else the layer
     /// parameter), when, and the pixels.
@@ -1343,10 +1346,10 @@ impl FrameCall {
 
 impl FrameCall {
     /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
-    /// the frame's time, as PF_CHECKOUT_PARAM gives them: none before its layer
-    /// starts and when it is set to none, as in AE. Of a time BAE did not send it is
-    /// what the frame has; a rehearsal ([`Module::rehearse_frame`]) is there to know
-    /// them all.
+    /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
+    /// before its layer starts too, empty ones, and none when it is set to none. Of a
+    /// time BAE did not send it is what the frame has; a rehearsal
+    /// ([`Module::rehearse_frame`]) is there to know them all.
     fn layer_then(&mut self, index: usize, t: LayerTime) -> ae::PF_LayerDef {
         let own = self.own_layer(index);
         let got = match own || self.layer_id(index).is_some() {
@@ -1359,8 +1362,19 @@ impl FrameCall {
                 (world.origin_x, world.origin_y) = (0, 0);
                 world
             }
-            // SAFETY: all-zero is a layer without pixels.
-            Checkout::Nothing => unsafe { std::mem::zeroed() },
+            Checkout::Nothing => {
+                // SAFETY: all-zero is a layer without pixels; a layer definition's
+                // member is `ld`.
+                let (mut world, now): (ae::PF_LayerDef, _) =
+                    unsafe { (std::mem::zeroed(), self.defs[index].u.ld) };
+                if own || self.layer_id(index).is_some() {
+                    let like = if now.width > 0 { now } else { self.input };
+                    let blank = Part::blank(&like);
+                    world = *blank.0;
+                    self.blanks.push(blank);
+                }
+                world
+            }
             Checkout::Missing | Checkout::Input => {
                 if !self.rehearsing && self.rendering {
                     self.late = true;
@@ -1395,6 +1409,15 @@ type LayerCheckout = (ae::A_long, Checkout, ae::PF_LRect);
 struct Part(Box<ae::PF_EffectWorld>);
 
 impl Part {
+    /// Empty pixels, as many as `like` has.
+    fn blank(like: &ae::PF_EffectWorld) -> Self {
+        // SAFETY: all-zero is a valid PF_EffectWorld.
+        let mut world: Box<ae::PF_EffectWorld> = Box::new(unsafe { std::mem::zeroed() });
+        make_world(like.width, like.height, world_format(like), &mut world);
+        world.pix_aspect_ratio = like.pix_aspect_ratio;
+        Part(world)
+    }
+
     /// `rect` of `of`, inside it.
     fn of(of: &ae::PF_EffectWorld, rect: ae::PF_LRect) -> Self {
         let format = world_format(of);
@@ -5040,6 +5063,7 @@ impl Module {
                 output: output.layer(),
                 checkouts: Vec::new(),
                 parts: Vec::new(),
+                blanks: Vec::new(),
                 others: {
                     let mut all: Vec<_> = others
                         .iter_mut()
@@ -7048,7 +7072,8 @@ pub(crate) mod tests {
     static DREW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// An 8-bit echo without SmartFX: of the red of its layer now, of its layer one
-    /// step before and of its layer parameter's then, two bits each (3: no pixels).
+    /// step before and of its layer parameter's then, two bits each (3: no pixels, or
+    /// not as many as now).
     /// With its slider at 0 it reads only its layer now.
     unsafe extern "C" fn echoes(
         cmd: ae::PF_Cmd,
@@ -7075,9 +7100,9 @@ pub(crate) mod tests {
                 }
                 c if c == ae::PF_Cmd_RENDER as u32 => {
                     DREW.fetch_add(1, Ordering::Relaxed);
-                    let red = |w: &ae::PF_LayerDef| match w.data.is_null() {
-                        true => 3,
-                        false => (*w.data).red,
+                    let red = |w: &ae::PF_LayerDef| match (w.data.is_null(), w.width) {
+                        (false, 4) => (*w.data).red,
+                        _ => 3,
                     };
                     let mut sum = red(&(**params).u.ld);
                     for index in 0..2 {
@@ -7176,7 +7201,7 @@ pub(crate) mod tests {
             out[1]
         };
         assert_eq!(render(false), 1 + (2 << 2) + (1 << 4));
-        assert_eq!(render(true), 1 + (3 << 2) + (1 << 4), "before it starts");
+        assert_eq!(render(true), 1 + (1 << 4), "empty before it starts");
         module.forget(instance);
     }
 
