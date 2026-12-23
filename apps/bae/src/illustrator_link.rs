@@ -528,7 +528,7 @@ impl Ask {
                         }
                     }
                 }
-                let _ = reply.send(target);
+                let _ = reply.send(target.map(|t| t.beside(document.location())));
             }
             Ask::Paste(placement) => return Some(placement),
         }

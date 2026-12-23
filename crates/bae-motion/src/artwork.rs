@@ -1,14 +1,81 @@
-//! Pasting large drawings: several commands of one undo group, a few milliseconds each. First
-//! `layer.paste` with the layers, hidden and without most of what is in them, then the rest a
-//! part at a time, then they are shown.
+//! Pasting artwork another program drew: layers, and the pictures some of them show. A large
+//! drawing comes in several commands of one undo group, a few milliseconds each: its layers
+//! without most of what is in them, hidden, then the rest, then they are shown.
 
-use bae_model::{Command, CommandError, Place, PrimPath, PrimTree, Transaction};
+use bae_model::{AttrSpec, Command, CommandError, Place, PrimPath, PrimTree, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::import::{ImportFile, ImportItems, ImportParams};
+use crate::layer::{CopiedLayer, LayersOutput, PasteLayers, PasteLayersParams};
 use crate::util::{fail, insert};
 
-/// Adds to the contents of layers that were pasted without all of them.
+pub struct PasteArtwork;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PasteArtworkParams {
+    /// Comp to paste into.
+    pub comp: PrimPath,
+    /// The layers, top first, as for `layer.paste`.
+    pub layers: Vec<CopiedLayer>,
+    /// Paste directly above this layer; default the top of the comp.
+    #[serde(default)]
+    pub above: Option<PrimPath>,
+    /// The pictures the layers show, as for `item.import`.
+    #[serde(default)]
+    pub pictures: Vec<ImportFile>,
+    /// Which layer shows which picture: pairs of places in `layers` and `pictures`.
+    #[serde(default)]
+    pub shown: Vec<[usize; 2]>,
+}
+
+impl Command for PasteArtwork {
+    type Params = PasteArtworkParams;
+    type Output = LayersOutput;
+    const ID: &'static str = "layer.paste_artwork";
+    const FILESYSTEM: bool = true;
+    const TITLE: &'static str = "Paste";
+    const DESCRIPTION: &'static str = "Paste layers made of another program's artwork (Illustrator's), with the pictures they show: imports the pictures as footage items, sets them as the layers' sources and pastes the layers. One undo step.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        mut p: Self::Params,
+    ) -> Result<LayersOutput, CommandError> {
+        if !p.pictures.is_empty() {
+            let import = ImportParams {
+                files: std::mem::take(&mut p.pictures),
+                folder_label: None,
+                parent: None,
+                comp: None,
+                precompose: false,
+                create_comp: false,
+                footage_markers: None,
+            };
+            let items = ImportItems.run(tx, import)?.items;
+            for [layer, picture] in p.shown {
+                let (Some(layer), Some(item)) = (p.layers.get_mut(layer), items.get(picture))
+                else {
+                    return Err(fail("no such layer or picture"));
+                };
+                let source = AttrSpec {
+                    value: Some(Value::PrimRef(item.clone())),
+                    ..AttrSpec::default()
+                };
+                layer.tree.spec.attrs.insert("source".into(), source);
+            }
+        }
+        let paste = PasteLayersParams {
+            comp: p.comp,
+            layers: p.layers,
+            above: p.above,
+            time: None,
+        };
+        PasteLayers.run(tx, paste)
+    }
+}
+
+/// Adds to the contents of layers that [`PasteArtwork`] made.
 pub struct AddArtwork;
 
 #[derive(Deserialize, JsonSchema)]
@@ -32,7 +99,7 @@ impl Command for AddArtwork {
     type Output = ();
     const ID: &'static str = "layer.add_artwork";
     const TITLE: &'static str = "Paste";
-    const DESCRIPTION: &'static str = "Add shape contents to layers just pasted (layer.paste), and show those that are whole: how a large drawing is pasted without stopping playback. Used with its undo_group.";
+    const DESCRIPTION: &'static str = "Add shape contents to layers made by layer.paste_artwork, and show those that are whole: how a large drawing is pasted without stopping playback. Used with its undo_group.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         for part in p.parts {

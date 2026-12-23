@@ -1,0 +1,206 @@
+//! The images of Illustrator's own data. Their pixels stand between the lines of text, as they
+//! are: `%%BeginData: length`, `XI`, the colours, then the opacities.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bae_vector::BlendMode;
+use bae_vector::kurbo::Affine;
+
+use super::look::{Setup, list, numbers};
+use crate::doc::AiImage;
+
+/// The text of `data`, and the pixels of each image in it. An image's header stays in the text,
+/// up to its pixels.
+pub(super) fn split(data: &[u8]) -> (String, Vec<&[u8]>) {
+    let mut text = Vec::with_capacity(data.len().min(1 << 20));
+    let mut images = Vec::new();
+    let mut from = 0;
+    while let Some(at) = find(data, from, b"%AI5_Begin") {
+        let rest = &data[at + 10..];
+        let end: &[u8] = if rest.starts_with(b"Raster") {
+            b"%AI5_EndRaster"
+        } else if rest.starts_with(b"Place") {
+            b"%AI5_EndPlace"
+        } else {
+            text.extend_from_slice(&data[from..at + 10]);
+            from = at + 10;
+            continue;
+        };
+        // The pixels hold any bytes at all: past them by their length.
+        let mut upto = at;
+        if end.ends_with(b"Raster") {
+            let Some(pixels) = pixels(data, at) else {
+                break;
+            };
+            text.extend_from_slice(&data[from..pixels.0]);
+            let close = find(data, pixels.1, b"%%EndData")
+                .or_else(|| find(data, pixels.1, end))
+                .unwrap_or(data.len());
+            images.push(&data[pixels.0..close]);
+            upto = close;
+        } else {
+            // (A preview follows the header.)
+            let header = find(data, at, b"%%IncludeFile").unwrap_or(at);
+            text.extend_from_slice(&data[from..header]);
+        }
+        from = find(data, upto, end).unwrap_or(data.len());
+        text.extend_from_slice(b"\r");
+    }
+    text.extend_from_slice(&data[from..]);
+    let text = match String::from_utf8(text) {
+        Ok(text) => text,
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    };
+    (text, images)
+}
+
+/// Where the pixels of the image at `at` start, and where its colours end.
+fn pixels(data: &[u8], at: usize) -> Option<(usize, usize)> {
+    let mark = find(data, at, b"%%BeginData:")?;
+    let line = data[mark..]
+        .iter()
+        .position(|b| matches!(b, b'\r' | b'\n'))?;
+    let length = std::str::from_utf8(&data[mark + 12..mark + line]).ok()?;
+    let length: usize = numbers(length.trim()).next()? as usize;
+    // The operator is part of it: `XI`, and one byte.
+    let operator = find(data, mark + line, b"XI")?;
+    let end = operator.checked_add(length)?;
+    (length >= 3 && end <= data.len()).then_some((operator + 3, end))
+}
+
+fn find(data: &[u8], from: usize, what: &[u8]) -> Option<usize> {
+    let mut at = from;
+    loop {
+        at += data.get(at..)?.iter().position(|b| *b == what[0])?;
+        if data[at..].starts_with(what) {
+            return Some(at);
+        }
+        at += 1;
+    }
+}
+
+/// Where an image is: from its pixels to the page, y down.
+pub(super) fn to_page([a, b, c, d, x, y]: [f64; 6]) -> Affine {
+    Affine::new([a, -b, -c, d, x, -y])
+}
+
+/// The image that the header `lines` and the data `pixels` make.
+pub(super) fn embedded<'t>(
+    lines: impl Iterator<Item = &'t str>,
+    pixels: &[u8],
+    setup: &Setup,
+) -> Option<AiImage> {
+    let mut name = None;
+    let mut format = None;
+    for line in lines {
+        if let Some(file) = line.strip_suffix(" 1 XG") {
+            name = file_name(file);
+        } else if line.starts_with('[')
+            && let Some((m, rest)) = matrix(line)
+        {
+            let numbers: Vec<f64> = rest.split(' ').filter_map(|v| v.parse().ok()).collect();
+            // `0 0 w h w h bits channels …`
+            if let [_, _, w, h, _, _, bits, channels, ..] = numbers[..] {
+                format = Some((m, [w, h], bits, channels));
+            }
+        }
+    }
+    let (m, [w, h], bits, channels) = format?;
+    let (w, h, channels) = (w as usize, h as usize, channels as usize);
+    let count = w.checked_mul(h)?;
+    if bits != 8.0 || count == 0 || !matches!(channels, 1 | 3 | 4) {
+        return None;
+    }
+    let colors = pixels.get(..count.checked_mul(channels)?)?;
+    let opacities = pixels.get(colors.len()..colors.len() + count);
+    let mut out = vec![255; count * 4];
+    // Rows on every core: converting inks takes a while.
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let rows = h.div_ceil(threads.min(1 + count / 200_000)) * w;
+    std::thread::scope(|scope| {
+        let parts = out.chunks_mut(rows * 4).zip(colors.chunks(rows * channels));
+        for (part, (out, colors)) in parts.enumerate() {
+            let opacities = opacities.map(|o| &o[part * rows..]);
+            scope.spawn(move || {
+                // Inks as the pixel before had them are the colour it had.
+                let mut last = None;
+                for (i, color) in colors.chunks_exact(channels).enumerate() {
+                    let [r, g, b] = match *color {
+                        [v] => [v; 3],
+                        [r, g, b] => [r, g, b],
+                        [c, m, y, k] => match last {
+                            Some((inks, rgb)) if inks == [c, m, y, k] => rgb,
+                            _ => {
+                                let rgb = setup.cmyk8([c, m, y, k]);
+                                last = Some(([c, m, y, k], rgb));
+                                rgb
+                            }
+                        },
+                        _ => [0; 3],
+                    };
+                    let alpha = opacities.map_or(255, |o| o[i]);
+                    out[i * 4..i * 4 + 4].copy_from_slice(&[r, g, b, alpha]);
+                }
+            });
+        }
+    });
+    Some(AiImage {
+        name,
+        size: [w as u32, h as u32],
+        pixels: Some(Arc::new(out)),
+        file: None,
+        to_board: to_page(m),
+        opacity: 1.0,
+        blend: BlendMode::Normal,
+        hidden: false,
+        clips: Vec::new(),
+    })
+}
+
+/// A linked file: `[a b c d x y] x0 y0 x1 y1 … (path)`, the corners in the numbers of the
+/// matrix.
+pub(super) fn linked<'t>(lines: impl Iterator<Item = &'t str>) -> Option<AiImage> {
+    let mut place = None;
+    let mut file = None;
+    for line in lines {
+        if line.starts_with('[') {
+            place = matrix(line);
+        } else if let Some(path) = line.strip_prefix('(') {
+            file = path.rfind(')').map(|end| PathBuf::from(&path[..end]));
+        }
+    }
+    let ([a, b, c, d, x, y], rest) = place?;
+    let [x0, y0, x1, y1] = list(rest)?;
+    let (w, h) = (x1 - x0, y1 - y0);
+    // From the corner that is the image's first pixel; its rows go down already.
+    let at = [a * x0 + c * y0 + x, b * x0 + d * y0 + y];
+    let to_board = Affine::new([a, -b, c, -d, at[0], -at[1]]);
+    let file = file.filter(|f| f.is_absolute())?;
+    let name = file.file_stem().map(|n| n.to_string_lossy().into_owned());
+    (w >= 1.0 && h >= 1.0).then(|| AiImage {
+        name,
+        size: [w.round() as u32, h.round() as u32],
+        pixels: None,
+        file: Some(file),
+        to_board,
+        opacity: 1.0,
+        blend: BlendMode::Normal,
+        hidden: false,
+        clips: Vec::new(),
+    })
+}
+
+/// `[a b c d x y]`, and what follows it.
+fn matrix(line: &str) -> Option<([f64; 6], &str)> {
+    let (inside, rest) = line.strip_prefix('[')?.split_once(']')?;
+    Some((list(inside.trim())?, rest.trim()))
+}
+
+/// The name of the file in `(path)` without its extension.
+fn file_name(path: &str) -> Option<String> {
+    let path = path.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let name = path.rsplit(['/', '\\', ':']).next()?;
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    (!stem.is_empty()).then(|| stem.to_owned())
+}
