@@ -6,7 +6,7 @@
 //! new file is.
 //!
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
-//! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
+//! `BAE_EDIT_STEPS=300` (0: nothing is changed), `BAE_EDIT_EACH=1` (check after each),
 //! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
 //! it instead, `BAE_EDIT_PART=2/4` for the second of four parts of them;
 //! `BAE_NEW_AEP_OUT=<folder>` keeps the files, for After Effects to open.
@@ -807,12 +807,15 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
             // As it was read or saved last.
             let (mut file, mut before) = (original.clone(), project.export());
             let mut did = vec![];
-            for step in 1..=steps {
+            // Of no steps, what was not changed: AE's file and a new one.
+            for step in steps.min(1)..=steps {
                 let undo = project.tree_of_all();
-                let Some(what) = project.change(&mut rng) else {
-                    continue;
-                };
-                did.push(what);
+                if step > 0 {
+                    let Some(what) = project.change(&mut rng) else {
+                        continue;
+                    };
+                    did.push(what);
+                }
                 if step % each != 0 && step != steps {
                     continue;
                 }
