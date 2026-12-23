@@ -580,6 +580,7 @@ pub(super) mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 32.0],
                 comp_background: [0.0; 3],
                 to_world: None,

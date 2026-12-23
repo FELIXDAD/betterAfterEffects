@@ -107,6 +107,7 @@ pub fn registered(def: &EffectDef) -> Option<Arc<AexEffect>> {
 }
 
 pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
+    let name = bae_model::effect::registered_name(name);
     PLUGINS
         .lock()
         .iter()

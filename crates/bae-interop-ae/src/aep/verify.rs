@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use bae_model::PrimTree;
+use bae_model::effect::ae_name;
 
 use super::{Chunk, Fields, format_error, parse_chunks, update};
 use crate::{Error, Interchange};
@@ -147,7 +148,7 @@ fn layer(t: &PrimTree) -> Layer {
     Layer {
         effects: effects
             .iter()
-            .map(|e| text(e, "match_name").unwrap_or_default().to_owned())
+            .map(|e| ae_name(text(e, "match_name").unwrap_or_default()).to_owned())
             .collect(),
         masks: list(t, "masks").len(),
         shapes: list(t, "contents")

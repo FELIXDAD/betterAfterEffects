@@ -281,6 +281,7 @@ mod tests {
             layer_pixel_aspect: 1.0,
             layer_duration: Time::ZERO,
             layer_3d: false,
+            first_of_solid: None,
             layer_kind: crate::effect::LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             layer_time_scale: 1.,

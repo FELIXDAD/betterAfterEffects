@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect, Sound, SoundAsk,
+    ROW_ALIGN, Rect, Sound, SoundAsk, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -392,7 +392,7 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
 /// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
 /// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
 /// them with vector instructions that need it, and the system's allocator
-/// gives 16 bytes on Windows.
+/// gives 16 bytes on Windows. As in AE, [`WORLD_SLACK`] more bytes follow them.
 struct Pixels {
     data: std::ptr::NonNull<u8>,
     layout: std::alloc::Layout,
@@ -401,9 +401,9 @@ struct Pixels {
 impl Pixels {
     fn new(len: usize) -> Pixels {
         let align = if len >= 4096 { 4096 } else { 128 };
-        let layout = std::alloc::Layout::from_size_align(len.max(1), align)
+        let layout = std::alloc::Layout::from_size_align(len + WORLD_SLACK, align)
             .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
-        // SAFETY: the layout is not empty.
+        // SAFETY: the layout is not empty (the slack).
         let data = unsafe { std::alloc::alloc_zeroed(layout) };
         let data =
             std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
@@ -1328,6 +1328,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         duration: (layer.out_point - layer.in_point) / layer.stretch.abs(),
         adjustment: layer.adjustment,
         three_d: layer.three_d,
+        solid: false,
         bounds: [f64::NAN; 4],
         comp_background: frame.layer.comp_background,
         to_world: layer.to_world,
@@ -1814,11 +1815,16 @@ fn same_rect(a: &ae::PF_LRect, b: &ae::PF_LRect) -> bool {
 }
 
 impl FrameCall {
-    /// The picture `checkout` is of.
     /// The layer, of which the input is what masks leave (or more, after effects that
     /// made it larger). A shape or text is as large as its comp, whatever reaches out.
     fn whole_rect(&self) -> ae::PF_LRect {
         self.whole_of(&self.input)
+    }
+
+    /// How large the layer is, at full resolution.
+    fn layer_size(&self) -> [i32; 2] {
+        let [x0, y0, x1, y1] = self.when.layer.bounds;
+        [x1 - x0, y1 - y0].map(|v| v.max(0.0).ceil() as i32)
     }
 
     /// The same for its layer at another time, `world`.
@@ -1849,6 +1855,7 @@ impl FrameCall {
         Some(*part.0)
     }
 
+    /// The picture `checkout` is of.
     fn checked_out(&self, checkout: Checkout) -> Option<&ae::PF_EffectWorld> {
         match checkout {
             Checkout::Input => Some(&self.input),
@@ -2034,7 +2041,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
             let Some(out) = (unsafe { param.as_mut() }) else {
                 return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             };
-            *out = now;
+            *out = as_checked_out(&now);
             out.u.ld = frame.layer_then(
                 index,
                 LayerTime {
@@ -2395,13 +2402,21 @@ unsafe extern "C" fn checkout_layer(
         Checkout::Other(i) => frame.others[i].2.pix_aspect_ratio,
         Checkout::Nothing => ae::PF_RationalScale { num: 0, den: 0 },
     };
-    // Masks leave less of the layer, and it is as large as before.
-    let whole = match checkout {
-        Checkout::Input => frame.whole_rect(),
-        _ => bounds,
+    // The layer, whatever masks leave of it, and at full resolution at any.
+    [result.ref_width, result.ref_height] = match checkout {
+        Checkout::Other(i) if frame.others[i].0 != 0 => {
+            let full = |side: i32| (f64::from(side) / frame.when.scale).round() as i32;
+            [full(bounds.right), full(bounds.bottom)]
+        }
+        Checkout::Nothing => [0, 0],
+        _ => frame.layer_size(),
     };
-    result.ref_width = whole.right - whole.left;
-    result.ref_height = whole.bottom - whole.top;
+    let own = match checkout {
+        Checkout::Input | Checkout::Missing => true,
+        Checkout::Other(i) => frame.others[i].0 == 0,
+        Checkout::Nothing => false,
+    };
+    result.solid = (own && frame.when.layer.solid).into();
     frame.checkouts.push((checkout_id, checkout, asked));
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -7211,6 +7226,7 @@ pub(crate) mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: Some(bae_aex_host::ipc::IDENTITY),
@@ -8261,6 +8277,27 @@ pub(crate) mod tests {
         }
     }
 
+    /// A world's memory goes on after its last row, as AE's does: what a
+    /// plug-in writes a little past it is nobody else's.
+    #[test]
+    fn worlds_have_room_after_them() {
+        for (w, h, format) in [(64, 64, ARGB32), (3, 2, ARGB64), (0, 5, ARGB128)] {
+            // SAFETY: all-zero is a valid PF_EffectWorld.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            // SAFETY: `make_world` hangs the pixels off `reserved0`.
+            let pixels = unsafe { &*world.reserved0.cast::<Pixels>() };
+            let used = world.rowbytes as usize * world.height as usize;
+            assert!(pixels.layout.size() >= used + WORLD_SLACK);
+            // SAFETY: inside the memory just measured.
+            unsafe {
+                let end = world.data.cast::<u8>().add(used);
+                std::ptr::write_bytes(end, 0xAB, WORLD_SLACK);
+                free_world(&mut world);
+            }
+        }
+    }
+
     /// Without SmartFX: a picture 1 wider on the left and 2 on the right, 1 higher at
     /// the bottom, all of it 9 but for the input's pixels, where the host says they are.
     unsafe extern "C" fn larger(
@@ -8751,6 +8788,16 @@ pub(crate) mod tests {
                 let r = result.result_rect;
                 assert_eq!([r.left, r.top, r.right, r.bottom], [1, 1, 3, 2]);
                 assert_eq!([result.ref_width, result.ref_height], [4, 2]);
+                assert_eq!(result.solid, 0);
+                // At half resolution the layer is as large as ever.
+                let frame = call.frame.as_mut().unwrap();
+                (frame.when.scale, frame.when.layer.solid) = (0.5, true);
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let err = checkout_layer(effect, 0, 2, &whole, 0, 1, 30, &mut result);
+                let size = [result.ref_width, result.ref_height];
+                assert_eq!((err, size, result.solid), (0, [4, 2], 1));
+                call.frame.as_mut().unwrap().when.scale = 1.0;
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
                 let mut def: ae::PF_ParamDef = std::mem::zeroed();
                 assert_eq!(checkout_param(effect, 0, 0, 1, 30, &mut def), 0);
                 let world = def.u.ld;
@@ -8834,7 +8881,8 @@ pub(crate) mod tests {
             origin: [0, 0],
             pixels: &mut pixels[..],
         };
-        let when = still_frame();
+        let mut when = still_frame();
+        when.layer.bounds = [0.0, 0.0, 4.0, 3.0];
         Call::running_frame(when, &mut input, &mut [], &[], false, |call| {
             let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
             let checkout = |id: i32, [left, top, right, bottom]: [i32; 4]| {

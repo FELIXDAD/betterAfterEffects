@@ -6,7 +6,7 @@ mod pass;
 mod spread;
 pub(crate) mod stylize;
 
-pub(crate) use pass::{dispatch, prewarm};
+pub(crate) use pass::{dispatch, filterable, prewarm};
 
 use crate::{
     EffectTarget, TargetEffect,

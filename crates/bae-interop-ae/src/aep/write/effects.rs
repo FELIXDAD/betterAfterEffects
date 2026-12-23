@@ -15,7 +15,7 @@ use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
-use bae_model::effect::{EffectParamDef, ParamKind, PointDefaultSpace, param_id};
+use bae_model::effect::{EffectParamDef, ParamKind, PointDefaultSpace, ae_name, param_id};
 
 // `PF_Param_*`.
 pub(super) const LAYER: u8 = 0;
@@ -621,6 +621,7 @@ impl Chunks {
         defaults: bool,
     ) -> Result<(&'e str, Self)> {
         let mn = string(effect, "match_name")
+            .map(ae_name)
             .ok_or_else(|| format_error("missing effect match name"))?;
         let Definition { def, part } = defs.of(effect);
         let params = plan(effect, mn, def.as_deref())
@@ -675,9 +676,6 @@ impl Chunks {
         props.list(b"tdbs", src);
         for p in &params {
             let param = param_name(mn, p.id);
-            if param.len() >= 40 {
-                return Err(format_error("effect match name too long"));
-            }
             table.match_name(&param);
             let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
             table.leaf(b"pard", &definition);
@@ -827,7 +825,8 @@ impl Chunks {
                 // defaults than BAE's.
                 marks,
             );
-            let (mn, stream) = match (written, string(effect, "match_name")) {
+            let name = string(effect, "match_name").map(ae_name);
+            let (mn, stream) = match (written, name) {
                 (Err(_), Some(mn)) if marks => {
                     parade.mark(mn, b"sspc", effect);
                     continue;
@@ -1221,6 +1220,73 @@ mod tests {
         assert_eq!(written(mine, r#"effect("Knob Control 2")(1)"#), "-_0_/-");
         assert_eq!(written(mine, "effect(1)(1) // Knob Control"), "-_0_/-");
         assert_eq!(written("Knob Control 2", "1"), "Knob Control 2");
+    }
+
+    /// AE does not open a project with a longer match name than it has room for, so
+    /// an effect and its parameters are written by what AE keeps of it.
+    #[test]
+    fn a_long_match_name_is_written_as_ae_knows_it() {
+        use crate::aep::{Chunk, Fields, parse_chunks};
+        use bae_model::PrimSpec;
+        let whole = "Universe_Transitions_Inside_Cube";
+        let known = "Universe_Transitions_Inside_Cub";
+        let def = EffectDef {
+            match_name: known.into(),
+            name: "Inside Cube".into(),
+            category: String::new(),
+            plugin: None,
+            params: vec![param(
+                9_999_990,
+                "Seed",
+                ParamKind::Checkbox,
+                Value::Bool(false),
+            )],
+            thread_safe: true,
+            gpu: false,
+        };
+        let tree = |name: &str, children| PrimTree {
+            name: name.into(),
+            spec: PrimSpec::default(),
+            children,
+        };
+        // As a project of an earlier BAE has it, and as one of today's.
+        for name in [whole, known] {
+            let mut effect = tree("Cube", vec![]);
+            let attrs = &mut effect.spec.attrs;
+            let set = |v| AttrSpec::with_value(v);
+            attrs.insert("match_name".into(), set(Value::String(name.into())));
+            attrs.insert("param:9999990".into(), set(Value::Bool(true)));
+            let layer = tree("L", vec![tree("effects", vec![effect])]);
+            let defs = |m: &str| (bae_model::effect::ae_name(m) == known).then(|| def.clone());
+            let nothing = Interchange::new(crate::format::Generator {
+                name: "test".into(),
+                version: String::new(),
+            });
+            let timing = Timing {
+                base: 24,
+                start: 0.,
+                stretch: 1.,
+            };
+            let mut out = Chunks(Vec::new());
+            let defs = Definitions::new(&nothing, &defs);
+            let size = ([100.; 3], true);
+            out.effects(&layer, timing, 1, size, &|_| None, &defs, false)
+                .unwrap();
+            fn names(chunks: &[Chunk<'_>], out: &mut Vec<String>) {
+                for c in chunks {
+                    if c.is(b"tdmn") {
+                        out.push(Fields(c.data).cstr(0, c.data.len()));
+                    }
+                    names(&c.children, out);
+                }
+            }
+            let mut found = Vec::new();
+            names(&parse_chunks(&out.0, 0).unwrap(), &mut found);
+            assert!(found.iter().any(|n| n == known), "{found:?}");
+            let seed = "Universe_Transitions_Inside_Cub-9999990";
+            assert!(found.iter().any(|n| n == seed), "{found:?}");
+            assert!(!found.iter().any(|n| n.starts_with(whole)), "{found:?}");
+        }
     }
 
     /// AE's parameters in AE's order; BAE's own parameters are left out when

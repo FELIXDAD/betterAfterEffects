@@ -364,6 +364,28 @@ impl EffectDef {
     }
 }
 
+/// What After Effects knows an effect by: the first 31 bytes of its plug-in's match
+/// name (AE 26.3; many of Red Giant Universe's are longer). An AE project has these,
+/// and AE does not open one with a longer name.
+pub fn ae_name(match_name: &str) -> &str {
+    let mut end = match_name.len().min(31);
+    while !match_name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &match_name[..end]
+}
+
+/// What `match_name` is registered as: [`ae_name`], so that an effect is found by its
+/// plug-in's whole name too, as BAE's projects had it before. (`<plug-in>/<effect>`,
+/// BAE's own kind of plug-ins and AE's pseudo effects, stays whole.)
+pub fn registered_name(match_name: &str) -> &str {
+    if match_name.contains('/') {
+        match_name
+    } else {
+        ae_name(match_name)
+    }
+}
+
 /// What the app knows about an `Effect` prim.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EffectStatus<'a> {
@@ -388,11 +410,12 @@ impl EffectRegistry {
 
     /// Register or replace a definition.
     pub fn register(&mut self, def: EffectDef) {
-        self.defs.insert(def.match_name.clone(), def);
+        let name = registered_name(&def.match_name).to_owned();
+        self.defs.insert(name, def);
     }
 
     pub fn get(&self, match_name: &str) -> Option<&EffectDef> {
-        self.defs.get(match_name)
+        self.defs.get(registered_name(match_name))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &EffectDef> {
@@ -413,7 +436,7 @@ impl EffectRegistry {
             return None;
         }
         let match_name = prim.value("match_name")?.as_str()?.to_owned();
-        Some(match self.defs.get(&match_name) {
+        Some(match self.get(&match_name) {
             Some(def) => EffectStatus::Known(def),
             None => {
                 let s = |n| prim.value(n).and_then(Value::as_str).map(str::to_owned);
@@ -466,6 +489,36 @@ mod tests {
 
     /// An AE parameter type is kept when there is one and left out of the
     /// JSON when not, so files from before read the same.
+    /// AE has room for 31 bytes; an effect is found by its plug-in's whole name too.
+    #[test]
+    fn a_long_match_name_is_known_by_what_ae_keeps_of_it() {
+        let whole = "Universe_Stylize_Error_Diffuse_Dither";
+        let known = "Universe_Stylize_Error_Diffuse_";
+        assert_eq!(ae_name(whole), known);
+        assert_eq!(ae_name("CC Glass"), "CC Glass");
+        assert_eq!(
+            ae_name("012345678901234567890123456789\u{e9}"),
+            "012345678901234567890123456789"
+        );
+        let mut all = EffectRegistry::new();
+        let def = |name: &str| EffectDef {
+            match_name: name.into(),
+            name: "Dither".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: false,
+        };
+        all.register(def(known));
+        assert_eq!(all.get(whole).unwrap().match_name, known);
+        assert!(all.get("Universe_Stylize_Error").is_none());
+        let ours = "com.example.a-rather-long-plugin/effect";
+        all.register(def(ours));
+        assert_eq!(all.get(ours).unwrap().match_name, ours);
+        assert!(all.get(&ours[..31]).is_none());
+    }
+
     #[test]
     fn the_ae_parameter_type_is_kept_when_there_is_one() {
         let none = ParamFlags::default();

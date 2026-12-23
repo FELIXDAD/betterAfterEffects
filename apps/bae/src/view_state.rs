@@ -147,7 +147,8 @@ fn effects_used(stage: &Stage) -> Vec<String> {
         else {
             continue;
         };
-        if let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+        let name = effect.value("match_name").and_then(|v| v.as_str());
+        if let Some(name) = name.map(bae_model::effect::registered_name)
             && !names.iter().any(|n| n == name)
         {
             names.push(name.to_owned());

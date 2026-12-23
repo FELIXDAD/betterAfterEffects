@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use bae_aex_host::ipc::{
     CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
     IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Pcm, Rect, Reply,
-    Request, Sound, SoundAsk, SourceItem,
+    Request, Sound, SoundAsk, SourceItem, WORLD_SLACK,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
@@ -234,6 +234,14 @@ impl Trial {
     }
 }
 
+/// `len` zeroed bytes with [`WORLD_SLACK`] more after them in the same
+/// memory, as AE's worlds and BAE's frame memory have.
+fn with_slack(len: usize) -> Vec<u8> {
+    let mut v = Vec::with_capacity(len + WORLD_SLACK);
+    v.resize(len, 0);
+    v
+}
+
 /// A grey frame at `depth`, opaque.
 fn grey(depth: Depth, [w, h]: [u32; 2]) -> Vec<u8> {
     let pixel: Vec<u8> = match depth {
@@ -247,7 +255,11 @@ fn grey(depth: Depth, [w, h]: [u32; 2]) -> Vec<u8> {
             .flat_map(|v| v.to_ne_bytes())
             .collect(),
     };
-    pixel.repeat(depth.world_bytes(w, h) / pixel.len())
+    let mut v = with_slack(depth.world_bytes(w, h));
+    for p in v.chunks_exact_mut(pixel.len()) {
+        p.copy_from_slice(&pixel);
+    }
+    v
 }
 
 /// Loads each effect of `path` and renders grey frames, one of 64 × 64 unless `trial`
@@ -279,6 +291,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             duration: 10.0,
             adjustment: false,
             three_d: trial.deep,
+            solid: false,
             bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
@@ -385,7 +398,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
                     .map(|((param, t), p)| (*param, *t, world(p)))
                     .collect();
                 let (mut pixels, b) = (grey(), pre.bounds);
-                let mut out = vec![0; depth.world_bytes(b.width(), b.height())];
+                let mut out = with_slack(depth.world_bytes(b.width(), b.height()));
                 let mut output = World {
                     width: b.width(),
                     height: b.height(),
@@ -1209,6 +1222,7 @@ mod tests {
             duration: 10.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             // A 512 × 385 text layer around its anchor.
             bounds: [-256.0, -384.0, 256.0, 1.0],
             comp_background: [0.0; 3],
