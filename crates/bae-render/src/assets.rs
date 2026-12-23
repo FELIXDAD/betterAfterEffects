@@ -334,5 +334,27 @@ mod tests {
         assert_eq!(heard(0.0), [loud; 8]);
         assert_eq!(heard(-1.0), [0.0; 8]);
         assert_eq!(heard(5.0), [0.0; 8]);
+        // A comp sounds as its layers do, and is read again after an edit that is heard.
+        let shows = path("/outer/layers/comp");
+        let comp = crate::graph::CompFrames::comp_sound(&frames, &shows, None).unwrap();
+        assert_eq!(comp.read(0.0, 4, 48_000).unwrap(), [loud; 8]);
+        assert_eq!(comp.read(2.0, 4, 48_000).unwrap(), [0.0; 8]);
+        let again = crate::graph::CompFrames::comp_sound(&frames, &shows, Some(&comp));
+        assert!(Arc::ptr_eq(&comp, &again.unwrap()));
+        let mut stage = project.stage;
+        let mute = Op::SetValue {
+            path: path("/comp/layers/tone"),
+            attr: "audio_enabled".into(),
+            value: Some(Value::Bool(false)),
+        };
+        stage
+            .transact(&AuthorId::system(), "mute", |tx| tx.apply(mute))
+            .unwrap();
+        let frames = crate::eval::EvaluatorFrames {
+            stage: &stage,
+            evaluator: &mut evaluator,
+        };
+        let muted = crate::graph::CompFrames::comp_sound(&frames, &shows, Some(&comp)).unwrap();
+        assert_eq!(muted.read(0.0, 4, 48_000).unwrap(), [0.0; 8]);
     }
 }

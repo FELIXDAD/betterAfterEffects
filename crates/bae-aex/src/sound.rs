@@ -6,6 +6,9 @@ use bae_aex_host::ipc::{FrameTime, LayerDetail, Pcm, RunnerError, Sound, SoundAs
 use bae_model::PrimPath;
 use bae_render::effect::EffectParams;
 
+/// More than these the plug-in does not get (AE 26.2.1): BAE does not read them.
+const MOST_SAMPLES: i64 = 1 << 25;
+
 /// A frame is drawn again this often at most, each time with more sound.
 pub(crate) const MOST_ROUNDS: usize = 8;
 
@@ -115,7 +118,8 @@ fn shift(then: FrameTime, now: FrameTime, parts: u32) -> i64 {
 /// (`layer_of`). AE (26.2.1) goes by the layers' places in time only: the sound is there
 /// before the in point, when it is muted, and as loud as in the file. A stretched layer
 /// does not sound slower: there is less of it, and nothing (fewer than no samples) of one
-/// that is played backwards.
+/// that is played backwards. A comp sounds as its own layers' places, levels and switches
+/// have it.
 pub(crate) fn listen(
     params: &EffectParams<'_>,
     asks: &[SoundAsk],
@@ -136,8 +140,14 @@ pub(crate) fn listen(
             let Some(facts) = &layer.facts else {
                 return Err(RunnerError::NeedsLayers(LayerDetail::Facts));
             };
-            let sound = facts.source.as_ref().and_then(|s| s.sound.as_ref());
-            if let Some(sound) = sound {
+            let source = facts.source.as_ref();
+            let file = source.and_then(|s| s.sound.as_ref());
+            let comp = layer.comp_sound.as_ref();
+            if comp.is_none() && source.is_some_and(|s| s.kind == "comp") {
+                // The frame is planned again with it.
+                return Err(RunnerError::NeedsSounds(Vec::new()));
+            }
+            if file.is_some() || comp.is_some() {
                 let start = ask.start as f64 / f64::from(ask.scale.max(1));
                 let at = own.start_time.as_seconds() + start * own.time_scale;
                 let from = (at - layer.start_time.as_seconds()) / layer.time_scale;
@@ -145,12 +155,17 @@ pub(crate) fn listen(
                 let count = long / layer.time_scale * f64::from(ask.rate);
                 // (But for what floats lose of a whole number.)
                 samples = (count + 1e-6_f64.copysign(count)) as i64;
-                pcm = sound
-                    .read(from, samples.max(0) as usize, ask.rate)
-                    .unwrap_or_else(|e| {
-                        tracing::warn!("{e}");
-                        Vec::new()
-                    });
+                let count = samples.clamp(0, MOST_SAMPLES) as usize;
+                let heard = match (file, comp) {
+                    (Some(file), _) => file.read(from, count, ask.rate),
+                    // AE has none of a comp's when it is asked from before its beginning.
+                    (None, Some(comp)) if from >= 0.0 => comp.read(from, count, ask.rate),
+                    _ => Ok(Vec::new()),
+                };
+                pcm = heard.unwrap_or_else(|e| {
+                    tracing::warn!("{e}");
+                    Vec::new()
+                });
             }
         }
         out.push(Sound {

@@ -51,3 +51,59 @@ impl SourceSound {
         Ok(vec![0.0; count * 2])
     }
 }
+
+/// What the comp a layer shows sounds like, mixed: its layers' own places, levels and
+/// switches count.
+pub struct CompSound {
+    /// The state of the document it was read in.
+    pub(crate) revision: u64,
+    #[cfg(feature = "media")]
+    pub(crate) mix: std::sync::Mutex<bae_media::mix::AudioMix>,
+}
+
+impl std::fmt::Debug for CompSound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompSound")
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for CompSound {
+    fn eq(&self, other: &Self) -> bool {
+        self.revision == other.revision
+    }
+}
+
+impl CompSound {
+    /// The sound of `comp`; `place`: where a footage item's file is.
+    #[cfg(feature = "media")]
+    pub(crate) fn of(
+        stage: &bae_model::Stage,
+        comp: &bae_model::PrimPath,
+        place: &dyn Fn(&bae_model::PrimView<'_>) -> Option<PathBuf>,
+    ) -> Self {
+        CompSound {
+            revision: stage.revision(),
+            mix: bae_media::mix::AudioMix::with_files(stage, comp, place).into(),
+        }
+    }
+
+    /// `count` pairs of samples (left, right) from the comp's second `from` on, `rate` a
+    /// second.
+    #[cfg(feature = "media")]
+    pub fn read(&self, from: f64, count: usize, rate: u32) -> Result<Vec<f32>, String> {
+        let mut out = vec![[0.0; 2]; count];
+        let start = (from * f64::from(rate)).round() as i64;
+        let mut mix = self.mix.lock().unwrap_or_else(|e| e.into_inner());
+        mix.render(start, rate, &mut out)
+            .map_err(|e| e.to_string())?;
+        Ok(out.into_flattened())
+    }
+
+    /// Silence: this BAE reads no media.
+    #[cfg(not(feature = "media"))]
+    pub fn read(&self, _from: f64, count: usize, _rate: u32) -> Result<Vec<f32>, String> {
+        Ok(vec![0.0; count * 2])
+    }
+}
