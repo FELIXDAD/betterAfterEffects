@@ -79,14 +79,18 @@ fn gauss_reference(
                 acc[k] += w * f64::from(c[k]);
             }
         }
-        // In linear light the sum stops at black, but in 32 bpc (AE 26.2.1).
+        // In linear light the sum stops at black and the result at white, but
+        // in 32 bpc (AE 26.2.1).
         let mut c = acc.map(|v| v as f32);
-        if gamma != 1.0 && !float {
-            for v in &mut c[..3] {
-                *v = v.max(0.0);
-            }
+        if gamma == 1.0 || float {
+            return regamma(c, 1.0 / gamma);
         }
-        regamma(c, 1.0 / gamma)
+        for v in &mut c[..3] {
+            *v = v.max(0.0);
+        }
+        let [r, g, b, a] = regamma(c, 1.0 / gamma);
+        let a = a.clamp(0.0, 1.0);
+        [r.min(a), g.min(a), b.min(a), a]
     })
 }
 
