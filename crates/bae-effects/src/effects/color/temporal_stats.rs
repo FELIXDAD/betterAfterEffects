@@ -50,8 +50,11 @@ impl Smoothing {
         mut measure: impl FnMut(&mut dyn EffectTarget, &GpuImage) -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
         let width = stats.texel_size()[0];
-        let mut u = UniformWriter::with_size(16);
+        let mut u = UniformWriter::with_size(super::TEMPORAL_BYTES);
         u.u32(0, width);
+        let pace = bae_gpu::Pace::default();
+        let mut measured = 0;
+        let mut counted = false;
         for side in &self.sides {
             let mut gate: Option<GpuImage> = None;
             let mut previous = input.clone();
@@ -61,7 +64,9 @@ impl Smoothing {
                 };
                 if self.detect {
                     let next_gate = target.allocate(IRect::from_size(1, 1), 1.)?;
-                    u.u32(4, u32::from(gate.is_some()));
+                    let sizes = [&previous, &image].map(|i| i.texel_size().map(|v| v as f32));
+                    u.u32(4, u32::from(gate.is_some()))
+                        .f32s(16, sizes.as_flattened());
                     super::dispatch(
                         target,
                         "scene_compare",
@@ -76,7 +81,10 @@ impl Smoothing {
 
                 let sample = measure(target, &image)?;
                 let combined = target.allocate(IRect::from_size(width + 1, 1), 1.)?;
-                u.u32(4, u32::from(gate.is_some())).f32(8, *weight);
+                u.u32(4, u32::from(gate.is_some()))
+                    .f32(8, *weight)
+                    .u32(12, u32::from(counted));
+                counted = true;
                 super::dispatch(
                     target,
                     "mix_temporal_stats",
@@ -86,6 +94,12 @@ impl Smoothing {
                     [width + 1, 1],
                 )?;
                 stats = combined;
+                // Up to 600 pictures: no submission may take a slow GPU long.
+                measured += image.rect.area();
+                if measured > 32_000_000 {
+                    target.flush_part(&pace)?;
+                    measured = 0;
+                }
             }
         }
         Ok(stats)

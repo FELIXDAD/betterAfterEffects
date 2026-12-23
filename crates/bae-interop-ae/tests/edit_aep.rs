@@ -7,7 +7,8 @@
 //!
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
 //! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
-//! `BAE_EDIT_ONLY=t7` for more; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
+//! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
+//! it instead; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
 //! for After Effects to open.
 
 use std::collections::BTreeMap;
@@ -325,7 +326,9 @@ impl Project {
 
     fn tree(&self, path: &PrimPath) -> Option<PrimTree> {
         let view = self.stage.prim(path)?;
-        let mut spec = bae_model::PrimSpec::def(view.prim_type()?.clone());
+        let mut spec = bae_model::PrimSpec::def(PrimType::LAYER);
+        // None of `layers`, `effects` …
+        spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
             spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
         }
@@ -614,10 +617,11 @@ fn check(
     for item in &after.report.unsupported {
         // `cargo test -- --nocapture`: what an AE file has no place for.
         println!(
-            "NO PLACE {} {} {}",
+            "NO PLACE {} {} {} {}",
             item.code,
             item.attr.as_deref().unwrap_or(""),
-            item.match_name.as_deref().unwrap_or("")
+            item.match_name.as_deref().unwrap_or(""),
+            item.message.as_deref().unwrap_or("")
         );
     }
     let defs = |m: &str| project.defs.get(m).cloned();
@@ -671,9 +675,17 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
         }
         out
     }
+    // It has none.
+    fn is_folder(item: &[u8]) -> bool {
+        chunks(item)
+            .iter()
+            .any(|(_, kind, _)| *kind == Some(*b"Sfdr"))
+    }
     fn walk(b: &[u8], at: &str) -> Option<String> {
         // How many runs since the last item or layer.
         let mut runs = None;
+        // The last one has to have one, and has none yet.
+        let mut without = false;
         for (id, kind, data) in chunks(b) {
             match kind {
                 Some(k)
@@ -682,11 +694,18 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                         b"Item" | b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL"
                     ) =>
                 {
+                    if without {
+                        return Some(format!("{at}: an item without views"));
+                    }
                     runs = Some(0);
+                    without = &k != b"Item" || !is_folder(data);
                 }
                 Some(k) if matches!(&k, b"Ewst" | b"FEE ") => {}
                 _ if &id == b"fvdv" => match &mut runs {
-                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => *n += 1,
+                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => {
+                        *n += 1;
+                        without = false;
+                    }
                     _ => return Some(format!("{at}: views without an item")),
                 },
                 _ => {}
@@ -700,7 +719,7 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                 }
             }
         }
-        None
+        without.then(|| format!("{at}: an item without views"))
     }
     // AE's metadata comes after the end.
     let len = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize;
@@ -708,6 +727,15 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
 }
 
 fn fixtures() -> Vec<(String, Vec<u8>)> {
+    // Projects that are not in the repository.
+    if let Some(dir) = std::env::var_os("BAE_EDIT_DIR") {
+        let files = std::fs::read_dir(dir).unwrap().filter_map(|e| {
+            let path = e.ok()?.path();
+            let name = path.file_name()?.to_str()?.strip_suffix(".aep")?.to_owned();
+            Some((name, std::fs::read(&path).ok()?))
+        });
+        return files.collect();
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let only = std::env::var("BAE_EDIT_ONLY").unwrap_or_default();
     let mut out: Vec<_> = std::fs::read_dir(dir)
@@ -795,6 +823,51 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
         failures.join("\n\n")
     );
     assert!(checked > 0);
+}
+
+/// The folder BAE makes comps in has an id only in the file. A comp made after
+/// a save got the same, was taken for the folder and had no views, as folders
+/// (AE: "file data missing").
+#[test]
+fn comps_made_after_a_save_do_not_take_their_folders_place() {
+    let original = fixtures().into_iter().find(|(name, _)| name == "t32");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let (mut file, mut before) = (original, project.export());
+    let mut ids = vec![];
+    // In the folder, which the first one makes, and beside it as Pre-compose
+    // does.
+    for made in ["/comps/A", "/B", "/comps/C", "/comps/D", "/E"] {
+        let made = PrimPath::new(made).unwrap();
+        let author = project.author.clone();
+        let new = |path: PrimPath, prim_type| Op::CreatePrim {
+            path,
+            specifier: Default::default(),
+            prim_type: Some(prim_type),
+            index: None,
+        };
+        project
+            .stage
+            .transact(&author, "New Comp", |tx| {
+                let folder = PrimPath::new("/comps").unwrap();
+                if folder.is_ancestor_of(&made) && !tx.stage().has_prim(&folder) {
+                    tx.apply(new(folder, PrimType::FOLDER))?;
+                }
+                tx.apply(new(made, PrimType::COMP))
+            })
+            .unwrap();
+        (file, before) = check(&name, &file, &before, &project).unwrap().unwrap();
+        let folders = before.prims.iter().filter(|t| t.name == "folders");
+        let folder = folders
+            .flat_map(|t| &t.children)
+            .find(|t| t.name == "comps")
+            .unwrap();
+        ids.push(folder.spec.attrs["ae:id"].value.clone());
+    }
+    assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
 }
 
 impl Project {

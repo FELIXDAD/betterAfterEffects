@@ -747,6 +747,16 @@ fn run(
                         "frames": f.frames,
                     }))
                     .collect::<Vec<_>>(),
+                "short_effects": report
+                    .short_effects
+                    .iter()
+                    .map(|e| serde_json::json!({
+                        "effect": e.shortage.name,
+                        "used": e.shortage.used,
+                        "asked": e.shortage.asked,
+                        "frames": e.frames,
+                    }))
+                    .collect::<Vec<_>>(),
                 "failed_footage": report
                     .failed_footage
                     .iter()

@@ -129,7 +129,7 @@ impl Outline {
         let mut tolerance = 0.05;
         loop {
             points.clear();
-            kurbo::flatten(path.elements().iter().copied(), tolerance, |el| {
+            bae_render::mask::flatten(path.elements().iter().copied(), tolerance, |el| {
                 if let kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) = el {
                     points.push(DVec2::new(p.x, p.y) - middle);
                 }
@@ -461,10 +461,14 @@ impl TargetEffect for RadioWaves {
             ],
         );
         let star = kind == 1 && v.b(14);
-        // Hundreds of waves of a mask of many points go in bands: one pass
-        // must not hold up the GPU for long (Windows resets it after two
-        // seconds).
-        let heavy = kind == 3 && count * outline.points.len() > 10_000;
+        // An image's contours, and many waves of a mask of many points, go in
+        // parts: no submission may hold up the GPU for long (Windows resets
+        // it after two seconds).
+        let heavy = match kind {
+            2 => count > 0,
+            3 => count * outline.points.len() > 10_000,
+            _ => false,
+        };
         u.f32s(
             96,
             &[
@@ -519,12 +523,34 @@ impl TargetEffect for RadioWaves {
         }
         let grid = image_grid::grid_scale(p, input);
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
-        let step = (roi.height() / 16).max(32) as usize;
-        for y in (roi.y0..roi.y1).step_by(step) {
-            let band = IRect::new(roi.x0, y, roi.x1, (y + step as i32).min(roi.y1));
-            let mut u = u.clone();
-            u.f32(172, (y - roi.y0) as f32);
-            PASS.encode_into(target, grid, images, band, u, &out)?;
+        // A sample of a contour takes an Apple M4 half a nanosecond; every
+        // pixel at an edge has the square of the quality of them.
+        let [width, height] = if kind == 2 {
+            let sides = if v.b(62) { 9. } else { 1. };
+            let quality = v.f(64).round().clamp(1., 16.);
+            let pixel = count as f64 * (4. * sides + 0.5 * quality * quality) * 1e-9;
+            let pixels = (0.1 / pixel).max(4096.);
+            let rows = (pixels / f64::from(roi.width())).min(1e6) as usize / 8 * 8;
+            if rows == 0 {
+                [(pixels / 64.) as usize / 8 * 8, 64]
+            } else {
+                [roi.width() as usize, rows]
+            }
+        } else {
+            [roi.width() as usize, (roi.height() / 16).max(32) as usize]
+        };
+        let pace = bae_gpu::Pace::default();
+        for y in (roi.y0..roi.y1).step_by(height) {
+            for x in (roi.x0..roi.x1).step_by(width) {
+                let part = IRect::new(x, y, x + width as i32, y + height as i32).intersect(&roi);
+                let mut u = u.clone();
+                u.f32(168, (x - roi.x0) as f32)
+                    .f32(172, (y - roi.y0) as f32);
+                PASS.encode_into(target, grid, images, part, u, &out)?;
+                if part != roi {
+                    target.flush_part(&pace)?;
+                }
+            }
         }
         Ok(out)
     }

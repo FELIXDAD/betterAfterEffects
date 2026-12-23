@@ -48,6 +48,17 @@ pub trait EffectTarget {
     /// submission takes about two seconds (a slow GPU, WARP on a slow CPU).
     /// Images allocated before stay valid; the work stays in order.
     fn flush(&mut self) {}
+    /// [`Self::flush`] of one part of long work: when several parts are on the
+    /// queue already, waits for one (not on the UI thread).
+    fn flush_part(&mut self, pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        self.flush();
+        pace.submitted(self.gpu());
+        if bae_render::is_interactive_thread() {
+            return Ok(());
+        }
+        pace.wait(self.gpu())
+            .map_err(|e| RenderError::Other(e.to_string()))
+    }
     /// Source-stage input requested by this effect, if available.
     fn effect_input(&self, _layer: &PrimPath) -> Option<&GpuImage> {
         None
@@ -119,14 +130,7 @@ impl EffectTarget for EncodeContext<'_> {
     }
 
     fn flush(&mut self) {
-        let fresh = self
-            .gpu
-            .device()
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("bae.effects.flush"),
-            });
-        let done = self.replace_encoder(fresh);
-        self.gpu.queue().submit([done.finish()]);
+        EncodeContext::flush(self);
     }
 
     fn effect_input(&self, layer: &PrimPath) -> Option<&GpuImage> {

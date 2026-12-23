@@ -342,6 +342,13 @@ pub fn key_timing(stage: &Stage, path: &PrimPath) -> LayerTiming {
     }
 }
 
+/// Where the frame a layer showed at comp time `t` is after its placement
+/// changed from `then` to `now`.
+pub fn moved_time(t: Time, then: &LayerTiming, now: &LayerTiming) -> Time {
+    let speed = now.stretch_percent() / then.stretch_percent();
+    now.start_time + Time(((t - then.start_time).0 as f64 * speed).round() as i64)
+}
+
 /// Comp time → keyframe time of `path` (see [`key_timing`]).
 pub fn to_key_time(stage: &Stage, path: &PrimPath, comp_time: Time) -> Time {
     key_timing(stage, path).layer_time(comp_time)
@@ -461,8 +468,7 @@ pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Optio
     let view = stage.prim(path)?;
     match view.attr(attr) {
         Some(spec) if spec.is_animated() => {
-            let curve =
-                bae_anim::Curve::new(&spec.keyframes, bae_anim::schema::curve_kind(attr, spec))?;
+            let curve = bae_anim::curve_of(&view, attr, spec)?;
             Some(curve.sample(t))
         }
         None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {

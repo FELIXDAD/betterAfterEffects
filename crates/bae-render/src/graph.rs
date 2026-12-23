@@ -682,6 +682,8 @@ pub struct EffectNode {
     pub masks: Vec<(MaskSelect, NodeId)>,
     /// Raw mask paths and historical parameters, for effects that read them.
     pub(crate) samples: Option<Box<EffectSamples>>,
+    /// [`EffectParams::pictures`].
+    pub(crate) pictures: usize,
 }
 
 pub(crate) struct EffectSamples {
@@ -1959,10 +1961,11 @@ impl Builder<'_, '_> {
             None => comp,
         };
         let mut ops = Vec::new();
-        if let Some(sky) = self.sky_op(comp, rect, scale, depth)? {
+        let region = self.adjusted_region(comp, first_layer, rect, scale);
+        if let Some(sky) = self.sky_op(comp, region, scale, depth)? {
             ops.push(sky);
         }
-        if !rect.is_empty() {
+        if !region.is_empty() {
             // AE draws from the bottom of the stack (highest index) to the top;
             // contiguous 3D layers form groups drawn in depth order.
             for segment in crate::three_d::segments(&comp.layers[first_layer..]) {
@@ -1971,14 +1974,14 @@ impl Builder<'_, '_> {
                         for index in &mut indices {
                             *index += first_layer;
                         }
-                        self.expose_group(comp, &indices, rect, scale, depth, &mut ops)?;
+                        self.expose_group(comp, &indices, region, scale, depth, &mut ops)?;
                         continue;
                     }
                     Segment::Layer(index) => first_layer + index,
                 };
                 let layer = &comp.layers[index];
                 if layer.adjustment {
-                    ops = self.adjustment(comp, index, rect, scale, depth, ops)?;
+                    ops = self.adjustment(comp, index, region, scale, depth, ops)?;
                     continue;
                 }
                 let mut visiting = vec![index];
@@ -1990,7 +1993,7 @@ impl Builder<'_, '_> {
                         b.styled_layer(
                             comp,
                             index,
-                            rect,
+                            region,
                             scale,
                             depth,
                             &mut visiting,
@@ -2001,7 +2004,7 @@ impl Builder<'_, '_> {
                     })?;
                     continue;
                 }
-                if let Some(op) = self.layer_op(comp, index, rect, scale, depth, &mut visiting)? {
+                if let Some(op) = self.layer_op(comp, index, region, scale, depth, &mut visiting)? {
                     ops.push(op);
                 } else if layer.blend_mode.is_stencil()
                     && !matches!(layer.content, LayerContent::None)
@@ -4125,45 +4128,42 @@ impl Builder<'_, '_> {
         })
     }
 
-    fn plan_adjustment(
+    /// `rect` and as much around it as the effects of the adjustment layers
+    /// read for its pixels: the layers below them are drawn that far.
+    fn adjusted_region(
         &mut self,
         comp: &RenderComp,
-        index: usize,
+        first_layer: usize,
+        rect: IRect,
+        scale: f64,
+    ) -> IRect {
+        let domain = units(&comp.rect(), scale);
+        let mut region = rect;
+        // From the top of the stack down.
+        for layer in &comp.layers[first_layer..] {
+            if region.is_empty() || region.union(&domain) == region {
+                break;
+            }
+            if !(layer.adjustment && layer.visible && layer.active) || layer.opacity <= 0.0 {
+                continue;
+            }
+            let effects = self.plan_effects(layer);
+            let (_, regions) = self.adjustment_regions(comp, layer, &effects, region, scale);
+            region = region.union(&regions[0].intersect(&domain));
+        }
+        region
+    }
+
+    /// What each effect of adjustment layer `layer` has to cover for the pixels
+    /// of `canvas`: `[i]` is the input of effect `i`, the last one `canvas`.
+    fn adjustment_regions(
+        &mut self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        effects: &[(Arc<dyn Effect>, RenderEffect)],
         canvas: IRect,
         scale: f64,
-        depth: usize,
-        below: Vec<LayerOp>,
-    ) -> Result<Vec<LayerOp>, RenderError> {
-        let layer = &comp.layers[index];
-        let effects = self.plan_effects(layer);
-        if effects.is_empty() || canvas.is_empty() || layer.opacity <= 0.0 {
-            return Ok(below);
-        }
-        if layer.blend_mode != BlendMode::Normal {
-            self.warn(format!(
-                "{}: adjustment layers blend in Normal mode for now (`{}`)",
-                layer.path, layer.blend_mode
-            ));
-        }
-        // Coverage: the layer's own pixels through its transform, masks,
-        // matte and opacity, without its effects.
-        self.skip_effects_of = Some(layer.path.clone());
-        let mut visiting = vec![index];
-        let coverage = self.layer_op(comp, index, canvas, scale, depth, &mut visiting);
-        self.skip_effects_of = None;
-        let coverage = match coverage? {
-            // No pixels of its own (no source): the whole comp.
-            None if matches!(layer.content, LayerContent::None) => None,
-            // Its pixels miss the canvas: nothing to adjust here.
-            None => return Ok(below),
-            Some(op) if covers(&op, canvas, scale) => None,
-            Some(mut op) => {
-                op.blend = BlendMode::Normal;
-                op.preserve_transparency = false;
-                Some(op)
-            }
-        };
-
+    ) -> (EffectFrame, Vec<IRect>) {
         let comp_px = comp.rect();
         let domain = units(&comp_px, scale);
         let frame = EffectFrame {
@@ -4214,6 +4214,50 @@ impl Builder<'_, '_> {
             }
             rois[i] = effects[i].0.required_input(&params, rois[i + 1], domain);
         }
+        (frame, rois)
+    }
+
+    fn plan_adjustment(
+        &mut self,
+        comp: &RenderComp,
+        index: usize,
+        canvas: IRect,
+        scale: f64,
+        depth: usize,
+        below: Vec<LayerOp>,
+    ) -> Result<Vec<LayerOp>, RenderError> {
+        let layer = &comp.layers[index];
+        let effects = self.plan_effects(layer);
+        if effects.is_empty() || canvas.is_empty() || layer.opacity <= 0.0 {
+            return Ok(below);
+        }
+        if layer.blend_mode != BlendMode::Normal {
+            self.warn(format!(
+                "{}: adjustment layers blend in Normal mode for now (`{}`)",
+                layer.path, layer.blend_mode
+            ));
+        }
+        // Coverage: the layer's own pixels through its transform, masks,
+        // matte and opacity, without its effects.
+        self.skip_effects_of = Some(layer.path.clone());
+        let mut visiting = vec![index];
+        let coverage = self.layer_op(comp, index, canvas, scale, depth, &mut visiting);
+        self.skip_effects_of = None;
+        let coverage = match coverage? {
+            // No pixels of its own (no source): the whole comp.
+            None if matches!(layer.content, LayerContent::None) => None,
+            // Its pixels miss the canvas: nothing to adjust here.
+            None => return Ok(below),
+            Some(op) if covers(&op, canvas, scale) => None,
+            Some(mut op) => {
+                op.blend = BlendMode::Normal;
+                op.preserve_transparency = false;
+                Some(op)
+            }
+        };
+
+        let domain = units(&comp.rect(), scale);
+        let (frame, rois) = self.adjustment_regions(comp, layer, &effects, canvas, scale);
         let base_rect = rois[0].union(&canvas).intersect(&domain);
 
         let mut h = FxHasher::default();
@@ -4451,8 +4495,10 @@ impl Builder<'_, '_> {
             ..params
         };
         let mut layers = Vec::new();
+        let pictures = self.pictures(frame.layer_bounds, scale);
         let with_scene = EffectParams {
             scene: scene.as_deref(),
+            pictures,
             ..params
         };
         let dependencies = effect.layer_dependencies(&with_scene);
@@ -4593,6 +4639,7 @@ impl Builder<'_, '_> {
                 aligned_layer_roi,
                 masks,
                 samples,
+                pictures,
             })),
             rect,
             pixel_scale: scale,
@@ -4639,6 +4686,14 @@ impl Builder<'_, '_> {
             key,
             cacheable: false,
         }))
+    }
+
+    /// How many pictures of a layer an effect may ask for at once: they show
+    /// all of it ([`Self::layer_image`]), also when only a tile is drawn.
+    fn pictures(&self, layer_bounds: IRect, scale: f64) -> usize {
+        let all = units(&layer_bounds.to_rect(), scale);
+        let texel = if self.float_output { 16 } else { 8 };
+        crate::effect::pictures_that_fit(u64::from(all.width()) * u64::from(all.height()) * texel)
     }
 
     /// The image `dep` asks for: the layer at that comp time (another frame

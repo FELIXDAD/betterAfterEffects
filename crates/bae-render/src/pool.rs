@@ -214,9 +214,18 @@ impl TexturePool {
                 limit,
             });
         }
-        let size = [bucket(w).min(limit), bucket(h).min(limit)];
+        let mut size = [bucket(w).min(limit), bucket(h).min(limit)];
+        // Tests: a new texture, with something in it.
+        let leftovers = crate::testing::leftovers();
+        if leftovers.is_some() && self.reuse_larger {
+            size = size.map(|s| (s + BUCKET).min(limit));
+        }
         let frame = self.frame;
-        let slot = match self.reusable(format, usage, size) {
+        let reusable = match leftovers {
+            None => self.reusable(format, usage, size),
+            Some(_) => None,
+        };
+        let slot = match reusable {
             Some(i) => &mut self.slots[i],
             None => {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -249,6 +258,9 @@ impl TexturePool {
                 self.slots.last_mut().expect("just pushed")
             }
         };
+        if let Some(leftovers) = leftovers {
+            leftovers.fill(&slot.texture);
+        }
         slot.idle_charge = None;
         slot.last_used = frame;
         Ok(GpuImage::pooled(

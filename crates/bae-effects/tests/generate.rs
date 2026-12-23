@@ -1,6 +1,6 @@
 mod common;
 use bae_model::{Time, Value};
-use bae_render::{IRect, RenderComp};
+use bae_render::{EffectParams, IRect, RenderComp};
 use common::*;
 
 #[test]
@@ -531,6 +531,35 @@ fn audio_effects_draw_silence() {
     assert!(dots[7..12].iter().all(|a| *a == 0), "{dots:?}");
 }
 
+/// Any number of them in one submission: each draws its own line, also where
+/// the next frame uses the buffers again.
+#[test]
+fn many_audio_effects_in_one_submission_keep_their_lines() {
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 80);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]).upload(&gpu, F32);
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+    for frame in 0..3 {
+        let rows: Vec<i32> = (0..20).map(|i| 5 + (i * 7 + frame * 3) % 70).collect();
+        let draw = |(i, row): (usize, &i32)| {
+            let y = f64::from(*row);
+            let name = ["ADBE AudWave", "ADBE AudSpect"][i % 2];
+            let ends = [(2, [20., y]), (3, [60., y])];
+            let inst = instance(name, ends.map(|(id, p)| (id, Value::Vec2(p))).to_vec());
+            let p = EffectParams::new(&inst);
+            builtin(name).render(&mut target, &p, &empty, rect).unwrap()
+        };
+        let images: Vec<_> = rows.iter().enumerate().map(draw).collect();
+        target.finish().unwrap();
+        for (image, row) in images.iter().zip(&rows) {
+            let out = Pixels::download(&gpu, image);
+            let lit = (0..80).filter(|y| (20..60).any(|x| out.get(x, *y)[3] > 0.99));
+            assert_eq!(lit.collect::<Vec<_>>(), [*row], "frame {frame}");
+        }
+    }
+}
+
 /// The right end of a row of AE 26.2.1's own frames (opacity in 255ths, on a
 /// 300 × 300 layer with the waves in its middle).
 #[test]
@@ -616,4 +645,34 @@ fn radio_waves_match_ae() {
     mask.extend(float(&[(50, 20.), (52, 20.)]));
     let ae = [205, 182, 160, 138, 116, 93, 71, 49, 27, 6, 0];
     check("mask", 15, mask, 150, 181, &ae);
+}
+
+/// A picture that takes the GPU long is drawn in bands, each a submission of
+/// its own: the same pixels as in one piece.
+#[test]
+fn a_picture_drawn_in_bands_is_the_same() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(240, 160);
+    let input = test_image(rect).upload(&gpu, F16);
+    let fx = builtin("ADBE Fractal");
+    // Every pixel of a Julia set 16 x 16 times.
+    let settings = [(2, 6), (25, 2), (26, 16)].map(|(id, v)| (id, Value::Int(v)));
+    let instance = instance("ADBE Fractal", settings.to_vec());
+    let p = EffectParams {
+        layer_bounds: rect,
+        ..EffectParams::new(&instance)
+    };
+    let effect = fx.effect();
+    let bands =
+        bae_render::testing::render_effect(&gpu, effect.as_ref(), &p, &input, rect).unwrap();
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+    let whole = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    assert_close(
+        &Pixels::download(&gpu, &bands),
+        &Pixels::download(&gpu, &whole),
+        rect,
+        0.,
+        "bands",
+    );
 }

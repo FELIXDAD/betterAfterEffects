@@ -1049,7 +1049,7 @@ impl Importer<'_> {
     /// imports a project); differences are reported.
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
         if self.open {
-            for attr in COMPARED_SETTINGS {
+            for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
                 if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }

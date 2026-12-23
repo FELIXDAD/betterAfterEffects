@@ -94,6 +94,13 @@ impl Chunks {
     fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
     }
+    /// The comment of an item or a layer, when it has one. AE reads it where
+    /// the item (`idta` 57) or the layer (`ldta` 60) says so.
+    fn comment(&mut self, t: &PrimTree) {
+        if let Some(text) = comment(t) {
+            self.leaf(b"cmta", &[text.as_bytes(), &[0, 0]].concat());
+        }
+    }
     /// The expression of the property whose `tdbs` this is, its `tdb4`
     /// already in it: byte 120 there says it has one, 119 that it is
     /// turned off.
@@ -167,10 +174,13 @@ impl Chunks {
     }
 }
 
-fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
+pub(super) fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
     t.spec.attrs.get(k)?.value.as_ref()
 }
-fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
+fn comment(t: &PrimTree) -> Option<&str> {
+    string(t, super::COMMENT).filter(|c| !c.is_empty())
+}
+pub(super) fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
     value(t, k)?.as_str()
 }
 fn number(t: &PrimTree, k: &str, d: f64) -> f64 {
@@ -325,17 +335,28 @@ fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
     paths
 }
 
+/// The kinds of the items and layers a file has, by their ids.
+type Kinds<'a> = HashMap<u32, Option<&'a PrimType>>;
+
 /// AE's id of each: its own (of two with the same, a copy, the one `known`
 /// to have it), the one its path is `known` by, or a new one from `free` on.
 /// Then the next free one.
+///
+/// Folders BAE keeps comps and footage in have none of their own, and the
+/// project does not count the ones they got in the file: something made since
+/// may have the same. The folder keeps it; what the file has by an id is never
+/// taken for something of another kind (`were`).
 fn assign(
     paths: &[(String, &PrimTree)],
     known: &HashMap<String, u32>,
+    were: &Kinds<'_>,
     free: u32,
 ) -> (HashMap<String, u32>, u32) {
     let own = |t: &PrimTree| {
         let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
-        (1..i32::MAX as u32).contains(&id).then_some(id)
+        let kind = t.spec.prim_type.as_ref();
+        ((1..i32::MAX as u32).contains(&id) && were.get(&id).is_none_or(|k| *k == kind))
+            .then_some(id)
     };
     let mut ids: HashMap<String, u32> = HashMap::new();
     let mut used = std::collections::HashSet::new();
@@ -351,10 +372,13 @@ fn assign(
         take(path, own(t).filter(|id| known.get(path) == Some(id)));
     }
     for (path, t) in paths {
-        take(path, own(t));
+        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
     }
     for (path, t) in paths {
-        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
+        take(path, own(t));
+    }
+    for (path, _) in paths {
+        take(path, known.get(path).copied());
     }
     let mut next = used.iter().max().map_or(1, |id| id + 1).max(free);
     for (path, _) in paths {
@@ -370,15 +394,20 @@ fn assign(
 /// written with them can be found in the file again ([`encode_edits`]).
 /// `before`: the project as it was written or read last, and that file.
 pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> Interchange {
-    let (known, free) = before.map_or_else(
-        || (HashMap::new(), 1),
+    let (known, were, free) = before.map_or_else(
+        || (HashMap::new(), Kinds::new(), 1),
         |(before, file)| {
-            let (known, _) = assign(&numbered_prims(before), &HashMap::new(), 1);
-            (known, super::update::last_id(file).saturating_add(1))
+            let prims = numbered_prims(before);
+            let (known, _) = assign(&prims, &HashMap::new(), &Kinds::new(), 1);
+            let kinds = prims
+                .iter()
+                .filter_map(|(path, t)| Some((*known.get(path)?, t.spec.prim_type.as_ref())))
+                .collect();
+            (known, kinds, super::update::last_id(file).saturating_add(1))
         },
     );
     show_missing(&mut doc);
-    let (ids, _) = assign(&numbered_prims(&doc), &known, free);
+    let (ids, _) = assign(&numbered_prims(&doc), &known, &were, free);
     let set = |t: &mut PrimTree, path: &str| {
         if let Some(id) = ids.get(path) {
             let id = AttrSpec::with_value(Value::Int(i64::from(*id)));
@@ -436,6 +465,21 @@ fn show_missing(doc: &mut Interchange) {
     assets.next().expect("there").children.push(missing);
 }
 
+/// The view records after an item of type `ty` (1 a folder, 4 a comp, 7
+/// footage): without them AE takes the file for incomplete.
+pub(super) fn item_views(ty: u16) -> Vec<u8> {
+    let mut out = Chunks::default();
+    if ty == 4 {
+        let mut fee = Chunks::default();
+        fee.leaf(b"ppSn", &150f64.to_be_bytes());
+        out.list(b"FEE ", fee);
+    }
+    if ty != 1 {
+        out.view();
+    }
+    out.0
+}
+
 impl<'a> Index<'a> {
     /// `missing`: an item to show for sources that are not there; `known` and
     /// `free`: see [`assign`].
@@ -471,7 +515,7 @@ impl<'a> Index<'a> {
             top.push(missing_path.clone());
             paths.push((missing_path.clone(), missing));
         }
-        (index.ids, index.next) = assign(&paths, known, free);
+        (index.ids, index.next) = assign(&paths, known, &Kinds::new(), free);
         index.trees = paths.into_iter().collect();
         index.missing = index.ids.get(&missing_path).copied();
         index
@@ -589,6 +633,7 @@ impl<'a> Index<'a> {
                 }
                 _ => 1,
             };
+            header[57] = u8::from(comment(t).is_some());
             header[58] = label(t, 0.);
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
@@ -601,6 +646,7 @@ impl<'a> Index<'a> {
             } else {
                 name(t)
             });
+            item.comment(t);
             match ty {
                 1 => {
                     item.number(b"sfdt", 1);
@@ -617,14 +663,7 @@ impl<'a> Index<'a> {
                 item.list(b"Gide", guides());
             }
             out.list(b"Item", item);
-            if ty == 4 {
-                let mut fee = Chunks::default();
-                fee.leaf(b"ppSn", &150f64.to_be_bytes());
-                out.list(b"FEE ", fee);
-            }
-            if ty != 1 {
-                out.view();
-            }
+            out.0.extend(item_views(ty.into()));
         }
         Ok(())
     }
@@ -935,6 +974,7 @@ impl<'a> Index<'a> {
             // A light's source is none, a camera's 0.
             word(&mut ld, 40, if kind == "light" { u32::MAX } else { 0 });
         }
+        ld[60] = u8::from(comment(t).is_some());
         ld[61] = label(
             t,
             match kind {
@@ -1138,6 +1178,7 @@ impl<'a> Index<'a> {
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides());
+        out.comment(t);
         Ok(out)
     }
 }
@@ -1349,6 +1390,12 @@ fn wave_format(path: &str) -> Result<(u32, u16)> {
         path: path.into(),
         source,
     })
+}
+
+/// Whether AE takes a file named `file` for premultiplied at first.
+pub(super) fn premultiplied(file: &str) -> bool {
+    let ext = extension(file).unwrap_or("").to_ascii_lowercase();
+    Importer::of(&ext).is_some_and(|i| i.alpha == 1)
 }
 
 /// How AE 26.2.1 (macOS) imports a file, by its extension: its importer's
@@ -1778,6 +1825,26 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[65] = 1;
         s[69] = u8::from(matches!(&codec, b"oEXR" | b"LDOM"));
         s[73] = importer.alpha;
+        // Interpret Footage, where the user can say so.
+        let explicit = string(t, "alpha_mode").filter(|_| string(t, "kind") != Some("vector"));
+        match explicit {
+            Some("ignore") => (s[69], s[73]) = (0, 2),
+            Some("premultiplied") => {
+                (s[69], s[73]) = (1, 1);
+                if let Some(Value::Color(c)) = value(t, "premultiply_color") {
+                    for i in 0..3 {
+                        s[70 + i] = (c[i] * 255.).round() as u8;
+                    }
+                }
+            }
+            Some("straight") if importer.alpha == 1 => (s[69], s[73]) = (0, 0),
+            _ => {}
+        }
+        if flag(t, "ae:invertAlpha", false) {
+            s[69] |= 2;
+            // AE looks at the file again for a mode of 3, and forgets this.
+            s[73] %= 3;
+        }
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
         // When the file was modified: AE reads one of another time again.
@@ -1913,7 +1980,11 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     if word_at(&s, 50) == 0 {
         word(&mut s, 50, 600);
     }
-    for (offset, n) in [(122, 12), (126, 1)] {
+    let loops = match value(t, "loop") {
+        Some(Value::Int(n)) => u32::try_from(*n).unwrap_or(1).clamp(1, 9999),
+        _ => 1,
+    };
+    for (offset, n) in [(122, 12), (126, loops)] {
         word(&mut s, offset, n);
     }
     aspect(&mut s, 136, t);
@@ -2041,13 +2112,18 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
         Some("16") => 1,
         _ => 0,
     };
+    let frames = doc
+        .root("project")
+        .is_some_and(|p| string(p, "time_display") == Some("frames"));
     let mut nh = [0; 32];
     nh[7] = 5;
+    nh[8] = u8::from(frames);
     nh[9] = 1;
     put(&mut nh, 12, [30, 16, 2, depth]);
     out.leaf(b"nhed", &nh);
     let mut nnh = [0; 40];
     nnh[7] = 5;
+    nnh[8] = u8::from(frames);
     nnh[9] = 1;
     nnh[15] = 30;
     nnh[19] = 16;
@@ -2059,7 +2135,17 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     out.number(b"mrid", 0);
     out.leaf(b"acer", &[1]);
     out.list(b"CPPl", Chunks::default());
-    out.leaf(b"cpid", &[255; 16]);
+    let project = doc.root("project");
+    let on = |a| project.is_some_and(|p| flag(p, a, false));
+    let (profile, working_space) =
+        super::color::written(project).ok_or_else(|| format_error("unsupported working space"))?;
+    out.leaf(b"cpid", &profile);
+    // One of the two: BAE does not blend with a gamma of 1 in a linear space.
+    if on("linearize") {
+        out.leaf(b"lnrp", &[1]);
+    } else if on("blend_colors_using_gamma_1") {
+        out.leaf(b"lnrb", &[1]);
+    }
     // AE 26 defaults to gamma 2.4. Without dwga AE assumes 2.2.
     let gamma = doc
         .root("project")
@@ -2069,6 +2155,8 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     } else if gamma != 2.2 {
         return Err(format_error("unsupported working gamma"));
     }
+    out.leaf(b"PwCs", &[1]);
+    out.leaf(b"Utf8", &working_space);
     // AE's names for the project's expression engine.
     let mut engine = Chunks::default();
     engine.text(
