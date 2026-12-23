@@ -126,6 +126,7 @@ suite	AEGP Layer Suite	AEGP_IsLayer3D	20-aex-compat: what the comp, its layers a
 suite	AEGP Layer Suite	AEGP_IsLayerUsedAsTrackMatte	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsLayerVideoReallyOn	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsVideoActive	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Mask Suite	PF_MaskWorldWithPath	aex-runner masking.rs: AE's answers
 suite	AEGP PF Interface Suite	AEGP_ConvertEffectToCompTime	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP PF Interface Suite	AEGP_GetEffectLayer	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP PF Interface Suite	AEGP_GetNewEffectForEffect	20-aex-compat: what the comp, its layers and saved values answer
