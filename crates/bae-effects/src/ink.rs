@@ -287,6 +287,7 @@ const KEEPS_RANGE: &[&str] = &[
 const BY_CONTROLS: &[&str] = &[
     "ADBE Easy Levels2",
     "ADBE Invert",
+    "ADBE Matte Choker",
     "ADBE Minimax",
     "ADBE Shift Channels",
     "ADBE Simple Choker",
@@ -308,6 +309,7 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
             )
         }
         // Spreading shows what is there; the matte view, nothing of it.
+        "ADBE Matte Choker" => (true, false),
         "ADBE Simple Choker" if p.popup(1) == 1 => (true, p.f(2) >= 0.0),
         // The operations that end with more alpha than they began with.
         "ADBE Minimax" if matches!(p.popup(3), 2 | 6) => {
