@@ -203,8 +203,13 @@ fn ends_whole(chunks: &[u8]) -> bool {
 /// BAE 0.2.0 numbered the texts of a layer by their place alone, and AE shows
 /// the picture it has of a number: these `numbers` (`pgui`, of the text list
 /// `text`) are of the content too then, as they are written now. Whether any
-/// was such a one.
+/// was such a one. After Effects keeps the number of a text it opened: in a
+/// file it saved since, the text is its own and the number stays.
 fn number_by_content(text: &[u8], numbers: &mut [u8]) -> bool {
+    // An odd length has a byte after it.
+    if !super::font_records::by_bae(text.strip_suffix(&[0]).unwrap_or(text)) {
+        return false;
+    }
     let content = super::write::fingerprint(text).to_be_bytes();
     let mut any = false;
     for number in numbers.as_chunks_mut::<24>().0 {
