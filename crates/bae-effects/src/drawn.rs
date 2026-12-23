@@ -69,12 +69,11 @@ impl Twin {
             _ => None,
         })?;
         let constants = rt.constants(&src.wgsl);
-        draws::pipeline(
-            &rt.device, src.label, &src.wgsl, &layout, &constants, format,
-        )
-        .inspect_err(|e| tracing::error!("{} ({}), drawn: {e}", src.label, src.entry))
-        .ok()
-        .map(|pipeline| Pipeline { pipeline, layout })
+        let module = || rt.module(src);
+        draws::pipeline(&rt.device, src.label, module, &layout, &constants, format)
+            .inspect_err(|e| tracing::error!("{} ({}), drawn: {e}", src.label, src.entry))
+            .ok()
+            .map(|pipeline| Pipeline { pipeline, layout })
     }
 }
 
