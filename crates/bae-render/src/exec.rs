@@ -279,7 +279,8 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
-        self.pool.acquire(self.device, format, rect, pixel_scale)
+        self.pool
+            .acquire_written(self.device, format, rect, pixel_scale)
     }
 }
 
@@ -426,6 +427,7 @@ pub(crate) fn execute(
     // keys the layer cache would have kept.
     let candidates = overwrite_candidates(graph);
     let onto_reader = onto_readers(graph);
+    let passes_on = passed_on(graph, &candidates);
     let writable_inputs = crate::testing::writable_inputs_allowed();
     let mut own = vec![false; graph.nodes.len()];
     let mut overwritable = Vec::new();
@@ -1044,6 +1046,8 @@ pub(crate) fn execute(
                 .map(|m| m.image.clone())
                 .ok_or_else(|| RenderError::Other("mask not encoded".into()))?,
         };
+        // Nothing but this node's output has its texture.
+        let sole = matches!(node.kind, NodeKind::Effect(_)) && image.is_sole();
         // The rest of its layers come later.
         let image = if step.last { Some(image) } else { None };
         late[index] |= image.is_none() && (incomplete | ctx.incomplete);
@@ -1061,10 +1065,24 @@ pub(crate) fn execute(
             }
             // Read by one effect as a layer it may overwrite, or as the first
             // op of one composite that then draws onto it.
+            // Handed on by a composite that only copies it (a styled layer right
+            // over another one's result): still its reader's to overwrite.
+            let handed_on = match &node.kind {
+                NodeKind::Composite(c) if !fresh_composite && drawn[index] => {
+                    matches!(c.ops[..], [LayerOp { input: OpInput::Image(id), .. }] if own[id.index()])
+                }
+                _ => false,
+            };
             let candidate = writable_inputs
                 && !image.is_part()
                 && index != graph.output.index()
-                && ((candidates[index] && fresh_composite)
+                && ((candidates[index] && (fresh_composite || handed_on))
+                    || ((sole || effect_owned)
+                        && passes_on[index].is_some_and(|c| {
+                            let reader = &graph.nodes[c];
+                            matches!(&reader.kind, NodeKind::Composite(rc)
+                            if ctx.copies_whole(reader, rc, &rc.ops[0], &image))
+                        }))
                     || ((fresh_composite || effect_owned)
                         && onto_reader[index].is_some_and(|c| {
                             let reader = &graph.nodes[c];
@@ -1277,6 +1295,24 @@ fn onto_readers(graph: &RenderGraph) -> Vec<Option<usize>> {
         }
     }
     onto
+}
+
+/// For each node read by nothing but one composite, as its only op, that is
+/// itself one of `candidates`: that composite (which may hand the image on).
+fn passed_on(graph: &RenderGraph, candidates: &[bool]) -> Vec<Option<usize>> {
+    let readers = graph.use_counts();
+    let mut passed = vec![None; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        if candidates[index]
+            && let NodeKind::Composite(c) = &node.kind
+            && let [op] = &c.ops[..]
+            && let OpInput::Image(id) = op.input
+            && readers[id.index()] == 1
+        {
+            passed[id.index()] = Some(index);
+        }
+    }
+    passed
 }
 
 /// Nodes whose only reader in the graph is one effect reading them as a

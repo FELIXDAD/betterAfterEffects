@@ -187,6 +187,8 @@ pub(crate) struct Runtime {
     later: Arc<bae_gpu::LaterWrites>,
     /// [`GpuContext::loads_edge_texels`].
     load_edge_texels: bool,
+    /// [`bae_gpu::GpuCapabilities::r16f_storage`].
+    pub writes_r16f: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -254,6 +256,7 @@ impl Runtime {
             align,
             later: gpu.later_writes().clone(),
             load_edge_texels: gpu.loads_edge_texels(),
+            writes_r16f: gpu.capabilities().r16f_storage,
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),

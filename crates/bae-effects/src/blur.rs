@@ -309,22 +309,43 @@ struct Ends<'a> {
     given: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// [`Plan::encode_coverage`] is not used on this thread.
+    pub(crate) static WHOLE_COLOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Images of coverage alone, in the red channel ([`Plan::encode_coverage`]).
+pub(crate) const COVERAGE: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+
 /// `Cached` in blur.wgsl: a texel of an RGBA16F image as it is there, in half
 /// the memory (the tap loop is as fast as that is read); any other in full.
 const HALF_CACHE: &str = "
 alias Cached = vec2<u32>;
 fn cached(c: vec4<f32>) -> Cached { return vec2(pack2x16float(c.xy), pack2x16float(c.zw)); }
 fn uncached(c: Cached) -> vec4<f32> { return vec4(unpack2x16float(c.x), unpack2x16float(c.y)); }
+const EVEN: bool = false;
+fn even_bits(c: Cached) -> u32 { return 0u; }
 ";
 const FULL_CACHE: &str = "
 alias Cached = vec4<f32>;
 fn cached(c: vec4<f32>) -> Cached { return c; }
 fn uncached(c: Cached) -> vec4<f32> { return c; }
+const EVEN: bool = false;
+fn even_bits(c: Cached) -> u32 { return 0u; }
+";
+/// An image of coverage alone: a number each.
+const COVERAGE_CACHE: &str = "
+alias Cached = f32;
+fn cached(c: vec4<f32>) -> Cached { return c.x; }
+fn uncached(c: Cached) -> vec4<f32> { return vec4(c, 0.0, 0.0, 1.0); }
+fn even_bits(c: Cached) -> u32 { return bitcast<u32>(c); }
 ";
 /// Lines across a `conv_line` tile: what fits WebGPU's 16 KiB of workgroup
 /// memory.
 fn lines(format: wgpu::TextureFormat) -> u32 {
     match format {
+        COVERAGE => 16,
         wgpu::TextureFormat::Rgba16Float => 8,
         _ => 4,
     }
@@ -389,8 +410,13 @@ fn kernel(
         );
         wgsl += match format {
             wgpu::TextureFormat::Rgba16Float => HALF_CACHE,
+            COVERAGE => COVERAGE_CACHE,
             _ => FULL_CACHE,
         };
+        if format == COVERAGE {
+            let even = ends.is_some_and(|ends| ends.pixels.name == EVEN_COVERAGE.name);
+            wgsl += &format!("const EVEN: bool = {even};\n");
+        }
         let mut bindings = vec![
             (0, Binding::Uniform(PARAMS_SIZE)),
             (1, Binding::Texture),
@@ -440,6 +466,7 @@ pub(crate) fn format_name(format: wgpu::TextureFormat) -> Result<&'static str, R
         wgpu::TextureFormat::Rgba16Float => Ok("rgba16float"),
         wgpu::TextureFormat::Rgba32Float => Ok("rgba32float"),
         wgpu::TextureFormat::R32Float => Ok("r32float"),
+        COVERAGE => Ok("r16float"),
         other => Err(RenderError::Other(format!(
             "bae-effects: unsupported working format {other:?}"
         ))),
@@ -1197,7 +1224,32 @@ impl Plan {
         target: &mut dyn EffectTarget,
         input: &GpuImage,
     ) -> Result<GpuImage, RenderError> {
-        self.encode_steps(target, input, None, None)
+        let format = target.format();
+        self.encode_steps(target, input, None, None, format)
+    }
+
+    /// [`Self::encode`] of `input`'s alpha alone: the same values, in the red
+    /// channel of a [`COVERAGE`] image, a quarter of the memory each step reads
+    /// and writes. `None`: not on this GPU, or not at this precision.
+    pub(crate) fn encode_coverage(
+        &self,
+        target: &mut dyn EffectTarget,
+        input: &GpuImage,
+    ) -> Option<Result<GpuImage, RenderError>> {
+        #[cfg(test)]
+        if WHOLE_COLOR.with(std::cell::Cell::get) {
+            return None;
+        }
+        let possible = target.format() == wgpu::TextureFormat::Rgba16Float
+            && gpu::runtime(target.gpu()).writes_r16f
+            && !self.steps.is_empty();
+        // A large layer is all there or not there nearly everywhere.
+        let [w, h] = self.output.size();
+        let ends = match u64::from(w) * u64::from(h) >= 1 << 19 {
+            true => &EVEN_COVERAGE,
+            false => &COVERAGE_ALONE,
+        };
+        possible.then(|| self.encode_steps(target, input, None, Some((ends, &[])), COVERAGE))
     }
 
     /// [`Self::encode`] with `pixels` run on what it reads and on what it
@@ -1226,7 +1278,8 @@ impl Plan {
             let still = Step::new("still", 0, None, input.rect, self.output);
             self.steps.push(still);
         }
-        self.encode_steps(target, input, givers, Some((pixels, args)))
+        let format = target.format();
+        self.encode_steps(target, input, givers, Some((pixels, args)), format)
     }
 
     fn encode_steps(
@@ -1235,18 +1288,18 @@ impl Plan {
         input: &GpuImage,
         givers: Option<&Givers>,
         ends: Option<(&Pixels, &[[f32; 4]])>,
+        format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
-        let format = target.format();
         let scale = input.pixel_scale;
         // Intermediate rects are already in level texels: one texel each
         // (a pixel scale of `k` would allocate 1/k of the texels and leave the
         // rest of the level unwritten).
         let mut images = Vec::with_capacity(self.images.len());
         for rect in &self.images {
-            images.push(target.allocate(*rect, 1.0)?);
+            images.push(target.allocate_format(*rect, 1.0, format)?);
         }
-        let output = target.allocate(self.output, scale)?;
+        let output = target.allocate_format(self.output, scale, format)?;
         let args = ends.map_or(&[][..], |(_, args)| args);
         let mut prepared = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
@@ -1392,6 +1445,52 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
 pub(crate) fn prewarm_smooth(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for entry in ["conv_line", "downsample", "upsample"] {
         kernel(rt, format, entry, None)?;
+    }
+    Ok(())
+}
+
+/// The ends of [`Plan::encode_coverage`]: it reads the alpha, and stores a
+/// single number.
+const COVERAGE_ALONE: Pixels = Pixels {
+    name: "bae.effects/blur-coverage",
+    first: true,
+    wgsl: &["
+fn first(c: vec4<f32>) -> vec4<f32> {
+    if FIRST { return vec4<f32>(c.a, 0.0, 0.0, 1.0); }
+    return c;
+}
+fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
+"],
+};
+
+/// [`COVERAGE_ALONE`] that skips tiles of the convolution whose texels are all
+/// alike: to find those out costs more than it saves on a small image.
+const EVEN_COVERAGE: Pixels = Pixels {
+    name: "bae.effects/blur-coverage-even",
+    ..COVERAGE_ALONE
+};
+
+/// Prewarms the kernels of [`Plan::encode_coverage`].
+pub(crate) fn prewarm_coverage(rt: &Runtime) -> Result<(), RenderError> {
+    for entry in ["conv_line", "downsample", "upsample"] {
+        kernel(rt, COVERAGE, entry, None)?;
+    }
+    for (entry, first, last) in [
+        ("conv_line", true, false),
+        ("conv_line", false, true),
+        ("conv_line", true, true),
+        ("downsample", true, false),
+        ("upsample", false, true),
+    ] {
+        for pixels in [&COVERAGE_ALONE, &EVEN_COVERAGE] {
+            let ends = Ends {
+                pixels,
+                first,
+                last,
+                given: false,
+            };
+            kernel(rt, COVERAGE, entry, Some(ends))?;
+        }
     }
     Ok(())
 }

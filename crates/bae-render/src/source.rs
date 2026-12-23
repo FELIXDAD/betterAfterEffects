@@ -71,6 +71,12 @@ pub struct GpuImage {
 }
 
 impl GpuImage {
+    /// Whether nothing but this image (and the pool) has its pooled texture.
+    pub(crate) fn is_sole(&self) -> bool {
+        let holders = self._lease.as_ref().map(Arc::strong_count);
+        holders == Some(2)
+    }
+
     /// Wraps a whole texture covering `[0, w) × [0, h)` at scale 1.
     pub fn from_texture(texture: wgpu::Texture, alpha: ImageAlpha) -> Self {
         let rect = IRect::from_size(texture.width(), texture.height());
