@@ -7,11 +7,12 @@ tools/ae/aectl start                      # 启动并等待脚本可用（一般
 tools/ae/aectl eval 'app.version'         # 执行一段脚本，stdout 输出 JSON
 tools/ae/aectl run path/to/script.jsx     # 执行脚本文件
 tools/ae/aectl status | diagnose          # 状态 / 诊断（主线程调用栈、最近报错框原文、崩溃标记）
+tools/ae/aectl free                       # AE 现在能不能拿来开文件；不能时说明原因、弹窗内容和开着的工程
 tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 ```
 
 输出：`{"ok": true|false, "value": "<脚本最后一个表达式的字符串>", "error": {"message", "line", "file"}, "ms": …}`。
-退出码：0 成功；1 脚本抛异常；3 出现模态框并已自动恢复（`error.evidence` 是现场文件）；4 超时（按墙钟计；AE 会被重启。osascript 报 `AppleEvent timed out (-1712)` 也按超时处理，因为这时 AE 要么还在跑脚本、要么根本不处理 Apple 事件）；5 osascript 在脚本运行之前就失败了（Apple 事件没送到或被拒绝，`error.message` 带 osascript 的原始报错，立刻返回，不等超时）。测试时可以用环境变量 `BAE_AE_OSASCRIPT` 换掉 osascript。
+退出码：0 成功；1 脚本抛异常；3 出现模态框并已自动恢复（`error.evidence` 是现场文件）；4 超时（按墙钟计；AE 会被重启。osascript 报 `AppleEvent timed out (-1712)` 也按超时处理，因为这时 AE 要么还在跑脚本、要么根本不处理 Apple 事件）；5 osascript 在脚本运行之前就失败了（Apple 事件没送到或被拒绝，`error.message` 带 osascript 的原始报错，立刻返回，不等超时）；6 只有 `free` 用：要人先看一下 AE。测试时可以用环境变量 `BAE_AE_OSASCRIPT` 换掉 osascript。
 选项：`--timeout <秒>`（默认 300）；`--force`：允许处理不是 aectl 启动的 AE（可能丢掉别人没保存的工作，慎用）。
 
 ## 写给 AE 的脚本要遵守
@@ -33,7 +34,8 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 | 脚本里调用了 `alert()` 等 | 原生模态框 | 主线程连续 3 次（约 9 秒）处在阻塞式模态循环里（`OS_Dialog::ModalLoop`、`runModalForWindow`、`_doModalLoop`），就判定卡住：保存现场 → 结束 → 清理 → 下次自动重启 |
 | 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复 |
 | 调用方的脚本超时后，下一个调用方也跟着超时 | osascript 放弃等待之后，AE 仍在执行那段脚本，后来的脚本只能排在它后面 | 超时就保存现场、结束 AE、清理，然后才放锁，下一个调用方会拿到一个干净的 AE。`--timeout` 要按脚本的实际耗时留足余量 |
-| 长脚本运行时主线程出现 `runModalSession` | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| 长脚本运行时主线程出现 `runModalSession`（里面会调 `_doModalLoop`） | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| 弹出“脚本正在运行”一类的报错框，而那时没有脚本出错（2026-12-23） | 上一段脚本还在跑，又发来一段。调用方提前退出后就会这样 | 发脚本之前先看 AE 是不是还在跑别人发的脚本：等它最多 60 秒，还没完就报错，什么都不发 |
 | AE 被结束后一直不消失，`ps` 里状态是 `UE`；`aectl status` 仍说在运行，脚本全部超时，新的 AE 也起不来（2026-12-19） | AE 被杀时，Adobe 的崩溃报告程序（`AdobeCrashReport -p <AE 的 pid>`）已经挂在它上面等人点窗口，被杀的 AE 只能停在退出状态 | 状态带 `E`（正在退出）的 AE 不算在运行，`status` 在 `exiting` 里列出它；结束 AE 之后，把挂在它上面的崩溃报告程序也结束（先 TERM，一秒后 KILL），再等 AE 真正消失；`start` 先这样清掉正在退出的 AE。最多等 20 秒（`BAE_AE_EXIT_WAIT`），等不到就报错，写明 AE 的状态，不会无限等 |
 | 需要"允许脚本写入文件和访问网络" | 偏好 `Pref_SCRIPTING_FILE_NETWORK_SECURITY` | AE 关着的时候由 `aectl install` 打开（会先备份） |
 
@@ -81,6 +83,7 @@ tools/ae/aep_check --out /private/tmp/rb original.aep written.aep   # 一个文�
 tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/written.aep.json
 ```
 
+- **不动别人在用的 AE。** 开文件会把 AE 里开着的工程不保存就关掉，所以每个文件打开之前先问 `aectl free`。下面几种情况直接停下，后面的文件也不开，打印弹窗的文字和 AE 里开着的工程名（标题末尾有 `*` 是有没保存的修改），由人决定，退出码 6，`status` 是 `not free`：AE 不是 `aectl` 启动的；有弹窗在等人点；还有别的脚本在跑；开着的工程有没保存的修改。没有 `--force`：那台 AE 确实可以不要时，由人自己保存或关掉工程、点掉弹窗，或者 `aectl stop --force`。自己的脚本用完 AE 后要关掉工程（`app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)`），否则下一个 `aep_check` 会停下来。弹窗文字和工程名靠辅助功能权限读取，没有权限时只说原因，不会弹出申请权限的窗口。
 - 一次只开一个文件，每个文件单独拿一次 AE 锁（正常几秒，最长是超时加上结束、重启 AE 的时间），不会连续占着锁。
 - 每个文件有脚本超时（`--timeout`，默认 40 秒）和一个看门狗：每秒看一次 AE 的内存（`ps -o rss`），比打开前多出 `--rss-limit-mb`（默认 4096）就结束 AE。按增量算，是因为渲染过的 AE 本来就可能占好几 GB。超时也结束 AE。结束时一并结束挂在它上面的 `AdobeCrashReport -p <AE 的 pid>`（不结束它，被杀的 AE 会一直停在退出状态，新的 AE 起不来），然后启动一个干净的 AE 再开下一个文件。
 - 输出的 `status`：`ok` 打开了；`error` AE 报错（`result.error.message` 是 AE 的原话，例如“文件已损坏”）；`timeout`、`memory` 是被看门狗结束的。全部 `ok` 时退出码为 0。
@@ -133,6 +136,7 @@ BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。
+- `bash tools/ae/tests/free.sh` 检查 `aectl free` 和 `aep_check` 在上面几种情况下停手、说清弹窗和工程，以及忙着跑脚本的 AE 不会被当成有弹窗。它用编出来的调用栈和窗口，不碰真的 AE。
 - `bash tools/ae/tests/exiting_ae.sh` 检查正在退出的 AE 不算在运行、结束 AE 时一并结束挂在它上面的崩溃报告程序、以及别的原因让 AE 不消失时按时报错。它用假的 `ps`（`BAE_AE_PS`）和 `sleep` 进程代替 AE 和崩溃报告程序，不碰真的 AE；要单独调用 aectl 里的函数时设 `BAE_AE_SOURCE_ONLY=1` 再 `source tools/ae/aectl status`。
 - `tools/ae/aectl lock -- bash tools/ae/tests/osascript_exit.sh` 检查 osascript 提前失败和 -1712 超时处理（退出码分别是 5 和 4）。需要本机装有 AE，会结束一次 AE，下一条正常 eval 会重新启动它。
 
