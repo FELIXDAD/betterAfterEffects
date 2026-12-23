@@ -383,24 +383,7 @@ impl NodeKind {
         match self {
             NodeKind::Composite(c) => {
                 for op in &c.ops {
-                    if let OpInput::Image(id) = op.input {
-                        f(id);
-                    }
-                    if let Some(m) = &op.matte {
-                        f(m.node);
-                    }
-                    if let Some(m) = &op.mask {
-                        f(m.node);
-                    }
-                    if let Some(o) = &op.occlusion {
-                        f(o.mesh);
-                    }
-                    // Lit layers read their shadow map and the pictures of
-                    // the layers that cast shadows on them.
-                    if let Some(lighting) = &op.lighting {
-                        lighting.shadow_map.into_iter().for_each(&mut f);
-                        lighting.caster_images().for_each(&mut f);
-                    }
+                    op.for_each_input(&mut f);
                 }
             }
             NodeKind::Effect(e) => {
@@ -512,6 +495,28 @@ pub struct LayerOp {
 }
 
 impl LayerOp {
+    /// Calls `f` for every node the draw reads.
+    pub(crate) fn for_each_input(&self, f: &mut impl FnMut(NodeId)) {
+        if let OpInput::Image(id) = self.input {
+            f(id);
+        }
+        if let Some(m) = &self.matte {
+            f(m.node);
+        }
+        if let Some(m) = &self.mask {
+            f(m.node);
+        }
+        if let Some(o) = &self.occlusion {
+            f(o.mesh);
+        }
+        // Lit layers read their shadow map and the pictures of the layers
+        // that cast shadows on them.
+        if let Some(lighting) = &self.lighting {
+            lighting.shadow_map.into_iter().for_each(&mut *f);
+            lighting.caster_images().for_each(f);
+        }
+    }
+
     fn canvas(layer: PrimPath, input: NodeId, bounds: IRect, scale: f64) -> Self {
         Self {
             layer,
