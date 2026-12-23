@@ -8,7 +8,7 @@ use glam::{DAffine2, DMat3, DVec2};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::three_d::Homography;
 
@@ -453,7 +453,10 @@ pub(crate) struct Pipelines {
     frame: u64,
     /// Wait for the pipelines of one blend mode, as a final render does: with
     /// the others for the first frames, two renders would not be the same.
-    pub(crate) waits: bool,
+    waits: bool,
+    /// Those of one mode that this frame draws without, even if they are
+    /// compiled before it ends: what is alike in a frame has the same bits.
+    without: FxHashSet<CompositeKey>,
     /// The device's shared compiled state (`None` only in the shared base).
     shared: Option<Arc<Shared>>,
 }
@@ -491,11 +494,18 @@ thread_local! {
     /// Tests compare them with the pipelines for any mode.
     pub(crate) static MODE_PIPELINES: std::cell::Cell<ModePipelines> =
         const { std::cell::Cell::new(ModePipelines::Compiled) };
+    /// How often there is none when one is asked for, before it is compiled.
+    pub(crate) static MODE_PIPELINES_LATE: std::cell::Cell<u32> =
+        const { std::cell::Cell::new(0) };
 }
 
 fn mode_pipelines() -> ModePipelines {
     #[cfg(test)]
     {
+        if let Some(late) = MODE_PIPELINES_LATE.get().checked_sub(1) {
+            MODE_PIPELINES_LATE.set(late);
+            return ModePipelines::Never;
+        }
         MODE_PIPELINES.with(std::cell::Cell::get)
     }
     #[cfg(not(test))]
@@ -653,6 +663,7 @@ impl Shared {
             bind_groups: FxHashMap::default(),
             frame: 0,
             waits: false,
+            without: Default::default(),
             shared: Some(self.clone()),
         }
     }
@@ -1307,6 +1318,7 @@ impl Pipelines {
             bind_groups: FxHashMap::default(),
             frame: 0,
             waits: false,
+            without: Default::default(),
             shared: None,
         }
     }
@@ -1434,12 +1446,13 @@ impl Pipelines {
         let key = (format, kind, variant, mode);
         if mode.is_some()
             && !self.composite.contains_key(&key)
-            && let Some(p) = self
-                .shared
-                .as_ref()
-                .and_then(|s| s.of_mode(key, self.waits))
+            && !self.without.contains(&key)
+            && let Some(shared) = &self.shared
         {
-            self.composite.insert(key, p);
+            match shared.of_mode(key, self.waits) {
+                Some(p) => drop(self.composite.insert(key, p)),
+                None => drop(self.without.insert(key)),
+            }
         }
         let key = if mode.is_some() && self.composite.contains_key(&key) {
             key
@@ -1460,6 +1473,12 @@ impl Pipelines {
             self.composite.insert(key, pipeline);
         }
         self.composite.get(&key)
+    }
+
+    /// A frame begins; one that `waits` has every pipeline of one mode.
+    pub(crate) fn begin_frame(&mut self, waits: bool) {
+        self.waits = waits;
+        self.without.clear();
     }
 
     /// Makes ready what `graph` needs beside the composite pipelines. `false`
