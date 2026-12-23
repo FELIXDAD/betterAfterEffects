@@ -66,6 +66,8 @@ pub(super) fn alone(when: &When) -> CompInfo {
         preserve_resolution: false,
         preserve_frame_rate: false,
         downsample: (1.0 / when.scale).round() as u32,
+        label: 15,
+        comment: String::new(),
     }
 }
 
@@ -1236,6 +1238,8 @@ mod tests {
             preserve_resolution: false,
             preserve_frame_rate: true,
             downsample: 2,
+            label: 15,
+            comment: String::new(),
         }
     }
 
@@ -1266,6 +1270,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {

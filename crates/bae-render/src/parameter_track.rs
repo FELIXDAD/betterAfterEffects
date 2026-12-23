@@ -276,6 +276,7 @@ mod tests {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
             layer_draft: false,
             layer_pixel_aspect: 1.0,
             layer_duration: Time::ZERO,

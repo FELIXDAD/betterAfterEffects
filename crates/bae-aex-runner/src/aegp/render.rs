@@ -814,6 +814,7 @@ mod tests {
             id: 7,
         },
         linear: false,
+        asked: None,
     };
 
     fn layer(id: u32, effects: &[&str]) -> CompLayer {

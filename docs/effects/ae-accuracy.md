@@ -84,7 +84,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Cryptomatte | `Cryptomatte` | Rust | 已对照 22 组（脚本改写的 AE 工程，16 bpc），最大差 0.25/255（一致） |
 | Depth Matte | `ADBE DEPTH MATTE` | Rust | 有实现，没对照 |
 | Depth of Field | `ADBE DEPTH FIELD` | Rust | 有实现，没对照 |
-| EXtractoR | `EXtractoR` | Rust | 已对照 8 组（脚本改写的 AE 工程，16 bpc），最大差 0.27/255（一致） |
+| EXtractoR | `EXtractoR` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 171，两组随机参数 171、171（素材不是 EXR 时，AE 不出画面）；插件都在 0.1 以内。1080p 每帧：插件约 4、3、3 毫秒（M6，三组参数）。以前：已对照 8 组（脚本改写的 AE 工程，16 bpc），最大差 0.27/255（一致） |
 | Fog 3D | `ADBE FOG_3D` | Rust | 有实现，没对照 |
 | ID Matte | `ADBE ID MATTE` | Rust | 有实现，没对照 |
 | IDentifier | `IDentifier` | Rust | 有实现，没对照 |
@@ -114,7 +114,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Bilateral Blur | `ADBE Bilateral` | Rust | 有实现，没对照 |
 | CC Cross Blur | `CS CrossBlur` | Rust | 两组参数各比一帧：平均差 3.21，3.0% 的像素差超过 16 级 |
 | CC Radial Blur | `CC Radial Blur` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.43，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 124 毫秒 |
-| CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 有对照 6 组，最大差 180 / 平均差 14.92（有偏差）；单点冲激响应 23 组最大差 1–8 |
+| CC Radial Fast Blur | `CC Radial Fast Blur` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 4.3，两组随机参数 6.6、1.5；插件都在 0.1 以内。1080p 每帧：插件约 14、14、16 毫秒（M6，三组参数）。以前：有对照 6 组，最大差 180 / 平均差 14.92（有偏差）；单点冲激响应 23 组最大差 1–8 |
 | CC Vector Blur | `CC Vector Blur` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 8.44，8.7% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 41 毫秒，Rust 2 毫秒 |
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
 | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
@@ -169,7 +169,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 声明式（逐像素） | 有对照 5 组，最大差 1 / 平均差 0.03 |
 | Broadcast Colors | `ADBE Broadcast Colors` | 声明式（逐像素） | 有对照 16 组，最大差 255 / 平均差 0.19（有偏差） |
 | CC Color Neutralizer | `CS Color Neutralizer` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 7.52，13.6% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 11 毫秒 |
-| CC Color Offset | `CC Color Offset` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Color Offset | `CC Color Offset` | 装了 AE 用 AE 的插件，没装用声明式（逐像素） | 我们自己的和 AE 平均差：默认 0，两组随机参数 36.2、0；插件都在 0.1 以内。1080p 每帧：插件约 3、3、3 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Kernel | `CS Kernel` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Toner | `CC Toner` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.79，0.0% 的像素差超过 16 级 |
 | Change Color | `ADBE Change Color` | 声明式（逐像素） | 有对照 12 组，最大差 255 / 平均差 0.97（有偏差） |
@@ -216,13 +216,13 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Griddler | `CC Griddler` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.59，1.8% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.75，1.7%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Lens | `CC Lens` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.73，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.76，0.0%。1080p 每帧约 1 毫秒，插件约 28 毫秒；画到图层外的范围和 AE 差不到 1 像素 |
 | CC Page Turn | `CC Page Turn` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.03，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 33 毫秒 |
-| CC Power Pin | `CC Power Pin` | Rust | 有对照 4 组，内部一致（最大差不到 1），四边形放大处的边缘最大差 54 / 平均差 0.6（有偏差，见文末） |
-| CC Ripple Pulse | `CC Ripple Pulse` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Power Pin | `CC Power Pin` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0.5、4.2；插件都在 0.1 以内。1080p 每帧：插件约 8、11、4 毫秒（M6，三组参数）。以前：有对照 4 组，内部一致（最大差不到 1），四边形放大处的边缘最大差 54 / 平均差 0.6（有偏差，见文末） |
+| CC Ripple Pulse | `CC Ripple Pulse` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、115；插件都在 0.1 以内。1080p 每帧：插件约 9、9、3 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Slant | `CC Slant` | Rust | 两组参数各比一帧：平均差 1.17，1.2% 的像素差超过 16 级；画到图层外的范围和 AE 差不到 1 像素 |
 | CC Smear | `CC Smear` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.97，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.0，0.2%。1080p 每帧约 1 毫秒，插件约 70 毫秒；画到图层外的范围和 AE 差不到 1 像素 |
 | CC Split | `CC Split` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 3 毫秒 |
 | CC Split 2 | `CC Split 2` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.02，0.5% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
-| CC Tiler | `CC Tiler` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Tiler | `CC Tiler` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 4.6、132；插件都在 0.1 以内。1080p 每帧：插件约 2、9、1 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
 | Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
 | Displacement Map | `ADBE Displacement Map` | Rust | 有对照 6 组，最大差 0 / 平均差 0.00（一致） |
@@ -373,7 +373,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Bevel Edges | `ADBE Bevel Edges` | Rust | 有对照 21 组，最大差 3 / 平均差 ≤ 0.8 |
 | CC Cylinder | `CC Cylinder` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 0.92，0.8% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 40 毫秒 |
 | CC Environment | `CC Environment` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 174.23，100.0% 的像素差超过 16 级；插件平均差 0.0，0.0%。1080p 每帧：插件约 67 毫秒，Rust 9 毫秒 |
-| CC Sphere | `CC Sphere` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 2.23，0.8% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 11 毫秒 |
+| CC Sphere | `CC Sphere` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 1.7，两组随机参数 40.6、1；插件都在 0.4 以内。1080p 每帧：插件约 7、12、7 毫秒（M6，三组参数）。以前：按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 2.23，0.8% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 11 毫秒 |
 | CC Spotlight | `CC Spotlight` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.78，0.0%。1080p 每帧约 1 毫秒，插件约 7 毫秒 |
 | Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 12 组，最大差 1 / 平均差 0.12（一致） |
 | Radial Shadow | `ADBE Radial Shadow` | Rust | 有对照 12 组，最大差 10 / 平均差 1.09（有偏差） |
@@ -386,7 +386,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Bubbles | `CC Bubbles` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 166.27，99.6% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 176 毫秒，Rust 9 毫秒 |
 | CC Drizzle | `CC Drizzle` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 46.03，72.9% 的像素差超过 16 级；插件平均差 1.14，0.4%。1080p 每帧：插件约 135 毫秒，Rust 3 毫秒 |
 | CC Hair | `CC Hair` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 114.17，99.5% 的像素差超过 16 级；插件平均差 1.7，0.5%。1080p 每帧：插件约 102 毫秒，Rust 42 毫秒 |
-| CC Mr. Mercury | `CC Mr. Mercury` | Rust | 两组参数各比一帧：平均差 22.36，12.6% 的像素差超过 16 级 |
+| CC Mr. Mercury | `CC Mr. Mercury` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 2.1，两组随机参数 1.2、26.8；插件都在 0.1 以内。1080p 每帧：插件约 24、25、49 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 22.36，12.6% 的像素差超过 16 级 |
 | CC Particle Systems II | `CC Particle Systems II` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 131.81，92.6% 的像素差超过 16 级；插件平均差 0.04，0.0%。1080p 每帧：插件约 113 毫秒，Rust 3 毫秒 |
 | CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 50.06，31.7% 的像素差超过 16 级；插件平均差 0.03，0.0%。1080p 每帧：插件约 103 毫秒，Rust 3 毫秒 |
 | CC Pixel Polly | `CC Pixel Polly` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 48.16，27.2% 的像素差超过 16 级；插件平均差 0.09，0.1%。1080p 每帧：插件约 216 毫秒，Rust 2 毫秒 |
@@ -413,8 +413,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Kaleida | `CC Kaleida` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.88，0.0%。1080p 每帧约 1 毫秒，插件约 74 毫秒 |
 | CC Mr. Smoothie | `CC Mr. Smoothie` | Rust | 照 AE 26.2.1 重写（12-23），不再走 AE 的插件：118 组（采样点距离、方向、四种循环、相位、八种 Property、透明、流动图层大小不同），平均差 0.4 以内 |
 | CC Plastic | `CC Plastic` | Rust | 凹凸按 AE 26.2.1 的取值和模糊（12-23）：8 组平均差 0.1–2.6，差在硬边旁的高光上。1080p 每帧约 1 毫秒，插件约 53 毫秒 |
-| CC RepeTile | `CC RepeTile` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Threshold | `CC Threshold` | 声明式（逐像素） | 两组参数各比一帧：平均差 6.62，2.6% 的像素差超过 16 级 |
+| CC RepeTile | `CC RepeTile` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、23.3；插件都在 0.1 以内。1080p 每帧：插件约 3、5、6 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Threshold | `CC Threshold` | 装了 AE 用 AE 的插件，没装用声明式（逐像素） | 我们自己的和 AE 平均差：默认 3.6，两组随机参数 3.6、95.2；插件都在 0.1 以内。1080p 每帧：插件约 2、2、2 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 6.62，2.6% 的像素差超过 16 级 |
 | CC Threshold RGB | `CC Threshold RGB` | 声明式（逐像素） | 两组参数各比一帧：平均差 1.4，0.6% 的像素差超过 16 级 |
 | CC Vignette | `CS Vignette` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.08，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.78，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
 | Cartoon | `ADBE Cartoonify` | Rust | 有对照 10 组，最大差 255 / 平均差 4.04（有偏差） |
@@ -442,8 +442,10 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| CC Force Motion Blur | `CC Force Motion Blur` | Rust | 两组参数各比一帧：平均差 1.41，0.0% 的像素差超过 16 级 |
-| CC Wide Time | `CC Wide Time` | Rust | 两组参数各比一帧：平均差 2.87，0.0% 的像素差超过 16 级 |
+| CC Force Motion Blur | `CC Force Motion Blur` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、8.6；插件都在 0.1 以内。1080p 每帧：插件约 15、13、5 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 1.41，0.0% 的像素差超过 16 级 |
+| CC Time Blend | `CC Time Blend` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 19.7，两组随机参数 0、30；插件都在 1 以内。1080p 每帧：插件约 9、10、9 毫秒（M6，三组参数） |
+| CC Time Blend FX | `CC Time Blend FX` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、128.7；插件都在 0.1 以内。1080p 每帧：插件约 3、2、9 毫秒（M6，三组参数） |
+| CC Wide Time | `CC Wide Time` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 3，两组随机参数 3、21.1；插件都在 0.8 以内。1080p 每帧：插件约 9、8、26 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 2.87，0.0% 的像素差超过 16 级 |
 | Echo | `ADBE Echo` | Rust | 有对照 14 组，最大差 2 / 平均差 1.15（一致） |
 | Pixel Motion Blur | `ADBE OFMotionBlur` | Rust | 有实现，没对照 |
 | Posterize Time | `ADBE Posterize Time` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |
@@ -456,7 +458,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Block Dissolve | `ADBE Block Dissolve` | Rust | 有对照 11 组，块消失的顺序和 AE 一样：硬边和柔化边缘逐像素一致，羽化最大差 9 / 平均差 1.06 |
-| CC Glass Wipe | `CC Glass Wipe` | Rust | 44 组参数，平均差 ≤ 1.2，渐变图大小不同时 2.6； 不再走 AE 的插件 |
+| CC Glass Wipe | `CC Glass Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、7.3；插件都在 0.1 以内。1080p 每帧：插件约 3、2、51 毫秒（M6，三组参数）。以前：44 组参数，平均差 ≤ 1.2，渐变图大小不同时 2.6； 不再走 AE 的插件 |
 | CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 98 组参数，平均差 ≤ 0.4，25 格时 1.9（格线交叉处的边缘像素） |
 | CC Image Wipe | `CC Image Wipe` | Rust | 有对照 130 组：平均差 ≤ 0.3，硬边（柔和度 0）上少数像素差一级过渡；全透明像素的隐藏颜色 BAE 不保留，按直通颜色算的几项（红、绿、蓝、色相、饱和度）在那里不同 |
 | CC Jaws | `CC Jaws` | 声明式（逐像素） | 99 组参数：Spikes 一致，另外三种平均差多在 5 以内（边缘像素），齿只有几个像素宽时到 14 |

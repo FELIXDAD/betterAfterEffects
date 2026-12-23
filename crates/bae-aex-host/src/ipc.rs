@@ -477,6 +477,12 @@ pub struct CompInfo {
     pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -727,6 +733,12 @@ pub struct SourceItem {
     pub has_video: bool,
     /// It has audio.
     pub has_audio: bool,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
@@ -792,6 +804,10 @@ pub struct Frame {
     pub scale: f64,
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
+    /// What the plug-in is asked for, wherever its layer ends: AE asks for the same
+    /// all through a frame. `None`: for the output.
+    #[serde(default)]
+    pub asked: Option<Rect>,
     /// Where the effect's layer is in its comp.
     pub layer: LayerInfo,
     /// The working colour space is linear (else gamma-encoded).
@@ -2216,6 +2232,7 @@ done"#;
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::default(),
+            asked: None,
             layer: layer(),
             linear: false,
         };

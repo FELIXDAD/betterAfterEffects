@@ -87,15 +87,23 @@ suite	AEGP Dynamic Stream Suite	AEGP_GetNewStreamRefByIndex	20-aex-compat: what 
 suite	AEGP Dynamic Stream Suite	AEGP_GetNewStreamRefForLayer	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Dynamic Stream Suite	AEGP_GetStreamDepth	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Effect Suite	AEGP_DisposeEffect	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Effect Suite	AEGP_GetEffectFlags	20-aex-compat: what plug-ins got no answer to
+suite	AEGP Effect Suite	AEGP_GetEffectMatchName	20-aex-compat: what plug-ins got no answer to
+suite	AEGP Effect Suite	AEGP_GetInstalledKeyFromLayerEffect	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Effect Suite	AEGP_GetLayerEffectByIndex	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Effect Suite	AEGP_GetLayerNumEffects	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Item Suite	AEGP_GetItemComment	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Item Suite	AEGP_GetItemDimensions	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Item Suite	AEGP_GetItemFlags	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Item Suite	AEGP_GetItemID	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Item Suite	AEGP_GetItemName	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Item Suite	AEGP_GetItemParentFolder	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Item Suite	AEGP_GetItemPixelAspectRatio	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Item Suite	AEGP_GetItemType	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Keyframe Suite	AEGP_GetKeyframeTime	20-aex-compat: what plug-ins got no answer to
+suite	AEGP Keyframe Suite	AEGP_GetStreamNumKFs	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Layer Mask Suite	AEGP_GetLayerMaskByIndex	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Layer Mask Suite	AEGP_GetLayerNumMasks	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Layer Mask Suite	AEGP_GetMaskInvert	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Mask Suite	AEGP_GetMaskMode	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Mask Suite	AEGP_GetMaskMotionBlurState	20-aex-compat: what the comp, its layers and saved values answer
@@ -110,6 +118,7 @@ suite	AEGP Layer Suite	AEGP_GetLayerID	20-aex-compat: ae_id
 suite	AEGP Layer Suite	AEGP_GetLayerInPoint	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerIndex	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerLabel	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Layer Suite	AEGP_GetLayerMaskedBounds	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Layer Suite	AEGP_GetLayerName	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Layer Suite	AEGP_GetLayerObjectType	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerOffset	20-aex-compat: what the comp, its layers and saved values answer
@@ -119,13 +128,16 @@ suite	AEGP Layer Suite	AEGP_GetLayerQuality	20-aex-compat: what the comp, its la
 suite	AEGP Layer Suite	AEGP_GetLayerSamplingQuality	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerSourceItem	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetLayerStretch	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Layer Suite	AEGP_GetLayerToWorldXformFromView	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Layer Suite	AEGP_GetLayerTransferMode	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_GetTrackMatteLayer	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsLayer2D	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsLayer3D	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Layer Suite	AEGP_IsLayerAudioReallyOn	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Layer Suite	AEGP_IsLayerUsedAsTrackMatte	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsLayerVideoReallyOn	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Layer Suite	AEGP_IsVideoActive	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Mask Suite	PF_MaskWorldWithPath	aex-runner masking.rs: AE's answers
 suite	AEGP PF Interface Suite	AEGP_ConvertEffectToCompTime	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP PF Interface Suite	AEGP_GetEffectLayer	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP PF Interface Suite	AEGP_GetNewEffectForEffect	20-aex-compat: what the comp, its layers and saved values answer
@@ -145,6 +157,7 @@ suite	AEGP Persistent Data Suite	AEGP_SetString	20-aex-compat: what the comp, it
 suite	AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Stream Suite	AEGP_DisposeStream	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Stream Suite	AEGP_DisposeStreamValue	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Stream Suite	AEGP_GetEffectNumParamStreams	20-aex-compat: what plug-ins got no answer to
 suite	AEGP Stream Suite	AEGP_GetNewEffectStreamByIndex	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Stream Suite	AEGP_IsStreamTimevarying	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Text Layer Suite	AEGP_GetNewTextOutlines	20-aex-compat: layers rendered for plug-ins
@@ -172,6 +185,7 @@ suite	PF Iterate8 Suite	iterate_generic	20-aex-compat: samples and iterate origi
 suite	PF Iterate8 Suite	iterate_lut	20-aex-compat: samples and iterate origins
 suite	PF Iterate8 Suite	iterate_origin	20-aex-compat: samples and iterate origins
 suite	PF Iterate8 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+suite	PF Param Utils Suite	PF_GetCurrentState	20-aex-compat: what plug-ins got no answer to
 suite	PF Pixel Data Suite	get_pixel_data16	20-aex-compat: pixels of another depth
 suite	PF Pixel Data Suite	get_pixel_data8	20-aex-compat: pixels of another depth
 suite	PF Sampling16 Suite	area_sample16	20-aex-compat: samples and iterate origins
