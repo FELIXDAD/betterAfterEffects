@@ -5460,6 +5460,66 @@ fn empty_paths_and_variable_feather_round_trip() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// Shape paths with RotoBezier on (Layer › Mask and Shape Path › RotoBezier
+/// in AE 26.2.1, `build_roto_shapes.jsx`), with and without keys, beside the
+/// same path without it: read as RotoBezier, and written as AE writes them
+/// (the stream's `tdsb` bit 24, no tensions), so that the project is saved as
+/// an `.aep` and reads back the same. They were not written before, and an
+/// `.aep` of a project with one was not saved at all.
+#[test]
+fn rotobezier_shape_paths_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "roto_shapes");
+    let path = |layer: &str| {
+        format!(
+            "{}/layers/{layer}/contents/Shape/contents/Outline",
+            report.comps[0]
+        )
+    };
+    let roto = |r: &Run, layer: &str| r.value(&path(layer), "roto_bezier");
+    assert_eq!(roto(&r, "roto"), Some(Value::Bool(true)));
+    assert_eq!(roto(&r, "roto_keyed"), Some(Value::Bool(true)));
+    assert_ne!(roto(&r, "plain"), Some(Value::Bool(true)));
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    assert!(
+        doc.report.unsupported.is_empty(),
+        "{:#?}",
+        doc.report.unsupported
+    );
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("roto_shapes"))).unwrap();
+    // The paths' streams, as AE's file has them: the same flags, and no
+    // tensions in any of their values.
+    let streams = |bytes: &[u8]| -> Vec<(u32, usize)> {
+        let mut out = vec![];
+        let mut at = 0;
+        while let Some(i) = find(&bytes[at..], b"om-s") {
+            let oms = at + i;
+            let sb = oms + find(&bytes[oms..], b"tdsb").unwrap();
+            let flags = u32::from_be_bytes(bytes[sb + 8..sb + 12].try_into().unwrap());
+            let end = find(&bytes[oms + 4..], b"om-s").map_or(bytes.len(), |j| oms + 4 + j);
+            let tensions = (oms..end)
+                .filter(|&j| bytes[j..].starts_with(b"omtn"))
+                .map(|j| u32::from_be_bytes(bytes[j + 4..j + 8].try_into().unwrap()) as usize)
+                .sum();
+            out.push((flags, tensions));
+            at = end;
+        }
+        out
+    };
+    let ours = streams(&bytes);
+    assert_eq!(ours, streams(&fixture_bytes("roto_shapes")));
+    assert_eq!(
+        ours.iter().filter(|(f, _)| f & 0x0100_0000 != 0).count(),
+        2,
+        "{ours:x?}"
+    );
+    assert_fresh_aep_round_trip("roto_shapes");
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
 /// An effect nothing defines (its plug-in is not installed): its values do not
 /// make the list of parameters AE has of the plug-in. AE 26.2.1 resets controls
 /// of such a file, or ends (L3tt3rM4pp3r2): it is told before a byte is written.
