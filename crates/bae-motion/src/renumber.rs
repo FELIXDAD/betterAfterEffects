@@ -64,7 +64,7 @@ impl FormerIds {
         view.as_ref()
             .filter(|v| v.is_a(&PrimType::EFFECT))
             .and_then(|v| v.value("match_name")?.as_str())
-            .and_then(|name| self.0.get(name))
+            .and_then(|name| self.0.get(bae_model::effect::registered_name(name)))
             .map_or(&[], Vec::as_slice)
     }
 }
