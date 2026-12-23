@@ -16,3 +16,8 @@ after-effects-sys.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# It says itself what it is (`PluginDataEntryFunction2`), whatever its PiPL says:
+# `run.py told`.
+told = []

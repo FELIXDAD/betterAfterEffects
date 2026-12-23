@@ -290,6 +290,58 @@ def inside(groups):
         aectl("start")
 
 
+def told():
+    """What AE makes of a file whose PiPL is broken, or that has none, when it says
+    itself what it is (`PluginDataEntryFunction2`)."""
+    subprocess.run([CARGO, "build", "-p", "bae-aex-probe", "--features", "told"], check=True, cwd=root)
+    lib = work / "libtold.dylib"
+    shutil.copy(root / "target/debug/libbae_aex_probe.dylib", lib)
+    whole = pipl("BAE Told Whole", "EffectMain", flags()["SMART"])
+    # Written with two bytes a character and cut: what a wrong resource script makes.
+    broken = b"\1\0\0\0\0\0\x0c\0\0\0" + "".join(k + "\0\0\4\0" for k in ("MBdi", "TFMB", "eaMB")).encode("utf-16le")
+    cases = {"BAE Told None": None, "BAE Told Broken": broken, "BAE Told Whole": whole}
+    folder = work / "told"
+    shutil.rmtree(folder, ignore_errors=True)
+    for name, resource in cases.items():
+        inside = folder / f"{name}.plugin" / "Contents"
+        (inside / "MacOS").mkdir(parents=True)
+        (inside / "Resources").mkdir()
+        shutil.copy(lib, inside / "MacOS" / name)
+        if resource is not None:
+            (inside / "Resources" / f"{name}.rsrc").write_bytes(resources([resource]))
+        (inside / "PkgInfo").write_text("eFKTFXTC")
+        (inside / "Info.plist").write_text((work / "plug-ins/BAE Probe/BAE Probe.plugin/Contents/Info.plist").read_text().replace("BAE Probe", name).replace("org.bae.probe", "org.bae." + name.replace(" ", ".").lower()))
+        subprocess.run(["codesign", "-s", "-", "-f", str(inside.parent)], check=True, capture_output=True)
+    (folder / "bae-probe-dir.txt").write_text(str(work))
+    (work / "told.jsx").write_text(
+        "(function () { app.beginSuppressDialogs(); app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); var said = [], i, e, c = app.project.items.addComp('t', 64, 40, 1, 1, 25), l, fx, f;\n"
+        "for (i = 0; i < app.effects.length; i += 1) { e = app.effects[i]; if (e.matchName.indexOf('BAE Told') === 0) { said.push(e.displayName + ' / ' + e.matchName + ' / ' + e.category);\n"
+        "l = c.layers.addSolid([1, 0.5, 0], 's', 64, 40, 1); try { fx = l.property('ADBE Effect Parade').addProperty(e.matchName); said.push(fx.matchName + ' ' + fx.numProperties + ' properties'); } catch (x) { said.push(x.message); } } }\n"
+        "app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return said.join(' ; '); }())"
+    )
+    subprocess.run([AECTL, "lock", "--lock-timeout", "1500", "--", sys.executable, str(here / "run.py"), "told-inside"], cwd=root)
+
+
+def told_inside():
+    there = MEDIACORE / "BAE Told"
+    made = [p for p in (MEDIACORE, *MEDIACORE.parents) if not p.exists()]
+    try:
+        aectl("stop")
+        MEDIACORE.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(work / "told", there)
+        (work / "ae.only").write_text("none")
+        if aectl("start").returncode:
+            sys.exit("AE did not start")
+        print(aectl("run", str(work / "told.jsx"), "--timeout", "60").stdout)
+    finally:
+        shutil.rmtree(there, ignore_errors=True)
+        for p in made:
+            if p.exists():
+                p.rmdir()
+        aectl("stop")
+        aectl("start")
+
+
 def read(host):
     said = collections.defaultdict(set)
     for line in (work / f"{host}.txt").read_text().splitlines():
@@ -328,4 +380,4 @@ if __name__ == "__main__":
     mode, *rest = sys.argv[1:] or ["help"]
     if mode in ("bae", "ae"):
         (work / f"{mode}.only").write_text(" ".join(rest))
-    {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()
+    {"bae": bae, "ae": ae, "ae-inside": lambda: inside(rest), "diff": lambda: diff(rest), "build": build, "told": told, "told-inside": told_inside}.get(mode, lambda: print(__doc__))()

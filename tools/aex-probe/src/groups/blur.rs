@@ -55,6 +55,25 @@ unsafe fn all(m: &mut Moment<'_>) {
         return;
     }
     let blur = std::mem::transmute::<ae::PF_CallbackFunc, Blur>(f);
+    // Small radii have a table of their own: every tenth of a pixel.
+    for tenths in 0..=45 {
+        let radius = f64::from(tenths) / 10.0;
+        let mut w: ae::PF_EffectWorld = std::mem::zeroed();
+        let format = ae::PF_PixelFormat_ARGB128;
+        if worlds.PF_NewWorld.unwrap()(me, W, H, 1, format as _, &mut w) != 0 {
+            break;
+        }
+        paint(&w, 32, "point");
+        let mut progress = Progress {
+            start: 0,
+            end: 33,
+            total: 100,
+            more: [0; 13],
+        };
+        let err = blur(m.i, m.o, radius, &mut progress, 0x5f, &mut w);
+        m.note("blur.small", &format!("{radius}"), err, line(&w, 32, true));
+        worlds.PF_DisposeWorld.unwrap()(me, &mut w);
+    }
     for (bits, format) in [
         (8, ae::PF_PixelFormat_ARGB32),
         (16, ae::PF_PixelFormat_ARGB64),

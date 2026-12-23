@@ -86,7 +86,7 @@ pub fn at(what: &str) {
 }
 
 #[cfg(unix)]
-fn this_file() -> Option<PathBuf> {
+pub fn this_file() -> Option<PathBuf> {
     use std::ffi::{CStr, c_char, c_int, c_void};
     #[repr(C)]
     struct Info {
@@ -117,7 +117,7 @@ fn this_file() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn this_file() -> Option<PathBuf> {
+pub fn this_file() -> Option<PathBuf> {
     use std::ffi::c_void;
     #[link(name = "kernel32")]
     unsafe extern "system" {

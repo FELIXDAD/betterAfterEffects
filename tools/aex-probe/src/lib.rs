@@ -70,3 +70,59 @@ macro_rules! entry {
 
 entry!(EffectMain, Kind::Smart);
 entry!(LegacyMain, Kind::Legacy);
+
+/// The other way of saying which effects a file has: a function the host calls.
+/// The effect is named like the file, so that several copies can be asked about.
+///
+/// # Safety
+///
+/// Called by a host only.
+#[cfg(feature = "told")]
+#[unsafe(no_mangle)]
+#[allow(non_snake_case)]
+pub unsafe extern "C" fn PluginDataEntryFunction2(
+    data: ae::PF_PluginDataPtr,
+    tell: ae::PF_PluginDataCB2,
+    _: *mut c_void,
+    host: *const std::ffi::c_char,
+    version: *const std::ffi::c_char,
+) -> ae::A_Err {
+    let file = log::this_file();
+    let name = file
+        .as_ref()
+        .and_then(|f| f.file_stem())
+        .unwrap_or_default();
+    let name = name.to_string_lossy().into_owned();
+    let text = |p: *const std::ffi::c_char| {
+        if p.is_null() {
+            return "null".to_owned();
+        }
+        // SAFETY: the host's text.
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    log::note(
+        "PluginDataEntryFunction2",
+        &name,
+        "",
+        &format!("{} {}", text(host), text(version)),
+    );
+    let name = std::ffi::CString::new(name).unwrap_or_default();
+    let Some(tell) = tell else { return 1 };
+    // SAFETY: the host's function, NUL-terminated names.
+    unsafe {
+        tell(
+            data,
+            name.as_ptr().cast(),
+            name.as_ptr().cast(),
+            c"BAE".as_ptr().cast(),
+            c"EffectMain".as_ptr().cast(),
+            i32::from_be_bytes(*b"eFKT") as _,
+            13,
+            28,
+            8,
+            c"https://example.com".as_ptr().cast(),
+        )
+    }
+}
