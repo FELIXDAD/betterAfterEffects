@@ -113,6 +113,12 @@ pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     }
 }
 
+/// How many font files opened projects brought so far
+/// ([`add_project_fonts`]): who lists the fonts sees that there are more.
+pub fn project_font_count() -> usize {
+    PROJECT_FONT_COUNT.load(Ordering::Acquire)
+}
+
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
 /// how many times: font systems with system fonts take the newest scan the
 /// next time they resolve a font.

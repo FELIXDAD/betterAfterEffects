@@ -117,3 +117,49 @@ fn opening_a_project_reports_missing_fonts_only_when_enabled() {
     assert!(!dialog_open(&h));
     assert_eq!(h.state().layers().len(), 1);
 }
+
+/// A package brings its own fonts: the text is drawn with them, and only the
+/// ones that are nowhere are reported.
+#[test]
+fn a_packages_own_fonts_are_not_missing() {
+    const ABSENT: &str = "BAE-Acceptance-Absent-Font";
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/bae-text/tests/fonts/mixed.ttc");
+    let own = bae_text::FontSystem::without_system_fonts()
+        .register_font_data(std::fs::read(&file).unwrap())
+        .remove(0)
+        .postscript_name;
+    let dir = tempfile::tempdir().unwrap();
+    let (plain, package) = (dir.path().join("字幕.bae"), dir.path().join("字幕.baez"));
+    let mut h = gui();
+    comp_with(&mut h, &[]);
+    let comp = h.state().active_comp().unwrap();
+    for font in [&own, ABSENT] {
+        h.state_mut().dispatch(Invocation::with_params(
+            "text.create",
+            serde_json::json!({"comp": comp, "text": "A", "font": font, "position": [12, 20]}),
+        ));
+    }
+    h.state_mut().doc.save_as(&plain).unwrap();
+    let font = bae_model::BaezAsset {
+        name: "fonts/mixed.ttc".into(),
+        source: file,
+    };
+    let mut project = bae_model::Project::open(&plain).unwrap();
+    project.write_baez(&package, &[font]).unwrap();
+    h.state_mut().dispatch(Invocation::with_params(
+        ids::OPEN_PROJECT,
+        serde_json::json!({"path": package}),
+    ));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+    let warned = loop {
+        let texts = painted_texts(&h);
+        if let Some(text) = texts.into_iter().find(|text| text.contains(ABSENT)) {
+            break text;
+        }
+        assert!(std::time::Instant::now() < deadline, "no alert");
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    };
+    assert!(!warned.contains(&own), "{warned}");
+}
