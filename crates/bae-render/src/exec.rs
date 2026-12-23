@@ -1039,7 +1039,8 @@ pub(crate) fn execute(
         // Enough for the GPU to start on while the rest is recorded.
         recorded += 1;
         let left = order.len() - position - 1;
-        if left >= if paced { 1 } else { 8 } && submitter.enough(recorded, paced) {
+        let bytes = gpu.later_writes().waiting();
+        if submitter.enough(recorded, left, bytes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1047,7 +1048,6 @@ pub(crate) fn execute(
                 }),
             );
             ctx.flush_writes();
-            gpu.flush_writes();
             submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
             in_parts = true;
         }
@@ -1083,13 +1083,13 @@ pub(crate) fn execute(
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
     ctx.flush_writes();
-    gpu.flush_writes();
     if in_parts {
         submitter.send(gpu, encoder, recorded, paced);
         submitter.wait()?;
     } else {
         // Parts of a frame that failed.
         submitter.wait()?;
+        gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
     }
     ctx.pipelines.end_frame();

@@ -292,7 +292,8 @@ impl Runtime {
         self.ring().push(bytes, self.align, &self.later)
     }
 
-    /// Submits commands recorded outside a frame's encoder.
+    /// Submits commands recorded outside a frame's encoder, and not in the
+    /// middle of one: this thread's parameters are written now.
     pub fn submit(&self, commands: wgpu::CommandBuffer) {
         self.later.flush(&self.queue);
         self.queue.submit([commands]);
