@@ -180,6 +180,8 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             }
             visible = group.last().map_or(char_start, |c| c.chars.end);
             layout.lines.push(TextLine {
+                leading: 0.,
+                em_top: 0.,
                 baseline: column,
                 x: top,
                 width: if justify {

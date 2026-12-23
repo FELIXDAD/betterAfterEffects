@@ -31,7 +31,7 @@ use rustc_hash::FxHasher;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontMatch, FontSystem};
+use crate::fonts::{FontMatch, FontSystem, OwnGlyphs};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
@@ -340,6 +340,10 @@ pub struct TextLine {
     /// The part of its growth that goes towards its start: 0 for lines aligned
     /// left (top), 0.5 centred and in justified paragraphs, 1 right (bottom).
     pub anchor: f64,
+    /// Its leading, and how far the em boxes of its letters go above its
+    /// baseline (Top-to-Top Leading).
+    pub(crate) leading: f64,
+    pub(crate) em_top: f64,
 }
 
 /// The result of laying out a text document: everything needed to draw it, to
@@ -945,13 +949,13 @@ struct DisplayText {
 
 impl DisplayText {
     /// Normalises breaks (CR, LF, CRLF → paragraph break `\n`; ETX → line
-    /// separator) and applies All Caps, and Small Caps where the font (`own_small_caps`)
+    /// separator) and applies All Caps, and Small Caps where the font (`own`)
     /// has none of its own.
     fn new(
         doc: &TextDocument,
         source: &str,
         start: usize,
-        mut own_small_caps: impl FnMut(&str) -> bool,
+        mut own: impl FnMut(&str) -> OwnGlyphs,
     ) -> Self {
         let mut text = String::with_capacity(source.len());
         let mut map = Vec::with_capacity(source.len());
@@ -972,11 +976,15 @@ impl DisplayText {
                 }
                 '\r' | '\n' => push('\n', &mut text),
                 '\u{3}' => push('\u{2028}', &mut text),
-                // Hindi Digits: Arabic-Indic digits for 0-9.
-                '0'..='9' if doc.style_at(start + i).hindi_digits => push(
-                    char::from_u32(0x0660 + c as u32 - '0' as u32).unwrap_or(c),
-                    &mut text,
-                ),
+                // Hindi Digits: Arabic-Indic digits for 0-9, in a font that has
+                // them (AE leaves those of Helvetica).
+                '0'..='9'
+                    if doc.style_at(start + i).hindi_digits
+                        && own(&doc.style_at(start + i).font).hindi_digits =>
+                {
+                    let digit = char::from_u32(0x0660 + c as u32 - '0' as u32);
+                    push(digit.unwrap_or(c), &mut text);
+                }
                 _ if doc.style_at(start + i).all_caps => {
                     for u in c.to_uppercase() {
                         push(u, &mut text);
@@ -984,7 +992,7 @@ impl DisplayText {
                 }
                 _ if c.is_lowercase()
                     && doc.style_at(start + i).small_caps
-                    && !own_small_caps(&doc.style_at(start + i).font) =>
+                    && !own(&doc.style_at(start + i).font).small_caps =>
                 {
                     let from = text.len();
                     for u in c.to_uppercase() {
@@ -1089,7 +1097,7 @@ pub(crate) fn shape_text_varied(
         .chain(std::iter::once(doc.text.len()))
     {
         let source = &doc.text[from..end];
-        let display = DisplayText::new(doc, source, start, |font| fonts.has_small_caps(font));
+        let display = DisplayText::new(doc, source, start, |font| fonts.own_glyphs(font));
         let count = source.chars().count();
         shape_paragraph(
             fonts,
@@ -1414,7 +1422,14 @@ fn shape_paragraph(
                     }
                 }
             } else if let Some(f) = &features {
-                builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
+                builder.push(
+                    StyleProperty::FontFeatures(f.as_str().into()),
+                    range.clone(),
+                );
+            }
+            if style.no_break {
+                let whole = StyleProperty::TextWrapMode(parley::TextWrapMode::NoWrap);
+                builder.push(whole, range);
             }
         }
         // Variable font axes animated per character (Animate Text > Variable
@@ -1471,16 +1486,17 @@ fn shape_paragraph(
     } else {
         layout.set_alignment(Alignment::Left, AlignmentOptions::default());
     }
-    if base.no_break {
-        layout.break_all_lines(None);
-    } else {
-        layout.break_all_lines(box_width);
-        if p.every_line
-            && let Some(width) = box_width
-            && layout.len() > 1
-        {
-            balance_lines(&mut layout, width);
-        }
+    layout.break_all_lines(box_width);
+    if p.every_line
+        && let Some(width) = box_width
+        && layout.len() > 1
+    {
+        compose_lines(
+            &mut layout,
+            &display.text,
+            width,
+            p.first_line_indent as f32,
+        );
     }
 
     let mut word = out.chars.last().map_or(0, |c| c.word);
@@ -1507,6 +1523,17 @@ fn shape_paragraph(
         if leading == 0. {
             leading = base.leading.unwrap_or(AUTO_LEADING * base.font_size);
         }
+        // The em box around the middle of the capitals, of the largest letters.
+        let em_top = line
+            .runs()
+            .filter_map(|run| {
+                let clusters = run.clusters();
+                let sizes = clusters.map(|c| line_style(c.text_range().start).font_size);
+                let size = sizes.reduce(f64::max)?;
+                Some((size + letter_height(&run, 'H', size)?) / 2.)
+            })
+            .reduce(f64::max)
+            .unwrap_or(base.font_size);
         let letter_spacing = display.text[bytes.clone()]
             .trim_end()
             .char_indices()
@@ -1541,10 +1568,11 @@ fn shape_paragraph(
                 b.y0 + height
             }
             (0, None) => 0.0,
-            // Top-to-Top: the leading runs from the previous line's top.
+            // Top-to-Top: the previous line's leading, from the top of its em
+            // boxes to that of this one's.
             _ if p.top_leading => {
-                let prev = &out.lines[line_index - 1];
-                prev.baseline + leading + ascent - prev.ascent
+                let above = &out.lines[line_index - 1];
+                above.baseline + above.leading + em_top - above.em_top
             }
             _ => out.lines[line_index - 1].baseline + leading,
         } + if local_line == 0 {
@@ -1566,6 +1594,17 @@ fn shape_paragraph(
         }
         // Width for alignment: trailing spaces hang, trailing tracking is excluded.
         let visible = f64::from(m.advance - m.hanging_advance);
+        // What does not break and is longer than the box does not show, nor
+        // what comes after it (AE).
+        if let Some(room) = box_width
+            && visible - letter_spacing > f64::from(room) + 0.01
+            && bytes
+                .clone()
+                .any(|i| display.text.is_char_boundary(i) && line_style(i).no_break)
+        {
+            out.overset = true;
+            break;
+        }
         let has_glyphs = line.runs().any(|r| !r.is_empty());
         // Roman Hanging Punctuation: punctuation at either end sits outside
         // the margin, so the rest of the line aligns to it.
@@ -1730,6 +1769,8 @@ fn shape_paragraph(
             width,
             ascent,
             descent,
+            leading,
+            em_top,
             chars: line_chars_start..out.chars.len(),
             anchor: justification.growth(),
         });
@@ -1772,27 +1813,97 @@ fn hanging_advance<B: parley::Brush>(
     }
 }
 
-/// Adobe Every-line Composer: the narrowest width that keeps the line count,
-/// so words spread evenly over the paragraph's lines.
-fn balance_lines<B: parley::Brush>(layout: &mut parley::Layout<B>, width: f32) {
-    let lines = layout.len();
-    let (mut low, mut high) = (0.0, width);
-    for _ in 0..8 {
-        let middle = (low + high) * 0.5;
-        layout.break_all_lines(Some(middle));
-        if layout.len() > lines {
-            low = middle;
-        } else {
-            high = middle;
-        }
+/// Adobe Every-line Composer: of all ways to break the text into lines, the
+/// one that leaves the least room at their ends, each to the power of three;
+/// the last line does not count. `layout` is broken at `width` one line after
+/// the other (Single-line Composer), its first line indented.
+///
+/// Of 317 paragraphs that AE 26.2.1 broke, 301 break the same way (254 as
+/// with the Single-line Composer); of the others AE leaves most as that one
+/// has them.
+fn compose_lines<B: parley::Brush>(
+    layout: &mut parley::Layout<B>,
+    text: &str,
+    width: f32,
+    indent: f32,
+) {
+    /// What no line can end in: its advance, that without the spaces after
+    /// it, its characters, and whether a line has to end there.
+    struct Piece {
+        advance: f64,
+        ink: f64,
+        chars: usize,
+        ends: bool,
     }
-    // Break at that width but keep the box as the layout width, so justified
-    // lines still fill the box.
+    layout.break_all_lines(Some(0.));
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut within = false;
+    for line in layout.lines() {
+        let m = line.metrics();
+        let advance = f64::from(m.advance);
+        let ink = f64::from(m.advance - m.hanging_advance);
+        let chars = text[line.text_range()].chars().count();
+        let ends = line.break_reason() == parley::BreakReason::Explicit;
+        match pieces.last_mut().filter(|_| within) {
+            Some(last) => {
+                last.ink = last.advance + ink;
+                last.advance += advance;
+                last.chars += chars;
+                last.ends = ends;
+            }
+            None => pieces.push(Piece {
+                advance,
+                ink,
+                chars,
+                ends,
+            }),
+        }
+        // A word longer than the line, broken anywhere.
+        within = line.break_reason() == parley::BreakReason::Emergency;
+    }
+    let (room, indent) = (f64::from(width), f64::from(indent));
+    let fits = |ink: f64| ink <= room + 1e-3;
+    if pieces.iter().any(|p| !fits(p.ink)) {
+        layout.break_all_lines(Some(width));
+        return;
+    }
+    // From the last piece back: the least that is left from each on, and
+    // where its line ends.
+    let mut best = vec![(0.0_f64, 0_usize); pieces.len() + 1];
+    for from in (0..pieces.len()).rev() {
+        let mut found = (f64::INFINITY, from + 1);
+        let mut length = if from == 0 { indent } else { 0. };
+        for (to, piece) in pieces.iter().enumerate().skip(from) {
+            let ink = length + piece.ink;
+            if to > from && !fits(ink) {
+                break;
+            }
+            length += piece.advance;
+            let last = to + 1 == pieces.len() || piece.ends;
+            let left = if last { 0. } else { (room - ink).max(0.) };
+            let cost = left.powi(3) + best[to + 1].0;
+            // As much in the first lines as there can be.
+            if cost <= found.0 {
+                found = (cost, to + 1);
+            }
+            if last {
+                break;
+            }
+        }
+        best[from] = found;
+    }
     let mut breaker = layout.break_lines();
     breaker.state_mut().set_layout_max_advance(width);
-    breaker.state_mut().set_line_max_advance(high);
-    while breaker.break_next().is_some() {
-        breaker.state_mut().set_line_max_advance(high);
+    let mut from = 0;
+    while from < pieces.len() {
+        let to = best[from].1;
+        let chars: usize = pieces[from..to].iter().map(|p| p.chars).sum();
+        // The whole width, which justified lines fill.
+        breaker.state_mut().set_line_max_advance(width);
+        if breaker.break_next_with_length(chars as u32).is_none() {
+            break;
+        }
+        from = to;
     }
     breaker.finish();
 }
@@ -1911,7 +2022,7 @@ mod tests {
     fn display_text_normalises_breaks_and_caps() {
         let mut d = doc("ab\r\ncd\u{3}eß");
         d.style.all_caps = true;
-        let t = DisplayText::new(&d, &d.text, 0, |_| false);
+        let t = DisplayText::new(&d, &d.text, 0, |_| OwnGlyphs::default());
         assert_eq!(t.text, "AB\nCD\u{2028}ESS");
         // "SS" both map back to "ß" (char 8).
         assert_eq!(t.source_at(t.text.len() - 1), 8);
@@ -1928,7 +2039,15 @@ mod tests {
         d.style.line_join = TextJoin::Round;
         d.style.stroke_color = Some([1.; 4]);
         d.style.stroke_width = 2.;
-        let t = DisplayText::new(&d, &d.text, 0, |_| false);
+        let has = |hindi_digits| {
+            move |_: &str| OwnGlyphs {
+                hindi_digits,
+                ..OwnGlyphs::default()
+            }
+        };
+        let t = DisplayText::new(&d, &d.text, 0, has(false));
+        assert_eq!(t.text, "A19");
+        let t = DisplayText::new(&d, &d.text, 0, has(true));
         assert_eq!(t.text, "A\u{661}\u{669}");
         assert_eq!(t.source_at(3), 2);
         assert_eq!(
