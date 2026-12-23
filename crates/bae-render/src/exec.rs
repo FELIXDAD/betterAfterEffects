@@ -858,6 +858,19 @@ pub(crate) fn execute(
                     &target,
                     depth_out.as_ref(),
                 );
+                // Made ready to be read right away. Left to the pass that reads it, that
+                // pass now and then found nothing in a tile of it on an NVIDIA card
+                // (D3D12, single samples), and the plane behind covered the model there.
+                if let Some(depth) = &depth_out {
+                    encoder.transition_resources(
+                        std::iter::empty(),
+                        std::iter::once(wgpu::wgt::TextureTransition {
+                            texture: &depth.texture,
+                            selector: None,
+                            state: wgpu::wgt::TextureUses::RESOURCE,
+                        }),
+                    );
+                }
                 ctx.mesh_depths.extend(depth_out.map(|d| (index, d)));
                 ctx.passes += 1;
                 target
