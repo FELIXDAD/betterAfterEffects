@@ -118,11 +118,15 @@ pub(super) fn project(root: &[Chunk<'_>]) -> Vec<(&'static str, Value)> {
         out.push((SAMPLE_RATE, Value::Float(rate)));
     }
     let gpu = root.iter().find(|c| c.is_list(b"gpuG"));
-    if let Some(id) = gpu.and_then(|g| g.utf8()) {
-        let known = GPUS.iter().find(|g| g.1 == id);
-        let name = known.map_or(id, |g| g.0.to_owned());
-        out.push((GPU, Value::String(name)));
-    }
+    let name = match gpu.and_then(|g| g.utf8()) {
+        // As After Effects opens it ([`gpu`]).
+        None => "software".to_owned(),
+        Some(id) => match GPUS.iter().find(|g| g.1 == id) {
+            Some(known) => known.0.to_owned(),
+            None => id,
+        },
+    };
+    out.push((GPU, Value::String(name)));
     out
 }
 
@@ -306,6 +310,12 @@ pub(super) fn guide_records(guides: Option<&Value>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_without_the_id_of_a_gpu_does_without() {
+        let software = Value::String("software".into());
+        assert!(project(&[]).contains(&(GPU, software)));
+    }
 
     #[test]
     fn a_new_project_is_for_metal_and_aes_own_for_what_it_was() {
