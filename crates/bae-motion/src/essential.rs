@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::effect::delete_everywhere;
-use crate::util::{child, create, ensure_folder, fail, set};
+use crate::util::{child, create, ensure_folder, fail, set, write_attr};
 
 /// The comp holding `path` (the nearest comp among its ancestors).
 pub fn comp_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
@@ -516,6 +516,28 @@ pub(crate) fn follow_moved(
     }
     if !gone.is_empty() {
         tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths: gone }))?;
+    }
+    Ok(())
+}
+
+/// The values the pre-comp layer `from` gives the published properties of the
+/// comp it shows, with their keys and expressions, are given by `to`, which
+/// shows that comp from now on.
+pub(crate) fn hand_over(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+) -> Result<(), CommandError> {
+    let names: Vec<String> = tx.stage().prim(from).map_or_else(Vec::new, |v| {
+        let names = v.attr_names().into_iter();
+        let own = names.filter(|n| n.starts_with(essential::OVERRIDE_PREFIX));
+        own.map(|n| n.to_owned()).collect()
+    });
+    for attr in names {
+        if let Some(spec) = crate::query::attr_spec(tx.stage(), from, &attr).cloned() {
+            write_attr(tx, to, &attr, spec)?;
+        }
+        tx.clear_attr(from, &attr)?;
     }
     Ok(())
 }

@@ -334,10 +334,13 @@ impl Command for Precompose {
             let created = new_comp(tx, size[0], size[1], info.duration)?;
             // AE: the inner layer starts at 0 and spans the new comp; the
             // layer's own timing stays on the layer outside.
-            CreateLayer.run(
+            let inside = CreateLayer.run(
                 tx,
                 CreateLayerParams::with_source(&created.path, kind, &source, Time::ZERO),
             )?;
+            // What it gave the published properties of its source goes with
+            // the layer showing that.
+            crate::essential::hand_over(tx, layer, &inside.path)?;
             // The layer now shows the new comp; a name that was its source's
             // becomes the new comp's.
             let layer_name = query::display_name_of(tx.stage(), layer);
