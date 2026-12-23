@@ -325,7 +325,9 @@ impl Project {
 
     fn tree(&self, path: &PrimPath) -> Option<PrimTree> {
         let view = self.stage.prim(path)?;
-        let mut spec = bae_model::PrimSpec::def(view.prim_type()?.clone());
+        let mut spec = bae_model::PrimSpec::def(PrimType::LAYER);
+        // None of `layers`, `effects` …
+        spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
             spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
         }
@@ -640,6 +642,11 @@ fn check(
     if let Some(wrong) = views_out_of_place(&edited) {
         return Err(wrong);
     }
+    for (what, bytes) in [("new", &new), ("edited", &edited)] {
+        if let Some(id) = id_of_two(bytes) {
+            return Err(format!("two things in the {what} file have the id {id}"));
+        }
+    }
     let read = |bytes: &[u8]| Project::open(bytes, &project.defs);
     let wrong = differences(&read(&new), &read(&edited));
     if wrong.is_empty() {
@@ -648,6 +655,20 @@ fn check(
         let first: Vec<_> = wrong.iter().take(6).cloned().collect();
         Err(format!("{} differ:\n  {}", wrong.len(), first.join("\n  ")))
     }
+}
+
+/// An id that two of the items, layers and comps' views of `file` have: AE
+/// may not open it.
+fn id_of_two(file: &[u8]) -> Option<u32> {
+    let mut seen = std::collections::HashSet::new();
+    let word = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+    // Both kinds of record have a length of their own.
+    let ids = (0..file.len() - 8).filter_map(|at| match (&file[at..at + 4], word(at + 4)) {
+        (b"idta", 84) => Some(word(at + 8 + 16)),
+        (b"ldta", 160 | 164) => Some(word(at + 8)),
+        _ => None,
+    });
+    ids.filter(|id| !seen.insert(*id)).next()
 }
 
 /// What is wrong with the view records of `file`: the small chunks after each
@@ -853,6 +874,68 @@ fn comps_made_after_a_save_do_not_take_their_folders_place() {
         ids.push(folder.spec.attrs["ae:id"].value.clone());
     }
     assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
+}
+
+/// Each comp BAE writes takes ids of its own for its views, which the project
+/// does not know: of the layers made after the save some got one of them.
+#[test]
+fn what_is_made_after_a_save_does_not_take_the_ids_of_views() {
+    let original = fixtures().into_iter().find(|(name, _)| name == "t32");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let (mut file, mut before) = (original, project.export());
+    let mut kept = BTreeMap::new();
+    // More layers than the ids up to the views' last.
+    for (comp, layers) in [("/A", 0), ("/A", 30), ("/B", 3), ("/B", 30)] {
+        let comp = PrimPath::new(comp).unwrap();
+        let author = project.author.clone();
+        let new = |path: PrimPath, prim_type| Op::CreatePrim {
+            path,
+            specifier: Default::default(),
+            prim_type,
+            index: None,
+        };
+        let make = |tx: &mut bae_model::Transaction<'_>| {
+            if !tx.stage().has_prim(&comp) {
+                tx.apply(new(comp.clone(), Some(PrimType::COMP)))?;
+            }
+            let group = comp.child("layers")?;
+            if !tx.stage().has_prim(&group) {
+                tx.apply(new(group.clone(), None))?;
+            }
+            for i in 0..layers {
+                let path = group.child(&format!("L{layers}_{i}"))?;
+                tx.apply(new(path.clone(), Some(PrimType::LAYER)))?;
+                tx.apply(Op::SetValue {
+                    path,
+                    attr: "kind".into(),
+                    value: Some(Value::Enum("text".into())),
+                })?;
+            }
+            Ok(())
+        };
+        project
+            .stage
+            .transact(&author, "New", make)
+            .map_err(|e: bae_model::ModelError| e)
+            .unwrap();
+        (file, before) = check(&name, &file, &before, &project).unwrap().unwrap();
+        // What was saved stays what it is in the file.
+        let comps = before.prims.iter().filter(|t| t.name == "comps");
+        for comp in comps.flat_map(|c| &c.children) {
+            let layers = comp.children.iter().filter(|c| c.name == "layers");
+            for t in layers.flat_map(|l| &l.children).chain([comp]) {
+                let path = format!("{}/{}", comp.name, t.name);
+                let id = t.spec.attrs["ae:id"].value.clone();
+                let was = kept.entry(path.clone()).or_insert(id.clone());
+                assert_eq!(*was, id, "{path}");
+            }
+        }
+    }
+    assert!(kept.len() > 60);
 }
 
 impl Project {

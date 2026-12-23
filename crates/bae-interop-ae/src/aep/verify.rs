@@ -1,9 +1,66 @@
 //! Whether everything that was to be saved is in a file BAE wrote: read again
 //! before it replaces anything.
 
+use std::collections::HashSet;
+
 use bae_model::PrimTree;
 
-use crate::Interchange;
+use super::{Chunk, Fields, format_error, parse_chunks, update};
+use crate::{Error, Interchange};
+
+/// `file` as it is, or an error when AE would not open it though BAE would:
+/// two of its items, layers and comps' views have the same id (AE stops with
+/// an internal error), or a comp or a layer is without the records of its
+/// views ("file data missing"). No file of AE's own has either.
+pub(super) fn sound(file: Vec<u8>) -> Result<Vec<u8>, Error> {
+    match unsound(&file)? {
+        Some(why) => Err(format_error(why)),
+        None => Ok(file),
+    }
+}
+
+/// What [`sound`] finds wrong with `file`.
+pub(super) fn unsound(file: &[u8]) -> Result<Option<String>, Error> {
+    fn walk(chunks: &[Chunk<'_>], ids: &mut HashSet<u32>) -> Option<String> {
+        // The comp or layer the next view records are of.
+        let mut without = None;
+        for c in chunks {
+            let id = match c.list.as_ref() {
+                Some(b"Item") => c.child(b"idta").and_then(|d| Fields(d.data).u32(16)),
+                Some(b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL") => {
+                    c.child(b"ldta").and_then(|d| Fields(d.data).u32(0))
+                }
+                Some(b"Fold" | b"Sfdr") => {
+                    if let Some(why) = walk(&c.children, ids) {
+                        return Some(why);
+                    }
+                    continue;
+                }
+                _ => {
+                    if c.is(b"fvdv") {
+                        without = None;
+                    }
+                    continue;
+                }
+            };
+            let id = id.unwrap_or(0);
+            if !ids.insert(id) {
+                return Some(format!("two things have the id {id}"));
+            }
+            // Folders and footage have none.
+            let viewed = !c.is_list(b"Item") || c.child(b"cdta").is_some();
+            if let Some(id) = std::mem::replace(&mut without, viewed.then_some(id)) {
+                return Some(format!("{id} has no records of its views"));
+            }
+            if let Some(why) = walk(&c.children, ids) {
+                return Some(why);
+            }
+        }
+        without.map(|id| format!("{id} has no records of its views"))
+    }
+    let chunks = parse_chunks(update::body(file)?, 0)?;
+    Ok(walk(&chunks, &mut HashSet::new()))
+}
 
 /// How much there is of what a project is made of, comp by comp and layer by
 /// layer.

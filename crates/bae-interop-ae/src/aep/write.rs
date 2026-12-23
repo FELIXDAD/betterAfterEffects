@@ -325,7 +325,8 @@ fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
     paths
 }
 
-/// The kinds of the items and layers a file has, by their ids.
+/// The kinds of the items and layers a file has, by their ids. `None`: AE's
+/// own, of a comp's views, which the project knows nothing of.
 type Kinds<'a> = HashMap<u32, Option<&'a PrimType>>;
 
 /// AE's id of each: its own (of two with the same, a copy, the one `known`
@@ -389,11 +390,14 @@ pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> 
         |(before, file)| {
             let prims = numbered_prims(before);
             let (known, _) = assign(&prims, &HashMap::new(), &Kinds::new(), 1);
-            let kinds = prims
+            let in_file = super::update::ids(file);
+            let free = in_file.iter().max().map_or(1, |id| id.saturating_add(1));
+            let mut kinds: Kinds<'_> = in_file.into_iter().map(|id| (id, None)).collect();
+            let ours = prims
                 .iter()
-                .filter_map(|(path, t)| Some((*known.get(path)?, t.spec.prim_type.as_ref())))
-                .collect();
-            (known, kinds, super::update::last_id(file).saturating_add(1))
+                .filter_map(|(path, t)| Some((*known.get(path)?, t.spec.prim_type.as_ref())));
+            kinds.extend(ours);
+            (known, kinds, free)
         },
     );
     show_missing(&mut doc);
@@ -1988,7 +1992,10 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
     let missing = missing_footage();
     let index = Index::new(doc, &defs, &missing, &HashMap::new(), 1);
     let effects = index.effect_definitions()?;
-    essential::define_effects(encode_index(doc, index)?, effects)
+    super::verify::sound(essential::define_effects(
+        encode_index(doc, index)?,
+        effects,
+    )?)
 }
 
 /// `original`, which was opened as `before`, with the changes since: `after`.
@@ -2029,7 +2036,12 @@ pub fn encode_edits(
     if edited.windows(MARK.len()).any(|w| w == MARK) {
         return Err(format_error("a changed part cannot be written"));
     }
-    essential::define_effects(edited, effects)
+    let edited = essential::define_effects(edited, effects)?;
+    // Not one made worse. (A file of an old AE may be without the records.)
+    if super::verify::unsound(original)?.is_some() {
+        return Ok(edited);
+    }
+    super::verify::sound(edited)
 }
 
 fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
