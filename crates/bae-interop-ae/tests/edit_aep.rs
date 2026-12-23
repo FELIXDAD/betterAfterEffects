@@ -912,6 +912,46 @@ fn what_was_not_changed_is_the_same_with_its_ids() {
     }
 }
 
+/// A damaged file has any number for an id: what is new gets one that is free
+/// all the same.
+#[test]
+fn a_damaged_id_leaves_ids_for_what_is_new() {
+    let (_, mut file) = fixtures().into_iter().find(|(n, _)| n == "t2").unwrap();
+    let item = file.windows(4).rposition(|w| w == b"idta").unwrap() + 8;
+    file[item + 16..item + 20].copy_from_slice(&u32::MAX.to_be_bytes());
+    let defs = std::sync::Arc::new(aep::effect_definitions(&file).unwrap());
+    let mut project = Project::open(&file, &defs);
+    let before = project.export();
+    let author = project.author.clone();
+    let made = ["/New", "/New2"].map(|path| PrimPath::new(path).unwrap());
+    for path in &made {
+        let new = Op::CreatePrim {
+            path: path.clone(),
+            specifier: Default::default(),
+            prim_type: Some(PrimType::COMP),
+            index: None,
+        };
+        project
+            .stage
+            .transact(&author, "New Comp", |tx| tx.apply(new))
+            .unwrap();
+    }
+    let after = aep::with_ids(project.export(), Some((&before, &file)));
+    let mut ids: Vec<i64> = after
+        .prims
+        .iter()
+        .flat_map(|group| &group.children)
+        .filter_map(|t| match t.spec.attrs.get("ae:id")?.value {
+            Some(Value::Int(id)) => Some(id),
+            _ => None,
+        })
+        .collect();
+    let all = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert!(ids.len() == all && ids[0] > 0, "{ids:?}");
+}
+
 /// Each comp BAE writes takes ids of its own for its views, which the project
 /// does not know: of what was made after the save some got one of them. And
 /// what got another id for that keeps it, at every save.

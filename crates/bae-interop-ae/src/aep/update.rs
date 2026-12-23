@@ -89,7 +89,13 @@ pub(super) fn ids(file: &[u8]) -> HashSet<u32> {
 
 /// The last of a file's [`ids`].
 pub(super) fn last_id(file: &[u8]) -> u32 {
-    ids(file).into_iter().max().unwrap_or(0)
+    last_of(ids(file).into_iter())
+}
+
+/// The last of `ids`, after which there are others (0: there are none). AE
+/// counts from 1; a damaged file may have any number for one.
+pub(super) fn last_of(ids: impl Iterator<Item = u32>) -> u32 {
+    ids.filter(|id| *id < 1 << 30).max().unwrap_or(0)
 }
 
 /// The properties a comp publishes go by random ids in AE's file, which the

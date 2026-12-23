@@ -440,11 +440,15 @@ pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> 
     for (path, t) in &prims {
         take(path, t, own(t).filter(|id| !in_file.contains(id)));
     }
-    let mut next = used.iter().chain(&in_file).max().map_or(1, |id| id + 1);
+    let known = used.iter().chain(&in_file).copied();
+    let mut next = super::update::last_of(known);
     for (path, t) in &prims {
         ids.entry(path.clone()).or_insert_with(|| {
             next += 1;
-            (next - 1, own(t))
+            while used.contains(&next) || in_file.contains(&next) {
+                next += 1;
+            }
+            (next, own(t))
         });
     }
 
