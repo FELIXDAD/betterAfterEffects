@@ -45,10 +45,10 @@ pub use effect_params::{EffectParams, curve_of, set_effect_params, value_range};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, assumed_end, layer_timing};
 pub use evaluated::{
-    AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
-    EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
-    LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState, MeshState,
-    ReadPrecomp, TextAnchor, TextPathOptions, TrackMatte,
+    AssetInfo, AttrError, Attrs, CameraState, DataRef, EvaluatedComp, EvaluatedEffect,
+    EvaluatedLayer, EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality,
+    LayerSource, LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState,
+    MeshState, ReadPrecomp, TextAnchor, TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};

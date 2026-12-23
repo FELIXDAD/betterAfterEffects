@@ -895,3 +895,172 @@ fn smoothie_takes_the_mean_of_four_steps() {
     let (inside, outside) = (out.get(480, 64), out.get(560, 64));
     assert!((inside[3] - 1.).abs() < 1e-3 && outside == [0.; 4]);
 }
+
+/// 48 × 32 pixels, each of its own color.
+fn swatches() -> Pixels {
+    Pixels::new(IRect::from_size(48, 32), |x, y| {
+        [x * 5 % 256, y * 7 % 256, (x + y) * 3 % 256, 255].map(|v| v as f32 / 255.)
+    })
+}
+
+fn check_colors(got: &Pixels, at: [(i32, i32); 5], want: [[u8; 4]; 5], what: &str) {
+    for ((x, y), want) in at.into_iter().zip(want) {
+        let c = got.get(x, y).map(|v| v * 255.);
+        assert!(
+            c.iter()
+                .zip(want)
+                .all(|(a, b)| (a - f32::from(b)).abs() < 2.1),
+            "{what} at {x}, {y}: {c:?}, AE {want:?}"
+        );
+    }
+}
+
+/// What the plug-ins of AE 26.2.1 draw of [`swatches`], 8 bits.
+#[test]
+fn threshold_offset_and_tiler_draw_what_ae_does() {
+    let Some(gpu) = context() else { return };
+    let input = swatches();
+    let points = [(5, 4), (17, 9), (29, 21), (40, 13), (11, 27)];
+    #[rustfmt::skip]
+    let cases = [
+        ("CC Threshold", vec![f(1, 0.4)], [[0, 0, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [255, 255, 255, 255]]),
+        ("CC Threshold", vec![f(1, 0.4), i(2, 2)], [[0, 0, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 0, 255, 255], [0, 255, 255, 255]]),
+        ("CC Threshold", vec![f(1, 0.4), i(2, 3)], [[0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255]]),
+        ("CC Threshold", vec![f(1, 0.5), b(3, true), f(4, 0.3)], [[186, 187, 187, 255], [204, 197, 202, 255], [44, 44, 45, 255], [60, 27, 48, 255], [17, 57, 34, 255]]),
+        ("CC Color Offset", vec![f(1, 40.0), f(2, -70.0), f(3, 200.0)], [[53, 20, 169, 255], [113, 13, 220, 255], [173, 97, 219, 255], [228, 41, 210, 255], [83, 139, 255, 255]]),
+        ("CC Color Offset", vec![f(1, 100.0), f(2, 100.0), f(3, 100.0), i(4, 2)], [[96, 99, 98, 255], [156, 134, 149, 255], [216, 218, 221, 255], [240, 162, 230, 255], [126, 251, 185, 255]]),
+        ("CC Color Offset", vec![f(1, 150.0), f(2, 40.0), f(3, -60.0), i(4, 3)], [[174, 61, 1, 255], [232, 104, 25, 255], [254, 188, 84, 255], [247, 134, 93, 255], [210, 223, 52, 255]]),
+        ("CC Tiler", vec![f(1, 0.37), p(2, 20.0, 11.0)], [[129, 156, 145, 255], [63, 44, 57, 255], [223, 63, 161, 255], [143, 119, 137, 255], [209, 175, 201, 255]]),
+        ("CC Tiler", vec![f(1, 0.7), p(2, 24.0, 16.0)], [[219, 208, 220, 255], [70, 44, 61, 255], [155, 166, 164, 255], [233, 85, 176, 255], [28, 13, 22, 255]]),
+        ("CC Tiler", vec![f(1, 0.0), p(2, 24.0, 16.0)], [[148, 25, 99, 255], [148, 137, 147, 255], [148, 137, 147, 255], [88, 25, 63, 255], [148, 137, 147, 255]]),
+    ];
+    for (name, params, want) in cases {
+        let what = format!("{name} {params:?}");
+        let got = run(&gpu, F32, builtin(name), params, &input, input.rect, 1.);
+        check_colors(&got, points, want, &what);
+    }
+}
+
+/// Every tiling of CC RepeTile but the random one, around [`swatches`]: what its plug-in
+/// draws, in the last with half of Blend Borders.
+#[test]
+fn every_tiling_repeats_as_in_ae() {
+    let Some(gpu) = context() else { return };
+    let input = swatches();
+    let points = [(-12, 5), (60, 20), (20, -10), (53, 38), (49, 14)];
+    #[rustfmt::skip]
+    let cases = [
+        (1, 0.0, [[180, 35, 123, 255], [60, 140, 96, 255], [100, 154, 126, 255], [25, 42, 33, 255], [5, 98, 45, 255]]),
+        (2, 0.0, [[55, 35, 48, 255], [175, 140, 165, 255], [135, 154, 147, 255], [25, 42, 33, 255], [230, 98, 180, 255]]),
+        (3, 0.0, [[180, 182, 186, 255], [60, 77, 69, 255], [100, 63, 87, 255], [25, 42, 33, 255], [5, 119, 54, 255]]),
+        (4, 0.0, [[55, 35, 48, 255], [175, 140, 165, 255], [100, 63, 87, 255], [210, 175, 201, 255], [230, 98, 180, 255]]),
+        (5, 0.0, [[55, 182, 111, 255], [175, 77, 138, 255], [135, 63, 108, 255], [25, 42, 33, 255], [230, 119, 189, 255]]),
+        (6, 0.0, [[25, 140, 75, 255], [100, 196, 144, 255], [110, 140, 126, 255], [105, 42, 81, 255], [70, 119, 93, 255]]),
+        (7, 0.0, [[130, 140, 138, 255], [55, 196, 117, 255], [45, 140, 87, 255], [105, 42, 81, 255], [85, 119, 102, 255]]),
+        (8, 0.0, [[25, 77, 48, 255], [100, 21, 69, 255], [110, 77, 99, 255], [105, 42, 81, 255], [70, 98, 84, 255]]),
+        (9, 0.0, [[25, 77, 48, 255], [100, 21, 69, 255], [45, 140, 87, 255], [50, 175, 105, 255], [70, 98, 84, 255]]),
+        (11, 0.0, [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]),
+        (12, 0.0, [[100, 35, 75, 255], [140, 140, 144, 255], [100, 154, 126, 255], [105, 42, 81, 255], [85, 98, 93, 255]]),
+        (13, 0.0, [[130, 140, 138, 255], [100, 21, 69, 255], [45, 140, 87, 255], [50, 175, 105, 255], [70, 98, 84, 255]]),
+        (14, 0.0, [[25, 77, 48, 255], [55, 196, 117, 255], [110, 77, 99, 255], [50, 175, 105, 255], [85, 119, 102, 255]]),
+        (15, 0.0, [[55, 182, 111, 255], [55, 196, 117, 255], [110, 77, 99, 255], [50, 175, 105, 255], [85, 119, 102, 255]]),
+        (16, 0.0, [[0, 35, 15, 255], [235, 140, 201, 255], [100, 0, 60, 255], [235, 217, 234, 255], [235, 98, 183, 255]]),
+        (17, 0.0, [[180, 35, 123, 255], [60, 140, 96, 255], [215, 154, 195, 255], [140, 42, 102, 255], [5, 98, 45, 255]]),
+        (2, 0.5, [[55, 35, 48, 255], [175, 140, 165, 255], [135, 154, 147, 255], [25, 42, 33, 255], [230, 98, 180, 255]]),
+    ];
+    let around = IRect::new(-17, -21, 78, 49);
+    for (tiling, blend, want) in cases {
+        let params = vec![
+            f(1, 30.),
+            f(2, 40.),
+            f(3, 17.),
+            f(4, 21.),
+            i(5, tiling),
+            f(6, blend),
+        ];
+        let got = run(
+            &gpu,
+            F32,
+            builtin("CC RepeTile"),
+            params,
+            &input,
+            around,
+            1.,
+        );
+        check_colors(
+            &got,
+            points,
+            want,
+            &format!("tiling {tiling}, blend {blend}"),
+        );
+    }
+}
+
+/// CC Ripple Pulse with a level that rises by 100 a second over a Time Span of one: the
+/// wave takes it to the farthest corner, and the picture moves by 2.5 pixels at an
+/// Amplitude of 1000, as by its plug-in.
+#[test]
+fn a_pulse_goes_out_as_in_ae() {
+    use bae_model::Time;
+    use bae_render::{EffectParams, effect::ParameterSample};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(481, 271);
+    let input = Pixels::new(rect, |x, y| [x as f32, y as f32, 0., 1.]);
+    let fx = builtin("CC Ripple Pulse");
+    let draw = |amplitude, bump| {
+        let values = vec![p(1, 100., 50.), f(3, 1.), f(4, amplitude), b(5, bump)];
+        let instance = instance("CC Ripple Pulse", values);
+        let base = EffectParams {
+            time: Time::from_seconds(1.6),
+            layer_bounds: rect,
+            ..EffectParams::new(&instance)
+        };
+        let level = |time: Time| ParameterSample {
+            time,
+            values: vec![(2, Value::Float(100. * time.as_seconds()))],
+        };
+        let samples: Vec<_> = fx
+            .effect()
+            .parameter_times(&base)
+            .into_iter()
+            .map(level)
+            .collect();
+        let params = EffectParams {
+            parameter_samples: &samples,
+            ..base
+        };
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let out = fx
+            .render(&mut target, &params, &input.upload(&gpu, F32), rect)
+            .unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let moved = draw(1000., false);
+    for (x, y, want) in [
+        (300, 50, (302.5, 50.)),
+        (100, 200, (100., 202.5)),
+        (180, 110, (182., 111.5)),
+    ] {
+        let c = moved.get(x, y);
+        assert!(
+            (c[0] - want.0).abs() < 0.02 && (c[1] - want.1).abs() < 0.02,
+            "{x}, {y}: {c:?}"
+        );
+    }
+    // 0.5, and a quarter of what the level was when the wave set out, in all channels of
+    // the straight picture.
+    let bump = draw(100., true);
+    let corner = 440.45_f32;
+    for (x, y) in [(100, 50), (300, 50), (480, 270)] {
+        let r = ((x - 100) as f32).hypot((y - 50) as f32);
+        let want = 0.5 + 0.25 * (1.6 - r / corner);
+        let got = bump.get(x, y);
+        assert!(
+            got.into_iter()
+                .zip([want * want, want * want, want * want, want])
+                .all(|(v, w)| (v - w).abs() < 0.001),
+            "{x}, {y}: {got:?}, {want}"
+        );
+    }
+}

@@ -117,7 +117,9 @@ fn character_opacity_composites_fill_and_stroke_together() {
     let group = bae_anim::EvaluatedPrim {
         path: bae_model::PrimPath::new("/animator").unwrap(),
         prim_type: Some(bae_model::PrimType::TEXT_ANIMATOR),
-        attrs: Arc::new([("animator:opacity".into(), bae_model::Value::Float(50.))].into()),
+        attrs: [("animator:opacity", bae_model::Value::Float(50.))]
+            .into_iter()
+            .collect(),
         children: Vec::new().into(),
     };
     bae_text::animator::apply_animators(&mut layout, &[group], Default::default());

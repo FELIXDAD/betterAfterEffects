@@ -586,7 +586,7 @@ impl bae_model::Command for ApplyPreset {
 fn move_paths(tree: &mut bae_model::PrimTree, by: [f64; 2]) {
     let shift = |v: &mut Value| {
         if let Value::Bezier(b) = v {
-            for p in &mut b.vertices {
+            for p in &mut std::sync::Arc::make_mut(b).vertices {
                 *p = [p[0] + by[0], p[1] + by[1]];
             }
         }

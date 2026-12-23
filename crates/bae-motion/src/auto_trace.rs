@@ -150,7 +150,7 @@ impl Command for AutoTrace {
                     let t = query::to_key_time(tx.stage(), &target, f.time);
                     shape
                         .keyframes
-                        .insert(t, Keyframe::linear(Value::Bezier(b.clone())));
+                        .insert(t, Keyframe::linear(Value::Bezier(b.clone().into())));
                 }
             }
             let attrs: BTreeMap<String, AttrSpec> = [
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(keys.len(), 1);
         assert_eq!(
             keys.values().next().unwrap().value,
-            Value::Bezier(square(0.0))
+            Value::Bezier(square(0.0).into())
         );
     }
 }

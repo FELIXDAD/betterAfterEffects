@@ -159,8 +159,8 @@ pub(crate) fn apply_path_preview(comp: &mut EvaluatedComp, prim: &PrimPath, path
         if item.path != *prim {
             return patch(&mut item.children, prim, path);
         }
-        std::sync::Arc::make_mut(&mut item.attrs)
-            .insert("path".into(), Value::Bezier(path.clone()));
+        item.attrs
+            .insert("path", Value::Bezier(path.clone().into()));
         true
     }
     for layer in &mut comp.layers {
@@ -303,7 +303,7 @@ pub(super) fn shape_paths(
                 if let Some(Value::Bezier(b)) = item.get("path") {
                     out.push(EditablePath {
                         prim: item.path.clone(),
-                        path: b.clone(),
+                        path: BezierPath::clone(b),
                         to_comp: *m,
                         color,
                     });

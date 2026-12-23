@@ -190,7 +190,7 @@ fn char_group(c: &CharOutline, text: &str, prim_name: String) -> PrimTree {
             PrimType::PATH,
             vec![
                 ("name", Value::String(text.to_owned())),
-                ("path", Value::Bezier(contour.clone())),
+                ("path", Value::Bezier(contour.clone().into())),
             ],
             Vec::new(),
         ));
@@ -458,7 +458,7 @@ impl Command for CreateMasksFromText {
                         PrimType::MASK,
                         vec![
                             ("name", Value::String(text.clone())),
-                            ("path", Value::Bezier(contour)),
+                            ("path", Value::Bezier(contour.into())),
                             ("mode", Value::Enum("difference".into())),
                             ("color", Value::Color(color)),
                         ],
@@ -703,7 +703,7 @@ mod tests {
             let Some(Value::Bezier(b)) = query::static_value(&v, "path") else {
                 panic!("no path");
             };
-            for [x, y] in b.vertices {
+            for &[x, y] in &b.vertices {
                 assert!(
                     (400.0..460.0).contains(&x) && (420.0..505.0).contains(&y),
                     "{x},{y}"

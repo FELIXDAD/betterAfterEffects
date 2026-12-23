@@ -1471,18 +1471,21 @@ fn markers_in_expressions() {
 }
 
 fn rect_path() -> Value {
-    Value::Bezier(bae_model::BezierPath {
-        vertices: vec![
-            [100.0, 100.0],
-            [300.0, 100.0],
-            [300.0, 200.0],
-            [100.0, 200.0],
-        ],
-        in_tangents: vec![[0.0; 2]; 4],
-        out_tangents: vec![[0.0; 2]; 4],
-        closed: true,
-        feather: Vec::new(),
-    })
+    Value::Bezier(
+        bae_model::BezierPath {
+            vertices: vec![
+                [100.0, 100.0],
+                [300.0, 100.0],
+                [300.0, 200.0],
+                [100.0, 200.0],
+            ],
+            in_tangents: vec![[0.0; 2]; 4],
+            out_tangents: vec![[0.0; 2]; 4],
+            closed: true,
+            feather: Vec::new(),
+        }
+        .into(),
+    )
 }
 
 /// Path properties: points / tangents / isClosed, pointOnPath at an arc-length
@@ -1836,13 +1839,16 @@ fn camera_light_material_and_property_names() {
             .set(
                 &format!("{solid}/masks/m"),
                 "path",
-                Value::Bezier(bae_model::BezierPath {
-                    vertices: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
-                    in_tangents: vec![[0.0; 2]; 3],
-                    out_tangents: vec![[0.0; 2]; 3],
-                    closed: true,
-                    feather: Vec::new(),
-                }),
+                Value::Bezier(
+                    bae_model::BezierPath {
+                        vertices: vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+                        in_tangents: vec![[0.0; 2]; 3],
+                        out_tangents: vec![[0.0; 2]; 3],
+                        closed: true,
+                        feather: Vec::new(),
+                    }
+                    .into(),
+                ),
             );
         let t = b.layer(MAIN, "Names", "text");
         b.expr(

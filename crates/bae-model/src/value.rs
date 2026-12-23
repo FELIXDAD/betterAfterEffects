@@ -1,5 +1,7 @@
 //! Attribute values.
 
+use std::sync::Arc;
+
 use crate::TextDocument;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,8 +25,8 @@ pub enum Value {
     /// Linear-light or display-referred RGBA, depending on the attribute; values may
     /// exceed 0..1 (32-bit float projects).
     Color([f64; 4]),
-    /// A Bezier path (AE shape path / mask path, Ai path).
-    Bezier(BezierPath),
+    /// A Bezier path (AE shape path / mask path, Ai path). Whoever has the same one shares it.
+    Bezier(Arc<BezierPath>),
     /// A token from a fixed set (blend mode, layer kind, popup menu entry …).
     Enum(String),
     /// Reference to an `Asset` prim.
@@ -85,6 +87,7 @@ impl Value {
                 scale(z, sy);
             }
             Value::Bezier(path) => {
+                let path = Arc::make_mut(path);
                 for [x, y] in path
                     .vertices
                     .iter_mut()

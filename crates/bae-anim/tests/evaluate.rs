@@ -444,8 +444,8 @@ fn masks_effects_and_contents() {
                 &format!("{l}/masks/m1"),
                 "path",
                 vec![
-                    (0.0, Keyframe::linear(Value::Bezier(square))),
-                    (1.0, Keyframe::linear(Value::Bezier(big))),
+                    (0.0, Keyframe::linear(Value::Bezier(square.into()))),
+                    (1.0, Keyframe::linear(Value::Bezier(big.into()))),
                 ],
             )
             .folder(&format!("{l}/effects"))

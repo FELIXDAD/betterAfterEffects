@@ -9,7 +9,8 @@
 //! and [`EvaluatedMask::opacity`] are normalised to 0–1 for the renderer, while
 //! [`Transform::opacity`] keeps AE's percent.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use bae_model::{BezierPath, FrameRate, LayerKind, PrimPath, PrimType, TextDocument, Time, Value};
@@ -419,8 +420,79 @@ pub struct EvaluatedPrim {
     pub path: PrimPath,
     pub prim_type: Option<PrimType>,
     /// Shared between frames when nothing in the prim animates.
-    pub attrs: Arc<BTreeMap<String, Value>>,
+    pub attrs: Attrs,
     pub children: Arc<[EvaluatedPrim]>,
+}
+
+/// Attributes by name. Clones share them. A large drawing has thousands of prims with a handful
+/// each: these take what they need and no more, and a name is there once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Attrs(Arc<[(Arc<str>, Value)]>);
+
+impl Attrs {
+    /// Of two with a name the later counts.
+    pub(crate) fn new(mut attrs: Vec<(Arc<str>, Value)>) -> Self {
+        attrs.reverse();
+        attrs.sort_by(|(a, _), (b, _)| a.cmp(b));
+        attrs.dedup_by(|(a, _), (b, _)| a == b);
+        Self(attrs.into())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        let at = self.0.binary_search_by(|(n, _)| (**n).cmp(name)).ok()?;
+        Some(&self.0[at].1)
+    }
+
+    /// In the order of the names.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Value)> {
+        self.0.iter().map(|(name, value)| (&**name, value))
+    }
+
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.iter().map(|(name, _)| name)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn insert(&mut self, name: impl AsRef<str>, value: Value) {
+        let mut all = self.0.to_vec();
+        all.push((shared_name(name.as_ref()), value));
+        *self = Self::new(all);
+    }
+}
+
+impl<N: AsRef<str>> FromIterator<(N, Value)> for Attrs {
+    fn from_iter<T: IntoIterator<Item = (N, Value)>>(attrs: T) -> Self {
+        let attrs = attrs.into_iter();
+        Self::new(attrs.map(|(n, v)| (shared_name(n.as_ref()), v)).collect())
+    }
+}
+
+impl Serialize for Attrs {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.iter())
+    }
+}
+
+/// `name` as every prim has it that has an attribute of that name.
+pub(crate) fn shared_name(name: &str) -> Arc<str> {
+    thread_local! {
+        static NAMES: RefCell<HashSet<Arc<str>>> = RefCell::default();
+    }
+    NAMES.with_borrow_mut(|names| match names.get(name) {
+        Some(known) => known.clone(),
+        None => {
+            let new: Arc<str> = name.into();
+            names.insert(new.clone());
+            new
+        }
+    })
 }
 
 impl EvaluatedPrim {
