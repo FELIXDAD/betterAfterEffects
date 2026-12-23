@@ -69,9 +69,13 @@ pub(crate) struct Catalog {
     /// Which index this is (the fonts were scanned again since the first):
     /// sample pages of an older one are not shown.
     generation: usize,
+    /// How many fonts of opened projects are in it
+    /// ([`bae_text::project_font_count`]).
+    project_fonts: usize,
 }
 
-/// The installed font families, indexed after each font scan ([`index`]).
+/// The installed font families and those of opened projects, indexed after
+/// each font scan ([`index`]).
 static CATALOG: std::sync::RwLock<Option<Arc<Catalog>>> = std::sync::RwLock::new(None);
 
 /// The current font index, once the fonts are scanned.
@@ -84,7 +88,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Catalog {
-    fn new(names: Vec<String>, requests: mpsc::Sender<(usize, u32)>, generation: usize) -> Self {
+    fn new(
+        names: Vec<String>,
+        requests: mpsc::Sender<(usize, u32)>,
+        generation: usize,
+        project_fonts: usize,
+    ) -> Self {
         let families: Vec<_> = names
             .into_iter()
             .map(|name| Family {
@@ -107,7 +116,13 @@ impl Catalog {
             asked: Mutex::default(),
             drawn: Mutex::default(),
             generation,
+            project_fonts,
         }
+    }
+
+    /// Whether the fonts of the projects opened by now are in it.
+    pub fn has_project_fonts(&self) -> bool {
+        self.project_fonts == bae_text::project_font_count()
     }
 
     pub fn indexed(&self) -> bool {
@@ -198,18 +213,27 @@ impl Catalog {
     }
 }
 
-/// Indexes the families on `fonts` (after each font scan, on a thread of its
-/// own), then draws the sample pages the menu asks for until a newer index
-/// replaces this one.
+/// Indexes the families on `fonts` (after each font scan, and when a project
+/// brought more, on a thread of its own), then draws the sample pages the menu
+/// asks for until a newer index replaces this one.
 pub(super) fn index(fonts: &Mutex<FontSystem>) {
     static INDEXES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let (requests, pages) = mpsc::channel();
+    let project_fonts = bae_text::project_font_count();
     let names = lock(fonts).families();
     let generation = INDEXES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let catalog = Arc::new(Catalog::new(names, requests, generation));
-    *CATALOG.write().unwrap() = Some(catalog.clone());
-    bae_gpu::warm_up::request_redraw();
+    let new = Catalog::new(names, requests, generation, project_fonts);
+    let catalog = Arc::new(new);
+    // The older index serves until this one knows the faces too.
+    let first = CATALOG.read().unwrap().is_none();
+    if first {
+        *CATALOG.write().unwrap() = Some(catalog.clone());
+        bae_gpu::warm_up::request_redraw();
+    }
     catalog.load_faces(fonts);
+    if !first {
+        *CATALOG.write().unwrap() = Some(catalog.clone());
+    }
     bae_gpu::warm_up::request_redraw();
     // The catalog holds the sender: replaced and dropped, it ends the loop.
     let catalog = Arc::downgrade(&catalog);
