@@ -73,3 +73,32 @@ scene(15, null, function (c, n) {
 });
 scene(16, [0, 0.4], function (c, n) { probe(solid(c, "legacy"), n, LEGACY); });
 scene(17, null, function (c, n, below) { var fx = probe(solid(c, "layer param", 200, 120), n); fx.property("Layer").setValue(below.index); });
+// 40 on: what a frame says of quality, pixel shape, resolution, time and place.
+scene(40, null, function (c, n) { var l = solid(c, "draft"); l.quality = LayerQuality.DRAFT; probe(l, n); });
+(function () {
+  function wide(n, comp_par, layer_par) {
+    var c = app.project.items.addComp("c" + n, W, H, comp_par, 4, 25), l = c.layers.addSolid([1, 0.6, 0.2], "wide", 200, 120, layer_par);
+    probe(l, n); scenes.push({ name: "c" + n, times: [0.4] });
+  }
+  wide(41, 2, 2); wide(42, 1, 2); wide(43, 2, 1); wide(44, 1.0940170940171, 1.0940170940171);
+}());
+scene(45, null, function (c, n) { probe(solid(c, "third"), n); c.resolutionFactor = [3, 3]; });
+scene(46, null, function (c, n) { probe(solid(c, "uneven", 201, 121), n); c.resolutionFactor = [2, 4]; });
+scene(47, [0.4], function (c, n) { var l = solid(c, "backwards"); l.stretch = -100; l.startTime = 3; probe(l, n); });
+scene(48, [0.4], function (c, n) { var l = solid(c, "quicker"); l.stretch = 50; l.startTime = 0; probe(l, n); });
+scene(49, [0.4, 1], function (c, n) {
+  var inner = comp("inner" + n, 200, 100, 2, 10), l; solid(inner, "in", 80, 40);
+  l = c.layers.add(inner); l.timeRemapEnabled = true; probe(l, n);
+});
+scene(50, [0.4], function (c, n) { var inner = comp("inner" + n, 200, 100, 2, 10); solid(inner, "in", 80, 40); probe(c.layers.add(inner), n); });
+scene(51, [0.4], function (c, n) { var l = solid(c, "trimmed"); l.inPoint = 0.2; l.outPoint = 2; probe(l, n); });
+scene(52, [0.4], function (c, n) { var l = solid(c, "outside", 200, 120); l.property("ADBE Transform Group").property("ADBE Position").setValue([10, 170]); probe(l, n); });
+(function () {
+  var rates = [23.976, 29.97, 60, 12.5], i, c, l;
+  for (i = 0; i < 4; i += 1) {
+    c = comp("c" + (53 + i), 64, 40, 4, rates[i]); l = solid(c, "rate", 64, 40); probe(l, 53 + i);
+    scenes.push({ name: "c" + (53 + i), times: [0.5] });
+  }
+}());
+scene(57, null, function (c, n) { var l = solid(c, "legacy draft", 200, 120); l.quality = LayerQuality.DRAFT; l.property("ADBE Transform Group").property("ADBE Position").setValue([10, 170]); probe(l, n, LEGACY); });
+scene(58, null, function (c, n) { probe(solid(c, "legacy half", 201, 121), n, LEGACY); c.resolutionFactor = [2, 2]; });

@@ -5,11 +5,12 @@ use after_effects_sys as ae;
 
 use crate::{Kind, Moment, log, params};
 
+mod pixels;
 mod suites;
 
 type Group = (&'static str, fn(&mut Moment<'_>));
 
-const GROUPS: &[Group] = &[("suites", suites::ask)];
+const GROUPS: &[Group] = &[("suites", suites::ask), ("pixels", pixels::ask)];
 
 /// Does what an effect must at this command, then asks every group.
 pub fn ask(m: &mut Moment<'_>) {
