@@ -805,6 +805,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         o.setSelectedAtKey(2, false);
         if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
         l.selected = true;
+        c.selected = true;
         var r = l.sourceRectAtTime(0, false);
         if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
     "#,
@@ -815,6 +816,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         let session = h.state().session();
         let s = session.lock();
         assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(s.selected_items, vec![comp.clone()]);
         assert_eq!(
             s.selected_keys,
             vec![bae_motion::keys::KeyRef::new(
@@ -828,6 +830,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         &mut h,
         r#"
         if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        if (app.project.selection.length !== 1 || app.project.selection[0] !== app.project.activeItem) throw Error("project selection");
         var viewer = null;
         for (var i = 1; i <= app.project.numItems; i++)
             if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();

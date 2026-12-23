@@ -2035,6 +2035,39 @@ fn settings_take_effect_or_say_so() {
     );
 }
 
+/// Interpret Footage from a script: an assumed frame rate (0 gives the file's
+/// back), alpha and pixel aspect ratio.
+#[test]
+fn footage_is_interpreted_from_scripts() {
+    let mut fx = Fx::new();
+    fx.ok(
+        r#"
+        bae.commands.invoke("prim.create", { path: "/clip", prim_type: "Asset" });
+        bae.commands.invoke("attr.set", { path: "/clip", attr: "frame_rate", value: { type: "frame_rate", value: { num: 24, den: 1 } } });
+        0
+    "#,
+    );
+    let out = fx.ok(
+        r#"
+        var item = app.project.item(1), s = item.mainSource, r = [];
+        function rates() { return [s.conformFrameRate, s.nativeFrameRate, s.displayFrameRate, item.frameRate]; }
+        r.push(rates()); s.conformFrameRate = 12; r.push(rates()); s.conformFrameRate = 0; r.push(rates());
+        s.alphaMode = AlphaMode.PREMULTIPLIED; s.premulColor = [1, 0, 0]; s.invertAlpha = true; item.pixelAspect = 2;
+        r.push([s.alphaMode === AlphaMode.PREMULTIPLIED, s.premulColor, s.invertAlpha, item.pixelAspect]);
+        r
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [0.0, 24.0, 24.0, 24.0],
+            [12.0, 24.0, 12.0, 12.0],
+            [0.0, 24.0, 24.0, 24.0],
+            [true, [1.0, 0.0, 0.0], true, 2.0]
+        ])
+    );
+}
+
 /// A mask path read and written back keeps its feather points; a new Shape
 /// has none.
 #[test]
