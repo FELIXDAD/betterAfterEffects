@@ -18,7 +18,7 @@ import sys
 
 TOLERANCE = 1e-3
 # Compared piece by piece.
-PARTS = ("layers", "properties", "settings", "source", "markers", "index", "id")
+PARTS = ("layers", "properties", "unset", "settings", "source", "markers", "index", "id")
 
 
 def same(a, b):
@@ -75,25 +75,35 @@ def pairs(kind, original, written, out):
 
 
 def properties(at, a, b, out):
-    props = {p["path"]: p for p in b["properties"] if informative(p)}
-    for p in filter(informative, a["properties"]):
-        path = p["path"]
-        q = props.pop(path, None)
-        if q is None:
-            out.append((at, f"{path} missing", f"(was {short(p)})"))
-            continue
+    """Each property either has set. One that AE counts as set and has the
+    value it has unset is the same."""
+    ours, theirs = ({p["path"]: p for p in x["properties"] if informative(p)} for x in (a, b))
+    for path in sorted(ours.keys() | theirs.keys()):
+        x, y = (side.get(path) or {"value": layer.get("unset", {}).get(path)}
+                for side, layer in ((ours, a), (theirs, b)))
         for k in ("value", "expression", "expressionError", "keys"):
-            x, y = p.get(k), q.get(k)
-            if same(x, y):
+            v, w = x.get(k), y.get(k)
+            if same(v, w):
                 continue
-            if isinstance(x, dict) and isinstance(y, dict):
-                for name in sorted(x.keys() | y.keys()):
-                    if not same(x.get(name), y.get(name)):
-                        out.append((at, f"{path} {name}", f"{short(x.get(name))} != {short(y.get(name))}"))
+            if isinstance(v, dict) and isinstance(w, dict):
+                for name in sorted(v.keys() | w.keys()):
+                    if not same(v.get(name), w.get(name)):
+                        out.append((at, f"{path} {name}", f"{short(v.get(name))} != {short(w.get(name))}"))
+            elif isinstance(v, list) and isinstance(w, list) and k == "keys" and len(v) == len(w):
+                for m, n in zip(v, w):
+                    for name in sorted(m.keys() | n.keys()):
+                        if not same(m.get(name), n.get(name)):
+                            out.append((at, f"{path} key {name}", f"{different(m.get(name), n.get(name))}"))
             else:
-                out.append((at, f"{path} {k}", f"{short(x)} != {short(y)}"))
-    for path, q in props.items():
-        out.append((at, f"{path} only in the written file", f"({short(q)})"))
+                out.append((at, f"{path} {k}", f"{short(v)} != {short(w)}"))
+
+
+def different(v, w):
+    """Two values, of two texts only what differs."""
+    if isinstance(v, dict) and isinstance(w, dict):
+        names = [n for n in sorted(v.keys() | w.keys()) if not same(v.get(n), w.get(n))]
+        return ", ".join(f"{n} {short(v.get(n))} != {short(w.get(n))}" for n in names)
+    return f"{short(v)} != {short(w)}"
 
 
 def diff(original, written):

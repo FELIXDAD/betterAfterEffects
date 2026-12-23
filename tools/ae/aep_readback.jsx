@@ -2,7 +2,8 @@
 // JSON: every footage item (its file, size, timing), every comp with its
 // layers, and on each layer every property that
 // has keyframes, an expression or a value other than its default (with
-// the keys' times and values; a layer or mask reference as its index).
+// the keys' times and values; a layer or mask reference as its index); the
+// values of the others are in `unset`, by their paths.
 // `settings` of the project, an item, its source, a layer and a mask are all
 // that scripts can read of it (File › Project Settings, Interpret Footage,
 // Composition Settings, the layer's switches and columns), by the names AE's
@@ -125,7 +126,7 @@
         for (var i = 0; i < list.length; i++) out.push([list[i].speed, list[i].influence]);
         return out;
     }
-    function walk(group, path, out) {
+    function walk(group, path, out, unset) {
         for (var i = 1; i <= group.numProperties; i++) {
             var p = group.property(i);
             var label = p.matchName;
@@ -136,17 +137,22 @@
             if (p.propertyType !== PropertyType.PROPERTY) {
                 if (p.isMask) out.push({ path: at, value: settings(p) });
                 else if (p.canSetEnabled && !p.enabled) out.push({ path: at + " off", value: true });
-                walk(p, at, out);
+                walk(p, at, out, unset);
                 continue;
             }
             var keyed = p.numKeys > 0;
             var expr = p.canSetExpression && p.expressionEnabled ? p.expression : "";
-            if (!keyed && expr === "" && !p.isModified) continue;
+            var plainly = !keyed && expr === "" && !p.isModified;
             var e = { path: at };
             try {
                 e.value = value(p, p.value);
             } catch (err) {
                 e.value = null;
+            }
+            if (plainly) {
+                // As AE makes it: only for what the other project has set.
+                if (e.value !== null && p.propertyValueType !== PropertyValueType.MARKER) unset[at] = e.value;
+                continue;
             }
             if (expr !== "") {
                 e.expression = expr;
@@ -235,8 +241,8 @@
         }
         for (var l = 1; l <= item.numLayers; l++) {
             var layer = item.layer(l);
-            var props = [];
-            walk(layer, "", props);
+            var props = [], unset = {};
+            walk(layer, "", props, unset);
             var entry = {
                 index: l,
                 name: layer.name,
@@ -246,7 +252,8 @@
                 outPoint: layer.outPoint,
                 startTime: layer.startTime,
                 enabled: layer.enabled,
-                properties: props
+                properties: props,
+                unset: unset
             };
             var styles = layerStyles(layer);
             if (styles) entry.layerStyles = styles;
