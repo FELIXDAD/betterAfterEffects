@@ -177,6 +177,7 @@
             var threeD = !!(l.three_d || l.camera || l.light);
             if (!l.camera && !l.light) { layer.quality = LayerQuality.BEST; }
             if (l.three_d) { layer.threeDLayer = true; }
+            if (l.collapse) { layer.collapseTransformation = true; }
             if (l.mb) { layer.motionBlur = true; }
             var tg = layer.property("ADBE Transform Group");
             var keys = l.keys || {};

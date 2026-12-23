@@ -1618,6 +1618,25 @@ pub(crate) fn plane_depth(
     }
 }
 
+/// Layer pixels to a pixel of the raster AE draws `layer`'s masks on, at most:
+/// the layer's own, or the comp's for what is drawn anew at every size
+/// ([`Builder::mask`]). (Seen from a camera it may be any size: a guess.)
+fn mask_unit(layer: &RenderLayer, scale: f64) -> f64 {
+    let anew = matches!(layer.content, LayerContent::Custom(_)) || collapses(layer);
+    if !anew {
+        return scale;
+    }
+    let m = layer.transform.matrix2;
+    let least = m.x_axis.length().min(m.y_axis.length());
+    let flat = layer.matrix_3d.is_none();
+    scale
+        * if flat {
+            (1.0 / least.max(1e-3)).max(1.0)
+        } else {
+            4.0
+        }
+}
+
 /// Whether the pre-comp layer `layer` has no frame: a 2D pre-comp with
 /// Collapse Transformations on shows its layers wherever they fall in this
 /// comp, also outside its size, with or without a track matte (AE).
@@ -3139,7 +3158,9 @@ impl Builder<'_, '_> {
             return Ok(surface);
         };
         let rect = source.bounds().to_rect();
-        let visible = match MaskStack::new(&layer.masks).and_then(|masks| masks.support()) {
+        let visible = match MaskStack::new(&layer.masks)
+            .and_then(|masks| masks.support(mask_unit(layer, scale)))
+        {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
         };
@@ -3393,7 +3414,10 @@ impl Builder<'_, '_> {
         } else {
             MaskStack::new(&layer.masks)
         };
-        let visible = match masks.as_ref().and_then(MaskStack::support) {
+        let visible = match masks
+            .as_ref()
+            .and_then(|m| m.support(mask_unit(layer, scale)))
+        {
             Some(support) => crate::mask::intersect(&source_rect, &support),
             None => source_rect,
         };
@@ -3778,8 +3802,9 @@ impl Builder<'_, '_> {
 
     /// Plans the mask node of `layer` for its content ROI `roi` (layer texels at
     /// `scale`). With effects the mask is computed at the effects' resolution;
-    /// otherwise at the layer's density on screen, so mask edges stay sharp when
-    /// the layer is scaled up (and cheap when it is scaled down).
+    /// otherwise as AE draws it (26.2.1, measured): on the layer's own pixels,
+    /// moved and scaled with them, and on the comp's pixels for what is drawn
+    /// anew at every size (vectors, a collapsed pre-comp).
     #[allow(clippy::too_many_arguments)]
     fn mask(
         &mut self,
@@ -3798,16 +3823,33 @@ impl Builder<'_, '_> {
             f64::from(roi.y1) * scale,
         )
         .round_out();
-        let ps = if has_effects {
-            scale
-        } else {
-            // Whole texels per layer pixel (or layer pixels per texel), so mask
-            // texel edges fall on the layer's pixel grid.
+        let vector = matches!(layer.content, LayerContent::Custom(_));
+        // Whole texels per layer pixel (or layer pixels per texel), so mask
+        // texel edges fall on the layer's pixel grid.
+        let on_grid = |density: f64| {
             if density >= 1.0 {
                 1.0 / (density - 1e-6).ceil()
             } else {
                 (1.0 / density + 1e-6).floor().max(1.0)
             }
+        };
+        let (ps, unit) = if has_effects {
+            (scale, scale)
+        } else if vector || collapses(layer) {
+            // (In steps, so that a mask stays the same while its layer's scale
+            // moves a little.)
+            (on_grid(density), on_grid(density))
+        } else {
+            // Of the resolution shown. A layer scaled down shows the average of
+            // its pixels, below half its size of squares of them: one to two
+            // texels across a pixel, so that a small layer costs little.
+            let shown = density * scale;
+            let texel = if shown < 0.5 {
+                (0.5 / shown - 1e-6).log2().ceil().exp2()
+            } else {
+                1.0
+            };
+            (scale * texel, scale)
         };
         // The masks of a layer the view cuts off are planned for the whole
         // layer and drawn only where it shows ([`MaskStack::plan`]): the
@@ -3816,22 +3858,20 @@ impl Builder<'_, '_> {
         let margin = (2.0 * ps).ceil() as i32;
         let region = roi_px.inflate(margin);
         let full = roi_px.union(&content.round_out()).inflate(margin);
-        // Raster layers feather inside their frame only (AE-CMP-041); vector
-        // content (shapes, text) is continuously rasterised and has no frame.
-        let frame = (!matches!(layer.content, LayerContent::Custom(_))).then_some(content);
+        let full = crate::mask::on_texels(full, ps);
         let mut h = FxHasher::default();
         "mask".hash(&mut h);
+        unit.to_bits().hash(&mut h);
         layer.path.hash(&mut h);
         stack.hash_into(&mut h);
         (region, full).hash(&mut h);
         ps.to_bits().hash(&mut h);
-        frame.map(|f| rect_bits(&f)).hash(&mut h);
         let key = h.finish();
         let value = stack.output_value();
         if let Some(&node) = self.dedup.get(&key) {
             return MaskRef { node, value };
         }
-        let node = stack.plan(&layer.path, full, region, ps, frame);
+        let node = stack.plan(&layer.path, full, region, ps, unit);
         let pixel_scale = node.pixel_scale;
         let rect = units(&node.rect.to_rect(), pixel_scale);
         let node = self.push(Node {

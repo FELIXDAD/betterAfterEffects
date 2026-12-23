@@ -358,12 +358,14 @@ struct Shaded {
     shadow: f32,
 }
 
-// Texel `cell` of a mask region (origin, size), 0 in the gutter around it.
-fn mask_texel(cell: vec2<i32>, region: vec4<f32>) -> f32 {
-    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(region.zw)) {
-        return 0.0;
-    }
-    return textureLoad(t_mask, cell + vec2<i32>(region.xy), 0).x;
+// The four texels around the corner `c` (whole numbers) of a mask region
+// (origin, size): left and right above, left and right below; 0 outside it.
+fn mask_four(c: vec2<f32>, region: vec4<f32>) -> vec4<f32> {
+    let uv = (c + region.xy) / vec2<f32>(textureDimensions(t_mask));
+    let t = textureGather(0, t_mask, s_linear, uv).wzxy;
+    let x = step(vec2<f32>(0.5), vec2<f32>(c.x, c.x + 1.0)) * step(vec2<f32>(c.x, c.x + 1.0), region.zz);
+    let y = step(vec2<f32>(0.5), vec2<f32>(c.y, c.y + 1.0)) * step(vec2<f32>(c.y, c.y + 1.0), region.ww);
+    return t * x.xyxy * y.xxyy;
 }
 
 // A mask region read bilinearly at region texel `m`, half a texel into its
@@ -373,14 +375,31 @@ fn mask_sample(m: vec2<f32>, region: vec4<f32>) -> f32 {
     let p = clamp(m, vec2<f32>(-0.5), region.zw + 0.5) - 0.5;
     let i = floor(p);
     let f = p - i;
-    let a = vec2<i32>(i);
-    let top = mix(mask_texel(a, region), mask_texel(a + vec2<i32>(1, 0), region), f.x);
-    let bottom = mix(
-        mask_texel(a + vec2<i32>(0, 1), region),
-        mask_texel(a + vec2<i32>(1, 1), region),
-        f.x,
+    let t = mask_four(i + 1.0, region);
+    return mix(mix(t.x, t.y, f.x), mix(t.z, t.w, f.x), f.y);
+}
+
+// The average of a mask region under a box `w` texels wide (1 to 2) centred
+// on region texel `m`: what a pixel shows of a mask drawn on smaller ones.
+fn mask_area(m: vec2<f32>, w: vec2<f32>, region: vec4<f32>) -> f32 {
+    let a = clamp(m - 0.5 * w, vec2<f32>(0.0), region.zw);
+    let b = clamp(m + 0.5 * w, a, region.zw);
+    let i = floor(a);
+    // Its shares of the three texels it can lie on, along each axis.
+    let first = min(b, i + 1.0) - a;
+    let next = clamp(b - i - 1.0, vec2<f32>(0.0), vec2<f32>(1.0));
+    let last = clamp(b - i - 2.0, vec2<f32>(0.0), vec2<f32>(1.0));
+    let t = mask_four(i + 1.0, region);
+    let right = mask_four(i + vec2<f32>(3.0, 1.0), region);
+    let below = mask_four(i + vec2<f32>(1.0, 3.0), region);
+    let corner = mask_four(i + 3.0, region).x;
+    let x = vec2<f32>(first.x, next.x);
+    let rows = vec3<f32>(
+        dot(t.xy, x) + right.x * last.x,
+        dot(t.zw, x) + right.z * last.x,
+        dot(below.xy, x) + corner * last.x,
     );
-    return mix(top, bottom, f.y);
+    return dot(rows, vec3<f32>(first.y, next.y, last.y)) / (w.x * w.y);
 }
 
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
@@ -657,8 +676,15 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     // Layer masks (AE-CMP-038): the combined mask, or one mask's coverage with
     // its value transform, in layer space.
     if (flags & FLAG_MASK) != 0u {
-        let m = u * d.mask_uv.xy + d.mask_uv.zw;
-        let mv = mask_sample(m - d.mask_win.xy, d.mask_clip);
+        let m = u * d.mask_uv.xy + d.mask_uv.zw - d.mask_win.xy;
+        // Mask texels per target pixel along the layer's axes.
+        let w = abs(d.mask_uv.xy) / kxy;
+        var mv: f32;
+        if any(w > vec2<f32>(1.001)) {
+            mv = mask_area(m, clamp(w, vec2<f32>(1.0), vec2<f32>(2.0)), d.mask_clip);
+        } else {
+            mv = mask_sample(m, d.mask_clip);
+        }
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn
