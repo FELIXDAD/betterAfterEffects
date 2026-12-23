@@ -191,6 +191,24 @@ pub fn win32_error(hresult: i32) -> Option<u32> {
 mod tests {
     use super::*;
 
+    /// This computer's own folders are not on the network; a share is, by its
+    /// name on Windows (asked no server).
+    #[test]
+    fn shares_are_told_from_disks() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!on_network_volume(dir.path()));
+        let whole = dir.path().canonicalize().unwrap();
+        assert!(!on_network_volume(&whole), "{}", whole.display());
+        for share in [r"\\nas\film\A.bae", r"\\?\UNC\nas\film\A.bae"] {
+            assert_eq!(
+                on_network_volume(Path::new(share)),
+                cfg!(windows),
+                "{share}"
+            );
+        }
+        assert!(!on_network_volume(Path::new("A.bae")));
+    }
+
     #[test]
     fn write_errors_are_classified_by_kind() {
         for (kind, problem) in [
