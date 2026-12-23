@@ -180,38 +180,6 @@ pub(crate) fn handle_with(bytes: &[u8]) -> ae::PF_Handle {
     h
 }
 
-/// What handle `h` holds (tests).
-///
-/// # Safety
-/// `h` came from [`new_handle`].
-#[cfg(test)]
-pub(crate) unsafe fn handle_bytes(h: ae::PF_Handle) -> Vec<u8> {
-    // SAFETY: as the caller accepts.
-    unsafe { block(h) }.map_or(Vec::new(), |b| unsafe {
-        std::slice::from_raw_parts(b.data.cast::<u8>(), b.size).to_vec()
-    })
-}
-
-/// A new handle with what `h` holds; null for null.
-///
-/// # Safety
-/// `h` is null or came from [`new_handle`].
-pub(crate) unsafe fn copy_handle(h: ae::PF_Handle) -> ae::PF_Handle {
-    // SAFETY: as the caller accepts.
-    let Some(from) = (unsafe { block(h) }) else {
-        return std::ptr::null_mut();
-    };
-    let to = new_handle(from.size);
-    // SAFETY: a new handle of the same size; `from` holds `size` bytes.
-    if let Some(b) = unsafe { block(to) } {
-        // SAFETY: both hold `from.size` bytes, apart.
-        unsafe {
-            std::ptr::copy_nonoverlapping(from.data.cast::<u8>(), b.data.cast::<u8>(), from.size)
-        };
-    }
-    to
-}
-
 /// # Safety
 /// `h` is null or came from [`new_handle`] and is not used afterwards.
 pub(crate) unsafe fn dispose_handle(h: ae::PF_Handle) {
