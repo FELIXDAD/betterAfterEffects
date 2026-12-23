@@ -77,6 +77,8 @@
     {"name": "c3_wheel_match_hue", "effect": "APC Colorama", "input": "chart", "params": {"26": 3, "22": 0.15}, "tolerance": 2, "mean": 0.44},
     {"name": "c3_wheel_match_chroma", "effect": "APC Colorama", "input": "chart", "params": {"26": 4, "22": 0.2}, "tolerance": 2, "mean": 0.09},
     {"name": "c3_wheel_fire", "effect": "APC Colorama", "input": "ramp", "params": {"10": 21}, "tolerance": 2, "mean": 0.79},
+    {"name": "c3_wheel_earthenware", "effect": "APC Colorama", "input": "ramp", "params": {"10": 20}, "bpc": 16, "tolerance": 1, "mean": 0.5},
+    {"name": "c3_wheel_golden", "effect": "APC Colorama", "input": "ramp", "params": {"10": 24}, "tolerance": 1, "mean": 0.3},
     {"name": "c3_wheel_copper", "effect": "APC Colorama", "input": "chart", "params": {"10": 18}, "tolerance": 2, "mean": 0.83},
     {"name": "c3_wheel_original_alpha", "effect": "APC Colorama", "input": "matte-edge", "params": {"18": 0}, "tolerance": 2, "mean": 0.75},
     {"name": "c3_wheel_empty", "effect": "APC Colorama", "input": "matte-edge", "params": {"34": 1, "32": 0}, "tolerance": 2, "mean": 1.08},
