@@ -48,6 +48,8 @@ macro_rules! missing {
     }};
 }
 
+#[rustfmt::skip]
+mod ae_suites;
 mod aegp;
 mod color;
 mod crash;

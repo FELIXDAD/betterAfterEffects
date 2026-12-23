@@ -321,12 +321,12 @@ field	PF_InData		total_time	yes
 field	PF_InData		local_time_step	yes	
 field	PF_InData		time_scale	yes	
 field	PF_InData		field	yes	
-field	PF_InData		shutter_angle	no	
+field	PF_InData		shutter_angle	yes	
 field	PF_InData		width	yes	
 field	PF_InData		height	yes	
 field	PF_InData		extent_hint	yes	
-field	PF_InData		output_origin_x	no	
-field	PF_InData		output_origin_y	no	
+field	PF_InData		output_origin_x	yes	
+field	PF_InData		output_origin_y	yes	
 field	PF_InData		downsample_x	yes	
 field	PF_InData		downsample_y	yes	
 field	PF_InData		pixel_aspect_ratio	yes	
@@ -341,7 +341,7 @@ field	PF_InData		src_snd	no
 field	PF_InData		pica_basicP	yes	
 field	PF_InData		pre_effect_source_origin_x	yes	
 field	PF_InData		pre_effect_source_origin_y	yes	
-field	PF_InData		shutter_phase	no	
+field	PF_InData		shutter_phase	yes	
 field	PF_OutData		my_version	no	
 field	PF_OutData		name	yes	
 field	PF_OutData		global_data	yes	20-aex-compat: global data in out_data
@@ -620,12 +620,12 @@ field	AEGP_SoundDataFormat		bytes_per_sampleL	no
 field	AEGP_SoundDataFormat		num_channelsL	no	
 suite	AE Plugin Helper Suite	1	PF_GetCurrentTool	yes	
 suite	AE Plugin Helper Suite2	2	*	yes	
-suite	AEGP Artisan Util Suite	1	AEGP_GetGlobalContextFromInstanceContext	no suite	
-suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromRenderContext	no suite	
-suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromQueryContext	no suite	
-suite	AEGP Artisan Util Suite	1	AEGP_GetGlobalData	no suite	
-suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceData	no suite	
-suite	AEGP Artisan Util Suite	1	AEGP_GetRenderData	no suite	
+suite	AEGP Artisan Util Suite	1	AEGP_GetGlobalContextFromInstanceContext	no	
+suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromRenderContext	no	
+suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromQueryContext	no	
+suite	AEGP Artisan Util Suite	1	AEGP_GetGlobalData	no	
+suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceData	no	
+suite	AEGP Artisan Util Suite	1	AEGP_GetRenderData	no	
 suite	AEGP Camera Suite	1	AEGP_GetCamera	no	
 suite	AEGP Camera Suite	1	AEGP_GetCameraType	yes	
 suite	AEGP Camera Suite	1	AEGP_GetDefaultCameraDistanceToImagePlane	yes	
@@ -675,236 +675,236 @@ suite	AEGP Canvas Suite	6	AEGP_IsRenderLayerActive	no suite
 suite	AEGP Canvas Suite	6	AEGP_SetArtisanLayerProgress	no suite	
 suite	AEGP Canvas Suite	6	AEGP_RenderLayerPlus	no suite	
 suite	AEGP Canvas Suite	6	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetCompToRender	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetNumLayersToRender	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetNthLayerContextToRender	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetTopLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetCompRenderTime	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetCompDestinationBuffer	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetROI	no suite	
-suite	AEGP Canvas Suite	9	AEGP_RenderTexture	no suite	
-suite	AEGP Canvas Suite	9	AEGP_DisposeTexture	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetFieldRender	no suite	
-suite	AEGP Canvas Suite	9	AEGP_ReportArtisanProgress	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	9	AEGP_SetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	9	AEGP_IsBlankCanvas	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerToWorldXform	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerBounds	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetRenderOpacity	no suite	
-suite	AEGP Canvas Suite	9	AEGP_IsRenderLayerActive	no suite	
-suite	AEGP Canvas Suite	9	AEGP_SetArtisanLayerProgress	no suite	
-suite	AEGP Canvas Suite	9	AEGP_RenderLayerPlus	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	9	AEGP_RenderTextureWithReceipt	no suite	
-suite	AEGP Canvas Suite	9	AEGP_RenderLayerPlusWithReceipt	no suite	
-suite	AEGP Canvas Suite	9	AEGP_DisposeRenderReceipt	no suite	
-suite	AEGP Canvas Suite	9	AEGP_CheckRenderReceipt	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetNumBinsToRender	no suite	
-suite	AEGP Canvas Suite	9	AEGP_SetNthBin	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetBinType	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerToWorldXform2D3D	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetPlatformWindowRef	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetViewportScale	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetViewportOrigin	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetViewportRect	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetFallowColor	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetInteractiveBuffer	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboard	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboardColors	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboardSize	no suite	
-suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCachedBuffer	no suite	
-suite	AEGP Canvas Suite	9	AEGP_ArtisanMustRenderAsLayer	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetCompToRender	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetNumLayersToRender	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetNthLayerContextToRender	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetTopLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetCompRenderTime	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetCompDestinationBuffer	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetROI	no suite	
-suite	AEGP Canvas Suite	10	AEGP_RenderTexture	no suite	
-suite	AEGP Canvas Suite	10	AEGP_DisposeTexture	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetFieldRender	no suite	
-suite	AEGP Canvas Suite	10	AEGP_ReportArtisanProgress	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	10	AEGP_SetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	10	AEGP_IsBlankCanvas	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerToWorldXform	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerBounds	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetRenderOpacity	no suite	
-suite	AEGP Canvas Suite	10	AEGP_IsRenderLayerActive	no suite	
-suite	AEGP Canvas Suite	10	AEGP_SetArtisanLayerProgress	no suite	
-suite	AEGP Canvas Suite	10	AEGP_RenderLayerPlus	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	10	AEGP_RenderTextureWithReceipt	no suite	
-suite	AEGP Canvas Suite	10	AEGP_RenderLayerPlusWithReceipt	no suite	
-suite	AEGP Canvas Suite	10	AEGP_DisposeRenderReceipt	no suite	
-suite	AEGP Canvas Suite	10	AEGP_CheckRenderReceipt	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetNumBinsToRender	no suite	
-suite	AEGP Canvas Suite	10	AEGP_SetNthBin	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetBinType	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerToWorldXform2D3D	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetPlatformWindowRef	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetViewportScale	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetViewportOrigin	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetViewportRect	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetFallowColor	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveBuffer	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboard	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboardColors	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboardSize	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCachedBuffer	no suite	
-suite	AEGP Canvas Suite	10	AEGP_ArtisanMustRenderAsLayer	no suite	
-suite	AEGP Canvas Suite	10	AEGP_GetInteractiveDisplayChannel	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetCompToRender	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetNumLayersToRender	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetNthLayerContextToRender	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetTopLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetCompRenderTime	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetCompDestinationBuffer	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetROI	no suite	
-suite	AEGP Canvas Suite	11	AEGP_RenderTexture	no suite	
-suite	AEGP Canvas Suite	11	AEGP_DisposeTexture	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetFieldRender	no suite	
-suite	AEGP Canvas Suite	11	AEGP_ReportArtisanProgress	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	11	AEGP_SetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	11	AEGP_IsBlankCanvas	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerToWorldXform	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerBounds	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetRenderOpacity	no suite	
-suite	AEGP Canvas Suite	11	AEGP_IsRenderLayerActive	no suite	
-suite	AEGP Canvas Suite	11	AEGP_SetArtisanLayerProgress	no suite	
-suite	AEGP Canvas Suite	11	AEGP_RenderLayerPlus	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	11	AEGP_RenderTextureWithReceipt	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetNumberOfSoftwareEffects	no suite	
-suite	AEGP Canvas Suite	11	AEGP_RenderLayerPlusWithReceipt	no suite	
-suite	AEGP Canvas Suite	11	AEGP_DisposeRenderReceipt	no suite	
-suite	AEGP Canvas Suite	11	AEGP_CheckRenderReceipt	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GenerateRenderReceipt	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetNumBinsToRender	no suite	
-suite	AEGP Canvas Suite	11	AEGP_SetNthBin	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetBinType	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerToWorldXform2D3D	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetPlatformWindowRef	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetViewportScale	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetViewportOrigin	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetViewportRect	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetFallowColor	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveBuffer	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboard	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboardColors	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboardSize	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCachedBuffer	no suite	
-suite	AEGP Canvas Suite	11	AEGP_ArtisanMustRenderAsLayer	no suite	
-suite	AEGP Canvas Suite	11	AEGP_GetInteractiveDisplayChannel	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetCompToRender	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetNumLayersToRender	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetNthLayerContextToRender	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetLayerAndSubLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetTopLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetCompRenderTime	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetCompDestinationBuffer	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetROI	no suite	
-suite	AEGP Canvas Suite	13	AEGP_RenderTexture	no suite	
-suite	AEGP Canvas Suite	13	AEGP_DisposeTexture	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetFieldRender	no suite	
-suite	AEGP Canvas Suite	13	AEGP_ReportArtisanProgress	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	13	AEGP_SetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	13	AEGP_IsBlankCanvas	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerToWorldXform	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerBounds	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetRenderOpacity	no suite	
-suite	AEGP Canvas Suite	13	AEGP_IsRenderLayerActive	no suite	
-suite	AEGP Canvas Suite	13	AEGP_SetArtisanLayerProgress	no suite	
-suite	AEGP Canvas Suite	13	AEGP_RenderLayerPlus	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	13	AEGP_RenderTextureWithReceipt	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetNumberOfSoftwareEffects	no suite	
-suite	AEGP Canvas Suite	13	AEGP_RenderLayerPlusWithReceipt	no suite	
-suite	AEGP Canvas Suite	13	AEGP_DisposeRenderReceipt	no suite	
-suite	AEGP Canvas Suite	13	AEGP_CheckRenderReceipt	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GenerateRenderReceipt	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetNumBinsToRender	no suite	
-suite	AEGP Canvas Suite	13	AEGP_SetNthBin	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetBinType	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerToWorldXform2D3D	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetPlatformWindowRef	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetViewportScale	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetViewportOrigin	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetViewportRect	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetFallowColor	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveBuffer	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboard	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboardColors	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboardSize	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCachedBuffer	no suite	
-suite	AEGP Canvas Suite	13	AEGP_ArtisanMustRenderAsLayer	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveDisplayChannel	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetInteractiveExposure	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetColorTransform	no suite	
-suite	AEGP Canvas Suite	13	AEGP_GetCompShutterTime	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetCompToRender	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetNumLayersToRender	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetNthLayerContextToRender	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetLayerAndSubLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetTopLayerFromLayerContext	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetCompRenderTime	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetCompDestinationBuffer	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetROI	no suite	
-suite	AEGP Canvas Suite	14	AEGP_RenderTexture	no suite	
-suite	AEGP Canvas Suite	14	AEGP_DisposeTexture	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetFieldRender	no suite	
-suite	AEGP Canvas Suite	14	AEGP_ReportArtisanProgress	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	14	AEGP_SetRenderDownsampleFactor	no suite	
-suite	AEGP Canvas Suite	14	AEGP_IsBlankCanvas	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerToWorldXform	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerBounds	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetRenderOpacity	no suite	
-suite	AEGP Canvas Suite	14	AEGP_IsRenderLayerActive	no suite	
-suite	AEGP Canvas Suite	14	AEGP_SetArtisanLayerProgress	no suite	
-suite	AEGP Canvas Suite	14	AEGP_RenderLayerPlus	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetTrackMatteContext	no suite	
-suite	AEGP Canvas Suite	14	AEGP_RenderTextureWithReceipt	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetNumberOfSoftwareEffects	no suite	
-suite	AEGP Canvas Suite	14	AEGP_RenderLayerPlusWithReceipt	no suite	
-suite	AEGP Canvas Suite	14	AEGP_DisposeRenderReceipt	no suite	
-suite	AEGP Canvas Suite	14	AEGP_CheckRenderReceipt	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GenerateRenderReceipt	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetNumBinsToRender	no suite	
-suite	AEGP Canvas Suite	14	AEGP_SetNthBin	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetBinType	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerToWorldXform2D3D	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetPlatformWindowRef	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetViewportScale	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetViewportOrigin	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetViewportRect	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetFallowColor	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveBuffer	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboard	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboardColors	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboardSize	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCachedBuffer	no suite	
-suite	AEGP Canvas Suite	14	AEGP_ArtisanMustRenderAsLayer	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveDisplayChannel	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetInteractiveExposure	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetColorTransform	no suite	
-suite	AEGP Canvas Suite	14	AEGP_GetCompShutterTime	no suite	
-suite	AEGP Canvas Suite	14	AEGP_MapCompToLayerTime	no suite	
-suite	AEGP Collection Suite	1	AEGP_NewCollection	no suite	
-suite	AEGP Collection Suite	1	AEGP_DisposeCollection	no suite	
-suite	AEGP Collection Suite	1	AEGP_GetCollectionNumItems	no suite	
-suite	AEGP Collection Suite	1	AEGP_GetCollectionItemByIndex	no suite	
-suite	AEGP Collection Suite	1	AEGP_CollectionPushBack	no suite	
-suite	AEGP Collection Suite	1	AEGP_CollectionErase	no suite	
+suite	AEGP Canvas Suite	9	AEGP_GetCompToRender	no	
+suite	AEGP Canvas Suite	9	AEGP_GetNumLayersToRender	no	
+suite	AEGP Canvas Suite	9	AEGP_GetNthLayerContextToRender	no	
+suite	AEGP Canvas Suite	9	AEGP_GetLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	9	AEGP_GetTopLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	9	AEGP_GetCompRenderTime	no	
+suite	AEGP Canvas Suite	9	AEGP_GetCompDestinationBuffer	no	
+suite	AEGP Canvas Suite	9	AEGP_GetROI	no	
+suite	AEGP Canvas Suite	9	AEGP_RenderTexture	no	
+suite	AEGP Canvas Suite	9	AEGP_DisposeTexture	no	
+suite	AEGP Canvas Suite	9	AEGP_GetFieldRender	no	
+suite	AEGP Canvas Suite	9	AEGP_ReportArtisanProgress	no	
+suite	AEGP Canvas Suite	9	AEGP_GetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	9	AEGP_SetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	9	AEGP_IsBlankCanvas	no	
+suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerToWorldXform	no	
+suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerBounds	no	
+suite	AEGP Canvas Suite	9	AEGP_GetRenderOpacity	no	
+suite	AEGP Canvas Suite	9	AEGP_IsRenderLayerActive	no	
+suite	AEGP Canvas Suite	9	AEGP_SetArtisanLayerProgress	no	
+suite	AEGP Canvas Suite	9	AEGP_RenderLayerPlus	no	
+suite	AEGP Canvas Suite	9	AEGP_GetTrackMatteContext	no	
+suite	AEGP Canvas Suite	9	AEGP_RenderTextureWithReceipt	no	
+suite	AEGP Canvas Suite	9	AEGP_RenderLayerPlusWithReceipt	no	
+suite	AEGP Canvas Suite	9	AEGP_DisposeRenderReceipt	no	
+suite	AEGP Canvas Suite	9	AEGP_CheckRenderReceipt	no	
+suite	AEGP Canvas Suite	9	AEGP_GetNumBinsToRender	no	
+suite	AEGP Canvas Suite	9	AEGP_SetNthBin	no	
+suite	AEGP Canvas Suite	9	AEGP_GetBinType	no	
+suite	AEGP Canvas Suite	9	AEGP_GetRenderLayerToWorldXform2D3D	no	
+suite	AEGP Canvas Suite	9	AEGP_GetPlatformWindowRef	no	
+suite	AEGP Canvas Suite	9	AEGP_GetViewportScale	no	
+suite	AEGP Canvas Suite	9	AEGP_GetViewportOrigin	no	
+suite	AEGP Canvas Suite	9	AEGP_GetViewportRect	no	
+suite	AEGP Canvas Suite	9	AEGP_GetFallowColor	no	
+suite	AEGP Canvas Suite	9	AEGP_GetInteractiveBuffer	no	
+suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboard	no	
+suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboardColors	no	
+suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCheckerboardSize	no	
+suite	AEGP Canvas Suite	9	AEGP_GetInteractiveCachedBuffer	no	
+suite	AEGP Canvas Suite	9	AEGP_ArtisanMustRenderAsLayer	no	
+suite	AEGP Canvas Suite	10	AEGP_GetCompToRender	no	
+suite	AEGP Canvas Suite	10	AEGP_GetNumLayersToRender	no	
+suite	AEGP Canvas Suite	10	AEGP_GetNthLayerContextToRender	no	
+suite	AEGP Canvas Suite	10	AEGP_GetLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	10	AEGP_GetTopLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	10	AEGP_GetCompRenderTime	no	
+suite	AEGP Canvas Suite	10	AEGP_GetCompDestinationBuffer	no	
+suite	AEGP Canvas Suite	10	AEGP_GetROI	no	
+suite	AEGP Canvas Suite	10	AEGP_RenderTexture	no	
+suite	AEGP Canvas Suite	10	AEGP_DisposeTexture	no	
+suite	AEGP Canvas Suite	10	AEGP_GetFieldRender	no	
+suite	AEGP Canvas Suite	10	AEGP_ReportArtisanProgress	no	
+suite	AEGP Canvas Suite	10	AEGP_GetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	10	AEGP_SetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	10	AEGP_IsBlankCanvas	no	
+suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerToWorldXform	no	
+suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerBounds	no	
+suite	AEGP Canvas Suite	10	AEGP_GetRenderOpacity	no	
+suite	AEGP Canvas Suite	10	AEGP_IsRenderLayerActive	no	
+suite	AEGP Canvas Suite	10	AEGP_SetArtisanLayerProgress	no	
+suite	AEGP Canvas Suite	10	AEGP_RenderLayerPlus	no	
+suite	AEGP Canvas Suite	10	AEGP_GetTrackMatteContext	no	
+suite	AEGP Canvas Suite	10	AEGP_RenderTextureWithReceipt	no	
+suite	AEGP Canvas Suite	10	AEGP_RenderLayerPlusWithReceipt	no	
+suite	AEGP Canvas Suite	10	AEGP_DisposeRenderReceipt	no	
+suite	AEGP Canvas Suite	10	AEGP_CheckRenderReceipt	no	
+suite	AEGP Canvas Suite	10	AEGP_GetNumBinsToRender	no	
+suite	AEGP Canvas Suite	10	AEGP_SetNthBin	no	
+suite	AEGP Canvas Suite	10	AEGP_GetBinType	no	
+suite	AEGP Canvas Suite	10	AEGP_GetRenderLayerToWorldXform2D3D	no	
+suite	AEGP Canvas Suite	10	AEGP_GetPlatformWindowRef	no	
+suite	AEGP Canvas Suite	10	AEGP_GetViewportScale	no	
+suite	AEGP Canvas Suite	10	AEGP_GetViewportOrigin	no	
+suite	AEGP Canvas Suite	10	AEGP_GetViewportRect	no	
+suite	AEGP Canvas Suite	10	AEGP_GetFallowColor	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveBuffer	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboard	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboardColors	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCheckerboardSize	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveCachedBuffer	no	
+suite	AEGP Canvas Suite	10	AEGP_ArtisanMustRenderAsLayer	no	
+suite	AEGP Canvas Suite	10	AEGP_GetInteractiveDisplayChannel	no	
+suite	AEGP Canvas Suite	11	AEGP_GetCompToRender	no	
+suite	AEGP Canvas Suite	11	AEGP_GetNumLayersToRender	no	
+suite	AEGP Canvas Suite	11	AEGP_GetNthLayerContextToRender	no	
+suite	AEGP Canvas Suite	11	AEGP_GetLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	11	AEGP_GetTopLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	11	AEGP_GetCompRenderTime	no	
+suite	AEGP Canvas Suite	11	AEGP_GetCompDestinationBuffer	no	
+suite	AEGP Canvas Suite	11	AEGP_GetROI	no	
+suite	AEGP Canvas Suite	11	AEGP_RenderTexture	no	
+suite	AEGP Canvas Suite	11	AEGP_DisposeTexture	no	
+suite	AEGP Canvas Suite	11	AEGP_GetFieldRender	no	
+suite	AEGP Canvas Suite	11	AEGP_ReportArtisanProgress	no	
+suite	AEGP Canvas Suite	11	AEGP_GetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	11	AEGP_SetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	11	AEGP_IsBlankCanvas	no	
+suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerToWorldXform	no	
+suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerBounds	no	
+suite	AEGP Canvas Suite	11	AEGP_GetRenderOpacity	no	
+suite	AEGP Canvas Suite	11	AEGP_IsRenderLayerActive	no	
+suite	AEGP Canvas Suite	11	AEGP_SetArtisanLayerProgress	no	
+suite	AEGP Canvas Suite	11	AEGP_RenderLayerPlus	no	
+suite	AEGP Canvas Suite	11	AEGP_GetTrackMatteContext	no	
+suite	AEGP Canvas Suite	11	AEGP_RenderTextureWithReceipt	no	
+suite	AEGP Canvas Suite	11	AEGP_GetNumberOfSoftwareEffects	no	
+suite	AEGP Canvas Suite	11	AEGP_RenderLayerPlusWithReceipt	no	
+suite	AEGP Canvas Suite	11	AEGP_DisposeRenderReceipt	no	
+suite	AEGP Canvas Suite	11	AEGP_CheckRenderReceipt	no	
+suite	AEGP Canvas Suite	11	AEGP_GenerateRenderReceipt	no	
+suite	AEGP Canvas Suite	11	AEGP_GetNumBinsToRender	no	
+suite	AEGP Canvas Suite	11	AEGP_SetNthBin	no	
+suite	AEGP Canvas Suite	11	AEGP_GetBinType	no	
+suite	AEGP Canvas Suite	11	AEGP_GetRenderLayerToWorldXform2D3D	no	
+suite	AEGP Canvas Suite	11	AEGP_GetPlatformWindowRef	no	
+suite	AEGP Canvas Suite	11	AEGP_GetViewportScale	no	
+suite	AEGP Canvas Suite	11	AEGP_GetViewportOrigin	no	
+suite	AEGP Canvas Suite	11	AEGP_GetViewportRect	no	
+suite	AEGP Canvas Suite	11	AEGP_GetFallowColor	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveBuffer	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboard	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboardColors	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCheckerboardSize	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveCachedBuffer	no	
+suite	AEGP Canvas Suite	11	AEGP_ArtisanMustRenderAsLayer	no	
+suite	AEGP Canvas Suite	11	AEGP_GetInteractiveDisplayChannel	no	
+suite	AEGP Canvas Suite	13	AEGP_GetCompToRender	no	
+suite	AEGP Canvas Suite	13	AEGP_GetNumLayersToRender	no	
+suite	AEGP Canvas Suite	13	AEGP_GetNthLayerContextToRender	no	
+suite	AEGP Canvas Suite	13	AEGP_GetLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	13	AEGP_GetLayerAndSubLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	13	AEGP_GetTopLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	13	AEGP_GetCompRenderTime	no	
+suite	AEGP Canvas Suite	13	AEGP_GetCompDestinationBuffer	no	
+suite	AEGP Canvas Suite	13	AEGP_GetROI	no	
+suite	AEGP Canvas Suite	13	AEGP_RenderTexture	no	
+suite	AEGP Canvas Suite	13	AEGP_DisposeTexture	no	
+suite	AEGP Canvas Suite	13	AEGP_GetFieldRender	no	
+suite	AEGP Canvas Suite	13	AEGP_ReportArtisanProgress	no	
+suite	AEGP Canvas Suite	13	AEGP_GetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	13	AEGP_SetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	13	AEGP_IsBlankCanvas	no	
+suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerToWorldXform	no	
+suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerBounds	no	
+suite	AEGP Canvas Suite	13	AEGP_GetRenderOpacity	no	
+suite	AEGP Canvas Suite	13	AEGP_IsRenderLayerActive	no	
+suite	AEGP Canvas Suite	13	AEGP_SetArtisanLayerProgress	no	
+suite	AEGP Canvas Suite	13	AEGP_RenderLayerPlus	no	
+suite	AEGP Canvas Suite	13	AEGP_GetTrackMatteContext	no	
+suite	AEGP Canvas Suite	13	AEGP_RenderTextureWithReceipt	no	
+suite	AEGP Canvas Suite	13	AEGP_GetNumberOfSoftwareEffects	no	
+suite	AEGP Canvas Suite	13	AEGP_RenderLayerPlusWithReceipt	no	
+suite	AEGP Canvas Suite	13	AEGP_DisposeRenderReceipt	no	
+suite	AEGP Canvas Suite	13	AEGP_CheckRenderReceipt	no	
+suite	AEGP Canvas Suite	13	AEGP_GenerateRenderReceipt	no	
+suite	AEGP Canvas Suite	13	AEGP_GetNumBinsToRender	no	
+suite	AEGP Canvas Suite	13	AEGP_SetNthBin	no	
+suite	AEGP Canvas Suite	13	AEGP_GetBinType	no	
+suite	AEGP Canvas Suite	13	AEGP_GetRenderLayerToWorldXform2D3D	no	
+suite	AEGP Canvas Suite	13	AEGP_GetPlatformWindowRef	no	
+suite	AEGP Canvas Suite	13	AEGP_GetViewportScale	no	
+suite	AEGP Canvas Suite	13	AEGP_GetViewportOrigin	no	
+suite	AEGP Canvas Suite	13	AEGP_GetViewportRect	no	
+suite	AEGP Canvas Suite	13	AEGP_GetFallowColor	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveBuffer	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboard	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboardColors	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCheckerboardSize	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveCachedBuffer	no	
+suite	AEGP Canvas Suite	13	AEGP_ArtisanMustRenderAsLayer	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveDisplayChannel	no	
+suite	AEGP Canvas Suite	13	AEGP_GetInteractiveExposure	no	
+suite	AEGP Canvas Suite	13	AEGP_GetColorTransform	no	
+suite	AEGP Canvas Suite	13	AEGP_GetCompShutterTime	no	
+suite	AEGP Canvas Suite	14	AEGP_GetCompToRender	no	
+suite	AEGP Canvas Suite	14	AEGP_GetNumLayersToRender	no	
+suite	AEGP Canvas Suite	14	AEGP_GetNthLayerContextToRender	no	
+suite	AEGP Canvas Suite	14	AEGP_GetLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	14	AEGP_GetLayerAndSubLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	14	AEGP_GetTopLayerFromLayerContext	no	
+suite	AEGP Canvas Suite	14	AEGP_GetCompRenderTime	no	
+suite	AEGP Canvas Suite	14	AEGP_GetCompDestinationBuffer	no	
+suite	AEGP Canvas Suite	14	AEGP_GetROI	no	
+suite	AEGP Canvas Suite	14	AEGP_RenderTexture	no	
+suite	AEGP Canvas Suite	14	AEGP_DisposeTexture	no	
+suite	AEGP Canvas Suite	14	AEGP_GetFieldRender	no	
+suite	AEGP Canvas Suite	14	AEGP_ReportArtisanProgress	no	
+suite	AEGP Canvas Suite	14	AEGP_GetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	14	AEGP_SetRenderDownsampleFactor	no	
+suite	AEGP Canvas Suite	14	AEGP_IsBlankCanvas	no	
+suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerToWorldXform	no	
+suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerBounds	no	
+suite	AEGP Canvas Suite	14	AEGP_GetRenderOpacity	no	
+suite	AEGP Canvas Suite	14	AEGP_IsRenderLayerActive	no	
+suite	AEGP Canvas Suite	14	AEGP_SetArtisanLayerProgress	no	
+suite	AEGP Canvas Suite	14	AEGP_RenderLayerPlus	no	
+suite	AEGP Canvas Suite	14	AEGP_GetTrackMatteContext	no	
+suite	AEGP Canvas Suite	14	AEGP_RenderTextureWithReceipt	no	
+suite	AEGP Canvas Suite	14	AEGP_GetNumberOfSoftwareEffects	no	
+suite	AEGP Canvas Suite	14	AEGP_RenderLayerPlusWithReceipt	no	
+suite	AEGP Canvas Suite	14	AEGP_DisposeRenderReceipt	no	
+suite	AEGP Canvas Suite	14	AEGP_CheckRenderReceipt	no	
+suite	AEGP Canvas Suite	14	AEGP_GenerateRenderReceipt	no	
+suite	AEGP Canvas Suite	14	AEGP_GetNumBinsToRender	no	
+suite	AEGP Canvas Suite	14	AEGP_SetNthBin	no	
+suite	AEGP Canvas Suite	14	AEGP_GetBinType	no	
+suite	AEGP Canvas Suite	14	AEGP_GetRenderLayerToWorldXform2D3D	no	
+suite	AEGP Canvas Suite	14	AEGP_GetPlatformWindowRef	no	
+suite	AEGP Canvas Suite	14	AEGP_GetViewportScale	no	
+suite	AEGP Canvas Suite	14	AEGP_GetViewportOrigin	no	
+suite	AEGP Canvas Suite	14	AEGP_GetViewportRect	no	
+suite	AEGP Canvas Suite	14	AEGP_GetFallowColor	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveBuffer	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboard	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboardColors	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCheckerboardSize	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveCachedBuffer	no	
+suite	AEGP Canvas Suite	14	AEGP_ArtisanMustRenderAsLayer	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveDisplayChannel	no	
+suite	AEGP Canvas Suite	14	AEGP_GetInteractiveExposure	no	
+suite	AEGP Canvas Suite	14	AEGP_GetColorTransform	no	
+suite	AEGP Canvas Suite	14	AEGP_GetCompShutterTime	no	
+suite	AEGP Canvas Suite	14	AEGP_MapCompToLayerTime	no	
+suite	AEGP Collection Suite	1	AEGP_NewCollection	no	
+suite	AEGP Collection Suite	1	AEGP_DisposeCollection	no	
+suite	AEGP Collection Suite	1	AEGP_GetCollectionNumItems	no	
+suite	AEGP Collection Suite	1	AEGP_GetCollectionItemByIndex	no	
+suite	AEGP Collection Suite	1	AEGP_CollectionPushBack	no	
+suite	AEGP Collection Suite	1	AEGP_CollectionErase	no	
 suite	AEGP Collection Suite	2	AEGP_NewCollection	yes	
 suite	AEGP Collection Suite	2	AEGP_DisposeCollection	yes	
 suite	AEGP Collection Suite	2	AEGP_GetCollectionNumItems	yes	
@@ -1498,15 +1498,15 @@ suite	AEGP Effect Suite	5	AEGP_AddEffectMask	no
 suite	AEGP Effect Suite	5	AEGP_RemoveEffectMask	no	
 suite	AEGP Effect Suite	5	AEGP_SetEffectMask	no	
 suite	AEGP Effect Suite	5	AEGP_GetIsInternalEffect	no	
-suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavor	no suite	
-suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavorFileTypes	no suite	
-suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavorImportCallbacks	no suite	
-suite	AEGP File Import Manager Suite	3	AEGP_SetImportedItem	no suite	
-suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavor	no suite	
-suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavorFileTypes	no suite	
-suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavorImportCallbacks	no suite	
-suite	AEGP File Import Manager Suite	4	AEGP_SetImportedItem	no suite	
-suite	AEGP File Import Manager Suite	4	AEGP_FileSequenceImportOptionsFromFIMImportOptions	no suite	
+suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavor	no	
+suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavorFileTypes	no	
+suite	AEGP File Import Manager Suite	3	AEGP_RegisterImportFlavorImportCallbacks	no	
+suite	AEGP File Import Manager Suite	3	AEGP_SetImportedItem	no	
+suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavor	no	
+suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavorFileTypes	no	
+suite	AEGP File Import Manager Suite	4	AEGP_RegisterImportFlavorImportCallbacks	no	
+suite	AEGP File Import Manager Suite	4	AEGP_SetImportedItem	no	
+suite	AEGP File Import Manager Suite	4	AEGP_FileSequenceImportOptionsFromFIMImportOptions	no	
 suite	AEGP Footage Suite	11	AEGP_GetMainFootageFromItem	no	
 suite	AEGP Footage Suite	11	AEGP_GetProxyFootageFromItem	no	
 suite	AEGP Footage Suite	11	AEGP_GetFootageNumFiles	no	
@@ -1530,254 +1530,254 @@ suite	AEGP Footage Suite	11	AEGP_GetFootageSoundDataFormat	no
 suite	AEGP Footage Suite	11	AEGP_GetFootageSequenceImportOptions	no	
 suite	AEGP Hash Suite	1	AEGP_CreateHashFromPtr	yes	
 suite	AEGP Hash Suite	1	AEGP_HashMixInPtr	yes	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecFilePath	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecDepth	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecDepth	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecSize	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecSize	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecDuration	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecDuration	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	5	AEGP_InSpecGetRationalDimensions	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecHSF	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecHSF	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	5	AEGP_AddAuxExtMap	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecEmbeddedColorProfile	no suite	
-suite	AEGP IO In Suite	5	AEGP_SetInSpecAssignedColorProfile	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecFilePath	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecDepth	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecDepth	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecSize	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecSize	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecDuration	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecDuration	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	6	AEGP_InSpecGetRationalDimensions	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecHSF	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecHSF	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	6	AEGP_AddAuxExtMap	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecEmbeddedColorProfile	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecAssignedColorProfile	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	6	AEGP_ClearInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	6	AEGP_SetInSpecStillSequenceNativeFPS	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecFilePath	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecDepth	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecDepth	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecSize	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecSize	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecDuration	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecDuration	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	7	AEGP_InSpecGetRationalDimensions	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecHSF	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecHSF	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	7	AEGP_AddAuxExtMap	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecEmbeddedColorProfile	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecAssignedColorProfile	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	7	AEGP_ClearInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecStillSequenceNativeFPS	no suite	
-suite	AEGP IO In Suite	7	AEGP_SetInSpecColorSpaceFromCICP	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecOptionsHandle	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecFilePath	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeFPS	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecDepth	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecDepth	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecSize	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecSize	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecInterlaceLabel	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecAlphaLabel	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecDuration	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecDuration	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecDimensions	no suite	
-suite	AEGP IO In Suite	8	AEGP_InSpecGetRationalDimensions	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecHSF	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecHSF	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundRate	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundEncoding	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundSampleSize	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundChannels	no suite	
-suite	AEGP IO In Suite	8	AEGP_AddAuxExtMap	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecEmbeddedColorProfile	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecAssignedColorProfile	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	8	AEGP_ClearInSpecNativeStartTime	no suite	
-suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeDisplayDropFrame	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecStillSequenceNativeFPS	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecColorSpaceFromCICP	no suite	
-suite	AEGP IO In Suite	8	AEGP_SetInSpecColorSpaceFromCICP2	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecFilePath	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecFPS	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecNativeFPS	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDimensions	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecIsStill	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecPosterTime	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecStartFrame	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecPullDown	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecIsMissing	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecShouldEmbedICCProfile	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetNewOutSpecColorProfile	no suite	
-suite	AEGP IO Out Suite	7	AEGP_GetOutSpecOutputModule	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFilePath	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFPS	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecNativeFPS	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDimensions	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsStill	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecPosterTime	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecStartFrame	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecPullDown	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsMissing	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecShouldEmbedICCProfile	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetNewOutSpecColorProfile	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecOutputModule	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecStartTime	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFrameTime	no suite	
-suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsDropFrame	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecOptionsHandle	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFilePath	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFPS	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecNativeFPS	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecDepth	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecInterlaceLabel	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecAlphaLabel	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecDuration	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDimensions	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecHSF	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundRate	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundEncoding	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundSampleSize	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundChannels	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsStill	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecPosterTime	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecStartFrame	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecPullDown	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsMissing	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecShouldEmbedICCProfile	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetNewOutSpecColorProfile	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecOutputModule	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecStartTime	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFrameTime	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsDropFrame	no suite	
-suite	AEGP IO Out Suite	9	AEGP_GetOutSpecColorSpaceAsCICPIfCompatible	no suite	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecFilePath	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecDepth	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecDepth	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecSize	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecSize	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecDuration	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecDuration	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecDimensions	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecDimensions	no	
+suite	AEGP IO In Suite	5	AEGP_InSpecGetRationalDimensions	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecHSF	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecHSF	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundRate	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundRate	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	5	AEGP_GetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	5	AEGP_AddAuxExtMap	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecEmbeddedColorProfile	no	
+suite	AEGP IO In Suite	5	AEGP_SetInSpecAssignedColorProfile	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecFilePath	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecDepth	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecDepth	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecSize	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecSize	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecDuration	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecDuration	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecDimensions	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecDimensions	no	
+suite	AEGP IO In Suite	6	AEGP_InSpecGetRationalDimensions	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecHSF	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecHSF	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundRate	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundRate	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	6	AEGP_AddAuxExtMap	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecEmbeddedColorProfile	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecAssignedColorProfile	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	6	AEGP_ClearInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	6	AEGP_GetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	6	AEGP_SetInSpecStillSequenceNativeFPS	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecFilePath	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecDepth	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecDepth	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecSize	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecSize	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecDuration	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecDuration	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecDimensions	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecDimensions	no	
+suite	AEGP IO In Suite	7	AEGP_InSpecGetRationalDimensions	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecHSF	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecHSF	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundRate	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundRate	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	7	AEGP_AddAuxExtMap	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecEmbeddedColorProfile	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecAssignedColorProfile	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	7	AEGP_ClearInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	7	AEGP_GetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecStillSequenceNativeFPS	no	
+suite	AEGP IO In Suite	7	AEGP_SetInSpecColorSpaceFromCICP	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecOptionsHandle	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecFilePath	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeFPS	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecDepth	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecDepth	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecSize	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecSize	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecInterlaceLabel	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecAlphaLabel	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecDuration	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecDuration	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecDimensions	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecDimensions	no	
+suite	AEGP IO In Suite	8	AEGP_InSpecGetRationalDimensions	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecHSF	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecHSF	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundRate	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundRate	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundEncoding	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundSampleSize	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecSoundChannels	no	
+suite	AEGP IO In Suite	8	AEGP_AddAuxExtMap	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecEmbeddedColorProfile	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecAssignedColorProfile	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	8	AEGP_ClearInSpecNativeStartTime	no	
+suite	AEGP IO In Suite	8	AEGP_GetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecNativeDisplayDropFrame	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecStillSequenceNativeFPS	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecColorSpaceFromCICP	no	
+suite	AEGP IO In Suite	8	AEGP_SetInSpecColorSpaceFromCICP2	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecFilePath	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecFPS	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecNativeFPS	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDepth	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecDepth	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDuration	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecDuration	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecDimensions	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecHSF	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecHSF	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	7	AEGP_SetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecIsStill	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecPosterTime	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecStartFrame	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecPullDown	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecIsMissing	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecShouldEmbedICCProfile	no	
+suite	AEGP IO Out Suite	7	AEGP_GetNewOutSpecColorProfile	no	
+suite	AEGP IO Out Suite	7	AEGP_GetOutSpecOutputModule	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFilePath	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFPS	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecNativeFPS	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDepth	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecDepth	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDuration	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecDuration	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecDimensions	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecHSF	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecHSF	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	8	AEGP_SetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsStill	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecPosterTime	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecStartFrame	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecPullDown	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsMissing	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecShouldEmbedICCProfile	no	
+suite	AEGP IO Out Suite	8	AEGP_GetNewOutSpecColorProfile	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecOutputModule	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecStartTime	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecFrameTime	no	
+suite	AEGP IO Out Suite	8	AEGP_GetOutSpecIsDropFrame	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecOptionsHandle	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFilePath	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFPS	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecNativeFPS	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDepth	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecDepth	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecInterlaceLabel	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecAlphaLabel	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDuration	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecDuration	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecDimensions	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecHSF	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecHSF	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundRate	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundEncoding	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundSampleSize	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	9	AEGP_SetOutSpecSoundChannels	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsStill	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecPosterTime	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecStartFrame	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecPullDown	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsMissing	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecShouldEmbedICCProfile	no	
+suite	AEGP IO Out Suite	9	AEGP_GetNewOutSpecColorProfile	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecOutputModule	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecStartTime	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecFrameTime	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecIsDropFrame	no	
+suite	AEGP IO Out Suite	9	AEGP_GetOutSpecColorSpaceAsCICPIfCompatible	no	
 suite	AEGP Item Suite	3	AEGP_GetNextItem	no	
 suite	AEGP Item Suite	3	AEGP_GetActiveItem	yes	
 suite	AEGP Item Suite	3	AEGP_IsItemSelected	no	
@@ -2724,25 +2724,25 @@ suite	AEGP Memory Suite	1	AEGP_GetMemHandleSize	yes
 suite	AEGP Memory Suite	1	AEGP_ResizeMemHandle	yes	
 suite	AEGP Memory Suite	1	AEGP_SetMemReportingOn	yes	
 suite	AEGP Memory Suite	1	AEGP_GetMemStats	yes	
-suite	AEGP Output Module Suite	4	AEGP_GetOutputModuleByIndex	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetEmbedOptions	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetEmbedOptions	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetPostRenderAction	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetPostRenderAction	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetEnabledOutputs	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetEnabledOutputs	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetOutputChannels	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetOutputChannels	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetStretchInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetStretchInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetCropInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetCropInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetSoundFormatInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetSoundFormatInfo	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetOutputFilePath	no suite	
-suite	AEGP Output Module Suite	4	AEGP_SetOutputFilePath	no suite	
-suite	AEGP Output Module Suite	4	AEGP_AddDefaultOutputModule	no suite	
-suite	AEGP Output Module Suite	4	AEGP_GetExtraOutputModuleInfo	no suite	
+suite	AEGP Output Module Suite	4	AEGP_GetOutputModuleByIndex	no	
+suite	AEGP Output Module Suite	4	AEGP_GetEmbedOptions	no	
+suite	AEGP Output Module Suite	4	AEGP_SetEmbedOptions	no	
+suite	AEGP Output Module Suite	4	AEGP_GetPostRenderAction	no	
+suite	AEGP Output Module Suite	4	AEGP_SetPostRenderAction	no	
+suite	AEGP Output Module Suite	4	AEGP_GetEnabledOutputs	no	
+suite	AEGP Output Module Suite	4	AEGP_SetEnabledOutputs	no	
+suite	AEGP Output Module Suite	4	AEGP_GetOutputChannels	no	
+suite	AEGP Output Module Suite	4	AEGP_SetOutputChannels	no	
+suite	AEGP Output Module Suite	4	AEGP_GetStretchInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_SetStretchInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_GetCropInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_SetCropInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_GetSoundFormatInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_SetSoundFormatInfo	no	
+suite	AEGP Output Module Suite	4	AEGP_GetOutputFilePath	no	
+suite	AEGP Output Module Suite	4	AEGP_SetOutputFilePath	no	
+suite	AEGP Output Module Suite	4	AEGP_AddDefaultOutputModule	no	
+suite	AEGP Output Module Suite	4	AEGP_GetExtraOutputModuleInfo	no	
 suite	AEGP PF Interface Suite	1	AEGP_GetEffectLayer	yes	
 suite	AEGP PF Interface Suite	1	AEGP_GetNewEffectForEffect	yes	
 suite	AEGP PF Interface Suite	1	AEGP_ConvertEffectToCompTime	yes	
@@ -2855,8 +2855,8 @@ suite	AEGP Register Suite	6	AEGP_RegisterIdleHook	yes
 suite	AEGP Register Suite	6	AEGP_RegisterTracker	no	
 suite	AEGP Register Suite	6	AEGP_RegisterInteractiveArtisan	no	
 suite	AEGP Register Suite	6	AEGP_RegisterPresetLocalizationString	no	
-suite	AEGP Render Asyc Manager Suite	1	AEGP_CheckoutOrRender_ItemFrame_AsyncManager	no suite	
-suite	AEGP Render Asyc Manager Suite	1	AEGP_CheckoutOrRender_LayerFrame_AsyncManager	no suite	
+suite	AEGP Render Asyc Manager Suite	1	AEGP_CheckoutOrRender_ItemFrame_AsyncManager	no	
+suite	AEGP Render Asyc Manager Suite	1	AEGP_CheckoutOrRender_LayerFrame_AsyncManager	no	
 suite	AEGP Render Options Suite	1	AEGP_NewFromItem	no	
 suite	AEGP Render Options Suite	1	AEGP_Duplicate	no	
 suite	AEGP Render Options Suite	1	AEGP_Dispose	no	
@@ -2937,66 +2937,66 @@ suite	AEGP Render Options Suite	4	AEGP_GetRenderGuideLayers	no
 suite	AEGP Render Options Suite	4	AEGP_SetRenderGuideLayers	no	
 suite	AEGP Render Options Suite	4	AEGP_GetRenderQuality	no	
 suite	AEGP Render Options Suite	4	AEGP_SetRenderQuality	no	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetNumRQItems	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetRQItemByIndex	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetNextRQItem	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetNumOutputModulesForRQItem	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_SetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetStartedTime	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetElapsedTime	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetLogType	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_SetLogType	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_RemoveOutputModule	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_GetComment	no suite	
-suite	AEGP Render Queue Item Suite	1	AEGP_SetComment	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetNumRQItems	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetRQItemByIndex	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetNextRQItem	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetNumOutputModulesForRQItem	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_SetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetStartedTime	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetElapsedTime	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetLogType	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_SetLogType	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_RemoveOutputModule	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetComment	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_SetComment	no suite	
-suite	AEGP Render Queue Item Suite	3	AEGP_GetCompFromRQItem	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetNumRQItems	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetRQItemByIndex	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetNextRQItem	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetNumOutputModulesForRQItem	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_SetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetStartedTime	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetElapsedTime	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetLogType	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_SetLogType	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_RemoveOutputModule	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetComment	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_SetComment	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_GetCompFromRQItem	no suite	
-suite	AEGP Render Queue Item Suite	4	AEGP_DeleteRQItem	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetNumRQItems	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetRQItemByIndex	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetNextRQItem	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetNumOutputModulesForRQItem	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_SetRenderState	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetStartedTime	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetElapsedTime	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetLogType	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_SetLogType	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_RemoveOutputModule	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetComment	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_SetComment	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_GetCompFromRQItem	no suite	
-suite	AEGP Render Queue Item Suite	5	AEGP_DeleteRQItem	no suite	
-suite	AEGP Render Queue Suite	1	AEGP_AddCompToRenderQueue	no suite	
-suite	AEGP Render Queue Suite	1	AEGP_SetRenderQueueState	no suite	
-suite	AEGP Render Queue Suite	1	AEGP_GetRenderQueueState	no suite	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetNumRQItems	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetRQItemByIndex	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetNextRQItem	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetNumOutputModulesForRQItem	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetRenderState	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_SetRenderState	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetStartedTime	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetElapsedTime	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetLogType	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_SetLogType	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_RemoveOutputModule	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_GetComment	no	
+suite	AEGP Render Queue Item Suite	1	AEGP_SetComment	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetNumRQItems	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetRQItemByIndex	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetNextRQItem	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetNumOutputModulesForRQItem	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetRenderState	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_SetRenderState	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetStartedTime	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetElapsedTime	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetLogType	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_SetLogType	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_RemoveOutputModule	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetComment	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_SetComment	no	
+suite	AEGP Render Queue Item Suite	3	AEGP_GetCompFromRQItem	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetNumRQItems	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetRQItemByIndex	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetNextRQItem	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetNumOutputModulesForRQItem	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetRenderState	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_SetRenderState	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetStartedTime	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetElapsedTime	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetLogType	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_SetLogType	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_RemoveOutputModule	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetComment	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_SetComment	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_GetCompFromRQItem	no	
+suite	AEGP Render Queue Item Suite	4	AEGP_DeleteRQItem	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetNumRQItems	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetRQItemByIndex	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetNextRQItem	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetNumOutputModulesForRQItem	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetRenderState	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_SetRenderState	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetStartedTime	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetElapsedTime	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetLogType	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_SetLogType	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_RemoveOutputModule	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetComment	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_SetComment	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_GetCompFromRQItem	no	
+suite	AEGP Render Queue Item Suite	5	AEGP_DeleteRQItem	no	
+suite	AEGP Render Queue Suite	1	AEGP_AddCompToRenderQueue	no	
+suite	AEGP Render Queue Suite	1	AEGP_SetRenderQueueState	no	
+suite	AEGP Render Queue Suite	1	AEGP_GetRenderQueueState	no	
 suite	AEGP Render Suite	1	AEGP_RenderAndCheckoutFrame	no	
 suite	AEGP Render Suite	1	AEGP_CheckinFrame	no	
 suite	AEGP Render Suite	1	AEGP_GetReceiptWorld	no	
@@ -3050,24 +3050,24 @@ suite	AEGP Render Suite	8	AEGP_HasItemChangedSinceTimestamp	no
 suite	AEGP Render Suite	8	AEGP_IsItemWorthwhileToRender	no	
 suite	AEGP Render Suite	8	AEGP_CheckinRenderedFrame	no	
 suite	AEGP Render Suite	8	AEGP_GetReceiptGuid	yes	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_RegisterListener	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_DeregisterListener	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetProjectName	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetAppVersion	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItems	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemID	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemRenderSettings	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemRenderSetting	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModules	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleSettings	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleSetting	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleWarnings	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleWarning	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemFrameProperties	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemFrameProperty	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleProperties	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleProperty	no suite	
-suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemFrameThumbnail	no suite	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_RegisterListener	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_DeregisterListener	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetProjectName	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetAppVersion	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItems	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemID	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemRenderSettings	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemRenderSetting	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModules	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleSettings	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleSetting	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleWarnings	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleWarning	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemFrameProperties	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemFrameProperty	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetNumJobItemOutputModuleProperties	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemOutputModuleProperty	no	
+suite	AEGP RenderQueue Monitor Suite	1	AEGP_GetJobItemFrameThumbnail	no	
 suite	AEGP Stream Suite	4	AEGP_IsStreamLegal	yes	
 suite	AEGP Stream Suite	4	AEGP_CanVaryOverTime	yes	
 suite	AEGP Stream Suite	4	AEGP_GetNewLayerStream	yes	
@@ -3205,21 +3205,21 @@ suite	AEGP Text Layer Suite	1	AEGP_GetNewTextOutlines	yes	20-aex-compat: layers 
 suite	AEGP Text Layer Suite	1	AEGP_DisposeTextOutlines	yes	
 suite	AEGP Text Layer Suite	1	AEGP_GetNumTextOutlines	yes	
 suite	AEGP Text Layer Suite	1	AEGP_GetIndexedTextOutline	yes	
-suite	AEGP Tracker Suite	1	AEGP_GetNumFeatures	no suite	
-suite	AEGP Tracker Suite	1	AEGP_GetFeatureRegionByIndex	no suite	
-suite	AEGP Tracker Suite	1	AEGP_GetSearchRegionByIndex	no suite	
-suite	AEGP Tracker Suite	1	AEGP_GetFeatureWorldByIndex	no suite	
-suite	AEGP Tracker Suite	1	AEGP_GetFrameWorld	no suite	
-suite	AEGP Tracker Suite	1	AEGP_GetTrackerSourceDimensions	no suite	
-suite	AEGP Tracker Suite	1	AEGP_SetFeatureRegionByIndex	no suite	
-suite	AEGP Tracker Suite	1	AEGP_SetAccuracyByIndex	no suite	
-suite	AEGP Tracker Suite	1	AEGP_ShouldTrackFeature	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_HasUserCancelled	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackerFromTrackerInstance	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackerInstanceFromTrackingContext	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_GetGlobalData	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_GetInstanceData	no suite	
-suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackData	no suite	
+suite	AEGP Tracker Suite	1	AEGP_GetNumFeatures	no	
+suite	AEGP Tracker Suite	1	AEGP_GetFeatureRegionByIndex	no	
+suite	AEGP Tracker Suite	1	AEGP_GetSearchRegionByIndex	no	
+suite	AEGP Tracker Suite	1	AEGP_GetFeatureWorldByIndex	no	
+suite	AEGP Tracker Suite	1	AEGP_GetFrameWorld	no	
+suite	AEGP Tracker Suite	1	AEGP_GetTrackerSourceDimensions	no	
+suite	AEGP Tracker Suite	1	AEGP_SetFeatureRegionByIndex	no	
+suite	AEGP Tracker Suite	1	AEGP_SetAccuracyByIndex	no	
+suite	AEGP Tracker Suite	1	AEGP_ShouldTrackFeature	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_HasUserCancelled	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackerFromTrackerInstance	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackerInstanceFromTrackingContext	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_GetGlobalData	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_GetInstanceData	no	
+suite	AEGP Tracker Utility Suite	1	AEGP_GetTrackData	no	
 suite	AEGP Utility Suite	3	AEGP_ReportInfo	yes	
 suite	AEGP Utility Suite	3	AEGP_GetDriverPluginInitFuncVersion	no	
 suite	AEGP Utility Suite	3	AEGP_GetDriverImplementationVersion	no	
@@ -3428,23 +3428,23 @@ suite	PF AE Adv Item Suite	1	PF_MoveTimeStepActiveItem	yes
 suite	PF AE Adv Item Suite	1	PF_TouchActiveItem	yes	
 suite	PF AE Adv Item Suite	1	PF_ForceRerender	yes	
 suite	PF AE Adv Item Suite	1	PF_EffectIsActiveOrEnabled	yes	
-suite	PF AE Adv Time Suite	1	PF_FormatTimeActiveItem	no suite	
-suite	PF AE Adv Time Suite	1	PF_FormatTime	no suite	
-suite	PF AE Adv Time Suite	1	PF_FormatTimePlus	no suite	
-suite	PF AE Adv Time Suite	1	PF_GetTimeDisplayPref	no suite	
-suite	PF AE Adv Time Suite	2	PF_FormatTimeActiveItem	no suite	
-suite	PF AE Adv Time Suite	2	PF_FormatTime	no suite	
-suite	PF AE Adv Time Suite	2	PF_FormatTimePlus	no suite	
-suite	PF AE Adv Time Suite	2	PF_GetTimeDisplayPref	no suite	
-suite	PF AE Adv Time Suite	3	PF_FormatTimeActiveItem	no suite	
-suite	PF AE Adv Time Suite	3	PF_FormatTime	no suite	
-suite	PF AE Adv Time Suite	3	PF_FormatTimePlus	no suite	
-suite	PF AE Adv Time Suite	3	PF_GetTimeDisplayPref	no suite	
-suite	PF AE Adv Time Suite	4	PF_FormatTimeActiveItem	no suite	
-suite	PF AE Adv Time Suite	4	PF_FormatTime	no suite	
-suite	PF AE Adv Time Suite	4	PF_FormatTimePlus	no suite	
-suite	PF AE Adv Time Suite	4	PF_GetTimeDisplayPref	no suite	
-suite	PF AE Adv Time Suite	4	PF_TimeCountFrames	no suite	
+suite	PF AE Adv Time Suite	1	PF_FormatTimeActiveItem	no	
+suite	PF AE Adv Time Suite	1	PF_FormatTime	no	
+suite	PF AE Adv Time Suite	1	PF_FormatTimePlus	no	
+suite	PF AE Adv Time Suite	1	PF_GetTimeDisplayPref	no	
+suite	PF AE Adv Time Suite	2	PF_FormatTimeActiveItem	no	
+suite	PF AE Adv Time Suite	2	PF_FormatTime	no	
+suite	PF AE Adv Time Suite	2	PF_FormatTimePlus	no	
+suite	PF AE Adv Time Suite	2	PF_GetTimeDisplayPref	no	
+suite	PF AE Adv Time Suite	3	PF_FormatTimeActiveItem	no	
+suite	PF AE Adv Time Suite	3	PF_FormatTime	no	
+suite	PF AE Adv Time Suite	3	PF_FormatTimePlus	no	
+suite	PF AE Adv Time Suite	3	PF_GetTimeDisplayPref	no	
+suite	PF AE Adv Time Suite	4	PF_FormatTimeActiveItem	no	
+suite	PF AE Adv Time Suite	4	PF_FormatTime	no	
+suite	PF AE Adv Time Suite	4	PF_FormatTimePlus	no	
+suite	PF AE Adv Time Suite	4	PF_GetTimeDisplayPref	no	
+suite	PF AE Adv Time Suite	4	PF_TimeCountFrames	no	
 suite	PF AE App Suite	1	PF_AppGetBgColor	yes	
 suite	PF AE App Suite	1	PF_AppGetColor	yes	
 suite	PF AE App Suite	1	PF_AppGetLanguage	yes	
@@ -3490,7 +3490,7 @@ suite	PF Batch Sampling Suite	1	begin_sampling	yes
 suite	PF Batch Sampling Suite	1	end_sampling	yes	
 suite	PF Batch Sampling Suite	1	get_batch_func	yes	
 suite	PF Batch Sampling Suite	1	get_batch_func16	yes	
-suite	PF Cache On Load Suite	1	PF_SetNoCacheOnLoad	yes	
+suite	PF Cache On Load Suite	1	PF_SetNoCacheOnLoad	no suite	
 suite	PF Color Settings Suite	1	AEGP_GetBlendingTables	no	
 suite	PF Color Settings Suite	3	AEGP_GetBlendingTables	no	
 suite	PF Color Settings Suite	3	AEGP_DoesViewHaveColorSpaceXform	no	
@@ -3585,7 +3585,6 @@ suite	PF Effect Custom UI Suite	2	PF_GetDrawingReference	yes
 suite	PF Effect Custom UI Suite	2	PF_GetContextAsyncManager	yes	
 suite	PF Effect Sequence Data Suite	1	PF_GetConstSequenceData	yes	
 suite	PF Effect UI Suite	1	PF_SetOptionsButtonName	yes	
-suite	PF Fill Matte Suite	1	*	yes	
 suite	PF Fill Matte Suite	2	fill	yes	
 suite	PF Fill Matte Suite	2	fill16	yes	
 suite	PF Fill Matte Suite	2	fill_float	yes	
@@ -3608,7 +3607,6 @@ suite	PF GPU Device Suite	1	DisposeGPUWorld	yes
 suite	PF GPU Device Suite	1	GetGPUWorldData	yes	
 suite	PF GPU Device Suite	1	GetGPUWorldSize	yes	
 suite	PF GPU Device Suite	1	GetGPUWorldDeviceIndex	yes	
-suite	PF Handle Suite	1	*	yes	
 suite	PF Handle Suite	2	host_new_handle	yes	
 suite	PF Handle Suite	2	host_lock_handle	yes	
 suite	PF Handle Suite	2	host_unlock_handle	yes	
@@ -3746,13 +3744,13 @@ suite	PF World Transform Suite	1	copy	yes
 suite	PF World Transform Suite	1	copy_hq	yes	
 suite	PF World Transform Suite	1	transfer_rect	yes	
 suite	PF World Transform Suite	1	transform_world	yes	
-suite	SP Basic Suite	4	AcquireSuite	no suite	
-suite	SP Basic Suite	4	ReleaseSuite	no suite	
-suite	SP Basic Suite	4	IsEqual	no suite	
-suite	SP Basic Suite	4	AllocateBlock	no suite	
-suite	SP Basic Suite	4	FreeBlock	no suite	
-suite	SP Basic Suite	4	ReallocateBlock	no suite	
-suite	SP Basic Suite	4	Undefined	no suite	
+suite	SP Basic Suite	4	AcquireSuite	yes	
+suite	SP Basic Suite	4	ReleaseSuite	yes	
+suite	SP Basic Suite	4	IsEqual	yes	
+suite	SP Basic Suite	4	AllocateBlock	yes	
+suite	SP Basic Suite	4	FreeBlock	yes	
+suite	SP Basic Suite	4	ReallocateBlock	yes	
+suite	SP Basic Suite	4	Undefined	yes	
 suite	PF AE Channel Suite	1	PF_GetLayerChannelCount	yes	
 suite	PF AE Channel Suite	1	PF_GetLayerChannelIndexedRefAndDesc	yes	
 suite	PF AE Channel Suite	1	PF_GetLayerChannelTypedRefAndDesc	yes	
@@ -3813,9 +3811,9 @@ suite	PF iterateFloat Suite	1	iterate_origin_non_clip_src	yes
 suite	PF iterateFloat Suite	2	iterate	yes	
 suite	PF iterateFloat Suite	2	iterate_origin	yes	
 suite	PF iterateFloat Suite	2	iterate_origin_non_clip_src	yes	
-suite	AE Plugin Helper Suite2	1	PF_ParseClipboard	yes	
-suite	AE Plugin Helper Suite2	1	PF_SetCurrentExtendedTool	yes	
-suite	AE Plugin Helper Suite2	1	PF_GetCurrentExtendedTool	yes	
+suite	AE Plugin Helper Suite2	1	PF_ParseClipboard	no suite	
+suite	AE Plugin Helper Suite2	1	PF_SetCurrentExtendedTool	no suite	
+suite	AE Plugin Helper Suite2	1	PF_GetCurrentExtendedTool	no suite	
 suite	AEGP Mask Suite	1	PF_MaskWorldWithPath	no suite	
 suite	AEGP Sound Data Suite	1	AEGP_NewSoundData	no suite	
 suite	AEGP Sound Data Suite	1	AEGP_DisposeSoundData	no suite	

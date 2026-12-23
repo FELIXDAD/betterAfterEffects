@@ -447,20 +447,20 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 
 | | 和 AE 量过一样 | 有，没量过 | 没有 |
 |---|---|---|---|
-| suite 函数 | 7 | 456 | 554 |
+| suite 函数 | 31 | 438 | 548 |
 | 命令 | 4 | 18 | 7 |
 | 参数类型和标志 | 0 | 37 | 3 |
 | `out_flags`、`out_flags2` | 0 | 41 | 14 |
 | 事件 | 0 | 7 | 9 |
-| 回调 | 4 | 86 | 6 |
-| 结构字段 | 12 | 211 | 90 |
+| 回调 | 12 | 78 | 6 |
+| 结构字段 | 12 | 215 | 86 |
 | 其余 | 1 | 56 | 13 |
-| 合计 | 28 | 912 | 696 |
+| 合计 | 60 | 890 | 686 |
 
 - 表由 `crates/bae-aex-runner/gen/interface.py` 生成，用法写在文件头上。加了函数、测试 `the_list_is_of_this_runner` 就会要求重新生成。
 - 量过的手工记在 `gen/measured.tsv`：量一条记一条，写明 AE 的规则在哪里。
 - 字段、标志、命令的“有”只看代码里用没用到这个名字，偏宽；以探针插件量的为准。
-- AE（26.2.1）只给它有的版本：有 “AEGP Mask Suite” 第 1 版，要第 2 版就拒绝；“AEGP Layer Mask Suite” 有第 2 到 7 版，要第 1 版也拒绝。错误码是 `S!Fd`，没有这个 suite 时也是它。BAE 一样；接口定义里没有、又比最新版旧的两个（`PF Fill Matte Suite`、`PF Handle Suite` 第 1 版）仍然给，AE 有没有还没量。
+- AE（26.2.1）只给它有的 suite 和版本：用自己的探针插件问遍接口里的每个名字和第 1 到 40 版，AE 给的写在 `crates/bae-aex-runner/src/ae_suites.rs`，BAE 照这张表给，多一个少一个都不行（测试 `suites_are_given_as_ae_gives_them`）。不给时的错误码是 `S!Fd`。表里有而 BAE 还没有函数的 suite 也给：插件拿得到，只有真的调用那个函数时才得到“没有这个回调”，日志里有函数名。Premiere 才有的几个（`PF Utility Suite`、`PF Source Settings Suite`、`PF Transition Suite`、`PF Background Frame Suite`）和 `PF Pixel Format Suite`、`PF Cache On Load Suite` 在 AE 里不给，BAE 也不给。
 
 ## 4. 映射表与差距评审
 
