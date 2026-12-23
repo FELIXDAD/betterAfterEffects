@@ -98,6 +98,17 @@ const ZH: &[(&str, &str)] = &[
         "自动保存再次失败：{error}",
     ),
     ("Auto-save works again.", "自动保存已恢复。"),
+    (crate::autosave::SILENT, "项目所在的文件夹没有响应。"),
+    (
+        crate::autosave::ON_THIS_COMPUTER,
+        "无法访问项目所在的文件夹。自动保存已把副本存到这台电脑：{path}",
+    ),
+    (
+        crate::autosave::LEFT_COPY,
+        "上次无法访问这个项目所在的文件夹时，那段时间的改动存在这台电脑的一份副本里：\n\n{path}\n\n要打开这份副本吗？项目本身不会改变。",
+    ),
+    ("Open Copy", "打开副本"),
+    ("Not Now", "以后再说"),
     (
         "Auto-save destination already in use: {path}",
         "自动保存位置已被占用：{path}",
@@ -529,6 +540,7 @@ const ZH: &[(&str, &str)] = &[
         "a working gamma other than 2.2 and 2.4",
         "2.2 和 2.4 以外的工作伽马",
     ),
+    ("the working space {name}", "工作空间“{name}”"),
     ("content of kind {kind}", "{kind} 类型的内容"),
     (
         "layer styles read from an AE project (BAE does not take them over yet)",
@@ -663,6 +675,11 @@ mod tests {
                 crate::autosave::FAILED,
                 crate::autosave::FAILED_AGAIN,
                 crate::autosave::WORKS_AGAIN,
+                crate::autosave::SILENT,
+                crate::autosave::ON_THIS_COMPUTER,
+                crate::autosave::LEFT_COPY,
+                "Open Copy",
+                "Not Now",
                 crate::autosave::IN_USE,
                 crate::document::stored::HISTORY_UNREADABLE,
                 crate::document::stored::BRANCHES_UNREADABLE,

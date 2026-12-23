@@ -7,7 +7,8 @@
 //!
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
 //! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
-//! `BAE_EDIT_ONLY=t7` for more; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
+//! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
+//! it instead; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
 //! for After Effects to open.
 
 use std::collections::BTreeMap;
@@ -325,7 +326,9 @@ impl Project {
 
     fn tree(&self, path: &PrimPath) -> Option<PrimTree> {
         let view = self.stage.prim(path)?;
-        let mut spec = bae_model::PrimSpec::def(view.prim_type()?.clone());
+        let mut spec = bae_model::PrimSpec::def(PrimType::LAYER);
+        // None of `layers`, `effects` …
+        spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
             spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
         }
@@ -614,10 +617,11 @@ fn check(
     for item in &after.report.unsupported {
         // `cargo test -- --nocapture`: what an AE file has no place for.
         println!(
-            "NO PLACE {} {} {}",
+            "NO PLACE {} {} {} {}",
             item.code,
             item.attr.as_deref().unwrap_or(""),
-            item.match_name.as_deref().unwrap_or("")
+            item.match_name.as_deref().unwrap_or(""),
+            item.message.as_deref().unwrap_or("")
         );
     }
     let defs = |m: &str| project.defs.get(m).cloned();
@@ -640,6 +644,11 @@ fn check(
     if let Some(wrong) = views_out_of_place(&edited) {
         return Err(wrong);
     }
+    for (what, bytes) in [("new", &new), ("edited", &edited)] {
+        if let Some(id) = id_of_two(bytes) {
+            return Err(format!("two things in the {what} file have the id {id}"));
+        }
+    }
     let read = |bytes: &[u8]| Project::open(bytes, &project.defs);
     let wrong = differences(&read(&new), &read(&edited));
     if wrong.is_empty() {
@@ -648,6 +657,20 @@ fn check(
         let first: Vec<_> = wrong.iter().take(6).cloned().collect();
         Err(format!("{} differ:\n  {}", wrong.len(), first.join("\n  ")))
     }
+}
+
+/// An id that two of the items, layers and comps' views of `file` have: AE
+/// may not open it.
+fn id_of_two(file: &[u8]) -> Option<u32> {
+    let mut seen = std::collections::HashSet::new();
+    let word = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+    // Both kinds of record have a length of their own.
+    let mut ids = (0..file.len() - 8).filter_map(|at| match (&file[at..at + 4], word(at + 4)) {
+        (b"idta", 84) => Some(word(at + 8 + 16)),
+        (b"ldta", 160 | 164) => Some(word(at + 8)),
+        _ => None,
+    });
+    ids.find(|id| !seen.insert(*id))
 }
 
 /// What is wrong with the view records of `file`: the small chunks after each
@@ -671,9 +694,17 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
         }
         out
     }
+    // It has none.
+    fn is_folder(item: &[u8]) -> bool {
+        chunks(item)
+            .iter()
+            .any(|(_, kind, _)| *kind == Some(*b"Sfdr"))
+    }
     fn walk(b: &[u8], at: &str) -> Option<String> {
         // How many runs since the last item or layer.
         let mut runs = None;
+        // The last one has to have one, and has none yet.
+        let mut without = false;
         for (id, kind, data) in chunks(b) {
             match kind {
                 Some(k)
@@ -682,11 +713,18 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                         b"Item" | b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL"
                     ) =>
                 {
+                    if without {
+                        return Some(format!("{at}: an item without views"));
+                    }
                     runs = Some(0);
+                    without = &k != b"Item" || !is_folder(data);
                 }
                 Some(k) if matches!(&k, b"Ewst" | b"FEE ") => {}
                 _ if &id == b"fvdv" => match &mut runs {
-                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => *n += 1,
+                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => {
+                        *n += 1;
+                        without = false;
+                    }
                     _ => return Some(format!("{at}: views without an item")),
                 },
                 _ => {}
@@ -700,7 +738,7 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                 }
             }
         }
-        None
+        without.then(|| format!("{at}: an item without views"))
     }
     // AE's metadata comes after the end.
     let len = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize;
@@ -708,6 +746,15 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
 }
 
 fn fixtures() -> Vec<(String, Vec<u8>)> {
+    // Projects that are not in the repository.
+    if let Some(dir) = std::env::var_os("BAE_EDIT_DIR") {
+        let files = std::fs::read_dir(dir).unwrap().filter_map(|e| {
+            let path = e.ok()?.path();
+            let name = path.file_name()?.to_str()?.strip_suffix(".aep")?.to_owned();
+            Some((name, std::fs::read(&path).ok()?))
+        });
+        return files.collect();
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let only = std::env::var("BAE_EDIT_ONLY").unwrap_or_default();
     let mut out: Vec<_> = std::fs::read_dir(dir)
@@ -795,6 +842,142 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
         failures.join("\n\n")
     );
     assert!(checked > 0);
+}
+
+/// The folder BAE makes comps in has an id only in the file. A comp made after
+/// a save got the same, was taken for the folder and had no views, as folders
+/// (AE: "file data missing").
+#[test]
+fn comps_made_after_a_save_do_not_take_their_folders_place() {
+    let original = fixtures().into_iter().find(|(name, _)| name == "t32");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let (mut file, mut before) = (original, project.export());
+    let mut ids = vec![];
+    // In the folder, which the first one makes, and beside it as Pre-compose
+    // does.
+    for made in ["/comps/A", "/B", "/comps/C", "/comps/D", "/E"] {
+        let made = PrimPath::new(made).unwrap();
+        let author = project.author.clone();
+        let new = |path: PrimPath, prim_type| Op::CreatePrim {
+            path,
+            specifier: Default::default(),
+            prim_type: Some(prim_type),
+            index: None,
+        };
+        project
+            .stage
+            .transact(&author, "New Comp", |tx| {
+                let folder = PrimPath::new("/comps").unwrap();
+                if folder.is_ancestor_of(&made) && !tx.stage().has_prim(&folder) {
+                    tx.apply(new(folder, PrimType::FOLDER))?;
+                }
+                tx.apply(new(made, PrimType::COMP))
+            })
+            .unwrap();
+        (file, before) = check(&name, &file, &before, &project).unwrap().unwrap();
+        let folders = before.prims.iter().filter(|t| t.name == "folders");
+        let folder = folders
+            .flat_map(|t| &t.children)
+            .find(|t| t.name == "comps")
+            .unwrap();
+        ids.push(folder.spec.attrs["ae:id"].value.clone());
+    }
+    assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
+}
+
+/// Each comp BAE writes takes ids of its own for its views, which the project
+/// does not know: of what was made after the save some got one of them. And
+/// what got another id for that keeps it, at every save.
+#[test]
+fn what_is_made_after_a_save_does_not_take_the_ids_of_views() {
+    for name in ["t2", "t6", "t18", "t32"] {
+        let original = fixtures().into_iter().find(|(n, _)| n == name);
+        if let Some((_, original)) = original {
+            comps_and_layers_after_saves(name, original);
+        }
+    }
+}
+
+fn comps_and_layers_after_saves(name: &str, original: Vec<u8>) {
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let (mut file, mut before) = (original, project.export());
+    let mut kept = BTreeMap::new();
+    let new = |path: PrimPath, prim_type| Op::CreatePrim {
+        path,
+        specifier: Default::default(),
+        prim_type,
+        index: None,
+    };
+    let set = |path: &PrimPath, attr: &str, value| Op::SetValue {
+        path: path.clone(),
+        attr: attr.into(),
+        value: Some(value),
+    };
+    // One of AE's layers, for Pre-compose.
+    let theirs = project.prims().into_iter();
+    let mut theirs = theirs.filter(|p| p.parent().is_some_and(|l| l.name() == "layers"));
+    let theirs = theirs.next_back().unwrap();
+    // A comp and how many layers are made in it: more than the ids up to the
+    // views' last. `/P`: the layer goes into it.
+    for (step, (comp, layers)) in [("/A", 0), ("/A", 30), ("/P", 0), ("/B", 3), ("/B", 30)]
+        .into_iter()
+        .enumerate()
+    {
+        let comp = PrimPath::new(comp).unwrap();
+        let author = project.author.clone();
+        let make = |tx: &mut bae_model::Transaction<'_>| -> Result<(), bae_model::ModelError> {
+            let group = comp.child("layers")?;
+            if !tx.stage().has_prim(&comp) {
+                tx.apply(new(comp.clone(), Some(PrimType::COMP)))?;
+                tx.apply(new(group.clone(), None))?;
+            }
+            if comp.name() == "P" {
+                let to = group.child("In")?;
+                let from = theirs.clone();
+                tx.apply(Op::MovePrim {
+                    from,
+                    to,
+                    index: None,
+                })?;
+                tx.apply(new(theirs.clone(), Some(PrimType::LAYER)))?;
+                tx.apply(set(&theirs, "kind", Value::Enum("pre_comp".into())))?;
+                tx.apply(set(&theirs, "source", Value::PrimRef(comp.clone())))?;
+                // The parent of one that stays: no file of AE's has it.
+                let stays = PrimPath::new("/A/layers/L30_0")?;
+                let moved = Value::PrimRef(group.child("In")?);
+                tx.apply(set(&stays, "parent", moved))?;
+            }
+            for i in 0..layers {
+                let path = group.child(&format!("L{layers}_{i}"))?;
+                tx.apply(new(path.clone(), Some(PrimType::LAYER)))?;
+                tx.apply(set(&path, "kind", Value::Enum("text".into())))?;
+            }
+            Ok(())
+        };
+        project.stage.transact(&author, "New", make).unwrap();
+        (file, before) = check(name, &file, &before, &project).unwrap().unwrap();
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            let name = format!("{name}_save{step}.aep");
+            std::fs::write(Path::new(&out).join(name), &file).unwrap();
+        }
+        // What was saved stays what it is in the file.
+        let comps = before.prims.iter().filter(|t| t.name == "comps");
+        for comp in comps.flat_map(|c| &c.children) {
+            let layers = comp.children.iter().filter(|c| c.name == "layers");
+            for t in layers.flat_map(|l| &l.children).chain([comp]) {
+                let own = t.spec.attrs["ae:own_id"].value.clone();
+                let id = t.spec.attrs["ae:id"].value.clone();
+                let was = kept.entry(format!("{own:?}")).or_insert(id.clone());
+                assert_eq!(*was, id, "{name}: {}/{}", comp.name, t.name);
+            }
+        }
+    }
+    assert!(kept.len() > 60);
 }
 
 impl Project {

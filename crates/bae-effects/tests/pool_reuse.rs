@@ -8,14 +8,16 @@
 //! less than one 8-bit step. Final output ([`Renderer::set_continuous`])
 //! reuses only textures of the bucketed size: a frame renders the same bytes
 //! whatever the pool holds. Covered: effects that read up to the edges of
-//! their input (Repeat Edge Pixels, mirrored tiles) and Glow.
+//! their input (Repeat Edge Pixels, mirrored tiles) and Glow; and for every
+//! built-in effect, that what textures held does not show.
 
 mod common;
 
 use bae_gpu::wgpu;
-use bae_model::{PrimPath, Value};
+use bae_model::{ParamKind, PrimPath, Time, Value};
 use bae_render::{
-    LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer, RendererConfig,
+    LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer,
+    RendererConfig, graph::CompFrames,
 };
 use glam::{DAffine2, DVec2};
 
@@ -112,8 +114,13 @@ fn frame(renderer: &mut Renderer, comp: &RenderComp) -> Vec<u16> {
         frame.image.texture.format(),
         wgpu::TextureFormat::Rgba16Float
     );
-    let [w, h] = frame.image.texel_size();
-    let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+    texels(&gpu, &frame.image)
+}
+
+/// The image's own texels as half floats.
+fn texels(gpu: &bae_gpu::GpuContext, image: &bae_render::GpuImage) -> Vec<u16> {
+    let [w, h] = image.texel_size();
+    let raw = bae_gpu::transfer::read_texture(gpu, &image.texture).unwrap();
     let mut out = Vec::new();
     for y in 0..h {
         for x in 0..w {
@@ -247,5 +254,142 @@ fn glow_after_a_blur() {
             ),
             effect("glow", "ADBE Glo2", vec![]),
         ],
+    );
+}
+
+/// The comp at every time: a layer that turns and changes colour under
+/// effects, and a hidden one for their layer controls.
+struct Moving<'a>(&'a RenderEffect);
+
+impl Moving<'_> {
+    fn at(&self, time: Time) -> RenderComp {
+        let t = time.as_seconds();
+        // A cut (Scene Detect).
+        let shade = if t < 0.9 { 0.4 } else { 1.0 };
+        let mut comp = RenderComp::new(path("/comps/main"), 200, 120);
+        comp.time = time;
+        for name in ["a", "map"] {
+            let mut layer = RenderLayer::new(
+                path(&format!("/comps/main/layers/{name}")),
+                LayerContent::Comp(std::sync::Arc::new(bars(150, 90, shade))),
+            );
+            layer.time = time;
+            layer.transform = DAffine2::from_translation(DVec2::new(100.0, 60.0))
+                * DAffine2::from_angle(0.3 * t)
+                * DAffine2::from_translation(DVec2::new(-75.0, -45.0));
+            // Compute shaders write the image and leave the rest of its
+            // texture; the comps' render passes clear all of theirs.
+            layer.effects = vec![effect("first", "ADBE Invert", vec![])];
+            if name == "a" {
+                layer.effects.push(self.0.clone());
+            } else {
+                layer.visible = false;
+            }
+            comp.layers.push(layer);
+        }
+        comp
+    }
+}
+
+impl CompFrames for Moving<'_> {
+    fn comp_at(&mut self, _: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
+        Ok(Some(self.at(time)))
+    }
+}
+
+/// Every built-in effect draws the same whatever its textures held, around
+/// their images and in them, and however much larger they are: with its
+/// defaults, with a layer for its layer controls, with other settings, and
+/// those that compare or average frames.
+#[test]
+fn no_effect_shows_what_textures_held() {
+    let Some(gpu) = common::context() else { return };
+    let mut cases = Vec::new();
+    for fx in bae_effects::builtins() {
+        if !fx.effect().renders_pixels() {
+            continue;
+        }
+        let name = fx.info.match_name.as_str();
+        let layers: Vec<_> = (fx.def().params.iter())
+            .filter(|p| matches!(p.kind, ParamKind::Layer))
+            .map(|p| (p.id, Value::PrimRef(path("/comps/main/layers/map"))))
+            .collect();
+        let mut rng = common::Rng::of(name);
+        let mut other = common::values(fx, &mut rng, [150., 90.]);
+        for (_, value) in &mut other {
+            // Not thousands of echoes.
+            if let Value::Int(n) = value {
+                *n = (*n).min(40);
+            }
+        }
+        other.extend(layers.iter().cloned());
+        cases.push((name, "defaults", Vec::new()));
+        cases.push((name, "other settings", other));
+        if !layers.is_empty() {
+            cases.push((name, "layers", layers));
+        }
+    }
+    for (name, smooth, detect) in [
+        ("ADBE AutoLevels", 1, 2),
+        ("ADBE AutoContrast", 1, 2),
+        ("ADBE AutoColor", 1, 2),
+        ("ADBE ShadowHighlight", 4, 5),
+    ] {
+        let smooth = (smooth, Value::Float(0.4));
+        cases.push((name, "smoothed", vec![smooth.clone()]));
+        let detect = (detect, Value::Bool(true));
+        cases.push((name, "scenes", vec![smooth, detect]));
+    }
+    // Software adapters round sample positions more.
+    let most = common::tolerance_scale(&gpu) / 255.0;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                let mut renderer = renderer().unwrap();
+                while let Some((name, what, params)) =
+                    cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let effect = effect("fx", name, params.clone());
+                    let mut frames = Moving(&effect);
+                    let comp = frames.at(Time::from_seconds(1.0));
+                    let mut draw = |larger, garbage| {
+                        renderer.set_continuous_preview(larger);
+                        bae_render::testing::with_leftovers(&gpu, garbage, || {
+                            let request = RenderRequest::full();
+                            // (Some colour profiles are not supported.)
+                            renderer
+                                .render_frame_with(&comp, &request, Some(&mut frames))
+                                .map(|frame| texels(&gpu, &frame.image))
+                                .unwrap_or_default()
+                        })
+                    };
+                    let exact = draw(false, false);
+                    let (clean, garbage) = (draw(true, false), draw(true, true));
+                    let off = max_difference(&exact, &clean);
+                    if off.is_nan() || off > most {
+                        let line = format!("{name}, {what}: {off} with larger textures");
+                        eprintln!("{line}");
+                        wrong.lock().unwrap().push(line);
+                    }
+                    if let Some(at) = first_difference(&clean, &garbage) {
+                        let count = (clean.iter().zip(&garbage)).filter(|(a, b)| a != b).count();
+                        let line = format!("{name}, {what}: {count} values, first {at}");
+                        eprintln!("{line}");
+                        wrong.lock().unwrap().push(line);
+                    }
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(
+        wrong.is_empty(),
+        "{} of {} depend on what textures held:\n{}",
+        wrong.len(),
+        cases.len(),
+        wrong.join("\n")
     );
 }

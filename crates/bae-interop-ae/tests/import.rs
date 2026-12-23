@@ -5980,3 +5980,224 @@ fn mesh_layers_come_in_with_their_options() {
         assert_eq!(number(layer, attr), want, "{layer}: {attr}");
     }
 }
+
+/// The working space, linearized or blended with a gamma of 1, goes into a
+/// new file and into the project's own: AE's profile as AE had it, one BAE
+/// makes for a space chosen in BAE. A space BAE knows nothing of is named
+/// before it is left out. (working_space: a project BAE wrote, saved by AE.)
+#[test]
+fn working_spaces_go_out() {
+    use bae_interop_ae::{aep, export};
+    let bytes = fixture_bytes("working_space");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "p.aep").unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, Path::new("p.aep"), &mut stage, &effects).unwrap();
+        stage
+    };
+    let project = PrimPath::new("/project").unwrap();
+    let settings = |stage: &Stage| {
+        let p = stage.prim(&project).unwrap();
+        let space = p.value("working_space").and_then(Value::as_str);
+        let on = |a| p.value(a).and_then(Value::as_bool) == Some(true);
+        (
+            space.unwrap_or_default().to_owned(),
+            on("linearize"),
+            on("blend_colors_using_gamma_1"),
+        )
+    };
+    // The JSON after `PwCs`.
+    let profile = |bytes: &[u8]| {
+        let at = bytes.windows(4).position(|w| w == b"PwCs").unwrap() + 10;
+        assert_eq!(&bytes[at..at + 4], b"Utf8");
+        let len = u32::from_be_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize;
+        bytes[at + 8..at + 8 + len].to_vec()
+    };
+    let defs = ae_defs(&bytes);
+    let mut stage = open(&bytes);
+    let theirs = ("sRGB IEC61966-2.1".to_owned(), true, false);
+    assert_eq!(settings(&stage), theirs);
+    let before = export::export(&stage, &Default::default());
+    let new = aep::encode(&before, &defs).unwrap();
+    assert_eq!(settings(&open(&new)), theirs);
+    assert_eq!(profile(&new), profile(&bytes));
+    // `bae_motion::project_settings::WORKING_SPACES`.
+    for space in [
+        "",
+        "sRGB IEC61966-2.1",
+        "HDTV (Rec. 709)",
+        "Adobe RGB (1998)",
+        "image P3",
+        "ProPhoto RGB",
+        "ACEScg ACES Working Space AMPAS S-2014-004",
+    ] {
+        for (linearize, blend) in [(false, false), (true, false), (false, true)] {
+            stage
+                .transact(&AuthorId::system(), "Settings", |tx| {
+                    let all = [
+                        ("working_space", Value::String(space.into())),
+                        ("linearize", Value::Bool(linearize)),
+                        ("blend_colors_using_gamma_1", Value::Bool(blend)),
+                    ];
+                    all.into_iter().try_for_each(|(attr, value)| {
+                        tx.apply(bae_model::Op::SetValue {
+                            path: project.clone(),
+                            attr: attr.into(),
+                            value: Some(value),
+                        })
+                    })
+                })
+                .unwrap();
+            let after = export::export(&stage, &Default::default());
+            let new = aep::encode(&after, &defs).unwrap();
+            let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+            let is = (space.to_owned(), linearize, blend);
+            assert_eq!(settings(&open(&new)), is);
+            assert_eq!(settings(&open(&edited)), is);
+            if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+                let n = space.chars().filter(char::is_ascii_alphanumeric);
+                let n: String = n.chain([if linearize { 'l' } else { 'n' }]).collect();
+                std::fs::write(Path::new(&out).join(format!("ws_{n}_new.aep")), &new).unwrap();
+                let name = format!("ws_{n}_edited.aep");
+                std::fs::write(Path::new(&out).join(name), &edited).unwrap();
+            }
+        }
+    }
+    let mut unknown = export::export(&stage, &Default::default());
+    let settings = unknown.prims.iter_mut().find(|p| p.name == "project");
+    settings.unwrap().spec.attrs.insert(
+        "working_space".into(),
+        bae_model::AttrSpec::with_value(Value::String("Somebody's".into())),
+    );
+    let lost = aep::unwritable(&unknown, &defs);
+    assert_eq!(
+        lost[0].what,
+        aep::Unwritable::WorkingSpace("Somebody's".into())
+    );
+    assert!(aep::encode(&unknown, &defs).is_err());
+    let less = aep::without_unwritable(&unknown, &defs);
+    assert!(aep::encode(&less, &defs).is_ok());
+}
+
+/// Comments of items and layers, Interpret Footage's alpha and loops, and
+/// the time display (build_notes.jsx): read, written, and changed in the
+/// file they are from.
+#[test]
+fn comments_and_footage_settings_go_both_ways() {
+    use bae_interop_ae::{aep, export};
+    let bytes = fixture_bytes("notes");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "p.aep").unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, Path::new("p.aep"), &mut stage, &effects).unwrap();
+        stage
+    };
+    // What each item and layer has of these, by its name.
+    let of = |stage: &Stage| {
+        let mut out = std::collections::BTreeMap::new();
+        for path in stage.traverse() {
+            let prim = stage.prim(&path).unwrap();
+            let mut has = Vec::new();
+            for attr in [
+                "alpha_mode",
+                "premultiply_color",
+                "invert_alpha",
+                "loop",
+                "comment",
+                "ae:comment",
+                "time_display",
+            ] {
+                has.extend(prim.value(attr).map(|v| match v {
+                    Value::Color(c) => format!("{attr} {:.2?}", &c[..3]),
+                    Value::Bool(b) => format!("{attr} {b}"),
+                    Value::Int(i) => format!("{attr} {i}"),
+                    v => format!("{attr} {}", v.as_str().unwrap()),
+                }));
+            }
+            if !has.is_empty() {
+                out.insert(path.name().to_owned(), has.join(", "));
+            }
+        }
+        out
+    };
+    let rows = |rows: &[(&str, &str)]| {
+        let rows = rows.iter().map(|(a, b)| (a.to_string(), b.to_string()));
+        rows.collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let theirs = rows(&[
+        ("Ignore", "alpha_mode ignore"),
+        (
+            "Premultiplied",
+            "alpha_mode premultiplied, premultiply_color [1.00, 0.50, 0.25]",
+        ),
+        (
+            "Black",
+            "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00]",
+        ),
+        ("Inverted", "invert_alpha true"),
+        ("Loop_3", "loop 3, ae:comment 三遍"),
+        ("Loop_300", "loop 300"),
+        ("Folder", "ae:comment a folder"),
+        ("Comp", "ae:comment a comp\nin two lines"),
+        ("text", "comment 说明 £ \"x\""),
+        ("Camera", "comment camera"),
+        ("project", "time_display frames"),
+    ]);
+    let mut stage = open(&bytes);
+    assert_eq!(of(&stage), theirs);
+    let defs = ae_defs(&bytes);
+    let before = export::export(&stage, &Default::default());
+    assert!(before.report.unsupported.is_empty());
+    let same = aep::encode(&before, &defs).unwrap();
+    assert_eq!(of(&open(&same)), theirs);
+
+    // A layer's own, not its source's of the same name.
+    let find = |name: &str| {
+        let mut all = stage.traverse().into_iter();
+        all.rfind(|p| p.name() == name).unwrap()
+    };
+    let changes: Vec<_> = [
+        ("As_it_is", "alpha_mode", Some(Value::Enum("ignore".into()))),
+        ("Premultiplied", "alpha_mode", None),
+        ("Premultiplied", "premultiply_color", None),
+        ("Inverted", "invert_alpha", Some(Value::Bool(false))),
+        ("Loop_300", "loop", Some(Value::Int(257))),
+        ("Camera", "comment", None),
+        ("Plain", "comment", Some(Value::String("新的".into()))),
+        ("project", "time_display", None),
+    ]
+    .into_iter()
+    .map(|(name, attr, value)| bae_model::Op::SetValue {
+        path: find(name),
+        attr: attr.into(),
+        value,
+    })
+    .collect();
+    stage
+        .transact(&AuthorId::system(), "Change", |tx| {
+            changes.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let mut expected = theirs;
+    for name in ["Premultiplied", "Inverted", "Camera", "project"] {
+        expected.remove(name);
+    }
+    expected.extend(rows(&[
+        ("As_it_is", "alpha_mode ignore"),
+        ("Loop_300", "loop 257"),
+        ("Plain", "comment 新的"),
+    ]));
+    let after = export::export(&stage, &Default::default());
+    let new = aep::encode(&after, &defs).unwrap();
+    let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+    for (kind, bytes) in [("same", &same), ("new", &new), ("edited", &edited)] {
+        if kind != "same" {
+            assert_eq!(of(&open(bytes)), expected);
+        }
+        // For After Effects to open.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            let name = format!("notes_changed_{kind}.aep");
+            std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+        }
+    }
+}

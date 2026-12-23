@@ -35,6 +35,8 @@ pub enum Unwritable {
     UnknownEffect(String),
     /// A working gamma other than 2.2 and 2.4.
     WorkingGamma,
+    /// A working space (its name) BAE has no profile of.
+    WorkingSpace(String),
     /// A property the comp publishes (Essential Graphics) that AE has not.
     EssentialGraphics,
     /// A layer's layer styles as read from an AE file (AE's properties, kept
@@ -65,6 +67,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
+            Unwritable::WorkingSpace(s) => format!("the working space {s}"),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
             Unwritable::LayerStyles => "its layer styles, read from an AE project".to_owned(),
             Unwritable::PatternOverlay => "its Pattern Overlay layer style".to_owned(),
@@ -194,6 +197,10 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
         "Project" => {
             if is_odd(super::number(t, "ae:workingGamma", 2.4)) {
                 push(&here, Unwritable::WorkingGamma);
+            }
+            if crate::aep::color::written(Some(t)).is_none() {
+                let name = string(t, "working_space").unwrap_or_default();
+                push(&here, Unwritable::WorkingSpace(name.to_owned()));
             }
         }
         "Layer" => {

@@ -272,6 +272,30 @@ impl EncodeContext<'_> {
         std::mem::replace(self.encoder, fresh)
     }
 
+    /// Submits the work so far and goes on in a new encoder.
+    pub fn flush(&mut self) {
+        let fresh = self
+            .gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bae-render.flush"),
+            });
+        let done = self.replace_encoder(fresh);
+        self.gpu.queue().submit([done.finish()]);
+    }
+
+    /// [`Self::flush`] of one part of long work: when several parts are on the
+    /// queue already, waits for one (not on the UI thread).
+    pub fn flush_part(&mut self, pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        self.flush();
+        pace.submitted(self.gpu);
+        if crate::is_interactive_thread() {
+            return Ok(());
+        }
+        pace.wait(self.gpu)
+            .map_err(|e| RenderError::Other(e.to_string()))
+    }
+
     /// A context over the same encoder and pool with other effect inputs
     /// (an effect run inside a source), the open compute pass ended.
     pub(crate) fn nested<'b>(

@@ -598,12 +598,14 @@ impl Chunks {
         let Definition { def, part } = defs.of(effect);
         let params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
-        // Not renamed: AE shows the effect's name in its own language
-        // (and expressions name it so); AE keeps the name it showed in
-        // `fnam`.
+        // Not renamed: AE shows the effect's name in its own language; AE
+        // keeps the name it showed in `fnam`. One an expression names is
+        // written as a name of its own: AE 26.2.1 in Chinese turns off
+        // `effect("Slider Control")(1)` when it shows 滑块控制.
         let name = name(effect);
-        let renamed = def.as_ref().is_none_or(|d| d.name != name)
-            && !defs.default_names(mn).iter().any(|n| n == name);
+        let renamed = defs.is_quoted(name)
+            || def.as_ref().is_none_or(|d| d.name != name)
+                && !defs.default_names(mn).iter().any(|n| n == name);
         let mut stream = Self::default();
         let mut display = Self::default();
         display.text(match (&def, renamed) {
@@ -1107,6 +1109,91 @@ mod tests {
                 ("X Along Path-0005".to_owned(), Some(0)),
             ]
         );
+    }
+
+    /// An effect with its default name is written without one (AE shows it in
+    /// its own language), unless an expression anywhere in the project has
+    /// that name between quotes.
+    #[test]
+    fn an_effect_an_expression_names_keeps_that_name() {
+        use crate::aep::{nested_utf8, parse_chunks};
+        use bae_model::{Expression, PrimSpec};
+        let defs = |m: &str| {
+            (m == "X Knob").then(|| EffectDef {
+                match_name: m.into(),
+                name: "Knob Control".into(),
+                category: String::new(),
+                plugin: None,
+                params: vec![],
+                thread_safe: true,
+                gpu: false,
+            })
+        };
+        let tree = |name: &str, attrs: &[(&str, AttrSpec)], children| PrimTree {
+            name: name.into(),
+            spec: PrimSpec {
+                attrs: attrs
+                    .iter()
+                    .map(|(n, a)| ((*n).into(), a.clone()))
+                    .collect(),
+                ..PrimSpec::default()
+            },
+            children,
+        };
+        let text = |s: &str| AttrSpec::with_value(Value::String(s.into()));
+        let knob = |name| {
+            tree(
+                "K",
+                &[("match_name", text("X Knob")), ("name", text(name))],
+                vec![],
+            )
+        };
+        let written = |name, source: &str| {
+            let mut doc = Interchange::new(crate::format::Generator {
+                name: "test".into(),
+                version: String::new(),
+            });
+            let mut opacity = AttrSpec::with_value(Value::Float(100.));
+            opacity.expression = Some(Expression::new(source));
+            let other = tree("Other", &[("opacity", opacity)], vec![]);
+            doc.prims = vec![tree("comps", &[], vec![other])];
+            let layer = tree("L", &[], vec![tree("effects", &[], vec![knob(name)])]);
+            let timing = Timing {
+                base: 24,
+                start: 0.,
+                stretch: 1.,
+            };
+            let mut out = Chunks(Vec::new());
+            let defs = Definitions::new(&doc, &defs);
+            let size = ([100.; 3], true);
+            out.effects(&layer, timing, 1, size, &|_| None, &defs, false)
+                .unwrap();
+            fn names(chunks: &[crate::aep::Chunk<'_>], out: &mut Vec<String>) {
+                for c in chunks {
+                    if c.is_list(b"sspc") {
+                        let group = c.list_child(b"tdgp").unwrap();
+                        out.extend(nested_utf8(group.child(b"tdsn").unwrap().data));
+                    } else {
+                        names(&c.children, out);
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            names(&parse_chunks(&out.0, 0).unwrap(), &mut found);
+            let [name] = found.try_into().unwrap();
+            name
+        };
+        let mine = "Knob Control";
+        for source in [
+            r#"effect("Knob Control")(1)"#,
+            r#"comp("A").layer("L").effect('Knob Control')(1)"#,
+            "// it's\nthisComp.layer('L').effect('Knob Control')(1)",
+        ] {
+            assert_eq!(written(mine, source), mine, "{source}");
+        }
+        assert_eq!(written(mine, r#"effect("Knob Control 2")(1)"#), "-_0_/-");
+        assert_eq!(written(mine, "effect(1)(1) // Knob Control"), "-_0_/-");
+        assert_eq!(written("Knob Control 2", "1"), "Knob Control 2");
     }
 
     /// AE's parameters in AE's order; BAE's own parameters are left out when

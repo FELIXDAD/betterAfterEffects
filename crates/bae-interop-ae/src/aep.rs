@@ -38,6 +38,7 @@ pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+mod color;
 mod ffx;
 mod legacy;
 mod paint;
@@ -50,7 +51,6 @@ use crate::import::{sanitize, unique_name};
 use crate::mapping::mesh;
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
-pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, missing};
@@ -382,6 +382,26 @@ struct Footage {
     psd_layer: Option<(u32, String, bool)>,
     /// AE's record of a source BAE has none for ([`KEPT_SOURCE`]).
     kept: Option<Value>,
+    /// Interpret Footage: the alpha where it is not what AE takes such a file
+    /// for ([`alpha_mode`]), whether it is inverted, and the times it loops.
+    alpha: Option<(&'static str, [f64; 3])>,
+    inverted: bool,
+    loops: u32,
+}
+
+/// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
+/// alpha) and 70 (the color it was multiplied with), when they are not as AE
+/// has them for a file named `file` at first.
+fn alpha_mode(sspc: &Fields<'_>, file: &str) -> Option<(&'static str, [f64; 3])> {
+    let mode = sspc.u8(73)?;
+    let color = [70, 71, 72].map(|at| f64::from(sspc.u8(at).unwrap_or(0)) / 255.0);
+    let usual = write::premultiplied(file);
+    match mode {
+        0 if usual => Some(("straight", color)),
+        1 if !usual || color != [0.0; 3] => Some(("premultiplied", color)),
+        2 => Some(("ignore", color)),
+        _ => None,
+    }
 }
 
 /// The attribute that keeps AE's own record (`Pin `, deflated) of footage
@@ -512,6 +532,9 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             audio: false,
             psd_layer: None,
             kept: None,
+            alpha: None,
+            inverted: false,
+            loops: 1,
         });
     }
     let file = footage_file(pin, &sspc);
@@ -538,7 +561,11 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         .u32(58)
         .map(|f| f64::from(f) / 65536.0)
         .filter(|f| *f > 0.0 && duration.is_some());
+    let alpha = file.as_ref().and_then(|f| alpha_mode(&sspc, &f.path));
     Some(Footage {
+        alpha,
+        inverted: sspc.bit(69, 1),
+        loops: sspc.u32(126).unwrap_or(1),
         solid: None,
         placeholder,
         width,
@@ -597,6 +624,17 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         Some((_, layer, _)) if !layer.is_empty() => format!("{layer}/{file}"),
         _ => file.to_owned(),
     }
+}
+
+/// The comment of an item or a layer, as AE's scripts name it.
+const COMMENT: &str = "ae:comment";
+
+/// The comment (`cmta`) of an item or a layer.
+fn comment(of: &Chunk<'_>) -> Option<String> {
+    let data = of.child(b"cmta")?.data;
+    let end = data.iter().position(|b| *b == 0).unwrap_or(data.len());
+    let text = String::from_utf8_lossy(&data[..end]).into_owned();
+    Some(text).filter(|t| !t.is_empty())
 }
 
 fn collect_items<'a>(chunks: &'a [Chunk<'a>], parent: Option<u32>, out: &mut Vec<Item<'a>>) {
@@ -699,18 +737,14 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
     {
         set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
     }
-    if let Some(name) = root
+    // Frames, else timecode (`nnhd` byte 8).
+    if root
         .iter()
-        .skip_while(|c| !c.is(b"PwCs"))
-        .nth(1)
-        .filter(|c| c.is(b"Utf8"))
-        .and_then(|c| serde_json::from_slice::<serde_json::Value>(c.data).ok())
-        .and_then(|j| {
-            j["baseColorProfile"]["colorProfileName"]
-                .as_str()
-                .map(str::to_owned)
-        })
+        .any(|c| c.is(b"nnhd") && c.data.get(8) == Some(&1))
     {
+        set(&mut spec, "time_display", Value::Enum("frames".into()));
+    }
+    if let Some(name) = color::working_space(root) {
         set(&mut spec, "working_space", Value::String(name));
     }
     for (id, attr) in [
@@ -731,6 +765,12 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
 
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
 /// names the project (the folder it is imported into).
+/// Whether `attr` of `/project` keeps something of AE's for its next `.aep`:
+/// an effect's definition, the working space's profile.
+pub(crate) fn is_kept(attr: &str) -> bool {
+    pard::is_kept(attr) || color::is_kept(attr)
+}
+
 /// The definitions of every effect an AE project uses, as AE wrote them into
 /// it (`EfdG`): what AE's own effects are, for tests and tools without the
 /// app's registry (`encode` takes such a lookup).
@@ -794,8 +834,11 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_name: Some(file_name.to_owned()),
     });
     let mut spec = project_settings(&root);
-    for (name, definition) in pard::plug_ins(&root) {
-        set(&mut spec, &name, definition);
+    for (name, kept) in pard::plug_ins(&root)
+        .into_iter()
+        .chain(color::profile(&root))
+    {
+        set(&mut spec, &name, kept);
     }
     if !spec.attrs.is_empty() {
         doc.prims.push(PrimTree {
@@ -844,6 +887,9 @@ impl<'a> Reader<'a> {
         set(&mut spec, bae_model::AE_ID, Value::Int(i64::from(it.id)));
         set(&mut spec, "name", Value::String(it.name.clone()));
         set(&mut spec, "label", Value::Int(it.label));
+        if let Some(comment) = comment(it.chunk) {
+            set(&mut spec, COMMENT, Value::String(comment));
+        }
         if let Some(p) = it.parent.and_then(|p| self.item(p))
             && let Ok(path) = bae_model::PrimPath::new(&p.path)
         {
@@ -940,6 +986,19 @@ impl<'a> Reader<'a> {
                         }
                         if let Some(kept) = &f.kept {
                             set(&mut t.spec, KEPT_SOURCE, kept.clone());
+                        }
+                        if let Some((mode, [r, g, b])) = f.alpha {
+                            set(&mut t.spec, "alpha_mode", Value::Enum(mode.into()));
+                            if mode == "premultiplied" {
+                                let color = Value::Color([r, g, b, 1.0]);
+                                set(&mut t.spec, "premultiply_color", color);
+                            }
+                        }
+                        if f.inverted {
+                            set(&mut t.spec, "ae:invertAlpha", Value::Bool(true));
+                        }
+                        if f.loops > 1 {
+                            set(&mut t.spec, "loop", Value::Int(i64::from(f.loops)));
                         }
                         if let Some(d) = f.duration {
                             set(&mut t.spec, "duration", time(d));
@@ -1184,6 +1243,9 @@ impl<'a> Reader<'a> {
         set(s, "name", Value::String(info.name.clone()));
         set(s, "kind", Value::Enum(info.kind.into()));
         set(s, "label", Value::Int(i64::from(info.label)));
+        if let Some(comment) = comment(list) {
+            set(s, COMMENT, Value::String(comment));
+        }
         // AE's own id, so plug-ins' and scripts' references to it hold.
         set(s, bae_model::AE_ID, Value::Int(i64::from(info.id)));
         let source = info.source.and_then(|id| self.item(id));
@@ -3013,8 +3075,11 @@ fn gradient(xml: &str) -> Option<GradientColors> {
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box
-/// (a fraction of the layer's size, or pixels), and per vertex three points
-/// inside the box: the vertex, its out handle, the next vertex's in handle.
+/// (a fraction of the layer's size, or pixels), and per vertex three points:
+/// the vertex, its out handle, the next vertex's in handle. A project keeps
+/// their places in the box (0 to 1), a preset (.ffx) the points themselves:
+/// their bounds are the box then (all 256 paths of the presets AE 26.2.1
+/// ships with).
 fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
     let head = Fields(shap.child(b"shph")?.data);
     let closed = head.u8(3)? & 0x08 == 0;
@@ -3026,12 +3091,26 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
     if size != 8 || n % 3 != 0 || data.len() < n * 8 {
         return None;
     }
-    let point = |i: usize| -> [f64; 2] {
+    let stored = |i: usize| -> [f64; 2] {
         let f = Fields(&data[i * 8..]);
-        let (u, v) = (
-            f.f32(0).map_or(0.0, f64::from),
-            f.f32(4).map_or(0.0, f64::from),
-        );
+        [0, 4].map(|o| f.f32(o).map_or(0.0, f64::from))
+    };
+    let bounds = |axis: usize| {
+        let all = (0..n).map(|i| stored(i)[axis]);
+        all.fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| {
+            [lo.min(x), hi.max(x)]
+        })
+    };
+    let same = |[lo, hi]: [f64; 2], from: f64, to: f64| {
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-3;
+        near(lo, from) && near(hi, to)
+    };
+    let own = same(bounds(0), left, right) && same(bounds(1), top, bottom);
+    let point = |i: usize| -> [f64; 2] {
+        let [u, v] = stored(i);
+        if own {
+            return [u * w, v * h];
+        }
         [
             (left + u * (right - left)) * w,
             (top + v * (bottom - top)) * h,

@@ -73,6 +73,26 @@ struct DrawBuffers {
     capacity: [u64; 3],
 }
 
+/// A buffer for records that are written while parts of the frame are being
+/// submitted ([`submitter`]), full of zeros: what nobody wrote before the first
+/// submission wgpu would fill with zeros then, over records another thread
+/// writes at that moment (layers were missing in a renderer's first frame).
+fn filled(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: true,
+    });
+    buffer.unmap();
+    buffer
+}
+
 impl DrawBuffer {
     fn ensure(
         &mut self,
@@ -94,14 +114,7 @@ impl DrawBuffer {
         {
             return;
         }
-        let create = |label, size| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
+        let create = |label, size| filled(device, label, size, wgpu::BufferUsages::STORAGE);
         let capacity = needed.map(u64::next_power_of_two);
         let draws = create("bae-render.draws", capacity[0]);
         let samples = create("bae-render.samples", capacity[1]);
@@ -140,12 +153,12 @@ impl DrawBuffer {
             return;
         }
         let capacity = needed.next_power_of_two();
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae-render.dof"),
-            size: capacity,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buffer = filled(
+            device,
+            "bae-render.dof",
+            capacity,
+            wgpu::BufferUsages::UNIFORM,
+        );
         self.dof = Some((buffer, capacity));
     }
 }
@@ -161,12 +174,7 @@ impl GrowBuffer {
         let needed = bytes.max(256);
         if self.buffer.as_ref().is_none_or(|(_, cap)| *cap < needed) {
             let capacity = needed.next_power_of_two();
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: capacity,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buffer = filled(device, label, capacity, wgpu::BufferUsages::STORAGE);
             self.buffer = Some((buffer, capacity));
         }
         &self.buffer.as_ref().expect("ensured").0
@@ -1186,6 +1194,7 @@ fn effect_params<'a>(
     params.scene = fx.scene.as_deref();
     params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
     params.comp = fx.comp_facts.as_deref();
+    params.pictures = fx.pictures;
     params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
     if let Some(samples) = &fx.samples {
         params.parameter_samples = &samples.parameter_samples;

@@ -183,13 +183,14 @@ impl Command for PasteContent {
     ) -> Result<ContentOutput, CommandError> {
         ensure_unlocked(tx.stage(), [&p.parent])?;
         if !tx.stage().has_prim(&p.parent) {
-            // A layer's first mask, effect or text animator.
+            // A layer's first mask, effect, text animator or shape.
             let folder = p.parent.name();
             let layer = p.parent.parent().filter(|l| query::is_layer(tx.stage(), l));
             let kind = layer.and_then(|l| query::layer_kind(tx.stage(), &l));
             let ok = match folder {
                 "masks" | crate::effect::EFFECTS_FOLDER => kind.is_some(),
                 crate::text_animators::ANIMATORS => kind.as_deref() == Some("text"),
+                query::CONTENTS => kind.as_deref() == Some("shape"),
                 _ => false,
             };
             if !ok {
@@ -520,10 +521,11 @@ pub fn content_container(
         return effects.into_iter().find(|e| kind(e).as_ref() == Some(&of));
     }
     let top = PrimPath::new(&format!("{layer}/{folder}")).ok()?;
-    // Masks, effects and text animators make the folder on the first paste.
+    // The first paste makes the folder (a new shape layer has none either).
     let creatable = match folder {
         "masks" | "effects" => true,
         "animators" => crate::query::layer_kind(stage, layer).as_deref() == Some("text"),
+        query::CONTENTS => crate::query::layer_kind(stage, layer).as_deref() == Some("shape"),
         _ => false,
     };
     (stage.has_prim(&top) || creatable).then_some(top)

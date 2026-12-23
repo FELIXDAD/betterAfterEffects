@@ -3667,9 +3667,9 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
     assert!(err.unwrap_err().contains("unknown effect"));
 }
 
-/// An AE preset's contents: a mask (in fractions of a sourced layer's size)
-/// and a text path naming it. On a text layer the path follows the pasted
-/// mask; a solid takes the mask scaled to its size and has no text path.
+/// An AE preset's contents: a mask (in pixels from the layer's middle) and a
+/// text path naming it. On a text layer the path follows the pasted mask; a
+/// solid takes the mask around its middle and has no text path.
 #[test]
 fn preset_contents_paste_into_each_layer_and_references_follow() {
     use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
@@ -3685,9 +3685,9 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
         bae_model::AttrSpec::with_value(Value::String("Circle".into())),
     );
     let square = BezierPath {
-        vertices: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        vertices: vec![[-30.0, -40.0], [30.0, -40.0], [30.0, 40.0], [-30.0, 40.0]],
         in_tangents: vec![[0.0, 0.0]; 4],
-        out_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[5.0, 0.0]; 4],
         closed: true,
         ..Default::default()
     };
@@ -3716,13 +3716,16 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     let [solid_mask] = &masks(&solid)[..] else {
         panic!("{:?}", masks(&solid))
     };
-    match fx.value(solid_mask, "path") {
-        Some(Value::Bezier(b)) => assert_eq!(b.vertices[2], [200.0, 100.0]),
+    let corner = |mask: &PrimPath| match fx.value(mask, "path") {
+        Some(Value::Bezier(b)) => (b.vertices[2], b.out_tangents[2]),
         other => panic!("{other:?}"),
-    }
+    };
+    assert_eq!(corner(solid_mask), ([130.0, 90.0], [5.0, 0.0]));
     let [text_mask] = &masks(&text)[..] else {
         panic!("{:?}", masks(&text))
     };
+    // AE 26.2.1: half a pixel on text and shape layers.
+    assert_eq!(corner(text_mask), ([30.5, 40.5], [5.0, 0.0]));
     assert_eq!(
         fx.value(&text, "text:path"),
         Some(Value::PrimRef(text_mask.clone()))
@@ -3753,6 +3756,58 @@ fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
         kinds.push(query::layer_kind(&fx.stage, &layers[0]).unwrap());
     }
     assert_eq!(kinds, ["solid", "text"]);
+}
+
+/// A preset's shapes go into a shape layer that has none yet, and with no
+/// layer into a new shape layer; a solid takes none of them (AE 26.2.1,
+/// "Bullseye": contents 1 on an empty shape layer, a new shape layer with
+/// contents 1 for no selection, nothing on a solid).
+#[test]
+fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
+    use bae_model::{PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let group = PrimTree {
+        name: "Group_1".into(),
+        spec: PrimSpec::def(PrimType::SHAPE_GROUP),
+        children: Vec::new(),
+    };
+    let shape = fx.layer(&comp, "shape", json!({}));
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let contents = json!([{"container": "contents", "tree": &group}]);
+    fx.run(
+        "effect.apply_preset",
+        json!({"layers": [shape, solid], "contents": contents}),
+    );
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [],
+            "contents": contents,
+            "new_layer": {"comp": comp, "name": "Bullseye"},
+        }),
+    );
+    let new = query::comp_layers(&fx.stage, &comp)[0].clone();
+    assert_eq!(query::layer_kind(&fx.stage, &new).as_deref(), Some("shape"));
+    let held = [&shape, &solid, &new].map(|l| {
+        let folder = l.child("contents").unwrap();
+        fx.stage.children(&folder).len()
+    });
+    assert_eq!(held, [1, 0, 1]);
+
+    // So does a group copied from another shape layer.
+    let copied = fx.stage.children(&new.child("contents").unwrap())[0].clone();
+    let [empty, solid] = ["shape", "solid"].map(|kind| fx.layer(&comp, kind, json!({})));
+    let into = |l: &PrimPath| bae_motion::content::content_container(&fx.stage, l, &copied);
+    assert_eq!(into(&solid), None);
+    let parent = into(&empty).unwrap();
+    fx.run(
+        "content.paste",
+        json!({"parent": parent, "items": [{"path": copied, "tree": group}]}),
+    );
+    assert_eq!(fx.stage.children(&parent).len(), 1);
 }
 
 /// Moving a layer in time moves its out point with it, also a layer without

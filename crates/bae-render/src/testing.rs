@@ -66,6 +66,71 @@ pub(crate) fn count_drawn_onto() {
     DRAWN_ONTO.with(|n| n.set(n.get() + 1));
 }
 
+thread_local! {
+    static LEFTOVERS: std::cell::RefCell<Option<Leftovers>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// What [`with_leftovers`] puts into textures.
+#[derive(Clone)]
+pub(crate) struct Leftovers {
+    queue: wgpu::Queue,
+    garbage: bool,
+}
+
+/// Runs `f` with every image in a new texture that holds something from before:
+/// NaN and 1000 in turns with `garbage`, else zeros. In a preview
+/// ([`crate::Renderer::set_continuous_preview`]) the textures are larger than
+/// they would be. The same picture both ways means that nothing reads texels
+/// that nobody wrote for the image.
+pub fn with_leftovers<R>(gpu: &GpuContext, garbage: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LEFTOVERS.with(|l| l.replace(None));
+        }
+    }
+    let queue = gpu.queue().clone();
+    LEFTOVERS.with(|l| l.replace(Some(Leftovers { queue, garbage })));
+    let _restore = Restore;
+    f()
+}
+
+pub(crate) fn leftovers() -> Option<Leftovers> {
+    LEFTOVERS.with(|l| l.borrow().clone())
+}
+
+impl Leftovers {
+    /// Fills `texture`, before anything recorded so far runs: it has to be new.
+    pub fn fill(&self, texture: &wgpu::Texture) {
+        let format = texture.format();
+        let texel = format.block_copy_size(None).unwrap_or(8) as usize;
+        let channels = usize::from(format.components());
+        // Little-endian, half and single precision.
+        let values: [&[u8]; 2] = match texel / channels {
+            _ if !self.garbage => [&[0], &[0]],
+            2 => [&[0x00, 0x7E], &[0xD0, 0x63]],
+            4 => [&[0, 0, 0xC0, 0x7F], &[0, 0, 0x7A, 0x44]],
+            _ => [&[0xFF], &[0x7F]],
+        };
+        let [w, h] = [texture.width(), texture.height()];
+        let data: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x + y) as usize % 2))
+            .flat_map(|i| values[i].iter().copied().cycle().take(texel))
+            .collect();
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            &data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * texel as u32),
+                rows_per_image: None,
+            },
+            texture.size(),
+        );
+    }
+}
+
 struct Allocator {
     pool: TexturePool,
     gpu: Arc<GpuContext>,

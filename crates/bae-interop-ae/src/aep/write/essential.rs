@@ -597,6 +597,14 @@ impl<'a> Index<'a> {
                 out.source_text("ADBE EP Text Document", a, timing, layer)?;
             }
             Kind::Text => out.source_text("ADBE EP Text Document", a, timing, layer)?,
+            // Neither has one: an empty text. AE takes a file with a number
+            // for it for damaged.
+            Kind::Plain if mn == "ADBE Text Document" => {
+                let empty = bae_model::TextDocument::new("", "Helvetica", 36.);
+                let empty = Value::TextDocument(Box::new(empty));
+                let empty = AttrSpec::with_value(empty);
+                out.source_text("ADBE EP Text Document", &empty, timing, layer)?;
+            }
             Kind::Param(kind, def) => {
                 let a = effects::as_kind(a, kind, def.as_deref());
                 let range = effects::slider(def.as_deref()).map(|(r, _, _)| (r[2], r[3]));

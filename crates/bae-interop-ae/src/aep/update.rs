@@ -10,7 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn body(file: &[u8]) -> Result<&[u8]> {
+/// What is in the file's outermost list.
+pub(super) fn body(file: &[u8]) -> Result<&[u8]> {
     if is_aep(file)
         && let Some(len) = Fields(file).u32(4)
         && let Some(data) = file.get(12..8 + len as usize)
@@ -66,21 +67,29 @@ pub(super) fn patch_filled(
     Ok(out)
 }
 
-/// The last id of an item or a layer, AE's own of a comp's views among them.
-pub(super) fn last_id(file: &[u8]) -> u32 {
-    fn last(chunks: &[Chunk<'_>]) -> u32 {
-        let of = |c: &Chunk<'_>| {
-            let id = match &c.id {
+/// The ids of the items and layers of a file, AE's own of each comp's views
+/// among them.
+pub(super) fn ids(file: &[u8]) -> HashSet<u32> {
+    fn collect(chunks: &[Chunk<'_>], out: &mut HashSet<u32>) {
+        for c in chunks {
+            out.extend(match &c.id {
                 b"idta" => Fields(c.data).u32(16),
                 b"ldta" => Fields(c.data).u32(0),
                 _ => None,
-            };
-            id.unwrap_or(0).max(last(&c.children))
-        };
-        chunks.iter().map(of).max().unwrap_or(0)
+            });
+            collect(&c.children, out);
+        }
     }
-    let chunks = body(file).ok().and_then(|b| parse_chunks(b, 0).ok());
-    chunks.map_or(0, |c| last(&c))
+    let mut out = HashSet::new();
+    if let Some(chunks) = body(file).ok().and_then(|b| parse_chunks(b, 0).ok()) {
+        collect(&chunks, &mut out);
+    }
+    out
+}
+
+/// The last of a file's [`ids`].
+pub(super) fn last_id(file: &[u8]) -> u32 {
+    ids(file).into_iter().max().unwrap_or(0)
 }
 
 /// The properties a comp publishes go by random ids in AE's file, which the
@@ -135,7 +144,8 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// than 4 records that there is room for 4, and leaves a plug-in's sliders
 /// without a range: AE takes the file for damaged or incomplete. It leaves some of
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
-/// answering. `None` when there is nothing to mend, as in every file of AE's.
+/// answering. A comp made between two saves can be without its view records.
+/// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
     let mut out = file[..12].to_vec();
@@ -208,9 +218,36 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         // The byte after an odd length, as it was.
         at = (end + (len as usize & 1)).min(raw.len());
         out.extend_from_slice(&raw[end..at]);
+        if id == b"LIST"
+            && let Some(item) = data.strip_prefix(b"Item")
+            && let Some(views) = missing_views(item, &raw[at..])
+        {
+            out.extend(views);
+            mended = true;
+        }
     }
     out.extend_from_slice(&raw[at..]);
     mended
+}
+
+/// The view records of `item` when it has to have some and there are none
+/// in what follows it.
+fn missing_views(item: &[u8], next: &[u8]) -> Option<Vec<u8>> {
+    let list = next.starts_with(b"LIST").then(|| next.get(8..12)).flatten();
+    if next.first() == Some(&b'f') || matches!(list, Some(b"FEE " | b"Ewst")) {
+        return None;
+    }
+    let mut at = 0;
+    while let Some(len) = Fields(item).u32(at + 4) {
+        let start = at + 8;
+        if item[at..].starts_with(b"idta") {
+            let ty = item.get(start..start + 2)?;
+            let ty = u16::from_be_bytes([ty[0], ty[1]]);
+            return matches!(ty, 4 | 7).then(|| super::write::item_views(ty));
+        }
+        at = start.checked_add((len as usize).checked_next_multiple_of(2)?)?;
+    }
+    None
 }
 
 /// The effect `name` (its `tdmn`) with the data AE needs besides its
@@ -282,8 +319,8 @@ enum Key {
 }
 
 /// Chunks that go together: a property's matchName (`tdmn`) and what follows
-/// it up to the next one, an item or layer and its view records, or a single
-/// chunk.
+/// it up to the next one, an item or layer and its view records, a mark and
+/// the JSON it stands for ([`said_next`]), or a single chunk.
 struct Unit<'a> {
     key: Key,
     chunks: &'a [Chunk<'a>],
@@ -299,6 +336,12 @@ fn view(c: &Chunk<'_>) -> bool {
         Some(list) => matches!(list, b"Ewst" | b"FEE "),
         None => c.id[0] == b'f',
     }
+}
+
+/// Whether `next` is what `c`, a mark of the project's color settings, stands
+/// for: a text of JSON.
+fn said_next(c: &Chunk<'_>, next: &Chunk<'_>) -> bool {
+    matches!(&c.id, b"pcms" | b"PwCs" | b"pdvc") && next.is(b"Utf8")
 }
 
 fn units<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Unit<'a>>> {
@@ -323,7 +366,11 @@ fn units<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Unit<'a
                 &tag,
                 b"Item" | b"Layr" | b"DLay" | b"CLay" | b"SLay" | b"SecL"
             );
-            let more = rest.iter().take_while(|v| viewed && view(v)).count();
+            let more = if c.list.is_none() && rest.first().is_some_and(|n| said_next(c, n)) {
+                1
+            } else {
+                rest.iter().take_while(|v| viewed && view(v)).count()
+            };
             if id != 0 {
                 if !ids.insert((tag, id)) {
                     return Err(format_error("duplicate item or layer id"));
@@ -605,6 +652,13 @@ fn change(
     let files = Files { filling, ..files };
     if before.is_some_and(|b| b.raw == after.raw) && !source.chunks.iter().any(|c| files.fills(c)) {
         out.extend_from_slice(source.raw);
+        return Ok(());
+    }
+    // A setting in JSON: as a whole.
+    if let [c, next] = source.chunks
+        && said_next(c, next)
+    {
+        out.extend_from_slice(after.raw);
         return Ok(());
     }
     // What a comp publishes, in another order: its list as it is now.

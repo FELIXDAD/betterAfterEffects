@@ -16,9 +16,11 @@ use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// Size of the uniform ring. 4 MiB = 16384 slots of 256 bytes: far more than
-/// one frame (or several frames in flight) can use before wrapping.
-const RING_SIZE: u64 = 4 << 20;
+/// Size of the uniform ring. 32 MiB = 131072 slots of 256 bytes. A slot must
+/// not come round again before the commands that read it are submitted: a heavy
+/// frame of an export can wait seconds for the GPU while a preview, which uses
+/// the same ring, goes on writing thousands of slots a second.
+const RING_SIZE: u64 = 32 << 20;
 
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
