@@ -10,7 +10,7 @@
 // the distance to the tile's path segments (src/mask.rs, Outline).
 //
 // vs_full/fs_pass: resolve (fill rule, expansion, layer-frame clip), separable
-// Gaussian feather, and the combine pass (bilinear upsample, inversion and
+// feather, and the combine pass (bilinear upsample, inversion and
 // opacity, mode via fixed-function blending).
 //
 // Every mask of a frame shares atlas pages: each raster is a region with a zero
@@ -107,10 +107,12 @@ fn area_g(t: f32) -> f32 {
 }
 
 // Coverage of texel `cell` by the outline tile `e`: the texels within the
-// distance of the path, ramping over one texel across it.
+// distance of the path, ramping over one texel across it, counted in the 16 x
+// 16 cells of it the mask touches (src/mask.rs, `touched`): the grown mask's
+// (a positive distance), or what is left of a shrunk one's.
 fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
-    let n = u32(e.pad);
-    if n == 0u {
+    let count = u32(e.pad);
+    if count == 0u {
         return 1.0;
     }
     let first = u32(e.weight);
@@ -118,7 +120,7 @@ fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
     let q = (cell + 0.5) * ps;
     var best = 3.0e38;
     var dir = vec2<f32>(0.0);
-    for (var i = 0u; i < n; i++) {
+    for (var i = 0u; i < count; i++) {
         let s = edges[first + i];
         let ab = s.p1 - s.p0;
         let t = clamp(dot(q - s.p0, ab) / max(dot(ab, ab), 1e-20), 0.0, 1.0);
@@ -132,10 +134,21 @@ fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
     let d = sqrt(best);
     // Layer px per texel across the boundary.
     var step = max(ps.x, ps.y);
+    var n = vec2<f32>(0.0);
     if d > 1e-6 {
         step = length(ps * dir) / d;
+        n = abs(dir) / d;
     }
-    return clamp((e.xmax - d) / step + 0.5, 0.0, 1.0);
+    let grown = e.xmax > 0.0;
+    var c = clamp((abs(e.xmax) - d) / step + 0.5, 0.0, 1.0);
+    if min(n.x, n.y) < 1e-4 {
+        // Along the texels: on a line between cells.
+        return select(floor(c * 16.0 + 1e-3), ceil(c * 16.0 - 1e-3), grown) / 16.0;
+    }
+    if c > 0.0 && c < 1.0 {
+        c += select(-1.0, 1.0, grown) * (n.x + n.y) / 32.0;
+    }
+    return clamp(c, 0.0, 1.0);
 }
 
 @fragment
@@ -225,6 +238,13 @@ fn load_region(pd: Pass, cell: vec2<i32>) -> f32 {
     return textureLoad(t_in, cell + vec2<i32>(pd.src_rect.xy), 0).x;
 }
 
+// Three boxes in a row (src/mask.rs, `bell`).
+fn bell(x: f32) -> f32 {
+    let t = abs(x);
+    let s = max(1.5 - t, 0.0);
+    return select(0.5 * s * s, 0.75 - t * t, t < 0.5);
+}
+
 @fragment
 fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
     let pd = passes[in.pass_index];
@@ -252,10 +272,10 @@ fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
             c = load_cov(pd, base);
         } else {
             let dir = vec2<i32>(pd.blur.xy);
-            let k = -0.5 / (pd.blur.z * pd.blur.z);
+            let k = 0.5 / pd.blur.z;
             var acc = 0.0;
             for (var i = -r; i <= r; i++) {
-                acc += exp(f32(i * i) * k) * load_cov(pd, base + dir * i);
+                acc += bell(f32(i) * k) * load_cov(pd, base + dir * i);
             }
             c = acc * pd.value.z;
         }
