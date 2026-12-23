@@ -30,7 +30,7 @@ use bae_motion::query;
 use bae_platform::clipboard::{self, Saved};
 use bae_ui::Invocation;
 use bae_ui_motion::SharedSession;
-use bae_ui_motion::artwork::{CANCELLED, Job, Progress, Source, System, Target};
+use bae_ui_motion::artwork::{self, CANCELLED, Job, Progress, Source, System, Target};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -124,7 +124,9 @@ impl Link {
                 let (Ok(stream), shared) = (stream, accept.clone()) else {
                     continue;
                 };
-                let thread = std::thread::Builder::new().name("illustrator panel".into());
+                let thread = std::thread::Builder::new()
+                    .name("illustrator panel".into())
+                    .stack_size(artwork::STACK);
                 let _ = thread.spawn(move || {
                     if let Err(error) = serve(&shared, stream) {
                         tracing::debug!("the Illustrator panel's connection: {error}");
