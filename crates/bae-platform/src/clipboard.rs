@@ -180,6 +180,7 @@ mod imp {
 mod imp {
     use super::Kind;
     use std::ptr::{null_mut, slice_from_raw_parts};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
     use windows_sys::Win32::Foundation::GlobalFree;
     use windows_sys::Win32::System::DataExchange::{
@@ -221,11 +222,19 @@ mod imp {
         unsafe { IsClipboardFormatAvailable(pdf()) != 0 }
     }
 
-    /// The clipboard while no other program can change it.
-    struct Open;
+    /// Windows keeps other programs out while one has the clipboard open, not the other threads
+    /// of this one: one would free what another reads.
+    pub(super) fn alone() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The clipboard while nobody else can change it.
+    struct Open(#[allow(dead_code)] MutexGuard<'static, ()>);
 
     impl Open {
         fn new() -> Option<Open> {
+            let alone = alone();
             // Another program can hold it for a moment.
             let open = (0..20).any(|i| {
                 if i > 0 {
@@ -234,7 +243,7 @@ mod imp {
                 // SAFETY: no window owns it; closed on drop.
                 unsafe { OpenClipboard(null_mut()) != 0 }
             });
-            open.then_some(Open)
+            open.then(|| Open(alone))
         }
 
         fn read(&self, format: u32) -> Option<Vec<u8>> {
@@ -258,7 +267,7 @@ mod imp {
 
     impl Drop for Open {
         fn drop(&mut self) {
-            // SAFETY: opened in `new`.
+            // SAFETY: opened in `new`. (The lock is let go after this.)
             unsafe { CloseClipboard() };
         }
     }
@@ -355,6 +364,10 @@ mod imp {
     }
 }
 
+/// The tests that use the clipboard take turns.
+#[cfg(test)]
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod saved_tests {
     use super::*;
@@ -384,6 +397,7 @@ mod saved_tests {
         if std::env::var_os("CI").is_none() {
             return;
         }
+        let _turn = TURN.lock();
         let text = if cfg!(windows) {
             ("#13".into(), b"H\0i\0\0\0".to_vec())
         } else {
@@ -421,6 +435,7 @@ mod tests {
 
     /// Puts `data` on the clipboard as Illustrator does.
     fn copy(data: &[u8]) {
+        let _alone = imp::alone();
         let name: Vec<u16> = "Portable Document Format\0".encode_utf16().collect();
         // SAFETY: the memory is `data.len()` bytes, filled while locked, then the clipboard's.
         unsafe {
@@ -442,6 +457,7 @@ mod tests {
         if std::env::var_os("CI").is_none() {
             return;
         }
+        let _turn = TURN.lock();
         let before = sequence();
         copy(b"%PDF-1.6 artwork");
         assert_ne!(sequence(), before);
