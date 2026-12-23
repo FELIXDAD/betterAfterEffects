@@ -1626,6 +1626,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "post",
                     &json!({"op": op, "args": args["args"].clone()}),
                 ),
+                // After the run too; the others would leave the script with
+                // the project that goes.
+                "replaceProject" if args["args"]["how"] == "close" => {
+                    desktop.call(&s.scope, s.stage(), "closeProject", &args["args"])
+                }
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }
@@ -1870,6 +1875,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // A TextDocument's characterRange, paragraphRange and composedLineRange.
+        "textRead" => crate::text_ranges::read(args),
+        "textWrite" => crate::text_ranges::write(args),
+        "textPaste" => crate::text_ranges::paste(args),
+        "textLines" => crate::text_ranges::lines(args),
         // `Property.isModified`: animated, or not at the value it starts
         // with. One whose start is not known counts as changed.
         "isModified" => {

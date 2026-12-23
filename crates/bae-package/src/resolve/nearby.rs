@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::{attrs, infer_mapping, to_slash};
-use bae_model::{AssetFile, PrimPath, PrimType, Stage};
+use bae_model::asset::{attrs, infer_mapping, is_absolute, join_relative, to_slash};
+use bae_model::{AssetFile, PathMapping, PrimPath, PrimType, Stage};
 
 use super::{AssetLocator, Relink, RelinkPlan};
 use crate::{AssetEntry, PackageError, SequencePattern, sequence};
@@ -55,100 +55,210 @@ pub fn plan_relink_nearby(
                 .map_err(crate::error::io_err(&chosen))?,
         );
     }
+    let base = locator.base_dir();
     let mapping = old
         .as_ref()
-        .filter(|f| bae_model::asset::is_absolute(&f.original))
-        .and_then(|f| infer_mapping(&to_slash(Path::new(&f.original)), Path::new(&file.original)));
+        .and_then(|f| directory_change(f, base, Path::new(&file.original)));
+    // An explicit replacement can have the old name but different contents:
+    // the folders may have nothing to do with each other.
+    let size_known = view.value(attrs::SIZE).is_some();
+    let other_contents = old.as_ref().is_some_and(|old| {
+        (size_known && old.size != file.size) || old.hash.is_some() && old.hash != file.hash
+    });
     let directory = PathBuf::from(&file.original);
     let mut plan = RelinkPlan {
         relinks: vec![Relink {
             path: asset.clone(),
             file,
         }],
-        mapping,
+        replaced: other_contents || mapping.is_none() && !size_known,
+        mapping: mapping.clone().filter(|_| !other_contents),
         still_missing: Vec::new(),
     };
-    // An explicit replacement can have the old name but different contents.
-    // It establishes no relationship between the old and new directories.
-    let conflicting_source = old.as_ref().is_some_and(|old| {
-        let chosen = &plan.relinks[0].file;
-        (view.value(attrs::SIZE).is_some() && old.size != chosen.size)
-            || old.hash.is_some() && old.hash != chosen.hash
-    });
-    if conflicting_source {
-        plan.mapping = None;
-    }
-    if !find_others || plan.mapping.is_none() {
-        return Ok(plan);
-    }
-
-    let mut files = Vec::new();
-    let mut names = HashMap::<String, HashSet<String>>::new();
-    for path in stage.traverse() {
-        if cancelled() {
-            return Err(PackageError::Cancelled);
-        }
-        let Some(prim) = stage.prim(&path).filter(|v| v.is_a(&PrimType::ASSET)) else {
-            continue;
+    if find_others {
+        let chosen = Chosen {
+            asset,
+            directory: &directory,
+            mapping,
+            recorded: !plan.replaced,
         };
-        let entry = AssetEntry::from_prim(&prim);
-        let Some(mut file) = entry.file else { continue };
-        file.original = to_slash(Path::new(&file.original));
-        names
-            .entry(file.file_name().to_ascii_lowercase())
-            .or_default()
-            .insert(file.original.clone());
-        if &path != asset && locator.locate_recorded(&file).is_missing() {
-            files.push(Missing {
-                path,
-                file,
-                size_known: prim.value(attrs::SIZE).is_some(),
-                sequence: entry.sequence,
-            });
-        }
-    }
-
-    let base = locator.base_dir();
-    let beside = base
-        .filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("bae")))
-        .and_then(Path::parent);
-    let roots = [directory.parent(), project_dir, base, beside];
-    let online = locator.resolver.search_many(
-        files.iter().map(|source| (&source.path, &source.file)),
-        &cancelled,
-    );
-    for source in files {
-        if cancelled() {
-            return Err(PackageError::Cancelled);
-        }
-        if online.contains(&source.path) {
-            continue;
-        }
-        let mapped = plan
-            .mapping
-            .as_ref()
-            .and_then(|m| m.apply(&source.file.original))
-            .and_then(|candidate| source.accept(Path::new(&candidate), base, false, &cancelled));
-        let unique = names[&source.file.file_name().to_ascii_lowercase()].len() == 1;
-        let hit = mapped.or_else(|| {
-            if unique {
-                source.nearby(&roots, base, &cancelled)
-            } else {
-                None
-            }
-        });
-        match hit {
-            Some(file) => plan.relinks.push(Relink {
-                path: source.path,
-                file,
-            }),
-            None => plan.still_missing.push(source.path),
-        }
-    }
-    if cancelled() {
-        return Err(PackageError::Cancelled);
+        chosen.find_others(stage, locator, project_dir, &cancelled, &mut plan)?;
     }
     Ok(plan)
+}
+
+/// The other missing assets when `found`, a file of another name, takes the
+/// place of `asset`: the folder it is in is where the footage went, if files
+/// of the recorded names and sizes are there. `relinks` has only the others.
+pub fn plan_others(
+    stage: &Stage,
+    locator: &AssetLocator,
+    asset: &PrimPath,
+    found: &Path,
+    project_dir: Option<&Path>,
+    cancelled: impl Fn() -> bool,
+) -> Result<RelinkPlan, PackageError> {
+    let mut plan = RelinkPlan {
+        replaced: true,
+        ..RelinkPlan::default()
+    };
+    let old = stage.prim(asset).and_then(|v| AssetFile::from_prim(&v));
+    let Some(old) = old else {
+        return Ok(plan);
+    };
+    let found = std::path::absolute(found).map_err(crate::error::io_err(found))?;
+    let directory = found.with_file_name(old.file_name());
+    let chosen = Chosen {
+        asset,
+        directory: &directory,
+        mapping: directory_change(&old, locator.base_dir(), &directory),
+        recorded: false,
+    };
+    chosen.find_others(stage, locator, project_dir, &cancelled, &mut plan)?;
+    Ok(plan)
+}
+
+/// Where the project says the file is. Footage next to a project is only
+/// named from there (`../footage/a.png`) on a computer it was not imported on.
+fn recorded_path(file: &AssetFile, base: Option<&Path>) -> String {
+    if is_absolute(&file.original) {
+        return to_slash(Path::new(&file.original));
+    }
+    let relative = file.relative.as_deref().filter(|_| !file.is_embedded());
+    match (base, relative) {
+        (Some(base), Some(relative)) => to_slash(&join_relative(base, relative)),
+        _ => file.file_name().to_owned(),
+    }
+}
+
+fn directory_change(old: &AssetFile, base: Option<&Path>, now: &Path) -> Option<PathMapping> {
+    let was = recorded_path(old, base);
+    infer_mapping(&was, now).filter(|_| is_absolute(&was))
+}
+
+/// The file the user chose for a missing asset.
+struct Chosen<'a> {
+    asset: &'a PrimPath,
+    /// Where it is, under the name the project has for it.
+    directory: &'a Path,
+    mapping: Option<PathMapping>,
+    /// It is the file the project had. If not, only files of the recorded
+    /// name and size are the others.
+    recorded: bool,
+}
+
+impl Chosen<'_> {
+    fn find_others(
+        &self,
+        stage: &Stage,
+        locator: &AssetLocator,
+        project_dir: Option<&Path>,
+        cancelled: &impl Fn() -> bool,
+        plan: &mut RelinkPlan,
+    ) -> Result<(), PackageError> {
+        let base = locator.base_dir();
+        let mut files = Vec::new();
+        let mut names = HashMap::<String, HashSet<String>>::new();
+        for path in stage.traverse() {
+            if cancelled() {
+                return Err(PackageError::Cancelled);
+            }
+            let Some(prim) = stage.prim(&path).filter(|v| v.is_a(&PrimType::ASSET)) else {
+                continue;
+            };
+            let entry = AssetEntry::from_prim(&prim);
+            let Some(mut file) = entry.file else { continue };
+            file.original = to_slash(Path::new(&file.original));
+            names
+                .entry(file.file_name().to_ascii_lowercase())
+                .or_default()
+                .insert(file.original.clone());
+            if &path != self.asset && locator.locate_recorded(&file).is_missing() {
+                files.push(Missing {
+                    path,
+                    was: recorded_path(&file, base),
+                    file,
+                    size_known: prim.value(attrs::SIZE).is_some(),
+                    sequence: entry.sequence,
+                });
+            }
+        }
+
+        let beside = base
+            .filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("bae")))
+            .and_then(Path::parent);
+        let folder = self.directory.parent();
+        let roots = [folder, project_dir, base, beside];
+        let online = locator.resolver.search_many(
+            files.iter().map(|source| (&source.path, &source.file)),
+            cancelled,
+        );
+        let unique =
+            |source: &Missing| names[&source.file.file_name().to_ascii_lowercase()].len() == 1;
+        let mut left = Vec::new();
+        for source in files {
+            if cancelled() {
+                return Err(PackageError::Cancelled);
+            }
+            if online.contains(&source.path) {
+                continue;
+            }
+            if !self.recorded && !source.has_fingerprint() {
+                plan.still_missing.push(source.path);
+                continue;
+            }
+            let mapped = self
+                .mapping
+                .as_ref()
+                .and_then(|m| m.apply(&source.was))
+                .and_then(|candidate| source.accept(Path::new(&candidate), base, false, cancelled));
+            let hit = mapped.or_else(|| {
+                if unique(&source) {
+                    source.nearby(&roots, base, cancelled)
+                } else {
+                    None
+                }
+            });
+            match hit {
+                Some(file) => plan.relinks.push(Relink {
+                    path: source.path,
+                    file,
+                }),
+                None => left.push(source),
+            }
+        }
+
+        // Sorted into other folders, or by a project that only knows names.
+        let sought = left.iter().filter(|source| source.has_fingerprint());
+        let under = folder.map(|folder| {
+            let files = sought.map(|source| (&source.path, &source.file));
+            locator.resolver.search_under(folder, files, cancelled)
+        });
+        let mut under = under.unwrap_or_default();
+        for source in left {
+            let candidates = under.remove(&source.path).unwrap_or_default();
+            let mut found: Vec<AssetFile> = candidates
+                .iter()
+                .filter_map(|path| source.accept(path, base, false, cancelled))
+                .collect();
+            if found.len() > 1 || !unique(&source) {
+                // Of several, the one that was not touched since.
+                let time = source.file.mtime_ms;
+                found.retain(|file| time.is_some() && file.mtime_ms == time);
+            }
+            match found.pop().filter(|_| found.is_empty()) {
+                Some(file) => plan.relinks.push(Relink {
+                    path: source.path,
+                    file,
+                }),
+                None => plan.still_missing.push(source.path),
+            }
+        }
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
+        Ok(())
+    }
 }
 
 fn selected_frame(
@@ -190,12 +300,18 @@ fn selected_frame(
 
 struct Missing {
     path: PrimPath,
+    /// Where it was ([`recorded_path`]).
+    was: String,
     file: AssetFile,
     size_known: bool,
     sequence: Option<SequencePattern>,
 }
 
 impl Missing {
+    fn has_fingerprint(&self) -> bool {
+        self.size_known || self.file.hash.is_some()
+    }
+
     fn accept(
         &self,
         path: &Path,
@@ -241,7 +357,7 @@ impl Missing {
         let mut seen = HashSet::new();
         let mut hit: Option<AssetFile> = None;
         let mut suffix = PathBuf::new();
-        for (depth, part) in self.file.original.rsplit('/').take(5).enumerate() {
+        for (depth, part) in self.was.rsplit('/').take(5).enumerate() {
             if part.is_empty() || matches!(part, "." | "..") || part.ends_with(':') {
                 break;
             }
@@ -250,7 +366,7 @@ impl Missing {
             } else {
                 Path::new(part).join(suffix)
             };
-            if depth == 0 && !self.size_known && self.file.hash.is_none() {
+            if depth == 0 && !self.has_fingerprint() {
                 continue;
             }
             for root in roots.iter().flatten() {

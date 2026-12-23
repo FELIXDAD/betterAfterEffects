@@ -288,8 +288,15 @@ impl Evaluate {
         })
     }
 
-    fn plan(&mut self, job: Job, disk: Option<&DiskFrames>) -> Result<Planned, String> {
+    /// `soon`: [`Demand::soon`] of the frame.
+    fn plan(
+        &mut self,
+        job: Job,
+        disk: Option<&DiskFrames>,
+        soon: Vec<Time>,
+    ) -> Result<Planned, String> {
         let engine = &mut self.engine;
+        engine.soon = soon;
         // The disk cache keeps 8-bit frames only.
         let disk_key = disk
             .filter(|d| d.enabled() && !job.scene.key.scope_source && !job.scene.key.float)
@@ -564,7 +571,7 @@ fn run_lane(
                     // (An error comes again with the frame itself.)
                     let done = local
                         .frame(version, epoch, time, 1)
-                        .and_then(|job| local.plan(job, None).map(drop));
+                        .and_then(|job| local.plan(job, None, Vec::new()).map(drop));
                     tracing::debug!(
                         "playback: {} compiled in {:.0} ms ({})",
                         scene.key.path,
@@ -609,7 +616,8 @@ fn run_lane(
             local.retarget(&scene);
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
                 // Superseded meanwhile: no graph for it.
-                wanted().then(|| local.plan(job, disk)).transpose()
+                let soon = shared.state.lock().unwrap().soon(time);
+                wanted().then(|| local.plan(job, disk, soon)).transpose()
             });
             knows.store(comp, Ordering::Relaxed);
             match prepared {

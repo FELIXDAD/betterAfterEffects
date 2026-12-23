@@ -1990,6 +1990,181 @@ fn masks_have_their_ae_attributes() {
     assert_eq!(left, json!(0.0));
 }
 
+/// Parts of a text: what each range says and changes, and what it refuses, as
+/// measured in AE 26.2.1 with the same script.
+#[test]
+fn parts_of_a_text_are_read_and_written() {
+    let mut fx = Fx::new();
+    let start = r#"
+        var c = app.project.items.addComp("C", 600, 400, 1, 1, 25), out = [];
+        var s = c.layers.addText("Hello wide world\rSecond line\rThird").sourceText;
+        function show(v) { return v instanceof Array ? "[" + v.join(",") + "]" : String(v).replace(/\r/g, "\\r"); }
+        function say(f) { try { out.push(show(f())); } catch (e) { out.push("!" + e.message.replace("After Effects error: ", "")); } }
+        function runs(d, n) {
+            var all = [], last, v;
+            for (var i = 0; i < d.text.length; i += 1) {
+                v = show(d.characterRange(i, i + 1)[n]);
+                if (v !== last) all.push(i + ":" + v);
+                last = v;
+            }
+            return all.join(" ");
+        }
+        function at(r) { return r.characterStart + ".." + r.characterEnd; }
+        function fresh() {
+            var d = s.value; d.fontSize = 36; d.fillColor = [1, 1, 1];
+            d.characterRange(0, 5).fontSize = 50; d.characterRange(3, 8).fillColor = [1, 0, 0]; d.characterRange(6, 10).kerning = 50;
+            d.characterRange(0, 17).justification = 7415; d.characterRange(17, 20).startIndent = 12;
+            return d;
+        }
+        var d = fresh();
+    "#;
+    let mut run = |script: &str| {
+        let out = fx.ok(&format!(
+            "(function () {{ {start}\n{script}\n return out; }}())"
+        ));
+        let out = out.as_array().unwrap().iter();
+        out.map(|v| v.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    // What is written on one is in the text at once; what a range or the
+    // paragraphs of the text are not alike in is not said.
+    let styles = run(r#"
+        say(function () { return runs(d, "fontSize"); }); say(function () { return runs(d, "fillColor"); });
+        say(function () { return runs(d, "kerning"); }); say(function () { return runs(d, "justification"); });
+        say(function () { return runs(d, "startIndent"); });
+        say(function () { return [d.fontSize, d.justification, d.startIndent, d.spaceBefore]; });
+        say(function () { var r = d.characterRange(3, 8); return [r.fontSize, r.tracking, r.text, r.leading, r.strokeColor]; });
+        say(function () { s.setValue(d); return runs(s.value, "fontSize"); });
+        d.characterRange(15, 18).spaceBefore = 5; say(function () { return runs(d, "spaceBefore"); });
+        d.characterRange(20, 20).spaceAfter = 5; say(function () { return runs(d, "spaceAfter"); });
+        d.characterRange(34, 34).endIndent = 5; say(function () { return runs(d, "endIndent"); });
+        d.characterRange(6, 10).autoLeading = false; say(function () { return runs(d, "leading"); });
+        var r = d.characterRange(6, 10); r.strokeColor = [0, 1, 0]; say(function () { return [r.strokeColor, r.applyStroke]; });
+        d.characterRange(6, 8).applyStroke = true; say(function () { return r.strokeColor + " " + r.applyStroke; });
+        d.fontSize = 30; say(function () { return runs(d, "fontSize"); });
+        d.characterRange(2, 7).resetCharStyle(); d.characterRange(2, 3).resetParagraphStyle();
+        say(function () { return runs(d, "fillColor") + " " + runs(d, "justification"); });
+    "#);
+    let expected = [
+        "0:50 5:36",
+        "0:[1,1,1] 3:[1,0,0] 8:[1,1,1]",
+        "0:undefined 5:50 10:undefined",
+        "0:7415 17:7413",
+        "0:0 17:12 29:0",
+        "[50,7412,,0]",
+        "[,0,lo wi,,]",
+        "0:50 5:36",
+        "0:5 29:0",
+        "0:0 17:5 29:0",
+        "0:0 29:5",
+        "0:undefined 6:0.01 10:undefined",
+        "[,false]",
+        "0,1,0 undefined",
+        "0:30",
+        "0:[1,1,1] 7:[1,0,0] 8:[1,1,1] 0:7413",
+    ];
+    assert_eq!(styles, expected);
+
+    // Text put in takes the style there; ranges stay where they are.
+    let texts = run(r#"
+        d = s.value; d.fontSize = 36; d.characterRange(6, 10).fontSize = 50;
+        var r = d.characterRange(6, 10), all = d.characterRange(0, -1), second = d.paragraphRange(1, 2);
+        r.text = "big big"; say(function () { return d.text; }); say(function () { return [at(r), at(all), at(second), r.text, r]; });
+        say(function () { return runs(d, "fontSize"); });
+        r.text = ""; say(function () { return d.text; }); d.characterRange(3, 3).text = "XY"; say(function () { return d.text; });
+        d = fresh(); d.characterRange(20, 24).pasteFrom(d.characterRange(1, 7));
+        say(function () { return d.text; }); say(function () { return runs(d, "fontSize"); }); say(function () { return runs(d, "fillColor"); });
+        say(function () { return runs(d, "kerning"); });
+        d = fresh(); d.characterRange(20, 20).pasteFrom(d.characterRange(10, 22));
+        say(function () { return d.text; }); say(function () { return runs(d, "startIndent") + " " + runs(d, "justification"); });
+        d = s.value; r = d.characterRange(20, 30); d.text = "short";
+        say(function () { return r.isRangeValid + " " + r; }); say(function () { return r.fontSize; }); say(function () { r.fontSize = 3; });
+        d.text = "much longer text than it was before, really"; say(function () { return r.isRangeValid + r.text; });
+        d = c.layers.addText("a\uD83D\uDE00b").sourceText.value; d.fontSize = 36; d.characterRange(3, 4).fontSize = 9;
+        say(function () { return [d.characterRange(0, -1).characterEnd, d.characterRange(3, 4).text, runs(d, "fontSize")]; });
+        d.characterRange(1, 2).fontSize = 8; say(function () { return runs(d, "fontSize"); });
+    "#);
+    let expected = [
+        "Hello big big world\\rSecond line\\rThird",
+        "[6..10,0..37,20..32,big ,CharacterRange(6,10)]",
+        "0:36 6:50 13:36",
+        "Hello big world\\rSecond line\\rThird",
+        "HelXYlo big world\\rSecond line\\rThird",
+        "Hello wide world\\rSecello wline\\rThird",
+        "0:50 5:36 20:50 24:36",
+        "0:[1,1,1] 3:[1,0,0] 8:[1,1,1] 22:[1,0,0] 26:[1,1,1]",
+        "0:undefined 5:50 10:undefined 24:50 26:undefined",
+        "Hello wide world\\rSec world\\rSeconond line\\rThird",
+        "0:0 17:12 41:0 0:7415 17:7413",
+        "false CharacterRange(20,30)",
+        "!The character index range is out of bounds of the TextDocument.",
+        "!The character index range is out of bounds of the TextDocument.",
+        "truen it was b",
+        "[4,b,0:36 3:9]",
+        "0:36 1:8 3:9",
+    ];
+    assert_eq!(texts, expected);
+
+    // Paragraphs, the lines the text is set in, and calls it refuses.
+    let places = run(r#"
+        d = s.value;
+        function every(kind, n) {
+            var all = [];
+            for (var i = 0; i < n; i += 1) for (var j = i; j < 5; j += 1)
+                try { all.push(i + "," + j + "=" + at(d[kind](i, j))); } catch (e) {}
+            return all.join(" ");
+        }
+        say(function () { return every("paragraphRange", 4); }); say(function () { return every("composedLineRange", 4); });
+        say(function () { return [d.paragraphCount, d.composedLineCount, at(d.paragraphRange(1, -1)), at(d.composedLineRange(0, -1).characterRange())]; });
+        var i, places = [0, 16, 17, 34], calls = [[], [-1, 2], [3, 0], [0, 35], [1.5, 3], ["1", 3], [0, null], [0, 1, 2]];
+        for (i = 0; i < places.length; i += 1) {
+            var p = d.paragraphCharacterIndexesAt(places[i]), l = d.composedLineCharacterIndexesAt(places[i]);
+            out.push(p.start + ".." + p.end + " " + l.start + ".." + l.end);
+        }
+        for (i = 0; i < calls.length; i += 1) say(function () { return at(d.characterRange.apply(d, calls[i])); });
+        say(function () { d.paragraphRange(2, 2); }); say(function () { d.paragraphCharacterIndexesAt(35); });
+        var r = d.characterRange(0, 1); say(function () { r.characterStart = 4; }); say(function () { r.pasteFrom(d.paragraphRange(0, 1)); });
+        say(function () { r.fontSize = 0; }); say(function () { r.allCaps = true; }); say(function () { return r instanceof CharacterRange; });
+        say(function () { return new TextDocument("new").characterRange(0, 1); });
+        d.text = "a\rb"; say(function () { return [d.composedLineCount, at(d.composedLineRange(0, 1))]; });
+        var b = c.layers.addBoxText([120, 300], "Hello wide world of text").sourceText.value; b.fontSize = 36;
+        say(function () { return b.composedLineCount > 1 && at(b.composedLineRange(0, 1)) !== at(b.paragraphRange(0, 1)); });
+    "#);
+    let range = "!The character index range is out of bounds of the TextDocument.";
+    let call = |parameter, why: &str| {
+        format!("!Unable to call “characterRange” because of parameter {parameter}. {why}")
+    };
+    let expected = [
+        "0,1=0..17 0,2=0..29 0,3=0..34 1,2=17..29 1,3=17..34 2,3=29..34",
+        "0,1=0..17 0,2=0..29 0,3=0..34 0,4=0..17 1,2=17..29 1,3=17..34 1,4=17..29 2,3=29..34 2,4=29..34",
+        "[3,3,17..34,0..34]",
+        "0..17 0..17",
+        "0..17 0..17",
+        "17..29 17..29",
+        "29..34 29..34",
+        "!Unable to call “characterRange” because the call requires between 1 and 2 parameters.",
+        &call(1, "-1 is not an unsigned integer."),
+        range,
+        range,
+        &call(1, "1.5 is not an unsigned integer."),
+        &call(1, "1 is not an unsigned integer."),
+        &call(2, "null is not an integer."),
+        "!Unable to call “characterRange” because the call requires between 1 and 2 parameters.",
+        "!The paragraph index range is out of bounds of the TextDocument.",
+        "!The character index is out of bounds of the TextDocument.",
+        "!Unable to set “characterStart”. It is a readOnly attribute.",
+        "!Unable to call “pasteFrom” because of parameter 1. ParagraphRange(0,1) is not of the correct type.",
+        "!Unable to set “fontSize”. Value 0 out of range 0.1 to 1296.",
+        "!Unable to set “allCaps”. It is a readOnly attribute.",
+        "true",
+        "!Unable to set value as it is not associated with a layer.",
+        "[3,0..3]",
+        "true",
+    ];
+    assert_eq!(places, expected);
+}
+
 /// A text's settings: what each write changes, what else follows it, what is
 /// kept of a text in several styles, and what is refused (all measured in AE
 /// 26.2.1).
@@ -3000,4 +3175,38 @@ fn scripts_find_and_fix_broken_expressions() {
             20.0
         ])
     );
+}
+
+/// Where three points put a layer's corners: what After Effects 26.2.1 gives
+/// for a solid 200 × 100 (rotations, then the scale).
+#[test]
+fn a_transform_comes_from_three_points() {
+    let report = Fx::new().script(
+        r#"var s = app.project.items.addComp("C", 400, 300, 1, 2, 25)
+            .layers.addSolid([1, 0, 0], "S", 200, 100, 1), wrong = [], i, k;
+        var cases = [
+            [[[0,0,0],[60,80,0],[-80,60,0]], [0, 0, 53.1301, 50, 100, 100]],
+            [[[0,0,0],[60,0,80],[0,100,0]], [0, -53.1301, 0, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[50,100,0]], [0, 0, 0, 50, 100, 89.4427]],
+            [[[0,0,0],[100,0,0],[0,100,50]], [26.5651, 0, 0, 50, 111.8034, 100]],
+            [[[5,5,5],[105,55,5],[-45,105,5]], [0, 0, -153.4349, -55.9017, -111.8034, -400]],
+            [[[0,0,0],[-100,0,0],[0,100,0]], [-180, 0, -180, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[200,0,0]], [0, 0, 0, 50, 0, 0]],
+            [[[1,2,3],[31,42,53],[71,-18,13]], [-136.7357, 16.6912, -63.7093, 35.3553, 68.9348, 143.0449]]
+        ];
+        for (i = 0; i < cases.length; i++) {
+            var p = cases[i][0], t = s.calculateTransformFromPoints(p[0], p[1], p[2]);
+            var got = [t.xRotation, t.yRotation, t.zRotation].concat(t.scale);
+            for (k = 0; k < 6; k++) if (Math.abs(got[k] - cases[i][1][k]) > 1e-3) wrong.push(i + ": " + got.join(", "));
+            if (t.position.join() !== p[0].join() || t.anchorPoint.join() !== "0,0,0") wrong.push(i + " position");
+        }
+        function refused(f) { try { f(); return ""; } catch (e) { return e.message; } }
+        if (refused(function () { s.calculateTransformFromPoints(); }).indexOf("requires 3 parameters") < 0) wrong.push("none");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0], [1, 0], [0, 1]); }).indexOf("3 elements") < 0) wrong.push("2-D");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0, 0], [0, 0, 0], [0, 0, 0]); }).indexOf("zero vector") < 0) wrong.push("zero");
+        wrong.join("; ")"#,
+        json!({}),
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(report.result, json!(""));
 }

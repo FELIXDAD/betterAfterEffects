@@ -578,6 +578,13 @@ fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight
     return acc / area;
 }
 
+// What opaque texels cover whole is opaque. GPUs filter textures to about
+// 1/8192: between opaque texels Apple's return an alpha of 0.9999, which
+// would let what is below through, and be stored as a half float below 1.
+fn whole(a: f32) -> f32 {
+    return select(a, 1.0, a > 0.9997);
+}
+
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
 // sample); `k_affine` are the edge scales of an affine placement; `lit` turns
 // on lighting (a constant at each call site, so plain draws compile without).
@@ -616,7 +623,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     let dl = (u - d.rect.xy) * kxy / footprint;
     let dr = (d.rect.zw - u) * kxy / footprint;
     let cov2 = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
-    var k = cov2.x * cov2.y;
+    var k = whole(cov2.x * cov2.y);
     if k <= 0.0 { return out; }
 
     var src: vec4<f32>;
@@ -648,6 +655,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
             // The box already weighs the layer's edge.
             k = 1.0;
         }
+        src.a = whole(src.a);
         light = src.rgb;
         if (flags & FLAG_STRAIGHT) != 0u {
             src = vec4<f32>(src.rgb * src.a, src.a);

@@ -261,6 +261,25 @@ impl bae_package::FontFinder for SystemFontFinder {
             .font_file(name)?;
         Some(bae_package::FontFile { path, index })
     }
+
+    fn face_in(&self, font: Vec<u8>, name: &str) -> Option<String> {
+        let faces = bae_text::FontSystem::without_system_fonts().register_font_data(font);
+        let named = |f: &&bae_text::FontFace| f.postscript_name.eq_ignore_ascii_case(name);
+        let by_hand = |f: &&bae_text::FontFace| {
+            (f.instance.as_ref()).is_some_and(|i| i.set_by_hand(name).is_some())
+        };
+        // A family's name stands for its regular face.
+        let family = |f: &&bae_text::FontFace| {
+            f.family.eq_ignore_ascii_case(name) && f.weight == 400.0 && !f.italic
+        };
+        let mut found = faces.iter().find(named);
+        found = found.or_else(|| faces.iter().find(by_hand));
+        let face = found.or_else(|| faces.iter().find(family))?;
+        Some(match &face.instance {
+            Some(instance) => instance.font.clone(),
+            None => face.postscript_name.clone(),
+        })
+    }
 }
 
 /// `TrimOptions::codec` names: `h264`, `hevc`, `prores_proxy`, `prores_lt`,
@@ -338,6 +357,31 @@ fn describe_pack_error(out: &Path, error: PackageError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A package's font file is known by its own name, by those of its
+    /// instances and by its family's.
+    #[test]
+    fn a_font_file_is_known_by_all_of_its_names() {
+        use bae_package::FontFinder as _;
+        let mut fonts = bae_text::FontSystem::new();
+        // (A variable font each system has.)
+        let families = ["Skia", "New York", "Bahnschrift"];
+        let Some(bold) = families.iter().find_map(|family| {
+            let faces = fonts.faces(family).into_iter();
+            let mut other = faces
+                .filter(|f| (f.instance.as_ref()).is_some_and(|i| i.font != f.postscript_name));
+            other.next()
+        }) else {
+            return;
+        };
+        let own = bold.instance.as_ref().unwrap().font.clone();
+        let (path, _) = fonts.font_file(&bold.postscript_name).unwrap();
+        let data = std::fs::read(path).unwrap();
+        let face = |name: &str| SystemFontFinder.face_in(data.clone(), name);
+        assert_eq!(face(&bold.postscript_name), Some(own.clone()));
+        assert_eq!(face(&own), Some(own));
+        assert_eq!(face("No Such Font"), None);
+    }
 
     #[test]
     fn output_names() {
