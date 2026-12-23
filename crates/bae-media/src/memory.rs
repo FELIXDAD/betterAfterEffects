@@ -56,6 +56,15 @@ pub fn gpu_memory() -> Option<GpuMemory> {
     }
 }
 
+/// The memory of the machine's largest graphics card, whichever one renders; none where
+/// the platform does not tell.
+pub fn graphics_card_total() -> Option<u64> {
+    #[cfg(windows)]
+    return crate::media_foundation::largest_card();
+    #[cfg(not(windows))]
+    None
+}
+
 /// Rendered frames of every renderer and viewer (the Composition and Layer
 /// viewers, each view of a multi-view layout, playback's frames): their
 /// caches count against this one budget, so it does not grow with the number

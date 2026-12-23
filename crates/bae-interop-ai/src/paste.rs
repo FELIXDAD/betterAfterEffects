@@ -7,13 +7,20 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
 use bae_vector::BlendMode;
 
-use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, Artboard, SourceFormat};
+use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiTile, Artboard, SourceFormat};
 use crate::error::Error;
 use crate::import::{ImportOptions, Place, Planner, grown, sanitize_name};
 use crate::native::Board;
+
+/// Where the layers of an [`Artwork`] are, for what is in them that points to another part of
+/// them (a text to its path).
+pub const LAYERS_OF_ARTWORK: &str = "/artwork";
 
 /// With more objects than this an Illustrator layer becomes one shape layer: a comp of
 /// thousands of layers helps nobody.
@@ -110,6 +117,8 @@ pub struct Placing {
     /// All of it is one layer, a comp as large as the artboard and named after it: of several
     /// artboards each is one.
     pub board: bool,
+    /// Texts are to become shapes: by whoever puts the layers into a comp, who has the fonts.
+    pub outlines: bool,
 }
 
 /// What of the artboard there is in the comp.
@@ -130,6 +139,7 @@ impl Default for Placing {
             flat: false,
             centered: true,
             board: false,
+            outlines: false,
         }
     }
 }
@@ -205,6 +215,108 @@ impl Copied {
             page.layers = vec![layer];
         }
         out
+    }
+}
+
+/// Draws a page of this many pixels, 1 pt each: straight RGBA, 8 bits a channel.
+pub type DrawTile<'d> = &'d mut dyn FnMut(&Copied, [u32; 2]) -> Option<Vec<u8>>;
+
+impl Copied {
+    /// Whether something in it is filled with a pattern that is still to be drawn.
+    pub fn has_patterns(&self) -> bool {
+        let mut layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        let one = |i: &AiItem| matches!(i, AiItem::Image(i) if i.tile.is_some());
+        layers.any(|l| contains(&l.items, &one))
+    }
+
+    /// Has the images of its patterns made, each from the piece that `draw` draws; plain grey
+    /// where it cannot.
+    pub fn fill_patterns(&mut self, draw: DrawTile<'_>) {
+        let source = self.doc.source;
+        let mut draw = |items: &[AiItem], size: [u32; 2]| {
+            let points = size.map(f64::from);
+            let mut layer = AiLayer::new("Pattern");
+            layer.items = items.to_vec();
+            let mut board = Artboard::new("", points);
+            board.layers.push(layer);
+            let alone = Copied {
+                doc: AiDocument {
+                    source,
+                    artboards: vec![board],
+                    ..AiDocument::default()
+                },
+                boards: vec![Board::unnamed(kurbo::Rect::new(
+                    0.0, 0.0, points[0], points[1],
+                ))],
+            };
+            let whole = size[0] as usize * size[1] as usize * 4;
+            draw(&alone, size).filter(|d| d.len() == whole)
+        };
+        let mut known: Vec<(Arc<AiTile>, Option<Vec<u8>>)> = Vec::new();
+        let mut fill = |image: &mut AiImage| {
+            let Some(tile) = image.tile.take() else {
+                return;
+            };
+            let same = |(t, _): &(Arc<AiTile>, _)| t.size == tile.size && t.items == tile.items;
+            let at = known.iter().position(same).unwrap_or_else(|| {
+                known.push((tile.clone(), draw(&tile.items, tile.size)));
+                known.len() - 1
+            });
+            let mut pixels = match &known[at].1 {
+                Some(drawn) => crate::native::pattern::repeated(&tile, drawn, image.size),
+                None => {
+                    let whole = image.size[0] as usize * image.size[1] as usize;
+                    [128, 128, 128, 255].repeat(whole)
+                }
+            };
+            if !tile.within.is_empty() {
+                let shape = draw(&tile.within, image.size).unwrap_or_default();
+                let shape = shape.iter().skip(3).step_by(4).chain(std::iter::repeat(&0));
+                for (pixel, seen) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(shape) {
+                    pixel[3] = (u16::from(pixel[3]) * u16::from(*seen) / 255) as u8;
+                }
+            }
+            image.pixels = Some(Arc::new(pixels));
+        };
+        let layers = self.doc.artboards.iter_mut().flat_map(|a| &mut a.layers);
+        each_image(layers.flat_map(|l| &mut l.items), &mut fill);
+    }
+}
+
+impl Copied {
+    /// The fonts of its texts.
+    pub fn fonts(&self) -> BTreeSet<String> {
+        fn add(items: &[AiItem], out: &mut BTreeSet<String>) {
+            for item in items {
+                match item {
+                    AiItem::Group(g) => add(&g.items, out),
+                    AiItem::Text(t) => match &t.document {
+                        Some(d) if !d.runs.is_empty() => {
+                            out.extend(d.runs.iter().map(|r| r.style.font.to_string()));
+                        }
+                        _ => _ = out.insert(t.font.clone()),
+                    },
+                    _ => {}
+                }
+            }
+        }
+        let mut out = BTreeSet::new();
+        let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        layers.for_each(|l| add(&l.items, &mut out));
+        out
+    }
+}
+
+fn each_image<'i>(
+    items: impl IntoIterator<Item = &'i mut AiItem>,
+    run: &mut dyn FnMut(&mut AiImage),
+) {
+    for item in items {
+        match item {
+            AiItem::Group(g) => each_image(&mut g.items, run),
+            AiItem::Image(i) => run(i),
+            _ => {}
+        }
     }
 }
 
@@ -307,7 +419,7 @@ fn layers_within(
     plan.recentre = placing.centered;
     let nest = !placing.flat && depth < MAX_COMPS;
     plan.nest = nest;
-    let folder = PrimPath::new("/artwork").expect("valid path");
+    let folder = PrimPath::new(LAYERS_OF_ARTWORK).expect("valid path");
     let around = [0, 1].map(|i| ((size[i] - board.size[i]) / 2.0).round());
     let fits = |b: &kurbo::Rect| {
         let (x, y) = (size[0] / b.width(), size[1] / b.height());

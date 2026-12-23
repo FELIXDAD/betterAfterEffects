@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::{Artwork, Copied, artwork_layers};
+use bae_interop_ai::{Artwork, Copied, LAYERS_OF_ARTWORK, artwork_layers};
 use bae_model::{
     AttrSpec, FrameRate, PrimPath, PrimTree, Stage, Time, UNDO_GROUP, UndoGroup, Value,
 };
@@ -34,6 +34,8 @@ pub struct Target {
     pub(super) pictures: PathBuf,
     /// Where in the comp its layers begin, if not at the start.
     pub(super) start: Option<Time>,
+    /// Its comps and pictures go into the folders where the panel has them in After Effects.
+    pub(super) filed: bool,
     /// Pasting is one undo step with what made the comp.
     pub undo_group: Option<UndoGroup>,
 }
@@ -55,16 +57,22 @@ impl Target {
             duration: info.duration,
             pictures: super::pictures::folder(None),
             start: None,
+            filed: false,
             undo_group: None,
         })
     }
 
-    /// Its layers begin at the playhead and end with the comp.
+    /// As the panel has it in After Effects: its layers begin at the playhead and end with the
+    /// comp, and what else is made for them is filed.
     #[must_use]
     pub fn at_playhead(self, session: &SharedSession) -> Self {
         let at = session.lock().time(&self.comp);
         let start = Some(at).filter(|at| (Time::ZERO..self.duration).contains(at));
-        Target { start, ..self }
+        Target {
+            start,
+            filed: true,
+            ..self
+        }
     }
 
     /// Its pictures go beside `project`, where that is saved.
@@ -76,6 +84,11 @@ impl Target {
         }
     }
 }
+
+/// The folders in the project of what the panel sends, named as in After Effects.
+pub const COMPS: &str = "Vector Bridge/合成";
+const NESTED_COMPS: &str = "Vector Bridge/预合成";
+const PICTURES: &str = "Vector Bridge/图片素材";
 
 /// About how many prims one command makes: a millisecond or two.
 const PART: usize = 100;
@@ -93,6 +106,8 @@ struct Sheet {
     parts: VecDeque<(usize, Vec<String>, Json)>,
     /// The layers that are pasted without all that is in them, hidden.
     hidden: Vec<usize>,
+    /// The texts that become shapes, once they are there.
+    texts: Vec<usize>,
     /// The layers that show another sheet, made before this one.
     shows: BTreeMap<usize, usize>,
     paths: BTreeMap<usize, PrimPath>,
@@ -176,10 +191,18 @@ impl Placement {
             return Err(CANCELLED.into());
         }
         let read = |v: Json| serde_json::from_value(v).map_err(|e| e.to_string());
+        let count = self.sheets.len();
         let sheet = &mut self.sheets[self.at];
         if let Some((name, [width, height])) = sheet.new.take() {
+            // The comp of a whole artboard is shown by nothing but the comp pasted into.
+            let is_board = self.job.placing.board && self.at + 2 == count;
+            let folder = match is_board {
+                true => COMPS,
+                false => NESTED_COMPS,
+            };
             let new = json!({
                 "name": name,
+                "folder": self.target.filed.then_some(folder),
                 "width": width,
                 "height": height,
                 "fps": self.target.frame_rate.as_f64(),
@@ -199,8 +222,7 @@ impl Placement {
                 params["layers"][layer]["tree"]["attrs"]["source"] = json!(source);
             }
             let made = self.run("layer.paste_artwork", params, run)?;
-            let paths: Vec<PrimPath> =
-                serde_json::from_value(made["paths"].clone()).map_err(|e| e.to_string())?;
+            let paths = read_paths(&made["paths"])?;
             let sheet = &mut self.sheets[self.at];
             sheet.above = paths.first().cloned();
             sheet.paths.extend(which.zip(paths));
@@ -216,6 +238,15 @@ impl Placement {
             let show: Vec<_> = hidden.iter().filter_map(|i| sheet.paths.get(i)).collect();
             let show = json!({ "show": show });
             self.run("layer.add_artwork", show, run)?;
+        } else if let Some(text) = sheet.texts.pop() {
+            let layers = json!({ "layers": [sheet.paths.get(&text)] });
+            let made = self.run("text.create_shapes", layers.clone(), run)?;
+            // (A text of spaces alone has none, and goes, too.)
+            self.run("layer.delete", layers, run)?;
+            let paths = read_paths(&made["layers"])?.into_iter().map(|p| (text, p));
+            let sheet = &mut self.sheets[self.at];
+            sheet.paths.remove(&text);
+            sheet.paths.extend(paths);
         }
         while self.sheets.get(self.at).is_some_and(Sheet::is_done) {
             self.at += 1;
@@ -287,7 +318,12 @@ impl Sheet {
             && self.layers.is_empty()
             && self.parts.is_empty()
             && self.hidden.is_empty()
+            && self.texts.is_empty()
     }
+}
+
+fn read_paths(made: &Json) -> Result<Vec<PrimPath>, String> {
+    serde_json::from_value(made.clone()).map_err(|e| e.to_string())
 }
 
 /// Adds the sheet for `artwork` to `out`, after those of the comps in it; which one it is.
@@ -300,8 +336,13 @@ fn sheet(
     for warning in &artwork.warnings {
         tracing::info!(%warning, "pasting artwork");
     }
-    let files = super::pictures::files(job, &artwork.images, &target.pictures)?;
-    let folder = query::layers_folder(&target.comp);
+    let mut files = super::pictures::files(job, &artwork.images, &target.pictures)?;
+    if target.filed {
+        for file in &mut files {
+            file.folder = Some(PICTURES.into());
+        }
+    }
+    let folder = PrimPath::new(LAYERS_OF_ARTWORK).map_err(|e| e.to_string())?;
     let mut layers: Vec<CopiedLayer> = Vec::with_capacity(artwork.layers.len());
     for tree in artwork.layers {
         layers.push(CopiedLayer {
@@ -320,6 +361,11 @@ fn sheet(
         let inside = self::sheet(job, comp.artwork, target, out)?;
         out[inside].new = Some((comp.name, comp.size));
         sheet.shows.insert(layer, inside);
+    }
+    let is_text = |l: &CopiedLayer| l.tree.spec.attrs.contains_key("text:source");
+    if job.placing.outlines {
+        let texts = layers.iter().enumerate().filter(|(_, l)| is_text(l));
+        sheet.texts = texts.map(|(i, _)| i).collect();
     }
     for (i, layer) in layers.iter_mut().enumerate() {
         let rest = bae_motion::split_tree(&mut layer.tree, PART);

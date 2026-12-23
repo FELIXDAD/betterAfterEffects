@@ -137,7 +137,7 @@ fn shape(stage: &Stage, p: &PrimPath) -> Option<BezierPath> {
         .as_ref()
         .or_else(|| spec.keyframes.values().next().map(|k| &k.value))?;
     match v {
-        Value::Bezier(b) => Some(b.clone()),
+        Value::Bezier(b) => Some(BezierPath::clone(b)),
         _ => None,
     }
 }

@@ -842,13 +842,17 @@ impl<'s, 'o> Planner<'s, 'o> {
     ) -> Result<(), Error> {
         let mut folder = None;
         let mut count = 0;
-        for (i, clip) in clips.into_iter().filter(|c| !c.is_empty()).enumerate() {
-            if clip.len() > 1 {
-                self.warn(format!(
-                    "{layer}: compound clipping path imported as {} added masks (holes are not cut)",
-                    clip.len()
-                ));
-            }
+        // Masks count one after the other: only the first clip can have parts beside each other.
+        let clips = clips.into_iter().filter(|c| !c.is_empty());
+        let mut clips: Vec<_> = clips.map(crate::clip::steps).collect();
+        let parts = |steps: &[(_, bool)]| steps.iter().filter(|step| step.1).count() > 1;
+        clips.sort_by_key(|steps| !parts(steps));
+        if clips.iter().skip(1).any(|steps| parts(steps)) {
+            self.warn(format!(
+                "{layer}: clipping paths of several parts inside one another show too much"
+            ));
+        }
+        for (i, clip) in clips.into_iter().enumerate() {
             let folder = match &folder {
                 Some(folder) => folder,
                 None => {
@@ -857,14 +861,22 @@ impl<'s, 'o> Planner<'s, 'o> {
                     folder.insert(path)
                 }
             };
-            for sub in clip {
+            for (k, (sub, adds)) in clip.into_iter().enumerate() {
                 count += 1;
                 let display = format!("Mask {count}");
                 let mask = self.names.unique_child(folder, &display)?;
                 self.create(&mask, PrimType::MASK);
                 self.set(&mask, "name", Value::String(display));
-                self.set(&mask, "path", Value::Bezier(moved_path(sub, to_layer)));
-                let mode = if i == 0 { "add" } else { "intersect" };
+                let closed = BezierPath {
+                    closed: true,
+                    ..moved_path(sub, to_layer)
+                };
+                self.set(&mask, "path", Value::Bezier(closed.into()));
+                let mode = match (adds, i > 0 && k == 0) {
+                    (true, false) => "add",
+                    (true, true) => "intersect",
+                    (false, _) => "subtract",
+                };
                 self.set(&mask, "mode", Value::Enum(mode.into()));
             }
         }
@@ -961,7 +973,11 @@ impl<'s, 'o> Planner<'s, 'o> {
             let path = self.names.unique_child(&inner, &name)?;
             self.create(&path, PrimType::PATH);
             self.set(&path, "name", Value::String(name));
-            self.set(&path, "path", Value::Bezier(offset_path(sub, center)));
+            self.set(
+                &path,
+                "path",
+                Value::Bezier(offset_path(sub, center).into()),
+            );
         }
         for paint in &p.paints {
             self.paint(&inner, paint, center, &mut c)?;
@@ -1282,6 +1298,35 @@ impl<'s, 'o> Planner<'s, 'o> {
                 * kurbo::Affine::scale_non_uniform(t.scale[0] / 100.0, t.scale[1] / 100.0);
             let clips = t.clips.iter().map(Vec::as_slice);
             self.masks(&path, clips, to_board.inverse())?;
+        }
+        if let Some(on) = &t.path {
+            let folder = self.names.fixed_child(&path, "masks")?;
+            if t.clips.is_empty() {
+                self.create(&folder, PrimType::FOLDER);
+            }
+            let mask = self.names.unique_child(&folder, "Path")?;
+            self.create(&mask, PrimType::MASK);
+            self.set(&mask, "name", Value::String("Path".into()));
+            self.set(&mask, "path", Value::Bezier(on.path.clone().into()));
+            self.set(&mask, "mode", Value::Enum("none".into()));
+            self.set(&path, "text:path", Value::PrimRef(mask));
+            let margins = ["text:first_margin", "text:last_margin"];
+            for (margin, v) in margins.into_iter().zip(on.margins) {
+                if v != 0.0 {
+                    self.set(&path, margin, Value::Float(v));
+                }
+            }
+            if on.reversed {
+                self.set(&path, "text:reverse_path", Value::Bool(true));
+            }
+        }
+        if t.slant != 0.0 {
+            let folder = self.names.fixed_child(&path, "animators")?;
+            self.create(&folder, PrimType::FOLDER);
+            let animator = self.names.unique_child(&folder, "Slant")?;
+            self.create(&animator, PrimType::TEXT_ANIMATOR);
+            self.set(&animator, "name", Value::String("Slant".into()));
+            self.set(&animator, "animator:skew", Value::Float(t.slant));
         }
         self.report.text_layers += 1;
         Ok(())

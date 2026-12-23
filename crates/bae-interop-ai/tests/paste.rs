@@ -159,6 +159,43 @@ fn nested_clips_stay() {
     );
 }
 
+/// A ring as a clipping path stays a ring, with either rule, also inside a plain clip.
+#[test]
+fn a_clipping_path_keeps_its_holes() {
+    // The inner square goes the same way round (its hole is the even-odd rule's), then the other.
+    for (inner, rule) in [
+        ("30 30 40 40 re", "W*"),
+        ("30 30 m 30 70 l 70 70 l 70 30 l h", "W"),
+    ] {
+        for outside in ["", "0 0 90 90 re W n "] {
+            let content = format!(
+                "/OC /MC0 BDC q {outside}10 10 80 80 re {inner} {rule} n 1 0 0 rg 0 0 99 99 re f Q EMC"
+            );
+            let doc = read_clipboard(&pdf([100, 100], &content), None, None).unwrap();
+            let art = layers_in(&doc, [100., 100.]).unwrap();
+            assert_eq!(art.layers.len(), 1);
+            let masks = art.layers[0].children.iter().find(|c| c.name == "masks");
+            let masks: Vec<_> = (masks.unwrap().children.iter())
+                .map(|m| {
+                    let (Value::Enum(mode), Value::Bezier(path)) =
+                        (value(m, "mode"), value(m, "path"))
+                    else {
+                        panic!("{m:?}")
+                    };
+                    let x = path.vertices.iter().map(|v| v[0]);
+                    let wide = x.clone().fold(f64::MIN, f64::max) - x.fold(f64::MAX, f64::min);
+                    (mode.to_string(), wide)
+                })
+                .collect();
+            let mut want = vec![("add".to_owned(), 80.), ("subtract".to_owned(), 40.)];
+            if !outside.is_empty() {
+                want.push(("intersect".to_owned(), 90.));
+            }
+            assert_eq!(masks, want);
+        }
+    }
+}
+
 /// A gradient's opacity, which Illustrator writes as a grey gradient in a soft mask, and one
 /// stretched to an ellipse, which is the gradient's own Scale.
 #[test]
@@ -625,8 +662,13 @@ fn texts_are_read_without_the_pdf() {
         " /8 << /0 [ << /0 << /0 [ 1000.0 2000.0 ] /2 << /2 [ 0.0 -1.0 1.0 0.0 -970.0 3040.0 ] >> >> >>",
     );
     add(
-        " << /0 << /1 << /0 [ 1100.0 2050.0 1300.0 2050.0 1300.0 2150.0 1100.0 2150.0 ] >> /2 << /0 1 >> >> >> ] >> >>",
+        " << /0 << /1 << /0 [ 1100.0 2050.0 1300.0 2050.0 1300.0 2150.0 1100.0 2150.0 ] >> /2 << /0 1 >> >> >>",
     );
+    // Along two straight lines, from the middle of the first on; and one that leans.
+    add(
+        " << /0 << /1 << /0 [ 1000.0 2100.0 1010.0 2100.0 1090.0 2100.0 1100.0 2100.0 1100.0 2100.0 1100.0 2130.0 1100.0 2170.0 1100.0 2200.0 ] >> /2 << /0 2 /6 [ 0.5 2.0 ] /11 << /6 false >> >> >> >>",
+    );
+    add(" << /0 << /0 [ 1200.0 2300.0 ] /2 << /2 [ 2.0 0.0 -1.0 1.0 0.0 0.0 ] >> >> >> ] >> >>");
     add(" /1 << /1 [ << /0 << /0 {Up(1)\r} >> /1 << /0 [ << /0 0 >> ] >> >>");
     add(" << /0 << /0 {In a box\r} /5 << /0 [ << /0 << /0 << /5 << /0 2 >> >> >> /1 9 >> ] >>");
     add(
@@ -635,7 +677,9 @@ fn texts_are_read_without_the_pdf() {
     add(
         " << /0 << /0 << /5 0 /6 << /53 << /0 << /0 0 /1 [ 1.0 .25 ] >> >> >> >> >> /1 6 >> ] >> >>",
     );
-    add(" /1 << /0 [ << /0 1 >> ] >> >> ] >>");
+    add(" /1 << /0 [ << /0 1 >> ] >> >>");
+    add(" << /0 << /0 {Along\r} >> /1 << /0 [ << /0 2 >> ] >> >>");
+    add(" << /0 << /0 {Lean\r} >> /1 << /0 [ << /0 3 >> ] >> >> ] >>");
     let setup = format!(
         "%_/AI11TextDocument : /ASCII85Decode ,|{}|1000 2000 /RulerOrigin ,",
         ascii85(&data)
@@ -643,16 +687,39 @@ fn texts_are_read_without_the_pdf() {
     let art = "/AI11Text :|0 /FreeUndo ,|0 /FrameIndex ,|0 /StoryIndex ,|;|\
         %_/XMLUID : (Up) ; (AI10_ArtUID) ,|1 0.5 0 0 0 Xy|0 0 Xd|0 () XW|\
         /AI11Text :|0 /FreeUndo ,|0 /FrameIndex ,|1 /StoryIndex ,|/Art :|X=|0 0 m|5 5 L|n|X+|\
-        ; /ConfiningPath ,|;|%_/XMLUID : (Box) ; (AI10_ArtUID) ,|0 () XW|0 1 0 0 0 Xy|-10 10 m|-10 5 L|f";
+        ; /ConfiningPath ,|;|%_/XMLUID : (Box) ; (AI10_ArtUID) ,|0 () XW|\
+        /AI11Text :|2 /StoryIndex ,|;|0 () XW|/AI11Text :|3 /StoryIndex ,|;|0 () XW|0 1 0 0 0 Xy|-10 10 m|-10 5 L|f";
     let copied = read_native(native(&setup, art).as_bytes()).unwrap();
     let art = layers_in(&copied, [500.0, 500.0]).unwrap();
-    let [_, boxed, up] = art.layers.as_slice() else {
+    let [_, lean, along, boxed, up] = art.layers.as_slice() else {
         panic!("{:?}", art.layers)
     };
     let document = |l: &PrimTree| match value(l, "text:source") {
         Value::TextDocument(d) => (**d).clone(),
         other => panic!("{other:?}"),
     };
+    let inside = |l: &PrimTree, folder: &str| {
+        let folder = l.children.iter().find(|c| c.name == folder);
+        folder.unwrap().children[0].clone()
+    };
+    let path = inside(along, "masks");
+    assert_eq!(value(&path, "mode"), &Value::Enum("none".into()));
+    let Value::Bezier(line) = value(&path, "path") else {
+        panic!("{path:?}")
+    };
+    assert_eq!(line.vertices, [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0]]);
+    assert!(!line.closed);
+    assert_eq!(value(along, "text:first_margin"), &Value::Float(50.0));
+    let Value::PrimRef(mask) = value(along, "text:path") else {
+        panic!("{along:?}")
+    };
+    assert!(mask.to_string().ends_with("/masks/Path"), "{mask}");
+    assert_eq!(
+        value(lean, "transform:scale"),
+        &Value::Vec3([200.0, 100.0, 100.0])
+    );
+    let slant = inside(lean, "animators");
+    assert_eq!(value(&slant, "animator:skew"), &Value::Float(26.565));
     let first = document(up);
     assert_eq!(
         (first.text.as_str(), first.style.font.as_str()),
@@ -715,17 +782,29 @@ fn images_are_read_without_the_pdf() {
         &mut data,
         "|%%EndData|%AI5_EndRaster|N|190 -100 m|190 -60 L|200 -60 L|h|W|n|Q|9 () XW|",
     );
+    // As it is written on the computer that copied it.
+    let (written, file) = match cfg!(windows) {
+        true => (
+            r"C:\\pictures\\Linked \(one\).jpg",
+            r"C:\pictures\Linked (one).jpg",
+        ),
+        false => (
+            r"/pictures/Linked \(one\).jpg",
+            "/pictures/Linked (one).jpg",
+        ),
+    };
     text(
         &mut data,
-        "%AI5_BeginPlace|%%FileType: 1|[0.5 0 0 -0.5 -450 940] 1000 2000 1040 2020 3 4 0|\
-         (/pictures/Linked one.jpg)`|%%IncludeFile:/pictures/Linked one.jpg|\u{1}\u{2}|\
-         %AI5_EndPlace|9 () XW|",
+        &format!(
+            "%AI5_BeginPlace|%%FileType: 1|[0.5 0 0 -0.5 -450 940] 1000 2000 1040 2020 3 4 0|\
+             ({written})`|%%IncludeFile:{file}|\u{1}\u{2}|%AI5_EndPlace|9 () XW|"
+        ),
     );
     text(&mut data, after);
     let copied = read_native(&data).unwrap();
     let art = layers_in(&copied, [500.0, 500.0]).unwrap();
     let names: Vec<_> = art.images.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(names, ["Linked_one", "Photo", "Cat"]);
+    assert_eq!(names, ["Linked__one_", "Photo", "Cat"]);
     let [linked, turned, cat] = [0, 1, 2].map(|i| &art.images[i].1);
     assert_eq!(cat.size, [4, 2]);
     let pixels = cat.pixels.as_ref().unwrap();
@@ -737,10 +816,7 @@ fn images_are_read_without_the_pdf() {
     );
     assert_eq!(pixels[31], 255);
     assert_eq!(turned.pixels.as_ref().unwrap()[..4], [7, 7, 7, 255]);
-    assert_eq!(
-        linked.file.as_deref(),
-        Some(std::path::Path::new("/pictures/Linked one.jpg"))
-    );
+    assert_eq!(linked.file.as_deref(), Some(std::path::Path::new(file)));
     let [linked, turned, cat] = art.layers.as_slice() else {
         panic!("{:?}", art.layers)
     };
@@ -767,6 +843,96 @@ fn images_are_read_without_the_pdf() {
 }
 
 /// A symbol is what its definition draws, where the instance puts it.
+/// What is filled with a pattern is an image of it, cut to its shape, as many times side by
+/// side as there is room for, from the corner of the page on.
+#[test]
+fn patterns_are_images_of_their_piece() {
+    let piece = "%AI3_BeginPattern: (Bars)|(Bars) 10 20 30 50|%_0 0 0 0 1 0 0 Xa|\
+        %_10 20 m|%_20 20 L|%_20 50 L|%_10 50 L|%_h|%_f|\
+        %_/ArtDictionary :|%_/XMLUID : (a) ; (AI10_ArtUID) ,|%_/Dictionary : /More :|%_;|%_;|%_|E|\
+        %AI3_EndPattern";
+    let square = "0 0 m|100 0 L|100 100 L|0 100 L|0 0 L|";
+    // As it is, then turned by 90 degrees.
+    for (matrix, down) in [("1 0 0 1 0 0", false), ("0 1 -1 0 0 0", true)] {
+        let art = format!(
+            "(Bars) 0 0 1 1 0 0 0 0 0 [{matrix}] p|0 0 0 0 0 0 1 XA|4 w|{square}b|\
+             %_/XMLUID : (Card) ; (AI10_ArtUID) ,"
+        );
+        let mut copied = read_native(native(piece, &art).as_bytes()).unwrap();
+        assert!(copied.has_patterns() && copied.doc.warnings.is_empty());
+        let mut drawn = 0;
+        copied.fill_patterns(&mut |alone, size| {
+            drawn += 1;
+            assert_eq!(size, [40, 60]);
+            let [page] = alone.doc.artboards.as_slice() else {
+                panic!("{alone:?}")
+            };
+            let [AiItem::Group(_) | AiItem::Path(_)] = page.layers[0].items.as_slice() else {
+                panic!("{page:?}")
+            };
+            // Its left half is red, the other empty.
+            let row = [[255, 0, 0, 255].repeat(20), vec![0; 80]].concat();
+            Some(row.repeat(60))
+        });
+        assert_eq!(drawn, 1);
+        assert!(!copied.has_patterns());
+        let items = &copied.doc.artboards[0].layers[0].items;
+        let [AiItem::Group(card)] = items.as_slice() else {
+            panic!("{items:?}")
+        };
+        assert_eq!(card.name.as_deref(), Some("Card"));
+        let [AiItem::Path(line), AiItem::Group(cut)] = card.items.as_slice() else {
+            panic!("{card:?}")
+        };
+        assert_eq!(line.paints.len(), 1);
+        assert_eq!(cut.clip.as_ref().map(Vec::len), Some(1));
+        let [AiItem::Image(image)] = cut.items.as_slice() else {
+            panic!("{cut:?}")
+        };
+        assert_eq!(image.size, [200, 200]);
+        let pixels = image.pixels.as_ref().unwrap();
+        let red = |x: usize, y: usize| pixels[(y * 200 + x) * 4 + 3] > 128;
+        for at in [3, 10, 17, 43, 83, 163] {
+            let (on, off) = match down {
+                false => ((at, 77), (at + 20, 77)),
+                // From the lower edge up.
+                true => ((77, 199 - at), (77, 199 - at - 20)),
+            };
+            assert!(red(on.0, on.1) && !red(off.0, off.1), "{at} {down}");
+        }
+    }
+    // On a stroke it is cut in the image: the piece is drawn, and then the stroke.
+    let art = format!("(Bars) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] P|10 w|{square}s");
+    let mut copied = read_native(native(piece, &art).as_bytes()).unwrap();
+    let mut sizes = Vec::new();
+    copied.fill_patterns(&mut |_, size| {
+        sizes.push(size);
+        // The left half is all there is.
+        let row = [
+            [9, 9, 9, 255].repeat(size[0] as usize / 2),
+            vec![0; size[0] as usize * 2],
+        ];
+        Some(row.concat().repeat(size[1] as usize))
+    });
+    assert_eq!(sizes, [[40, 60], [220, 220]]);
+    let [AiItem::Image(image)] = copied.doc.artboards[0].layers[0].items.as_slice() else {
+        panic!("{copied:?}")
+    };
+    let seen: Vec<_> = (0..220)
+        .map(|x| image.pixels.as_ref().unwrap()[x * 4 + 3] > 128)
+        .collect();
+    // The page's edge is 10 pixels in; the first bar begins there.
+    assert!(
+        seen[13] && seen[27] && !seen[33] && seen[93] && !seen[173],
+        "{seen:?}"
+    );
+    // One that is not there is grey, and said.
+    let art = format!("(None) 0 0 1 1 0 0 0 0 0 [1 0 0 1 0 0] p|{square}f");
+    let copied = read_native(native(piece, &art).as_bytes()).unwrap();
+    assert!(!copied.has_patterns());
+    assert_eq!(copied.doc.warnings.len(), 1);
+}
+
 #[test]
 fn symbols_are_read_without_the_pdf() {
     let symbol = "%AI14_BeginSymbol|(Arrow)|0 A|0 Xw|u|0 0 0 0 1 0 0 Xa|0 1 0 0 0 Xy|2 w|\

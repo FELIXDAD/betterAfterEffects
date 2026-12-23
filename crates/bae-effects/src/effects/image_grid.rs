@@ -152,12 +152,16 @@ pub(crate) fn kernel_of(
 }
 
 /// `fx_filtered`: [`FxImage`]'s premultiplied pixels between texel centres, clear
-/// beyond its edges, read with one sample of the GPU's.
+/// beyond its edges, read with one sample of the GPU's. The texture can be larger
+/// than the image in it, and hold what others left there: see
+/// `GpuContext::loads_edge_texels`.
 const FILTERED: &str = "
+override LOAD_EDGE_TEXELS: bool = false;
 @group(0) @binding(4) var fx_linear: sampler;
 fn fx_filtered(t: texture_2d<f32>, img: FxImage, p: vec2f) -> vec4f {
     let texel = (p - img.origin) * img.scale;
     let size = vec2f(img.size);
+    if LOAD_EDGE_TEXELS && any(texel > size - (0.5 + 1.0 / 64.0)) { return fx_bilinear(t, img, p, false); }
     let inside = saturate(min(texel, size - texel) + 0.5);
     let at = clamp(texel, vec2f(0.5), size - 0.5) / vec2f(textureDimensions(t));
     return textureSampleLevel(t, fx_linear, at, 0.0) * inside.x * inside.y;

@@ -285,7 +285,7 @@ mod tests {
         };
         let mask = prim(
             "Mask",
-            vec![("path", Value::Bezier(path), false)],
+            vec![("path", Value::Bezier(path.into()), false)],
             Vec::new(),
         );
         let layer = prim(

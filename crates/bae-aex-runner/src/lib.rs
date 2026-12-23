@@ -70,6 +70,8 @@ mod spy;
 #[rustfmt::skip]
 mod suite_table;
 mod trace;
+#[cfg(debug_assertions)]
+pub mod using;
 
 pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 pub use crash::{ending, report_crashes};

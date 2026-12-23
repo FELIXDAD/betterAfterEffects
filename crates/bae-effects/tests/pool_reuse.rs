@@ -16,8 +16,8 @@ mod common;
 use bae_gpu::wgpu;
 use bae_model::{ParamKind, PrimPath, Time, Value};
 use bae_render::{
-    LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer,
-    RendererConfig, graph::CompFrames,
+    BitDepth, LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer, RenderRequest,
+    Renderer, RendererConfig, graph::CompFrames,
 };
 use glam::{DAffine2, DMat4, DVec2, DVec3};
 
@@ -297,6 +297,25 @@ impl CompFrames for Moving<'_> {
     }
 }
 
+/// How many 8-bit steps larger textures may change `name` with `params`: one, as
+/// for any sample position that rounds differently ([`check`]). CC Light Burst
+/// cuts off twice in 8 bits, as AE's plug-in does (`burst.wgsl`): the average,
+/// and then what is brighter by `gain`. A step of the average is up to `gain`
+/// steps of the result, rounded up.
+fn steps(name: &str, params: &[(u32, Value)]) -> f32 {
+    if name != "CC Light Burst 2.5" {
+        return 1.0;
+    }
+    let float = |id, default| match params.iter().find(|(i, _)| *i == id) {
+        Some((_, Value::Float(v))) => *v as f32,
+        Some((_, v)) => panic!("{v:?}"),
+        None => default,
+    };
+    // (`gain` at the light itself, where it is brightest.)
+    let (intensity, ray_length) = (float(2, 100.0), float(3, 50.0));
+    (1.0 + intensity * ray_length.abs() / 8000.0).ceil()
+}
+
 /// Every built-in effect draws the same whatever its textures held, around
 /// their images and in them, and however much larger they are: with its
 /// defaults, with a layer for its layer controls, with other settings, and
@@ -359,10 +378,11 @@ fn no_effect_shows_what_textures_held() {
                     let effect = effect("fx", name, params.clone());
                     let mut frames = Moving(&effect);
                     let comp = frames.at(Time::from_seconds(1.0));
-                    let mut draw = |larger, garbage| {
+                    let mut draw = |depth, larger, garbage| {
                         renderer.set_continuous_preview(larger);
                         bae_render::testing::with_leftovers(&gpu, garbage, || {
-                            let request = RenderRequest::full();
+                            let mut request = RenderRequest::full();
+                            request.depth = depth;
                             // (Some colour profiles are not supported.)
                             renderer
                                 .render_frame_with(&comp, &request, Some(&mut frames))
@@ -370,13 +390,22 @@ fn no_effect_shows_what_textures_held() {
                                 .unwrap_or_default()
                         })
                     };
-                    let exact = draw(false, false);
-                    let (clean, garbage) = (draw(true, false), draw(true, true));
-                    let off = max_difference(&exact, &clean);
-                    if off.is_nan() || off > most {
-                        let line = format!("{name}, {what}: {off} with larger textures");
-                        eprintln!("{line}");
-                        wrong.lock().unwrap().push(line);
+                    let exact = draw(BitDepth::Bpc8, false, false);
+                    let clean = draw(BitDepth::Bpc8, true, false);
+                    let garbage = draw(BitDepth::Bpc8, true, true);
+                    let steps = steps(name, params);
+                    let mut off = vec![(max_difference(&exact, &clean), most * steps, "")];
+                    if steps > 1.0 {
+                        // Only because of the 8 bits.
+                        let [exact, clean] = [false, true].map(|l| draw(BitDepth::Bpc16, l, false));
+                        off.push((max_difference(&exact, &clean), most, " in 16 bits"));
+                    }
+                    for (off, most, bits) in off {
+                        if off.is_nan() || off > most {
+                            let line = format!("{name}, {what}: {off} with larger textures{bits}");
+                            eprintln!("{line}");
+                            wrong.lock().unwrap().push(line);
+                        }
                     }
                     if let Some(at) = first_difference(&clean, &garbage) {
                         let count = (clean.iter().zip(&garbage)).filter(|(a, b)| a != b).count();

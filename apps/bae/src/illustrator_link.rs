@@ -58,7 +58,7 @@ const ARRIVES: Duration = Duration::from_secs(3);
 /// For how long Illustrator is asked to copy again where another program got in its way
 /// ([`clipboard::interrupted`]). While a few such programs run it gets through between one time
 /// in fourteen and one in two; a copy takes it 30 to 40 ms, a thousand objects too.
-const TRYING: Duration = Duration::from_secs(4);
+const TRYING: Duration = Duration::from_secs(10);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -88,6 +88,9 @@ struct Request {
     /// The artboard goes into a comp of its own.
     #[serde(default)]
     comp: bool,
+    /// `outlines`: texts become shapes.
+    #[serde(default)]
+    texts: Option<String>,
     /// `one`, `objects` or `board`: pictures instead of layers to edit.
     #[serde(default)]
     pictures: Option<String>,
@@ -317,7 +320,13 @@ fn said(progress: &Progress) -> Json {
         .collect();
     let error = progress.failed.as_deref().map(bae_ui::tr);
     let longest = progress.longest_frame.map(|ms| (ms * 10.0).round() / 10.0);
-    json!({"layers": progress.layers, "error": error, "steps": steps, "longest_frame": longest})
+    json!({
+        "layers": progress.layers,
+        "error": error,
+        "steps": steps,
+        "longest_frame": longest,
+        "missing_fonts": progress.missing_fonts,
+    })
 }
 
 /// Takes down what is on the clipboard, unless it is known.
@@ -450,6 +459,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         flat: asked.flat,
         centered: asked.centered,
         board: asked.comp,
+        outlines: asked.texts.as_deref() == Some("outlines"),
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());
@@ -511,6 +521,10 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         Some("board") => Some(Pictures::Board),
         _ => None,
     };
+    let copied = match (copied, &target) {
+        (Ok(copied), Some(target)) => Ok(job.with_patterns(copied, target, &shared.draw)),
+        (copied, _) => copied,
+    };
     let copied = match (copied, pictures, &target) {
         (Ok(copied), Some(what), Some(target)) => {
             let scale = asked.scale.unwrap_or(2.0).clamp(0.1, 8.0);
@@ -560,13 +574,15 @@ impl Ask {
                 if target.is_none() {
                     let group = UndoGroup::new();
                     let [width, height] = size.map(|v| v.round().clamp(4.0, 30_000.0) as u32);
-                    let mut params = json!({"width": width, "height": height});
+                    let mut params =
+                        json!({"width": width, "height": height, "folder": artwork::COMPS});
                     params[UNDO_GROUP] = json!(group);
                     let new = Invocation::with_params("comp.create", params);
                     let (_, made) = document.run_with_output(&new);
                     if let Ok(comp) = serde_json::from_value::<PrimPath>(made["path"].clone()) {
                         session.lock().open_comp(&comp);
-                        target = Target::of(document.stage(), session);
+                        target =
+                            Target::of(document.stage(), session).map(|t| t.at_playhead(session));
                         if let Some(target) = &mut target {
                             target.undo_group = Some(group);
                         }
@@ -587,7 +603,9 @@ fn turn(frame: Duration, playing: bool) -> Duration {
     let ms = Duration::from_millis;
     match playing {
         true => ms(10).saturating_sub(frame).clamp(ms(2), ms(4)),
-        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8)),
+        // (Where a frame takes long anyway, for a comp of thousands of layers, a few longer ones
+        // are sooner over than many.)
+        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8).max(frame / 3)),
     }
 }
 
@@ -788,7 +806,7 @@ mod tests {
     fn a_turn_and_its_frame_fit_into_one() {
         let turn = |frame, playing| turn(Duration::from_millis(frame), playing).as_millis();
         assert_eq!([0, 4, 8, 11].map(|f| turn(f, false)), [8, 7, 4, 5]);
-        assert_eq!(turn(20, false), 8);
+        assert_eq!([20, 270].map(|f| turn(f, false)), [8, 90]);
         assert_eq!([0, 7, 20].map(|f| turn(f, true)), [4, 3, 2]);
     }
 
@@ -817,6 +835,13 @@ mod tests {
         let copied = bae_interop_ai::read_native(art.as_bytes());
         let job = Job::new(Placing::default());
         let comp = target.comp.clone();
+        let folder = |of: &PrimPath| {
+            let folder = of.parent().unwrap();
+            query::display_name_of(document.stage(), &folder)
+        };
+        // Filed as in After Effects.
+        assert_eq!(folder(&comp), "合成");
+        assert_eq!(folder(&comp.parent().unwrap()), "Vector Bridge");
         job.place(copied, target, |mut placement| {
             while work(&mut placement, &mut document, &session, Duration::ZERO) {}
         });

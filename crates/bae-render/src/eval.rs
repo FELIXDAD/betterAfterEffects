@@ -644,7 +644,7 @@ impl<'a> MockPass<'a> {
                 };
                 let feather = vec2(&m, "feather", local).unwrap_or(DVec2::ZERO);
                 Some(RenderMask {
-                    shape,
+                    shape: Arc::unwrap_or_clone(shape),
                     mode: string(&m, "mode", local)
                         .and_then(|t| MaskMode::from_token(&t))
                         .unwrap_or_default(),
@@ -827,6 +827,7 @@ const LIGHT_PROPERTIES: &[&str] = &[
     "light:shadow_darkness",
     "light:shadow_diffusion",
     "light:casts_shadows",
+    "light:falloff",
     "light:falloff_distance",
     "light:radius",
     "light:background_visible",
@@ -834,6 +835,7 @@ const LIGHT_PROPERTIES: &[&str] = &[
     "light:background_blur",
 ];
 const MATERIAL_PROPERTIES: &[&str] = &[
+    "audio:levels",
     "material:accepts_shadows",
     "material:accepts_lights",
     "material:ambient",

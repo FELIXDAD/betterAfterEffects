@@ -339,6 +339,20 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
     }
 }
 
+/// The memory of its own of the graphics card that has most of it.
+pub(crate) fn largest_card() -> Option<u64> {
+    // SAFETY: plain DXGI queries on live, reference-counted objects.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        (0..)
+            .map_while(|i| factory.EnumAdapters1(i).ok())
+            .filter_map(|adapter| adapter.GetDesc1().ok())
+            .map(|desc| desc.DedicatedVideoMemory as u64)
+            .max()
+            .filter(|bytes| *bytes > 0)
+    }
+}
+
 /// A reader can use the system decoder when the machine has no D3D11 video device.
 pub(super) fn decoder_device(hardware: bool) -> windows::core::Result<Option<ID3D11Device>> {
     if !hardware {
