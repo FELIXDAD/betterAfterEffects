@@ -62,7 +62,7 @@ use std::sync::Arc;
 
 use bae_model::{PrimPath, Time};
 use glam::{DAffine2, DMat4, DVec2};
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use crate::blend::{BlendMode, TrackMatteMode};
 use crate::camera::NEAR;
@@ -2125,6 +2125,8 @@ struct Builder<'a, 'f> {
     ready: Vec<NodeId>,
     /// [`RenderGraph::uncut`].
     uncut: FxHashMap<NodeId, IRect>,
+    /// Pre-comps with an alpha of 1 all over ([`Self::drawn_opaque`]).
+    opaque_comps: FxHashSet<NodeId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2223,6 +2225,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             until: None,
             ready: Vec::new(),
             uncut: FxHashMap::default(),
+            opaque_comps: FxHashSet::default(),
         }
     }
 
@@ -2495,6 +2498,7 @@ impl Builder<'_, '_> {
                 }
             }
         }
+        let opaque = depth > 0 && self.drawn_opaque(comp, cover.all, &ops, region, scale);
         // Nothing outside: each op's bounds include its soft edge.
         let drawn = ops.iter().fold(IRect::EMPTY, |r, op| r.union(&op.bounds));
         let drawn = drawn.intersect(&rect);
@@ -2530,6 +2534,9 @@ impl Builder<'_, '_> {
             cacheable,
         });
         self.drawn.insert(node, drawn);
+        if opaque {
+            self.opaque_comps.insert(node);
+        }
         Ok(node)
     }
 
@@ -4205,13 +4212,20 @@ impl Builder<'_, '_> {
 
         let nested = matches!(content, Content::Comp(_)) && collapsed.is_none();
         // (One that starts or ends inside a texel leaves it partly transparent.)
-        let mut opaque = has_effects
-            && mask.is_none()
-            && layer.effect_masks.is_empty()
-            && matches!((&content, &layer.content), (Content::Source(s, _), LayerContent::Footage(f))
-                if f.proxy_of.is_none()
-                    && s.size().iter().all(|&s| f64::from(s) % scale == 0.0)
-                    && s.opaque());
+        let whole = |size: f64| size % scale == 0.0;
+        let bare = has_effects && mask.is_none() && layer.effect_masks.is_empty();
+        let mut opaque = bare
+            && match (&content, &layer.content) {
+                (Content::Source(s, _), LayerContent::Footage(f)) => {
+                    f.proxy_of.is_none()
+                        && s.size().iter().all(|&s| whole(f64::from(s)))
+                        && s.opaque()
+                }
+                (Content::Fill { color, rect }, _) => {
+                    color[3] >= 1.0 && [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(whole)
+                }
+                _ => false,
+            };
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
@@ -4280,6 +4294,7 @@ impl Builder<'_, '_> {
                 }
             }),
         };
+        opaque |= bare && matches!(input, OpInput::Image(n) if self.opaque_comps.contains(&n));
         // Where a nested comp has nothing drawn, neither have most effects.
         let ink = match &input {
             OpInput::Image(node) if nested && !self.whole_layers && !self.entire => {

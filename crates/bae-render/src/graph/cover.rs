@@ -1115,7 +1115,32 @@ mod tests {
         };
         assert_eq!(told(&masked, Resolution::Full), [false; 3]);
         let solid = |film: &mut RenderLayer| film.content = solid("film", [200, 100]).content;
-        assert_eq!(told(&solid, Resolution::Full), [false; 3]);
+        assert_eq!(told(&solid, Resolution::Full), [true, true, false]);
+        assert_eq!(told(&solid, Resolution::Third), [false; 3]);
+
+        // Those of a pre-comp that an opaque layer fills.
+        let nested = |layers: Vec<RenderLayer>| {
+            move |film: &mut RenderLayer| {
+                let mut inner = RenderComp::new(p("/comps/inner"), 200, 100);
+                inner.layers = layers.clone();
+                film.content = LayerContent::Comp(Arc::new(inner));
+            }
+        };
+        let (fills, small) = (
+            self::solid("fills", [200, 100]),
+            self::solid("small", [60, 30]),
+        );
+        let mut takes = small.clone();
+        takes.blend_mode = BlendMode::SilhouetteAlpha;
+        for (layers, known) in [
+            (vec![fills.clone()], true),
+            (vec![small.clone(), fills.clone()], true),
+            (vec![small], false),
+            (vec![takes, fills], false),
+        ] {
+            let of = told(&nested(layers), Resolution::Full);
+            assert_eq!(of, [known, known, false]);
+        }
 
         // Those of an adjustment layer over it too.
         let mut adjustment = self::solid("adjustment", [200, 100]);
