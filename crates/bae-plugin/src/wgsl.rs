@@ -298,9 +298,8 @@ fn bae_store(p: vec2<i32>, c: vec4<f32>) {
         s,
         "
 // 8 / 16 bpc: premultiplied colour as an integer buffer holds it (straight
-// values in [0, 1], the result rounded where After Effects has one: half a level
-// up, and a 32nd for what half floats lose of it); 32 bpc keeps what the target
-// can hold.
+// values in [0, 1], the result rounded where After Effects has one, as in
+// `fx_stored`); 32 bpc keeps what the target can hold.
 fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
     if ((frame.flags & BAE_FRAME_FLOAT) != 0u) {{
         return {kept};
@@ -311,8 +310,8 @@ fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
         return vec4<f32>(rgb, a);
     }}
     let steps = select(255.0, 32768.0, (frame.flags & BAE_FRAME_16_BPC) != 0u);
-    let alpha = floor(a * steps + 0.53125) / steps;
-    return vec4<f32>(floor(rgb / a * steps + 0.53125) / steps * alpha, alpha);
+    let alpha = floor(a * steps + 0.59375) / steps;
+    return vec4<f32>(floor(rgb / a * steps + 0.59375) / steps * alpha, alpha);
 }}"
     );
     s.push_str(
