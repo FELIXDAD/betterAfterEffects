@@ -1470,13 +1470,10 @@ impl Session {
                     .filter(|l| !before.contains(l))
                     .collect();
                 if !added.is_empty() {
-                    self.artwork.placed(added.len());
                     self.selected_layers = added;
                     self.selected_keys.clear();
                 } else if age < PENDING_FRAMES {
                     self.pending.push((what, age + 1));
-                } else {
-                    self.artwork.placed(0);
                 }
                 continue;
             }

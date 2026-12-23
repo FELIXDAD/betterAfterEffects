@@ -77,6 +77,7 @@
 //! [`MotionModule`] to the app: it publishes them in `bae_app::Registry<dyn DynCommand>`
 //! (id = command id), from which the application builds its command registry.
 
+mod artwork;
 pub mod auto_trace;
 pub mod camera;
 pub mod camera_rig;
@@ -141,6 +142,7 @@ use std::sync::Arc;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::{CommandRegistry, DynCommand};
 
+pub use artwork::{AddArtwork, ArtworkPart, Part, split_tree};
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
     CompOutput, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor, SetCompSettings,
@@ -258,6 +260,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(ReorderLayers),
         r.register(DuplicateLayers),
         r.register(PasteLayers),
+        r.register(AddArtwork),
         r.register(SplitLayers),
         r.register(TrimLayers),
         r.register(ShiftLayers),

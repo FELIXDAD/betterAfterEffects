@@ -4,20 +4,21 @@
 //! It is read and turned into layers on a thread of its own: Illustrator makes what it copied
 //! only when asked for it, and takes half a second for that when it is busy.
 
+mod placement;
+
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::{Copied, Placing, artwork_layers, read_clipboard, read_native};
-use bae_model::{PrimPath, Stage, UNDO_GROUP, UndoGroup};
-use bae_motion::query;
+use bae_interop_ai::{Copied, Placing, read_clipboard, read_native};
 use bae_ui::action::ids::NOTICE;
 use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
-use crate::common;
+pub use placement::{Paster, Placement, Run, Target};
+
 use crate::session::{Pending, Session, SharedSession};
 
 /// The system clipboard, as far as artwork goes. The program that copied makes each kind when
@@ -32,6 +33,10 @@ pub trait Source: Send + Sync {
     fn pdf(&self) -> Option<Vec<u8>>;
     /// The text in the artwork.
     fn text(&self) -> Option<String>;
+    /// Illustrator emptied it to copy, and another program kept it from more.
+    fn interrupted(&self) -> bool {
+        false
+    }
 }
 
 /// The one of this computer.
@@ -55,6 +60,9 @@ impl Source for System {
         let text = bae_platform::clipboard::text()?;
         Some(text.replace("\r\n", "\n").replace('\r', "\n"))
     }
+    fn interrupted(&self) -> bool {
+        bae_platform::clipboard::interrupted()
+    }
 }
 
 /// Which copy is the last one: BAE's own are not on the system clipboard.
@@ -64,10 +72,13 @@ pub struct Clipboard {
     pub source: Option<Arc<dyn Source>>,
     /// The system clipboard's number at the last Copy in BAE.
     own: Option<u64>,
-    /// The paste whose layers the session waits for.
-    placing: Option<Arc<Job>>,
     /// The paste whose layers are not on the screen yet.
     unseen: Option<Arc<Job>>,
+    /// A frame was shown since a paste was last worked on.
+    drawn: bool,
+    /// While one is under way: when the last frame was shown (or it began), and the longest
+    /// time from one to the next.
+    frames: Option<(Instant, Duration)>,
 }
 
 impl fmt::Debug for Clipboard {
@@ -90,31 +101,29 @@ impl Clipboard {
         self.own = self.source.as_ref().and_then(|s| s.sequence());
     }
 
-    /// The layers a paste was to add are there: `count` of them, none if they never came.
-    pub(crate) fn placed(&mut self, count: usize) {
-        self.finished(match count {
-            0 => Err("the layers were not made".into()),
-            _ => Ok(count),
-        });
-    }
-
-    /// The paste under way is done, or is not going to be.
-    pub fn finished(&mut self, result: Result<usize, String>) {
-        let Some(job) = self.placing.take() else {
-            return;
-        };
-        job.step("paste");
-        self.unseen = result.is_ok().then(|| job.clone());
-        job.finish(result);
-    }
-
     /// A frame of the window was shown.
     pub(crate) fn seen(&mut self) {
+        self.drawn = true;
+        if let Some((last, longest)) = &mut self.frames {
+            *longest = last.elapsed().max(*longest);
+            *last = Instant::now();
+        }
         if let Some(job) = self.unseen.take() {
+            let longest = self.frames.take().map(|(_, longest)| longest);
+            job.progress.lock().longest_frame = longest.map(|d| d.as_secs_f64() * 1e3);
             job.step("frame");
             let ms = job.started.elapsed().as_millis();
-            tracing::info!("the pasted artwork is on the screen, {ms} ms after it was asked for");
+            let longest = longest.unwrap_or_default().as_millis();
+            tracing::info!(
+                "the pasted artwork is on the screen, {ms} ms after it was asked for; \
+                 the longest frame took {longest} ms"
+            );
         }
+    }
+
+    /// Whether a frame was shown since this was last asked: once for each turn of a paste.
+    pub fn frame_since_turn(&mut self) -> bool {
+        std::mem::take(&mut self.drawn)
     }
 
     /// Whether Paste pastes another program's artwork.
@@ -124,40 +133,12 @@ impl Clipboard {
             now.is_some() && now != self.own && artwork
         })
     }
-}
 
-/// Where a paste goes: the open comp, above the selected layer.
-#[derive(Clone, Debug)]
-pub struct Target {
-    pub comp: PrimPath,
-    size: [f64; 2],
-    before: Vec<PrimPath>,
-    above: Option<PrimPath>,
-    /// Pasting is one undo step with what made the comp.
-    pub undo_group: Option<UndoGroup>,
-}
-
-impl Target {
-    pub fn of(stage: &Stage, session: &SharedSession) -> Option<Self> {
-        let info = common::active_comp(stage, session)?;
-        let before = query::comp_layers(stage, &info.path);
-        let above = {
-            let s = session.lock();
-            (before.iter().find(|l| s.selected_layers.contains(l))).cloned()
-        };
-        Some(Target {
-            size: [f64::from(info.width), f64::from(info.height)],
-            comp: info.path,
-            before,
-            above,
-            undo_group: None,
-        })
-    }
-
-    /// How many layers were added since.
-    pub fn added(&self, stage: &Stage) -> usize {
-        let layers = query::comp_layers(stage, &self.comp);
-        layers.len().saturating_sub(self.before.len())
+    /// Whether the last copy was one of Illustrator's that did not get through.
+    fn is_lost(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|s| s.glance().0 != self.own && s.interrupted())
     }
 }
 
@@ -180,6 +161,9 @@ pub struct Progress {
     pub layers: Option<usize>,
     /// Why there are none.
     pub failed: Option<String>,
+    /// The longest time from one frame of the window to the next while the layers were made, up
+    /// to the frame that shows them, in milliseconds.
+    pub longest_frame: Option<f64>,
 }
 
 impl Progress {
@@ -272,60 +256,30 @@ impl Job {
         copied.map_err(|e| e.to_string())
     }
 
-    /// What pastes `copied` to `target`; on any thread.
-    fn command(&self, copied: &Copied, target: &Target) -> Result<Invocation, String> {
-        let artwork = artwork_layers(copied, target.size, &self.placing);
-        let artwork = artwork.map_err(|e| e.to_string())?;
-        for warning in &artwork.warnings {
-            tracing::info!(%warning, "pasting artwork");
-        }
-        if artwork.layers.is_empty() {
-            return Err("there is nothing to see in it".into());
-        }
-        let folder = query::layers_folder(&target.comp);
-        let layers: Vec<_> = (artwork.layers.into_iter())
-            .filter_map(|tree| {
-                Some(bae_motion::CopiedLayer {
-                    path: folder.child(&tree.name).ok()?,
-                    tree,
-                    parent: None,
-                })
-            })
-            .collect();
-        let mut params = json!({"comp": target.comp, "layers": layers, "above": target.above});
-        if let Some(group) = target.undo_group {
-            params[UNDO_GROUP] = json!(group);
-        }
-        self.step("layers");
-        Ok(Invocation::with_params("layer.paste", params))
-    }
-
-    /// Has `copied` pasted to `target` by `paste`, which is given the command.
+    /// Has `copied` pasted to `target` by `paste`, which runs it on the document's thread.
     pub fn place(
         self: &Arc<Self>,
         copied: Result<Copied, String>,
-        target: &Target,
-        paste: impl FnOnce(Invocation),
+        target: Target,
+        paste: impl FnOnce(Placement),
     ) {
-        let made = copied.and_then(|c| self.command(&c, target));
-        let made = made.and_then(|paste| {
-            let paste = Some(paste).filter(|_| !self.cancelled());
-            paste.ok_or(CANCELLED.into())
-        });
-        match made {
-            Ok(command) => paste(command),
+        match copied.and_then(|c| Placement::new(self, &c, target)) {
+            Ok(placement) => paste(placement),
             Err(why) => self.finish(Err(why)),
         }
     }
 
-    /// The new layers are selected when they are there, and the job is done.
-    pub fn expect(self: &Arc<Self>, session: &SharedSession, target: &Target) {
-        let mut s = session.lock();
-        s.expect(Pending::NewLayers {
-            comp: target.comp.clone(),
-            before: target.before.clone(),
-        });
-        s.artwork.placing = Some(self.clone());
+    /// The layers are in `target`: `count` of them, selected from the next frame on.
+    fn placed(self: &Arc<Self>, session: &SharedSession, target: &Target, count: usize) {
+        {
+            let mut s = session.lock();
+            s.expect(Pending::NewLayers {
+                comp: target.comp.clone(),
+                before: target.before.clone(),
+            });
+            s.artwork.unseen = Some(self.clone());
+        }
+        self.finish(Ok(count));
     }
 }
 
@@ -334,7 +288,15 @@ pub const STACK: usize = 16 << 20;
 
 /// Edit ▸ Paste. False: another program's artwork is not what was copied last, or there is
 /// nothing in it.
-pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
+pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
+    if session.lock().artwork.is_lost()
+        && let Some(actions) = cx.resources.get::<Actions>()
+    {
+        let text = "Another program interrupted Illustrator's copy. Copy once more in Illustrator.";
+        let text = bae_ui::i18n::tr(text);
+        actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
+        return true;
+    }
     let source = {
         let s = session.lock();
         let source = s.artwork.source.clone();
@@ -347,35 +309,23 @@ pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool 
         return false;
     };
     let job = Job::new(Placing::default());
-    if let Some(actions) = cx.resources.get::<Actions>().cloned() {
-        let session = session.clone();
-        let work = move || {
-            job.place(job.read(&*source), &target, |paste| {
-                job.expect(&session, &target);
-                actions.send(paste);
-            });
-            if job.progress().failed.is_some() {
-                let text = bae_ui::i18n::tr("What was copied could not be read as artwork");
-                actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
-            }
-        };
-        let thread = std::thread::Builder::new()
-            .name("paste artwork".into())
-            .stack_size(STACK);
-        return thread.spawn(work).is_ok();
-    }
-    // Without a window to come back to.
-    match job.read(&*source).and_then(|c| job.command(&c, &target)) {
-        Ok(paste) => {
-            cx.invoke_with(&paste.id, paste.params);
-            job.expect(session, &target);
-            true
+    // (Without a window there is nobody to press it.)
+    let resources = cx.resources;
+    let window = resources.get::<Paster>().zip(resources.get::<Actions>());
+    let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
+        return false;
+    };
+    let work = move || {
+        job.place(job.read(&*source), target, |p| paster.paste(p));
+        if job.progress().failed.is_some() {
+            let text = bae_ui::i18n::tr("What was copied could not be read as artwork");
+            actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
         }
-        Err(error) => {
-            tracing::warn!(%error, "the copied artwork could not be read");
-            false
-        }
-    }
+    };
+    let thread = std::thread::Builder::new()
+        .name("paste artwork".into())
+        .stack_size(STACK);
+    thread.spawn(work).is_ok()
 }
 
 impl Session {

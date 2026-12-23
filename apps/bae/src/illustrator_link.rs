@@ -34,7 +34,7 @@ use bae_motion::query;
 use bae_platform::clipboard::{self, Saved};
 use bae_ui::Invocation;
 use bae_ui_motion::SharedSession;
-use bae_ui_motion::artwork::{self, CANCELLED, Job, Progress, Source, System, Target};
+use bae_ui_motion::artwork::{self, CANCELLED, Job, Placement, Progress, Source, System, Target};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -66,12 +66,8 @@ pub enum Ask {
         size: [f64; 2],
         reply: Sender<Option<Target>>,
     },
-    /// Runs the command that pastes the layers.
-    Paste {
-        command: Invocation,
-        target: Target,
-        job: Arc<Job>,
-    },
+    /// Artwork to put into the comp, a few commands at a time.
+    Paste(Box<Placement>),
 }
 
 #[derive(Deserialize)]
@@ -298,7 +294,8 @@ fn said(progress: &Progress) -> Json {
         .map(|(name, ms)| json!([name, (ms * 10.0).round() / 10.0]))
         .collect();
     let error = progress.failed.as_deref().map(bae_ui::tr);
-    json!({"layers": progress.layers, "error": error, "steps": steps})
+    let longest = progress.longest_frame.map(|ms| (ms * 10.0).round() / 10.0);
+    json!({"layers": progress.layers, "error": error, "steps": steps, "longest_frame": longest})
 }
 
 /// Takes down what is on the clipboard, unless it is known.
@@ -486,12 +483,8 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     });
     let target = target.recv_timeout(Duration::from_secs(30)).ok().flatten();
     match target {
-        Some(target) => job.place(copied, &target, |command| {
-            (shared.ask)(Ask::Paste {
-                command,
-                target: target.clone(),
-                job: job.clone(),
-            });
+        Some(target) => job.place(copied, target, |placement| {
+            (shared.ask)(Ask::Paste(Box::new(placement)));
         }),
         None => job.finish(Err("there is no comp to paste into".into())),
     }
@@ -499,8 +492,12 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
 }
 
 impl Ask {
-    /// On the document's thread.
-    pub fn run(self, document: &mut Document, session: &SharedSession) {
+    /// Answers on the document's thread. What is to be pasted is left to be worked on.
+    pub fn answer(
+        self,
+        document: &mut Document,
+        session: &SharedSession,
+    ) -> Option<Box<Placement>> {
         match self {
             Ask::Here(reply) => {
                 let comp = (session.lock().active_comp.clone())
@@ -533,23 +530,45 @@ impl Ask {
                 }
                 let _ = reply.send(target);
             }
-            Ask::Paste {
-                command,
-                target,
-                job,
-            } => {
-                job.expect(session, &target);
-                let outcome = document.run(&command);
-                let done = match outcome {
-                    Outcome::Changed => Ok(target.added(document.stage())),
-                    Outcome::ReadOnly => Err("the project is read-only".into()),
-                    Outcome::Failed(error) => Err(error.to_string()),
-                    Outcome::Unchanged | Outcome::Unknown => Err("nothing changed".into()),
-                };
-                session.lock().artwork.finished(done);
-            }
+            Ask::Paste(placement) => return Some(placement),
         }
+        None
     }
+}
+
+/// How long putting artwork into a comp may take before a frame that takes `frame` to draw: the two
+/// fit into 16 ms with room for what else a busy computer does, and while playing for the next
+/// picture. Where a frame is slow by itself there are fewer of them.
+fn turn(frame: Duration, playing: bool) -> Duration {
+    let ms = Duration::from_millis;
+    match playing {
+        true => ms(10).saturating_sub(frame).clamp(ms(2), ms(4)),
+        false => (ms(11).saturating_sub(frame).max(frame / 2)).clamp(ms(3), ms(8)),
+    }
+}
+
+/// Works on `placement` for some milliseconds, before a frame that takes `frame` to draw. `true`:
+/// there is more to do.
+pub fn work(
+    placement: &mut Placement,
+    document: &mut Document,
+    session: &SharedSession,
+    frame: Duration,
+) -> bool {
+    let mut longest = turn(frame, session.lock().is_playing());
+    if placement.is_untouched() {
+        // The frame after it is not like the last one: it has new layers to look at.
+        longest = longest.min(Duration::from_millis(6));
+    }
+    placement.work(longest, session, &mut |command| {
+        let (outcome, output) = document.run_with_output(command);
+        match outcome {
+            Outcome::Changed => Ok(output),
+            Outcome::ReadOnly => Err("the project is read-only".into()),
+            Outcome::Failed(error) => Err(error.to_string()),
+            Outcome::Unchanged | Outcome::Unknown => Err("nothing changed".into()),
+        }
+    })
 }
 
 #[cfg(test)]
@@ -721,6 +740,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_turn_and_its_frame_fit_into_one() {
+        let turn = |frame, playing| turn(Duration::from_millis(frame), playing).as_millis();
+        assert_eq!([0, 4, 8, 11].map(|f| turn(f, false)), [8, 7, 4, 5]);
+        assert_eq!(turn(20, false), 8);
+        assert_eq!([0, 7, 20].map(|f| turn(f, true)), [4, 3, 2]);
+    }
+
     /// Without an open comp one of the artboard's size is made, in one undo step with the
     /// layers.
     #[test]
@@ -731,35 +758,28 @@ mod tests {
         document.add_module_commands(&builder.build());
         let session = SharedSession::default();
         let (reply, here) = channel();
-        Ask::Here(reply).run(&mut document, &session);
+        Ask::Here(reply).answer(&mut document, &session);
         assert_eq!(here.recv().unwrap()["comp"], Json::Null);
         let (reply, target) = channel();
         let size = [640.0, 480.0];
-        Ask::Target { size, reply }.run(&mut document, &session);
+        Ask::Target { size, reply }.answer(&mut document, &session);
         let target = target.recv().unwrap().unwrap();
         let (reply, here) = channel();
-        Ask::Here(reply).run(&mut document, &session);
+        Ask::Here(reply).answer(&mut document, &session);
         assert_eq!(here.recv().unwrap()["comp"]["width"], 640);
 
         let art = "%!PS-Adobe-3.0\r%AI5_BeginLayer\r(Art) Ln\r0 0 0 0 1 0 0 Xa\r\
             0 0 m\r0 9 L\r9 9 L\rf\r20 0 m\r20 9 L\r29 9 L\rf\rLB\r%AI5_EndLayer--\r";
         let copied = bae_interop_ai::read_native(art.as_bytes());
         let job = Job::new(Placing::default());
-        let mut asks = Vec::new();
-        job.place(copied, &target, |command| {
-            asks.push(Ask::Paste {
-                command,
-                target: target.clone(),
-                job: job.clone(),
-            });
+        let comp = target.comp.clone();
+        job.place(copied, target, |mut placement| {
+            while work(&mut placement, &mut document, &session, Duration::ZERO) {}
         });
-        for ask in asks {
-            ask.run(&mut document, &session);
-        }
         assert_eq!(said(&job.progress())["layers"], 2);
-        let count = |stage: &Stage| query::comp_layers(stage, &target.comp).len();
+        let count = |stage: &Stage| query::comp_layers(stage, &comp).len();
         assert_eq!(count(document.stage()), 2);
         document.run(&Invocation::new("edit.undo"));
-        assert!(query::comp_info(document.stage(), &target.comp).is_none());
+        assert!(query::comp_info(document.stage(), &comp).is_none());
     }
 }
