@@ -52,6 +52,8 @@
 //! that affects its pixels, rect, scale) – the `(Prim, time, parameter hash)` key
 //! of ARCHITECTURE §5. Identical subgraphs within a frame are shared.
 
+mod cover;
+pub use cover::{Layers, ShownSoon, Upcoming};
 pub mod layer_styles;
 mod model_samples;
 
@@ -122,6 +124,10 @@ pub struct RenderGraph {
     /// The top-level layer each node was planned for, by node index (`None`:
     /// the comp itself). Per-layer render times add up their nodes.
     pub owners: Vec<Option<PrimPath>>,
+    /// Sources of layers that are hidden, but not for long
+    /// ([`CompFrames::shown_soon`]): decoded, and not drawn unless another
+    /// node reads them.
+    pub ready: Vec<NodeId>,
 }
 
 impl RenderGraph {
@@ -1219,6 +1225,14 @@ pub trait CompFrames {
         &[]
     }
 
+    /// The layers that playback shows within the next second, as `look` finds
+    /// them in the rendered comp at other times: their videos go on being
+    /// decoded while another layer hides them. `None`: nothing plays.
+    fn shown_soon(&mut self, look: &mut dyn FnMut(&RenderComp) -> Layers) -> Option<ShownSoon> {
+        let _ = look;
+        None
+    }
+
     /// Evaluated parameters of one effect at a comp time.
     fn effect_at(
         &mut self,
@@ -1798,6 +1812,10 @@ struct Builder<'a, 'f> {
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
+    /// [`CompFrames::shown_soon`], asked for with the first hidden layer.
+    soon: Option<Option<ShownSoon>>,
+    /// [`RenderGraph::ready`].
+    ready: Vec<NodeId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1883,6 +1901,8 @@ impl<'a, 'f> Builder<'a, 'f> {
             owner: None,
             owners: Vec::new(),
             ahead: None,
+            soon: None,
+            ready: Vec::new(),
         }
     }
 
@@ -1897,6 +1917,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             traced: self.traced,
             incomplete: self.incomplete,
             owners: self.owners,
+            ready: self.ready,
         }
     }
 }
@@ -2066,7 +2087,12 @@ impl Builder<'_, '_> {
         };
         let mut ops = Vec::new();
         let region = self.adjusted_region(comp, first_layer, rect, scale);
-        if let Some(sky) = self.sky_op(comp, region, scale, depth)? {
+        // Nothing under this layer shows.
+        let lowest = self.covering(comp, first_layer, region, scale);
+        let hidden = |index: usize| lowest.is_some_and(|lowest| index > lowest);
+        if lowest.is_none()
+            && let Some(sky) = self.sky_op(comp, region, scale, depth)?
+        {
             ops.push(sky);
         }
         if !region.is_empty() {
@@ -2078,7 +2104,15 @@ impl Builder<'_, '_> {
                         for index in &mut indices {
                             *index += first_layer;
                         }
+                        if indices.iter().any(|&index| hidden(index)) {
+                            self.keep_ready(comp, &indices, region, scale, depth);
+                            continue;
+                        }
                         self.expose_group(comp, &indices, region, scale, depth, &mut ops)?;
+                        continue;
+                    }
+                    Segment::Layer(index) if hidden(first_layer + index) => {
+                        self.keep_ready(comp, &[first_layer + index], region, scale, depth);
                         continue;
                     }
                     Segment::Layer(index) => first_layer + index,

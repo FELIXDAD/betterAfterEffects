@@ -66,11 +66,10 @@ impl SharedDialogs {
 }
 
 pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
+    // (Asked for every frame: a package's fonts get into the font menu also
+    // where nobody wants to be warned.)
+    let catalog = character::whole_catalog()?;
     if pending.is_empty() {
-        return None;
-    }
-    let catalog = character::font_menu::catalog()?;
-    if !catalog.indexed() {
         return None;
     }
     let missing: Vec<_> = std::mem::take(pending)

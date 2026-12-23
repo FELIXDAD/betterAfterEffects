@@ -86,6 +86,7 @@ name = "Noise HLS"
 category = "Noise & Grain"
 implementation = "wgsl"
 ae_match_names = ["ADBE Noise HLS2"]
+flags = ["keeps-alpha"]
 shader = "shaders/noise_hls.wgsl"
 includes = ["shaders/channel_math.wgsl", "shaders/hls.wgsl"]
 
@@ -142,6 +143,7 @@ name = "Noise HLS Auto"
 category = "Noise & Grain"
 implementation = "wgsl"
 ae_match_names = ["ADBE Noise HLS Auto2"]
+flags = ["keeps-alpha"]
 shader = "shaders/noise_hls_auto.wgsl"
 includes = ["shaders/channel_math.wgsl", "shaders/hls.wgsl"]
 

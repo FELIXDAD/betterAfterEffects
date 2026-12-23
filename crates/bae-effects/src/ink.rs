@@ -543,6 +543,10 @@ impl Effect for Told {
         self.0.path_dependencies(params)
     }
 
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        self.0.keeps_opaque(instance)
+    }
+
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
         self.0.premultiplies_input(params, input)
     }

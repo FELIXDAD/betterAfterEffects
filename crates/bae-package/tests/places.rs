@@ -158,7 +158,7 @@ fn a_baez_never_says_where_its_footage_was() {
     assert!(matches!(find("/title"), AssetLocation::Packaged { .. }));
 }
 
-/// A `.bae` says where its footage is from itself; the whole path only of one
+/// A `.bae` says where its footage is from itself; the whole path too of one
 /// that is far away. Saved to another folder it says it from there, for
 /// everybody else too.
 #[test]
@@ -187,12 +187,23 @@ fn a_bae_says_where_its_footage_is_from_itself() {
     desk.import(&mut project, "/far", &far);
     assert_eq!(stored(&project, "/far").0.as_deref(), Some("../../far.mov"));
 
-    // Seven folders further down.
+    // Seven folders further down: the whole path, and the way there for a
+    // computer that has the disk under another name.
     let moved = deep.join("Film.bae");
     embed::save_as(&mut project, &moved).unwrap();
-    for (asset, file) in [("/near", &near), ("/far", &far)] {
-        assert_eq!(stored(&project, asset), (None, to_slash(file)), "{asset}");
+    let up = "../".repeat(7);
+    for (asset, file, relative) in [
+        ("/near", &near, format!("{up}footage/near.mov")),
+        ("/far", &far, format!("{up}../far.mov")),
+    ] {
+        let want = (Some(relative), to_slash(file));
+        assert_eq!(stored(&project, asset), want, "{asset}");
     }
+    let other = desk.root.with_extension("mounted elsewhere");
+    fs::rename(&desk.root, &other).unwrap();
+    let opened = open_project(other.join("job/a/b/c/d/e/f/Film.bae")).unwrap();
+    assert_eq!(opened.missing(), []);
+    fs::rename(&other, &desk.root).unwrap();
     embed::save_as(&mut project, &desk.root.join("job/a/Film.bae")).unwrap();
     let (relative, _) = stored(&project, "/near");
     assert_eq!(relative.as_deref(), Some("../../footage/near.mov"));

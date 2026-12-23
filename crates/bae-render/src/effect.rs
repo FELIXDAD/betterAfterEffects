@@ -1141,6 +1141,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Leaves the alpha of an opaque picture at 1, with the settings of
+    /// `instance`: nothing under such a layer shows. Default: not promised.
+    fn keeps_opaque(&self, _instance: &RenderEffect) -> bool {
+        false
+    }
+
     /// What it does to the colours under transparent pixels. Default: they are
     /// lost, and it reveals none.
     fn transparency(&self, _params: &EffectParams<'_>) -> Transparency {

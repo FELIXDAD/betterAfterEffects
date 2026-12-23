@@ -315,6 +315,9 @@ pub fn source_duration(stage: &Stage, layer: &PrimPath) -> Option<Time> {
         .and_then(|v| v.as_prim_ref())
         .cloned()?;
     let src = stage.prim(&source)?;
+    if bae_model::asset::is_still(&src) {
+        return None;
+    }
     let d = match time(&src, "duration")? {
         d if src.is_a(&PrimType::ASSET) => bae_model::asset::item_duration(&src).unwrap_or(d),
         d => d,

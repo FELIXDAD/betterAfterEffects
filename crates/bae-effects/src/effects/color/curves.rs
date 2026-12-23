@@ -3,7 +3,7 @@ use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 pub(super) const UNIFORM_BYTES: usize = SAMPLES + 5 * 2048;
 /// Where the curves' samples start.
@@ -108,6 +108,9 @@ pub(super) fn spline(points: &mut Vec<[f64; 2]>, open: bool) -> Sampled {
 impl Effect for Curves {
     fn def(&self) -> &EffectDef {
         &self.0
+    }
+    fn keeps_opaque(&self, instance: &RenderEffect) -> bool {
+        CurveSettings::from_value(instance.param(1)).is_identity(4)
     }
     fn render(
         &self,

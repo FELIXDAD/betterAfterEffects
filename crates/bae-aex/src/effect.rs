@@ -1099,6 +1099,8 @@ pub struct AexEffect {
     pub(crate) own: Option<Own>,
     /// It is what renders the effect now: the plug-in failed.
     gave_up: std::sync::atomic::AtomicBool,
+    /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
+    new_state: std::sync::OnceLock<Option<Vec<u8>>>,
     /// How far from the frame's (layer seconds) the plug-in asked for the
     /// value of a parameter with an expression while it rendered
     /// ([`Self::learn_values`]).
@@ -1167,6 +1169,7 @@ impl AexEffect {
             options_button: None,
             own: None,
             gave_up: Default::default(),
+            new_state: Default::default(),
             values_off: Mutex::default(),
             values_tried: Default::default(),
         }
