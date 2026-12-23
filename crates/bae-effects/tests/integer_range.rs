@@ -7,7 +7,7 @@ use bae_gpu::wgpu::TextureFormat::Rgba32Float;
 use bae_model::{PrimPath, Value};
 use bae_render::{
     BitDepth, EffectParams, IRect, LayerContent, RenderComp, RenderEffect, RenderLayer,
-    RenderRequest, Renderer,
+    RenderRequest, Renderer, Store,
 };
 use common::*;
 
@@ -74,11 +74,11 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                             other
                         };
                         let inst = instance(name, params);
-                        let draw = |input: &Pixels, open_input| {
+                        let draw = |input: &Pixels, before| {
                             let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba32Float);
                             let image = input.upload(&gpu, Rgba32Float);
                             let p = EffectParams {
-                                open_input,
+                                input: before,
                                 whole: true,
                                 ..EffectParams::new(&inst)
                             };
@@ -88,8 +88,8 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                             // (The render graph sees to an input handed on.)
                             (out.texture != image.texture).then(|| Pixels::download(&gpu, &out))
                         };
-                        let kept = fx.effect().range().takes.then(|| draw(&open, true));
-                        let drawn = [draw(&input, false), kept.flatten()];
+                        let kept = fx.effect().range().takes.then(|| draw(&open, Store::All));
+                        let drawn = [draw(&input, Store::Whole8), kept.flatten()];
                         let off = drawn.iter().flatten().map(outside).fold(0., f32::max);
                         if off > worst.0 {
                             worst = (off, k);
@@ -233,6 +233,11 @@ fn levels_are_rounded_where_after_effects_rounds_them() {
     draw(BitDepth::Bpc8, &between, 64., "one between that is not");
     let old = comp(gray(51.), &[SMALL, OLD, BIG]);
     draw(BitDepth::Bpc8, &old, 64., "an obsolete one between");
+    // Nothing to blur: the picture goes on as it is, but whole.
+    const STILL: Applied<'_> = ("ADBE Gaussian Blur 2", &[(1, 0.)]);
+    const DARKER: Applied<'_> = ("ADBE CHANNEL MIXER", &[(1, 60.), (6, 60.), (11, 60.)]);
+    let still = comp(gray(51.), &[SMALL, STILL, DARKER, BIG]);
+    draw(BitDepth::Bpc8, &still, 64., "one between that does nothing");
     draw(BitDepth::Bpc16, &between, 50.75, "the same in 16 bpc");
     draw(BitDepth::Float32, &between, 51., "the same in 32 bpc");
     let inside = std::sync::Arc::new(comp(gray(51.), &[SMALL]));

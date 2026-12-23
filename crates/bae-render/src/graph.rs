@@ -761,8 +761,8 @@ pub struct EffectFrame {
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
     pub float: bool,
-    /// The input can hold values outside `[0, 1]` though `float` is off.
-    pub open_input: bool,
+    /// How the effect before wrote the input.
+    pub input: crate::Store,
     /// The result is whole numbers ([`crate::EffectParams::whole`]).
     pub whole: bool,
     /// A 16-bpc integer render.
@@ -1002,7 +1002,7 @@ impl EffectFrame {
             self.time_step,
             self.linear,
             self.purpose,
-            (self.float, self.open_input, self.whole),
+            (self.float, self.input, self.whole),
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
@@ -1020,7 +1020,8 @@ impl EffectFrame {
         software: bool,
         limited: impl Fn(&PrimPath) -> bool,
     ) -> Vec<Self> {
-        let mut open_input = false;
+        // A layer's own picture is of whole numbers in After Effects.
+        let mut input = crate::Store::of(self.float, true, self.sixteen_bpc);
         (0..effects.len())
             .map(|i| {
                 let range = |i: usize| match effects.get(i) {
@@ -1028,11 +1029,13 @@ impl EffectFrame {
                     _ => Default::default(),
                 };
                 let (this, next) = (range(i), range(i + 1));
-                let open = !self.float && this.gives && next.takes;
+                let float = self.float || (this.gives && next.takes);
+                let whole = !self.float && !(this.gpu && next.gpu);
+                let output = crate::Store::of(float, whole, self.sixteen_bpc);
                 Self {
-                    float: self.float || open,
-                    open_input: std::mem::replace(&mut open_input, open),
-                    whole: !self.float && !(this.gpu && next.gpu),
+                    float,
+                    input: std::mem::replace(&mut input, output),
+                    whole,
                     ..self
                 }
             })
@@ -1064,7 +1067,7 @@ impl EffectFrame {
             linear: self.linear,
             purpose: self.purpose,
             float: self.float,
-            open_input: self.open_input,
+            input: self.input,
             whole: self.whole,
             sixteen_bpc: self.sixteen_bpc,
             shutter_angle: self.shutter[0],
@@ -3452,7 +3455,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
-            open_input: false,
+            input: crate::Store::Cut,
             whole: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
@@ -4321,7 +4324,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
-            open_input: false,
+            input: crate::Store::Cut,
             whole: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
@@ -5169,7 +5172,7 @@ impl Builder<'_, '_> {
                 linear: self.linear,
                 purpose: self.purpose,
                 float: !self.clamp,
-                open_input: false,
+                input: crate::Store::Cut,
                 whole: false,
                 sixteen_bpc: self.sixteen_bpc,
                 shutter: comp.shutter,

@@ -571,7 +571,7 @@ impl Effect for Told {
     ) -> Result<GpuImage, RenderError> {
         let out = self.0.render(ctx, params, input, output_roi)?;
         // Settings that change nothing hand the input on as it is.
-        if params.open_input && !params.float && out.texture == input.texture {
+        if out.texture == input.texture && !params.input.is(params.store()) {
             return crate::common::stored(ctx, &out, params.store());
         }
         Ok(out)

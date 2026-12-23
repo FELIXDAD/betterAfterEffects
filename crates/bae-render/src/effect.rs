@@ -635,9 +635,8 @@ pub struct EffectParams<'a> {
     /// clamped like AE's integer buffers, and AE options such as Levels' "Off
     /// for 32 bpc Color" clip.
     pub float: bool,
-    /// `input` can hold values outside `[0, 1]` though `float` is off: the
-    /// effect before left them ([`Effect::range`]).
-    pub open_input: bool,
+    /// How the effect before wrote `input`.
+    pub input: Store,
     /// The result is whole numbers in After Effects, 0 to 255 or 32768
     /// ([`Self::store`]): not between two effects it runs on the GPU.
     pub whole: bool,
@@ -707,7 +706,7 @@ impl<'a> EffectParams<'a> {
             linear: false,
             purpose: RenderPurpose::Preview,
             float: false,
-            open_input: false,
+            input: Store::Cut,
             whole: false,
             sixteen_bpc: false,
             shutter_angle: 180.0,
@@ -739,7 +738,7 @@ pub struct Range {
 }
 
 /// How a shader writes an effect's result (`fx_stored` in WGSL).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Store {
     /// Cut off below black and above white.
     #[default]
@@ -752,15 +751,30 @@ pub enum Store {
     Whole16 = 3,
 }
 
+impl Store {
+    pub(crate) fn of(float: bool, whole: bool, sixteen_bpc: bool) -> Self {
+        match (float, whole, sixteen_bpc) {
+            (true, ..) => Self::All,
+            (_, false, _) => Self::Cut,
+            (_, _, false) => Self::Whole8,
+            (_, _, true) => Self::Whole16,
+        }
+    }
+
+    /// Whether a picture written like this is one written as `how` too.
+    pub fn is(self, how: Self) -> bool {
+        match how {
+            Self::All => true,
+            Self::Cut => self != Self::All,
+            Self::Whole8 | Self::Whole16 => self == how,
+        }
+    }
+}
+
 impl EffectParams<'_> {
     /// How the result is written.
     pub fn store(&self) -> Store {
-        match (self.float, self.whole, self.sixteen_bpc) {
-            (true, ..) => Store::All,
-            (_, false, _) => Store::Cut,
-            (_, _, false) => Store::Whole8,
-            (_, _, true) => Store::Whole16,
-        }
+        Store::of(self.float, self.whole, self.sixteen_bpc)
     }
 
     /// How a step on the way to the result is written.

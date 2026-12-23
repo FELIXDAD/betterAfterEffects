@@ -287,7 +287,7 @@ mod tests {
             linear: true,
             purpose: crate::RenderPurpose::Preview,
             float: false,
-            open_input: false,
+            input: crate::Store::Cut,
             whole: false,
             sixteen_bpc: false,
             shutter: [0.; 2],
