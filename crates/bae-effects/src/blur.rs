@@ -80,6 +80,27 @@ pub enum Shape {
     Boxes,
     /// Two boxes over each other, `sqrt(6σ² + 1)` wide each ([`plan_tent`]).
     Tent,
+    /// The feather of AE's oldest effects ([`plan_feather`]).
+    Bell,
+}
+
+/// σ of [`Shape::Bell`] for a reach of 1.
+const BELL_SIGMA: f64 = 0.378_566;
+
+/// [`Shape::Bell`] at a share `t` of its reach: exp(−2.4 t²), let down to 0 at
+/// the end. Read off step responses of Color Key's and Iris Wipe's feathers in
+/// AE 26.2.1 (0.4 of 255 at most from any, at reaches of 1.25 to 51 pixels).
+fn bell(t: f64) -> f64 {
+    const FALL: f64 = 2.4;
+    ((-FALL * t * t).exp() - (-FALL).exp()).max(0.0)
+}
+
+/// Plans the feather of AE's oldest effects (Color Key, Luma Key, Iris Wipe):
+/// every pixel closer than `reach` counts, more the closer it is. The input is
+/// transparent outside.
+pub(crate) fn plan_feather(input: IRect, reach: f64, output: IRect) -> Plan {
+    let sigma = [BELL_SIGMA * reach; 2];
+    plan_shape(Shape::Bell, input, sigma, Edge::Transparent, output)
 }
 
 /// Width of the boxes of [`Shape::Tent`].
@@ -102,6 +123,7 @@ impl Shape {
                 passes as i32 * box_weights(r).0
             }
             Shape::Tent => tent_taps(tent_width(sigma)),
+            Shape::Bell => ((sigma / BELL_SIGMA - 1e-6).ceil() as i32 - 1).max(0),
         }
     }
 
@@ -111,6 +133,12 @@ impl Shape {
             Shape::Gaussian | Shape::ShortGaussian => gaussian_weights(sigma, r),
             Shape::AeGaussianBlur if r == 0 => vec![1.0],
             Shape::Tent => tent_weights(tent_width(sigma), r),
+            Shape::Bell => {
+                let reach = sigma / BELL_SIGMA;
+                let w: Vec<f64> = (0..=r).map(|k| bell(f64::from(k) / reach)).collect();
+                let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
+                w.into_iter().map(|x| (x / sum) as f32).collect()
+            }
             Shape::AeGaussianBlur => {
                 let w: Vec<f64> = (0..=r).map(|k| ae_gaussian(f64::from(k) / sigma)).collect();
                 let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
@@ -143,7 +171,7 @@ impl Shape {
     /// Variance of the shape in units of σ².
     fn variance(self) -> f64 {
         match self {
-            Shape::Gaussian | Shape::Boxes | Shape::Tent => 1.0,
+            Shape::Gaussian | Shape::Boxes | Shape::Tent | Shape::Bell => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
             // A normal distribution cut at ±2.25σ.
             Shape::ShortGaussian => 0.8536,

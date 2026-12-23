@@ -675,21 +675,26 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
   | 1 | Iris Center (光圈中心) | `ADBE IRIS_WIPE-0001` (obs.) | Point | layer centre | any | px | |
-  | 2 | Iris Points (光圈点) | `-0002` (obs.) | Float slider | 6 | 6-32 | count | Number of points of the iris polygon/star. |
+  | 2 | Iris Points (点光圈) | `-0002` (obs.) | Float slider | 6 | 6-32 | count | Outer and inner corners together: floor(N/2) of each, 7 is as 6. |
   | 3 | Outer Radius (外径) | `-0003` (obs.) | Float slider | 0 | ≥ 0 | px | Animate to open the iris. |
-  | 4 | Use Inner Radius (使用内径) | `-0004` (obs.) | Checkbox | Off | — | — | Off: regular polygon of Outer Radius; On: star alternating Outer/Inner radius. |
+  | 4 | Use Inner Radius (使用内径) | `-0004` (obs.) | Checkbox | Off | — | — | Off: regular polygon with floor(N/2) corners at Outer Radius (6: a triangle); On: star alternating Outer/Inner radius. |
   | 5 | Inner Radius (内径) | `-0005` (obs.) | Float slider | 0 | ≥ 0 | px | |
   | 6 | Rotation (旋转) | `-0006` (obs.) | Angle | 0° | any | degrees | |
   | 7 | Feather (羽化) | `-0007` (obs.) | Float slider | 0 | ≥ 0 | px | |
 
   ```
-  shape = polygon (or star when UseInnerRadius) with N = IrisPoints, radii Outer(/Inner), rotated by Rotation, centred at IrisCenter
-  m = 1 - coverage(shape, feathered by Feather)     // the layer is hidden INSIDE the iris, revealing what is beneath
+  n = floor(IrisPoints / 2); inner = UseInnerRadius ? InnerRadius : OuterRadius * cos(π/n)   // off: the middle of the sides
+  shape = polygon of 2n corners, at OuterRadius and inner in turn, every π/n, the first one up, turned by Rotation, around IrisCenter
+  OuterRadius = 0: unchanged; InnerRadius = 0 (used): nothing gone
+  m = 1 - feather(coverage(shape))     // the layer is hidden INSIDE the iris, revealing what is beneath
   out = src * m
   ```
+  - Without feather the picture is that of a subtracted mask of the same polygon. The shape goes on beside the layer: its feather comes back in from there, and the layer's own edge does not soften it (AE 26.2.1, 8, 16 and 32 bpc).
+  - Feather below 5.5, along rows, then columns: a pixel at distance d counts `exp(-2.4 t²) - exp(-2.4)`, t = d / (Feather/2 + 1), up to t = 1, the sum being 1.
+  - Feather from 5.5 on: three boxes over each other, each 1 + 0.37 × Feather wide (fractional ends). At 8 bpc AE rounds the mask down in every step, up to 3 levels too few; BAE does not.
 - **Priority:** P2
 - **Owner:** bae-effects
-- **Notes:** Defaults confirmed by the AE 26 dump (Iris Points 6, radii 0, Rotation 0, Feather 0, centre = layer centre); help: 6-32 points, and when Outer Radius and/or Inner Radius is 0 the iris is not visible (layer unchanged). Help describes it as a radial transition that reveals the underlying layer, i.e. the inside of the iris is transparent. Chinese strings 外径 / 内径 / 使用内径 are from the zh-CN help page; 光圈中心 / 光圈点（译名待核）.
+- **Notes:** Defaults confirmed by the AE 26 dump (Iris Points 6, radii 0, Rotation 0, Feather 0, centre = layer centre); help: 6-32 points, and when Outer Radius and/or Inner Radius is 0 the iris is not visible (layer unchanged). Help describes it as a radial transition that reveals the underlying layer, i.e. the inside of the iris is transparent. Shape and feather are measured on step edges and sweeps of every parameter in AE 26.2.1. Chinese strings 外径 / 内径 / 使用内径 are from the zh-CN help page; 光圈中心（译名待核）.
 
 ### AE-FX-623 · Other Transition effects catalog (其他过渡效果)
 
