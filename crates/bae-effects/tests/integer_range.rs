@@ -243,7 +243,7 @@ fn levels_are_rounded_where_after_effects_rounds_them() {
     let between = comp(gray(51.), &[SMALL, MIX, BIG]);
     draw(BitDepth::Bpc8, &between, 64., "one between that is not");
     // Half a level is a whole one.
-    for (level, whole) in [(32., 64.), (96., 128.), (160., 192.), (224., 255.)] {
+    for (level, whole) in [(31., 0.), (32., 64.), (95., 64.), (96., 128.), (160., 192.)] {
         let half = comp(gray(level), &[SMALL, MIX, BIG]);
         draw(BitDepth::Bpc8, &half, whole, "half a level");
     }
