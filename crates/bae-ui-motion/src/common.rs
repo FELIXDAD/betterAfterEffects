@@ -643,6 +643,11 @@ pub(crate) fn goto(ui: &mut Ui, x: f32) {
     }
 }
 
+/// The least and greatest number of `attr` of the prim at `path`.
+pub(crate) fn value_range(stage: &Stage, path: &PrimPath, attr: &str) -> Option<(f64, f64)> {
+    bae_anim::value_range(&stage.prim(path)?, attr)
+}
+
 /// How a value editor draws its numbers.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct NumStyle {
@@ -658,6 +663,9 @@ pub(crate) struct NumStyle {
     /// Scale's or Size's Constrain Proportions chain is off: the components
     /// change on their own.
     pub unlinked: bool,
+    /// The least and greatest number that can be entered
+    /// ([`bae_anim::value_range`]).
+    pub range: Option<(f64, f64)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -694,6 +702,9 @@ fn number(
                 .label(name);
             if style.trim || mixed {
                 hot = hot.text(&display, &parse);
+            }
+            if let Some((min, max)) = style.range {
+                hot = hot.range(min..=max);
             }
             if let Some((width, _)) = style.field {
                 hot = hot.field_width(width);
@@ -733,6 +744,7 @@ pub(crate) const EXPRESSION_VALUE: Color32 = Color32::from_rgb(0xe0, 0x5a, 0x5a)
 /// `dims` limits vector components (2 for 2D layers). `name` is what screen
 /// readers call the property ("Layer “Solid 1” · Position"); components get
 /// X / Y / Z after it (issue #128).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn value_editor(
     ui: &mut Ui,
     id: Id,
@@ -741,6 +753,7 @@ pub(crate) fn value_editor(
     dims: usize,
     name: &str,
     expression: bool,
+    range: Option<(f64, f64)>,
 ) -> Edit {
     value_editor_styled(
         ui,
@@ -750,7 +763,10 @@ pub(crate) fn value_editor(
         dims,
         name,
         expression,
-        NumStyle::default(),
+        NumStyle {
+            range,
+            ..NumStyle::default()
+        },
     )
 }
 
@@ -1097,9 +1113,10 @@ pub(crate) fn apply_edit_with(
             let mut also_keys = Vec::new();
             if selected.contains(&kt) {
                 let from = query::sample_attr(cx.stage, path, attr, kt);
+                let range = value_range(cx.stage, path, attr);
                 for k in selected.into_iter().filter(|k| *k != kt) {
                     let v = match (&from, query::sample_attr(cx.stage, path, attr, k)) {
-                        (Some(from), Some(base)) if dragged => offset(&base, from, &value),
+                        (Some(from), Some(base)) if dragged => offset(&base, from, &value, range),
                         _ => value.clone(),
                     };
                     also_keys.push(json!({"path": path, "attr": attr, "time": k, "value": v}));
@@ -1240,7 +1257,7 @@ fn peer_values(
                 return None;
             }
             let v = match (relative, &from) {
-                (true, Some(from)) => offset(&base, from, value),
+                (true, Some(from)) => offset(&base, from, value, value_range(stage, p, attr)),
                 _ => value.clone(),
             };
             Some((p.clone(), v))
@@ -1248,16 +1265,21 @@ fn peer_values(
         .collect()
 }
 
-/// `base` moved by `to - from` (numbers and vectors; other values become `to`).
-fn offset(base: &Value, from: &Value, to: &Value) -> Value {
+/// `base` moved by `to - from`, as far as `range` goes (numbers and vectors;
+/// other values become `to`).
+fn offset(base: &Value, from: &Value, to: &Value, range: Option<(f64, f64)>) -> Value {
+    let (min, max) = range.unwrap_or((f64::MIN, f64::MAX));
+    let moved = |b: f64, f: f64, t: f64| (b + (t - f)).clamp(min, max);
     match (base, from, to) {
-        (Value::Float(b), Value::Float(f), Value::Float(t)) => Value::Float(b + (t - f)),
-        (Value::Int(b), Value::Int(f), Value::Int(t)) => Value::Int(b + (t - f)),
+        (Value::Float(b), Value::Float(f), Value::Float(t)) => Value::Float(moved(*b, *f, *t)),
+        (Value::Int(b), Value::Int(f), Value::Int(t)) => {
+            Value::Int(moved(*b as f64, *f as f64, *t as f64).round() as i64)
+        }
         (Value::Vec2(b), Value::Vec2(f), Value::Vec2(t)) => {
-            Value::Vec2(std::array::from_fn(|i| b[i] + (t[i] - f[i])))
+            Value::Vec2(std::array::from_fn(|i| moved(b[i], f[i], t[i])))
         }
         (Value::Vec3(b), Value::Vec3(f), Value::Vec3(t)) => {
-            Value::Vec3(std::array::from_fn(|i| b[i] + (t[i] - f[i])))
+            Value::Vec3(std::array::from_fn(|i| moved(b[i], f[i], t[i])))
         }
         _ => to.clone(),
     }

@@ -308,6 +308,10 @@ pub struct FrameContext {
     /// What the plug-in keeps of the effect besides its parameters.
     #[serde(default)]
     pub kept: Kept,
+    /// The comp's shutter angle and phase in degrees when the layer is motion
+    /// blurred: a plug-in that blurs its own motion goes by them.
+    #[serde(default)]
+    pub shutter: Option<[f64; 2]>,
 }
 
 /// What a plug-in keeps of one use of its effect besides the parameters (AE's

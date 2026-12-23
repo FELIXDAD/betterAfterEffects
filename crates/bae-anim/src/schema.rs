@@ -199,14 +199,10 @@ pub fn curve_kind(attr: &str, spec: &AttrSpec) -> CurveKind {
     }
 }
 
-/// Range an attribute's value is clamped to after interpolation (AE clamps these
-/// even when a Bezier ease overshoots).
-pub fn clamp_range(prim_type: Option<&PrimType>, attr: &str) -> Option<(f64, f64)> {
-    match (prim_type, attr) {
-        (_, transform::OPACITY) => Some((0.0, 100.0)),
-        (Some(t), mask::OPACITY) if *t == PrimType::MASK => Some((0.0, 100.0)),
-        _ => None,
-    }
+/// The range the schema gives `attr` ([`bae_model::AttrDef::range`]).
+pub(crate) fn range(prim_type: Option<&PrimType>, attr: &str) -> Option<(f64, f64)> {
+    let [min, max] = bae_model::schema::attr_def(prim_type?, attr)?.range?;
+    Some((min, max))
 }
 
 #[cfg(test)]
