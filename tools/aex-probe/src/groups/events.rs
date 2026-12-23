@@ -1145,7 +1145,7 @@ unsafe fn application(m: &mut Moment<'_>, extra: &mut ae::PF_EventExtra, on: &st
             tool,
         );
     }
-    let Ok(t) = m.suite::<ae::PFAppSuite6>(c"PF AE App Suite".to_bytes_with_nul(), 6) else {
+    let Ok(t) = m.suite::<ae::PFAppSuite4>(c"PF AE App Suite".to_bytes_with_nul(), 6) else {
         m.note("PF AE App Suite", &kind, -1, "missing");
         return;
     };
@@ -1172,7 +1172,11 @@ unsafe fn application(m: &mut Moment<'_>, extra: &mut ae::PF_EventExtra, on: &st
             );
         }
     }
-    if let Some(f) = t.PF_AppGetLanguage {
+    // (The versions passed and the bindings' numbers: 6 is their fourth, 7 the fifth,
+    // which has the language too.)
+    if let Ok(newer) = m.suite::<ae::PFAppSuite5>(c"PF AE App Suite".to_bytes_with_nul(), 7)
+        && let Some(f) = newer.PF_AppGetLanguage
+    {
         let mut tag = [0 as c_char; 64];
         let err = f(tag.as_mut_ptr());
         let tag = std::ffi::CStr::from_ptr(tag.as_ptr())

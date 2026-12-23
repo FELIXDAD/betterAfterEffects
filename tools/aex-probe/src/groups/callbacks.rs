@@ -446,7 +446,8 @@ unsafe fn small_suites(cx: &Moment<'_>) {
             );
         }
     }
-    if let Some(s) = suite::<ae::PFAppSuite6>(cx, c"PF AE App Suite", 6)
+    // (Version 6 is the bindings' fourth.)
+    if let Some(s) = suite::<ae::PFAppSuite4>(cx, c"PF AE App Suite", 6)
         && let Some(f) = s.PF_IsRenderEngine
     {
         let mut engine = 9;

@@ -78,6 +78,16 @@ scene(18, [0, 0.4, 1, 1.6], function (c, n) {
   var fx = probe(solid(c, "data keys"), n), d = fx.property("Data");
   try { d.addKey(0); d.addKey(1); } catch (e) { fx.property("Float").setValue(-1); }
 });
+// The same with eases: slow at both ends; and with a speed, over half a second and two.
+scene(19, [0.25, 0.5, 0.75], function (c, n) {
+  var d = probe(solid(c, "data eased"), n).property("Data"), e = [new KeyframeEase(0, 33.3333)];
+  d.addKey(0); d.addKey(1); d.setTemporalEaseAtKey(1, e, e); d.setTemporalEaseAtKey(2, e, e);
+});
+scene(20, [0.1, 0.25, 1, 2], function (c, n) {
+  var d = probe(solid(c, "data speeds"), n).property("Data"), a = [new KeyframeEase(1, 50)], b = [new KeyframeEase(2, 25)];
+  d.addKey(0); d.addKey(0.5); d.addKey(2.5);
+  d.setTemporalEaseAtKey(1, a, b); d.setTemporalEaseAtKey(2, a, b); d.setTemporalEaseAtKey(3, a, b);
+});
 // 40 on: what a frame says of quality, pixel shape, resolution, time and place.
 scene(40, null, function (c, n) { var l = solid(c, "draft"); l.quality = LayerQuality.DRAFT; probe(l, n); });
 (function () {
