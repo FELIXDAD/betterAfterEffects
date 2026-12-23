@@ -6,6 +6,20 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 /// One thread at a time uses the clipboard: neither system's is for two.
 static ONE: Mutex<()> = Mutex::new(());
 
+/// macOS: the user's clipboard, or one of its own for tests and measurements, which are not to
+/// replace what the user copied (`BAE_CLIPBOARD` is its name).
+#[cfg(target_os = "macos")]
+fn name() -> &'static str {
+    static NAME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        if cfg!(test) {
+            return format!("org.bae.tests.{}", std::process::id());
+        }
+        let own = std::env::var("BAE_CLIPBOARD").ok();
+        own.unwrap_or_else(|| "com.apple.pasteboard.clipboard".into())
+    });
+    &NAME
+}
+
 /// The clipboard for the caller's thread alone, while it uses it through another library
 /// (`arboard`, egui). Windows lets two threads of one program have it open at once, and one then
 /// frees what the other reads; on macOS the program ends. What is in this module sees to that
@@ -44,6 +58,20 @@ pub fn glance() -> (Option<u64>, bool) {
 pub fn has_artwork() -> bool {
     let _alone = alone();
     imp::has_artwork()
+}
+
+/// Windows: Illustrator emptied the clipboard to copy, and put nothing there. It opens it twice, a
+/// millisecond apart, and gives up when one of the programs that watch the clipboard (remote
+/// desktops, clipboard histories, cloud drives) has it open the second time. Asked without
+/// opening it: BAE is not to be that program.
+pub fn interrupted() -> bool {
+    imp::interrupted()
+}
+
+/// Windows: the program that has the clipboard open right now, if it is neither Illustrator nor
+/// BAE and says who it is.
+pub fn holder() -> Option<String> {
+    imp::holder()
 }
 
 /// The PDF on the clipboard. Programs make each kind of what they copied when it is asked for,
@@ -94,8 +122,19 @@ pub struct Saved {
 
 const SAVED: &[u8; 8] = b"BAECLIP1";
 
+/// Whether a kind is worth saving beside the others.
+fn worth(kind: &str, all: &[String]) -> bool {
+    let own = |k: &str| {
+        k.starts_with("com.adobe.illustrator.pgf") || k.starts_with("Adobe Illustrator PGF")
+    };
+    let text = matches!(kind, "public.utf8-plain-text" | "#13");
+    own(kind) || text || !all.iter().any(|k| own(k))
+}
+
 impl Saved {
-    /// What is on the clipboard now. Asks the program that copied it for every kind.
+    /// What is on the clipboard now. Asks the program that copied it for every kind, but
+    /// Illustrator only for its own data and the text: it can paste from these, and makes the
+    /// others when asked for them, which takes up to minutes.
     pub fn take() -> Self {
         let _alone = alone();
         Self { items: imp::all() }
@@ -236,9 +275,9 @@ mod imp {
     impl Board {
         fn new() -> Option<Board> {
             let mut board = null_mut();
-            let name = ns_string!("com.apple.pasteboard.clipboard");
+            let name = NSString::from_str(super::name());
             // SAFETY: a string is a `CFString`; `board` is written on success.
-            let status = unsafe { PasteboardCreate(name, &mut board) };
+            let status = unsafe { PasteboardCreate(&*name, &mut board) };
             (status == 0 && !board.is_null()).then_some(Board(board))
         }
 
@@ -299,9 +338,13 @@ mod imp {
             board.look();
             let mut out = Vec::new();
             for item in board.items() {
+                let kinds = board.kinds(item);
+                let names: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
                 let mut data = Vec::new();
-                for kind in board.kinds(item) {
-                    data.extend(board.data(item, &kind).map(|d| (kind.to_string(), d)));
+                for (kind, name) in kinds.iter().zip(&names) {
+                    if super::worth(name, &names) {
+                        data.extend(board.data(item, kind).map(|d| (name.clone(), d)));
+                    }
                 }
                 out.push(data);
             }
@@ -350,6 +393,14 @@ mod imp {
         })
     }
 
+    pub fn interrupted() -> bool {
+        false
+    }
+
+    pub fn holder() -> Option<String> {
+        None
+    }
+
     pub fn sequence() -> Option<u64> {
         watched(|_, changes| changes)
     }
@@ -386,21 +437,69 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::Kind;
-    use std::ptr::{null_mut, slice_from_raw_parts};
+    use std::ptr::{null, null_mut, slice_from_raw_parts};
 
-    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
     use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-        GetClipboardFormatNameW, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
+        GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber,
+        GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
+        RegisterClipboardFormatW, SetClipboardData,
     };
     use windows_sys::Win32::System::Memory::{
         GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowThreadProcessId, HWND_MESSAGE,
     };
 
     pub fn sequence() -> Option<u64> {
         // SAFETY: takes nothing and only reads a number.
         Some(u64::from(unsafe { GetClipboardSequenceNumber() }))
+    }
+
+    /// The name of the program `window` is of.
+    fn program(window: HWND) -> Option<String> {
+        let mut process = 0;
+        let mut name = [0_u16; 1024];
+        let mut length = name.len() as u32;
+        // SAFETY: a window that is gone gives no process; the handle is closed, and `name` is as
+        // long as said.
+        unsafe {
+            GetWindowThreadProcessId(window, &mut process);
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if process == 0 || process == std::process::id() || handle.is_null() {
+                return None;
+            }
+            let done = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut length);
+            CloseHandle(handle);
+            if done == 0 {
+                return None;
+            }
+        }
+        let path = String::from_utf16_lossy(&name[..length as usize]);
+        let file = std::path::Path::new(&path).file_stem()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
+    const ILLUSTRATOR: &str = "Illustrator";
+
+    pub fn interrupted() -> bool {
+        // SAFETY: both only read; no window owns a clipboard nobody copied to.
+        let (kinds, owner) = unsafe { (CountClipboardFormats(), GetClipboardOwner()) };
+        kinds == 0 && !owner.is_null() && program(owner).as_deref() == Some(ILLUSTRATOR)
+    }
+
+    pub fn holder() -> Option<String> {
+        // SAFETY: only reads; null where nobody has it open, or without a window.
+        let window = unsafe { GetOpenClipboardWindow() };
+        (!window.is_null())
+            .then(|| program(window))
+            .flatten()
+            .filter(|p| p != ILLUSTRATOR)
     }
 
     /// The number Windows gives the kind that Illustrator and Acrobat copy.
@@ -428,20 +527,46 @@ mod imp {
         unsafe { IsClipboardFormatAvailable(pdf()) != 0 }
     }
 
-    /// The clipboard while nobody else can change it.
-    struct Open;
+    /// The clipboard while nobody else can change it: opened for a window. Windows lets two
+    /// programs that open it without one have it at once, and closes it for both when the first
+    /// is done; remote desktops do that whenever something is copied.
+    struct Open(HWND);
 
     impl Open {
-        fn new() -> Option<Open> {
-            // Another program can hold it for a moment.
-            let open = (0..20).any(|i| {
+        /// Another program can have it open for a moment, and several one after the other:
+        /// `tries` times, 5 ms apart.
+        fn new(tries: u32) -> Option<Open> {
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // SAFETY: a class of Windows itself; its name ends in a NUL and lives through the
+            // call. The window is for messages only: nobody sees it.
+            let window = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    null(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                )
+            };
+            let open = (0..tries).any(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
-                // SAFETY: no window owns it; closed on drop.
-                unsafe { OpenClipboard(null_mut()) != 0 }
+                // SAFETY: the window is this thread's; closed on drop.
+                unsafe { OpenClipboard(window) != 0 }
             });
-            open.then_some(Open)
+            if !open {
+                // SAFETY: made above.
+                unsafe { DestroyWindow(window) };
+            }
+            open.then_some(Open(window))
         }
 
         fn read(&self, format: u32) -> Option<Vec<u8>> {
@@ -465,8 +590,11 @@ mod imp {
 
     impl Drop for Open {
         fn drop(&mut self) {
-            // SAFETY: opened in `new`.
-            unsafe { CloseClipboard() };
+            // SAFETY: opened and made in `new`, on this thread.
+            unsafe {
+                CloseClipboard();
+                DestroyWindow(self.0);
+            }
         }
     }
 
@@ -476,77 +604,117 @@ mod imp {
         matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF)
     }
 
+    /// `work` on the open clipboard, again where it says `None`: Illustrator can refuse what it
+    /// has only just copied.
+    fn with<T>(tries: u32, mut work: impl FnMut(&Open) -> Option<T>) -> Option<T> {
+        for _ in 0..100 {
+            let open = Open::new(tries)?;
+            if let Some(done) = work(&open) {
+                return Some(done);
+            }
+            drop(open);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        None
+    }
+
     pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
-        let Some(open) = Open::new() else {
-            return Vec::new();
+        // A kind of Windows itself has a number, a program's a name.
+        let named = |(format, name): (u32, String)| match name.is_empty() {
+            true => (format, format!("#{format}")),
+            false => (format, name),
         };
-        let data = kinds().filter(|(format, _)| !is_drawing(*format));
-        let data = data.filter_map(|(format, name)| {
-            // A kind of Windows itself has a number, a program's a name.
-            let name = if name.is_empty() {
-                format!("#{format}")
-            } else {
-                name
-            };
-            Some((name, open.read(format)?))
+        let saved = with(400, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
+            }
+            let kinds = there.into_iter().filter(|(f, _)| !is_drawing(*f));
+            let kinds: Vec<_> = kinds.map(named).collect();
+            let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
+            let worth: Vec<_> = (kinds.into_iter())
+                .filter(|(_, n)| super::worth(n, &names))
+                .collect();
+            let wanted = worth.len();
+            let data = worth
+                .into_iter()
+                .filter_map(|(format, name)| Some((name, open.read(format)?)));
+            let data: Vec<_> = data.collect();
+            (wanted == 0 || !data.is_empty()).then_some(data)
         });
-        vec![data.collect()]
+        saved.into_iter().collect()
     }
 
     pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
-        let Some(_open) = Open::new() else {
-            return false;
-        };
-        // SAFETY: opened above.
-        if unsafe { EmptyClipboard() } == 0 {
-            return false;
-        }
-        for (name, data) in items.iter().flatten() {
-            let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
-                Some(number) => number,
-                None => {
-                    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-                    // SAFETY: `name` ends in a NUL and lives through the call.
-                    unsafe { RegisterClipboardFormatW(name.as_ptr()) }
-                }
-            };
-            // SAFETY: the memory is as long as `data`, filled while locked, then the
-            // clipboard's, or freed where that does not take it.
-            unsafe {
-                let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
-                let bytes = GlobalLock(memory).cast::<u8>();
-                if bytes.is_null() {
-                    continue;
-                }
-                bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                GlobalUnlock(memory);
-                if SetClipboardData(format, memory).is_null() {
-                    GlobalFree(memory);
-                }
+        let put = with(20, |_| {
+            // SAFETY: the clipboard is open.
+            if unsafe { EmptyClipboard() } == 0 {
+                return None;
             }
-        }
-        true
+            let put = items.iter().flatten().filter(|(name, data)| {
+                let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
+                    Some(number) => number,
+                    None => {
+                        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                        // SAFETY: `name` ends in a NUL and lives through the call.
+                        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+                    }
+                };
+                // SAFETY: the memory is as long as `data`, filled while locked, then the
+                // clipboard's, or freed where that does not take it.
+                unsafe {
+                    let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
+                    let bytes = GlobalLock(memory).cast::<u8>();
+                    if bytes.is_null() {
+                        return false;
+                    }
+                    bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
+                    GlobalUnlock(memory);
+                    let taken = !SetClipboardData(format, memory).is_null();
+                    if !taken {
+                        GlobalFree(memory);
+                    }
+                    taken
+                }
+            });
+            (put.count() > 0 || items.iter().all(Vec::is_empty)).then_some(())
+        });
+        put.is_some()
     }
 
     pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        let open = Open::new()?;
-        let format = match kind {
-            Kind::Pdf => pdf(),
-            // `CF_UNICODETEXT`.
-            Kind::Text => 13,
-            // (`Adobe Illustrator PGF 14.0`.)
-            Kind::Illustrator => {
-                kinds()
-                    .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
-                    .0
+        // (Seconds where a program has Illustrator make every kind for it.)
+        let read = with(2000, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
             }
-        };
-        open.read(format)
+            let is_it = |(format, name): &(u32, String)| match kind {
+                Kind::Pdf => *format == pdf(),
+                // `CF_UNICODETEXT`.
+                Kind::Text => *format == 13,
+                // (`Adobe Illustrator PGF 14.0`.)
+                Kind::Illustrator => name.starts_with("Adobe Illustrator PGF"),
+            };
+            match there.iter().find(|k| is_it(k)) {
+                Some((format, _)) => open.read(*format).map(Some),
+                None => Some(None),
+            }
+        });
+        read.flatten()
     }
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
+    pub fn interrupted() -> bool {
+        false
+    }
+    pub fn holder() -> Option<String> {
+        None
+    }
     pub fn sequence() -> Option<u64> {
         None
     }
@@ -562,6 +730,14 @@ mod imp {
     pub fn replace(_: &[Vec<(String, Vec<u8>)>]) -> bool {
         false
     }
+}
+
+/// Whether a test may change the clipboard. (Not the user's: on macOS tests have one of their own.)
+#[cfg(test)]
+fn may_change() -> bool {
+    // (A new one forgets what is put on it until somebody looks at it.)
+    let _ = sequence();
+    cfg!(target_os = "macos") || std::env::var_os("CI").is_some()
 }
 
 /// The tests that use the clipboard take turns.
@@ -592,11 +768,11 @@ mod saved_tests {
     }
 
     /// What ended BAE before: one thread reads while the interface looks, and something is
-    /// copied. Only where nobody is at work, too.
+    /// copied.
     #[test]
     fn threads_do_not_get_in_each_others_way() {
         use std::time::{Duration, Instant};
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();
@@ -626,10 +802,25 @@ mod saved_tests {
         assert!(looks > 0 && reads > 0, "{looks} looks, {reads} reads");
     }
 
-    /// Only where nobody is at work: it uses the clipboard.
+    #[test]
+    fn illustrator_is_not_asked_for_what_takes_long() {
+        let all = |kinds: &[&str]| kinds.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>();
+        let saved = |kinds: &[&str]| {
+            let all = all(kinds);
+            let kinds = all.iter().filter(|k| worth(k, &all));
+            kinds.cloned().collect::<Vec<_>>()
+        };
+        let mac = ["com.adobe.pdf", "public.png", "public.utf8-plain-text"];
+        assert_eq!(saved(&mac), mac);
+        let own = "com.adobe.illustrator.pgf.14.0";
+        assert_eq!(saved(&[&mac[..], &[own]].concat()), [mac[2], own]);
+        let windows = ["#13", "#14", "Adobe Illustrator PGF 14.0", "PNG"];
+        assert_eq!(saved(&windows), ["#13", "Adobe Illustrator PGF 14.0"]);
+    }
+
     #[test]
     fn what_was_copied_is_put_back() {
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();
@@ -689,7 +880,7 @@ mod tests {
     /// Only where nobody is at work: it replaces what the user copied.
     #[test]
     fn a_copied_pdf_is_read_back() {
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();
