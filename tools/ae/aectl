@@ -15,6 +15,10 @@
 #   aectl lock [--lock-timeout <s>] -- command [args...]
 #                                reserve the shared AE session for a command or batch
 #
+# A project that scripts built and left with unsaved changes is closed without saving when
+# their lock ends (of `aectl lock`, or of a single eval/run), for the next caller to find
+# After Effects free. Only when it was empty when the lock began and nobody else touched it.
+#
 # Exit codes of eval/run: 0 ok, 1 script error, 3 dialog recovered, 4 timeout,
 # 5 osascript failed before the script ran, 6 (free) someone has to look at After Effects first.
 # Options for eval/run: --timeout <s> (default 300), --force (also recover an AE instance
@@ -43,6 +47,7 @@ SHARED_LOCK="${BAE_AE_LOCK_DIR:-/private/tmp/bae-locks}/ae.lock"
 shared_owner=""
 
 release_shared_lock() {
+  [[ -z "$shared_owner" ]] || close_leftover
   if [[ -n "$shared_owner" && "$(cat "$SHARED_LOCK/owner" 2>/dev/null)" == "$shared_owner" ]]; then
     rm "$SHARED_LOCK/owner" && rmdir "$SHARED_LOCK"
   fi
@@ -88,14 +93,13 @@ while (( $# )); do
   esac
   shift
 done
+# Until it is defined below, no script has run.
+close_leftover() { :; }
 if [[ "$cmd" == lock ]]; then
   [[ ${#args[@]} -gt 0 ]] || die "usage: aectl lock [--lock-timeout <s>] -- command [args...]"
-  acquire_shared_lock
-  "${args[@]}"
-  exit $?
 fi
 case "$cmd" in
-  start|stop|eval|run|clean|install) acquire_shared_lock ;;
+  lock|start|stop|eval|run|clean|install) acquire_shared_lock ;;
 esac
 
 STATE="${BAE_AE_STATE:-/tmp/bae-ae-automation}"
@@ -404,6 +408,27 @@ start() {
   die "After Effects did not become ready after 3 attempts; run 'aectl diagnose'"
 }
 
+# What the scripts of this lock left open, written by the last one of them: "mine" when all
+# that is in the project came from them (else "other"), AE's pid, the project's revision
+# (it goes up with every change, also with one made by hand) and whether it is saved.
+leftover_file() { echo "$STATE/project-${BAE_AE_LOCK_OWNER:-none}"; }
+
+# At the end of the lock: close the unsaved project its scripts built. A saved one keeps
+# nobody out and stays.
+close_leftover() {
+  local file mine pid revision saved; file=$(leftover_file)
+  [[ -f "$file" ]] || return 0
+  read -r mine pid revision saved < "$file"
+  if [[ "$mine $saved" == "mine unsaved" && "$(ae_pid)" == "$pid" && "$(doing "$pid")" == idle ]]; then
+    # AE gives nothing back from a DoScript: the script removes the file when it has closed it.
+    "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 20 seconds' \
+      -e "tell application id \"$BUNDLE_ID\" to DoScript \"(function () { var p = app.project; if (p.revision !== $revision || p.renderQueue.rendering) return; app.beginSuppressDialogs(); try { if (p.close(CloseOptions.DO_NOT_SAVE_CHANGES)) new File('$file').remove(); } finally { app.endSuppressDialogs(false); } })();\"" \
+      -e 'end timeout' >/dev/null 2>&1
+    [[ -f "$file" ]] || log "closed the unsaved project the script built (to keep one between calls, run them in 'aectl lock -- ...')"
+  fi
+  rm -f "$file"
+}
+
 # Run ExtendScript source (file or string) with dialogs suppressed; print the result JSON.
 run_script() {
   local mode="$1" src="$2" timeout="$3" force="$4"
@@ -417,14 +442,28 @@ run_script() {
     printf '%s' "$src" > "$STATE/src-$id.jsx"
     body="__bae_value = \$.evalFile(new File(\"$STATE/src-$id.jsx\"));"
   fi
+  local pid; pid=$(ae_pid)
   cat > "$wrapper" <<EOF
 (function () {
     var __bae_value, __bae_error = null, __bae_t0 = new Date().getTime();
+    var __bae_left = new File("$(leftover_file)"), __bae_mine = false;
+    try {
+        var __bae_was = null, __bae_p = app.project;
+        if (__bae_left.open("r")) { __bae_was = __bae_left.read().split(" "); __bae_left.close(); }
+        __bae_mine = __bae_was && __bae_was[1] === "$pid"
+            ? __bae_was[0] === "mine" && Number(__bae_was[2]) === __bae_p.revision
+            : !__bae_p.file && __bae_p.numItems === 0 && !__bae_p.dirty;
+    } catch (e0) {}
     app.beginSuppressDialogs();
     try { $body } catch (e) {
         __bae_error = { message: String(e), line: e.line, file: String(e.fileName || "") };
     }
     try { app.endSuppressDialogs(false); } catch (e2) {}
+    try {
+        __bae_left.open("w");
+        __bae_left.write((__bae_mine ? "mine" : "other") + " $pid " + app.project.revision + (app.project.dirty ? " unsaved" : " saved"));
+        __bae_left.close();
+    } catch (e3) {}
     function esc(s) {
         return String(s).replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"').replace(/\\n/g, "\\\\n").replace(/\\r/g, "\\\\r").replace(/\\t/g, "\\\\t");
     }
@@ -437,7 +476,6 @@ run_script() {
     f.close();
 })();
 EOF
-  local pid; pid=$(ae_pid)
   # BAE_AE_OSASCRIPT overrides the osascript binary (tests/osascript_exit.sh fakes a failure).
   local osa_log="$STATE/osascript-$id.log"
   "${BAE_AE_OSASCRIPT:-osascript}" -e "with timeout of $((timeout + 5)) seconds" \
@@ -608,6 +646,7 @@ case "$cmd" in
   start|stop|eval|run|clean|install) acquire_lock "$lock_timeout" ;;
 esac
 case "$cmd" in
+  lock) "${args[@]}"; exit $? ;;
   status) status ;;
   free) free ;;
   start) start "$force" ;;

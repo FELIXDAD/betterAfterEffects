@@ -72,6 +72,18 @@ tools/ae/aectl lock --lock-timeout 600 -- bash path/to/golden.sh
 
 单次 `start` / `eval` / `run` / `stop` / `clean` / `install` 也会通过原子创建 `/private/tmp/bae-locks/ae.lock` 排队，避免插入其他 worker 的多步会话。用 `aectl lock` 启动的子命令会识别继承的持锁标记，直接进入原有的单次调用锁 `/private/tmp/bae-ae-automation/lock.d`。原来手动创建共享锁的脚本需要改用 `aectl lock` 包裹。
 
+### 脚本留下的工程会自动关掉
+
+脚本建了工程、没存也没关，`aectl free` 就会说“有没保存的修改”，别人一直用不了 AE（2026-12-23 发生过）。所以锁结束时，aectl 会把这个工程不保存关掉，并在 stderr 说一句。`aectl lock` 是整组命令结束时关；单独的 `eval` / `run` 是那一次调用结束时关，出错也关。
+
+只关符合全部条件的工程，有一条不符合就原样留着：
+
+- 锁开始后第一段脚本运行之前，AE 里是空的（没有文件、没有条目、没有修改）；
+- 之后的改动都来自这把锁里的脚本。每段脚本结束时记下 `app.project.revision`，它每改一次就加一，所以有人在 AE 里手动动过就看得出来；
+- 有没保存的修改。脚本自己存过盘的工程不挡别人，不关。
+
+几次调用要接着用同一个没存盘的工程，就放进 `aectl lock -- …`，锁没结束之前不会关。`saveFrameToPng` 刚发出去就关工程不影响写图（实测 4K）。
+
 默认最多等 30 分钟，等待超时返回 1。`aectl lock` 返回所执行命令的退出码，命令结束时释放锁。若持锁进程被 SIGKILL，确认持有者和它启动的任务都已退出后，再清理遗留的锁。
 
 ## 在 AE 里打开 BAE 写的 .aep（aep_check）
@@ -157,6 +169,7 @@ BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。
+- `bash tools/ae/tests/leftover_project.sh` 检查脚本留下的工程在锁结束时关掉，而原来就开着的、别人手动动过的都不关。它用 `fake_ae.js` 代替 AE，十种情况同时跑，约 3 秒，不碰真的 AE。
 - `bash tools/ae/tests/free.sh` 检查 `aectl free` 和 `aep_check` 在上面几种情况下停手、说清弹窗和工程，以及忙着跑脚本的 AE 不会被当成有弹窗。它用编出来的调用栈和窗口，不碰真的 AE。
 - `bash tools/ae/tests/exiting_ae.sh` 检查正在退出的 AE 不算在运行、结束 AE 时一并结束挂在它上面的崩溃报告程序、以及别的原因让 AE 不消失时按时报错。它用假的 `ps`（`BAE_AE_PS`）和 `sleep` 进程代替 AE 和崩溃报告程序，不碰真的 AE；要单独调用 aectl 里的函数时设 `BAE_AE_SOURCE_ONLY=1` 再 `source tools/ae/aectl status`。
 - `tools/ae/aectl lock -- bash tools/ae/tests/osascript_exit.sh` 检查 osascript 提前失败和 -1712 超时处理（退出码分别是 5 和 4）。需要本机装有 AE，会结束一次 AE，下一条正常 eval 会重新启动它。
