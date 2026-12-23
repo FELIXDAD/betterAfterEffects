@@ -17,7 +17,7 @@
 //!    distance passes the shape's inner radius). The resolve applies the fill
 //!    rule and clips to the layer frame (feather sees transparent pixels
 //!    outside the layer, AE-CMP-041).
-//! 2. **Feather.** A separable Gaussian with `sigma = FEATHER_TO_SIGMA × feather`,
+//! 2. **Feather.** A separable bell ([`feather_sigma`]),
 //!    separately in x and y. Large feathers are rasterised and blurred at a
 //!    reduced resolution (the result is smooth, so a bilinear upsample is
 //!    indistinguishable) – the cost does not grow with the feather.
@@ -42,10 +42,30 @@ use crate::blend::MaskMode;
 use crate::geom::{IRect, Rect};
 use crate::input::RenderMask;
 
-/// Mask Feather (pixels) → Gaussian sigma (pixels). Skottie's empirical match to
-/// AE (AE-CMP-041): the 10–90 % ramp is about as wide as the feather value.
-/// To be confirmed against AE (`tests/ae/render_cases.jsx`, mask cases).
-pub const FEATHER_TO_SIGMA: f64 = 0.38;
+/// Mask Feather → the standard deviation of its bell, both in pixels of AE's
+/// raster (AE-CMP-041). Measured in AE 26.2.1 at 1 to 120 pixels: a straight
+/// edge is AE's to two levels or so. The bell is three boxes in a row
+/// ([`bell`]); below 3 pixels their widths are whole pixels'.
+pub fn feather_sigma(feather: f64) -> f64 {
+    const FEW: [f64; 4] = [0.0, 0.764, 1.149, 1.641];
+    let f = feather.max(0.0);
+    let i = f as usize;
+    match (FEW.get(i), FEW.get(i + 1)) {
+        (Some(a), Some(b)) => a + (b - a) * f.fract(),
+        _ => 0.3694 * f + 0.533,
+    }
+}
+
+/// Three boxes of twice the standard deviation in a row, `t` such widths from
+/// the middle (`bell` in `mask.wgsl`).
+fn bell(t: f32) -> f32 {
+    let t = t.abs();
+    if t < 0.5 {
+        0.75 - t * t
+    } else {
+        0.5 * (1.5 - t).max(0.0).powi(2)
+    }
+}
 
 /// Fill rule for self-intersecting mask paths. AE-CMP-045 assumes nonzero
 /// (Skottie and lottie-web use it); to be confirmed against AE.
@@ -269,7 +289,7 @@ pub enum Expansion {
 /// texel. Tiles wholly beyond the distance are left out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Outline {
-    /// `|expansion|` in layer pixels.
+    /// The Mask Expansion in layer pixels.
     pub distance: f32,
     /// The tiles within reach of the distance.
     pub tiles: Vec<OutlineTile>,
@@ -361,8 +381,9 @@ fn outline(
         distance: distance as f32,
         ..Outline::default()
     };
-    // Coverage ramps over one texel across the distance (see `mask.wgsl`).
-    let margin = 0.5 * pixel_scale[0].max(pixel_scale[1]);
+    // Coverage ramps over one texel across the distance, and counts the cells
+    // it touches (see `mask.wgsl`).
+    let margin = (0.5 + 1.0 / 16.0) * pixel_scale[0].max(pixel_scale[1]);
     let (lo, hi) = (distance - margin, distance + margin);
     let mut stack: Vec<([u32; 4], Vec<u32>)> = Vec::new();
     if texels[0] > 0 && texels[1] > 0 && !segments.is_empty() {
@@ -569,16 +590,17 @@ impl<'a> MaskStack<'a> {
         }
     }
 
-    /// Layer-space bounds outside which the combined mask is 0, `None` when it
+    /// Layer-space bounds (`unit` layer pixels at most to a pixel of AE's
+    /// raster) outside which the combined mask is 0, `None` when it
     /// can be non-zero anywhere (inverted masks, a subtracting first mask).
-    pub fn support(&self) -> Option<Rect> {
+    pub fn support(&self, unit: f64) -> Option<Rect> {
         let mut acc: Option<Rect> = if self.init > 0.0 {
             None
         } else {
             Some(Rect::default())
         };
         for m in &self.masks {
-            let own = mask_support(m);
+            let own = mask_support(m, unit);
             acc = match m.mode {
                 MaskMode::Add | MaskMode::Lighten | MaskMode::Difference => match (acc, own) {
                     (Some(a), Some(b)) => Some(union(&a, &b)),
@@ -604,7 +626,8 @@ impl<'a> MaskStack<'a> {
     }
 
     /// Plans the GPU work for an output covering `visible` (layer pixels) at
-    /// `pixel_scale` layer pixels per texel, of a layer whose output would
+    /// `pixel_scale` layer pixels per texel (`unit` to a pixel AE draws the
+    /// masks by, [`touched`]), of a layer whose output would
     /// cover `full` were it shown whole. `frame` is the layer frame for
     /// raster layers (coverage outside it is 0 before feathering).
     ///
@@ -619,6 +642,7 @@ impl<'a> MaskStack<'a> {
         full: IRect,
         visible: IRect,
         pixel_scale: f64,
+        unit: f64,
         frame: Option<Rect>,
     ) -> MaskNode {
         let side = |r: IRect| f64::from(r.width().max(r.height()).max(1));
@@ -627,7 +651,7 @@ impl<'a> MaskStack<'a> {
                 .masks
                 .iter()
                 .map(|m| {
-                    let (mut r, resized) = plan_raster(m, full, pixel_scale, frame);
+                    let (mut r, resized) = plan_raster(m, full, pixel_scale, unit, frame);
                     r.window = r.window_for(visible);
                     (!resized).then_some(r)
                 })
@@ -669,9 +693,9 @@ impl<'a> MaskStack<'a> {
             .masks
             .iter()
             .map(|m| {
-                let feathered = sigma_px(m).iter().any(|s| *s > 0.0);
+                let feathered = sigma_px(m, unit).iter().any(|s| *s > 0.0);
                 let region = if feathered { snapped } else { visible };
-                let (mut r, _) = plan_raster(m, region, pixel_scale, frame);
+                let (mut r, _) = plan_raster(m, region, pixel_scale, unit, frame);
                 let [w, h] = r.full_texels();
                 r.window = [0, 0, w, h];
                 r
@@ -699,8 +723,8 @@ fn mask_value(m: &RenderMask) -> [f32; 2] {
     }
 }
 
-/// Feather sigmas in layer pixels.
-fn sigma_px(m: &RenderMask) -> [f64; 2] {
+/// Feather sigmas in layer pixels, `unit` of them to a pixel of AE's raster.
+fn sigma_px(m: &RenderMask, unit: f64) -> [f64; 2] {
     // Variable-width feather: at least enough blur to smooth its contour steps.
     let (out, inn) = feather_reach(m);
     let steps = 0.5 * (out + inn) / FEATHER_STEPS as f64;
@@ -708,32 +732,32 @@ fn sigma_px(m: &RenderMask) -> [f64; 2] {
     // added to it still has to be a pixel's coordinate.)
     const FAR: f64 = 1e7;
     m.feather.map(|f| {
-        (f64::from(f).max(0.0) * FEATHER_TO_SIGMA)
+        (feather_sigma(f64::from(f) / unit) * unit)
             .max(steps)
             .min(FAR)
     })
 }
 
 /// Bounds where one mask's value can be non-zero (`None`: anywhere).
-fn mask_support(m: &RenderMask) -> Option<Rect> {
+fn mask_support(m: &RenderMask, unit: f64) -> Option<Rect> {
     if m.opacity <= 0.0 {
         return Some(Rect::default());
     }
     if m.inverted {
         return None;
     }
-    Some(geometry_support(m).unwrap_or_default())
+    Some(geometry_support(m, unit).unwrap_or_default())
 }
 
 /// Bounds of a mask's (expanded, feathered) coverage, ignoring inversion and
 /// opacity; `None` for an empty path.
-fn geometry_support(m: &RenderMask) -> Option<Rect> {
+fn geometry_support(m: &RenderMask, unit: f64) -> Option<Rect> {
     let b = shapes(m)
         .into_iter()
         .filter_map(path_bounds)
         .reduce(|a, b| union(&a, &b))?;
-    let s = sigma_px(m);
-    let grow = f64::from(m.expansion).max(0.0) + feather_reach(m).0 + 1.0;
+    let s = sigma_px(m, unit);
+    let grow = f64::from(m.expansion).max(0.0) + feather_reach(m).0 + unit.max(1.0);
     Some(Rect::new(
         b.x0 - grow - 3.0 * s[0],
         b.y0 - grow - 3.0 * s[1],
@@ -813,6 +837,126 @@ pub fn flatten(
     kurbo::flatten(path, tolerance, callback);
 }
 
+/// The sub-paths of `path` as AE 26.2.1 draws them, `unit` layer pixels to a
+/// pixel of its raster: a curve is halved until its control points lie within
+/// 0.07 pixels of the thirds of its chord (measured; the longer way plus half
+/// the shorter). Closed, no point twice.
+fn polygons(path: &BezPath, unit: f64) -> Vec<Vec<Point>> {
+    /// Curves so long are out of all bounds ([`bae_model::drawable`]).
+    const HALVINGS: u32 = 12;
+    let flat = 0.07 * unit;
+    let mut out: Vec<Vec<Point>> = Vec::new();
+    let mut last = Point::ZERO;
+    let add = |out: &mut Vec<Vec<Point>>, p: Point| {
+        if let Some(points) = out.last_mut()
+            && points.last() != Some(&p)
+        {
+            points.push(p);
+        }
+    };
+    for el in path.iter() {
+        match el {
+            PathEl::MoveTo(p) => {
+                out.push(vec![p]);
+                last = p;
+            }
+            PathEl::LineTo(p) => {
+                add(&mut out, p);
+                last = p;
+            }
+            PathEl::CurveTo(a, b, p) => {
+                let mut left = vec![([last, a, b, p], 0)];
+                while let Some((c, depth)) = left.pop() {
+                    let off = |q: Point, near: Point, far: Point| {
+                        let x = (q.x - (2.0 * near.x + far.x) / 3.0).abs();
+                        let y = (q.y - (2.0 * near.y + far.y) / 3.0).abs();
+                        x.max(y) + 0.5 * x.min(y)
+                    };
+                    let far = off(c[1], c[0], c[3]).max(off(c[2], c[3], c[0]));
+                    if depth >= HALVINGS || (depth > 0 && far <= flat) {
+                        add(&mut out, c[3]);
+                        continue;
+                    }
+                    let [ab, bc, cd] = [0, 1, 2].map(|i| c[i].midpoint(c[i + 1]));
+                    let (abc, bcd) = (ab.midpoint(bc), bc.midpoint(cd));
+                    let half = abc.midpoint(bcd);
+                    left.push(([half, bcd, cd, c[3]], depth + 1));
+                    left.push(([c[0], ab, abc, half], depth + 1));
+                }
+                last = p;
+            }
+            // (Masks have no quadratic curves.)
+            PathEl::QuadTo(_, p) => {
+                add(&mut out, p);
+                last = p;
+            }
+            PathEl::ClosePath => {}
+        }
+    }
+    for points in &mut out {
+        while points.len() > 1 && points.first() == points.last() {
+            points.pop();
+        }
+    }
+    out.retain(|points| points.len() > 1);
+    out
+}
+
+/// AE's coverage counts 16 × 16 cells of a pixel, each one the shape touches
+/// (26.2.1, measured: the rule is its own values to a level or so, whatever
+/// the angle). That is the shape grown by half a cell all around; an edge
+/// along the pixels reaches the next line between cells, and stays where it
+/// is on one. The edges of `points` so moved, joined; `unit`: layer pixels to
+/// a pixel.
+fn touched(points: &[Point], unit: f64, mut edge: impl FnMut(Point, Point)) {
+    let n = points.len();
+    let next = |i: usize| points[(i + 1) % n];
+    let area: f64 = (0..n)
+        .map(|i| points[i].x * next(i).y - next(i).x * points[i].y)
+        .sum();
+    let side = if area < 0.0 { -1.0 } else { 1.0 };
+    let cell = unit / 16.0;
+    // `v` moved out (`way`: -1, 1) to a line between cells.
+    let snap = |v: f64, way: f64| (way * v / cell - 1e-6).ceil() * way * cell;
+    let moved = |i: usize| {
+        let (a, b) = (points[i], next(i));
+        // The outward normal.
+        let (nx, ny) = (side * (b.y - a.y), side * (a.x - b.x));
+        if nx.abs() <= 1e-9 * ny.abs() {
+            let y = snap(a.y, ny.signum());
+            (Point::new(a.x, y), Point::new(b.x, y), Some(true))
+        } else if ny.abs() <= 1e-9 * nx.abs() {
+            let x = snap(a.x, nx.signum());
+            (Point::new(x, a.y), Point::new(x, b.y), Some(false))
+        } else {
+            let out = kurbo::Vec2::new(nx.signum(), ny.signum()) * (0.5 * cell);
+            (a + out, b + out, None)
+        }
+    };
+    let edges: Vec<_> = (0..n).map(moved).collect();
+    for i in 0..n {
+        let (a, mut b, along) = edges[i];
+        let (mut c, _, then) = edges[(i + 1) % n];
+        let mut a = a;
+        // Where an edge across and one down meet, they meet in a corner.
+        let corner = |flat: &Point, up: &Point| Point::new(up.x, flat.y);
+        match (along, then) {
+            (Some(true), Some(false)) => (b, c) = (corner(&b, &c), corner(&b, &c)),
+            (Some(false), Some(true)) => (b, c) = (corner(&c, &b), corner(&c, &b)),
+            _ => {}
+        }
+        match (edges[(i + n - 1) % n].2, along) {
+            (Some(true), Some(false)) => a = corner(&edges[(i + n - 1) % n].1, &a),
+            (Some(false), Some(true)) => a = corner(&a, &edges[(i + n - 1) % n].1),
+            _ => {}
+        }
+        edge(a, b);
+        if b != c {
+            edge(b, c);
+        }
+    }
+}
+
 /// AE's vertex + relative-tangent form as a kurbo path (one closed sub-path).
 pub fn to_bez_path(path: &BezierPath) -> BezPath {
     let mut out = BezPath::new();
@@ -852,15 +996,16 @@ fn plan_raster(
     m: &RenderMask,
     region: IRect,
     pixel_scale: f64,
+    unit: f64,
     frame: Option<Rect>,
 ) -> (MaskRaster, bool) {
-    let sigma = sigma_px(m);
+    let sigma = sigma_px(m, unit);
     // Reduce each axis so its sigma keeps 3–6 texels: the blur costs at most
     // 37 taps per pass whatever the feather, on a buffer a fraction of the size.
     let mut reduce = sigma.map(|s| (s / pixel_scale / 3.0).floor().max(1.0));
     // Coverage needed: the output region plus the blur's reach, clipped to the
     // layer frame (decal) and to where this mask can be non-zero.
-    let support = geometry_support(m);
+    let support = geometry_support(m, unit);
     let rect_for = |reduce: [f64; 2]| {
         let mx = (3.0 * sigma[0] + 2.0 * pixel_scale * reduce[0]).ceil() as i32;
         let my = (3.0 * sigma[1] + 2.0 * pixel_scale * reduce[1]).ceil() as i32;
@@ -876,7 +1021,7 @@ fn plan_raster(
         if let Some(s) = support {
             rect = rect.intersect(&s.round_out());
         }
-        rect
+        on_texels(rect, pixel_scale)
     };
     let mut rect = rect_for(reduce);
     let side = [
@@ -915,11 +1060,9 @@ fn plan_raster(
         };
         if !empty {
             let path = to_bez_path(shape);
-            // Flatten to within 1/20 texel of the raster.
-            let tolerance = (0.05 * ps[0].min(ps[1])).max(1e-4);
+            // As finely as AE's raster has them, or a feather's coarser one.
+            let fine = unit.max(ps[0].min(ps[1])).max(2e-3);
             let mut push = |el_path: &BezPath| {
-                let mut start = Point::ZERO;
-                let mut last = Point::ZERO;
                 let mut edge = |a: Point, b: Point| {
                     let (p0, p1) = (to_texel(a), to_texel(b));
                     if p0[1] == p1[1] {
@@ -942,30 +1085,9 @@ fn plan_raster(
                         },
                     });
                 };
-                flatten(el_path.iter(), tolerance, |el| match el {
-                    PathEl::MoveTo(p) => {
-                        if last != start {
-                            edge(last, start);
-                        }
-                        start = p;
-                        last = p;
-                    }
-                    PathEl::LineTo(p) => {
-                        edge(last, p);
-                        last = p;
-                    }
-                    PathEl::ClosePath => {
-                        if last != start {
-                            edge(last, start);
-                        }
-                        last = start;
-                    }
-                    // flatten only emits lines.
-                    PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
-                });
-                // Unclosed sub-paths are closed implicitly (fill semantics).
-                if last != start {
-                    edge(last, start);
+                // (Fill closes every sub-path.)
+                for points in polygons(el_path, fine) {
+                    touched(&points, unit, &mut edge);
                 }
             };
             if contours.is_empty() {
@@ -984,34 +1106,18 @@ fn plan_raster(
             // The expansion outline: of the frame's path only.
             if m.expansion.abs() > 1e-6 && k == 0 {
                 let mut segments: Vec<[f64; 4]> = Vec::new();
-                let (mut start, mut last) = (Point::ZERO, Point::ZERO);
-                let mut segment = |a: Point, b: Point| {
-                    segments.push([a.x - ox, a.y - oy, b.x - ox, b.y - oy]);
-                };
-                flatten(path.iter(), tolerance, |el| match el {
-                    PathEl::MoveTo(p) => {
-                        if last != start {
-                            segment(last, start);
-                        }
-                        (start, last) = (p, p);
-                    }
-                    PathEl::LineTo(p) => {
-                        segment(last, p);
-                        last = p;
-                    }
-                    PathEl::ClosePath => {
-                        if last != start {
-                            segment(last, start);
-                        }
-                        last = start;
-                    }
-                    PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
-                });
                 // The fill closes open sub-paths: so does the outline.
-                if last != start {
-                    segment(last, start);
+                for points in polygons(&path, fine) {
+                    for (i, a) in points.iter().enumerate() {
+                        let b = points[(i + 1) % points.len()];
+                        segments.push([a.x - ox, a.y - oy, b.x - ox, b.y - oy]);
+                    }
                 }
                 expansion_outline = outline(&segments, f64::from(m.expansion.abs()), ps, [tw, th]);
+                if m.expansion < 0.0 {
+                    // Taken away: its cells are the ones the rest leaves.
+                    expansion_outline.distance *= -1.0;
+                }
             }
         }
     }
@@ -1048,6 +1154,24 @@ fn plan_raster(
     )
 }
 
+/// `rect` out to whole texels of `pixel_scale` pixels, counted from the
+/// layer's corner: rasters then share their texels with the layer's picture
+/// at a reduced resolution.
+pub fn on_texels(rect: IRect, pixel_scale: f64) -> IRect {
+    let texel = pixel_scale.round();
+    if !(2.0..=4096.0).contains(&texel) || (pixel_scale - texel).abs() > 1e-6 || rect.is_empty() {
+        return rect;
+    }
+    let texel = texel as i32;
+    let down = |v: i32| v.div_euclid(texel) * texel;
+    IRect::new(
+        down(rect.x0),
+        down(rect.y0),
+        -down(-rect.x1),
+        -down(-rect.y1),
+    )
+}
+
 /// Texels covering `rect` (pixels) at `pixel_scale` pixels per texel per axis.
 pub fn texels_xy(rect: IRect, pixel_scale: [f64; 2]) -> [u32; 2] {
     let n = |v: u32, s: f64| ((f64::from(v) / s.max(1e-9)) - 1e-9).ceil().max(0.0) as u32;
@@ -1066,14 +1190,13 @@ pub fn kernel_radius(sigma: f32) -> u32 {
     }
 }
 
-/// `1 / Σ w(i)` for the shader's weights `w(i) = exp(−i² / 2σ²)`, `|i| ≤ radius`.
+/// `1 / Σ w(i)` for the shader's weights `w(i) = bell(i / 2σ)`, `|i| ≤ radius`.
 pub fn kernel_norm(sigma: f32) -> f32 {
     let r = kernel_radius(sigma) as i32;
     if r == 0 {
         return 1.0;
     }
-    let k = -0.5 / (sigma * sigma);
-    let sum: f32 = (-r..=r).map(|i| ((i * i) as f32 * k).exp()).sum();
+    let sum: f32 = (-r..=r).map(|i| bell(i as f32 / (2.0 * sigma))).sum();
     1.0 / sum
 }
 
@@ -1155,7 +1278,7 @@ mod tests {
         assert!(reach(&smooth[0]) > reach(&contours[0]));
         assert!(reach(&smooth[FEATHER_STEPS - 1]) < reach(&contours[FEATHER_STEPS - 1]));
         // The raster draws them at 1/N winding each.
-        let (r, _) = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
+        let (r, _) = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, 1.0, None);
         assert!(
             r.edges
                 .iter()
@@ -1203,7 +1326,7 @@ mod tests {
         let a = mask(MaskMode::Add, rect_path(0.0, 0.0, 10.0, 10.0));
         let b = mask(MaskMode::Add, rect_path(20.0, 0.0, 30.0, 10.0));
         let masks = [a.clone(), b.clone()];
-        let s = MaskStack::new(&masks).unwrap().support().unwrap();
+        let s = MaskStack::new(&masks).unwrap().support(1.0).unwrap();
         assert_eq!((s.x0, s.x1), (-1.0, 31.0));
 
         let mut i = b.clone();
@@ -1212,7 +1335,7 @@ mod tests {
         assert!(
             MaskStack::new(&masks)
                 .unwrap()
-                .support()
+                .support(1.0)
                 .unwrap()
                 .is_empty()
         );
@@ -1220,19 +1343,19 @@ mod tests {
         let mut sub = a.clone();
         sub.mode = MaskMode::Subtract;
         let masks = [sub];
-        assert!(MaskStack::new(&masks).unwrap().support().is_none());
+        assert!(MaskStack::new(&masks).unwrap().support(1.0).is_none());
 
         let mut inv = a.clone();
         inv.inverted = true;
         let masks = [inv];
-        assert!(MaskStack::new(&masks).unwrap().support().is_none());
+        assert!(MaskStack::new(&masks).unwrap().support(1.0).is_none());
 
         let mut f = a;
         f.feather = [10.0, 0.0];
         f.expansion = 5.0;
         let masks = [f];
-        let s = MaskStack::new(&masks).unwrap().support().unwrap();
-        let grow = 5.0 + 1.0 + 3.0 * 10.0 * FEATHER_TO_SIGMA;
+        let s = MaskStack::new(&masks).unwrap().support(1.0).unwrap();
+        let grow = 5.0 + 1.0 + 3.0 * feather_sigma(10.0);
         assert!((s.x0 + grow).abs() < 1e-6 && (s.y0 + 6.0).abs() < 1e-6);
     }
 
@@ -1243,7 +1366,7 @@ mod tests {
         for feather in [1e6, 1e12, f32::MAX, f32::INFINITY, f32::NAN] {
             let mut m = mask(MaskMode::Add, rect_path(0.0, 0.0, 1920.0, 1080.0));
             m.feather = [feather, 20.0];
-            let (raster, _) = plan_raster(&m, region, 1.0, None);
+            let (raster, _) = plan_raster(&m, region, 1.0, 1.0, None);
             let (r, scale) = (raster.rect, raster.pixel_scale);
             let texels = [
                 f64::from(r.width()) / scale[0],
@@ -1264,6 +1387,7 @@ mod tests {
             IRect::new(0, 0, 100, 100),
             IRect::new(0, 0, 100, 100),
             1.0,
+            1.0,
             Some(Rect::from_size(100.0, 100.0)),
         );
         let r = &node.rasters[0];
@@ -1281,6 +1405,7 @@ mod tests {
             IRect::new(0, 0, 100, 100),
             IRect::new(0, 0, 100, 100),
             1.0,
+            1.0,
             None,
         );
         let r = &node.rasters[0];
@@ -1296,6 +1421,7 @@ mod tests {
             IRect::new(0, 0, 100, 100),
             IRect::new(0, 0, 100, 100),
             1.0,
+            1.0,
             None,
         );
         assert_eq!(node.rasters[0].pixel_scale, [12.0, 1.0]);
@@ -1310,6 +1436,7 @@ mod tests {
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 40, 40),
             IRect::new(0, 0, 40, 40),
+            1.0,
             1.0,
             None,
         );
@@ -1384,7 +1511,22 @@ mod tests {
         } else {
             ps[0].max(ps[1])
         };
-        ((distance - d) / step + 0.5).clamp(0.0, 1.0)
+        let grown = distance > 0.0;
+        let c = ((distance.abs() - d) / step + 0.5).clamp(0.0, 1.0);
+        let n = v.map(|v| if d > 1e-6 { v.abs() / d } else { 0.0 });
+        if n[0].min(n[1]) < 1e-4 {
+            return if grown {
+                (c * 16.0 - 1e-3).ceil() / 16.0
+            } else {
+                (c * 16.0 + 1e-3).floor() / 16.0
+            };
+        }
+        let cells = if c > 0.0 && c < 1.0 {
+            (n[0] + n[1]) / 32.0
+        } else {
+            0.0
+        };
+        (if grown { c + cells } else { c - cells }).clamp(0.0, 1.0)
     }
 
     /// A closed polygon's segments.
@@ -1475,9 +1617,8 @@ mod tests {
     fn kernel_weights_sum_to_one() {
         for sigma in [0.5f32, 1.0, 3.3, 7.9] {
             let r = kernel_radius(sigma) as i32;
-            let k = -0.5 / (sigma * sigma);
             let n = kernel_norm(sigma);
-            let sum: f32 = (-r..=r).map(|i| ((i * i) as f32 * k).exp() * n).sum();
+            let sum: f32 = (-r..=r).map(|i| bell(i as f32 / (2.0 * sigma)) * n).sum();
             assert!((sum - 1.0).abs() < 1e-5);
         }
         assert_eq!(kernel_radius(0.0), 0);

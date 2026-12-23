@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{BezierPath, EffectDef, FrameRate, PrimPath, Time, Value};
 use bae_render::fixture::{SceneBuilder, ellipse_path, rect_path};
-use bae_render::mask::FEATHER_TO_SIGMA;
+use bae_render::mask::feather_sigma;
 use bae_render::{
     AnimEvaluator, CompEvaluator, Effect, EffectParams, EncodeContext, GpuImage, IRect,
     LayerContent, MaskMode, OutputAlpha, RenderComp, RenderEffect, RenderError, RenderLayer,
@@ -485,25 +485,23 @@ fn expansion_follows_the_distance_to_a_concave_path() {
     }
 }
 
-/// Coverage of a vertical edge at `edge` blurred by a Gaussian of `sigma`, at
-/// pixel centre `x + 0.5` (inside to the left).
+/// Coverage of a vertical edge at `edge` feathered with a bell of standard
+/// deviation `sigma`, at pixel centre `x + 0.5` (inside to the left): what
+/// three boxes in a row make of it, as AE's feather is (26.2.1).
 fn feathered_step(x: u32, edge: f64, sigma: f64) -> f64 {
-    0.5 * erfc((f64::from(x) + 0.5 - edge) / (sigma * std::f64::consts::SQRT_2))
-}
-
-fn erfc(x: f64) -> f64 {
-    // Abramowitz–Stegun 7.1.26 (|error| < 1.5e-7).
-    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
-    let y = t
-        * (0.254_829_592
-            + t * (-0.284_496_736
-                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))))
-        * (-x * x).exp();
-    if x >= 0.0 { y } else { 2.0 - y }
+    let t = (f64::from(x) + 0.5 - edge) / (2.0 * sigma);
+    let tail = |t: f64| (1.5 - t).max(0.0).powi(3) / 6.0;
+    if t.abs() < 0.5 {
+        0.5 - 0.75 * t + t.powi(3) / 3.0
+    } else if t > 0.0 {
+        tail(t)
+    } else {
+        1.0 - tail(-t)
+    }
 }
 
 #[test]
-fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
+fn feather_is_a_bell_centred_on_the_edge_per_axis() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let req = RenderRequest::default();
@@ -512,7 +510,7 @@ fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
         let mut m = mask(MaskMode::Add, rect_path(-100.0, -100.0, 500.0, 300.0));
         m.feather = [feather as f32, 0.0];
         let img = render(&mut r, &masked_comp(w, 100, vec![m]), &req);
-        let sigma = FEATHER_TO_SIGMA * feather;
+        let sigma = feather_sigma(feather);
         for x in (500 - (3.0 * sigma) as u32..500 + (3.0 * sigma) as u32).step_by(3) {
             let want = feathered_step(x, 500.0, sigma);
             assert_alpha(&img, x, 50, want, tol, &format!("feather {feather} x"));
@@ -525,7 +523,7 @@ fn feather_is_a_gaussian_centred_on_the_edge_per_axis() {
     let mut m = mask(MaskMode::Add, rect_path(50.0, 50.0, 150.0, 150.0));
     m.feather = [30.0, 6.0];
     let img = render(&mut r, &masked_comp(200, 200, vec![m]), &req);
-    let (sx, sy) = (30.0 * FEATHER_TO_SIGMA, 6.0 * FEATHER_TO_SIGMA);
+    let (sx, sy) = (feather_sigma(30.0), feather_sigma(6.0));
     for x in [40u32, 45, 50, 55, 60] {
         // Left edge at x = 50, inside to the right.
         let want = 1.0 - feathered_step(x, 50.0, sx);
@@ -550,8 +548,8 @@ fn feather_stops_at_the_layer_frame() {
     l.masks = vec![m];
     comp.layers.push(l);
     let img = render(&mut r, &comp, &RenderRequest::default());
-    let sigma = 20.0 * FEATHER_TO_SIGMA;
-    // Layer x = 0 (comp x = 50): a Gaussian of the frame edge, ≈ half.
+    let sigma = feather_sigma(20.0);
+    // Layer x = 0 (comp x = 50): the bell of the frame edge, ≈ half.
     let edge = 1.0 - feathered_step(0, 0.0, sigma);
     assert_alpha(&img, 50, 100, edge, 2, "layer edge");
     assert_alpha(&img, 100, 100, 1.0, 1, "layer centre");

@@ -559,6 +559,25 @@ fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight
     return acc / area;
 }
 
+// The average of a mask region under a box `w` texels wide centred on region
+// texel `m`, as `area_sample` takes the layer's: none is narrower than a texel.
+fn mask_area(m: vec2<f32>, w: vec2<f32>, region: vec4<f32>) -> f32 {
+    let a = max(m - 0.5 * w, vec2<f32>(0.0));
+    let b = min(m + 0.5 * w, region.zw);
+    if any(b <= a) { return 0.0; }
+    let first = vec2<i32>(floor(a));
+    let end = vec2<i32>(ceil(b));
+    var sum = 0.0;
+    for (var y = first.y; y < end.y; y++) {
+        let wy = min(b.y, f32(y) + 1.0) - max(a.y, f32(y));
+        for (var x = first.x; x < end.x; x++) {
+            let wx = min(b.x, f32(x) + 1.0) - max(a.x, f32(x));
+            sum += textureLoad(t_mask, vec2<i32>(x, y) + vec2<i32>(region.xy), 0).x * wx * wy;
+        }
+    }
+    return sum / (w.x * w.y);
+}
+
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
 // sample); `k_affine` are the edge scales of an affine placement; `lit` turns
 // on lighting (a constant at each call site, so plain draws compile without).
@@ -657,8 +676,15 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     // Layer masks (AE-CMP-038): the combined mask, or one mask's coverage with
     // its value transform, in layer space.
     if (flags & FLAG_MASK) != 0u {
-        let m = u * d.mask_uv.xy + d.mask_uv.zw;
-        let mv = mask_sample(m - d.mask_win.xy, d.mask_clip);
+        let m = u * d.mask_uv.xy + d.mask_uv.zw - d.mask_win.xy;
+        // Mask texels per target pixel along the layer's axes.
+        let w = abs(d.mask_uv.xy) / kxy;
+        var mv: f32;
+        if any(w > vec2<f32>(1.001)) {
+            mv = mask_area(m, max(w, vec2<f32>(1.0)), d.mask_clip);
+        } else {
+            mv = mask_sample(m, d.mask_clip);
+        }
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn
