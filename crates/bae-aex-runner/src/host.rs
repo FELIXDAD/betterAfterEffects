@@ -412,15 +412,6 @@ static WORLD_SUITE1: ae::PF_WorldSuite1 = ae::PF_WorldSuite1 {
     dispose_world: Some(util_dispose_world),
 };
 
-/// PF_SetNoCacheOnLoad: BAE keeps no plug-in cache, nothing to change.
-unsafe extern "C" fn no_cache_on_load(_: ae::PF_ProgPtr, _: ae::A_long) -> ae::PF_Err {
-    ae::PF_Err_NONE as ae::PF_Err
-}
-
-static CACHE_ON_LOAD_SUITE1: ae::PF_CacheOnLoadSuite1 = ae::PF_CacheOnLoadSuite1 {
-    PF_SetNoCacheOnLoad: Some(no_cache_on_load),
-};
-
 /// PF_MoveTimeStep, PF_MoveTimeStepActiveItem, PF_TouchActiveItem and
 /// PF_ForceRerender: the runner has no time to move or panel to redraw,
 /// and BAE renders again whenever what a frame depends on changes.
@@ -507,15 +498,13 @@ unsafe extern "C" fn util_dispose_world(
 /// 26.2.1).
 const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Fd");
 
-unsafe extern "C" fn acquire_suite(
-    name: *const c_char,
-    version: i32,
-    suite: *mut *const c_void,
-) -> ae::SPErr {
-    // SAFETY: suite names are NUL-terminated strings.
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
+/// The table of suite `name` (with its NUL) at `version`, if there is one.
+pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
+    if !crate::aegp::there_is(name, version) {
+        return None;
+    }
     let found: Option<*const c_void> = match name {
-        n if !crate::aegp::there_is(n, version) => None,
+        n if n == ae::kSPBasicSuite => Some((&raw const BASIC_SUITE).cast()),
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -543,9 +532,6 @@ unsafe extern "C" fn acquire_suite(
         }
         n if n == ae::kPFAngleParamSuite && version == ae::kPFAngleParamSuiteVersion1 as i32 => {
             Some((&raw const crate::param_utils::ANGLE_PARAM_SUITE1).cast())
-        }
-        n if n == ae::kPFCacheOnLoadSuite && version == ae::kPFCacheOnLoadSuiteVersion1 as i32 => {
-            Some((&raw const CACHE_ON_LOAD_SUITE1).cast())
         }
         n if n == ae::kPFAdvItemSuite && version == ae::kPFAdvItemSuiteVersion1 as i32 => {
             Some((&raw const ADV_ITEM_SUITE1).cast())
@@ -611,11 +597,17 @@ unsafe extern "C" fn acquire_suite(
         }
         _ => None,
     };
-    let found = found.or_else(|| {
-        let there = crate::aegp::there_is(name, version);
-        there.then(|| crate::aegp::suite(name, version)).flatten()
-    });
-    match found {
+    found.or_else(|| crate::aegp::suite(name, version))
+}
+
+unsafe extern "C" fn acquire_suite(
+    name: *const c_char,
+    version: i32,
+    suite: *mut *const c_void,
+) -> ae::SPErr {
+    // SAFETY: suite names are NUL-terminated strings.
+    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
+    match given(name, version) {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
             unsafe { *suite = crate::spy::suite(name, version, p) };
@@ -636,17 +628,6 @@ unsafe extern "C" fn acquire_suite(
             SUITE_NOT_FOUND
         }
     }
-}
-
-/// The table of suite `name` at `version`, as a plug-in gets it.
-#[cfg(test)]
-pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
-    let _alone = crate::gaps::alone();
-    let mut suite = std::ptr::null();
-    // SAFETY: a NUL-terminated name and an out pointer.
-    let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
-    crate::gaps::take_missed();
-    (err == ae::kSPNoError as ae::SPErr).then_some(suite)
 }
 
 unsafe extern "C" fn release_suite(_: *const c_char, _: i32) -> ae::SPErr {
@@ -8192,7 +8173,6 @@ pub(crate) mod tests {
             ),
             (ae::kPFPointParamSuite, ae::kPFPointParamSuiteVersion1),
             (ae::kPFAngleParamSuite, ae::kPFAngleParamSuiteVersion1),
-            (ae::kPFCacheOnLoadSuite, ae::kPFCacheOnLoadSuiteVersion1),
             (ae::kPFAdvItemSuite, ae::kPFAdvItemSuiteVersion1),
         ] {
             assert!(
