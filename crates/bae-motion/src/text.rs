@@ -22,7 +22,7 @@ pub const FILL_AND_STROKE: &str = "text:fill_and_stroke";
 
 /// Default font and size of new text until the Character panel provides the
 /// current settings (AE uses the panel's last settings; first-run values 待核).
-pub const DEFAULT_FONT: &str = "Arial";
+pub const DEFAULT_FONT: &str = "ArialMT";
 pub const DEFAULT_SIZE: f64 = 72.0;
 
 /// New text before anything was chosen in the Character panel: in a column its
@@ -35,6 +35,15 @@ pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
     let mut doc = TextDocument::new(text, DEFAULT_FONT, size);
     doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
     doc
+}
+
+/// `name` as projects store fonts: its PostScript name, for a family's name
+/// that of its regular face; `name` where no such font is installed.
+fn stored_font(name: String) -> String {
+    let fonts = bae_text::system_fonts();
+    let mut fonts = fonts.lock();
+    let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+    fonts.postscript_name(&name).unwrap_or(name)
 }
 
 pub struct CreateText;
@@ -190,6 +199,7 @@ impl Command for CreateText {
         if let Some(font) = p.font {
             doc.style.font = font;
         }
+        doc.style.font = stored_font(doc.style.font);
         doc.line_orientation = p.line_orientation;
         if let Some(direction) = p.baseline_direction {
             doc.style.baseline_direction = direction;
@@ -585,7 +595,7 @@ impl TextStyleChange {
                 doc.baseline_direction = direction;
             }
             if let Some(f) = &self.font {
-                doc.font = f.clone();
+                doc.font = stored_font(f.clone());
             }
             if let Some(v) = self.font_size {
                 doc.font_size = v.clamp(0.1, 1296.0);
