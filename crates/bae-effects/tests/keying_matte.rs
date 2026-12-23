@@ -467,6 +467,34 @@ fn keying_gpu_paths_accept_partial_layer_regions() {
     }
 }
 
+/// Screen Balance weighs the greater of the key's two other channels, whichever
+/// it is; of two equal ones the first is the screen (AE 26.2.1 at 16 bpc).
+#[test]
+fn screen_balance_goes_to_the_keys_greater_channel() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(4, 4);
+    for (key, balance, c, want) in [
+        ([0.3, 0.1, 0.7, 1.], 0., [131., 13., 105.], 101.7),
+        ([0.3, 0.1, 0.7, 1.], 100., [131., 13., 105.], 255.),
+        ([0.3, 0.1, 0.7, 1.], 0., [163., 65., 196.], 97.5),
+        ([0.3, 0.1, 0.7, 1.], 100., [163., 65., 196.], 172.5),
+        ([0.3, 0.8, 0.2, 1.], 0., [65., 196., 131.], 146.7),
+        ([0.3, 0.8, 0.2, 1.], 100., [65., 196., 131.], 78.6),
+        ([0.1, 0.5, 0.5, 1.], 0., [65., 196., 131.], 32.3),
+        ([0.1, 0.5, 0.5, 1.], 30., [131., 13., 105.], 255.),
+    ] {
+        let params = vec![(4, color(key)), (6, Value::Float(balance))];
+        let [r, g, b] = c.map(|v: f32| v / 255.);
+        let input = Pixels::new(rect, |_, _| [r, g, b, 1.]);
+        let fx = builtin("Keylight 906");
+        let got = 255. * run(&gpu, Rgba32Float, fx, params, &input, rect, 1.).get(1, 1)[3];
+        assert!(
+            (got - want).abs() < 0.3,
+            "{key:?} {balance} {c:?}: {got}, not {want}"
+        );
+    }
+}
+
 #[test]
 fn screen_morphology_fills_neighbourhoods_and_removes_isolated_spots() {
     let Some(gpu) = context() else { return };
