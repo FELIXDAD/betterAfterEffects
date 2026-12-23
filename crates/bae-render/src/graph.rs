@@ -3348,9 +3348,11 @@ impl Builder<'_, '_> {
         // Masks only remove pixels: where they can leave any bounds the layer,
         // unless an effect looks at where its input ends, or brings back what
         // they removed.
-        let whole = effects.iter().any(|(fx, instance)| {
-            fx.repeats_edges(instance) || fx.transparency(&frame.params(instance)).reveals.is_some()
-        });
+        let mut kept = KeptColors::new(&effects, &frame);
+        let whole = kept.last.is_some()
+            || effects
+                .iter()
+                .any(|(fx, instance)| fx.repeats_edges(instance));
         let masks = if surface {
             None
         } else {
@@ -3613,7 +3615,7 @@ impl Builder<'_, '_> {
             }),
         };
         let mut op_mask = mask;
-        let mut kept = KeptColors::new(&effects, &frame, mask.is_some());
+        kept.masked(mask.is_some());
         if let Some(m) = mask
             && has_effects
         {
@@ -4276,7 +4278,7 @@ impl Builder<'_, '_> {
             cacheable: false,
         });
         let mut over = base;
-        let mut kept = KeptColors::new(&effects, &frame, false);
+        let mut kept = KeptColors::new(&effects, &frame);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             over = self.next_effect(
                 &mut kept,
@@ -5026,7 +5028,7 @@ impl Builder<'_, '_> {
             };
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
-            let mut kept = KeptColors::new(&effects, &frame, false);
+            let mut kept = KeptColors::new(&effects, &frame);
             for (effect, instance) in effects {
                 let table = effect
                     .uses_comp_layers()
@@ -5390,30 +5392,38 @@ impl Builder<'_, '_> {
 /// The colours of a layer under what its masks and effects made transparent, as
 /// far as an effect after them reveals them ([`crate::effect::Transparency`]).
 struct KeptColors {
-    /// How many effects there are up to the last that reveals some: after it,
-    /// and in nearly every layer from the start, there is nothing to keep.
+    /// The last effect that reveals some.
+    last: Option<usize>,
+    /// An effect before it leaves some under transparent pixels.
+    hidden: bool,
+    /// How many effects there are up to it: after that, and in nearly every
+    /// layer from the start, there is nothing to keep.
     left: usize,
     /// The image that has them, where it is not the effects' own.
     colors: Option<NodeId>,
 }
 
 impl KeptColors {
-    /// `masked`: the effects' input has masks applied.
-    fn new(effects: &[(Arc<dyn Effect>, RenderEffect)], frame: &EffectFrame, masked: bool) -> Self {
+    fn new(effects: &[(Arc<dyn Effect>, RenderEffect)], frame: &EffectFrame) -> Self {
         let of = |(effect, instance): &(Arc<dyn Effect>, RenderEffect)| {
             effect.transparency(&frame.params(instance))
         };
         let last = effects.iter().rposition(|e| of(e).reveals.is_some());
-        let kept = |last: &usize| {
-            masked
-                || effects[..*last]
-                    .iter()
-                    .any(|e| of(e).colors == Colors::Kept)
-        };
-        Self {
-            left: last.filter(kept).map_or(0, |last| last + 1),
+        let before = &effects[..last.unwrap_or(0)];
+        let mut kept = Self {
+            last,
+            hidden: before.iter().any(|e| of(e).colors == Colors::Kept),
+            left: 0,
             colors: None,
-        }
+        };
+        kept.masked(false);
+        kept
+    }
+
+    /// Whether masks have left some under transparent pixels too.
+    fn masked(&mut self, masked: bool) {
+        let last = self.last.filter(|_| masked || self.hidden);
+        self.left = last.map_or(0, |last| last + 1);
     }
 }
 
