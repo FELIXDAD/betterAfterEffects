@@ -38,6 +38,8 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
     let effects: Vec<_> = (bae_effects::builtins().iter())
         .filter(|fx| fx.effect().renders_pixels())
         .collect();
+    // What the effect before can leave to those that go on without a cut.
+    let open = input.map(|c| [2. * c[0], c[1] - 0.4 * c[3], 1.5 * c[2], c[3]]);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -62,17 +64,22 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                             other
                         };
                         let inst = instance(name, params);
-                        let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba32Float);
-                        let image = input.upload(&gpu, Rgba32Float);
-                        // (Some colour profiles are not supported.)
-                        let Ok(out) =
-                            fx.render(&mut target, &EffectParams::new(&inst), &image, rect)
-                        else {
-                            continue;
+                        let draw = |input: &Pixels, open_input| {
+                            let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba32Float);
+                            let image = input.upload(&gpu, Rgba32Float);
+                            let p = EffectParams {
+                                open_input,
+                                ..EffectParams::new(&inst)
+                            };
+                            // (Some colour profiles are not supported.)
+                            let out = fx.render(&mut target, &p, &image, rect).ok()?;
+                            target.finish().unwrap();
+                            // (The render graph sees to an input handed on.)
+                            (out.texture != image.texture).then(|| Pixels::download(&gpu, &out))
                         };
-                        target.finish().unwrap();
-                        let out = Pixels::download(&gpu, &out);
-                        let off = outside(&out);
+                        let kept = fx.effect().keeps_range().then(|| draw(&open, true));
+                        let drawn = [draw(&input, false), kept.flatten()];
+                        let off = drawn.iter().flatten().map(outside).fold(0., f32::max);
                         if off > worst.0 {
                             worst = (off, k);
                         }
