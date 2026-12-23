@@ -127,6 +127,43 @@ impl EvalCache {
     }
 }
 
+/// The layers of `comp` that came, went or moved since `revision`, and those
+/// something was changed in that an attribute `read` says so of may show;
+/// `None` when all of them may be others. What looks at every layer looks at
+/// these alone when somebody pastes a thousand, which come in over many frames.
+pub(crate) fn changed_layers(
+    stage: &Stage,
+    comp: &PrimPath,
+    revision: u64,
+    read: impl Fn(&str) -> bool,
+) -> Option<std::collections::HashSet<PrimPath>> {
+    use bae_model::Change;
+    let mut changed = std::collections::HashSet::new();
+    if revision == stage.revision() {
+        return Some(changed);
+    }
+    let folder = query::layers_folder(comp);
+    let matters = |change: &&Change| match change {
+        Change::AttrChanged { attr, .. } => read(attr),
+        _ => true,
+    };
+    let events = stage.changes_since(revision)?;
+    for change in events.flat_map(|e| &e.changes).filter(matters) {
+        let from = match change {
+            Change::PrimMoved { from, .. } => Some(from),
+            _ => None,
+        };
+        for path in from.into_iter().chain([change.path()]) {
+            match path.child_of_holding(&folder) {
+                Some(layer) => _ = changed.insert(layer),
+                None if path.is_prefix_of(&folder) => return None,
+                None => {}
+            }
+        }
+    }
+    Some(changed)
+}
+
 /// Paths to look paths up in from a loop over a comp's layers: a set when
 /// there are many (a list lookup per layer, with every layer of a
 /// 1000-layer comp selected, was a million path comparisons a frame).

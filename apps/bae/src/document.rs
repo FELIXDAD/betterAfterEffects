@@ -199,6 +199,8 @@ pub struct Document {
     /// What the last command's step says to its author
     /// ([`Document::take_edit_notes`]).
     edit_notes: Vec<bae_model::EditNote>,
+    /// [`Document::took_to_show`].
+    showing: std::time::Duration,
 }
 
 /// A prim and one of its attributes (`None`: the prim itself).
@@ -442,12 +444,17 @@ impl Default for FolderCleanup {
 
 /// How long a frame takes in others' edits. While the user plays or does
 /// something: half of one at 240 a second. Nobody notices a late one otherwise,
-/// and hundreds of pasted layers are there sooner.
-fn import_budget() -> std::time::Duration {
-    std::time::Duration::from_millis(match bae_gpu::warm_up::user_is_busy() {
-        true => 2,
-        false => 8,
-    })
+/// and hundreds of pasted layers are there sooner. What was taken in before
+/// took `showing` to show: both fit in one frame at 60 a second, with some
+/// room, as another program may have the core for a while. Unless showing
+/// takes all of one: then more steps are only more late frames.
+fn import_budget(busy: bool, showing: std::time::Duration) -> std::time::Duration {
+    let ms = std::time::Duration::from_millis;
+    let most = ms(if busy { 2 } else { 8 });
+    if showing > ms(14) {
+        return most;
+    }
+    ms(12).saturating_sub(showing).clamp(ms(2), most)
 }
 
 /// The link to a shared folder or hub; others see `author` online.
@@ -655,6 +662,7 @@ impl Document {
             catch_up: CATCH_UP_TIMEOUT,
             notices: Vec::new(),
             edit_notes: Vec::new(),
+            showing: std::time::Duration::ZERO,
         };
         doc.watch_history();
         doc
@@ -2667,6 +2675,13 @@ impl Document {
         std::mem::take(&mut self.edit_notes)
     }
 
+    /// Everything after the pump that last took in others' edits, up to the
+    /// frame that shows them, took this thread `time`: the next pump leaves
+    /// room for it.
+    pub fn took_to_show(&mut self, time: std::time::Duration) {
+        self.showing = time;
+    }
+
     /// Exchange edits with the shared folder (call when woken, and about
     /// once a second). A sublayer a collaborator created joins the stack
     /// where they have it (stacks are not shared, the place of a new
@@ -2724,7 +2739,8 @@ impl Document {
             &mut self.lines,
         );
         // Hundreds of layers somebody pasted come in over several frames.
-        connection.set_import_budget(Some(import_budget()));
+        let busy = bae_gpu::warm_up::user_is_busy();
+        connection.set_import_budget(Some(import_budget(busy, self.showing)));
         let mut outcome = connection.pump(&mut docs);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
@@ -3675,6 +3691,25 @@ mod tests {
 
     fn name_of(doc: &Document, path: &str) -> String {
         bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// What somebody pasted comes in in steps that leave room in a frame for
+    /// showing them; when showing takes a whole one there are fewer.
+    #[test]
+    fn a_step_of_others_edits_leaves_room_to_show_it() {
+        let ms = std::time::Duration::from_millis;
+        for (busy, showing, step) in [
+            (false, 0, 8),
+            (false, 6, 6),
+            (false, 9, 3),
+            (false, 13, 2),
+            (false, 40, 8),
+            (true, 6, 2),
+            (true, 13, 2),
+        ] {
+            let budget = import_budget(busy, ms(showing));
+            assert_eq!(budget, ms(step), "{busy} {showing}");
+        }
     }
 
     /// Every rollback the app's UI asks for (one layer, a whole version,

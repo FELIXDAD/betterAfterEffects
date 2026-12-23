@@ -197,7 +197,7 @@ impl Levels {
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
             .u32(8, clips(8))
-            .u32(12, clips(9));
+            .u32(12, clips(9) | (u32::from(!float) << 1));
         for (ch, v) in c.iter().enumerate() {
             let v = v.map(|x| x as f32);
             u.f32s(16 + ch * 32, &v[..4]).f32(32 + ch * 32, v[4]);

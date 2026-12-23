@@ -600,6 +600,9 @@ pub struct EffectParams<'a> {
     /// clamped like AE's integer buffers, and AE options such as Levels' "Off
     /// for 32 bpc Color" clip.
     pub float: bool,
+    /// `input` can hold values outside `[0, 1]` though `float` is off: the
+    /// effect before left them ([`Effect::keeps_range`]).
+    pub open_input: bool,
     /// 16-bpc integer project (AE uses 32768 for white).
     pub sixteen_bpc: bool,
     /// Comp shutter angle in degrees (AE default 180).
@@ -666,6 +669,7 @@ impl<'a> EffectParams<'a> {
             linear: false,
             purpose: RenderPurpose::Preview,
             float: false,
+            open_input: false,
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
@@ -847,6 +851,14 @@ pub trait Effect: Send + Sync {
 
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
+
+    /// In 8 and 16 bpc, whether what it makes below black and above white
+    /// reaches the next effect, where that one says so too: AE's effects that
+    /// run on the GPU without limiting themselves. Every other result is cut
+    /// off, and so is that of a layer's last effect.
+    fn keeps_range(&self) -> bool {
+        false
+    }
 
     /// Whether this effect contributes a render node. Parameter-only controls
     /// are registered so their definitions are available without encoding GPU work.
@@ -1138,16 +1150,29 @@ pub fn effect_failed(effect: &str, message: &str) {
 /// Effects shown without, [`no_pipeline`].
 static WITHOUT: std::sync::Mutex<std::collections::BTreeSet<PrimPath>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// Whether there may be any: the lock is not worth taking for every effect drawn.
+static ANY_WITHOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The graphics driver took no shader of `effect`, `name`: the frame this thread
-/// renders shows the layer without it ([`effect_failed`]), and so will every other.
+/// renders shows the layer without it ([`effect_failed`]), and so will every other with
+/// settings that need this shader.
 pub(crate) fn no_pipeline(effect: &PrimPath, name: &str, why: &str) {
     let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
     if without.insert(effect.clone()) {
         tracing::error!("{effect} is left out, its shader failed: {why}");
     }
+    ANY_WITHOUT.store(true, std::sync::atomic::Ordering::Release);
     drop(without);
     effect_failed(name, why);
+}
+
+/// `effect` was drawn: with other settings its shader is another one.
+pub(crate) fn drew(effect: &PrimPath) {
+    if ANY_WITHOUT.load(std::sync::atomic::Ordering::Acquire) {
+        let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
+        without.remove(effect);
+        ANY_WITHOUT.store(!without.is_empty(), std::sync::atomic::Ordering::Release);
+    }
 }
 
 /// Whether the graphics driver took no shader of `effect` when it last rendered.

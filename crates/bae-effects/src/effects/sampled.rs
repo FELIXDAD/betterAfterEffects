@@ -1,9 +1,9 @@
 //! A layer-space compute pass for effects with auxiliary images. Each parameter
 //! occupies its AE disk-ID slot. This keeps the CPU and WGSL layouts identical.
 pub(crate) mod lights;
-use super::{image_grid, layer_input};
+use super::{cc_map, image_grid, layer_input};
 use crate::{
-    EffectTarget, TargetEffect, common,
+    EffectTarget, TargetEffect,
     gpu::{self, Resource, UniformWriter},
     params::Params,
 };
@@ -239,10 +239,10 @@ impl TargetEffect for Sampled {
     }
 }
 
-/// The CC effects that read another layer smoothly (a surface's bump, a flow): the
-/// first input arrives blurred by the control with this id, for its slopes to be
-/// found in one pass.
-pub(crate) struct Bumped(pub Sampled, pub u32);
+/// The CC effects whose surface is another layer's Property (control 3): the first
+/// input arrives as that, on all of the layer and under Softness (control 4), for its
+/// slopes to be found in one pass ([`super::cc_map`]).
+pub(crate) struct Bumped(pub Sampled);
 
 impl Effect for Bumped {
     fn def(&self) -> &EffectDef {
@@ -293,10 +293,14 @@ impl TargetEffect for Bumped {
             })
         });
         let v = Params::new(&s.def, p);
-        // A Gaussian of 3/8 of Softness, as AE's plug-ins leave of a wave.
-        let radius = v.f(self.1) * p.scale * 0.75;
         let bump = bump
-            .map(|b| common::blurred(target, &b, radius))
+            .map(|b| {
+                let property = cc_map::Property {
+                    index: v.popup(3) as u32,
+                    surface: true,
+                };
+                cc_map::cc_map(target, p, input, &b, property, v.f(4))
+            })
             .transpose()?;
         s.shader
             .dispatch(target, v, roi, input, [bump.as_ref()], [s.mode, 0])

@@ -6,7 +6,7 @@ use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
 
-use super::temporal_stats::Smoothing;
+use super::temporal_stats::{Levels, Smoothing};
 use crate::catalog::DefBuilder;
 use crate::effects::image_grid;
 use crate::gpu::UniformWriter;
@@ -203,20 +203,25 @@ impl TargetEffect for Auto {
             .u32(44, roi.height())
             .u32(48, self.mode as u32)
             .u32(52, v.popup(1) as u32)
-            .u32(56, u32::from(snap))
+            .u32(56, u32::from(snap) | (u32::from(snap && temporal) << 1))
             .f32(60, amount as f32)
             .f32(64, (v.f(3) / 100.) as f32)
             .f32(68, (v.f(4) / 100.) as f32)
             .u32(72, u32::from(endpoints));
-        let mut map = mapping(target, &u, input, snap, endpoints)?;
-        if temporal {
-            let smoothing = Smoothing::new(p, v.f(1), v.b(2));
-            map = smoothing.blend(target, input, map, |target, frame| {
+        let own = mapping(target, &u, input, snap, temporal)?;
+        let map = if temporal {
+            // AE's Scene Detect changes nothing: another scene has hardly
+            // anything in common with this one.
+            let smoothing = Smoothing::new(p, v.f(1), false);
+            let map = smoothing.follow(target, own, |target, frame| {
                 image_grid::image_coords(&mut u, 0, frame, grid);
-                mapping(target, &u, frame, snap, endpoints)
+                mapping(target, &u, frame, snap, temporal)
             })?;
             image_grid::image_coords(&mut u, 0, input, grid);
-        }
+            map
+        } else {
+            own.map
+        };
         super::dispatch(target, "auto_apply", &u, &[input, &map], &out, roi.size())?;
         Ok(out)
     }
@@ -227,19 +232,21 @@ fn mapping(
     u: &UniformWriter,
     input: &GpuImage,
     snap: bool,
-    endpoints: bool,
-) -> Result<GpuImage, RenderError> {
+    temporal: bool,
+) -> Result<Levels, RenderError> {
     let bins = target.allocate(IRect::from_size(256, 256), 1.)?;
-    let width = if endpoints {
-        2
-    } else if snap {
-        258
-    } else {
-        256
+    // Black and white alone, a table with both behind it, or a table; then
+    // the histogram, where frames are compared.
+    let own = match (snap, temporal) {
+        (true, _) => 258,
+        (false, true) => 2,
+        (false, false) => 256,
     };
+    let width = own + if temporal { 256 } else { 0 };
     let mut map = target.allocate(IRect::from_size(width, 1), 1.)?;
     super::dispatch(target, "auto_histogram", u, &[input], &bins, [128, 128])?;
     super::dispatch(target, "auto_mapping", u, &[&bins], &map, [8, 8])?;
+    let histogram = map.clone();
     if snap {
         let midtones = target.allocate(IRect::from_size(32, 256), 1.)?;
         let corrected = target.allocate(IRect::from_size(256, 1), 1.)?;
@@ -261,7 +268,12 @@ fn mapping(
         )?;
         map = corrected;
     }
-    Ok(map)
+    Ok(Levels {
+        map,
+        width: if snap { 256 } else { own },
+        histogram,
+        histogram_at: own,
+    })
 }
 
 /// Reduce the selected source to one representative color on the GPU.

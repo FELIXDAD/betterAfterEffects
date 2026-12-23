@@ -27,12 +27,13 @@
 //! Reads never touch Loro: the sublayer keeps a path-indexed mirror of all specs that
 //! local ops update incrementally and remote imports rebuild.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use loro::{
-    ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
+    ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, ValueOrContainer,
+    VersionVector,
 };
 use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -71,6 +72,7 @@ pub struct SublayerMirror {
     nodes: FxHashMap<TreeID, Arc<Node>>,
     by_path: FxHashMap<PrimPath, TreeID>,
     kids: FxHashMap<TreeParentId, Vec<TreeID>>,
+    may_refer: bool,
 }
 
 impl SublayerMirror {
@@ -138,6 +140,9 @@ pub struct Sublayer {
     /// The `meta` map, mirrored for the same reason.
     meta: BTreeMap<String, String>,
     pub(crate) orders: Orders,
+    /// A spec with references was in `nodes` since it was read as a whole.
+    /// Without one, which is most projects, composing looks for none.
+    may_refer: bool,
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
@@ -293,6 +298,7 @@ impl Sublayer {
             kids: FxHashMap::default(),
             meta: BTreeMap::new(),
             orders: Orders::default(),
+            may_refer: false,
             own_deletes: OwnDeletes::default(),
             twins: FxHashSet::default(),
             loosened: FxHashSet::default(),
@@ -331,6 +337,7 @@ impl Sublayer {
                 kids: FxHashMap::default(),
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
+                may_refer: false,
                 own_deletes: OwnDeletes::default(),
                 twins: FxHashSet::default(),
                 loosened: FxHashSet::default(),
@@ -353,6 +360,7 @@ impl Sublayer {
             nodes: self.nodes.clone(),
             by_path: self.by_path.clone(),
             kids: self.kids.clone(),
+            may_refer: self.may_refer,
         }
     }
 
@@ -370,6 +378,7 @@ impl Sublayer {
             nodes: mirror.nodes,
             kids: mirror.kids,
             orders: mirror.orders,
+            may_refer: mirror.may_refer,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
             twins: FxHashSet::default(),
@@ -433,6 +442,7 @@ impl Sublayer {
         }
         changes.extend(self.orders.changes(&mirror.orders));
         self.orders = mirror.orders;
+        self.may_refer = mirror.may_refer;
         self.nodes = mirror.nodes;
         self.by_path = mirror.by_path;
         self.kids = mirror.kids;
@@ -533,12 +543,14 @@ impl Sublayer {
         }
         self.by_path.clear();
         self.nodes.clear();
+        self.may_refer = false;
         for node in file.nodes {
             let id = TreeID {
                 peer: node.peer,
                 counter: node.counter,
             };
             self.by_path.insert(node.path.clone(), id);
+            self.may_refer |= !node.spec.references.is_empty();
             self.nodes.insert(
                 id,
                 Arc::new(Node {
@@ -598,8 +610,30 @@ impl Sublayer {
         shown.map(|(_, node)| &node.path)
     }
 
-    pub(crate) fn has_references(&self) -> bool {
-        self.nodes.values().any(|n| !n.spec.references.is_empty())
+    /// Whether a prim may have references; none has if not.
+    pub(crate) fn may_refer(&self) -> bool {
+        self.may_refer
+    }
+
+    /// Composed as if a prim had references.
+    #[cfg(test)]
+    pub(crate) fn look_for_references(&mut self) {
+        self.may_refer = true;
+    }
+
+    /// The children of `path` with a `def` here (those of one type), in this
+    /// sublayer's order.
+    pub(crate) fn defined_children<'a>(
+        &'a self,
+        path: &PrimPath,
+        of: Option<&'a PrimType>,
+    ) -> impl Iterator<Item = &'a PrimPath> + use<'a> {
+        let kids = self.parent_id(path).map_or(&[][..], |p| self.child_ids(p));
+        let nodes = kids.iter().filter_map(|id| self.nodes.get(id));
+        nodes
+            .filter(|n| n.spec.specifier == Specifier::Def)
+            .filter(move |n| of.is_none_or(|t| n.spec.prim_type.as_ref() == Some(t)))
+            .map(|n| &n.path)
     }
 
     /// Parent-first traversal in the tree's authored sibling order, including
@@ -787,14 +821,13 @@ impl Sublayer {
                             tree.diff.iter().for_each(|d| set.tree(d));
                             continue;
                         }
-                        let node = diff.path.iter().find_map(|(_, index)| match index {
+                        let mut path = diff.path.iter().map(|(_, index)| index);
+                        let node = path.find_map(|index| match index {
                             loro::Index::Node(id) => Some(*id),
                             _ => None,
                         });
                         match node {
-                            Some(id) => {
-                                set.nodes.insert(id);
-                            }
+                            Some(id) => set.node(id, path, &diff.diff),
                             None => *touched = None,
                         }
                     }
@@ -1060,11 +1093,13 @@ impl Sublayer {
         }
         // (A new prim is read when its place is.)
         let mut names: FxHashMap<TreeID, String> = FxHashMap::default();
-        for id in touched.nodes {
+        for id in touched.nodes.iter().filter(|(_, attrs)| attrs.is_none()) {
+            let id = *id.0;
             let (Some(node), Ok(meta)) = (self.nodes.get_mut(&id), self.tree.get_meta(id)) else {
                 continue;
             };
             let (name, spec) = read_spec(&meta);
+            self.may_refer |= !spec.references.is_empty();
             if name != node.path.name() {
                 parents.extend(self.tree.parent(id));
                 names.insert(id, name);
@@ -1107,6 +1142,7 @@ impl Sublayer {
                         }
                         (None, spec) => {
                             let spec = spec.expect("read with its name");
+                            self.may_refer |= !spec.references.is_empty();
                             let path = path.clone();
                             self.nodes.insert(id, Arc::new(Node { path, spec }));
                             new.insert(id);
@@ -1114,6 +1150,42 @@ impl Sublayer {
                         }
                     }
                     stack.push((path, TreeParentId::Node(id), None));
+                }
+            }
+        }
+        // Of the others only the attributes that changed are read: whoever
+        // pastes a thousand layers gives each its number at the end.
+        let mut changes = Vec::new();
+        for (id, attrs) in touched.nodes {
+            let Some(attrs) = attrs.filter(|_| !new.contains(&id)) else {
+                continue;
+            };
+            let (Some(node), Ok(meta)) = (self.nodes.get_mut(&id), self.tree.get_meta(id)) else {
+                continue;
+            };
+            let all = match meta.get(K_ATTRS) {
+                Some(ValueOrContainer::Container(loro::Container::Map(all))) => Some(all),
+                _ => None,
+            };
+            let node = Arc::make_mut(node);
+            for name in attrs {
+                let now = all.as_ref().and_then(|all| all.get(&name));
+                let now = now.and_then(|attr| match attr.get_deep_value() {
+                    LoroValue::Map(attr) => Some(read_attr(&attr)).filter(|a| !a.is_empty()),
+                    _ => None,
+                });
+                let was = match &now {
+                    Some(now) => node.spec.attrs.insert(name.clone(), now.clone()),
+                    None => node.spec.attrs.remove(&name),
+                };
+                // (One that has another place is compared as a whole below.)
+                if was != now && !old.contains_key(&id) {
+                    match was {
+                        Some(was) => {
+                            diff_attr(&node.path, &name, &was, now.as_ref(), &mut changes);
+                        }
+                        None => changes.push(attr_changed(&node.path, &name, TimeRange::ALL)),
+                    }
                 }
             }
         }
@@ -1129,7 +1201,7 @@ impl Sublayer {
         for (id, node) in &now {
             self.by_path.insert(node.path.clone(), *id);
         }
-        let mut changes = diff(&old, &now);
+        changes.extend(diff(&old, &now));
         for (id, parent) in touched.reordered {
             if let Some(node) = self.nodes.get(&id)
                 && shuffled.contains(&parent)
@@ -1429,6 +1501,7 @@ impl Sublayer {
                         meta.insert(K_REFS, to_json(references))?;
                     }
                 }
+                self.may_refer |= !references.is_empty();
                 let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.references, references.clone());
                 Ok(Applied {
@@ -1701,6 +1774,7 @@ impl Sublayer {
             write_spec(&meta, path.name(), spec)?;
         }
         self.by_path.insert(path.clone(), id);
+        self.may_refer |= !spec.references.is_empty();
         self.nodes.insert(
             id,
             Arc::new(Node {
@@ -1909,6 +1983,7 @@ impl Sublayer {
         self.nodes.clear();
         self.kids.clear();
         self.twins.clear();
+        self.may_refer = false;
         self.read_meta();
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
@@ -1922,6 +1997,7 @@ impl Sublayer {
                 if named_apart(path.name(), id) {
                     self.twins.insert(id);
                 }
+                self.may_refer |= !spec.references.is_empty();
                 self.by_path.insert(path.clone(), id);
                 self.nodes.insert(
                     id,
@@ -1939,8 +2015,8 @@ impl Sublayer {
 /// What an import changed.
 #[derive(Default)]
 struct Touched {
-    /// Prims whose contents did.
-    nodes: FxHashSet<TreeID>,
+    /// Prims whose contents did: these attributes, or (`None`) anything.
+    nodes: FxHashMap<TreeID, Option<BTreeSet<String>>>,
     /// Those whose children did.
     parents: FxHashSet<TreeParentId>,
     /// Prims with another place among the same siblings, or only another
@@ -1949,6 +2025,33 @@ struct Touched {
 }
 
 impl Touched {
+    /// `diff` is of what is at `path` in the prim `id`.
+    fn node<'a>(
+        &mut self,
+        id: TreeID,
+        mut path: impl Iterator<Item = &'a loro::Index>,
+        diff: &loro::event::Diff<'_>,
+    ) {
+        use loro::{Index::Key, event::Diff::Map};
+        let attrs: Option<BTreeSet<String>> = match (path.next(), path.next(), diff) {
+            (Some(Key(at)), Some(Key(name)), _) if **at == *K_ATTRS => {
+                Some(BTreeSet::from([name.to_string()]))
+            }
+            (Some(Key(at)), None, Map(all)) if **at == *K_ATTRS => {
+                Some(all.updated.keys().map(|name| name.to_string()).collect())
+            }
+            _ => None,
+        };
+        let known = self
+            .nodes
+            .entry(id)
+            .or_insert_with(|| Some(BTreeSet::new()));
+        *known = known.take().zip(attrs).map(|(mut known, more)| {
+            known.extend(more);
+            known
+        });
+    }
+
     fn tree(&mut self, diff: &loro::TreeDiffItem) {
         use loro::TreeExternalDiff::{Create, Delete, Move};
         match diff.action {
@@ -2411,6 +2514,8 @@ mod tests {
     impl Sublayer {
         /// The mirror's child order is the Loro tree's, for every node.
         fn assert_order_is_loros(&self) {
+            let refers = |n: &Arc<Node>| !n.spec.references.is_empty();
+            assert!(self.may_refer || !self.nodes.values().any(refers));
             let parents = std::iter::once(TreeParentId::Root)
                 .chain(self.nodes.keys().map(|id| TreeParentId::Node(*id)));
             for parent in parents {
@@ -2775,7 +2880,7 @@ mod tests {
             let parents = layer.paths().cloned().chain([PrimPath::root()]);
             parents.map(|p| (p.clone(), layer.children(&p))).collect()
         };
-        for _ in 0..60 {
+        for _ in 0..120 {
             let mut all: Vec<Sublayer> =
                 (0..3).map(|_| Sublayer::new(SublayerId::root())).collect();
             for _ in 0..80 {
@@ -2787,8 +2892,10 @@ mod tests {
                 let (path, under) = (any(), any());
                 let to = under.child_unchecked(["a", "b", "c"][next(3)]);
                 let index = Some(next(4));
+                let attr = ["opacity", "scale"][next(2)].to_owned();
+                let value = Value::Float(next(9) as f64);
                 // (Refused ones, too deep or onto themselves, change nothing.)
-                let _ = layer.apply(&match next(7) {
+                let _ = layer.apply(&match next(12) {
                     0 => Op::DeletePrim { path },
                     1 | 2 => Op::MovePrim {
                         from: path,
@@ -2802,8 +2909,28 @@ mod tests {
                     },
                     4 => Op::SetValue {
                         path,
-                        attr: "opacity".into(),
-                        value: Some(Value::Float(next(9) as f64)),
+                        attr,
+                        value: Some(value),
+                    },
+                    5 => Op::SetValue {
+                        path,
+                        attr,
+                        value: None,
+                    },
+                    6 => Op::SetKeyframe {
+                        path,
+                        attr,
+                        time: Time(next(3) as i64),
+                        keyframe: Keyframe::linear(value),
+                    },
+                    7 => Op::SetAttr {
+                        path,
+                        attr,
+                        spec: None,
+                    },
+                    8 => Op::SetPrimType {
+                        path,
+                        prim_type: [None, Some(PrimType::COMP)][next(2)].clone(),
                     },
                     _ => Op::CreatePrim {
                         path: to,

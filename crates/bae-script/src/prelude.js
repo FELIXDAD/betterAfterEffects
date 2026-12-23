@@ -13,6 +13,7 @@
     : function (method, args) {
       return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
     };
+  __lib.host = H;
   var version = -1, snapshot;
   function reads() {
     var current = __generation();
@@ -270,7 +271,7 @@
     tsume: textField.number(0, Infinity), fauxBold: textField.flag, fauxItalic: textField.flag,
     fontCapsOption: textField.oneOf([11012, 11013, 11014], [11015]),
     fontBaselineOption: textField.oneOf([11212, 11213, 11214]),
-    kerning: textField.only(0), autoKernType: textField.oneOf([11412, 11413, 11414]),
+    kerning: textField.whole(-1000, 1000), autoKernType: textField.oneOf([11412, 11413, 11414]),
     ligature: textField.flag, digitSet: textField.oneOf([12012, 12014], [12013, 12015, 12016]),
     noBreak: textField.flag, lineJoinType: textField.oneOf([11812, 11813, 11814]),
     baselineDirection: textField.oneOf([11612, 11613, 11614]),
@@ -290,7 +291,15 @@
   var TEXT_FIELDS = {
     text: textField.string, lineOrientation: textField.oneOf([13212, 13213], [13214]),
     boxTextSize: textField.pair, boxTextPos: textField.pair,
+    boxInsetSpacing: textField.number(-Infinity, Infinity),
+    boxVerticalAlignment: textField.oneOf([12812, 12813, 12814, 12815]),
+    boxFirstBaselineAlignment: textField.oneOf([13012, 13013, 13014, 13015, 13016, 13017, 13018, 13019, 13020]),
+    boxFirstBaselineAlignmentMinimum: textField.number(-Infinity, Infinity),
+    boxAutoFitPolicy: textField.oneOf([13412], [13413, 13414, 13415]),
   };
+  // Those a text without a box has not (AE: not to be read either).
+  var BOX_FIELDS = ["boxInsetSpacing", "boxVerticalAlignment", "boxFirstBaselineAlignment",
+    "boxFirstBaselineAlignmentMinimum", "boxAutoFitPolicy"];
   // What a field changes of the others.
   var textEffects = {
     leading: function (d) {
@@ -306,7 +315,12 @@
       else delete d._set.autoLeading;
     },
     fontSize: function (d) { if (d._v.autoLeading) d._v.leading = d._v.fontSize * 1.2; },
-    kerning: function (d) { d.autoKernType = 11412; },
+    // By hand and automatic: the last one written counts.
+    kerning: function (d) { d._v.autoKernType = d._set.autoKernType = 11412; },
+    autoKernType: function (d) {
+      d._v.kerning = 0;
+      delete d._set.kerning;
+    },
     fontCapsOption: function (d) { d._v.smallCaps = d._v.fontCapsOption === 11013; d._v.allCaps = d._v.fontCapsOption === 11014; },
     fontBaselineOption: function (d) {
       d._v.superscript = d._v.fontBaselineOption === 11213;
@@ -332,6 +346,18 @@
           if (textEffects[name]) textEffects[name](this, was);
         },
       });
+    });
+  });
+  BOX_FIELDS.forEach(function (name) {
+    var field = Object.getOwnPropertyDescriptor(TextDocument.prototype, name);
+    var boxed = function (f) {
+      return function (v) {
+        if (!this._v.boxText) throw new Error("After Effects error: text document not of box type.");
+        return f.call(this, v);
+      };
+    };
+    Object.defineProperty(TextDocument.prototype, name, {
+      configurable: true, enumerable: false, get: boxed(field.get), set: boxed(field.set),
     });
   });
   // A text without a stroke has no stroke color to read.
@@ -393,7 +419,7 @@
     e.influence = influence;
     return e;
   }
-  function MarkerValue(comment, chapter, url, frameTarget, cuePointName) {
+  function MarkerValue(comment, chapter, url, frameTarget, cuePointName, parameters) {
     this.comment = String(comment || "");
     this.chapter = String(chapter || "");
     this.url = String(url || "");
@@ -402,7 +428,16 @@
     this.duration = 0;
     this.label = 0;
     this.protectedRegion = false;
+    this.eventCuePoint = true;
+    hide(this, "_parameters", {});
+    this.setParameters(parameters);
   }
+  // Names and values, all text (AE): setting them replaces those there were.
+  MarkerValue.prototype.getParameters = function () { return Object.assign({}, this._parameters); };
+  MarkerValue.prototype.setParameters = function (named) {
+    this._parameters = {};
+    if (named && typeof named === "object") for (var name in named) this._parameters[name] = String(named[name]);
+  };
   var fromHost = function (v) {
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
@@ -557,25 +592,137 @@
     frameRate: { get: function () { return this._i().frameRate; } },
     frameDuration: { get: function () { var r = this._i().frameRate; return r > 0 ? 1 / r : 0; } },
     hasVideo: { get: function () { return true; } },
+    // The comps with a layer of it, in the project's order.
+    usedIn: {
+      get: function () {
+        var item = this._p;
+        return projectItems().filter(function (row) {
+          return row.type === "comp" && itemInfo(row.path).layers.some(function (l) { return layerInfo(l.path).source === item; });
+        }).map(itemFromRow);
+      },
+    },
+    // Viewer guides: horizontal (0) or vertical (1), at a pixel.
+    guides: {
+      get: function () {
+        return guidesOf(this).map(function (g) { return { orientationType: g[0], positionType: 0, position: g[1] }; });
+      },
+    },
+    addGuide: {
+      value: function (orientation, position) {
+        if (typeof position !== "number") throw new Error("After Effects error: Unable to call \u201caddGuide\u201d because of parameter 2. The argument is not a number.");
+        return setGuides(this, guidesOf(this).concat([[orientation === 1 ? 1 : 0, position]])) - 1;
+      },
+    },
+    removeGuide: {
+      value: function (index) {
+        var guides = guidesOf(this);
+        if (!guides[index]) throw new Error("After Effects error: There is no guide " + index + " to remove.");
+        guides.splice(index, 1);
+        setGuides(this, guides);
+      },
+    },
+    setGuide: {
+      value: function (position, index) {
+        var guides = guidesOf(this);
+        if (!guides[index]) throw new Error("After Effects error: There is no guide " + index + ".");
+        guides[index][1] = Number(position);
+        setGuides(this, guides);
+      },
+    },
   });
+  function guidesOf(item) {
+    var flat = item._i().guides || [], out = [];
+    for (var i = 0; i + 1 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+    return out;
+  }
+  function setGuides(item, guides) {
+    var flat = [];
+    guides.forEach(function (g) { flat.push(g[0], g[1]); });
+    H("invoke", { id: "attr.set", params: { path: item._p, attr: "guides", value: { type: "float_list", value: flat } } });
+    return guides.length;
+  }
 
   function FootageItem(path) { return once(this, path, AVItem); }
   FootageItem.prototype = derive(AVItem.prototype, {
     constructor: { value: FootageItem },
     file: { get: function () { var f = this._i().file; return f ? new g.File(f) : null; } },
+    width: { get: function () { return this._i().width; }, set: function (v) { setSolid(this, "width", v); } },
+    height: { get: function () { return this._i().height; }, set: function (v) { setSolid(this, "height", v); } },
     pixelAspect: {
       get: function () { return this._i().pixelAspect; },
-      set: function (v) { interpret(this, { pixel_aspect: Number(v) }); },
+      set: function (v) {
+        if (!(v >= 0.01 && v <= 100)) badValue("pixelAspect", "Value " + v + " out of range 0.01 to 100.");
+        if (this._i().color) setSolid(this, "pixel_aspect", v);
+        else interpret(this, { pixel_aspect: Number(v) });
+      },
     },
-    mainSource: {
-      get: function () {
-        var i = this._i();
-        var s = i.color ? new SolidSource() : i.file ? new FileSource() : new PlaceholderSource();
-        hide(s, "_item", this);
-        return s;
+    hasVideo: { get: function () { return this._i().hasVideo; } },
+    hasAudio: { get: function () { return this._i().hasAudio; } },
+    mainSource: { get: function () { return sourceOf(this); } },
+    replaceWithSolid: {
+      value: function (color, name, width, height, pixelAspect) {
+        color = textField.color(color, "color");
+        replaceItem(this, "solid", name, width, height, { pixel_aspect: Number(pixelAspect), color: color.concat([1]) });
+      },
+    },
+    replaceWithPlaceholder: {
+      value: function (name, width, height, frameRate, duration) {
+        replaceItem(this, "placeholder", name, width, height, placeholder(frameRate, duration));
       },
     },
   });
+  // The FootageSource of a footage item, or of an item's proxy.
+  function sourceOf(item) {
+    var i = item._i();
+    var s = i.color ? new SolidSource() : i.kind === "placeholder" ? new PlaceholderSource() : new FileSource();
+    hide(s, "_item", item);
+    return s;
+  }
+  function inRange(call, parameter, v, min, max) {
+    if (!(v >= min && v <= max))
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter " + parameter +
+        ". Value " + v + " out of range " + min + " to " + max + ".");
+  }
+  // An item's proxy as footage of its own.
+  g.__proxySource = function (item) {
+    var proxy = { _p: item._p + "/proxy", _i: function () { return H("proxy", { path: item._p }); } };
+    Object.defineProperty(proxy, "file", Object.getOwnPropertyDescriptor(FootageItem.prototype, "file"));
+    return sourceOf(proxy);
+  };
+  function setSolid(item, name, v) {
+    if (!item._i().color)
+      throw new Error("After Effects error: Unable to change \u201c" + name + "\u201d of item \u201c" + item.name +
+        "\u201d, because the item is neither a composition nor a solid.");
+    var side = name === "width" || name === "height";
+    if (side && !(v >= 1 && v <= 30000)) badValue(name, "Value " + v + " out of range 1 to 30000.");
+    var params = { target: item._p };
+    params[name] = side ? Math.round(v) : v;
+    H("invoke", { id: "solid.set_settings", params: params });
+  }
+  function placeholder(frameRate, duration) {
+    if (!(duration > 0)) unsupported("A still placeholder");
+    return { frame_rate: Number(frameRate), duration: Math.round(duration * 705600000) };
+  }
+  // Project.importPlaceholder and FootageItem's replaceWith…: the item stays
+  // the same one to the script, with its label and comment.
+  function newItem(kind, name, width, height, more) {
+    more.kind = kind;
+    more.name = String(name) || (kind === "solid" ? "Solid" : "Placeholder");
+    more.width = Math.round(width);
+    more.height = Math.round(height);
+    return H("invoke", { id: "item.new", params: more }).item;
+  }
+  function replaceItem(item, kind, name, width, height, more) {
+    var call = kind === "solid" ? "replaceWithSolid" : "replaceWithPlaceholder";
+    inRange(call, kind === "solid" ? 3 : 2, width, kind === "solid" ? 1 : 4, 30000);
+    inRange(call, kind === "solid" ? 4 : 3, height, kind === "solid" ? 1 : 4, 30000);
+    var label = item.label, comment = item.comment;
+    more.replace = item._p;
+    var to = newItem(kind, name, width, height, more);
+    repath(item._p, to);
+    setLabel(item, label);
+    if (comment) setComment(item, comment);
+  }
   // Interpret Footage, by the names `footage.interpret` has for its settings.
   function interpret(item, settings) {
     settings.items = [item._p];
@@ -587,10 +734,12 @@
   FootageSource.prototype = {
     constructor: FootageSource,
     get isStill() { return this._item._i().duration === 0; },
+    get hasAlpha() { return this._item._i().hasAlpha === true; },
     get alphaMode() { return 5412 + ALPHA_MODES.indexOf(this._item._i().alphaMode || "straight"); },
     set alphaMode(v) {
       if (ALPHA_MODES[v - 5412] === undefined) badValue("alphaMode", NOT_AN_ENUM);
-      interpret(this._item, { alpha_mode: ALPHA_MODES[v - 5412] });
+      // Footage without alpha stays as it is (AE).
+      if (this.hasAlpha) interpret(this._item, { alpha_mode: ALPHA_MODES[v - 5412] });
     },
     get premulColor() { return (this._item._i().premulColor || [0, 0, 0]).slice(); },
     set premulColor(v) {
@@ -598,12 +747,14 @@
       interpret(this._item, { premultiply_color: [v[0], v[1], v[2], 1] });
     },
     get invertAlpha() { return !!this._item._i().invertAlpha; },
-    set invertAlpha(v) { interpret(this._item, { invert_alpha: !!v }); },
+    set invertAlpha(v) { if (this.hasAlpha) interpret(this._item, { invert_alpha: !!v }); },
     // 0: the file's own rate.
     get conformFrameRate() { var i = this._item._i(); return i.fileRate === null || i.fileRate === undefined ? 0 : i.frameRate; },
     set conformFrameRate(v) {
       v = Number(v);
       if (!(v >= 0 && v <= 999)) badValue("conformFrameRate", "Value " + v + " out of range 0 to 999.");
+      if (this.isStill)
+        throw new Error("After Effects error: Unable to change conformFrameRate, because the footage source is a still image.");
       interpret(this._item, v ? { frame_rate: v } : { use_file_frame_rate: true });
     },
     get nativeFrameRate() { return this._item._i().fileRate || this._item._i().frameRate; },
@@ -618,7 +769,9 @@
   var FileSource = source(FootageSource);
   var PlaceholderSource = source(FootageSource);
   Object.defineProperty(SolidSource.prototype, "color", {
-    configurable: true, get: function () { return this._item._i().color.slice(); },
+    configurable: true,
+    get: function () { return this._item._i().color.slice(); },
+    set: function (v) { setSolid(this._item, "color", textField.color(v, "color").concat([1])); },
   });
   Object.defineProperty(FileSource.prototype, "file", {
     configurable: true, get: function () { return this._item.file; },
@@ -709,6 +862,12 @@
             source.setValue(d);
             return layer;
           },
+          // As the text tools for columns.
+          addVerticalText: function (t) { return vertical(this.addText(t)); },
+          addVerticalBoxText: function (size, t) {
+            if (!Array.isArray(size)) throw new Error("After Effects error: Unable to call \u201caddVerticalBoxText\u201d because of parameter 1. Value is not an array.");
+            return vertical(this.addBoxText(size, t));
+          },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
           addCamera: function (name) { return add({ kind: "camera", name: name }); },
@@ -765,6 +924,23 @@
       },
     },
     markerProperty: { get: function () { return markerProperty(this); } },
+    hasAudio: { get: function () { return itemHasAudio(this); } },
+    // The top camera there is at the comp's time.
+    activeCamera: {
+      get: function () {
+        var rows = this._i().layers;
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i].kind !== "camera") continue;
+          var camera = layerFromRow(rows[i]);
+          if (camera.active) return camera;
+        }
+        return null;
+      },
+    },
+    frameTime: {
+      get: function () { return Math.round(this.time * this.frameRate); },
+      set: function (v) { this.time = Math.round(Number(v)) / this.frameRate; },
+    },
   });
 
   // ---- properties -----------------------------------------------------------
@@ -808,10 +984,21 @@
     get propertyDepth() { return propertyDepth(this); },
     get propertyIndex() { return propertyIndex(this); },
     get propertyType() { return g.PropertyType.PROPERTY; },
-    get isModified() { return true; },
+    // Not at the value it started with, or animated (AE).
+    get isModified() { return H("isModified", { path: this._p, attr: this._a }) === true; },
+    // An animator's properties and a stroke's dashes come and go; the others
+    // stay where they are.
+    remove: function () {
+      var group = this._parent && this._parent._m;
+      if (group === "ADBE Text Animator Properties")
+        H("invoke", { id: "attr.clear", params: { path: this._p, attr: this._a } });
+      else if (group === "ADBE Vector Stroke Dashes" && this._a !== "dash_offset")
+        H("invoke", { id: "attr.clear", params: { path: this._p, attr: this._a } });
+      else g.__notIndexed("remove");
+    },
+    duplicate: function () { g.__notIndexed("duplicate"); },
+    moveTo: function () { g.__notIndexed("moveTo"); },
     get isDropdownEffect() { return this._a === "param:0001" && !!this._parent && this._parent._m === "ADBE Dropdown Control"; },
-    get canVaryOverTime() { return true; },
-    get canSetExpression() { return true; },
     get enabled() { return true; },
     get value() { return fromHost(H("sample", { path: this._p, attr: this._a })); },
     valueAtTime: function (t, preExpression) { return fromHost(H("sample", { path: this._p, attr: this._a, time: t, preExpression: !!preExpression })); },
@@ -1033,8 +1220,16 @@
     }
     Object.defineProperty(p, "numKeys", {get: function () { return rows().length; }});
     p.keyTime = function (i) { return at(i).time; };
-    p.keyValue = function (i) { return Object.assign(new MarkerValue(), at(i).value); };
-    p.setValueAtTime = function (t, v) { H("setMarker", {path: owner._p, time: t, value: v}); };
+    p.keyValue = function (i) {
+      var row = Object.assign({}, at(i).value), v = new MarkerValue();
+      v.setParameters(row.parameters);
+      delete row.parameters;
+      return Object.assign(v, row);
+    };
+    p.setValueAtTime = function (t, v) {
+      var given = v._parameters ? Object.assign({ parameters: v._parameters }, v) : v;
+      H("setMarker", {path: owner._p, time: t, value: given});
+    };
     p.setValueAtKey = function (i, v) { p.setValueAtTime(p.keyTime(i), v); };
     p.removeKey = function (i) { H("invoke", {id: "marker.delete", params: {markers: [at(i).path]}}); };
     p.nearestKeyIndex = function (t) {
@@ -1064,11 +1259,17 @@
   // `moveTo(newIndex)` of a member of an indexed group (a shape item, mask,
   // effect, text animator or selector at prim `path`).
   function mover(id, key, path) {
-    return function (newIndex) {
+    var move = function (newIndex) {
+      var count = this._parent.numProperties;
+      if (!(newIndex >= 1 && newIndex <= count) || newIndex % 1 !== 0)
+        throw new Error("After Effects error: Can not move this property to index " + newIndex +
+          ", because the parent property has only " + count + " child properties.");
       var params = { index: newIndex - 1 };
       params[key] = [path];
       H("invoke", { id: id, params: params });
     };
+    move._moves = true;
+    return move;
   }
 
   // A property group that can be called like a function, as in AE
@@ -1128,7 +1329,30 @@
     },
     canAddProperty: function () { return false; },
     addProperty: function () { unsupported("addProperty on " + this._n); },
+    // A member of a list after it, a shape group before it (AE); the new one.
+    duplicate: function () {
+      if (this._path === undefined || !this.moveTo._moves) g.__notIndexed("duplicate");
+      var index = this.propertyIndex, parent = this._parent;
+      var made = H("invoke", { id: "content.duplicate", params: { prims: [this._path] } }).prims[0];
+      var at = function () { return parent._children().filter(function (c) { return c._path === made; })[0]; };
+      var copy = at(), to = this._m === "ADBE Vector Group" ? index : index + 1;
+      if (copy.propertyIndex === to) return copy;
+      copy.moveTo(to);
+      return at();
+    },
+    moveTo: function () { g.__notIndexed("moveTo"); },
+    remove: function () { g.__notIndexed("remove"); },
   };
+  // The eye of a shape item, a text animator or a selector.
+  function eyeOf(path) { return H("sample", { path: path, attr: "enabled" }) !== false; }
+  function setEye(path, v) {
+    H("invoke", { id: "attr.set", params: { path: path, attr: "enabled", value: { type: "bool", value: !!v } } });
+  }
+  // AE keeps a name when it is given an empty one.
+  function rename(path, v) {
+    if (String(v) === "") return;
+    H("invoke", { id: "attr.set", params: { path: path, attr: "name", value: { type: "string", value: String(v) } } });
+  }
 
   // name, matchName, attr, attribute shortcut, aliases
   var TRANSFORM = [
@@ -1169,17 +1393,20 @@
   var effectGroup = function (layer, e, parent) {
     var eg = group(e.name, e.matchName, parent, function () {
       return effectInfo(e.path).params.map(function (p) {
-        return new Property(e.path, p.attr, p.name, p.matchName, eg);
+        var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
+        hide(made, "_range", p.range);
+        return made;
       });
     }, {
       // BAE extension: point values are full-resolution pixels in this space.
       get pointSpace() { return effectInfo(e.path).pointSpace; },
       get enabled() { return effectInfo(e.path).enabled; },
       set enabled(v) { H("setEffectEnabled", { path: e.path, value: !!v }); },
+      _canSetEnabled: true,
       get active() { return this.enabled; },
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return effectInfo(e.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: e.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(e.path, v); },
       remove: function () { H("removeEffect", { path: e.path }); },
       moveTo: mover("effect.reorder", "effects", e.path),
     });
@@ -1255,11 +1482,7 @@
     },
     name: {
       get: function () { return H("nameOf", { path: this._path }); },
-      // AE keeps the name when it is given an empty one.
-      set: function (v) {
-        if (String(v) === "") return;
-        H("invoke", { id: "attr.set", params: { path: this._path, attr: "name", value: { type: "string", value: String(v) } } });
-      },
+      set: function (v) { rename(this._path, v); },
     },
     remove: { value: function () { H("invoke", { id: "content.delete", params: { prims: [this._path] } }); } },
   });
@@ -1399,7 +1622,10 @@
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: it.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "content.delete", params: { prims: [it.path] } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1458,7 +1684,10 @@
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
-      set name(v) { H("invoke", { id: "attr.set", params: { path: it.path, attr: "name", value: { type: "string", value: String(v) } } }); },
+      set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1544,6 +1773,9 @@
       return props;
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1590,6 +1822,7 @@
           get propertyType() { return g.PropertyType.NAMED_GROUP; },
           get enabled() { var now = state(); return now.enabled && now.on[st.token]; },
           set enabled(v) { H("setLayerStyles", { layer: layer._p, style: st.token, on: !!v }); },
+          _canSetEnabled: true,
         });
         return sg;
       }));
@@ -1607,6 +1840,13 @@
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
+  function vertical(layer) {
+    var source = layer.text.sourceText, d = source.value;
+    d.lineOrientation = 13213;
+    d.baselineDirection = 11613;
+    source.setValue(d);
+    return layer;
+  }
   var mkLayer = function (path, kind) {
     if (path === null || path === undefined) return null;
     if (kind === undefined) kind = (reads().layerRows.get(path) || layerInfo(path)).kind;
@@ -1670,15 +1910,30 @@
     get selected() { return selection().has(this._p); },
     set selected(v) { layerSetter("selected").call(this, !!v); },
     get nullLayer() { return this._i().kind === "null"; },
-    get hasVideo() { var k = this._i().kind; return k !== "null" && k !== "camera" && k !== "light" && k !== "audio"; },
-    get isNameSet() { return true; },
+    get hasVideo() { var k = this._i().kind; return k !== "camera" && k !== "light" && k !== "audio"; },
+    get isNameSet() { return this.isNameFromSource !== true; },
+    // The comp's time.
+    get time() { return this.containingComp.time; },
+    get active() { return this.activeAtTime(this.time); },
     get comment() { return this._i().comment || ""; },
     set comment(v) { H("setLayer", { path: this._p, field: "comment", value: String(v) }); },
     get containingComp() { return new CompItem(this._i().comp); },
     get parent() { return mkLayer(this._i().parent); },
     set parent(l) { layerSetter("parent").call(this, l ? l : null); },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
-    activeAtTime: function (t) { var i = this._i(); return i.enabled && t >= i.inPoint && t < i.outPoint; },
+    activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
+    // The part from `time` on is a new layer above this one, and selected.
+    splitLayer: function (time) {
+      var i = this._i();
+      if (!(time > i.inPoint && time < i.outPoint))
+        throw new Error("After Effects error: Unable to call \u201csplitLayer\u201d because of parameter 1. The layer is not active at " + time +
+          ". The value should be between " + i.inPoint + " and " + i.outPoint + ".");
+      var made = H("invoke", { id: "layer.split", params: { layers: [this._p], time: Math.round(time * 705600000) } });
+      var later = mkLayer((made.paths || made.layers)[0]);
+      this.selected = false;
+      later.selected = true;
+      return later;
+    },
     remove: function () { H("deleteLayer", { path: this._p }); },
     duplicate: function () { return mkLayer(H("duplicateLayer", { path: this._p })); },
     moveToBeginning: function () { H("moveLayer", { path: this._p, index: 0 }); },
@@ -1698,6 +1953,7 @@
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
       if (this._i().timeRemapEnabled) out.push(timeRemap(this));
       return out;
@@ -1713,9 +1969,9 @@
       }
       // Lenient: transform properties and Source Text directly on the layer.
       for (var j = 0; j < groups.length; j++) {
-        if (!(groups[j] instanceof PropertyGroup)) continue;
+        if (!(groups[j] instanceof PropertyGroup) || NAMED_BY_USERS.indexOf(groups[j].matchName) >= 0) continue;
         var p = groups[j].property(which);
-        if (p && groups[j].matchName !== "ADBE Effect Parade" && groups[j].matchName !== "ADBE Mask Parade") return p;
+        if (p) return p;
       }
       return null;
     },
@@ -1746,6 +2002,22 @@
     });
   });
 
+  // Groups whose members have names of the project's.
+  var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
+
+  // Within the layer's time, and not left out by the solo switches of others.
+  function shownAt(layer, t) {
+    var i = layer._i();
+    if (!(t >= i.inPoint && t < i.outPoint)) return false;
+    return i.solo || !itemInfo(i.comp).layers.some(function (l) { return layerInfo(l.path).solo; });
+  }
+  function itemHasAudio(item) {
+    if (item instanceof FootageItem) return item._i().hasAudio;
+    return item._i().layers.some(function (l) {
+      var i = layerInfo(l.path);
+      return i.audioEnabled && !!i.source && itemHasAudio(mkItem(i.source));
+    });
+  }
   function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
   function AVLayer(path) { return once(this, path, Layer); }
   var MATTES = { none: 5012, alpha: 5013, alpha_inverted: 5014, luma: 5015, luma_inverted: 5016 };
@@ -1770,11 +2042,28 @@
     setTrackMatte: { value: function (layer, type) { setMatte(this, type, layer._p); } },
     removeTrackMatte: { value: function () { setMatte(this, MATTES.none, null); } },
     source: { get: function () { var s = this._i().source; return s ? mkItem(s) : null; } },
+    replaceSource: {
+      value: function (item, fixExpressions) {
+        if (arguments.length < 2) throw new Error("After Effects error: Unable to call \u201creplaceSource\u201d because 2 parameters are required.");
+        if (!(item instanceof CompItem || item instanceof FootageItem))
+          throw new Error("After Effects error: Unable to call \u201creplaceSource\u201d because of parameter 1. " + item + " is not of the correct type.");
+        if (!this.source) throw new Error("After Effects error: The layer has no source.");
+        H("invoke", { id: "layer.replace_source", params: { layers: [this._p], source: item._p } });
+      },
+    },
     threeDLayer: { get: function () { return this._i().threeD; }, set: function (v) { layerSetter("threeD").call(this, !!v); } },
     adjustmentLayer: { get: function () { return this._i().adjustment; }, set: function (v) { layerSetter("adjustment").call(this, !!v); } },
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
     collapseTransformation: { get: function () { return this._i().collapseTransformation; }, set: function (v) { layerSetter("collapseTransformation").call(this, !!v); } },
     audioEnabled: { get: function () { return this._i().audioEnabled; }, set: function (v) { layerSetter("audioEnabled").call(this, !!v); } },
+    hasAudio: { get: function () { var s = this.source; return !!s && itemHasAudio(s); } },
+    audioActive: { get: function () { return this.audioActiveAtTime(this.time); } },
+    audioActiveAtTime: { value: function (t) { return this.audioEnabled && this.hasAudio && shownAt(this, t); } },
+    // BAE gives a new layer its source's name.
+    isNameFromSource: { get: function () { var s = this.source; return this.nullLayer || !!s && s.name === this.name; } },
+    canSetCollapseTransformation: { get: function () {
+      return ["solid", "null", "footage", "pre_comp", "adjustment"].indexOf(this._i().kind) >= 0;
+    } },
     environmentLayer: { get: function () { return this._i().environmentLayer; }, set: function (v) { layerSetter("environmentLayer").call(this, !!v); } },
     quality: enumMember("quality", 4612, ["wireframe", "draft", "best"],
       function (l) { return l._i().quality; }, function (l, v) { layerSetter("quality").call(l, v); }),
@@ -1874,6 +2163,35 @@
       get: function () { return this.lightOption[d[3]]; },
     });
   });
+  // What AE 26.2.1 refuses on a locked layer; a script changes everything
+  // else of it: properties, keyframes, effects, masks, text, shapes, markers,
+  // the other switches.
+  function refuseLocked(proto, members, methods) {
+    var locked = function (layer, what, name) {
+      if (layer.locked)
+        throw new Error("After Effects error: Unable to " + what + " \u201c" + name + "\u201d on layer \u201c" + layer.name + "\u201d, because the layer is locked.");
+    };
+    members.split(" ").forEach(function (name) {
+      var d = Object.getOwnPropertyDescriptor(proto, name), set = d.set;
+      d.set = function (v) {
+        locked(this, "set property", name);
+        set.call(this, v);
+      };
+      Object.defineProperty(proto, name, d);
+    });
+    methods.split(" ").forEach(function (name) {
+      var method = proto[name];
+      if (method) proto[name] = function () {
+        locked(this, "call method", name);
+        return method.apply(this, arguments);
+      };
+    });
+  }
+  refuseLocked(Layer.prototype, "name comment startTime inPoint outPoint stretch parent",
+    "remove moveToBeginning moveToEnd moveBefore moveAfter setParentWithJump");
+  refuseLocked(AVLayer.prototype, "threeDLayer adjustmentLayer guideLayer blendingMode preserveTransparency " +
+    "effectsActive collapseTransformation environmentLayer timeRemapEnabled trackMatteType", "");
+  refuseLocked(TextLayer.prototype, "threeDPerChar", "");
   // Layer.matchName (AE 26.2.1: solids, nulls and pre-comps are AV layers).
   [[AVLayer, "ADBE AV Layer"], [TextLayer, "ADBE Text Layer"], [ShapeLayer, "ADBE Vector Layer"],
    [CameraLayer, "ADBE Camera Layer"], [LightLayer, "ADBE Light Layer"]].forEach(function (c) {
@@ -1899,6 +2217,11 @@
     },
     get numItems() { return projectItems().length; },
     item: function (i) { return this.items[i]; },
+    importPlaceholder: function (name, width, height, frameRate, duration) {
+      inRange("importPlaceholder", 2, width, 4, 30000);
+      inRange("importPlaceholder", 3, height, 4, 30000);
+      return new FootageItem(newItem("placeholder", name, width, height, placeholder(frameRate, duration)));
+    },
     itemByID: function (id) { var p = byId("itemByID", id); return p ? mkItem(p) : null; },
     layerByID: function (id) { var p = byId("layerByID", id); return p ? mkLayer(p) : null; },
     layerByPath: function (path) { return mkLayer(path); },
@@ -2042,6 +2365,7 @@
   g.FontCapsOption = Object.freeze({ FONT_NORMAL_CAPS: 11012, FONT_SMALL_CAPS: 11013, FONT_ALL_CAPS: 11014, FONT_ALL_SMALL_CAPS: 11015 });
   g.LineOrientation = Object.freeze({ HORIZONTAL: 13212, VERTICAL_RIGHT_TO_LEFT: 13213, VERTICAL_LEFT_TO_RIGHT: 13214 });
   g.BoxAutoFitPolicy = Object.freeze({ NONE: 13412, HEIGHT_CURSOR: 13413, HEIGHT_PRECISE_BOUNDS: 13414, HEIGHT_BASELINE: 13415 });
+  g.BoxVerticalAlignment = Object.freeze({ TOP: 12812, CENTER: 12813, BOTTOM: 12814, JUSTIFY: 12815 });
   g.BoxFirstBaselineAlignment = Object.freeze({ MINIMUM_VALUE_ROMAN: 13012, ASCENT: 13013, CAP_HEIGHT: 13014, LEADING: 13015, X_HEIGHT: 13016, EM_BOX: 13017, LEGACY_METRIC: 13018, MINIMUM_VALUE_ASIAN: 13019, TYPO_ASCENT: 13020 });
   g.LeadingType = Object.freeze({ ROMAN_LEADING_TYPE: 10812, JAPANESE_LEADING_TYPE: 10813 });
   g.ComposerEngine = Object.freeze({ LATIN_CJK_ENGINE: 10412, UNIVERSAL_TYPE_ENGINE: 10413 });
@@ -2173,6 +2497,7 @@
       return g.$.evalFile(relative && name ? new g.File(name).parent.fsName + "/" + path : path);
     },
   };
+  Object.assign(__lib, { group: group, namedGroup: namedGroup, item: mkItem });
   g.bae = {
     get version() { return H("context").version; },
     copyLayersToComp: function (layers, comp) {
@@ -2186,7 +2511,8 @@
     },
     commands: {
       // Runs any registered BAE command (the same ones MCP tools and menus run).
-      invoke: function (id, params) { return H("invoke", { id: String(id), params: params || {} }); },
+      // Locks hold, as they do there.
+      invoke: function (id, params) { return H("invoke", { id: String(id), params: params || {}, own: true }); },
     },
   };
 })(globalThis);

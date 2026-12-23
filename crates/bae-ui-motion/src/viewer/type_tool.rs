@@ -39,6 +39,8 @@ pub(crate) struct Editing {
     original: String,
     edits: Vec<TextReplacement>,
     selection: Option<std::ops::Range<usize>>,
+    /// Where the insertion point is, or where the selection starts.
+    caret: usize,
     drag_end: Option<Pos2>,
     source_cursors: Option<(usize, usize)>,
     tool: Tool,
@@ -198,6 +200,7 @@ fn edit_layer(
         original: doc.text.clone(),
         edits: vec![],
         selection: None,
+        caret: 0,
         drag_end: None,
         source_cursors: None,
         tool,
@@ -230,6 +233,7 @@ fn new_text(
         original: String::new(),
         edits: vec![],
         selection: None,
+        caret: 0,
         drag_end: None,
         source_cursors: None,
         tool,
@@ -603,7 +607,7 @@ pub(super) fn frame(
     }
     let current = tools.lock().current();
     if !current.is_type() || request_started {
-        session.lock().text_selection = None;
+        session.lock().no_text_selection();
     }
     if state.editing.is_none() {
         session.lock().text_paste = None;
@@ -672,7 +676,7 @@ pub(super) fn frame(
             }
             Some(_) => {}
             None => {
-                session.lock().text_selection = None;
+                session.lock().no_text_selection();
                 // AE: Shift-click makes new text, also over a text layer.
                 let hit = if ui.input(|i| i.modifiers.shift) {
                     None
@@ -984,12 +988,12 @@ pub(super) fn frame(
     {
         let [a, b] = cursor.sorted_cursors();
         e.selection = (a.index != b.index).then_some(a.index.0..b.index.0);
+        e.caret = a.index.0;
         if let Some(layer) = &e.layer {
             let mut s = session.lock();
-            s.text_selection = e
-                .selection
-                .clone()
-                .map(|range| (layer.clone(), s.active_time(), range));
+            let time = s.active_time();
+            s.text_selection = (e.selection.clone()).map(|range| (layer.clone(), time, range));
+            s.text_caret = (e.selection.is_none()).then(|| (layer.clone(), time, e.caret));
         }
     }
     if out.changed() {
@@ -1017,7 +1021,7 @@ pub(super) fn frame(
         // Clicked elsewhere in the viewer: keep typing.
         out.request_focus();
     } else if escape {
-        session.lock().text_selection = None;
+        session.lock().no_text_selection();
         // Esc cancels (AE): new text is not created, edits are dropped (#573).
         state.editing = None;
         field::end_preview(session, None);
@@ -1033,7 +1037,7 @@ pub(super) fn frame(
             });
         }
         if commit_key {
-            session.lock().text_selection = None;
+            session.lock().no_text_selection();
             e.selection = None;
         }
         e.commit(cx, session);
@@ -1244,7 +1248,23 @@ impl TypeState {
                     };
                 (json!({"baseline_shift": style.baseline_shift + d}), false)
             }
-            // With characters selected, Alt+Left / Right change their tracking.
+            // Between two characters, Alt+Left / Right change their kerning, from
+            // what it is by the font; with characters selected, their tracking.
+            "increase_kerning" | "decrease_kerning" if selection.is_none() => {
+                let d = step(20.0, 100.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                let (now, _) = crate::ae_panels::kerning::between(&doc, e.caret);
+                let (change, range) = crate::ae_panels::kerning::at_caret(now + d, e.caret);
+                cx.invoke_with(
+                    "text.set_style",
+                    json!({"layers": [layer], "time": time, "style": change, "range": range}),
+                );
+                return true;
+            }
             "increase_kerning" | "decrease_kerning" => {
                 let d = step(20.0, 100.0)
                     * if base.starts_with("increase") {

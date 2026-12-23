@@ -251,10 +251,13 @@ fn median_selects_each_channel_across_workgroups() {
 }
 
 #[test]
-fn choker_full_gray_softness_preserves_clear_pixels_and_applies_choke() {
+fn choker_full_gray_softness_preserves_the_alpha_whatever_the_choke() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(16, 16);
-    for (radius, choke, alpha, expected) in [(8., 0., 0., 0.), (0., 51., 0.5, 0.3)] {
+    // (AE 26.2.1: the levels then go from 0 to 1 at any Choke.)
+    for (radius, choke, alpha, expected) in
+        [(8., 0., 0., 0.), (0., 51., 0.5, 0.5), (0., -127., 0.2, 0.2)]
+    {
         let input = Pixels::new(rect, |_, _| [alpha; 4]);
         let got = run(
             &gpu,
@@ -271,6 +274,100 @@ fn choker_full_gray_softness_preserves_clear_pixels_and_applies_choke() {
         );
         assert!((got.get(8, 8)[3] - expected).abs() < 1e-6);
     }
+}
+
+/// Matte Choker across a vertical edge at 60, and beside the layer's borders, at 16
+/// bpc in AE 26.2.1 (of 255).
+#[test]
+fn matte_choker_softens_twice_then_sets_the_levels() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 20);
+    let choke = |stays: &dyn Fn(i32) -> bool, params: &[(u32, f64)]| {
+        let input = Pixels::new(rect, |x, _| {
+            if stays(x) {
+                [0.5, 0.2, 0.1, 1.]
+            } else {
+                [0.; 4]
+            }
+        });
+        let params = params.iter().map(|&(id, v)| (id, Value::Float(v)));
+        let fx = builtin("ADBE Matte Choker");
+        run(&gpu, Rgba32Float, fx, params.collect(), &input, rect, 1.)
+    };
+    let full = [(2, 0.), (3, 1.)];
+    let edge = |x: i32| x >= 60;
+    let rim = |x: i32| x < 4 || (9..14).contains(&x) || (60..120).contains(&x) || x >= 197;
+    let check = |out: Pixels, tolerance: f32, want: &[(i32, f32)]| {
+        for &(x, want) in want {
+            let c = out.get(x, 10);
+            let near = (255. * c[3] - want).abs() < tolerance;
+            assert!(near, "at {x}: {}, AE {want}", 255. * c[3]);
+            // Its own colour where the layer had one, else black.
+            let red = if x >= 60 { 0.5 * c[3] } else { c[0] };
+            assert!((c[0] - red).abs() < 1e-3);
+        }
+    };
+    let soft = |v| [(1, v), full[0], full[1]];
+    check(
+        choke(&edge, &soft(1.)),
+        0.3,
+        &[(57, 0.), (58, 8.2), (59, 66.7), (60, 188.3), (61, 246.8)],
+    );
+    check(
+        choke(&edge, &soft(4.)),
+        0.3,
+        &[(57, 13.5), (58, 44.1), (59, 96.4), (60, 158.6), (62, 241.5)],
+    );
+    check(
+        choke(&edge, &soft(6.)),
+        0.5,
+        &[(55, 6.1), (57, 35.8), (59, 105.9), (60, 149.1), (64, 248.9)],
+    );
+    check(
+        choke(&edge, &soft(20.)),
+        0.5,
+        &[
+            (50, 14.5),
+            (55, 58.8),
+            (59, 119.2),
+            (62, 167.9),
+            (70, 244.9),
+        ],
+    );
+    check(
+        choke(&rim, &soft(4.)),
+        0.3,
+        &[
+            (0, 251.8),
+            (1, 240.1),
+            (3, 158.6),
+            (4, 96.4),
+            (8, 96.4),
+            (198, 205.6),
+            (199, 233.8),
+        ],
+    );
+    check(choke(&edge, &[]), 1., &[(60, 0.), (61, 173.), (62, 255.)]);
+    check(
+        choke(&edge, &[(4, 4.), (5, -45.), (6, 0.25)]),
+        1.,
+        &[(58, 0.), (59, 30.9), (60, 122.6), (61, 242.1)],
+    );
+    // A second step that only chokes, once and twice.
+    let then = |more: &[(u32, f64)]| choke(&edge, &[&soft(4.), more].concat());
+    check(
+        then(&[(5, -45.), (6, 0.25)]),
+        0.5,
+        &[(57, 0.), (58, 50.7), (59, 156.6), (60, 255.)],
+    );
+    check(
+        then(&[(5, 60.), (6, 0.1), (7, 2.)]),
+        1.,
+        &[(61, 0.), (62, 243.8), (63, 255.)],
+    );
+    let out = choke(&edge, &[(1, 6.), (2, -75.), (3, 0.18)]);
+    assert_eq!(out.get(59, 10), [0., 0., 0., 1.]);
+    check(out, 1.5, &[(55, 0.), (57, 81.6), (58, 167.9), (59, 255.)]);
 }
 
 #[test]
@@ -507,9 +604,22 @@ fn keyed(
     c: [i32; 3],
     sixteen_bpc: bool,
 ) -> [f32; 4] {
+    keyed_thin(gpu, name, params, c, 255, sixteen_bpc)
+}
+
+/// [`keyed`] of a colour with this alpha, of 255.
+fn keyed_thin(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    name: &str,
+    params: &[(u32, Value)],
+    c: [i32; 3],
+    alpha: i32,
+    sixteen_bpc: bool,
+) -> [f32; 4] {
     let rect = IRect::from_size(4, 4);
-    let [r, g, b] = c.map(|v| v as f32 / 255.);
-    let input = Pixels::new(rect, |_, _| [r, g, b, 1.]).upload(gpu, Rgba16Float);
+    let a = alpha as f32 / 255.;
+    let [r, g, b] = c.map(|v| a * v as f32 / 255.);
+    let input = Pixels::new(rect, |_, _| [r, g, b, a]).upload(gpu, Rgba16Float);
     let inst = instance(name, params.to_vec());
     let p = EffectParams {
         sixteen_bpc,
@@ -699,6 +809,234 @@ fn difference_matte_goes_by_the_square_of_the_distance() {
         let want = 255. * 1.5 * share * share;
         let got = out.get(x, 15)[0];
         assert!((got - want).abs() < 0.4, "{x}: {got}, not {want}");
+    }
+}
+
+/// Advanced Spill Suppressor's Ultra at 16 bpc, of 255, as AE 26.2.1 has it.
+#[test]
+fn ultra_spill_goes_by_the_distance_to_the_key() {
+    let Some(gpu) = context() else { return };
+    let green = [0., 1., 0., 1.];
+    let colours = [[65, 196, 131], [131, 255, 0], [26, 92, 163], [196, 65, 33]];
+    // Key, a control and its value, and what comes of the colours.
+    for (key, control, amount, want) in [
+        (
+            green,
+            4,
+            50.,
+            [
+                [130.8, 169.8, 196.8],
+                [248.7, 208.1, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            [0.1, 0.3, 0.7, 1.],
+            4,
+            50.,
+            [
+                [74.5, 195.3, 109.8],
+                [131., 255., 0.],
+                [66.3, 89., 73.6],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            4,
+            20.,
+            [
+                [128.2, 170.8, 194.2],
+                [238.1, 212.4, 107.1],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            5,
+            20.,
+            [
+                [108.8, 174.1, 219.3],
+                [255., 205.4, 0.],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            5,
+            80.,
+            [
+                [150.4, 166., 176.8],
+                [225.6, 209.4, 173.2],
+                [54.9, 87.5, 122.5],
+                [157.5, 74.3, 54.],
+            ],
+        ),
+        (
+            green,
+            6,
+            0.,
+            [
+                [117.8, 176.3, 170.6],
+                [222.5, 215.9, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            6,
+            100.,
+            [
+                [147.1, 161.6, 229.6],
+                [255., 198.4, 117.7],
+                [26.4, 91.7, 165.2],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            7,
+            100.,
+            [
+                [157., 156.7, 249.5],
+                [255., 186.3, 117.7],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+        (
+            green,
+            1001,
+            50.,
+            [
+                [97.9, 182.9, 163.9],
+                [189.9, 231.6, 58.9],
+                [26., 92., 163.],
+                [196., 65., 33.],
+            ],
+        ),
+    ] {
+        let params = [
+            (1, Value::Int(2)),
+            (3, color(key)),
+            (control, Value::Float(amount)),
+        ];
+        for (c, want) in colours.into_iter().zip(want) {
+            let got = keyed(&gpu, "ADBE Spill2", &params, c, true);
+            let near = (0..3).all(|k| (got[k] - want[k]).abs() < 0.4);
+            assert!(
+                near,
+                "{key:?} {control} {amount} {c:?}: {got:?}, not {want:?}"
+            );
+        }
+    }
+    // Luma Correction, on what is translucent only.
+    let params = [(1, Value::Int(2)), (8, Value::Float(50.))];
+    for (alpha, c, want) in [
+        (255, [65, 196, 131], [130.8, 169.8, 196.8]),
+        (224, [124, 177, 65], [175.8, 151.4, 118.1]),
+        (224, [99, 99, 99], [87.5; 3]),
+        (128, [105, 170, 190], [98.2, 139.7, 170.]),
+        (128, [163, 163, 52], [159.3, 124.5, 67.8]),
+    ] {
+        let got = keyed_thin(&gpu, "ADBE Spill2", &params, c, alpha, true);
+        let near = (0..3).all(|k| (got[k] * 255. / alpha as f32 - want[k]).abs() < 0.5);
+        assert!(near, "{c:?} {alpha}: {got:?}, not {want:?}");
+    }
+}
+
+/// Color Range at 8 bpc, the alpha AE 26.2.1 leaves of colours: by Lab, YUV and RGB,
+/// all in whole levels, an odd softness not the same on both sides.
+#[test]
+fn color_range_counts_in_whole_levels() {
+    let Some(gpu) = context() else { return };
+    // Color Space; Fuzziness, then Min and Max of each channel; colours and alphas.
+    let limits = [40, 70, 180, 118, 150, 95, 175];
+    for (space, limits, cases) in [
+        (
+            1,
+            limits,
+            [
+                ([52, 0, 72], 222),
+                ([242, 157, 177], 148),
+                ([157, 98, 163], 25),
+                ([137, 170, 33], 126),
+                ([46, 78, 118], 0),
+            ],
+        ),
+        (
+            1,
+            [150, 127, 127, 127, 127, 127, 127],
+            [
+                ([118, 0, 111], 115),
+                ([13, 65, 209], 131),
+                ([131, 170, 0], 144),
+                ([235, 59, 190], 137),
+                ([92, 98, 92], 0),
+            ],
+        ),
+        (
+            2,
+            limits,
+            [
+                ([131, 78, 235], 184),
+                ([0, 163, 33], 248),
+                ([59, 72, 7], 66),
+                ([98, 209, 229], 153),
+                ([52, 98, 118], 0),
+            ],
+        ),
+        (
+            2,
+            [3, 50, 200, 90, 170, 90, 170],
+            [
+                ([209, 92, 255], 128),
+                ([124, 196, 255], 32),
+                ([150, 65, 222], 224),
+                ([65, 137, 183], 32),
+                ([216, 170, 255], 0),
+            ],
+        ),
+        (
+            3,
+            limits,
+            [
+                ([203, 111, 150], 170),
+                ([78, 98, 98], 128),
+                ([196, 85, 92], 245),
+                ([163, 163, 177], 55),
+                ([144, 131, 157], 0),
+            ],
+        ),
+        (
+            3,
+            [20, 0, 90, 60, 128, 128, 200],
+            [
+                ([39, 92, 124], 20),
+                ([52, 137, 137], 103),
+                ([26, 105, 216], 235),
+                ([72, 92, 124], 20),
+                ([46, 105, 177], 0),
+            ],
+        ),
+    ] {
+        let mut params = vec![(3, Value::Int(space))];
+        params.extend(
+            [2, 4, 5, 6, 7, 8, 9]
+                .into_iter()
+                .zip(limits.map(|v| Value::Float(f64::from(v)))),
+        );
+        for (c, want) in cases {
+            let got = keyed(&gpu, "ADBE Color Range", &params, c, false)[3];
+            assert!(
+                (got - want as f32).abs() < 0.3,
+                "{space} {limits:?} {c:?}: {got}, not {want}"
+            );
+        }
     }
 }
 

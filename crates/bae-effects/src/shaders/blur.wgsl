@@ -19,7 +19,7 @@
 // full-resolution pass is bound by memory bandwidth, whatever it computes.
 // `first` takes the premultiplied source texel, `last` the blurred one at `p`
 // and may read the unblurred source there (`original_at`). The code that comes
-// after this file defines both.
+// after this file defines both, and `source`: the premultiplied source texel.
 
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -58,6 +58,8 @@ struct Params {
     // axis, in texels, and the round from which on they are what is repeated.
     ends: vec2<f32>,
     ends_from: u32,
+    // Alpha lost for every pixel between one and its giver (`Givers` in blur.rs).
+    giver_step: f32,
     args: array<vec4<f32>, 5>,
 }
 
@@ -82,8 +84,7 @@ fn regamma(c: vec4<f32>, g: f32) -> vec4<f32> {
 
 // Source texel `q` (texture coordinates), in the working light.
 fn texel(q: vec2<i32>) -> vec4<f32> {
-    let c = premultiplied(textureLoad(src, q, 0), u.source_alpha);
-    return regamma(first(c), u.load_gamma);
+    return regamma(first(source(q)), u.load_gamma);
 }
 
 fn load_src(p: vec2<i32>) -> vec4<f32> {
@@ -124,11 +125,19 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     // In linear light the kernel's negative lobe stops at black in 8 and 16
     // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
+    // Next to hard edges the lobe overshoots too: no colour above white there,
+    // and no alpha outside 0 to 1.
     var v = c;
-    if (u.store_gamma > 0.0 && u.store_gamma != 1.0) {
+    let limited = u.store_gamma > 0.0 && u.store_gamma != 1.0;
+    if (limited) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    textureStore(dst, p - u.dst_origin, last(p, regamma(v, abs(u.store_gamma))));
+    v = regamma(v, abs(u.store_gamma));
+    if (limited) {
+        let a = saturate(v.a);
+        v = vec4<f32>(min(v.rgb, vec3<f32>(a)), a);
+    }
+    textureStore(dst, p - u.dst_origin, last(p, v));
 }
 
 fn axis_step() -> vec2<i32> {

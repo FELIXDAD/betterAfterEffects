@@ -141,6 +141,78 @@ fn card_camera_projects_the_grid_and_flips_to_the_back_layer() {
     }
 }
 
+/// Card Wipe's order and direction as in AE 26.2.1: how far each card of 8 x 5 has
+/// turned (0 to 1) at half its Completion, by how much of its place is left.
+#[test]
+fn cards_turn_by_their_place_in_the_order() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(400, 220);
+    let input = Pixels::new(r, |_, y| [y as f32 / 219., 0., 0., 1.]);
+    let wipe = |params: &[(u32, Value)]| {
+        let f = Value::Float;
+        let mut all = vec![
+            (2, f(50.)),
+            (4, f(50.)),
+            (8, Value::Int(1)),
+            (10, f(5.)),
+            (12, f(8.)),
+            // Far away, seen by a long lens, unlit.
+            (38, f(8.)),
+            (40, f(280.)),
+            (56, f(0.)),
+            (66, f(1.)),
+            (68, f(0.)),
+            (70, f(0.)),
+        ];
+        for (id, value) in params {
+            all.retain(|(i, _)| i != id);
+            all.push((*id, value.clone()));
+        }
+        run(&gpu, F32, builtin("APC CardWipeCam"), all, &input, r, 1.)
+    };
+    let left = |out: &Pixels, column: i32, row: i32| {
+        let rows = 44 * row..44 * (row + 1);
+        rows.map(|y| out.get(50 * column + 25, y)[3]).sum::<f32>() / 44.
+    };
+    for (order, turned) in [
+        (1, [(3, 0.571), (5, 0.287), (0, 1.), (7, 0.)]),
+        (2, [(4, 0.571), (2, 0.287), (7, 1.), (0, 0.)]),
+        (5, [(0, 0.817), (2, 0.637), (5, 0.363), (7, 0.183)]),
+        (8, [(0, 0.183), (2, 0.363), (5, 0.637), (7, 0.817)]),
+    ] {
+        let out = wipe(&[(20, Value::Int(order))]);
+        for (column, turned) in turned {
+            let want = (turned * std::f32::consts::PI).cos().abs();
+            let c = left(&out, column, 2);
+            assert!(
+                (c - want).abs() < 0.03,
+                "{order}, column {column}: {c}, AE {want}"
+            );
+        }
+    }
+    // Turning forward, the upper half goes away from the viewer.
+    let near = [(38, Value::Float(2.)), (40, Value::Float(70.))];
+    let one = [
+        (2, Value::Float(30.)),
+        (4, Value::Float(100.)),
+        (10, Value::Float(1.)),
+        (12, Value::Float(1.)),
+    ];
+    let out = wipe(&[&near[..], &one].concat());
+    let width = |y: i32| (0..400).filter(|&x| out.get(x, y)[3] > 0.5).count();
+    assert!((width(65) as i32 - 370).abs() <= 1, "{}, AE 370", width(65));
+    assert!((width(95) as i32 - 390).abs() <= 1, "{}, AE 390", width(95));
+    // As many columns as rows when they are linked.
+    let out = wipe(&[
+        (8, Value::Int(2)),
+        (10, Value::Float(4.)),
+        (2, Value::Float(0.)),
+        (14, Value::Float(0.5)),
+    ]);
+    let gaps = (1..400).filter(|&x| (out.get(x, 27)[3] > 0.5) != (out.get(x - 1, 27)[3] > 0.5));
+    assert_eq!(gaps.count(), 8);
+}
+
 #[test]
 fn cc_wipes_have_exact_source_and_reveal_endpoints() {
     let Some(gpu) = context() else { return };
@@ -247,6 +319,236 @@ fn glass_refracts_between_two_distinct_layers() {
     });
     let out = glass(&grey, &grey, &bump, 25.);
     assert!(out.get(101, 72)[0] > 0.85 && out.get(155, 128)[0] < 0.51);
+}
+
+/// CC Twister as AE 26.2.1: which rows have turned how far, about which line, and how
+/// each side is shaded.
+#[test]
+fn twister_turns_from_one_end_of_its_axis_to_the_other() {
+    use bae_effects::Standalone;
+    use bae_model::PrimPath;
+    use bae_render::{EffectParams, effect::LayerDependency};
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(400, 220);
+    let places =
+        |blue: f32| Pixels::new(r, move |x, y| [x as f32 / 399., y as f32 / 219., blue, 1.]);
+    let (first, second) = (places(0.), places(1.));
+    let grey = Pixels::new(r, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let twist = |first: &Pixels, second: &Pixels, params: &[(u32, Value)]| {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let mut all = vec![(1, Value::PrimRef(layer.clone()))];
+        all.extend_from_slice(params);
+        let inst = instance("CC Twister", all);
+        let p = EffectParams {
+            layer_bounds: r,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, second.upload(&gpu, F32))], vec![]);
+        let fx = builtin("CC Twister");
+        let out = fx.render(&mut target, &p, &first.upload(&gpu, F32), r);
+        let out = out.unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let center = |x: f64, y: f64| (4, Value::Vec2([x, y]));
+    let set = |t: f64, shading: bool, axis: f64| {
+        [
+            (2, Value::Float(t)),
+            (3, Value::Bool(shading)),
+            (5, Value::Float(axis)),
+        ]
+    };
+    let gone = [0.; 4];
+    for (params, c, want) in [
+        (
+            set(0.3, false, 0.),
+            center(200., 110.),
+            [
+                ((50, 40), [31.9, 46.6, 0., 255.]),
+                ((260, 150), [188.4, 174.7, 0., 255.]),
+                ((120, 150), [47.1, 174.7, 0., 255.]),
+                ((200, 205), [127.8, 238.7, 255., 255.]),
+            ],
+        ),
+        (
+            set(0.3, false, 45.),
+            center(200., 110.),
+            [
+                ((60, 180), gone),
+                ((120, 150), [68.3, 159.4, 0., 255.]),
+                ((300, 60), [191.7, 69.9, 0., 255.]),
+                ((150, 190), [103.3, 234.8, 0., 255.]),
+            ],
+        ),
+        (
+            set(0.3, false, 0.),
+            center(100., 60.),
+            [
+                ((100, 150), [63.9, 174.7, 0., 255.]),
+                ((200, 150), [164.9, 174.7, 0., 255.]),
+                ((60, 150), [23.5, 174.7, 0., 255.]),
+                ((90, 210), [26.4, 244.5, 255., 255.]),
+            ],
+        ),
+    ] {
+        let out = twist(&first, &second, &[&params[..], &[c]].concat());
+        for ((x, y), want) in want {
+            let c = out.get(x, y).map(|v| v * 255.);
+            let near = c.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.8);
+            assert!(near, "{params:?} at {x}, {y}: {c:?}, AE {want:?}");
+        }
+    }
+    for (axis, c, want) in [
+        (
+            0.,
+            center(200., 110.),
+            [
+                ((130, 70), 66.),
+                ((270, 70), 148.),
+                ((130, 150), 107.),
+                ((270, 150), 189.),
+            ],
+        ),
+        (
+            45.,
+            center(200., 110.),
+            [
+                ((150, 110), 112.1),
+                ((250, 110), 142.9),
+                ((200, 60), 0.),
+                ((200, 160), 0.),
+            ],
+        ),
+        (
+            0.,
+            center(100., 60.),
+            [
+                ((80, 70), 109.9),
+                ((200, 70), 156.8),
+                ((80, 150), 121.6),
+                ((200, 150), 215.4),
+            ],
+        ),
+    ] {
+        let out = twist(&grey, &grey, &[&set(0.5, true, axis)[..], &[c]].concat());
+        for ((x, y), want) in want {
+            let c = out.get(x, y)[0] * 255.;
+            assert!((c - want).abs() < 0.6, "{axis} at {x}, {y}: {c}, AE {want}");
+        }
+    }
+}
+
+/// CC Image Wipe as AE 26.2.1 (of 255): what is dark in the gradient goes first, by
+/// its Property and after its Blur.
+#[test]
+fn an_image_wipe_goes_by_the_gradient() {
+    use bae_effects::Standalone;
+    use bae_model::PrimPath;
+    use bae_render::{EffectParams, effect::LayerDependency};
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(256, 8);
+    let grey = |v: f32| [v, v, v, 1.];
+    let ramp = Pixels::new(r, |x, _| grey(x as f32 / 255.));
+    let step = Pixels::new(r, |x, _| grey(f32::from(x >= 128)));
+    // Eight pixels of each.
+    let colors = [
+        [65, 157, 7],
+        [131, 13, 52],
+        [0, 242, 131],
+        [131, 59, 229],
+        [196, 20, 157],
+        [0, 248, 26],
+    ];
+    let colors = Pixels::new(r, |x, _| {
+        let [r, g, b] = colors[(x as usize / 8).min(5)].map(|c| c as f32 / 255.);
+        [r, g, b, 1.]
+    });
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let check = |gradient: &Pixels, params: &[(u32, Value)], want: &[(i32, f32)]| {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let mut all = vec![(5, Value::PrimRef(layer.clone()))];
+        all.extend_from_slice(params);
+        let inst = instance("CC Image Wipe", all);
+        let p = EffectParams {
+            layer_bounds: r,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, gradient.upload(&gpu, F32))], vec![]);
+        let fx = builtin("CC Image Wipe");
+        let out = fx.render(&mut target, &p, &white.upload(&gpu, F32), r);
+        let out = out.unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        for &(x, want) in want {
+            let c = out.get(x, 4);
+            assert!(
+                (c[3] * 255. - want).abs() < 0.4 && c[0] == c[3],
+                "{params:?} at {x}: {c:?}, AE {want}"
+            );
+        }
+    };
+    let f = Value::Float;
+    let wipe = |completion: f64, softness: f64| [(1, f(completion)), (2, f(softness))];
+    check(&ramp, &wipe(0.25, 0.), &[(40, 0.), (70, 255.)]);
+    let soft = wipe(0.25, 0.3);
+    let want = [(0, 0.), (40, 111.7), (64, 191.4), (90, 255.)];
+    check(&ramp, &soft, &want);
+    // Auto Softness changes nothing.
+    let auto = [&soft[..], &[(3, Value::Bool(true))]].concat();
+    check(&ramp, &auto, &want);
+    check(&ramp, &wipe(0.5, 0.1), &[(128, 131.2), (130, 151.)]);
+    check(&ramp, &wipe(0.9, 1.), &[(200, 0.), (240, 36.), (255, 50.9)]);
+    let inverse = [&soft[..], &[(7, Value::Bool(true))]].concat();
+    let want = [(160, 255.), (200, 161.6), (240, 28.7)];
+    check(&ramp, &inverse, &want);
+    for (property, want) in [
+        (1, [64.9, 130.9, 0., 130.9, 195.8, 0.]),
+        (4, [254.7; 6]),
+        (5, [104., 55.3, 149.8, 109., 96.2, 135.6]),
+        (6, [76.3, 65.3, 124.2, 139.5, 124.2, 91.2]),
+        (7, [68.5, 240.7, 107.9, 187.8, 221.7, 89.4]),
+        (8, [149.8, 117.9, 241.7, 169.8, 175.8, 247.7]),
+    ] {
+        let params = [&wipe(0.5, 1.)[..], &[(6, Value::Int(property))]].concat();
+        let want: Vec<_> = (0..6).map(|i| (8 * i + 4, want[i as usize])).collect();
+        check(&colors, &params, &want);
+    }
+    for (blur, want) in [
+        (1., [(126, 0.), (127, 63.7), (128, 191.1), (129, 254.7)]),
+        (5., [(124, 14.1), (126, 66.8), (128, 148.6), (131, 240.6)]),
+        (25., [(110, 7.4), (120, 59.1), (128, 132.3), (135, 195.6)]),
+    ] {
+        let params = [&wipe(0.5, 1.)[..], &[(4, f(blur))]].concat();
+        check(&step, &params, &want);
+    }
+    // Luminance and Lightness count transparency as dark, the others do not.
+    let thin = Pixels::new(r, |_, _| [0.2, 0.1, 0., 0.25]);
+    for (property, want) in [
+        (1, 203.7),
+        (2, 101.9),
+        (4, 63.7),
+        (5, 29.),
+        (6, 25.5),
+        (8, 203.7),
+    ] {
+        let params = [&wipe(0.5, 1.)[..], &[(6, Value::Int(property))]].concat();
+        check(&thin, &params, &[(100, want)]);
+    }
+    // Another size is stretched: larger by lines between the pixels, smaller by means,
+    // before the blur.
+    let small = Pixels::new(IRect::from_size(128, 4), |x, _| grey(f32::from(x >= 64)));
+    let at = wipe(0.5, 1.);
+    check(
+        &small,
+        &at,
+        &[(126, 0.), (127, 63.7), (128, 191.1), (129, 254.7)],
+    );
+    let large = Pixels::new(IRect::from_size(384, 12), |x, _| grey(f32::from(x >= 193)));
+    check(&large, &at, &[(127, 0.), (128, 84.9), (129, 254.7)]);
 }
 
 #[test]

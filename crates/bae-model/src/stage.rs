@@ -11,6 +11,7 @@ use crate::compose::PrimView;
 use crate::error::{ModelError, Result};
 use crate::event::{Change, EditNote, EventOrigin, StageEvent};
 use crate::ids::{AuthorId, SublayerId};
+use crate::kept::Kept;
 use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimSpec, PrimType, Specifier};
@@ -98,9 +99,10 @@ pub struct Stage {
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
     /// Edits so far that may have changed which prims there are, what they
     /// are or their AE ids ([`changes_numbers`]), also mid-step.
-    structure: u64,
-    /// The AE ids as resolved at a [`Stage::structure`] ([`Stage::ae_ids`]).
-    ae_ids: std::sync::Mutex<Option<(u64, AeIds)>>,
+    pub(crate) structure: u64,
+    /// `structure` when the last step was done.
+    pub(crate) settled: u64,
+    pub(crate) kept: std::sync::Mutex<Kept>,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -112,6 +114,8 @@ pub struct Stage {
     previewing: bool,
     /// [`Stage::set_names_apart`].
     names_apart: bool,
+    /// [`Stage::locks_lifted`].
+    locks_lifted: bool,
 }
 
 impl std::fmt::Debug for Stage {
@@ -246,10 +250,12 @@ impl Stage {
             next_subscription: 0,
             previewing: false,
             names_apart: false,
+            locks_lifted: false,
             externals: FxHashMap::default(),
             ref_index: None,
             structure: 0,
-            ae_ids: std::sync::Mutex::new(None),
+            settled: 0,
+            kept: Default::default(),
         })
     }
 
@@ -448,7 +454,7 @@ impl Stage {
             self.ref_index = None;
         }
         if event.changes.iter().any(changes_numbers) {
-            self.structure += 1;
+            self.keep_up(&event.changes);
         }
         self.expand_through_references(&mut event);
         if let Some(entries) = self.changes.get_mut() {
@@ -487,6 +493,11 @@ impl Stage {
             .and_then(|v| v.value("locked"))
             .and_then(|v| v.as_bool())
             == Some(true)
+    }
+
+    /// Inside [`Transaction::lift_locks`]: commands do not ask for locks.
+    pub fn locks_lifted(&self) -> bool {
+        self.locks_lifted
     }
 
     // ---- editing ----
@@ -648,8 +659,11 @@ impl Stage {
             transfers: Default::default(),
         };
         let done = f(&mut tx).and_then(|r| {
-            std::mem::take(&mut tx.transfers).finish(&mut tx)?;
-            tx.number_new()?;
+            // The step's own work, also on a locked layer it made.
+            tx.allow_locked(|tx| {
+                std::mem::take(&mut tx.transfers).finish(tx)?;
+                tx.number_new()
+            })?;
             Ok(r)
         });
         match done {
@@ -696,6 +710,7 @@ impl Stage {
                     }
                 }
                 self.structure += 1;
+                self.settled = self.structure;
                 self.ref_index = None;
                 if !self.previewing {
                     self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
@@ -1053,7 +1068,7 @@ pub const AE_ID: &str = "ae_id";
 /// Whether `change` may change which prims get AE ids, or an id
 /// ([`Stage::ae_ids`]): not that some other attribute was set, as by every
 /// step of a drag.
-fn changes_numbers(change: &Change) -> bool {
+pub(crate) fn changes_numbers(change: &Change) -> bool {
     !matches!(change, Change::AttrChanged { attr, .. } if attr != AE_ID)
 }
 
@@ -1091,7 +1106,7 @@ impl Stage {
     /// Whether `path` gets an AE id: a layer, or a project item (a comp,
     /// folder or footage not inside a comp or layer, and not one of the
     /// model's top-level containers `/comps` and `/assets`).
-    fn numbered(&self, path: &PrimPath, view: &PrimView<'_>) -> bool {
+    pub(crate) fn numbered(&self, path: &PrimPath, view: &PrimView<'_>) -> bool {
         if view.is_a(&PrimType::LAYER) {
             return true;
         }
@@ -1111,62 +1126,6 @@ impl Stage {
             up = p.parent();
         }
         item && !container
-    }
-
-    /// The AE ids of layers and project items as scripts and plug-ins see
-    /// them: the stored [`AE_ID`], except where prims made on two machines
-    /// at once carry the same one after a merge. Then the prim whose node
-    /// is older (node counter, then peer) keeps it, and the others take
-    /// the ids after the largest, in that order: the same on every
-    /// machine, with no edit.
-    pub fn ae_ids(&self) -> AeIds {
-        let mut cache = self.ae_ids.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((of, ids)) = cache.as_ref()
-            && *of == self.structure
-        {
-            return ids.clone();
-        }
-        let ids = std::sync::Arc::new(self.resolve_ae_ids());
-        *cache = Some((self.structure, ids.clone()));
-        ids
-    }
-
-    fn resolve_ae_ids(&self) -> FxHashMap<PrimPath, i64> {
-        let mut stored: Vec<(i64, (i32, u64), PrimPath)> = self
-            .traverse()
-            .into_iter()
-            .filter_map(|path| {
-                let prim = self.prim(&path)?;
-                if !self.numbered(&path, &prim) {
-                    return None;
-                }
-                let id = match prim.value(AE_ID) {
-                    Some(Value::Int(id)) if *id > 0 => *id,
-                    _ => return None,
-                };
-                let node = self.sublayers().find_map(|s| s.node_id(&path))?;
-                Some((id, (node.counter, node.peer), path))
-            })
-            .collect();
-        stored.sort_by_key(|s| (s.0, s.1));
-        let mut next = stored.last().map_or(0, |s| s.0);
-        let mut ids = FxHashMap::default();
-        let mut taken: Option<i64> = None;
-        let mut again = Vec::new();
-        for (id, node, path) in stored {
-            if taken == Some(id) {
-                again.push((node, path));
-            } else {
-                taken = Some(id);
-                ids.insert(path, id);
-            }
-        }
-        again.sort_by_key(|a| a.0);
-        for (_, path) in again {
-            next += 1;
-            ids.insert(path, next);
-        }
-        ids
     }
 }
 
@@ -1561,6 +1520,21 @@ impl Transaction<'_> {
         let r = f(self);
         self.allow_locked = before;
         r
+    }
+
+    /// Run `f` as a user's script edits: a locked layer takes the edits of
+    /// it too, also those a command refuses by itself ([`Stage::locks_lifted`]).
+    /// After Effects' scripts change locked layers (AE 26.2.1).
+    pub fn lift_locks<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = std::mem::replace(&mut self.stage.locks_lifted, true);
+        let r = self.allow_locked(f);
+        self.stage.locks_lifted = before;
+        r
+    }
+
+    /// The edits are a user's, not an assistant's.
+    pub fn by_user(&self) -> bool {
+        self.takes_over
     }
 
     /// Run `f` to bring back content as it was at an earlier version: the

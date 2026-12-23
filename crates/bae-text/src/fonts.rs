@@ -17,6 +17,9 @@ use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
 use skrifa::{MetadataProvider, string::StringId};
 
+mod details;
+pub use details::{FontDetails, Outlines};
+
 /// One installed font face.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontFace {

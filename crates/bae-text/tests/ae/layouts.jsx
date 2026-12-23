@@ -112,6 +112,11 @@
     add(texts[0], 40, [300, 200], { box_inset: 10 });
     add(texts[0], 40, [300, 200], { box_inset: 60 });
     add(words, 30, [300, 900], { box_inset: 25 });
+    // AE rounds the corners of a box that is let out: lines there start further
+    // in than BAE's, the ones between do not.
+    add(texts[0], 40, [300, 200], { box_inset: -30, box_align: "center" });
+    add(words, 30, [300, 200], { box_inset: -25, box_align: "center" });
+    add(texts[0], 40, [300, 200], { first_baseline_min: -50 });
     for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) {
         add(texts[k], 40, [300, 200], { box_align: aligns[i] });
         add(texts[k], 40, [300, 200], { box_align: aligns[i], box_inset: 10 });

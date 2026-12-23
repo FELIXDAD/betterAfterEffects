@@ -96,6 +96,44 @@ pub trait EffectTarget {
     ) -> Result<GpuImage, RenderError>;
 }
 
+/// A target whose working images are of another format, for a part of an effect.
+pub(crate) struct InFormat<'a>(pub &'a mut dyn EffectTarget, pub wgpu::TextureFormat);
+
+impl EffectTarget for InFormat<'_> {
+    fn declarative(
+        &mut self,
+        effect: &bae_plugin::DeclarativeEffect,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.declarative(effect, p, input, roi)
+    }
+    fn gpu(&self) -> &Arc<GpuContext> {
+        self.0.gpu()
+    }
+    fn format(&self) -> wgpu::TextureFormat {
+        self.1
+    }
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.0.encoder()
+    }
+    fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        self.0.compute_pass()
+    }
+    fn flush(&mut self) {
+        self.0.flush();
+    }
+    fn allocate_format(
+        &mut self,
+        rect: IRect,
+        pixel_scale: f64,
+        format: wgpu::TextureFormat,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.allocate_format(rect, pixel_scale, format)
+    }
+}
+
 impl EffectTarget for EncodeContext<'_> {
     fn cached_image(&mut self, key: bae_render::FrameKey) -> Option<GpuImage> {
         EncodeContext::cached_image(self, key)

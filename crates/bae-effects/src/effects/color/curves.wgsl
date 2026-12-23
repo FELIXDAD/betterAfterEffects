@@ -2,6 +2,9 @@ struct Curves {
     origin: vec2<i32>,
     hdr: u32,
     active_channels: u32,
+    // Of each curve: the value its samples count from, how much their whole
+    // range is, and how fast it goes on below 0 and above 1 (32 bpc).
+    ranges: array<vec4<f32>,5>,
     lut: array<vec4<u32>,640>,
 }
 @group(0) @binding(0) var<uniform> u: Curves;
@@ -17,8 +20,11 @@ fn curve(ch:u32,x:f32) -> f32 {
     if (u.active_channels & (1u << ch)) == 0u { return x; }
     let pos = x*1023.;
     let i = u32(clamp(floor(pos),0.,1022.));
-    let t = select(clamp(pos-f32(i),0.,1.),pos-f32(i),u.hdr!=0u);
-    return mix(curve_sample(ch,i),curve_sample(ch,i+1u),t);
+    let t = clamp(pos-f32(i),0.,1.);
+    let r = u.ranges[ch];
+    let y = r.x+r.y*mix(curve_sample(ch,i),curve_sample(ch,i+1u),t);
+    if u.hdr==0u { return y; }
+    return y+min(x,0.)*r.z+max(x-1.,0.)*r.w;
 }
 
 @compute @workgroup_size(8,8)

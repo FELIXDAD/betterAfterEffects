@@ -472,16 +472,41 @@ fn probe_dir(
     }
 }
 
+/// Interpret Footage ▸ Guess: what the pixels of the file's first frame, as
+/// stored, say of its alpha.
+pub(crate) fn guess_alpha(
+    library: &bae_media::MediaLibrary,
+    path: &Path,
+) -> Option<bae_media::AlphaMode> {
+    let request = bae_media::FrameRequest {
+        alpha_output: bae_media::AlphaOutput::Straight,
+        alpha_override: Some(bae_media::AlphaMode::Straight),
+        ..bae_media::FrameRequest::new(0)
+    };
+    library
+        .frame_cpu(path, &bae_media::OpenOptions::default(), &request)
+        .ok()?
+        .guess_alpha()
+}
+
 /// Probe a file that the script host has resolved within the user's chosen directory.
-pub(crate) fn script_footage(path: &Path, sequence: bool) -> Result<ImportFile, String> {
+/// `alphabetical`: every picture of its folder, by name.
+pub(crate) fn script_footage(
+    path: &Path,
+    sequence: bool,
+    alphabetical: bool,
+) -> Result<ImportFile, String> {
+    if is_photoshop(path) && !sequence {
+        return crate::dialogs::photoshop::merged_footage(path);
+    }
     let mut out = Probed::default();
     probe_file(
         path,
         None,
-        if sequence {
-            SequenceMode::Sequence
-        } else {
-            SequenceMode::Single
+        match (sequence, alphabetical) {
+            (true, true) => SequenceMode::Alphabetical,
+            (true, false) => SequenceMode::Sequence,
+            _ => SequenceMode::Single,
         },
         &ImportDefaults::default(),
         &mut HashSet::new(),

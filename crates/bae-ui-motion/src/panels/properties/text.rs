@@ -47,14 +47,14 @@ const FIELD_ROW: f32 = 26.0;
 const CHECK_ROW: f32 = 22.0;
 
 pub(super) fn sections(ui: &mut Ui, cx: &mut PanelContext<'_>, state: &mut TextState) {
-    let selection = Selection::read(cx);
+    let mut selection = Selection::read(cx);
     if selection.layers.is_empty() {
         return;
     }
     let mut change = json!({});
     let mut gesture = Gesture::None;
     let id = ui.id().with("properties-text");
-    text_section(ui, cx, &selection, state, id, &mut change, &mut gesture);
+    let kern = text_section(ui, cx, &selection, state, id, &mut change, &mut gesture);
     rule(ui);
     paragraph_section(ui, cx, &selection, state, id, &mut change, &mut gesture);
     rule(ui);
@@ -77,6 +77,12 @@ pub(super) fn sections(ui: &mut Ui, cx: &mut PanelContext<'_>, state: &mut TextS
             crate::timeline::menus::catalog_nodes(ui, cx, sub.children);
         }
     });
+    if let Some((edit, range)) = kern {
+        for (k, v) in edit.as_object().into_iter().flatten() {
+            change[k] = v.clone();
+        }
+        selection.range = range.or(selection.range);
+    }
     selection.send(cx, change, gesture);
 }
 
@@ -131,8 +137,9 @@ fn text_section(
     id: egui::Id,
     change: &mut Json,
     gesture: &mut Gesture,
-) {
+) -> Option<(Json, Option<std::ops::Range<usize>>)> {
     let styles = selection.styles();
+    let mut kern = None;
     title_with_menu(ui, cx, tr("Text"), true);
     ui.add_space(4.0);
     // Font family and style.
@@ -248,7 +255,16 @@ fn text_section(
             tr("Set the kerning between two characters"),
         );
         common::goto(ui, left + VALUE_1);
-        character::disabled_value(ui, tr("Metrics"));
+        kern = crate::ae_panels::kerning::field(
+            ui,
+            cx,
+            gesture,
+            id.with("kerning"),
+            selection,
+            |ui| {
+                common::goto(ui, left + PRESETS_1);
+            },
+        );
         common::goto(ui, left + ICON_2);
         character::field_icon(
             ui,
@@ -327,6 +343,7 @@ fn text_section(
         state.more_text = !state.more_text;
     }
     ui.add_space(4.0);
+    kern
 }
 
 /// Fill / Stroke: the checkbox, the swatch (None's red slash when off), the
@@ -669,12 +686,126 @@ fn paragraph_section(
                 }
             });
         }
+        if selection.doc.box_size.is_some() {
+            box_rows(ui, &selection.doc.text_box, id, change, gesture);
+        }
         ui.add_space(6.0);
     }
     if more_button(ui, id.with("more-paragraph"), state.more_paragraph) {
         state.more_paragraph = !state.more_paragraph;
     }
     ui.add_space(4.0);
+}
+
+/// A text box's own settings, below the paragraph's: AE has them in scripts
+/// only.
+fn box_rows(
+    ui: &mut Ui,
+    settings: &bae_model::TextBox,
+    id: egui::Id,
+    change: &mut Json,
+    gesture: &mut Gesture,
+) {
+    use bae_model::{BoxAlign, FirstBaseline as First};
+    // Named here: the 3D views' "Top" and "Bottom" are other words in Chinese.
+    const ALIGNS: [Choice<BoxAlign>; 4] = [
+        (BoxAlign::Top, "Top", "顶部"),
+        (BoxAlign::Center, "Center", "居中"),
+        (BoxAlign::Bottom, "Bottom", "底部"),
+        (BoxAlign::Justify, "Justify", "两端对齐"),
+    ];
+    const FIRSTS: [Choice<First>; 9] = [
+        (First::Ascent, "Ascent", "字母上缘"),
+        (First::CapHeight, "Cap Height", "大写字母高度"),
+        (First::Leading, "Leading", "行距"),
+        (First::XHeight, "x Height", "x 高度"),
+        (First::EmBox, "Em Box", "全角字框"),
+        (First::TypoAscent, "Typo Ascent", "字体上缘"),
+        (First::Legacy, "Legacy", "旧版"),
+        (First::Minimum, "Minimum", "最小值"),
+        (First::MinimumAsian, "Minimum (Asian)", "最小值（亚洲文字）"),
+    ];
+    ui.add_space(4.0);
+    for (key, label, value) in [
+        ("box_inset", "Inset Spacing", settings.inset),
+        (
+            "first_baseline_min",
+            "First Baseline Minimum",
+            settings.first_baseline_min,
+        ),
+    ] {
+        if key == "first_baseline_min" {
+            choice_row(ui, id, "Vertical Alignment", &ALIGNS, settings.align, |v| {
+                change["box_align"] = json!(v);
+            });
+            choice_row(
+                ui,
+                id,
+                "First Baseline",
+                &FIRSTS,
+                settings.first_baseline,
+                |v| {
+                    change["first_baseline"] = json!(v);
+                },
+            );
+        }
+        row(ui, FIELD_ROW, |ui, left| {
+            label_at(ui, left, tr(label));
+            common::goto(ui, left + BOX_VALUE);
+            let range = -30000.0..=30000.0;
+            let v = Some(value);
+            if let Some(v) =
+                character::number(ui, gesture, id.with(key), v, tr("px"), range, 1, tr(label))
+            {
+                change[key] = json!(v);
+            }
+        });
+    }
+}
+
+/// Where the box settings' values start.
+const BOX_VALUE: f32 = 130.0;
+
+fn label_at(ui: &mut Ui, left: f32, text: &str) {
+    common::goto(ui, left + ICON_1);
+    let (r, _) = ui.allocate_exact_size(vec2(BOX_VALUE - ICON_1 - 4.0, FIELD_ROW), Sense::hover());
+    widgets::clipped_text(
+        ui.painter(),
+        pos2(r.left(), r.center().y),
+        text,
+        theme::body(),
+        color::TEXT,
+        r.width(),
+    );
+}
+
+/// A setting that is one of `all`.
+/// A value and its English and Chinese names.
+type Choice<T> = (T, &'static str, &'static str);
+
+fn choice_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &'static str,
+    all: &[Choice<T>],
+    now: T,
+    mut set: impl FnMut(T),
+) {
+    row(ui, FIELD_ROW, |ui, left| {
+        label_at(ui, left, tr(label));
+        common::goto(ui, left + BOX_VALUE);
+        let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
+        let name = |c: &Choice<T>| if zh { c.2 } else { c.1 };
+        let shown = all.iter().find(|c| c.0 == now).map_or("", name);
+        let resp = character::combo(ui, shown, 120.0, tr(label));
+        egui::Popup::menu(&resp).id(id.with(label)).show(|ui| {
+            for c in all {
+                if ui.selectable_label(c.0 == now, name(c)).clicked() {
+                    set(c.0);
+                }
+            }
+        });
+    });
 }
 
 /// AE's "••• More" / "••• Less" button under a section.

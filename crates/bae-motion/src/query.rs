@@ -179,11 +179,7 @@ pub fn comp_info(stage: &Stage, comp: &PrimPath) -> Option<CompInfo> {
 
 /// Every comp on the stage, in traversal order.
 pub fn comps(stage: &Stage) -> Vec<PrimPath> {
-    stage
-        .traverse()
-        .into_iter()
-        .filter(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::COMP)))
-        .collect()
+    stage.prims_of(&PrimType::COMP).to_vec()
 }
 
 /// The `layers` folder of a comp.
@@ -193,11 +189,7 @@ pub fn layers_folder(comp: &PrimPath) -> PrimPath {
 
 /// Layers of a comp, topmost first (AE index 1 first).
 pub fn comp_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
-    stage
-        .children(&layers_folder(comp))
-        .into_iter()
-        .filter(|p| is_layer(stage, p))
-        .collect()
+    stage.children_of_type(&layers_folder(comp), &PrimType::LAYER)
 }
 
 /// The composition opened by double-clicking this pre-comp layer.

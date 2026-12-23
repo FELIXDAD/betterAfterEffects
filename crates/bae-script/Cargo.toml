@@ -24,6 +24,7 @@ bae-interop-ae.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
+bae-text.workspace = true
 # The same QuickJS the expression engine (bae-anim) links: one JS engine in the binary.
 rquickjs.workspace = true
 schemars.workspace = true

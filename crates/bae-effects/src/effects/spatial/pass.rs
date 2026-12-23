@@ -15,15 +15,16 @@ pub(super) const GLOW: blur::Pixels = blur::Pixels {
     first: true,
     wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
 };
-/// Drop Shadow's, Unsharp Mask's: what goes over (under) the original.
+/// Drop Shadow's: what goes over the original.
 pub(super) const SHADOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/drop_shadow",
     first: false,
     wgsl: &[bae_gpu::wgsl!("shadow.wgsl")],
 };
+/// Unsharp Mask's: straight colours in, the original sharpened out.
 pub(super) const UNSHARP: blur::Pixels = blur::Pixels {
     name: "bae.effects/unsharp",
-    first: false,
+    first: true,
     wgsl: &[PIXEL, bae_gpu::wgsl!("unsharp.wgsl")],
 };
 const ENTRIES: &[&str] = &[
@@ -128,10 +129,43 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
     for &entry in ENTRIES {
         pipeline(rt, format, entry, filterable(rt, format))?;
     }
-    for (pixels, boxes) in [(&GLOW, false), (&SHADOW, true), (&UNSHARP, false)] {
-        blur::prewarm_between(rt, format, pixels, boxes)?;
+    let (first, last, both) = ((true, false), (false, true), (true, true));
+    for (pixels, steps) in [
+        (
+            &GLOW,
+            &[
+                ("conv_line", first, false),
+                ("conv_line", last, false),
+                ("conv_line", both, false),
+                ("still", both, false),
+                ("downsample", first, false),
+                ("upsample", last, false),
+            ][..],
+        ),
+        (
+            &SHADOW,
+            &[
+                ("still", both, false),
+                ("box_rounds", last, false),
+                ("box_line", last, false),
+                ("upsample", last, false),
+            ],
+        ),
+        (
+            &UNSHARP,
+            &[
+                ("conv_line", first, false),
+                ("conv_line", first, true),
+                ("conv_line", last, false),
+                ("downsample", first, false),
+                ("downsample", first, true),
+                ("upsample", last, false),
+            ],
+        ),
+    ] {
+        blur::prewarm_between(rt, format, pixels, steps)?;
     }
-    Ok(())
+    super::spread::prewarm(rt)
 }
 
 pub(crate) fn dispatch(

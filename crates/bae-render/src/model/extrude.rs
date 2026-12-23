@@ -27,6 +27,7 @@ pub fn extrude(outlines: &Outlines, depth: f64, bevel: Option<Bevel>) -> Option<
         if part.indices.is_empty() {
             continue;
         }
+        part.face_outwards();
         let [r, g, b, a] = fill.color;
         materials.push(Material {
             base_color: [srgb(r), srgb(g), srgb(b), a],
@@ -559,6 +560,7 @@ mod tests {
         let part = &model.parts[0];
         // 2 faces of 2 triangles and 4 sides of 2.
         assert_eq!(part.indices.len() / 3, 12);
+        assert_eq!(part.inside_out(), 0, "faces look outwards");
         let zs: Vec<f32> = part.positions.iter().map(|p| p[2]).collect();
         assert!(zs.contains(&0.0) && zs.contains(&5.0));
         assert_eq!(model.materials[0].base_color[0], 1.0);

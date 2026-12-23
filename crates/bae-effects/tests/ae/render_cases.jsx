@@ -33,6 +33,8 @@
     app.project.bitsPerChannel = 8;
     app.project.linearBlending = false;
     try { app.project.workingSpace = ""; } catch (ignored) {}
+    // A new project keeps what the last script chose.
+    try { app.project.linearizeWorkingSpace = false; } catch (ignored) {}
 
     var footage = {};
     function input(name) {
@@ -112,7 +114,9 @@
             // Settings a script cannot set (Curves' curve): one of AE's own
             // presets (the path under AE's Presets folder), keeping only its
             // `c.effect` (BAE's side has the same settings in the case).
-            layer.applyPreset(new File(Folder.appPackage.parent.fsName + "/Presets/" + c.preset));
+            // "{ROOT}/...": one that `curve_presets.py` made from the case.
+            layer.applyPreset(new File(c.preset.charAt(0) === "{" ? c.preset.replace("{ROOT}", ROOT)
+                : Folder.appPackage.parent.fsName + "/Presets/" + c.preset));
             var parade = layer.property("ADBE Effect Parade");
             for (var e = parade.numProperties; e >= 1; e--) {
                 if (parade.property(e).matchName !== c.effect) parade.property(e).remove();

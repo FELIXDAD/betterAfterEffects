@@ -12,6 +12,9 @@ const SCRIPTS: &[(&str, &[&str])] = &[(
         "src/prelude.js",
         "src/scriptui.js",
         "src/project_services.js",
+        "src/property_data.js",
+        "src/fonts.js",
+        "src/essential.js",
         "src/members.js",
     ],
 )];

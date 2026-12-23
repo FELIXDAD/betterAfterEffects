@@ -57,7 +57,9 @@ fn colorama(@builtin(global_invocation_id) id:vec3u) {
     // Half-bin endpoints keep white on the last swatch before the cycle wraps.
     let phase_extent = 1.0 - 0.5/256.0;
     let shifted = fract(t*phase_extent + u.shift);
-    let mapped = palette(fract(shifted*u.repetitions) * phase_extent);
+    var mapped = palette(fract(shifted*u.repetitions));
+    // AE's 8 bpc colours are rounded down.
+    if (u.flags&16u)!=0u { mapped = floor(mapped*255.0+0.001)/255.0; }
     let rgb=modify(c.rgb,mapped.rgb);
     var alpha=select(c.a,mapped.a,(u.flags&2u)!=0u);
     if c.a==0. && (u.flags&4u)==0u {alpha=0.;}
