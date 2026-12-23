@@ -25,7 +25,8 @@ use crate::session::{Pending, Session, SharedSession};
 pub trait Source: Send + Sync {
     /// Changes whenever any program copies something.
     fn sequence(&self) -> Option<u64>;
-    fn has_artwork(&self) -> bool;
+    /// That, and whether there is artwork; never waits for another program.
+    fn glance(&self) -> (Option<u64>, bool);
     /// Illustrator's own data.
     fn native(&self) -> Option<Vec<u8>>;
     fn pdf(&self) -> Option<Vec<u8>>;
@@ -40,8 +41,8 @@ impl Source for System {
     fn sequence(&self) -> Option<u64> {
         bae_platform::clipboard::sequence()
     }
-    fn has_artwork(&self) -> bool {
-        bae_platform::clipboard::has_artwork()
+    fn glance(&self) -> (Option<u64>, bool) {
+        bae_platform::clipboard::glance()
     }
     fn native(&self) -> Option<Vec<u8>> {
         bae_platform::clipboard::illustrator()
@@ -119,8 +120,8 @@ impl Clipboard {
     /// Whether Paste pastes another program's artwork.
     pub(crate) fn is_last(&self) -> bool {
         self.source.as_ref().is_some_and(|s| {
-            let now = s.sequence();
-            now.is_some() && now != self.own && s.has_artwork()
+            let (now, artwork) = s.glance();
+            now.is_some() && now != self.own && artwork
         })
     }
 }

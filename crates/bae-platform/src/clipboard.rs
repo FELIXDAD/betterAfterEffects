@@ -1,35 +1,48 @@
 //! Vector artwork on the system clipboard: the PDF that Illustrator and other vector
 //! programs copy. Text and pictures are read through `arboard` where they are pasted.
 
-/// A number that changes whenever any program copies something. `None`: the system has none.
-pub fn sequence() -> Option<u64> {
-    imp::sequence()
-}
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+
+/// One thread at a time uses the clipboard: neither system's is for two.
+static ONE: Mutex<()> = Mutex::new(());
 
 /// The clipboard for the caller's thread alone, while it uses it through another library
 /// (`arboard`, egui). Windows lets two threads of one program have it open at once, and one then
-/// frees what the other reads; what those libraries use on macOS is not for two threads either.
-/// What is in this module sees to that itself, and is not to be called meanwhile.
+/// frees what the other reads; on macOS the program ends. What is in this module sees to that
+/// itself, and is not to be called meanwhile.
 pub fn alone() -> Alone {
-    #[cfg(windows)]
-    let lock = imp::alone();
-    #[cfg(not(windows))]
-    let lock = {
-        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        ONE.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    };
-    Alone { _lock: lock }
+    Alone(ONE.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// See [`alone`]; ends when dropped.
 #[must_use]
-pub struct Alone {
-    _lock: std::sync::MutexGuard<'static, ()>,
+pub struct Alone(#[expect(dead_code, reason = "held")] MutexGuard<'static, ()>);
+
+/// A number that changes whenever any program copies something. `None`: the system has none.
+pub fn sequence() -> Option<u64> {
+    let _alone = alone();
+    imp::sequence()
+}
+
+/// For the interface, which looks at every frame: that number, and whether artwork is on the
+/// clipboard. While another thread is reading, which may take a while, it is what it was before.
+pub fn glance() -> (Option<u64>, bool) {
+    static LAST: Mutex<(Option<u64>, bool)> = Mutex::new((None, false));
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let free = match ONE.try_lock() {
+        Ok(alone) => Some(alone),
+        Err(TryLockError::Poisoned(alone)) => Some(alone.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    };
+    if free.is_some() {
+        *last = (imp::sequence(), imp::has_artwork());
+    }
+    *last
 }
 
 /// Whether artwork is on the clipboard; asks for its kinds only, not for the data.
 pub fn has_artwork() -> bool {
+    let _alone = alone();
     imp::has_artwork()
 }
 
@@ -37,17 +50,22 @@ pub fn has_artwork() -> bool {
 /// which takes Illustrator longer than [`illustrator`].
 pub fn pdf() -> Option<Vec<u8>> {
     let head = |d: &Vec<u8>| d[..d.len().min(1024)].windows(5).any(|w| w == b"%PDF-");
+    let _alone = alone();
     imp::read(Kind::Pdf).filter(head)
 }
 
 /// Illustrator's own data on the clipboard.
 pub fn illustrator() -> Option<Vec<u8>> {
+    let _alone = alone();
     imp::read(Kind::Illustrator)
 }
 
 /// The plain text on the clipboard.
 pub fn text() -> Option<String> {
-    let data = imp::read(Kind::Text)?;
+    let data = {
+        let _alone = alone();
+        imp::read(Kind::Text)?
+    };
     // Windows has UTF-16 up to a zero.
     let text = if cfg!(windows) {
         let units = data
@@ -81,6 +99,7 @@ const SAVED: &[u8; 8] = b"BAECLIP1";
 impl Saved {
     /// What is on the clipboard now. Asks the program that copied it for every kind.
     pub fn take() -> Self {
+        let _alone = alone();
         Self { items: imp::all() }
     }
 
@@ -102,6 +121,7 @@ impl Saved {
 
     /// Puts it back in place of what is there. False: another program keeps the clipboard.
     pub fn put_back(&self) -> bool {
+        let _alone = alone();
         imp::replace(&self.items)
     }
 
@@ -152,9 +172,9 @@ impl Saved {
     }
 }
 
-/// `NSPasteboard` is one object for the whole program and not for two threads at once: BAE ended
-/// when one thread read what Illustrator copied while the interface looked whether there was
-/// something to paste. Pasteboard Manager gives everyone an object of their own.
+/// Through Pasteboard Manager. `NSPasteboard` is one object for the whole program, and the system
+/// uses it on the main thread whenever it likes: BAE ended when another thread did meanwhile.
+/// (Pasteboard Manager is not for two threads either; [`super::ONE`] sees to that.)
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::c_void;
@@ -217,11 +237,8 @@ mod imp {
 
     impl Board {
         fn new() -> Option<Board> {
-            Board::named(ns_string!("com.apple.pasteboard.clipboard"))
-        }
-
-        fn named(name: &NSString) -> Option<Board> {
             let mut board = null_mut();
+            let name = ns_string!("com.apple.pasteboard.clipboard");
             // SAFETY: a string is a `CFString`; `board` is written on success.
             let status = unsafe { PasteboardCreate(name, &mut board) };
             (status == 0 && !board.is_null()).then_some(Board(board))
@@ -366,62 +383,12 @@ mod imp {
             })
         })
     }
-
-    /// What ended BAE before: one thread reads while another looks, and others copy.
-    #[test]
-    fn threads_do_not_get_in_each_others_way() {
-        use std::time::{Duration, Instant};
-        let end = Instant::now() + Duration::from_secs(2);
-        // Not the user's.
-        let name = format!("org.bae.test.{}", std::process::id());
-        let board = || Board::named(&NSString::from_str(&name)).unwrap();
-        let read = |board: &mut Board| {
-            board.look();
-            let items = board.items();
-            let all = |item| {
-                let kinds = board.kinds(item);
-                let data = kinds.iter().filter_map(|k| board.data(item, k));
-                data.count()
-            };
-            items.into_iter().map(all).sum::<usize>()
-        };
-        let read_any = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                for round in (0_usize..).take_while(|_| Instant::now() < end) {
-                    let mut board = board();
-                    // SAFETY: a board of ours.
-                    unsafe { PasteboardClear(board.0) };
-                    board.look();
-                    for i in 0..1 + round % 7 {
-                        let kind = NSString::from_str(&format!("org.bae.kind{i}"));
-                        let data = NSData::with_bytes(&[i as u8; 500]);
-                        let item = std::ptr::without_provenance_mut(1);
-                        // SAFETY: as in `replace`.
-                        unsafe { PasteboardPutItemFlavor(board.0, item, &*kind, &*data, 0) };
-                    }
-                }
-            });
-            let readers = [(); 3].map(|()| {
-                scope.spawn(|| {
-                    let mut board = board();
-                    let mut sum = 0;
-                    while Instant::now() < end {
-                        sum += autoreleasepool(|_| read(&mut board));
-                    }
-                    sum
-                })
-            });
-            readers.map(|r| r.join().unwrap())
-        });
-        assert!(read_any.iter().all(|n| *n > 0), "{read_any:?}");
-    }
 }
 
 #[cfg(windows)]
 mod imp {
     use super::Kind;
     use std::ptr::{null_mut, slice_from_raw_parts};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
 
     use windows_sys::Win32::Foundation::GlobalFree;
     use windows_sys::Win32::System::DataExchange::{
@@ -463,19 +430,11 @@ mod imp {
         unsafe { IsClipboardFormatAvailable(pdf()) != 0 }
     }
 
-    /// Windows keeps other programs out while one has the clipboard open, not the other threads
-    /// of this one: one would free what another reads.
-    pub(super) fn alone() -> MutexGuard<'static, ()> {
-        static ONE: Mutex<()> = Mutex::new(());
-        ONE.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// The clipboard while nobody else can change it.
-    struct Open(#[allow(dead_code)] MutexGuard<'static, ()>);
+    struct Open;
 
     impl Open {
         fn new() -> Option<Open> {
-            let alone = alone();
             // Another program can hold it for a moment.
             let open = (0..20).any(|i| {
                 if i > 0 {
@@ -484,7 +443,7 @@ mod imp {
                 // SAFETY: no window owns it; closed on drop.
                 unsafe { OpenClipboard(null_mut()) != 0 }
             });
-            open.then(|| Open(alone))
+            open.then_some(Open)
         }
 
         fn read(&self, format: u32) -> Option<Vec<u8>> {
@@ -508,7 +467,7 @@ mod imp {
 
     impl Drop for Open {
         fn drop(&mut self) {
-            // SAFETY: opened in `new`. (The lock is let go after this.)
+            // SAFETY: opened in `new`.
             unsafe { CloseClipboard() };
         }
     }
@@ -634,6 +593,41 @@ mod saved_tests {
         assert_eq!(Saved::from_bytes(b"something else"), None);
     }
 
+    /// What ended BAE before: one thread reads while the interface looks, and something is
+    /// copied. Only where nobody is at work, too.
+    #[test]
+    fn threads_do_not_get_in_each_others_way() {
+        use std::time::{Duration, Instant};
+        if std::env::var_os("CI").is_none() {
+            return;
+        }
+        let _turn = TURN.lock();
+        let end = Instant::now() + Duration::from_secs(3);
+        let copied = |n: usize| {
+            let kind = |i: usize| (format!("org.bae.kind{i}"), vec![1; 500]);
+            Saved {
+                items: vec![(0..1 + n % 7).map(kind).collect()],
+            }
+        };
+        let count = |f: fn() -> bool| {
+            let going = |_: &usize| Instant::now() < end;
+            move || (0..).take_while(going).filter(|_| f()).count()
+        };
+        let [looks, reads] = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let going = |_: &usize| Instant::now() < end;
+                (0..).take_while(going).for_each(|n| {
+                    copied(n).put_back();
+                });
+            });
+            scope.spawn(count(|| illustrator().is_some() || pdf().is_some()));
+            let looks = scope.spawn(count(|| glance().0.is_some()));
+            let reads = scope.spawn(count(|| !Saved::take().is_empty()));
+            [looks, reads].map(|t| t.join().unwrap())
+        });
+        assert!(looks > 0 && reads > 0, "{looks} looks, {reads} reads");
+    }
+
     /// Only where nobody is at work: it uses the clipboard.
     #[test]
     fn what_was_copied_is_put_back() {
@@ -678,7 +672,7 @@ mod tests {
 
     /// Puts `data` on the clipboard as Illustrator does.
     fn copy(data: &[u8]) {
-        let _alone = imp::alone();
+        let _alone = alone();
         let name: Vec<u16> = "Portable Document Format\0".encode_utf16().collect();
         // SAFETY: the memory is `data.len()` bytes, filled while locked, then the clipboard's.
         unsafe {
