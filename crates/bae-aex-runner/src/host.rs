@@ -1716,6 +1716,9 @@ fn rendered_rect(pre: &ae::PF_PreRenderOutput, wanted: ae::PF_LRect) -> ae::PF_L
     }
 }
 
+/// AE's largest layer and buffer, on each side: past it a plug-in gets no memory.
+const MOST_SIDE: i32 = 30_000;
+
 /// Runs `draw`, which makes the picture at `rect` of its layer, for the frame's output:
 /// where that is another rect it gets a world of its own, and what of it is in the
 /// output is copied there; the rest of the output is transparent. Nothing is drawn when
@@ -5133,13 +5136,29 @@ impl Module {
         }
         // Where its input's corner is in its picture.
         let corner = setup.origin;
+        let place = |from: i32, by: i32, size: i32| {
+            let start = from.checked_sub(by)?;
+            (size <= MOST_SIDE).then_some((start, start.checked_add(size)?))
+        };
+        let (Some((left, right)), Some((top, bottom))) = (
+            place(input.left, corner.h, setup.width),
+            place(input.top, corner.v, setup.height),
+        ) else {
+            return Err(Error::Plugin {
+                command: "FRAME_SETUP",
+                code: ae::PF_Err_OUT_OF_MEMORY as ae::PF_Err,
+                message: format!(
+                    "it asked for a picture of {} x {} at {}, {}",
+                    setup.width, setup.height, corner.h, corner.v
+                ),
+            });
+        };
         (in_data.output_origin_x, in_data.output_origin_y) = (corner.h, corner.v);
-        let (left, top) = (input.left - corner.h, input.top - corner.v);
         Ok(ae::PF_LRect {
             left,
             top,
-            right: left + setup.width,
-            bottom: top + setup.height,
+            right,
+            bottom,
         })
     }
 
@@ -7006,6 +7025,61 @@ pub(crate) mod tests {
             assert_eq!(checkout(2), (refused, 77, 0));
             assert_eq!(checkout(9), (refused, 77, 0));
         });
+    }
+
+    /// A picture AE has no buffers for is an error, not that much memory.
+    #[test]
+    fn a_picture_past_the_largest_is_refused() {
+        static VAST: std::sync::Mutex<[i32; 3]> = std::sync::Mutex::new([0; 3]);
+        unsafe extern "C" fn vast(
+            cmd: ae::PF_Cmd,
+            _: *mut ae::PF_InData,
+            o: *mut ae::PF_OutData,
+            _: ae::PF_ParamList,
+            _: *mut ae::PF_LayerDef,
+            _: *mut c_void,
+        ) -> ae::PF_Err {
+            // SAFETY: the runner's own struct.
+            let o = unsafe { &mut *o };
+            if cmd == ae::PF_Cmd_GLOBAL_SETUP as ae::PF_Cmd {
+                o.out_flags = ae::PF_OutFlag_I_EXPAND_BUFFER as _;
+            } else if cmd == ae::PF_Cmd_FRAME_SETUP as ae::PF_Cmd {
+                [o.width, o.height, o.origin.h] = *VAST.lock().unwrap();
+            }
+            0
+        }
+        let dir = std::env::temp_dir().join(format!("bae-aex-vast-{}", std::process::id()));
+        let path = dir.join("Vast.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Vast", "Vast", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(vast, descriptor, this.into()).unwrap();
+        let mut size = |said: [i32; 3]| {
+            *VAST.lock().unwrap() = said;
+            let when = still_frame();
+            let mut instance = module
+                .instance(1, &when, [4, 2], &Default::default())
+                .unwrap();
+            let (all, depth) = (Rect::sized(4, 2), Depth::Eight);
+            let context = FrameContext::default();
+            let pre = module.bounds(&mut instance, &when, &[], all, None, depth, &[], &context);
+            module.forget(instance);
+            pre.map(|p| p.bounds.width())
+        };
+        assert_eq!(size([30_000, 2, 0]).unwrap(), 30_000);
+        for said in [
+            [30_001, 2, 0],
+            [4, i32::MAX, 0],
+            [30_000, 2, i32::MIN],
+            [30_000, 2, -i32::MAX],
+        ] {
+            let why = size(said).unwrap_err().to_string();
+            assert!(why.contains("it asked for a picture"), "{why}");
+        }
     }
 
     /// Masks leave a part of the layer: the layer is as large as before.
