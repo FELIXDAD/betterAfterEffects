@@ -38,6 +38,7 @@ pub use trim::AvTrimmer;
 
 use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bae_gpu::wgpu;
@@ -92,7 +93,7 @@ use crate::meta::{
     AlphaMode, ColorInfo, ColorPrimaries, ColorRange, MatrixCoefficients, MediaInfo, MediaKind,
     PixelAspect, SampleType, TransferFunction, VideoInfo,
 };
-use crate::source::{MediaError, MediaFormat, MediaSource, check_index, sniff_iso_bmff};
+use crate::source::{MediaError, MediaFormat, MediaSource, Picture, check_index, sniff_iso_bmff};
 use crate::time::{FrameRate, Time, frame_rate_from_f64};
 use crate::timing::{self, Stage};
 
@@ -1686,6 +1687,21 @@ impl MediaSource for AvSource {
         }
     }
 
+    fn picture(
+        &mut self,
+        index: i64,
+        gpu: &MediaGpu,
+    ) -> Result<Option<Arc<dyn Picture>>, MediaError> {
+        if !PLANES.iter().any(|(f, ..)| *f == self.pixel_format) {
+            return Ok(None);
+        }
+        let buffer = timing::time(Stage::Decode, || self.pixel_buffer(index))?;
+        let Some((bits, sub)) = native_yuv(&buffer) else {
+            return Ok(None);
+        };
+        Ok(Some(Arc::new(self.planes(gpu, &buffer, bits, sub)?)))
+    }
+
     fn decode_gpu(
         &mut self,
         request: &FrameRequest,
@@ -1693,34 +1709,7 @@ impl MediaSource for AvSource {
     ) -> Result<GpuFrame, MediaError> {
         let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
         if let Some((bits, sub)) = native_yuv(&buffer) {
-            let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, &buffer, bits))?;
-            let video = self.info.video.as_ref().expect("movies have a picture");
-            let (luma_view, chroma_view) = (
-                luma.create_view(&wgpu::TextureViewDescriptor::default()),
-                chroma.create_view(&wgpu::TextureViewDescriptor::default()),
-            );
-            let converted = gpu.convert_planes(
-                &YuvTextures {
-                    orientation: self.display.orientation,
-                    luma: &luma_view,
-                    chroma: &chroma_view,
-                    format: if bits > 8 {
-                        wgpu::TextureFormat::R16Uint
-                    } else {
-                        wgpu::TextureFormat::R8Uint
-                    },
-                    bits,
-                    width: video.width.min(luma.width()),
-                    height: video.height.min(luma.height()),
-                    color: video.color.clone(),
-                    pixel_aspect: video.pixel_aspect,
-                },
-                request,
-                None,
-                sub.map(u32::from),
-                None,
-            );
-            return converted.map(|(frame, _)| frame);
+            return self.planes(gpu, &buffer, bits, sub)?.frame(request, gpu);
         }
         let (texture, format) = timing::time(Stage::Upload, || self.wrap(gpu, buffer))?;
         let video = self.info.video.as_ref().expect("movies have a picture");
@@ -1741,7 +1730,74 @@ impl MediaSource for AvSource {
     }
 }
 
+/// A picture as its luma and Cb Cr planes, in the memory it was decoded to.
+struct Planes {
+    luma: wgpu::Texture,
+    chroma: wgpu::Texture,
+    bits: u8,
+    sub: [u8; 2],
+    size: [u32; 2],
+    orientation: crate::Orientation,
+    color: ColorInfo,
+    pixel_aspect: PixelAspect,
+    bytes: u64,
+}
+
+impl Picture for Planes {
+    fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    fn frame(&self, request: &FrameRequest, gpu: &MediaGpu) -> Result<GpuFrame, MediaError> {
+        let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+        gpu.convert_planes(
+            &YuvTextures {
+                orientation: self.orientation,
+                luma: &view(&self.luma),
+                chroma: &view(&self.chroma),
+                format: self.luma.format(),
+                bits: self.bits,
+                width: self.size[0],
+                height: self.size[1],
+                color: self.color.clone(),
+                pixel_aspect: self.pixel_aspect,
+            },
+            request,
+            None,
+            self.sub.map(u32::from),
+            None,
+        )
+        .map(|(frame, _)| frame)
+    }
+}
+
 impl AvSource {
+    /// The textures of a decoded picture, and what turns them into colours.
+    fn planes(
+        &mut self,
+        gpu: &MediaGpu,
+        buffer: &CFRetained<CVPixelBuffer>,
+        bits: u8,
+        sub: [u8; 2],
+    ) -> Result<Planes, MediaError> {
+        let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, buffer, bits))?;
+        let video = self.info.video.as_ref().expect("movies have a picture");
+        Ok(Planes {
+            bits,
+            sub,
+            size: [
+                video.width.min(luma.width()),
+                video.height.min(luma.height()),
+            ],
+            orientation: self.display.orientation,
+            color: video.color.clone(),
+            pixel_aspect: video.pixel_aspect,
+            bytes: CVPixelBufferGetDataSize(buffer) as u64,
+            luma,
+            chroma,
+        })
+    }
+
     /// Asks for 4:2:0 from now on, if it was more. `false`: it was not.
     fn halve_chroma(&mut self) -> bool {
         let Some(&(_, bits, sub, full)) = PLANES

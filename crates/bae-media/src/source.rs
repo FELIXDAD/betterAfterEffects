@@ -142,6 +142,17 @@ impl MediaError {
     }
 }
 
+/// A decoded picture the way its decoder gives it: a fraction of the memory of
+/// the [`GpuFrame`]s made from it.
+pub trait Picture: Send + Sync {
+    /// Memory it takes.
+    fn bytes(&self) -> u64;
+
+    /// The frame [`MediaSource::decode_gpu`] delivers for `request`, whose
+    /// index is not looked at.
+    fn frame(&self, request: &FrameRequest, gpu: &MediaGpu) -> Result<GpuFrame, MediaError>;
+}
+
 /// An opened media file with frame-accurate random access.
 ///
 /// Sources are stateful (a video decoder keeps its read position), so decoding
@@ -172,6 +183,16 @@ pub trait MediaSource: Send {
     ) -> Result<GpuFrame, MediaError> {
         let frame = self.decode_cpu(request)?;
         gpu.upload(&frame, request)
+    }
+
+    /// Decodes frame `index` for keeping. `None`, before anything is decoded,
+    /// where the decoder needs its pictures back or gives no such ones.
+    fn picture(
+        &mut self,
+        _index: i64,
+        _gpu: &MediaGpu,
+    ) -> Result<Option<Arc<dyn Picture>>, MediaError> {
+        Ok(None)
     }
 
     /// A GPU delivery from a picture passed on a previous seek, without
