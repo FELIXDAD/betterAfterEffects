@@ -240,6 +240,10 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
         "name": query::display_name(&v),
         "parent": parent_folder(stage, path),
         "comment": v.value("comment").and_then(|c| c.as_str().map(str::to_owned)),
+        "guides": match v.value("guides") {
+            Some(Value::FloatList(list)) => json!(list),
+            _ => Json::Null,
+        },
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
     });
     match ty {

@@ -2309,3 +2309,67 @@ fn properties_know_their_range_and_state() {
         ])
     );
 }
+
+/// What is on now: `active` follows the time, the eye and the solo switches,
+/// and the top camera there is; a layer splits in two (AE 26.2.1).
+#[test]
+fn layers_and_comps_know_what_is_active() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), d = app.project.items.addComp("D", 50, 50, 1, 2, 24);
+        var s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1), t = c.layers.addText("Hi"), n = c.layers.addNull(), p = c.layers.add(d);
+        function cam() { var a = c.activeCamera; return a && a.name; }
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        var cams = [cam()], k = c.layers.addCamera("K", [1, 1]); cams.push(cam());
+        var k2 = c.layers.addCamera("K2", [1, 1]); cams.push(cam()); k2.enabled = false; cams.push(cam());
+        k2.enabled = true; k2.inPoint = 2; c.time = 1; cams.push(cam()); c.time = 3; cams.push(cam());
+        k.solo = true; cams.push(cam()); k.solo = false; c.time = 0;
+        var active = [s.active, n.active, n.hasVideo, s.time]; s.enabled = false; active.push(s.active, s.opacity.active); s.enabled = true;
+        t.solo = true; active.push(s.active, t.active); t.solo = false;
+        p.startTime = 1; c.time = 1; active.push(p.active, p.activeAtTime(3), p.activeAtTime(2.9)); c.time = 3; active.push(p.active, p.time);
+        var kinds = [s.isNameFromSource, t.isNameFromSource, s.canSetCollapseTransformation, t.canSetCollapseTransformation, p.canSetCollapseTransformation];
+        s.name = "Other"; kinds.push(s.isNameSet, s.hasAudio, s.audioActive, c.hasAudio);
+        d.layers.add(app.project.items.addComp("E", 9, 9, 1, 1, 24));
+        var used = [d.usedIn.length, d.usedIn[0] === c, s.source.usedIn[0] === c, c.usedIn.length];
+        var x = c.layers.addSolid([0, 0, 1], "X", 10, 10, 1), y = x.splitLayer(1.5);
+        var split = [x.name, x.index, x.outPoint, y.name, y.index, y.inPoint, y.outPoint, x.selected, y.selected, no(function () { y.splitLayer(1.5); })];
+        var g = [c.guides.length, c.addGuide(0, 50.5), c.addGuide(1, 30)]; c.setGuide(60, 0); c.removeGuide(1);
+        g.push(c.guides, no(function () { c.addGuide(0, "x"); }) !== "taken", no(function () { c.removeGuide(9); }) !== "taken");
+        c.frameTime = 36; g.push(c.time, c.frameTime);
+        [cams, active, kinds, used, split, g]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [null, "K", "K2", "K", "K", "K2", "K"],
+            [
+                true, true, true, 0.0, false, true, false, true, true, false, true, false, 3.0
+            ],
+            [true, false, true, false, true, true, false, false, false],
+            [1.0, true, true, 0.0],
+            [
+                "X",
+                2.0,
+                1.5,
+                "X",
+                1.0,
+                1.5,
+                4.0,
+                false,
+                true,
+                "Unable to call “splitLayer” because of parameter 1. The layer is not active at 1.5. The value should be between 1.5 and 4."
+            ],
+            [
+                0.0,
+                0.0,
+                1.0,
+                [{"orientationType": 0.0, "positionType": 0.0, "position": 60.0}],
+                true,
+                true,
+                1.5,
+                36.0
+            ]
+        ])
+    );
+}
