@@ -510,6 +510,31 @@ fn eight_bpc_clamps() {
     );
 }
 
+/// However far Exposure goes: infinities make NaN of transparent pixels and
+/// of whatever later subtracts two of them.
+#[test]
+fn exposure_stays_finite() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(4, 1);
+    let bright = [
+        [65504.0, -65504.0, 1.0, 1.0],
+        [65504.0, 1.0, 1.0, 0.0],
+        [0.5, 0.0, 0.0, 0.5],
+        [0.0; 4],
+    ];
+    let input = Pixels::new(rect, |x, _| bright[x as usize]);
+    let fx = builtin("ADBE Exposure2");
+    for (exposure, gamma) in [(100.0, 1.0), (100.0, 0.1), (-100.0, 0.1), (100.0, 10.0)] {
+        let params = vec![(3, Value::Float(exposure)), (5, Value::Float(gamma))];
+        let out = run_depth(&gpu, F32, fx, params, &input, rect, 1.0, true);
+        assert!(
+            out.data.iter().flatten().all(|v| v.is_finite()),
+            "{exposure} {gamma}: {:?}",
+            out.data
+        );
+    }
+}
+
 /// Identity parameters return the input image itself (no pass).
 #[test]
 fn identity_skips_the_pass() {

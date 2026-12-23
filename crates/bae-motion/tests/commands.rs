@@ -2976,6 +2976,69 @@ fn essential_graphics_list_and_overrides() {
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
 
+/// Pre-compose ▸ Leave All Attributes on a pre-comp layer: the values it gives
+/// the published properties of its comp go inside with the layer showing
+/// that comp, with their keys, and the picture stays.
+#[test]
+fn leaving_attributes_hands_published_values_over() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let inner = f.comp();
+    let card = f.layer(&inner, "solid", json!({}));
+    let main = f.comp();
+    let a = f.layer(&main, "pre_comp", json!({"source": inner}));
+    f.run("layer.shift_time", json!({"layers": [a], "delta": SEC}));
+    let mut attrs = Vec::new();
+    for attr in ["transform:opacity", "transform:rotation"] {
+        f.run("essential.add", json!({"path": card, "attr": attr}));
+        let listed = essential::properties(&f.stage, &inner);
+        let added = listed.iter().find(|p| p.attr == attr).unwrap();
+        attrs.push(added.override_attr());
+    }
+    let [opacity, rotation] = &attrs[..] else {
+        panic!()
+    };
+    let value = |v: f64| json!({"type": "float", "value": v});
+    f.run(
+        "attr.set_animated",
+        json!({"path": a, "attr": opacity, "animated": true, "time": 0}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": opacity, "time": SEC, "value": value(20.0)}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": rotation, "time": 0, "value": value(30.0)}),
+    );
+    // (Keys are in the layer's time.) The card's opacity as the comp shows it.
+    let shown = |f: &Fx, t: i64| {
+        let mut comp = bae_anim::evaluate_comp(&f.stage, &main, Time(t)).unwrap();
+        loop {
+            let layer = comp.layers.swap_remove(0);
+            let LayerSource::Comp { nested, .. } = layer.source else {
+                return layer.opacity;
+            };
+            comp = *nested.unwrap();
+        }
+    };
+    let times = [SEC, 3 * SEC / 2, 2 * SEC];
+    let before = times.map(|t| shown(&f, t));
+    assert!((before[1] - 0.6).abs() < 1e-6, "{before:?}");
+    let out = f.run("layer.precompose", json!({"layers": [a], "mode": "leave"}));
+    let new = p(out["comp"].as_str().unwrap());
+    let inside = query::comp_layers(&f.stage, &new).remove(0);
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&inside, rotation), Some(Value::Float(30.0)));
+    for attr in &attrs {
+        assert!(query::attr_spec(&f.stage, &a, attr).is_none(), "{attr}");
+    }
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&a, rotation), Some(Value::Float(30.0)));
+}
+
 /// Deleting what a comp publishes takes the published properties with it, and
 /// the values pre-comp layers gave them; the others stay (AE 26.2.1).
 #[test]

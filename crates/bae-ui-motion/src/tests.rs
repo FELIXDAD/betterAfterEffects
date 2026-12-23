@@ -7907,6 +7907,25 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
     ));
 }
 
+/// GPU work the system stopped is drawn again, but not for ever: a frame it
+/// stops each time would keep the GPU hanging.
+#[test]
+fn stopped_gpu_work_is_drawn_again_three_times() {
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut s = crate::gpu_preview::Stopped::default();
+    assert!(!s.draw_again(0, t0));
+    for n in 1..=3 {
+        assert!(s.draw_again(n, t0));
+        assert!(!s.draw_again(n, t0));
+    }
+    let late = t0 + Duration::from_secs(20);
+    assert!(!s.draw_again(4, late));
+    assert!(!s.draw_again(5, late + Duration::from_secs(20)));
+    // Later it is another accident.
+    assert!(s.draw_again(6, late + Duration::from_secs(60)));
+}
+
 /// The user is back after 5 minutes without input, when the window is
 /// focused again, or at the first frame after 5 minutes without any; then
 /// the comp is looked at again only if runners were stopped meanwhile.

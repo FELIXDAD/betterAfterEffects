@@ -13,8 +13,11 @@ fn exposure_pow(c: vec4<f32>, p: f32) -> vec4<f32> {
 }
 
 fn exposure_ch(x0: f32, e: f32, o: f32, g: f32) -> f32 {
-    let x = x0 * exp2(e) + o;
-    return sign(x) * pow(abs(x), 1.0 / max(g, 1e-4));
+    // Not infinite, which transparent pixels and later effects make NaN of. (An
+    // 8 or 16 bpc project ends at 1 anyway.)
+    let most = 1e18;
+    let x = clamp(x0 * exp2(e) + o, -most, most);
+    return sign(x) * min(pow(abs(x), 1.0 / max(g, 1e-4)), most);
 }
 
 fn exposure(c: vec4<f32>, px: BaePixel) -> vec4<f32> {

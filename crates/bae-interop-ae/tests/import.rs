@@ -2790,6 +2790,132 @@ fn a_comments_text_changes_and_its_title_stays() {
     assert!(count(&bytes) > 0);
 }
 
+/// Published layer style properties (build_essential_styles.jsx): AE has them
+/// on the layer, BAE on its styles. The values a layer gives them are what the
+/// styles are drawn with there, they come back from a file BAE writes, and a
+/// change goes into AE's own.
+#[test]
+fn published_layer_styles_go_both_ways() {
+    use bae_interop_ae::{aep, export};
+    use bae_model::layer_styles::{GROUPS, PRIM};
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "x.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("x.aep");
+        let report =
+            bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        (r, report)
+    };
+    let id = |mn: &str| {
+        let mut fields = GROUPS.iter().flat_map(|g| g.fields);
+        fields.find(|f| f.match_name == mn).unwrap().id
+    };
+    let styles = PrimPath::new("/Styles").unwrap();
+    let given = [
+        ("Red", "ADBE R Channel Blend", Value::Bool(true)),
+        (
+            "Fill Opacity",
+            "ADBE Layer Fill Opacity2",
+            Value::Float(55.),
+        ),
+        ("Global Angle", "ADBE Global Angle2", Value::Float(77.)),
+        ("Gradient Scale", "gradientFill/scale", Value::Float(120.)),
+        (
+            "Gradient Offset",
+            "gradientFill/offset",
+            Value::Vec2([25., 40.]),
+        ),
+        ("Knocks Out", "dropShadow/layerConceals", Value::Bool(true)),
+        (
+            "Shadow Angle",
+            "dropShadow/localLightingAngle",
+            Value::Float(12.),
+        ),
+        ("Shadow Distance", "dropShadow/distance", Value::Float(16.5)),
+        ("Shadow Opacity", "dropShadow/opacity", Value::Float(33.)),
+        (
+            "Shadow Color",
+            "dropShadow/color",
+            Value::Color([0.9, 0.1, 0.3, 1.]),
+        ),
+        ("Shadow Mode", "dropShadow/mode2", Value::Int(7)),
+    ];
+    let same = |a: &Value, b: &Value| match (a.as_f64(), b.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() < 1e-6,
+        _ => match (a, b) {
+            (Value::Color(a), Value::Color(b)) => {
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)
+            }
+            _ => a == b,
+        },
+    };
+    let check = |what: &str, bytes: &[u8], angle: f64| {
+        let (r, report) = open(bytes);
+        let odd: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(odd.is_empty(), "{what}: {odd:#?}");
+        let listed = bae_model::essential::properties(&r.stage, &styles);
+        assert_eq!(listed.len(), given.len(), "{what}");
+        // As "set" shows the comp half a second in.
+        let main = PrimPath::new("/Main").unwrap();
+        let time = Time(Time::FLICKS_PER_SECOND / 2);
+        let main = bae_anim::evaluate_comp(&r.stage, &main, time).unwrap();
+        let shown = |layer: &str| {
+            let layer = main.layers.iter().find(|l| l.path.name() == layer).unwrap();
+            match &layer.source {
+                bae_anim::LayerSource::Comp { nested, .. } => nested.clone().unwrap(),
+                _ => panic!(),
+            }
+        };
+        let (set, plain) = (shown("set"), shown("plain"));
+        for (p, (name, mn, value)) in listed.iter().zip(&given) {
+            assert_eq!((p.name.as_str(), p.target.name()), (*name, PRIM), "{what}");
+            assert_eq!(p.attr, bae_model::effect::param_attr(id(mn)), "{what}");
+            let layer = p.target.parent().unwrap();
+            let drawn = |comp: &bae_anim::EvaluatedComp| {
+                let layer = comp.layers.iter().find(|l| l.path == layer).unwrap();
+                let params = &layer.layer_styles.as_ref().unwrap().params;
+                params[&format!("{:04}", id(mn))].clone()
+            };
+            let value = match *name {
+                "Shadow Angle" => &Value::Float(angle),
+                _ => value,
+            };
+            assert!(
+                same(&drawn(&set), value),
+                "{what}: {name} {:?}",
+                drawn(&set)
+            );
+            // The comp's own where the layer gives none.
+            assert!(
+                !same(&drawn(&plain), value) || *name == "Knocks Out",
+                "{what}: {name}"
+            );
+        }
+        r
+    };
+    let original = fixture_bytes("essential_styles");
+    let mut r = check("AE's", &original, 12.);
+    let defs = ae_defs(&original);
+    let before = export::export(&r.stage, &Default::default());
+    check("written anew", &aep::encode(&before, &defs).unwrap(), 12.);
+    let listed = bae_model::essential::properties(&r.stage, &styles);
+    let entry = listed.iter().find(|p| p.name == "Shadow Angle").unwrap();
+    let params = serde_json::json!({"path": "/Main/layers/set", "attr": entry.override_attr(),
+        "value": Value::Float(99.)});
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", params)
+        .unwrap();
+    let after = export::export(&r.stage, &Default::default());
+    let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+    check("changed", &edited, 99.);
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        let out = Path::new(&out);
+        std::fs::write(out.join("essential_styles_edited.aep"), &edited).unwrap();
+        let new = aep::encode(&after, &defs).unwrap();
+        std::fs::write(out.join("essential_styles_new.aep"), new).unwrap();
+    }
+}
+
 /// A list with groups and comments as AE saves it: what is in a group is in
 /// it, and the values the layers give it are read (AE nests them by group).
 #[test]

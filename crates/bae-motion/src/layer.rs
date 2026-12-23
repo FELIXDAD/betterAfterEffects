@@ -257,9 +257,7 @@ pub(crate) fn source_size_and_duration(
     }
     let num = |a: &str| query::static_value(&view, a).and_then(|v| v.as_f64());
     let size = [num("width").unwrap_or(0.0), num("height").unwrap_or(0.0)];
-    let duration = query::static_value(&view, "duration")
-        .and_then(|v| v.as_time())
-        .filter(|d| d.0 > 0);
+    let duration = bae_model::asset::item_duration(&view).filter(|d| d.0 > 0);
     Some((size, duration))
 }
 
@@ -1951,7 +1949,7 @@ pub struct DeleteItemsParams {
 
 /// The layers whose source is one of `items` or in one (a folder), but not
 /// those that are in one themselves.
-fn layers_showing(stage: &Stage, items: &[PrimPath]) -> Vec<PrimPath> {
+pub(crate) fn layers_showing(stage: &Stage, items: &[PrimPath]) -> Vec<PrimPath> {
     let gone = |p: &PrimPath| items.iter().any(|i| i.is_prefix_of(p));
     let layers = query::comps(stage)
         .into_iter()

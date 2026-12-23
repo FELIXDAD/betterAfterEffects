@@ -876,6 +876,9 @@ impl Drop for RenderMemo {
 #[derive(Debug)]
 struct MemoEntry {
     gpu: Weak<GpuContext>,
+    /// [`bae_gpu::stopped_submissions`] when it was drawn: part of the
+    /// image may be missing after another.
+    stopped: u64,
     _charge: bae_render::cache::RetainedGpuBytes,
     roi: IRect,
     scale: u64,
@@ -934,6 +937,7 @@ impl RenderMemo {
         let gpu = Arc::downgrade(gpu);
         let e = self.entry.lock().upgrade()?;
         (e.gpu.ptr_eq(&gpu)
+            && e.stopped == bae_gpu::stopped_submissions()
             && e.roi == roi
             && e.scale == scale.to_bits()
             && RetainedGpuBytes::within_budget())
@@ -958,6 +962,7 @@ impl RenderMemo {
                 if let Some(charge) = RetainedGpuBytes::claim(bytes) {
                     let entry = Arc::new(MemoEntry {
                         gpu,
+                        stopped: bae_gpu::stopped_submissions(),
                         roi,
                         scale: scale.to_bits(),
                         image: image.clone(),

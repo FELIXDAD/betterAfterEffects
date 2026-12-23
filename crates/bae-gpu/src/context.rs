@@ -222,6 +222,10 @@ pub enum GpuError {
     /// A surface / texture configuration is not supported.
     #[error("unsupported configuration: {0}")]
     Unsupported(String),
+    /// The system stopped the GPU's work each time it was tried
+    /// ([`crate::stopped_submissions`]).
+    #[error("the system keeps stopping the GPU's work")]
+    Stopped,
     /// The device was lost; recreate the context.
     #[error("{0}")]
     DeviceLost(DeviceLostInfo),
@@ -502,6 +506,7 @@ impl GpuContext {
             (device, queue)
         };
 
+        crate::stopped::watch();
         let lost = Arc::new(LostState::default());
         {
             let lost = Arc::downgrade(&lost);

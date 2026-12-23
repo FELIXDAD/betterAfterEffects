@@ -452,6 +452,11 @@ impl std::fmt::Debug for PrimView<'_> {
 }
 
 impl<'a> PrimView<'a> {
+    /// The stage this is a view of.
+    pub fn stage(&self) -> &'a Stage {
+        self.stage
+    }
+
     pub fn path(&self) -> &PrimPath {
         &self.path
     }

@@ -7,10 +7,34 @@ use bae_model::{Command, CommandError, FrameRate, PrimPath, PrimType, Transactio
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::query;
 use crate::util::{ensure_unlocked, fail, set};
 
 /// The file's own frame rate, kept while an assumed rate is in use.
-pub const FILE_FRAME_RATE: &str = "file:frame_rate";
+pub use bae_model::asset::attrs::FRAME_RATE as FILE_FRAME_RATE;
+
+/// Layers that were made while the item was longer end where the file does.
+fn end_with_the_file(tx: &mut Transaction<'_>, item: &PrimPath) -> Result<(), CommandError> {
+    for layer in crate::layer::layers_showing(tx.stage(), std::slice::from_ref(item)) {
+        let Some(end) = query::source_duration(tx.stage(), &layer) else {
+            continue;
+        };
+        if query::is_remapped(tx.stage(), &layer) {
+            continue;
+        }
+        let was = query::layer_timing(tx.stage(), &layer);
+        let now = was.ending_at(end);
+        for (attr, was, now) in [
+            ("in_point", was.in_point, now.in_point),
+            ("out_point", was.out_point, now.out_point),
+        ] {
+            if was != now {
+                set(tx, &layer, attr, Value::Time(now))?;
+            }
+        }
+    }
+    Ok(())
+}
 
 pub struct InterpretFootage;
 
@@ -98,6 +122,7 @@ impl Command for InterpretFootage {
                         attr: FILE_FRAME_RATE.into(),
                         value: None,
                     })?;
+                    end_with_the_file(tx, item)?;
                 }
             } else if let Some(fps) = p.frame_rate {
                 // Keep the file's rate the first time another is assumed.

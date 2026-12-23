@@ -714,6 +714,8 @@ pub(crate) struct CompiledLayer {
     /// layers without a source have the comp's.
     pub(crate) pixel_aspect: Option<f64>,
     pub(crate) time_remap: Option<Prop>,
+    /// Where Time Remap stops ([`assumed_end`]).
+    pub(crate) source_end: Option<Time>,
     /// Audio Levels (dB, left/right) of layers that can carry audio.
     pub(crate) audio_levels: Option<Prop>,
     pub(crate) parent: Option<usize>,
@@ -831,12 +833,26 @@ fn comp_layers_since(
 /// Shared layer source-time mapping and active interval for picture and sound.
 pub fn layer_timing(view: &PrimView<'_>, comp_duration: Time) -> LayerTiming {
     let t = &PrimType::LAYER;
-    LayerTiming {
+    let timing = LayerTiming {
         start_time: setting_time(view, t, l::START_TIME).unwrap_or(Time::ZERO),
         stretch: setting_f64(view, t, l::STRETCH).unwrap_or(100.0),
         in_point: setting_time(view, t, l::IN_POINT).unwrap_or(Time::ZERO),
         out_point: setting_time(view, t, l::OUT_POINT).unwrap_or(comp_duration),
+    };
+    match assumed_end(view) {
+        Some(end) if !setting_bool(view, t, l::TIME_REMAP_ENABLED) => timing.ending_at(end),
+        _ => timing,
     }
+}
+
+/// Where the source of `layer` ends, if it is footage with an assumed frame
+/// rate: that may have made it shorter than what its layers show of it, which
+/// they keep for when it is longer again ([`bae_model::asset::AssumedRate`]).
+pub fn assumed_end(layer: &PrimView<'_>) -> Option<Time> {
+    let source = layer.value(l::SOURCE)?.as_prim_ref()?;
+    let item = layer.stage().prim(source)?;
+    bae_model::asset::AssumedRate::of(&item)?;
+    bae_model::asset::item_duration(&item)
 }
 
 fn comp_duration(view: &PrimView<'_>) -> Time {
@@ -1557,6 +1573,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         switches,
         source,
         pixel_aspect,
+        source_end: time_remap.as_ref().and_then(|_| assumed_end(v)),
         time_remap,
         audio_levels,
         parent: None,
@@ -1659,7 +1676,8 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
             Value::FrameRate(r) => Some(r),
             other => frame_rate_from_value(&other),
         }),
-        duration: setting_time(av, at, asset::DURATION),
+        duration: bae_model::asset::item_duration(av)
+            .or_else(|| setting_time(av, at, asset::DURATION)),
         solid_color: (kind == "solid").then(|| match setting(av, at, asset::SOLID_COLOR) {
             Some(Value::Color(c)) => c,
             _ => [0.5, 0.5, 0.5, 1.0],
@@ -2537,21 +2555,29 @@ fn source_span(layer: &CompiledLayer, cx: &Cx<'_, '_>, frame: Time) -> Time {
         let stretch = layer.timing.stretch.abs().max(1.0);
         return Time((frame.0 as f64 * 100.0 / stretch).round() as i64);
     };
-    let at =
-        |ct: Time| match p.sample(&cx.at_layer_time(layer.timing.layer_time(ct), &layer.timing)) {
-            Value::Time(t) => t,
-            other => Time::from_seconds(num(&other)),
-        };
+    let at = |ct: Time| {
+        remapped(
+            layer,
+            p,
+            &cx.at_layer_time(layer.timing.layer_time(ct), &layer.timing),
+        )
+    };
     let half = Time(frame.0 / 2);
     Time((at(cx.ct + half) - at(cx.ct - half)).0.abs())
 }
 
+/// The source time Time Remap gives.
+fn remapped(layer: &CompiledLayer, remap: &Prop, cx: &Cx<'_, '_>) -> Time {
+    let time = match remap.sample(cx) {
+        Value::Time(t) => t,
+        other => Time::from_seconds(num(&other)),
+    };
+    layer.source_end.map_or(time, |end| time.min(end))
+}
+
 fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
     let source_time = match &layer.time_remap {
-        Some(p) => match p.sample(cx) {
-            Value::Time(t) => t,
-            other => Time::from_seconds(num(&other)),
-        },
+        Some(p) => remapped(layer, p, cx),
         None => cx.lt,
     };
     match &layer.source {

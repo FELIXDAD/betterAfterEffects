@@ -231,3 +231,136 @@ fn line_sweep_default_direction_sweeps_left_to_right() {
     assert_eq!(out.get(4, 32)[3], 0., "left");
     assert_eq!(out.get(60, 32)[3], 1., "right");
 }
+
+/// Iris Wipe on white, how much of 255 is gone.
+fn iris(params: Vec<(u32, Value)>, rect: IRect, roi: IRect, scale: f64) -> Option<Pixels> {
+    let gpu = context()?;
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let out = run(
+        &gpu,
+        F32,
+        builtin("ADBE IRIS_WIPE"),
+        params,
+        &white,
+        roi,
+        scale,
+    );
+    Some(out.map(|p| {
+        assert_eq!(p[0], p[3]);
+        [255. * (1. - p[3]); 4]
+    }))
+}
+
+/// Iris Points counts the outer and the inner corners, half each, so that the 6
+/// it starts with is a triangle, and an odd one is as the number below it
+/// (AE 26.2.1; with an inner radius in the middle of the sides nothing changes).
+#[test]
+fn an_iris_has_half_as_many_corners_as_points() {
+    let rect = IRect::from_size(200, 180);
+    let center = (1, Value::Vec2([100., 90.]));
+    let area = |points: f64, inner: Option<f64>| {
+        let mut params = vec![
+            center.clone(),
+            (2, Value::Float(points)),
+            (3, Value::Float(80.)),
+        ];
+        if let Some(inner) = inner {
+            params.extend([(4, Value::Bool(true)), (5, Value::Float(inner))]);
+        }
+        let out = iris(params, rect, rect, 1.)?;
+        Some(out.data.iter().map(|p| f64::from(p[3])).sum::<f64>() / 255.)
+    };
+    // The area of k corners at `outer` with k at `inner` between them.
+    let star =
+        |k: f64, outer: f64, inner: f64| k * outer * inner * (std::f64::consts::PI / k).sin();
+    let regular = |k: f64| star(k, 80., 80. * (std::f64::consts::PI / k).cos());
+    for (points, inner, want) in [
+        (6., None, regular(3.)),
+        (7., None, regular(3.)),
+        (8., None, regular(4.)),
+        (32., None, regular(16.)),
+        (6., Some(40.), regular(3.)),
+        (10., Some(40.), star(5., 80., 40.)),
+        (8., Some(0.), 0.),
+    ] {
+        let Some(got) = area(points, inner) else {
+            return;
+        };
+        let near = (got - want).abs() < 0.0005 * want.max(1.) + 0.01;
+        assert!(near, "{points} points, {inner:?}: {got}, not {want}");
+    }
+    // Its top is up, and no part of it is bound to the layer.
+    let params = |x: f64, y: f64| vec![(1, Value::Vec2([x, y])), (3, Value::Float(80.))];
+    let Some(out) = iris(params(100., 90.), rect, rect, 1.) else {
+        return;
+    };
+    assert_eq!(out.get(100, 129)[3], 255.);
+    assert_eq!(out.get(100, 130)[3], 0.);
+    assert!(out.get(100, 12)[3] > 200. && out.get(60, 40)[3] == 0.);
+    let Some(out) = iris(params(-20., 90.), rect, rect, 1.) else {
+        return;
+    };
+    assert_eq!(out.get(0, 100)[3], 255.);
+    // Feathered it ends where the feather does.
+    let mut params = params(-300., 90.);
+    for (feather, gone) in [(4., false), (400., false), (600., true)] {
+        params.push((7, Value::Float(feather)));
+        let Some(out) = iris(params.clone(), rect, rect, 1.) else {
+            return;
+        };
+        assert_eq!(out.data.iter().any(|p| p[3] > 0.), gone, "{feather}");
+        params.pop();
+    }
+}
+
+/// Feather beside a straight edge: AE 26.2.1's numbers, and up to 1.5 of 255
+/// more from Feather 6 on, where AE's mask loses that by rounding down. Up to 5.5
+/// it is one curve, above another. It is the same whatever part of the picture
+/// is drawn.
+#[test]
+fn an_iris_is_feathered_as_ae_does() {
+    let rect = IRect::from_size(300, 300);
+    let square = |feather: f64| {
+        vec![
+            (1, Value::Vec2([150., 150.])),
+            (2, Value::Float(8.)),
+            (3, Value::Float(100. * std::f64::consts::SQRT_2)),
+            (6, Value::Float(45.)),
+            (7, Value::Float(feather)),
+        ]
+    };
+    for (feather, want) in [
+        (1., &[46., 0.][..]),
+        (2., &[64., 0.]),
+        (3., &[78., 13., 0.]),
+        (5., &[92., 35., 6., 0.]),
+        (6., &[98., 46., 16., 3., 0.]),
+        (20., &[116., 94., 73., 54., 38., 26., 16.5, 9.5, 5., 2.5]),
+        (50., &[122.5, 113., 103., 93.5, 84.5, 75.5, 67., 58.5]),
+    ] {
+        let Some(out) = iris(square(feather), rect, rect, 1.) else {
+            return;
+        };
+        for (i, want) in want.iter().enumerate() {
+            let x = 250 + i as i32;
+            let got = out.get(x, 150)[3];
+            assert!(
+                (got - want).abs() < 1.,
+                "feather {feather} at {i}: {got}, AE {want}"
+            );
+            assert!((out.get(150, x)[3] - got).abs() < 0.02);
+            let inside = out.get(499 - x, 150)[3];
+            assert!((inside + got - 255.).abs() < 0.02, "{inside} {got}");
+        }
+        let roi = IRect::new(240, 100, 280, 160);
+        let Some(part) = iris(square(feather), rect, roi, 1.) else {
+            return;
+        };
+        for x in 240..280 {
+            assert!(
+                (part.get(x, 120)[3] - out.get(x, 120)[3]).abs() < 0.05,
+                "at {x}"
+            );
+        }
+    }
+}

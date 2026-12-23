@@ -55,6 +55,14 @@ a_script_that_fails() {
   local rc=$?; [[ $rc == 1 ]] || fail "exit code $rc"
   left null 0 false
 }
+# Whoever reads the output has seen enough: the lock goes all the same.
+output_that_nobody_reads() {
+  setup null 0 false
+  "$AECTL" eval "$ADD" 2>&1 | head -1 >/dev/null
+  left null 0 false
+  "$AECTL" lock -- "$AECTL" eval "$ADD" 2>&1 | true
+  left null 0 false
+}
 a_script_that_saves() {
   setup null 0 false
   "$AECTL" eval "$ADD; app.project.save('/work/a.aep')" >/dev/null 2>&1
@@ -105,7 +113,7 @@ by_hand_between_scripts() {
   left null 5 true
 }
 
-for name in a_script a_script_that_fails a_script_that_saves a_lock_keeps_it_between_scripts no_script unsaved_before \
+for name in a_script a_script_that_fails output_that_nobody_reads a_script_that_saves a_lock_keeps_it_between_scripts no_script unsaved_before \
   saved_before closed_by_the_script by_hand_after_the_script by_hand_between_scripts; do
   dir="$top/$name"; mkdir "$dir"
   ( "$name" ) &

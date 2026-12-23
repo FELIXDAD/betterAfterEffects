@@ -57,7 +57,7 @@ pub(crate) struct ColorPasses {
     compiled: Mutex<FxHashMap<Key, Option<Arc<Compiled>>>>,
 }
 
-fn source(snippet: &GpuSnippet, premul: bool) -> String {
+fn source(snippet: &GpuSnippet, format: wgpu::TextureFormat, premul: bool) -> String {
     let mut s = String::from(
         "@group(0) @binding(0) var t_in: texture_2d<f32>;\n\
          @vertex\n\
@@ -81,6 +81,13 @@ fn source(snippet: &GpuSnippet, premul: bool) -> String {
             "vec4<f32>({}, c.a)",
             snippet.call("c.rgb", "ic_params", &names, false)
         )
+    };
+    // The brightest pixels of an EXR are the largest half floats: a matrix that
+    // makes them brighter would make them infinite.
+    let apply = if format == wgpu::TextureFormat::Rgba16Float {
+        format!("clamp({apply}, vec4<f32>(-65504.0), vec4<f32>(65504.0))")
+    } else {
+        apply
     };
     s.push_str(&format!(
         "@fragment\nfn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{\n\
@@ -120,7 +127,7 @@ fn compile(device: &wgpu::Device, snippet: &GpuSnippet, (_, format, premul): Key
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bae-render.input-color"),
-        source: wgpu::ShaderSource::Wgsl(source(snippet, premul).into()),
+        source: wgpu::ShaderSource::Wgsl(source(snippet, format, premul).into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("bae-render.input-color"),
@@ -347,4 +354,31 @@ pub(crate) fn common_transforms() -> Vec<ColorTransform> {
         })
         .filter(|t| !t.is_identity())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{IRect, testing};
+    use bae_color::{Affine, ColorOp};
+
+    #[test]
+    fn the_brightest_pixels_of_a_file_stay_finite() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let brighter = ColorTransform::from_ops([ColorOp::Matrix(Affine {
+            m: [[1.5, 0.0, 0.0], [0.0, 1.5, 0.0], [0.0, 0.0, 1.5]],
+            offset: [0.0; 3],
+        })]);
+        let pixels = [[65504.0, -65504.0, 1.0, 1.0], [0.5; 4]];
+        let image = testing::upload(&gpu, IRect::from_size(2, 1), 1.0, &pixels).unwrap();
+        let prepared = Prepared::new(gpu.device(), gpu.queue(), &brighter);
+        let passes = Arc::new(ColorPasses::default());
+        let out = testing::with_encode_context(&gpu, |ctx| passes.convert(ctx, &image, &prepared));
+        assert_eq!(
+            testing::read_pixels(&gpu, &out.unwrap()).unwrap(),
+            [[65504.0, -65504.0, 1.5, 1.0], [0.75, 0.75, 0.75, 0.5]]
+        );
+    }
 }

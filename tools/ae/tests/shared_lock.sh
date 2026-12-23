@@ -34,6 +34,13 @@ for cmd in start stop eval run; do
   [[ "$output" == *"still reserved"* ]] || fail "wrong failure for $cmd: $output"
 done
 [[ ! -e "$BAE_AE_STATE" ]] || fail "a blocked command initialized AE state"
+# Its holder is gone: who waits is told, and the lock stays.
+( exit 0 ) & gone=$!; wait "$gone"
+echo "$gone-1" > "$lock/owner"
+output=$("$AECTL" lock --lock-timeout 1 -- true 2>&1) && fail "took the lock of a process that is gone"
+[[ "$output" == *"(pid $gone) is gone"* ]] || fail "does not say that the holder is gone: $output"
+[[ -f "$lock/owner" ]] || fail "removed the lock of a process that is gone"
+rm "$lock/owner"
 rmdir "$lock"
 echo legacy > "$lock"
 expect_busy
