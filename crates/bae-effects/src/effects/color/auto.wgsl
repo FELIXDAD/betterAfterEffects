@@ -53,7 +53,8 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                 atomicAdd(&counts[256u + rgb.g], 1u);
                 atomicAdd(&counts[512u + rgb.b], 1u);
             }
-            let y8 = u32(round(dot(vec3f(rgb), vec3f(0.299, 0.587, 0.114))));
+            // The weights AE 26.2.1's Auto Contrast finds its levels with.
+            let y8 = u32(round(dot(vec3f(rgb), vec3f(0.30, 0.59, 0.11))));
             if u.mode == 2u {
                 let low = min(rgb.r, min(rgb.g, rgb.b));
                 let high = max(rgb.r, max(rgb.g, rgb.b));

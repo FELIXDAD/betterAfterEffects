@@ -53,7 +53,7 @@
     {"name": "c3_levels_alpha", "effect": "ADBE AutoLevels", "input": "matte-edge", "params": {}, "tolerance": 2, "mean": 0.14},
     {"name": "c3_contrast_default", "effect": "ADBE AutoContrast", "input": "color-cast", "params": {}, "tolerance": 2, "mean": 0.08},
     {"name": "c3_contrast_zero", "effect": "ADBE AutoContrast", "input": "color-cast", "params": {"3": 0, "4": 0}, "tolerance": 2, "mean": 0.14},
-    {"name": "c3_contrast_clip", "effect": "ADBE AutoContrast", "input": "color-cast", "params": {"3": 5, "4": 8}, "tolerance": 4, "mean": 2.8},
+    {"name": "c3_contrast_clip", "effect": "ADBE AutoContrast", "input": "color-cast", "params": {"3": 5, "4": 8}, "tolerance": 2, "mean": 0.5},
     {"name": "c3_contrast_blend", "effect": "ADBE AutoContrast", "input": "color-cast", "params": {"5": 65}, "tolerance": 2, "mean": 0.33},
     {"name": "c3_contrast_alpha", "effect": "ADBE AutoContrast", "input": "matte-edge", "params": {}, "tolerance": 2, "mean": 0.14},
     {"name": "c3_color_default", "effect": "ADBE AutoColor", "input": "color-cast", "params": {}, "tolerance": 2, "mean": 1.6},
