@@ -2617,7 +2617,13 @@ pub fn export_frames(
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     renderer.set_continuous(true);
-    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    let mut export = || export_continuous(renderer, evaluator, job, cancel, on_frame);
+    // What macOS' decoders and encoders leave with this thread goes with the
+    // export: a render queue makes all of its movies on one (#1787).
+    #[cfg(all(target_vendor = "apple", feature = "media"))]
+    let report = bae_media::apple::autoreleasepool(|_| export());
+    #[cfg(not(all(target_vendor = "apple", feature = "media")))]
+    let report = export();
     renderer.set_continuous(false);
     report
 }
