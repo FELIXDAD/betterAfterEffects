@@ -1,9 +1,9 @@
 //! Prints what the importer reads from an Illustrator / PDF file.
 //!
 //! `cargo run -p bae-interop-ai --example ai_dump -- file.ai`; what was copied:
-//! `… -- copied.pdf native.bin`.
+//! `… -- copied.pdf native.bin`, or `… -- native.bin` for Illustrator's own data alone.
 
-use bae_interop_ai::{AiItem, read_clipboard, read_document};
+use bae_interop_ai::{AiItem, Error, read_clipboard, read_document, read_native};
 use bae_vector::{Brush, PaintKind};
 
 fn item(i: &AiItem, depth: usize) {
@@ -59,6 +59,7 @@ fn item(i: &AiItem, depth: usize) {
                 paints.join(" ")
             );
         }
+        AiItem::Image(i) => println!("{pad}{i:?}"),
         AiItem::Text(t) => println!(
             "{pad}text {:?} {:?} font {} size {} at {:?} rot {} fill {:?}",
             t.name.as_deref().unwrap_or(""),
@@ -75,6 +76,16 @@ fn item(i: &AiItem, depth: usize) {
 fn main() {
     let path = std::env::args().nth(1).expect("usage: ai_dump <file>");
     let doc = match std::env::args().nth(2) {
+        None if path.ends_with(".bin") => {
+            let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let start = std::time::Instant::now();
+            let copied = read_native(&data);
+            println!("{:.1} ms", start.elapsed().as_secs_f64() * 1e3);
+            copied.map_err(Error::Malformed).map(|c| {
+                println!("artboards on the page: {:?}", c.boards);
+                c.doc
+            })
+        }
         None => read_document(std::path::Path::new(&path)),
         Some(native) => {
             let read = |p: &str| std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}"));

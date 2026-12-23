@@ -18,6 +18,8 @@ default = []
 render = ["bae-vector/render", "dep:bae-render", "dep:parking_lot", "dep:rustc-hash", "dep:tracing"]
 
 [dependencies]
+# Illustrator keeps its texts as After Effects does.
+bae-interop-ae.workspace = true
 bae-model.workspace = true
 bae-vector.workspace = true
 # PDF stream decompression; the same zlib-rs build bae-model's zip already links.
