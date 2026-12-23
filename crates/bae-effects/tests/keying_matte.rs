@@ -89,12 +89,16 @@ fn blue_key_and_standard_spill_preserve_premultiplication() {
         0.001,
         "linear key",
     );
+    // (With more green than blue in all: Standard goes by the whole layer.)
+    let green = Pixels::new(rect, |x, y| {
+        input.get(if x < 8 && y < 13 { 9 } else { x }, y)
+    });
     let suppressed = run(
         &gpu,
         Rgba16Float,
         builtin("ADBE Spill2"),
         vec![],
-        &input,
+        &green,
         rect,
         1.,
     );
@@ -591,6 +595,110 @@ fn color_difference_turns_the_key_to_blue() {
         assert!((view(3, true, &levels, c)[0] - a).abs() < 0.2, "{c:?}");
         assert!((view(8, true, &levels, c)[3] - stays).abs() < 0.2, "{c:?}");
         assert!((view(3, true, &crossed, c)[0] - step).abs() < 0.2, "{c:?}");
+    }
+}
+
+/// Advanced Spill Suppressor's Standard takes green where the layer has more of it
+/// than of blue on the whole, else blue, down to the mean of the other two (AE
+/// 26.2.1); transparent pixels do not count.
+#[test]
+fn standard_spill_goes_by_the_whole_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(60, 40);
+    let most = |other: [f32; 4]| {
+        let input = Pixels::new(rect, |x, y| {
+            if x < 20 {
+                [0.4, 0.8, 0.6, 1.]
+            } else if y < 20 {
+                other
+            } else {
+                [0.; 4]
+            }
+        });
+        let fx = builtin("ADBE Spill2");
+        let part = IRect::new(4, 4, 12, 12);
+        let whole = run(&gpu, Rgba32Float, fx, vec![], &input, rect, 1.).get(8, 8);
+        let part = run(&gpu, Rgba32Float, fx, vec![], &input, part, 1.).get(8, 8);
+        assert_eq!(whole, part);
+        whole
+    };
+    for (other, want) in [
+        ([0.2, 0.3, 0.2, 1.], [0.4, 0.5, 0.6, 1.]),
+        ([0.2, 0.2, 0.9, 1.], [0.4, 0.8, 0.6, 1.]),
+        ([0.9, 0.1, 0.4, 1.], [0.4, 0.8, 0.6, 1.]),
+    ] {
+        let got = most(other);
+        let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.002);
+        assert!(near, "{other:?}: {got:?}, not {want:?}");
+    }
+    // Blue, too, to the mean of the others.
+    let input = Pixels::new(rect, |_, _| [0.2, 0.4, 0.9, 1.]);
+    let blue = run(
+        &gpu,
+        Rgba32Float,
+        builtin("ADBE Spill2"),
+        vec![],
+        &input,
+        rect,
+        1.,
+    );
+    assert!((blue.get(8, 8)[2] - 0.3).abs() < 0.002);
+}
+
+/// Difference Matte by the square of the distance to its plate, and under the old
+/// effects' feather, as AE 26.2.1 (what stays, of 255).
+#[test]
+fn difference_matte_goes_by_the_square_of_the_distance() {
+    use bae_model::PrimPath;
+    use bae_render::effect::LayerDependency;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(40, 30);
+    let of = |c: [i32; 3]| {
+        let [r, g, b] = c.map(|v| v as f32 / 255.);
+        [r, g, b, 1.]
+    };
+    let matte = |input: &Pixels, plate: [i32; 3], params: [f64; 3]| {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let mut all = vec![(1, Value::Int(3)), (2, Value::PrimRef(layer.clone()))];
+        all.extend((4..7).zip(params.map(Value::Float)));
+        let inst = instance("ADBE Difference Matte2", all);
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), Rgba32Float);
+        let plate = Pixels::new(rect, |_, _| of(plate)).upload(&gpu, Rgba32Float);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, plate)], vec![]);
+        let input = input.upload(&gpu, Rgba32Float);
+        let fx = builtin("ADBE Difference Matte2");
+        let out = fx.render(&mut target, &p, &input, rect).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out).map(|c| c.map(|v| 255. * v))
+    };
+    for (c, wants) in [
+        ([131, 13, 105], [255., 170., 56., 42., 0.]),
+        ([65, 196, 131], [255., 39., 13., 16., 0.]),
+        ([131, 131, 65], [0., 0., 0., 2., 0.]),
+        ([196, 0, 209], [255., 255., 162., 105., 223.]),
+    ] {
+        let input = Pixels::new(rect, |_, _| of(c));
+        let settings = [[15., 0.], [15., 20.], [15., 60.], [0., 100.], [40., 20.]];
+        for ([tolerance, softness], want) in settings.into_iter().zip(wants) {
+            let out = matte(&input, [100, 150, 60], [tolerance, softness, 0.]);
+            let got = out.get(20, 15)[0];
+            // (AE rounds down.)
+            let near = (-0.5..1.5).contains(&(got - want));
+            assert!(near, "{c:?} {tolerance} {softness}: {got}, AE {want}");
+        }
+    }
+    // Beside an edge, blurred over 3: 0.378 and 0.170 of the white are there.
+    let input = Pixels::new(rect, |x, _| if x < 20 { [1.; 4] } else { [0., 0., 0., 1.] });
+    let out = matte(&input, [0; 3], [0., 100., 3.]);
+    for (x, share) in [(20, 0.3776f32), (21, 0.1698), (22, 0.0459), (23, 0.)] {
+        let want = 255. * 1.5 * share * share;
+        let got = out.get(x, 15)[0];
+        assert!((got - want).abs() < 0.4, "{x}: {got}, not {want}");
     }
 }
 
