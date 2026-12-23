@@ -13,6 +13,8 @@
 //!   something new and asks for it at once. Other programs that watch the clipboard ask
 //!   Illustrator for a picture of it, which takes half a second, and who comes later waits.
 //!   Answers when the layers are there;
+//! - `copying` every few seconds and `copied` at the end: while Illustrator copies, which takes
+//!   it long on a busy computer;
 //! - `progress`, `cancel`: of the paste that runs.
 
 use std::io::{self, BufReader, Write as _};
@@ -42,10 +44,11 @@ const FILE: &str = "illustrator-link.json";
 const BEFORE: &str = "clipboard-before-transfer";
 /// How long an idle panel keeps its connection.
 const IDLE: Duration = Duration::from_secs(600);
-/// Illustrator's copy is on the clipboard by then, or not coming.
-const COPY: Duration = Duration::from_secs(20);
-/// And after a paste was cancelled.
-const LATE: Duration = Duration::from_secs(5);
+/// Without a word from the panel for this long, Illustrator's copy is not waited for any more. (On
+/// a busy computer it takes Illustrator half a minute to copy a thousand objects.)
+const SILENCE: Duration = Duration::from_secs(120);
+/// The copy is made: it is on the clipboard by then.
+const ARRIVES: Duration = Duration::from_secs(3);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -89,8 +92,26 @@ struct Shared {
     /// A paste was cancelled before Illustrator's copy arrived: it is waited for, to put the
     /// user's clipboard back then.
     late: AtomicBool,
-    /// It is not going to arrive.
-    no_copy: AtomicBool,
+    copy: Mutex<Word>,
+}
+
+/// What the panel last said about Illustrator's copy, and when.
+#[derive(Clone, Copy)]
+enum Word {
+    Copying(Instant),
+    Copied(Instant),
+    /// There is none and there is not going to be one.
+    Failed,
+}
+
+impl Word {
+    fn may_come(self) -> bool {
+        match self {
+            Word::Copying(at) => at.elapsed() < SILENCE,
+            Word::Copied(at) => at.elapsed() < ARRIVES,
+            Word::Failed => false,
+        }
+    }
 }
 
 /// The running link; ends when dropped.
@@ -114,7 +135,7 @@ impl Link {
             before: Mutex::default(),
             job: Mutex::default(),
             late: AtomicBool::new(false),
-            no_copy: AtomicBool::new(false),
+            copy: Mutex::new(Word::Failed),
         });
         let info = EndpointFile {
             url: format!("http://127.0.0.1:{}/link", shared.port),
@@ -211,20 +232,31 @@ fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
             json!({"ready": true})
         }
         "paste" => said(&paste(shared, asked)),
+        "copying" | "copied" => {
+            // (They may overtake each other: nothing comes after `copied`.)
+            let mut copy = lock(&shared.copy);
+            if let Word::Copying(at) = &mut *copy {
+                *at = Instant::now();
+                if asked.what == "copied" {
+                    *copy = Word::Copied(Instant::now());
+                }
+            }
+            json!({})
+        }
         "progress" => match &*lock(&shared.job) {
             Some(job) => said(&job.progress()),
             None => json!({"error": "nothing is being pasted"}),
         },
         "cancel" => {
             if asked.copied == Some(false) {
-                shared.no_copy.store(true, Ordering::Relaxed);
+                *lock(&shared.copy) = Word::Failed;
             }
             if let Some(job) = &*lock(&shared.job) {
                 job.cancel();
             }
             json!({})
         }
-        _ => json!({"error": "do: hello, prepare, paste, progress or cancel"}),
+        _ => json!({"error": "do: hello, prepare, paste, copying, copied, progress or cancel"}),
     }
 }
 
@@ -292,17 +324,20 @@ fn restore_after_crash(dir: &Path) {
     let _ = std::fs::remove_file(&file);
 }
 
-/// Waits for the copy of a paste that was cancelled before it, and puts the clipboard back.
+/// Waits for the copy of a paste that did not wait for it, and puts the clipboard back.
 fn put_back_late(shared: &Arc<Shared>) {
     shared.late.store(true, Ordering::Release);
     let waiting = shared.clone();
     let wait = move || {
         let old = lock(&waiting.before).as_ref().and_then(|(at, _)| *at);
-        let end = Instant::now() + LATE;
-        while (clipboard::sequence() == old || !clipboard::has_artwork())
-            && !waiting.no_copy.load(Ordering::Relaxed)
-            && Instant::now() < end
-        {
+        // (Again as long where that was too long already.)
+        let end = Instant::now() + SILENCE;
+        while clipboard::sequence() == old || !clipboard::has_artwork() {
+            let word = *lock(&waiting.copy);
+            let slow = matches!(word, Word::Copying(_)) && Instant::now() < end;
+            if !word.may_come() && !slow {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         put_back(&waiting);
@@ -321,14 +356,26 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         centered: asked.centered,
     };
     let job = Job::new(placing);
-    shared.no_copy.store(false, Ordering::Relaxed);
-    *lock(&shared.job) = Some(job.clone());
+    *lock(&shared.copy) = Word::Copying(Instant::now());
+    let last = lock(&shared.job).replace(job.clone());
+    if let Some(last) = last.filter(|last| last.progress().steps.is_empty()) {
+        // The panel was closed and opened again: the copy that comes is for the new paste.
+        last.cancel();
+    }
     let old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
-    let end = Instant::now() + COPY;
     while clipboard::sequence() == old || !clipboard::has_artwork() {
-        if job.cancelled() || Instant::now() > end {
-            put_back_late(shared);
-            job.finish(Err(CANCELLED.into()));
+        let word = *lock(&shared.copy);
+        if job.cancelled() || !word.may_come() {
+            let why = match word {
+                Word::Copying(_) if !job.cancelled() => "Illustrator has not finished copying",
+                Word::Copied(_) if !job.cancelled() => "Illustrator copied nothing",
+                _ => CANCELLED,
+            };
+            let is_last = |last: &Arc<Job>| Arc::ptr_eq(last, &job);
+            if lock(&shared.job).as_ref().is_some_and(is_last) {
+                put_back_late(shared);
+            }
+            job.finish(Err(why.into()));
             return job.progress();
         }
         std::thread::sleep(Duration::from_millis(1));
@@ -528,6 +575,7 @@ mod tests {
             false => copy("com.adobe.pdf", b"%PDF-1.6"),
         };
         let a_moment = || std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(ask("copied").lines().last(), Some("{}"));
         for (since, cancelled) in [(false, false), (true, false), (false, true)] {
             user_copies("first");
             ask("prepare");
@@ -550,6 +598,19 @@ mod tests {
             let text = clipboard::text();
             assert_eq!(text.as_deref(), Some(expected), "cancelled: {cancelled}");
         }
+        // Told that Illustrator is done, it does not wait for long.
+        ask("prepare");
+        let said = std::thread::scope(|scope| {
+            let pasted = scope.spawn(|| ask("paste"));
+            a_moment();
+            ask("copying");
+            ask("copied");
+            pasted.join().unwrap()
+        });
+        assert!(
+            said.contains(bae_ui::tr("Illustrator copied nothing")),
+            "{said}"
+        );
     }
 
     #[test]

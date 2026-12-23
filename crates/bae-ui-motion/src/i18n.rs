@@ -15,6 +15,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "这时又复制了别的内容",
     ),
     ("there is nothing to see in it", "里面没有能显示的内容"),
+    (
+        "Illustrator has not finished copying",
+        "Illustrator 还没有复制完，这次没有传",
+    ),
+    ("Illustrator copied nothing", "Illustrator 没有复制出内容"),
     ("the layers were not made", "图层没有建成"),
     ("there is no comp to paste into", "没有可以放进去的合成"),
     ("the project is read-only", "工程是只读的"),

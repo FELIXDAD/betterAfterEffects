@@ -25,6 +25,7 @@ BAE 打开窗口后，在自己的状态目录写 `illustrator-link.json`（只�
 | `prepare` | 复制之前：记下用户剪贴板里的全部内容。鼠标移到按钮上时就发，点的时候不用等；点的时候再发一次：没有变就马上回答，用户在这之间又复制了别的就重新记 | `{"ready":true}` |
 | `paste` | 和复制**同时**发。BAE 看到剪贴板有了新内容马上去取。图层进了合成才回答 | `{"layers":个数,"error":null,"steps":[["fetch",9.7],…]}` |
 | `progress` | 正在进行的那次到哪一步了 | 同 `paste` |
+| `copying`、`copied` | Illustrator 还在复制时每隔几秒发一次 `copying`，复制的脚本返回后发 `copied`。机器忙的时候复制上千个对象要半分钟，BAE 靠这个知道该不该继续等 | `{}` |
 | `cancel` | 取消；已经建好的不撤。Illustrator 根本没有复制成功时带 `"copied": false`，BAE 就不再等那份复制 | `{}` |
 
 `paste` 的选项：
