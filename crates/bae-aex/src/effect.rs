@@ -3616,12 +3616,15 @@ mod tests {
         assert!(!now().may_wait() && now().variant() == 1);
 
         // The plug-in is needed too now, and viewers have to wait for it elsewhere.
-        let before = now();
+        let export = now();
         assert!(!draws(&other));
-        assert!(!Arc::ptr_eq(&before, &now()) && now().may_wait());
+        assert!(!Arc::ptr_eq(&export, &now()) && now().may_wait());
         assert!(draws(&plain) && !draws(&other));
         let before = now();
         assert!(!draws(&other) && Arc::ptr_eq(&before, &now()), "once");
+        // An export that began before goes on with what it has.
+        let exported = export.resolve_alias_by_keys(&other, &mut |_| Vec::new());
+        assert!(exported.is_none() && Arc::ptr_eq(&before, &now()));
         // Its value at another time counts.
         let keyed = now().resolve_alias_by_keys(&plain, &mut |ids| {
             let keys = |id: &u32| ParameterKeys {
