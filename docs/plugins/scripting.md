@@ -151,6 +151,11 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 源文本的值是 `TextDocument`：`text`、`font`、`fontSize`、`fillColor`、`strokeColor`、`strokeWidth`。`setValue("新文字")` 只改字符；`setValue(doc)` 可以同时改字号、颜色等。`new TextDocument("文字")` 可以新建。
 
+字偶间距和文本框也能读写，规则和 AE 26.2.1 一样：
+
+- `kerning` 是 −1000 到 1000 的整数；写了它，`autoKernType` 就变成 `NO_AUTO_KERN`，反过来写 `autoKernType`，`kerning` 回到 0。
+- `boxInsetSpacing`、`boxVerticalAlignment`、`boxFirstBaselineAlignment`、`boxFirstBaselineAlignmentMinimum` 只有段落文本（有文本框）才有，点文本读写都会报错。`boxAutoFitPolicy` 目前只能是 `NONE`。
+
 ### 其他全局对象
 
 | 对象 | 说明 |

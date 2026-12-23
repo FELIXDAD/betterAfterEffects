@@ -3254,10 +3254,14 @@ impl Shell {
         let title = self.document.title();
         if title != self.window_title {
             view.window.set_title(&title);
+            let dirty = self.document.is_dirty();
+            if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
+                file.set_dirty(dirty);
+            }
             #[cfg(target_os = "macos")]
             {
                 use winit::platform::macos::WindowExtMacOS as _;
-                view.window.set_document_edited(self.document.is_dirty());
+                view.window.set_document_edited(dirty);
             }
             self.window_title = title;
         }

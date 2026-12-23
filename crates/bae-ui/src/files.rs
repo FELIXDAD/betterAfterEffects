@@ -73,9 +73,21 @@ pub trait FilePicker: Send + Sync {
 /// Where the open project is saved (`None`: not saved yet), as an app
 /// resource the shell keeps up to date (Reveal Project in Finder).
 #[derive(Clone, Debug, Default)]
-pub struct ProjectFile(Arc<std::sync::Mutex<Option<PathBuf>>>);
+pub struct ProjectFile(
+    Arc<std::sync::Mutex<Option<PathBuf>>>,
+    Arc<std::sync::atomic::AtomicBool>,
+);
 
 impl ProjectFile {
+    /// Whether it has unsaved changes, as the window's title says.
+    pub fn dirty(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_dirty(&self, dirty: bool) {
+        self.1.store(dirty, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn get(&self) -> Option<PathBuf> {
         self.0.lock().unwrap().clone()
     }

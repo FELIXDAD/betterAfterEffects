@@ -87,7 +87,17 @@ impl Command for ImportPhotoshop {
                 LayerKind::Footage,
             )
         } else {
-            let root = comp(tx, &p, &parent, stem, p.document.size)?;
+            // The file again: "art 2" (AE).
+            let items = crate::cleanup::items(tx.stage()).into_iter();
+            let taken: Vec<_> = items
+                .map(|i| query::display_name_of(tx.stage(), &i))
+                .collect();
+            let numbered = (2..).map(|n| format!("{stem} {n}"));
+            let stem = std::iter::once(stem.to_owned())
+                .chain(numbered)
+                .find(|name| !taken.contains(name))
+                .expect("a free name");
+            let root = comp(tx, &p, &parent, &stem, p.document.size)?;
             let folder = CreateFolder
                 .run(
                     tx,

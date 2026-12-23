@@ -1010,13 +1010,14 @@ fn footage_with_the_colors_of_a_solid_is_mended() {
 /// where After Effects needs them to find a font; its own records stay.
 #[test]
 fn fonts_have_their_records_in_bae_texts_only() {
-    use bae_interop_ae::aep::with_font_records;
+    use bae_interop_ae::aep::{FontRecord, with_font_records};
     let theirs = fixture("t6");
-    let chinese = |name: &str| (name != "Helvetica").then_some([3, 2]);
-    assert!(with_font_records(&theirs, &mut |_| Some([3, 2])).is_none());
+    let of = |kind| FontRecord { kind, axes: vec![] };
+    let chinese = |name: &str| (name != "Helvetica").then(|| of([3, 2]));
+    assert!(with_font_records(&theirs, &mut |_| Some(of([3, 2]))).is_none());
     let plain = written_by_bae("t6", &theirs);
     assert!(with_font_records(&plain, &mut |_| None).is_none());
-    assert!(with_font_records(&plain, &mut |_| Some([0, 1])).is_none());
+    assert!(with_font_records(&plain, &mut |_| Some(of([0, 1]))).is_none());
     let found = with_font_records(&plain, &mut |name| chinese(name)).unwrap();
     let count = |file: &[u8], what: &[u8]| file.windows(what.len()).filter(|w| *w == what).count();
     let (bare, full) = (b") /2 1 >> >> >>", b") /1 3 /2 2 >> >> >>");
@@ -1027,6 +1028,12 @@ fn fonts_have_their_records_in_bae_texts_only() {
         bae_interop_ae::read_project_bytes(file, bytes).unwrap()
     };
     assert!(read(&found).prims == read(&plain).prims);
+    // An instance of a variable font: where it is on the font's axes.
+    let axes = vec![3.0, 0.699_996_95];
+    let black = FontRecord { kind: [0, 1], axes };
+    let placed = with_font_records(&plain, &mut |_| Some(black.clone())).unwrap();
+    assert!(count(&placed, b") /2 1 /4 [ 196608 45875 ] >> >> >>") > 0);
+    assert!(read(&placed).prims == read(&plain).prims);
 }
 
 /// A comp made between two saves was written without the view records AE needs

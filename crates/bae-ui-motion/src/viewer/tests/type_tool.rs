@@ -441,6 +441,230 @@ fn text_shortcuts_format_the_selection_while_editing() {
     assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
 }
 
+/// AE: with the insertion point between two characters, Alt+Left / Right change
+/// their kerning by 20 (100 with Cmd / Ctrl), from what the font has for them;
+/// it is kept with the first. With characters selected they change the tracking.
+/// The Character panel's kerning is about the same two.
+#[test]
+fn kerning_is_set_between_two_characters() {
+    let mut h = H::new();
+    h.fonts();
+    h.side = Some(Box::new(
+        crate::ae_panels::character::CharacterPanel::default(),
+    ));
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"AVAV","position":[100.0,200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(101.0, 180.0, Modifiers::NONE);
+    let key = |key, modifiers| {
+        [true, false].map(|pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+    };
+    for k in [Key::Home, Key::ArrowRight] {
+        h.frame(key(k, Modifiers::NONE).to_vec(), Modifiers::NONE);
+    }
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.session().lock().caret(Some(&layer)), Some(1));
+    let run = |h: &mut H, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let mut cx = PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        cx.focused = true;
+        assert!(h.viewer.on_action(&Invocation::new(id), &mut cx), "{id}");
+        requests
+    };
+    let own = crate::ae_panels::character::with_fonts(|fonts| {
+        bae_text::pair_kerning(fonts, &h.doc(&layer), 0)
+    })
+    .unwrap();
+    for (id, by) in [
+        ("motion.tool.text_increase_kerning", 20.0),
+        ("motion.tool.text_increase_kerning_a_lot", 120.0),
+        ("motion.tool.text_decrease_kerning", 100.0),
+    ] {
+        let r = run(&mut h, id);
+        let p = one(&r, "text.set_style");
+        assert_eq!(p["style"], json!({"kerning": own + by}), "{id}");
+        assert_eq!(p["range"], json!({"start": 0, "end": 1}));
+        h.apply(&r);
+    }
+    let doc = h.doc(&layer);
+    let auto = |i| doc.style_at(i).auto_kern;
+    assert_eq!(doc.style_at(0).kerning, own + 100.0);
+    assert_eq!(auto(0), bae_model::AutoKern::None);
+    assert_eq!(auto(1), bae_model::AutoKern::Metrics, "only that pair");
+    // Its value in the panel, typed over.
+    let label = bae_ui::tr("Set the kerning between two characters");
+    let p = h.labeled(label).expect("the kerning");
+    h.move_to(p, Modifiers::NONE, Vec::new());
+    let mut all = vec![
+        h.pointer_button(p, true, Modifiers::NONE),
+        h.pointer_button(p, false, Modifiers::NONE),
+        h.frame(Vec::new(), Modifiers::NONE),
+        h.frame(vec![Event::Text("-33".into())], Modifiers::NONE),
+        h.frame(key(Key::Enter, Modifiers::NONE).to_vec(), Modifiers::NONE),
+    ];
+    all.push(h.frame(Vec::new(), Modifiers::NONE));
+    for r in &all {
+        h.apply(r);
+    }
+    let doc = h.doc(&layer);
+    assert_eq!(
+        (doc.text.as_str(), doc.style_at(0).kerning),
+        ("AVAV", -33.0)
+    );
+    assert_eq!(doc.style_at(1).kerning, 0.0);
+}
+
+/// AE: over selected characters the kerning can only be 0 or the font's; for any
+/// other number it points to the tracking and changes nothing.
+#[test]
+fn kerning_of_a_selection_is_only_zero_or_automatic() {
+    let mut h = H::new();
+    h.fonts();
+    h.side = Some(Box::new(
+        crate::ae_panels::character::CharacterPanel::default(),
+    ));
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"AVAV","position":[100.0,200.0]}),
+        )["path"],
+    );
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(101.0, 180.0, Modifiers::NONE);
+    let key = |key, modifiers| {
+        [true, false].map(|pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        })
+    };
+    h.frame(key(Key::Home, Modifiers::NONE).to_vec(), Modifiers::NONE);
+    for _ in 0..2 {
+        let right = key(Key::ArrowRight, Modifiers::SHIFT);
+        h.frame(right.to_vec(), Modifiers::SHIFT);
+    }
+    h.frame(Vec::new(), Modifiers::NONE);
+    let mut typed = |number: &str| {
+        let p = h
+            .labeled(bae_ui::tr("Set the kerning between two characters"))
+            .expect("the kerning");
+        h.move_to(p, Modifiers::NONE, Vec::new());
+        let mut all = vec![
+            h.pointer_button(p, true, Modifiers::NONE),
+            h.pointer_button(p, false, Modifiers::NONE),
+            h.frame(Vec::new(), Modifiers::NONE),
+            h.frame(vec![Event::Text(number.into())], Modifiers::NONE),
+            h.frame(key(Key::Enter, Modifiers::NONE).to_vec(), Modifiers::NONE),
+        ];
+        all.push(h.frame(Vec::new(), Modifiers::NONE));
+        for r in &all {
+            h.apply(r);
+        }
+        let told = crate::dialogs::shared(&h.resources).lock().open.take();
+        let doc = h.doc(&layer);
+        let of = |i| (doc.style_at(i).kerning, doc.style_at(i).auto_kern);
+        (told.is_some(), of(0), of(2))
+    };
+    let own = (0.0, bae_model::AutoKern::Metrics);
+    assert_eq!(typed("50"), (true, own, own));
+    let zero = (0.0, bae_model::AutoKern::None);
+    assert_eq!(typed("0"), (false, zero, own));
+}
+
+/// A text box's own settings are at the end of Properties ▸ Paragraph ▸ More, for
+/// text in a box only.
+#[test]
+fn a_text_box_has_its_settings_in_properties() {
+    let mut h = H::new();
+    h.fonts();
+    let mut layers = Vec::new();
+    for size in [None, Some([200.0, 120.0])] {
+        let mut params = json!({"comp":h.comp,"text":"Hello","position":[100.0,200.0]});
+        if let Some(size) = size {
+            params["box_size"] = json!(size);
+        }
+        layers.push(path(&h.run("text.create", params)["path"]));
+    }
+    h.side = Some(Box::new(crate::PropertiesPanel::default()));
+    let click = |h: &mut H, p: Pos2| {
+        h.move_to(p, Modifiers::NONE, Vec::new());
+        for pressed in [true, false] {
+            let r = h.pointer_button(p, pressed, Modifiers::NONE);
+            h.apply(&r);
+        }
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.frame(Vec::new(), Modifiers::NONE);
+    };
+    h.select(&[&layers[0]]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    while let Some(p) = h.labeled(bae_ui::tr("More")) {
+        click(&mut h, p);
+    }
+    assert!(h.labeled(bae_ui::tr("Less")).is_some());
+    let inset = bae_ui::tr("Inset Spacing");
+    assert!(h.labeled(inset).is_none(), "no box");
+    h.select(&[&layers[1]]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    for (row, choice) in [
+        ("Vertical Alignment", "Center"),
+        ("First Baseline", "Leading"),
+    ] {
+        let p = h.labeled(bae_ui::tr(row)).expect(row);
+        click(&mut h, p);
+        let p = h.labeled(choice).expect(choice);
+        click(&mut h, p);
+    }
+    for (row, number) in [
+        (inset, "12.5"),
+        (bae_ui::tr("First Baseline Minimum"), "30"),
+    ] {
+        let p = h.labeled(row).expect(row);
+        click(&mut h, p);
+        let enter = [true, false].map(|pressed| Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        for events in [vec![Event::Text(number.into())], enter.to_vec(), Vec::new()] {
+            let r = h.frame(events, Modifiers::NONE);
+            h.apply(&r);
+        }
+    }
+    let want = bae_model::TextBox {
+        inset: 12.5,
+        align: bae_model::BoxAlign::Center,
+        first_baseline: bae_model::FirstBaseline::Leading,
+        first_baseline_min: 30.0,
+    };
+    assert_eq!(h.doc(&layers[1]).text_box, want);
+    assert_eq!(h.doc(&layers[0]).text_box, Default::default());
+}
+
 /// AE: Shift-click with a Type tool makes new text even over a text layer;
 /// Alt-drag draws the paragraph box around the press.
 #[test]

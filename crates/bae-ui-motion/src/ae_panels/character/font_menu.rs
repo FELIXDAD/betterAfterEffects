@@ -125,8 +125,17 @@ impl Catalog {
                     .find(|face| face.postscript_name == f.default_face()),
             ));
         }
-        let &(i, j) = self.by_face.get()?.get(&key)?;
-        Some((i, self.families[i].faces().get(j)))
+        if let Some(&(i, j)) = self.by_face.get()?.get(&key) {
+            return Some((i, self.families[i].faces().get(j)));
+        }
+        // A variable font with its axes set by hand: in no list.
+        name.split_once('_')?;
+        self.families.iter().enumerate().find_map(|(i, family)| {
+            let by_hand = |f: &&FontFace| {
+                (f.instance.as_ref()).is_some_and(|i| i.set_by_hand(name).is_some())
+            };
+            Some((i, Some(family.faces().iter().find(by_hand)?)))
+        })
     }
 
     /// The font system is locked per family: text hit tests never wait long.

@@ -799,6 +799,9 @@ pub struct Session {
     pub(crate) straight_quotes: bool,
     /// Viewer selection at a specific source-text frame, retained across panel focus changes.
     pub(crate) text_selection: Option<(PrimPath, Time, std::ops::Range<usize>)>,
+    /// Where the insertion point is in the text being edited, while no
+    /// characters are selected: kerning set then is that of the two beside it.
+    pub(crate) text_caret: Option<(PrimPath, Time, usize)>,
     /// Edit ▸ Paste Text and Match Formatting: plain text the Type tool types
     /// at its insertion point on its next frame (dropped when nothing is being
     /// edited).
@@ -1208,6 +1211,21 @@ impl Session {
         .then(|| range.clone())
     }
 
+    /// [`Self::text_caret`] in `layer`, as [`Self::text_range`].
+    pub(crate) fn caret(&self, layer: Option<&PrimPath>) -> Option<usize> {
+        let (owner, time, at) = self.text_caret.as_ref()?;
+        (Some(owner) == layer
+            && *time == self.active_time()
+            && self.selected_layers.as_slice() == std::slice::from_ref(owner))
+        .then_some(*at)
+    }
+
+    /// No text is edited any more, or it is not known where.
+    pub(crate) fn no_text_selection(&mut self) {
+        self.text_selection = None;
+        self.text_caret = None;
+    }
+
     /// Current time of `comp` (comp time, on a frame boundary).
     pub fn time(&self, comp: &PrimPath) -> Time {
         self.times.get(comp).copied().unwrap_or(Time::ZERO)
@@ -1518,11 +1536,16 @@ impl Session {
             self.stop();
         }
         // AE: a locked layer cannot be selected, so locking one deselects it.
-        if let Some((owner, time, _)) = &self.text_selection
-            && (self.selected_layers.as_slice() != std::slice::from_ref(owner)
-                || *time != self.active_time())
+        let gone = |owner: &PrimPath, time: Time| {
+            self.selected_layers.as_slice() != std::slice::from_ref(owner)
+                || time != self.active_time()
+        };
+        let selection = self.text_selection.as_ref();
+        let caret = self.text_caret.as_ref();
+        if selection.is_some_and(|(o, t, _)| gone(o, *t))
+            || caret.is_some_and(|(o, t, _)| gone(o, *t))
         {
-            self.text_selection = None;
+            self.no_text_selection();
         }
         // The checks below only drop entries the project no longer has (or
         // locked): nothing to redo while neither changed.

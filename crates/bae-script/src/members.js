@@ -88,13 +88,12 @@
         "propertyDepth propertyIndex propertyType",
     ],
     Property: [
-      "dimensionsSeparated enabled expression expressionEnabled name propertyParameters selected " +
-        "separationDimension separationLeader valueText",
+      "dimensionsSeparated enabled expression expressionEnabled name selected separationDimension separationLeader",
       "active alternateSource canSetAlternateSource canSetEnabled canSetExpression canVaryOverTime elided " +
         "essentialPropertySource expressionError hasMax hasMin isDropdownEffect isEffect isMask isModified " +
         "isSeparationFollower isSeparationLeader isSpatial isTimeVarying matchName maxValue minValue numKeys " +
         "parentProperty propertyDepth propertyIndex propertyType propertyValueType selectedKeys unitsText " +
-        "value",
+        "propertyParameters value valueText",
     ],
     RenderQueue: [
       "queueNotify",
@@ -113,19 +112,18 @@
       "active type views",
     ],
     MaskPropertyGroup: ["enabled", ""],
-    MarkerValue: ["eventCuePoint", ""],
     TextDocument: [
-      "boxAutoFitPolicy boxFirstBaselineAlignment boxFirstBaselineAlignmentMinimum boxInsetSpacing " +
-        "boxOverflow boxVerticalAlignment fontObject",
+      "boxOverflow fontObject",
       "allCaps baselineLocs boxText composedLineCount fontFamily fontLocation fontStyle paragraphCount " +
         "pointText smallCaps subscript superscript",
     ],
   };
   // What a member says that BAE has no setting for; setting that is fine.
   var STANDS = {
-    "MarkerValue.eventCuePoint": false,
     "FileSource.loop": 1, "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
-    "Project.displayStartFrame": 0, "Project.framesCountType": 2612,
+    "Project.workingGamma": 2.4, "Project.compensateForSceneReferredProfiles": true,
+    "Project.colorManagementSystem": 0, "Project.lutInterpolationMethod": 0,
+    "Project.ocioConfigurationFile": "ACES 1.2",
   };
   // Settings of After Effects' own windows, dialogs, logs and files: what
   // they say until a script sets them.
@@ -134,7 +132,7 @@
     "Application.exitAfterLaunchAndEval": true, "Application.exitCode": 0,
     "Application.reportErrorOnMissingFrame": false, "Application.saveProjectOnCrash": true,
     "Project.feetFramesFilmType": 2413, "Project.footageTimecodeDisplayStartType": 2212,
-    "Project.framesUseFeetFrames": false, "Project.gpuAccelType": undefined, "Project.toolType": 9012,
+    "Project.framesCountType": 2612, "Project.framesUseFeetFrames": false, "Project.gpuAccelType": 1816, "Project.toolType": 9012,
     "Project.transparencyGridThumbnails": false, "Project.xmpPacket": undefined,
     "CompItem.counters": false,
     "RenderQueue.queueNotify": false, "OutputModule.includeSourceXMP": false,
@@ -165,6 +163,8 @@
         enumerable: d ? d.enumerable : false,
         get: get,
         set: function (v) {
+          if (ENUMS[member] && ENUMS[member].indexOf(v) < 0)
+            throw new Error("After Effects error: Unable to set \u201c" + name + "\u201d. The enum is of the incorrect type.");
           if (only) kept.set(this, member, v);
           else refuse(member, name, v, this, get);
         },
@@ -200,6 +200,19 @@
   function notYet(member, name, v, self, get) {
     if (!same(v, get.call(self))) throw new Error("Setting " + member + " is not supported by BAE scripting yet");
   }
+  // Frames counted from 1 (a display setting): the same one by two names.
+  Object.defineProperty(g.app.project, "displayStartFrame", {
+    configurable: true, enumerable: true,
+    get: function () { return this.framesCountType === 2613 ? 1 : 0; },
+    set: function (v) {
+      if (v !== 0 && v !== 1) throw new Error("After Effects error: Unable to set \u201cdisplayStartFrame\u201d. Value " + v + " out of range 0 to 1.");
+      this.framesCountType = v ? 2613 : 2612;
+    }
+  });
+  var ENUMS = {
+    "Project.framesCountType": [2612, 2613, 2614], "Project.feetFramesFilmType": [2412, 2413],
+    "Project.footageTimecodeDisplayStartType": [2212, 2213]
+  };
   // One object each, with its members on itself.
   var single = { Application: g.app, Project: g.app.project, RenderQueue: g.app.project.renderQueue };
   Object.keys(MEMBERS).forEach(function (cls) {

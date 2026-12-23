@@ -858,10 +858,18 @@ These effects are needed so AE projects open and render, but are rarely used in 
   | Blend With Original (与原始图像混合) | float slider | 0 | 0…100 | % | |
   ```
   for frames in [t - smooth/2, t + smooth/2] (cut at scene changes if Scene Detect): accumulate histograms
-  lo = value at Black Clip percentile, hi = value at (100 - White Clip) percentile
-     (Auto Contrast: one map from luminance, applied equally to R,G,B; Auto Levels: per channel
-      (may add/remove casts); Auto Color: help says channels are not adjusted individually, so it
-      does not add or remove casts except through Snap Neutral Midtones — exact algorithm UNVERIFIED)
+  // AE 26.2.1, in levels of 8 bits ; the colours under transparent pixels count too
+  below(c, k) = share of the pixels with channel c under level k
+  s = the greatest of the channels' below(c, k), each at the k where it is nearest to Black Clip
+  lo(c) = the k where below(c, k) is nearest to s: its own if that is as near, else the last such k, or the first where c's own k is
+     under that of the channel that gives s ; hi the same from above with White Clip, always the last
+  Auto Levels: that ; Auto Contrast: the same of round(.3 R + .59 G + .11 B) alone, one map for R, G, B
+  Auto Color: D, L = the mean of the darkest and lightest pixels, by v = max(R, G, B) and by 255 - min(R, G, B):
+     y0, y1 = the first v with more than 0.5 % and 5 % of the pixels up to it, weight max(0, y1 + 5 - max(v, y0)) ; where y0 <= 128, y1 and v are at most 128
+     lo, hi = where the line through D and L first has a channel at its lo(c), hi(c)
+     rounded ; where lo < 0 the input's black is 0 and the output's is round(255 * -lo / (hi - lo)) ; hi > 255 likewise
+     an end whose colours are too strong is grey: L by the greatest hi(c), D by the least lo(c) (limits only bracketed: 38 to 49 of 255
+     between the channels of L, 68 to 80 of D)
   out = (in - lo) / (hi - lo)
   Auto Color + Snap Neutral Midtones: find near-neutral average colour, set per-channel gamma so it becomes grey
   out = lerp(out, in, blend/100)
@@ -1003,6 +1011,13 @@ These effects are needed so AE projects open and render, but are rarely used in 
   col   = palette(p)      // interpolated between wheel triangles if Interpolate Palette
   apply col to the channels selected by Modify, weighted by pixel-selection and masking weights
   out   = lerp(result, in, blend/100)
+  // AE 26.2.1: phase in 0..1 is scaled by 255 / 255.5, so white is just short of the full turn ; Intensity = (R + G + B) / 3
+  // 8 bpc: col is cut to its level (floor). Hue, Lightness and Saturation are whole 1024ths:
+  //   L = floor(1024 (max + min) / 2) ; S = floor(1024 S)
+  //   H, with x = 170.67 * the sixths past the primary (R, G, B at 0, 341, 683) at or before it: primary + floor(x + .3325),
+  //     and one more in the sixth right after the primary ; the primaries themselves 0, 341, 682
+  //   Modify by Hue, Lightness or Saturation mixes those ; back: max = ceil(L + r), r = S * min(L, 1 - L),
+  //     min = ceil(L - r) up to half, 2 L - max over it ; each cut to a 1024th, then to a level
   ```
 - **Priority:** P2 — complex, but widely used in older templates; implement Get Phase From + preset palettes + Modify first.
 - **Owner:** bae-effects (+ bae-ui-motion)

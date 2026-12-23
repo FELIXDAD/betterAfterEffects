@@ -987,3 +987,28 @@ fn vertical_columns_show_when_they_fit() {
         }
     }
 }
+
+/// The font's own kerning of a pair is what its pair moves; hand kerning by as
+/// much, with that off, lays the text out the same.
+#[test]
+fn pair_kerning_is_what_the_font_has() {
+    let mut fonts = bae_text::FontSystem::new();
+    let mut doc = bae_model::TextDocument::new("AVHH", "ArialMT", 100.0);
+    let kern = bae_text::pair_kerning(&mut fonts, &doc, 0);
+    if fonts.postscript_name("ArialMT").is_some() {
+        assert_eq!(kern, -74.0);
+    }
+    assert_eq!(bae_text::pair_kerning(&mut fonts, &doc, 2), 0.0);
+    assert_eq!(
+        bae_text::pair_kerning(&mut fonts, &doc, 3),
+        0.0,
+        "nothing after it"
+    );
+    let own = bae_text::layout_text(&mut fonts, &doc);
+    doc.edit_styles(0..1, |s| {
+        (s.auto_kern, s.kerning) = (bae_model::AutoKern::None, kern);
+    });
+    let by_hand = bae_text::layout_text(&mut fonts, &doc);
+    let off = (own.chars[1].origin.x - by_hand.chars[1].origin.x).abs();
+    assert!(off < 0.06, "{off}");
+}

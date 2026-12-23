@@ -13,6 +13,7 @@
     : function (method, args) {
       return JSON.parse(__host(method, JSON.stringify(args === undefined ? null : args)));
     };
+  __lib.host = H;
   var version = -1, snapshot;
   function reads() {
     var current = __generation();
@@ -270,7 +271,7 @@
     tsume: textField.number(0, Infinity), fauxBold: textField.flag, fauxItalic: textField.flag,
     fontCapsOption: textField.oneOf([11012, 11013, 11014], [11015]),
     fontBaselineOption: textField.oneOf([11212, 11213, 11214]),
-    kerning: textField.only(0), autoKernType: textField.oneOf([11412, 11413, 11414]),
+    kerning: textField.whole(-1000, 1000), autoKernType: textField.oneOf([11412, 11413, 11414]),
     ligature: textField.flag, digitSet: textField.oneOf([12012, 12014], [12013, 12015, 12016]),
     noBreak: textField.flag, lineJoinType: textField.oneOf([11812, 11813, 11814]),
     baselineDirection: textField.oneOf([11612, 11613, 11614]),
@@ -290,7 +291,15 @@
   var TEXT_FIELDS = {
     text: textField.string, lineOrientation: textField.oneOf([13212, 13213], [13214]),
     boxTextSize: textField.pair, boxTextPos: textField.pair,
+    boxInsetSpacing: textField.number(-Infinity, Infinity),
+    boxVerticalAlignment: textField.oneOf([12812, 12813, 12814, 12815]),
+    boxFirstBaselineAlignment: textField.oneOf([13012, 13013, 13014, 13015, 13016, 13017, 13018, 13019, 13020]),
+    boxFirstBaselineAlignmentMinimum: textField.number(-Infinity, Infinity),
+    boxAutoFitPolicy: textField.oneOf([13412], [13413, 13414, 13415]),
   };
+  // Those a text without a box has not (AE: not to be read either).
+  var BOX_FIELDS = ["boxInsetSpacing", "boxVerticalAlignment", "boxFirstBaselineAlignment",
+    "boxFirstBaselineAlignmentMinimum", "boxAutoFitPolicy"];
   // What a field changes of the others.
   var textEffects = {
     leading: function (d) {
@@ -306,7 +315,12 @@
       else delete d._set.autoLeading;
     },
     fontSize: function (d) { if (d._v.autoLeading) d._v.leading = d._v.fontSize * 1.2; },
-    kerning: function (d) { d.autoKernType = 11412; },
+    // By hand and automatic: the last one written counts.
+    kerning: function (d) { d._v.autoKernType = d._set.autoKernType = 11412; },
+    autoKernType: function (d) {
+      d._v.kerning = 0;
+      delete d._set.kerning;
+    },
     fontCapsOption: function (d) { d._v.smallCaps = d._v.fontCapsOption === 11013; d._v.allCaps = d._v.fontCapsOption === 11014; },
     fontBaselineOption: function (d) {
       d._v.superscript = d._v.fontBaselineOption === 11213;
@@ -332,6 +346,18 @@
           if (textEffects[name]) textEffects[name](this, was);
         },
       });
+    });
+  });
+  BOX_FIELDS.forEach(function (name) {
+    var field = Object.getOwnPropertyDescriptor(TextDocument.prototype, name);
+    var boxed = function (f) {
+      return function (v) {
+        if (!this._v.boxText) throw new Error("After Effects error: text document not of box type.");
+        return f.call(this, v);
+      };
+    };
+    Object.defineProperty(TextDocument.prototype, name, {
+      configurable: true, enumerable: false, get: boxed(field.get), set: boxed(field.set),
     });
   });
   // A text without a stroke has no stroke color to read.
@@ -393,7 +419,7 @@
     e.influence = influence;
     return e;
   }
-  function MarkerValue(comment, chapter, url, frameTarget, cuePointName) {
+  function MarkerValue(comment, chapter, url, frameTarget, cuePointName, parameters) {
     this.comment = String(comment || "");
     this.chapter = String(chapter || "");
     this.url = String(url || "");
@@ -402,7 +428,16 @@
     this.duration = 0;
     this.label = 0;
     this.protectedRegion = false;
+    this.eventCuePoint = true;
+    hide(this, "_parameters", {});
+    this.setParameters(parameters);
   }
+  // Names and values, all text (AE): setting them replaces those there were.
+  MarkerValue.prototype.getParameters = function () { return Object.assign({}, this._parameters); };
+  MarkerValue.prototype.setParameters = function (named) {
+    this._parameters = {};
+    if (named && typeof named === "object") for (var name in named) this._parameters[name] = String(named[name]);
+  };
   var fromHost = function (v) {
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
@@ -607,12 +642,37 @@
     return guides.length;
   }
 
+  function rateOf(item, field) {
+    if (item._i().isStill)
+      throw new Error("After Effects error: Unable to change property \u201c" + field + "\u201d of the mainSource of item \u201c" + item.name +
+        "\u201d, because the footage source is a still.");
+    throw new Error("After Effects error: Unable to set " + field + " directly on a FootageItem. Instead, set conformFrameRate on the item\u2019s mainSource or proxySource.");
+  }
   function FootageItem(path) { return once(this, path, AVItem); }
   FootageItem.prototype = derive(AVItem.prototype, {
     constructor: { value: FootageItem },
     file: { get: function () { var f = this._i().file; return f ? new g.File(f) : null; } },
     width: { get: function () { return this._i().width; }, set: function (v) { setSolid(this, "width", v); } },
     height: { get: function () { return this._i().height; }, set: function (v) { setSolid(this, "height", v); } },
+    // Footage is as long and as fast as its source says.
+    duration: {
+      get: function () { return this._i().duration; },
+      set: function (v) {
+        if (!(v >= 0 && v <= 10800)) badValue("duration", "Value " + v + " out of range 0 to 10800.");
+        throw new Error("After Effects error: Unable to change the duration of item \u201c" + this.name + "\u201d, because it is not a CompItem.");
+      },
+    },
+    frameRate: {
+      get: function () { return this._i().frameRate; },
+      set: function (v) {
+        if (!(v >= 1 && v <= 999)) badValue("frameRate", "Value " + v + " out of range 1 to 999.");
+        rateOf(this, "frameRate");
+      },
+    },
+    frameDuration: {
+      get: function () { var r = this._i().frameRate; return r > 0 ? 1 / r : 0; },
+      set: function () { rateOf(this, "frameDuration"); },
+    },
     pixelAspect: {
       get: function () { return this._i().pixelAspect; },
       set: function (v) {
@@ -827,6 +887,12 @@
             source.setValue(d);
             return layer;
           },
+          // As the text tools for columns.
+          addVerticalText: function (t) { return vertical(this.addText(t)); },
+          addVerticalBoxText: function (size, t) {
+            if (!Array.isArray(size)) throw new Error("After Effects error: Unable to call \u201caddVerticalBoxText\u201d because of parameter 1. Value is not an array.");
+            return vertical(this.addBoxText(size, t));
+          },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
           addCamera: function (name) { return add({ kind: "camera", name: name }); },
@@ -1021,7 +1087,16 @@
     set expressionEnabled(on) {
       H("setExpression", { path: this._p, attr: this._a, source: this.expression, enabled: !!on });
     },
-    get expressionError() { return ""; },
+    get expressionError() { return propInfo(this).expression ? H("expressionError", { path: this._p, attr: this._a }) : ""; },
+    // A menu's items, a Dropdown Menu Control's own ones among them, and the
+    // one chosen.
+    get propertyParameters() {
+      var own = this.isDropdownEffect && fromHost(H("sample", { path: this._p, attr: "menu_items" }));
+      var items = own ? JSON.parse(own) : this._menu;
+      if (!items) throw new Error("After Effects error: This property has no menu options.");
+      return items.slice();
+    },
+    get valueText() { return this.propertyParameters[this.value - 1] || ""; },
     toJSON: function () { return { property: this._n, value: this.value }; },
   };
 
@@ -1179,8 +1254,16 @@
     }
     Object.defineProperty(p, "numKeys", {get: function () { return rows().length; }});
     p.keyTime = function (i) { return at(i).time; };
-    p.keyValue = function (i) { return Object.assign(new MarkerValue(), at(i).value); };
-    p.setValueAtTime = function (t, v) { H("setMarker", {path: owner._p, time: t, value: v}); };
+    p.keyValue = function (i) {
+      var row = Object.assign({}, at(i).value), v = new MarkerValue();
+      v.setParameters(row.parameters);
+      delete row.parameters;
+      return Object.assign(v, row);
+    };
+    p.setValueAtTime = function (t, v) {
+      var given = v._parameters ? Object.assign({ parameters: v._parameters }, v) : v;
+      H("setMarker", {path: owner._p, time: t, value: given});
+    };
     p.setValueAtKey = function (i, v) { p.setValueAtTime(p.keyTime(i), v); };
     p.removeKey = function (i) { H("invoke", {id: "marker.delete", params: {markers: [at(i).path]}}); };
     p.nearestKeyIndex = function (t) {
@@ -1346,6 +1429,7 @@
       return effectInfo(e.path).params.map(function (p) {
         var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
         hide(made, "_range", p.range);
+        hide(made, "_menu", p.menu);
         return made;
       });
     }, {
@@ -1791,6 +1875,13 @@
   // ---- layers ---------------------------------------------------------------
 
   function layerFromRow(row) { return mkLayer(row.path, row.kind); }
+  function vertical(layer) {
+    var source = layer.text.sourceText, d = source.value;
+    d.lineOrientation = 13213;
+    d.baselineDirection = 11613;
+    source.setValue(d);
+    return layer;
+  }
   var mkLayer = function (path, kind) {
     if (path === null || path === undefined) return null;
     if (kind === undefined) kind = (reads().layerRows.get(path) || layerInfo(path)).kind;
@@ -1864,6 +1955,12 @@
     get containingComp() { return new CompItem(this._i().comp); },
     get parent() { return mkLayer(this._i().parent); },
     set parent(l) { layerSetter("parent").call(this, l ? l : null); },
+    // A layer has groups, and none can be added.
+    canAddProperty: function () { return false; },
+    addProperty: function (name) {
+      if (name === undefined) throw new Error("After Effects error: Unable to call \u201caddProperty\u201d because the call requires 1 parameter.");
+      throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
+    },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
     activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
     // The part from `time` on is a new layer above this one, and selected.
@@ -1897,6 +1994,7 @@
       out.push(this.mask, this.effect, this.transform);
       if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
+      if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
       out.push(this.marker);
       if (this._i().timeRemapEnabled) out.push(timeRemap(this));
       return out;
@@ -1912,9 +2010,9 @@
       }
       // Lenient: transform properties and Source Text directly on the layer.
       for (var j = 0; j < groups.length; j++) {
-        if (!(groups[j] instanceof PropertyGroup)) continue;
+        if (!(groups[j] instanceof PropertyGroup) || NAMED_BY_USERS.indexOf(groups[j].matchName) >= 0) continue;
         var p = groups[j].property(which);
-        if (p && groups[j].matchName !== "ADBE Effect Parade" && groups[j].matchName !== "ADBE Mask Parade") return p;
+        if (p) return p;
       }
       return null;
     },
@@ -1944,6 +2042,9 @@
       get: function () { return this.transform[d[3]]; },
     });
   });
+
+  // Groups whose members have names of the project's.
+  var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
 
   // Within the layer's time, and not left out by the solo switches of others.
   function shownAt(layer, t) {
@@ -2305,6 +2406,7 @@
   g.FontCapsOption = Object.freeze({ FONT_NORMAL_CAPS: 11012, FONT_SMALL_CAPS: 11013, FONT_ALL_CAPS: 11014, FONT_ALL_SMALL_CAPS: 11015 });
   g.LineOrientation = Object.freeze({ HORIZONTAL: 13212, VERTICAL_RIGHT_TO_LEFT: 13213, VERTICAL_LEFT_TO_RIGHT: 13214 });
   g.BoxAutoFitPolicy = Object.freeze({ NONE: 13412, HEIGHT_CURSOR: 13413, HEIGHT_PRECISE_BOUNDS: 13414, HEIGHT_BASELINE: 13415 });
+  g.BoxVerticalAlignment = Object.freeze({ TOP: 12812, CENTER: 12813, BOTTOM: 12814, JUSTIFY: 12815 });
   g.BoxFirstBaselineAlignment = Object.freeze({ MINIMUM_VALUE_ROMAN: 13012, ASCENT: 13013, CAP_HEIGHT: 13014, LEADING: 13015, X_HEIGHT: 13016, EM_BOX: 13017, LEGACY_METRIC: 13018, MINIMUM_VALUE_ASIAN: 13019, TYPO_ASCENT: 13020 });
   g.LeadingType = Object.freeze({ ROMAN_LEADING_TYPE: 10812, JAPANESE_LEADING_TYPE: 10813 });
   g.ComposerEngine = Object.freeze({ LATIN_CJK_ENGINE: 10412, UNIVERSAL_TYPE_ENGINE: 10413 });
@@ -2436,6 +2538,7 @@
       return g.$.evalFile(relative && name ? new g.File(name).parent.fsName + "/" + path : path);
     },
   };
+  Object.assign(__lib, { group: group, namedGroup: namedGroup, item: mkItem });
   g.bae = {
     get version() { return H("context").version; },
     copyLayersToComp: function (layers, comp) {

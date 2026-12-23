@@ -578,6 +578,12 @@ fn dropdown_menu_items_are_set_per_effect() {
         var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
         e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
     "#);
+    // Its items and the one chosen, in words.
+    let words = fx.ok(
+        r#"var d = app.project.item(1).layer(1).property("ADBE Effect Parade").property(1).property(1), was = d.valueText;
+           d.setValue(4); [was, d.valueText, d.propertyParameters]"#,
+    );
+    assert_eq!(words, json!(["Fast", "Off", ["Fast", "Slow", "(-", "Off"]]));
     let comp = fx.comps().pop().unwrap();
     let layer = query::comp_layers(&fx.stage, &comp).remove(0);
     let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
@@ -1235,15 +1241,20 @@ fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
         var second = [c.numLayers, c.layer(1).name, b.rotation.value];
         b.selected = false;
         b.applyPreset(new File({path:?}));
-        var made = c.layer(1);
-        first.concat(second, [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
-                              c.selectedLayers.length, made.selected])
+        var made = c.layer(1), last = [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
+                              c.selectedLayers.length, made.selected];
+        made.selected = false;
+        c.applyPreset(new File({path:?}));
+        c.applyPreset(new File({path:?}));
+        first.concat(second, last, [c.numLayers, c.layer(1).property("Effects").numProperties])
     "#,
         path = file.to_string_lossy()
     ));
     assert_eq!(
         out,
-        norm(json!([1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true]))
+        norm(json!([
+            1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true, 4, 2
+        ]))
     );
     let missing = fx.script(
         "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
@@ -1311,6 +1322,60 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
             [false, false],
             "ADBE Layer Styles",
         ]))
+    );
+}
+
+/// Kerning by hand and a text box's settings, read and written as in AE 26.2.1:
+/// the last of `kerning` and `autoKernType` counts, and a text without a box has
+/// none of the box's.
+#[test]
+fn kerning_and_box_settings_of_text_documents() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("c", 800, 450, 1, 4, 25);
+        var b = c.layers.addBoxText([300, 200], "AVAVAV box text").text.sourceText, p = c.layers.addText("AVAVAV").text.sourceText;
+        function write(s, name, v, other) { var d = s.value; d[name] = v; s.setValue(d); d = s.value; return other ? [d[name], d[other]] : d[name]; }
+        function refused(s, name, v) { try { if (v === undefined) return s.value[name]; write(s, name, v); return "taken"; } catch (e) { return e.message; } }
+        [
+            [p.value.kerning, p.value.autoKernType === AutoKernType.METRIC_KERN],
+            write(p, "kerning", 50, "autoKernType"), write(p, "kerning", 0, "autoKernType"), write(p, "kerning", -1000, "autoKernType"),
+            write(p, "autoKernType", AutoKernType.METRIC_KERN, "kerning"), write(p, "kerning", 40), write(p, "autoKernType", AutoKernType.NO_AUTO_KERN, "kerning"),
+            [b.value.boxInsetSpacing, b.value.boxVerticalAlignment === BoxVerticalAlignment.TOP, b.value.boxFirstBaselineAlignment === BoxFirstBaselineAlignment.ASCENT,
+                b.value.boxFirstBaselineAlignmentMinimum, b.value.boxAutoFitPolicy === BoxAutoFitPolicy.NONE],
+            write(b, "boxInsetSpacing", 12.5), write(b, "boxVerticalAlignment", BoxVerticalAlignment.JUSTIFY),
+            write(b, "boxFirstBaselineAlignment", BoxFirstBaselineAlignment.X_HEIGHT), write(b, "boxFirstBaselineAlignmentMinimum", 30, "boxFirstBaselineAlignment"),
+            [refused(p, "kerning", 33.6), refused(p, "boxInsetSpacing"), refused(p, "boxInsetSpacing", 5), refused(b, "boxVerticalAlignment", 5),
+                refused(b, "boxAutoFitPolicy", BoxAutoFitPolicy.HEIGHT_CURSOR)],
+            write(b, "boxInsetSpacing", -5)
+        ]
+    "#,
+    );
+    let no_box = "After Effects error: text document not of box type.";
+    assert_eq!(
+        out,
+        json!([
+            [0.0, true],
+            [50.0, 11412.0],
+            [0.0, 11412.0],
+            [-1000.0, 11412.0],
+            [11413.0, 0.0],
+            40.0,
+            [11412.0, 0.0],
+            [0.0, true, true, 0.0, true],
+            12.5,
+            12815.0,
+            13016.0,
+            [30.0, 13016.0],
+            [
+                "After Effects error: Unable to set “kerning”. 33.6 is not an integer.",
+                no_box,
+                no_box,
+                "After Effects error: Unable to set “boxVerticalAlignment”. The enum is of the incorrect type.",
+                "TextDocument.boxAutoFitPolicy = 13413 is not supported by BAE scripting yet",
+            ],
+            -5.0
+        ])
     );
 }
 
@@ -1900,7 +1965,7 @@ fn text_documents_take_every_setting() {
         var reset = [d.text, d.tracking, d.fontSize, d.applyFill, d.applyStroke, d.justification === ParagraphJustification.LEFT_JUSTIFY, d.spaceAfter];
         var no = [refused("tracking", 50.5), refused("tracking", -2000), refused("fontSize", 0), refused("leading", 6000),
             refused("horizontalScale", 150), refused("fillColor", [2, 0, 0]), refused("fontCapsOption", 5), refused("fontCapsOption", 11015),
-            refused("kerning", 100), refused("kerning", 0), refused("direction", 10213), refused("boxTextSize", [9, 9]), refused("allCaps", true),
+            refused("kerning", 1001), refused("kerning", 0), refused("direction", 10213), refused("boxTextSize", [9, 9]), refused("allCaps", true),
             refused("fontObject", 1)];
         [was, took, other, flags, stroke, reset, no]
     "#,
@@ -1914,12 +1979,12 @@ fn text_documents_take_every_setting() {
         "After Effects error: Unable to set “fillColor”. Value “2” of element 0 of the color array is not between 0 and 1.",
         "After Effects error: Unable to set “fontCapsOption”. The enum is of the incorrect type.",
         "TextDocument.fontCapsOption = 11015 is not supported by BAE scripting yet",
-        "TextDocument.kerning = 100 is not supported by BAE scripting yet",
+        "After Effects error: Unable to set “kerning”. Value 1001 out of range -1000 to 1000.",
         "taken",
         "TextDocument.direction = 10213 is not supported by BAE scripting yet",
         "After Effects error: Unable to set “boxTextSize”. The text is not box text.",
         "After Effects error: Unable to set “allCaps”. It is a readOnly attribute.",
-        "Setting TextDocument.fontObject is not supported by BAE scripting yet",
+        "After Effects error: Unable to set “fontObject”. 1 is not of the correct type.",
     ];
     assert_eq!(
         out,
@@ -2001,9 +2066,9 @@ fn settings_take_effect_or_say_so() {
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
-            refused(solid.source, "duration", 7), refused(solid.source, "duration", 0), refused(solid.source.mainSource, "loop", 2),
-            refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 1),
-            refused(app, "version", "1"), refused(new MarkerValue("m"), "eventCuePoint", true)];
+            refused(solid.source, "duration", 7), refused(c, "duration", c.duration), refused(solid.source.mainSource, "loop", 2),
+            refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 2),
+            refused(app, "version", "1"), refused(p, "workingGamma", 2.2)];
         [worked, no]
     "#,
     );
@@ -2023,14 +2088,14 @@ fn settings_take_effect_or_say_so() {
             "Can not “set name” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP).",
             "taken",
             "Can not set enabled on this property, because canSetEnabled is false.",
-            yet("FootageItem.duration"),
+            "Unable to change the duration of item “S”, because it is not a CompItem.",
             "taken",
             yet("SolidSource.loop"),
             yet("SolidSource.removePulldown"),
             "Unable to set the item to use a proxy, because it has no proxy.",
-            yet("Project.displayStartFrame"),
+            "Unable to set “displayStartFrame”. Value 2 out of range 0 to 1.",
             fixed("version"),
-            yet("MarkerValue.eventCuePoint"),
+            yet("Project.workingGamma"),
         ])
     );
 }
@@ -2054,7 +2119,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
                 exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
             ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
-                xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213 }],
+                xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213, displayStartFrame: 1 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
             ["queue", function () { return app.project.renderQueue; }, { queueNotify: true }],
             ["group", function () { return app.project.item(1).layer(1).transform; }, { selected: true }],
@@ -2075,14 +2140,13 @@ fn settings_without_a_result_do_not_stop_a_script() {
         .iter()
         .map(|l| l.split(": ").next().unwrap())
         .collect();
-    assert_eq!(said.len(), 17, "once each: {said:?}");
+    assert_eq!(said.len(), 18, "once each: {said:?}");
     assert!(r.log[0].ends_with(
         "BAE has no such setting; the value is only kept for the script to read, the result is the same."
     ));
     // What would come out different stops it.
     for (member, value) in [
-        ("app.project.framesCountType", "FramesCountType.FC_START_1"),
-        ("app.project.item(1).motionGraphicsTemplateName", "'x'"),
+        ("app.project.colorManagementSystem", "1"),
         ("app.project.lutInterpolationMethod", "1"),
     ] {
         let error = fx
@@ -2445,4 +2509,239 @@ fn scripts_turn_shape_items_and_animators_off() {
     );
     let each = json!([true, true, false, false, true]);
     assert_eq!(out, json!([[each, each, each, each], false, false, false]));
+}
+
+/// The installed fonts and the project's (AE 26.2.1): by their exact names,
+/// one that is not installed as a substitute, and one for another in every
+/// text and key.
+#[test]
+fn scripts_read_and_replace_fonts() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), t = c.layers.addText("Hi"), u = c.layers.addText("Ho");
+        var all = app.fonts.allFonts, any = all[0][0], other = all[all.length - 1][0];
+        function same(list, f) { return list.length === 1 && list[0] === f; }
+        var found = [same(app.fonts.getFontsByPostScriptName(any.postScriptName), any),
+            app.fonts.getFontsByFamilyNameAndStyleName(any.familyName, any.styleName)[0] === any,
+            app.fonts.getFontsByPostScriptName("NoSuch-Bold").length, app.fonts.getFontsByFamilyNameAndStyleName("NoSuch", "Bold").length,
+            app.fonts.getFontByID(any.fontID) === any, any instanceof Font, any.isSubstitute, any.location.length > 0, any.version.length > 0];
+        var d = t.sourceText.value;
+        d.fontObject = any;
+        var names = [d.font === any.postScriptName, d.fontFamily === any.familyName, d.fontStyle === any.styleName, d.fontLocation === any.location];
+        d.font = "NoSuch-Bold"; t.sourceText.setValueAtTime(0, d);
+        d.fontObject = any; t.sourceText.setValueAtTime(1, d);
+        u.sourceText.setValue(d);
+        var missing = app.fonts.missingOrSubstitutedFonts, used = p.usedFonts;
+        var m = [missing.length, missing[0].postScriptName, missing[0].familyName, missing[0].styleName, missing[0].isSubstitute];
+        var at = []; for (var i = 0; i < used.length; i++) if (used[i].font === any)
+            for (var j = 0; j < used[i].usedAt.length; j++) at.push([used[i].usedAt[j].layerID === t.id ? "t" : "u", used[i].usedAt[j].layerTimeD]);
+        var done = [p.replaceFont(missing[0], other), t.sourceText.keyValue(1).font === other.postScriptName, t.sourceText.keyValue(2).font === any.postScriptName,
+            p.replaceFont(missing[0], other), app.fonts.missingOrSubstitutedFonts.length];
+        var wrong; try { p.replaceFont("x", other); } catch (e) { wrong = e.message; }
+        [found, names, m, at.sort().join("|"), done, wrong]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [true, true, 0.0, 0.0, true, true, false, true, true],
+            [true, true, true, true],
+            [1.0, "NoSuch-Bold", "NoSuch", "Bold", true],
+            "t,1|u,0",
+            [true, true, true, false, 0.0],
+            "After Effects error: Unable to call “replaceFont” because of parameter 1. x is not of the correct type."
+        ])
+    );
+}
+
+/// A variable font's named styles, its axes, and a font with them set by hand
+/// (AE 26.2.1). Only where the system has Skia (macOS).
+#[test]
+fn scripts_read_variable_fonts() {
+    let out = Fx::new().ok(
+        r#"
+        function by(name) { return app.fonts.getFontsByPostScriptName(name)[0]; }
+        var f = by("Skia-Black"), r = null;
+        if (f) {
+            var set = by("Skia_2.500wght_1.100wdth"), v = set.designVector;
+            r = [f.familyName, f.styleName, f.fullName, f.hasDesignAxes, f.designVectorIsDefault, by("Skia-Regular").designVectorIsDefault,
+                f.designAxesData.length, f.designAxesData[1].name, f.designAxesData[1].tag, f.designVector[1], Math.round(f.designVector[0] * 100),
+                f.postScriptNameForDesignVector([2.5, 1.1]), f.postScriptNameForDesignVector([1, 1]), set.styleName, Math.round(v[0] * 100), Math.round(v[1] * 100),
+                app.fonts.getFontsByFamilyNameAndStyleName("Skia", "Black Condensed")[0].postScriptName, f.hasSameDict(set), f.otherFontsWithSameDict.length];
+        }
+        r
+    "#,
+    );
+    if out.is_null() {
+        return;
+    }
+    assert_eq!(
+        out,
+        json!([
+            "Skia",
+            "Black",
+            "Skia",
+            true,
+            false,
+            true,
+            2.0,
+            "Width",
+            "wdth",
+            1.0,
+            320.0,
+            "Skia_2.500wght_1.100wdth",
+            "Skia-Regular",
+            "2.500wght_1.100wdth",
+            250.0,
+            110.0,
+            "Skia-BlackCondensed",
+            true,
+            9.0
+        ])
+    );
+}
+
+/// Essential Graphics from a script (AE 26.2.1): what can be published, the
+/// list, and another value and other media in one layer.
+#[test]
+fn scripts_publish_essential_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, inner = p.items.addComp("In", 50, 50, 1, 2, 24), pic = p.items.addComp("Pic", 50, 50, 1, 2, 24), other = p.items.addComp("Other", 80, 80, 1, 2, 24);
+        var s = inner.layers.addSolid([0, 1, 0], "S", 50, 50, 1), t = inner.layers.addText("Hi"), v = inner.layers.add(pic), out = p.items.addComp("Out", 100, 100, 1, 4, 24), l = out.layers.add(inner);
+        s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var can = [s.opacity, t.sourceText, v, s, s.transform, s.mask(1).maskPath, l.opacity];
+        for (var i = 0; i < can.length; i++) can[i] = can[i].canAddToMotionGraphicsTemplate(inner);
+        var empty = [inner.motionGraphicsTemplateName, inner.motionGraphicsTemplateControllerCount, l.essentialProperty.numProperties];
+        var add = [s.opacity.addToMotionGraphicsTemplate(inner), s.opacity.addToMotionGraphicsTemplate(inner), s.opacity.canAddToMotionGraphicsTemplate(inner),
+            t.sourceText.addToMotionGraphicsTemplateAs(inner, "Title"), v.addToMotionGraphicsTemplate(inner)];
+        inner.setMotionGraphicsControllerName(2, "Words"); inner.motionGraphicsTemplateName = "T";
+        var names = []; for (var i = 0; i <= inner.motionGraphicsTemplateControllerCount + 1; i++) names.push(String(inner.getMotionGraphicsTemplateControllerName(i)));
+        var g = l.essentialProperty, rows = []; for (var i = 1; i <= g.numProperties; i++) rows.push([g(i).name, g(i).matchName, g(i).canSetAlternateSource]);
+        var from = [g(1).essentialPropertySource.name, g(3).essentialPropertySource.matchName, s.opacity.essentialPropertySource];
+        g.property("S Opacity").setValue(30); g.property("ADBE EP Text Document").setValue("New");
+        var media = [g(1).alternateSource]; g(1).setAlternateSource(other); media.push(g(1).alternateSource === other); try { g(1).setAlternateSource(null); } catch (e) { media.push(e.message); }
+        var no; try { g(3).setAlternateSource(other); } catch (e) { no = e.message; }
+        [can, empty, add, names, rows, from, [g(3).value, s.opacity.value, g(2).value.text, t.sourceText.value.text], media, no, inner.motionGraphicsTemplateName, l.property("ADBE Layer Overrides").numProperties]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [true, true, true, false, false, false, false],
+            ["Untitled", 0.0, 0.0],
+            [true, null, false, true, true],
+            ["undefined", "Pic", "Words", "S Opacity", "undefined"],
+            [
+                ["Pic", "ADBE Layer Source Alternate", true],
+                ["Words", "ADBE EP Text Document", false],
+                ["S Opacity", "ADBE Opacity", false]
+            ],
+            ["Pic", "ADBE Opacity", null],
+            [30.0, 100.0, "New", "Hi"],
+            [
+                null,
+                true,
+                "After Effects error: Unable to call “setAlternateSource” because of parameter 1. null is not of the correct type."
+            ],
+            "After Effects error: Unable to replace the media of this layer.",
+            "T",
+            3.0
+        ])
+    );
+}
+
+/// Vertical text, a marker's cue point parameters, and the footage nothing
+/// uses (AE 26.2.1).
+#[test]
+fn scripts_add_columns_and_cue_points_and_clean_up() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 80, 1, 4, 24), v = c.layers.addVerticalText("Down"), b = c.layers.addVerticalBoxText([40, 20], "Box");
+        var d = v.sourceText.value, e = b.sourceText.value;
+        var text = [v.name, d.lineOrientation, d.boxText, d.baselineDirection, b.name, e.lineOrientation, e.boxTextSize, e.boxTextPos];
+        var m = new MarkerValue("m"), start = [m.eventCuePoint, m.getParameters()];
+        m.setParameters({ a: 1, "b c": true, "参数-1": null }); m.eventCuePoint = false;
+        c.markerProperty.setValueAtTime(1, m);
+        var k = c.markerProperty.keyValue(1), first = [k.getParameters(), k.eventCuePoint, k.comment];
+        k.setParameters({ z: "9" }); c.markerProperty.setValueAtKey(1, k);
+        var second = c.markerProperty.keyValue(1).getParameters(), given = new MarkerValue("m", "", "", "", "", { q: 5 }).getParameters().q;
+        var s1 = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), s2 = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), s3 = c.layers.addSolid([0, 0, 1], "T", 10, 10, 1);
+        p.items.addComp("Unused", 10, 10, 1, 1, 24);
+        s3.remove();
+        var gone = [p.consolidateFootage(), p.removeUnusedFootage(), p.reduceProject([c]), s1.source === s2.source];
+        [text, start, first, second, gone, p.dirty, p.listColorProfiles().length > 3, app.availableGPUAccelTypes.length, given]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                "Down",
+                13213.0,
+                false,
+                11613.0,
+                "Box",
+                13213.0,
+                [40.0, 20.0],
+                [-20.0, -10.0]
+            ],
+            [true, {}],
+            [{ "a": "1", "b c": "true", "参数-1": "null" }, false, "m"],
+            { "z": "9" },
+            [1.0, 1.0, 1.0, true],
+            true,
+            true,
+            2.0,
+            "5"
+        ])
+    );
+}
+
+/// What is wrong with an expression, names put right in all that are broken,
+/// and what a layer and footage refuse (AE 26.2.1).
+#[test]
+fn scripts_find_and_fix_broken_expressions() {
+    let out = Fx::new().ok(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), s = c.layers.addSolid([1, 0, 0], "S", 10, 10, 1), t = c.layers.addText("Hi");
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        var start = [s.opacity.expressionError, (s.opacity.expression = "50", s.opacity.expressionError)];
+        s.opacity.expression = 'thisComp.layer("Nope").opacity'; s.rotation.expression = "foo + 1"; t.opacity.expression = "thisComp.layer('Nope').opacity * 1";
+        var broken = [s.opacity.expressionError.indexOf("Nope") >= 0, s.rotation.expressionError.indexOf("foo") >= 0, t.opacity.expressionError.length > 0];
+        p.autoFixExpressions("Nope", "Hi"); p.autoFixExpressions("50", "60");
+        t.opacity.expression = "";
+        var fixed = [s.opacity.expression, s.opacity.expressionError, s.rotation.expressionError.length > 0, t.opacity.expressionError];
+        var menu = [no(function () { s.opacity.valueText; }), no(function () { s.opacity.propertyParameters; }), no(function () { s.opacity.valueText = "One"; })];
+        var hold = p.importPlaceholder("P", 64, 48, 25, 3);
+        var refuse = [s.canAddProperty("ADBE Mask Atom"), no(function () { s.addProperty("ADBE Mask Atom"); }).indexOf("Can not add a property") === 0,
+            no(function () { hold.duration = 5; }), no(function () { hold.duration = 20000; }), no(function () { hold.width = 10; }), no(function () { hold.frameRate = 30; }).indexOf("conformFrameRate") > 0];
+        s.source.width = 20;
+        [start, broken, fixed, menu, refuse, s.source.width]
+    "#,
+    );
+    let menu = "This property has no menu options.";
+    assert_eq!(
+        out,
+        json!([
+            ["", ""],
+            [true, true, true],
+            ["thisComp.layer(\"Hi\").opacity", "", true, ""],
+            [
+                menu,
+                menu,
+                "Unable to set “valueText”. It is a readOnly attribute."
+            ],
+            [
+                false,
+                true,
+                "Unable to change the duration of item “P”, because it is not a CompItem.",
+                "Unable to set “duration”. Value 20000 out of range 0 to 10800.",
+                "Unable to change “width” of item “P”, because the item is neither a composition nor a solid.",
+                true
+            ],
+            20.0
+        ])
+    );
 }

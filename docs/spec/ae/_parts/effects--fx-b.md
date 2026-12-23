@@ -690,7 +690,14 @@ Effect-category name: Stylize (风格化). Conventions as stated at the start of
 ### AE-FX-339 · CC Mr. Smoothie (CC 平滑先生)
 
 - **What it does:** Smears colours along a flow derived from a property, producing liquid colour patterns.
-- **Exact semantics:** matchName `CC Mr. Smoothie`; 16 bpc; GPU —. Params: Flow Layer, Property popup `CC Mr. Smoothie-0002` (Red, Green, Blue, Alpha, Luminance, Lightness, Hue, Saturation), Smoothness, Sample A, Sample B, Phase, Color Loop popup `CC Mr. Smoothie-0007` (AB, BA, ABA, BAB) (UNVERIFIED order).
+- **Exact semantics:** matchName `CC Mr. Smoothie`; 16 bpc; GPU —. Params: Flow Layer, Property popup `CC Mr. Smoothie-0002` (Red, Green, Blue, Alpha, Luminance, Lightness, Hue, Saturation), Smoothness, Sample A, Sample B, Phase, Color Loop popup `CC Mr. Smoothie-0007` (AB, BA, ABA, BAB).
+
+  ```
+  // AE 26.2.1 ; v = the map described at AE-FX-623 of the Flow Layer (Property, Smoothness)
+  table[i], i = 0..256: t = fract((i + 256 Phase / 360°) / 257) ; ABA, BAB: t = 1 - |2 t - 1| ; BA, BAB: t = 1 - t
+                        the mean of a square of max(1, 4 |B - A| / 257) pixels around A + (B - A) t + 1/2, premultiplied, nothing beside the layer
+  out = table at 256 v, by a line between two entries (its alpha too)
+  ```
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** Names（译名待核）.
@@ -1393,6 +1400,15 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 
 - **What it does:** Creates a lit, blobby liquid surface from a channel of a blob layer and refracts/shades the layer through it.
 - **Exact semantics:** matchName `CC Blobbylize`; 16 bpc; GPU —. Groups (UNVERIFIED defaults): Blobbiness {Blob Layer, Property popup `CC Blobbylize-0003` (1 Red, 2 Green, 3 Blue, 4 Alpha, 5 Luminance, 6 Lightness), Softness, Cut Away}; Light {Using popup `-0022` (1 Effect Light, 2 AE Lights), Light Intensity, Light Color, Light Type popup `-0010` (1 Distant Light, 2 Point Light), Light Height, Light Position, Light Direction}; Shading {Ambient, Diffuse, Specular, Roughness, Metal}.
+
+  ```
+  // AE 26.2.1 ; h = the map described at AE-FX-623 of the Blob Layer (Property, Softness), its Luminance and Lightness of the straight colours
+  stays where h > c = Cut Away / 100, softened over a pixel ; what is flat at c does not
+  r = ln(h - c) ; n = normalize(-4 grad r, 1) ; m = n.xy * a tenth of the layer's diagonal
+  shows the layer at p + 5/4 m to the right and down, at p + 3/4 m to the left and up
+     past the first pixel at -(p + 6/5 m), past the last at 2 last - (p + 7/4 m)
+  lit like CC Glass: colour (ambient + diffuse N·L) + (white, by Metal the colour) specular (mirrored L · z)^(1 / Roughness)
+  ```
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** "AE Lights" reads comp light layers (see compositing-3d-color.md [cmp-b], Lights).

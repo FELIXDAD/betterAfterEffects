@@ -496,6 +496,9 @@ pub(crate) fn script_footage(
     sequence: bool,
     alphabetical: bool,
 ) -> Result<ImportFile, String> {
+    if is_photoshop(path) && !sequence {
+        return crate::dialogs::photoshop::merged_footage(path);
+    }
     let mut out = Probed::default();
     probe_file(
         path,

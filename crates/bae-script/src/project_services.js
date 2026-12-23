@@ -275,14 +275,28 @@
   ImportOptions.prototype.canImportAs = function (type) {
     if ([3812,3813,3814,3815].indexOf(type) < 0)
       throw new Error("After Effects error: Unable to call \u201ccanImportAs\u201d because of parameter 1. The enum is of the incorrect type.");
-    return type === 3813;
+    return type === 3813 || (type !== 3815 && LAYERED.test(this.file ? this.file.fsName : ""));
   };
+  // Photoshop files come in as compositions too.
+  var LAYERED = /\.ps[db]$/i;
   // The first number in a file's name; a File object has none (AE).
   ImportOptions.prototype.isFileNameNumbered = function (name) {
     var n = typeof name === "string" ? /\d+/.exec(name.split(/[\\/]/).pop()) : null;
     return {isNumbered:!!n, num:n ? parseInt(n[0], 10) : 0};
   };
-  [["importAs", 3813], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
+  Object.defineProperty(ImportOptions.prototype, "importAs", {
+    configurable: true,
+    get:function () {return this._as || 3813;},
+    set:function (v) {
+      if ([3812,3813,3814,3815].indexOf(v) < 0) throw new Error("After Effects error: Unable to set \u201cimportAs\u201d. The enum is of the incorrect type.");
+      if (!this.canImportAs(v)) {
+        var name = {3812:"COMP_CROPPED_LAYERS",3814:"COMP",3815:"PROJECT"}[v];
+        throw new Error("After Effects error: ImportAs type \u201c" + name + "\u201d is not available for \u201c" + (this.file ? this.file.fsName : "") + "\u201d.");
+      }
+      Object.defineProperty(this, "_as", {value:v, configurable:true});
+    }
+  });
+  [["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
     Object.defineProperty(ImportOptions.prototype, d[0], {
       get:function () {return d[1];},
       set:function (v) {if (v !== d[1]) throw new Error("ImportOptions." + d[0] + " = " + v + " is not supported by BAE scripting yet");}
@@ -302,6 +316,8 @@
   var project = g.app.project;
   Object.defineProperty(g.app,"activeItem",{get:function () {return project.activeItem;}});
   project.importFile = function (options) {
+    var kind = {3812:"retain_size",3814:"composition"}[options.importAs];
+    if (kind) return new g.CompItem(host("photoshop",{path:options.file.fsName,kind:kind}));
     return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence,alphabetical:!!options.forceAlphabetical}));
   };
   // Footage by its file: what is in the project, and where the file is found.
@@ -313,6 +329,47 @@
     more.path = file.fsName;
     return more;
   }
+  // An Adobe Swatch Exchange file's colors; undefined for another file.
+  g.app.parseSwatchFile = function (file) {
+    var f = new File(fileArgument("parseSwatchFile", file, {}).path), at = 12, out = [];
+    f.encoding = "BINARY";
+    if (!f.open("r")) return undefined;
+    var bytes = f.read();
+    f.close();
+    if (bytes.slice(0, 4) !== "ASEF") return undefined;
+    function word() { at += 2; return bytes.charCodeAt(at - 2) * 256 + bytes.charCodeAt(at - 1); }
+    function long() { return word() * 65536 + word(); }
+    function float() {
+      var bits = long(), power = Math.floor(bits / 8388608) % 256, part = bits % 8388608;
+      if (!power && !part) return 0;
+      return (bits >= 2147483648 ? -1 : 1) * (1 + part / 8388608) * Math.pow(2, power - 127);
+    }
+    var KINDS = {"RGB ":["RGB","r","g","b"], "CMYK":["CMYK","c","m","y","k"], "LAB ":["LAB","L","a","b"], "Gray":["Gray","gray"]};
+    at = 4;
+    var version = [word(), word()], count = long();
+    while (count-- > 0 && at + 6 <= bytes.length) {
+      var kind = word(), size = long(), next = at + size, name = "";
+      if (kind === 1) {
+        for (var n = word(); n > 1; n--) name += String.fromCharCode(word());
+        word();
+        var model = KINDS[bytes.slice(at, at + 4)], color = {name:name};
+        at += 4;
+        if (model) {
+          color.type = model[0];
+          for (var i = 1; i < model.length; i++) color[model[i]] = float();
+          out.push(color);
+        }
+      }
+      at = next;
+    }
+    return {majorVersion:version[0], minorVersion:version[1], values:out};
+  };
+  // On the selected layers, else on a new solid (AE).
+  g.CompItem.prototype.applyPreset = function (file) {
+    if (!(file instanceof File))
+      throw new Error("After Effects error: Unable to call \u201capplyPreset\u201d because of parameter 1. " + file + " is not a file or folder object.");
+    __lib.host("applyPreset", {comp:this._p, path:file.fsName});
+  };
   function assetFile(item) {return host("assetFile",{item:item._p});}
   Object.defineProperties(g.FootageItem.prototype, {
     file: {configurable:true, get:function () {var f = assetFile(this).file; return f ? new File(f) : null;}},
@@ -358,6 +415,47 @@
   Object.defineProperty(project,"file",{get:function () {
     var path = host("projectFile");return path ? new File(path) : null;
   }});
+  // Names in expressions that give an error (as when a layer is renamed).
+  project.autoFixExpressions = function (old, now) {__lib.host("fixExpressions", {old:String(old), "new":String(now)});};
+  // Once the script is done, in the app's Layer and Footage panels.
+  g.AVLayer.prototype.openInViewer = function () {
+    if (this instanceof g.TextLayer || this instanceof g.ShapeLayer) return null;
+    this.containingComp.openInViewer();
+    host("post", {op:"openLayer", args:{layer:this._p}});
+    return new g.Viewer(g.ViewerType.VIEWER_LAYER);
+  };
+  g.FootageItem.prototype.openInViewer = function () {
+    host("post", {op:"openFootage", args:{item:this._p}});
+    return new g.Viewer(g.ViewerType.VIEWER_FOOTAGE);
+  };
+  // File > Dependencies: how many items went.
+  function cleanUp(id, params) { return g.bae.commands.invoke(id, params).removed; }
+  project.consolidateFootage = function () { return cleanUp("item.consolidate"); };
+  project.removeUnusedFootage = function () { return cleanUp("item.remove_unused"); };
+  project.reduceProject = function (items) {
+    if (!Array.isArray(items)) throw new Error("After Effects error: Unable to call \u201creduceProject\u201d because of parameter 1. Value is not an array.");
+    if (!items.length) throw new Error("After Effects error: Array is empty.");
+    return cleanUp("item.reduce", {items:items.map(function (i) {return i._p;})});
+  };
+  project.importFileWithDialog = function () {
+    var file = File.openDialog();
+    return file ? [this.importFile(new g.ImportOptions(file))] : null;
+  };
+  project.saveWithDialog = function () {
+    var file = File.saveDialog();
+    if (file) this.save(file);
+    return !!file;
+  };
+  project.showWindow = project.setDefaultImportFolder = function () {return true;};
+  // BAE's own working spaces.
+  project.listColorProfiles = function () {return __lib.host("workingSpaces");};
+  Object.defineProperties(project, {
+    dirty:{configurable:true, enumerable:true, get:function () {
+      if (__lib.host("context").changed) return true;
+      try {return host("projectDirty");} catch (e) {return true;}
+    }},
+    revision:{configurable:true, enumerable:true, get:function () {return __lib.host("context").revision;}}
+  });
   project.save = function (file) { desktop("save",{path:file ? file.fsName : null}); };
   g.app.settings = {
     haveSetting:function(s,k) {return host("setting",{section:String(s),key:String(k)}) !== null;},
@@ -395,6 +493,25 @@
     deletePref:function(s,k) {savePref(s,k,"");},
     reload:function() {},
     saveToDisk:function() {}
+  };
+  // What After Effects says of itself, and what BAE looks after by itself.
+  var facts = {
+    appName:"After Effects", areToolTipsEnabled:true, buildNumber:2, isAnalyticsEnabled:false, isBeta:false,
+    isProfessionalVersion:true, isStagingEnvironment:false, isUISuppressed:false,
+    get memoryInUse() {return host("memoryInUse");},
+    // GpuAccelType: Metal or OpenCL, and software.
+    get availableGPUAccelTypes() {return [__lib.host("os") === "Mac OS" ? 1814 : 1812, 1816];}
+  };
+  Object.keys(facts).forEach(function (name) {
+    Object.defineProperty(g.app, name, {configurable:true, enumerable:true, get:function () {return facts[name];}});
+  });
+  g.app.getenv = function (name) {return (g.$.getenv && g.$.getenv(String(name))) || "";};
+  g.app.activate = g.app.setSavePreferencesOnQuit = g.app.setMemoryUsageLimits = g.app.setMultiFrameRenderingConfig = function () {};
+  g.app.purge = function (target) {
+    if (!(target >= 1412 && target <= 1415))
+      throw new Error("After Effects error: Unable to call \u201cpurge\u201d because of parameter 1. The enum is of the incorrect type.");
+    // Not the undo steps: the script's own is among them.
+    if (target === 1412 || target === 1415) host("post",{op:"purge"});
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
   // Edit's Copy, Cut, Paste and Duplicate run in this run's transaction (the
@@ -619,6 +736,10 @@
         get length() {return item.numOutputModules;}}, function (i) {return item.outputModule(i);});
     },
     duplicate:function () {return queueItem(host("queueDuplicate",{id:this._id}));},
+    saveAsTemplate:function (name) {host("queueSaveTemplate",{id:this._id,name:String(name)});},
+    // Called when a render the script waits for leaves the item otherwise.
+    get onStatusChanged() {return watchers[this._id];},
+    set onStatusChanged(f) {watchers[this._id] = f;},
     remove:function () {host("queueRemove",{id:this._id});}
   };
   shared(RenderQueueItem.prototype, RENDER_SETTINGS, "render");
@@ -639,16 +760,34 @@
     },
     get postRenderAction() {return 3612 + this._row().settings["Post-Render Action"];},
     set postRenderAction(v) {this._set({"Post-Render Action":enumValue("postRenderAction",3612,4,v)});},
+    saveAsTemplate:function (name) {host("queueSaveTemplate",{id:this._id,module:this._index,name:String(name)});},
     remove:function () {this._set({remove:true});}
   };
   shared(OutputModule.prototype, OUTPUT_SETTINGS, "output");
   g.RenderQueue = RenderQueue;
   g.RenderQueueItem = RenderQueueItem;
   g.OutputModule = OutputModule;
+  // By item: what a script has called when its status changes.
+  var watchers = {};
   function queueItem(id) { return new RenderQueueItem(id); }
   var queue = {
     get rendering() {return host("queueRunning");},
-    render:function () {desktop("render");},
+    render:function () {
+      var before = {};
+      host("queueItems").forEach(function (r) {before[r.id] = r.status;});
+      desktop("render");
+      host("queueItems").forEach(function (r) {
+        if (typeof watchers[r.id] === "function" && r.status !== before[r.id]) watchers[r.id].call(queueItem(r.id));
+      });
+    },
+    showWindow:function (show) {
+      if (show === undefined) fail("Unable to call \u201cshowWindow\u201d because the call requires 1 parameter.");
+      host("post", {op:"queueWindow", args:{show:!!show}});
+    },
+    stopRendering:function () {host("queueStop");},
+    pauseRendering:function (pause) {
+      if (pause && this.rendering) throw new Error("RenderQueue.pauseRendering is not supported by BAE scripting yet");
+    },
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {
