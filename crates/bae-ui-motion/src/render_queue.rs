@@ -38,7 +38,8 @@ mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
 mod templates;
 use item_menu::{ItemAction, LogMode, RenderLog};
-use templates::{Library, NameDialog, Span, Store, Template};
+pub(crate) use templates::Span;
+use templates::{Library, NameDialog, Store, Template};
 
 /// Formats offered in the panel and by `bae render --format`.
 /// WAV comes last, as in AE's Format menu.
@@ -545,6 +546,9 @@ pub struct QueueItem {
     pub start: i64,
     /// Last frame (inclusive).
     pub end: i64,
+    /// Render Settings ▸ Time Span and the frames it was when last looked at
+    /// ([`QueueItem::follow`]).
+    span: (Span, (i64, i64)),
     /// The rendered size, independent of the output module.
     pub(crate) resolution: QueueResolution,
     /// Render Settings ▸ Proxy Use (Best Settings: none).
@@ -567,6 +571,34 @@ pub struct QueueItem {
 }
 
 impl QueueItem {
+    /// Render Settings ▸ Time Span. Frames set by themselves are a custom one.
+    pub(crate) fn time_span(&self) -> Span {
+        let (span, frames) = &self.span;
+        if *frames == (self.start, self.end) {
+            return span.clone();
+        }
+        Span::frames(self.rate, (self.start, self.end))
+    }
+
+    pub(crate) fn set_time_span(&mut self, span: Span, comp: &CompInfo) {
+        self.rate = comp.frame_rate;
+        (self.start, self.end) = span.range(comp);
+        self.span = (span, (self.start, self.end));
+    }
+
+    /// Takes the comp as it is now: until it renders, an item on the work
+    /// area or the whole comp renders what that is by then, not what it was
+    /// when the comp was queued, and a custom time span keeps its times at
+    /// another frame rate (AE 26.2.1).
+    pub(crate) fn follow(&mut self, comp: &CompInfo) {
+        if self.status != ItemStatus::Queued {
+            return;
+        }
+        let span = self.time_span();
+        self.set_time_span(span, comp);
+        self.comp_name.clone_from(&comp.name);
+    }
+
     /// Frames rendered of the range.
     pub fn frame_count(&self) -> usize {
         if self.end < self.start {
@@ -1013,15 +1045,12 @@ impl RenderQueue {
         let output = output_dir
             .join(&name)
             .join(default_file_name(&name, format));
-        let rate = comp.frame_rate;
-        let start = rate.time_to_frame(comp.work_area.start);
-        // The work area's end is exclusive.
-        let end = (rate.time_to_frame(comp.work_area.end) - 1).max(start);
+        let (start, end) = Span::WorkArea.range(comp);
         self.items.push(QueueItem {
             id,
             comp: comp.path.clone(),
             comp_name: comp.name.clone(),
-            rate,
+            rate: comp.frame_rate,
             frame_rate: None,
             skip_existing: false,
             render_template: None,
@@ -1034,6 +1063,7 @@ impl RenderQueue {
             log_file: None,
             start,
             end,
+            span: (Span::WorkArea, (start, end)),
             resolution: QueueResolution::Full,
             proxy_use: ProxyUse::None,
             post_render: PostRender::None,
@@ -1073,8 +1103,7 @@ impl RenderQueue {
                 .to_string_lossy()
                 .into_owned();
             item.outputs[0].naming.pattern = None;
-            item.start = f;
-            item.end = f;
+            item.set_time_span(Span::frames(comp.frame_rate, (f, f)), comp);
         }
         id
     }
@@ -1099,8 +1128,7 @@ impl RenderQueue {
         };
         if let Some(item) = self.item_mut(id) {
             if still.is_none() {
-                item.start = 0;
-                item.end = (comp.frame_count() - 1).max(0);
+                item.set_time_span(Span::Composition, comp);
             }
             // Draft Settings: half resolution, Current Settings proxies.
             item.resolution = QueueResolution::Half;
@@ -1145,8 +1173,8 @@ impl RenderQueue {
     ) -> u64 {
         let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
         if let Some(item) = self.item_mut(id) {
-            item.start = start;
-            item.end = end.max(start);
+            let span = Span::frames(comp.frame_rate, (start, end.max(start)));
+            item.set_time_span(span, comp);
             item.resolution = resolution;
             let module = &mut item.outputs[0];
             let output = if module.format.is_image() && !output.to_string_lossy().contains("[#") {
@@ -1249,6 +1277,15 @@ impl RenderQueue {
         {
             item.status = ItemStatus::Queued;
             item.cancel = Arc::new(AtomicBool::new(false));
+        }
+    }
+
+    /// Every waiting item takes its comp as it is now ([`QueueItem::follow`]).
+    pub(crate) fn follow(&mut self, stage: &Stage) {
+        for item in &mut self.items {
+            if let Some(comp) = bae_motion::query::comp_info(stage, &item.comp) {
+                item.follow(&comp);
+            }
         }
     }
 
@@ -2111,10 +2148,11 @@ impl RenderQueue {
 pub(crate) fn render(cx: &PanelContext<'_>) {
     let existing = {
         let queue = shared(cx.resources);
-        let queue = queue.lock();
+        let mut queue = queue.lock();
         if queue.running {
             return;
         }
+        queue.follow(cx.stage);
         queue.existing_files(cx.stage)
     };
     if existing.is_empty() {
@@ -2151,6 +2189,7 @@ pub fn start(
     let nested_switches = prefs.bool("composition.switches_affect_nested_comps");
     {
         let mut queue = queue.lock();
+        queue.follow(stage);
         if !queue.begin() {
             return Ok(());
         }
@@ -2799,6 +2838,9 @@ impl RenderQueuePanel {
                 // (AE opens the Render Queue in the short Timeline frame).
                 for (i, item) in q.items.iter_mut().enumerate() {
                     let comp = bae_motion::query::comp_info(cx.stage, &item.comp);
+                    if let Some(comp) = &comp {
+                        item.follow(comp);
+                    }
                     let view = self.views.entry(item.id).or_default();
                     ui.push_id(item.id, |ui| {
                         item_ui(
@@ -3223,7 +3265,7 @@ fn item_ui(
                 &bae_ui::a11y::context(&[&item_ctx, tr("Render Settings"), tr("Expand")]),
             );
             row_title(ui, tr("Render Settings:"), title_w);
-            let render = comp.map(|comp| templates::Render::capture(item, comp));
+            let render = comp.map(|_| templates::Render::capture(item));
             let mut rs: Vec<_> = RS_TEMPLATES
                 .iter()
                 .map(|(label, resolution, _)| (tr(label), resolution.is_some() && comp.is_some()))
@@ -3946,12 +3988,11 @@ mod tests {
         let mut queue = RenderQueue::default();
         let id = queue.add(&source, Path::new("output"));
         let item = queue.item_mut(id).unwrap();
-        let work = Span::capture(item, &source);
-        assert_eq!(work.range(&target), (0, 23));
+        assert_eq!(item.time_span().range(&target), (0, 23));
         item.start = 0;
         item.end = 14;
         item.resolution = QueueResolution::Third;
-        let custom = templates::Render::capture(item, &source);
+        let custom = templates::Render::capture(item);
         item.outputs[0].set_format(ExportFormat::Tiff);
         item.outputs[0].channels = Channels::RgbAlpha;
         let mut lib = Library::default();
@@ -3973,6 +4014,62 @@ mod tests {
                 DEFAULT_BIT_RATE_MBPS
             )
         );
+    }
+
+    /// An item queued on the work area, or set to the whole comp, renders what
+    /// that is when it renders; a custom time span keeps its times, also one
+    /// that is the work area now; a rendered item keeps its frames (AE 26.2.1).
+    #[test]
+    fn a_queued_item_follows_its_comp() {
+        let mut comp = comp_info("/comps/a", "A");
+        let mut q = RenderQueue::default();
+        let dir = Path::new("output");
+        let [work, all, custom, equal, still, done] = [0; 6].map(|_| q.add(&comp, dir));
+        let half = Time(Time::ONE_SECOND.0 / 2);
+        let mut set = |id, span| q.item_mut(id).unwrap().set_time_span(span, &comp);
+        set(all, Span::Composition);
+        set(custom, Span::Custom(half, Time::ONE_SECOND));
+        set(equal, Span::frames(FrameRate::FPS_30, (3, 8)));
+        // Frames set by themselves are a custom span.
+        (
+            q.item_mut(still).unwrap().start,
+            q.item_mut(still).unwrap().end,
+        ) = (6, 6);
+        q.item_mut(done).unwrap().status = ItemStatus::Failed(String::new());
+        let ids = [work, all, custom, equal, still, done];
+        let frames =
+            |q: &mut RenderQueue| ids.map(|i| q.item_mut(i).map(|i| (i.start, i.end)).unwrap());
+        let before = [(3, 8), (0, 29), (15, 29), (3, 8), (6, 6), (3, 8)];
+        assert_eq!(frames(&mut q), before);
+        let follow = |q: &mut RenderQueue, comp: &CompInfo| {
+            for id in ids {
+                q.item_mut(id).unwrap().follow(comp);
+            }
+        };
+        follow(&mut q, &comp);
+        assert_eq!(frames(&mut q), before);
+
+        comp.work_area = TimeRange::new(Time::ZERO, half);
+        comp.duration = Time(half.0 * 4);
+        comp.name = "Renamed".into();
+        follow(&mut q, &comp);
+        assert_eq!(
+            frames(&mut q),
+            [(0, 14), (0, 59), (15, 29), (3, 8), (6, 6), (3, 8)]
+        );
+        // At half the frame rate a custom span is as long as before.
+        comp.frame_rate = FrameRate::from_fps(15.0);
+        follow(&mut q, &comp);
+        assert_eq!(
+            frames(&mut q),
+            [(0, 6), (0, 29), (7, 14), (1, 3), (3, 3), (3, 8)]
+        );
+        let item = q.item_mut(work).unwrap();
+        assert_eq!(
+            (item.rate.as_f64(), item.comp_name.as_str()),
+            (15.0, "Renamed")
+        );
+        assert_eq!(item.time_span(), Span::WorkArea);
     }
 
     /// Composition ▸ Pre-render… (AE 26.2.1): Best Settings over the work
