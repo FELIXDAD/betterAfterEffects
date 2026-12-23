@@ -73,9 +73,10 @@ fn corrected(rgb:vec3f, base:u32)->vec3f {
         let channel=(suppress-2u)%3u;
         var v=select(c,1.-c,secondary);
         let others=vec2f(v[(channel+1u)%3u],v[(channel+2u)%3u]);
-        if v[channel]>max(others.x,others.y) {
-            v[channel]-=(v[channel]-mix(others.x,others.y,value(base+5u)*0.01))*value(base+6u)*0.01;
-        }
+        let most=v[channel]>max(others.x,others.y);
+        let over=select(0.,v[channel]-mix(others.x,others.y,value(base+5u)*0.01),most);
+        // (FXC does not write to a component it is told by a variable.)
+        v-=select(vec3f(0.),vec3f(over*value(base+6u)*0.01),vec3u(0,1,2)==vec3u(channel));
         c=select(v,1.-v,secondary);
     }
     let grey=dot(c,vec3f(1./3.));

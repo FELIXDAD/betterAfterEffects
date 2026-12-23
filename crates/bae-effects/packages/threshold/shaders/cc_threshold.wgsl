@@ -1,10 +1,10 @@
 fn cc_threshold(c:vec4f,px:BaePixel)->vec4f {
     let rgb=bae_unpremultiply(c).rgb;
     // (Its own weights, as AE 26 draws it.)
-    var signal=vec3f(dot(rgb,vec3f(70.,135.,50.)/255.));
+    var signal=vec3f(dot(rgb,vec3f(0.304,0.53,0.166)));
     switch params.channel {
         case 2u:{signal=rgb;}
-        case 3u:{let high=max(rgb.r,max(rgb.g,rgb.b));signal=vec3f((high-min(rgb.r,min(rgb.g,rgb.b)))/max(high,.00001));}
+        case 3u:{let high=max(rgb.r,max(rgb.g,rgb.b));signal=vec3f(high-min(rgb.r,min(rgb.g,rgb.b)));}
         case 4u:{signal=vec3f(c.a);}
         default:{}
     }
