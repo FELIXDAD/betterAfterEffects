@@ -735,6 +735,32 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   Glass Wipe: gone where the mean of R, G, B of the Gradient Layer > 1 - t; this edge under two boxes, Softness and 3/4 of it to
              each side; both layers are read at + 0.63 * Displacement Amount * (stays 8 px on - stays 8 px back), and white is
              laid over where the slope is 0.14 / Softness up and to the left; all layers are stretched to the first one's size
+  Image Wipe: s = Border Softness ; v = the map below, of the gradient (Inverse: 1 - v)
+             stays = clamp((v - (t (1 + s) - s)) / (s + 0.001), 0, 1) ; t = 0 all, t = 1 nothing ; Auto Softness changes nothing
+  Twister:   i = the pixel's corner ; a = Axis, 0 up ; h = the layer's extent along it, w across it
+             turned = clamp(2 t - (1/2 + along(i - the layer's middle) / h), 0, 1) half turns ; k = cos(pi turned)
+             the layer (Backside where k < 0) is read at Center + along + across / |k|, the mean of 2 / |k| - 1 pixels across
+             Shading: e = (1 - |k|) across / (w/2) ; e < 0: colour (1 + e n), n = 3 in front, 1 on the back
+             else colour + (white - colour) e n, n = 1 in front, 3 on the back
+  Card Wipe: a card turns half a turn while the completion goes from its order o (1 - w) to o (1 - w) + w, w = Transition Width
+             o by the card's place: column / (columns - 1), row / (rows - 1), (column + row) / (columns + rows - 2) along a diagonal,
+             the mean of the Gradient Layer's R, G, B at its middle ; Positive: the upper (left) half goes away
+             Columns Follows Rows: as many columns as rows
+             the camera is Z Position widths W of the layer away, its focal length in 35ths of W ; v = R (p - middle) + (middle - Position, Z W),
+             on the screen middle + focal v.xy / v.z ; from the 7th Transform Order on v = R (p - middle + (middle - Position, Z W)) ;
+             R turns by the rotation named first first, Z the other way
+             light: Light Depth W in front of Light Position, n = Shininess ; L to it from the point (Distant Source: from the layer's middle)
+             colour (ambient + intensity diffuse N·L) + white intensity specular (1 + n / 50) (mirrored L · to the camera)^n
+  ```
+
+  The map of a CC effect with a Property and a Softness or Blur b (Image Wipe, Mr. Smoothie):
+
+  ```
+  1. the other layer, premultiplied, on all of the effect's layer: an axis that grows by a line between two pixels (nothing
+     beside the layer), one that shrinks by the mean of what a pixel covers
+  2. Red, Green, Blue, Hue (0 to 1), Saturation (max - min) of the straight colour ; Luminance .3039 R + .5298 G + .1663 B and
+     Lightness (R + G + B) / 3 of the premultiplied one ; Alpha
+  3. on each axis the weights 1 - 3 q^2 + 2 q^3, q = |x| / (b + 1) < 1 ; the edge pixels go on outside
   ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-plugin)
@@ -782,19 +808,20 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | 7 | Iterations (迭代) | `-0007` (obs.) | Float slider (integer) | 1 | 1-100 (UNVERIFIED) | count | Repeats stage 1 + stage 2. |
 
   ```
-  // UNVERIFIED reconstruction of Adobe's description (two identical stages, repeated)
+  // AE 26.2.1, measured at 8 and 16 bpc
   stage(a, gs, choke, gls):
-      b = gaussian_blur(a, radius = gs)
-      t = 0.5 + choke / 255                      // threshold moves up (choke) or down (spread)
-      hard = b >= t ? 1 : 0                      // anti-aliased
-      return lerp(hard, b, gls)                  // gls = 100%: plain alpha blur (help: use as alpha-channel blur)
+      b = feather(feather(a, gs), gs)            // over what is on the layer, its weights summing to 1
+      c = 127 + choke ; w = floor(255 gls)       // the levels' ramp, cut to what an alpha can be
+      lo = max(0, c - w) ; hi = min(255, c + w)  // (w at least 0.5; so at gls = 100% Choke does nothing)
+      return clamp((255 b - lo) / (hi - lo), 0, 1)
+  feather(a, gs): gs < 5.5: weights exp(-2.4 (x/r)^2) - exp(-2.4) for |x| < r = gs/2 + 1 ; else three boxes of width 1 + 0.37 gs
   a = src.a
   repeat Iterations: a = stage(a, GS1, C1, GLS1); a = stage(a, GS2, C2, GLS2)
-  out = vec4(src.rgb_straight * a, a)
+  out = vec4(src.rgb_straight * a, a)            // spreading shows the colours that are under the transparent pixels
   ```
 - **Priority:** P2
 - **Owner:** bae-effects
-- **Notes:** Help: stage two typically does the opposite of stage one; with Gray Level Softness 100% the effect is just an alpha blur.
+- **Notes:** Help: stage two typically does the opposite of stage one; with Gray Level Softness 100% the effect is just an alpha blur. Open: what the three boxes see outside the layer (its edge pixels repeated is the closest found, up to 22 of 255 off in the last 3 pixels).
 
 ### AE-FX-626 · Other Matte effects catalog (其他遮罩效果)
 
@@ -862,10 +889,13 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | 9 | Max (b, V, B) (最大值 (b, V, B)) | `-0009` | Integer slider | (UNVERIFIED) | 0-255 | level | |
 
   ```
-  c = to_space(px, ColorSpace) scaled so each component spans 0..255 (Lab: L 0..100 -> 0..255, a/b offset 128; YUV: Rec.601 with U,V offset 128) (UNVERIFIED scalings)
-  e = max over components of distance outside [Min_i, Max_i] (0 inside the box)
-  k = Fuzziness == 0 ? (e > 0 ? 1 : 0) : clamp(e / Fuzziness, 0, 1)   // UNVERIFIED falloff
-  out.a = in.a * k
+  // AE 26.2.1, in whole levels at every depth ; R, G, B = floor(255 straight + 0.5) ; [x] = floor(x)
+  RGB: the levels themselves
+  YUV: Y = [.3 R] + [.6 G] + [.1 B] ; U = 127 - [30 R/256] - [58 G/256] + [88 B/256] ; V = 127 + [122 R/256] - [102 G/256] - [20 B/256]
+  Lab: of Apple RGB with gamma 1.8, 12-bit steps before the cube root (97.7 % of the levels are AE's, the others 1 off)
+  f = round(Fuzziness) ; h = [f/2] above Max, f - h below Min ; x = distance outside [Min, Max]
+  fall(x) = x <= 0 ? 0 : x >= f ? 255 : x <= h ? [128 (x/h)^2] : 255 - [127 ((f - x)/(f - h))^2]
+  gone = 255 - fall, per component ; out.a = in.a * (1 - [gone1 gone2 gone3 / 65025] / 255)
   ```
   - Eyedroppers: Key sets Min = Max = picked colour (± small range); "+" extends the box to include the picked colour; "−" shrinks the box to exclude it (UNVERIFIED exact update rules).
 - **Priority:** P2 (legacy keyer; Keylight preferred per Adobe).
@@ -992,6 +1022,17 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
 
   Advanced Spill Suppressor, Standard (AE 26.2.1): where the layer has more green than blue on the whole, G = min(G, (R + B) / 2), else B = min(B, (R + G) / 2).
 
+  Advanced Spill Suppressor, Ultra (AE 26.2.1, the same at every depth):
+
+  ```
+  Y = 0.2126 R + 0.7152 G + 0.0722 B ; c = the straight colour, k = Key Color rounded to 8 bits ; t, d, r, s = Tolerance, Desaturate, Spill Range, Spill Color Correction, 0 to 1
+  q(c) = c/Y(c) without its mean ; D = (1-t) |q(c) - q(k)| / |q(k)| + t max(0, 1 - q(c)·q(k) / |q(k)|²)       // 0 at the key's hue and saturation, 1 at grey
+  h = d <= 0.5 ? 0.5/d : 2(1-d) ; R = r <= 0.5 ? 0.8 + 0.4 r : 1 / (1.2 - 0.4 r)
+  c' = Y + min(1, D h) (c - Y) + 2 s max(0, R - D) min(h, 1/D) ((c - Y) - Y (k/Y(k) - 1))
+  c' *= max(0, 1 + 2 LumaCorrection (1/alpha - 1) (1 - Y(k)/Y))          // translucent pixels only
+  out = mix(c, clamp(c', 0, 1), Suppression) ; a grey key, and pixels with a channel above 1 (32 bpc), change nothing
+  ```
+
   Color Difference Key (AE 26.2.1; the same at every depth, 8 bpc rounded in each step):
 
   ```
@@ -1106,7 +1147,7 @@ Effect > Noise & Grain（杂色和颗粒）. Fractal Noise and Turbulent Noise a
   |---|---|---|---|---|---|---|---|
   | 1 | Amount of Noise (杂色数量) | `ADBE Noise-0001` / `ADBE Noise2-0001` | Float slider | 0.0% | 0-100 | % | |
   | 2 | Noise Type (杂色类型) | `-0002` | Checkbox "Use Color Noise" (使用杂色) | on | — | — | Lottie stores 1 = on. |
-  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | No effect in 32 bpc projects (help). |
+  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | Clips in 32 bpc too. Off: 32 bpc keeps what is past black and white, 8 and 16 bpc look the same as with it; nothing wraps around (AE 26.2.1). |
 
   ```
   // UNVERIFIED reconstruction; values straight (un-premultiplied), normalised 0..1

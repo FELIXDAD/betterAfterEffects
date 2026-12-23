@@ -65,7 +65,8 @@ use rustc_hash::{FxHashMap, FxHasher};
 use crate::blend::{BlendMode, TrackMatteMode};
 use crate::camera::NEAR;
 use crate::effect::{
-    Colors, Effect, EffectLibrary, EffectParams, LayerDependency, LayerStage, MaskSelect,
+    Colors, Effect, EffectLibrary, EffectParams, LayerDependency, LayerDetail, LayerStage,
+    MaskSelect,
 };
 use crate::error::RenderError;
 use crate::frame_blend;
@@ -760,6 +761,8 @@ pub struct EffectFrame {
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
     pub float: bool,
+    /// The input can hold values outside `[0, 1]` though `float` is off.
+    pub open_input: bool,
     /// A 16-bpc integer render.
     pub sixteen_bpc: bool,
     /// Shutter angle and phase (degrees).
@@ -786,7 +789,7 @@ fn layer_world(layer: &RenderLayer) -> DMat4 {
 pub fn scene_layers(
     comp: &RenderComp,
     frames: Option<&dyn CompFrames>,
-    trees: bool,
+    detail: LayerDetail,
 ) -> Vec<crate::effect::SceneLayer> {
     let mut layers: Vec<_> = comp
         .layers
@@ -819,19 +822,51 @@ pub fn scene_layers(
             facts: None,
             tree: None,
             text_outlines: None,
+            nested: None,
         })
         .collect();
     if let Some(frames) = frames {
         for l in &mut layers {
             l.properties = frames.layer_properties(&l.path, comp.time);
             l.ae_id = frames.ae_id(&l.path);
-            l.facts = frames.layer_facts(&l.path).map(Arc::new);
-            if trees {
+            if detail >= LayerDetail::Facts {
+                l.facts = layer_facts(frames, &l.path);
+            }
+            if detail == LayerDetail::Trees {
                 l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
             }
         }
     }
     layers
+}
+
+/// [`CompFrames::layer_facts`], read once in a state of the document: they do
+/// not change from frame to frame.
+fn layer_facts(
+    frames: &dyn CompFrames,
+    layer: &PrimPath,
+) -> Option<Arc<crate::effect::LayerFacts>> {
+    type Facts = FxHashMap<PrimPath, Option<Arc<crate::effect::LayerFacts>>>;
+    thread_local! {
+        static KEPT: std::cell::RefCell<(u64, Facts)> = Default::default();
+    }
+    let read = || frames.layer_facts(layer).map(Arc::new);
+    let document = frames.document();
+    if document == 0 {
+        return read();
+    }
+    KEPT.with_borrow_mut(|(of, facts)| {
+        if *of != document {
+            *of = document;
+            facts.clear();
+        }
+        if let Some(kept) = facts.get(layer) {
+            return kept.clone();
+        }
+        let new = read();
+        facts.insert(layer.clone(), new.clone());
+        new
+    })
 }
 
 /// The masks of `layer` an effect reads raw ([`Effect::path_dependencies`]).
@@ -935,6 +970,10 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         if let Some(t) = &l.tree {
             t.hash_into(h);
         }
+        if let Some(nested) = &l.nested {
+            nested.hash_into(h);
+            hash_scene_layers(&nested.layers, h);
+        }
     }
 }
 
@@ -961,12 +1000,27 @@ impl EffectFrame {
             self.time_step,
             self.linear,
             self.purpose,
-            self.float,
+            (self.float, self.open_input),
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
         )
             .hash(h);
+    }
+
+    /// This frame for each of a layer's `effects`: whether values outside
+    /// `[0, 1]` reach the next one in 8 and 16 bpc ([`Effect::keeps_range`]).
+    fn along(self, effects: &[(Arc<dyn Effect>, RenderEffect)]) -> Vec<Self> {
+        let open = |i: usize| {
+            effects[i].0.keeps_range() && effects.get(i + 1).is_some_and(|e| e.0.keeps_range())
+        };
+        (0..effects.len())
+            .map(|i| Self {
+                float: self.float || open(i),
+                open_input: !self.float && i > 0 && open(i - 1),
+                ..self
+            })
+            .collect()
     }
 
     /// Map a layer sample time to the corresponding composition time.
@@ -994,6 +1048,7 @@ impl EffectFrame {
             linear: self.linear,
             purpose: self.purpose,
             float: self.float,
+            open_input: self.open_input,
             sixteen_bpc: self.sixteen_bpc,
             shutter_angle: self.shutter[0],
             shutter_phase: self.shutter[1],
@@ -1093,7 +1148,7 @@ pub trait CompFrames {
     }
 
     /// Layer `layer`'s prims and properties at comp time `time`, for
-    /// effects that walk them ([`Effect::uses_layer_trees`]).
+    /// effects that walk them ([`LayerDetail::Trees`]).
     fn layer_tree(&self, _layer: &PrimPath, _time: Time) -> Option<crate::effect::TreeNode> {
         None
     }
@@ -1600,6 +1655,25 @@ pub(crate) fn plane_depth(
     }
 }
 
+/// Layer pixels to a pixel of the raster AE draws `layer`'s masks on, at most:
+/// the layer's own, or the comp's for what is drawn anew at every size
+/// ([`Builder::mask`]). (Seen from a camera it may be any size: a guess.)
+fn mask_unit(layer: &RenderLayer, scale: f64) -> f64 {
+    let anew = matches!(layer.content, LayerContent::Custom(_)) || collapses(layer);
+    if !anew {
+        return scale;
+    }
+    let m = layer.transform.matrix2;
+    let least = m.x_axis.length().min(m.y_axis.length());
+    let flat = layer.matrix_3d.is_none();
+    scale
+        * if flat {
+            (1.0 / least.max(1e-3)).max(1.0)
+        } else {
+            4.0
+        }
+}
+
 /// Whether the pre-comp layer `layer` has no frame: a 2D pre-comp with
 /// Collapse Transformations on shows its layers wherever they fall in this
 /// comp, also outside its size, with or without a track matte (AE).
@@ -1697,8 +1771,8 @@ struct Builder<'a, 'f> {
     /// Comp settings for effects that look at the comp, by comp prim.
     comps: FxHashMap<PrimPath, Option<Arc<crate::effect::CompFacts>>>,
     /// Layer tables with properties, by comp prim and time.
-    /// Scene tables by comp, time and whether they carry layer trees.
-    tables: FxHashMap<(PrimPath, Time, bool), Arc<[crate::effect::SceneLayer]>>,
+    /// Scene tables by comp, time and how much they say.
+    tables: FxHashMap<(PrimPath, Time, LayerDetail), Arc<[crate::effect::SceneLayer]>>,
     /// The rendered comp at its time, and its times rendered next
     /// ([`CompFrames::next_times`]).
     ahead: Option<(PrimPath, Time, Vec<Time>)>,
@@ -2927,7 +3001,8 @@ impl Builder<'_, '_> {
     }
 
     /// The picture of environment light `light` (AE's Source) as a node
-    /// input: its source layer's pixels with masks and effects. The map is
+    /// input: what its source layer shows, without the layer's masks, effects
+    /// and opacity (AE 26.2.1). The map is
     /// 512 texels wide for lighting, 2048 when it also shows as the
     /// background (never more than the layer has).
     fn environment_input(
@@ -2962,9 +3037,7 @@ impl Builder<'_, '_> {
             });
         }
         let layer = whole.as_ref().unwrap_or(layer);
-        let Some(input) =
-            self.layer_image(comp, layer, LayerStage::EffectsAndMasks, scale, depth)?
-        else {
+        let Some(input) = self.layer_image(comp, layer, LayerStage::Source, scale, depth)? else {
             return Ok(None);
         };
         let k = light.intensity / 100.0;
@@ -3121,7 +3194,9 @@ impl Builder<'_, '_> {
             return Ok(surface);
         };
         let rect = source.bounds().to_rect();
-        let visible = match MaskStack::new(&layer.masks).and_then(|masks| masks.support()) {
+        let visible = match MaskStack::new(&layer.masks)
+            .and_then(|masks| masks.support(mask_unit(layer, scale)))
+        {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
         };
@@ -3357,6 +3432,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            open_input: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -3374,7 +3450,10 @@ impl Builder<'_, '_> {
         } else {
             MaskStack::new(&layer.masks)
         };
-        let visible = match masks.as_ref().and_then(MaskStack::support) {
+        let visible = match masks
+            .as_ref()
+            .and_then(|m| m.support(mask_unit(layer, scale)))
+        {
             Some(support) => crate::mask::intersect(&source_rect, &support),
             None => source_rect,
         };
@@ -3402,7 +3481,7 @@ impl Builder<'_, '_> {
         for (effect, instance) in &effects {
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -3492,11 +3571,15 @@ impl Builder<'_, '_> {
             (Some(roi), _) => roi,
             (None, Placement::Affine(t)) => {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                bounds
-                    .to_rect()
+                let beyond = (effects.iter().map(|(e, _)| e.beyond_seen())).fold(0.0, f64::max);
+                let [x, y] = [comp.width, comp.height].map(|n| beyond * f64::from(n) / scale);
+                let seen = bounds.to_rect();
+                // (AE: no texel more where the layer lies as the comp.)
+                let as_comp = beyond > 0.0 && to_units == DAffine2::IDENTITY;
+                Rect::new(seen.x0 - x, seen.y0 - y, seen.x1 + x, seen.y1 + y)
                     .transformed_bounds(&to_units.inverse())
                     .round_out()
-                    .inflate(1)
+                    .inflate(i32::from(!as_comp))
                     .intersect(&layer_bounds)
             }
             (None, Placement::General { .. }) => unreachable!("general placements plan their ROI"),
@@ -3508,7 +3591,7 @@ impl Builder<'_, '_> {
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&**effect, instance);
             let facts = self.comp_facts(&**effect, &comp.path);
             let params = EffectParams {
@@ -3645,6 +3728,7 @@ impl Builder<'_, '_> {
             op_mask = None;
         }
         self.resolving.push(layer.path.clone());
+        let frames = frame.along(&effects);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
@@ -3655,7 +3739,7 @@ impl Builder<'_, '_> {
                 layer,
                 effect,
                 instance,
-                frame,
+                frames[i],
                 input_id,
                 rois[i + 1],
                 scale,
@@ -3758,8 +3842,9 @@ impl Builder<'_, '_> {
 
     /// Plans the mask node of `layer` for its content ROI `roi` (layer texels at
     /// `scale`). With effects the mask is computed at the effects' resolution;
-    /// otherwise at the layer's density on screen, so mask edges stay sharp when
-    /// the layer is scaled up (and cheap when it is scaled down).
+    /// otherwise as AE draws it (26.2.1, measured): on the layer's own pixels,
+    /// moved and scaled with them, and on the comp's pixels for what is drawn
+    /// anew at every size (vectors, a collapsed pre-comp).
     #[allow(clippy::too_many_arguments)]
     fn mask(
         &mut self,
@@ -3778,16 +3863,33 @@ impl Builder<'_, '_> {
             f64::from(roi.y1) * scale,
         )
         .round_out();
-        let ps = if has_effects {
-            scale
-        } else {
-            // Whole texels per layer pixel (or layer pixels per texel), so mask
-            // texel edges fall on the layer's pixel grid.
+        let vector = matches!(layer.content, LayerContent::Custom(_));
+        // Whole texels per layer pixel (or layer pixels per texel), so mask
+        // texel edges fall on the layer's pixel grid.
+        let on_grid = |density: f64| {
             if density >= 1.0 {
                 1.0 / (density - 1e-6).ceil()
             } else {
                 (1.0 / density + 1e-6).floor().max(1.0)
             }
+        };
+        let (ps, unit) = if has_effects {
+            (scale, scale)
+        } else if vector || collapses(layer) {
+            // (In steps, so that a mask stays the same while its layer's scale
+            // moves a little.)
+            (on_grid(density), on_grid(density))
+        } else {
+            // Of the resolution shown. A layer scaled down shows the average of
+            // its pixels, below half its size of squares of them: one to two
+            // texels across a pixel, so that a small layer costs little.
+            let shown = density * scale;
+            let texel = if shown < 0.5 {
+                (0.5 / shown - 1e-6).log2().ceil().exp2()
+            } else {
+                1.0
+            };
+            (scale * texel, scale)
         };
         // The masks of a layer the view cuts off are planned for the whole
         // layer and drawn only where it shows ([`MaskStack::plan`]): the
@@ -3796,22 +3898,20 @@ impl Builder<'_, '_> {
         let margin = (2.0 * ps).ceil() as i32;
         let region = roi_px.inflate(margin);
         let full = roi_px.union(&content.round_out()).inflate(margin);
-        // Raster layers feather inside their frame only (AE-CMP-041); vector
-        // content (shapes, text) is continuously rasterised and has no frame.
-        let frame = (!matches!(layer.content, LayerContent::Custom(_))).then_some(content);
+        let full = crate::mask::on_texels(full, ps);
         let mut h = FxHasher::default();
         "mask".hash(&mut h);
+        unit.to_bits().hash(&mut h);
         layer.path.hash(&mut h);
         stack.hash_into(&mut h);
         (region, full).hash(&mut h);
         ps.to_bits().hash(&mut h);
-        frame.map(|f| rect_bits(&f)).hash(&mut h);
         let key = h.finish();
         let value = stack.output_value();
         if let Some(&node) = self.dedup.get(&key) {
             return MaskRef { node, value };
         }
-        let node = stack.plan(&layer.path, full, region, ps, frame);
+        let node = stack.plan(&layer.path, full, region, ps, unit);
         let pixel_scale = node.pixel_scale;
         let rect = units(&node.rect.to_rect(), pixel_scale);
         let node = self.push(Node {
@@ -4198,6 +4298,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            open_input: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
@@ -4208,7 +4309,7 @@ impl Builder<'_, '_> {
             let effect = &effects[i].0;
             let table = effect
                 .uses_comp_layers()
-                .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                .then(|| self.scene_table(comp, effect.layer_detail()));
             let (keys, document) = self.effect_keys(&*effects[i].0, &effects[i].1);
             let facts = self.comp_facts(&*effects[i].0, &comp.path);
             let params = EffectParams {
@@ -4295,6 +4396,7 @@ impl Builder<'_, '_> {
         });
         let mut over = base;
         let mut kept = KeptColors::new(&effects, &frame);
+        let frames = frame.along(&effects);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
             over = self.next_effect(
                 &mut kept,
@@ -4302,7 +4404,7 @@ impl Builder<'_, '_> {
                 layer,
                 effect,
                 instance,
-                frame,
+                frames[i],
                 over,
                 rois[i + 1],
                 scale,
@@ -4526,7 +4628,7 @@ impl Builder<'_, '_> {
         self.traced |= effect.traces_inputs();
         let comp_layers = effect
             .uses_comp_layers()
-            .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+            .then(|| self.scene_table(comp, effect.layer_detail()));
         if let Some(table) = &comp_layers {
             hash_scene_layers(table, &mut h);
         }
@@ -4895,7 +4997,8 @@ impl Builder<'_, '_> {
             return Ok(None);
         }
         let mut stage = dep.stage.clone();
-        if stage == LayerStage::EffectsAndMasks && self.resolving.contains(&dep.layer) {
+        let whole = matches!(stage, LayerStage::EffectsAndMasks | LayerStage::Rendered);
+        if whole && self.resolving.contains(&dep.layer) {
             self.warn(format!(
                 "{}: circular layer reference, using the layer with its masks",
                 dep.layer
@@ -4930,8 +5033,10 @@ impl Builder<'_, '_> {
         // transform at the requested time. Source-only checkouts stay local.
         let vector = !backdrop
             && comp_space_effects(layer)
-            && (matches!(stage, LayerStage::BeforeEffect { .. })
-                || (stage == LayerStage::EffectsAndMasks && !layer.effects.is_empty()));
+            && (matches!(
+                stage,
+                LayerStage::BeforeEffect { .. } | LayerStage::Rendered
+            ) || (stage == LayerStage::EffectsAndMasks && !layer.effects.is_empty()));
         let (content_rect, mut node) = if backdrop {
             let index = comp
                 .layers
@@ -5010,7 +5115,7 @@ impl Builder<'_, '_> {
             }
         }
         let effect_count = match stage {
-            LayerStage::EffectsAndMasks => layer.effects.len(),
+            LayerStage::EffectsAndMasks | LayerStage::Rendered => layer.effects.len(),
             LayerStage::BeforeEffect { effect: path, .. } => layer
                 .effects
                 .iter()
@@ -5038,6 +5143,7 @@ impl Builder<'_, '_> {
                 linear: self.linear,
                 purpose: self.purpose,
                 float: !self.clamp,
+                open_input: false,
                 sixteen_bpc: self.sixteen_bpc,
                 shutter: comp.shutter,
                 motion_blur: !layer.motion_samples.is_empty(),
@@ -5045,10 +5151,11 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             let mut kept = KeptColors::new(&effects, &frame);
-            for (effect, instance) in effects {
+            let frames = frame.along(&effects);
+            for ((effect, instance), frame) in effects.into_iter().zip(frames) {
                 let table = effect
                     .uses_comp_layers()
-                    .then(|| self.scene_table(comp, effect.uses_layer_trees()));
+                    .then(|| self.scene_table(comp, effect.layer_detail()));
                 let (keys, document) = self.effect_keys(&*effect, &instance);
                 let facts = self.comp_facts(&*effect, &comp.path);
                 let params = EffectParams {
@@ -5242,7 +5349,12 @@ impl Builder<'_, '_> {
                                 layer.path
                             ));
                         }
-                        let frames = frame_blend::weights(footage.source_time, blend.span, rate);
+                        let frames = frame_blend::weights(
+                            footage.source_time,
+                            blend.span,
+                            rate,
+                            footage.pass,
+                        );
                         match frames.as_slice() {
                             [(time, _)] => Content::Source(source, *time),
                             _ => Content::Mix(source, frames),
@@ -5333,18 +5445,32 @@ impl Builder<'_, '_> {
     }
 
     /// `comp`'s layers with their properties, for effects that read them.
-    fn scene_table(&mut self, comp: &RenderComp, trees: bool) -> Arc<[crate::effect::SceneLayer]> {
-        let key = (comp.path.clone(), comp.time, trees);
+    fn scene_table(
+        &mut self,
+        comp: &RenderComp,
+        detail: LayerDetail,
+    ) -> Arc<[crate::effect::SceneLayer]> {
+        let key = (comp.path.clone(), comp.time, detail);
         if let Some(table) = self.tables.get(&key) {
             return table.clone();
         }
-        let mut layers = scene_layers(comp, self.frames.as_deref(), trees);
-        if trees {
+        let mut layers = scene_layers(comp, self.frames.as_deref(), detail);
+        if detail == LayerDetail::Trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content
                     && c.provider == crate::anim::TEXT_PROVIDER
                 {
                     l.text_outlines = self.sources.paths(c);
+                }
+                if let crate::input::LayerContent::Comp(inner) = &layer.content {
+                    let facts = self.frames.as_ref().and_then(|f| f.comp_facts(&inner.path));
+                    l.nested = facts.map(|comp| {
+                        Arc::new(crate::effect::NestedScene {
+                            comp: Arc::new(comp),
+                            time: inner.time,
+                            layers: self.scene_table(inner, detail),
+                        })
+                    });
                 }
             }
         }

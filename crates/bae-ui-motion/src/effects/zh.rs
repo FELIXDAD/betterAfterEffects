@@ -94,6 +94,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create Puppet Mesh", "创建操控网格"),
     ("Remove Effect", "移除效果"),
     ("Reorder Effects", "排列效果"),
+    ("Renumber Effect Parameters", "更新效果参数的编号"),
     ("Effect On/Off", "效果开关"),
     ("Cut", "剪切"),
     ("Add Shape", "添加形状"),

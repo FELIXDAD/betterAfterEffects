@@ -1,5 +1,5 @@
 use super::edge::Kind;
-use super::outline::{Bevel, Outline, Tents, offsets};
+use super::outline::{Bevel, Outline, Tents, offsets, soft_coords};
 use crate::blur;
 use crate::{
     Builtin, EffectTarget, TargetEffect,
@@ -46,9 +46,37 @@ const OFFSETS_AT: usize = OPS_AT + STACK_OPS * OP_BYTES;
 const STACK_BYTES: usize = OFFSETS_AT + 2 * 32;
 const REACH: i32 = 8;
 
+/// An entry point of `stack.wgsl`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Entry {
+    /// All styles; a step looks for the layer's outline in the pass itself.
+    Main,
+    /// All styles, none of which does.
+    Plain,
+    /// [`Steps::light`].
+    Light,
+    /// `Main` and `Plain` for [`Steps::few`].
+    MainFew,
+    PlainFew,
+    /// [`Steps::light`] with a stroke.
+    LightStroke,
+}
+
+impl Entry {
+    pub const ALL: [Self; 6] = [
+        Self::Main,
+        Self::Plain,
+        Self::Light,
+        Self::MainFew,
+        Self::PlainFew,
+        Self::LightStroke,
+    ];
+}
+
 pub(super) fn stack_kernel(
     rt: &gpu::Runtime,
     format: wgpu::TextureFormat,
+    entry: Entry,
 ) -> Result<Arc<Kernel>, RenderError> {
     image_grid::kernel_of(
         rt,
@@ -61,7 +89,14 @@ pub(super) fn stack_kernel(
             bae_gpu::wgsl!("outline.wgsl"),
             bae_gpu::wgsl!("stack.wgsl"),
         ],
-        "main",
+        match entry {
+            Entry::Main => "main",
+            Entry::Plain => "plain",
+            Entry::Light => "light",
+            Entry::MainFew => "main_few",
+            Entry::PlainFew => "plain_few",
+            Entry::LightStroke => "light_stroke",
+        },
         STACK_BYTES as u32,
         STACK_IMAGES as u32,
         [16, 16, 1],
@@ -111,7 +146,61 @@ struct Steps {
     tents: Tents,
 }
 
+/// `LIGHT_SHADOW` and `LIGHT_COLOR` of `stack.wgsl`.
+const LIGHT_SHADOW: u32 = 64;
+const LIGHT_COLOR: u32 = 128;
+/// The shader has a program of its own for this one.
+const LIGHT_STROKE: u32 = 256;
+
 impl Steps {
+    /// Whether these are a soft drop shadow, the layer, a colour over it and a
+    /// stroke, or some of that: which (`light_stack` in `stack.wgsl` draws
+    /// them).
+    fn light(&self) -> Option<u32> {
+        let plain_shadow = |op: &Op| {
+            let [.., options, paint] = op.values;
+            op.kind == Kind::DropShadow as u32
+                && op.ramp == NO_RAMP
+                && options[2] == 1.
+                && paint[0] == 0.
+                // Linear Burn: compilers order its sum differently in the two
+                // programs, for the last bit of one value in thousands.
+                && op.mode != 102
+        };
+        let (shadow, rest) = match &self.ops[..] {
+            [first, rest @ ..] if plain_shadow(first) => (LIGHT_SHADOW, rest),
+            all => (0, all),
+        };
+        let (stroke, rest) = match rest {
+            [rest @ .., last] if last.kind == STROKE => (LIGHT_STROKE, rest),
+            all => (0, all),
+        };
+        match rest {
+            [fill] if fill.kind == FILL => Some(shadow | stroke),
+            [fill, color] if fill.kind == FILL && color.kind == COLOR_OVERLAY => {
+                Some(shadow | stroke | LIGHT_COLOR)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether these need only what most styles do, as AE sets them up:
+    /// Normal, Multiply and Screen, soft edges, no noise, no gradient, nothing
+    /// embossed on the stroke. The programs for that are smaller, so a GPU runs
+    /// more of them side by side.
+    fn few(&self) -> bool {
+        self.ops.iter().all(|op| {
+            let [.., options, paint] = op.values;
+            let edge = op.kind <= Kind::Bevel as u32;
+            matches!(op.mode, NORMAL | MULTIPLY | SCREEN)
+                && op.ramp == NO_RAMP
+                && (!edge || (options[2] == 1. && paint[0] == 0.))
+                && (op.kind != Kind::Bevel as u32
+                    || (options[1] != 5.
+                        && matches!(options[0] as u32, NORMAL | MULTIPLY | SCREEN)))
+        })
+    }
+
     fn soft(&mut self, image: GpuImage) -> u32 {
         self.soft.push(image);
         self.soft.len() as u32 - 1
@@ -275,6 +364,11 @@ impl<'a> Style<'a> {
         }
     }
 }
+
+// `blend.wgsl`'s numbers of these modes.
+const NORMAL: u32 = 2;
+const MULTIPLY: u32 = 5;
+const SCREEN: u32 = 6;
 
 /// `blend.wgsl`'s number of a style's Blend Mode, Photoshop's list with its
 /// dividers (which AE draws as Normal).
@@ -570,7 +664,23 @@ impl TargetEffect for Stack {
         let area = if in_place.is_some() { work } else { roi };
 
         let rt = gpu::runtime(target.gpu());
-        let kernel = stack_kernel(&rt, target.format())?;
+        let outline = reach > 0 && field.is_none();
+        let only_opacity = matte.is_none() && !preserve && channels == [1.; 3] && ranges.is_empty();
+        let light = steps.light().filter(|_| only_opacity);
+        #[cfg(test)]
+        let light = tests::light(light);
+        let few = only_opacity && steps.few();
+        #[cfg(test)]
+        let few = tests::few(few);
+        let entry = match (light, outline, few) {
+            (Some(with), ..) if with & LIGHT_STROKE != 0 => Entry::LightStroke,
+            (Some(_), ..) => Entry::Light,
+            (None, true, false) => Entry::Main,
+            (None, false, false) => Entry::Plain,
+            (None, true, true) => Entry::MainFew,
+            (None, false, true) => Entry::PlainFew,
+        };
+        let kernel = stack_kernel(&rt, target.format(), entry)?;
         let out = target.allocate(image_grid::pixel_rect(area, grid), grid)?;
         let mut u = UniformWriter::with_size(STACK_BYTES);
         // Images it does not read: any texture will do.
@@ -588,7 +698,7 @@ impl TargetEffect for Stack {
             }
         }
         for (i, image) in steps.soft.iter().enumerate() {
-            image_grid::image_coords(&mut u, 128 + i * 32, image, grid);
+            soft_coords(&mut u, 128 + i * 32, image, grid);
             views[4 + i] = &image.view;
         }
         for (i, image) in steps.ramps.iter().enumerate() {
@@ -600,13 +710,16 @@ impl TargetEffect for Stack {
                 views[4 + STACK_SOFT + STACK_RAMPS + i] = &image.view;
             }
         }
-        flags |= u32::from(mix) * 8 + u32::from(preserve) * 16 + u32::from(area != work) * 32;
+        flags |= light.unwrap_or(0)
+            + u32::from(mix) * 8
+            + u32::from(preserve) * 16
+            + u32::from(area != work) * 32;
         let count = (ranges.len() / 8).min(4);
         u.i32s(320, &image_grid::rect4(area))
             .f32s(336, &image_grid::rect4(work).map(|v| v as f32))
             .f32s(352, &channels)
             .u32(368, steps.ops.len() as u32)
-            .u32(372, if field.is_some() { 0 } else { reach as u32 })
+            .u32(372, if outline { reach as u32 } else { 0 })
             .u32(376, flags)
             .u32(380, u32::from(p.float))
             .f32(384, p.time.as_seconds() as f32)

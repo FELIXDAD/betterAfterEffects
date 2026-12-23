@@ -1,12 +1,22 @@
 //! What a text's data (`btdk`) says of each font besides its name: the script
 //! it is for (`/1`, left out for Latin) and the kind of its outlines (`/2`).
 //! After Effects finds a font by all three; with others than its own it takes
-//! the font for missing, though it draws the text. The writer knows no fonts
-//! and writes Latin TrueType, and no version (`/5`), which After Effects does.
+//! the font for missing, though it draws the text. An instance of a variable
+//! font it finds only with its place on the axes (`/4`, 16.16) or the font's
+//! version (`/5`). The writer knows no fonts and writes Latin TrueType, and no
+//! version, which After Effects does.
 
-/// The script and the kind of outlines of the font of a PostScript name;
-/// `None`: not known.
-pub type FontRecord<'a> = dyn FnMut(&str) -> Option<[u8; 2]> + 'a;
+/// What After Effects' records say of a font besides its name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FontRecord {
+    /// The script it is for and the kind of its outlines.
+    pub kind: [u8; 2],
+    /// A variable font's value of each axis.
+    pub axes: Vec<f32>,
+}
+
+/// The record of the font of a PostScript name; `None`: not known.
+pub type FontRecords<'a> = dyn FnMut(&str) -> Option<FontRecord> + 'a;
 
 /// How the writer ends a font's record.
 const PLAIN: &[u8] = b") /2 1 >> >> >> ";
@@ -24,7 +34,7 @@ pub(super) fn by_bae(btdk: &[u8]) -> bool {
 
 /// `file` with the records of BAE's fonts as `record` says they are; `None`
 /// when that changes nothing. Records After Effects wrote stay as they are.
-pub fn with_font_records(file: &[u8], record: &mut FontRecord<'_>) -> Option<Vec<u8>> {
+pub fn with_font_records(file: &[u8], record: &mut FontRecords<'_>) -> Option<Vec<u8>> {
     let size = file.get(4..8)?;
     let end = 8 + u32::from_be_bytes(size.try_into().ok()?) as usize;
     let mut out = file.get(..12)?.to_vec();
@@ -63,7 +73,7 @@ pub fn plainly_named_texts(file: &[u8]) -> Vec<bae_model::TextDocument> {
 }
 
 /// The chunks `raw` with their texts' records, onto `out`; whether any changed.
-fn lists(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecord<'_>, depth: usize) -> bool {
+fn lists(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecords<'_>, depth: usize) -> bool {
     let (mut at, mut changed) = (0, false);
     while depth < 64
         && let Some(head) = raw.get(at..at + 8)
@@ -98,7 +108,7 @@ fn lists(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecord<'_>, depth: usiz
 }
 
 /// A text's data `raw` with its fonts' records, onto `out`.
-fn text(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecord<'_>) -> bool {
+fn text(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecords<'_>) -> bool {
     const START: &[u8] = b"/CoolTypeFont /0 << /0 (\xfe\xff";
     let (mut at, mut changed) = (0, false);
     while let Some(start) = find(&raw[at..], START) {
@@ -114,14 +124,23 @@ fn text(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecord<'_>) -> bool {
         let end = name + len;
         if raw[end..].starts_with(PLAIN)
             && let Ok(font) = String::from_utf16(&units)
-            && let Some([script, kind]) = record(&font).filter(|r| *r != [0, 1])
+            && let Some(FontRecord {
+                kind: [script, kind],
+                axes,
+            }) = record(&font).filter(|r| r.kind != [0, 1] || !r.axes.is_empty())
         {
             out.extend_from_slice(&raw[name..end]);
             let script = match script {
                 0 => String::new(),
                 script => format!(" /1 {script}"),
             };
-            out.extend_from_slice(format!("){script} /2 {kind} >> >> >> ").as_bytes());
+            let mut place = String::new();
+            if !axes.is_empty() {
+                let fixed = axes.iter().map(|v| (v * 65536.0).round() as i32);
+                let fixed: Vec<_> = fixed.map(|v| v.to_string()).collect();
+                place = format!(" /4 [ {} ]", fixed.join(" "));
+            }
+            out.extend_from_slice(format!("){script} /2 {kind}{place} >> >> >> ").as_bytes());
             at = end + PLAIN.len();
             changed = true;
         }

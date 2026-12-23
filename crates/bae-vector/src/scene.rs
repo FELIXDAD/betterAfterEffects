@@ -250,6 +250,31 @@ impl VectorScene {
         }
     }
 
+    /// The same drawing with every color (straight red, green and blue) as `to`
+    /// has it. A gradient keeps its stops: between them it runs in the new colors.
+    pub fn in_colors(&self, to: &dyn Fn([f32; 3]) -> [f32; 3]) -> Self {
+        fn all(items: &mut [DrawItem], to: &dyn Fn([f32; 3]) -> [f32; 3]) {
+            let color = |[r, g, b, _]: &mut [f32; 4]| [*r, *g, *b] = to([*r, *g, *b]);
+            for item in items {
+                let brush = match item {
+                    DrawItem::Fill(f) => &mut f.brush,
+                    DrawItem::Stroke(s) => &mut s.brush,
+                    DrawItem::Layer(l) => {
+                        all(&mut l.items, to);
+                        continue;
+                    }
+                };
+                match brush {
+                    Brush::Solid(c) => color(c),
+                    Brush::Gradient(g) => g.stops.iter_mut().for_each(|s| color(&mut s.color)),
+                }
+            }
+        }
+        let mut new = self.clone();
+        all(&mut new.items, to);
+        new
+    }
+
     /// Whether nothing is drawn.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()

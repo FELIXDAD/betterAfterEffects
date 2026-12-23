@@ -446,7 +446,11 @@ pub fn run(
         stage,
         evaluator: &mut eval,
     };
-    let layers = bae_render::graph::scene_layers(&scene, Some(&frames), true);
+    let layers = bae_render::graph::scene_layers(
+        &scene,
+        Some(&frames),
+        bae_render::effect::LayerDetail::Trees,
+    );
     let facts = frames.comp_facts(&comp);
     let keys = frames.parameter_keys(&effect, &[]);
     // BeforeEffect already places text and shapes in the composition. Use
@@ -819,6 +823,7 @@ mod tests {
         let param = |index: u32, id: u32, supervise: bool| ParamDescriptor {
             index,
             disk_id: bae_aex_host::params::DiskId(id),
+            former_id: None,
             name: bae_aex_host::params::ParamName::new(format!("p{index}")).unwrap(),
             kind: ParamKind::NoData,
             flags: bae_aex_host::params::ParamFlags {

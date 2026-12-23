@@ -188,6 +188,7 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
     if part.indices.is_empty() {
         return None;
     }
+    part.face_outwards();
     let [r, g, b, a] = m.base_color.map(|c| c as f32);
     let glow = (m.emission_intensity / 100.0).max(0.0) as f32;
     let [er, eg, eb, _] = m.emission_color.map(|c| c as f32);
@@ -783,6 +784,34 @@ mod tests {
             })
             .is_none()
         );
+    }
+
+    /// Triangles run around their outer side the way glTF's do: the shader
+    /// takes the side from that, and would light an inside-out shape from
+    /// behind.
+    #[test]
+    fn every_face_looks_outwards() {
+        let sliced = |name: &str| MeshState {
+            slice_end: 200.0,
+            bevel_radius: 10.0,
+            bevel_top_radius: 10.0,
+            bevel_bottom_radius: 10.0,
+            top_radius: 40.0,
+            ..shape(name)
+        };
+        let mut wrong = Vec::new();
+        for name in ["cube", "sphere", "plane", "torus", "cone", "cylinder"] {
+            for (kind, m) in [("plain", shape(name)), ("sliced", sliced(name))] {
+                let model = mesh(&m).unwrap();
+                let part = &model.parts[0];
+                let inside = part.inside_out();
+                if inside > 0 {
+                    let all = part.indices.len() / 3;
+                    wrong.push(format!("{name}, {kind}: {inside} of {all}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Bevel Options round the cube's edges and the cylinder's rims; slice

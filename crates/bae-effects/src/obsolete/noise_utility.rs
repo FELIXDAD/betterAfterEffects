@@ -45,7 +45,13 @@ fn noise(target: &Builtin, old: &str, id: &str, limits: &[(u32, f64)]) -> Builti
     if old == "ADBE Noise Alpha" {
         a.info.param_names_zh.push((9, "循环（旋转次数）".into()));
     }
-    a.finish(target, None)
+    // Without Clip Result Values the old Noise wraps around in 8 and 16 bpc
+    // (AE 26.2.1), the new one does not.
+    let wraps: Map = |p| {
+        let clipping = if p.b(3) { 1 } else { 2 };
+        Translation::patch(p, [(3, Some(Value::Int(clipping)))])
+    };
+    a.finish(target, (old == "ADBE Noise").then_some(wraps))
 }
 
 fn cineon(target: &Builtin) -> Builtin {

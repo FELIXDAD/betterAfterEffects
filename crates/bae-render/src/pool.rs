@@ -173,6 +173,29 @@ impl TexturePool {
         self.acquire_with(device, format, usage, rect, pixel_scale, texels)
     }
 
+    /// [`Self::acquire`] for compute shaders to write: R16F too, on a GPU that
+    /// can ([`bae_gpu::GpuCapabilities::r16f_storage`]; the caller has asked).
+    /// Masks are of that format without: those are only drawn into.
+    pub(crate) fn acquire_written(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+    ) -> Result<GpuImage, RenderError> {
+        let texels = crate::source::texels_for(rect, pixel_scale);
+        let written = format == wgpu::TextureFormat::R16Float;
+        self.acquire_as(
+            device,
+            format,
+            POOL_USAGE,
+            written,
+            rect,
+            pixel_scale,
+            texels,
+        )
+    }
+
     /// Like [`Self::acquire`] with an explicit texel count (buffers whose x and y
     /// scales differ, such as reduced mask rasters; `pixel_scale` is then only
     /// informative).
@@ -211,11 +234,30 @@ impl TexturePool {
         pixel_scale: f64,
         texels: [u32; 2],
     ) -> Result<GpuImage, RenderError> {
+        self.acquire_as(device, format, usage, false, rect, pixel_scale, texels)
+    }
+
+    /// `written`: with storage access also where core WebGPU has none.
+    #[allow(clippy::too_many_arguments)]
+    fn acquire_as(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+        written: bool,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
         // Mask formats (R16F, RG16F) have no storage access in core WebGPU.
-        let usage = usage
-            & format
-                .guaranteed_format_features(device.features())
-                .allowed_usages;
+        let mut allowed = format
+            .guaranteed_format_features(device.features())
+            .allowed_usages;
+        allowed.set(
+            wgpu::TextureUsages::STORAGE_BINDING,
+            written || allowed.contains(wgpu::TextureUsages::STORAGE_BINDING),
+        );
+        let usage = usage & allowed;
         let limit = device.limits().max_texture_dimension_2d;
         let [w, h] = texels;
         let (w, h) = (w.max(1), h.max(1));

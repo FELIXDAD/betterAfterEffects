@@ -2567,6 +2567,14 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.ae_id(layer)
     }
 
+    fn layer_facts(&self, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+        self.inner.layer_facts(layer)
+    }
+
+    fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
+        self.inner.layer_tree(layer, time)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
     }
@@ -2884,4 +2892,39 @@ fn export_continuous(
         failed_footage,
         stopped,
     })
+}
+
+#[cfg(test)]
+mod ahead_tests {
+    use super::*;
+
+    /// An effect that looks at the comp's layers (an AE plug-in) is told the
+    /// same of them in an export as in a frame on its own.
+    #[test]
+    fn an_export_says_all_of_the_layers() {
+        let mut scene = crate::fixture::SceneBuilder::new();
+        let rate = bae_model::FrameRate::FPS_30;
+        let comp = scene.comp("main", 40, 24, rate, Time::ONE_SECOND).unwrap();
+        let red = [1.0, 0.0, 0.0, 1.0];
+        scene
+            .solid_layer(&comp, "red", red, [40, 24], [0.0; 2])
+            .unwrap();
+        let stage = scene.into_stage();
+        let mut evaluator = crate::AnimEvaluator::new(None);
+        let rc = evaluator.evaluate(&stage, &comp, Time::ZERO).unwrap();
+        let frames = Ahead {
+            inner: crate::eval::EvaluatorFrames {
+                stage: &stage,
+                evaluator: &mut evaluator,
+            },
+            next: Vec::new(),
+        };
+        let told =
+            crate::graph::scene_layers(&rc, Some(&frames), crate::effect::LayerDetail::Trees);
+        assert!(told[0].facts.as_ref().unwrap().source.is_some());
+        assert!(told[0].tree.is_some());
+        let own =
+            crate::graph::scene_layers(&rc, Some(&frames.inner), crate::effect::LayerDetail::Trees);
+        assert_eq!(told, own);
+    }
 }

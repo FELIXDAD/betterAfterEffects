@@ -1,4 +1,4 @@
-//! `BAE_AEX_TRACE=1`: what the plug-in is told and what it gives back, one
+//! `BAE_AEX_TRACE=1` (or `calls`, which also has every call: [`crate::spy`]): what the plug-in is told and what it gives back, one
 //! line each on the runner's error output (BAE's log): every command with
 //! its in_data and output world, the output's pixels after a frame renders,
 //! and every call to the host's pixel utilities with their worlds. For
@@ -114,7 +114,7 @@ pub(crate) fn pixels(w: *const ae::PF_EffectWorld) -> String {
 /// The in_data fields that change what a plug-in renders.
 pub(crate) fn in_data(d: &ae::PF_InData) -> String {
     format!(
-        "time={}/{} step={} quality={} in_flags={:#x} downsample={}/{},{}/{} par={}/{} size={}x{} extent=[{},{},{},{}]",
+        "time={}/{} step={} quality={} in_flags={:#x} downsample={}/{},{}/{} par={}/{} size={}x{} extent=[{},{},{},{}] global={:?} sequence={:?} frame={:?} ref={:?}",
         d.current_time,
         d.time_scale,
         d.time_step,
@@ -132,5 +132,9 @@ pub(crate) fn in_data(d: &ae::PF_InData) -> String {
         d.extent_hint.top,
         d.extent_hint.right,
         d.extent_hint.bottom,
+        d.global_data,
+        d.sequence_data,
+        d.frame_data,
+        d.effect_ref,
     )
 }

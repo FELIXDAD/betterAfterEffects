@@ -9,6 +9,7 @@ use remap::Remap;
 use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
+use crate::item_sound::ItemSound;
 use bae_anim::{Curve, CurveKind, LayerTiming};
 use bae_model::{PrimPath, PrimView, Stage, Time, Value, essential};
 use std::path::PathBuf;
@@ -30,43 +31,72 @@ struct Track {
 
 /// Where a layer's sound comes from.
 enum Input {
-    /// A file, opened when it is first needed.
-    File(PathBuf, Option<FileAudio>),
+    /// A footage item's file.
+    File(Footage),
     /// A pre-comp layer: its composition's mix.
     Comp(Nested),
     /// Nothing: an effect makes the sound (Tone).
     Silence,
 }
 
+struct Footage {
+    path: PathBuf,
+    /// Opened when it is first needed.
+    file: Option<FileAudio>,
+    sound: ItemSound,
+    joined: Vec<f32>,
+}
+
+impl Footage {
+    /// The sound of the item `asset`, whose file is at `path`.
+    fn new(path: PathBuf, asset: &PrimView<'_>) -> Self {
+        Footage {
+            path,
+            file: None,
+            sound: ItemSound::of(asset),
+            joined: Vec::new(),
+        }
+    }
+}
+
 impl Input {
     fn open(&mut self, cache: Option<&ConformedAudio>) -> Result<(), MediaError> {
-        if let Input::File(path, file @ None) = self {
-            *file = Some(ConformedAudio::open_source(cache, path)?);
+        if let Input::File(footage) = self
+            && footage.file.is_none()
+        {
+            footage.file = Some(ConformedAudio::open_source(cache, &footage.path)?);
         }
         Ok(())
     }
 
-    /// Sample frames per second, of a mix rendered at `rate`.
-    fn rate(&self, rate: u32) -> f64 {
+    /// Its file, once it is open.
+    fn file(&self) -> Option<&FileAudio> {
         match self {
-            Input::File(_, Some(file)) => f64::from(file.info().sample_rate),
-            _ => f64::from(rate),
+            Input::File(footage) => footage.file.as_ref(),
+            _ => None,
         }
     }
 
+    /// Sample frames per second, of a mix rendered at `rate`.
+    fn rate(&self, rate: u32) -> f64 {
+        self.file()
+            .map_or(f64::from(rate), |file| f64::from(file.info().sample_rate))
+    }
+
     fn channels(&self) -> usize {
-        match self {
-            Input::File(_, Some(file)) => usize::from(file.info().channels),
-            _ => 2,
-        }
+        self.file()
+            .map_or(2, |file| usize::from(file.info().channels))
     }
 
     /// Interleaved samples from frame `start` on, fewer at the end.
     fn read(&mut self, start: u64, count: u64, rate: u32) -> Result<&[f32], MediaError> {
         match self {
-            Input::File(_, Some(file)) if file.info().frame_count.is_none_or(|n| start < n) => {
-                file.read_window(start, count)
-            }
+            Input::File(Footage {
+                file: Some(file),
+                sound,
+                joined,
+                ..
+            }) => sound.read(file, joined, start, count),
             Input::Comp(mix) => mix.read(start, count, rate),
             _ => Ok(&[]),
         }
@@ -183,7 +213,7 @@ impl AudioMix {
                     Input::Silence
                 } else if let Some(asset) = footage {
                     let file = place(&asset).or_else(|| imported_from(&asset))?;
-                    Input::File(file, None)
+                    Input::File(Footage::new(file, &asset))
                 } else {
                     let source = match shown {
                         Some(item) => comp_item(stage, item)?,
@@ -234,21 +264,33 @@ impl AudioMix {
         let file = stage
             .prim(asset)
             .filter(|v| v.value("has_audio").and_then(Value::as_bool) == Some(true))
-            .and_then(|v| place(&v).or_else(|| imported_from(&v)));
+            .and_then(|v| Some(Footage::new(place(&v).or_else(|| imported_from(&v))?, &v)));
+        file.map_or_else(Self::default, Self::of_footage)
+    }
+
+    /// The sound of the file at `path`, as a layer of it has it.
+    #[cfg(any(windows, target_vendor = "apple"))]
+    pub(crate) fn of_file(path: PathBuf) -> Self {
+        Self::of_footage(Footage {
+            path,
+            file: None,
+            sound: ItemSound::default(),
+            joined: Vec::new(),
+        })
+    }
+
+    fn of_footage(file: Footage) -> Self {
         Self {
             cache: None,
-            tracks: file
-                .map(|file| Track {
-                    input: Input::File(file, None),
-                    kernel: None,
-                    timing: LayerTiming::default(),
-                    remap: None,
-                    levels: [0.0; 2],
-                    automation: None,
-                    effects: crate::audio_fx::Rack::default(),
-                })
-                .into_iter()
-                .collect(),
+            tracks: vec![Track {
+                input: Input::File(file),
+                kernel: None,
+                timing: LayerTiming::default(),
+                remap: None,
+                levels: [0.0; 2],
+                automation: None,
+                effects: crate::audio_fx::Rack::default(),
+            }],
         }
     }
 
@@ -285,8 +327,8 @@ impl AudioMix {
             }
             let at = track.timing.in_point.min(track.timing.out_point);
             let first = track.source_seconds(at) * source_rate;
-            if let Input::File(_, Some(file)) = &mut track.input {
-                let _ = file.read_window(first.max(0.0) as u64, 1);
+            if track.input.file().is_some() {
+                let _ = track.input.read(first.max(0.0) as u64, 1, rate);
             }
         }
     }

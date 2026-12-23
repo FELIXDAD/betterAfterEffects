@@ -745,6 +745,12 @@ impl TimelinePanel {
                         }
                     }
                 }
+                if let Some(prim) = crate::session::group_prim(id)
+                    && stroke_row::has_eye(stage, &prim)
+                {
+                    let title = bae_ui::a11y::context(&[&layer_ctx, tr(label)]);
+                    self.eye(ui, cx, cols, rect, base, &title, &prim);
+                }
                 // A paint stroke's eye, blend mode and duration bar (AE).
                 let stroke = crate::session::group_prim(id).filter(|p| {
                     let view = stage.prim(p);

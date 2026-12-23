@@ -43,11 +43,7 @@ pub fn effects_of(stage: &Stage, layer: &PrimPath) -> Vec<PrimPath> {
     let Ok(folder) = layer.child(EFFECTS_FOLDER) else {
         return Vec::new();
     };
-    stage
-        .children(&folder)
-        .into_iter()
-        .filter(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::EFFECT)))
-        .collect()
+    stage.children_of_type(&folder, &PrimType::EFFECT)
 }
 
 /// The layer an effect instance belongs to.
@@ -160,6 +156,9 @@ pub struct PresetEffect {
     /// The instance's name, when the preset renamed it (AE presets keep it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Whether it comes switched off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
     /// A pseudo effect's definition (it travels with its presets).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<EffectDef>,
@@ -372,6 +371,9 @@ impl bae_model::Command for ApplyPreset {
                         Value::String(json),
                     )?;
                 }
+                if e.disabled {
+                    set(tx, &effect, "enabled", Value::Bool(false))?;
+                }
                 // Parameters, and the Compositing Options of AE presets.
                 let settable = |attr: &str| {
                     bae_model::effect::param_id(attr).is_some()
@@ -487,6 +489,14 @@ impl bae_model::Command for ApplyPreset {
                     v => Some(v.clone()),
                 }
             };
+            // The masks effects are limited to are there now.
+            let added = out.len() - p.effects.len();
+            for (e, effect) in p.effects.iter().zip(&out[added..]) {
+                let mask = e.values.get(bae_model::effect::MASK_ATTR);
+                if let Some(mask) = mask.and_then(follow) {
+                    set(tx, effect, bae_model::effect::MASK_ATTR, mask)?;
+                }
+            }
             // A layer takes only the properties it has (text options: text
             // layers), as in AE.
             let kind = query::layer_kind(tx.stage(), layer);
@@ -1237,6 +1247,7 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(crate::light_background::CreateEnvironmentBackground { defs: defs.clone() }),
         r.register(crate::layer_instance::Create3dInstance { defs: defs.clone() }),
         r.register(DuplicateEffects),
+        r.register(crate::renumber::RenumberParams(defs.clone())),
         r.register(PasteEffects),
         // File ▸ Import ▸ AE Project: effects BAE has get their parameter
         // types; the others import as placeholders.

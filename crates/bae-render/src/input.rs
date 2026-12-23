@@ -449,9 +449,11 @@ impl RenderLayer {
             source_time: Time::ZERO,
             sequence: None,
             alphabetical: false,
+            range: None,
             file_revision: bae_model::asset::file_revision(&view),
             psd_layer: Some(selection),
             blend: None,
+            pass: None,
             proxy_of: None,
             color: Default::default(),
         };
@@ -762,6 +764,8 @@ pub struct VectorFootageRef {
     pub asset: PrimPath,
     /// The resolved file (`None` when missing; draws nothing).
     pub file: Option<PathBuf>,
+    /// How its colors enter the buffers.
+    pub color: Arc<FootageColor>,
 }
 
 impl LayerContent {
@@ -795,9 +799,14 @@ impl LayerContent {
                 f.file.hash(h);
                 f.source_time.hash(h);
                 f.sequence.hash(h);
+                f.range.hash(h);
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
+                // (Else a frame is the same in every pass.)
+                if f.blend.is_some() {
+                    f.pass.hash(h);
+                }
                 f.color.hash(h);
                 if f.proxy_of.is_some() {
                     f.size.hash(h);
@@ -850,10 +859,15 @@ pub struct FootageRef {
     pub sequence: Option<FrameRate>,
     /// Sequence uses actual filenames sorted alphabetically.
     pub alphabetical: bool,
+    /// The first and the last frame number of the sequence that are used
+    /// ([`bae_model::asset::sequence_range`]).
+    pub range: Option<(i64, i64)>,
     pub file_revision: i64,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
+    /// Footage that plays more than once: `source_time` is a time in one pass.
+    pub pass: Option<InPass>,
     /// The footage item or comp this proxy stands in for (AE File ▸ Set
     /// Proxy): `file` is the proxy, drawn at `size`, the item's own size,
     /// whatever the proxy's resolution.
@@ -937,6 +951,19 @@ impl FootageColor {
             whole: false,
         })
     }
+
+    /// How the colors of a drawing (Illustrator, PDF) enter the buffers: they
+    /// are sRGB, as After Effects takes them. `None`: as they are.
+    pub fn of_drawing(&self) -> Option<bae_color::ColorTransform> {
+        let to = bae_color::interpret::input_transform(
+            &bae_color::interpret::SourceTags::srgb(),
+            &self.interpretation,
+            &self.working,
+            bae_color::interpret::Samples::Whole,
+            bae_color::ae_working_space,
+        );
+        to.ok().filter(|to| !to.is_identity())
+    }
 }
 
 /// Frame blending of a footage layer (AE-CMP-065): the source frames one comp
@@ -949,6 +976,40 @@ pub struct FrameBlend {
     /// warning for now; a flow pass would replace the mix with a warp of the two
     /// nearest frames (the same flow as the Pixel Motion Blur effect).
     pub pixel_motion: bool,
+}
+
+/// The pass of a footage item that plays more than once (Interpret Footage's
+/// "Loop") a frame is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InPass {
+    /// Frames of a pass.
+    pub frames: i64,
+    pub first: bool,
+    pub last: bool,
+}
+
+impl InPass {
+    /// That of the footage item `item` at item time `time`.
+    pub fn of(item: &bae_model::PrimView<'_>, time: Time) -> Option<Self> {
+        let passes = bae_model::asset::Passes::of(item)?;
+        let (pass, _) = passes.at(time);
+        Some(InPass {
+            frames: passes.frames()?,
+            first: pass == 0,
+            last: pass + 1 == passes.count(),
+        })
+    }
+
+    /// The frame of the file for frame `frame` of the pass: past a seam one of
+    /// the pass before or after, past the item's ends the frame there.
+    pub fn frame(self, frame: i64) -> i64 {
+        let outside = if frame < 0 { self.first } else { self.last };
+        if outside {
+            frame.clamp(0, self.frames - 1)
+        } else {
+            frame.rem_euclid(self.frames)
+        }
+    }
 }
 
 /// Content drawn by a [`crate::source::SourceProvider`].
@@ -1204,9 +1265,11 @@ mod tests {
                 source_time: Time::ZERO,
                 sequence: None,
                 alphabetical: false,
+                range: None,
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,
+                pass: None,
                 proxy_of: None,
                 color: Default::default(),
             }),

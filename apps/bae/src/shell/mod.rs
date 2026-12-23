@@ -298,6 +298,9 @@ fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
 
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
+/// Others' edits wait this long for the frame that shows those before them; a
+/// window nobody sees draws none.
+const SHOWN_WITHIN: Duration = Duration::from_millis(50);
 /// A playhead that only moved is sent to the others at most this often.
 const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
 /// How often a pointer that only moved goes out through a hub (25 a second)
@@ -596,6 +599,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         native_menu_shown: None,
         repaint_at: None,
         last_present: None,
+        to_show: None,
         last_resize: None,
         recoveries: 0,
         gate: CommitGate::default(),
@@ -824,6 +828,9 @@ struct Shell {
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
+    /// When others' edits were taken in that no frame has shown yet, and how
+    /// long this thread was busy with them after.
+    to_show: Option<(Instant, Duration)>,
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
@@ -1729,6 +1736,14 @@ impl Shell {
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        // One step a frame: what came in last is shown first.
+        if self
+            .to_show
+            .is_some_and(|(at, _)| at.elapsed() < SHOWN_WITHIN)
+        {
+            return;
+        }
+        self.to_show = None;
         self.report_sharing();
         self.preview_merge();
         self.publish_presence();
@@ -1736,6 +1751,9 @@ impl Shell {
         let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        if !pumped.outcome.events.is_empty() {
+            self.to_show = Some((Instant::now(), Duration::ZERO));
+        }
         // Names that came with the history, before the notices name anyone.
         if self.publish_names() {
             self.request_redraw();
@@ -3236,10 +3254,14 @@ impl Shell {
         let title = self.document.title();
         if title != self.window_title {
             view.window.set_title(&title);
+            let dirty = self.document.is_dirty();
+            if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
+                file.set_dirty(dirty);
+            }
             #[cfg(target_os = "macos")]
             {
                 use winit::platform::macos::WindowExtMacOS as _;
-                view.window.set_document_edited(self.document.is_dirty());
+                view.window.set_document_edited(dirty);
             }
             self.window_title = title;
         }
@@ -3638,7 +3660,10 @@ impl Shell {
         // surface asks the window itself each time. The last `Occluded` event
         // is not relied on: if the one that ends it did not come, the old
         // picture would stay for good (#1160).
-        match view.surface.acquire() {
+        let before = Instant::now();
+        let frame = view.surface.acquire();
+        let waited = before.elapsed();
+        match frame {
             Ok(Some(frame)) => {
                 view.renderer.render(
                     &view.gpu,
@@ -3743,10 +3768,17 @@ impl Shell {
 
         if presented {
             self.last_present = Some(Instant::now());
-            let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            let took = frame_start.elapsed();
+            if let Some((_, busy)) = self.to_show {
+                self.document
+                    .took_to_show(busy + took.saturating_sub(waited));
+            }
+            let ms = took.as_secs_f32() * 1000.0;
             // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
-            // that the UI never stalls.
-            tracing::debug!(target: "bae_frame", ms);
+            // that the UI never stalls, and how much of it was waiting for
+            // the screen or the GPU.
+            let waited = waited.as_secs_f32() * 1000.0;
+            tracing::debug!(target: "bae_frame", ms, waited);
             let status = &mut view.status;
             status.frame_ms = if status.frames == 0 {
                 ms
@@ -3757,6 +3789,8 @@ impl Shell {
             status.size_px = [width, height];
             status.pixels_per_point = output.pixels_per_point;
         }
+
+        self.to_show = None;
 
         // Run after the frame (and outside the borrow of the view).
         self.pending.extend(invocations);
@@ -4424,7 +4458,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
-            UserEvent::Sync => self.pump_sync(),
+            // `about_to_wait` is next: once, also after several of these.
+            UserEvent::Sync => {}
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
@@ -4647,6 +4682,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         // Every project change goes through the dispatch above.
         self.sync_window_title();
+        if let Some((at, busy)) = &mut self.to_show
+            && busy.is_zero()
+        {
+            *busy = at.elapsed();
+        }
         if let Some(smoke) = &self.smoke {
             if smoke.last_progress.elapsed() > SMOKE_STALL_TIMEOUT {
                 let rendered = smoke.rendered;
@@ -4698,6 +4738,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
                 due.max(now).min(now + SYNC_FALLBACK)
             });
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if let Some((at, _)) = self.to_show {
+            let at = at + SHOWN_WITHIN;
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = self

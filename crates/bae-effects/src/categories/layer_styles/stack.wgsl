@@ -35,6 +35,12 @@ const HAS_FIELD=4u;
 const MIX=8u;
 const KEEP_ALPHA=16u;
 const CROP=32u;
+const LIGHT_SHADOW=64u;
+const LIGHT_COLOR=128u;
+// What `searching` draws with.
+const ALL=0u;
+const FEW=1u;
+const LIGHT=2u;
 
 @group(0) @binding(0) var<uniform> u: Stack;
 @group(0) @binding(1) var input_tex: texture_2d<f32>;
@@ -61,6 +67,9 @@ const NOWHERE=1e5;
 var<workgroup> alphas: array<f32,1156>; // SIDE + 2 * REACH + 2, squared
 var<workgroup> seeds: array<vec2f,1024>; // SIDE + 2 * REACH, squared
 var<workgroup> seen: atomic<u32>;
+// Of every row of `seeds` (at most 32 wide) which texels are on the outline.
+var<workgroup> marks: array<atomic<u32>,32>;
+var<workgroup> rows: array<u32,32>;
 
 fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn has(flag: u32) -> bool { return (u.flags & flag)!=0u; }
@@ -78,12 +87,12 @@ fn offsets_at(p: vec2f, half: bool) -> vec4f {
 }
 fn soft_at(slot: u32, p: vec2f) -> vec4f {
     switch slot {
-        case 0u: {return fx_bilinear(soft_0,u.soft[0],p,false);}
-        case 1u: {return fx_bilinear(soft_1,u.soft[1],p,false);}
-        case 2u: {return fx_bilinear(soft_2,u.soft[2],p,false);}
-        case 3u: {return fx_bilinear(soft_3,u.soft[3],p,false);}
-        case 4u: {return fx_bilinear(soft_4,u.soft[4],p,false);}
-        default: {return fx_bilinear(soft_5,u.soft[5],p,false);}
+        case 0u: {return style_soft(soft_0,u.soft[0],p);}
+        case 1u: {return style_soft(soft_1,u.soft[1],p);}
+        case 2u: {return style_soft(soft_2,u.soft[2],p);}
+        case 3u: {return style_soft(soft_3,u.soft[3],p);}
+        case 4u: {return style_soft(soft_4,u.soft[4],p);}
+        default: {return style_soft(soft_5,u.soft[5],p);}
     }
 }
 fn soft_alpha(slot: u32, p: vec2f) -> f32 {return soft_at(slot,p).a;}
@@ -96,10 +105,10 @@ fn ramp_at(slot: u32, t: f32) -> vec4f {
 }
 
 // Colour, gradient and satin overlays (kinds 5, 6 and 7).
-fn coat_ink(op: Op, p: vec2f) -> Ink {
+fn coat_ink(op: Op, p: vec2f, few: bool) -> Ink {
     var color=op.color;
     var coverage=1.;
-    if op.kind==6u {
+    if !few && op.kind==6u {
         let axis=op.light;
         // AE takes a pixel's corner.
         let v=(p-0.5-op.geometry.xy)/max(op.geometry.z,0.001);
@@ -151,7 +160,7 @@ fn interior(op: Op) -> bool {
 }
 
 // A shadow, glow or bevel (kinds 0 to 4) on a pixel.
-fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
+fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f, few: bool) -> Ink {
     let options=op.options;
     let paint=op.paint;
     // Where the style shows: nothing is read elsewhere.
@@ -162,7 +171,7 @@ fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
         case 4u: {
             switch u32(options.y) {
                 case 1u: {support=1.-shape;}
-                case 5u: {support=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);}
+                case 5u: {if !few {support=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);}}
                 default: {}
             }
         }
@@ -178,7 +187,9 @@ fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
             let lit=soft_at(op.soft,p);
             light=select(lit.a,lit.r,away);
         } else {
-            light=facing(op,slope(op,p),select(1.,-1.,away));
+            var steep: vec2f;
+            if few {steep=slope(op,p,1u);} else {steep=slope(op,p,u32(op.options.z));}
+            light=facing(op,steep,select(1.,-1.,away));
         }
         if light>=level {
             let alpha=select(0.,(light-level)/(1.-level),level<1.);
@@ -188,7 +199,7 @@ fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
     }
     var coverage: f32;
     let outside=op.kind==0u || op.kind==2u;
-    if options.z==2. {
+    if !few && options.z==2. {
         let d=distances(p,false);
         coverage=saturate((options.w+1.-select(d.y,d.x,outside))/(2.*(paint.z+1.)));
     } else {
@@ -199,7 +210,7 @@ fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
     if op.kind==3u && op.geometry.w!=0. {density=1.-density;}
     var color=op.color;
     var alpha=density;
-    if paint.x!=0. || op.ramp!=NO_RAMP {
+    if !few && (paint.x!=0. || op.ramp!=NO_RAMP) {
         let random=2.*style_random(p,19273u)-1.;
         let full=saturate(coverage/FULL);
         density=saturate(density+random*paint.x);
@@ -247,7 +258,10 @@ fn finish(styled: vec4f, back: vec4f, source: vec4f, p: vec2f) -> vec4f {
     return settle(vec4f(mix(back.rgb,merged.rgb,u.channels.rgb),select(back.a,merged.a,some)));
 }
 
-fn stack(p: vec2f, near: vec3f) -> vec4f {
+// `few` is a constant wherever this is called: the program for only what most
+// styles need (`Steps::few`) leaves out the rest, and a GPU runs more of it side
+// by side.
+fn stack(p: vec2f, near: vec3f, few: bool) -> vec4f {
     var back=vec4f(0);
     if has(HAS_BACK) {back=fx_sample(back_tex,u.back,p,false);}
     if has(CROP) && (any(p<u.work.xy) || any(p>=u.work.zw)) {return settle(back);}
@@ -259,6 +273,9 @@ fn stack(p: vec2f, near: vec3f) -> vec4f {
     var below=c;
     var within=false;
     for(var i=0u;i<u.count;i++) {
+        // Off the layer and away from the outline: nothing to draw, nor to read.
+        let kind=u.ops[i].kind;
+        if ((kind==9u || kind==10u) && shape<=0.) || (kind==8u && near.z<=0.5) {continue;}
         let op=u.ops[i];
         var base=c;
         var ink=Ink(vec3f(0),0.,op.mode);
@@ -287,17 +304,24 @@ fn stack(p: vec2f, near: vec3f) -> vec4f {
             // Not off the layer, nor away from the outline.
             if select(op.kind!=8u || near.z>0.5,within,inside) {
                 switch op.kind {
-                    case 5u, 6u, 7u: {ink=coat_ink(op,p);}
+                    case 5u, 6u, 7u: {ink=coat_ink(op,p,few);}
                     case 8u: {ink=stroke_ink(op,shape,near);}
-                    default: {ink=outline_ink(op,p,shape,near);}
+                    default: {ink=outline_ink(op,p,shape,near,few);}
                 }
             }
         }
-        if ink.alpha>0. {c=settle(style_blend(base,ink.color,ink.alpha,ink.mode,p));}
+        if ink.alpha>0. {c=settle(laid(base,ink,p,few));}
     }
     if within {c=mix(below,c,shape);}
-    if has(MIX) {return finish(c,back,source,p);}
+    if has(MIX) {
+        if few {return settle(mix(back,c,u.opacity));}
+        return finish(c,back,source,p);
+    }
     return c;
+}
+fn laid(base: vec4f, ink: Ink, p: vec2f, few: bool) -> vec4f {
+    if few {return style_blend_few(base,ink.color,ink.alpha,ink.mode);}
+    return style_blend(base,ink.color,ink.alpha,ink.mode,p);
 }
 
 // The outline's crossing nearest to a texel, relative to it.
@@ -323,14 +347,18 @@ fn seed(at: vec2u, side: u32) -> vec2f {
     return nearest;
 }
 
-@compute @workgroup_size(16,16)
-fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u,
-        @builtin(local_invocation_index) lane: u32) {
-    let corner=u.roi.xy+vec2i(group.xy*SIDE);
+fn near_in_field(p: vec2f) -> vec3f {
+    let v=fx_sample(field_tex,u.field,p,false);
+    return vec3f(found(v),select(0.,1.,v.x>0.));
+}
+
+fn searching(group: vec2u, local: vec2u, lane: u32, program: u32) {
+    let corner=u.roi.xy+vec2i(group*SIDE);
     let reach=min(u.reach,REACH);
     let grid=SIDE+2u*reach;
     let outer=grid+2u;
     if lane==0u {atomicStore(&seen,0u);}
+    if lane<32u {atomicStore(&marks[lane],0u);}
     workgroupBarrier();
     if reach>0u {
         var found=0u;
@@ -347,26 +375,114 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
     let outline=atomicLoad(&seen)==3u;
     if outline {
         for(var i=lane;i<grid*grid;i+=LANES) {
-            seeds[i]=seed(vec2u(i%grid,i/grid),outer);
+            let at=vec2u(i%grid,i/grid);
+            let s=seed(at,outer);
+            seeds[i]=s;
+            if s.x<NOWHERE*0.5 {atomicOr(&marks[at.y],1u<<at.x);}
         }
     }
     workgroupBarrier();
-    let xy=corner+vec2i(local.xy);
+    if lane<32u {rows[lane]=atomicLoad(&marks[lane]);}
+    workgroupBarrier();
+    let xy=corner+vec2i(local);
     if any(xy>=u.roi.zw) {return;}
     let p=vec2f(xy)+0.5;
     var near=vec3f(0);
     if outline {
+        // Only what is on the outline, row by row: nearly all of the square is not.
         var best=1e8;
-        for(var y=0u;y<=2u*reach;y++) { for(var x=0u;x<=2u*reach;x++) {
-            let delta=vec2f(vec2u(x,y))-f32(reach)+seeds[(local.y+y)*grid+local.x+x];
-            if delta.x>=NOWHERE*0.5 {continue;}
-            let d=steps(delta);
-            if d<best {best=d;near=vec3f(delta,1.);}
-        }}
+        let across=(2u<<(2u*reach))-1u;
+        for(var y=0u;y<=2u*reach;y++) {
+            var row=(rows[local.y+y]>>local.x)&across;
+            while row!=0u {
+                let x=firstTrailingBit(row);
+                row&=row-1u;
+                let delta=vec2f(vec2u(x,y))-f32(reach)+seeds[(local.y+y)*grid+local.x+x];
+                let d=steps(delta);
+                if d<best {best=d;near=vec3f(delta,1.);}
+            }
+        }
     }
-    if has(HAS_FIELD) {
-        let v=fx_sample(field_tex,u.field,p,false);
-        near=vec3f(found(v),select(0.,1.,v.x>0.));
-    }
-    textureStore(out_tex,xy-u.roi.xy,stack(p,near));
+    if has(HAS_FIELD) {near=near_in_field(p);}
+    var c: vec4f;
+    if program==LIGHT {c=light_stack(p,near,true);} else {c=stack(p,near,program==FEW);}
+    textureStore(out_tex,xy-u.roi.xy,c);
 }
+@compute @workgroup_size(16,16)
+fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u,
+        @builtin(local_invocation_index) lane: u32) {
+    searching(group.xy,local.xy,lane,ALL);
+}
+@compute @workgroup_size(16,16)
+fn main_few(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u,
+            @builtin(local_invocation_index) lane: u32) {
+    searching(group.xy,local.xy,lane,FEW);
+}
+@compute @workgroup_size(16,16)
+fn light_stroke(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u,
+                @builtin(local_invocation_index) lane: u32) {
+    searching(group.xy,local.xy,lane,LIGHT);
+}
+
+// `stack` for what most layers have: a soft shadow under the layer (`LIGHT_SHADOW`),
+// a colour over it (`LIGHT_COLOR`) and a `stroke`, at any opacity. Straight on: of
+// a program without the loop and what only other styles need, a GPU runs more
+// side by side.
+fn light_stack(p: vec2f, near: vec3f, stroke: bool) -> vec4f {
+    var back=vec4f(0);
+    if has(HAS_BACK) {back=fx_sample(back_tex,u.back,p,false);}
+    if has(CROP) && (any(p<u.work.xy) || any(p>=u.work.zw)) {return settle(back);}
+    let source=fx_sample(input_tex,u.input,p,false);
+    let shape=source.a;
+    var c=settle(back);
+    var i=0u;
+    if has(LIGHT_SHADOW) {
+        let support=select(1.,1.-shape,u.ops[0].paint.w!=0.);
+        if support>0. {
+            let density=saturate(soft_alpha(0u,p-u.ops[0].geometry.xy)*u.ops[0].geometry.z);
+            c=lay(c,Ink(u.ops[0].color.rgb,density*u.ops[0].color.a*support,u.ops[0].mode),p);
+        }
+        i=1u;
+    }
+    if shape>0. {
+        var top=lay(c,Ink(fx_unpremult(source).rgb,u.ops[i].options.x,u.ops[i].mode),p);
+        if has(LIGHT_COLOR) {
+            let coverage=saturate(u.ops[i+1u].options.x*u.ops[i+1u].color.a);
+            top=lay(top,Ink(u.ops[i+1u].color.rgb,coverage,u.ops[i+1u].mode),p);
+        }
+        c=mix(c,top,shape);
+    }
+    if stroke && near.z>0.5 {
+        let k=i+select(1u,2u,has(LIGHT_COLOR));
+        let coverage=stroke_coverage(u.ops[k].geometry.x,u.ops[k].geometry.y,shape,near);
+        c=lay(c,Ink(u.ops[k].color.rgb,coverage*u.ops[k].options.x*u.ops[k].color.a,u.ops[k].mode),p);
+    }
+    if has(MIX) {c=settle(mix(back,c,u.opacity));}
+    return c;
+}
+fn lay(base: vec4f, ink: Ink, p: vec2f) -> vec4f {
+    if ink.alpha<=0. {return base;}
+    return settle(style_blend(base,ink.color,ink.alpha,ink.mode,p));
+}
+
+@compute @workgroup_size(16,16)
+fn light(@builtin(global_invocation_id) id: vec3u) {
+    let xy=u.roi.xy+vec2i(id.xy);
+    if any(xy>=u.roi.zw) {return;}
+    textureStore(out_tex,xy-u.roi.xy,light_stack(vec2f(xy)+0.5,vec3f(0),false));
+}
+
+// `main` where no step looks for the outline here: without the memory for that,
+// which leaves a GPU core room for few of these groups at a time.
+fn ready(id: vec2u, few: bool) {
+    let xy=u.roi.xy+vec2i(id);
+    if any(xy>=u.roi.zw) {return;}
+    let p=vec2f(xy)+0.5;
+    var near=vec3f(0);
+    if has(HAS_FIELD) {near=near_in_field(p);}
+    textureStore(out_tex,xy-u.roi.xy,stack(p,near,few));
+}
+@compute @workgroup_size(16,16)
+fn plain(@builtin(global_invocation_id) id: vec3u) {ready(id.xy,false);}
+@compute @workgroup_size(16,16)
+fn plain_few(@builtin(global_invocation_id) id: vec3u) {ready(id.xy,true);}

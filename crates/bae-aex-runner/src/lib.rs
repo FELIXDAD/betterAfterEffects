@@ -2,6 +2,19 @@
 //! process of their own (docs/spec/aex-compat.md §2.4): a plug-in that
 //! crashes or hangs takes only this process down.
 
+/// `std`'s, but without its panic when nobody reads the log any more: BAE can
+/// end while its runners still render ahead, and a panic in a function a
+/// plug-in called aborts the process.
+#[macro_export]
+macro_rules! eprintln {
+    ($($line:tt)*) => {{
+        let _ = std::io::Write::write_fmt(
+            &mut std::io::stderr(),
+            format_args!("{}\n", format_args!($($line)*)),
+        );
+    }};
+}
+
 /// A callback the runner does not provide yet: says so and fails, instead
 /// of the plug-in calling a null pointer.
 macro_rules! missing {
@@ -46,6 +59,7 @@ mod gpu;
 pub mod host;
 mod param_utils;
 mod paths;
+mod spy;
 #[rustfmt::skip]
 mod suite_table;
 mod trace;

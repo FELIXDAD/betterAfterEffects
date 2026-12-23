@@ -92,11 +92,16 @@ impl AppModule for ModelCliModule {
         // `bae render` (bae-render) opens a shared folder with everyone's edits
         // since its last save, like export-json, pack and mcp here (sync spec
         // 4.9).
-        app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(|path| {
-            let mut project = Project::open(path)?;
-            crate::collab::read_shared(path, &mut project.stage, None)?;
-            Ok(project)
-        })));
+        // The effects are registered by then.
+        let effects = app.registry::<bae_model::EffectDef>();
+        app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(
+            move |path| {
+                let mut project = Project::open(path)?;
+                crate::collab::read_shared(path, &mut project.stage, None)?;
+                bae_motion::renumber::renumber(&mut project.stage, &effects)?;
+                Ok(project)
+            },
+        )));
         // Subcommands from other crates word their other messages in the UI
         // language through the app's translation table (`bae render --comp`,
         // #302).

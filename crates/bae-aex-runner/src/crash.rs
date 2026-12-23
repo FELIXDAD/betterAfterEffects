@@ -89,6 +89,11 @@ fn what_it_was_doing(line: &mut Line) {
     let bytes = unsafe { std::slice::from_raw_parts(name, len) };
     let _ = line.write_str(" during ");
     line.bytes(bytes);
+    if let Some(function) = crate::spy::last() {
+        let _ = line.write_str(", last having called ");
+        line.bytes(function.as_bytes());
+        let _ = line.write_str(",");
+    }
 }
 
 /// Whether this is the first crash: only that one is reported.
@@ -224,6 +229,23 @@ mod platform {
         };
     }
 
+    /// What the registers held (their places in Windows' CONTEXT).
+    #[cfg(target_arch = "x86_64")]
+    fn registers(line: &mut Line, context: *const u8) {
+        let _ = line.write_str("bae-aex-runner: registers:");
+        let names = [
+            "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11",
+            "r12", "r13", "r14", "r15",
+        ];
+        for (i, name) in names.into_iter().enumerate() {
+            // SAFETY: the context Windows passes, 1232 bytes; these are the 8
+            // byte registers from 0x78 on.
+            let value = unsafe { context.add(0x78 + 8 * i).cast::<u64>().read_unaligned() };
+            let _ = write!(line, " {name}={value:#x}");
+        }
+        line.end();
+    }
+
     unsafe extern "system" fn filter(pointers: *mut ExceptionPointers) -> i32 {
         if !first() {
             return EXCEPTION_CONTINUE_SEARCH;
@@ -250,6 +272,10 @@ mod platform {
         let _ = line.write_str(" at ");
         locate(&mut line, record.address as usize);
         line.end();
+        #[cfg(target_arch = "x86_64")]
+        if crate::spy::on() {
+            registers(&mut line, context.cast());
+        }
         #[cfg(target_arch = "x86_64")]
         stack(&mut line, context);
         #[cfg(not(target_arch = "x86_64"))]

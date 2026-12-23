@@ -276,6 +276,10 @@ impl Effect for Distortion {
                 let d = (p.f(2).abs() * p.p.scale).ceil() as i32;
                 IRect::new(input.x0 - d, input.y0 - d, input.x1 + d, input.y1 + d)
             }
+            // They push the picture past the layer's edges (AE 26.2.1), Bulge unless
+            // those are pinned.
+            Kind::Bulge if p.f(4) <= 0. || p.b(7) => input,
+            Kind::Bulge | Kind::Spherize | Kind::Ripple => self.reach(p, input).unwrap_or(input),
             Kind::OpticsCompensation if p.b(2) && p.popup(6) > 1 && p.f(1) > 0. => {
                 let phi = p.f(1).to_radians() * 0.5;
                 let center = point(p, 4, origin, size);

@@ -9,7 +9,7 @@ struct Channel {
 struct Levels {
     origin: vec2<i32>,
     clip_black: u32,
-    clip_white: u32,
+    clip_white: u32, // 2: 8 and 16 bpc, which hold nothing above white.
     // RGB, Red, Green, Blue, Alpha.
     channels: array<Channel, 5>,
 }
@@ -40,7 +40,7 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     if u.clip_black != 0u {
         y = max(y, min(ob, ow));
     }
-    if u.clip_white != 0u {
+    if (u.clip_white & 1u) != 0u {
         y = min(y, max(ob, ow));
     }
     return y;
@@ -56,6 +56,7 @@ fn levels(@builtin(global_invocation_id) id: vec3<u32>) {
         levels_map(levels_map(s.g, u.channels[2]), u.channels[0]),
         levels_map(levels_map(s.b, u.channels[3]), u.channels[0]),
     );
+    if (u.clip_white & 2u) != 0u { s = saturate(s); }
     // Alpha: transparent pixels can become visible, with the colour levels
     // of black.
     let a = clamp(levels_map(c.a, u.channels[4]), 0.0, 1.0);

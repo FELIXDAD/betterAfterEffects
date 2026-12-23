@@ -22,6 +22,7 @@ pub mod manager;
 mod pinyin;
 pub(crate) mod plugin_ui;
 pub(crate) mod pseudo;
+pub(crate) mod renumber;
 mod warp_grid;
 
 pub(crate) use plugin_ui::color_picker as plugin_color_picker;
@@ -196,6 +197,10 @@ impl bae_anim::EffectParams for ParamNames {
             .filter_map(|p| Some((p.id, range(p)?)))
             .filter(|(_, r)| r[1] > r[0] && *r != [0.0, 100.0])
             .collect()
+    }
+
+    fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
+        self.0.def(match_name)?.param(id)?.kind.range()
     }
 
     fn is_plugin(&self, match_name: &str) -> bool {

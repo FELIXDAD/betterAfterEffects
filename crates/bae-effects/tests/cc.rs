@@ -652,3 +652,100 @@ fn smoothie_follows_a_flow_of_any_size() {
         }
     }
 }
+
+/// The colors between CC Mr. Smoothie's samples, over a hard edge: means of a square as
+/// wide as four steps from A to B (AE 26.2.1, of 255). The samples' transparency comes
+/// along, and what lies outside the layer is transparent.
+#[test]
+fn smoothie_takes_the_mean_of_four_steps() {
+    use bae_effects::Standalone;
+    use bae_model::PrimPath;
+    use bae_render::{EffectParams, effect::LayerDependency};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(1024, 200);
+    let white = |on: bool| if on { [1.; 4] } else { [0., 0., 0., 1.] };
+    let upright = Pixels::new(rect, |x, _| white(x >= 512));
+    let level = Pixels::new(rect, |_, y| white(y >= 100));
+    let diagonal = Pixels::new(rect, |x, y| white(x - 512 + y - 100 >= 0));
+    let steep = Pixels::new(rect, |x, y| white((x - 512) * 3 - (y - 100) >= 0));
+    let half = Pixels::new(rect, |x, _| if x >= 512 { [0.5; 4] } else { [0.; 4] });
+    let flow = Pixels::new(rect, |x, _| {
+        let v = x as f32 / 1023.;
+        [v, v, v, 1.]
+    });
+    let run = |input: &Pixels, a: [f64; 2], b: [f64; 2]| {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let params = vec![
+            (1, Value::PrimRef(layer.clone())),
+            f(3, 0.),
+            p(4, a[0], a[1]),
+            p(5, b[0], b[1]),
+        ];
+        let inst = instance("CC Mr. Smoothie", params);
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, flow.upload(&gpu, F32))], vec![]);
+        let fx = builtin("CC Mr. Smoothie");
+        let roi = IRect::new(256, 60, 768, 68);
+        let out = fx.render(&mut target, &p, &input.upload(&gpu, F32), roi);
+        let out = out.unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    for (input, a, b, want) in [
+        (
+            &upright,
+            [504., 100.],
+            [520., 100.],
+            [(470, 82.2), (480, 121.9), (500, 201.4)].as_slice(),
+        ),
+        (
+            &upright,
+            [448., 100.],
+            [576., 100.],
+            &[(496, 0.), (504, 40.1), (512, 167.6), (516, 227.3)],
+        ),
+        (
+            &upright,
+            [12., 100.],
+            [1012., 100.],
+            &[(503, 0.), (508, 48.), (512, 111.8), (522, 246.1)],
+        ),
+        (
+            &diagonal,
+            [448., 36.],
+            [576., 164.],
+            &[(500, 2.5), (504, 19.1), (508, 63.4), (516, 204.3)],
+        ),
+        (
+            &level,
+            [448., 36.],
+            [576., 164.],
+            &[(500, 20.6), (504, 65.7), (512, 155.8), (520, 242.2)],
+        ),
+        (
+            &steep,
+            [482., 20.],
+            [542., 180.],
+            &[(296, 11.3), (320, 37.), (400, 73.6), (600, 191.7)],
+        ),
+    ] {
+        let out = run(input, a, b);
+        for &(x, want) in want {
+            let c = out.get(x, 64);
+            let near = (c[0] * 255. - want).abs() < 0.8 && (c[3] - 1.).abs() < 1e-3;
+            assert!(near, "{a:?} {b:?} at {x}: {c:?}, AE {want}");
+        }
+    }
+    let out = run(&half, [448., 100.], [576., 100.]);
+    assert!(out.get(520, 64).iter().all(|v| (v - 0.5).abs() < 1e-3));
+    assert!(out.get(490, 64).iter().all(|v| v.abs() < 1e-3));
+    let out = run(&upright, [900., 100.], [1156., 100.]);
+    // (Read around 1020 and around 1040.)
+    let (inside, outside) = (out.get(480, 64), out.get(560, 64));
+    assert!((inside[3] - 1.).abs() < 1e-3 && outside == [0.; 4]);
+}

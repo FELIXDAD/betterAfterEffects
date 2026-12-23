@@ -1,3 +1,4 @@
+use super::smoothie;
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
@@ -31,7 +32,7 @@ pub(super) fn register(registry: &mut Registry) {
             cc_hextile(),
             cc_plastic(),
             cc_block_load(),
-            cc_mr_smoothie(),
+            smoothie::cc_mr_smoothie(),
             cc_vignette(),
         ],
     );
@@ -39,7 +40,7 @@ pub(super) fn register(registry: &mut Registry) {
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel(rt, format)?;
-    Ok(())
+    smoothie::prewarm(rt, format)
 }
 
 fn cc_hextile() -> Builtin {
@@ -287,18 +288,15 @@ fn cc_plastic() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Bumped(
-                Sampled {
-                    lights: Some(26),
-                    def,
-                    shader: &SHADER,
-                    mode: 1,
-                    inputs: &[(2, true)],
-                    read: unchanged,
-                    bounds: unchanged,
-                },
-                4,
-            )),
+            Arc::new(Bumped(Sampled {
+                lights: Some(26),
+                def,
+                shader: &SHADER,
+                mode: 1,
+                inputs: &[(2, true)],
+                read: unchanged,
+                bounds: unchanged,
+            })),
             labels,
         ),
         "cc-plastic",
@@ -339,86 +337,6 @@ fn cc_block_load() -> Builtin {
         "cc-block-load",
         "CC Block Load",
         &["CC Block Load", "风格化"],
-    )
-}
-
-fn cc_mr_smoothie() -> Builtin {
-    let mut b = DefBuilder::new("CC Mr. Smoothie", "CC Mr. Smoothie", "Stylize");
-    b = b.layer(1, "Flow Layer", "Flow Layer").layer_stage(1);
-    b = b.popup(
-        2,
-        "Property",
-        "Property",
-        5,
-        &[
-            "Red",
-            "Green",
-            "Blue",
-            "Alpha",
-            "Luminance",
-            "Lightness",
-            "Hue",
-            "Saturation",
-        ],
-    );
-    b = b.slider(
-        3,
-        "Smoothness",
-        "Smoothness",
-        4.0,
-        [0.0, 511.0],
-        [0.0, 511.0],
-        2,
-        "none",
-    );
-    b.push(
-        4,
-        "Sample A",
-        "Sample A",
-        ParamKind::Point,
-        Some(Value::Vec2([160.0, 90.0])),
-    );
-    b.push(
-        5,
-        "Sample B",
-        "Sample B",
-        ParamKind::Point,
-        Some(Value::Vec2([480.0, 270.0])),
-    );
-    b.push(
-        6,
-        "Phase",
-        "Phase",
-        ParamKind::Angle,
-        Some(Value::Float(0.0)),
-    );
-    b = b.popup(
-        7,
-        "Color Loop",
-        "Color Loop",
-        1,
-        &["AB", "BA", "ABA", "BAB"],
-    );
-    let (def, labels) = b.reference_points().build();
-    rust_builtin(
-        (
-            Arc::new(Bumped(
-                Sampled {
-                    lights: None,
-                    def,
-                    shader: &SHADER,
-                    mode: 3,
-                    inputs: &[(1, true)],
-                    read: layer,
-                    bounds: unchanged,
-                },
-                3,
-            )),
-            labels,
-        ),
-        "cc-mr-smoothie",
-        "CC Mr. Smoothie",
-        &["CC Mr. Smoothie", "风格化"],
     )
 }
 

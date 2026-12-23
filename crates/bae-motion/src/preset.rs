@@ -82,14 +82,16 @@ fn from_ffx(
         let mut out = PresetEffect {
             match_name: e.match_name,
             name: Some(e.name),
+            disabled: !e.enabled,
             definition: e.definition,
             pixel_aspect: Some(ffx.aspect[0]),
             ..Default::default()
         };
         for (attr, spec) in e.params {
-            // Compositing Options (Effect Opacity) stay as AE has them, and
-            // what the plug-in keeps besides its parameters.
+            // Compositing Options (Effect Opacity, the mask) stay as AE has
+            // them, and what the plug-in keeps besides its parameters.
             if bae_interop_ae::aep::is_compositing_attr(&attr)
+                || attr == bae_model::effect::MASK_ATTR
                 || attr == bae_model::effect::STATE_ATTR
             {
                 if let Some(v) = spec.value {

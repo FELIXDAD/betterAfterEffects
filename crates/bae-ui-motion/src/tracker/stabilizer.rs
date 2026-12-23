@@ -73,10 +73,10 @@ fn input_changed(
     source.is_some_and(|src| src.is_prefix_of(path))
         || matches!(change,Change::Resynced{path:root} if root.is_prefix_of(layer))
 }
-/// The Warp Stabilizers of `comp`'s layers: (layer, its source, effect).
-fn stabilizers(stage: &Stage, comp: &PrimPath) -> Stabilizers {
+/// The Warp Stabilizers of `layers`: (layer, its source, effect).
+fn stabilizers(stage: &Stage, layers: impl IntoIterator<Item = PrimPath>) -> Stabilizers {
     let mut out = Vec::new();
-    for layer in query::comp_layers(stage, comp) {
+    for layer in layers {
         let source = stage
             .prim(&layer)
             .and_then(|l| l.value("source"))
@@ -114,35 +114,32 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let _ = cx.stage.changes_since(revision);
         let previous = s.observed.replace((comp.path.clone(), revision));
         // Listing the stabilizers looks at every layer and effect of the
-        // comp: not again after edits that only change values (a nudge, a
-        // drag, undo of one).
-        let relisted = s
-            .stabilizers
-            .get(&comp.path)
-            .and_then(|(r, _)| cx.stage.changes_since(*r))
-            .is_none_or(|mut events| {
-                events.any(|event| {
-                    event.changes.iter().any(|change| match change {
-                        Change::AttrChanged { attr, .. } => {
-                            attr == "source" || attr == "match_name"
-                        }
-                        _ => true,
-                    })
-                })
-            });
-        let stabilizers = if relisted {
-            if s.stabilizers.len() >= LISTED_COMPS {
-                s.stabilizers.clear();
+        // comp: after edits only at the layers they were in, and at none
+        // when they only changed values (a nudge, a drag, undo of one).
+        let read = |attr: &str| matches!(attr, "source" | "match_name");
+        let known = s.stabilizers.remove(&comp.path).and_then(|(r, list)| {
+            let changed = crate::common::changed_layers(cx.stage, &comp.path, r, read)?;
+            Some((list, changed))
+        });
+        let stabilizers = match known {
+            Some((mut list, changed)) => {
+                list.retain(|(layer, ..)| !changed.contains(layer));
+                let there = changed.iter().filter(|l| cx.stage.has_prim(l));
+                list.extend(stabilizers(cx.stage, there.cloned()));
+                // Several are analyzed in the order of their layers.
+                if !changed.is_empty() && list.len() > 1 {
+                    let layers = query::comp_layers(cx.stage, &comp.path);
+                    list.sort_by_cached_key(|(l, ..)| layers.iter().position(|p| p == l));
+                }
+                list
             }
-            let list = stabilizers(cx.stage, &comp.path);
-            s.stabilizers
-                .insert(comp.path.clone(), (revision, list.clone()));
-            list
-        } else {
-            let (known, list) = s.stabilizers.get_mut(&comp.path).expect("listed");
-            *known = revision;
-            list.clone()
+            None => stabilizers(cx.stage, query::comp_layers(cx.stage, &comp.path)),
         };
+        if s.stabilizers.len() >= LISTED_COMPS {
+            s.stabilizers.clear();
+        }
+        s.stabilizers
+            .insert(comp.path.clone(), (revision, stabilizers.clone()));
         for (layer, source, p) in &stabilizers {
             let changed = previous
                 .as_ref()

@@ -61,6 +61,7 @@
 //! | `effect.set_enabled` | an effect's fx switch |
 //! | `effect.reset` | Reset in Effect Controls |
 //! | `effect.duplicate` | Edit > Duplicate with effects selected |
+//! | `effect.renumber_params` | by itself, for an old project ([`renumber`]) |
 //! | `layer.time_remap` | Layer > Time > Enable Time Remapping (Cmd/Ctrl+Alt+T) |
 //! | `layer.time_stretch` | Layer > Time > Time Stretch (stretch or new duration, hold in point / current frame / out point) |
 //! | `layer.time_reverse` | Layer > Time > Time-Reverse Layer (Cmd/Ctrl+Alt+R) |
@@ -112,6 +113,7 @@ pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
 pub mod query;
+pub mod renumber;
 mod reparent;
 pub mod replace_source;
 pub mod roto;

@@ -85,14 +85,42 @@ pub struct SceneLayer {
     /// Within its in and out points at the frame's time, and not left out
     /// by another layer's solo.
     pub active: bool,
-    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]).
+    /// Its name, switches and source ([`crate::graph::CompFrames::layer_facts`]),
+    /// for effects that ask ([`LayerDetail::Facts`]).
     pub facts: Option<Arc<LayerFacts>>,
     /// Its prims and their properties, for effects that walk them
-    /// ([`Effect::uses_layer_trees`]).
+    /// ([`LayerDetail::Trees`]).
     pub tree: Option<Arc<TreeNode>>,
     /// A text layer's character contours in layer pixels, for effects that
     /// walk layers (AE's text outlines).
     pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
+    /// A nested comp's own layers, for effects that walk layers.
+    pub nested: Option<Arc<NestedScene>>,
+}
+
+/// How much of the comp's layers an effect reads ([`Effect::layer_detail`]):
+/// each frame costs what it asks for of every layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum LayerDetail {
+    /// Where they are, and what they are drawn with.
+    Placement,
+    /// Their names, switches and sources too ([`SceneLayer::facts`]): AE
+    /// plug-ins that ask AEGP's Layer suite.
+    Facts,
+    /// And their prims and properties ([`SceneLayer::tree`]), those of nested
+    /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
+    Trees,
+}
+
+/// The comp a layer shows, for effects that walk into it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NestedScene {
+    /// What it is.
+    pub comp: Arc<CompFacts>,
+    /// Its time then.
+    pub time: Time,
+    /// Its layers at that time.
+    pub layers: Arc<[SceneLayer]>,
 }
 
 /// A prim of a layer (the layer itself at the root) as effects that walk
@@ -480,6 +508,13 @@ pub struct CompFacts {
     pub preserve_resolution: bool,
 }
 
+impl NestedScene {
+    pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
+        self.comp.hash_into(h);
+        std::hash::Hash::hash(&self.time, h);
+    }
+}
+
 impl CompFacts {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
@@ -600,6 +635,9 @@ pub struct EffectParams<'a> {
     /// clamped like AE's integer buffers, and AE options such as Levels' "Off
     /// for 32 bpc Color" clip.
     pub float: bool,
+    /// `input` can hold values outside `[0, 1]` though `float` is off: the
+    /// effect before left them ([`Effect::keeps_range`]).
+    pub open_input: bool,
     /// 16-bpc integer project (AE uses 32768 for white).
     pub sixteen_bpc: bool,
     /// Comp shutter angle in degrees (AE default 180).
@@ -666,6 +704,7 @@ impl<'a> EffectParams<'a> {
             linear: false,
             purpose: RenderPurpose::Preview,
             float: false,
+            open_input: false,
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
@@ -813,6 +852,10 @@ pub enum LayerStage {
     /// effects are being resolved (A reads B, B reads A) uses `Masks` and
     /// warns.
     EffectsAndMasks,
+    /// The same as AE renders a layer for a plug-in (AEGP's layer renders):
+    /// text, shapes and other layers whose effects see them placed in the comp
+    /// are, also without effects.
+    Rendered,
     /// The prefix of the layer’s effect stack, stopping at this effect prim.
     BeforeEffect {
         /// Stop before this effect.
@@ -847,6 +890,14 @@ pub trait Effect: Send + Sync {
 
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
+
+    /// In 8 and 16 bpc, whether what it makes below black and above white
+    /// reaches the next effect, where that one says so too: AE's effects that
+    /// run on the GPU without limiting themselves. Every other result is cut
+    /// off, and so is that of a layer's last effect.
+    fn keeps_range(&self) -> bool {
+        false
+    }
 
     /// Whether this effect contributes a render node. Parameter-only controls
     /// are registered so their definitions are available without encoding GPU work.
@@ -888,11 +939,10 @@ pub trait Effect: Send + Sync {
         false
     }
 
-    /// With the comp's layers, each one's prims and properties
-    /// ([`SceneLayer::tree`]): AE plug-ins that walk layers' properties
-    /// (AEGP's Dynamic Stream suite). Only with [`Effect::uses_comp_layers`].
-    fn uses_layer_trees(&self) -> bool {
-        false
+    /// How much it reads of the comp's layers. Only with
+    /// [`Effect::uses_comp_layers`].
+    fn layer_detail(&self) -> LayerDetail {
+        LayerDetail::Placement
     }
 
     /// Shades with the comp's lights (AE Lights): its scene carries them
@@ -959,6 +1009,13 @@ pub trait Effect: Send + Sync {
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
+    }
+
+    /// How much more than the comp shows of its layer the effect is asked to
+    /// draw, on each side, as a part of the comp's size: for an effect whose
+    /// picture depends on what of the layer it is asked for.
+    fn beyond_seen(&self) -> f64 {
+        0.0
     }
 
     /// Whether the output changes with time by itself, beyond its evaluated
@@ -1138,16 +1195,29 @@ pub fn effect_failed(effect: &str, message: &str) {
 /// Effects shown without, [`no_pipeline`].
 static WITHOUT: std::sync::Mutex<std::collections::BTreeSet<PrimPath>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// Whether there may be any: the lock is not worth taking for every effect drawn.
+static ANY_WITHOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The graphics driver took no shader of `effect`, `name`: the frame this thread
-/// renders shows the layer without it ([`effect_failed`]), and so will every other.
+/// renders shows the layer without it ([`effect_failed`]), and so will every other with
+/// settings that need this shader.
 pub(crate) fn no_pipeline(effect: &PrimPath, name: &str, why: &str) {
     let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
     if without.insert(effect.clone()) {
         tracing::error!("{effect} is left out, its shader failed: {why}");
     }
+    ANY_WITHOUT.store(true, std::sync::atomic::Ordering::Release);
     drop(without);
     effect_failed(name, why);
+}
+
+/// `effect` was drawn: with other settings its shader is another one.
+pub(crate) fn drew(effect: &PrimPath) {
+    if ANY_WITHOUT.load(std::sync::atomic::Ordering::Acquire) {
+        let mut without = WITHOUT.lock().unwrap_or_else(|e| e.into_inner());
+        without.remove(effect);
+        ANY_WITHOUT.store(!without.is_empty(), std::sync::atomic::Ordering::Release);
+    }
 }
 
 /// Whether the graphics driver took no shader of `effect` when it last rendered.

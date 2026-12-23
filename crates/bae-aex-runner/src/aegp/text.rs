@@ -4,7 +4,7 @@
 //! project changes while rendering).
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{LayerKind, MaskPath};
+use bae_aex_host::ipc::{IDENTITY, LayerDetail, LayerKind, MaskPath};
 
 use super::{bad, is_now, ok};
 use crate::host::{When, running, unsupported};
@@ -89,7 +89,7 @@ unsafe extern "C" fn new_outlines(
         return unsupported(call, "text outlines outside a render");
     };
     let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
-    let found = match frame.comp.iter().find(|s| s.when.layer.id == when.layer.id) {
+    let found = match frame.slot(when.layer.id) {
         None => return bad(),
         Some(s) if s.when.layer.kind != LayerKind::Text => Found::NotText,
         Some(s) if s.tree.is_empty() => Found::NotSent,
@@ -97,7 +97,8 @@ unsafe extern "C" fn new_outlines(
             if !is_now(&s.when, layer_time, t) {
                 crate::gaps::as_now("a text's outlines");
             }
-            Found::Outlines(s.text_outlines.clone())
+            let place = s.when.layer.to_world.unwrap_or(IDENTITY);
+            Found::Outlines(placed(&s.text_outlines, &place))
         }
     };
     match found {
@@ -107,10 +108,29 @@ unsafe extern "C" fn new_outlines(
         }
         Found::NotText => bad(),
         Found::NotSent => {
-            frame.trees_wanted = true;
+            frame.want_layers(LayerDetail::Trees);
             crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
     }
+}
+
+/// Contours in a layer's pixels where `place` puts them in the comp: AE has
+/// a text's outlines there.
+fn placed(paths: &[MaskPath], place: &[[f64; 4]; 4]) -> Vec<MaskPath> {
+    let turn = |[x, y]: [f64; 2]| [0, 1].map(|k| place[0][k] * x + place[1][k] * y);
+    let mut paths = paths.to_vec();
+    for v in paths.iter_mut().flat_map(|p| &mut p.vertices) {
+        let [at, before, after] = [[v[0], v[1]], [v[2], v[3]], [v[4], v[5]]].map(turn);
+        *v = [
+            at[0] + place[3][0],
+            at[1] + place[3][1],
+            before[0],
+            before[1],
+            after[0],
+            after[1],
+        ];
+    }
+    paths
 }
 
 /// The contours an outlines handle holds.
@@ -206,7 +226,12 @@ mod tests {
             adjustment: false,
             three_d: false,
             kind: LayerKind::Text,
-            to_world: Some(IDENTITY),
+            to_world: Some([
+                [0.5, 0.0, 0.0, 0.0],
+                [0.0, 0.5, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [20.0, 30.0, 0.0, 1.0],
+            ]),
             effects: Vec::new(),
             streams: Vec::new(),
             facts: None,
@@ -214,9 +239,16 @@ mod tests {
                 match_name: "ADBE Text Layer".into(),
                 group: StreamGroup::Named,
                 kind: StreamKind::NoData,
+                children: vec![StreamNode {
+                    match_name: "ADBE Text Document".into(),
+                    kind: StreamKind::Text,
+                    text: Some("Hi".into()),
+                    ..StreamNode::default()
+                }],
                 ..StreamNode::default()
             }),
             text_outlines: if sent { vec![triangle] } else { Vec::new() },
+            nested: None,
         }
     }
 
@@ -276,13 +308,23 @@ mod tests {
                 assert_eq!(indexed_outline(h, 0, &mut path), ok());
                 let path = path.cast::<MaskPath>().as_ref().unwrap();
                 assert_eq!((path.closed, path.vertices.len()), (true, 3));
+                // Where the layer is in the comp, half as big.
+                assert_eq!(path.vertices[1], [25.0, 30.0, 0.0, 0.0, 0.0, 0.0]);
                 let mut none = std::ptr::null_mut();
                 assert_ne!(indexed_outline(h, 1, &mut none), ok());
                 assert_eq!(dispose_outlines(h), ok());
                 let mut missing = std::ptr::null_mut();
                 assert_ne!(new_outlines(two, &now, &mut missing), ok());
             }
-            assert!(call.frame.as_ref().unwrap().trees_wanted);
+            let frame = call.frame.as_mut().unwrap();
+            assert_eq!(frame.layers_wanted, Some(LayerDetail::Trees));
+            // Its Source Text is that property of the tree.
+            use super::super::streams::{StreamRef, source_text};
+            assert!(matches!(
+                source_text(frame, 1),
+                Ok(Some(StreamRef::Tree { layer: 1, index: 1 }))
+            ));
+            assert!(source_text(frame, 2).is_err());
         });
     }
 

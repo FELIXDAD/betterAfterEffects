@@ -58,6 +58,7 @@ fn plan(continuous: bool, effect: bool) -> graph::RenderGraph {
         data: Arc::new(VectorFootageRef {
             asset: PrimPath::new("/art").unwrap(),
             file: Some(file),
+            color: Arc::default(),
         }),
     };
     let mut layer = RenderLayer::new(path, LayerContent::Custom(content));
@@ -135,4 +136,31 @@ fn effects_on_continuously_rasterized_footage_work_in_the_comp() {
     assert_eq!(bounds(true), IRect::from_size(640, 480));
     let own = bounds(false);
     assert!(own.x1 <= 100 && own.y1 <= 100, "{own:?}");
+}
+
+/// In a project with a working space a drawing's colors are converted to it, as those
+/// of a picture: they are sRGB. (After Effects 26.2.1, a PDF in Rec.2020 Gamma 2.4.)
+#[test]
+fn a_drawing_is_converted_to_the_working_space() {
+    let color = |name: &str| bae_render::FootageColor {
+        working: bae_color::WorkingSpace::from_ae_project(name, false, false),
+        ..Default::default()
+    };
+    assert!(color("").of_drawing().is_none());
+    let to = color("Rec.2020 Gamma 2.4").of_drawing().unwrap();
+    for (from, want) in [
+        ([1.0, 0.0, 0.0], [210, 84, 46]),
+        ([0.0, 0.0, 1.0], [69, 39, 244]),
+    ] {
+        let is = to.apply(from).map(|v| (v * 255.0).round() as i32);
+        assert!(
+            is.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1),
+            "{is:?}"
+        );
+    }
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/illustrator/basic.ai");
+    let drawing = VectorFootageProvider::new().scene(&file);
+    let gray = drawing.in_colors(&|[r, g, b]| [(r + g + b) / 3.0; 3]);
+    assert!(!drawing.is_empty() && *drawing != gray);
+    assert_eq!(gray, gray.in_colors(&|c| c));
 }

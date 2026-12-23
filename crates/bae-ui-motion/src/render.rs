@@ -8,6 +8,9 @@
 
 pub(crate) mod text_preview;
 
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_anim::{EvaluatedComp, EvaluatedLayer, EvaluatedPrim, LayerSource};
 use bae_model::{BezierPath, LayerKind, PrimType, Value};
@@ -375,20 +378,47 @@ pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
             };
             (x > 0.0 && y > 0.0).then(|| (DVec2::new(-x, -y), DVec2::new(x, y)))
         }),
-        LayerKind::Shape => {
-            let (paths, _) = shape_items(&layer.contents, &DMat4::IDENTITY, 1.0);
-            let mut min = DVec2::splat(f64::INFINITY);
-            let mut max = DVec2::splat(f64::NEG_INFINITY);
-            for p in paths.iter().flat_map(|p| &p.points) {
-                min = min.min(*p);
-                max = max.max(*p);
-            }
-            (min.x <= max.x).then_some((min, max))
-        }
+        LayerKind::Shape => shape_bounds(&layer.contents),
         LayerKind::Text => layer.text.as_ref().and_then(|t| text_bounds(t)),
         LayerKind::Null => Some((DVec2::ZERO, DVec2::splat(100.0))),
         _ => None,
     }
+}
+
+type Bounds = Option<(DVec2, DVec2)>;
+
+/// The bounds of a shape layer's paths. Asked every frame for every layer:
+/// contents that are not animated are the same allocation in each, and their
+/// paths are made once.
+fn shape_bounds(contents: &Arc<[EvaluatedPrim]>) -> Bounds {
+    const KEPT: usize = 4096;
+    // (An address is not used again while something weak refers to it.)
+    type Known = HashMap<usize, (Weak<[EvaluatedPrim]>, Bounds)>;
+    thread_local! {
+        static KNOWN: std::cell::RefCell<Known> = std::cell::RefCell::default();
+    }
+    let at = Arc::as_ptr(contents).cast::<()>().addr();
+    KNOWN.with_borrow_mut(|known| {
+        if let Some((_, bounds)) = known.get(&at) {
+            return *bounds;
+        }
+        let (paths, _) = shape_items(contents, &DMat4::IDENTITY, 1.0);
+        let mut min = DVec2::splat(f64::INFINITY);
+        let mut max = DVec2::splat(f64::NEG_INFINITY);
+        for p in paths.iter().flat_map(|p| &p.points) {
+            min = min.min(*p);
+            max = max.max(*p);
+        }
+        let bounds = (min.x <= max.x).then_some((min, max));
+        if known.len() >= KEPT {
+            known.retain(|_, (contents, _)| contents.strong_count() > 0);
+            if known.len() >= KEPT {
+                known.clear();
+            }
+        }
+        known.insert(at, (Arc::downgrade(contents), bounds));
+        bounds
+    })
 }
 
 /// Set when a text layer's bounds were estimated because the fonts were
@@ -404,8 +434,7 @@ pub(crate) fn take_estimated_text() -> bool {
 /// A text layer's bounds in layer space: its paragraph box, else its
 /// characters as laid out (AE: the box hugs the glyphs, wide CJK ones too, and
 /// follows every edit). While the fonts are busy, an estimate.
-fn text_bounds(t: &bae_model::TextDocument) -> Option<(DVec2, DVec2)> {
-    type Bounds = Option<(DVec2, DVec2)>;
+fn text_bounds(t: &bae_model::TextDocument) -> Bounds {
     if let Some(rect) = bae_text::layout::box_rect(t) {
         return Some((DVec2::new(rect.x0, rect.y0), DVec2::new(rect.x1, rect.y1)));
     }

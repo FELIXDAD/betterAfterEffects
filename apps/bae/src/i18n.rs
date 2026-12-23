@@ -574,6 +574,10 @@ const ZH: &[(&str, &str)] = &[
         "the effect “{effect}”, which BAE does not know yet",
         "BAE 还不认识的效果“{effect}”",
     ),
+    (
+        "the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)",
+        "效果“{effect}”（这台电脑上没有装它的插件，参数存不进去）",
+    ),
     ("{places} and {n} more", "{places}，另有 {n} 处"),
     ("{n} more places", "还有 {n} 处"),
 ];

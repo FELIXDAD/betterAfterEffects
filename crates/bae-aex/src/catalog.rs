@@ -49,8 +49,9 @@ struct Crashes {
 
 /// What a description holds and how the runner gets it. Raise it when either
 /// changes: every installed plug-in is read again then, which takes a minute
-/// and more with a few hundred of them, at the user's next start.
-const DESCRIPTION_FORMAT: u32 = 1;
+/// and more with a few hundred of them, at the user's next start. 2: a
+/// parameter that repeats an id has AE's for it.
+const DESCRIPTION_FORMAT: u32 = 2;
 
 /// The descriptions of the installed plug-ins, kept from one BAE build to the
 /// next while [`DESCRIPTION_FORMAT`] stays.
@@ -564,14 +565,12 @@ impl Scan {
 /// Light Burst 2.5 and CC Mr. Mercury, whose plug-ins take seconds a frame.
 const PLUGIN_FIRST: &[&str] = &[
     "CC Ball Action",
-    "CC Blobbylize",
     "CC Bubbles",
     "CC Burn Film",
     "CC Drizzle",
     "CC Environment",
     "CC Glue Gun",
     "CC Hair",
-    "CC Mr. Smoothie",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle Systems II",
@@ -1024,7 +1023,9 @@ mod tests {
         }
         // A cache of another format is not used.
         let text = std::fs::read_to_string(&cache).unwrap();
-        let other = text.replacen("\"format\":1", "\"format\":9", 1);
+        let format = |n: u32| format!("\"format\":{n}");
+        let (now, before) = (DESCRIPTION_FORMAT, DESCRIPTION_FORMAT - 1);
+        let other = text.replacen(&format(now), &format(before), 1);
         assert_ne!(text, other);
         std::fs::write(&cache, other).unwrap();
         let (reads, describe) = reading(0);

@@ -4,7 +4,7 @@
 const HALF=20u;
 fn alpha_at(p:vec2f)->f32 { return fx_sample(input_tex,u.images[0],p,false).a; }
 fn field_at(p:vec2f)->vec4f { return fx_sample(map_b,u.images[2],p,false); }
-fn soft_alpha(slot:u32,p:vec2f)->f32 { return fx_bilinear(map_a,u.images[1],p,false).a; }
+fn soft_alpha(slot:u32,p:vec2f)->f32 { return style_soft(map_a,u.images[1],p).a; }
 fn offsets_at(p:vec2f,half:bool)->vec4f { return field_at(p); }
 fn shade(p:vec2f)->vec4f {
     if u.stage==10u {
@@ -96,7 +96,7 @@ fn shade(p:vec2f)->vec4f {
     }
     if u.stage==11u {
         let op=Op(4u,0u,0u,NO_RAMP,vec4f(0),vec4f(0),u.values[0],u.values[1],u.values[2],vec4f(0));
-        let steep=slope(op,p);
+        let steep=slope(op,p,u32(op.options.z));
         return vec4f(facing(op,steep,-1.),0,0,facing(op,steep,1.));
     }
     // The coverage alone, on this grid.

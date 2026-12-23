@@ -69,7 +69,7 @@ const STUBBED_SUITES: [&[u8]; 37] = [
 const COLOR_SETTINGS_STUBS: usize = 5;
 
 /// Function slots of a stubbed suite (more than any of them has).
-const STUB_SLOTS: usize = 64;
+pub(crate) const STUB_SLOTS: usize = 64;
 /// Tables for suites AE has that the runner does not, used for discovery
 /// and for specific versions that plug-ins acquire without calling.
 const SPARE_TABLES: usize = 12;
@@ -174,6 +174,11 @@ pub(crate) fn sdk_versions(name: &[u8], version: i32) -> String {
         let list: Vec<String> = versions.iter().map(i32::to_string).collect();
         format!(" (BAE knows versions {})", list.join(", "))
     }
+}
+
+/// Whether `name` is a suite of [`STUB_SLOTS`] functions here.
+pub(crate) fn is_stubbed(name: &[u8]) -> bool {
+    STUBBED_SUITES.contains(&name)
 }
 
 /// A suite's name without its NUL.
@@ -532,12 +537,25 @@ unsafe extern "C" fn layer_parent_comp(
         (false, Some(out)) => {
             *out = match idle::layer(layer) {
                 Some(l) => script::item_handle(l.comp).cast(),
-                None => layer.cast(),
+                None => nested_comp(layer).unwrap_or(layer.cast()),
             };
             ae::A_Err_NONE as ae::A_Err
         }
         _ => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
+}
+
+/// The handle of the comp frame layer `layer` is in, when that is not the
+/// effect's.
+fn nested_comp(layer: ae::AEGP_LayerH) -> Option<ae::AEGP_CompH> {
+    // SAFETY: called while the plug-in runs a command; frame layer handles are
+    // `When`s.
+    let (frame, when) = unsafe { (running()?.frame.as_ref()?, layer.cast::<When>().as_ref()?) };
+    if when.layer.id == frame.when.layer.id {
+        return None;
+    }
+    let nested = frame.nested_around(when.layer.id)?;
+    Some(std::ptr::from_ref(nested).cast_mut().cast())
 }
 
 /// The working colour space's approximate gamma: what a colour profile
@@ -646,7 +664,8 @@ unsafe extern "C" fn comp_num_layers(comp: ae::AEGP_CompH, count: *mut ae::A_lon
     let out = unsafe { count.as_mut() };
     match (frame, out, script::item_id(comp.cast())) {
         (Some(frame), Some(out), _) => {
-            *out = frame.comp.len().max(1) as ae::A_long;
+            let nested = frame.nested(comp);
+            *out = nested.map_or(frame.comp.len().max(1), |n| n.layers.len()) as ae::A_long;
             ok()
         }
         (None, Some(out), Some(id)) => {
@@ -685,12 +704,13 @@ unsafe extern "C" fn comp_layer_by_index(
     let (Some(frame), Some(out)) = (frame, out) else {
         return bad();
     };
+    let nested = frame.nested(comp);
     let id = if frame.comp.is_empty() {
         (index == 0).then_some(frame.when.layer.id)
     } else {
         usize::try_from(index)
             .ok()
-            .and_then(|i| frame.comp.get(i))
+            .and_then(|i| nested.map_or(&frame.comp, |n| &n.layers).get(i))
             .map(|s| s.when.layer.id)
     };
     match id.and_then(|id| frame.layer_handle(id)) {
@@ -816,11 +836,12 @@ mod camera;
 mod collections;
 mod comp;
 mod dynamic;
+mod hash;
 mod idle;
 mod items;
 mod layers;
 mod masks;
-mod render;
+pub(crate) mod render;
 mod script;
 mod streams;
 mod text;
@@ -887,6 +908,9 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPComputeCacheSuite && v(ae::kAEGPComputeCacheSuiteVersion1) => {
             (&raw const COMPUTE_CACHE_SUITE).cast()
         }
+        n if n == ae::kAEGPHashSuite && v(ae::kAEGPHashSuiteVersion1) => {
+            (&raw const hash::HASH_SUITE1).cast()
+        }
         n if n == ae::kAEGPCompSuite => comp::suite(version)?,
         n if n == ae::kAEGPLayerRenderOptionsSuite
             && v(ae::kAEGPLayerRenderOptionsSuiteVersion1) =>
@@ -922,6 +946,8 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
         n if n == ae::kAEGPDynamicStreamSuite => dynamic::suite(version)?,
+        // (AE 26.2.1 has the first version of this one only.)
+        b"AEGP Mask Suite\0" if version != 1 => return None,
         n => match STUBBED_SUITES.iter().position(|s| *s == n) {
             Some(i) => (&raw const STUB_TABLES[i]).cast(),
             None if discovering()
@@ -933,6 +959,9 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
             None => return None,
         },
     };
+    if name == ae::kAEGPLayerRenderOptionsSuite {
+        render::options_taken();
+    }
     let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(n, v)| n == name && *v == version) {
         seen.push((name.to_vec(), version));
@@ -1074,6 +1103,12 @@ unsafe extern "C" fn layer_object_type(
     // SAFETY: as in `layer_stretch`.
     match unsafe { (layer.cast::<When>().as_ref(), ty.as_mut()) } {
         (Some(when), Some(out)) => {
+            // SAFETY: called while the plug-in runs a command or an idle hook.
+            let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+            if frame.is_some_and(|f| f.when.layer.id != when.layer.id) {
+                // Which others are cameras and lights is in their facts.
+                let _ = layers::sent(layer);
+            }
             *out = match when.layer.kind {
                 LayerKind::Av => ae::AEGP_ObjectType_AV,
                 LayerKind::Text => ae::AEGP_ObjectType_TEXT,
@@ -1156,8 +1191,9 @@ fn is_now(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> bool {
 /// Whether layer `id` may be elsewhere in the comp at other times: its transform
 /// or a parent's is animated.
 fn may_move(frame: &crate::host::FrameCall, mut id: u32) -> bool {
-    for _ in 0..frame.comp.len() {
-        let Some(slot) = frame.comp.iter().find(|s| s.when.layer.id == id) else {
+    let layers = frame.nested_around(id).map_or(&frame.comp, |n| &n.layers);
+    for _ in 0..layers.len() {
+        let Some(slot) = layers.iter().find(|s| s.when.layer.id == id) else {
             return true;
         };
         // Anchor point, position, scale, rotation; rotation X, Y, orientation.
@@ -1410,12 +1446,20 @@ struct CachedValue {
     value: usize,
     bytes: usize,
     held: usize,
+    /// Computed while the plug-in was only asked which layers it renders:
+    /// without their pixels. It goes with its last receipt.
+    without_layers: bool,
+}
+
+impl CachedValue {
+    fn is(&self, key: &[ae::A_long; 4]) -> bool {
+        self.key == *key && !self.without_layers
+    }
 }
 
 /// A checked out value.
 struct Receipt {
     class: Vec<u8>,
-    key: [ae::A_long; 4],
     value: usize,
 }
 
@@ -1510,7 +1554,6 @@ fn checkout(class: &mut CacheClass, index: usize) -> ae::AEGP_CCCheckoutReceiptP
     v.held += 1;
     Box::into_raw(Box::new(Receipt {
         class: class.name.clone(),
-        key: v.key,
         value: v.value,
     }))
     .cast()
@@ -1546,7 +1589,7 @@ unsafe extern "C" fn cache_compute_and_checkout(
         let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
             return bad();
         };
-        if let Some(i) = c.values.iter().position(|v| v.key == key) {
+        if let Some(i) = c.values.iter().position(|v| v.is(&key)) {
             *out = checkout(c, i);
             return ok();
         }
@@ -1569,7 +1612,11 @@ unsafe extern "C" fn cache_compute_and_checkout(
         delete_value(&callbacks, value as usize);
         return bad();
     };
-    let i = match c.values.iter().position(|v| v.key == key) {
+    // SAFETY: called while the plug-in runs a command.
+    let without_layers = unsafe { running() }
+        .and_then(|call| call.frame.as_ref())
+        .is_some_and(|frame| !frame.renders_wanted.is_empty());
+    let i = match c.values.iter().position(|v| v.is(&key)) {
         // Another thread computed it meanwhile.
         Some(i) => {
             delete_value(&callbacks, value as usize);
@@ -1581,6 +1628,7 @@ unsafe extern "C" fn cache_compute_and_checkout(
                 value: value as usize,
                 bytes,
                 held: 0,
+                without_layers,
             });
             c.values.len() - 1
         }
@@ -1635,7 +1683,7 @@ unsafe extern "C" fn cache_checkout_cached(
     let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
         return bad();
     };
-    match c.values.iter().position(|v| v.key == key) {
+    match c.values.iter().position(|v| v.is(&key)) {
         Some(i) => {
             *out = checkout(c, i);
             ok()
@@ -1671,12 +1719,16 @@ unsafe extern "C" fn cache_checkin(receipt: ae::AEGP_CCCheckoutReceiptP) -> ae::
     // SAFETY: receipts are boxes from `checkout`, checked in once.
     let r = unsafe { Box::from_raw(receipt.cast::<Receipt>()) };
     let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = classes
-        .iter_mut()
-        .find(|c| c.name == r.class)
-        .and_then(|c| c.values.iter_mut().find(|v| v.key == r.key))
+    if let Some(c) = classes.iter_mut().find(|c| c.name == r.class)
+        && let Some(i) = c.values.iter().position(|v| v.value == r.value)
     {
+        let v = &mut c.values[i];
         v.held = v.held.saturating_sub(1);
+        if v.held == 0 && v.without_layers {
+            let (callbacks, value) = (c.callbacks, c.values.remove(i).value);
+            drop(classes);
+            delete_value(&callbacks, value);
+        }
     }
     ok()
 }

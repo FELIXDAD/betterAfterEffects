@@ -31,13 +31,15 @@ use rustc_hash::FxHasher;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontMatch, FontSystem, OwnGlyphs};
+use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
-/// Faux bold: outline offset per side and what it adds to a character's advance,
-/// in em (AE 26.2.1, AE-TXT-023).
-pub const FAUX_BOLD_OFFSET_EM: f64 = 0.027;
+/// Faux bold, in em: what it adds to a character's advance and to its box on
+/// every side (AE 26.2.1, AE-TXT-023). AE strokes the outline that wide: half
+/// of it lies outside, and the box is larger by all of it as with any stroke
+/// ([`TextLayout::source_rect`]).
+pub const FAUX_BOLD_EM: f64 = 0.027;
 /// Faux italic shear angle in degrees (AE 26.2.1).
 pub const FAUX_ITALIC_DEGREES: f64 = 10.0;
 /// Superscript and subscript: their size and how far they stand above or below
@@ -187,7 +189,8 @@ pub struct GlyphRun {
     pub em: f32,
     /// Variable font instance: normalized design coordinates as F2Dot14 bits.
     pub normalized_coords: Vec<i16>,
-    /// Outline expansion per side in pixels (faux bold or synthesized bold).
+    /// Outline expansion per side in pixels as drawn (faux bold); the box
+    /// grows by twice that ([`FAUX_BOLD_EM`]).
     pub embolden: f32,
     /// Shear angle in degrees (faux italic or synthesized oblique); positive leans right.
     pub skew_degrees: f32,
@@ -368,6 +371,18 @@ pub struct TextLayout {
     pub fill_and_stroke: FillAndStroke,
     /// The layer's More Options > Inter-Character Blending.
     pub blend: bae_vector::BlendMode,
+    /// Which characters are bold or slanted without a font for it: their own
+    /// has no glyph for them, and the one that does is neither.
+    pub(crate) faux: Vec<Faux>,
+}
+
+/// Characters of the document and the faux styles they are drawn with though
+/// their style does not say so.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Faux {
+    pub source: Range<usize>,
+    pub bold: bool,
+    pub italic: bool,
 }
 
 impl TextLayout {
@@ -385,6 +400,7 @@ impl TextLayout {
             overset: false,
             fill_and_stroke: FillAndStroke::PerCharacter,
             blend: bae_vector::BlendMode::Normal,
+            faux: Vec::new(),
         }
     }
 
@@ -549,7 +565,7 @@ impl TextLayout {
                 continue;
             };
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
-            let grow = f64::from(run.embolden);
+            let grow = 2.0 * f64::from(run.embolden);
             for (g, b) in run.glyphs.iter().zip(boxes.iter()) {
                 let Some([x_min, y_min, x_max, y_max]) = *b else {
                     continue;
@@ -748,6 +764,21 @@ pub(crate) fn axis_targets(
                     ));
                 }
             }
+        }
+    }
+    out
+}
+
+/// The axis values of `face`, those of `moved` instead where it has them.
+fn place_of(face: &FontFace, moved: &[parley::FontVariation]) -> Vec<parley::FontVariation> {
+    let own = face.instance.iter().flat_map(|i| &i.variation);
+    let mut out: Vec<_> = own
+        .map(|(tag, value)| parley::FontVariation::new(parley::setting::Tag::new(tag), *value))
+        .collect();
+    for m in moved {
+        match out.iter_mut().find(|v| v.tag == m.tag) {
+            Some(v) => v.value = m.value,
+            None => out.push(*m),
         }
     }
     out
@@ -1084,6 +1115,31 @@ pub(crate) fn shape_text_varied(
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
+    let out = shape_as_styled(fonts, doc, individual_chars, variations);
+    if out.faux.is_empty() {
+        return out;
+    }
+    // A Chinese character in Arial Bold: as if it were set in the font that has
+    // it with Faux Bold, which is how After Effects is told of it.
+    let mut doc = doc.clone();
+    for faux in &out.faux {
+        doc.edit_styles(faux.source.clone(), |style| {
+            style.faux_bold |= faux.bold;
+            style.faux_italic |= faux.italic;
+        });
+    }
+    TextLayout {
+        faux: out.faux,
+        ..shape_as_styled(fonts, &doc, individual_chars, variations)
+    }
+}
+
+fn shape_as_styled(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+) -> TextLayout {
     let mut out = TextLayout::empty(document_paint(&doc.style));
     out.orientation = doc.line_orientation;
     out.box_rect = box_rect(doc);
@@ -1162,13 +1218,30 @@ fn kerning(style: &TextStyle) -> f64 {
 
 /// [`tracking`], [`kerning`] and what faux bold adds to the character itself.
 fn spacing(style: &TextStyle) -> f64 {
-    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
+    let bold = f64::from(style.faux_bold) * FAUX_BOLD_EM;
     tracking(style) + kerning(style) + size(style) * h_scale(style) * bold
 }
 
-/// The box `b` without the room its text leaves at each edge.
+/// The font's own kerning between character `at` of `doc` and the next, in 1/1000
+/// em: what is there while it is not set by hand.
+pub fn pair_kerning(fonts: &mut FontSystem, doc: &TextDocument, at: usize) -> f64 {
+    let pair: String = doc.text.chars().skip(at).take(2).collect();
+    if pair.chars().count() < 2 || pair.contains(['\n', '\r']) {
+        return 0.;
+    }
+    let mut of_pair = TextDocument::new(pair, doc.style_at(at).font.clone(), 1000.);
+    let mut advance = |kern| {
+        of_pair.style.auto_kern = kern;
+        let layout = layout_text(fonts, &of_pair);
+        layout.chars.first().map_or(0., |c| c.advance)
+    };
+    (advance(bae_model::AutoKern::Metrics) - advance(bae_model::AutoKern::None)).round()
+}
+
+/// The box `b` without the room its text leaves at each edge; less than none
+/// lets the text out of it (AE).
 fn within(b: Rect, settings: &bae_model::TextBox) -> Rect {
-    let inset = |length: f64| settings.inset.clamp(0., (length - 1.).max(0.) / 2.);
+    let inset = |length: f64| settings.inset.min((length - 1.).max(0.) / 2.);
     let (x, y) = (inset(b.width()), inset(b.height()));
     Rect::new(b.x0 + x, b.y0 + y, b.x1 - x, b.y1 - y)
 }
@@ -1431,6 +1504,13 @@ fn shape_paragraph(
                     StyleProperty::FontFamily(FontFamily::List(families.into())),
                     range.clone(),
                 );
+                let place = place_of(face, &[]);
+                if !place.is_empty() {
+                    builder.push(
+                        StyleProperty::FontVariations(parley::FontVariations::List(place.into())),
+                        range.clone(),
+                    );
+                }
             } else {
                 let families: Vec<_> =
                     std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
@@ -1532,13 +1612,19 @@ fn shape_paragraph(
         };
         let mut i = source.start;
         while i < source.end && !variations.is_empty() {
+            let k = faces.partition_point(|f| f.0 <= i);
+            let end = faces.get(k).map_or(source.end, |f| f.0.min(source.end));
             let mut j = i + 1;
-            while j < source.end && variations.get(j) == variations.get(i) {
+            while j < end && variations.get(j) == variations.get(i) {
                 j += 1;
             }
             if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+                let v = match faces.get(k.wrapping_sub(1)).map(|f| &f.2) {
+                    Some(FontMatch::Found(face)) => place_of(face, v),
+                    _ => v.clone(),
+                };
                 builder.push(
-                    StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                    StyleProperty::FontVariations(parley::FontVariations::List(v.into())),
                     byte(i)..byte(j),
                 );
             }
@@ -1647,7 +1733,7 @@ fn shape_paragraph(
                         let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
                         // Faux bold letters stand half of what they grow lower (AE).
                         let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
-                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_OFFSET_EM / 2.;
+                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_EM / 2.;
                         Some(first_baseline(first, &run, nominal_size, leading)? + grown)
                     })
                     // The largest letters': the lowest, or of what is above the
@@ -1782,19 +1868,19 @@ fn shape_paragraph(
                         .iter()
                         .map(|c| c.to_bits())
                         .collect(),
-                    embolden: ((f64::from(style.faux_bold) + f64::from(synthesis.embolden()))
-                        * FAUX_BOLD_OFFSET_EM
+                    embolden: (f64::from(style.faux_bold) * FAUX_BOLD_EM / 2.0
                         * h_scale(style)
                         * part
                         * size(style)) as f32,
-                    skew_degrees: (if style.faux_italic {
-                        FAUX_ITALIC_DEGREES
+                    skew_degrees: if style.faux_italic {
+                        FAUX_ITALIC_DEGREES as f32
                     } else {
                         0.
-                    }) as f32
-                        + synthesis.skew().unwrap_or(0.),
+                    },
                     glyphs: Vec::new(),
                 };
+                let bold = synthesis.embolden() && !style.faux_bold;
+                let italic = synthesis.skew().is_some() && !style.faux_italic;
                 let nominal = size(style) * part;
                 let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
                 let rise =
@@ -1840,6 +1926,13 @@ fn shape_paragraph(
                         gx += f64::from(g.advance);
                     }
                     pen += f64::from(cluster.advance());
+                    if (bold || italic) && kind == CharKind::Glyph {
+                        out.faux.push(Faux {
+                            source: src.clone(),
+                            bold,
+                            italic,
+                        });
+                    }
                     out.chars.push(TextChar {
                         right_to_left: run.is_rtl(),
                         combined_em: None,
@@ -2047,7 +2140,7 @@ mod tests {
                 .collect();
             let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
-            let grow = f64::from(run.embolden);
+            let grow = 2.0 * f64::from(run.embolden);
             for g in &run.glyphs {
                 let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
                     continue;

@@ -37,7 +37,7 @@ fn a_comp_compiled_in_part_is_as_one_compiled_whole() {
             let (one, two) = (any(0), any(1));
             let kind = ["null", "solid", "shape", "camera", "light"][roll(5)];
             let create = json!({"comp": comp, "kind": kind, "name": format!("L{}", roll(5))});
-            let (id, p): (&str, Json) = match roll(if layers.len() < 4 { 4 } else { 16 }) {
+            let (id, p): (&str, Json) = match roll(if layers.len() < 4 { 4 } else { 17 }) {
                 0..=3 => ("layer.create", create),
                 4 => ("layer.duplicate", json!({"layers": [one, two]})),
                 5 | 6 => ("layer.delete", json!({"layers": [one]})),
@@ -55,6 +55,18 @@ fn a_comp_compiled_in_part_is_as_one_compiled_whole() {
                     json!({"path": one, "name": format!("N{}", roll(9))}),
                 ),
                 14 => ("prim.delete", json!({"path": one})),
+                15 => {
+                    let source = [
+                        "index * 3",
+                        "value + 2",
+                        "wiggle(2, 9)",
+                        "thisComp.numLayers",
+                    ][roll(4)];
+                    (
+                        "attr.set_expression",
+                        json!({"path": one, "attr": "transform:opacity", "source": source}),
+                    )
+                }
                 _ => (
                     "attr.set",
                     json!({"path": one, "attr": "transform:opacity", "value": {"type": "float", "value": roll(100) as f64}}),
@@ -83,10 +95,10 @@ fn a_comp_compiled_in_part_is_as_one_compiled_whole() {
                 continue;
             }
             let at = Time::ZERO;
-            let in_part = kept.evaluate_comp(&stage, &comp, at).unwrap();
+            let in_part = kept.evaluate_comp_shared(&stage, &comp, at).unwrap();
             let whole = Evaluator::default().evaluate_comp(&stage, &comp, at);
             assert!(
-                in_part == whole.unwrap(),
+                *in_part == whole.unwrap(),
                 "seed {seed}, step {step}:\n{}",
                 log.join("\n")
             );

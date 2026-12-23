@@ -104,8 +104,11 @@ fn echo_and_time_displacement_sample_separate_frames() {
     assert_eq!(&displacement[48..52], &[0, 0, 255, 255]);
 }
 
+/// Smoothing takes in the frames around, but not those of another scene, with
+/// Scene Detect or without, as in After Effects 26.2.1 (a frame counts the less
+/// the further its levels are off).
 #[test]
-fn scene_detection_stops_at_a_cut_in_both_directions() {
+fn smoothing_stops_at_a_cut_in_both_directions() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
@@ -115,27 +118,29 @@ fn scene_detection_stops_at_a_cut_in_both_directions() {
         ("ADBE AutoColor", 1, 2),
         ("ADBE ShadowHighlight", 4, 5),
     ] {
-        let text = serde_json::json!({"cases":[{
-            "name":"scene", "effect":name, "input":"frame-mid", "time":2. / 30.,
-            "frames":["frame-cut","frame-cut","frame-mid","frame-mid","frame-cut"],
-            "params":{}
-        }]});
-        let mut case = harness::parse_cases(&text.to_string()).remove(0);
-        let single = harness::render(&gpu, &case);
-        case.params.push((smooth, Value::Float(0.16)));
-        let crossed = harness::render(&gpu, &case);
-        case.params.push((detect, Value::Bool(true)));
-        let gated = harness::render(&gpu, &case);
-        let delta = |image: &[[u8; 4]]| {
-            image
-                .iter()
-                .zip(&single)
-                .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)))
+        // How far the picture is from the same without smoothing.
+        let off = |around: &str, detects: bool| {
+            let text = serde_json::json!({"cases":[{
+                "name":"scene", "effect":name, "input":"frame-mid", "time":2. / 30.,
+                "frames":[around,around,"frame-mid","frame-mid",around],
+                "params":{}
+            }]});
+            let mut case = harness::parse_cases(&text.to_string()).remove(0);
+            let single = harness::render(&gpu, &case);
+            case.params.push((smooth, Value::Float(0.16)));
+            case.params.push((detect, Value::Bool(detects)));
+            let image = harness::render(&gpu, &case);
+            (image.iter().flatten().zip(single.iter().flatten()))
+                .map(|(a, b)| a.abs_diff(*b))
                 .max()
                 .unwrap()
         };
-        assert!(delta(&crossed) > 2, "{name} includes the other scene");
-        assert!(delta(&gated) <= 1, "{name} excludes the other scene");
+        for detects in [false, true] {
+            let alike = off("frame-light", detects);
+            assert!(alike > 2, "{name} leaves out alike frames: {alike}");
+            let across = off("frame-cut", detects);
+            assert!(across <= 1, "{name} takes in another scene: {across}");
+        }
     }
 }
 

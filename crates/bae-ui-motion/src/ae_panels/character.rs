@@ -186,8 +186,18 @@ pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> O
     (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
 }
 
+/// The style of the font `name`, found as `face`: for a variable font with
+/// its axes set by hand, their values.
+pub(crate) fn shown_style(face: &bae_text::FontFace, name: &str) -> String {
+    let by_hand = (face.instance.as_ref()).and_then(|i| i.set_by_hand(name));
+    by_hand.map_or_else(|| style_name(face), str::to_owned)
+}
+
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
 pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
+    if let Some(instance) = &face.instance {
+        return instance.style.clone();
+    }
     let suffix = face
         .postscript_name
         .split_once('-')
@@ -230,7 +240,18 @@ impl Panel for CharacterPanel {
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
             .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
-        let range = session.lock().text_range(layers.first());
+        let (range, caret) = {
+            let s = session.lock();
+            (s.text_range(layers.first()), s.caret(layers.first()))
+        };
+        let mut about = super::text_menu::Selection {
+            layers: layers.clone(),
+            time,
+            range: range.clone(),
+            caret,
+            doc: doc.clone(),
+        };
+        let mut kern = None;
         let selected = common::SelectedStyles {
             doc: &doc,
             range: range.clone().unwrap_or(0..usize::MAX),
@@ -252,7 +273,7 @@ impl Panel for CharacterPanel {
             .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
         let face_style = active
             .and_then(|(_, face)| face)
-            .map(style_name)
+            .map(|face| shown_style(face, &font))
             .unwrap_or_default();
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
         ui.add_space(4.0);
@@ -401,7 +422,9 @@ impl Panel for CharacterPanel {
                 tr("Set the kerning between two characters"),
             );
             at_x(ui, VALUE_A);
-            disabled_value(ui, tr("Metrics"));
+            kern = super::kerning::field(ui, cx, &mut gesture, id.with("kerning"), &about, |ui| {
+                at_x(ui, ARROW_A);
+            });
             at_x(ui, ICON_B);
             field_icon(
                 ui,
@@ -649,13 +672,11 @@ impl Panel for CharacterPanel {
             }
         });
 
-        super::text_menu::Selection {
-            layers,
-            time,
-            range,
-            doc,
+        if let Some((edit, range)) = kern {
+            merge(&mut change, edit);
+            about.range = range.or(about.range);
         }
-        .send(cx, change, gesture);
+        about.send(cx, change, gesture);
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -930,12 +951,37 @@ pub(crate) fn number(
     decimals: usize,
     label: &str,
 ) -> Option<f64> {
+    number_shown(ui, gesture, id, model, suffix, range, decimals, label, None)
+}
+
+/// [`number`], whose value `model` shows as `word`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn number_shown(
+    ui: &mut Ui,
+    gesture: &mut Gesture,
+    id: Id,
+    model: Option<f64>,
+    suffix: &str,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    label: &str,
+    word: Option<&str>,
+) -> Option<f64> {
     let key = id.with("scrub");
     let pending = ui.data(|d| d.get_temp::<f64>(key));
     let mut v = pending.or(model).unwrap_or_default();
     // AE: “72 px”, “86.4 px”: no trailing zeros, a space before the unit.
-    let display = move |x: f64| trimmed(x, decimals);
-    let parse = |t: &str| bae_ui::widgets::eval(t);
+    let word = word.map(str::to_owned);
+    let shows_word = word.is_some();
+    let display = move |x: f64| match &word {
+        Some(word) if Some(x) == model => word.clone(),
+        _ => trimmed(x, decimals),
+    };
+    let typed = std::cell::Cell::new(None);
+    let parse = |t: &str| {
+        typed.set(bae_ui::widgets::eval(t));
+        typed.get()
+    };
     let unit = if suffix.is_empty() {
         String::new()
     } else {
@@ -950,7 +996,7 @@ pub(crate) fn number(
                     .text(&display, &parse)
                     .speed(0.5)
                     .suffix(&unit)
-                    .range(range)
+                    .range(range.clone())
                     .label(label),
             )
         })
@@ -967,6 +1013,10 @@ pub(crate) fn number(
             return Some(v);
         }
         return None;
+    }
+    // The number the word stands for, typed, is not the word.
+    if let Some(typed) = typed.get().filter(|_| shows_word) {
+        return Some(typed.clamp(*range.start(), *range.end()));
     }
     (resp.changed() && Some(v) != model).then_some(v)
 }
@@ -1169,6 +1219,7 @@ mod tests {
             weight: 400.0,
             italic,
             width: 1.0,
+            instance: None,
         };
         assert_eq!(
             style_name(&face("Helvetica-BoldOblique", true)),

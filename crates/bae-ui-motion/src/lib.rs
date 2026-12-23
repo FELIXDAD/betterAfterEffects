@@ -28,6 +28,7 @@ mod assist;
 mod audio_analysis;
 pub mod catalog;
 mod common;
+mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
 mod data_layers;
@@ -440,6 +441,11 @@ impl AppModule for MotionUiModule {
         let _ = app.register_arc::<dyn bae_ui::DialogHost>(
             "effects.pseudo",
             std::sync::Arc::new(effects::pseudo::PseudoDefs::new(registries.defs.clone())),
+        );
+        // Old projects' parameters that have another id today.
+        let _ = app.register_arc::<dyn bae_ui::DialogHost>(
+            "effects.renumber",
+            std::sync::Arc::new(effects::renumber::Renumber::new(registries.defs.clone())),
         );
         app.insert_resource(registries);
     }

@@ -235,7 +235,8 @@ pub trait CompEvaluator {
         frame: &crate::graph::EffectFrame,
         attr: &AttrSpec,
     ) -> Option<Arc<crate::effect::ScalarTrack>> {
-        crate::parameter_track::prepare(&mut Default::default(), attr, frame, |t| {
+        let curve = || bae_anim::curve_of(&stage.prim(path)?, name, attr);
+        crate::parameter_track::prepare(&mut Default::default(), attr, curve, frame, |t| {
             Some((self.attribute(stage, path, name, t)?.as_f64()?, Vec::new()))
         })
     }
@@ -562,7 +563,9 @@ impl<'a> MockPass<'a> {
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
                         .is_some_and(|s| s.starts_with("*.")),
+                    range: bae_model::asset::sequence_range(&src),
                     blend: None,
+                    pass: crate::input::InPass::of(&src, local),
                     proxy_of: None,
                 }))
             }

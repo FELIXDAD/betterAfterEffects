@@ -724,14 +724,22 @@ Shared notes for this section: all colour-correction effects operate on straight
   | 10 | Preserve Luminosity (保持发光度) | `-0010` | checkbox | off | — | — | |
   - Parameter list and IDs are UNVERIFIED (from the AE UI order; not in the AE 26 dump); zh parameter names （译名待核）.
   ```
-  // GIMP/Photoshop-style model (UNVERIFIED against AE):
-  L = HSL lightness of the input
-  a = 0.25; b = 0.333; s = 0.7
-  wS = clamp01((L - b) / -a + 0.5) * s
-  wM = clamp01((L - b) / a + 0.5) * clamp01((L + b - 1) / -a + 0.5) * s
-  wH = clamp01((L + b - 1) / a + 0.5) * s
-  c' = clamp01(c + wS * shadow_c/100 + wM * mid_c/100 + wH * high_c/100)   // c ∈ {R,G,B}
-  if preserveLuminosity: replace HSL lightness of c' by L
+  // Measured in AE 26.2.1. S, M, H = shadow, midtone, highlight balance of the channel.
+  // A Levels adjustment of each channel. 8 bpc: round to a level, then a table of the curve; 16 / 32 bpc: one table
+  // of 256 entries for both, interpolated.
+  black = max(-S, 0) / 255
+  white = 1 - max(H, 0) / 255
+  gamma = round(2^((trunc(S/2) + M + trunc(H/2)) / 100), 2 decimals)
+  c' = curve(clamp01((c - black) / (white - black)), 1 / gamma)
+  if preserveLuminosity:                    // relative to the other channels, S and H do not enter gamma
+      black = (max(S) - S) / 255;  white = 1 - (H - min(H)) / 255
+      gamma = round(2^((M - trunc((max(M) + min(M)) / 2)) / 100), 2 decimals)
+
+  curve(x, p) = x^p, but for p < 0.875 it starts with a cubic instead of the vertical tangent:
+      q = p - 0.5
+      x0    = 0.125 + q(0.00174333 + q(-1.391 + q(-0.145143 + q(2.52714 + q(2.181 + 5.54668 q)))))
+      alpha = 0.180165 + q(-0.131412 + q(-0.307554 + 1.18585 q))        // 8 bpc: 1.42 - q
+      x < x0:  t = x / x0;  x0^p * t * (alpha + t (3 - 2 alpha - p + t (p + alpha - 2)))
   ```
 - **Priority:** P1
 - **Owner:** bae-effects
@@ -858,10 +866,18 @@ These effects are needed so AE projects open and render, but are rarely used in 
   | Blend With Original (与原始图像混合) | float slider | 0 | 0…100 | % | |
   ```
   for frames in [t - smooth/2, t + smooth/2] (cut at scene changes if Scene Detect): accumulate histograms
-  lo = value at Black Clip percentile, hi = value at (100 - White Clip) percentile
-     (Auto Contrast: one map from luminance, applied equally to R,G,B; Auto Levels: per channel
-      (may add/remove casts); Auto Color: help says channels are not adjusted individually, so it
-      does not add or remove casts except through Snap Neutral Midtones — exact algorithm UNVERIFIED)
+  // AE 26.2.1, in levels of 8 bits ; the colours under transparent pixels count too
+  below(c, k) = share of the pixels with channel c under level k
+  s = the greatest of the channels' below(c, k), each at the k where it is nearest to Black Clip
+  lo(c) = the k where below(c, k) is nearest to s: its own if that is as near, else the last such k, or the first where c's own k is
+     under that of the channel that gives s ; hi the same from above with White Clip, always the last
+  Auto Levels: that ; Auto Contrast: the same of round(.3 R + .59 G + .11 B) alone, one map for R, G, B
+  Auto Color: D, L = the mean of the darkest and lightest pixels, by v = max(R, G, B) and by 255 - min(R, G, B):
+     y0, y1 = the first v with more than 0.5 % and 5 % of the pixels up to it, weight max(0, y1 + 5 - max(v, y0)) ; where y0 <= 128, y1 and v are at most 128
+     lo, hi = where the line through D and L first has a channel at its lo(c), hi(c)
+     rounded ; where lo < 0 the input's black is 0 and the output's is round(255 * -lo / (hi - lo)) ; hi > 255 likewise
+     an end whose colours are too strong is grey: L by the greatest hi(c), D by the least lo(c) (limits only bracketed: 38 to 49 of 255
+     between the channels of L, 68 to 80 of D)
   out = (in - lo) / (hi - lo)
   Auto Color + Snap Neutral Midtones: find near-neutral average colour, set per-channel gamma so it becomes grey
   out = lerp(out, in, blend/100)
@@ -1003,6 +1019,13 @@ These effects are needed so AE projects open and render, but are rarely used in 
   col   = palette(p)      // interpolated between wheel triangles if Interpolate Palette
   apply col to the channels selected by Modify, weighted by pixel-selection and masking weights
   out   = lerp(result, in, blend/100)
+  // AE 26.2.1: phase in 0..1 is scaled by 255 / 255.5, so white is just short of the full turn ; Intensity = (R + G + B) / 3
+  // 8 bpc: col is cut to its level (floor). Hue, Lightness and Saturation are whole 1024ths:
+  //   L = floor(1024 (max + min) / 2) ; S = floor(1024 S)
+  //   H, with x = 170.67 * the sixths past the primary (R, G, B at 0, 341, 683) at or before it: primary + floor(x + .3325),
+  //     and one more in the sixth right after the primary ; the primaries themselves 0, 341, 682
+  //   Modify by Hue, Lightness or Saturation mixes those ; back: max = ceil(L + r), r = S * min(L, 1 - L),
+  //     min = ceil(L - r) up to half, 2 L - max over it ; each cut to a 1024th, then to a level
   ```
 - **Priority:** P2 — complex, but widely used in older templates; implement Get Phase From + preset palettes + Modify first.
 - **Owner:** bae-effects (+ bae-ui-motion)
@@ -1588,7 +1611,7 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
 ### AE-FX-081 · Solid Composite (纯色合成)
 
 - **What it does:** Composites the layer over a solid colour (behind it) with separate opacities and a blending mode, without creating a solid layer.
-- **Exact semantics:** matchName `ADBE Solid Composite`; 32 bpc; GPU —; expands bounds: no (fills only the layer rectangle).
+- **Exact semantics:** matchName `ADBE Solid Composite`; 32 bpc; GPU —; expands bounds: no. It fills all it is given: after an effect that draws past the layer's edges (Glow), the solid is there too.
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
   | 1 | Source Opacity (源不透明度) | `ADBE Solid Composite-0001` | float slider | 100 | 0…100 | % | |
@@ -1596,9 +1619,17 @@ Shared notes for this section: enum lists and parameter-ID positions of popups c
   | 3 | Opacity (不透明度) | `-0003` | float slider | 100 | 0…100 | % | Solid opacity. |
   | 4 | Blending Mode (混合模式) | `-0004` | popup | 1 = Normal | Normal / (sep) / Add / Multiply / Screen / Overlay / Soft Light / Hard Light / (sep) / Color Dodge / Color Burn / (sep) / Darken / Lighten / Difference / Exclusion / (sep) / Hue / Saturation / Color / Luminosity | — | |
   ```
-  dst = solid(color, alpha = opacity/100) over the layer rect
-  src = input with alpha *= sourceOpacity/100
-  out = composite(src over dst with blendingMode)   // formulas: compositing-3d-color.md, Blend modes
+  // Measured in AE 26.2.1 (all modes at five pairs of opacities). c = the layer's colour (straight),
+  // s = its alpha * sourceOpacity, S = Color, o = Opacity; the output is premultiplied, of alpha A = s + o (1 - s)
+  Add         = min(A, s c + o S)
+  Color Dodge = min(A, dodge(o S, s c))
+  Color Burn  = max(0, burn(1 - o (1 - S), 1 - s (1 - c)) - (1 - A))
+  Difference  = |o S - s c|
+  Hue, Saturation, Color, Luminosity: V = (o S + (1 - o) s c) / A          // the solid over the layer
+      Hue: set_lum(set_sat(c, sat V), lum V)      Saturation: set_lum(set_sat(V, sat c), lum V)
+      Color: set_lum(c, lum V)                    Luminosity: set_lum(V, lum c)
+      out = (1 - s) o S + s mix(c, that, A)
+  other modes = (1 - s) o S + s mix(c, blend(S, c), o)                     // formulas: compositing-3d-color.md, Blend modes
   ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-render)

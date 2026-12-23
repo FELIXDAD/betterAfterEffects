@@ -1,5 +1,6 @@
 mod cc;
 mod filters;
+mod smoothie;
 use super::packages;
 use crate::Registry;
 use crate::effects::spatial;

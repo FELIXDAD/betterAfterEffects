@@ -24,6 +24,7 @@ pub mod essential;
 mod event;
 pub mod gradient;
 mod ids;
+mod kept;
 pub mod layer_styles;
 mod op;
 mod parts;

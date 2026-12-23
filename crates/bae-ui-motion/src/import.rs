@@ -48,24 +48,9 @@ pub struct Probed {
     unlabeled: Vec<usize>,
 }
 
-/// AE's name for a sequence item: the frame range in brackets
-/// (`shot_####.png`, 1–24 → `shot_[0001-0024].png`).
+/// AE's name for a sequence item ([`bae_model::asset::sequence_name`]).
 pub fn sequence_name(seq: &SequenceInfo) -> String {
-    let Some(start) = seq.pattern.find('#') else {
-        return seq.pattern.clone();
-    };
-    let width = seq.pattern[start..]
-        .chars()
-        .take_while(|c| *c == '#')
-        .count();
-    format!(
-        "{}[{:0w$}-{:0w$}]{}",
-        &seq.pattern[..start],
-        seq.first,
-        seq.last,
-        &seq.pattern[start + width..],
-        w = width
-    )
+    bae_model::asset::sequence_name(&seq.pattern, (seq.first, seq.last), false)
 }
 
 fn is_photoshop(path: &Path) -> bool {
@@ -103,6 +88,8 @@ pub struct ImportDefaults {
     pub verify_frames: bool,
     /// Interpret Unlabeled Alpha As.
     pub unlabeled_alpha: UnlabeledAlpha,
+    /// The first and the last frame of an image sequence to take; `None`: all.
+    pub sequence_range: Option<(i64, i64)>,
 }
 
 /// Preferences ▸ Import ▸ Interpret Unlabeled Alpha As: what File ▸ Import
@@ -145,6 +132,7 @@ impl Default for ImportDefaults {
             report_missing: true,
             verify_frames: false,
             unlabeled_alpha: UnlabeledAlpha::AskUser,
+            sequence_range: None,
         }
     }
 }
@@ -165,6 +153,7 @@ impl ImportDefaults {
                 crate::prefs::footage_label(prefs, MediaKind::Audio),
                 prefs.int("labels.label_default_3d_model"),
             ]),
+            sequence_range: None,
         }
     }
 }
@@ -310,6 +299,7 @@ fn probe_file(
     let options = OpenOptions {
         sequence,
         sequence_frame_rate: bae_model::FrameRate::from_fps(defaults.sequence_fps),
+        sequence_range: defaults.sequence_range,
         ..Default::default()
     };
     let info = match bae_media::audio::file_info(path) {
@@ -329,7 +319,15 @@ fn probe_file(
             }
             let name = match &info.sequence {
                 Some(seq) => {
-                    let name = sequence_name(seq);
+                    let part = defaults.sequence_range.is_some();
+                    let name = match part {
+                        true => bae_model::asset::sequence_name(
+                            &seq.pattern,
+                            (seq.first, seq.last),
+                            part,
+                        ),
+                        false => sequence_name(seq),
+                    };
                     if defaults.report_missing && !seq.missing.is_empty() {
                         out.notices.push(format!(
                             "{name} — {}: {}",
@@ -350,6 +348,9 @@ fn probe_file(
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), v))
                 .collect();
+            if defaults.sequence_range.is_some() && info.sequence.is_some() {
+                attrs.insert("sequence:part".into(), bae_model::Value::Bool(true));
+            }
             crate::progress_metadata::import_xmp(path, &mut attrs);
             use bae_media::MediaKind;
             if info.timecode.is_none()
@@ -472,18 +473,47 @@ fn probe_dir(
     }
 }
 
+/// Interpret Footage ▸ Guess: what the pixels of the file's first frame, as
+/// stored, say of its alpha.
+pub(crate) fn guess_alpha(
+    library: &bae_media::MediaLibrary,
+    path: &Path,
+) -> Option<bae_media::AlphaMode> {
+    let request = bae_media::FrameRequest {
+        alpha_output: bae_media::AlphaOutput::Straight,
+        alpha_override: Some(bae_media::AlphaMode::Straight),
+        ..bae_media::FrameRequest::new(0)
+    };
+    library
+        .frame_cpu(path, &bae_media::OpenOptions::default(), &request)
+        .ok()?
+        .guess_alpha()
+}
+
 /// Probe a file that the script host has resolved within the user's chosen directory.
-pub(crate) fn script_footage(path: &Path, sequence: bool) -> Result<ImportFile, String> {
+/// `alphabetical`: every picture of its folder, by name.
+pub(crate) fn script_footage(
+    path: &Path,
+    sequence: bool,
+    alphabetical: bool,
+    range: Option<(i64, i64)>,
+) -> Result<ImportFile, String> {
+    if is_photoshop(path) && !sequence {
+        return crate::dialogs::photoshop::merged_footage(path);
+    }
     let mut out = Probed::default();
     probe_file(
         path,
         None,
-        if sequence {
-            SequenceMode::Sequence
-        } else {
-            SequenceMode::Single
+        match (sequence, alphabetical) {
+            (true, true) => SequenceMode::Alphabetical,
+            (true, false) => SequenceMode::Sequence,
+            _ => SequenceMode::Single,
         },
-        &ImportDefaults::default(),
+        &ImportDefaults {
+            sequence_range: range,
+            ..Default::default()
+        },
         &mut HashSet::new(),
         &mut out,
     );
@@ -954,6 +984,10 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
             continue;
         };
         let sequence = sequence_mode(&view);
+        let defaults = ImportDefaults {
+            sequence_range: bae_model::asset::sequence_part(&view),
+            ..defaults.clone()
+        };
         let mut probed = probe_selected(&[path], &defaults, sequence);
         if let Some(file) = probed.files.pop() {
             reloads.push(bae_motion::ReloadItem { item, file });

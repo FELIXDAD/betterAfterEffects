@@ -22,6 +22,22 @@ pub(crate) fn premultiplied(
         ImageAlpha::Straight => 0,
         ImageAlpha::Opaque => 1,
     };
+    convert(target, input, mode)
+}
+
+/// A premultiplied `input` without what 8 and 16 bpc cannot hold.
+pub(crate) fn in_range(
+    target: &mut dyn EffectTarget,
+    input: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    convert(target, input, 2)
+}
+
+fn convert(
+    target: &mut dyn EffectTarget,
+    input: &GpuImage,
+    mode: u32,
+) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
     let format = target.format();
     let fmt = crate::blur::format_name(format)?;

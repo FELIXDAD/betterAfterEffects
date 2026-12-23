@@ -20,18 +20,21 @@ fn inverse_surface(p:vec2f)->vec2f {
     }
     return q;
 }
+// As AE 26.2.1: the feather goes in and out of the edge by as much; Normal puts the
+// lens over the layer, None leaves the lens alone.
 fn magnify(p:vec2f)->vec4f {
     let d=p-pt(1);let mag=v(3)*0.01;
     let dist=select(length(d),max(abs(d.x),abs(d.y)),v(10)>1.5);
     let r=v(2)*u.scale*select(1.,mag,v(11)>1.5);
     let feather=v(4)*u.scale*select(1.,mag,v(11)>2.5);
-    let weight=(1.-smoothstep(max(0.,r-feather),r+0.001,dist))*v(5)*0.01;
+    let soft=feather+0.75*u.scale;
+    let weight=(1.-smoothstep(r-soft,r+soft,dist))*v(5)*0.01;
     var q=pt(1)+d/mag;
     let c=sample_at(p);
     if v(8)==3. {q+=(fract(sin(dot(floor(p),vec2f(12.9898,78.233)))*4375.5453)-0.5)*min(mag-1.,4.);}
     var lens=sample_at(q);
     if v(8)==2. {let h=vec2f(0.5,0)*min(mag-1.,2.);lens=0.25*(sample_at(q+h)+sample_at(q-h)+sample_at(q+h.yx)+sample_at(q-h.yx));}
-    if v(12)==2. {return mix(c,lens,weight);}
+    if v(12)==2. {return lens*weight+c*(1.-lens.a*weight);}
     return generated_blend(c,fx_unpremult(lens).rgb,lens.a*weight,u32(v(12)));
 }
 // As AE's plug-in: the back of the page is shaded where it curls, darker away from

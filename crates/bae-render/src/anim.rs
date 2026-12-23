@@ -226,9 +226,13 @@ impl AnimEvaluator {
         proxy: PrimPath,
         file: Option<PathBuf>,
         size: [u32; 2],
-        source_time: Time,
+        item_time: Time,
     ) -> FootageRef {
         let view = stage.prim(&proxy);
+        let source_time = match (stage.prim(item), &view) {
+            (Some(item), Some(view)) => bae_model::asset::proxy_time(&item, view, item_time),
+            _ => item_time,
+        };
         let kind = view
             .as_ref()
             .and_then(|v| v.value("kind").and_then(|k| k.as_str().map(str::to_owned)));
@@ -244,6 +248,7 @@ impl AnimEvaluator {
                     .and_then(|v| v.as_str())
                     .is_some_and(|s| s.starts_with("*."))
             }),
+            range: view.as_ref().and_then(bae_model::asset::sequence_range),
             sequence: (kind.as_deref() == Some("sequence")).then(|| {
                 match view.as_ref().and_then(|v| v.value("frame_rate")) {
                     Some(bae_model::Value::FrameRate(rate)) => *rate,
@@ -251,6 +256,9 @@ impl AnimEvaluator {
                 }
             }),
             blend: None,
+            pass: view
+                .as_ref()
+                .and_then(|v| crate::input::InPass::of(v, source_time)),
             proxy_of: Some(item.clone()),
             color: crate::input::FootageColor::of(stage, &proxy),
             asset: proxy,
@@ -873,11 +881,8 @@ impl AnimEvaluator {
             .and_then(|v| v.value("duration"))
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
-        let mut timing = bae_anim::layer_timing(&view, comp_duration);
-        // A packaged trimmed clip: layer time `trim_start` is the file's start.
-        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
-            timing.start_time = timing.comp_time(start);
-        }
+        let timing = bae_anim::layer_timing(&view, comp_duration);
+        let sound = bae_media::ItemSound::of(&asset);
         // AE's waveform reads the whole samples within the duration.
         let count = if spectrum {
             (duration * f64::from(RATE)).round()
@@ -886,11 +891,12 @@ impl AnimEvaluator {
         }
         .max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
-            match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
-                Ok(Some(source)) => {
-                    visual_audio::AudioWindows::read_source(source, timing, start, count, channel)
-                        .map_err(|e| e.to_string())
-                }
+            let at = bae_model::asset::sound_time(&asset, timing.layer_time(ec.time));
+            match preview.source(&asset, at, &mut self.spectrum_plans) {
+                Ok(Some(source)) => visual_audio::AudioWindows::read_source(
+                    source, sound, timing, start, count, channel,
+                )
+                .map_err(|e| e.to_string()),
                 Ok(None) => return,
                 Err(e) => Err(e),
             }
@@ -898,7 +904,7 @@ impl AnimEvaluator {
             match self.assets.file(&asset) {
                 Ok(Some(file)) => self
                     .audio_windows
-                    .read(&file, timing, start, count, channel)
+                    .read(&file, sound, timing, start, count, channel)
                     .map_err(|e| e.to_string()),
                 Ok(None) => return,
                 Err(e) => Err(e),
@@ -1050,7 +1056,7 @@ impl AnimEvaluator {
                         proxy,
                         file,
                         [info.width, info.height],
-                        assumed_rate(stage, asset).map_or(*time, |rate| rate.to_file(*time)),
+                        *time,
                     ))
                 }
                 // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
@@ -1081,6 +1087,9 @@ impl AnimEvaluator {
                             .and_then(|v| v.as_str())
                             .is_some_and(|s| s.starts_with("*."))
                     }),
+                    range: stage
+                        .prim(asset)
+                        .and_then(|v| bae_model::asset::sequence_range(&v)),
                     sequence: (info.kind == "sequence")
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l
@@ -1091,6 +1100,9 @@ impl AnimEvaluator {
                                 .map_or(span, |rate| rate.span_in_file(span)),
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
+                    pass: stage
+                        .prim(asset)
+                        .and_then(|v| crate::input::InPass::of(&v, *time)),
                     proxy_of: None,
                     color: crate::input::FootageColor::of(stage, asset),
                 }),
@@ -1111,6 +1123,8 @@ impl AnimEvaluator {
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v))
                         .hash(&mut h);
+                    let color = crate::input::FootageColor::of(stage, asset);
+                    color.hash(&mut h);
                     LayerContent::Custom(CustomContent {
                         provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
                         prim: l.path.clone(),
@@ -1120,6 +1134,7 @@ impl AnimEvaluator {
                         data: Arc::new(crate::input::VectorFootageRef {
                             asset: asset.clone(),
                             file,
+                            color,
                         }),
                     })
                 }
@@ -1213,7 +1228,8 @@ impl CompEvaluator for AnimEvaluator {
         attr: &bae_model::AttrSpec,
     ) -> Option<Arc<crate::effect::ScalarTrack>> {
         let slot = self.scalar_tracks.get(stage, path, name, attr, frame);
-        crate::parameter_track::prepare(slot, attr, frame, |t| {
+        let curve = || bae_anim::curve_of(&stage.prim(path)?, name, attr);
+        crate::parameter_track::prepare(slot, attr, curve, frame, |t| {
             let (value, reads) = self
                 .inner
                 .evaluate_attribute_traced(stage, path, name, t)

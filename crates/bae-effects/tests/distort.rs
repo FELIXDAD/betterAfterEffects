@@ -332,8 +332,97 @@ fn split_can_open_each_side_independently() {
     }
 }
 
+/// Magnify in AE 26.2.1: the feather goes in and out of the edge, and in Normal the
+/// layer shows through what is transparent in the lens.
 #[test]
-fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
+fn magnify_feathers_both_ways_and_goes_over_the_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(400, 300);
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let draw = |center, more: &[(u32, Value)]| {
+        let mut params = vec![
+            (1, Value::Vec2(center)),
+            (2, Value::Float(100.)),
+            (3, Value::Float(200.)),
+        ];
+        params.extend(more.iter().cloned());
+        run(&gpu, F32, builtin("ADBE Magnify"), params, &white, rect, 1.)
+    };
+    // Blending Mode None: the lens alone.
+    let lens = draw([200., 150.], &[(4, Value::Float(40.)), (12, Value::Int(1))]);
+    for (from, want) in [
+        (60, 254.),
+        (75, 228.),
+        (90, 171.),
+        (100, 125.),
+        (115, 58.),
+        (130, 11.),
+        (140, 0.),
+    ] {
+        let got = 255. * lens.get(199 - from, 150)[3];
+        assert!((got - want).abs() < 2., "{from}: {got}, AE {want}");
+    }
+    // The lens reaches the corner, but shows what is beside the layer.
+    let over = draw([450., 340.], &[]);
+    assert_eq!(over.get(399, 299), [1.; 4]);
+}
+
+/// How far these push a layer of 800 x 450 past its left, top, right and bottom edge in
+/// AE 26.2.1 (less than 0: they stop short of it).
+#[test]
+fn distortions_reach_past_the_layer_as_far_as_in_after_effects() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(800, 450);
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    let f = |id, v| (id, Value::Float(v));
+    let at = |id, x, y| (id, Value::Vec2([x, y]));
+    let bulge = [f(1, 600.), f(2, 400.), f(4, 1.)];
+    let pinned = [&bulge[..], &[(7, Value::Bool(true))]].concat();
+    for (name, params, want) in [
+        ("ADBE Bulge", bulge.to_vec(), [77, 60, 78, 60]),
+        ("ADBE Bulge", pinned, [0; 4]),
+        (
+            "ADBE Spherize",
+            vec![f(1, 300.), at(2, 700., 225.)],
+            [0, 32, 43, 32],
+        ),
+        ("ADBE Ripple", vec![f(1, 80.), f(6, 60.)], [6, 12, 6, 11]),
+        ("CC Lens", vec![f(2, 60.), f(3, 80.)], [-125, 50, -124, 51]),
+        (
+            "CC Smear",
+            vec![at(1, 400., 200.), at(2, 900., 300.)],
+            [0, 0, 152, 0],
+        ),
+        ("CC Slant", vec![f(1, 60.)], [0, 0, 271, 0]),
+        ("CC Slant", vec![f(1, -35.)], [158, 0, 0, 0]),
+        ("CC Bender", vec![f(1, 80.)], [0, 0, 368, 0]),
+    ] {
+        let fx = builtin(name);
+        let inst = instance(name, params.clone());
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let b = fx.effect().output_bounds(&p, rect);
+        let out = run(&gpu, F32, fx, params, &white, b, 1.);
+        let mut seen = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+        for (x, y) in (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (x, y))) {
+            if out.get(x, y)[3] > 0.002 {
+                let [x0, y0, x1, y1] = seen;
+                seen = [x0.min(x), y0.min(y), x1.max(x), y1.max(y)];
+            }
+        }
+        let got = [-seen[0], -seen[1], seen[2] - 799, seen[3] - 449];
+        let near = got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 1);
+        assert!(near, "{name}: {got:?}, AE {want:?}");
+    }
+}
+
+/// A square with the default settings as in AE 26.2.1: it shows what lies downhill, so
+/// its edges come in, further on the right and below than on the left and above; the
+/// middle is flat and lit from the front.
+#[test]
+fn blobbylize_draws_a_square_in_from_its_edges() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(48, 48);
     let square = |x: i32, y: i32| (12..36).contains(&x) && (12..36).contains(&y);
@@ -344,7 +433,6 @@ fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
             [0.; 4]
         }
     });
-    // Default Softness 20 sampled alpha 5 px outside every edge.
     let out = run(
         &gpu,
         F32,
@@ -354,10 +442,18 @@ fn blobbylize_keeps_the_layer_alpha_inside_its_edges() {
         rect,
         1.,
     );
-    for (x, y) in [(14, 24), (33, 24), (24, 14), (24, 33)] {
-        assert!(out.get(x, y)[3] > 0.99, "({x}, {y}): {:?}", out.get(x, y));
+    for at in [4, 14, 32, 40] {
+        assert_eq!(out.get(at, 24)[3], 0., "{at}");
+        assert_eq!(out.get(24, at)[3], 0., "{at}");
     }
-    assert_eq!(out.get(4, 4)[3], 0.);
+    for at in 17..30 {
+        assert!(out.get(at, 24)[3] > 0.99, "{at}: {:?}", out.get(at, 24));
+        assert!(out.get(24, at)[3] > 0.99, "{at}: {:?}", out.get(24, at));
+    }
+    let middle = out.get(24, 24).map(|c| 255. * c);
+    for (c, want) in middle.into_iter().zip([199.1, 149.4, 49.8, 255.]) {
+        assert!((c - want).abs() < 3., "{middle:?}");
+    }
 }
 
 #[test]

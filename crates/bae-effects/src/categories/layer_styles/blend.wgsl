@@ -52,6 +52,17 @@ fn style_blend(base:vec4f,color:vec3f,alpha:f32,mode:u32,p:vec2f)->vec4f {
     let laid=select((1.-a)*base.rgb+a*base.a*v,base.a*v,mode>FILL);
     return vec4f(laid+a*(1.-base.a)*color,a+(1.-a)*base.a);
 }
+// `style_blend` in Normal, Multiply (5) or Screen (6): the same sums.
+fn style_blend_few(base:vec4f,color:vec3f,alpha:f32,mode:u32)->vec4f {
+    let a=saturate(alpha);
+    let b=fx_unpremult(base).rgb;
+    var v=color;
+    if mode==5u {v=b*color;}
+    if mode==6u {v=b+color-b*color;}
+    v=max(v,vec3f(0));
+    v=select(min(v,vec3f(1)),v,extended());
+    return vec4f((1.-a)*base.rgb+a*base.a*v+a*(1.-base.a)*color,a+(1.-a)*base.a);
+}
 
 fn style_gradient(t:f32, ramp:texture_2d<f32>)->vec4f {
     let x=saturate(t)*1023.;
