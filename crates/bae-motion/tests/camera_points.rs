@@ -106,6 +106,11 @@ impl Shown {
         let comp = bae_anim::evaluate_comp(&self.stage, &self.comp, time).unwrap();
         let effect = &comp.layer(layer).unwrap().effects[0];
         let Marks { shot, points } = marks(effect.param(DISPLAY_POINTS), true).unwrap()?;
+        // Read by now: the window has them too.
+        assert!(matches!(
+            marks(effect.param(DISPLAY_POINTS), false),
+            Ok(Some(_))
+        ));
         let mut rows = Vec::new();
         shot.append(&mut rows);
         for p in points {

@@ -8,8 +8,8 @@
 //! the shot again replaces the solution but knows nothing of the link.
 //!
 //! The evaluator gives [`DISPLAY_POINTS`] a token of the frame ([`marks`] reads
-//! it), so unpacking happens on a thread of its own and nothing waits for it
-//! but the pictures it is drawn into.
+//! it), so unpacking happens on a thread of its own; only pictures drawn on
+//! other threads than the window's wait for it.
 use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint};
 use bae_model::{AttrSpec, Keyframe, PrimView, Time, Value};
 use glam::{DAffine2, DQuat, DVec2, DVec3};
@@ -476,7 +476,7 @@ impl Points {
         };
         let frames = 0..points.frames.len();
         let mut depths: Vec<_> = frames
-            .flat_map(|i| points.samples(i).filter_map(move |s| Some((i, s))))
+            .flat_map(|i| points.samples(i).map(move |s| (i, s)))
             .filter_map(|(i, s)| points.depth(i, s))
             .collect();
         if !depths.is_empty() {

@@ -52,7 +52,11 @@ impl TargetEffect for TrackPoints {
         if p.value(406) != Some(&Value::Bool(true)) || roi.is_empty() {
             return Ok(input.clone());
         }
-        let Ok(Some(marks)) = marks(p.value(DISPLAY_POINTS), true) else {
+        // The window goes on while they are being read, and draws again.
+        let wait = !bae_render::is_interactive_thread();
+        let found = marks(p.value(DISPLAY_POINTS), wait)
+            .map_err(|_| bae_render::warming_up("the track points"))?;
+        let Some(marks) = found else {
             return Ok(input.clone());
         };
         let grid = image_grid::grid_scale(p, input);
