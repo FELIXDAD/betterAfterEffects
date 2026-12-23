@@ -1660,10 +1660,26 @@ unsafe fn iterates(cx: &Moment<'_>) {
 // ------------------------------------------------------------------ inter
 
 /// A parameter as it was checked out, its kind's value last.
+/// The pixel in the middle of a layer: whether there is something in it.
+unsafe fn middle(w: &ae::PF_LayerDef) -> String {
+    if w.data.is_null() || w.width <= 0 || w.height <= 0 {
+        return "none".into();
+    }
+    let (x, y) = (w.width / 2, w.height / 2);
+    let row = w.data.cast::<u8>().offset((y * w.rowbytes) as isize);
+    match w.rowbytes / w.width {
+        0..8 => format!("{:?}", *row.cast::<[u8; 4]>().offset(x as isize)),
+        8..16 => format!("{:?}", *row.cast::<[u16; 4]>().offset(x as isize)),
+        _ => format!("{:.3?}", *row.cast::<[f32; 4]>().offset(x as isize)),
+    }
+}
+
 unsafe fn shown(p: &ae::PF_ParamDef) -> String {
     let kind = p.param_type as i32;
     let value = match kind {
-        k if k == ae::PF_Param_LAYER as i32 => told(&p.u.ld),
+        k if k == ae::PF_Param_LAYER as i32 => {
+            format!("{} middle {}", told(&p.u.ld), middle(&p.u.ld))
+        }
         k if k == ae::PF_Param_SLIDER as i32 => format!("{}", p.u.sd.value),
         k if k == ae::PF_Param_FIX_SLIDER as i32 => format!("{}", p.u.fd.value),
         k if k == ae::PF_Param_ANGLE as i32 => format!("{}", p.u.ad.value),
