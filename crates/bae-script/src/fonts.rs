@@ -24,7 +24,11 @@ fn face(d: &FontDetails, stands_in: bool) -> Json {
         "nativeStyleName": d.native_style, "nativeFullName": d.native_full_name,
         "location": d.location.as_deref().map(|p| p.to_string_lossy()).unwrap_or_default(),
         "version": d.version, "technology": technology, "type": kind,
-        "hasDesignAxes": d.variable, "isSubstitute": stands_in,
+        "hasDesignAxes": !d.axes.is_empty(), "isSubstitute": stands_in, "prefix": d.prefix,
+        "axes": d.axes.iter().map(|(axis, value)| json!({
+            "name": axis.name, "tag": axis.tag, "min": axis.min, "max": axis.max,
+            "default": axis.default, "value": value,
+        })).collect::<Vec<_>>(),
         "isFromAdobeFonts": false, "familyPrefix": "",
     })
 }

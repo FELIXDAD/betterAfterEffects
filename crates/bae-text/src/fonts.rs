@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 use skrifa::{MetadataProvider, string::StringId};
 
 mod details;
+mod instances;
 pub use details::{FontDetails, Outlines};
 
 /// One installed font face.
@@ -32,6 +33,29 @@ pub struct FontFace {
     pub italic: bool,
     /// Width ratio (1.0 normal).
     pub width: f32,
+    /// A variable font's place in its design space; `None`: it has no axes.
+    pub instance: Option<FontInstance>,
+}
+
+/// Which of a variable font's faces one is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontInstance {
+    /// The PostScript name the font itself has (`Skia-Regular`).
+    pub font: String,
+    /// The style it calls the place (`Black Condensed`).
+    pub style: String,
+    /// The value of each axis (OpenType tag), in the font's own units.
+    pub variation: Vec<([u8; 4], f32)>,
+    /// What the names of the font's other places begin with.
+    pub prefix: String,
+}
+
+impl FontInstance {
+    /// The style in `name` (`2.500wght_1.100wdth`) when that is the font with
+    /// its axes set by hand.
+    pub fn set_by_hand<'a>(&self, name: &'a str) -> Option<&'a str> {
+        instances::settings(&self.prefix, name).map(|(style, _)| style)
+    }
 }
 
 /// A variation axis of a variable font (in the font's own units).
@@ -191,7 +215,63 @@ fn face_of(family: &str, info: &fontique::FontInfo, postscript_name: String) -> 
         weight: info.weight().value(),
         italic: !matches!(info.style(), FontStyle::Normal),
         width: info.width().ratio(),
+        instance: None,
     }
+}
+
+/// The faces of `info`, whose file is `data`: the named instances of a
+/// variable font, else the one it is.
+fn faces_of(family: &str, info: &fontique::FontInfo, data: &[u8]) -> Vec<FontFace> {
+    let Some(own) = postscript_name(data, info.index()) else {
+        return Vec::new();
+    };
+    let instances = skrifa::FontRef::from_index(data, info.index())
+        .map(|font| instances::named(&font, &own))
+        .unwrap_or_default();
+    if instances.is_empty() {
+        return vec![face_of(family, info, own)];
+    }
+    let of = |i| instance_of(family, info, &own, i);
+    instances.into_iter().map(of).collect()
+}
+
+fn instance_of(
+    family: &str,
+    info: &fontique::FontInfo,
+    own: &str,
+    instance: instances::Instance,
+) -> FontFace {
+    FontFace {
+        instance: Some(FontInstance {
+            font: own.to_owned(),
+            style: instance.style,
+            variation: instance.variation,
+            prefix: instance.prefix,
+        }),
+        ..face_of(family, info, instance.postscript_name)
+    }
+}
+
+fn axes_of(font: &skrifa::FontRef<'_>) -> Vec<FontAxis> {
+    font.axes()
+        .iter()
+        .map(|a| {
+            let tag = a.tag().to_string();
+            let name = font
+                .localized_strings(a.name_id())
+                .english_or_first()
+                .map(|s| s.chars().collect::<String>())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| tag.clone());
+            FontAxis {
+                tag,
+                name,
+                min: a.min_value(),
+                default: a.default_value(),
+                max: a.max_value(),
+            }
+        })
+        .collect()
 }
 
 /// The PostScript name of face `index` in `data` (name ID 6).
@@ -467,10 +547,10 @@ impl FontSystem {
                 continue;
             };
             for info in family.fonts() {
-                if let Some(data) = info.load(Some(&mut self.fcx.source_cache))
-                    && let Some(ps) = postscript_name(data.as_ref(), info.index())
-                {
-                    let face = face_of(family.name(), info, ps);
+                let Some(data) = info.load(Some(&mut self.fcx.source_cache)) else {
+                    continue;
+                };
+                for face in faces_of(family.name(), info, data.as_ref()) {
                     if !out.contains(&face) {
                         out.push(face);
                     }
@@ -511,12 +591,20 @@ impl FontSystem {
         let Some(info) = self.fcx.collection.family_by_name(family) else {
             return Vec::new();
         };
-        let mut out = Vec::new();
-        for font in info.fonts() {
-            if let Some(data) = font.load(Some(&mut self.fcx.source_cache))
-                && let Some(ps) = postscript_name(data.as_ref(), font.index())
-            {
-                out.push(face_of(info.name(), font, ps));
+        // Fonts of one style each before a variable font's instances: of two
+        // with one name, AE has the former.
+        let mut out: Vec<FontFace> = Vec::new();
+        let (single, variable): (Vec<_>, Vec<_>) =
+            info.fonts().iter().partition(|f| f.axes().is_empty());
+        for font in single.into_iter().chain(variable) {
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            for face in faces_of(info.name(), font, data.as_ref()) {
+                let there = |o: &FontFace| o.postscript_name == face.postscript_name;
+                if face.instance.is_none() || !out.iter().any(there) {
+                    out.push(face);
+                }
             }
         }
         out
@@ -543,11 +631,15 @@ impl FontSystem {
         if let Some(info) = self.fcx.collection.family_by_name(name)
             && let Some(font) = info.default_font()
         {
-            let ps = font
-                .load(Some(&mut self.fcx.source_cache))
-                .and_then(|d| postscript_name(d.as_ref(), font.index()))
-                .unwrap_or_else(|| name.to_owned());
-            return FontMatch::Found(face_of(info.name(), font, ps));
+            let data = font.load(Some(&mut self.fcx.source_cache));
+            let faces = data.map(|d| faces_of(info.name(), font, d.as_ref()));
+            // A variable font's own name is among its instances'.
+            let own =
+                |f: &FontFace| (f.instance.as_ref()).is_none_or(|i| i.font == f.postscript_name);
+            let face = faces.unwrap_or_default().into_iter().find(own);
+            return FontMatch::Found(
+                face.unwrap_or_else(|| face_of(info.name(), font, name.to_owned())),
+            );
         }
         // 2. PostScript names usually start with the family name without spaces
         //    (`PingFangSC-Regular`, `HelveticaNeue-Light`, `ArialMT`): check those
@@ -583,10 +675,43 @@ impl FontSystem {
         if self.postscript_index.is_none() {
             self.postscript_index = Some(self.build_postscript_index());
         }
-        match self.postscript_index.as_ref().and_then(|i| i.get(&wanted)) {
-            Some(face) => FontMatch::Found(face.clone()),
-            None => FontMatch::Missing,
+        if let Some(face) = self.postscript_index.as_ref().and_then(|i| i.get(&wanted)) {
+            return FontMatch::Found(face.clone());
         }
+        // 4. A variable font whose axes somebody set.
+        self.set_by_hand(name)
+            .map_or(FontMatch::Missing, FontMatch::Found)
+    }
+
+    /// The face of the variable font `name` gives the axes of.
+    fn set_by_hand(&mut self, name: &str) -> Option<FontFace> {
+        name.split_once('_')?;
+        let ids: Vec<_> = self.fcx.collection.family_ids().collect();
+        ids.into_iter().find_map(|id| {
+            let info = self.fcx.collection.family(id)?;
+            let fonts = info.fonts().iter().filter(|f| !f.axes().is_empty());
+            fonts.into_iter().find_map(|font| {
+                let data = font.load(Some(&mut self.fcx.source_cache))?;
+                let own = postscript_name(data.as_ref(), font.index())?;
+                let file = skrifa::FontRef::from_index(data.as_ref(), font.index()).ok()?;
+                let instance = instances::by_axes(&file, name)?;
+                Some(instance_of(info.name(), font, &own, instance))
+            })
+        })
+    }
+
+    /// The file `face` is in.
+    fn file_of(&mut self, face: &FontFace) -> Option<(fontique::FontInfo, Blob<u8>)> {
+        let own = (face.instance.as_ref()).map_or(&face.postscript_name, |i| &i.font);
+        let info = self.fcx.collection.family_by_name(&face.family)?;
+        info.fonts().iter().find_map(|font| {
+            if font.axes().is_empty() != face.instance.is_none() {
+                return None;
+            }
+            let data = font.load(Some(&mut self.fcx.source_cache))?;
+            let name = postscript_name(data.as_ref(), font.index())?;
+            (name == *own).then(|| (font.clone(), data))
+        })
     }
 
     /// The PostScript name of the installed face `name` stands for: `name`
@@ -614,21 +739,11 @@ impl FontSystem {
         let FontMatch::Found(face) = self.resolve(name) else {
             return None;
         };
-        let info = self.fcx.collection.family_by_name(&face.family)?;
-        for font in info.fonts() {
-            let SourceKind::Path(path) = &font.source().kind else {
-                continue;
-            };
-            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
-                continue;
-            };
-            if postscript_name(data.as_ref(), font.index()).as_deref()
-                == Some(face.postscript_name.as_str())
-            {
-                return Some((path.to_path_buf(), font.index()));
-            }
+        let (font, _) = self.file_of(&face)?;
+        match &font.source().kind {
+            SourceKind::Path(path) => Some((path.to_path_buf(), font.index())),
+            SourceKind::Memory(_) => None,
         }
-        None
     }
 
     /// What the face `name` resolves to has of its own. Asked for every small
@@ -648,32 +763,22 @@ impl FontSystem {
         let FontMatch::Found(face) = self.resolve(name) else {
             return OwnGlyphs::default();
         };
-        let info = self.fcx.collection.family_by_name(&face.family);
-        let fonts = info.iter().flat_map(|info| info.fonts());
-        for font in fonts {
-            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
-                continue;
-            };
-            let data = data.as_ref();
-            if postscript_name(data, font.index()).as_deref() != Some(face.postscript_name.as_str())
-            {
-                continue;
-            }
-            let font = skrifa::FontRef::from_index(data, font.index()).ok();
-            let gsub = font.as_ref().and_then(|f| f.gsub().ok());
-            let features = gsub.as_ref().and_then(|g| g.feature_list().ok());
-            return OwnGlyphs {
-                small_caps: features.is_some_and(|f| {
-                    let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
-                    tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
-                }),
-                hindi_digits: font
-                    .as_ref()
-                    .is_some_and(|f| f.charmap().map('\u{660}').is_some()),
-                farsi_digits: font.is_some_and(|f| f.charmap().map('\u{6f0}').is_some()),
-            };
+        let Some((font, data)) = self.file_of(&face) else {
+            return OwnGlyphs::default();
+        };
+        let font = skrifa::FontRef::from_index(data.as_ref(), font.index()).ok();
+        let gsub = font.as_ref().and_then(|f| f.gsub().ok());
+        let features = gsub.as_ref().and_then(|g| g.feature_list().ok());
+        OwnGlyphs {
+            small_caps: features.is_some_and(|f| {
+                let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
+                tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
+            }),
+            hindi_digits: font
+                .as_ref()
+                .is_some_and(|f| f.charmap().map('\u{660}').is_some()),
+            farsi_digits: font.is_some_and(|f| f.charmap().map('\u{6f0}').is_some()),
         }
-        OwnGlyphs::default()
     }
 
     /// The script and the kind of outlines After Effects keeps with the name
@@ -725,6 +830,17 @@ impl FontSystem {
         Some([script, kind])
     }
 
+    /// The value of each axis the installed font `name` has; empty for one
+    /// without axes.
+    pub fn design_vector(&mut self, name: &str) -> Vec<f32> {
+        match self.resolve(name) {
+            FontMatch::Found(FontFace {
+                instance: Some(i), ..
+            }) => i.variation.iter().map(|(_, value)| *value).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The indices in `chars` of the characters the installed font `name` has
     /// no glyph for (none when it is not installed), but for those that draw
     /// nothing in any font.
@@ -755,12 +871,8 @@ impl FontSystem {
         let FontMatch::Found(face) = self.resolve(name) else {
             return None;
         };
-        let info = self.fcx.collection.family_by_name(&face.family)?;
-        info.fonts().iter().find_map(|font| {
-            let data = font.load(Some(&mut self.fcx.source_cache))?;
-            let name = postscript_name(data.as_ref(), font.index())?;
-            (name == face.postscript_name).then(|| (data, font.index()))
-        })
+        let (font, data) = self.file_of(&face)?;
+        Some((data, font.index()))
     }
 
     /// The variation axes of the face `name` resolves to (Animate Text >
@@ -769,43 +881,13 @@ impl FontSystem {
         let FontMatch::Found(face) = self.resolve(name) else {
             return Vec::new();
         };
-        let Some(info) = self.fcx.collection.family_by_name(&face.family) else {
+        let Some((font, data)) = self.file_of(&face) else {
             return Vec::new();
         };
-        for font in info.fonts() {
-            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
-                continue;
-            };
-            if postscript_name(data.as_ref(), font.index()).as_deref()
-                != Some(face.postscript_name.as_str())
-            {
-                continue;
-            }
-            let Ok(f) = skrifa::FontRef::from_index(data.as_ref(), font.index()) else {
-                return Vec::new();
-            };
-            return f
-                .axes()
-                .iter()
-                .map(|a| {
-                    let tag = a.tag().to_string();
-                    let name = f
-                        .localized_strings(a.name_id())
-                        .english_or_first()
-                        .map(|s| s.chars().collect::<String>())
-                        .filter(|n| !n.is_empty())
-                        .unwrap_or_else(|| tag.clone());
-                    FontAxis {
-                        tag,
-                        name,
-                        min: a.min_value(),
-                        default: a.default_value(),
-                        max: a.max_value(),
-                    }
-                })
-                .collect();
-        }
-        Vec::new()
+        let Ok(f) = skrifa::FontRef::from_index(data.as_ref(), font.index()) else {
+            return Vec::new();
+        };
+        axes_of(&f)
     }
 
     fn build_postscript_index(&mut self) -> FxHashMap<String, FontFace> {

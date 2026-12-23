@@ -20,10 +20,19 @@
   }
   var MEMBERS = {
     fontID: function () { return ids.get(this); },
-    // Variable fonts are used as they stand.
-    designAxesData: none, designVector: none, designVectorIsDefault: none, otherFontsWithSameDict: none
+    // A variable font's axes and where this one is on them.
+    designAxesData: axes(function (a) { return { name: a.name, tag: a.tag, min: a.min, max: a.max, default: a.default }; }),
+    designVector: axes(function (a) { return a.value; }),
+    designVectorIsDefault: function () {
+      return this.hasDesignAxes ? !this._face.axes.some(function (a) { return a.value !== a.default; }) : undefined;
+    },
+    otherFontsWithSameDict: function () {
+      if (!this.hasDesignAxes) return undefined;
+      var self = this;
+      return H("fonts", { family: this.familyName }).map(font).filter(function (f) { return f !== self && self.hasSameDict(f); });
+    }
   };
-  function none() {}
+  function axes(of) { return function () { return this.hasDesignAxes ? this._face.axes.map(of) : undefined; }; }
   ["postScriptName", "familyName", "styleName", "fullName", "nativeFamilyName", "nativeStyleName", "nativeFullName",
     "location", "version", "technology", "type", "hasDesignAxes", "isSubstitute", "isFromAdobeFonts", "familyPrefix"
   ].forEach(function (name) { MEMBERS[name] = function () { return this._face[name]; }; });
@@ -33,7 +42,20 @@
     });
   }
   getters(Font.prototype, MEMBERS);
-  Font.prototype.hasSameDict = function (other) { return other === this; };
+  // The same file, elsewhere on its axes.
+  Font.prototype.hasSameDict = function (other) {
+    return other === this || (this.hasDesignAxes && other.hasDesignAxes && other.location === this.location &&
+      other._face.prefix === this._face.prefix);
+  };
+  Font.prototype.postScriptNameForDesignVector = function (vector) {
+    if (!this.hasDesignAxes) throw new Error("After Effects error: The font has no design axes.");
+    var there = this.otherFontsWithSameDict.concat([this]).filter(function (f) {
+      return !f._face.axes.some(function (a, i) { return !(Math.abs(a.value - vector[i]) < 0.0005); });
+    })[0];
+    return there ? there.postScriptName : this._face.prefix + this._face.axes.map(function (a, i) {
+      return "_" + Number(vector[i]).toFixed(3) + a.tag;
+    }).join("");
+  };
   // The font a text names; one that is not installed is a substitute.
   function named(name) { return byName.get(name) || font(H("fonts", { name: name })); }
   function used() { return H("usedFonts"); }

@@ -186,8 +186,18 @@ pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> O
     (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
 }
 
+/// The style of the font `name`, found as `face`: for a variable font with
+/// its axes set by hand, their values.
+pub(crate) fn shown_style(face: &bae_text::FontFace, name: &str) -> String {
+    let by_hand = (face.instance.as_ref()).and_then(|i| i.set_by_hand(name));
+    by_hand.map_or_else(|| style_name(face), str::to_owned)
+}
+
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
 pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
+    if let Some(instance) = &face.instance {
+        return instance.style.clone();
+    }
     let suffix = face
         .postscript_name
         .split_once('-')
@@ -263,7 +273,7 @@ impl Panel for CharacterPanel {
             .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
         let face_style = active
             .and_then(|(_, face)| face)
-            .map(style_name)
+            .map(|face| shown_style(face, &font))
             .unwrap_or_default();
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
         ui.add_space(4.0);
@@ -1209,6 +1219,7 @@ mod tests {
             weight: 400.0,
             italic,
             width: 1.0,
+            instance: None,
         };
         assert_eq!(
             style_name(&face("Helvetica-BoldOblique", true)),

@@ -6,7 +6,8 @@ use fontique::SourceKind;
 use skrifa::raw::TableProvider;
 use skrifa::{MetadataProvider, string::StringId};
 
-use super::{FontMatch, FontSystem, by_character_id, chinese_rank, postscript_name};
+use super::instances::{self, Instance};
+use super::{FontMatch, FontSystem, axes_of, by_character_id, chinese_rank, postscript_name};
 
 /// One face as its file describes it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,7 +28,10 @@ pub struct FontDetails {
     /// Signed (a `DSIG` table): what AE goes by to call a TrueType font
     /// OpenType.
     pub signed: bool,
-    pub variable: bool,
+    /// A variable font's axes, with the value of each this face has.
+    pub axes: Vec<(super::FontAxis, f32)>,
+    /// What the name of a face with other values begins with.
+    pub prefix: String,
 }
 
 /// How the glyphs of a font are stored.
@@ -103,12 +107,31 @@ fn read(data: &[u8], index: u32, location: Option<std::path::PathBuf>) -> Option
             Some(_) => Outlines::Cff,
         },
         signed: font.data_for_tag(skrifa::Tag::new(b"DSIG")).is_some(),
-        variable: !font.axes().is_empty(),
+        axes: axes_of(&font)
+            .into_iter()
+            .map(|a| (a.clone(), a.default))
+            .collect(),
+        prefix: instances::prefix(&font).unwrap_or_default(),
         family,
         style,
         full_name,
         location,
     })
+}
+
+impl FontDetails {
+    /// The same font at another place of its design space (AE keeps the
+    /// font's full name).
+    fn at(&self, instance: Instance) -> Self {
+        let mut face = self.clone();
+        face.postscript_name = instance.postscript_name;
+        face.native_style.clone_from(&instance.style);
+        face.style = instance.style;
+        for ((_, now), (_, value)) in face.axes.iter_mut().zip(instance.variation) {
+            *now = value;
+        }
+        face
+    }
 }
 
 impl FontSystem {
@@ -125,9 +148,31 @@ impl FontSystem {
                 SourceKind::Path(path) => Some(path.to_path_buf()),
                 SourceKind::Memory(_) => None,
             };
-            let data = font.load(Some(&mut self.fcx.source_cache));
-            let face = data.and_then(|data| read(data.as_ref(), font.index(), location));
-            out.extend(face.filter(|f| out.iter().all(|o| o.postscript_name != f.postscript_name)));
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            let Some(face) = read(data.as_ref(), font.index(), location) else {
+                continue;
+            };
+            let file = skrifa::FontRef::from_index(data.as_ref(), font.index());
+            let own = |f| instances::named(&f, &face.postscript_name);
+            let instances = file.map(own).unwrap_or_default();
+            let faces = if instances.is_empty() {
+                vec![face]
+            } else {
+                instances.into_iter().map(|i| face.at(i)).collect()
+            };
+            for face in faces {
+                match out
+                    .iter_mut()
+                    .find(|o| o.postscript_name == face.postscript_name)
+                {
+                    None => out.push(face),
+                    // As `faces`: the font of that one style.
+                    Some(there) if face.axes.is_empty() && !there.axes.is_empty() => *there = face,
+                    Some(_) => {}
+                }
+            }
         }
         out
     }
@@ -138,9 +183,18 @@ impl FontSystem {
         let FontMatch::Found(face) = self.resolve(name) else {
             return None;
         };
-        self.details(&face.family)
-            .into_iter()
-            .find(|d| d.postscript_name == face.postscript_name)
+        let own = (face.instance.as_ref()).map_or(&face.postscript_name, |i| &i.font);
+        let mut faces = self.details(&face.family).into_iter();
+        let found = faces.find(|d| d.postscript_name == *own)?;
+        Some(match face.instance {
+            None => found,
+            Some(i) => found.at(Instance {
+                postscript_name: face.postscript_name,
+                style: i.style,
+                variation: i.variation,
+                prefix: i.prefix,
+            }),
+        })
     }
 }
 
