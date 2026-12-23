@@ -35,7 +35,8 @@ pub(crate) struct ProjectSearch<'a> {
     /// The folder the BAE project is saved in.
     project: Option<&'a Path>,
     disk: Disk,
-    duplicates: HashSet<String>,
+    /// The recorded paths of files with the same name.
+    duplicates: HashMap<String, HashSet<String>>,
     names: OnceLock<HashMap<String, Vec<PathBuf>>>,
 }
 
@@ -84,8 +85,8 @@ impl<'a> ProjectSearch<'a> {
             .find_map(|p| self.file(p))
             .or_else(|| {
                 let name = file_name(&original);
-                if self.duplicates.contains(&name.to_ascii_lowercase()) {
-                    return None;
+                if let Some(same) = self.duplicates.get(&name.to_ascii_lowercase()) {
+                    return self.among_same_names(&original, same, size);
                 }
                 let moved = moved_with_project(&original, self.base);
                 let mut there = moved.iter().filter_map(|p| self.file(p));
@@ -97,6 +98,37 @@ impl<'a> ProjectSearch<'a> {
                     None => self.by_name(name, size),
                 }
             })
+    }
+}
+
+impl ProjectSearch<'_> {
+    /// The file recorded at `original`, moved with the project, where the
+    /// project has others of its name (`same`): two sequences `0001.png` in
+    /// their own folders. The name alone does not tell which one a file is;
+    /// with the folder it is in it does, if no other goes by that too.
+    fn among_same_names(
+        &self,
+        original: &str,
+        same: &HashSet<String>,
+        size: Option<u64>,
+    ) -> Option<AssetFile> {
+        let with_folder = |path: &str| -> Vec<PathBuf> {
+            let name = file_name(path);
+            let mut found = moved_with_project(path, self.base);
+            found.retain(|p| *p != self.base.join(name) && self.file(p).is_some());
+            found
+        };
+        let [path] = &with_folder(original)[..] else {
+            return None;
+        };
+        // One recorded right there is this file, in the project a second time.
+        let another = same.iter().any(|o| {
+            o.as_str() != original.replace('\\', "/")
+                && self.file(Path::new(o)).is_none()
+                && with_folder(o).contains(path)
+        });
+        let file = self.file(path).filter(|_| !another)?;
+        size.is_none_or(|s| file.size == s).then_some(file)
     }
 }
 
@@ -116,8 +148,9 @@ fn recorded<'d>(
     Some((entry, original))
 }
 
-/// Ambiguous source names must never be recovered by basename on initial open.
-fn duplicate_names(doc: &Interchange) -> HashSet<String> {
+/// Ambiguous source names must never be recovered by basename on initial open:
+/// those names (in lower case) with the paths of each.
+fn duplicate_names(doc: &Interchange) -> HashMap<String, HashSet<String>> {
     let mut originals = HashMap::<String, HashSet<String>>::new();
     let trees = doc
         .root("assets")
@@ -134,11 +167,8 @@ fn duplicate_names(doc: &Interchange) -> HashSet<String> {
             .or_default()
             .insert(path.replace('\\', "/"));
     }
+    originals.retain(|_, paths| paths.len() > 1);
     originals
-        .into_iter()
-        .filter(|(_, paths)| paths.len() > 1)
-        .map(|(name, _)| name)
-        .collect()
 }
 
 /// Points the asset `t` (at `old` in the file) at its file, `found` by
