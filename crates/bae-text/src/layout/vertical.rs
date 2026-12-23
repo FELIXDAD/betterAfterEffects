@@ -144,6 +144,11 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
                 group[..=k].iter().map(|c| c.advance).sum::<f64>() - group[k].trailing
             });
             let alignment = Justification::from_token(&paragraph.justification);
+            let width = if end == cells.len() && alignment.simple() != Justification::Left {
+                width + ink_end.map_or(0., |k| column_kern(layout, doc, &metrics, group, k))
+            } else {
+                width
+            };
             let justify = available.is_some()
                 && alignment.is_justify()
                 && (end < cells.len() || alignment == Justification::JustifyAll);
@@ -217,6 +222,35 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
     }
     layout.chars.truncate(visible);
     place_glyphs(layout, &placements);
+}
+
+/// What the font kerns the sideways letter `last` of `group` with the end of its
+/// paragraph, as along a line ([`line_end`]).
+fn column_kern(
+    layout: &TextLayout,
+    doc: &TextDocument,
+    metrics: &[Metrics],
+    group: &[Cell],
+    last: usize,
+) -> f64 {
+    let ends = |c: &Cell| layout.chars[c.chars.start].kind == CharKind::LineBreak;
+    let i = group[last].chars.start;
+    let source = layout.chars[i].source.start;
+    let style = doc.style_at(source);
+    if !group[last + 1..].iter().all(ends)
+        || !metrics[i].rotate
+        || !proportional::automatic(style, true)
+    {
+        return 0.;
+    }
+    let mut runs = layout.runs.iter();
+    let run = runs.find(|r| r.glyphs.iter().any(|g| g.char_index == i));
+    let kerned = run.zip(doc.text.chars().nth(source)).map(|(run, c)| {
+        let coords = run.normalized_coords.iter();
+        let coords: Vec<_> = coords.map(|&v| NormalizedCoord::from_bits(v)).collect();
+        proportional::before_space(&run.font, &coords, c)
+    });
+    kerned.unwrap_or(0.) * metrics[i].em * metrics[i].scale[1]
 }
 
 /// Vertical forms of the characters `upright` holds for, in fonts that have them

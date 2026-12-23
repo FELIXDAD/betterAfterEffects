@@ -130,6 +130,29 @@ impl Proportional {
     }
 }
 
+/// What the font kerns `c` with a space, in em: AE kerns the last character of
+/// a paragraph so, whose line ends that much earlier.
+pub(super) fn before_space(font: &FontData, coords: &[NormalizedCoord], c: char) -> f64 {
+    let (data, _) = font.data.clone().into_raw_parts();
+    let Some(font) = Font::new(data, font.index) else {
+        return 0.;
+    };
+    let coords = coords.iter().copied();
+    let font = font.instance_builder().normalized_coords(coords).build();
+    let mut buffer = Buffer::new();
+    buffer.push(u32::from(c), 0);
+    buffer.push(u32::from(' '), 1);
+    buffer.guess_segment_properties();
+    buffer.set_direction(Direction::LeftToRight);
+    let shaper = ShaperFont::new(&font);
+    if harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).is_err() || buffer.len() != 2 {
+        return 0.;
+    }
+    let glyph = GlyphId::new(buffer.glyph_infos()[0].glyph_id);
+    let kerned = buffer.glyph_positions()[0].x_advance - shaper.glyph_h_advance(glyph);
+    f64::from(kerned) / f64::from(font.units_per_em().max(1))
+}
+
 /// The features of proportional metrics and of pairs.
 fn tags(vertical: bool) -> (Tag, Tag) {
     if vertical {
