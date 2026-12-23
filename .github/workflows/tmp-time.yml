@@ -16,14 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 0, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 1, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 2, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 3, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 4, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 5, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 6, shards: 8, threads: 1, limit: 1200 }
-          - { shard: 7, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 0, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 1, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 2, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 3, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 4, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 5, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 6, shards: 8, threads: 1, limit: 1000 }
+          - { shard: 7, shards: 8, threads: 1, limit: 1000 }
           - { shard: 0, shards: 1, threads: 4, limit: 1800 }
     runs-on: windows-latest
     timeout-minutes: 60

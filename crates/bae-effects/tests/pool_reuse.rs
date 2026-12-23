@@ -380,9 +380,8 @@ fn no_effect_shows_what_textures_held() {
                     let comp = frames.at(Time::from_seconds(1.0));
                     let mut draw = |larger, garbage| {
                         let t = std::time::Instant::now();
-                        let out =
                         renderer.set_continuous_preview(larger);
-                        bae_render::testing::with_leftovers(&gpu, garbage, || {
+                        let out = bae_render::testing::with_leftovers(&gpu, garbage, || {
                             let request = RenderRequest::full();
                             // (Some colour profiles are not supported.)
                             renderer
