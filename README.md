@@ -1,88 +1,226 @@
-# betterAfterEffects（BAE）
+<h1 align="center">
+  <img src="assets/icons/app/bae.svg" alt="" width="56" valign="middle"> BAE
+</h1>
 
-一个以 GPU 运算为基础、轻量、跨平台、支持多人协同和 Agent 操作的动画制作应用。目标是让分镜、动效、剪辑在同一个平台、同一个工程里工作，并且能和 After Effects / Illustrator 工程互相转换。
+<p align="center">
+  <!-- 星标和下载量等数字好看了再加回来：shields.io 的 github/stars 和 github/downloads/total。 -->
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="许可证 Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="支持 macOS 和 Windows">
+</p>
 
-当前开发版本为 0.2.0。[0.2.0 发布说明](docs/releases/0.2.0.md) · [更新记录](CHANGELOG.md)
+<p align="center"><sub>中文 · <a href="README.en.md">English</a></sub></p>
 
-## 下载后首次打开
+<h2 align="center">开源、免费的 AE 替代品。</h2>
 
-请从项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases) 选择与你的系统对应的文件。
+<p align="center">
+  直接打开你的 .aep，AE 的插件和脚本接着用。<br>
+  几个人能一起改同一个项目，AI 也能动手帮忙。
+</p>
 
-- **Windows x64**。将 ZIP 完整解压到一个文件夹，双击 `bae.exe`。
-- **Apple Silicon Mac**。打开 0.2.0 的 DMG，将 `BAE.app` 拖到“应用程序”，推出磁盘映像后打开应用。0.0.1 提供 ZIP，解压后同样安装。
+<!-- 宣传片上线后，“看看它怎么工作”换成视频链接。 -->
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
 
-系统要求和首次打开提示见各版本说明。[0.2.0](docs/releases/0.2.0.md) · [0.1.0](docs/releases/0.1.0.md) · [0.0.1](docs/releases/0.0.1.md)
+<p align="center">
+  <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
+</p>
 
-## 文档
+## 能做什么
 
-- [产品愿景与需求](docs/VISION.md)
-- [技术架构](docs/ARCHITECTURE.md)
-- [工作流拆分与分支](docs/WORKSTREAMS.md)（每个分支的任务书在 [docs/workstreams/](docs/workstreams/)）
-- [给开发 Agent 的规则](AGENTS.md)
+<table>
+<tr>
+<td width="50%" valign="middle">
 
-## 构建与运行
+### 打开 .aep，存回 .aep
 
-### 准备
+用 BAE 打开你的 AE 工程，图层、关键帧、表达式、蒙版和效果都在。改完存回 .aep，覆盖前自动留一份备份。
 
-- 用 [rustup](https://rustup.rs) 安装 Rust。工具链版本固定在 `rust-toolchain.toml`（Rust 1.100，带 rustfmt、clippy 和 aarch64-apple-darwin / x86_64-pc-windows-msvc 两个目标），第一次运行 `cargo` 时会自动安装。
-- macOS 12 及以上：安装 Xcode 命令行工具（`xcode-select --install`）。
-- Windows 10 21H2 及以上 / Windows 11（x64）：安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」（MSVC 和 Windows SDK）。
+[文档 →](docs/user/ae-interop.md)
 
-### 常用命令
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-aep.webp" type="image/webp"><img src="docs/images/feat-aep.jpg" alt="打开一个 AE 做的 .aep，依次展开标题的关键帧、圆点的表达式、面板的蒙版和背景的效果" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
 
-```sh
-cargo run -p bae                         # 打开界面（工作区默认成员就是 bae，所以 cargo run 也可以）
-cargo run -p bae -- --headless           # 不开窗口运行（批处理 / CI）
-cargo run -p bae -- gpu-info             # 显卡、后端、特性和限制
-cargo run -p bae -- gpu-info --json      # 同上，输出 JSON
-cargo run -p bae -- --smoke-test 60      # 渲染 60 帧后退出（冒烟测试）
-cargo run -p bae -- --version
+### AE 插件和脚本接着用
 
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all
+AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、ScriptUI 和 CEP 扩展面板也能跑。动图里一个脚本给 30 个图层上了色。
 
-cargo xtask size                         # release 构建 + 体积报告，并对照 tools/size-budget/budget.toml 检查
-cargo xtask dist                         # 打包：macOS 生成 ad-hoc 签名的 BAE.app 和 DMG，Windows 生成 zip
-cargo xtask bench                        # 性能基准入口（criterion）
-```
+[文档 →](docs/user/ae-plugins.md)
 
-- `cargo xtask size`：M0 阶段应用本体（strip 后的 release 可执行文件）的预算是 15 MB（按 MiB 计，见 [技术架构](docs/ARCHITECTURE.md) 第 11 节和 `tools/size-budget/budget.toml`），超出就失败。装了 cargo-bloat（`cargo install cargo-bloat`）时会附带按 crate 的体积分解。新增依赖的 PR 要写明这个命令给出的体积变化。
-- `cargo xtask dist` 的产物在 `<target 目录>/dist/`。macOS 包组装好后用 ad-hoc 签名（`codesign --sign -`，必须在 macOS 上打包），并用 `codesign --verify --deep --strict` 校验；它没有经过公证，第一次打开要右键选“打开”，或者到“系统设置 ▸ 隐私与安全性”里点“仍要打开”。Windows 的 exe 没有签名。安装器、Developer ID 签名和公证以后再做。
-- 运行 `cargo xtask help` 查看全部参数。
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-script.webp" type="image/webp"><img src="docs/images/feat-script.jpg" alt="运行 rainbow-labels.jsx 之后，时间轴上的图层条从一种颜色变成一层层不同的颜色，弹出脚本的结果" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
 
-### 环境变量
+### 图表编辑器
 
-| 变量 | 作用 |
-|---|---|
-| `BAE_LOG` | 日志过滤，例如 `info,bae_gpu=debug`。命令行 `--log` 优先于它；都没设置时再看 `RUST_LOG` |
-| `BAE_HOME` | 把配置、数据、缓存、日志、插件目录都放到这一个目录下（便携模式、测试） |
-| `BAE_GPU_BACKEND` | 指定图形后端：`metal`、`dx12` 或 `vulkan`（`vulkan` 需要用 `--features bae-gpu/vulkan` 构建） |
-| `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；`software` 表示软件光栅器（WARP 等） |
-| `BAE_GPU_POWER` | 显卡偏好：`high`（独显，默认）或 `low`（集显） |
-| `BAE_GPU_VALIDATION` | `1` 打开、`0` 关闭图形 API 校验层（Metal 校验层 / D3D12 调试层）；debug 构建默认打开 |
-| `BAE_NATIVE_FLOATING` | `0`：浮动面板画在主窗口里（macOS 默认是独立的系统窗口，出问题时用它退回）；`1`：在 Windows 上试用独立的系统窗口（还没在实机上验证）。见 [崩溃修复与安全模式](docs/user/crash-recovery.md#浮动面板窗口出问题时) |
+拖关键帧的贝塞尔手柄，速度曲线和画面实时跟着变。
 
-### 日志和崩溃报告
+[文档 →](docs/ui/motion-parity.md)
 
-每次运行在用户日志目录里写一个 `bae-<UTC 时间>-<进程号>.log`，崩溃报告在它下面的崩溃目录：
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-graph.webp" type="image/webp"><img src="docs/images/feat-graph.jpg" alt="在图表编辑器里拖关键帧的贝塞尔手柄，曲线和查看器里的画面跟着变" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
 
-- macOS：`~/Library/Logs/BAE/`，崩溃报告在 `~/Library/Logs/BAE/Crashes/`
-- Windows：`%LOCALAPPDATA%\BAE\Logs\`，崩溃报告在 `%LOCALAPPDATA%\BAE\Logs\Crashes\`
-- 设置了 `BAE_HOME` 时：`<BAE_HOME>/logs/` 和 `<BAE_HOME>/logs/crashes/`
+### 三维模型
 
-完整的目录表（配置、缓存、插件目录等）见 `crates/bae-platform/src/dirs.rs`。
+glTF、GLB、OBJ 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
 
-### 构建配置
+[文档 →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
 
-- debug 构建里所有第三方依赖按 `opt-level = 2` 优化（根 `Cargo.toml` 的 `[profile.dev.package."*"]`），工作区自己的 crate 不优化、带行号信息。第一次构建慢一些，但 wgpu / egui / vello 在 debug 下也够流畅，日常开发用 debug 构建即可。
-- release 构建用 fat LTO、`codegen-units = 1` 并去掉符号，构建时间较长，主要给 `cargo xtask size` / `dist` 和性能测试用。
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-model.webp" type="image/webp"><img src="docs/images/feat-model.jpg" alt="大理石胸像在“BAE”大字前面慢慢转动，一行“同一个合成”从胸像前面经过，压在胸像上的部分变成黑字" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
 
-### 相关文档
+### 几个人一起改
 
-- [依赖版本规范](docs/spec/dependencies.md)：每个依赖为什么是这个版本、开了哪些 feature、怎么升级，以及「只有一个 wgpu」的约束。
-- [应用外壳](docs/spec/app-shell.md)：`apps/bae` 的启动流程、窗口和事件循环、模块注册。
+项目放在共享文件夹里（比如 NAS），各自打开就是一起改：看得到别人在改哪个图层、鼠标在哪。
 
-## License
+[文档 →](docs/user/collab.md)
 
-[Apache License 2.0](LICENSE)
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-collab.webp" type="image/webp"><img src="docs/images/feat-collab.jpg" alt="查看器里，别人正在改的文字上标着他的名字" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 让 AI 动手
+
+BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步搭出这段蓝色动效（4 倍速），每一步都能看、能撤。
+
+[文档 →](docs/agent-guide/connect-claude-code.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-agent.webp" type="image/webp"><img src="docs/images/feat-agent.jpg" alt="Claude 通过 MCP 往合成里一层层加瓷砖，画面上标着 claude-code 正在做的那一步" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 版本历史和分支
+
+随时存一个有名字的版本，选中就能恢复；想试新方向就开个分支，不影响主线。
+
+[文档 →](docs/user/collab.md#版本和分支)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-history.webp" type="image/webp"><img src="docs/images/feat-history.jpg" alt="在版本历史里选中“初稿：宝蓝”，恢复后画面的底色从紫色变回宝蓝" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 打包只带用到的片段
+
+“打包项目”把工程和素材收成一个 .baez；勾上“整合并修剪”，长素材只留用到的几秒。例如 344 MB 的视频只用了 4 秒，打包后 23 MB。
+
+[文档 →](docs/user/project-files.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-pack.webp" type="image/webp"><img src="docs/images/feat-pack.jpg" alt="打包项目对话框：勾上“整合并修剪”，存成单个 .baez" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 换一身界面
+
+除了 AE 原来的样子，还有 BAE、VS Code、Codex、Claude Code、Dracula、Nord 等风格的皮肤，也能自己调颜色。
+
+[文档 →](docs/ui/skins.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-skins.webp" type="image/webp"><img src="docs/images/feat-skins.jpg" alt="同一处界面在 BAE、VS Code 深色和浅色、Claude Code、Dracula、Nord 皮肤下的样子" width="100%"></picture>
+</td>
+</tr>
+</table>
+
+<!-- 和 AE 的速度对比：正式跑分出来后放在这里。 -->
+
+### 还有这些
+
+- **AE 动画预设**：装了 AE，它自带的 621 个 `.ffx` 预设会自动列出来，双击就能用。
+- **表达式**：常见写法编译执行，表达式多的工程也快；报错文字和 AE 一样。
+- **三维**：3D 模型图层带材质和贴图，还有阴影、文字和形状的挤出与斜面、环境光照明。
+- **跟踪和抠像**：3D 摄像机跟踪器、变形稳定器、Roto 笔刷和调整边缘、内容识别填充、操控点工具。
+- **文字**：直排文字、逐字 3D、文字动画器和选择器，新装的字体马上能用。
+- **渲染队列**：AE 26 的布局，导出 H.264、HEVC 和图片序列；命令行 `bae render` 能批量渲染。
+- **MCP 工具**：AI 助手能读工程、建合成和图层、加效果、设关键帧、存版本、撤回。
+- **中文界面**：菜单和术语按 AE 官方中文版，中英文随时切换，不用重启。
+
+## 能打开什么
+
+- 工程　`.aep` `.bae` `.baez`，还有 AE 做的动态图形模板 `.mogrt`
+- 脚本和扩展　`.jsx` `.jsxbin`　CEP 扩展面板
+- 插件　`.aex`（Windows）　`.plugin`（Mac）
+- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
+- 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
+- 矢量　`.ai` `.pdf`
+- 三维模型　`.gltf` `.glb` `.obj`
+- 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
+- 数据　`.json` `.csv`
+
+导出：MP4 和 MOV（H.264、HEVC，Mac 上还有 ProRes）、PNG / JPEG / TIFF / EXR 序列、WAV，另外能导出 AE 脚本 `.jsx` 和 Lottie `.json`。
+
+## 安装
+
+到 [0.2.0 发布页](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0) 下载和你的系统对应的文件。
+
+- **Mac**：`aarch64-macos.dmg`，Apple 芯片，macOS 12 及以上。打开后把 BAE 拖进“应用程序”。
+- **Windows**：`x86_64-windows.zip`，Windows 10 / 11，64 位。完整解压后双击 `bae.exe`。
+
+<details>
+<summary>Mac 第一次打开被拦住？看这里</summary>
+
+安装包没有经过苹果公证，要放行一次：
+
+1. 双击打开 BAE。系统说无法验证这个应用时，先关掉提示。
+2. 打开“系统设置 → 隐私与安全性”，往下找到关于 BAE 的提示，点“仍要打开”。
+3. 再确认一次“打开”。之后就能直接打开了。
+
+Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息”，再点“仍要运行”。
+
+</details>
+
+详细步骤见 [安装和第一次打开](docs/user/install.md)；改了什么见 [0.2.0 发布说明](docs/releases/0.2.0.md) 和 [更新记录](CHANGELOG.md)。
+
+## 还不行的
+
+- 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。网格变形的数据、导入的 3D 模型和图层样式里的渐变还写不进去，保存之前会列出来。
+- 不支持 Cineware 和 mocha shape，其他第三方插件还在一款一款地试。
+- 一部分 CC 效果要装了 AE 才和 AE 一样：BAE 直接用 AE 的插件来画。没装 AE 时用自带的，差别较大。
+- `wiggle()` 和 `random()` 晃动的幅度、快慢和 AE 一样，但同一帧的具体数值不同。
+- 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。
+- 还没有 Intel Mac 和 Linux 的安装包。
+
+## 遇到问题
+
+到 [Issues](https://github.com/FELIXDAD/betterAfterEffects/issues/new) 提一个，附上：系统和 BAE 的版本（“关于 BAE”里有）、怎么做会出问题、截图或录屏、日志（Mac 在 `~/Library/Logs/BAE/`，Windows 在 `%LOCALAPPDATA%\BAE\Logs\`），能的话再附一个能复现问题的小工程。
+
+## 给开发者
+
+[编译和运行](docs/BUILDING.md) · [产品愿景](docs/VISION.md) · [技术架构](docs/ARCHITECTURE.md) · [工作流](docs/WORKSTREAMS.md) · [给开发 Agent 的规则](AGENTS.md) · [用户文档](docs/user/README.md)
+
+## 许可证
+
+[Apache License 2.0](LICENSE)。After Effects 是 Adobe 的商标；BAE 是独立的开源项目，和 Adobe 没有关系，也没有得到 Adobe 的认可。
