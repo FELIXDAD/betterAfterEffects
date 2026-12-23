@@ -461,6 +461,119 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
     }
 }
 
+/// A lamp's strength, falloff, cone and angle multiply as display values, and its
+/// highlight is as bright as its strength says. After Effects 26.2.1's levels on a ball.
+#[test]
+fn a_model_under_lamps_is_lit_as_in_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = Renderer::new(gpu);
+    let at = [
+        (300, 300),
+        (240, 240),
+        (350, 230),
+        (250, 380),
+        (385, 330),
+        (300, 190),
+    ];
+    let lamp = |kind, place: [f64; 3], intensity| Light {
+        world: DMat4::from_translation(place.into()),
+        point_of_interest: DVec3::new(300., 300., 0.),
+        intensity,
+        ..light(kind)
+    };
+    let (above, below) = ([300., -100., -600.], [-200., 500., -500.]);
+    let point = |place, intensity| lamp(LightKind::Point, place, intensity);
+    let near = Light {
+        falloff: Falloff::Smooth,
+        falloff_distance: 400.,
+        ..point(above, 100.)
+    };
+    let cone = Light {
+        cone_angle: 24.,
+        ..lamp(LightKind::Spot, [300., 300., -600.], 100.)
+    };
+    let ambient = lamp(LightKind::Ambient, [0.; 3], 50.);
+    let (matt, metal, mixed) = ((0.8, 0., 1.), (0.5, 1., 0.4), (0.6, 0.3, 0.3));
+    for (what, material, lights, want) in [
+        (
+            "matt",
+            matt,
+            vec![point(above, 100.)],
+            [171, 202, 211, 63, 109, 231],
+        ),
+        (
+            "matt, two lamps",
+            matt,
+            vec![point(above, 100.), point(below, 100.)],
+            [205, 239, 212, 198, 112, 233],
+        ),
+        (
+            "matt, a cone",
+            matt,
+            vec![cone],
+            [231, 132, 123, 80, 99, 11],
+        ),
+        (
+            "matt, ambient",
+            matt,
+            vec![ambient.clone()],
+            [115, 115, 115, 115, 115, 115],
+        ),
+        (
+            "metal",
+            metal,
+            vec![point(above, 100.)],
+            [108, 106, 122, 20, 39, 113],
+        ),
+        (
+            "metal, half as strong",
+            metal,
+            vec![point(above, 50.)],
+            [72, 67, 79, 7, 19, 69],
+        ),
+        (
+            "metal, falling off",
+            metal,
+            vec![near],
+            [98, 98, 114, 11, 28, 107],
+        ),
+        (
+            "metal, ambient",
+            metal,
+            vec![ambient],
+            [92, 92, 92, 92, 92, 92],
+        ),
+        (
+            "mixed",
+            mixed,
+            vec![point(above, 100.)],
+            [124, 144, 152, 41, 74, 164],
+        ),
+        (
+            "mixed, 80 %",
+            mixed,
+            vec![point(above, 80.)],
+            [99, 115, 122, 32, 59, 131],
+        ),
+    ] {
+        let (base, metal, rough) = material;
+        let file = ball(dir.path(), base, metal, rough);
+        let mut comp = scene(&file, 600, 600);
+        comp.layers[0].matrix_3d = Some(DMat4::from_translation(DVec3::new(300., 300., 0.)));
+        comp.lights = lights;
+        let image = pixels(&mut r, &comp, &RenderRequest::full());
+        let got = at.map(|(x, y)| image.get_pixel(x, y).0[1]);
+        println!("{what}: {got:?}");
+        assert!(
+            got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+            "{what}: {got:?}, not {want:?}"
+        );
+    }
+}
+
 #[test]
 fn small_models_are_close_to_supersampled_ones() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {

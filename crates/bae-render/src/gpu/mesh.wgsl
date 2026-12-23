@@ -149,6 +149,14 @@ fn env_brdf(f0: vec3<f32>, rough: f32, nv: f32) -> vec3<f32> {
     return f0 * ab.x + ab.y;
 }
 
+// The linear light a surface gets from a lamp. After Effects multiplies the
+// lamp's color and strength, its falloff and the angle as display values: a
+// lamp of 50 % gives a fifth of the light. (Its curve is this approximation of
+// sRGB's.) A highlight is as bright as the numbers say.
+fn lamp(x: vec3<f32>) -> vec3<f32> {
+    return x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
 // What After Effects 26.2.1 lights models with in a comp without lights: a
 // hidden environment light, fixed in the comp. Fitted to its pictures of
 // spheres of 12 materials from seven sides: six soft lights (spherical
@@ -166,14 +174,14 @@ struct Studio {
     matte: vec3<f32>,
 }
 const STUDIO_FRONT = Studio(
-    mat3x3<f32>(0.41882, -0.61973, -0.66372, 0.36592, -0.60886, -0.70384, -0.31202, -0.17901, 0.93306),
-    vec3<f32>(80.0, 8.15, 41.9), vec3<f32>(55.27, 1.165, 1.447), vec3<f32>(0.077641, 0.24325, 0.10728),
-    vec3<f32>(8.9443, 2.8548, 6.473), vec3<f32>(1.3645, 0.25081, 0.067421));
+    mat3x3<f32>(0.41655, -0.61885, -0.66597, 0.37253, -0.615, -0.69498, -0.30482, -0.18349, 0.93457),
+    vec3<f32>(80.0, 7.075, 42.951), vec3<f32>(54.834, 0.934, 1.4248), vec3<f32>(0.077641, 0.261073, 0.105962),
+    vec3<f32>(8.9443, 2.66, 6.5537), vec3<f32>(1.353708, 0.226695, 0.064801));
 const STUDIO_BACK = Studio(
-    mat3x3<f32>(-0.77301, -0.57501, -0.268, 0.50926, -0.15008, 0.84743, 0.46891, 0.59488, -0.65287),
-    vec3<f32>(80.0, 10.14, 10.48), vec3<f32>(1.242, 0.544, 0.142), vec3<f32>(0.077641, 0.21808, 0.21451),
-    vec3<f32>(8.9443, 3.1843, 3.2373), vec3<f32>(0.030662, 0.096716, 0.024513));
-const STUDIO_EVERYWHERE: f32 = 0.0252;
+    mat3x3<f32>(-0.77517, -0.57282, -0.26644, 0.51671, -0.15446, 0.84211, 0.45829, 0.59723, -0.65825),
+    vec3<f32>(80.0, 9.82, 11.434), vec3<f32>(1.182, 0.5122, 0.1444), vec3<f32>(0.077641, 0.221606, 0.20537),
+    vec3<f32>(8.9443, 3.1337, 3.3814), vec3<f32>(0.029181, 0.09369, 0.023049));
+const STUDIO_EVERYWHERE: f32 = 0.0254;
 const STUDIO_COLOR: vec3<f32> = vec3<f32>(1.048, 1.0, 0.956);
 
 // Three of them on a matt surface facing `n`, and around the mirrored
@@ -245,29 +253,27 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     let dielectric = (m.emissive.w - 1.0) / (m.emissive.w + 1.0);
     let f0 = mix(vec3<f32>(dielectric * dielectric), base.rgb, metallic);
     let nv = max(dot(n, v), 1e-4);
-    let kg = (rough + 1.0) * (rough + 1.0) / 8.0;
+    // After Effects 26.2.1's material, from its pictures of spheres of 14
+    // materials under a lamp (mean difference below half an 8-bit level). What
+    // is not a metal mirrors less the rougher it is; of what a surface mirrors,
+    // the square of the roughness goes everywhere, as from a matt one.
+    let rough2 = rough * rough;
+    let shiny = mix(vec3<f32>(dielectric * dielectric / (1.0 + 3.0 * rough2 * rough2)), base.rgb, metallic);
+    let grazing = (1.0 - rough2) * (1.0 - min(nv, 1.0));
+    let grazing2 = grazing * grazing;
+    let mirror = shiny + (1.0 - shiny) * (grazing2 * grazing2 * grazing);
     var color = emission;
     let count = u32(f.eye.w);
     let levels = f.env.w;
     if f.layer.x < 0.0 {
         color += base.rgb;
     } else if count == 0u && levels == 0.0 {
-        // Rough surfaces mirror less, metals hardly so, and what they mirror
-        // comes from where they face as much as from the mirrored direction.
-        let glossy = 1.0 - rough;
-        let powers = pow(vec2<f32>(rough), vec2<f32>(1.338, 1.854));
-        let bright = (1.0 - f0) * (1.0 - f0);
-        let straight = f0 * (1.0 - 0.851 * powers.x * bright * bright);
-        let grazing = 1.0 - min(nv, 1.0);
-        let grazing2 = grazing * grazing;
-        let edge = pow(glossy, 2.367) * grazing2 * grazing2 * grazing;
-        let fs = straight + (1.0 - straight) * edge;
-        let sharp = 0.367 / a2 + 2.54;
+        let sharp = 0.361 / a2 + 2.51;
         let r = reflect(-v, n);
         let light = studio(STUDIO_FRONT, n, r, sharp) + studio(STUDIO_BACK, n, r, sharp);
         let matte = light.x * STUDIO_COLOR + STUDIO_EVERYWHERE;
-        let mirrored = mix(light.y * STUDIO_COLOR + STUDIO_EVERYWHERE, matte, powers.y);
-        color += ((1.0 - fs) * (1.0 - metallic) * base.rgb * matte * f.layer.y + fs * mirrored * f.layer.z) * ao * f.layer.x;
+        let mirrored = mix(light.y * STUDIO_COLOR + STUDIO_EVERYWHERE, matte, rough2);
+        color += ((1.0 - mirror) * (1.0 - metallic) * base.rgb * matte * f.layer.y + mirror * mirrored * f.layer.z) * ao * f.layer.x;
     }
     if levels > 0.0 && f.layer.x >= 0.0 {
         let irr = textureSampleLevel(t_irr, s_env, equirect((f.env_rot * vec4<f32>(n, 0.0)).xyz), 0.0).rgb;
@@ -283,7 +289,7 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
         let l = f.lights[li];
         let kind = u32(l.p.w);
         if kind == 0u {
-            color += base.rgb * (1.0 - metallic) * l.c.rgb * ao * f.layer.x;
+            color += base.rgb * lamp(l.c.rgb) * ao * f.layer.x;
             continue;
         }
         var to_light: vec3<f32>;
@@ -313,14 +319,12 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
         }
         let h = normalize(to_light + v);
         let nh = max(dot(n, h), 0.0);
-        let vh = max(dot(v, h), 0.0);
         let dd = nh * nh * (a2 - 1.0) + 1.0;
-        let d = a2 / (PI * dd * dd);
-        let g = nv / (nv * (1.0 - kg) + kg) * nl / (nl * (1.0 - kg) + kg);
-        let fr = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
-        let spec = d * g * fr / (4.0 * nv * nl);
-        let kd = (1.0 - fr) * (1.0 - metallic);
-        color += (kd * base.rgb * f.layer.y + spec * PI * f.layer.z) * l.c.rgb * atten * nl;
+        let highlight = a2 / (PI * dd * dd);
+        let light = l.c.rgb * (atten * nl);
+        let matte = lamp(light);
+        let mirrored = mix(light * highlight, matte, rough2);
+        color += (1.0 - mirror) * (1.0 - metallic) * base.rgb * matte * f.layer.y + mirror * mirrored * f.layer.z;
     }
     if f.out.x > 0.5 {
         color = to_display(color);
