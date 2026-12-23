@@ -549,6 +549,24 @@ impl FontSystem {
         }
     }
 
+    /// The PostScript name of the installed face `name` stands for: `name`
+    /// itself when a face has it, a family's regular face for the family's
+    /// name (`Arial` is `ArialMT`). It is what a `TextDocument` stores, and
+    /// the only name After Effects finds a font by. `None`: not installed.
+    pub fn postscript_name(&mut self, name: &str) -> Option<String> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        // A face can have the name of its family without being its regular one.
+        let itself = face.postscript_name != name
+            && (self.faces(&face.family).iter()).any(|f| f.postscript_name == name);
+        Some(if itself {
+            name.to_owned()
+        } else {
+            face.postscript_name
+        })
+    }
+
     /// The file of the installed face `name` resolves to and its index in a
     /// collection (packaging embeds it); `None` when it is missing or not
     /// from a file (registered data).
@@ -736,6 +754,44 @@ mod tests {
         }
         if families.iter().any(|f| f == "Arial") {
             assert_eq!(fs.chinese_family_name("Arial"), None);
+        }
+    }
+
+    /// Every installed family's name, in Chinese too, gives the PostScript
+    /// name of one of its faces, which stands for itself: After Effects finds
+    /// fonts by nothing else.
+    #[test]
+    fn a_familys_name_becomes_a_postscript_name() {
+        let mut fs = FontSystem::new();
+        assert_eq!(fs.postscript_name("No Such Font 26"), None);
+        let families = fs.families();
+        for (name, postscript) in [
+            ("Arial", "ArialMT"),
+            ("Times New Roman", "TimesNewRomanPSMT"),
+            ("Helvetica Neue", "HelveticaNeue"),
+            ("PingFang SC", "PingFangSC-Regular"),
+            ("Songti SC", "STSongti-SC-Regular"),
+            ("Microsoft YaHei", "MicrosoftYaHei"),
+            ("SimSun", "SimSun"),
+        ] {
+            if families.iter().any(|f| f == name) {
+                assert_eq!(fs.postscript_name(name).as_deref(), Some(postscript));
+                if let Some(chinese) = fs.chinese_family_name(name) {
+                    let got = fs.postscript_name(&chinese);
+                    assert_eq!(got.as_deref(), Some(postscript), "{chinese}");
+                }
+            }
+        }
+        for family in families {
+            let faces = fs.faces(&family);
+            let Some(name) = fs.postscript_name(&family).filter(|_| !faces.is_empty()) else {
+                continue;
+            };
+            assert!(faces.iter().any(|f| f.postscript_name == name), "{family}");
+            for face in &faces {
+                let name = &face.postscript_name;
+                assert_eq!(fs.postscript_name(name).as_ref(), Some(name), "{family}");
+            }
         }
     }
 
