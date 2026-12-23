@@ -34,6 +34,7 @@ pub(super) const PASS: Pass = Pass {
     label: "bae.effects.radio-waves",
     shader: bae_gpu::wgsl!("waves.wgsl"),
     bytes: (WAVES_AT + 48 * MAX_WAVES) as u32,
+    filtered: false,
 };
 /// Pixels a second for each unit of Expansion.
 const EXPANSION: f64 = 30.;
