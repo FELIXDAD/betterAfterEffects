@@ -916,18 +916,15 @@ mod tests {
         }
         assert_eq!(blur_sigma(0.0), 0.0);
     }
-    use std::sync::Arc;
 
     fn prim(ty: PrimType, attrs: &[(&str, Value)], children: Vec<EvaluatedPrim>) -> EvaluatedPrim {
         EvaluatedPrim {
             path: bae_model::PrimPath::new("/a").unwrap(),
             prim_type: Some(ty),
-            attrs: Arc::new(
-                attrs
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                    .collect(),
-            ),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
             children: children.into(),
         }
     }

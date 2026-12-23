@@ -285,6 +285,48 @@ pub struct LayerCurves {
     pub markers: Vec<Time>,
     /// Of all of it: effect caches key on it.
     pub(crate) hash: u64,
+    /// What effects make of it ([`Self::made`]).
+    pub(crate) made: Made,
+}
+
+/// What was made of something, as long as that is there.
+#[derive(Default)]
+pub(crate) struct Made(std::sync::OnceLock<Arc<dyn std::any::Any + Send + Sync>>);
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.get().is_some() {
+            "made"
+        } else {
+            "not made"
+        })
+    }
+}
+
+impl Clone for Made {
+    fn clone(&self) -> Self {
+        Made(self.0.clone())
+    }
+}
+
+impl PartialEq for Made {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl LayerCurves {
+    /// A number for what is in it.
+    pub fn hash(&self) -> u64 {
+        self.hash
+    }
+
+    /// What `make` makes of it: made once, and gone with it. `None` when something else
+    /// was made of it.
+    pub fn made<T: Send + Sync + 'static>(&self, make: impl FnOnce() -> T) -> Option<Arc<T>> {
+        let made = self.made.0.get_or_init(|| Arc::new(make()));
+        made.clone().downcast().ok()
+    }
 }
 
 /// A keyframed property of a layer, as [`LayerProperty::attr`] names it.

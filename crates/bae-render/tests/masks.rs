@@ -717,14 +717,14 @@ fn masks_animate_with_keyframes() {
         &m,
         "path",
         Time::ZERO,
-        Value::Bezier(rect_path(0.0, 0.0, 20.0, 100.0)),
+        Value::Bezier(rect_path(0.0, 0.0, 20.0, 100.0).into()),
     )
     .unwrap();
     b.key(
         &m,
         "path",
         Time::from_seconds(1.0),
-        Value::Bezier(rect_path(60.0, 0.0, 80.0, 100.0)),
+        Value::Bezier(rect_path(60.0, 0.0, 80.0, 100.0).into()),
     )
     .unwrap();
     b.key(&m, "opacity", Time::ZERO, Value::Float(100.0))
@@ -1072,14 +1072,14 @@ fn mask_motion_blur_matches_ae() {
             &m,
             "path",
             Time::ZERO,
-            Value::Bezier(rect_path(20.0, 20.0, 60.0, 80.0)),
+            Value::Bezier(rect_path(20.0, 20.0, 60.0, 80.0).into()),
         )
         .unwrap();
         b.key(
             &m,
             "path",
             Time::from_seconds(1.0),
-            Value::Bezier(rect_path(520.0, 20.0, 560.0, 80.0)),
+            Value::Bezier(rect_path(520.0, 20.0, 560.0, 80.0).into()),
         )
         .unwrap();
         let stage = b.into_stage();

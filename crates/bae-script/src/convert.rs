@@ -443,13 +443,16 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                 }
                 Ok(values)
             };
-            Value::Bezier(BezierPath {
-                in_tangents: tangents("inTangents")?,
-                out_tangents: tangents("outTangents")?,
-                closed: js.get("closed").and_then(Json::as_bool).unwrap_or(true),
-                feather: feather_from_js(js, vertices.len())?,
-                vertices,
-            })
+            Value::Bezier(
+                BezierPath {
+                    in_tangents: tangents("inTangents")?,
+                    out_tangents: tangents("outTangents")?,
+                    closed: js.get("closed").and_then(Json::as_bool).unwrap_or(true),
+                    feather: feather_from_js(js, vertices.len())?,
+                    vertices,
+                }
+                .into(),
+            )
         }
         Some(Value::FrameRate(_) | Value::Bytes(_)) => {
             return Err("this property cannot be set from a script".into());

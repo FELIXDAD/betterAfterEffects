@@ -109,14 +109,14 @@ impl Conv {
 /// clockwise on the screen).
 fn mask_path(v: &Value, turn: impl Fn(&mut FeatherPoint, bool)) -> Option<Value> {
     let Value::Bezier(path) = v else { return None };
-    let mut path = path.clone();
+    let mut path = BezierPath::clone(path);
     if !path.feather.is_empty() {
         let clockwise = area(&path) > 0.0;
         for f in &mut path.feather {
             turn(f, clockwise);
         }
     }
-    Some(Value::Bezier(path))
+    Some(Value::Bezier(path.into()))
 }
 
 /// The area inside a path, closed if it is not: below 0 when it runs

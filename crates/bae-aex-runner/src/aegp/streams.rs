@@ -14,9 +14,7 @@ use std::borrow::Cow;
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{
-    LayerDetail, LayerKeys, LayerKind, LayerStream, StreamKind, StreamNode, stream_numbers,
-};
+use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind, StreamNode};
 
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
@@ -73,13 +71,13 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
     unsafe { running() }?.frame.as_mut()
 }
 
-/// A layer stream's keyframes.
+/// A layer stream and its layer's keyframes.
 pub(super) struct Keyed<'a> {
     pub frame: &'a FrameCall,
     pub layer: u32,
     pub which: i32,
     /// None of one that is not keyframed.
-    pub keys: Option<&'a LayerKeys>,
+    pub keys: Option<&'a [(bae_model::Time, bae_model::Keyframe)]>,
 }
 
 /// The keyframes of layer stream `h`; `Err`: BAE did not send them, and is asked for
@@ -97,25 +95,18 @@ pub(super) unsafe fn keyed<'a>(h: ae::AEGP_StreamRefH) -> Option<Result<Keyed<'a
     if !layer_has(frame, layer, which) {
         return None;
     }
-    let stream = layer_streams(frame, layer)?
-        .iter()
-        .find(|x| x.which == which);
-    let known = match stream {
-        // Moved by an expression only, or not at all.
-        Some(s) => s.keys.is_some() || !s.animated || layer_curves_sent(frame, layer),
-        None => which != MARKER,
-    };
+    let slot = frame.slot(layer)?;
+    let known = slot.keys.is_some()
+        // It does not move at all.
+        || which != MARKER && !slot.streams.iter().any(|s| s.which == which && s.animated);
     if !known {
         frame.want_layers(LayerDetail::Keys);
         return Some(Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)));
     }
-    let keys = stream.and_then(|s| s.keys.as_ref());
-    // SAFETY: the frame outlives the command.
+    // SAFETY: the frame outlives the command, and its layers do not change in it.
     let frame: &'a FrameCall = unsafe { &*std::ptr::from_ref(frame) };
-    let keys = keys.map(|k| {
-        // SAFETY: as above: a part of it that does not change.
-        unsafe { &*std::ptr::from_ref(k) }
-    });
+    let keys = frame.slot(layer)?.keys.as_ref();
+    let keys = keys.and_then(|k| k.of(which)).map(|s| s.keys.as_slice());
     Some(Ok(Keyed {
         frame,
         layer,
@@ -124,29 +115,12 @@ pub(super) unsafe fn keyed<'a>(h: ae::AEGP_StreamRefH) -> Option<Result<Keyed<'a
     }))
 }
 
-/// Whether BAE sent layer `id`'s keyframes: its markers come with them.
-fn layer_curves_sent(frame: &FrameCall, id: u32) -> bool {
-    let markers = |s: &[LayerStream]| s.iter().any(|x| x.which == MARKER);
-    layer_streams(frame, id).is_some_and(markers)
-}
-
 /// Layer seconds of layer `id` at `seconds` in `mode`.
 fn slot_seconds(frame: &FrameCall, id: u32, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
     match frame.slot(id) {
         Some(slot) if super::in_comp(mode) => slot.when.layer.to_layer(seconds),
         _ => seconds,
     }
-}
-
-/// What `keys` say at layer second `t`, as BAE evaluates them.
-pub(super) fn keyed_at(keys: &LayerKeys, t: f64) -> Option<[f64; 4]> {
-    let kind = if keys.spatial {
-        bae_anim::CurveKind::Spatial
-    } else {
-        bae_anim::CurveKind::PerDimension
-    };
-    let curve = bae_anim::Curve::new(&keys.keys.iter().cloned().collect(), kind)?;
-    stream_numbers(&curve.sample(bae_model::Time::from_seconds(t)))
 }
 
 /// [`has_stream`] of layer `id`.
@@ -554,8 +528,8 @@ fn value_at(
             let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
             let current = slot_seconds(frame, layer, comp, frame.when.comp_seconds());
             let now = (asked - current).abs() <= 0.5 / f64::from(t.scale.max(1));
+            let sent = frame.slot(layer).is_some_and(|s| s.keys.is_some());
             if let Some(e) = st.expression.as_ref().filter(|_| !pre_expression) {
-                let sent = layer_curves_sent(frame, layer);
                 // (Before BAE says it, and when it fails: what it starts from.)
                 let value = layer_value(which, &e.value.unwrap_or(st.value));
                 if !sent {
@@ -567,8 +541,8 @@ fn value_at(
                 return Ok(value);
             }
             if !now
-                && let Some(keys) = &st.keys
-                && let Some(value) = keyed_at(keys, asked)
+                && let Some(keys) = &frame.slot(layer).and_then(|s| s.keys.clone())
+                && let Some(value) = keys.at(which, asked)
             {
                 return Ok(layer_value(which, &value));
             }
@@ -576,7 +550,7 @@ fn value_at(
             if !now && st.animated {
                 // The frame is drawn again with its keyframes. (With an expression on what
                 // does not move they say nothing.)
-                if !layer_curves_sent(frame, layer) {
+                if !sent {
                     frame.want_layers(LayerDetail::Keys);
                 }
             }
@@ -1055,6 +1029,15 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
         (StreamRef::Param(i), Some(frame)) => i
             .checked_sub(1)
             .is_some_and(|p| frame.animation.params.iter().any(|k| k.param as usize == p)),
+        // (Markers come with the keyframes.)
+        (StreamRef::Layer { which: MARKER, .. }, Some(_)) => {
+            // SAFETY: a stream of the plug-in's, in a command.
+            match unsafe { keyed(h) } {
+                Some(Ok(k)) => k.keys.is_some_and(|k| !k.is_empty()),
+                Some(Err(e)) => return e,
+                None => false,
+            }
+        }
         (StreamRef::Layer { layer, which }, Some(frame)) => layer_streams(frame, layer)
             .and_then(|st| st.iter().find(|x| x.which == which))
             .is_some_and(|x| x.animated),
@@ -1714,8 +1697,13 @@ pub(super) mod tests {
         }
     }
 
-    /// A frame of an effect on layer 1 (whose position is (10, 20), keyed)
-    /// with a slider keyed at 0 s (hold) and 1 s, and one closed mask.
+    pub(in crate::aegp) fn varies(h: ae::AEGP_StreamRefH) -> bool {
+        let mut out = 7;
+        // SAFETY: a live stream and an out value, in a command.
+        assert_eq!(unsafe { is_timevarying(h, &mut out) }, ok());
+        out == 1
+    }
+
     /// Layer 1's stream `which`, three numbers, at `seconds`.
     pub(in crate::aegp) fn value_of(
         which: i32,
@@ -1735,6 +1723,8 @@ pub(super) mod tests {
         }
     }
 
+    /// A frame of an effect on layer 1 (whose position is (10, 20), keyed)
+    /// with a slider keyed at 0 s (hold) and 1 s, and one closed mask.
     pub(in crate::aegp) fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
         let comp = [CompLayer {
             id: 1,
@@ -1752,14 +1742,12 @@ pub(super) mod tests {
                     which: 1,
                     value: [10.0, 20.0, 0.0, 0.0],
                     animated: true,
-                    keys: None,
                     expression: None,
                 },
                 LayerStream {
                     which: 4,
                     value: [50.0, 0.0, 0.0, 0.0],
                     animated: false,
-                    keys: None,
                     expression: None,
                 },
             ],
@@ -1767,6 +1755,7 @@ pub(super) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            keys: None,
         }];
         let mut pixels = [0u8; 64];
         let mut input = World {

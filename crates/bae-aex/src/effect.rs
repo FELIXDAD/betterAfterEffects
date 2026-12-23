@@ -1878,7 +1878,8 @@ impl AexEffect {
                 },
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
-                streams: layer_streams(l),
+                streams: l.properties.iter().filter_map(layer_stream).collect(),
+                keys: l.curves.as_deref().map(key_set),
                 facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
@@ -2711,7 +2712,22 @@ fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
 /// meaning, its value in AE's units; `None` for properties AE has no layer
 /// stream for.
 fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::ipc::LayerStream> {
-    let which = match p.attr {
+    let which = layer_stream_of(p.attr)?;
+    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
+    Some(bae_aex_host::ipc::LayerStream {
+        which,
+        value,
+        animated: p.animated,
+        expression: (p.expression.as_ref()).map(|e| bae_aex_host::ipc::StreamExpression {
+            source: e.source.to_string(),
+            value: (e.value.as_ref()).and_then(bae_aex_host::ipc::stream_numbers),
+        }),
+    })
+}
+
+/// The AEGP_LayerStream property `attr` is.
+fn layer_stream_of(attr: &str) -> Option<i32> {
+    Some(match attr {
         "transform:anchor_point" => 0,
         "transform:position" => 1,
         "transform:scale" => 2,
@@ -2764,48 +2780,34 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         "light:background_blur" => 58,
         "material:shadow_color" => 59,
         _ => return None,
-    };
-    let value = bae_aex_host::ipc::stream_numbers(&p.value)?;
-    Some(bae_aex_host::ipc::LayerStream {
-        which,
-        value,
-        animated: p.animated,
-        keys: None,
-        expression: (p.expression.as_ref()).map(|e| bae_aex_host::ipc::StreamExpression {
-            source: e.source.to_string(),
-            value: (e.value.as_ref()).and_then(bae_aex_host::ipc::stream_numbers),
-        }),
     })
 }
 
-/// The layer streams of `l`, with their keyframes when they are known.
-fn layer_streams(l: &bae_render::effect::SceneLayer) -> Vec<bae_aex_host::ipc::LayerStream> {
-    use bae_aex_host::ipc::{LayerKeys, LayerStream};
-    let Some(curves) = &l.curves else {
-        return l.properties.iter().filter_map(layer_stream).collect();
-    };
-    let keys_of = |attr| curves.curves.iter().find(|c| c.attr == attr);
-    let streams = l.properties.iter().filter_map(|p| {
-        let mut stream = layer_stream(p)?;
-        stream.keys = keys_of(p.attr).map(|c| LayerKeys {
-            keys: c.keys.clone(),
-            spatial: c.spatial,
+/// The keyframes of a layer's own data as a runner has them, made once in a state of the
+/// document and gone with it.
+fn key_set(curves: &bae_render::effect::LayerCurves) -> bae_aex_host::keys::KeySet {
+    use bae_aex_host::keys::{KeySet, StreamKeys};
+    let make = || -> Arc<[StreamKeys]> {
+        let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
+        let own = curves.curves.iter().filter_map(|c| {
+            Some(StreamKeys {
+                which: layer_stream_of(c.attr)?,
+                keys: c.keys.clone(),
+                spatial: c.spatial,
+            })
         });
-        Some(stream)
-    });
-    // (There whether it has markers or not: the plug-in need not ask again.)
-    let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
-    let markers = LayerStream {
-        which: 6,
-        value: [0.0; 4],
-        animated: !curves.markers.is_empty(),
-        keys: Some(LayerKeys {
+        let markers = StreamKeys {
+            which: 6,
             keys: curves.markers.iter().map(marker).collect(),
             spatial: false,
-        }),
-        expression: None,
+        };
+        own.chain([markers]).collect()
     };
-    streams.chain([markers]).collect()
+    let streams = curves.made(make).map_or_else(make, |made| (*made).clone());
+    KeySet {
+        id: curves.hash(),
+        streams: Some(streams),
+    }
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
@@ -3358,6 +3360,21 @@ mod tests {
         }));
         assert!(!asked_more(&trees, &layers));
         assert!(!asked_more(&trees, &[]));
+    }
+
+    /// A layer's keyframes are made ready for runners once, and go with the state of the
+    /// document they are of: dragging a layer does not pile them up.
+    #[test]
+    fn keyframes_go_with_their_state() {
+        let curves = Arc::new(bae_render::effect::LayerCurves::default());
+        let (first, again) = (key_set(&curves), key_set(&curves));
+        let streams = first.streams.as_ref().unwrap();
+        assert!(Arc::ptr_eq(streams, again.streams.as_ref().unwrap()));
+        let held = Arc::downgrade(streams);
+        drop((first, again));
+        assert!(held.upgrade().is_some());
+        drop(curves);
+        assert!(held.upgrade().is_none());
     }
 
     /// The requested region follows the input when the renderer hands it at

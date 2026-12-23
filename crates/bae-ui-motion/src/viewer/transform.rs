@@ -851,11 +851,11 @@ fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_jso
         };
         let shifted = |v: &Value| match v {
             Value::Bezier(b) => {
-                let mut b = b.clone();
+                let mut b = bae_model::BezierPath::clone(b);
                 for p in &mut b.vertices {
                     *p = [p[0] + d.x, p[1] + d.y];
                 }
-                Some(Value::Bezier(b))
+                Some(Value::Bezier(b.into()))
             }
             _ => None,
         };

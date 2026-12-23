@@ -447,8 +447,8 @@ fn sync_open_path(
                 .and_then(|v| query::static_value(&v, bae_motion::path::PATH_ATTR))
             {
                 Some(Value::Bezier(b)) => {
-                    if b != d.path {
-                        d.path = b;
+                    if *b != d.path {
+                        d.path = std::sync::Arc::unwrap_or_clone(b);
                     }
                 }
                 _ => end = true,
@@ -567,7 +567,7 @@ fn commit(
             let position = d.to_comp.project_point3(DVec3::new(x, y, 0.0));
             let time = query::to_key_time(cx.stage, prim, session.lock().time(&info.path));
             let mut edits = vec![
-                json!({"path": prim, "attr": bae_motion::path::PATH_ATTR, "time": time, "value": Value::Bezier(path)}),
+                json!({"path": prim, "attr": bae_motion::path::PATH_ATTR, "time": time, "value": Value::Bezier(path.into())}),
                 json!({"path": layer, "attr": "transform:anchor_point", "time": time, "value": Value::Vec3([x, y, 0.0])}),
             ];
             // Separate Dimensions: the layer evaluates X / Y (/ Z) Position,

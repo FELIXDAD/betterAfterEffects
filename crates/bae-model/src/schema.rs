@@ -51,7 +51,7 @@ impl DefaultValue {
             DefaultValue::Color(v) => Value::Color(v),
             DefaultValue::Time(v) => Value::Time(Time(v)),
             DefaultValue::FrameRate(n, d) => Value::FrameRate(FrameRate::new(n, d)),
-            DefaultValue::EmptyPath => Value::Bezier(BezierPath::default()),
+            DefaultValue::EmptyPath => Value::Bezier(BezierPath::default().into()),
         })
     }
 }
