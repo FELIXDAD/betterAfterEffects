@@ -475,6 +475,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
   | roving (漂浮) | bool | false | — | spatial only; first/last key never rove (AE-ANI-051) |
   | label (标签) | int 0–16 | 0 (None) | 0 = none, 1–16 = label colours from Preferences > Labels | AE 22.6 (2022)+; `keyLabel(i)`, `setLabelAtKey(i, n)` |
   | selected (选中) | bool | — | — | `keySelected(i)`; UI state, persisted in the project |
+  - The speed of a mask or shape path's ease is of its segment: 1 is the linear speed, however long the segment is (measured in AE 26.2.1 at 0.5, 1 and 4 s). It is not per second, as other values' is. An Orientation's is counted the same way.
 
   - A keyframe's "interpolation method" shown to users is derived: Hold = out type Hold; Linear = type Linear; Bezier = Bezier with continuous=false, autoBezier=false; Continuous Bezier = Bezier + continuous; Auto Bezier = Bezier + autoBezier (+continuous). Temporal and spatial methods are independent.
   - Hold is an **outgoing** method: a segment k0→k1 holds iff `out(k0) == Hold`. `in(k1) == Hold` only changes the icon/half-icon state; when a key is created after a Hold key its in type becomes Hold.
