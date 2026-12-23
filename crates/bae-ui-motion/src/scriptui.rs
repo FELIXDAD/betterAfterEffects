@@ -85,6 +85,8 @@ fn label(node: &Value) -> &str {
 
 /// AE's preference "Show Scripts Progress Dialog".
 const PROGRESS_PREF: &str = "scripting_expressions.show_scripts_progress_dialog";
+/// So long a script renders before the user is told that it runs.
+const ALONE: std::time::Duration = std::time::Duration::from_secs(1);
 
 struct Host(ScriptWindows);
 
@@ -99,8 +101,7 @@ impl Host {
         window: &ScriptWindow,
         rendering: bool,
     ) {
-        let left = std::time::Duration::from_secs(1).saturating_sub(window.since.elapsed());
-        if rendering && !left.is_zero() {
+        if rendering && !stops_with_its_render(window) {
             return;
         }
         let shows = cx
@@ -145,6 +146,9 @@ impl bae_ui::DialogHost for Host {
             .windows()
             .iter()
             .any(|w| w.is_running() || shown(w)["type"] == "dialog")
+    }
+    fn takes_escape(&self, _: &Resources) -> bool {
+        self.0.windows().iter().any(stops_with_its_render)
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         if let Some(sessions) = cx.resources.get::<bae_script::ScriptSessions>() {
@@ -270,6 +274,11 @@ impl Panel for Dock {
 /// answer.
 fn is_away(w: &ScriptWindow) -> bool {
     w.is_running() || w.tree["type"] == "application"
+}
+
+/// The script waits for a render, and the user is told so by now: Esc ends both.
+fn stops_with_its_render(w: &ScriptWindow) -> bool {
+    w.tree["op"] == "render" && w.since.elapsed() >= ALONE
 }
 
 /// The window's controls: those it had before its script went to work, or

@@ -484,7 +484,8 @@ fn a_script_of_the_user_says_that_it_runs_and_escape_stops_it() {
         });
         settle(&mut h);
         assert_eq!(h.query_by_label("Endless.jsx").is_some(), shows);
-        assert_eq!(h.query_by_label("Running Script").is_some(), shows);
+        let title = h.query_all_by_label("Running Script").next();
+        assert_eq!(title.is_some(), shows);
         assert!(bae_ui::modal_open(&h.ctx));
         key(&mut h, Modifiers::NONE, Key::Escape);
         until_script(&mut h, "it goes on", |all| all.is_empty());

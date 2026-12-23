@@ -68,6 +68,12 @@ pub trait DialogHost: Send + Sync + 'static {
     /// workbench routes no shortcuts or panel keys to the project.
     fn is_open(&self, resources: &Resources) -> bool;
 
+    /// Esc is this module's now, though the project can be used meanwhile
+    /// ([`DialogHost::is_open`] is false): what it is bound to does not run.
+    fn takes_escape(&self, _: &Resources) -> bool {
+        false
+    }
+
     /// Draw the open dialogs. Called every frame after the dock (also when
     /// [`DialogHost::is_open`] is false, so a host may open a dialog itself).
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>);
