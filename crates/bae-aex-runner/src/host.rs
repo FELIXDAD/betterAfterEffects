@@ -1655,6 +1655,65 @@ fn rendered_rect(pre: &ae::PF_PreRenderOutput, wanted: ae::PF_LRect) -> ae::PF_L
     }
 }
 
+/// Runs `draw`, which makes the picture at `rect` of its layer, for the frame's output:
+/// where that is another rect it gets a world of its own, and what of it is in the
+/// output is copied there; the rest of the output is transparent. Nothing is drawn when
+/// none of it is.
+fn drawn_at(
+    frame: *mut FrameCall,
+    rect: ae::PF_LRect,
+    draw: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
+    // SAFETY: `frame` is the live call's frame.
+    let target = unsafe { (*frame).output };
+    let wanted = world_rect(&target);
+    if same_rect(&rect, &wanted) {
+        return draw();
+    }
+    let len = target.rowbytes as usize * target.height as usize;
+    // SAFETY: `target` is the output frame.
+    unsafe { std::ptr::write_bytes(target.data.cast::<u8>(), 0, len) };
+    let shown = intersect(rect, wanted);
+    if shown.right <= shown.left {
+        return Ok(());
+    }
+    let format = world_format(&target);
+    // SAFETY: all-zero is a valid PF_EffectWorld.
+    let mut own: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+    make_world(
+        rect.right - rect.left,
+        rect.bottom - rect.top,
+        format,
+        &mut own,
+    );
+    (own.origin_x, own.origin_y) = (rect.left, rect.top);
+    // SAFETY: `frame` is the live call's frame.
+    unsafe { (*frame).output = own };
+    let drawn = draw();
+    // SAFETY: the frame's output is the world made above; `shown` is inside it and
+    // inside `target`.
+    unsafe {
+        let mut own = (*frame).output;
+        (*frame).output = target;
+        let px = pixel_bytes(format);
+        let at = |w: &ae::PF_EffectWorld, y: i32| {
+            w.data.cast::<u8>().add(
+                (y - w.origin_y) as usize * w.rowbytes as usize
+                    + (shown.left - w.origin_x) as usize * px,
+            )
+        };
+        for y in shown.top..shown.bottom {
+            std::ptr::copy_nonoverlapping(
+                at(&own, y),
+                at(&target, y),
+                (shown.right - shown.left) as usize * px,
+            );
+        }
+        free_world(&mut own);
+    }
+    drawn
+}
+
 /// Lets the plug-in delete its pre-render data.
 fn delete_pre_render(pre: &ae::PF_PreRenderOutput) {
     if let (Some(delete), false) = (
@@ -4672,7 +4731,7 @@ impl Module {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<PreRendered, Error> {
-        if !self.smart() {
+        if !self.smart() && !self.sizes() {
             return Ok(PreRendered {
                 bounds: input,
                 times: Vec::new(),
@@ -4715,6 +4774,35 @@ impl Module {
         )?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, *when);
+        if !self.smart() {
+            // SAFETY: the frame was set above; `call` outlives the commands.
+            let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
+            let made = self.frame_setup(&mut in_data, frame).and_then(|made| {
+                self.frame_setdown(&mut in_data, frame)?;
+                Ok(made)
+            });
+            let made = self.end_frame(call, made)?;
+            let rendered = PreRendered {
+                bounds: Rect {
+                    left: made.left,
+                    top: made.top,
+                    right: made.right,
+                    bottom: made.bottom,
+                },
+                times: Vec::new(),
+                input: Some(input),
+                renders: Vec::new(),
+                values_at: Vec::new(),
+            };
+            instance.keep_pre_render(LastPreRender {
+                key,
+                rendered: rendered.clone(),
+                // SAFETY: all-zero is a valid PF_PreRenderOutput, with nothing to delete.
+                output: unsafe { std::mem::zeroed() },
+                checkouts: None,
+            });
+            return Ok(rendered);
+        }
         let request = ae::PF_LRect {
             left: r.left,
             top: r.top,
@@ -4863,12 +4951,21 @@ impl Module {
         self.end_frame(call, rendered)
     }
 
-    /// A non-SmartFX render: FRAME_SETUP, RENDER, FRAME_SETDOWN.
-    fn render_frame(
+    /// Whether a plug-in without SmartFX may say at FRAME_SETUP that its picture is
+    /// larger or smaller than its input.
+    fn sizes(&self) -> bool {
+        let flags = ae::PF_OutFlag_I_EXPAND_BUFFER | ae::PF_OutFlag_I_SHRINK_BUFFER;
+        self.out_flags & flags as u32 != 0
+    }
+
+    /// A command of a non-SmartFX render, with the frame's definitions and output.
+    fn frame_command(
         &self,
+        cmd: u32,
+        name: &'static str,
         in_data: &mut ae::PF_InData,
         frame: *mut FrameCall,
-    ) -> Result<(), Error> {
+    ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: `frame` is the live call's frame.
         let (mut list, output) = unsafe {
             let list: Vec<*mut ae::PF_ParamDef> = (*frame)
@@ -4879,31 +4976,66 @@ impl Module {
                 .collect();
             (list, &raw mut (*frame).output)
         };
-        let run = |cmd: u32, name, in_data: &mut ae::PF_InData, list: &mut Vec<_>| {
-            self.run(
-                cmd,
-                name,
-                in_data,
-                list.as_mut_ptr(),
-                output,
-                std::ptr::null_mut(),
-            )
-        };
-        let setup = run(
-            ae::PF_Cmd_FRAME_SETUP as u32,
-            "FRAME_SETUP",
+        self.run(
+            cmd,
+            name,
             in_data,
-            &mut list,
-        )?;
+            list.as_mut_ptr(),
+            output,
+            std::ptr::null_mut(),
+        )
+    }
+
+    /// FRAME_SETUP: where the picture is that the plug-in will make, in its input's
+    /// pixels.
+    fn frame_setup(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<ae::PF_LRect, Error> {
+        let setup =
+            self.frame_command(ae::PF_Cmd_FRAME_SETUP as u32, "FRAME_SETUP", in_data, frame)?;
         in_data.frame_data = setup.frame_data;
-        let render = run(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, &mut list);
-        run(
-            ae::PF_Cmd_FRAME_SETDOWN as u32,
-            "FRAME_SETDOWN",
-            in_data,
-            &mut list,
-        )?;
-        render.map(drop)
+        // SAFETY: `frame` is the live call's frame.
+        let input = world_rect(unsafe { &(*frame).input });
+        if !self.sizes() || setup.width <= 0 || setup.height <= 0 {
+            return Ok(input);
+        }
+        // Where its input's corner is in its picture.
+        let corner = setup.origin;
+        (in_data.output_origin_x, in_data.output_origin_y) = (corner.h, corner.v);
+        let (left, top) = (input.left - corner.h, input.top - corner.v);
+        Ok(ae::PF_LRect {
+            left,
+            top,
+            right: left + setup.width,
+            bottom: top + setup.height,
+        })
+    }
+
+    fn frame_setdown(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<(), Error> {
+        let cmd = ae::PF_Cmd_FRAME_SETDOWN as u32;
+        self.frame_command(cmd, "FRAME_SETDOWN", in_data, frame)
+            .map(drop)
+    }
+
+    /// A non-SmartFX render: FRAME_SETUP, RENDER, FRAME_SETDOWN.
+    fn render_frame(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<(), Error> {
+        let made = self.frame_setup(in_data, frame)?;
+        let render = drawn_at(frame, made, || {
+            self.frame_command(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, frame)
+                .map(drop)
+        });
+        self.frame_setdown(in_data, frame)?;
+        render
     }
 
     /// SMART_PRE_RENDER for `rect`: what the plug-in will render, with its
@@ -5012,59 +5144,11 @@ impl Module {
         let gpu = gpu
             .filter(|_| pre.flags as u32 & ae::PF_RenderOutputFlag_GPU_RENDER_POSSIBLE as u32 != 0);
         let result = rendered_rect(&pre, wanted);
-        let shown = intersect(result, wanted);
-        // Another world than the output is rendered, then copied in.
-        let part = (result.left, result.top, result.right, result.bottom)
-            != (wanted.left, wanted.top, wanted.right, wanted.bottom);
-        if part {
-            let len = target.rowbytes as usize * target.height as usize;
-            // SAFETY: `target` is the output frame.
-            unsafe { std::ptr::write_bytes(target.data.cast::<u8>(), 0, len) };
-        }
-        if shown.right <= shown.left {
-            delete_pre_render(&pre);
-            return Ok(());
-        }
-        if part {
-            // SAFETY: all-zero is a valid PF_EffectWorld.
-            let mut own: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
-            make_world(
-                result.right - result.left,
-                result.bottom - result.top,
-                world_format(&target),
-                &mut own,
-            );
-            own.origin_x = result.left;
-            own.origin_y = result.top;
-            // SAFETY: `frame` is the live call's frame.
-            unsafe { (*frame).output = own };
-        }
-        let rendered = self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu);
+        let rendered = drawn_at(frame, result, || {
+            self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu)
+        });
         delete_pre_render(&pre);
-        if part {
-            // SAFETY: `frame` is the live call's frame; its output is the
-            // world made above; `shown` is inside it and inside `target`.
-            unsafe {
-                let mut own = (*frame).output;
-                (*frame).output = target;
-                let px = depth.pixel_bytes();
-                let at = |w: &ae::PF_EffectWorld, y: i32| {
-                    w.data.cast::<u8>().add(
-                        (y - w.origin_y) as usize * w.rowbytes as usize
-                            + (shown.left - w.origin_x) as usize * px,
-                    )
-                };
-                for y in shown.top..shown.bottom {
-                    std::ptr::copy_nonoverlapping(
-                        at(&own, y),
-                        at(&target, y),
-                        (shown.right - shown.left) as usize * px,
-                    );
-                }
-                free_world(&mut own);
-            }
-        }
-        rendered.map(drop)
+        rendered
     }
 
     /// SMART_RENDER (or SMART_RENDER_GPU) after `pre`, into the frame's output.
