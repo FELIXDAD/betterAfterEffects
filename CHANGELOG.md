@@ -42,6 +42,7 @@
 - 脚本能换工程了：`app.newProject`、`app.open`、`app.openFast` 和 `app.project.close`，换完接着在新工程里运行，和 AE 一样；有没保存的修改时先问。以前前三个报错，`close` 要等脚本跑完才关。
 - 脚本的 `app.setTimeout` / `cancelTimeout`（过一会儿跑一次函数）、图层的 `calculateTransformFromPoints`（按三个角点算位置、旋转、缩放）和合成的 `saveDraftFrameToPng` 能用了。
 - 合成里没有摄像机时，三维图层上的第三方插件也能拿到默认摄像机，和 AE 一样；以前拿到空的，按没有三维处理（#1933）。
+- 第三方插件能听到图层的声音了，和 AE 一样：Continuum 的 BCC+ 打开音频开关、SoundKeys、BCC Audio Visualizer 以前整帧失败（515）。没有声音的图层给静音，不报错；预合成的声音还没有（#PRNUM）。
 
 ### 修复
 
