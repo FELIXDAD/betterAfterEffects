@@ -170,28 +170,20 @@ impl Document {
         Ok((saved, notes))
     }
 }
-/// After Effects finds a font by its PostScript name only and shows another
-/// one for a family's name: `Arial`, as text had it up to BAE 0.2.0 when no
-/// font was chosen, and what scripts may set. Every text of `model` gets the
-/// PostScript names. Returns the names no font here has that are not in the
-/// AE file (`before`) already, for the user to know of.
+/// Every text of `model` as After Effects finds its fonts
+/// ([`bae_text::name_fonts`]): by PostScript names, not families' (`Arial`, as
+/// text had it up to BAE 0.2.0 when no font was chosen), and each character
+/// under a font that has it. Returns the names no font here has that are not
+/// in the AE file (`before`) already, for the user to know of.
 fn name_fonts_for_ae(model: &mut Interchange, before: Option<&Interchange>) -> Vec<String> {
     let fonts = bae_text::system_fonts();
     let mut fonts = fonts.lock();
     let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
     let mut unknown = std::collections::BTreeSet::new();
     each_text(&mut model.prims, &mut |doc| {
-        let runs = doc.runs.iter_mut().map(|r| &mut r.style.font);
-        for font in std::iter::once(&mut doc.style.font).chain(runs) {
-            match fonts.postscript_name(font) {
-                Some(name) if name != *font => *font = name,
-                Some(_) => {}
-                None if font.is_empty() => {}
-                None => {
-                    unknown.insert(font.clone());
-                }
-            }
-        }
+        bae_text::name_fonts(fonts, doc, |font| {
+            unknown.insert(font.to_owned());
+        });
     });
     if let Some(before) = before.filter(|_| !unknown.is_empty()) {
         each_text(&mut before.prims.clone(), &mut |doc| {

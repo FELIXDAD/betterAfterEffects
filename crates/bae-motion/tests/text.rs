@@ -142,7 +142,7 @@ fn a_style_needs_no_font_or_size() {
     // A family's name is stored as its PostScript name, where it is installed.
     fx.run(
         "text.set_style",
-        json!({"layers": [layer], "font": "Arial"}),
+        json!({"layers": [layer], "style": {"font": "Arial"}}),
     );
     assert!(["ArialMT", "Arial"].contains(&fx.doc(&layer).style.font.as_str()));
     if bae_text::FontSystem::new()
