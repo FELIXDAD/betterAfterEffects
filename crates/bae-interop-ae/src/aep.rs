@@ -41,6 +41,7 @@ pub use write::{
 mod color;
 mod ffx;
 mod font_records;
+mod footage_colors;
 mod legacy;
 mod paint;
 mod pard;

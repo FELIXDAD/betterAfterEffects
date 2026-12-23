@@ -1,8 +1,8 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
 use super::{
-    BLEND_MODES, LETTERS_ORIENT, LIGHT_TYPES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error,
-    settings, trackers,
+    BLEND_MODES, LETTERS_ORIENT, LIGHT_TYPES, QUALITIES, TRACK_MATTES, TRANSFORM, footage_colors,
+    format_error, settings, trackers,
 };
 use crate::mapping::mesh;
 use crate::{Error, Interchange, names};
@@ -81,9 +81,9 @@ pub(super) fn always_continuous(ldta: &[u8]) -> bool {
 const CAMERA_152: f64 = f64::from_bits(0x4059_8306_0c18_3062);
 
 #[derive(Default)]
-struct Chunks(Vec<u8>);
+pub(super) struct Chunks(pub(super) Vec<u8>);
 impl Chunks {
-    fn leaf(&mut self, tag: &[u8; 4], data: &[u8]) {
+    pub(super) fn leaf(&mut self, tag: &[u8; 4], data: &[u8]) {
         self.0.extend(tag);
         // The outer size is checked before returning any bytes.
         self.0.extend((data.len() as u32).to_be_bytes());
@@ -92,7 +92,7 @@ impl Chunks {
             self.0.push(0);
         }
     }
-    fn list(&mut self, tag: &[u8; 4], body: Self) {
+    pub(super) fn list(&mut self, tag: &[u8; 4], body: Self) {
         self.0.extend(b"LIST");
         self.0.extend(((body.0.len() + 4) as u32).to_be_bytes());
         self.0.extend(tag);
@@ -101,7 +101,7 @@ impl Chunks {
     fn number(&mut self, tag: &[u8; 4], n: u32) {
         self.leaf(tag, &n.to_be_bytes());
     }
-    fn text(&mut self, s: &str) {
+    pub(super) fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
     }
     /// The comment of an item or a layer, when it has one. AE reads it where
@@ -2100,26 +2100,20 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         pin.0.extend(names.0);
     }
     pin.leaf(b"opti", &opt);
-    pin.leaf(b"pgui", &u128::from(id).to_be_bytes());
-    let mut colors = Chunks::default();
-    colors.leaf(b"epid", &[255; 16]);
-    colors.leaf(b"apid", &[255; 16]);
+    pin.leaf(b"pgui", &footage_colors::number(id));
     // Interpret As Linear Light: off, on, on for 32 bpc.
     let linear = match string(t, "linear_light") {
         Some("off") => 0,
         Some("on") => 1,
         _ => 2,
     };
-    colors.leaf(b"linl", &[linear, 0, 0, 0]);
-    for tag in [b"embp", b"ipws", b"dcui", b"prgb", b"Mcsp"] {
-        colors.leaf(tag, &[1]);
-    }
-    colors.text("");
-    colors.leaf(b"ocsp", &[1]);
-    colors.text("");
-    colors.leaf(b"hdrm", &[1]);
-    colors.text("{}");
-    pin.list(b"CLRS", colors);
+    let code: [u8; 4] = s[22..26].try_into().expect("4 bytes");
+    // (A sequence's file is its first frame.)
+    let icc = file.and_then(|f| footage_colors::embedded(f, &code));
+    pin.list(
+        b"CLRS",
+        footage_colors::written(&code, linear, icc.as_deref()),
+    );
     pin.text("");
     out.list(b"Pin ", pin);
     after(out);

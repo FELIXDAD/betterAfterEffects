@@ -1,6 +1,6 @@
 //! Three-way editing of RIFX. Only the two BAE projections are compared.
 //! The bytes being edited are always those of the original file.
-use super::{Chunk, Fields, format_error, is_aep, parse_chunks};
+use super::{Chunk, Fields, footage_colors, format_error, is_aep, parse_chunks};
 use crate::Error;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -172,6 +172,7 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// answering. A comp made between two saves can be without its view records.
 /// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
 /// The paragraphs of a text are one in it ([`crate::aep_text::with_paragraphs`]).
+/// The footage has a solid's colors until 0.2.1 ([`footage_colors::mended`]).
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -250,6 +251,10 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         } else if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
+            let colors = (kind == b"Pin ").then(|| footage_colors::mended(inside));
+            let colors = colors.flatten();
+            mended |= colors.is_some();
+            let inside = colors.as_deref().unwrap_or(inside);
             let defines = defines || kind == b"EfDf";
             if kind == b"sspc" {
                 let whole = (!defines).then(|| with_its_data(name, inside)).flatten();
