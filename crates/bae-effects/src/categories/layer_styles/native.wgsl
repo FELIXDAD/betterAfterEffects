@@ -96,7 +96,7 @@ fn shade(p:vec2f)->vec4f {
     }
     if u.stage==11u {
         let op=Op(4u,0u,0u,NO_RAMP,vec4f(0),vec4f(0),u.values[0],u.values[1],u.values[2],vec4f(0));
-        let steep=slope(op,p);
+        let steep=slope(op,p,u32(op.options.z));
         return vec4f(facing(op,steep,-1.),0,0,facing(op,steep,1.));
     }
     // The coverage alone, on this grid.

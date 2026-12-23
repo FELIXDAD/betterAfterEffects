@@ -254,6 +254,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         // What the plug-in declared, for an .aep: a fixed slider is not a
         // float one, a no-data parameter not a button.
         ae_type: Some(pf_param_type(&p.kind)),
+        former_id: p.former_id.map(|id| id.0),
     };
     // Checkboxes, popups and references hold in BAE anyway; only numeric
     // params lose the hold-only behaviour.
@@ -401,6 +402,7 @@ mod tests {
         ParamDescriptor {
             index,
             disk_id: DiskId(index + 100),
+            former_id: None,
             name: ParamName::new(format!("p{index}")).unwrap(),
             kind,
             flags: ParamFlags::default(),

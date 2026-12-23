@@ -213,7 +213,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 ## 10. Prim schema 与约定（PR D）
 
-每种内置 Prim 类型的属性（名字、值类型、默认值、能否加关键帧、枚举选项）在 `crates/bae-model/src/schema.rs`，`bae_model::schema::to_json()` 可以导出全部（给 Agent、属性面板、文档用）。`attr.set`、`key.set`、`attr.set_expression` 会按 schema 检查：类型不对报 `TypeMismatch`（`float` 属性接受 `int`），枚举值必须在选项里，不能加关键帧的属性报 `NotAnimatable`。schema 里没有的属性（自定义属性、`ae:` 开头的、插件类型的属性）不检查，原样保存。
+每种内置 Prim 类型的属性（名字、值类型、默认值、能否加关键帧、枚举选项、最小和最大值）在 `crates/bae-model/src/schema.rs`，`bae_model::schema::to_json()` 可以导出全部（给 Agent、属性面板、文档用）。`attr.set`、`key.set`、`attr.set_expression` 会按 schema 检查：类型不对报 `TypeMismatch`（`float` 属性接受 `int`），枚举值必须在选项里，不能加关键帧的属性报 `NotAnimatable`。最小、最大值（`AttrDef::range`）照 AE：表达式和带过冲的关键帧算出的值夹在里面，写入时不检查。schema 里没有的属性（自定义属性、`ae:` 开头的、插件类型的属性）不检查，原样保存。
 
 约定（回复 15 的请求）：
 
@@ -229,7 +229,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 ## 11. 效果参数（PR D）
 
-- `Effect` Prim：`match_name`（效果身份，例如 `ADBE Gaussian Blur 2`）、`name`、`enabled`、`plugin:id`、`plugin:version`、`state`（bytes，不透明的实例状态，对应 AE 的 sequence data）、`compositing:mask`（引用本图层的一个蒙版：合成选项 › 蒙版。效果只在这个蒙版里起作用，蒙版外是效果之前的图层；这个蒙版不再遮图层，效果关着时也一样。见 `docs/interop/ae-legacy-projects.md` 第 5 条）。效果实例放在图层的 `effects` 文件夹下，按子节点顺序组成效果栈（上面的先算，和 AE 一样）；`name` 是实例的显示名（AE 的 "Gaussian Blur"、"Gaussian Blur 2"……）。`effect.apply`（bae-motion）应用效果时把每个参数的默认值都写成 `param:NNNN`，所以参数和其他属性一样能直接打关键帧、加表达式、在时间轴里显示；其余效果命令：`effect.remove`、`effect.remove_all`、`effect.reorder`、`effect.set_enabled`、`effect.reset`、`effect.duplicate`。
+- `Effect` Prim：`match_name`（效果身份，例如 `ADBE Gaussian Blur 2`）、`name`、`enabled`、`plugin:id`、`plugin:version`、`state`（bytes，不透明的实例状态，对应 AE 的 sequence data）、`compositing:mask`（引用本图层的一个蒙版：合成选项 › 蒙版。效果只在这个蒙版里起作用，蒙版外是效果之前的图层；这个蒙版不再遮图层，效果关着时也一样。见 `docs/interop/ae-legacy-projects.md` 第 5 条）。效果实例放在图层的 `effects` 文件夹下，按子节点顺序组成效果栈（上面的先算，和 AE 一样）；`name` 是实例的显示名（AE 的 "Gaussian Blur"、"Gaussian Blur 2"……）。`effect.apply`（bae-motion）应用效果时把每个参数的默认值都写成 `param:NNNN`，所以参数和其他属性一样能直接打关键帧、加表达式、在时间轴里显示；其余效果命令：`effect.remove`、`effect.remove_all`、`effect.reorder`、`effect.set_enabled`、`effect.reset`、`effect.duplicate`，以及 BAE 打开旧工程时自己执行的 `effect.renumber_params`（参数换过编号的插件，把旧编号下的值搬到现在的编号，见 `ParamFlags::former_id`）。
 - 渲染顺序（04 / 07，AE-CMP-038）：图层源 → 蒙版 → 效果（从上到下，跳过 `enabled = false` 的效果；图层 `effects_enabled = false` 时整个效果栈都不算）→ 变换 → 轨道遮罩 / 混合。调整图层（`adjustment_layer` 或 `kind = adjustment`）不画自己：它下面的图层先合成，结果经过它的效果，再按它自己像素的覆盖度（alpha、蒙版、轨道遮罩、不透明度）混回去；没有启用的效果时什么都不改。
 - 参数值是 `param:NNNN` 属性，`NNNN` 是稳定的数字 ID，**直接等于 AE 参数 matchName 末尾的序号**（`ADBE Gaussian Blur 2-0001` → `param:0001`），导入导出不需要查表。参数和其他属性一样可以加关键帧、表达式、覆盖、协同。
 - `EffectDef` / `EffectParamDef`（`crates/bae-model/src/effect.rs`）：参数种类是 AE 的超集，包括 `slider`（含整数滑块、有效范围、滑块范围、精度、显示单位）、`angle`、`checkbox`、`color`、`point`、`point3d`、`popup`（值是从 1 开始的序号，和 AE 一样）、`layer`、`group_start` / `group_end`、`arbitrary_data`、`path`（指向 Mask）、`button`。参数标志：`hidden`、`disabled`、`supervise`、`cannot_animate`、`cannot_time_vary`、`collapsed`、`custom_ui`。效果本身可以声明 `thread_safe`、`gpu`。

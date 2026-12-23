@@ -22,6 +22,7 @@ pub mod manager;
 mod pinyin;
 pub(crate) mod plugin_ui;
 pub(crate) mod pseudo;
+pub(crate) mod renumber;
 mod warp_grid;
 
 pub(crate) use plugin_ui::color_picker as plugin_color_picker;

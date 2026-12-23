@@ -25,6 +25,7 @@ fn param(index: u32, kind: ParamKind) -> ParamDescriptor {
     ParamDescriptor {
         index,
         disk_id: DiskId(index + 1),
+        former_id: None,
         name: ParamName::new(format!("Point {index}")).unwrap(),
         kind,
         flags: ParamFlags::default(),

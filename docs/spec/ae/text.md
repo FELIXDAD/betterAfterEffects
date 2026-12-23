@@ -308,11 +308,12 @@ Conventions used in this file:
 
     | Value (中文) | Scripting enum | Meaning |
     |---|---|---|
-    | Metrics (度量标准) | `AutoKernType.METRIC_KERN` | default; use the font's kerning (OpenType GPOS `kern` feature, or legacy `kern` table) |
+    | Metrics (度量标准) | `AutoKernType.METRIC_KERN` | default; the font's pairs (`kern`) and its proportional metrics (`palt`); in vertical text `vkrn` and `vpal` for upright characters |
     | Optical (视觉) | `AutoKernType.OPTICAL_KERN` | Adobe optical kerning computed from glyph shapes |
     | 0 / manual value | `AutoKernType.NO_AUTO_KERN` + `kerning` | manual pair kern |
 
   - Manual `kerning`: integer, 1/1000 em, applied between the character before the caret and the one after it (stored on the character before, UNVERIFIED); positive = apart. Setting `kerning` switches the affected characters to `NO_AUTO_KERN`; reading returns 0 when Metrics/Optical. With a range selected, manual kerning is unavailable (use tracking).
+  - Measured in AE 26.2.1 (`crates/bae-text/tests/ae/proportional.jsx`): a character has its proportional metrics while the gaps on both sides of it are automatic; after a gap set by hand it has its whole width, and still its pair with the next. Optical leaves upright characters of a column as wide as the em. The last letter of a paragraph kerns with its end as with a space (Metrics), which moves centred and right-aligned lines.
   - Formula: `advance_i += kern_pair(i, i+1)` (font units scaled) for Metrics; `+= kerning_i/1000 * fontSize_i` for manual.
 - **Priority:** P0 (Metrics, manual); P2 (Optical)
 - **Owner:** bae-text

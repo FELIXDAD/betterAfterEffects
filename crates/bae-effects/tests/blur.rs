@@ -374,6 +374,47 @@ fn fast_box_blur() {
     }
 }
 
+/// With Repeat Edge Pixels only what is on the layer is blurred, also where an effect before
+/// it went past the layer's edges (AE 26.2.1).
+#[test]
+fn fast_box_blur_that_repeats_the_edges_leaves_out_what_is_beside_the_layer() {
+    let Some(gpu) = context() else { return };
+    let layer = IRect::from_size(60, 40);
+    let inside = test_image(layer);
+    let glow = Pixels::new(IRect::new(-20, -20, 80, 60), |x, y| {
+        if (0..60).contains(&x) && (0..40).contains(&y) {
+            inside.get(x, y)
+        } else {
+            [1.; 4]
+        }
+    });
+    let inst = instance(
+        "ADBE Box Blur2",
+        vec![(1, Value::Float(6.)), (4, Value::Bool(true))],
+    );
+    let params = EffectParams {
+        layer_bounds: layer,
+        float: true,
+        ..EffectParams::new(&inst)
+    };
+    let fx = builtin("ADBE Box Blur2");
+    assert_eq!(fx.effect().output_bounds(&params, glow.rect), layer);
+    let draw = |image: &Pixels| {
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let image = image.upload(&gpu, F32);
+        let out = fx.render(&mut target, &params, &image, layer).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    assert_close(
+        &draw(&glow),
+        &draw(&inside),
+        layer,
+        1e-5,
+        "beside the layer",
+    );
+}
+
 #[test]
 fn zero_blur_is_identity() {
     let Some(gpu) = context() else { return };

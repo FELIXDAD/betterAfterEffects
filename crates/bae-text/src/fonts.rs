@@ -113,6 +113,12 @@ pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     }
 }
 
+/// How many font files opened projects brought so far
+/// ([`add_project_fonts`]): who lists the fonts sees that there are more.
+pub fn project_font_count() -> usize {
+    PROJECT_FONT_COUNT.load(Ordering::Acquire)
+}
+
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
 /// how many times: font systems with system fonts take the newest scan the
 /// next time they resolve a font.
@@ -189,6 +195,9 @@ pub struct FontSystem {
     /// their text and font; dropped with the font resolutions.
     shaped: FxHashMap<u64, Vec<(bae_model::TextDocument, bool, crate::TextLayout)>>,
     shaped_len: usize,
+    /// How a font kerns a character with a space, by a hash of both
+    /// (`before_space` of the layout).
+    pub(crate) ends: FxHashMap<u64, f64>,
 }
 
 /// Documents [`FontSystem::shaped`] keeps before it starts over.
@@ -391,6 +400,7 @@ impl FontSystem {
             system_scan: None,
             shaped: FxHashMap::default(),
             shaped_len: 0,
+            ends: FxHashMap::default(),
         }
     }
 

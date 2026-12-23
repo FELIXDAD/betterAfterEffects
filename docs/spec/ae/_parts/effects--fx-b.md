@@ -70,7 +70,8 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
       if dims != Horizontal: img = box_1d_y(img, r, addressing)
   // effective Gaussian-equivalent standard deviation:
   //   sigma^2 = iterations * r * (r + 1) / 3      (variance of a (2r+1)-tap box = r(r+1)/3)
-  out_rect = repeat_edge ? in_rect : in_rect.expand(iterations * ceil(r))
+  out_rect = repeat_edge ? layer_rect : in_rect.expand(iterations * ceil(r))
+  // Repeat Edge Pixels first cuts what an earlier effect drew past the layer's edges (AE 26.2.1); Gaussian Blur does not.
   ```
   - Radius 0 = identity regardless of Iterations.
 - **Priority:** P0 — common fast blur; also the documented equivalent of Fast Blur (Legacy).
@@ -1018,7 +1019,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 
 - **What it does:** Magnifies (or pinches) an elliptical region around a centre so it appears to bulge toward or away from the viewer.
 - **Exact semantics:**
-  - matchName `ADBE Bulge`; category Distort; 16 bpc; GPU —. Expands bounds: no.
+  - matchName `ADBE Bulge`; category Distort; 16 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1), unless Pin All Edges is on or Bulge Height is 0 or less.
 
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
@@ -1212,7 +1213,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 
 - **What it does:** Wraps a circular region of the image onto a sphere (magnifying fish-eye bulge).
 - **Exact semantics:**
-  - matchName `ADBE Spherize`; category Distort; 16 bpc; GPU —. Expands bounds: no. Best quality samples at subpixel precision, Draft to the nearest pixel (help).
+  - matchName `ADBE Spherize`; category Distort; 16 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1). Best quality samples at subpixel precision, Draft to the nearest pixel (help).
 
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
@@ -1290,8 +1291,13 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 - **What it does:** Magnifies a circular or square region like a loupe, with feathered edge and blend mode.
 - **Exact semantics:** matchName `ADBE Magnify`; 8 bpc; GPU —. Params (AE order): Shape (形状) popup `-0010` (1 Circle, 2 Square); Center (中心)（译名待核）; Magnification (放大率) % (default 200 UNVERIFIED); Link (链接) popup `-0011` (1 None (无), 2 Size To Magnification (大小至放大率), 3 Size & Feather To Magnification (大小和羽化至放大率)); Size (大小) px; Feather (羽化) px; Opacity (不透明度) %; Scaling (缩放) popup `-0008` (1 Standard (标准), 2 Soft (柔和), 3 Scatter (散布)); Blending Mode (混合模式) popup `-0012` (None, Normal, Add, Multiply, Screen, Overlay, Soft Light, Hard Light, Color Dodge, Color Burn, Darken, Lighten, Difference, Exclusion, Hue, Saturation, Color, Luminosity; separators occupy values); Resize Layer (调整图层大小) checkbox.
   ```
-  inside region: out(p) = blend(in(p), sample(in, center + (p - center) / (mag/100)), mode) * opacity, feathered at the edge
+  lens(p)  = sample(in, center + (p - center) / (mag/100))      // transparent where that is beside the layer
+  cover(p) = 1 - smoothstep(size - (feather + 0.75), size + (feather + 0.75), |p - center|)
+  Normal: out = lens * cover * opacity over in                   // the layer shows where the lens is transparent
+  None:   out = lens * cover * opacity                           // the lens alone
+  other:  out = mix(in, blend(in, lens), cover * opacity)
   ```
+  Measured in AE 26.2.1: the feather goes as far out of the edge as into it.
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** Scatter scaling adds random scatter to avoid blockiness (UNVERIFIED details).
@@ -1324,7 +1330,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 
 - **What it does:** Concentric ripples travelling out from a centre, auto-animated at Wave Speed.
 - **Exact semantics:**
-  - matchName `ADBE Ripple`; 16 bpc; GPU —. Expands bounds: no.
+  - matchName `ADBE Ripple`; 16 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1).
 
   | # | Parameter (中文) | param matchName | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|---|---|
@@ -1391,7 +1397,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 ### AE-FX-380 · CC Bender (CC 层弯曲)
 
 - **What it does:** Bends the layer between a Base and Top point with selectable bend profiles.
-- **Exact semantics:** matchName `CC Bender`; 16 bpc; GPU —. Params (UNVERIFIED order/defaults): Amount; Style popup `CC Bender-0002` (1 Bend, 2 Marilyn, 3 Sharp, 4 Boxer); Adjust To Distance (checkbox); Top (point); Base (point).
+- **Exact semantics:** matchName `CC Bender`; 16 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1). Params (UNVERIFIED order/defaults): Amount; Style popup `CC Bender-0002` (1 Bend, 2 Marilyn, 3 Sharp, 4 Boxer); Adjust To Distance (checkbox); Top (point); Base (point).
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** —
@@ -1432,7 +1438,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 ### AE-FX-384 · CC Lens (CC 镜头)
 
 - **What it does:** Spherical lens distortion inside a circle, from magnify to inverted fisheye (Convergence).
-- **Exact semantics:** matchName `CC Lens`; 32 bpc; GPU —. Params (UNVERIFIED defaults): Center (point), Size (default 50 % UNVERIFIED), Convergence (−100…100; positive bulges, negative pinches; outside the circle transparent at large sizes UNVERIFIED).
+- **Exact semantics:** matchName `CC Lens`; 32 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1). Params (UNVERIFIED defaults): Center (point), Size (default 50 % UNVERIFIED), Convergence (−100…100; positive bulges, negative pinches; outside the circle transparent at large sizes UNVERIFIED).
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** —
@@ -1468,7 +1474,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 ### AE-FX-388 · CC Slant (CC 倾斜)
 
 - **What it does:** Slants (shears) the layer horizontally with optional vertical stretch, keeping a floor line fixed.
-- **Exact semantics:** matchName `CC Slant`; 16 bpc; GPU —. Params (UNVERIFIED defaults): Slant (−100…100), Stretching (checkbox), Height %, Floor (y position), Set Color (checkbox), Color.
+- **Exact semantics:** matchName `CC Slant`; 16 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1). Params (UNVERIFIED defaults): Slant (−100…100), Stretching (checkbox), Height %, Floor (y position), Set Color (checkbox), Color.
   ```
   s = (p.x - slant/100 * (floor - p.y), p.y)   // shear about the floor line; UNVERIFIED scale of Slant
   ```
@@ -1479,7 +1485,7 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
 ### AE-FX-389 · CC Smear (CC 漩涡条纹)
 
 - **What it does:** Smears pixels from a From point toward a To point within a radius (tentacle-like stretch).
-- **Exact semantics:** matchName `CC Smear`; 32 bpc; GPU —. Params (UNVERIFIED defaults): From (point), To (point), Reach %, Radius %; plus a popup `CC Smear-0005` (1 Classic, 2 Round, 3 Bell, 4 Wizard) (parameter name UNVERIFIED; added in a later version).
+- **Exact semantics:** matchName `CC Smear`; 32 bpc; GPU —. Draws past the layer's edges (measured in AE 26.2.1). Params (UNVERIFIED defaults): From (point), To (point), Reach %, Radius %; plus a popup `CC Smear-0005` (1 Classic, 2 Round, 3 Bell, 4 Wizard) (parameter name UNVERIFIED; added in a later version).
 - **Priority:** P2
 - **Owner:** bae-effects
 - **Notes:** Different from Adobe's mask-based Smear (AE-FX-376).

@@ -436,8 +436,9 @@ unsafe extern "C" fn util_dispose_world(
 
 // ---------------------------------------------------------------- suites
 
-/// `kSPSuiteNotFoundError` ('S!Su'): no such suite.
-const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Su");
+/// AE's answer for a suite it does not have, or not at that version (AE
+/// 26.2.1).
+const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Fd");
 
 unsafe extern "C" fn acquire_suite(
     name: *const c_char,
@@ -447,6 +448,7 @@ unsafe extern "C" fn acquire_suite(
     // SAFETY: suite names are NUL-terminated strings.
     let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
     let found: Option<*const c_void> = match name {
+        n if !crate::aegp::there_is(n, version) => None,
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -542,7 +544,10 @@ unsafe extern "C" fn acquire_suite(
         }
         _ => None,
     };
-    let found = found.or_else(|| crate::aegp::suite(name, version));
+    let found = found.or_else(|| {
+        let there = crate::aegp::there_is(name, version);
+        there.then(|| crate::aegp::suite(name, version)).flatten()
+    });
     match found {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
@@ -564,6 +569,15 @@ unsafe extern "C" fn acquire_suite(
             SUITE_NOT_FOUND
         }
     }
+}
+
+/// The table of suite `name` at `version`, as a plug-in gets it.
+#[cfg(test)]
+pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
+    let mut suite = std::ptr::null();
+    // SAFETY: a NUL-terminated name and an out pointer.
+    let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
+    (err == ae::kSPNoError as ae::SPErr).then_some(suite)
 }
 
 unsafe extern "C" fn release_suite(_: *const c_char, _: i32) -> ae::SPErr {
@@ -690,6 +704,7 @@ impl Call {
                 curves: std::sync::OnceLock::new(),
                 values: Vec::new(),
                 comp_info: None,
+                shutter: None,
                 masks: Vec::new(),
                 defs: Vec::new(),
                 input: input.layer(),
@@ -857,6 +872,8 @@ pub(crate) struct FrameCall {
     pub(crate) values: Vec<ParamValue>,
     /// The effect's comp, as BAE sent it.
     pub(crate) comp_info: Option<CompInfo>,
+    /// See [`FrameContext::shutter`].
+    shutter: Option<[f64; 2]>,
     /// The masks of the effect's layer.
     pub(crate) masks: Vec<MaskPath>,
     /// Parameter definitions with the frame's values, the input layer first.
@@ -4253,29 +4270,7 @@ impl Module {
                 d
             })
             .collect();
-        // Ids AE accepts twice (a group's end often has its start's) keep
-        // the first; a later one gets a key no parameter has.
-        let mut used = std::collections::HashSet::new();
-        let mut next = params
-            .iter()
-            .map(|d| d.disk_id.0)
-            .filter(|&k| k < 1 << 30)
-            .max()
-            .unwrap_or(0);
-        for d in &mut params {
-            if !used.insert(d.disk_id) {
-                next += 1;
-                eprintln!(
-                    "bae-aex-runner: {}: parameter {} ({}) has the id {} of an earlier one; kept as {next}",
-                    self.descriptor.match_name.as_str(),
-                    d.index,
-                    d.name.as_str(),
-                    d.disk_id.0 as i32
-                );
-                d.disk_id = DiskId(next);
-                used.insert(d.disk_id);
-            }
-        }
+        tell_apart(&mut params);
         params
     }
 
@@ -4555,6 +4550,7 @@ impl Module {
                 curves: std::sync::OnceLock::new(),
                 values: values.to_vec(),
                 comp_info: context.comp.clone(),
+                shutter: context.shutter,
                 masks: context.masks.clone(),
                 defs,
                 input: input.layer(),
@@ -4621,7 +4617,10 @@ impl Module {
         let (at, scale) = (when.at, when.scale);
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
-        let input = unsafe { (*call).frame.as_ref().unwrap().input };
+        let (input, shutter) = unsafe {
+            let frame = (*call).frame.as_ref().unwrap();
+            (frame.input, frame.shutter)
+        };
         layer_in_data(
             &mut in_data,
             &when,
@@ -4635,6 +4634,12 @@ impl Module {
         };
         in_data.downsample_x = downsample;
         in_data.downsample_y = downsample;
+        // Parts of a turn, and of a frame; nothing without motion blur (AE's
+        // plug-in guide, and AE 26.2.1).
+        if let Some([angle, phase]) = shutter {
+            let part = |degrees: f64| (degrees / 360.0 * 65536.0).round() as ae::PF_Fixed;
+            (in_data.shutter_angle, in_data.shutter_phase) = (part(angle), part(phase));
+        }
         // Where the layer's corner is in the input.
         in_data.pre_effect_source_origin_x = -input.origin_x;
         in_data.pre_effect_source_origin_y = -input.origin_y;
@@ -5740,6 +5745,30 @@ pub(crate) fn c_str(p: *const c_char) -> String {
     text(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
+/// Gives every parameter an id of its own. A plug-in can give an id twice
+/// (Deep Glow 2 does, three times): the first parameter keeps it, the next one
+/// has 1000 more in AE's projects (AE 26.2.1). What AE does with a third, or
+/// where that id is taken, is not known; they get the next free thousand.
+fn tell_apart(params: &mut [ParamDescriptor]) {
+    let own: std::collections::HashSet<_> = params.iter().map(|d| d.disk_id).collect();
+    let mut used = std::collections::HashSet::new();
+    // BAE up to 0.2.1 numbered them on from the largest id.
+    let mut former = own.iter().map(|d| d.0).filter(|&k| k < 1 << 30).max();
+    for d in params {
+        if used.insert(d.disk_id) {
+            continue;
+        }
+        let given = d.disk_id.0;
+        let mut id = given.wrapping_add(1000);
+        while own.contains(&DiskId(id)) || !used.insert(DiskId(id)) {
+            id = id.wrapping_add(1000);
+        }
+        former = former.map(|k| k + 1).or(Some(1));
+        d.former_id = former.map(DiskId);
+        d.disk_id = DiskId(id);
+    }
+}
+
 /// A parameter definition in BAE's words.
 fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let t = def.param_type;
@@ -5830,6 +5859,7 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
         } else {
             DiskId(index)
         },
+        former_id: None,
         name: ParamName::new(name).unwrap_or_else(|_| ParamName::new(format!("{index}")).unwrap()),
         kind,
         flags: ParamFlags {
@@ -5866,6 +5896,51 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The second parameter of an id has 1000 more, as in AE's projects, and
+    /// says which id BAE gave it before; ids that nobody repeats stay, and so
+    /// does one a parameter has of its own.
+    #[test]
+    fn a_repeated_id_is_told_apart_as_ae_does() {
+        let numbered = |ids: &[u32]| {
+            // SAFETY: an all-zero definition is a layer parameter.
+            let def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            let given = ids.iter().zip(1..).map(|(&id, index)| ParamDescriptor {
+                disk_id: DiskId(id),
+                ..descriptor(index, &def)
+            });
+            let mut params: Vec<_> = given.collect();
+            tell_apart(&mut params);
+            let ids = |p: &ParamDescriptor| (p.disk_id.0, p.former_id.map(|d| d.0));
+            params.iter().map(ids).collect::<Vec<_>>()
+        };
+        // Deep Glow 2's three.
+        assert_eq!(
+            numbered(&[36, 48, 107, 36, 159, 48, 107]),
+            [
+                (36, None),
+                (48, None),
+                (107, None),
+                (1036, Some(160)),
+                (159, None),
+                (1048, Some(161)),
+                (1107, Some(162))
+            ]
+        );
+        assert_eq!(
+            numbered(&[1, 2, u32::MAX - 5]).last(),
+            Some(&(u32::MAX - 5, None))
+        );
+        assert_eq!(
+            numbered(&[5, 5, 5, 1005]),
+            [
+                (5, None),
+                (2005, Some(1006)),
+                (3005, Some(1007)),
+                (1005, None)
+            ]
+        );
+    }
 
     /// A suite of `name` at `version`, as a plug-in acquires it.
     fn acquired(name: &[u8], version: u32) -> Option<*const c_void> {
@@ -5965,6 +6040,52 @@ pub(crate) mod tests {
             },
             linear: false,
         }
+    }
+
+    /// The shutter an effect is told, in 1/65536 of a turn and of a frame.
+    static SHUTTER: std::sync::Mutex<[i32; 2]> = std::sync::Mutex::new([1; 2]);
+
+    unsafe extern "C" fn blurs(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        let (i, o) = unsafe { (&*in_data, &mut *out_data) };
+        if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+            o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+        }
+        if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+            *SHUTTER.lock().unwrap() = [i.shutter_angle, i.shutter_phase];
+        }
+        0
+    }
+
+    /// Nothing without motion blur. With it S_WarpTransform, S_Grid and others
+    /// draw as in AE 26.2.1 by these numbers.
+    #[test]
+    fn an_effect_is_told_the_shutter_of_a_blurred_layer() {
+        let module = super::dialog::tests::set_up("Blurs", blurs);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let mut told = |shutter| {
+            let context = FrameContext {
+                shutter,
+                ..Default::default()
+            };
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(&mut instance, &when, &[], all, None, eight, &[], &context);
+            asked.unwrap();
+            *SHUTTER.lock().unwrap()
+        };
+        assert_eq!(told(None), [0, 0]);
+        assert_eq!(told(Some([180.0, -90.0])), [32768, -16384]);
+        assert_eq!(told(Some([720.0, 360.0])), [131072, 65536]);
+        module.forget(instance);
     }
 
     /// An 8-bit SmartFX effect that works like a simulation: parameter 1's

@@ -557,6 +557,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     apply_collab_prefs(&mut document, &prefs.current());
     let mut workspace = Workspace::new(&mut app, workbench_state);
+    if let Some(session) = app.resource::<bae_ui_motion::SharedSession>() {
+        session.lock().use_system_clipboard();
+    }
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
     workspace.set_standard_system_shortcuts(

@@ -686,6 +686,44 @@ fn pixels(r: &mut Renderer, comp: &RenderComp, request: &RenderRequest) -> image
     image::RgbaImage::from_raw(img.width, img.height, img.data).unwrap()
 }
 
+/// In a 32-bit project the models of a frame are drawn four times, each time with a
+/// picture of their depth for the planes around them. On an NVIDIA card (D3D12) a
+/// plane behind now and then covered a few pixels of a model in one frame of many.
+#[test]
+fn a_plane_behind_a_model_stays_behind_it_in_every_frame() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu);
+    // Each frame is drawn anew.
+    r.set_frame_cache_budget(0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut comp = scene(&chart(dir.path()), 700, 300);
+    let mut backdrop = RenderLayer::new(
+        path("/comps/main/layers/backdrop"),
+        LayerContent::Solid {
+            width: 1000,
+            height: 600,
+            color: [1., 0., 0., 1.],
+        },
+    );
+    backdrop.matrix_3d = Some(DMat4::from_translation(DVec3::new(-150., -150., 100.)));
+    comp.layers.push(backdrop);
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        depth: bae_render::BitDepth::Float32,
+        ..RenderRequest::full()
+    };
+    let first = pixels(&mut r, &comp, &request);
+    for frame in 1..12 {
+        let now = pixels(&mut r, &comp, &request);
+        let off = (now.pixels().zip(first.pixels()))
+            .filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 2))
+            .count();
+        assert_eq!(off, 0, "pixels of frame {frame}");
+    }
+}
+
 #[test]
 fn silhouette_and_transmission_composite_over_a_plane_once() {
     use bae_render::{BitDepth, RenderPurpose, Resolution};

@@ -148,6 +148,12 @@
     {"name": "pp_gen_p0", "effect": "CC Power Pin", "input": "coords", "params": {"2": [10, 20], "3": [240, 4], "4": [60, 124], "5": [200, 90], "6": 0.0}, "bpc": 16, "tolerance": 52, "mean": 0.55},
     {"name": "pp_gen_p50", "effect": "CC Power Pin", "input": "coords", "params": {"2": [10, 20], "3": [240, 4], "4": [60, 124], "5": [200, 90], "6": 0.5}, "bpc": 16, "tolerance": 52, "mean": 0.6},
     {"name": "pp_trap_p25", "effect": "CC Power Pin", "input": "coords", "params": {"2": [20, 8], "3": [236, 8], "4": [90, 120], "5": [166, 120], "6": 0.25}, "bpc": 16, "tolerance": 54, "mean": 0.5},
-    {"name": "pp_gen_p50_unstretch", "effect": "CC Power Pin", "input": "coords", "params": {"2": [10, 20], "3": [240, 4], "4": [60, 124], "5": [200, 90], "6": 0.5, "7": 1}, "bpc": 16, "tolerance": 2, "mean": 0.05}
+    {"name": "pp_gen_p50_unstretch", "effect": "CC Power Pin", "input": "coords", "params": {"2": [10, 20], "3": [240, 4], "4": [60, 124], "5": [200, 90], "6": 0.5, "7": 1}, "bpc": 16, "tolerance": 2, "mean": 0.05},
+    {"name": "distort_magnify_normal", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [100, 60], "2": 40, "3": 150, "4": 0}, "tolerance": 2, "mean": 0.5},
+    {"name": "distort_magnify_feather", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [100, 60], "2": 40, "3": 150, "4": 20}, "tolerance": 2, "mean": 0.5},
+    {"name": "distort_magnify_feather_none", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [100, 60], "2": 40, "3": 150, "4": 20, "12": 1}, "tolerance": 2, "mean": 0.5},
+    {"name": "distort_magnify_corner", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [225, 110], "2": 40, "3": 150, "4": 6}, "tolerance": 2, "mean": 0.5},
+    {"name": "distort_magnify_square_multiply", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [100, 60], "2": 40, "3": 150, "10": 2, "12": 5}, "tolerance": 7, "mean": 0.1},
+    {"name": "distort_magnify_opacity_none", "effect": "ADBE Magnify", "input": "chart", "params": {"1": [100, 60], "2": 40, "3": 150, "5": 50, "12": 1}, "tolerance": 2, "mean": 0.5}
   ]
 }

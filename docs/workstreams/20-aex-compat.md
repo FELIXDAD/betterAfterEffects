@@ -117,7 +117,7 @@
     - get_platform_data 的 0（主窗口）和 1、2（插件路径的窄字符串）。
   - Windows 测试用的 `.aex` 改成和 Deep Glow 2 一样的真实布局：字符串的补齐算在 length 里，eINF 两个字节，补齐在 length 后面。
 - [x] P3b 第六批（2026-12-09）：5090 实测之后的修复。
-  - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
+  - 参数 id 照 AE 原样保留，负数也照用（after-effects 这类框架用名字的哈希当 id），按 32 位存键；和前面参数撞号的（常见的是分组结束沿用分组开始的 id）给一个空闲的键（0.2.2 起改成和 AE 一样的 id + 1000，见 `docs/spec/aex-compat.md` 3.5；旧工程里存在旧键下的值由 `effect.renumber_params` 自动搬过来）。FilmConvert、Deep Glow 2、AI Relight 因此能注册。`.aep` 导入的参数号也接受负数和任意位数。
   - SmartFX 插件可以拿到本图层在别的时间点的像素：预渲染时记下它要的时间点，BAE 先渲出来，随这一帧交给插件。
   - 新增：Layer Suite 的 GetLayerMaskedBounds、ConvertLayerToCompTime；Comp Suite 的 GetCompBGColor；Utility v7；Register v6 的空闲回调（接受注册，但不会调用）；PF Pixel Data Suite。
   - Windows 上加载插件时，也在插件自己的目录里找它依赖的 DLL；失败时写出系统给的原因。Sapphire 仍然报 126，等 5090 的依赖信息。
@@ -334,6 +334,8 @@
   - **走进预合成**：图层显示的合成跟着属性树一起发，`AEGP_GetCompFromItem` 能拿到它，里面的图层、属性和主合成的一样读。
   - **补上的接口**：Hash 套件、`AEGP_GetReceiptGuid`（同样的像素、同样的位置，编号相同）、文字图层的 Source Text 流。渲染时的 `AEGP_GetCurrentTimestamp` 以前总是 0，现在跟着工程变。`effect_ref` 传空（AE 允许）不再崩。
   - **插件自己取消一帧**（517，没有写原因）：AE 那一帧不出图，也不提示。BAE 显示没加效果的图层，不再弹“插件渲染失败”；导出仍会写明哪些帧没有效果。FMT Metallic Paint 在它的背景取样图层建好之前就是这样。
+  - **插件自己的数据（sequence data）从一开始就在 AE 工程里**：AE 加效果时调 `SEQUENCE_SETUP`，把结果打包写进 `sdat`。BAE 工程里没有它时（没人改过），存 `.aep` 前向插件要一份新的（`DialogAction::New`，每个插件每次启动只问一次，四个一起）。本机 128 个插件效果和 AE 26.2.1 逐个比：有数据的 52 个里 48 个逐字节一样，CC Particle World 长度一样、只差内存地址；CC Split 2、Cryptomatte、Keylight 是 BAE 自己实现的，不写，AE 照样能开。
+  - **快门**：图层开了运动模糊（图层开关和合成的总开关都开）时，`in_data->shutter_angle` 是合成快门角度 / 360、`shutter_phase` 是相位 / 360，都是 16.16 定点；没开时两个都是 0。AE 26.2.1 里 16 个效果各关、开、360°/0° 出图对过：蓝宝石 9 个从最多差 242 级变成 1 级以内（一处 17 级）。以前 BAE 一直给 0，这类插件的运动模糊都不起作用。
   - **查插件为什么崩**：`BAE_AEX_TRACE=calls`（Windows x64、苹果芯片）记下插件对宿主的每一次调用：套件和函数名、参数、返回值、写出去的值；崩溃那行写明最后调的是哪个函数，Windows 上再记一行寄存器。很慢，只用来查问题。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

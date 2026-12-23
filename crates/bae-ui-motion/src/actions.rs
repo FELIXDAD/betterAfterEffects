@@ -2881,6 +2881,23 @@ fn go_to(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) {
 }
 
 pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
+    let id = inv.id.as_str();
+    if id == ids::PASTE && crate::artwork::paste(cx, session) {
+        return true;
+    }
+    let done = act(inv, cx, session);
+    if done
+        && matches!(
+            id,
+            ids::COPY | ids::COPY_WITH_LINKS | ids::COPY_WITH_RELATIVE_LINKS
+        )
+    {
+        session.lock().artwork.copied_here();
+    }
+    done
+}
+
+fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
     if !id.starts_with("motion.") && id != ids::COPY && id != ids::PASTE && id != ids::CUT {
