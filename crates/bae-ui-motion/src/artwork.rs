@@ -325,6 +325,9 @@ impl Job {
     }
 }
 
+/// Of a thread that reads artwork: groups can be nested deeply.
+pub const STACK: usize = 16 << 20;
+
 /// Edit ▸ Paste. False: another program's artwork is not what was copied last, or there is
 /// nothing in it.
 pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
@@ -352,7 +355,9 @@ pub(crate) fn paste(cx: &mut PanelContext<'_>, session: &SharedSession) -> bool 
                 actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
             }
         };
-        let thread = std::thread::Builder::new().name("paste artwork".into());
+        let thread = std::thread::Builder::new()
+            .name("paste artwork".into())
+            .stack_size(STACK);
         return thread.spawn(work).is_ok();
     }
     // Without a window to come back to.

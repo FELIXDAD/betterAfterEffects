@@ -64,6 +64,10 @@ enum Kind {
 
 const MAX_SIZE: usize = 1 << 30;
 
+/// Groups in groups deeper than this belong to the one at this depth: whoever nests deeper
+/// than that gets one layer for it, and nothing that follows them runs out of stack.
+const MAX_DEPTH: usize = 24;
+
 /// The uncompressed text of `data`.
 fn unpack(data: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
@@ -164,6 +168,8 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut open = vec![Node::default()];
     let mut pen = Pen::default();
     let mut clipping = false;
+    // How many groups are open beyond MAX_DEPTH.
+    let mut deeper = 0;
     // The object that ended last: may have its name still to come, and, a group, its opacity.
     let (mut unnamed, mut unpainted) = (false, false);
     while let Some(line) = lines.next() {
@@ -176,6 +182,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     open.push(Node::default());
                 }
                 "AI5_EndLayer--" => {
+                    deeper = 0;
                     unnamed = close(&mut open);
                     unpainted = false;
                 }
@@ -208,6 +215,15 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
             continue;
         }
         match line {
+            "u" | "*u" | "q" if open.len() > MAX_DEPTH => {
+                deeper += 1;
+                continue;
+            }
+            "U" | "*U" | "Q" if deeper > 0 => {
+                deeper -= 1;
+                (unnamed, unpainted) = (false, false);
+                continue;
+            }
             "u" | "*u" | "q" => {
                 open.push(Node {
                     kind: match line {
@@ -256,6 +272,9 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 if clips {
                     if shown {
                         out.lack("a painted clipping path");
+                    }
+                    if deeper > 0 {
+                        continue;
                     }
                     // A compound clipping path is in the clip group's compound.
                     let mut above = open.iter_mut().rev();

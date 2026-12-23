@@ -567,3 +567,103 @@ fn clips_stay_when_groups_are_taken_apart() {
         .collect();
     assert_eq!(masks, [1, 2, 2, 1]);
 }
+
+/// Numbers that only look random: the same for every run.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % sides
+    }
+}
+
+/// Groups, clip groups and compound paths in each other, empty ones and clips of nothing
+/// among them, as deep as 200; and how many paths are drawn in it.
+fn jumble(dice: &mut Dice) -> (String, usize) {
+    let mut art = String::from("0 0 0 0 1 0 0 Xa|");
+    let mut open: Vec<char> = Vec::new();
+    let mut drawn = 0;
+    let deepest = [3, 10, 30, 200][dice.roll(4) as usize];
+    let opens = 1 + dice.roll(6);
+    let square = |dice: &mut Dice| {
+        let (x, y) = (dice.roll(300), dice.roll(300));
+        let (r, b) = (x + 1 + dice.roll(90), y + 1 + dice.roll(90));
+        format!("{x} {y} m|{x} {b} L|{r} {b} L|{r} {y} L|{x} {y} L|")
+    };
+    let end = |kind: char, art: &mut String, dice: &mut Dice| match kind {
+        'q' => {
+            *art += &format!("{}h|W|n|Q|9 () XW|", square(dice));
+        }
+        _ => *art += "U|9 () XW|",
+    };
+    for _ in 0..20 + dice.roll(600) {
+        match dice.roll(10) {
+            0..6 if dice.roll(6) < opens && open.len() < deepest => {
+                let kind = if dice.roll(2) == 0 { 'q' } else { 'u' };
+                open.push(kind);
+                art.push(kind);
+                art.push('|');
+            }
+            0..6 => {
+                art += &format!("{}f|", square(dice));
+                drawn += 1;
+            }
+            6 => {
+                let paths = 1 + dice.roll(3);
+                art += "*u|";
+                (0..paths).for_each(|_| art += &format!("{}f|", square(dice)));
+                art += "*U|";
+                drawn += paths as usize;
+            }
+            _ => {
+                if let Some(kind) = open.pop() {
+                    end(kind, &mut art, dice);
+                }
+            }
+        }
+    }
+    while let Some(kind) = open.pop() {
+        end(kind, &mut art, dice);
+    }
+    (art, drawn)
+}
+
+/// However groups and clips are nested, whichever way they are pasted: every path arrives.
+#[test]
+fn nothing_is_lost_in_nested_groups() {
+    fn count(tree: &PrimTree) -> usize {
+        let own = tree.spec.prim_type == Some(PrimType::PATH);
+        usize::from(own) + tree.children.iter().map(count).sum::<usize>()
+    }
+    let mut dice = Dice(0x5EED);
+    for round in 0..300 {
+        let (art, drawn) = jumble(&mut dice);
+        if drawn == 0 {
+            continue;
+        }
+        let copied = read_native(native("", &art).as_bytes());
+        let copied = copied.unwrap_or_else(|e| panic!("round {round}: {e}"));
+        assert_eq!(
+            paths(&copied)
+                .iter()
+                .map(|p| p.subpaths.len())
+                .sum::<usize>(),
+            drawn
+        );
+        for flat in [false, true] {
+            for fit in [Fit::SameShape, Fit::Whole] {
+                let placing = Placing {
+                    flat,
+                    fit,
+                    ..Placing::default()
+                };
+                let art = artwork_layers(&copied, [640.0, 360.0], &placing).unwrap();
+                let arrived: usize = art.layers.iter().map(count).sum();
+                assert_eq!(arrived, drawn, "round {round}, {placing:?}");
+            }
+        }
+    }
+}
