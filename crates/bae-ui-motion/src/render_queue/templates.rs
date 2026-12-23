@@ -6,14 +6,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::RwLock;
 
+/// AE's Time Span: the work area, the whole comp, or from one time to
+/// another.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum Span {
+pub(crate) enum Span {
     WorkArea,
     Composition,
     Custom(Time, Time),
 }
 
 impl Span {
+    /// The frames `start..=end` of `rate`.
+    pub fn frames(rate: FrameRate, (start, end): (i64, i64)) -> Self {
+        Self::Custom(rate.frame_to_time(start), rate.frame_to_time(end + 1))
+    }
+
+    /// Its first and last frame in `comp`; a custom one may leave it.
     pub fn range(&self, comp: &CompInfo) -> (i64, i64) {
         let rate = comp.frame_rate;
         let last = (comp.frame_count() - 1).max(0);
@@ -23,23 +31,13 @@ impl Span {
                 rate.time_to_frame(comp.work_area.end) - 1,
             ),
             Self::Composition => (0, last),
-            Self::Custom(start, end) => (rate.time_to_frame(*start), rate.time_to_frame(*end) - 1),
+            Self::Custom(start, end) => {
+                let first = rate.time_to_frame(*start);
+                return (first, (rate.time_to_frame(*end) - 1).max(first));
+            }
         };
         let first = first.clamp(0, last);
         (first, end.clamp(first, last))
-    }
-
-    pub fn capture(item: &QueueItem, comp: &CompInfo) -> Self {
-        for span in [Self::WorkArea, Self::Composition] {
-            if (item.start, item.end) == span.range(comp) {
-                return span;
-            }
-        }
-        let rate = comp.frame_rate;
-        Self::Custom(
-            rate.frame_to_time(item.start),
-            rate.frame_to_time(item.end + 1),
-        )
     }
 }
 
@@ -87,9 +85,9 @@ mod proxy_use {
 }
 
 impl Render {
-    pub fn capture(item: &QueueItem, comp: &CompInfo) -> Self {
+    pub fn capture(item: &QueueItem) -> Self {
         Self {
-            span: Span::capture(item, comp),
+            span: item.time_span(),
             resolution: item.resolution,
             proxy_use: item.proxy_use,
             frame_rate: item.frame_rate,
@@ -98,7 +96,7 @@ impl Render {
     }
 
     pub fn apply(&self, item: &mut QueueItem, comp: &CompInfo) {
-        (item.start, item.end) = self.span.range(comp);
+        item.set_time_span(self.span.clone(), comp);
         item.resolution = self.resolution;
         item.proxy_use = self.proxy_use;
         item.frame_rate = self.frame_rate;
