@@ -966,6 +966,10 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   c -= max(c - limit, 0) * floor(Suppression * 2.56) / 256        // only this channel; rounded down at 8 bpc
   ```
 
+  Difference Matte (AE 26.2.1): stays by `(|c - plate|² - 3 T²) / (2 S)`, T = Matching Tolerance, S = Matching Softness (0: a step), R, G and B from 0 to 1. Blur Before Difference is the feather of Color Key, over one pixel more than it says.
+
+  Advanced Spill Suppressor, Standard (AE 26.2.1): where the layer has more green than blue on the whole, G = min(G, (R + B) / 2), else B = min(B, (R + G) / 2).
+
   Color Difference Key (AE 26.2.1; the same at every depth, 8 bpc rounded in each step):
 
   ```

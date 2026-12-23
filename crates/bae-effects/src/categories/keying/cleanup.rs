@@ -204,7 +204,7 @@ impl Effect for Cleanup {
         }
         let v = Params::new(&self.def, p);
         let radius = match self.method {
-            Method::Key if v.popup(1) != 2 => 2. * v.f(6) * p.scale,
+            Method::Key if v.popup(1) != 2 && v.f(6) > 0. => v.f(6) * p.scale + 1.,
             // Displace reads (2 * half width + 1) / |axis . normal| from a
             // pixel inside the wire.
             Method::Wire if v.popup(3) >= 3 => {
@@ -260,8 +260,8 @@ impl TargetEffect for Cleanup {
                 let Some(map) = map else {
                     return Ok(input.clone());
                 };
-                let plate = common::blurred(target, map, v.f(6))?;
-                let source = common::blurred(target, input, v.f(6))?;
+                let plate = common::feathered(target, map, v.f(6))?;
+                let source = common::feathered(target, input, v.f(6))?;
                 KEY.dispatch(target, v, roi, input, [Some(&plate), Some(&source)], [0, 0])
             }
             Method::Wire => WIRE.dispatch(target, v, roi, input, [map.as_ref()], [0, 0]),

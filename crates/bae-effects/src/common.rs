@@ -76,17 +76,38 @@ pub(crate) fn blurred(
     if crate::blur::radius(sigma) == 0 {
         return Ok(image.clone());
     }
+    whole(target, image, |rect| {
+        crate::blur::plan_gaussian(rect, [sigma; 2], crate::blur::Edge::Repeat, rect)
+    })
+}
+
+/// `image` under the feather of AE's oldest effects, `radius` and one pixel more
+/// wide. Beside it is nothing: its edges are only less opaque.
+pub(crate) fn feathered(
+    target: &mut dyn EffectTarget,
+    image: &GpuImage,
+    radius: f64,
+) -> Result<GpuImage, RenderError> {
+    if radius <= 0. {
+        return Ok(image.clone());
+    }
+    let reach = radius / image.pixel_scale + 1.;
+    whole(target, image, |rect| {
+        crate::blur::plan_feather(rect, reach, rect)
+    })
+}
+
+/// All of `image` through a blur of its texels.
+pub(crate) fn whole(
+    target: &mut dyn EffectTarget,
+    image: &GpuImage,
+    plan: impl FnOnce(IRect) -> crate::blur::Plan,
+) -> Result<GpuImage, RenderError> {
     let mut local = premultiplied(target, image)?;
     let [w, h] = local.texel_size();
     local.rect = IRect::from_size(w, h);
     local.pixel_scale = 1.;
-    let mut result = crate::blur::plan_gaussian(
-        local.rect,
-        [sigma; 2],
-        crate::blur::Edge::Repeat,
-        local.rect,
-    )
-    .encode(target, &local)?;
+    let mut result = plan(local.rect).encode(target, &local)?;
     result.rect = image.rect;
     result.pixel_scale = image.pixel_scale;
     Ok(result)

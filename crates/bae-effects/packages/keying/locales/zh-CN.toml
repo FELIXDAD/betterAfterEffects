@@ -61,24 +61,6 @@ view = ["最终输出", "仅限源", "仅限遮罩"]
 match_colors = ["使用 RGB", "使用色相", "使用色度"]
 key_operation = ["主色", "保持颜色"]
 
-[effect.advanced-spill-suppressor]
-name = "Advanced Spill Suppressor"
-keywords = ["高级溢出抑制器"]
-
-[effect.advanced-spill-suppressor.params]
-method = "方法"
-suppression = "抑制"
-ultra_settings = "极致设置"
-key_color = "抠像颜色"
-tolerance = "容差"
-desaturation = "降低饱和度"
-range = "溢出范围"
-spill_color_correction = "溢出颜色校正"
-luma_correction = "亮度校正"
-
-[effect.advanced-spill-suppressor.choices]
-method = ["标准", "极致"]
-
 [effect.extract]
 name = "提取"
 keywords = ["抠像"]
