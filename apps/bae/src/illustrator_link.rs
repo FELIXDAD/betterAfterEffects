@@ -7,12 +7,14 @@
 //! only. Requests are one JSON object posted to `/link`, as plain text: a page of CEP's needs no
 //! leave for that, and the token is in the object. `do` is one of
 //!
-//! - `hello`: is BAE there, which project and comp are open;
+//! - `hello`: is BAE there, which project and comp are open, and whether macOS would ask before
+//!   BAE reads the clipboard (`clipboard`: `free`, `asks`, `denied`);
 //! - `prepare`: before the copy; keeps what is on the clipboard;
 //! - `paste` (`flat`, `fit`, `centered`): with the copy, not after it: BAE sees that there is
 //!   something new and asks for it at once. Other programs that watch the clipboard ask
 //!   Illustrator for a picture of it, which takes half a second, and who comes later waits.
 //!   Answers when the layers are there;
+//!   `pictures` (`one`, `objects`, `board`) and `scale`: pictures BAE draws of it instead;
 //! - `copying` every few seconds and `copied` at the end: while Illustrator copies, which takes
 //!   it long on a busy computer. The answer to `copied` may be `again`: another program got in its
 //!   way, and Illustrator is to copy once more;
@@ -28,13 +30,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bae_agent::http::{self, Response};
-use bae_interop_ai::{Fit, Placing};
-use bae_model::{PrimPath, UNDO_GROUP, UndoGroup};
+use bae_interop_ai::{Fit, Pictures, Placing};
+use bae_model::{PrimPath, Stage, UNDO_GROUP, UndoGroup};
 use bae_motion::query;
-use bae_platform::clipboard::{self, Saved};
+use bae_platform::clipboard::{self, Access, Saved};
 use bae_ui::Invocation;
 use bae_ui_motion::SharedSession;
-use bae_ui_motion::artwork::{self, CANCELLED, Job, Placement, Progress, Source, System, Target};
+use bae_ui_motion::artwork::{
+    self, CANCELLED, Drawn, Job, Placement, Progress, Source, System, Target,
+};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -81,6 +85,12 @@ struct Request {
     fit: bool,
     #[serde(default)]
     centered: bool,
+    /// `one`, `objects` or `board`: pictures instead of layers to edit.
+    #[serde(default)]
+    pictures: Option<String>,
+    /// Pixels to a point of those.
+    #[serde(default)]
+    scale: Option<f64>,
     /// With `cancel`: `false` where Illustrator did not copy anything and is not going to.
     #[serde(default)]
     copied: Option<bool>,
@@ -91,6 +101,7 @@ struct Shared {
     token: String,
     stop: AtomicBool,
     ask: Box<dyn Fn(Ask) + Send + Sync>,
+    draw: Draw,
     dir: PathBuf,
     /// What the user had copied, and the clipboard's number then.
     before: Mutex<Option<(Option<u64>, Saved)>>,
@@ -131,6 +142,9 @@ impl Word {
     }
 }
 
+/// Draws the first frame of a comp.
+pub type Draw = Box<dyn Fn(&Stage, &PrimPath) -> Result<Drawn, String> + Send + Sync>;
+
 /// The running link; ends when dropped.
 pub struct Link(Arc<Shared>);
 
@@ -140,7 +154,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Link {
     /// `ask` hands something to the document's thread and wakes it.
-    pub fn start(dir: &Path, ask: impl Fn(Ask) + Send + Sync + 'static) -> io::Result<Link> {
+    pub fn start(
+        dir: &Path,
+        draw: Draw,
+        ask: impl Fn(Ask) + Send + Sync + 'static,
+    ) -> io::Result<Link> {
         restore_after_crash(dir);
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let shared = Arc::new(Shared {
@@ -148,6 +166,7 @@ impl Link {
             token: http::new_token(),
             stop: AtomicBool::new(false),
             ask: Box::new(ask),
+            draw,
             dir: dir.to_owned(),
             before: Mutex::default(),
             job: Mutex::default(),
@@ -482,6 +501,19 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         reply,
     });
     let target = target.recv_timeout(Duration::from_secs(30)).ok().flatten();
+    let pictures = match asked.pictures.as_deref() {
+        Some("one") => Some(Pictures::One),
+        Some("objects") => Some(Pictures::Objects),
+        Some("board") => Some(Pictures::Board),
+        _ => None,
+    };
+    let copied = match (copied, pictures, &target) {
+        (Ok(copied), Some(what), Some(target)) => {
+            let scale = asked.scale.unwrap_or(2.0).clamp(0.1, 8.0);
+            job.draw(&copied, what, scale, target, &shared.draw)
+        }
+        (copied, ..) => copied,
+    };
     match target {
         Some(target) => job.place(copied, target, |placement| {
             (shared.ask)(Ask::Paste(Box::new(placement)));
@@ -504,11 +536,17 @@ impl Ask {
                     .and_then(|c| query::comp_info(document.stage(), &c));
                 let comp =
                     comp.map(|c| json!({"name": c.name, "width": c.width, "height": c.height}));
+                let clipboard = match clipboard::access() {
+                    Access::Free => "free",
+                    Access::Asks => "asks",
+                    Access::Denied => "denied",
+                };
                 let _ = reply.send(json!({
                     "app": "BAE",
                     "version": env!("CARGO_PKG_VERSION"),
                     "project": document.display_name(),
                     "comp": comp,
+                    "clipboard": clipboard,
                 }));
             }
             Ask::Target { size, reply } => {
@@ -575,8 +613,6 @@ pub fn work(
 mod tests {
     use std::io::Read as _;
 
-    use bae_model::Stage;
-
     use super::*;
 
     fn post(port: u16, headers: &str, body: &str) -> String {
@@ -599,7 +635,8 @@ mod tests {
     #[test]
     fn only_the_panel_is_answered() {
         let dir = tempfile::tempdir().unwrap();
-        let link = Link::start(dir.path(), |ask| {
+        let nothing: Draw = Box::new(|_, _| Err("no GPU".into()));
+        let link = Link::start(dir.path(), nothing, |ask| {
             let Ask::Here(reply) = ask else { return };
             reply.send(json!({"app": "BAE"})).unwrap();
         });
@@ -680,7 +717,8 @@ mod tests {
         // (A new one of its own forgets what is put on it until somebody looks at it.)
         let _ = clipboard::sequence();
         let dir = tempfile::tempdir().unwrap();
-        let link = Link::start(dir.path(), |ask| {
+        let nothing: Draw = Box::new(|_, _| Err("no GPU".into()));
+        let link = Link::start(dir.path(), nothing, |ask| {
             if let Ask::Target { reply, .. } = ask {
                 reply.send(None).unwrap();
             }

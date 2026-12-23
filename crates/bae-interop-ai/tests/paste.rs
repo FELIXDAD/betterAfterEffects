@@ -3,7 +3,7 @@
 //! glyphs of a fallback font without Unicode, one page as large as the selection).
 
 use bae_interop_ai::{
-    AiItem, AiPath, Artwork, Copied, Error, Fit, Placing, artwork_layers, read_clipboard,
+    AiItem, AiPath, Artwork, Copied, Error, Fit, Pictures, Placing, artwork_layers, read_clipboard,
     read_native,
 };
 use bae_model::{PrimTree, PrimType, Value};
@@ -835,6 +835,32 @@ fn mixed_groups_are_comps() {
     assert_eq!(art.layers.len(), 5);
 }
 
+/// Pieces to be drawn: all together, each object, or the whole artboard; each knows its place.
+#[test]
+fn artwork_is_cut_into_pictures() {
+    let boards = "%_200 -100 /RealPointRelToROrigin|%_ (PositionPoint2) ,|%_0 0 /RealPointRelToROrigin|\
+        %_ (PositionPoint1) ,|%_(A) /UnicodeString (Name) ,|%_0 /Bool (IsArtboardLocked) ,|%_; ,|\
+        %_; (ArtboardArray) ,";
+    let art = "0 0 0 0 1 0 0 Xa|50 -40 m|50 -20 L|90 -20 L|90 -40 L|f|%_/XMLUID : (One) ; (AI10_ArtUID) ,|\
+        0 0 0 0 1 0 0 XA|0 J 0 j 4 w 10 M []0 d|100 -60 m|140 -60 L|S";
+    let copied = read_native(native(boards, art).as_bytes()).unwrap();
+    let areas = |what| {
+        let pieces = copied.pictures(what);
+        let area = |p: &bae_interop_ai::Piece| (p.area.width(), p.area.height());
+        pieces.iter().map(area).collect::<Vec<_>>()
+    };
+    assert_eq!(areas(Pictures::One), [(90.0, 42.0)]);
+    assert_eq!(areas(Pictures::Objects), [(40.0, 4.0), (40.0, 20.0)]);
+    assert_eq!(areas(Pictures::Board), [(200.0, 100.0)]);
+    let objects = copied.pictures(Pictures::Objects);
+    assert_eq!(objects[1].name.as_deref(), Some("One"));
+    // Drawn alone it starts at its own corner.
+    assert_eq!(
+        paths(&objects[1].copied)[0].subpaths[0].vertices[0],
+        [0.0, 20.0]
+    );
+}
+
 /// Taken apart, every path is a layer with the clips of the groups it was in.
 #[test]
 fn clips_stay_when_groups_are_taken_apart() {
@@ -950,6 +976,14 @@ fn nothing_is_lost_in_nested_groups() {
                 .sum::<usize>(),
             drawn
         );
+        for what in [Pictures::One, Pictures::Objects] {
+            let pieces = copied.pictures(what);
+            let inside = |p: &bae_interop_ai::Piece| {
+                let paths = paths(&p.copied);
+                paths.iter().map(|p| p.subpaths.len()).sum::<usize>()
+            };
+            assert_eq!(pieces.iter().map(inside).sum::<usize>(), drawn, "{what:?}");
+        }
         for flat in [false, true] {
             for fit in [Fit::SameShape, Fit::Whole] {
                 let placing = Placing {

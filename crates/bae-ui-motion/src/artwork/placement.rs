@@ -250,6 +250,12 @@ impl Placement {
         }
         Ok(false)
     }
+
+    /// All of it at once, on a stage of its own.
+    pub(super) fn all(mut self, run: Run<'_>) -> Result<(), String> {
+        while self.next(run)? {}
+        Ok(())
+    }
 }
 
 impl Sheet {
