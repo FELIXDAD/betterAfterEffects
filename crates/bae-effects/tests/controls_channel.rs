@@ -194,10 +194,76 @@ fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
     assert!(spread[3] > 0.1 && spread[3] < 0.5);
     assert!((spread[0] - spread[3]).abs() < 1e-6);
     assert!((spread[1] - 0.5 * spread[3]).abs() < 1e-6);
-    assert!(out.get(1, 2)[3] < 0.01);
+    // AE 26.2 at 0.5: about 3 of 255 two pixels out from a hard edge, less
+    // from a one-pixel line.
+    assert!(out.get(1, 2)[3] < 0.015, "{:?}", out.get(1, 2));
     let matte = run(&gpu, F32, fx, vec![(1, Value::Int(2))], &input, r, 1.0);
     assert_eq!(matte.get(3, 2), [1.0; 4]);
     assert_eq!(matte.get(2, 2), [0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn set_matte_reuses_a_matching_precomp_tile_only_for_the_source() {
+    use bae_render::graph::{self, NoSources, NodeKind};
+    use std::sync::Arc;
+
+    let mut src = RenderComp::new(PrimPath::new("/src").unwrap(), 128, 96);
+    src.layers.push(RenderLayer::new(
+        PrimPath::new("/src/layers/patch").unwrap(),
+        LayerContent::Solid {
+            color: [1.0; 4],
+            width: 78,
+            height: 96,
+        },
+    ));
+    let mut main = RenderComp::new(PrimPath::new("/comps/main").unwrap(), 128, 96);
+    let content = LayerContent::Comp(Arc::new(src));
+    let mut matte = RenderLayer::new(
+        PrimPath::new("/comps/main/layers/m").unwrap(),
+        content.clone(),
+    );
+    matte.visible = false;
+    let mut layer = RenderLayer::new(PrimPath::new("/comps/main/layers/a").unwrap(), content);
+    layer.effects.push(instance(
+        "ADBE Set Matte3",
+        vec![(1, Value::PrimRef(matte.path.clone()))],
+    ));
+    main.layers = vec![layer, matte];
+    let mut effects = bae_render::EffectLibrary::new();
+    effects.register(get("ADBE Set Matte3").unwrap().effect());
+    let request = RenderRequest {
+        roi: Some(IRect::new(61, 28, 92, 64)),
+        ..RenderRequest::full()
+    };
+    let check = |main: &RenderComp, shared: bool| {
+        let g = graph::build(main, &request, &mut NoSources, &effects).unwrap();
+        let fx = g
+            .nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                NodeKind::Effect(fx) => Some(fx),
+                _ => None,
+            })
+            .unwrap();
+        let aux = fx.layers[0].1;
+        assert_eq!(fx.input == aux, shared);
+        assert_eq!(
+            g.nodes[aux.index()].rect == IRect::from_size(128, 96),
+            !shared
+        );
+    };
+    check(&main, true);
+    main.layers[0].effects[0]
+        .params
+        .push((0x10001, Value::Int(2)));
+    check(&main, false);
+    main.layers[0].effects[0].params.pop();
+    main.layers[0].content = LayerContent::Solid {
+        color: [1.0; 4],
+        width: 112,
+        height: 96,
+    };
+    check(&main, false);
 }
 
 #[test]

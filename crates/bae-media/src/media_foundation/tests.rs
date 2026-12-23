@@ -58,6 +58,36 @@ fn software_reader_preserves_colors_when_seeking_h264_and_hevc() {
 }
 
 #[test]
+fn hevc_seeks_return_leading_pictures_and_the_end_of_the_last_gop() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    if let Err(MediaError::Unsupported(_)) = Platform::new() {
+        return;
+    }
+    for use_dxva in [false, true] {
+        if use_dxva && !hardware() {
+            continue;
+        }
+        for (codec, bits) in [("hevc", 8), ("hevc10", 10)] {
+            let path = dir.join(format!("{codec}-open-gop.mp4"));
+            let mut source = match Source::open_with_hardware(&path, use_dxva) {
+                Err(MediaError::HevcDecoderUnavailable) => continue,
+                result => result.unwrap(),
+            };
+            assert_eq!(source.info.video.as_ref().unwrap().bit_depth, bits);
+            for index in [0, 29, 19, 18, 19, 20, 28, 27, 10, 9] {
+                let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+                let gray = frame.pixel_f32(0, 0)[0] * 255.0;
+                let expected = (24 + 7 * index) as f32;
+                assert!(
+                    (gray - expected).abs() < 3.0,
+                    "{codec} frame {index}, hardware={use_dxva}: {gray}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn ntsc_timestamps_round_trip() {
     for n in [0, 1, 2, 17, 30_000, 500_000] {
         assert_eq!(
@@ -79,6 +109,122 @@ fn assert_picture(frame: &CpuFrame, index: i64) {
             );
         }
     }
+}
+
+#[test]
+fn failed_preroll_copy_keeps_the_current_and_next_picture() {
+    if !hardware() {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let Some(_ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.sample(0).unwrap();
+    if texture(&first, source.layout).unwrap().is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires a DXVA texture and available GPU memory");
+        return;
+    }
+    drop(first);
+    // Make the optional copy reject the NV12 surface, without changing the
+    // reader's media type. Neither the seek nor a subsequent read should fail.
+    let layout = source.layout;
+    source.layout.bits = 10;
+    source.read_picture(9, true).unwrap();
+    assert!(source.preroll.is_none());
+    source.layout = layout;
+    for index in [9, 10, 3] {
+        assert_picture(
+            &source.decode_cpu(&FrameRequest::new(index)).unwrap(),
+            index,
+        );
+    }
+}
+
+#[test]
+fn forward_scrub_keeps_the_warm_reader() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let library = crate::MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
+    );
+    let options = OpenOptions::default();
+    let info = library.info(&path, &options).unwrap();
+    let rate = info.video.unwrap().frame_rate.unwrap();
+    for index in [0, 47] {
+        let frame = library
+            .frame_at(
+                &path,
+                &options,
+                &FrameRequest::new(index),
+                rate.frame_to_time(index),
+                &gpu,
+            )
+            .unwrap();
+        assert_picture(&gpu.read_back(&frame).unwrap(), index);
+        assert_eq!(library.decoder_count(&path, &options), 1);
+    }
+}
+
+#[test]
+fn dxva_preroll_rewinds_without_moving_the_playhead() {
+    if !hardware() {
+        return;
+    }
+    let Some(ctx) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let gpu = MediaGpu::new(ctx);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let mut source = Source::open_with_hardware(&path, true).unwrap();
+    let first = source.decode_gpu(&FrameRequest::new(9), &gpu).unwrap();
+    assert_picture(&gpu.read_back(&first).unwrap(), 9);
+    if source.shared_picture.is_none()
+        || crate::memory::gpu_memory().is_none()
+        || crate::memory::under_pressure()
+    {
+        eprintln!("SKIP: requires DXVA sharing and available GPU memory");
+        return;
+    }
+    let layout = source.layout;
+    let pictures = source.preroll.as_mut().unwrap();
+    // Adjacent pictures share storage but address different array slices.
+    let (one, a) = pictures.get(1, layout).unwrap();
+    let (two, b) = pictures.get(2, layout).unwrap();
+    assert_eq!(one, two);
+    assert_ne!(a, b);
+    assert!(pictures.get(9, layout).is_some());
+    let before = timing::thread_events();
+    // Re-use the ring several times, including a different delivery, then
+    // request the original picture again and resume the physical reader.
+    let mut next = 10;
+    for index in [8, 7, 6, 5, 4, 3, 8, 9, 10, 9] {
+        let mut request = FrameRequest::new(index);
+        if index == 7 {
+            request.downscale = 2;
+        }
+        let frame = source.decode_gpu(&request, &gpu).unwrap();
+        let pixels = gpu.read_back(&frame).unwrap();
+        assert_eq!(pixels.width, 192 / u32::from(request.downscale));
+        assert_picture(&pixels, index);
+        if index == 10 {
+            next = 11;
+        }
+        assert_eq!(source.next, Some(next));
+    }
+    let after = timing::thread_events();
+    assert_eq!((after.seeks, after.passed), (before.seeks, before.passed));
 }
 
 #[test]
@@ -122,7 +268,7 @@ fn seek_across_gops_and_resume_playback() {
 }
 
 #[test]
-fn encode_then_reopen_mp4() {
+fn encode_then_reopen_mp4_and_quicktime() {
     if !hardware() {
         return;
     }
@@ -132,47 +278,103 @@ fn encode_then_reopen_mp4() {
             eprintln!("SKIP: no {codec:?} encoder");
             continue;
         }
-        let path = dir.path().join(format!("{codec:?}.mp4"));
-        let settings = EncodeSettings::new(&path, codec, 320, 240, FrameRate::FPS_29_97);
-        let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
-        for index in 0..24 {
-            let top = (24 + index * 41 % 208) as u8;
-            let half = 320 * 120;
-            let mut data = [top, top, top, 255].repeat(half);
-            data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
-            writer
-                .push_frame(&CpuFrame {
-                    width: 320,
-                    height: 240,
-                    format: PixelFormat::Bgra8,
-                    data,
-                    alpha: AlphaMode::Opaque,
-                    color: ColorInfo::srgb(),
-                    pixel_aspect: PixelAspect::SQUARE,
-                })
-                .unwrap();
-        }
-        assert_eq!(writer.finish().unwrap().frames, 24);
-        let mut reader = match Source::open(&path) {
-            Err(reason @ MediaError::HevcDecoderUnavailable) => {
-                eprintln!("SKIP HEVC readback: {reason}");
-                continue;
+        for (ext, audio) in [
+            ("mp4", None),
+            ("mov", None),
+            ("mov", Some("aac")),
+            ("MOV", Some("pcm_s24le")),
+        ] {
+            let path = dir.path().join(format!("视频 {codec:?}.{ext}"));
+            let mut settings = EncodeSettings::new(&path, codec, 320, 240, FrameRate::FPS_29_97);
+            settings.audio = audio.map(|codec| crate::export::AudioEncodeSettings {
+                codec: codec.into(),
+                ..crate::export::AudioEncodeSettings::aac_stereo()
+            });
+            let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+            for index in 0..24 {
+                if audio.is_some() {
+                    writer
+                        .push_audio(&crate::AudioBuffer {
+                            sample_rate: 48000,
+                            channels: 2,
+                            samples: vec![0.25; 3200],
+                        })
+                        .unwrap();
+                }
+                let top = (24 + index * 41 % 208) as u8;
+                let half = 320 * 120;
+                let mut data = [top, top, top, 255].repeat(half);
+                data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
+                writer
+                    .push_frame(&CpuFrame {
+                        width: 320,
+                        height: 240,
+                        format: PixelFormat::Bgra8,
+                        data,
+                        alpha: AlphaMode::Opaque,
+                        color: ColorInfo::srgb(),
+                        pixel_aspect: PixelAspect::SQUARE,
+                    })
+                    .unwrap();
             }
-            result => result.unwrap(),
-        };
-        assert_eq!(reader.info.video.as_ref().unwrap().frame_count, Some(24));
-        let video = reader.info.video.as_ref().unwrap();
-        assert_eq!((video.width, video.height), (320, 240));
-        assert_eq!(video.color.primaries, settings.color.primaries);
-        assert_eq!(video.color.transfer, settings.color.transfer);
-        assert_eq!(video.color.matrix, settings.color.matrix);
-        for index in [0, 22, 2, 3] {
-            assert_picture(
-                &reader.decode_cpu(&FrameRequest::new(index)).unwrap(),
-                index,
-            );
+            writer.end_audio().unwrap();
+            let output = writer.finish().unwrap();
+            assert_eq!(output.frames, 24);
+            assert_eq!(output.files, std::slice::from_ref(&path));
+            assert_eq!(output.stats.bytes, std::fs::metadata(&path).unwrap().len());
+            if ext != "mp4" {
+                let movie = std::fs::read(&path).unwrap();
+                assert_eq!(&movie[8..12], b"qt  ");
+                let moov = crate::mp4::find(&movie, b"moov").unwrap();
+                let tracks: Vec<_> = crate::mp4::children(moov)
+                    .filter(|(k, _)| k == b"trak")
+                    .collect();
+                assert_eq!(tracks.len(), 1 + usize::from(audio.is_some()));
+                if let Some(sound) = audio {
+                    let stsd =
+                        crate::mp4::find_path(tracks[1].1, &[b"mdia", b"minf", b"stbl", b"stsd"])
+                            .unwrap();
+                    assert_eq!(
+                        &stsd[12..16],
+                        if sound == "aac" { b"mp4a" } else { b"lpcm" }
+                    );
+                }
+            }
+            let mut reader = match Source::open(&path) {
+                Err(reason @ MediaError::HevcDecoderUnavailable) => {
+                    eprintln!("SKIP HEVC readback: {reason}");
+                    continue;
+                }
+                result => result.unwrap(),
+            };
+            assert_eq!(reader.info.video.as_ref().unwrap().frame_count, Some(24));
+            let video = reader.info.video.as_ref().unwrap();
+            assert_eq!((video.width, video.height), (320, 240));
+            assert_eq!(video.color.primaries, settings.color.primaries);
+            assert_eq!(video.color.transfer, settings.color.transfer);
+            assert_eq!(video.color.matrix, settings.color.matrix);
+            for index in [0, 22, 2, 3] {
+                assert_picture(
+                    &reader.decode_cpu(&FrameRequest::new(index)).unwrap(),
+                    index,
+                );
+            }
         }
     }
+}
+
+#[test]
+fn cancelling_quicktime_leaves_the_destination_untouched() {
+    if !media_foundation() || !encoder_available(VideoCodec::H264) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("existing.mov");
+    std::fs::write(&path, b"original").unwrap();
+    let settings = EncodeSettings::new(&path, VideoCodec::H264, 320, 240, FrameRate::FPS_30);
+    MediaEncoders::builtin().create(&settings).unwrap().abort();
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }
 
 fn media_foundation() -> bool {
@@ -323,6 +525,55 @@ fn trim_b_frames_and_audio_by_passthrough() {
     assert_eq!(copy.info.audio[0].codec, "aac");
     assert_eq!(copy.sync_frames(), Some(vec![0, 12]));
     assert_eq!(std::fs::read(&fixture).unwrap(), original);
+}
+
+#[test]
+fn h264_422_10_checks_chroma_and_both_bit_depths() {
+    // High 4:2:2, SPS id 0, chroma format 2, depth minus eight 2 and 2.
+    let mut sps = [0, 0, 0, 1, 0x67, 122, 0, 51, 0xb6, 0xc0];
+    assert!(h264_422_10_sps(&sps));
+    assert!(!h264_422_10_sps(&sps[..9]));
+    sps[9] = 0x00;
+    assert!(!h264_422_10_sps(&sps));
+    sps[8] = 0xbc; // 4:2:2, 8-bit
+    assert!(!h264_422_10_sps(&sps));
+    sps[8] = 0xa6; // 4:2:0, 10-bit
+    sps[9] = 0xc0;
+    assert!(!h264_422_10_sps(&sps));
+}
+
+#[test]
+fn h264_422_10_uses_the_component_or_reports_the_missing_decoder_at_open() {
+    if let Err(MediaError::Unsupported(_)) = Platform::new() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = dir.join("h264-422-10.mp4");
+    let library = crate::MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
+    );
+    let options = OpenOptions::default();
+    if crate::component::installed() {
+        let info = library.info(&path, &options).unwrap();
+        assert_eq!(info.format, "ffmpeg");
+        let mut direct = MediaFormats::builtin().open(&path, &options).unwrap();
+        let frame = direct.decode_cpu(&crate::FrameRequest::new(0)).unwrap();
+        assert_eq!(frame.format, crate::PixelFormat::Rgba16);
+        assert!(frame.data.iter().any(|&v| v != 0));
+        return;
+    }
+    let error = library.info(&path, &options).unwrap_err();
+    assert!(
+        matches!(error, MediaError::UnsupportedH264422TenBit),
+        "{error}"
+    );
+    assert_eq!(library.open_error(&path), Some(error.to_string()));
+    let direct = MediaFormats::builtin().open(&path, &options).err().unwrap();
+    assert_eq!(direct.to_string(), error.to_string());
+    library
+        .info(&dir.join("h264-192x128.mp4"), &options)
+        .unwrap();
 }
 
 #[test]

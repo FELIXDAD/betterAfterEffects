@@ -37,12 +37,14 @@ pub mod disk_frames;
 mod display_color;
 mod drag_feedback;
 pub mod effects;
+mod effects_in_use;
 mod essential_graphics;
 mod expr;
 mod expr_menu;
 mod flowchart;
 pub mod footage_panel;
 mod footage_status;
+mod frame_cost;
 mod gpu_preview;
 mod graph;
 mod i18n;
@@ -53,7 +55,9 @@ mod layer_styles;
 mod live_preview;
 mod masks;
 mod media_browser;
+mod media_library;
 pub mod menus;
+pub mod origin;
 mod paint_panels;
 mod panel_columns;
 mod panels;
@@ -63,12 +67,14 @@ mod playback;
 mod prefs;
 mod presets;
 mod vision_bake;
-pub use presets::register_preset_index;
+pub use presets::{RecentPresets, register_preset_index, register_recent_presets};
 pub use vision_bake::last_failure as generation_failure;
+pub mod presence;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
 mod props;
+mod remote_drag;
 mod render;
 pub mod render_queue;
 pub mod scopes;
@@ -76,11 +82,15 @@ pub mod script_services;
 pub mod scripts;
 mod scriptui;
 pub mod session;
+pub use remote_drag::DragSample;
 mod source_view_menu;
 mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
+#[cfg(windows)]
+pub use tracker::prepare_distribution;
+pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
 mod workspaces;
@@ -88,9 +98,12 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
+pub use ae_panels::character::installed_fonts_changed;
 pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
+pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
+pub use import::auto_reload::check_opened as check_opened_footage;
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
 pub use project::ProjectPanel;
 pub use render_queue::{RenderQueuePanel, SharedRenderQueue};
@@ -98,6 +111,28 @@ pub use session::{Session, SharedSession};
 pub use timeline::TimelinePanel;
 pub use tools::{SharedTools, Tool};
 pub use viewer::{CompositionViewer, request_smart_zoom};
+
+/// The localized name of attribute `attr` of `path` as the Timeline shows it
+/// ("Position", an effect's parameter name): for notices about an edit.
+pub fn attr_display_name(
+    stage: &bae_model::Stage,
+    path: &bae_model::PrimPath,
+    attr: &str,
+) -> String {
+    let view = stage.prim(path);
+    if let Some(id) = attr
+        .strip_prefix("param:")
+        .and_then(|n| n.parse::<u32>().ok())
+        && let Some(match_name) = view
+            .as_ref()
+            .and_then(|v| v.value("match_name"))
+            .and_then(|m| m.as_str())
+        && let Some(label) = effects::param_label_of(match_name, id)
+    {
+        return label;
+    }
+    common::attr_label(view.as_ref().and_then(|v| v.prim_type()), attr, false)
+}
 
 /// What each module registers itself: its Chinese strings (`ZH`) and panels.
 /// A new module adds its `register` here, nothing else (new panels at the end
@@ -174,9 +209,29 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        // A shared project's other people: marks in the panels, Window ▸
+        // Collaborators.
+        bae_ui::i18n::register(presence::ZH);
+        if app.resource::<bae_ui::presence::Collaborators>().is_none() {
+            app.insert_resource(bae_ui::presence::Collaborators::default());
+        }
+        register_panel(
+            app,
+            "collaborators",
+            PanelKind::new("Collaborators", |_| Box::new(presence::CollaboratorsPanel)),
+        );
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
+        }
+        if app
+            .resource::<std::sync::Arc<footage_status::Found>>()
+            .is_none()
+        {
+            app.insert_resource(std::sync::Arc::new(footage_status::Found::default()));
+        }
+        if app.resource::<common::ActionEval>().is_none() {
+            app.insert_resource(common::ActionEval::default());
         }
         let session = app
             .resource::<SharedSession>()
@@ -254,6 +309,10 @@ impl AppModule for MotionUiModule {
         let handler: std::sync::Arc<dyn ActionHandler> = std::sync::Arc::new(menus::MotionActions);
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion", handler);
         let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.presence",
+            std::sync::Arc::new(presence::PresenceActions),
+        );
+        let _ = app.register_arc::<dyn ActionHandler>(
             "bae-ui-motion.layer-styles",
             std::sync::Arc::new(layer_styles::Actions),
         );
@@ -317,6 +376,14 @@ impl AppModule for MotionUiModule {
                 }
             }
         });
+        // Plug-in effects load after startup (AE plug-ins in the background):
+        // the Effect menu follows the effect registry.
+        let defs = app.registry::<bae_model::EffectDef>();
+        effects::publish_plugin_menu(&defs, &menu, &owner, menus::WORKSPACE);
+        let watched = defs.clone();
+        defs.subscribe(move |_| {
+            effects::publish_plugin_menu(&watched, &menu, &owner, menus::WORKSPACE);
+        });
     }
 
     fn finish(&self, app: &mut AppBuilder) {
@@ -369,6 +436,11 @@ impl AppModule for MotionUiModule {
         if !registries.defs.is_empty() {
             effects::set_global(registries.clone());
         }
+        // Pseudo effects' definitions, from the projects that carry them.
+        let _ = app.register_arc::<dyn bae_ui::DialogHost>(
+            "effects.pseudo",
+            std::sync::Arc::new(effects::pseudo::PseudoDefs::new(registries.defs.clone())),
+        );
         app.insert_resource(registries);
     }
 }

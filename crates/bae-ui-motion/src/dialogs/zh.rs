@@ -2,6 +2,12 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // Edit Value… on an effect's slider (AE 26.2 Dialogs/Slider).
+    ("Value:", "值:"),
+    ("Slider Range:", "滑块范围:"),
+    ("Slider Range", "滑块范围"),
+    ("to:", "至:"),
+    ("Value Range:", "数值范围:"),
     // Interpret Footage (docs/reference/ae/ui/dialogs/interpret-footage.json).
     ("Interpret Footage", "解释素材"),
     ("Alpha", "Alpha"),
@@ -11,6 +17,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Premultiplied - Matted With Color:", "预乘 - 有彩色遮罩:"),
     ("Invert Alpha", "反转 Alpha"),
     ("Guess", "猜测"),
+    (
+        "The item has an unlabeled alpha channel.",
+        "项目具有未标记的 Alpha 通道。",
+    ),
+    (
+        "You can set a preference to skip this dialog.",
+        "您可以设置首选项来跳过此对话框。",
+    ),
     ("Use frame rate from file:", "使用文件中的帧速率:"),
     ("Assume this frame rate:", "假定此帧速率:"),
     ("Use Source Timecode from File:", "使用文件中的源时间码:"),
@@ -35,7 +49,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Stretch Factor:", "拉伸因数:"),
     ("Stretch Factor", "拉伸因数"),
     ("New Duration:", "新持续时间:"),
-    ("Hold in Place", "固定位置"),
+    ("Hold in Place", "原位定格"),
     ("Current Frame", "当前帧"),
     ("Layer In-point", "图层进入点"),
     ("Layer Out-point", "图层输出点"),
@@ -60,7 +74,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Use Feet + Frames:", "使用英尺数 + 帧数:"),
     ("Frame Count:", "帧计数:"),
     ("Timecode Conversion", "时间码转换"),
-    ("Color Engine:", "颜色引擎："),
+    ("Color Engine:", "颜色引擎:"),
     ("Bit Depth:", "位深度:"),
     ("8 bits per channel", "每通道 8 位"),
     ("16 bits per channel", "每通道 16 位"),
@@ -87,6 +101,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Render Settings and Output Module Settings (docs/reference/ae/ui/dialogs).
     ("Quality:", "品质:"),
     ("Best", "最佳"),
+    ("Draft", "草图"),
     ("Size:", "大小:"),
     ("Disk Cache:", "磁盘缓存:"),
     ("Read Only", "只读"),
@@ -185,6 +200,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "如果合成中没有音频，将输出静音音频轨道。",
     ),
     ("16 Bit", "16 位"),
+    ("8 Bit", "8 位"),
     ("32 Bit", "32 位"),
     ("Mono", "单声道"),
     ("Stereo", "立体声"),
@@ -216,6 +232,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "不会嵌入输出色彩空间。",
     ),
     ("TIFF Options", "TIFF 选项"),
+    ("JPEG Options", "JPEG 选项"),
+    ("Image Options", "图像选项"),
     ("LZW Compression", "LZW 压缩"),
     ("IBM PC Byte Order", "IBM 公司电脑字节顺序"),
     ("H.264 Options", "H.264 选项"),
@@ -453,6 +471,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Delete Custom Preset", "删除自定义预设"),
     ("Choose Name", "选择名称"),
     ("Custom Resolution", "自定义分辨率"),
+    ("Time", "时间"),
+    (
+        "A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?",
+        "帧率超过 240 fps 会让预览和渲染明显变慢，并占用更多内存。仍要使用 {fps} fps 吗？",
+    ),
+    ("Use", "使用"),
     ("Render every", "渲染每"),
     ("pixel(s) horizontally.", "个像素（水平）。"),
     ("pixel(s) vertically.", "个像素（垂直）。"),
@@ -600,6 +624,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Horizontal:", "水平:"),
     ("Vertical:", "垂直:"),
     ("Expansion:", "扩展:"),
+    ("Expansion", "扩展"),
     ("Bounding Box", "定界框"),
     ("Top:", "顶部:"),
     ("Left:", "左侧:"),

@@ -1,6 +1,6 @@
 # 原生 ExtendScript 引擎（bae-extendscript）设计
 
-状态：设计稿，等领导确认后分批实现。
+状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。第 4 批（宿主模式、`BAE_SCRIPT_ENGINE=extendscript` 开关，bae-script 全部测试在新引擎上通过）已完成；ScriptUI 的 graphics、图标按钮、图片和悬停已完成。2026-12-09 默认切到新引擎（启动 705 µs → 24 µs），`BAE_SCRIPT_ENGINE=quickjs` 仍可切回 QuickJS 路径，QuickJS 路径暂不删除。
 
 ## 1. 目标
 
@@ -9,7 +9,7 @@
 - 表达式（图层属性上的 expression）继续用 QuickJS（`bae-anim`），不动。
 - 新 crate 不依赖 GPU、窗口和平台界面 API，可以在 `bae-script` 里、headless 和测试里使用。
 
-不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志，不出现在错误信息里（错误只带文件名和行号）。
+不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志。错误提示框里的文字和 AE 一致（AE 对 JSXBIN 也写被调用的表达式，例如 `Function o.f is undefined`，所以显示的不比 AE 多）；写进日志文件、崩溃报告和 MCP 返回的错误，对 JSXBIN 只带文件名、行号和错误号，不带表达式（`ScriptError::log_text`）。
 
 ## 2. AE 26.2 的 ExtendScript：要对齐的行为
 
@@ -67,12 +67,14 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 | `typeof /x/` | `"function"`，正则可以直接调用：`/b/("abc")` 等于 `exec` |
 | 正则 `(?<=…)`、`(?<n>…)`、`y`、`u` 标志 | 不支持（前两个不报错但不匹配，后两个语法错误）；前瞻、反向引用、惰性量词、`[^]` 支持 |
 | 数字转字符串 | **按 15 位数字取整**（小数点前的 0 也算一位）：`0.1+0.2` → `0.3`，`1/3` → `0.33333333333333`，`100/3` → `33.3333333333333`，`Math.PI` → `3.14159265358979`；大整数另有规则：`1234567890123456789` → `1234567890123456700`；`1e21` → `1e+21`；`(1.005).toFixed(2)` → `1.00` |
+| 数字的边界（2026-12-08 补测） | 1e15 以下：小数位数 = 15 − 整数部分位数（`0.x` 算 1 位），按二进制精确值四舍六入、恰好一半取偶，再去掉末尾的 0：`0.1/3` → `0.03333333333333`，`1e-5/3` → `0.00000333333333`，`99999999999999.99` → `100000000000000`。1e15 到 1e21：整数部分截断，保留前 17 位、后面补 0：`1234567890123456.7` → `1234567890123456`，`2^60` → `1152921504606846900`，`1e17+1e3` → `100000000000000990`。小于 1e-6 或不小于 1e21：15 位有效数字的指数形式（`1e-7`、`3.33333333333333e-8`、`3.33333333333333e+21`），只有取 15 位会超过最大数时用 17 位（`Number.MAX_VALUE` → `1.7976931348623157e+308`）。非规格化数打印成 `0`（`5e-324` → `0`）。`toFixed`：恰好一半取偶（`(0.5).toFixed(0)` → `0`，`(2.5).toFixed(0)` → `2`），超过 15 位有效数字的部分补 0（`(1/3).toFixed(20)` → `0.33333333333333000000`）；1e20 以上的结果是错的（`(1e20).toFixed(2)` 多出 7 个 0），不照做。`toPrecision()` 不带参数报 `undefined is out of range`；小数不转指数形式，小于 1 的 10 的整数次幂多一位（`(0.000001).toPrecision(2)` → `0.00000100`）；整数部分位数超过精度时用指数形式（`(123456).toPrecision(2)` → `1.2e+5`）。`toExponential()` 不带参数等于 0 位小数（`(1/3).toExponential()` → `3e-1`），`(0).toExponential()` → `0e+00`。`toString(进制)` 只转整数部分（`(255.5).toString(16)` → `ff`）。 |
 | `new Date(2020,0,2,3,4,5).toString()` | `Thu Jan 02 2020 03:04:05 GMT-0800` |
 | `toUTCString()` | `Thursday, 02 Jan 2020 00:00:00 GMT`（星期是全称） |
 | `Date.parse("2020-01-02T03:04:05Z")` | 不支持 ISO 格式（结果是错的数）；`"Jan 2, 2020"` 按本地时间解析 |
 | for-in 顺序 | 插入顺序，数字键不提前：`{b,a,1,0}` → `b,a,1,0` |
 | `Array.prototype.sort` | 不稳定 |
 | 错误 | `null.x` → `TypeError`，message `null is not an object`，`number` 21；未声明变量 → `ReferenceError`，`nope is undefined`，`number` 2；`String(new Error("m"))` → `Error: m` |
+| 调用不是函数的值（2026-12-08 补测） | `ReferenceError`，`number` 24，message 是 `Function <被调用的表达式> is undefined`：`o.foo()` → `Function o.foo is undefined`（值是数字、字符串、null 时也一样），`nope()`（未声明）→ `Function nope is undefined`，`o.a.f().g()` → `Function o.a.f().g is undefined`，`o["k"]()` → `Function o.k is undefined`，`o[i]()` → `Function o[i] is undefined`，参数不写出来；值是对象时写类名：`Function Object is undefined`。`new` 不是构造函数的值：`ReferenceError`，`number` 22，`o.foo does not have a constructor`。`Function.prototype.call.call(5)` → `Error`，`number` 26，`Function Function.call() cannot work with this class`。JSXBIN 里的代码在错误提示框里也这样写；日志、崩溃报告和 MCP 只带文件名、行号和错误号（见第 1 节）。 |
 | `toSource()` | `({a:1, b:"x", c:[1, 2]})`；函数的 `toSource` 是从语法树重新生成的（空白被规整），`toString` 是原文前后加换行 |
 | 运算符重载 | `V.prototype["+"]` 生效 |
 | `watch` | 生效（回调返回值作为新值） |
@@ -95,6 +97,22 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 后三项在 AE 里是平方级的慢。新引擎的目标是每一项都不慢于 AE；属性和 `push` 是线性的，会快几个数量级。
 
 探测脚本在 scratch 里，实现第 3 批时整理进 `crates/bae-script/tests/compat`，在 BAE 里跑出同样的结果（时间除外）。
+
+### 2.4 待在 AE 里核对（第 3 批按 ES3/Mozilla 或 Adobe 文档实现的部分）
+
+2026-12-08 本机 AE 自动化不可用（`sample`/spindump 卡住，AE 不处理 AppleEvent），下面这些先按 ES3、Mozilla 或 Adobe 的 JavaScript Tools Guide 写，恢复后用探测脚本核对（脚本在 `/private/tmp/bae-es-probe/batch3.jsx` 的写法）：
+
+- Date：`toDateString`、`toTimeString`、`toLocaleString/DateString/TimeString` 的格式（现在同 `toString` 的各部分）；`Date.parse` 还能读哪些格式；年份 0–99、负年份的打印。
+- 正则：同一个字面量每次求值是不是同一个对象（ES3 是同一个，现在每次新建）；`RegExp.multiline`、`$*`；`exec()` 不带参数。
+- `toSource/uneval`：属性名的引号（现在不是标识符的用双引号）、字符串里非 ASCII 和控制字符的转义（现在是 `\xHH`、`\uHHHH`）、`undefined` 写成 `(void 0)`、Error 的写法、循环引用写成 `{}`；函数的 `toSource` AE 是从语法树重新生成（空白被规整），现在给原文。
+- 反射：`ReflectionInfo` 有哪些字段、`reflect.properties/methods` 列哪些成员（现在列对象和原型链上 `Object.prototype` 以前的全部成员）。
+- `__class__` 的取值、`__count__` 是否只数可枚举的自有属性。
+- `$`：`os`、`locale` 的具体字符串，`stack` 的格式，`error`、`screens`、`appEncoding`、`memCache`、`dictionary` 等还没做的成员。
+- `#include`：现在在主脚本之前按顺序执行被包含的文件；AE 是在指令的位置插入原文（只有指令不在文件开头时才有差别）。
+- UnitValue：未知单位、两个 UnitValue 相乘、`==` 是否精确比较、`toSource` 的写法、`px`/`%` 和 `baseUnit` 的换算。
+- 运算符重载：左边是字符串等原始值时是否调用右边对象的方法（`'s' + v`），一元 `-` 调用时有没有参数。
+- `Error.prototype` 的 `source`、`start`、`end`、`description` 还没做。
+- AE 枚举的值取自社区的 Types-for-Adobe（AfterEffects/23.0）：要在 AE 里核对，尤其是 `PropertyType.NAMED_GROUP` 6213、`INDEXED_GROUP` 6214（原来宿主里写反了）。`BlendingMode` 现在仍是宿主的字符串值，AE 是数字（`NORMAL` 5212 …）。
 
 ## 3. JSXBIN 1.0/2.0 节点集与 AST 的对应
 
@@ -236,7 +254,7 @@ ExtendScript 的正则是 ES3 语法。候选：
 
 ## 11. 迁移
 
-1. 新引擎和 QuickJS 脚本路径并存，开关 `BAE_SCRIPT_ENGINE=extendscript|quickjs`（开发用环境变量；不进首选项界面）。默认先保持 QuickJS。
+1. 新引擎和 QuickJS 脚本路径并存，开关 `BAE_SCRIPT_ENGINE=extendscript|quickjs`（开发用环境变量；不进首选项界面）。2026-12-09 起默认是新引擎，`quickjs` 切回旧路径。
 2. 用这些脚本对比两条路径，直到新引擎全部通过：
    - `crates/bae-script/tests/compat/*.jsx`；
    - `bae-script`、`bae-ui-motion` 和验收测试里所有跑脚本的测试；

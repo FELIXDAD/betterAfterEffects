@@ -112,11 +112,18 @@ impl Fx {
         self.pixel_at(comp, x, y, Time::ZERO)
     }
 
-    /// Straight RGBA8 of pixel (x, y) at `time`; `None` without a GPU.
+    /// Straight RGBA8 of pixel (x, y) at `time`; `None` without a GPU. Effects
+    /// that read their keyframes get them, as in the app's viewer.
     fn pixel_at(&mut self, comp: &PrimPath, x: u32, y: u32, time: Time) -> Option<[u8; 4]> {
         let renderer = self.renderer.as_mut()?;
         let rc = self.eval.evaluate(&self.stage, comp, time).unwrap();
-        let frame = renderer.render_frame(&rc, &RenderRequest::full()).unwrap();
+        let mut frames = bae_render::eval::EvaluatorFrames {
+            stage: &self.stage,
+            evaluator: &mut self.eval,
+        };
+        let frame = renderer
+            .render_frame_with(&rc, &RenderRequest::full(), Some(&mut frames))
+            .unwrap();
         let data = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
         let px = data.pixel(x, y);
         Some([px[0], px[1], px[2], px[3]])
@@ -133,7 +140,7 @@ fn check_audio_display(
     name: &str,
     signal_sample: impl Fn(u32) -> i16,
     configure: impl FnOnce(&mut Fx, &PrimPath),
-    x: u32,
+    [x, y]: [u32; 2],
 ) {
     let mut fx = Fx::new();
     if fx.renderer.is_none() {
@@ -179,7 +186,6 @@ fn check_audio_display(
     fx.param(&effect, 3, json!({"type":"vec2","value":[60.0,16.0]}));
     configure(&mut fx, &effect);
 
-    let y = 8;
     let early = fx.pixel_at(&comp, x, y, Time::from_seconds(0.1)).unwrap();
     let signal = fx.pixel_at(&comp, x, y, Time::from_seconds(0.5)).unwrap();
     assert_eq!(early[3], 0, "{early:?}");
@@ -199,7 +205,8 @@ fn audio_waveform_reads_the_selected_layer_and_changes_pixels() {
         "ADBE AudWave",
         |_| 16384,
         |fx, effect| fx.param(effect, 6, json!({"type":"float","value":16.0})),
-        32,
+        // AE draws 0.5 a quarter of Maximum Height below the line.
+        [32, 20],
     );
 }
 
@@ -207,14 +214,14 @@ fn audio_waveform_reads_the_selected_layer_and_changes_pixels() {
 fn audio_spectrum_reads_the_selected_layer_and_changes_pixels() {
     check_audio_display(
         "ADBE AudSpect",
-        |i| (26000.0 * (std::f32::consts::TAU * 440.0 * i as f32 / 8000.0).sin()) as i16,
+        |i| (26000.0 * (std::f32::consts::TAU * 400.0 * i as f32 / 8000.0).sin()) as i16,
         |fx, effect| {
             fx.param(effect, 6, json!({"type":"float","value":100.0}));
             fx.param(effect, 7, json!({"type":"float","value":900.0}));
             fx.param(effect, 8, json!({"type":"int","value":8}));
             fx.param(effect, 9, json!({"type":"float","value":16.0}));
         },
-        28,
+        [28, 8],
     );
 }
 
@@ -234,6 +241,7 @@ fn levels_then_exposure(fx: &mut Fx, layer: &PrimPath) -> (PrimPath, PrimPath) {
 
 mod blur_sharpen;
 mod distort;
+mod essential;
 mod generate;
 mod noise_grain;
 mod perspective;
@@ -255,6 +263,50 @@ fn assert_reference_points(rows: &[(&str, u32, [f64; 2])]) {
         fx.run("effect.reset", json!({"effects":[effect]}));
         assert_eq!(point(&fx), expected);
     }
+}
+
+/// AE 26.2 keys Levels' Histogram data; while it is keyed it gives every
+/// channel's settings, the shown one too: RGB's Output Black keyed 0 → 0.6
+/// over a second is 0.3 at half a second, whatever the control shows (0.2,
+/// which gives it while the data is not keyed).
+#[test]
+fn keyed_levels_data_drives_the_render() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let layer = fx.solid(&comp, [0.2, 0.3, 0.1], [64, 32]);
+    let levels = fx.apply(&layer, LEVELS);
+    fx.param(&levels, 6, json!({"type": "float", "value": 0.2}));
+    let l = |black: f64, x: f64| black + (1.0 - black) * x;
+    let Some(px) = fx.pixel(&comp, 10, 10) else {
+        return;
+    };
+    close(
+        px,
+        [l(0.2, 0.2), l(0.2, 0.3), l(0.2, 0.1), 1.0],
+        2,
+        "the control",
+    );
+    let from = [0.0, 1.0, 1.0, 0.0, 1.0].repeat(5);
+    let mut to = from.clone();
+    to[3] = 0.6;
+    fx.run(
+        "attr.set_animated",
+        json!({"path": levels, "attr": "param:0002", "animated": true, "time": 0}),
+    );
+    for (time, value) in [(0, from), (Time::FLICKS_PER_SECOND, to)] {
+        fx.run(
+            "attr.set_at",
+            json!({"path": levels, "attr": "param:0002", "time": time, "value": bae_model::Value::FloatList(value)}),
+        );
+    }
+    let half = Time::from_flicks(Time::FLICKS_PER_SECOND / 2);
+    let px = fx.pixel_at(&comp, 10, 10, half).unwrap();
+    close(
+        px,
+        [l(0.3, 0.2), l(0.3, 0.3), l(0.3, 0.1), 1.0],
+        2,
+        "the keyed data",
+    );
 }
 
 #[test]

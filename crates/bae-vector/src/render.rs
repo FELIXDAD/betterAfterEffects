@@ -22,8 +22,8 @@ use bae_anim::EvaluatedLayer;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::Time;
 use bae_render::{
-    CustomContent, EncodeContext, GpuImage, IRect, ImageAlpha, LayerSource, RenderError,
-    SourceProvider, SourceRequest,
+    CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, ImageAlpha, LayerSource,
+    RenderError, SourceProvider, SourceRequest,
 };
 use kurbo::{Affine, Rect};
 use parking_lot::{Condvar, Mutex};
@@ -45,7 +45,12 @@ pub fn encode(scene: &mut vello::Scene, vs: &VectorScene, transform: Affine, vie
     }
 }
 
-fn encode_item(scene: &mut vello::Scene, item: &DrawItem, transform: Affine, viewport: Rect) {
+pub(crate) fn encode_item(
+    scene: &mut vello::Scene,
+    item: &DrawItem,
+    transform: Affine,
+    viewport: Rect,
+) {
     match item {
         DrawItem::Fill(f) => {
             let style = match f.rule {
@@ -53,17 +58,16 @@ fn encode_item(scene: &mut vello::Scene, item: &DrawItem, transform: Affine, vie
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
             };
             let brush = to_brush(&f.brush, f.opacity);
-            scene.fill(style, transform * f.transform, &brush, None, &f.path);
+            let at = transform * f.transform;
+            scene.fill(style, at, &brush, brush_transform(&f.brush), &f.path);
         }
         DrawItem::Stroke(s) => {
             let brush = to_brush(&s.brush, s.opacity);
-            scene.stroke(
-                &s.style.to_kurbo(),
-                transform * s.transform,
-                &brush,
-                None,
-                &s.path,
-            );
+            let (at, own) = (transform * s.transform, brush_transform(&s.brush));
+            match &s.outline {
+                Some(outline) => scene.fill(peniko::Fill::NonZero, at, &brush, own, outline),
+                None => scene.stroke(&s.style.to_kurbo(), at, &brush, own, &s.path),
+            }
         }
         DrawItem::Layer(l) => {
             scene.push_layer(
@@ -81,6 +85,17 @@ fn encode_item(scene: &mut vello::Scene, item: &DrawItem, transform: Affine, vie
     }
 }
 
+/// A gradient's own Scale and Rotation; a linear one has them in its ends
+/// ([`Gradient::linear_ends`]).
+pub fn brush_transform(brush: &Brush) -> Option<Affine> {
+    match brush {
+        Brush::Gradient(g) if g.kind != GradientKind::Linear => {
+            (g.transform != Affine::IDENTITY).then_some(g.transform)
+        }
+        _ => None,
+    }
+}
+
 /// A paint brush as a peniko brush with `opacity` folded in.
 pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
     match brush {
@@ -91,7 +106,10 @@ pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
 
 fn to_gradient(g: &Gradient, opacity: f32) -> peniko::Gradient {
     let mut out = match g.kind {
-        GradientKind::Linear => peniko::Gradient::new_linear(g.start, g.end),
+        GradientKind::Linear => {
+            let (start, end) = g.linear_ends();
+            peniko::Gradient::new_linear(start, end)
+        }
         GradientKind::Radial {
             highlight_length,
             highlight_angle,
@@ -119,7 +137,7 @@ fn to_gradient(g: &Gradient, opacity: f32) -> peniko::Gradient {
     out.with_stops(stops.as_slice())
 }
 
-fn to_blend(b: BlendMode) -> peniko::BlendMode {
+pub(crate) fn to_blend(b: BlendMode) -> peniko::BlendMode {
     use peniko::Mix;
     let mix = match b {
         BlendMode::Normal => Mix::Normal,
@@ -138,6 +156,16 @@ fn to_blend(b: BlendMode) -> peniko::BlendMode {
         BlendMode::Saturation => Mix::Saturation,
         BlendMode::Color => Mix::Color,
         BlendMode::Luminosity => Mix::Luminosity,
+        // Drawn in passes of their own on the GPU ([`crate::passes`]); one
+        // pass (the CPU fallback) draws them Normal.
+        BlendMode::LinearBurn
+        | BlendMode::DarkerColor
+        | BlendMode::Add
+        | BlendMode::LighterColor
+        | BlendMode::LinearLight
+        | BlendMode::VividLight
+        | BlendMode::PinLight
+        | BlendMode::HardMix => Mix::Normal,
     };
     mix.into()
 }
@@ -148,24 +176,17 @@ pub enum VectorBackend {
     /// Vello's GPU compute pipelines (hardware adapters).
     Gpu,
     /// `vello_cpu` on the CPU, uploaded as a texture. Used on software adapters
-    /// (WARP on GPU-less Windows: Vello's compute pipelines crash the process there)
-    /// and when forced with `BAE_VECTOR_RENDERER=cpu`.
+    /// (WARP on GPU-less Windows: Vello's compute pipelines crash the process there).
     Cpu,
 }
 
-/// Environment variable that forces the vector backend: `cpu` or `gpu`
-/// (`gpu` also on software adapters, to reproduce driver problems).
-pub const BACKEND_ENV: &str = "BAE_VECTOR_RENDERER";
-
 impl VectorBackend {
-    /// The backend for `gpu`: CPU on software adapters, GPU otherwise, unless
-    /// [`BACKEND_ENV`] says otherwise.
+    /// The backend for `gpu`: CPU on software adapters, GPU otherwise.
     pub fn for_adapter(gpu: &GpuContext) -> Self {
-        match std::env::var(BACKEND_ENV).ok().as_deref() {
-            Some("cpu") => VectorBackend::Cpu,
-            Some("gpu") => VectorBackend::Gpu,
-            _ if gpu.adapter_info().device_type == wgpu::DeviceType::Cpu => VectorBackend::Cpu,
-            _ => VectorBackend::Gpu,
+        if gpu.adapter_info().device_type == wgpu::DeviceType::Cpu {
+            VectorBackend::Cpu
+        } else {
+            VectorBackend::Gpu
         }
     }
 }
@@ -178,6 +199,12 @@ pub trait VectorDraw {
 
     /// Draws the content with `vello_cpu`; `transform` as for [`VectorDraw::encode`].
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine);
+
+    /// The display list, its transform before `transform` and its clip (in
+    /// its own space), when a mode in it is drawn in passes ([`crate::passes`]).
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        None
+    }
 }
 
 impl VectorDraw for VectorScene {
@@ -187,6 +214,11 @@ impl VectorDraw for VectorScene {
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine) {
         draw_cpu(ctx, self, transform);
+    }
+
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        self.needs_passes()
+            .then_some((self, Affine::IDENTITY, None))
     }
 }
 
@@ -202,6 +234,7 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Fill(f) => {
             ctx.set_transform(transform * f.transform);
             ctx.set_paint(cpu_paint(to_brush(&f.brush, f.opacity)));
+            ctx.set_paint_transform(brush_transform(&f.brush).unwrap_or(Affine::IDENTITY));
             ctx.set_fill_rule(match f.rule {
                 FillRule::NonZero => peniko::Fill::NonZero,
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
@@ -211,8 +244,14 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Stroke(s) => {
             ctx.set_transform(transform * s.transform);
             ctx.set_paint(cpu_paint(to_brush(&s.brush, s.opacity)));
-            ctx.set_stroke(s.style.to_kurbo());
-            ctx.stroke_path(&s.path);
+            ctx.set_paint_transform(brush_transform(&s.brush).unwrap_or(Affine::IDENTITY));
+            if let Some(outline) = &s.outline {
+                ctx.set_fill_rule(peniko::Fill::NonZero);
+                ctx.fill_path(outline);
+            } else {
+                ctx.set_stroke(s.style.to_kurbo());
+                ctx.stroke_path(&s.path);
+            }
         }
         DrawItem::Layer(l) => {
             ctx.set_transform(Affine::IDENTITY);
@@ -285,6 +324,13 @@ impl VelloRenderer {
         Self::build(gpu, backend, None)
     }
 
+    /// Compiles Vello's shaders, which `cargo xtask dist` ships for Windows: also
+    /// where nothing is drawn with them, on a software adapter.
+    #[cfg(windows)]
+    pub fn prepare_distribution(gpu: &GpuContext) -> Result<(), RenderError> {
+        Self::with_backend(gpu, VectorBackend::Gpu).map(drop)
+    }
+
     /// A renderer compiling Vello's shaders on `threads` threads (all cores when
     /// `None`).
     fn build(
@@ -316,6 +362,11 @@ impl VelloRenderer {
     /// gets a "warming up" error instead of waiting; others wait.
     pub fn shared(gpu: &Arc<GpuContext>) -> Result<Arc<Self>, RenderError> {
         Self::get(gpu, None)
+    }
+
+    /// Vello's renderer (`None` on the CPU backend).
+    pub(crate) fn vello(&self) -> Option<&Mutex<vello::Renderer>> {
+        self.renderer.as_ref()
     }
 
     /// Builds the shared renderer ahead of its first use, compiling on a few
@@ -430,11 +481,11 @@ impl VelloRenderer {
         width: u32,
         height: u32,
     ) -> Result<wgpu::Texture, RenderError> {
-        let Some(renderer) = &self.renderer else {
+        if self.renderer.is_none() {
             return Err(RenderError::Other(
                 "vello GPU rendering is disabled on this adapter (CPU backend)".into(),
             ));
-        };
+        }
         Self::check_size(gpu, width, height)?;
         let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("bae-vector"),
@@ -456,13 +507,33 @@ impl VelloRenderer {
             return Ok(texture);
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.render_into(gpu, scene, &view, width, height)?;
+        Ok(texture)
+    }
+
+    /// [`VelloRenderer::render`] into the top left `width × height` texels of
+    /// `target`, a [`VELLO_FORMAT`] texture with storage access (texels
+    /// beyond them are left as they are).
+    pub fn render_into(
+        &self,
+        gpu: &GpuContext,
+        scene: &vello::Scene,
+        target: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> Result<(), RenderError> {
+        let Some(renderer) = &self.renderer else {
+            return Err(RenderError::Other(
+                "vello GPU rendering is disabled on this adapter (CPU backend)".into(),
+            ));
+        };
         renderer
             .lock()
             .render_to_texture(
                 gpu.device(),
                 gpu.queue(),
                 scene,
-                &view,
+                target,
                 &vello::RenderParams {
                     base_color: Color::TRANSPARENT,
                     width,
@@ -470,8 +541,7 @@ impl VelloRenderer {
                     antialiasing_method: vello::AaConfig::Area,
                 },
             )
-            .map_err(vello_error)?;
-        Ok(texture)
+            .map_err(vello_error)
     }
 
     /// Rasterizes `width × height` texels with `vello_cpu` and uploads them as a
@@ -538,7 +608,13 @@ impl VelloRenderer {
         let height = (f64::from(roi.height()) * scale).ceil() as u32;
         let transform =
             Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
+        #[cfg(test)]
+        crate::batch::tests::ALONE.with(|n| n.set(n.get() + 1));
         let (texture, alpha) = match self.backend {
+            VectorBackend::Gpu if let Some((vs, own, clip)) = draw.passes() => (
+                crate::passes::render(self, gpu, vs, transform * own, clip, width, height)?,
+                ImageAlpha::Straight,
+            ),
             VectorBackend::Gpu => {
                 let mut scene = vello::Scene::new();
                 if width > 0 && height > 0 {
@@ -584,8 +660,126 @@ pub struct ShapeSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
+    /// Rasters of [`LayerSource::placed`] copies by their transform to the
+    /// texel grid (and clip): layers with this content at the same sub-texel
+    /// position, turn and scale share one, wherever they are moved by whole
+    /// texels.
+    placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
+}
+
+/// A placed raster's transform to the texel grid and clip, as bits.
+type PlacedKey = ([u64; 6], Option<[u64; 4]>);
+
+/// Placed rasters a [`ShapeSource`] keeps (an animated layer makes a new one
+/// every frame); past it they start over.
+const PLACED_RASTERS: usize = 64;
+
+/// A shape layer's outlines drawn in composition coordinates. After Effects
+/// rasterizes 2D shape layers after their transform, so edges stay sharp at
+/// fractional positions, turns and scales instead of being resampled from a
+/// layer-space raster (which spread a sub-pixel edge over two pixels).
+#[derive(Clone, Debug)]
+struct PlacedShape {
+    scene: Arc<VectorScene>,
+    /// Layer pixels to the texels of `bounds` (its corner at the origin).
+    transform: Affine,
+    /// Only this part is drawn (layer pixels), e.g. vector footage's artboard.
+    clip: Option<Rect>,
+    bounds: IRect,
+    hash: u64,
+    memo: Arc<RenderMemo>,
+}
+
+impl VectorDraw for PlacedShape {
+    fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        let transform = to_texels * self.transform;
+        if let Some(clip) = &self.clip {
+            scene.push_clip_layer(peniko::Fill::NonZero, transform, clip);
+        }
+        encode(scene, &self.scene, transform, viewport);
+        if self.clip.is_some() {
+            scene.pop_layer();
+        }
+    }
+
+    fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
+        let transform = to_texels * self.transform;
+        if let Some(clip) = &self.clip {
+            use kurbo::Shape as _;
+            ctx.set_transform(transform);
+            ctx.push_clip_layer(&clip.to_path(0.1));
+        }
+        draw_cpu(ctx, &self.scene, transform);
+        if self.clip.is_some() {
+            ctx.pop_layer();
+        }
+    }
+
+    fn passes(&self) -> Option<(&VectorScene, Affine, Option<Rect>)> {
+        self.scene
+            .needs_passes()
+            .then_some((&*self.scene, self.transform, self.clip))
+    }
+}
+
+impl PlacedShape {
+    /// The part of `roi` (composition pixels) it covers, from its bounds' corner.
+    fn local_roi(&self, roi: IRect) -> IRect {
+        let roi = roi.intersect(&self.bounds);
+        IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        )
+    }
+}
+
+impl LayerSource for PlacedShape {
+    fn size(&self) -> [u32; 2] {
+        self.bounds.size()
+    }
+
+    fn bounds(&self) -> IRect {
+        self.bounds
+    }
+
+    fn content_hash(&self, _: Time) -> u64 {
+        self.hash
+    }
+
+    /// A shape layer that moved by less than a texel, turned or scaled is
+    /// drawn again: with the frame's other vector rasters, in one pass.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        // Drawn in passes of its own, not in the frame's single Vello pass.
+        if self.scene.needs_passes() {
+            return;
+        }
+        let gpu = batches.gpu().clone();
+        batches.get::<crate::batch::VectorBatch>().add(
+            &gpu,
+            Arc::new(self.clone()),
+            &self.memo,
+            self.local_roi(request.roi),
+            request.scale,
+        );
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let roi = request.roi.intersect(&self.bounds);
+        let local = self.local_roi(request.roi);
+        let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
+            VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
+        })?;
+        image.rect = roi;
+        Ok(image)
+    }
 }
 
 /// Layer sources by content hash. When it fills up it drops only the entries
@@ -632,7 +826,16 @@ impl<T> SourceCache<T> {
 /// same: layers that only move, turn or fade are rasterized once, not every
 /// frame (the image is only ever read).
 #[derive(Debug, Default)]
-pub struct RenderMemo(Mutex<Weak<MemoEntry>>);
+pub struct RenderMemo {
+    entry: Mutex<Weak<MemoEntry>>,
+    /// A raster handed out to this frame's sources without being kept: a
+    /// part of the frame's vector atlas ([`crate::batch::VectorBatch`]), and
+    /// how many more sources take it.
+    once: Mutex<Option<(IRect, u64, GpuImage, u32)>>,
+    /// Whether it was drawn before: a layer drawn again at the same
+    /// transform is likely to stay there, so that raster is kept.
+    drawn: std::sync::atomic::AtomicBool,
+}
 
 // Hundreds of content versions can survive a source-cache sweep. Keep the
 // rasters separately so an animated shape or text layer cannot pin a full
@@ -666,7 +869,7 @@ impl Rasters {
 
 impl Drop for RenderMemo {
     fn drop(&mut self) {
-        RASTERS.lock().forget(self.0.get_mut());
+        RASTERS.lock().forget(self.entry.get_mut());
     }
 }
 
@@ -688,22 +891,65 @@ impl RenderMemo {
         scale: f64,
         render: impl FnOnce() -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
-        use bae_render::cache::RetainedGpuBytes;
-        let gpu = Arc::downgrade(gpu);
-        if let Some(e) = self.0.lock().upgrade()
-            && e.gpu.ptr_eq(&gpu)
-            && e.roi == roi
-            && e.scale == scale.to_bits()
-            && RetainedGpuBytes::within_budget()
-        {
-            return Ok(e.image.clone());
+        if let Some(image) = self.get(gpu, roi, scale) {
+            return Ok(image);
         }
         let image = render()?;
+        self.remember(gpu, roi, scale, &image);
+        Ok(image)
+    }
+
+    /// The remembered image for `roi` at `scale` on `gpu` (or the one handed
+    /// out once, which it gives up).
+    pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+        let mut once = self.once.lock();
+        if let Some((r, s, image, uses)) = once.as_mut()
+            && *r == roi
+            && *s == scale.to_bits()
+        {
+            if *uses > 1 {
+                *uses -= 1;
+                return Some(image.clone());
+            }
+            return once.take().map(|(_, _, image, _)| image);
+        }
+        drop(once);
+        self.kept(gpu, roi, scale)
+    }
+
+    /// Hands `image` out for `roi` at `scale` to the next `uses`
+    /// [`RenderMemo::get`]s, without keeping it.
+    pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
+        *self.once.lock() = Some((roi, scale.to_bits(), image, uses.max(1)));
+    }
+
+    /// Marks it drawn; whether it was drawn before.
+    pub fn drawn_again(&self) -> bool {
+        self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The remembered image for `roi` at `scale` on `gpu`.
+    pub(crate) fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
+        let e = self.entry.lock().upgrade()?;
+        (e.gpu.ptr_eq(&gpu)
+            && e.roi == roi
+            && e.scale == scale.to_bits()
+            && RetainedGpuBytes::within_budget())
+        .then(|| e.image.clone())
+    }
+
+    /// Remembers `image` as the one for `roi` at `scale` on `gpu`.
+    pub fn remember(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64, image: &GpuImage) {
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
         let bytes = image.byte_size();
-        const RASTER_LIMIT: u64 = 128 << 20;
+        // Small in tests: a frame of small rasters is more than it holds.
+        const RASTER_LIMIT: u64 = if cfg!(test) { 256 << 10 } else { 128 << 20 };
         if bytes <= RASTER_LIMIT {
             let mut rasters = RASTERS.lock();
-            let mut remembered = self.0.lock();
+            let mut remembered = self.entry.lock();
             rasters.forget(&remembered);
             while rasters.bytes + bytes > RASTER_LIMIT {
                 rasters.remove(0);
@@ -728,7 +974,6 @@ impl RenderMemo {
                 rasters.remove(0);
             }
         }
-        Ok(image)
     }
 }
 
@@ -740,8 +985,9 @@ impl ShapeSource {
             hash: scene.content_hash(),
             scene,
             memo: RenderMemo::default(),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             shared: None,
+            placed: Mutex::default(),
         }
     }
 
@@ -762,7 +1008,7 @@ impl ShapeSource {
             let draw = || VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, &*self.scene);
             // The per-layer memo above still holds this layer's own scale and
             // ROI when another instance of the drawing asks for a different one.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(shared) = &self.shared {
                 return shared.memo.get_or_render(gpu, roi, scale, draw);
             }
@@ -783,6 +1029,16 @@ impl ShapeSource {
 }
 
 impl LayerSource for ShapeSource {
+    fn effect_box(&self, matrix: [f64; 6]) -> bae_render::Rect {
+        let own = self.scene.source_rect(true).map_or_else(
+            || self.bounds.to_rect(),
+            |r| bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1),
+        );
+        let r = kurbo::Affine::new(matrix)
+            .transform_rect_bbox(kurbo::Rect::new(own.x0, own.y0, own.x1, own.y1));
+        bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
+    }
+
     fn size(&self) -> [u32; 2] {
         // `[0, w) × [0, h)` covers the positive quadrant of the content; see
         // `bounds` for the full extent.
@@ -799,6 +1055,10 @@ impl LayerSource for ShapeSource {
         self.hash
     }
 
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        Some(self.placed_within(matrix, bounds, None))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -808,23 +1068,74 @@ impl LayerSource for ShapeSource {
     }
 }
 
+impl ShapeSource {
+    /// [`LayerSource::placed`], drawing only the part inside `clip` (layer
+    /// pixels) when given: vector footage shows its artboard.
+    pub fn placed_within(
+        &self,
+        matrix: [f64; 6],
+        bounds: IRect,
+        clip: Option<Rect>,
+    ) -> Arc<dyn LayerSource> {
+        use std::hash::{Hash, Hasher};
+        let transform =
+            Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let clip_bits = clip.map(|c| [c.x0, c.y0, c.x1, c.y1].map(f64::to_bits));
+        let mut h = rustc_hash::FxHasher::default();
+        (
+            "placed shape",
+            self.hash,
+            matrix.map(f64::to_bits),
+            bounds,
+            clip_bits,
+        )
+            .hash(&mut h);
+        // A move by whole render texels only changes where the image is used.
+        let memo = {
+            #[cfg(any(windows, target_os = "macos"))]
+            let mut rasters = match &self.shared {
+                Some(shared) => shared.placed.lock(),
+                None => self.placed.lock(),
+            };
+            #[cfg(not(any(windows, target_os = "macos")))]
+            let mut rasters = self.placed.lock();
+            let key = (transform.as_coeffs().map(f64::to_bits), clip_bits);
+            if rasters.len() >= PLACED_RASTERS && !rasters.contains_key(&key) {
+                rasters.clear();
+            }
+            rasters.entry(key).or_default().clone()
+        };
+        Arc::new(PlacedShape {
+            scene: self.scene.clone(),
+            transform,
+            clip,
+            bounds,
+            hash: h.finish(),
+            memo,
+        })
+    }
+}
+
 /// Equal display lists can share a raster even when the project paths differ.
 /// The provider's index has only weak references, so it cannot pin textures.
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug)]
 struct SharedDrawing {
     scene: Arc<VectorScene>,
     memo: RenderMemo,
+    /// Placed rasters, as [`ShapeSource`]'s own: equal drawings at the same
+    /// sub-texel transform share one (one texture, one composite draw).
+    placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Debug, Default)]
 struct SharedDrawings {
     by_hash: FxHashMap<u64, Weak<SharedDrawing>>,
     next_sweep: usize,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 impl SharedDrawings {
     fn share(&mut self, mut source: ShapeSource) -> ShapeSource {
         let shared = self
@@ -841,6 +1152,7 @@ impl SharedDrawings {
             let drawing = Arc::new(SharedDrawing {
                 scene: source.scene.clone(),
                 memo: RenderMemo::default(),
+                placed: Mutex::default(),
             });
             self.by_hash.insert(source.hash, Arc::downgrade(&drawing));
             drawing
@@ -857,7 +1169,7 @@ impl SharedDrawings {
 #[derive(Debug, Default)]
 pub struct ShapeProvider {
     cache: Mutex<SourceCache<ShapeSource>>,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     drawings: Mutex<SharedDrawings>,
     warnings: Mutex<Vec<String>>,
 }
@@ -866,11 +1178,6 @@ impl ShapeProvider {
     /// An empty provider.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Problems found while building sources since the last call.
-    pub fn take_warnings(&self) -> Vec<String> {
-        std::mem::take(&mut self.warnings.lock())
     }
 
     /// The display list for custom content: an `EvaluatedLayer` from 03 or a
@@ -917,7 +1224,7 @@ impl SourceProvider for ShapeProvider {
             return Ok(hit);
         }
         let source = ShapeSource::new(self.scene_of(content)?);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         let source = self.drawings.lock().share(source);
         let source = Arc::new(source);
         self.cache.lock().insert(content.hash, source.clone());
@@ -963,7 +1270,7 @@ fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) 
                 };
                 color[3] *= f.opacity;
                 let mut contours: Vec<Vec<[f64; 2]>> = Vec::new();
-                kurbo::flatten(f.transform * &f.path, 0.25, |el| match el {
+                bae_render::mask::flatten(f.transform * &f.path, 0.25, |el| match el {
                     kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
                     kurbo::PathEl::LineTo(p) => {
                         if let Some(c) = contours.last_mut() {

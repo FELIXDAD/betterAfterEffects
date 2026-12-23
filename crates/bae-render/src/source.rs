@@ -58,8 +58,16 @@ pub struct GpuImage {
     pub alpha: ImageAlpha,
     /// Space pixels per texel (1 at full resolution, 2 at half …).
     pub pixel_scale: f64,
+    /// Where texel `(0, 0)` of the image is in its texture: a part of a
+    /// texture shared with other images ([`GpuImage::part`], e.g. a raster of
+    /// a frame's vector atlas), `[0, 0]` otherwise. Only composites read
+    /// parts; the executor gives every other reader, and the layer cache, an
+    /// image of its own.
+    pub origin: [u32; 2],
+    /// A part of a shared texture (its bytes are its own texels).
+    part: bool,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
-    lease: Option<Arc<()>>,
+    _lease: Option<Arc<()>>,
 }
 
 impl GpuImage {
@@ -85,9 +93,30 @@ impl GpuImage {
             rect,
             alpha,
             pixel_scale,
-            lease: None,
+            origin: [0, 0],
+            part: false,
+            _lease: None,
             channels: None,
         }
+    }
+
+    /// The part of this image's texture from texel `origin` on, holding `rect`
+    /// at `pixel_scale` (the texture and its pool lease are shared).
+    pub fn part(&self, origin: [u32; 2], rect: IRect, pixel_scale: f64) -> GpuImage {
+        GpuImage {
+            content_key: None,
+            channels: None,
+            rect,
+            pixel_scale,
+            origin,
+            part: true,
+            ..self.clone()
+        }
+    }
+
+    /// Whether this is a part of a shared texture ([`GpuImage::part`]).
+    pub fn is_part(&self) -> bool {
+        self.part
     }
 
     pub(crate) fn pooled(
@@ -99,14 +128,9 @@ impl GpuImage {
         lease: Arc<()>,
     ) -> Self {
         Self {
-            lease: Some(lease),
+            _lease: Some(lease),
             ..Self::new(texture, view, rect, alpha, pixel_scale)
         }
-    }
-
-    /// True when the texture belongs to the renderer's pool.
-    pub fn is_pooled(&self) -> bool {
-        self.lease.is_some()
     }
 
     /// Stable identity for derived surfaces. Untracked external textures have no key.
@@ -136,10 +160,16 @@ impl GpuImage {
         [self.texture.width(), self.texture.height()]
     }
 
-    /// GPU bytes of the texture.
+    /// GPU bytes of the texture (of the image's own texels for a part of a
+    /// shared texture).
     pub fn byte_size(&self) -> u64 {
         let bpp = self.texture.format().block_copy_size(None).unwrap_or(8);
-        u64::from(self.texture.width()) * u64::from(self.texture.height()) * u64::from(bpp)
+        let [w, h] = if self.part {
+            self.texel_size()
+        } else {
+            self.texture_size()
+        };
+        u64::from(w) * u64::from(h) * u64::from(bpp)
     }
 }
 
@@ -174,17 +204,129 @@ pub struct SourceRequest {
 pub struct EncodeContext<'a> {
     /// The shared GPU context.
     pub gpu: &'a Arc<GpuContext>,
-    /// The frame's command encoder (work is submitted with the frame).
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    /// The frame's command encoder (work is submitted with the frame):
+    /// reached through [`Self::encoder`], which ends the open compute pass.
+    pub(crate) encoder: &'a mut wgpu::CommandEncoder,
     /// Working texture format.
     pub format: wgpu::TextureFormat,
     pub(crate) allocator: &'a mut dyn ImageAllocator,
     pub(crate) intermediates: Option<crate::cache::IntermediateImages<'a>>,
     pub(crate) effect_inputs: &'a [(LayerDependency, GpuImage)],
+    /// Per effect input: the effect may overwrite it
+    /// ([`Self::writable_effect_layer`]); empty when none may be.
+    pub(crate) writable_inputs: &'a [bool],
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
+    /// The compute pass open on `encoder` ([`Self::compute_pass`]).
+    pub(crate) compute: Option<wgpu::ComputePass<'static>>,
+    /// Parts of the frame recorded before `encoder` that may still be on their
+    /// way to the queue.
+    pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
+    /// See [`Self::late`].
+    pub(crate) late: bool,
 }
 
 impl EncodeContext<'_> {
+    /// A compute pass open on the frame's encoder, shared by the dispatches
+    /// that follow one another: each pass costs a command buffer of its own
+    /// on some backends (Metal), more than the dispatches in it. Everything
+    /// that hands out the encoder for other work (a copy, a render pass, a
+    /// submission) ends it first ([`Self::encoder`], [`Self::replace_encoder`]);
+    /// dropping the context ends it too.
+    pub fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        let encoder = &mut *self.encoder;
+        self.compute.get_or_insert_with(|| {
+            encoder
+                .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("bae-render.effect"),
+                    timestamp_writes: None,
+                })
+                .forget_lifetime()
+        })
+    }
+
+    /// Ends the open compute pass: what is recorded next comes after
+    /// everything dispatched so far.
+    pub fn end_compute_pass(&mut self) {
+        self.compute = None;
+    }
+
+    /// The frame's command encoder, for anything but dispatches (copies,
+    /// render passes): ends the open compute pass first, so what it records
+    /// comes after every dispatch before it.
+    pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.end_compute_pass();
+        self.encoder
+    }
+
+    /// Puts `fresh` in place of the frame's encoder and returns the one with
+    /// the work so far (to submit it mid-frame: everything recorded before it
+    /// is on the queue then), the open compute pass ended.
+    pub fn replace_encoder(&mut self, fresh: wgpu::CommandEncoder) -> wgpu::CommandEncoder {
+        self.end_compute_pass();
+        if let Some(before) = self.before
+            && let Err(lost) = before.wait()
+        {
+            tracing::warn!("a part of the frame was not drawn: {lost}");
+        }
+        self.gpu.flush_writes();
+        std::mem::replace(self.encoder, fresh)
+    }
+
+    /// Submits the work so far and goes on in a new encoder.
+    pub fn flush(&mut self) {
+        let fresh = self
+            .gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bae-render.flush"),
+            });
+        let done = self.replace_encoder(fresh);
+        self.gpu.queue().submit([done.finish()]);
+    }
+
+    /// [`Self::flush`] of one part of long work: when several parts are on the
+    /// queue already, waits for one (not on the UI thread).
+    pub fn flush_part(&mut self, pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        self.flush();
+        pace.submitted(self.gpu);
+        if crate::is_interactive_thread() {
+            return Ok(());
+        }
+        pace.wait(self.gpu)
+            .map_err(|e| RenderError::Other(e.to_string()))
+    }
+
+    /// A context over the same encoder and pool with other effect inputs
+    /// (an effect run inside a source), the open compute pass ended.
+    pub(crate) fn nested<'b>(
+        &'b mut self,
+        effect_inputs: &'b [(LayerDependency, GpuImage)],
+        effect_masks: &'b [(MaskSelect, GpuImage)],
+    ) -> EncodeContext<'b> {
+        self.end_compute_pass();
+        EncodeContext {
+            gpu: self.gpu,
+            encoder: self.encoder,
+            format: self.format,
+            allocator: self.allocator,
+            intermediates: None,
+            effect_inputs,
+            writable_inputs: &[],
+            effect_masks,
+            compute: None,
+            before: self.before,
+            late: self.late,
+        }
+    }
+
+    /// Whether something the effect reads is not what it will be: a file still
+    /// being opened, a pipeline still compiling on the user interface's
+    /// thread. The frame is drawn again, so the effect must not keep what it
+    /// makes of it.
+    pub fn late(&self) -> bool {
+        self.late
+    }
+
     /// Reads a derived GPU surface previously encoded for these inputs.
     pub fn cached_image(&mut self, key: crate::FrameKey) -> Option<GpuImage> {
         self.intermediates.as_mut()?.get(key)
@@ -212,6 +354,21 @@ impl EncodeContext<'_> {
             .iter()
             .find(|(d, _)| d == dependency)
             .map(|(_, image)| image)
+    }
+
+    /// The image of exactly `dependency` when the effect may overwrite it: the
+    /// frame drew it for this effect alone (no other node reads it, no cache
+    /// keeps it, it is not the frame's output) into a texture of its own. The
+    /// effect may write into its texels and return it as its output, which
+    /// saves a copy of a large image it changes only in part (a layer style
+    /// over the composite below it). `None` otherwise: read it through
+    /// [`Self::effect_layer`] and leave it as it is.
+    pub fn writable_effect_layer(&self, dependency: &LayerDependency) -> Option<&GpuImage> {
+        self.effect_inputs
+            .iter()
+            .zip(self.writable_inputs)
+            .find(|((d, _), writable)| **writable && d == dependency)
+            .map(|((_, image), _)| image)
     }
 
     /// The coverage image (alpha) of `masks` of the effect's layer
@@ -275,8 +432,24 @@ pub trait LayerSource: Send + Sync {
         IRect::from_size(w, h)
     }
 
+    /// The box the layer's effects get once it is placed by `matrix`
+    /// (`[a, b, c, d, e, f]`, as [`Self::placed`]). A filter repeating the edge
+    /// repeats what is there and draws nothing beyond. For text and shapes it
+    /// is what AE's `sourceRectAtTime` with extents measures (AE 26.2.1),
+    /// without the guard band of [`Self::bounds`].
+    fn effect_box(&self, matrix: [f64; 6]) -> crate::Rect {
+        let matrix = glam::DAffine2::from_cols_array(&matrix);
+        self.bounds().to_rect().transformed_bounds(&matrix)
+    }
+
     /// Hash of everything that affects the pixels at `time` (cache key part).
     fn content_hash(&self, time: Time) -> u64;
+
+    /// A continuous source may rasterize its outlines directly in composition
+    /// coordinates. `bounds` encloses the placed source on the preview grid.
+    fn placed(&self, _transform: [f64; 6], _bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        None
+    }
 
     /// Frame rate of a time-based source (footage), for frame blending; `None`
     /// for stills and generated content.
@@ -299,6 +472,95 @@ pub trait LayerSource: Send + Sync {
     /// before the first is rendered; must return at once.
     fn prefetch(&self, request: &SourceRequest) {
         let _ = request;
+    }
+
+    /// Hands `request`'s work to a batch the frame's sources share, done in
+    /// one go before the first source renders (vector sources rasterize
+    /// together in one pass); `render` then finds it done. Called after
+    /// [`prefetch`](Self::prefetch) for every source the frame needs.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let _ = (batches, request);
+    }
+}
+
+/// Work several sources of one frame share ([`LayerSource::batch`]).
+pub trait FrameBatch: std::any::Any {
+    /// Does the batched work (before the frame's sources render).
+    fn flush(&mut self, target: &mut BatchTarget<'_>);
+}
+
+/// What a frame's batches render with: its GPU context and the renderer's
+/// texture pool.
+pub struct BatchTarget<'a> {
+    gpu: &'a Arc<GpuContext>,
+    pool: &'a mut crate::pool::TexturePool,
+}
+
+impl BatchTarget<'_> {
+    /// The context the frame renders on.
+    pub fn gpu(&self) -> &Arc<GpuContext> {
+        self.gpu
+    }
+
+    /// An image of `rect` at `pixel_scale` on a texture of at least `texels`
+    /// from the renderer's pool (storage, render target, sampling and copy
+    /// access; contents undefined). The texture goes back to the pool once
+    /// every clone of the image is dropped, so the next frames reuse it.
+    pub fn allocate(
+        &mut self,
+        format: wgpu::TextureFormat,
+        rect: IRect,
+        pixel_scale: f64,
+        texels: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        self.pool
+            .acquire_texels(self.gpu.device(), format, rect, pixel_scale, texels)
+    }
+}
+
+/// The batches of one frame on one GPU context, one of each type.
+pub struct FrameBatches {
+    gpu: Arc<GpuContext>,
+    batches: Vec<Box<dyn FrameBatch>>,
+}
+
+impl FrameBatches {
+    pub(crate) fn new(gpu: Arc<GpuContext>) -> Self {
+        Self {
+            gpu,
+            batches: Vec::new(),
+        }
+    }
+
+    /// The context the frame renders on.
+    pub fn gpu(&self) -> &Arc<GpuContext> {
+        &self.gpu
+    }
+
+    /// The frame's batch of type `T` (made on first use).
+    pub fn get<T: FrameBatch + Default>(&mut self) -> &mut T {
+        let found = self
+            .batches
+            .iter()
+            .position(|b| (&**b as &dyn std::any::Any).is::<T>());
+        let i = found.unwrap_or_else(|| {
+            self.batches.push(Box::new(T::default()));
+            self.batches.len() - 1
+        });
+        (&mut *self.batches[i] as &mut dyn std::any::Any)
+            .downcast_mut()
+            .expect("the batch's type")
+    }
+
+    /// Does every batch's work.
+    pub(crate) fn flush(mut self, pool: &mut crate::pool::TexturePool) {
+        let mut target = BatchTarget {
+            gpu: &self.gpu,
+            pool,
+        };
+        for batch in &mut self.batches {
+            batch.flush(&mut target);
+        }
     }
 }
 
@@ -327,6 +589,15 @@ impl LayerSource for ScaledSource {
 
     fn prefetch(&self, request: &SourceRequest) {
         self.inner.prefetch(request);
+    }
+
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        let [w, h] = self.inner.size();
+        let full = SourceRequest {
+            roi: IRect::from_size(w, h),
+            ..*request
+        };
+        self.inner.batch(batches, &full);
     }
 
     fn render(
@@ -367,6 +638,13 @@ pub trait SourceProvider: Send + Sync {
     /// (AE's Advanced 3D Geometry Options); `None` when the provider has
     /// none. Read-only: drawing does not depend on it.
     fn outlines(&self, _content: &CustomContent) -> Option<Arc<Outlines>> {
+        None
+    }
+
+    /// The contours of `content` as bezier paths in layer pixels, in
+    /// drawing order (AE's text outlines, AEGP_GetNewTextOutlines); `None`
+    /// when the provider has none.
+    fn paths(&self, _content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
         None
     }
 
@@ -420,11 +698,6 @@ impl SourceProviders {
         provider: Arc<dyn SourceProvider>,
     ) -> Option<Arc<dyn SourceProvider>> {
         self.providers.insert(provider.id().to_owned(), provider)
-    }
-
-    /// Removes a provider.
-    pub fn unregister(&mut self, id: &str) -> Option<Arc<dyn SourceProvider>> {
-        self.providers.remove(id)
     }
 
     /// The provider for `id`.

@@ -311,7 +311,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **What it does:** Defines how a 2D layer inherits from a 3D parent and vice versa.
 - **Exact semantics:**
   - 3D child of a 2D parent: the parent's 2D matrix is embedded as a 4×4 with `z' = z` (no z scale, z translation 0); the child is placed in 3D normally.
-  - 2D child of a 3D parent: the full 3D world matrix of the parent chain is applied to the child's 2D matrix and then **flattened orthographically** (z dropped) to a 2D affine: `A = drop_z(world_parent_3D) * M_local_2D`, where `drop_z` keeps the upper-left 2×2 of the x/y rows and the x/y translation. A parent Y Rotation of 60° therefore squeezes the 2D child horizontally by cos 60° = 0.5 with no perspective, and the parent's z position and the camera have no effect on the 2D child. UNVERIFIED: reconstructed from observed AE behaviour (2D layers never get perspective); confirm with an AE test comp.
+  - 2D child of a 3D parent: every 3D ancestor counts as a 2D transform (AE 26.2.1): its position x and y, Z Rotation, scale x and y and anchor point x and y. Orientation, X and Y Rotation and z are ignored, and so is the camera.
   - 2D layers ignore their own z values (AE-ANI-003).
 - **Priority:** P1
 - **Owner:** bae-anim
@@ -320,19 +320,28 @@ Conventions used in this file (apply to every item unless an item says otherwise
 ### AE-ANI-017 · Parent assignment compensation (指定父级时的变换补偿)
 
 - **What it does:** When a parent is assigned or removed, AE rewrites the child's transform so it stays visually where it was at the current time.
-- **Exact semantics:**
+- **Exact semantics** (AE 26.2.1, 65 set-ups compared value by value):
 
   ```
-  on set_parent(child, P_new) at comp time t:          // default (no modifier)
-      W  = world(child, t)                              // with the old parent
-      L' = inverse(world(P_new, t)) * W                 // desired new local matrix
-      decompose L' into position, scale, rotation (2D) or position, scale, orientation/rotation (3D)
-      apply the same correction to every keyframe of Position, Scale, Rotation using the parent's
-      matrix at time t (a static re-basing, not per-keyframe-time)   // UNVERIFIED: AE re-bases all keys with the CTI matrix
+  D = inverse(world(P_new, t)) * world(P_old, t)       // t: the current time, for every keyframe
+  if world(P_old) or world(P_new) is singular: nothing changes
+  Position, Point of Interest:  p' = D p; spatial handles h' = lin(D) h; speeds stay
+  2D child:  M = lin(D); if det(M) < 0: M = M * diag(-1, 1)      // f = -1, else f = 1
+             M = R(d) * [a s; 0 b]                                // the slant s is dropped
+             Rotation  r' = d + f r
+             Scale     x' = f k x, y' = (a b / k) y, k = |(a cos r, b sin r)|
+  3D child:  M = lin(D); if det(M) < 0: M = -M                    // f = -1, else f = 1
+             M = Q * U                                            // Q a turn, U upper triangular
+             Orientation  O' = Q * O (as angles from 0 to 360); X, Y, Z Rotation stay
+             Scale     s'_i = f s_i * diag(U')_i, diag(U) * O * Rx Ry Rz = Q' * U'
   ```
 
-  - Anchor Point is never changed. Opacity is never changed.
-  - If L' contains skew (non-uniform parent scale + rotation), the decomposition cannot be exact; the child's look changes. UNVERIFIED: AE keeps scale/rotation from a polar decomposition and accepts the error.
+  - `r` and `O Rx Ry Rz` are the child's own at the time of the scale keyframe; Scale's speeds change like its values.
+  - Separated X, Y and Z Position: each keyframe of one goes by where the others are at its time; one without keyframes stays without.
+  - A 2D child takes 3D parents as 2D (AE-ANI-016). For a 3D child of a 2D parent, D takes the parent to scale z by `sqrt(|sx sy|)`, though it does not when drawn: the child's depth can change.
+  - Cameras and lights: Orientation turns only without a point of interest (one-node camera, point and ambient light). A layer oriented along its path keeps its rotation.
+  - Anchor Point and Opacity are never changed. Deleting the parent does the same as removing it.
+  - BAE differs in one thing: in a mirrored 2D space it turns Rotation's speeds round, too, so that the motion stays the same (AE keeps their sign).
   - Modifier variant (Alt/Option while choosing the parent): no compensation; the child's existing local values are reinterpreted in the new parent space (it "jumps"). See project-comp-layers.md, Parenting, for the exact modifier mapping.
 - **Priority:** P0
 - **Owner:** bae-motion (+ bae-anim)
@@ -370,7 +379,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 
   - Before the first Position keyframe the tangent at the first keyframe (outgoing) is used; after the last keyframe the incoming tangent at the last keyframe; at a Hold segment or where the speed is 0 the direction is the path tangent direction (Bezier derivative with respect to the curve parameter), not undefined. UNVERIFIED: if the spatial segment is degenerate (both keys equal and zero tangents) AE keeps the previous non-degenerate direction.
   - The angle is added to Rotation inside `Rz(rotation + autoOrientAngle)`; Rotation stays editable as an offset.
-  - Position with no keyframes: angle 0. Position driven by an expression: tangent is computed by finite difference of the expression result (UNVERIFIED step size; lottie-web uses 0.01 frame backward difference).
+  - Position with no keyframes: angle 0. Position driven by an expression: tangent is the forward difference of the expression's result over 1/1024 frame, as for keyframes (AE 26.2.1).
 - **Priority:** P0
 - **Owner:** bae-anim
 - **Notes:** lottie-web approximates with `-atan2(p(t) - p(t - 0.01 frame))` and, before the first key, `p(t0 + 0.01) - p(t0)`; after the last key, `p(tN) - p(tN - 0.05)` (frames). Implementation hint: use the analytic Bezier derivative; fall back to a central difference of ±1/1000 frame for expressions.
@@ -411,7 +420,8 @@ Conventions used in this file (apply to every item unless an item says otherwise
   L = Ry(yaw) * Rx(pitch)                       // no roll; layer stays upright
   ```
 
-  - UNVERIFIED: AE faces the camera **position** (point billboarding) rather than the camera plane; with a parent, `L` is computed in world space and converted to the parent's space.
+  - AE 26.2.1 faces the camera's **position**, not its plane; its roll does not matter. With a parent `L` is this in the comp's space, upright there, with the parent's turn taken back: `inverse(turn(parent)) * L`.
+  - In `ldta` byte 38: bit 5 for AV layers, bit 6 for a camera's or light's point of interest, bit 0 along the path.
   - Only for 3D AV layers. Orient Each Character Independently applies the same per character about each character's anchor (text.md).
 - **Priority:** P1
 - **Owner:** bae-anim
@@ -1065,11 +1075,12 @@ Conventions used in this file (apply to every item unless an item says otherwise
   // Orientation segment k0 -> k1
   q0 = quat(Rx(o0.x) * Ry(o0.y) * Rz(o0.z));  q1 = quat(Rx(o1.x) * Ry(o1.y) * Rz(o1.z))
   if dot(q0, q1) < 0: q1 = -q1
-  p  = ease(t)            // single temporal ease of the Orientation property (UNVERIFIED: AE applies the ease; lottie-web uses linear p)
-  q  = slerp(q0, q1, p)   // nlerp when 1 - dot < 1e-6
-  orientation(t) = euler_xyz(q) wrapped to [0,360)   // as reported to expressions; the renderer can use q directly
+  p  = ease(t)            // the property's one temporal ease; its speed is dp/du, u = (t - t0)/(t1 - t0): 1 is linear
+  q  = slerp(q0, q1, p)
+  orientation(t) = euler_xyz(q) wrapped to [0,360)   // Y from asin, so X and Z flip by 180 past Y = ±90; at ±90 X = 0
   ```
 
+  - Measured in AE 26.2.1 on 28 set-ups (one to three axes, past 180°, at Y = 90°, eased, hold, two to four keys): equal within 0.001°. Auto Bezier keys keep speed 1 (each segment linear). `velocityAtTime` and `speedAtTime` are errors on Orientation. `isSpatial` is true.
   - A turn larger than 180° between two Orientation keys goes the short way; use X/Y/Z Rotation for multi-turn spins.
   - X/Y/Z Rotation and 2D Rotation interpolate as plain numbers (AE-ANI-033): 0 → 720 makes two turns.
   - Effect Angle controls behave like Rotation (numeric, multi-revolution, `nx+deg` display).
@@ -1820,7 +1831,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **Exact semantics:**
   - A precomp layer's own transform motion is blurred in the outer comp with the outer comp's shutter settings when the precomp layer's Motion Blur switch is on.
   - Layers inside the precomp are blurred inside the inner comp with the inner comp's shutter angle/phase/samples, gated by the inner layers' switches and the inner comp's Enable Motion Blur switch (or the outer comp's switch when "Switches Affect Nested Comps" is on).
-  - Collapse Transformations on the precomp layer: inner layers are rendered as part of the outer comp; their blur uses the outer comp's shutter settings and the precomp layer's Motion Blur switch gates the outer contribution (UNVERIFIED).
+  - Collapse Transformations on the precomp layer: inner layers are rendered as part of the outer comp; each is blurred by its own Motion Blur switch, with the precomp layer's motion added; the precomp layer's own switch does not matter (AE 26.2.1). Their blur uses the outer comp's shutter settings (UNVERIFIED).
   - The inner comp is evaluated at the sub-frame times asked by the outer comp (AE-ANI-093) unless Preserve frame rate is on.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-anim)
@@ -2761,7 +2772,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
   | `previousKey(t)` | t | Number | last key with time ≤ t; if none, the FIRST key | AE 26.0 (2026), JS engine only |
   | `nextKey(t)` | t | Number | first key with time > t; if none, the LAST key | AE 26.0, JS engine only |
 
-  - Property with 0 keys → error (UNVERIFIED; BAE: error "property has no keyframes").
+  - Property with 0 keys → error "This property has no keyframes" (AE 26 measured, see expressions-compat.md).
   - Work on marker properties (`marker.nearestKey(time)`), returning MarkerKey (AE-ANI-461, AE-ANI-462).
 - **Priority:** P1 (`nearestKey`), P2 (`previousKey`/`nextKey`)
 - **Owner:** bae-anim
@@ -3011,7 +3022,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
   RGB = Σ w_p * a_p * rgb_p / Σ (w_p * a_p)       // "alpha-weighted": un-premultiplied average; 0 if A == 0
   return [R, G, B, A]                              // 0..1 (32 bpc may exceed); working-space values
   ```
-  - Layer transforms, motion blur and the layer's blend mode are NOT applied; pixels outside the layer are transparent black.
+  - Layer transforms, motion blur and the layer's blend mode are NOT applied; pixels outside the layer are transparent black. Exception (AE 26.2.1): text, shape layers and pre-comps or vector footage with Collapse Transformations / Continuously Rasterize on are sampled after their transform, in comp coordinates (see `expressions-compat.md`).
   - Example `thisComp.layer(1).sampleImage([100,100], [2,1.5])` samples a 4×3 px rectangle.
   - Since AE 13.2 it no longer disables multiprocessing; AE 16.1 fixed wrong results when the value was read by a ScriptUI panel.
 - **Priority:** P1

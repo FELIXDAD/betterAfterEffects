@@ -30,7 +30,7 @@ impl AppModule for McpCliModule {
                 Arg::new("project")
                     .value_name("PROJECT")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("A .bae directory or .baez file (omitted: an unsaved, empty project)"),
+                    .help("The project, .bae or .baez (omitted: an unsaved, empty project)"),
             )
             .arg(
                 Arg::new("create")
@@ -81,6 +81,7 @@ impl AppModule for McpCliModule {
                     .help("Language of the operating rules sent to the agent"),
             )
         })
+        .uses_plugins()
         .with_run(|ctx| {
             let m = ctx.matches;
             if m.get_flag("attach") {
@@ -91,20 +92,44 @@ impl AppModule for McpCliModule {
                 attach(&dirs.state)?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let project = match m.get_one::<PathBuf>("project") {
+            // The named versions too when a shared folder's logs hold some
+            // (the workspace reads only `history.loro` otherwise).
+            let existed = (m.get_one::<PathBuf>("project")).is_some_and(|path| path.exists());
+            let (mut project, history) = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
                     project.save_as(path)?;
-                    project
+                    (project, None)
                 }
-                Some(path) => Project::open(path).map_err(|error| {
-                    anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
-                })?,
+                Some(path) => {
+                    let mut project = Project::open(path).map_err(|error| {
+                        anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
+                    })?;
+                    // A shared folder with everyone's edits since its last
+                    // save (sync spec 4.9). A history that does not read is
+                    // left to the workspace, which says so and keeps it.
+                    let mut history = bae_agent::load_named_versions(&project).ok();
+                    crate::collab::read_shared(path, &mut project.stage, history.as_mut())
+                        .map_err(|error| {
+                            anyhow::anyhow!(crate::file_error::describe_open(path, &error.into()))
+                        })?;
+                    (project, history)
+                }
                 None => {
                     tracing::warn!("no project given: serving an unsaved, empty project");
-                    Project::new()
+                    (Project::new(), None)
                 }
             };
+            bae_model::asset::project_is_at(project.location().map(bae_model::asset::Place::of));
+            // Somebody else may have it open, another agent too: a save takes in
+            // what they wrote, and two new layers of one name would become one.
+            // (Of a project made here the server tells when somebody comes.)
+            if existed {
+                project.stage.set_names_apart(true);
+            }
             let permission: Permission = m
                 .get_one::<String>("permission")
                 .expect("has default")
@@ -148,7 +173,18 @@ impl AppModule for McpCliModule {
                 .collect();
             // Real frames for render_frame (a headless GPU made on first use).
             let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
-            let workspace = Workspace::with_commands(project, module_commands);
+            // Scripts draw with it too (`sampleImage`, `saveFrameToPng`).
+            if let Some(desktop) = ctx
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                let frames = frames.clone();
+                desktop.use_gpu_source(move || frames.gpu().map_err(|e| e.to_string()));
+            }
+            let mut workspace = Workspace::with_commands(project, module_commands);
+            if let Some(history) = history {
+                workspace.history = history;
+            }
             let server = BaeMcpServer::new(workspace.shared(), options)
                 .with_renderer(frames)
                 .with_audit_log(Arc::new(audit))

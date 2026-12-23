@@ -17,9 +17,10 @@ use serde_json::json;
 
 use super::SharedDialogs;
 use super::camera_settings::changed;
-use super::comp_settings::menu_field;
 use super::fields;
+use super::live::{Commands, LivePreview};
 use crate::session::SharedSession;
+use bae_ui::widgets::menu_dropdown;
 
 /// Light types in AE's menu order: model token and English name.
 const TYPES: [(&str, &str); 5] = [
@@ -119,7 +120,9 @@ pub struct LightSettings {
     advanced_3d: bool,
     name_edited: bool,
     name_focused: bool,
-    preview: bool,
+    /// Edit: Preview (on when the dialog opens, AE) and what it shows.
+    pub preview: bool,
+    live: LivePreview,
 }
 
 /// Default layer names per light type ("Spot Light 1").
@@ -159,6 +162,7 @@ impl LightSettings {
             name_focused: false,
             // AE: a new light has nothing to preview.
             preview: false,
+            live: LivePreview::default(),
         })
     }
 
@@ -207,6 +211,7 @@ impl LightSettings {
             name_edited: true,
             name_focused: false,
             preview: true,
+            live: LivePreview::default(),
         })
     }
 
@@ -232,8 +237,18 @@ impl LightSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview {
+                    self.live.show(cx, self.edit_commands());
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
@@ -241,7 +256,36 @@ impl LightSettings {
         }
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    /// Edit: the command that sets what changed, at the dialog's time.
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            layer,
+            initial,
+            time,
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let v = &self.values;
+        let mut params = changed(&v.settings(), &initial.settings());
+        let name = v.name.trim();
+        if name != initial.name.trim() && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        if params.as_object().is_none_or(|m| m.is_empty()) {
+            return Vec::new();
+        }
+        params["layer"] = json!(layer);
+        params["time"] = json!(time);
+        vec![("light.set_settings", params)]
+    }
+
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
         let v = &self.values;
         let name = v.name.trim().to_owned();
         match &self.target {
@@ -254,33 +298,26 @@ impl LightSettings {
                 );
                 dialogs.lock().light.values = Some(v.clone());
             }
-            Target::Edit {
-                layer,
-                initial,
-                time,
-            } => {
-                let mut params = changed(&v.settings(), &initial.settings());
-                if name != initial.name.trim() {
-                    params["name"] = json!(name);
-                }
-                if params.as_object().is_some_and(|m| !m.is_empty()) {
-                    params["layer"] = json!(layer);
-                    params["time"] = json!(time);
-                    cx.invoke_with("light.set_settings", params);
-                }
+            Target::Edit { .. } => {
+                let commands = self.edit_commands();
+                self.live.finish(cx, commands);
             }
         }
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id, stage: &Stage, session: &SharedSession) -> Outcome {
-        const LW: f32 = 120.0;
-        ui.set_width(400.0);
-        dialog::row(ui, LW, tr("Name:"), |ui| {
+        dialog::tall(ui);
+        // AE's rows are 36 pt apart.
+        ui.spacing_mut().item_spacing.y = 12.0;
+        let labels = ROWS.map(tr);
+        let column = dialog::widest(ui, &labels).max(80.0);
+        ui.set_width(220.0 + column);
+        dialog::row(ui, column - 21.0, tr("Name:"), |ui| {
             let r = fields::name_field(
                 ui,
                 id.with("name"),
                 &mut self.values.name,
-                240.0,
+                200.0,
                 tr("Name"),
                 &mut self.name_focused,
             );
@@ -292,7 +329,7 @@ impl LightSettings {
         dialog::group(ui, tr("Settings"), |ui| {
             ui.set_width(ui.available_width());
             let v = &mut self.values;
-            dialog::row(ui, LW, tr("Light Type:"), |ui| {
+            dialog::row(ui, column, tr("Light Type:"), |ui| {
                 // Environment lights need the Advanced 3D renderer.
                 let types: Vec<_> = TYPES
                     .iter()
@@ -304,12 +341,12 @@ impl LightSettings {
                     .iter()
                     .find(|(t, _)| *t == v.light_type)
                     .map_or("Spot", |(_, n)| n);
-                if let Some(i) = menu_field(
+                if let Some(i) = menu_dropdown(
                     ui,
                     id.with("type"),
                     tr(label),
                     &items,
-                    160.0,
+                    100.0,
                     tr("Light Type"),
                 ) {
                     v.light_type = types[i].0.to_owned();
@@ -320,55 +357,42 @@ impl LightSettings {
             let spot = ty == "spot";
             let lit = matches!(ty, "parallel" | "spot" | "point");
             let shadows = ty != "ambient";
-            dialog::row(ui, LW, tr("Color:"), |ui| {
+            dialog::row(ui, column, tr("Color:"), |ui| {
                 let title = tr("Light Color");
-                if let ColorEdit::Commit(c) = color_picker::color_button(
-                    ui,
-                    "light-color",
-                    &mut v.color,
-                    vec2(36.0, 16.0),
-                    title,
-                    title,
-                ) {
+                let size = vec2(40.0, 22.0);
+                if let ColorEdit::Commit(c) =
+                    color_picker::color_button(ui, "light-color", &mut v.color, size, title, title)
+                {
                     v.color = c;
                 }
+                ui.add_space(6.0);
                 if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("dropper")) {
                     v.color = [rgb[0], rgb[1], rgb[2], 1.0];
                 }
             });
-            let number = |ui: &mut Ui, label: &str, value: &mut f64, range, unit: &str, name| {
-                dialog::row(ui, LW, label, |ui| {
-                    fields::number(ui, value, range, 0, unit, name);
+            let number = |ui: &mut Ui, enabled: bool, label: &'static str, value, range, unit| {
+                dialog::enabled_ui(ui, enabled, |ui| {
+                    dialog::row(ui, column, tr(label), |ui| {
+                        let name = tr(label.trim_end_matches(':'));
+                        fields::plain(ui, value, range, 0, unit, name);
+                    });
                 });
             };
+            let any = -1.0e5..=1.0e5;
+            let (percent, large) = (0.0..=100.0, 0.0..=1.0e6);
+            number(ui, true, "Intensity:", &mut v.intensity, any, " %");
             number(
                 ui,
-                tr("Intensity:"),
-                &mut v.intensity,
-                -1.0e5..=1.0e5,
-                "%",
-                tr("Intensity"),
+                spot,
+                "Cone Angle:",
+                &mut v.cone_angle,
+                0.0..=180.0,
+                " °",
             );
-            ui.add_enabled_ui(spot, |ui| {
-                number(
-                    ui,
-                    tr("Cone Angle:"),
-                    &mut v.cone_angle,
-                    0.0..=180.0,
-                    "°",
-                    tr("Cone Angle"),
-                );
-                number(
-                    ui,
-                    tr("Cone Feather:"),
-                    &mut v.cone_feather,
-                    0.0..=100.0,
-                    "%",
-                    tr("Cone Feather"),
-                );
-            });
-            ui.add_enabled_ui(lit, |ui| {
-                dialog::row(ui, LW, tr("Falloff:"), |ui| {
+            let feather = &mut v.cone_feather;
+            number(ui, spot, "Cone Feather:", feather, percent.clone(), " %");
+            dialog::enabled_ui(ui, lit, |ui| {
+                dialog::row(ui, column, tr("Falloff:"), |ui| {
                     let items: Vec<Option<String>> = FALLOFFS
                         .iter()
                         .map(|(_, n)| Some(tr(n).to_owned()))
@@ -377,63 +401,33 @@ impl LightSettings {
                         .iter()
                         .find(|(t, _)| *t == v.falloff)
                         .map_or("None", |(_, n)| n);
-                    if let Some(i) = menu_field(
+                    if let Some(i) = menu_dropdown(
                         ui,
                         id.with("falloff"),
                         tr(label),
                         &items,
-                        180.0,
+                        160.0,
                         tr("Falloff"),
                     ) {
                         v.falloff = FALLOFFS[i].0.to_owned();
                     }
                 });
             });
-            ui.add_enabled_ui(lit && v.falloff != "none", |ui| {
-                number(
-                    ui,
-                    tr("Radius:"),
-                    &mut v.radius,
-                    0.0..=1.0e6,
-                    "",
-                    tr("Radius"),
-                );
-            });
-            ui.add_enabled_ui(lit && v.falloff == "smooth", |ui| {
-                number(
-                    ui,
-                    tr("Falloff Distance:"),
-                    &mut v.falloff_distance,
-                    0.0..=1.0e6,
-                    "",
-                    tr("Falloff Distance"),
-                );
-            });
+            let (falls, smooth) = (lit && v.falloff != "none", lit && v.falloff == "smooth");
+            number(ui, falls, "Radius:", &mut v.radius, large.clone(), "");
+            let distance = &mut v.falloff_distance;
+            number(ui, smooth, "Falloff Distance:", distance, large, "");
             // In the values' column (AE).
-            ui.add_enabled_ui(shadows, |ui| {
-                dialog::row(ui, LW, "", |ui| {
+            dialog::enabled_ui(ui, shadows, |ui| {
+                dialog::row(ui, column + 4.0, "", |ui| {
                     bae_ui::widgets::checkbox(ui, &mut v.casts_shadows, tr("Casts Shadows"));
                 });
             });
-            ui.add_enabled_ui(shadows && v.casts_shadows, |ui| {
-                number(
-                    ui,
-                    tr("Shadow Darkness:"),
-                    &mut v.shadow_darkness,
-                    0.0..=100.0,
-                    "%",
-                    tr("Shadow Darkness"),
-                );
-                number(
-                    ui,
-                    tr("Shadow Diffusion:"),
-                    &mut v.shadow_diffusion,
-                    0.0..=1.0e5,
-                    tr("px"),
-                    tr("Shadow Diffusion"),
-                );
-            });
-            ui.add_space(6.0);
+            let casts = shadows && v.casts_shadows;
+            let darkness = &mut v.shadow_darkness;
+            number(ui, casts, "Shadow Darkness:", darkness, percent, " %");
+            let (diffusion, px) = (&mut v.shadow_diffusion, format!(" {}", tr("px")));
+            number(ui, casts, "Shadow Diffusion:", diffusion, 0.0..=1.0e5, &px);
             ui.add(
                 egui::Label::new(tr(
                     "Note: Shadows are only cast from layers with 'Cast Shadows' enabled to layers with 'Accepts Shadows' enabled.",
@@ -448,19 +442,24 @@ impl LightSettings {
         {
             self.values.name = default_name(stage, session, folder, &self.values.light_type);
         }
-        let mut out = Outcome::None;
-        ui.horizontal(|ui| {
-            // Live preview of edits is not implemented yet: shown like AE.
-            ui.add_enabled_ui(false, |ui| {
-                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                out = dialog::buttons(ui, !self.values.name.trim().is_empty());
-            });
-        });
-        out
+        let (editing, ok) = (!self.is_new(), !self.values.name.trim().is_empty());
+        fields::preview_row(ui, &mut self.preview, editing, ok, tr("OK"))
     }
 }
+
+/// The labels of the Settings box.
+const ROWS: [&str; 10] = [
+    "Light Type:",
+    "Color:",
+    "Intensity:",
+    "Cone Angle:",
+    "Cone Feather:",
+    "Falloff:",
+    "Radius:",
+    "Falloff Distance:",
+    "Shadow Darkness:",
+    "Shadow Diffusion:",
+];
 
 /// Whether the comp renders with Advanced 3D.
 fn renderer_is_advanced(stage: &Stage, comp: &PrimPath) -> bool {

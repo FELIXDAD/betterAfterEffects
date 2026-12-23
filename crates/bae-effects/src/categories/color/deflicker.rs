@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 static SHADER: Shader = Shader {
     label: "bae.effects/color-stabilizer",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("deflicker.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("deflicker.wgsl"),
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel_at(rt, fmt, "measure")?;
@@ -75,6 +75,11 @@ fn pivot(p: &EffectParams<'_>) -> Time {
         })
 }
 impl Effect for Deflicker {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

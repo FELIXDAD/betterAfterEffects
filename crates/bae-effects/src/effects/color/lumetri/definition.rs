@@ -70,7 +70,7 @@ fn basic(mut b: DefBuilder) -> DefBuilder {
     b = scalar(b, 14, "Shadows", "阴影", 0., -150., 150.);
     b = scalar(b, 15, "Whites", "白色", 0., -150., 150.);
     b = scalar(b, 16, "Blacks", "黑色", 0., -150., 150.);
-    b = scalar(b, 64, "HDR Highlights", "HDR 高光", 0., -150., 150.);
+    b = scalar(b, 64, "HDR Specular", "HDR 高光", 0., -150., 150.);
     b.push(17, " ", " ", ParamKind::Button, None);
     b.push(18, " ", " ", ParamKind::Button, None);
     b.push(19, "", "", ParamKind::GroupEnd, None);
@@ -114,7 +114,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
     b.push(38, "RGB Curves", "RGB 曲线", ParamKind::GroupStart, None);
     b = b.checkbox(118, "Active", "现用", true);
     b = scalar(b, 65, "HDR Range", "HDR 范围", 100., 100., 10000.);
-    curve(&mut b, 39, "RGB Curves", "RGB 曲线");
+    curve(&mut b, 39, "RGB Curve", "RGB 曲线");
     b.push(40, "", "", ParamKind::GroupEnd, None);
     b.push(
         41,
@@ -123,13 +123,14 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
         ParamKind::GroupStart,
         None,
     );
-    for (enable, picker, id, name, zh, picker_zh) in [
+    for (enable, picker, id, name, zh, picker_name, picker_zh) in [
         (
             104,
             113,
             42,
             "Hue vs Sat",
             "色相与饱和度",
+            "Hue (vs Sat) Selector",
             "色相（与饱和度）",
         ),
         (
@@ -138,6 +139,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
             106,
             "Hue vs Hue",
             "色相与色相",
+            "Hue (vs Hue) Selector",
             "色相（与色相）选择器",
         ),
         (
@@ -146,6 +148,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
             108,
             "Hue vs Luma",
             "色相与亮度",
+            "Hue (vs Luma) Selector",
             "色相（与亮度）选择器",
         ),
         (
@@ -154,6 +157,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
             110,
             "Luma vs Sat",
             "亮度与饱和度",
+            "Luma (vs Sat) Selector",
             "亮度（与饱和度）",
         ),
         (
@@ -162,6 +166,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
             112,
             "Sat vs Sat",
             "饱和度与饱和度",
+            "Sat (vs Sat) Selector",
             "饱和度（与饱和度）",
         ),
     ] {
@@ -169,7 +174,7 @@ fn curves(mut b: DefBuilder) -> DefBuilder {
         color(
             &mut b,
             picker,
-            &format!("{name} Picker"),
+            picker_name,
             picker_zh,
             [0., 0., 0.003922, 1.],
         );
@@ -187,7 +192,7 @@ fn wheels(mut b: DefBuilder) -> DefBuilder {
     b = b.checkbox(102, "Face Detection", "人脸检测", true);
     b.push(103, " ", " ", ParamKind::Button, None);
     b = scalar(b, 66, "HDR White", "HDR 白色", 100., 100., 1000.);
-    opaque(&mut b, 47, "Color Wheels", "色轮");
+    opaque(&mut b, 47, "Wheels", "色轮");
     color(&mut b, 1003, "Shadows", "阴影", [0.5, 0.5, 0.5, 1.]);
     color(&mut b, 1004, "Midtones", "中间调", [0.5, 0.5, 0.5, 1.]);
     color(&mut b, 1005, "Highlights", "高光", [0.5, 0.5, 0.5, 1.]);
@@ -202,9 +207,9 @@ fn secondary(mut b: DefBuilder) -> DefBuilder {
     b.push(67, "HSL Secondary", "HSL 次要", ParamKind::GroupStart, None);
     b = b.checkbox(68, "Active", "现用", true);
     b.push(69, "Key", "键", ParamKind::GroupStart, None);
-    color(&mut b, 70, "Set Color", "设置颜色", [0., 0., 0., 1.]);
-    color(&mut b, 71, "Add Color", "添加颜色", [0., 0., 0., 1.]);
-    color(&mut b, 72, "Remove Color", "移除颜色", [0., 0., 0., 1.]);
+    color(&mut b, 70, "Set color", "设置颜色", [0., 0., 0., 1.]);
+    color(&mut b, 71, "Add color", "添加颜色", [0., 0., 0., 1.]);
+    color(&mut b, 72, "Remove color", "移除颜色", [0., 0., 0., 1.]);
     opaque(&mut b, 73, "HSL Sliders", "HSL 滑块");
     let [hue, sat, light] = super::key::DEFAULT_WIDTHS;
     b = scalar(b, 1006, "Hue Range", "色相范围", hue, 0., 180.);
@@ -221,9 +226,9 @@ fn secondary(mut b: DefBuilder) -> DefBuilder {
     b.push(80, "Refine", "优化", ParamKind::GroupStart, None);
     b = scalar(b, 81, "Denoise", "降噪", 0., 0., 100.);
     b = scalar(b, 82, "Blur", "模糊", 0., 0., 1000.);
-    b.push(83, "模糊", "模糊", ParamKind::GroupEnd, None);
+    b.push(83, "Blur", "模糊", ParamKind::GroupEnd, None);
     b.push(84, "Correction", "更正", ParamKind::GroupStart, None);
-    opaque(&mut b, 85, "Color Wheel", "色轮");
+    opaque(&mut b, 85, "Color Wheels", "色轮");
     color(
         &mut b,
         1016,
@@ -237,7 +242,7 @@ fn secondary(mut b: DefBuilder) -> DefBuilder {
     b = scalar(b, 88, "Contrast", "对比度", 0., -150., 150.);
     b = scalar(b, 89, "Sharpen", "锐化", 0., -100., 100.);
     b = scalar(b, 90, "Saturation", "饱和度", 100., 0., 300.);
-    b.push(91, "饱和度", "饱和度", ParamKind::GroupEnd, None);
+    b.push(91, "Saturation", "饱和度", ParamKind::GroupEnd, None);
     b.push(92, "", "", ParamKind::GroupEnd, None);
     b
 }
@@ -261,12 +266,12 @@ fn project_data(mut b: DefBuilder) -> DefBuilder {
         ParamKind::GroupStart,
         None,
     );
-    b = b.checkbox(57, "Custom Layers", "自定义图层", true);
+    b = b.checkbox(57, "Custom Layer", "自定义图层", true);
     b.push(58, "unused", "unused", ParamKind::Button, None);
     b.push(59, "unused", "unused", ParamKind::Button, None);
     opaque(&mut b, 60, " ", " ");
     b.push(61, "", "", ParamKind::GroupEnd, None);
-    b = b.checkbox(97, "Legacy Hue and Saturation", "旧版色调和饱和度", false);
+    b = b.checkbox(97, "Legacy Tone And Saturation", "旧版色调和饱和度", false);
     opaque(&mut b, 98, "Embedded LUTs", "Embedded LUTs");
     opaque(
         &mut b,
@@ -301,6 +306,10 @@ fn project_data(mut b: DefBuilder) -> DefBuilder {
     b
 }
 
+/// Unnamed parameters AE shows: the Reset and Auto buttons of Basic
+/// Correction, the HSL mask display menu and the HSL Reset button.
+const SHOWN_BLANK: [u32; 4] = [17, 18, 75, 77];
+
 pub(super) fn definition() -> (EffectDef, Vec<(u32, String)>) {
     let b = DefBuilder::new("ADBE Lumetri", "Lumetri Color", "Color Correction");
     let b = basic(b);
@@ -313,17 +322,26 @@ pub(super) fn definition() -> (EffectDef, Vec<(u32, String)>) {
     let (mut def, names) = b.build();
     for p in &mut def.params {
         if p.id >= 1000 {
+            // Values the custom controls edit (no rows of their own).
             p.match_name = None;
-            p.flags.hidden = p.id == 1017;
+            p.flags.hidden = true;
             continue;
         }
         p.flags.cannot_animate = !matches!(p.id,7..=8 | 11..=16 | 20 | 26 | 28..=33 |
             47 | 51..=54 | 63..=66 | 73 | 81..=82 | 85..=90 | 97 | 121 | 123);
         p.flags.cannot_time_vary = p.flags.cannot_animate;
-        // The duplicate LUT indices and backing payloads remain addressable on import.
-        p.flags.hidden = p.name.trim().is_empty() && !matches!(p.kind, ParamKind::Popup { .. })
-            || matches!(p.id, 1 | 32 | 47 | 56..=61 | 73 | 85 | 97..=100 | 121 | 122 | 124..=129);
-        p.flags.disabled = p.id == 102;
+        // What AE 26's panel shows: the HDR controls, the duplicate LUT and
+        // Look indices, the color space and the backing payloads stay
+        // addressable for import but have no row. Split Toning, Wheels, HSL
+        // Sliders and the correction Color Wheels are drawn by their own
+        // controls; the reset buttons have captions.
+        p.flags.hidden = matches!(
+            p.id,
+            1 | 4 | 24 | 56..=66 | 93 | 95..=103 | 119..=130
+        ) || p.name.trim().is_empty() && !SHOWN_BLANK.contains(&p.id);
+        // AE's six sections, the HSL sub-sections, HSL Sliders and the
+        // correction Color Wheels start collapsed.
+        p.flags.collapsed = matches!(p.id, 2 | 22 | 36 | 45 | 67 | 49 | 69 | 73 | 80 | 84 | 85);
     }
     (def, names)
 }

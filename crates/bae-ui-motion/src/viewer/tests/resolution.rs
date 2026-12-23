@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn the_viewer_renders_at_the_comps_resolution_or_auto() {
     let mut h = H::new();
-    assert_eq!(h.viewer.render_factor, 1);
+    assert_eq!(h.viewer.render_factor, [1; 2]);
     // View > Resolution > Half (Cmd/Ctrl+Shift+J): the comp's resolution, which
     // Composition Settings shows too.
     let r = tool_action(&h, crate::tools::ids::RESOLUTION, json!({"factor": 2}));
@@ -16,30 +16,30 @@ fn the_viewer_renders_at_the_comps_resolution_or_auto() {
         h.value(&h.comp, "resolution"),
         Some(Value::Vec2([2.0, 2.0]))
     );
-    assert_eq!(h.viewer.render_factor, 2);
+    assert_eq!(h.viewer.render_factor, [2; 2]);
     // Composition Settings changing it: the viewer follows.
     h.run(
         "comp.set_settings",
         json!({"comp": h.comp, "resolution": [3, 3]}),
     );
     h.frame(Vec::new(), Modifiers::NONE);
-    assert_eq!(h.viewer.render_factor, 3);
+    assert_eq!(h.viewer.render_factor, [3; 2]);
     // One undo step.
     h.stage.undo(&h.author).unwrap();
     h.frame(Vec::new(), Modifiers::NONE);
-    assert_eq!(h.viewer.render_factor, 2);
+    assert_eq!(h.viewer.render_factor, [2; 2]);
     // Auto: the step the magnification hides.
     h.session().lock().fixed_resolution = false;
     for (zoom, factor) in [(1.0, 1), (0.5, 2), (0.333, 3), (0.25, 4), (2.0, 1)] {
         h.viewer.zoom = Some(zoom);
         h.frame(Vec::new(), Modifiers::NONE);
-        assert_eq!(h.viewer.render_factor, factor, "{zoom}");
+        assert_eq!(h.viewer.render_factor, [factor; 2], "{zoom}");
     }
     // Choosing a resolution turns Auto off.
     let r = tool_action(&h, crate::tools::ids::RESOLUTION, json!({"factor": 1}));
     h.apply(&r);
     assert!(h.session().lock().fixed_resolution);
-    assert_eq!(h.viewer.render_factor, 1);
+    assert_eq!(h.viewer.render_factor, [1; 2]);
 }
 
 #[test]

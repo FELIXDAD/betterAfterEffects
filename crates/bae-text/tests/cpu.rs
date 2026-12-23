@@ -120,7 +120,7 @@ fn character_opacity_composites_fill_and_stroke_together() {
         attrs: Arc::new([("animator:opacity".into(), bae_model::Value::Float(50.))].into()),
         children: Vec::new().into(),
     };
-    bae_text::animator::apply_animators(&mut layout, &[group]);
+    bae_text::animator::apply_animators(&mut layout, &[group], Default::default());
     let source = TextSource::new(Arc::new(layout));
     for backend in [VectorBackend::Cpu, VectorBackend::Gpu] {
         if backend == VectorBackend::Gpu && gpu.adapter_info().device_type == wgpu::DeviceType::Cpu
@@ -133,5 +133,86 @@ fn character_opacity_composites_fill_and_stroke_together() {
             .map(|p| p[3])
             .fold(0.0, f32::max);
         assert!((peak - 0.5).abs() < 0.01, "{backend:?}: peak alpha {peak}");
+    }
+}
+
+/// A stroke wider than the hole of an o fills it (AE 26.2.1): the middle row
+/// of the picture has no gap.
+#[test]
+fn a_wide_stroke_leaves_no_hole_in_a_letter() {
+    let Some(gpu) = gpu() else { return };
+    let mut doc = TextDocument::new("o", "ArialMT", 48.0);
+    doc.style.fill_color[3] = 0.0;
+    doc.style.stroke_color = Some([1., 0., 0., 1.]);
+    doc.style.stroke_width = 30.;
+    let source = TextSource::new(Arc::new(layout_text(&mut FontSystem::new(), &doc)));
+    let bounds = source.bounds();
+    for backend in [VectorBackend::Cpu, VectorBackend::Gpu] {
+        if backend == VectorBackend::Gpu && gpu.adapter_info().device_type == wgpu::DeviceType::Cpu
+        {
+            continue;
+        }
+        let renderer = VelloRenderer::with_backend(&gpu, backend).unwrap();
+        let pixels = premultiplied(&gpu, &renderer, &source);
+        let (w, h) = (bounds.width() as usize, bounds.height() as usize);
+        // The ink is 57 px wide, in the middle of the bounds.
+        let row = &pixels[h / 2 * w..(h / 2 + 1) * w];
+        let from = row.iter().position(|p| p[3] > 0.99).unwrap();
+        let to = row.iter().rposition(|p| p[3] > 0.99).unwrap();
+        let inside = &row[from..=to];
+        assert!(inside.len() > 48, "{backend:?}: {from} to {to}");
+        assert!(
+            inside.iter().all(|p| p[3] > 0.99),
+            "{backend:?}: {:?}",
+            inside.iter().map(|p| p[3]).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// More Options > Fill & Stroke: with overlapping characters, every fill
+/// over every stroke shows more fill than character by character, every
+/// stroke over every fill less; a transparent fill (AE's applyFill off)
+/// draws none.
+#[test]
+fn fill_and_stroke_order_and_no_fill() {
+    let Some(gpu) = gpu() else { return };
+    let mut doc = TextDocument::new("HH", "ArialMT", 60.0);
+    doc.style.fill_color = [1., 0., 0., 1.];
+    doc.style.stroke_color = Some([0., 0., 1., 1.]);
+    doc.style.stroke_width = 10.;
+    doc.style.tracking = -300.;
+    let mut fonts = FontSystem::new();
+    let mut layout = |doc: &TextDocument, order| {
+        let mut l = layout_text(&mut fonts, doc);
+        l.fill_and_stroke = order;
+        TextSource::new(Arc::new(l))
+    };
+    use bae_model::FillAndStroke::*;
+    let sources = [
+        layout(&doc, PerCharacter),
+        layout(&doc, AllFillsOverAllStrokes),
+        layout(&doc, AllStrokesOverAllFills),
+        {
+            let mut none = doc.clone();
+            none.style.fill_color[3] = 0.;
+            layout(&none, PerCharacter)
+        },
+    ];
+    for backend in [VectorBackend::Cpu, VectorBackend::Gpu] {
+        if backend == VectorBackend::Gpu && gpu.adapter_info().device_type == wgpu::DeviceType::Cpu
+        {
+            continue;
+        }
+        let renderer = VelloRenderer::with_backend(&gpu, backend).unwrap();
+        let count = |s: &TextSource, channel: usize| {
+            premultiplied(&gpu, &renderer, s)
+                .iter()
+                .filter(|p| p[channel] > 0.8)
+                .count()
+        };
+        let red: Vec<usize> = sources.iter().map(|s| count(s, 0)).collect();
+        assert!(red[1] > red[0] && red[0] > red[2], "{backend:?}: {red:?}");
+        assert_eq!(red[3], 0, "{backend:?}: no fill");
+        assert!(count(&sources[3], 2) > 0, "{backend:?}: the stroke stays");
     }
 }

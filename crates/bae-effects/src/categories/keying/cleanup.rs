@@ -16,17 +16,17 @@ use std::sync::Arc;
 
 static KEY: Shader = Shader {
     label: "bae.effects.difference_matte",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("difference.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("difference.wgsl"),
+    ],
 };
 static WIRE: Shader = Shader {
     label: "bae.effects.wire_removal",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("wire.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("wire.wgsl"),
+    ],
 };
 
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
@@ -185,6 +185,11 @@ impl Cleanup {
 }
 
 impl Effect for Cleanup {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

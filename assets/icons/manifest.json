@@ -41,6 +41,8 @@
     "Send": "spectrum/workflow/Send.svg",
     "Trash": "spectrum/workflow/Delete.svg",
     "Launch": "spectrum/workflow/Launch.svg",
+    "CurveTool": "spectrum/workflow/GraphTrend.svg",
+    "CurvePencil": "spectrum/workflow/Draw.svg",
     "Save": "spectrum/workflow/SaveFloppy.svg",
     "Home": "spectrum/workflow/Home.svg",
     "Selection": "spectrum/workflow/Select.svg",
@@ -59,6 +61,15 @@
     "CloneStamp": "spectrum/workflow/CloneStamp.svg",
     "Eraser": "spectrum/workflow/Erase.svg",
     "RotoBrush": "bae/RotoBrush.svg",
+    "QuickSelection": "bae/QuickSelection.svg",
+    "SelectionBrush": "bae/SelectionBrush.svg",
+    "MatteAlpha": "bae/MatteAlpha.svg",
+    "MatteBoundary": "bae/MatteBoundary.svg",
+    "MatteOverlay": "bae/MatteOverlay.svg",
+    "PlayBoth": "bae/PlayBoth.svg",
+    "Stop": "bae/Stop.svg",
+    "KeyframeAdd": "bae/KeyframeAdd.svg",
+    "Freeze": "bae/Freeze.svg",
     "Puppet": "spectrum/workflow/PinOn.svg",
     "RoundedRectangle": "bae/RoundedRectangle.svg",
     "Ellipse": "spectrum/workflow/Ellipse.svg",
@@ -109,6 +120,9 @@
     "FirstFrame": "bae/FirstFrame.svg",
     "PrevFrame": "bae/PrevFrame.svg",
     "Play": "bae/Play.svg",
+    "PlayBackward": "bae/PlayBackward.svg",
+    "Loop": "bae/Loop.svg",
+    "ResetValue": "bae/ResetValue.svg",
     "Pause": "bae/Pause.svg",
     "NextFrame": "bae/NextFrame.svg",
     "LastFrame": "bae/LastFrame.svg",
@@ -159,6 +173,7 @@
     "LineCapProjecting": "bae/LineCapProjecting.svg",
     "LineJoinMiter": "bae/LineJoinMiter.svg",
     "LineJoinRound": "bae/LineJoinRound.svg",
-    "LineJoinBevel": "bae/LineJoinBevel.svg"
+    "LineJoinBevel": "bae/LineJoinBevel.svg",
+    "EffectPoint": "spectrum/workflow/Crosshairs.svg"
   }
 }

@@ -70,6 +70,7 @@ pub fn restore(app: &mut App, doc: &Document) {
     let stage = doc.stage();
     #[cfg(windows)]
     prepare_project_effects(app, doc);
+    read_project_plugins_first(app, stage);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
         let warn = (doc.location().is_some() || doc.origin().is_some())
             && !app
@@ -91,6 +92,10 @@ pub fn restore(app: &mut App, doc: &Document) {
     session.replace_project();
     {
         let mut s = session.lock();
+        s.footage_project_dir = doc
+            .origin()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_owned);
         let mut opened = false;
         for comp in saved.iter().flat_map(|v| &v.comps) {
             if let Some(info) = query::comp_info(stage, &comp.path) {
@@ -109,6 +114,43 @@ pub fn restore(app: &mut App, doc: &Document) {
             }
         }
     }
+}
+
+/// The installed AE plug-ins that the project uses are read before the
+/// others, also while the user plays.
+fn read_project_plugins_first(app: &App, stage: &Stage) {
+    let Some(pending) = app.resource::<bae_app::PendingRegistrations>() else {
+        return;
+    };
+    let (pending, read) = (pending.clone(), stage.snapshot_reader());
+    let spawned = std::thread::Builder::new()
+        .name("bae-project-plugins".into())
+        .spawn(move || match read() {
+            Ok(stage) => pending.first(effects_used(&stage)),
+            Err(error) => tracing::warn!("the project's plug-ins: {error}"),
+        });
+    if let Err(error) = spawned {
+        tracing::warn!("the project's plug-ins: {error}");
+    }
+}
+
+/// The match names of the project's effects, each once.
+fn effects_used(stage: &Stage) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in stage.traverse() {
+        let Some(effect) = stage
+            .prim(&path)
+            .filter(|p| p.is_a(&bae_model::PrimType::EFFECT))
+        else {
+            continue;
+        };
+        if let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 #[cfg(windows)]
@@ -146,6 +188,22 @@ pub fn run_file_command(
     dialogs: &mut dyn FileDialogs,
     inv: &Invocation,
 ) -> Option<FileOutcome> {
+    // Another project empties the queue. Scripts are not asked, as with
+    // unsaved changes.
+    use bae_ui::action::ids;
+    let replaces = [
+        ids::NEW_PROJECT,
+        ids::CLOSE_PROJECT,
+        ids::OPEN_PROJECT,
+        ids::REVERT,
+    ];
+    if replaces.contains(&inv.id.as_str())
+        && inv.params.get("changes").is_none()
+        && let Some(comp) = rendering(app)
+        && !dialogs.confirm_stop_rendering(&comp)
+    {
+        return Some(FileOutcome::Cancelled);
+    }
     remember(app, doc);
     workspace.remember_project_workspace(doc);
     let prefs = app
@@ -160,7 +218,7 @@ pub fn run_file_command(
             let requests = app.resource::<bae_ui_motion::script_services::Requests>()?;
             Some((id, requests.clone(), requests.take_save(id)?))
         });
-    let outcome = if let Some((_, _, Some(target))) = &script {
+    let mut outcome = if let Some((_, _, Some(target))) = &script {
         if files::save_target(target) != *target {
             Some(FileOutcome::Failed)
         } else {
@@ -176,6 +234,20 @@ pub fn run_file_command(
             prefs.as_deref().and_then(files::template_path),
         )
     };
+    if script.is_some() && outcome == Some(FileOutcome::Saving) {
+        // The script goes on once the file is there.
+        let saved = std::iter::from_fn(|| doc.wait_save()).last();
+        outcome = Some(match saved {
+            Some(done) => match done.result {
+                Ok(()) => FileOutcome::Saved,
+                Err(error) => {
+                    dialogs.error(&files::save_error(&done.target, &error));
+                    FileOutcome::Failed
+                }
+            },
+            None => FileOutcome::Failed,
+        });
+    }
     if let Some((id, requests, _)) = script {
         requests.finish(
             id,
@@ -196,8 +268,8 @@ pub fn run_file_command(
 }
 
 /// Another project is open now: Home goes away, the project's view and
-/// workspace come back, and the render queue empties (it belongs to the
-/// project, AE #231).
+/// workspace come back, the render queue empties (it belongs to the
+/// project, AE #231), and motion tracking ends.
 pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
     workspace.dismiss_home();
     restore(app, doc);
@@ -205,43 +277,93 @@ pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().clear();
     }
+    bae_ui_motion::end_tracking(app.resources());
 }
 
-/// Open Project on an After Effects project, once it was read
-/// ([`Document::load_ae`]; the unsaved-changes question came before the
-/// read): it becomes the open project.
-pub fn open_ae_project(
+/// Open Project, once the project was read ([`files::read_project`]; the
+/// unsaved-changes question came before the read): it becomes the open
+/// project. An After Effects one (`from_ae`) opens untitled.
+pub fn open_read_project(
     app: &mut App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
-    origin: &std::path::Path,
+    path: &std::path::Path,
     opened: bae_package::OpenedProject,
+    from_ae: Option<crate::document::AepSource>,
 ) {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
-    doc.replace_from_ae(opened, origin);
+    if let Some(source) = from_ae {
+        doc.replace_from_ae(opened, source);
+    } else {
+        doc.replace(opened);
+    }
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
-        location.set(None);
+        location.set(doc.location().map(std::path::Path::to_owned));
     }
     project_opened(app, doc, workspace);
-    tracing::info!("opened {}", origin.display());
+    tracing::info!("opened {}", path.display());
 }
 
-/// The unsaved-changes question before quitting (a Save there keeps the view).
+/// The questions before quitting (a Save there keeps the view): unsaved
+/// changes, or for a shared project the changes that may not have reached
+/// it; then links still writing in the background; then a render, which stops
+/// and closes its files.
 pub fn confirm_quit(
     app: &App,
     doc: &mut Document,
     workspace: &crate::ui::Workspace,
     dialogs: &mut dyn FileDialogs,
-) -> bool {
+) -> files::Discard {
     workspace.remember_project_workspace(doc);
     remember(app, doc);
-    files::confirm_discard(doc, dialogs)
+    if doc.is_saving() {
+        return files::Discard::Saving;
+    }
+    files::wait_for_links(doc);
+    match files::discard(doc, dialogs) {
+        files::Discard::Go
+            if !files::confirm_links_done(doc, dialogs) || !stop_rendering(app, dialogs) =>
+        {
+            files::Discard::Stay
+        }
+        answer => answer,
+    }
+}
+
+/// The name of the composition the render queue renders.
+fn rendering(app: &App) -> Option<String> {
+    app.resource::<bae_ui_motion::SharedRenderQueue>()?
+        .lock()
+        .rendering()
+}
+
+/// How long quitting waits for a stopped render: the frames under way and the
+/// end of the movie, without which no player opens it.
+const RENDER_STOPS: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Asks before a render is stopped, then waits until its files are closed.
+/// `false`: it goes on.
+fn stop_rendering(app: &App, dialogs: &mut dyn FileDialogs) -> bool {
+    let Some(comp) = rendering(app) else {
+        return true;
+    };
+    if !dialogs.confirm_stop_rendering(&comp) {
+        return false;
+    }
+    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+        queue.lock().stop();
+        let deadline = std::time::Instant::now() + RENDER_STOPS;
+        while queue.lock().is_running() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    true
 }
 
 fn remember(app: &App, doc: &mut Document) {
     if let Some(view) = capture(app) {
-        doc.set_manifest_field(MANIFEST_KEY, serde_json::to_value(view).ok());
+        doc.set_manifest_field(MANIFEST_KEY, Some(serde_json::to_value(view).unwrap()));
     }
 }
 
@@ -266,6 +388,44 @@ mod tests {
             doc.run(&Invocation::with_params(id, params)),
             Outcome::Changed
         ));
+    }
+
+    /// Opened while the plug-ins are still being read, and all others wait: the
+    /// one the project uses is read.
+    #[test]
+    fn the_plugins_a_project_uses_are_read_first() {
+        let (mut app, mut doc) = app_and_doc();
+        run(
+            &mut doc,
+            "prim.create",
+            json!({"path": "/fuse", "prim_type": "Effect"}),
+        );
+        run(
+            &mut doc,
+            "attr.set",
+            json!({"path": "/fuse", "attr": "match_name",
+                "value": {"type": "string", "value": "Vendor Fuse"}}),
+        );
+        let (pending, scanner) = bae_app::PendingRegistrations::start();
+        app.insert_resource(pending);
+        restore(&mut app, &doc);
+        let (read, reads) = std::sync::mpsc::channel();
+        let quit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (told, wait) = (std::sync::atomic::Ordering::Relaxed, quit.clone());
+        let scan = std::thread::spawn(move || {
+            let entries = ["Vendor Glow", "Vendor Fuse"].map(|name| {
+                let read = read.clone();
+                (vec![name.to_owned()], move |wanted| {
+                    read.send((name, wanted)).unwrap();
+                })
+            });
+            scanner.run_paced(entries, 1, move |_| !wait.load(told));
+        });
+        let next = || reads.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(next(), Ok(("Vendor Fuse", true)));
+        quit.store(true, told);
+        assert_eq!(next(), Ok(("Vendor Glow", false)));
+        scan.join().unwrap();
     }
 
     fn active(app: &App) -> Option<String> {

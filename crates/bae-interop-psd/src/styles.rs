@@ -233,7 +233,8 @@ fn field_value(f: &Field, d: &Descriptor) -> Option<Value> {
         Control::Number(..) | Control::Angle(_) => Value::Float(num(v)?),
         Control::Switch(_) => {
             let D::Boolean(b) = v else { return None };
-            Value::Bool(*b)
+            // AE runs a gradient the other way than Photoshop.
+            Value::Bool(*b != (name == "reverse"))
         }
         Control::Color(_) => Value::Color(rgb(obj(v)?)?),
         Control::Menu(_, items) => {

@@ -157,6 +157,9 @@ pub mod ids {
     pub const UNDO: &str = "edit.undo";
     /// Redo the local author's last undone step (`Stage::redo`).
     pub const REDO: &str = "edit.redo";
+    /// Take back a dialog's live preview (`Stage::end_preview`; commands run
+    /// as one with the `live_preview` parameter).
+    pub const REVERT_PREVIEW: &str = "edit.revert_preview";
     /// Quit the application.
     pub const QUIT: &str = "app.quit";
     /// Show the About window.
@@ -168,6 +171,9 @@ pub mod ids {
     /// dialog); without it the shell shows the native open dialog.
     pub const NEW_PROJECT: &str = "file.new_project";
     pub const OPEN_PROJECT: &str = "file.open_project";
+    /// Open the first project of the recent list (AE's Open Most Recent
+    /// Project, Ctrl+Alt+Shift+P).
+    pub const OPEN_RECENT: &str = "file.open_recent";
     pub const CLOSE_PROJECT: &str = "file.close_project";
     pub const SAVE: &str = "file.save";
     pub const SAVE_AS: &str = "file.save_as";
@@ -219,6 +225,9 @@ pub mod ids {
     pub const SET_LANGUAGE: &str = "app.language";
     /// Open the help documentation.
     pub const HELP: &str = "help.docs";
+    /// Say `{"text": "…"}` in the status bar: why what the user just did
+    /// changed nothing ([`crate::PanelContext::notice`]).
+    pub const NOTICE: &str = "ui.notice";
 }
 
 /// Titles of the shell's own actions, registered by [`crate::UiModule`].
@@ -230,6 +239,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::KEYBOARD_SHORTCUTS, "Keyboard Shortcuts"),
     (ids::NEW_PROJECT, "New Project"),
     (ids::OPEN_PROJECT, "Open Project..."),
+    (ids::OPEN_RECENT, "Open Most Recent Project"),
     (ids::CLOSE_PROJECT, "Close Project"),
     (ids::SAVE, "Save"),
     (ids::SAVE_AS, "Save As..."),

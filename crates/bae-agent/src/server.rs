@@ -19,7 +19,7 @@ use crate::render::{
 };
 use crate::session::{AgentError, AgentSession, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
-use crate::workspace::{Host, SharedWorkspace, WorkspaceMut};
+use crate::workspace::{HistoryError, Host, SharedWorkspace, WorkspaceMut};
 
 /// Operating rules from the agent guide (workstream 18), English (default).
 pub const GUIDE_INSTRUCTIONS_EN: &str =
@@ -55,8 +55,8 @@ impl std::str::FromStr for InstructionsLang {
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
 /// Appended in the desktop app, where agents act as the user (no proposal layer).
-const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n";
-const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n";
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n- Branches: branch_list, branch_create, branch_switch and branch_merge work on the project's lines (a branch is a separate line of work, merged back later); the user's view switches with you, and history_list / history_checkpoint are about the line being edited.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n- 分支：branch_list、branch_create、branch_switch、branch_merge 操作工程的各条线（分支是单独的一条工作线，之后合并回来）；用户的画面跟着你切换，history_list / history_checkpoint 针对正在编辑的那条线。\n";
 
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
@@ -172,19 +172,6 @@ impl ToolResult {
         }
     }
 
-    /// All text content, joined by newlines.
-    pub fn joined_text(&self) -> String {
-        let parts: Vec<&str> = self
-            .content
-            .iter()
-            .filter_map(|c| match c {
-                Content::Text(t) => Some(t.as_str()),
-                Content::Image { .. } => None,
-            })
-            .collect();
-        parts.join("\n")
-    }
-
     /// MCP JSON shape: `{content, structuredContent?, isError}`.
     pub fn to_json(&self) -> Json {
         let content: Vec<Json> = self
@@ -239,6 +226,27 @@ fn parse<P: DeserializeOwned>(tool: &ToolEntry, args: &Json) -> Result<P, AgentE
     })
 }
 
+/// The version a `history_revert` or `version_revert` call goes back to.
+fn revert_target(
+    ws: &WorkspaceMut<'_>,
+    tool: &ToolEntry,
+    args: &Json,
+) -> Option<bae_sync::ProjectVersion> {
+    if tool.id == tools::HISTORY_REVERT {
+        let id = args.get("checkpoint")?.as_str()?;
+        return ws
+            .history
+            .checkpoint(&bae_sync::CheckpointId(id.to_owned()))
+            .map(|c| c.version);
+    }
+    if tool.kind == ToolKind::Command && tool.id == bae_sync::REVERT_COMMAND {
+        let json: bae_sync::history::VersionJson =
+            serde_json::from_value(args.get("version")?.clone()).ok()?;
+        return bae_sync::ProjectVersion::from_json(&json).ok();
+    }
+    None
+}
+
 fn changed_paths(event: &StageEvent) -> Vec<&PrimPath> {
     let mut paths: Vec<&PrimPath> = Vec::new();
     for c in &event.changes {
@@ -289,14 +297,6 @@ impl BaeMcpServer {
         self
     }
 
-    pub fn audit_log(&self) -> &Arc<AuditLog> {
-        &self.audit
-    }
-
-    pub fn options(&self) -> &McpOptions {
-        &self.options
-    }
-
     /// The connected agent's name, once it has introduced itself.
     pub fn agent_name(&self) -> Option<String> {
         self.session
@@ -326,6 +326,29 @@ impl BaeMcpServer {
                 .with_as_user(self.options.as_user),
         );
         Ok(identity)
+    }
+
+    /// For `history_revert` and `version_revert`: starts making the version
+    /// the call goes back to on another thread (`prepare_revert`) and waits
+    /// for it here, on the server's thread, not the host's.
+    fn prepare_revert(&self, name: &str, args: &Json) -> Option<bae_sync::history::PreparedRevert> {
+        let revert = [tools::HISTORY_REVERT, bae_sync::REVERT_COMMAND]
+            .iter()
+            .any(|id| name == *id || name == tools::tool_name(id));
+        if !revert {
+            return None;
+        }
+        let (name, args) = (name.to_owned(), args.clone());
+        let prepared = self
+            .with_ws(move |ws| {
+                let tool = tools::resolve(ws.registry, &name)?;
+                let to = revert_target(ws, &tool, &args)?;
+                Some(bae_sync::history::prepare_revert(&ws.project.stage, &to))
+            })
+            .ok()
+            .flatten()?;
+        prepared.wait(HOST_TIMEOUT);
+        Some(prepared)
     }
 
     /// Run `f` with the workspace on the host and wait for its result.
@@ -362,6 +385,10 @@ impl BaeMcpServer {
         if ws.user.is_none() {
             // Only the desktop app has a user who selects things.
             entries.retain(|t| t.id != tools::SELECTION_GET);
+        }
+        if !ws.user.as_ref().is_some_and(|u| u.branches.is_some()) {
+            // Only the desktop app keeps the project's lines.
+            entries.retain(|t| !tools::BRANCH_TOOLS.contains(&t.id.as_str()));
         }
         if ws.project.location().is_some() {
             for t in &mut entries {
@@ -404,6 +431,10 @@ impl BaeMcpServer {
         } else {
             args
         };
+        // A rollback's version is made on another thread first, so the host
+        // (the app's UI thread) replays no history running it (#1248); held
+        // until the call is done.
+        let prepared = self.prepare_revert(name, &args);
         let server = self.clone();
         let (wanted, call_args) = (name.to_owned(), args.clone());
         let (tool, result) = self
@@ -426,6 +457,7 @@ impl BaeMcpServer {
             _ => Ok(done),
         });
 
+        drop(prepared);
         let (author, agent) = {
             let s = self.session.lock();
             let s = s.as_ref().expect("bound above");
@@ -494,6 +526,42 @@ impl BaeMcpServer {
         }
     }
 
+    /// Fails for a read-only agent: it may not `what`.
+    fn writable(&self, what: &str) -> Result<(), AgentError> {
+        let session = self.session.lock();
+        let session = session.as_ref().expect("bound");
+        if session.permission().can_write() {
+            Ok(())
+        } else {
+            Err(AgentError::Denied(format!(
+                "agent {} is read-only; it cannot {what}",
+                session.identity().name()
+            )))
+        }
+    }
+
+    /// Branch work: queued for the app, which runs it once this call's
+    /// workspace is released; the reply waits for it.
+    fn branch_call(
+        ws: &WorkspaceMut<'_>,
+        op: impl FnOnce(&mut dyn crate::Branches) -> Result<Json, String> + Send + 'static,
+    ) -> Result<Done, AgentError> {
+        let queue = ws.user.as_ref().and_then(|u| u.branches).ok_or_else(|| {
+            AgentError::Invalid("branches need the BAE app (bae mcp --attach)".into())
+        })?;
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        queue(Box::new(move |b| {
+            let _ = tx.send(op(b));
+        }));
+        Ok(Reply::Later(Box::new(move || {
+            rx.recv_timeout(HOST_TIMEOUT)
+                .map_err(|_| AgentError::Invalid("BAE did not do it (busy, or closing)".into()))?
+                .map(Reply::Json)
+                .map_err(AgentError::Invalid)
+        }))
+        .into())
+    }
+
     fn dispatch(
         &self,
         ws: &mut WorkspaceMut<'_>,
@@ -555,9 +623,12 @@ impl BaeMcpServer {
             }
             tools::HISTORY_LIST => {
                 let p: tools::HistoryListParams = parse(tool, args)?;
+                // What is saved in the folder, also when it could not be read
+                // at open; the agent learns when it still cannot.
+                let unread = ws.reload_history().err();
                 let list: Vec<Json> = ws
                     .history
-                    .checkpoints_where(|c| match p.kind {
+                    .checkpoints_where(&ws.line(), |c| match p.kind {
                         tools::HistoryKind::Named => !c.is_auto(),
                         tools::HistoryKind::Auto => c.is_auto(),
                         tools::HistoryKind::All => true,
@@ -565,7 +636,13 @@ impl BaeMcpServer {
                     .iter()
                     .map(checkpoint_json)
                     .collect();
-                Ok(Reply::Json(json!({ "checkpoints": list })).into())
+                let mut reply = json!({ "checkpoints": list });
+                if let Some(e) = unread {
+                    reply["history_error"] = json!(format!(
+                        "{e}; the list may lack versions saved in that file"
+                    ));
+                }
+                Ok(Reply::Json(reply).into())
             }
             tools::HISTORY_DIFF => {
                 let p: tools::HistoryDiffParams = parse(tool, args)?;
@@ -591,7 +668,9 @@ impl BaeMcpServer {
                         session.identity().name()
                     )));
                 }
+                ws.read_only()?;
                 let cp = ws.history.create_checkpoint(
+                    &ws.line(),
                     &ws.project.stage,
                     session.identity().author(),
                     &p.name,
@@ -599,7 +678,19 @@ impl BaeMcpServer {
                 )?;
                 let saved = match ws.save_history() {
                     Ok(true) => json!(true),
-                    Ok(false) => json!("in memory only (the project is not a saved .bae folder)"),
+                    Ok(false) => json!("in memory only (the project is not saved yet)"),
+                    // In the app, the app saves its named versions itself
+                    // (after this call too): no promise about the file there.
+                    Err(e @ HistoryError::Unreadable { .. }) if ws.user.is_some() => {
+                        json!(format!(
+                            "not saved: {e}. Tell the user; the BAE app may save its named versions over that file"
+                        ))
+                    }
+                    Err(e @ HistoryError::Unreadable { .. }) => json!(format!(
+                        "not saved: {e}. The file is left as it is; this version is kept in \
+                         memory and saved with the first named version saved after the file \
+                         can be read again"
+                    )),
                     Err(e) => json!(format!("save failed: {e}")),
                 };
                 Ok(
@@ -695,6 +786,30 @@ impl BaeMcpServer {
                 let p: tools::AttributeEvaluateParams = parse(tool, args)?;
                 attribute_evaluate(ws, p).map(Done::from)
             }
+            tools::BRANCH_LIST => Self::branch_call(ws, |b| Ok(b.branches())),
+            tools::BRANCH_CREATE => {
+                let p: tools::BranchCreateParams = parse(tool, args)?;
+                self.writable("make branches")?;
+                Self::branch_call(ws, move |b| {
+                    b.create_branch(&p.name, &p.note, p.from.as_deref())
+                })
+            }
+            tools::BRANCH_SWITCH => {
+                let p: tools::BranchSwitchParams = parse(tool, args)?;
+                self.writable("switch branches")?;
+                Self::branch_call(ws, move |b| b.switch_branch(&p.line))
+            }
+            tools::BRANCH_MERGE => {
+                let p: tools::BranchMergeParams = parse(tool, args)?;
+                self.writable("merge branches")?;
+                let keep = match p.keep {
+                    tools::Keep::Source => bae_sync::Prefer::Source,
+                    tools::Keep::Target => bae_sync::Prefer::Target,
+                };
+                Self::branch_call(ws, move |b| {
+                    b.merge_branch(&p.source, p.target.as_deref(), keep)
+                })
+            }
             tools::SELECTION_GET => {
                 let Some(user) = &ws.user else {
                     return Err(AgentError::Invalid(
@@ -770,6 +885,7 @@ impl BaeMcpServer {
         label: Option<&str>,
         steps: Vec<Step>,
     ) -> Result<Done, AgentError> {
+        self.keep_names_apart(ws);
         let mut session = self.session.lock();
         let session = session.as_mut().expect("bound");
         let outcome = session.execute(ws, label, &steps)?;
@@ -800,13 +916,34 @@ impl BaeMcpServer {
         })
     }
 
+    /// Once somebody has the project open that this server saves into, new prims
+    /// get names of their own: two of one name would become one when a save takes
+    /// in what they wrote. (The app, which has the project itself, does not save
+    /// here and tells its stage.)
+    fn keep_names_apart(&self, ws: &mut WorkspaceMut<'_>) {
+        let saves = self.options.autosave && ws.project.stage.name_tag().is_none();
+        if saves
+            && let Some(path) = ws.project.location()
+            && bae_model::project::team_folder(path).is_dir()
+        {
+            ws.project.stage.set_names_apart(true);
+        }
+    }
+
     /// Save after an edit if configured; returns a status for the reply.
     fn autosave(&self, ws: &mut WorkspaceMut<'_>) -> Option<Json> {
         if !self.options.autosave || ws.project.location().is_none() {
             return None;
         }
-        Some(match ws.project.save() {
-            Ok(()) => json!(true),
+        Some(match bae_package::embed::save(ws.project) {
+            Ok(left_out) if left_out.missing.is_empty() => json!(true),
+            Ok(left_out) => {
+                let names: Vec<&str> = left_out.missing.iter().map(|(n, _)| &**n).collect();
+                json!(format!(
+                    "saved; not in the project, because the file is missing: {}",
+                    names.join(", ")
+                ))
+            }
             Err(e) => {
                 let message = match (&self.save_error_text, ws.project.location()) {
                     (Some(text), Some(path)) => text(path, &e),

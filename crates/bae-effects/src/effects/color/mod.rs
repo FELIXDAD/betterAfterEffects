@@ -3,7 +3,10 @@ pub(crate) mod auto;
 pub(crate) mod colorama;
 pub(crate) mod colorama_definition;
 mod colorama_palettes;
+pub mod curve_settings;
 mod curves;
+pub(crate) mod hue_saturation;
+pub(crate) mod levels;
 pub(crate) mod lumetri;
 mod shadow;
 mod temporal_stats;
@@ -14,6 +17,8 @@ use bae_gpu::wgpu;
 use bae_render::{GpuImage, RenderError};
 
 pub(crate) use curves::Curves;
+pub(crate) use hue_saturation::HueSaturation;
+pub(crate) use levels::Levels;
 pub(crate) use shadow::ShadowHighlight;
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
@@ -25,6 +30,8 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
         "auto_snap",
         "auto_apply",
         "apply_curves",
+        "hue_saturation",
+        "levels",
         "histogram",
         "percentiles",
         "shadow_highlight",
@@ -35,6 +42,9 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     }
     Ok(())
 }
+
+/// Settings of `temporal_stats.wgsl`.
+const TEMPORAL_BYTES: usize = 32;
 
 fn kernel(
     rt: &gpu::Runtime,
@@ -49,11 +59,11 @@ fn kernel(
     rt.kernel(&key, || {
         let (source, bytes, inputs) = match entry {
             "auto_histogram" | "auto_mapping" | "auto_midtones" | "auto_snap" | "auto_apply" => (
-                concat!(
-                    include_str!("../../shaders/channel_math.wgsl"),
-                    include_str!("../../shaders/image_grid.wgsl"),
-                    include_str!("auto.wgsl")
-                ),
+                vec![
+                    super::image_grid::CHANNEL_MATH,
+                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("auto.wgsl"),
+                ],
                 80,
                 if matches!(entry, "auto_histogram" | "auto_mapping") {
                     1
@@ -62,18 +72,44 @@ fn kernel(
                 },
             ),
             "colorama" => (
-                concat!(
-                    include_str!("../../shaders/channel_math.wgsl"),
-                    include_str!("../../shaders/image_grid.wgsl"),
-                    include_str!("colorama.wgsl")
-                ),
+                vec![
+                    super::image_grid::CHANNEL_MATH,
+                    bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("colorama.wgsl"),
+                ],
                 colorama::BYTES,
                 3,
             ),
-            "apply_curves" => (include_str!("curves.wgsl"), curves::UNIFORM_BYTES, 1),
-            "histogram" | "percentiles" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 1),
-            "shadow_highlight" => (include_str!("shadow.wgsl"), shadow::UNIFORM_BYTES, 4),
-            "scene_compare" | "mix_temporal_stats" => (include_str!("temporal_stats.wgsl"), 16, 3),
+            "apply_curves" => (
+                vec![bae_gpu::wgsl!("curves.wgsl")],
+                curves::UNIFORM_BYTES,
+                1,
+            ),
+            "levels" => (
+                vec![bae_gpu::wgsl!("levels.wgsl")],
+                levels::UNIFORM_BYTES,
+                1,
+            ),
+            "hue_saturation" => (
+                vec![bae_gpu::wgsl!("hue_saturation.wgsl")],
+                hue_saturation::UNIFORM_BYTES,
+                1,
+            ),
+            "histogram" | "percentiles" => (
+                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                shadow::UNIFORM_BYTES,
+                1,
+            ),
+            "shadow_highlight" => (
+                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                shadow::UNIFORM_BYTES,
+                4,
+            ),
+            "scene_compare" | "mix_temporal_stats" => (
+                vec![bae_gpu::wgsl!("temporal_stats.wgsl")],
+                TEMPORAL_BYTES,
+                3,
+            ),
             _ => unreachable!(),
         };
         let mut bindings = vec![
@@ -83,7 +119,9 @@ fn kernel(
         bindings.extend((0..inputs).map(|i| (i + 2, Binding::Texture)));
         Ok(KernelSource {
             label: entry,
-            wgsl: source.replace("WORKING_FORMAT", crate::blur::format_name(format)?),
+            wgsl: source
+                .concat()
+                .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
             entry,
             bindings,
             workgroup: [8, 8, 1],
@@ -105,12 +143,7 @@ fn dispatch(
     bindings.extend(inputs.iter().map(|image| Resource::View(&image.view)));
     let group = rt.bind_group(&kernel, &bindings);
     let offset = gpu::push_uniform(&rt, u);
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(entry),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], size);
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &kernel, &group, &[offset], size);
     Ok(())
 }

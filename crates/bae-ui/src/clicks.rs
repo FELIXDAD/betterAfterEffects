@@ -11,11 +11,25 @@
 //!
 //! Use [`double_clicked`] instead of `Response::double_clicked` everywhere;
 //! the shell sets the system's interval and distance with [`configure`].
+//!
+//! # A click that fits in one pass
+//!
+//! What happens during a UI pass arrives together in the next one. When a
+//! pass takes longer than a click (a heavy comp playing, a large project
+//! arriving from the others, a tap on a trackpad or tablet), a press and its
+//! release arrive in the same pass: egui then never says the button is down,
+//! and the pointer is where it went afterwards. Whatever starts at the press
+//! (the Timeline's switches, the Type tool, every drag) missed such a click
+//! entirely, while plain buttons went on working. With [`split_passes`] a
+//! pass gets one button event at most, with the pointer where it happened;
+//! what follows it comes in the next pass, asked for at once.
 
 // The one place egui's own count is read: as a fallback and in the tests.
 #![allow(clippy::disallowed_methods)]
 
-use egui::{Context, Event, PointerButton, Pos2, RawInput, Response, Vec2};
+use egui::{
+    Context, Event, PointerButton, Pos2, RawInput, Response, Vec2, ViewportId, ViewportIdMap,
+};
 
 /// Clicks of one button.
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +37,9 @@ struct Last {
     time: f64,
     pos: Pos2,
     count: u32,
+    /// Clicks in a row on every platform (Windows' `count` starts again
+    /// after a double-click).
+    run: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -37,10 +54,26 @@ struct Press {
 struct Counter {
     /// Double-click distance in physical pixels (None: egui's click distance).
     distance_px: Option<f32>,
+    /// One button event per pass ([`split_passes`]).
+    split: bool,
+    /// The click duration limit set aside for a pass ([`Counter::pace`]).
+    click_duration: Option<f64>,
+    /// Each window's own (a floating window's pass runs inside the main one).
+    views: ViewportIdMap<Buttons>,
+}
+
+/// The mouse buttons in one viewport.
+#[derive(Default)]
+struct Buttons {
     press: [Option<Press>; 5],
     last: [Option<Last>; 5],
-    /// Clicks released in the current pass: (button, count).
-    this_pass: Vec<(PointerButton, u32)>,
+    /// Clicks released in the current pass: (button, count, run).
+    this_pass: Vec<(PointerButton, u32, u32)>,
+    /// Events kept for the next pass ([`split_passes`]), and when they came.
+    held: Vec<Event>,
+    held_since: f64,
+    /// The button pressed in the pass before.
+    just_pressed: Option<PointerButton>,
 }
 
 fn index(button: PointerButton) -> usize {
@@ -54,12 +87,56 @@ fn index(button: PointerButton) -> usize {
 }
 
 impl Counter {
-    fn input(&mut self, ctx: &Context, input: &RawInput) {
-        // The pass time as egui computes it (its clock, so seeds agree).
-        let time = input
-            .time
-            .unwrap_or_else(|| ctx.input(|i| i.time) + f64::from(input.predicted_dt));
-        self.this_pass.clear();
+    /// Keeps `input`, of a pass at `now`, to one button event
+    /// ([`split_passes`]). Returns when that one came: two clicks waiting for
+    /// slow passes are as close together as they were made.
+    fn pace(&mut self, ctx: &Context, input: &mut RawInput, now: f64) -> f64 {
+        let viewport = input.viewport_id;
+        let view = self.views.entry(viewport).or_default();
+        let mut events = std::mem::take(&mut view.held);
+        let waited = events.len();
+        events.append(&mut input.events);
+        let at = events
+            .iter()
+            .position(|e| matches!(e, Event::PointerButton { .. }));
+        let came = |at: usize, since: f64| if at < waited { since } else { now };
+        let time = at.map_or(now, |at| came(at, view.held_since));
+        if let Some(next) = at.map(|at| at + 1)
+            && next < events.len()
+        {
+            view.held_since = came(next, view.held_since);
+            view.held = events.split_off(next);
+            ctx.request_repaint_of(viewport);
+        }
+        let before = view.just_pressed.take();
+        let released = match events.last() {
+            Some(&Event::PointerButton {
+                button, pressed, ..
+            }) => {
+                view.just_pressed = pressed.then_some(button);
+                (!pressed).then_some(button)
+            }
+            _ => None,
+        };
+        input.events = events;
+        // Released in the pass right after its press: nobody held it, however
+        // long that pass took. egui measures from pass to pass and would call
+        // it a drag.
+        if let Some(limit) = self.click_duration.take() {
+            ctx.options_mut(|o| o.input_options.max_click_duration = limit);
+        }
+        if released.is_some() && released == before {
+            self.click_duration = Some(ctx.options_mut(|o| {
+                std::mem::replace(&mut o.input_options.max_click_duration, f64::INFINITY)
+            }));
+        }
+        time
+    }
+
+    /// Counts the clicks of a pass whose button events came at `time`.
+    fn input(&mut self, ctx: &Context, input: &RawInput, time: f64) {
+        let view = self.views.entry(input.viewport_id).or_default();
+        view.this_pass.clear();
         let (interval, click_dist, click_duration) = ctx.options(|o| {
             (
                 o.input_options.max_double_click_delay,
@@ -73,7 +150,7 @@ impl Counter {
         for event in &input.events {
             match *event {
                 Event::PointerMoved(pos) => {
-                    for press in self.press.iter_mut().flatten() {
+                    for press in view.press.iter_mut().flatten() {
                         press.moved_too_far |= press.pos.distance(pos) > click_dist;
                     }
                 }
@@ -83,7 +160,7 @@ impl Counter {
                     pressed: true,
                     ..
                 } => {
-                    self.press[index(button)] = Some(Press {
+                    view.press[index(button)] = Some(Press {
                         time,
                         pos,
                         moved_too_far: false,
@@ -95,7 +172,7 @@ impl Counter {
                     pressed: false,
                     ..
                 } => {
-                    let Some(press) = self.press[index(button)].take() else {
+                    let Some(press) = view.press[index(button)].take() else {
                         tracing::debug!(target: "bae::clicks", "{button:?} up at {pos:?}: no press");
                         continue;
                     };
@@ -112,17 +189,14 @@ impl Counter {
                         );
                         continue;
                     }
-                    let last = &mut self.last[index(button)];
-                    let count = match *last {
-                        Some(l)
-                            if time - l.time < interval
-                                && within(l.pos - pos, distance)
-                                && !(cfg!(windows) && l.count >= 2) =>
-                        {
-                            l.count + 1
-                        }
+                    let last = &mut view.last[index(button)];
+                    let near =
+                        last.filter(|l| time - l.time < interval && within(l.pos - pos, distance));
+                    let count = match near {
+                        Some(l) if !(cfg!(windows) && l.count >= 2) => l.count + 1,
                         _ => 1,
                     };
+                    let run = near.map_or(1, |l| l.run + 1);
                     tracing::debug!(
                         target: "bae::clicks",
                         "{button:?} click {count} at {pos:?}, {:?} ms after the last, {:?} away \
@@ -131,13 +205,26 @@ impl Counter {
                         last.map(|l| l.pos - pos),
                         interval * 1e3
                     );
-                    *last = Some(Last { time, pos, count });
-                    self.this_pass.push((button, count));
+                    *last = Some(Last {
+                        time,
+                        pos,
+                        count,
+                        run,
+                    });
+                    view.this_pass.push((button, count, run));
                 }
-                Event::PointerGone => self.press = [None; 5],
+                Event::PointerGone => view.press = [None; 5],
                 _ => {}
             }
         }
+    }
+
+    /// The count and run of the click of `button` released in the current
+    /// pass of `viewport`.
+    fn released(&self, viewport: ViewportId, button: PointerButton) -> Option<(u32, u32)> {
+        let clicks = &self.views.get(&viewport)?.this_pass;
+        let click = clicks.iter().rev().find(|(b, ..)| *b == button)?;
+        Some((click.1, click.2))
     }
 }
 
@@ -152,7 +239,16 @@ impl egui::Plugin for Counter {
     }
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
-        self.input(ctx, input);
+        // The pass time as egui computes it (its clock, so seeds agree).
+        let now = input
+            .time
+            .unwrap_or_else(|| ctx.input(|i| i.time) + f64::from(input.predicted_dt));
+        let time = if self.split {
+            self.pace(ctx, input, now)
+        } else {
+            now
+        };
+        self.input(ctx, input, time);
     }
 }
 
@@ -165,15 +261,19 @@ pub fn configure(ctx: &Context, distance_px: Option<f32>) {
     ctx.with_plugin::<Counter, _>(|c| c.distance_px = distance_px);
 }
 
+/// From now on every pass of `ctx` gets one button event at most (see the
+/// module documentation). The window's shell turns it on; a test that sends a
+/// whole click in one pass and looks at that pass leaves it off.
+pub fn split_passes(ctx: &Context) {
+    ctx.add_plugin(Counter::default());
+    ctx.with_plugin::<Counter, _>(|c| c.split = true);
+}
+
 /// Was `button` double-clicked (anywhere) in this pass?
 pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
-    let counted = ctx.with_plugin::<Counter, _>(|c| {
-        c.this_pass
-            .iter()
-            .rev()
-            .find(|(b, _)| *b == button)
-            .map(|&(_, n)| n)
-    });
+    let viewport = ctx.viewport_id();
+    let counted =
+        ctx.with_plugin::<Counter, _>(|c| c.released(viewport, button).map(|(count, _)| count));
     match counted {
         Some(count) => count == Some(2),
         None => {
@@ -186,18 +286,37 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
                     .button_clicked(button)
                     .then(|| i.pointer.interact_pos())
                     .flatten()
-                    .map(|pos| Last {
-                        time: i.time,
-                        pos,
-                        count: if double { 2 } else { 1 },
+                    .map(|pos| {
+                        let count = if double { 2 } else { 1 };
+                        Last {
+                            time: i.time,
+                            pos,
+                            count,
+                            run: count,
+                        }
                     });
                 (seed, double)
             });
             ctx.add_plugin(Counter::default());
-            ctx.with_plugin::<Counter, _>(|c| c.last[index(button)] = seed);
+            ctx.with_plugin::<Counter, _>(|c| {
+                c.views.entry(viewport).or_default().last[index(button)] = seed;
+            });
             double
         }
     }
+}
+
+/// How many clicks in a row (each within the double-click time and distance
+/// of the one before) the click of `button` released in this pass ends, on
+/// every platform; `None` without such a click. Text selects a word, line,
+/// paragraph or all by it.
+pub fn click_run(ctx: &Context, button: PointerButton) -> Option<u32> {
+    let viewport = ctx.viewport_id();
+    let run = ctx.with_plugin::<Counter, _>(|c| c.released(viewport, button).map(|(_, run)| run));
+    if run.is_none() {
+        ctx.add_plugin(Counter::default());
+    }
+    run.flatten()
 }
 
 /// Was `response` double-clicked with the primary button in this pass?
@@ -267,6 +386,82 @@ mod tests {
         assert!(!click(&ctx, 3.0, at).0);
         assert!(!click(&ctx, 3.6, at).0);
         assert!(click(&ctx, 3.85, at).0);
+    }
+
+    /// A whole click, or two, in the events of one pass: the button is down
+    /// for a pass, the pointer is where the click was, the click counts, and
+    /// what came after it is not lost.
+    #[test]
+    fn a_click_in_one_pass_is_seen_pressed_then_released() {
+        let ctx = Context::default();
+        configure(&ctx, None);
+        split_passes(&ctx);
+        let at = pos2(40.0, 40.0);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let mut events = vec![
+            Event::PointerMoved(at),
+            button(true),
+            button(false),
+            button(true),
+            button(false),
+            Event::PointerMoved(pos2(300.0, 200.0)),
+            Event::Text("a".into()),
+        ];
+        let mut time = 1.0;
+        let (mut seen, mut doubles) = (Vec::new(), Vec::new());
+        for _ in 0..6 {
+            let input = RawInput {
+                time: Some(time),
+                events: std::mem::take(&mut events),
+                ..RawInput::default()
+            };
+            // Slow: longer than egui's longest click.
+            time += 1.0;
+            ctx.begin_pass(input);
+            seen.push(ctx.input(|i| {
+                (
+                    i.pointer.primary_down(),
+                    i.pointer.primary_clicked(),
+                    i.pointer.interact_pos(),
+                    i.events.iter().any(|e| matches!(e, Event::Text(_))),
+                )
+            }));
+            doubles.push(button_double_clicked(&ctx, PointerButton::Primary));
+            ctx.end_pass().drop_without_applying_deltas();
+        }
+        let away = Some(pos2(300.0, 200.0));
+        assert_eq!(
+            seen,
+            [
+                (true, false, Some(at), false),
+                (false, true, Some(at), false),
+                (true, false, Some(at), false),
+                (false, true, Some(at), false),
+                (false, false, away, true),
+                (false, false, away, false),
+            ]
+        );
+        // Made together, however slowly they were taken in.
+        assert_eq!(doubles, [false, false, false, true, false, false]);
+        // Held on purpose, passes going by: not a click, as before.
+        let mut clicked = false;
+        for events in [vec![button(true)], vec![], vec![button(false)]] {
+            let input = RawInput {
+                time: Some(time),
+                events,
+                ..RawInput::default()
+            };
+            time += 1.0;
+            ctx.begin_pass(input);
+            clicked |= ctx.input(|i| i.pointer.primary_clicked());
+            ctx.end_pass().drop_without_applying_deltas();
+        }
+        assert!(!clicked);
     }
 
     #[test]

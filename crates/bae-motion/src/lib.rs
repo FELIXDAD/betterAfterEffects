@@ -88,6 +88,7 @@ pub mod data;
 pub mod dimensions;
 pub mod effect;
 pub mod essential;
+pub mod essential_media;
 pub mod expressions;
 pub mod fill;
 pub mod import;
@@ -106,16 +107,20 @@ pub mod path;
 pub mod photoshop;
 pub mod point_nulls;
 pub mod precompose;
+pub mod preset;
 pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
 pub mod query;
+mod reparent;
 pub mod replace_source;
-mod roto;
+pub mod roto;
 pub mod scene_edit;
 pub mod shape;
+pub mod shape_dash;
 pub mod shape_paint;
 pub mod solid;
+mod source_size;
 pub mod stereo_rig;
 pub mod text;
 pub mod text_animators;
@@ -140,26 +145,27 @@ pub use comp::{
     SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
-    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
-    copy_content,
+    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, ReorderContent,
+    UngroupShapes, copy_content,
 };
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
 pub use import::{
-    ImportFile, ImportItems, ImportOutput, NewItem, NewItemKind, ReloadFiles, ReloadItem,
-    ReplaceFile,
+    FootageMarker, ImportFile, ImportItems, ImportOutput, NewItem, NewItemKind, ReloadFiles,
+    ReloadItem, ReplaceFile,
 };
 pub use interpret::InterpretFootage;
 pub use keys::{
-    CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit, KeyRef,
-    KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys, SetAnimated, SetAt,
-    SetInterpolation, SetMany, ValueEdit, apply_key_edits, set_default_spatial_linear,
+    Constrain, CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit,
+    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys,
+    SetAnimated, SetAt, SetInterpolation, SetMany, ValueEdit, apply_key_edits,
+    set_default_spatial_linear,
 };
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
     LayerOutput, LayersOutput, PasteLayers, ReorderLayers, SequenceLayers, SequenceTransition,
-    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SplitLayers, TrimLayers,
-    copy_layers,
+    SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SoloOnly, SplitLayers,
+    TrimLayers, copy_layers,
 };
 pub use markers::{
     AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
@@ -170,10 +176,15 @@ pub use orient::AutoOrient;
 pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
-pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind, add_item_ids};
+pub use reparent::ParentSpace;
+pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
+pub use shape_dash::{AddDash, RemoveDash};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
-pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};
+pub use text::{
+    ConvertTextKind, ConvertTextOrientation, CreateText, SetText, SetTextBox, SetTextStyle,
+    TextStyleChange,
+};
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
@@ -182,17 +193,23 @@ pub use time::{
 
 /// Register every motion command.
 pub fn register_commands(r: &mut CommandRegistry) {
+    // A rename through `attr.set` rewrites the expressions it breaks, as
+    // AE does (bae_anim::fix_expressions).
+    bae_anim::follow_renames();
     let results = [
         r.register(CreateComp),
+        r.register(comp::DuplicateItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),
         r.register(essential::AddComment),
         r.register(essential::Rename),
         r.register(essential::Move),
         r.register(essential::Remove),
+        r.register(essential_media::ReplaceMedia),
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
+        r.register(roto::EditSpan),
         r.register(fill::AddFillLayer),
         r.register(fill::AddReferenceFrame),
         r.register(fill::DeleteUnusedFills),
@@ -200,6 +217,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(puppet::DeletePins),
         r.register(puppet::SetMesh),
         r.register(paint::ExtendStroke),
+        r.register(paint::SetSpan),
         r.register(tracker::CreateTracker),
         r.register(camera_track::Record),
         r.register(camera_track::attach::Attach),
@@ -248,10 +266,12 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(DeleteItems),
         r.register(SetParent),
         r.register(SetLayerAttr),
+        r.register(SoloOnly),
         r.register(layer_styles::EditStyles),
         r.register(SetAnimated),
         r.register(SetAt),
         r.register(SetMany),
+        r.register(Constrain),
         r.register(EaseKeys),
         r.register(SetInterpolation),
         r.register(MoveKeys),
@@ -270,9 +290,12 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UpdateMarkersFromSource),
         r.register(scene_edit::ApplySceneEdits),
         r.register(replace_source::ReplaceSource),
+        r.register(replace_source::ImportReplaceUsage),
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(SetShapePaint),
+        r.register(AddDash),
+        r.register(RemoveDash),
         r.register(CreateMask),
         r.register(SetVertices),
         r.register(InsertVertex),
@@ -285,9 +308,12 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetProjectSettings),
         r.register(project_settings::SetMetadata),
         r.register(SetText),
+        r.register(SetTextBox),
+        r.register(ConvertTextKind),
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
+        r.register(ReorderContent),
         r.register(PasteContent),
         r.register(DeleteContent),
         r.register(GroupShapes),

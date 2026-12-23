@@ -4,11 +4,12 @@ use crate::{
     gpu::{self, Resource, UniformWriter},
 };
 use bae_gpu::wgpu;
-use bae_model::effect::camera_tracks::{DISPLAY_POINTS, TrackPoint};
+use bae_model::effect::camera_tracks::{self, DISPLAY_POINTS, TrackPoint};
 use bae_model::{EffectDef, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 use std::sync::Arc;
-const CAPACITY: usize = 384;
+/// More than a detailed analysis measures in a frame.
+const CAPACITY: usize = 1024;
 const BYTES: usize = 48 + CAPACITY * 16;
 
 pub(super) struct TrackPoints(pub EffectDef);
@@ -17,7 +18,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Ker
         rt,
         format,
         "bae.effects/camera_track_points",
-        include_str!("track_points.wgsl"),
+        bae_gpu::wgsl!("track_points.wgsl"),
         BYTES as u32,
         1,
     )
@@ -54,8 +55,8 @@ impl TargetEffect for TrackPoints {
             return Ok(input.clone());
         };
         let grid = image_grid::grid_scale(p, input);
-        let radius = p.value(407).and_then(Value::as_f64).unwrap_or(100.) * 0.035 / grid;
-        if rows.is_empty() || radius <= 0. {
+        let size = p.value(407).and_then(Value::as_f64).unwrap_or(100.) / 100. / grid;
+        if rows.is_empty() || size <= 0. {
             return Ok(input.clone());
         }
         let source = p.value(405).and_then(Value::as_f64) == Some(1.);
@@ -63,21 +64,24 @@ impl TargetEffect for TrackPoints {
         image_grid::image_coords(&mut u, 0, input, grid);
         u.i32s(32, &[roi.x0, roi.y0]);
         let mut n = 0;
-        for point in TrackPoint::read(rows) {
+        let (shot, points) = TrackPoint::read(rows);
+        for point in points {
             let Some([x, y]) = point.position(source) else {
                 continue;
             };
             if n >= CAPACITY {
                 break;
             }
-            let e = (point.error / 4.).clamp(0., 1.);
+            let [r, g, b] = camera_tracks::color(point.id);
             u.f32s(
                 48 + n * 16,
                 &[
                     x / grid as f32,
                     y / grid as f32,
-                    e,
-                    radius as f32 * (1. + 0.5 * e),
+                    // The shader reads the bits; this top byte keeps them an
+                    // ordinary number.
+                    f32::from_bits(u32::from_be_bytes([0x3f, r, g, b])),
+                    size as f32 * point.size(shot),
                 ],
             );
             n += 1;

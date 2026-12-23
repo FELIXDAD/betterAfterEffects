@@ -222,7 +222,7 @@ fn presence_through_the_shared_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     let config = DirConfig {
         poll_interval: Duration::ZERO,
@@ -298,4 +298,122 @@ fn presence_through_the_shared_folder() {
         .unwrap();
     c.pump(&mut sc, &mut tc).unwrap();
     assert_eq!(names(&c), ["ghost"]);
+}
+
+/// The comps a user has open, the property being edited and the panel in
+/// front read back as written; a client that predates them passes them on
+/// in `extra` (an older build parses them as unknown fields).
+#[test]
+fn open_comps_property_and_panel_read_back() {
+    let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+    let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+    let mut s = state("alice");
+    s.open = vec![comp];
+    s.property = Some(bae_sync::PropertyRef {
+        path: layer,
+        attr: "transform:position".into(),
+    });
+    s.panel = Some("effect_controls".into());
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["property"]["attr"], "transform:position");
+    let back: PresenceState = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, s);
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Older {
+        name: String,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, serde_json::Value>,
+    }
+    let older: Older = serde_json::from_value(json).unwrap();
+    let forwarded: PresenceState =
+        serde_json::from_value(serde_json::to_value(&older).unwrap()).unwrap();
+    assert_eq!(forwarded.open, s.open);
+    assert_eq!(forwarded.property, s.property);
+    assert_eq!(forwarded.panel, s.panel);
+}
+
+/// The layers and properties someone is changing: `editing` stays a list of
+/// prims (the comp and the edited prims), the properties are a new field.
+/// A client of v0.1.0 (its `PresenceState`, copied here) reads such a
+/// presence without error, keeps the new field and passes it on unchanged.
+#[test]
+fn editing_properties_read_back_and_older_clients_pass_them_on() {
+    let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+    let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+    let mut s = state("小林");
+    s.editing = vec![comp, layer.clone()];
+    s.editing_props = vec![bae_sync::PropertyRef {
+        path: layer.clone(),
+        attr: "transform:position".into(),
+    }];
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["editing_props"][0]["attr"], "transform:position");
+    assert_eq!(json["editing"][1], "/Comp1/layers/Title");
+    let back: PresenceState = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, s);
+    let peer = bae_sync::PeerPresence {
+        client: bae_sync::ClientId::new("p0").unwrap(),
+        state: back,
+    };
+    assert!(peer.is_editing_prop(&layer, "transform:position"));
+    assert!(!peer.is_editing_prop(&layer, "transform:scale"));
+
+    /// `PresenceState` as v0.1.0 has it.
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct V010 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<bae_model::AuthorId>,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        color: [u8; 3],
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selection: Vec<bae_model::PrimPath>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        playhead: Option<bae_sync::Playhead>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        editing: Vec<bae_model::PrimPath>,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, serde_json::Value>,
+    }
+    let old: V010 = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+    assert_eq!(old.editing, s.editing);
+    assert!(old.extra.contains_key("editing_props"));
+    let forwarded: PresenceState =
+        serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+    assert_eq!(forwarded.editing_props, s.editing_props);
+}
+
+/// A pointer goes out as comp pixels and comes back the same; a state from
+/// before pointers has none; what a newer client adds to a pointer is
+/// ignored, not an error.
+#[test]
+fn pointers_go_out_and_old_and_new_states_read() {
+    let comp: bae_model::PrimPath = "/comps/A".parse().unwrap();
+    let state = PresenceState {
+        name: "Alex".into(),
+        pointer: Some(bae_sync::PointerPos {
+            comp: Some(comp.clone()),
+            at: Some([320.5, 180.25]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let json = serde_json::to_value(&state).unwrap();
+    assert_eq!(
+        json["pointer"],
+        serde_json::json!({"comp": "/comps/A", "at": [320.5, 180.25]})
+    );
+    let back: PresenceState = serde_json::from_value(json).unwrap();
+    assert_eq!(back, state);
+    let old: PresenceState = serde_json::from_value(serde_json::json!({"name": "Bob"})).unwrap();
+    assert_eq!(old.pointer, None);
+    let newer: PresenceState = serde_json::from_value(serde_json::json!({
+        "name": "Cleo",
+        "pointer": {"comp": "/comps/A", "at": [1.0, 2.0], "pressure": 0.5}
+    }))
+    .unwrap();
+    assert_eq!(newer.pointer.and_then(|p| p.at), Some([1.0, 2.0]));
 }

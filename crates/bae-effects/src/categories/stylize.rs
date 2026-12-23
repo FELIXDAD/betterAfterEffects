@@ -12,10 +12,6 @@ pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     registry.native(filters::prewarm, filters::entries());
     registry.native(
-        crate::effects::color::lumetri::prewarm,
-        [crate::effects::color::lumetri::cc_vignette()],
-    );
-    registry.native(
         crate::effects::compound::prewarm,
         [crate::effects::compound::texturize()],
     );

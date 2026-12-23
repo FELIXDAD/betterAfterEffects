@@ -6,10 +6,11 @@
 //! (`text.set_style`, one undo step per change; drags commit on release); with
 //! no text layer selected they are the settings new text gets, as in AE.
 
-use bae_model::{PrimPath, Stage, TextDocument, Value};
+use bae_model::{FillAndStroke, PrimPath, Stage, TextDocument, Value};
 use bae_motion::query;
-use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
+use bae_motion::text::{DEFAULT_SIZE, SOURCE};
 use bae_ui::color_picker::{self, ColorEdit};
+use bae_ui::dialog::at_x;
 use bae_ui::icons::{self, Icon};
 use bae_ui::widgets::HotNumber;
 use bae_ui::{Panel, PanelContext, tr};
@@ -28,7 +29,7 @@ static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
 /// before the Character panel first needs them). The font menu then indexes
 /// the families on the same font system.
 pub(crate) fn prewarm() {
-    crate::render::vertical_text::start_worker(|| {
+    crate::render::text_preview::start_worker(|| {
         let fonts = FONTS.get_or_init(|| {
             let mut fonts = bae_text::FontSystem::new();
             bae_text::layout_text(&mut fonts, &bae_text::layout::vertical_warmup_document());
@@ -47,25 +48,54 @@ pub(crate) fn prewarm() {
     });
 }
 
+/// Runs `f` with the installed fonts; `None`: they are still being scanned, or
+/// used right now.
+pub(crate) fn with_fonts<T>(f: impl FnOnce(&mut bae_text::FontSystem) -> T) -> Option<T> {
+    let mut fonts = FONTS.get()?.try_lock().ok()?;
+    Some(f(&mut fonts))
+}
+
+/// The installed fonts changed (the app hears it from the OS): they are
+/// scanned again in the background, then text is laid out and drawn again
+/// (a missing font that is now installed draws) and the font menu lists the
+/// families anew.
+pub fn installed_fonts_changed() {
+    bae_text::reload_system_fonts(|| {
+        bae_gpu::warm_up::request_redraw();
+        // This thread goes on drawing the menu's sample pages.
+        if let Some(fonts) = FONTS.get() {
+            font_menu::index(fonts);
+        }
+    });
+}
+
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
-    // the last few layouts are kept.
-    static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
-        std::sync::Mutex::new(Vec::new());
-    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
-        let hit = recent.remove(i);
-        let layout = hit.1.clone();
-        recent.push(hit);
-        return Some(layout);
+    // layouts are kept, found by their text (a comp with hundreds of text
+    // layers would lay each out again every frame with a short list).
+    static RECENT: std::sync::Mutex<Option<crate::render::TextCache<bae_text::TextLayout>>> =
+        std::sync::Mutex::new(None);
+    let mut recent = RECENT.lock().unwrap();
+    let recent = recent.get_or_insert_with(|| crate::render::TextCache::new(1024));
+    if let Some(layout) = recent.get(doc) {
+        return Some(layout.clone());
     }
-    let mut fonts = FONTS.get()?.try_lock().ok()?;
+    // Another thread may be laying text out or resolving a font for a moment
+    // (the fonts are only set once their scan is done): wait that long.
+    let fonts = FONTS.get()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(20);
+    let mut fonts = loop {
+        match fonts.try_lock() {
+            Ok(fonts) => break fonts,
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+            Err(_) => return None,
+        }
+    };
     let layout = bae_text::layout_text(&mut fonts, doc);
-    if recent.len() >= 16 {
-        recent.remove(0);
-    }
-    recent.push((doc.clone(), layout.clone()));
+    recent.insert(doc, layout.clone());
     Some(layout)
 }
 
@@ -75,7 +105,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
 pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
     static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut known = KNOWN.lock().unwrap();
     if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
         return axes.clone();
     }
@@ -96,9 +126,10 @@ pub(crate) const TRACKING: [f64; 14] = [
     -100.0, -75.0, -50.0, -25.0, -10.0, -5.0, 0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 200.0,
 ];
 
-/// Which swatch the open Color Picker edits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The fill or the stroke swatch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Swatch {
+    #[default]
     Fill,
     Stroke,
 }
@@ -106,7 +137,32 @@ enum Swatch {
 /// The Character panel.
 #[derive(Default)]
 pub struct CharacterPanel {
+    /// The swatch the open Color Picker edits.
     picking: Option<Swatch>,
+    /// The swatch in front: the eyedropper, Set to Black / White and None
+    /// set it (AE).
+    front: Swatch,
+}
+
+impl CharacterPanel {
+    /// The change giving the front swatch `color` (`None`: no color).
+    fn front_color(&self, color: Option<[f64; 3]>) -> Json {
+        match (self.front, color) {
+            (Swatch::Fill, Some(c)) => json!({ "fill_color": [c[0], c[1], c[2], 1.0] }),
+            (Swatch::Fill, None) => json!({ "fill": false }),
+            (Swatch::Stroke, Some(c)) => {
+                json!({ "stroke": true, "stroke_color": [c[0], c[1], c[2], 1.0] })
+            }
+            (Swatch::Stroke, None) => json!({ "stroke": false }),
+        }
+    }
+}
+
+/// Puts `edit`'s fields into `change`.
+fn merge(change: &mut Json, edit: Json) {
+    for (k, v) in edit.as_object().into_iter().flatten() {
+        change[k] = v.clone();
+    }
 }
 
 /// The style the panel shows: the first selected text layer's at the current
@@ -122,6 +178,12 @@ fn current_doc(
         Some(Value::TextDocument(d)) => Some(*d),
         _ => None,
     }
+}
+
+/// A missing font as the font menu shows it: its name in brackets (AE),
+/// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
+pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
+    (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
 }
 
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
@@ -167,7 +229,7 @@ impl Panel for CharacterPanel {
         };
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
-            .unwrap_or_else(|| TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE));
+            .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = session.lock().text_range(layers.first());
         let selected = common::SelectedStyles {
             doc: &doc,
@@ -177,12 +239,17 @@ impl Panel for CharacterPanel {
         let mut change = json!({});
         let mut gesture = Gesture::None;
         let id = ui.id().with("character");
-        let catalog = font_menu::CATALOG.get();
-        let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+        let catalog = font_menu::catalog();
+        let active = catalog
+            .as_deref()
+            .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
         let english =
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+        let missing = missing_label(catalog.is_some(), active.is_none(), &font);
+        let family_shown = missing
+            .as_deref()
+            .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)
@@ -198,7 +265,7 @@ impl Panel for CharacterPanel {
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
             family_menu(&resp, id.with("family"), cx, family, english, &mut change);
             if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("eyedropper")) {
-                change["fill_color"] = json!([rgb[0], rgb[1], rgb[2], 1.0]);
+                merge(&mut change, self.front_color(Some(rgb)));
             }
         });
         ui.horizontal(|ui| {
@@ -235,7 +302,7 @@ impl Panel for CharacterPanel {
                 .on_hover_text(tr("Set to Black"))
                 .clicked()
             {
-                change["fill_color"] = json!([0.0, 0.0, 0.0, 1.0]);
+                merge(&mut change, self.front_color(Some([0.0; 3])));
             }
             if ui
                 .interact(white, id.with("white"), Sense::click())
@@ -243,23 +310,22 @@ impl Panel for CharacterPanel {
                 .on_hover_text(tr("Set to White"))
                 .clicked()
             {
-                change["fill_color"] = json!([1.0, 1.0, 1.0, 1.0]);
+                merge(&mut change, self.front_color(Some([1.0; 3])));
             }
         });
         // Fill (front, top left) and stroke (back, bottom right) swatches.
-        let swatches = Rect::from_min_size(top + vec2(170.0, 0.0), vec2(44.0, 44.0));
+        let swatches = Rect::from_min_size(top + vec2(RIGHT - 44.0, 0.0), vec2(44.0, 44.0));
         if let Some(edit) = self.swatches_ui(ui, id, swatches, &selected) {
-            for (k, v) in edit.as_object().into_iter().flatten() {
-                change[k] = v.clone();
-            }
+            merge(&mut change, edit);
         }
 
         ui.add_space(6.0);
         divider(ui);
         // Size | leading; kerning | tracking.
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextSize, tr("Set the font size"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -272,11 +338,13 @@ impl Panel for CharacterPanel {
             ) {
                 change["font_size"] = json!(v);
             }
+            at_x(ui, ARROW_A);
             if let Some(v) = presets(ui, id.with("size_presets"), &SIZES, tr("px"), None) {
                 change["font_size"] = json!(v);
             }
-            ui.add_space(8.0);
+            at_x(ui, ICON_B);
             glyph_icon(ui, "A\u{2195}", tr("Set the leading"));
+            at_x(ui, VALUE_B);
             match selected.character(|s| s.leading) {
                 Some(Some(l)) => {
                     if let Some(v) = number(
@@ -310,6 +378,7 @@ impl Panel for CharacterPanel {
                     ui.label(egui::RichText::new(tr("Auto")).color(bae_ui::theme::color::ACCENT));
                 }
             }
+            at_x(ui, ARROW_B);
             if let Some(v) = presets(
                 ui,
                 id.with("leading_presets"),
@@ -324,24 +393,22 @@ impl Panel for CharacterPanel {
                 }
             }
         });
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(
                 ui,
                 Icon::TextKerning,
                 tr("Set the kerning between two characters"),
             );
-            ui.add_enabled_ui(false, |ui| {
-                ui.label(
-                    egui::RichText::new(tr("Metrics")).color(bae_ui::theme::color::TEXT_DISABLED),
-                );
-            });
-            ui.add_space(30.0);
+            at_x(ui, VALUE_A);
+            disabled_value(ui, tr("Metrics"));
+            at_x(ui, ICON_B);
             field_icon(
                 ui,
                 Icon::TextTracking,
                 tr("Set the tracking for the selected characters"),
             );
+            at_x(ui, VALUE_B);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -354,14 +421,16 @@ impl Panel for CharacterPanel {
             ) {
                 change["tracking"] = json!(v);
             }
+            at_x(ui, ARROW_B);
             if let Some(v) = presets(ui, id.with("tracking_presets"), &TRACKING, "", None) {
                 change["tracking"] = json!(v);
             }
         });
         // Stroke width and order.
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextStroke, tr("Set the stroke width"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -374,48 +443,58 @@ impl Panel for CharacterPanel {
             ) {
                 change["stroke_width"] = json!(v);
             }
-            ui.add_space(8.0);
-            let order = if selected.character(|s| s.stroke_over_fill).is_none() {
-                ""
-            } else if selected.character(|s| s.stroke_over_fill) == Some(true) {
-                tr("Stroke Over Fill")
-            } else {
-                tr("Fill Over Stroke")
+            at_x(ui, 94.0);
+            // The layer's Fill & Stroke when it is not Per Character Palette,
+            // else the characters' own order.
+            let layer_order = layers.first().map_or(FillAndStroke::PerCharacter, |l| {
+                query::attr_spec(cx.stage, l, bae_motion::text::FILL_AND_STROKE)
+                    .and_then(|s| s.value.as_ref()?.as_str())
+                    .map_or(FillAndStroke::PerCharacter, FillAndStroke::from_token)
+            });
+            let per_character = selected.character(|s| s.stroke_over_fill);
+            let shown = match (layer_order, per_character) {
+                (FillAndStroke::AllFillsOverAllStrokes, _) => tr("All Fills Over All Strokes"),
+                (FillAndStroke::AllStrokesOverAllFills, _) => tr("All Strokes Over All Fills"),
+                (_, Some(true)) => tr("Stroke Over Fill"),
+                (_, Some(false)) => tr("Fill Over Stroke"),
+                (_, None) => "",
             };
-            let resp = combo(ui, order, 118.0, tr("Stroke"));
+            let resp = combo_sized(ui, shown, vec2(RIGHT - 94.0, 19.0), tr("Stroke"));
             egui::Popup::menu(&resp)
                 .id(id.with("stroke_order"))
                 .show(|ui| {
-                    if ui
-                        .selectable_label(
-                            selected.character(|s| s.stroke_over_fill) == Some(false),
-                            tr("Fill Over Stroke"),
-                        )
-                        .clicked()
-                    {
-                        change["stroke_over_fill"] = json!(false);
+                    // The first two are the characters' order (the layer back
+                    // to Per Character Palette), the last two the layer's.
+                    for (label, over, order) in [
+                        ("Fill Over Stroke", Some(false), FillAndStroke::PerCharacter),
+                        ("Stroke Over Fill", Some(true), FillAndStroke::PerCharacter),
+                        (
+                            "All Fills Over All Strokes",
+                            None,
+                            FillAndStroke::AllFillsOverAllStrokes,
+                        ),
+                        (
+                            "All Strokes Over All Fills",
+                            None,
+                            FillAndStroke::AllStrokesOverAllFills,
+                        ),
+                    ] {
+                        let current =
+                            layer_order == order && (over.is_none() || per_character == over);
+                        if ui.selectable_label(current, tr(label)).clicked() {
+                            if let Some(over) = over {
+                                change["stroke_over_fill"] = json!(over);
+                            }
+                            change["fill_and_stroke"] = json!(order);
+                        }
                     }
-                    if ui
-                        .selectable_label(
-                            selected.character(|s| s.stroke_over_fill) == Some(true),
-                            tr("Stroke Over Fill"),
-                        )
-                        .clicked()
-                    {
-                        change["stroke_over_fill"] = json!(true);
-                    }
-                    ui.add_enabled_ui(false, |ui| {
-                        let _ = ui.selectable_label(false, tr("All Fills Over All Strokes"));
-                        let _ = ui.selectable_label(false, tr("All Strokes Over All Fills"));
-                    });
                 });
         });
         ui.add_space(4.0);
         divider(ui);
-        // Scales, baseline shift, tsume (tsume: not drawn by the text engine
-        // yet, greyed).
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        // Scales, baseline shift, tsume.
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             for (key, glyph, label, value) in [
                 (
                     "vertical_scale",
@@ -430,7 +509,10 @@ impl Panel for CharacterPanel {
                     selected.character(|s| s.horizontal_scale),
                 ),
             ] {
+                let second = key == "horizontal_scale";
+                at_x(ui, if second { ICON_B } else { 5.0 });
                 glyph_icon(ui, glyph, label);
+                at_x(ui, if second { VALUE_B } else { VALUE_A });
                 if let Some(v) = number(
                     ui,
                     &mut gesture,
@@ -443,14 +525,12 @@ impl Panel for CharacterPanel {
                 ) {
                     change[key] = json!(v);
                 }
-                if key == "vertical_scale" {
-                    ui.add_space(30.0);
-                }
             }
         });
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextBaselineShift, tr("Set the baseline shift"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -463,13 +543,25 @@ impl Panel for CharacterPanel {
             ) {
                 change["baseline_shift"] = json!(v);
             }
-            ui.add_space(30.0);
+            at_x(ui, ICON_B);
             glyph_icon(
                 ui,
                 "\u{2192}\u{2190}",
                 tr("Set the tsume for the selected characters"),
             );
-            disabled_value(ui, "0 %");
+            at_x(ui, VALUE_B);
+            if let Some(v) = number(
+                ui,
+                &mut gesture,
+                id.with("tsume"),
+                selected.character(|s| s.tsume),
+                "%",
+                0.0..=100.0,
+                0,
+                tr("Set the tsume for the selected characters"),
+            ) {
+                change["tsume"] = json!(v);
+            }
         });
         ui.add_space(4.0);
         divider(ui);
@@ -550,7 +642,7 @@ impl Panel for CharacterPanel {
             if bae_ui::widgets::checkbox(ui, &mut ligatures, tr("Ligatures")).changed() {
                 change["ligatures"] = json!(ligatures);
             }
-            ui.add_space(24.0);
+            at_x(ui, ICON_B);
             let mut hindi = selected.character(|s| s.hindi_digits).unwrap_or(false);
             if bae_ui::widgets::checkbox(ui, &mut hindi, tr("Hindi Digits")).changed() {
                 change["hindi_digits"] = json!(hindi);
@@ -585,6 +677,7 @@ impl CharacterPanel {
         let fill_r = Rect::from_min_size(r.min, vec2(28.0, 28.0));
         let stroke_r = Rect::from_min_size(r.min + vec2(14.0, 14.0), vec2(28.0, 28.0));
         let swap_r = Rect::from_min_size(r.min + vec2(32.0, 0.0), vec2(12.0, 12.0));
+        let none_r = Rect::from_min_size(r.min + vec2(1.0, 31.0), vec2(10.0, 10.0));
         let p = ui.painter();
         let c = |c: [f64; 4]| {
             Color32::from_rgb(
@@ -593,73 +686,109 @@ impl CharacterPanel {
                 (c[2] * 255.0) as u8,
             )
         };
-        // The stroke is behind (a hollow square in AE), the fill in front.
-        match doc.stroke_color {
-            Some(s) => {
-                p.rect_filled(stroke_r, 0.0, c(s));
-                p.rect_filled(stroke_r.shrink(7.0), 0.0, bae_ui::theme::color::PANEL);
-            }
-            None => {
-                p.rect_filled(stroke_r, 0.0, Color32::WHITE);
-                p.line_segment(
-                    [stroke_r.left_bottom(), stroke_r.right_top()],
-                    Stroke::new(2.0, Color32::from_rgb(0xe0, 0x30, 0x30)),
-                );
-            }
-        }
-        if selected.character(|s| s.stroke_color).is_none() {
-            p.rect_filled(stroke_r, 0.0, bae_ui::theme::color::PANEL);
+        // No color: white with AE's red slash.
+        let none = |r: Rect| {
+            p.rect_filled(r, 0.0, Color32::WHITE);
+            p.line_segment(
+                [r.left_bottom(), r.right_top()],
+                Stroke::new(2.0, Color32::from_rgb(0xe0, 0x30, 0x30)),
+            );
+        };
+        let outline = |r: Rect| {
             p.rect_stroke(
-                stroke_r,
-                0.,
-                Stroke::new(1., bae_ui::theme::color::DIVIDER),
+                r,
+                0.0,
+                Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
                 egui::StrokeKind::Inside,
             );
+        };
+        // Mixed among the selected characters: empty.
+        let paint_fill = || {
+            match selected.character(|s| s.fill_color) {
+                Some(f) if f[3] > 0.0 => {
+                    p.rect_filled(fill_r, 0.0, c(f));
+                }
+                Some(_) => none(fill_r),
+                None => {
+                    p.rect_filled(fill_r, 0.0, bae_ui::theme::color::PANEL);
+                }
+            }
+            outline(fill_r);
+        };
+        // The stroke is a hollow square.
+        let paint_stroke = || {
+            match selected.character(|s| s.stroke_color) {
+                Some(Some(s)) => {
+                    p.rect_filled(stroke_r, 0.0, c(s));
+                    p.rect_filled(stroke_r.shrink(7.0), 0.0, bae_ui::theme::color::PANEL);
+                }
+                Some(None) => none(stroke_r),
+                None => {
+                    p.rect_filled(stroke_r, 0.0, bae_ui::theme::color::PANEL);
+                }
+            }
+            outline(stroke_r);
+        };
+        if self.front == Swatch::Fill {
+            paint_stroke();
+            paint_fill();
+        } else {
+            paint_fill();
+            paint_stroke();
         }
-        p.rect_filled(
-            fill_r,
-            0.0,
-            selected
-                .character(|s| s.fill_color)
-                .map_or(bae_ui::theme::color::PANEL, c),
-        );
-        p.rect_stroke(
-            fill_r,
-            0.0,
-            Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
-            egui::StrokeKind::Inside,
-        );
+        none(none_r);
+        outline(none_r);
         icons::paint(p, swap_r, Icon::Rotate, bae_ui::theme::color::ICON);
         use bae_ui::a11y::Accessible as _;
-        // The fill is on top: registered last, it gets the clicks where they overlap.
-        let stroke = ui
-            .interact(stroke_r, id.with("stroke"), Sense::click())
-            .labeled(
-                egui::WidgetType::ColorButton,
-                tr("Stroke Color (Click to change)"),
-            )
-            .on_hover_text(tr("Stroke Color (Click to change)"));
-        let fill = ui
-            .interact(fill_r, id.with("fill"), Sense::click())
-            .labeled(
-                egui::WidgetType::ColorButton,
-                tr("Fill Color (Click to change)"),
-            )
-            .on_hover_text(tr("Fill Color (Click to change)"));
+        // The front swatch changes its color, the back one comes to the front
+        // (AE). Registered last, the front one gets the clicks where they
+        // overlap.
+        let swatch = |which: Swatch, r: Rect| {
+            let tip = match (which, which == self.front) {
+                (Swatch::Fill, true) => tr("Fill Color (Click to change)"),
+                (Swatch::Fill, false) => tr("Fill Color (Click to enable)"),
+                (Swatch::Stroke, true) => tr("Stroke Color (Click to change)"),
+                (Swatch::Stroke, false) => tr("Stroke Color (Click to activate)"),
+            };
+            let key = if which == Swatch::Fill {
+                "fill"
+            } else {
+                "stroke"
+            };
+            ui.interact(r, id.with(key), Sense::click())
+                .labeled(egui::WidgetType::ColorButton, tip)
+                .on_hover_text(tip)
+        };
+        let back = match self.front {
+            Swatch::Fill => Swatch::Stroke,
+            Swatch::Stroke => Swatch::Fill,
+        };
+        let rect = |w: Swatch| if w == Swatch::Fill { fill_r } else { stroke_r };
+        let back_resp = swatch(back, rect(back));
+        let front_resp = swatch(self.front, rect(self.front));
+        let none_tip = if self.front == Swatch::Fill {
+            tr("No Fill Color")
+        } else {
+            tr("No Stroke Color")
+        };
+        let none_resp = ui
+            .interact(none_r, id.with("none"), Sense::click())
+            .labeled(egui::WidgetType::Button, none_tip)
+            .on_hover_text(none_tip);
         let swap = ui
             .interact(swap_r, id.with("swap"), Sense::click())
             .labeled(egui::WidgetType::Button, tr("Swap Fill and Stroke"))
             .on_hover_text(tr("Swap Fill and Stroke"));
-        if fill.clicked() {
-            self.picking = Some(Swatch::Fill);
-        } else if stroke.clicked() {
-            self.picking = Some(Swatch::Stroke);
+        if front_resp.clicked() {
+            self.picking = Some(self.front);
+        } else if back_resp.clicked() {
+            self.front = back;
+        }
+        if none_resp.clicked() {
+            return Some(self.front_color(None));
         }
         if swap.clicked() {
-            return Some(match doc.stroke_color {
-                Some(s) => json!({ "fill_color": s, "stroke_color": doc.fill_color }),
-                None => json!({ "stroke_color": doc.fill_color }),
-            });
+            return Some(json!({ "swap_fill_and_stroke": true }));
         }
         let which = self.picking?;
         let start = match which {
@@ -670,7 +799,7 @@ impl CharacterPanel {
             ui.ctx(),
             id.with(("picker", which == Swatch::Fill)),
             tr("Text Color"),
-            start,
+            [start[0], start[1], start[2], 1.0],
         ) {
             ColorEdit::Commit(c) => {
                 self.picking = None;
@@ -709,9 +838,9 @@ pub(crate) fn family_menu(
     english: bool,
     change: &mut Json,
 ) {
-    let catalog = font_menu::CATALOG.get();
+    let catalog = font_menu::catalog();
     egui::Popup::menu(resp).id(id).show(|ui| {
-        let Some(catalog) = catalog else {
+        let Some(catalog) = catalog.as_deref() else {
             ui.spinner();
             return;
         };
@@ -732,11 +861,11 @@ pub(crate) fn family_menu(
         } else {
             recent.len() + 2
         };
-        egui::ScrollArea::vertical().max_height(320.0).show_rows(
-            ui,
-            height,
-            first + catalog.families.len(),
-            |ui, rows| {
+        // At most the room a small floating panel window has.
+        let room = bae_ui::native_menu::room(ui.ctx()).y - ui.spacing().menu_margin.sum().y;
+        egui::ScrollArea::vertical()
+            .max_height(room.clamp(60.0, 320.0))
+            .show_rows(ui, height, first + catalog.families.len(), |ui, rows| {
                 for row in rows {
                     if first > 0 && row == 0 {
                         ui.add_sized([250.0, height], egui::Label::new(tr("Recent Fonts")));
@@ -760,8 +889,7 @@ pub(crate) fn family_menu(
                         ui.close();
                     }
                 }
-            },
-        );
+            });
     });
 }
 
@@ -910,13 +1038,28 @@ pub(crate) fn glyph_icon(ui: &mut Ui, text: &str, tip: &str) {
 }
 
 pub(crate) fn disabled_value(ui: &mut Ui, text: &str) {
-    ui.label(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DISABLED));
+    ui.label(egui::RichText::new(text).color(bae_ui::widgets::DISABLED_INK));
+}
+
+/// Where the fields' two columns are, from the panel's left edge (AE 26):
+/// each has its icon, its value and the arrow of its presets.
+const VALUE_A: f32 = 28.0;
+const ARROW_A: f32 = 81.0;
+const ICON_B: f32 = 110.0;
+const VALUE_B: f32 = 132.0;
+const ARROW_B: f32 = 188.0;
+/// The fields' right edge.
+const RIGHT: f32 = 201.0;
+
+/// A row of fields, each placed with [`at_x`].
+fn fields<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    bae_ui::dialog::line(ui, 20.0, add)
 }
 
 fn divider(ui: &mut Ui) {
     let r = ui.available_rect_before_wrap();
     ui.painter().hline(
-        r.left() + 4.0..=r.left() + 220.0,
+        r.left() + 5.0..=r.left() + RIGHT,
         r.top(),
         Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
     );
@@ -977,7 +1120,12 @@ pub(crate) fn style_button(
 
 /// A dark dropdown field.
 pub(crate) fn combo(ui: &mut Ui, current: &str, width: f32, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    combo_sized(ui, current, vec2(width, 22.0), label)
+}
+
+fn combo_sized(ui: &mut Ui, current: &str, size: egui::Vec2, label: &str) -> egui::Response {
+    let width = size.x;
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     use bae_ui::a11y::Accessible as _;
     let resp = resp
         .labeled_value(egui::WidgetType::ComboBox, label, current)

@@ -37,8 +37,16 @@ pub enum ModelError {
     },
     #[error("unknown sublayer {0}")]
     UnknownSublayer(SublayerId),
+    /// The stage has this sublayer, or one with the same files: its ID differs
+    /// only in case or Unicode normalization form, which macOS and Windows
+    /// ignore in file names ([`SublayerId::file_key`]). Names the one the stage
+    /// has.
     #[error("sublayer {0} already exists")]
     SublayerExists(SublayerId),
+    /// A new sublayer's ID has a part (`part`) that Windows takes for a device
+    /// (`con`, `nul`, `com1`, ...): its files would be no regular files there.
+    #[error("sublayer {id}: \"{part}\" is a device name on Windows, choose another name")]
+    DeviceName { id: SublayerId, part: String },
     #[error("sublayer {0} is not in the layer stack")]
     NotInStack(SublayerId),
     /// A guarded transaction ([`crate::Stage::transact_guarded`]) tried to write a

@@ -1,6 +1,7 @@
 //! AE's 3D Glasses (`ADBE 3D Glasses2`, Perspective): a left and a right view
 //! combined for stereo viewing (side by side, over under, interlaced,
-//! difference, anaglyphs). The stereo 3D rig's output comp uses it.
+//! difference, anaglyphs). The stereo 3D rig's output comp uses it. Its
+//! colours are measured from AE 26.2.1. Without a view it draws nothing.
 
 use crate::{
     Builtin,
@@ -17,10 +18,10 @@ use std::sync::Arc;
 
 pub(crate) static SHADER: Shader = Shader {
     label: "bae.effects.perspective.3d_glasses",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("glasses.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("glasses.wgsl"),
+    ],
 };
 
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
@@ -37,7 +38,7 @@ fn whole_layer(p: Params<'_>, roi: IRect) -> IRect {
 pub(crate) const VIEWS: [&str; 12] = [
     "Stereo Pair (Side by Side)",
     "Over Under",
-    "Interlaced Upper L Lower R",
+    "Interlace Upper L Lower R",
     "Difference",
     "(-",
     "Red Green LR",
@@ -94,9 +95,9 @@ pub(super) fn builtin() -> Builtin {
                 def,
                 shader: &SHADER,
                 mode: 0,
-                inputs: &[(1, true), (2, true)],
+                inputs: &[(1, false), (2, false)],
                 read: whole_layer,
-                bounds: crate::effects::sampled::unchanged,
+                bounds: whole_layer,
             }),
             labels,
         ),

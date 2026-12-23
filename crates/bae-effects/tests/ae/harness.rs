@@ -184,13 +184,17 @@ pub fn input(name: &str) -> Vec<[u8; 4]> {
 }
 
 pub fn probes() -> impl Iterator<Item = Probe> {
-    [("chart", chart as Pixel), ("soft", soft as Pixel)]
-        .into_iter()
-        .chain(
-            categories::ALL
-                .iter()
-                .flat_map(|suite| suite.probes.iter().copied()),
-        )
+    [
+        ("chart", chart as Pixel),
+        ("soft", soft as Pixel),
+        ("soft-clear", soft_clear as Pixel),
+    ]
+    .into_iter()
+    .chain(
+        categories::ALL
+            .iter()
+            .flat_map(|suite| suite.probes.iter().copied()),
+    )
 }
 
 fn chart(x: u32, y: u32) -> [f64; 4] {
@@ -232,6 +236,13 @@ fn soft(x: u32, y: u32) -> [f64; 4] {
     let d = (dx * dx + dy * dy).sqrt();
     let a = ((52.0 - d) / 12.0).clamp(0.0, 1.0);
     [0.9 * fx + 0.1, 0.4, 1.0 - fy, a]
+}
+
+/// "soft", black where it is transparent: for effects that read such pixels'
+/// colour in AE. A premultiplied image, as BAE's, has none there.
+fn soft_clear(x: u32, y: u32) -> [f64; 4] {
+    let c = soft(x, y);
+    if c[3] > 0.0 { c } else { [0.0; 4] }
 }
 
 fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [f64; 3] {

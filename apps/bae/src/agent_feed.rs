@@ -7,13 +7,64 @@
 use std::sync::Arc;
 
 use bae_agent::{AuditLog, AuditOutcome};
-use bae_model::Stage;
-use bae_ui::agent::{AgentActivity, AgentFeed, Proposal, ProposedPrim};
+use bae_model::{EditNote, PrimPath, Stage, SublayerId};
+use bae_ui::agent::{AgentActivity, AgentFeed, Kept, Proposal, ProposedPrim, TakenOver};
+use std::sync::Mutex;
+
+/// The proposal attributes the user took over this session by editing them
+/// (`EditNote::TakenOver`), for the Proposals panel. An app resource the
+/// shell records into after each command.
+#[derive(Default)]
+pub struct TakeOvers(Mutex<Vec<(SublayerId, PrimPath, String)>>);
+
+impl TakeOvers {
+    /// Keeps the take-overs among `notes`.
+    pub fn record(&self, notes: &[EditNote]) {
+        let mut all = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for note in notes {
+            if let EditNote::TakenOver {
+                path,
+                attr,
+                proposal,
+            } = note
+            {
+                let item = (proposal.clone(), path.clone(), attr.clone());
+                if !all.contains(&item) {
+                    all.push(item);
+                }
+            }
+        }
+    }
+
+    /// Those of `proposal` still taken over: not back in it (an undo puts
+    /// them back) and on a prim that still exists.
+    fn of(&self, stage: &Stage, proposal: &SublayerId) -> Vec<TakenOver> {
+        let layer = stage.sublayer(proposal);
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(id, path, attr)| {
+                id == proposal
+                    && stage.has_prim(path)
+                    && layer.is_some_and(|l| l.attr(path, attr).is_none())
+            })
+            .map(|(_, path, attr)| TakenOver {
+                path: path.to_string(),
+                label: bae_ui_motion::attr_display_name(stage, path, attr),
+            })
+            .collect()
+    }
+}
 
 /// `AgentFeed` over `bae-agent`.
 pub struct BaeAgentFeed {
     audit: Arc<AuditLog>,
     service: Option<Arc<crate::agent_host::AgentService>>,
+    taken: Arc<TakeOvers>,
 }
 
 impl BaeAgentFeed {
@@ -21,7 +72,14 @@ impl BaeAgentFeed {
         BaeAgentFeed {
             audit,
             service: None,
+            taken: Arc::default(),
         }
+    }
+
+    /// Show the take-overs recorded in `taken` with their proposals.
+    pub fn with_take_overs(mut self, taken: Arc<TakeOvers>) -> Self {
+        self.taken = taken;
+        self
     }
 
     /// Show the endpoint's state (port, connected clients) in the Agent panel.
@@ -61,6 +119,16 @@ impl AgentFeed for BaeAgentFeed {
         bae_agent::proposal::proposals(stage)
             .into_iter()
             .map(|p| Proposal {
+                taken_over: self.taken.of(stage, &p.sublayer),
+                kept: p
+                    .kept
+                    .into_iter()
+                    .map(|k| Kept {
+                        label: bae_ui_motion::attr_display_name(stage, &k.path, &k.attr),
+                        path: k.path.to_string(),
+                        attr: k.attr,
+                    })
+                    .collect(),
                 sublayer: p.sublayer.to_string(),
                 agent: p.agent,
                 prims: p

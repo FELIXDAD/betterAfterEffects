@@ -25,14 +25,18 @@
 pub mod caps;
 pub mod channels;
 mod context;
+pub mod external;
 mod module;
 pub mod native;
+mod pace;
 pub mod surface;
 pub mod testing;
 pub mod timer;
 pub mod transfer;
 pub mod viewport;
 pub mod warm_up;
+pub mod wgsl_text;
+mod writes;
 
 pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
@@ -43,6 +47,7 @@ pub use context::{
 };
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
+pub use pace::Pace;
 pub use surface::{
     PresentModePreference, SurfaceColorInfo, SurfaceColorPreference, SurfaceFrame, SurfaceOptions,
     WindowSurface,
@@ -51,4 +56,5 @@ pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
-pub use wgpu_hal::dx12::set_fxc_cache_directory;
+pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
+pub use writes::LaterWrites;

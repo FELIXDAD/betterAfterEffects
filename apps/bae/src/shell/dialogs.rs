@@ -5,10 +5,10 @@
 //! folder as the project it is instead of walking into it. Questions and errors
 //! are AE-style alerts, not native message boxes ([`crate::files::Asking`]).
 //!
-//! A `.bae` project is a folder. macOS panels can pick a file or a folder, so the
-//! open panel accepts `.bae` folders and `.baez` files directly; Windows dialogs
-//! pick one or the other, so there the user picks a `.baez` file or the
-//! `project.json` inside a `.bae` folder (`document::project_path` maps it back).
+//! A project is one file; an earlier version saved a `.bae` as a folder. macOS
+//! panels can pick a file or a folder, so the open panel accepts both; Windows
+//! dialogs pick one or the other, so there the user picks the `project.json`
+//! inside such a folder (`document::project_path` maps it back).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,13 +49,20 @@ impl FileDialogs for Native {
         let dialog = self.files().set_title(tr("Open Project"));
         #[cfg(target_os = "macos")]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep"])
+            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep", "mogrt"])
             .pick_file_or_folder();
         #[cfg(windows)]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["baez", "json", "aep"])
-            .add_filter(tr("BAE Project (.baez, project.json)"), &["baez", "json"])
+            .add_filter(
+                tr("All Acceptable Files"),
+                &["bae", "baez", "json", "aep", "mogrt"],
+            )
+            .add_filter(
+                tr("BAE Project (.bae, .baez, project.json)"),
+                &["bae", "baez", "json"],
+            )
             .add_filter(tr("After Effects Project (.aep)"), &["aep"])
+            .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
             .pick_file();
     }
 
@@ -68,7 +75,8 @@ impl FileDialogs for Native {
                 .set_file_name(name)
                 .set_format_label(tr("Format:"))
                 .add_filter(tr("BAE Project"), &["bae"])
-                .add_filter(tr("BAE Package"), &["baez"]);
+                .add_filter(tr("BAE Package"), &["baez"])
+                .add_filter(tr("After Effects Project (.aep)"), &["aep"]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
@@ -81,15 +89,20 @@ impl FileDialogs for Native {
                 title: tr("Save As"),
                 name,
                 dir,
-                types: &[(tr("BAE Project"), "bae"), (tr("BAE Package"), "baez")],
+                types: &[
+                    (tr("BAE Project"), "bae"),
+                    (tr("BAE Package"), "baez"),
+                    (tr("After Effects Project (.aep)"), "aep"),
+                ],
                 parent: self.parent.as_deref().and_then(hwnd),
             })
         }
     }
 
     fn save_dialog_confirms_replace(&self) -> bool {
-        // In BAE.app, `.bae` is a package (Info.plist), so the save panel treats
-        // it as a file and asks before replacing; a bare binary does not.
+        // In BAE.app, a `.bae` folder is a package (Info.plist), so the save
+        // panel treats it as a file and asks before replacing; a bare binary
+        // does not. (It always asks about files.)
         cfg!(target_os = "macos")
             && std::env::current_exe()
                 .is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))

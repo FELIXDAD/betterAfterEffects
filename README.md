@@ -2,16 +2,16 @@
 
 一个以 GPU 运算为基础、轻量、跨平台、支持多人协同和 Agent 操作的动画制作应用。目标是让分镜、动效、剪辑在同一个平台、同一个工程里工作，并且能和 After Effects / Illustrator 工程互相转换。
 
-当前开发版本为 0.1.0。[0.1.0 发布说明](docs/releases/0.1.0.md) · [更新记录](CHANGELOG.md)
+当前开发版本为 0.2.0。[0.2.0 发布说明](docs/releases/0.2.0.md) · [更新记录](CHANGELOG.md)
 
 ## 下载后首次打开
 
 请从项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases) 选择与你的系统对应的文件。
 
 - **Windows x64**。将 ZIP 完整解压到一个文件夹，双击 `bae.exe`。
-- **Apple Silicon Mac**。打开 0.1.0 的 DMG，将 `BAE.app` 拖到“应用程序”，推出磁盘映像后打开应用。0.0.1 提供 ZIP，解压后同样安装。
+- **Apple Silicon Mac**。打开 0.2.0 的 DMG，将 `BAE.app` 拖到“应用程序”，推出磁盘映像后打开应用。0.0.1 提供 ZIP，解压后同样安装。
 
-系统要求和首次打开提示见各版本说明。[0.1.0](docs/releases/0.1.0.md) · [0.0.1](docs/releases/0.0.1.md)
+系统要求和首次打开提示见各版本说明。[0.2.0](docs/releases/0.2.0.md) · [0.1.0](docs/releases/0.1.0.md) · [0.0.1](docs/releases/0.0.1.md)
 
 ## 文档
 
@@ -61,6 +61,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 | `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；`software` 表示软件光栅器（WARP 等） |
 | `BAE_GPU_POWER` | 显卡偏好：`high`（独显，默认）或 `low`（集显） |
 | `BAE_GPU_VALIDATION` | `1` 打开、`0` 关闭图形 API 校验层（Metal 校验层 / D3D12 调试层）；debug 构建默认打开 |
+| `BAE_NATIVE_FLOATING` | `0`：浮动面板画在主窗口里（macOS 默认是独立的系统窗口，出问题时用它退回）；`1`：在 Windows 上试用独立的系统窗口（还没在实机上验证）。见 [崩溃修复与安全模式](docs/user/crash-recovery.md#浮动面板窗口出问题时) |
 
 ### 日志和崩溃报告
 

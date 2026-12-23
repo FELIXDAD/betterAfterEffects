@@ -15,24 +15,38 @@ pub(crate) fn keyframe_assistant_menu(
     }
 }
 
+/// Where a property's right-click menu opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MenuPlace {
+    Timeline,
+    EffectControls,
+}
+
 /// A property name's right-click menu (AE 26: Anchor Point and Position show
 /// the same 15 entries): title (`None`: a separator) and whether it is enabled
-/// for `attr` of `path` at keyframe time `key_now`.
+/// for `attr` of `path` at keyframe time `key_now`. In Effect Controls (AE
+/// 26.2, measured) the third entry reads Edit Properties…, Reveal in Timeline
+/// takes Reveal in Effect Controls' place, and the expression entries need an
+/// expression.
 pub(crate) fn property_menu_entries(
     stage: &Stage,
     path: &PrimPath,
     attr: &str,
     key_now: Time,
+    place: MenuPlace,
 ) -> Vec<(Option<&'static str>, bool)> {
     let spec = query::attr_spec(stage, path, attr);
     let keys: Vec<Time> = spec
         .map(|s| s.keyframes.keys().copied().collect())
         .unwrap_or_default();
     let on_layer = query::is_layer(stage, path);
-    let animatable = stage
-        .prim(path)
-        .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
-    let edit_value = on_layer && crate::dialogs::TransformKind::of_attr(attr).is_some();
+    let animatable = bae_model::essential::media_property(stage, path, attr).is_none()
+        && stage
+            .prim(path)
+            .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
+    let slider = crate::effects::param_of(stage, path, attr)
+        .is_some_and(|(_, p)| matches!(p.kind, bae_model::effect::ParamKind::Slider { .. }));
+    let edit_value = on_layer && crate::dialogs::TransformKind::of_attr(attr).is_some() || slider;
     let separable = on_layer
         && matches!(
             attr,
@@ -45,10 +59,19 @@ pub(crate) fn property_menu_entries(
     let effect = crate::effects::layer_of(path).is_some();
     let publishable = bae_motion::essential::comp_of(stage, path)
         .is_some_and(|comp| crate::essential_graphics::can_add(stage, &comp, path, attr));
+    let in_controls = place == MenuPlace::EffectControls;
+    let expression = spec.is_some_and(|s| s.expression.is_some());
     vec![
         (Some("Edit Value..."), edit_value),
         // Essential Graphics properties (not built): greyed, as AE greys it here.
-        (Some("Edit Property..."), false),
+        (
+            Some(if in_controls {
+                "Edit Properties..."
+            } else {
+                "Edit Property..."
+            }),
+            false,
+        ),
         (Some("Separate Dimensions"), separable),
         (None, true),
         (Some("Add Keyframe"), animatable),
@@ -57,10 +80,17 @@ pub(crate) fn property_menu_entries(
         (Some("Next Keyframe"), keys.iter().any(|t| *t > key_now)),
         (None, true),
         (Some("Reset"), animatable),
-        (Some("Edit Expression"), animatable),
-        (Some("Copy Expression Only"), true),
-        (Some("Reveal in Effect Controls"), effect),
-        (Some("Keyframe Assistant"), true),
+        (
+            Some("Edit Expression"),
+            animatable && (expression || !in_controls),
+        ),
+        (Some("Copy Expression Only"), expression || !in_controls),
+        if in_controls {
+            (Some("Reveal in Timeline"), true)
+        } else {
+            (Some("Reveal in Effect Controls"), effect)
+        },
+        (Some("Keyframe Assistant"), !in_controls),
         (Some("Add Property to Essential Graphics"), publishable),
     ]
 }
@@ -74,6 +104,14 @@ pub(crate) fn parent_menu(
     current: usize,
     own: usize,
 ) -> Option<usize> {
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
+    // A small floating panel window it does not fit in: a system menu.
+    let at = menu_at(ui);
+    let lines = || parent_menu_lines(items, current, own);
+    match instead_of_popup(ui, ui.id(), at, lines) {
+        Outcome::Draw => {}
+        outcome => return widgets::list_choice(ui, outcome),
+    }
     let mut picked = None;
     for (i, item) in items.iter().enumerate() {
         if i == 1 {
@@ -91,6 +129,30 @@ pub(crate) fn parent_menu(
     picked
 }
 
+/// Where a right-click menu shown as a system menu opens: at the pointer.
+pub(crate) fn menu_at(ui: &Ui) -> egui::Pos2 {
+    ui.ctx()
+        .input(|i| i.pointer.interact_pos())
+        .unwrap_or(ui.min_rect().min)
+}
+
+/// [`parent_menu`] as system menu lines (tagged with their index).
+pub(crate) fn parent_menu_lines(
+    items: &[&str],
+    current: usize,
+    own: usize,
+) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut lines = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if i == 1 {
+            lines.push(Item::Separator);
+        }
+        lines.push(Item::tagged(*item, i != own, i.to_string()).checked(i == current));
+    }
+    lines
+}
+
 /// A property name's right-click menu ([`property_menu_entries`]) for `attr` of
 /// `path` at comp time `now`; a right-click on its value shows it too.
 pub(crate) fn property_menu(
@@ -100,146 +162,213 @@ pub(crate) fn property_menu(
     path: &PrimPath,
     attr: &str,
     now: Time,
+    place: MenuPlace,
 ) {
+    use bae_ui::native_menu::{Item, Outcome, instead_of_popup};
     let stage = cx.stage;
     let key_now = query::to_key_time(stage, path, now);
-    for (title, enabled) in property_menu_entries(stage, path, attr, key_now) {
-        let Some(title) = title else {
-            ui.separator();
-            continue;
-        };
-        if title == "Keyframe Assistant" {
-            common::submenu(ui, tr(title), &mut |ui| {
-                keyframe_assistant_menu(ui, cx, session);
-            });
-            continue;
+    let entries = property_menu_entries(stage, path, attr, key_now, place);
+    // A small floating panel window it does not fit in: a system menu.
+    let at = ui
+        .ctx()
+        .input(|i| i.pointer.interact_pos())
+        .unwrap_or(ui.min_rect().min);
+    let lines = || {
+        entries
+            .iter()
+            .map(|(title, enabled)| match *title {
+                None => Item::Separator,
+                Some("Keyframe Assistant") => Item::Submenu {
+                    label: tr("Keyframe Assistant").to_owned(),
+                    enabled: *enabled,
+                    items: crate::context_menu::native_submenu(cx, "Animation/Keyframe Assistant"),
+                },
+                Some(title) => Item::tagged(tr(title), *enabled, title),
+            })
+            .collect()
+    };
+    let mut chosen = None;
+    match instead_of_popup(ui, ui.id(), at, lines) {
+        Outcome::Waiting => return,
+        Outcome::Dismissed => {
+            ui.close();
+            return;
         }
-        if !ui
-            .add_enabled(enabled, egui::Button::new(tr(title)))
-            .clicked()
-        {
-            continue;
+        Outcome::Chosen(c) => {
+            ui.close();
+            if let Some(inv) = c.invocation {
+                cx.invoke_with(&inv.id, inv.params);
+                return;
+            }
+            chosen = entries
+                .iter()
+                .filter_map(|(t, _)| *t)
+                .find(|t| c.tag.as_deref() == Some(*t));
         }
-        ui.close();
-        let spec = query::attr_spec(stage, path, attr)
-            .cloned()
-            .unwrap_or_default();
-        match title {
-            "Edit Value..." => {
-                if let (Some(kind), Some(info)) = (
-                    crate::dialogs::TransformKind::of_attr(attr),
-                    common::active_comp(stage, session),
-                ) {
-                    let layers = [path.clone()];
-                    crate::dialogs::transform_value(cx, &info.path, &layers, now, kind, Some(attr));
-                }
-            }
-            "Separate Dimensions" => {
-                let separated = bae_motion::dimensions::is_separated(stage, path);
-                cx.invoke_with(
-                    "transform.separate_dimensions",
-                    json!({"layers": [path], "separated": !separated}),
-                );
-            }
-            "Add Keyframe" => {
-                if spec.is_animated() {
-                    let value = common::current_value(
-                        &mut bae_anim::Evaluator::new(),
-                        stage,
-                        path,
-                        attr,
-                        now,
-                    );
-                    if let Some(value) = value {
-                        cx.invoke_with(
-                            "attr.set_at",
-                            json!({"path": path, "attr": attr, "time": key_now, "value": value}),
-                        );
-                    }
-                } else {
-                    cx.invoke_with(
-                        "attr.set_animated",
-                        json!({"path": path, "attr": attr, "animated": true, "time": key_now}),
-                    );
-                }
-            }
-            "Remove All Keyframes" => {
-                cx.invoke_with(
-                    "attr.set_animated",
-                    json!({"path": path, "attr": attr, "animated": false, "time": key_now}),
-                );
-            }
-            "Previous Keyframe" | "Next Keyframe" => {
-                let target = if title == "Previous Keyframe" {
-                    spec.keyframes
-                        .keys()
-                        .copied()
-                        .filter(|t| *t < key_now)
-                        .max()
-                } else {
-                    spec.keyframes.keys().copied().find(|t| *t > key_now)
+        Outcome::Draw => {
+            for (title, enabled) in &entries {
+                let Some(title) = *title else {
+                    ui.separator();
+                    continue;
                 };
-                if let (Some(t), Some(info)) = (target, common::active_comp(stage, session)) {
-                    session
-                        .lock()
-                        .set_time(&info, query::to_comp_time(stage, path, t));
+                if title == "Keyframe Assistant" {
+                    ui.add_enabled_ui(*enabled, |ui| {
+                        common::submenu(ui, tr(title), &mut |ui| {
+                            keyframe_assistant_menu(ui, cx, session);
+                        });
+                    });
+                    continue;
+                }
+                if ui
+                    .add_enabled(*enabled, egui::Button::new(tr(title)))
+                    .clicked()
+                {
+                    ui.close();
+                    chosen = Some(title);
                 }
             }
-            // An Essential Property: back to the pre-comp's own value.
-            "Reset" if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
-                cx.invoke_with("attr.clear", json!({"path": path, "attr": attr}));
+        }
+    }
+    if let Some(title) = chosen {
+        run_property_entry(cx, session, path, attr, now, key_now, title);
+    }
+}
+
+/// Runs the entry `title` of a property's right-click menu.
+fn run_property_entry(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    path: &PrimPath,
+    attr: &str,
+    now: Time,
+    key_now: Time,
+    title: &str,
+) {
+    let stage = cx.stage;
+    let spec = query::attr_spec(stage, path, attr)
+        .cloned()
+        .unwrap_or_default();
+    match title {
+        "Edit Value..." if crate::effects::param_of(stage, path, attr).is_some() => {
+            if let Some((match_name, param)) = crate::effects::param_of(stage, path, attr) {
+                let title = crate::effects::param_label(&match_name, &param);
+                crate::dialogs::slider_value(cx, path, &param, title, now);
             }
-            "Add Property to Essential Graphics" => {
-                let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
-                let label = common::attr_label(ty.as_ref(), attr, false);
-                crate::essential_graphics::add_from_timeline(cx, session, path, attr, &label);
+        }
+        "Edit Value..." => {
+            if let (Some(kind), Some(info)) = (
+                crate::dialogs::TransformKind::of_attr(attr),
+                common::active_comp(stage, session),
+            ) {
+                let layers = [path.clone()];
+                crate::dialogs::transform_value(cx, &info.path, &layers, now, kind, Some(attr));
             }
-            "Reset" => {
-                let default = stage
-                    .prim(path)
-                    .and_then(|v| v.prim_type().cloned())
-                    .and_then(|t| bae_model::schema::attr_def(&t, attr))
-                    .and_then(|d| d.default.to_value());
-                if let Some(value) = default {
+        }
+        "Separate Dimensions" => {
+            let separated = bae_motion::dimensions::is_separated(stage, path);
+            cx.invoke_with(
+                "transform.separate_dimensions",
+                json!({"layers": [path], "separated": !separated}),
+            );
+        }
+        "Add Keyframe" => {
+            if spec.is_animated() {
+                let value =
+                    common::current_value(&mut bae_anim::Evaluator::new(), stage, path, attr, now);
+                if let Some(value) = value {
                     cx.invoke_with(
                         "attr.set_at",
                         json!({"path": path, "attr": attr, "time": key_now, "value": value}),
                     );
                 }
+            } else {
+                cx.invoke_with(
+                    "attr.set_animated",
+                    json!({"path": path, "attr": attr, "animated": true, "time": key_now}),
+                );
             }
-            "Edit Expression" => {
-                session.lock().focus_expression =
-                    Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
-                if spec.expression.is_none() {
-                    cx.invoke_with(
-                        "attr.set_expression",
-                        json!({"path": path, "attr": attr,
+        }
+        "Remove All Keyframes" => {
+            cx.invoke_with(
+                "attr.set_animated",
+                json!({"path": path, "attr": attr, "animated": false, "time": key_now}),
+            );
+        }
+        "Previous Keyframe" | "Next Keyframe" => {
+            let target = if title == "Previous Keyframe" {
+                spec.keyframes
+                    .keys()
+                    .copied()
+                    .filter(|t| *t < key_now)
+                    .max()
+            } else {
+                spec.keyframes.keys().copied().find(|t| *t > key_now)
+            };
+            if let (Some(t), Some(info)) = (target, common::active_comp(stage, session)) {
+                session
+                    .lock()
+                    .set_time(&info, query::to_comp_time(stage, path, t));
+            }
+        }
+        // An Essential Property: back to the pre-comp's own value.
+        "Reset" if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
+            cx.invoke_with("attr.clear", json!({"path": path, "attr": attr}));
+        }
+        "Add Property to Essential Graphics" => {
+            let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
+            let label = common::attr_label(ty.as_ref(), attr, false);
+            crate::essential_graphics::add_from_timeline(cx, session, path, attr, &label);
+        }
+        "Reset" => {
+            let default = stage
+                .prim(path)
+                .and_then(|v| v.prim_type().cloned())
+                .and_then(|t| bae_model::schema::attr_def(&t, attr))
+                .and_then(|d| d.default.to_value());
+            if let Some(value) = default {
+                cx.invoke_with(
+                    "attr.set_at",
+                    json!({"path": path, "attr": attr, "time": key_now, "value": value}),
+                );
+            }
+        }
+        "Edit Expression" => {
+            session.lock().focus_expression =
+                Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
+            if spec.expression.is_none() {
+                cx.invoke_with(
+                    "attr.set_expression",
+                    json!({"path": path, "attr": attr,
                                "source": crate::expr::default_expression(stage, path, attr)}),
-                    );
-                }
+                );
             }
-            "Copy Expression Only" => {
-                let clip =
-                    crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
-                if !clip.is_empty() {
-                    let mut s = session.lock();
-                    s.info.note = Some((
-                        s.selected_layers.clone(),
-                        crate::ae_panels::info::expressions_note(false, clip.len()),
-                    ));
-                    s.set_expression_clipboard(clip);
-                }
+        }
+        "Copy Expression Only" => {
+            let clip =
+                crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
+            if !clip.is_empty() {
+                let mut s = session.lock();
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(false, clip.len()),
+                ));
+                s.set_expression_clipboard(clip);
             }
-            "Reveal in Effect Controls" => {
-                if let Some(layer) = crate::effects::layer_of(path) {
+        }
+        "Reveal in Timeline" => {
+            crate::essential_graphics::reveal(cx, session, path, attr);
+        }
+        "Reveal in Effect Controls" => {
+            if let Some(layer) = crate::effects::layer_of(path) {
+                {
                     let mut s = session.lock();
-                    s.selected_layers = vec![layer];
+                    s.selected_layers = vec![layer.clone()];
                     s.select_effects(vec![path.clone()]);
                 }
-                cx.open_panel("effect_controls");
+                crate::effects::open_controls(cx, &layer);
             }
-            _ => {}
         }
+        _ => {}
     }
 }
 
@@ -258,7 +387,7 @@ pub(crate) fn catalog_entry(top: &str, title: &str) -> Option<&'static Node> {
 }
 
 /// AE's title of a catalog item on this platform.
-fn menu_title(title: &'static str) -> &'static str {
+pub(crate) fn menu_title(title: &'static str) -> &'static str {
     match title {
         "Reveal in Explorer" if cfg!(target_os = "macos") => "Reveal in Finder",
         t => t,
@@ -353,13 +482,16 @@ pub(crate) fn layer_menu(
     session: &SharedSession,
     layer: &PrimPath,
 ) -> Option<LayerMenuOut> {
-    let locked: &[&str] = if query::is_locked(cx.stage, layer) {
-        &["Rename"]
-    } else {
-        &[]
-    };
-    match crate::context_menu::show_with(ui, cx, crate::context_menu::VIEWER_LAYER, locked) {
+    let mut off = Vec::new();
+    if query::is_locked(cx.stage, layer) {
+        off.push("Rename");
+    }
+    if crate::essential_graphics::media_to_add(cx.stage, session).is_empty() {
+        off.push(crate::context_menu::ADD_MEDIA);
+    }
+    match crate::context_menu::show_with(ui, cx, crate::context_menu::VIEWER_LAYER, &off) {
         Some("Rename") => return Some(LayerMenuOut::Rename),
+        Some(crate::context_menu::ADD_MEDIA) => crate::essential_graphics::add_media(cx, session),
         Some("Invert Selection") => invert_layer_selection(cx.stage, session, layer),
         Some("Select Children") => select_children(cx.stage, session),
         _ => {}
@@ -487,97 +619,69 @@ pub(crate) fn key_menu(
     session: &SharedSession,
     clicked: &KeyRef,
 ) {
-    let stage = cx.stage;
-    let spec = query::attr_spec(stage, &clicked.path, &clicked.attr);
-    let kf = spec.and_then(|s| s.keyframes.get(&clicked.time));
-    // The keyframe's value (greyed, as in AE).
-    let value = kf
-        .and_then(|k| crate::graph::comps(&k.value))
-        .map(|c| {
-            c.iter()
-                .map(|v| crate::graph::fmt_num(*v))
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
+    use bae_ui::native_menu::{Outcome, instead_of_popup};
+    let state = KeyMenu::of(cx.stage, session, clicked);
+    // A small floating panel window it does not fit in: a system menu.
+    let lines = || key_menu_lines(cx, &state);
+    match instead_of_popup(ui, ui.id(), menu_at(ui), lines) {
+        Outcome::Draw => {}
+        Outcome::Waiting => return,
+        Outcome::Dismissed => {
+            ui.close();
+            return;
+        }
+        Outcome::Chosen(c) => {
+            ui.close();
+            if let Some(inv) = c.invocation {
+                cx.invoke_with(&inv.id, inv.params);
+            } else if let Some(tag) = c.tag {
+                run_key_entry(cx, session, clicked, &tag);
+            }
+            return;
+        }
+    }
+    let KeyMenu {
+        value,
+        editable,
+        current,
+        related,
+        can_rove,
+        roving,
+    } = state;
+    let mut chosen: Option<String> = None;
     ui.add_enabled(false, egui::Button::new(value));
-    // Edit Value… (AE-ANI-073): the property's value dialog, for this
-    // keyframe (transform properties; the others' dialog is not built yet).
-    let kind = crate::dialogs::TransformKind::of_attr(&clicked.attr)
-        .filter(|_| query::is_layer(stage, &clicked.path));
     if ui
-        .add_enabled(kind.is_some(), egui::Button::new(tr("Edit Value...")))
+        .add_enabled(editable, egui::Button::new(tr("Edit Value...")))
         .clicked()
     {
-        if let (Some(kind), Some(info)) = (kind, common::active_comp(stage, session)) {
-            let t = query::to_comp_time(stage, &clicked.path, clicked.time);
-            let layers = [clicked.path.clone()];
-            crate::dialogs::transform_value(cx, &info.path, &layers, t, kind, Some(&clicked.attr));
-        }
-        ui.close();
+        chosen = Some("edit_value".into());
     }
     if ui.button(tr("Go To Keyframe Time")).clicked() {
-        if let Some(info) = common::active_comp(stage, session) {
-            let t = query::to_comp_time(stage, &clicked.path, clicked.time);
-            session.lock().set_time(&info, t);
-        }
-        ui.close();
+        chosen = Some("go_to".into());
     }
     ui.separator();
-    let current = kf.map_or(0, |k| usize::from(k.label));
     common::submenu(ui, tr("Label"), &mut |ui| {
-        if ui.button(tr("Select Label Group")).clicked() {
-            select_label_group(stage, session, clicked);
-            ui.close();
-        }
-        ui.separator();
-        for (i, (name, _)) in theme::LABELS.iter().enumerate() {
-            let mut on = i == current;
-            if widgets::checkbox(ui, &mut on, tr(name)).clicked() {
-                let keys = session.lock().selected_keys.clone();
-                let edits: Vec<bae_motion::KeyEdit> = keys
-                    .iter()
-                    .map(|k| {
-                        let mut e = bae_motion::KeyEdit::new(k.clone());
-                        e.label = Some(i as u8);
-                        e
-                    })
-                    .collect();
-                cx.invoke_with("key.edit", json!({ "edits": edits }));
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui.button(tr("Edit Label Colors...")).clicked() {
-            cx.invoke_with("app.settings", json!({"page": "labels"}));
-            ui.close();
-        }
+        label_menu(ui, current, &mut chosen)
     });
     if let Some(n) = catalog_entry("Edit", "Select Keyframe Label Group") {
         catalog_node(ui, cx, n);
     }
     ui.separator();
-    for (title, related) in [
-        ("Select Equal Keyframes", Related::Equal),
-        ("Select Previous Keyframes", Related::Previous),
-        ("Select Following Keyframes", Related::Following),
-    ] {
-        if ui.button(tr(title)).clicked() {
-            select_related(stage, session, clicked, related);
-            ui.close();
+    for (title, tag, enabled) in related {
+        if ui
+            .add_enabled(enabled, egui::Button::new(tr(title)))
+            .clicked()
+        {
+            chosen = Some(tag.into());
         }
     }
     ui.separator();
     if ui.button(tr("Toggle Hold Keyframe")).clicked() {
-        actions::handle(&Invocation::new(ids::TOGGLE_HOLD), cx, session);
-        ui.close();
+        chosen = Some("hold".into());
     }
     if ui.button(tr("Keyframe Interpolation...")).clicked() {
-        actions::handle(&Invocation::new(ids::KEY_INTERPOLATION), cx, session);
-        ui.close();
+        chosen = Some("interpolation".into());
     }
-    let keys = session.lock().selected_keys.clone();
-    let (can_rove, roving) = rove_state(stage, &keys);
     let mut on = roving;
     let resp = ui
         .add_enabled_ui(can_rove, |ui| {
@@ -585,23 +689,224 @@ pub(crate) fn key_menu(
         })
         .inner;
     if resp.clicked() && can_rove {
+        chosen = Some("rove".into());
+    }
+    if ui.button(tr("Keyframe Velocity...")).clicked() {
+        chosen = Some("velocity".into());
+    }
+    ui.separator();
+    keyframe_assistant_menu(ui, cx, session);
+    if let Some(tag) = chosen {
+        ui.close();
+        run_key_entry(cx, session, clicked, &tag);
+    }
+}
+
+/// What a keyframe's right-click menu ([`key_menu`]) shows for `clicked`.
+#[derive(Clone)]
+pub(crate) struct KeyMenu {
+    /// The keyframe's value (greyed, as in AE).
+    value: String,
+    /// Edit Value… (AE-ANI-073): the property's value dialog, for this
+    /// keyframe (transform properties; the others' dialog is not built yet).
+    editable: bool,
+    /// The keyframe's label.
+    current: usize,
+    /// Select Equal / Previous / Following Keyframes: title, tag, enabled.
+    related: [(&'static str, &'static str, bool); 3],
+    can_rove: bool,
+    roving: bool,
+}
+
+impl KeyMenu {
+    pub(crate) fn of(stage: &Stage, session: &SharedSession, clicked: &KeyRef) -> Self {
+        let spec = query::attr_spec(stage, &clicked.path, &clicked.attr);
+        let kf = spec.and_then(|s| s.keyframes.get(&clicked.time));
+        let value = kf
+            .and_then(|k| crate::graph::comps(&k.value))
+            .map(|c| {
+                c.iter()
+                    .map(|v| crate::graph::fmt_num(*v))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        // AE: Previous / Following need a single selected keyframe.
+        let single = session.lock().selected_keys.len() <= 1;
+        let keys = session.lock().selected_keys.clone();
+        let (can_rove, roving) = rove_state(stage, &keys);
+        KeyMenu {
+            value,
+            editable: edit_value_kind(stage, clicked).is_some(),
+            current: kf.map_or(0, |k| usize::from(k.label)),
+            related: [
+                ("Select Equal Keyframes", "equal", true),
+                ("Select Previous Keyframes", "previous", single),
+                ("Select Following Keyframes", "following", single),
+            ],
+            can_rove,
+            roving,
+        }
+    }
+}
+
+/// [`key_menu`] as system menu lines (tagged for [`run_key_entry`]; the
+/// catalog's lines run their command).
+pub(crate) fn key_menu_lines(cx: &PanelContext<'_>, m: &KeyMenu) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut lines = vec![
+        Item::info(m.value.clone()),
+        Item::tagged(tr("Edit Value..."), m.editable, "edit_value"),
+        Item::tagged(tr("Go To Keyframe Time"), true, "go_to"),
+        Item::Separator,
+        Item::Submenu {
+            label: tr("Label").to_owned(),
+            enabled: true,
+            items: label_lines(m.current),
+        },
+    ];
+    lines.extend(crate::context_menu::native_catalog(
+        cx,
+        "Edit/Select Keyframe Label Group",
+    ));
+    lines.push(Item::Separator);
+    for (title, tag, enabled) in m.related {
+        lines.push(Item::tagged(tr(title), enabled, tag));
+    }
+    lines.extend([
+        Item::Separator,
+        Item::tagged(tr("Toggle Hold Keyframe"), true, "hold"),
+        Item::tagged(tr("Keyframe Interpolation..."), true, "interpolation"),
+        Item::tagged(tr("Rove Across Time"), m.can_rove, "rove").checked(m.roving),
+        Item::tagged(tr("Keyframe Velocity..."), true, "velocity"),
+        Item::Separator,
+    ]);
+    lines.extend(crate::context_menu::native_catalog(
+        cx,
+        "Animation/Keyframe Assistant",
+    ));
+    lines
+}
+
+/// The Label submenu of a keyframe's menu as system menu lines.
+pub(crate) fn label_lines(current: usize) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let mut label = vec![
+        Item::tagged(tr("Select Label Group"), true, "label_group"),
+        Item::Separator,
+    ];
+    for (i, (name, _)) in theme::LABELS.iter().enumerate() {
+        label.push(Item::tagged(tr(name), true, format!("label:{i}")).checked(i == current));
+    }
+    label.push(Item::Separator);
+    label.push(Item::tagged(
+        tr("Edit Label Colors..."),
+        true,
+        "label_colors",
+    ));
+    label
+}
+
+/// The Label submenu of a keyframe's menu, drawn: the tag of the line
+/// clicked goes to `chosen`.
+pub(crate) fn label_menu(ui: &mut Ui, current: usize, chosen: &mut Option<String>) {
+    if ui.button(tr("Select Label Group")).clicked() {
+        *chosen = Some("label_group".into());
+    }
+    ui.separator();
+    for (i, (name, _)) in theme::LABELS.iter().enumerate() {
+        let mut on = i == current;
+        if widgets::checkbox(ui, &mut on, tr(name)).clicked() {
+            *chosen = Some(format!("label:{i}"));
+        }
+    }
+    ui.separator();
+    if ui.button(tr("Edit Label Colors...")).clicked() {
+        *chosen = Some("label_colors".into());
+    }
+    if chosen.is_some() {
+        ui.close();
+    }
+}
+
+/// The property value dialog Edit Value… opens for a keyframe of `clicked`'s
+/// property (transform properties of layers).
+fn edit_value_kind(stage: &Stage, clicked: &KeyRef) -> Option<crate::dialogs::TransformKind> {
+    crate::dialogs::TransformKind::of_attr(&clicked.attr)
+        .filter(|_| query::is_layer(stage, &clicked.path))
+}
+
+/// Runs the line tagged `tag` of a keyframe's right-click menu ([`key_menu`]).
+fn run_key_entry(cx: &mut PanelContext<'_>, session: &SharedSession, clicked: &KeyRef, tag: &str) {
+    let stage = cx.stage;
+    let key_edits = |edit: &dyn Fn(&mut bae_motion::KeyEdit)| {
+        let keys = session.lock().selected_keys.clone();
         let edits: Vec<bae_motion::KeyEdit> = keys
             .iter()
             .map(|k| {
                 let mut e = bae_motion::KeyEdit::new(k.clone());
-                e.roving = Some(!roving);
+                edit(&mut e);
                 e
             })
             .collect();
-        cx.invoke_with("key.edit", json!({ "edits": edits }));
-        ui.close();
+        json!({ "edits": edits })
+    };
+    match tag {
+        "edit_value" => {
+            if let (Some(kind), Some(info)) = (
+                edit_value_kind(stage, clicked),
+                common::active_comp(stage, session),
+            ) {
+                let t = query::to_comp_time(stage, &clicked.path, clicked.time);
+                let layers = [clicked.path.clone()];
+                crate::dialogs::transform_value(
+                    cx,
+                    &info.path,
+                    &layers,
+                    t,
+                    kind,
+                    Some(&clicked.attr),
+                );
+            }
+        }
+        "go_to" => {
+            if let Some(info) = common::active_comp(stage, session) {
+                let t = query::to_comp_time(stage, &clicked.path, clicked.time);
+                session.lock().set_time(&info, t);
+            }
+        }
+        "label_group" => select_label_group(stage, session, clicked),
+        "label_colors" => cx.invoke_with("app.settings", json!({"page": "labels"})),
+        "equal" => select_related(stage, session, clicked, Related::Equal),
+        "previous" => select_related(stage, session, clicked, Related::Previous),
+        "following" => select_related(stage, session, clicked, Related::Following),
+        "hold" => {
+            actions::handle(&Invocation::new(ids::TOGGLE_HOLD), cx, session);
+        }
+        "interpolation" => {
+            actions::handle(&Invocation::new(ids::KEY_INTERPOLATION), cx, session);
+        }
+        "velocity" => {
+            actions::handle(&Invocation::new(ids::KEY_VELOCITY), cx, session);
+        }
+        "rove" => {
+            let keys = session.lock().selected_keys.clone();
+            let (can_rove, roving) = rove_state(stage, &keys);
+            if can_rove {
+                let edits = key_edits(&|e| e.roving = Some(!roving));
+                cx.invoke_with("key.edit", edits);
+            }
+        }
+        label => {
+            if let Some(i) = label
+                .strip_prefix("label:")
+                .and_then(|i| i.parse::<u8>().ok())
+            {
+                let edits = key_edits(&|e| e.label = Some(i));
+                cx.invoke_with("key.edit", edits);
+            }
+        }
     }
-    if ui.button(tr("Keyframe Velocity...")).clicked() {
-        actions::handle(&Invocation::new(ids::KEY_VELOCITY), cx, session);
-        ui.close();
-    }
-    ui.separator();
-    keyframe_assistant_menu(ui, cx, session);
 }
 
 /// Label ▸ Select Label Group: the keyframes of the clicked keyframe's layer with
@@ -705,4 +1010,45 @@ pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator
             }
         }
     });
+}
+
+/// Right-click on a shape layer's content row (AE 26.2: a path, a group, a
+/// fill …): Layer ▸ Mask and Shape Path for the selected items, each item
+/// greyed where it does not apply.
+pub(crate) fn shape_content_menu(ui: &mut Ui, cx: &mut PanelContext<'_>) {
+    use crate::path_menu as p;
+    let m = bae_ui::menu::MenuContext::new(cx.stage, cx.resources, crate::menus::WORKSPACE);
+    let items = [
+        Some(("RotoBezier", p::ROTOBEZIER, p::any_target(&m))),
+        Some(("Closed", p::CLOSED, p::any_open(&m))),
+        None,
+        Some(("Convert To Bezier Path", p::CONVERT, p::can_convert(&m))),
+        None,
+        Some(("Group Shapes", p::GROUP, p::can_group(&m))),
+        Some(("Ungroup Shapes", p::UNGROUP, p::can_ungroup(&m))),
+        None,
+        Some(("Set First Vertex", p::SET_FIRST_VERTEX, p::one_vertex(&m))),
+        None,
+        Some((
+            "Free Transform Points",
+            crate::tools::ids::FREE_TRANSFORM,
+            p::can_free_transform(cx.stage, cx.resources),
+        )),
+    ];
+    for item in items {
+        match item {
+            None => {
+                ui.separator();
+            }
+            Some((title, action, enabled)) => {
+                if ui
+                    .add_enabled(enabled, egui::Button::new(tr(title)))
+                    .clicked()
+                {
+                    cx.invoke_with(action, json!({}));
+                    ui.close();
+                }
+            }
+        }
+    }
 }

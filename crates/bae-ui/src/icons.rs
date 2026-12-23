@@ -64,6 +64,10 @@ pub enum Icon {
     Launch,
     /// Save (a floppy disk), e.g. Save Preset in Composition Settings.
     Save,
+    /// The Curves effect's curve tool (a line through points).
+    CurveTool,
+    /// The Curves effect's pencil.
+    CurvePencil,
     // Tools
     Home,
     Selection,
@@ -82,6 +86,20 @@ pub enum Icon {
     CloneStamp,
     Eraser,
     RotoBrush,
+    /// The Roto tools' Quick Selection: a brush in a dashed circle.
+    QuickSelection,
+    /// The Roto tools' Selection Brush: a brush over a dashed line.
+    SelectionBrush,
+    /// The Object Matte's views in the Layer panel: the alpha, its boundary,
+    /// a red overlay.
+    MatteAlpha,
+    MatteBoundary,
+    MatteOverlay,
+    /// Its propagation: to both sides, stopped, a new base frame, frozen.
+    PlayBoth,
+    Stop,
+    KeyframeAdd,
+    Freeze,
     Puppet,
     // Members of tool groups (toolbar flyouts)
     RoundedRectangle,
@@ -137,6 +155,12 @@ pub enum Icon {
     FirstFrame,
     PrevFrame,
     Play,
+    /// The Tracker's Analyze Backward: Play mirrored.
+    PlayBackward,
+    /// Play again and again (the Preview panel).
+    Loop,
+    /// Back to the default value or settings.
+    ResetValue,
     Pause,
     NextFrame,
     LastFrame,
@@ -204,6 +228,9 @@ pub enum Icon {
     LineJoinMiter,
     LineJoinRound,
     LineJoinBevel,
+    /// Crosshairs: an effect Point's button in Effect Controls (click, then
+    /// click in the Composition panel to place the point).
+    EffectPoint,
 }
 
 impl Icon {
@@ -250,6 +277,8 @@ impl Icon {
         Icon::Trash,
         Icon::Launch,
         Icon::Save,
+        Icon::CurveTool,
+        Icon::CurvePencil,
         Icon::Home,
         Icon::Selection,
         Icon::Hand,
@@ -267,6 +296,15 @@ impl Icon {
         Icon::CloneStamp,
         Icon::Eraser,
         Icon::RotoBrush,
+        Icon::QuickSelection,
+        Icon::SelectionBrush,
+        Icon::MatteAlpha,
+        Icon::MatteBoundary,
+        Icon::MatteOverlay,
+        Icon::PlayBoth,
+        Icon::Stop,
+        Icon::KeyframeAdd,
+        Icon::Freeze,
         Icon::Puppet,
         Icon::RoundedRectangle,
         Icon::Ellipse,
@@ -317,6 +355,9 @@ impl Icon {
         Icon::FirstFrame,
         Icon::PrevFrame,
         Icon::Play,
+        Icon::PlayBackward,
+        Icon::Loop,
+        Icon::ResetValue,
         Icon::Pause,
         Icon::NextFrame,
         Icon::LastFrame,
@@ -368,6 +409,7 @@ impl Icon {
         Icon::LineJoinMiter,
         Icon::LineJoinRound,
         Icon::LineJoinBevel,
+        Icon::EffectPoint,
     ];
 }
 
@@ -426,7 +468,7 @@ fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool, tool: bool) -
             p.rect_filled(rect, 3.0, bg);
         }
         let fg = if selected && tool {
-            Color32::WHITE
+            color::ON_ACCENT
         } else if selected || response.hovered() {
             color::TEXT_STRONG
         } else {

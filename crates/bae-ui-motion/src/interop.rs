@@ -119,7 +119,16 @@ pub(crate) fn export_ae_script(cx: &PanelContext<'_>, params: &serde_json::Value
     let doc = export(cx.stage, &options(cx, &path));
     if write(cx, TITLE, &path, &bae_interop_ae::jsx::to_jsx(&doc)) {
         let intro = "{n} items have no place in After Effects and were left out:";
-        report(cx, TITLE, intro, &doc.report.unsupported);
+        let mut left_out = doc.report.unsupported.clone();
+        for path in bae_interop_ae::jsx::left_out(&doc) {
+            let why = "Paint strokes: AE scripts cannot draw them; save as an AE project instead";
+            left_out.push(bae_interop_ae::format::ReportItem {
+                path: Some(path),
+                message: Some(tr(why).to_owned()),
+                ..Default::default()
+            });
+        }
+        report(cx, TITLE, intro, &left_out);
     }
 }
 

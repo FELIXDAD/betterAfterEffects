@@ -1,6 +1,7 @@
 pub(super) mod mask;
 mod stabilize;
 use super::gpu::{Ready, Region, TrackingGpu};
+use super::watch::Watch;
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use bae_anim::{Evaluator, glam::DVec2};
 use bae_gpu::{GpuContext, wgpu};
@@ -9,7 +10,9 @@ use bae_motion::{
     query,
     tracker::{self, Frame, Sample},
 };
-use bae_render::{AnimEvaluator, OutputAlpha, OutputTarget, RenderPurpose, RenderRequest};
+use bae_render::{
+    AnimEvaluator, OutputAlpha, OutputTarget, RenderPurpose, RenderRequest, Resolution,
+};
 use bae_ui::PanelContext;
 use std::sync::{
     Arc,
@@ -25,8 +28,10 @@ pub(super) enum Update {
 }
 pub(super) struct Job {
     pub updates: Receiver<Update>,
-    pub revision: u64,
+    pub watch: Watch,
     pub tracker: PrimPath,
+    /// The Analyze button it started from: direction, one frame.
+    pub button: Option<(i32, bool)>,
     pub stop: Arc<AtomicBool>,
 }
 impl Drop for Job {
@@ -87,22 +92,32 @@ pub(super) fn launch(
     let (tx, updates) = mpsc::channel();
     let job = Job {
         updates,
-        revision: cx.stage.revision(),
+        watch: Watch::new(cx.stage, &comp, &source),
         tracker: tracker.clone(),
+        button: match mode {
+            Mode::Point { step, single, .. } | Mode::Mask { step, single, .. } => {
+                Some((step, single))
+            }
+            Mode::Stabilize(_) => None,
+        },
         stop: Arc::default(),
     };
     let stop = job.stop.clone();
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
+    let project = crate::common::project_place(cx.resources);
     let tracker = tracker.clone();
     let ui = ui.clone();
     std::thread::Builder::new()
         .name("motion-tracker".into())
         .spawn(move || {
-            bae_gpu::warm_up::lower_priority();
+            // Tests on every core would leave it no time at all.
+            if !cfg!(test) {
+                bae_gpu::warm_up::lower_priority();
+            }
             let result = (|| {
                 let stage = snapshot().map_err(|e| e.to_string())?;
-                let mut renderer = gpu.renderer.lock().map_err(|e| e.to_string())?;
+                let mut renderer = gpu.renderer();
                 let renderer = &mut *renderer;
                 if let Some(src) = sources {
                     for e in src.0.snapshot().iter() {
@@ -124,6 +139,8 @@ pub(super) fn launch(
                         source: &source,
                         duration,
                         fields,
+                        most: u32::MAX,
+                        project: project.as_deref(),
                         stop: &stop,
                     },
                 );
@@ -188,6 +205,10 @@ pub(super) struct FrameInput<'a> {
     pub source: &'a PrimPath,
     pub duration: i64,
     pub fields: bool,
+    /// Pictures longer than this may come at half their size.
+    pub most: u32,
+    /// Where the project is ([`crate::common::project_place`]).
+    pub project: Option<&'a std::path::Path>,
     pub stop: &'a AtomicBool,
 }
 
@@ -201,10 +222,14 @@ pub(super) fn pictures<'a>(
         source,
         duration,
         fields,
+        most,
+        project,
         stop,
     } = input;
     let mut eval = Evaluator::new();
-    let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    let mut anim = AnimEvaluator::new(None)
+        .with_assets(bae_render::AssetFiles::open(project))
+        .with_purpose(RenderPurpose::Preview);
     // The frames' 8-bit targets: one no image holds any more is
     // rendered into again instead of allocating a whole layer.
     let mut targets: Vec<Arc<OutputTarget>> = Vec::new();
@@ -222,6 +247,15 @@ pub(super) fn pictures<'a>(
         let (one, min) =
             crate::layer_panel::alone(&comp, source, 0).ok_or("Missing motion source")?;
         let rc = anim.convert(stage, &one, 0).map_err(|e| e.to_string())?;
+        let resolution = if rc.width.max(rc.height) > most {
+            Resolution::Half
+        } else {
+            Resolution::Full
+        };
+        let request = RenderRequest {
+            resolution,
+            ..RenderRequest::full()
+        };
         let (frame, target) = loop {
             if stop.load(Ordering::Relaxed) {
                 return Err("Tracking stopped".into());
@@ -232,13 +266,7 @@ pub(super) fn pictures<'a>(
                 .and_then(|i| Arc::try_unwrap(targets.swap_remove(i)).ok());
             // The frame and its conversion in one submission.
             let (frame, target) = renderer
-                .render_frame_output(
-                    &rc,
-                    &RenderRequest::full(),
-                    None,
-                    OutputAlpha::Straight,
-                    free,
-                )
+                .render_frame_output(&rc, &request, None, OutputAlpha::Straight, free)
                 .map_err(|e| e.to_string())?;
             // A warning (a missing effect or footage) still leaves a
             // frame to track, as in AE; only errors stop the analysis.
@@ -263,7 +291,7 @@ pub(super) fn pictures<'a>(
             + DVec2::new(
                 f64::from(frame.image.rect.x0),
                 f64::from(frame.image.rect.y0),
-            );
+            ) * f64::from(resolution.factor());
         Ok(Image {
             target,
             placement: {
@@ -275,6 +303,7 @@ pub(super) fn pictures<'a>(
                 )
             },
             origin,
+            size: f64::from(resolution.factor()),
             field,
         })
     }
@@ -287,6 +316,8 @@ pub(super) struct Image {
     pub(super) placement: bae_anim::glam::DAffine2,
     target: Arc<OutputTarget>,
     pub(super) origin: DVec2,
+    /// Layer pixels per pixel of the picture.
+    pub(super) size: f64,
     field: u32,
 }
 
@@ -372,12 +403,14 @@ impl Analysis<'_> {
             time: t,
             points: seed,
         });
+        let shown = |t: Time| (self.lo..self.hi).contains(&t);
+        let mut ahead = None;
         while !self.stop.load(Ordering::Relaxed) {
             let next = t + self.stride;
-            if next < self.lo || next >= self.hi {
+            if !shown(next) {
                 break;
             }
-            let image = picture(next)?;
+            let image = ahead.take().unwrap_or_else(|| picture(next))?;
             let mut regions = Vec::new();
             let fallback = low == "adapt" && !adapt && t != self.start;
             for alternate in 0..=usize::from(fallback) {
@@ -414,7 +447,7 @@ impl Analysis<'_> {
                     });
                 }
             }
-            let matches = self.gpu.matcher.analyze(
+            let matching = self.gpu.matcher.begin(
                 &self.gpu.gpu,
                 image.texture(),
                 &regions,
@@ -430,6 +463,11 @@ impl Analysis<'_> {
                     enhance,
                 },
             )?;
+            // The next frame decodes while this one is matched.
+            if !self.single && shown(next + self.stride) {
+                ahead = Some(picture(next + self.stride));
+            }
+            let matches = self.gpu.matcher.finish(&self.gpu.gpu, matching)?;
             let mut samples = Vec::new();
             let n = pts.len();
             for (i, p) in pts.iter_mut().enumerate() {

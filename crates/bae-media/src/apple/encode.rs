@@ -3,9 +3,9 @@
 //! software).
 //!
 //! Frames arrive as [`CpuFrame`]s (read back from the renderer) and are copied
-//! into IOSurface-backed pixel buffers from the writer's pool: `32BGRA` for
-//! 8-bit H.264 / HEVC, `64RGBAHalf` for ProRes and 10-bit HEVC so precision and
-//! alpha survive. Color tags come from the settings' H.273 code points; alpha is
+//! into IOSurface-backed pixel buffers from the writer's pool: `420v` for 8-bit
+//! H.264 / HEVC (`32BGRA` with alpha), `64RGBAHalf` for ProRes and 10-bit HEVC
+//! so precision and alpha survive. Color tags come from the settings' H.273 code points; alpha is
 //! written straight or premultiplied as requested (HEVC tags the mode, ProRes
 //! has no flag for it, so readers must be told or guess).
 
@@ -29,15 +29,18 @@ use objc2_av_foundation::{
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::CMTime;
 use objc2_core_video::{
-    CVColorPrimariesGetStringForIntegerCodePoint, CVPixelBuffer, CVPixelBufferGetBaseAddress,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferPool, CVPixelBufferUnlockBaseAddress,
-    CVTransferFunctionGetStringForIntegerCodePoint, CVYCbCrMatrixGetStringForIntegerCodePoint,
-    kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey,
-    kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
-    kCVPixelFormatType_64RGBAHalf, kCVReturnSuccess,
+    CVAttachmentMode, CVColorPrimariesGetStringForIntegerCodePoint, CVPixelBuffer,
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
+    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
+    CVPixelBufferUnlockBaseAddress, CVTransferFunctionGetStringForIntegerCodePoint,
+    CVYCbCrMatrixGetStringForIntegerCodePoint, kCVImageBufferColorPrimariesKey,
+    kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey, kCVPixelBufferHeightKey,
+    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVReturnSuccess,
 };
-use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString, NSURL, NSUnderlyingErrorKey};
 use objc2_video_toolbox::{
     kVTAlphaChannelMode_PremultipliedAlpha, kVTAlphaChannelMode_StraightAlpha,
     kVTCompressionPropertyKey_AlphaChannelMode, kVTProfileLevel_HEVC_Main10_AutoLevel,
@@ -49,18 +52,78 @@ use crate::export::{
     convert_frame_cow,
 };
 use crate::frame::{CpuFrame, PixelFormat};
-use crate::meta::{AlphaMode, ColorPrimaries, MatrixCoefficients};
+use crate::meta::{AlphaMode, ColorInfo, ColorPrimaries, MatrixCoefficients};
 use crate::source::MediaError;
+use crate::watched::{self, Progress, UNANSWERED};
 
 pub(super) fn writer_error(writer: &AVAssetWriter, what: &str) -> MediaError {
     // SAFETY: error query.
-    let detail = unsafe { writer.error() }
+    let error = unsafe { writer.error() };
+    // SAFETY: the writer's output URL, set when it was created.
+    let path = unsafe { writer.outputURL() }
+        .path()
+        .map(|p| PathBuf::from(p.to_string()));
+    let detail = error
+        .as_ref()
         .map(|e| e.localizedDescription().to_string())
         .unwrap_or_else(|| "unknown error".into());
-    MediaError::Platform {
-        framework: "AVAssetWriter",
-        message: format!("{what}: {detail}"),
+    platform_error(error.as_deref(), path, format!("{what}: {detail}"))
+}
+
+/// An AVAssetWriter failure: [`MediaError::Write`] when the file system is the
+/// cause (a full disk, no permission, a read-only volume, a missing folder),
+/// so callers can say so in their own words instead of the framework's text
+/// (#302); [`MediaError::Platform`] otherwise. Both keep `message`.
+pub(super) fn platform_error(
+    error: Option<&NSError>,
+    path: Option<PathBuf>,
+    message: String,
+) -> MediaError {
+    match (error.and_then(file_system_kind), path) {
+        (Some(kind), Some(path)) => MediaError::Write {
+            path,
+            source: std::io::Error::new(kind, format!("AVAssetWriter: {message}")),
+        },
+        _ => MediaError::Platform {
+            framework: "AVAssetWriter",
+            message,
+        },
     }
+}
+
+/// The I/O error kind behind `error` (or the errors under it) when writing
+/// failed because of the file system.
+fn file_system_kind(error: &NSError) -> Option<std::io::ErrorKind> {
+    use std::io::ErrorKind;
+    // AVErrorDiskFull; NSFileWriteOutOfSpaceError, NSFileWriteNoPermissionError,
+    // NSFileWriteVolumeReadOnlyError, NSFileNoSuchFileError.
+    const AV_ERROR_DISK_FULL: isize = -11807;
+    let kind = match (error.domain().to_string().as_str(), error.code()) {
+        ("AVFoundationErrorDomain", AV_ERROR_DISK_FULL) => Some(ErrorKind::StorageFull),
+        ("NSCocoaErrorDomain", 640) => Some(ErrorKind::StorageFull),
+        ("NSCocoaErrorDomain", 513) => Some(ErrorKind::PermissionDenied),
+        ("NSCocoaErrorDomain", 642) => Some(ErrorKind::ReadOnlyFilesystem),
+        ("NSCocoaErrorDomain", 4) => Some(ErrorKind::NotFound),
+        ("NSPOSIXErrorDomain", errno) => i32::try_from(errno)
+            .ok()
+            .map(|errno| std::io::Error::from_raw_os_error(errno).kind())
+            .filter(|kind| {
+                matches!(
+                    kind,
+                    ErrorKind::StorageFull
+                        | ErrorKind::QuotaExceeded
+                        | ErrorKind::PermissionDenied
+                        | ErrorKind::ReadOnlyFilesystem
+                        | ErrorKind::NotFound
+                )
+            }),
+        _ => None,
+    };
+    kind.or_else(|| {
+        // SAFETY: reading the error's user info.
+        let underlying = unsafe { error.userInfo().objectForKey(NSUnderlyingErrorKey) }?;
+        file_system_kind(underlying.downcast_ref::<NSError>()?)
+    })
 }
 
 /// Bridges a CoreFoundation string to `NSString` (toll-free).
@@ -88,7 +151,11 @@ fn movie_codec(settings: &EncodeSettings) -> bool {
         VideoCodec::H264 | VideoCodec::Hevc => true,
         // ProRes lives in QuickTime files only.
         VideoCodec::ProRes(_) => !mp4,
-        VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
+        VideoCodec::Png
+        | VideoCodec::Animation
+        | VideoCodec::Exr(_)
+        | VideoCodec::Tiff(_)
+        | VideoCodec::Jpeg(_) => false,
     }
 }
 
@@ -202,7 +269,10 @@ pub struct AvWriterEncoder {
     audio: Option<super::audio_input::AudioInput>,
     adaptor: Retained<AVAssetWriterInputPixelBufferAdaptor>,
     pixel_format: PixelFormat,
+    /// The pool's buffers are 8-bit 4:2:0, not `pixel_format`.
+    planar: bool,
     frame_alpha: AlphaMode,
+    tags: ColorTags,
     frames: u64,
     /// Audio handed over but not yet taken by the writer: appended as soon as
     /// its input is ready, never waited for (#793).
@@ -211,6 +281,8 @@ pub struct AvWriterEncoder {
     /// is written (`audio_finished`).
     audio_complete: bool,
     audio_finished: bool,
+    /// The encoder does not answer any more.
+    given_up: bool,
 }
 
 // SAFETY: the AVFoundation objects are only used through `&mut self` / `self`,
@@ -244,8 +316,14 @@ impl AvWriterEncoder {
         let (pixel_format, cv_format) =
             if matches!(settings.codec, VideoCodec::ProRes(_)) || ten_bit {
                 (PixelFormat::Rgba16Float, kCVPixelFormatType_64RGBAHalf)
-            } else {
+            } else if settings.has_alpha() {
                 (PixelFormat::Bgra8, kCVPixelFormatType_32BGRA)
+            } else {
+                // Converted here: VideoToolbox rounds codes down.
+                (
+                    PixelFormat::Bgra8,
+                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                )
             };
         // ProRes carries no alpha-mode flag: write what was asked (AE's
         // default for "High Quality with Alpha" is premultiplied); HEVC tags it.
@@ -265,9 +343,9 @@ impl AvWriterEncoder {
             }
             .expect("AVFoundation file types");
             let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, file_type)
-                .map_err(|e| MediaError::Platform {
-                    framework: "AVAssetWriter",
-                    message: e.localizedDescription().to_string(),
+                .map_err(|e| {
+                    let message = e.localizedDescription().to_string();
+                    platform_error(Some(&e), Some(path.to_owned()), message)
                 })?;
             writer.setMovieTimeScale(settings.frame_rate.num as i32);
 
@@ -287,6 +365,12 @@ impl AvWriterEncoder {
                 .as_ref()
                 .map(|a| super::audio_input::AudioInput::add(&writer, a))
                 .transpose()?;
+            // MPEG-4 files have no such track.
+            let timecode = if is_mp4(path) {
+                None
+            } else {
+                super::timecode::TimecodeInput::add(&writer, &input, settings)?
+            };
 
             let format = NSNumber::new_u32(cv_format);
             let width = NSNumber::new_u32(settings.width);
@@ -306,18 +390,24 @@ impl AvWriterEncoder {
                 return Err(writer_error(&writer, "cannot start writing"));
             }
             writer.startSessionAtSourceTime(CMTime::new(0, settings.frame_rate.num as i32));
+            if let Some(timecode) = timecode {
+                timecode.write(&writer)?;
+            }
             Ok(AvWriterEncoder {
                 settings: settings.clone(),
                 writer,
                 input,
                 adaptor,
                 pixel_format,
+                planar: cv_format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                 frame_alpha,
+                tags: ColorTags::of(&settings.color),
                 audio,
                 frames: 0,
                 pending_audio: Default::default(),
                 audio_complete: false,
                 audio_finished: false,
+                given_up: false,
             })
         }
     }
@@ -353,6 +443,13 @@ impl AvWriterEncoder {
             {
                 return Err(writer_error(&self.writer, "cannot lock pixel buffer"));
             }
+            if self.planar {
+                let filled = self.fill_planes(&buffer, bytes, source_stride);
+                CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
+                filled?;
+                self.tags.attach(&buffer);
+                return Ok(buffer);
+            }
             let base = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
             let stride = CVPixelBufferGetBytesPerRow(&buffer);
             if base.is_null() || stride < row {
@@ -371,17 +468,86 @@ impl AvWriterEncoder {
                 }
             }
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
+            self.tags.attach(&buffer);
             Ok(buffer)
         }
     }
 
+    /// Converts BGRA rows into the two planes of `buffer`.
+    ///
+    /// # Safety
+    ///
+    /// `buffer` is locked for writing and used by nobody else.
+    unsafe fn fill_planes(
+        &self,
+        buffer: &CVPixelBuffer,
+        bytes: &[u8],
+        source_stride: usize,
+    ) -> Result<(), MediaError> {
+        let (width, height) = (self.settings.width, self.settings.height);
+        // SAFETY: a locked plane is `rows` rows of `stride` bytes.
+        let plane = |index: usize, rows: usize| unsafe {
+            let base = CVPixelBufferGetBaseAddressOfPlane(buffer, index).cast::<u8>();
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, index);
+            if base.is_null()
+                || stride < width as usize
+                || CVPixelBufferGetHeightOfPlane(buffer, index) < rows
+            {
+                return Err(writer_error(&self.writer, "invalid pixel buffer layout"));
+            }
+            // The last row may end with the picture.
+            let len = stride * (rows - 1) + width as usize;
+            Ok((std::slice::from_raw_parts_mut(base, len), stride))
+        };
+        let (luma, luma_stride) = plane(0, height as usize)?;
+        let (chroma, chroma_stride) = plane(1, height as usize / 2)?;
+        crate::yuv::nv12_from_bgra(
+            bytes,
+            source_stride,
+            [width, height],
+            matrix_of(&self.settings.color),
+            crate::yuv::Nv12 {
+                luma,
+                luma_stride,
+                chroma,
+                chroma_stride,
+            },
+        );
+        Ok(())
+    }
+
     fn append_rows(&mut self, bytes: &[u8], stride: usize) -> Result<(), MediaError> {
         let buffer = self.pixel_buffer(bytes, stride)?;
+        self.append(&buffer)
+    }
+
+    /// Appends a decoder's picture as it is (an exact trim hands over the
+    /// decoder's own 4:2:0): the encoder converts it, with the color tags it
+    /// carries, without a round trip through RGB. `false` when it is not the
+    /// output's size; nothing is written then.
+    pub(super) fn push_pixel_buffer(&mut self, buffer: &CVPixelBuffer) -> Result<bool, MediaError> {
+        let size = (
+            CVPixelBufferGetWidth(buffer) as u32,
+            CVPixelBufferGetHeight(buffer) as u32,
+        );
+        if size != (self.settings.width, self.settings.height) {
+            return Ok(false);
+        }
+        self.append(buffer)?;
+        Ok(true)
+    }
+
+    /// Appends the next frame's picture.
+    fn append(&mut self, buffer: &CVPixelBuffer) -> Result<(), MediaError> {
         // The writer interleaves: with uncompressed audio it takes the next
         // frame only once audio ahead of it is in, so queued audio goes in
         // while the frame waits (#793: PCM audio deadlocked the export).
+        let mut progress = Progress::of(&self.settings.path);
         // SAFETY: status queries on a writing session.
         while !unsafe { self.input.isReadyForMoreMediaData() } {
+            if progress.quiet() >= UNANSWERED {
+                return Err(self.unanswered());
+            }
             // SAFETY: a status query on a writing session.
             if unsafe { self.writer.status() } == AVAssetWriterStatus::Failed {
                 return Err(writer_error(&self.writer, "encoding failed"));
@@ -395,7 +561,7 @@ impl AvWriterEncoder {
         let appended = unsafe {
             let time = CMTime::new(self.frames as i64 * i64::from(rate.den), rate.num as i32);
             self.adaptor
-                .appendPixelBuffer_withPresentationTime(&buffer, time)
+                .appendPixelBuffer_withPresentationTime(buffer, time)
         };
         if !appended {
             return Err(writer_error(&self.writer, "cannot append a frame"));
@@ -426,17 +592,35 @@ impl AvWriterEncoder {
         Ok(appended)
     }
 
-    fn wait_ready(&self, input: &AVAssetWriterInput) -> Result<(), MediaError> {
+    /// The encoder is given up. Its writer is not even released: that waits
+    /// for it, or removes the file.
+    fn unanswered(&mut self) -> MediaError {
+        if !self.given_up {
+            self.given_up = true;
+            let _ = Retained::into_raw(self.writer.clone());
+        }
+        MediaError::Unanswered {
+            path: self.settings.path.clone(),
+        }
+    }
+
+    /// Whether `input` takes samples; `false` when the encoder does not
+    /// answer any more.
+    fn wait_ready(&self, input: &AVAssetWriterInput) -> Result<bool, MediaError> {
+        let mut progress = Progress::of(&self.settings.path);
         // SAFETY: status queries on a writing session.
         unsafe {
             while !input.isReadyForMoreMediaData() {
+                if progress.quiet() >= UNANSWERED {
+                    return Ok(false);
+                }
                 if self.writer.status() == AVAssetWriterStatus::Failed {
                     return Err(writer_error(&self.writer, "encoding failed"));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -465,6 +649,59 @@ fn color_string(
         .expect("CoreVideo knows BT.709")
 }
 
+/// The movie's matrix: it follows the primaries when `color` leaves it open
+/// (frames are RGB).
+fn matrix_of(color: &ColorInfo) -> MatrixCoefficients {
+    match color.matrix {
+        MatrixCoefficients::Identity | MatrixCoefficients::Unspecified => match color.primaries {
+            ColorPrimaries::Bt2020 => MatrixCoefficients::Bt2020Ncl,
+            ColorPrimaries::Bt601Pal | ColorPrimaries::Bt601Ntsc => MatrixCoefficients::Bt601,
+            _ => MatrixCoefficients::Bt709,
+        },
+        other => other,
+    }
+}
+
+/// The code points of a movie's colours as CoreVideo and AVFoundation name
+/// them.
+struct ColorTags {
+    primaries: CFRetained<CFString>,
+    transfer: CFRetained<CFString>,
+    matrix: CFRetained<CFString>,
+}
+
+impl ColorTags {
+    fn of(color: &ColorInfo) -> Self {
+        let matrix = matrix_of(color);
+        ColorTags {
+            primaries: color_string(
+                color.primaries.to_cicp(),
+                CVColorPrimariesGetStringForIntegerCodePoint,
+            ),
+            transfer: color_string(
+                color.transfer.to_cicp(),
+                CVTransferFunctionGetStringForIntegerCodePoint,
+            ),
+            matrix: color_string(matrix.to_cicp(), CVYCbCrMatrixGetStringForIntegerCodePoint),
+        }
+    }
+
+    /// Tags a picture handed to the encoder. An untagged RGB one is converted
+    /// with the BT.709 matrix whatever the movie is tagged with.
+    fn attach(&self, buffer: &CVPixelBuffer) {
+        // SAFETY: the keys take these CoreVideo strings.
+        unsafe {
+            for (key, value) in [
+                (kCVImageBufferColorPrimariesKey, &self.primaries),
+                (kCVImageBufferTransferFunctionKey, &self.transfer),
+                (kCVImageBufferYCbCrMatrixKey, &self.matrix),
+            ] {
+                buffer.set_attachment(key, value, CVAttachmentMode::ShouldPropagate);
+            }
+        }
+    }
+}
+
 /// The `outputSettings` dictionary of the video input.
 fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, AnyObject>> {
     // SAFETY: extern statics provided by AVFoundation / VideoToolbox.
@@ -474,35 +711,21 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             VideoCodec::Hevc if settings.has_alpha() => AVVideoCodecTypeHEVCWithAlpha,
             VideoCodec::Hevc => AVVideoCodecTypeHEVC,
             VideoCodec::ProRes(profile) => prores_codec(profile),
-            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => {
-                None
-            }
+            VideoCodec::Png
+            | VideoCodec::Animation
+            | VideoCodec::Exr(_)
+            | VideoCodec::Tiff(_)
+            | VideoCodec::Jpeg(_) => None,
         }
         .expect("AVFoundation codec type");
         let width = NSNumber::new_u32(settings.width);
         let height = NSNumber::new_u32(settings.height);
 
-        // Color: the code points of the settings; the matrix follows the
-        // primaries when the settings leave it open (frames are RGB).
-        let color = &settings.color;
-        let matrix = match color.matrix {
-            MatrixCoefficients::Identity | MatrixCoefficients::Unspecified => match color.primaries
-            {
-                ColorPrimaries::Bt2020 => MatrixCoefficients::Bt2020Ncl,
-                ColorPrimaries::Bt601Pal | ColorPrimaries::Bt601Ntsc => MatrixCoefficients::Bt601,
-                _ => MatrixCoefficients::Bt709,
-            },
-            other => other,
-        };
-        let primaries = color_string(
-            color.primaries.to_cicp(),
-            CVColorPrimariesGetStringForIntegerCodePoint,
-        );
-        let transfer = color_string(
-            color.transfer.to_cicp(),
-            CVTransferFunctionGetStringForIntegerCodePoint,
-        );
-        let matrix = color_string(matrix.to_cicp(), CVYCbCrMatrixGetStringForIntegerCodePoint);
+        let ColorTags {
+            primaries,
+            transfer,
+            matrix,
+        } = ColorTags::of(&settings.color);
         let color_properties = dict(&[
             (AVVideoColorPrimariesKey.unwrap(), any(ns(&primaries))),
             (AVVideoTransferFunctionKey.unwrap(), any(ns(&transfer))),
@@ -574,6 +797,12 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             }
             compression = dict(&props);
             entries.push((AVVideoCompressionPropertiesKey.unwrap(), any(&*compression)));
+        }
+        // The media engine's ProRes when asked for: VideoToolbox falls back
+        // to software where there is none ("if available").
+        if matches!(settings.codec, VideoCodec::H264 | VideoCodec::Hevc)
+            || matches!(settings.codec, VideoCodec::ProRes(_)) && settings.hardware_prores
+        {
             encoder_spec = dict(&[(
                 ns(kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder),
                 any(&*hardware_on),
@@ -582,6 +811,32 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
         }
         dict(&entries)
     }
+}
+
+/// Ends the session at `end` and writes the rest of the file; `None` when the
+/// encoder does not answer any more ([`watched`]).
+fn finish_writing(
+    writer: &Retained<AVAssetWriter>,
+    end: CMTime,
+    path: &Path,
+) -> Result<Option<bool>, MediaError> {
+    struct Shared(Retained<AVAssetWriter>);
+    // SAFETY: the writer is told to finish from any one thread; this one only
+    // waits meanwhile.
+    unsafe impl Send for Shared {}
+    impl Shared {
+        fn finish(self, end: CMTime) -> bool {
+            // SAFETY: closing a writing session whose inputs are finished.
+            #[allow(deprecated)]
+            unsafe {
+                self.0.endSessionAtSourceTime(end);
+                self.0.finishWriting()
+            }
+        }
+    }
+    let shared = Shared(writer.clone());
+    watched::run(path, UNANSWERED, move || shared.finish(end))
+        .map_err(|e| MediaError::write(path, e))
 }
 
 impl Encoder for AvWriterEncoder {
@@ -646,13 +901,18 @@ impl Encoder for AvWriterEncoder {
 
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         let mut this = self;
+        if this.given_up {
+            return Err(this.unanswered());
+        }
         // SAFETY: closing a writing session.
         unsafe {
             // The video ends first, so the writer takes the rest of the audio.
             this.input.markAsFinished();
             while !this.pending_audio.is_empty() {
                 let input = &this.audio.as_ref().expect("configured audio").input;
-                this.wait_ready(input)?;
+                if !this.wait_ready(input)? {
+                    return Err(this.unanswered());
+                }
                 this.drain_audio()?;
             }
             if let Some(audio) = &this.audio
@@ -660,8 +920,14 @@ impl Encoder for AvWriterEncoder {
             {
                 audio.input.markAsFinished();
             }
-            #[allow(deprecated)]
-            let finished = this.writer.finishWriting();
+            // Where the last frame and the timecode end: a movie of one frame
+            // would last two without it.
+            let rate = this.settings.frame_rate;
+            let end = this.frames as i64 * i64::from(rate.den);
+            let end = CMTime::new(end, rate.num as i32);
+            let Some(finished) = finish_writing(&this.writer, end, &this.settings.path)? else {
+                return Err(this.unanswered());
+            };
             if !finished || this.writer.status() != AVAssetWriterStatus::Completed {
                 return Err(writer_error(&this.writer, "cannot finish the movie"));
             }

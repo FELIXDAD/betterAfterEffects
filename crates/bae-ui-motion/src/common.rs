@@ -37,6 +37,13 @@ fn sync_prefs(resources: &Resources) {
     }
 }
 
+/// Where the open project is saved: a worker that draws it finds its footage
+/// from there ([`bae_render::AssetFiles::open`], also what is inside a
+/// `.baez`).
+pub(crate) fn project_place(resources: &Resources) -> Option<std::path::PathBuf> {
+    resources.get::<bae_ui::files::ProjectFile>()?.get()
+}
+
 /// Expression fields (timeline rows, Graph Editor): font size and colours from
 /// Preferences > Scripting & Expressions > Expression Editor (AE defaults without a
 /// preferences store). Returns (font, text colour, background).
@@ -118,6 +125,87 @@ impl EvalCache {
         });
         &mut self.eval
     }
+}
+
+/// Paths to look paths up in from a loop over a comp's layers: a set when
+/// there are many (a list lookup per layer, with every layer of a
+/// 1000-layer comp selected, was a million path comparisons a frame).
+pub(crate) enum PathSet<'a> {
+    List(&'a [PrimPath]),
+    Set(std::collections::HashSet<&'a PrimPath>),
+}
+
+impl<'a> PathSet<'a> {
+    pub(crate) fn new(paths: &'a [PrimPath]) -> Self {
+        if paths.len() > 16 {
+            Self::Set(paths.iter().collect())
+        } else {
+            Self::List(paths)
+        }
+    }
+
+    pub(crate) fn contains(&self, path: &PrimPath) -> bool {
+        match self {
+            Self::List(list) => list.contains(path),
+            Self::Set(set) => set.contains(path),
+        }
+    }
+}
+
+/// The layers of `comp` that are in `paths`, in the comp's order.
+pub(crate) fn layers_in<'a>(
+    comp: &'a bae_anim::EvaluatedComp,
+    paths: &'a [PrimPath],
+) -> impl Iterator<Item = &'a bae_anim::EvaluatedLayer> + 'a {
+    let set = PathSet::new(paths);
+    comp.layers.iter().filter(move |l| set.contains(&l.path))
+}
+
+/// The layers of `comp` at `paths`, in the order of `paths` (those it has).
+pub(crate) fn layers_at<'a>(
+    comp: &'a bae_anim::EvaluatedComp,
+    paths: &'a [PrimPath],
+) -> impl Iterator<Item = &'a bae_anim::EvaluatedLayer> + 'a {
+    // The first layer of a path wins, as with `EvaluatedComp::layer`.
+    let index: Option<std::collections::HashMap<&PrimPath, &bae_anim::EvaluatedLayer>> =
+        (paths.len() > 16).then(|| comp.layers.iter().rev().map(|l| (&l.path, l)).collect());
+    paths.iter().filter_map(move |p| match &index {
+        Some(index) => index.get(p).copied(),
+        None => comp.layer(p),
+    })
+}
+
+/// The [`EvalCache`] actions share when they need a comp evaluated (an
+/// arrow-key nudge needs the selected layers' current transforms): compiled
+/// comps survive between calls and an edit recompiles only the layers it
+/// touched, instead of compiling the whole comp on every key press, and
+/// evaluates only those again ([`Evaluator::evaluate_comp_shared`]). Nothing
+/// sets overrides or image samples on it, so it gives the values a throwaway
+/// [`Evaluator`] gives.
+#[derive(Clone, Default)]
+pub(crate) struct ActionEval(Arc<std::sync::Mutex<EvalCache>>);
+
+impl ActionEval {
+    /// `comp` at comp time `time`.
+    pub(crate) fn evaluate_comp(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<Arc<bae_anim::EvaluatedComp>, bae_anim::EvalError> {
+        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        cache.get(stage).evaluate_comp_shared(stage, comp, time)
+    }
+}
+
+/// The app's [`ActionEval`] (a thread's own without one, as in panel tests).
+pub(crate) fn action_eval(resources: &Resources) -> ActionEval {
+    resources.get::<ActionEval>().cloned().unwrap_or_else(|| {
+        thread_local! {
+            static LOCAL: ActionEval = ActionEval::default();
+        }
+        LOCAL.with(Clone::clone)
+    })
 }
 
 /// `0:00:01:00` timecode of a comp time (AE's default display).
@@ -205,6 +293,10 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:force_alignment" => "Force Alignment",
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
+        "text:fill_and_stroke" => "Fill & Stroke",
+        "text:character_blend" => "Inter-Character Blending",
+        "text:anchor_grouping" => "Anchor Point Grouping",
+        "text:grouping_alignment" => "Grouping Alignment",
         // Text animators (AE: Animator N > Range Selector N, properties).
         "animator:anchor_point" => "Anchor Point",
         "animator:position" => "Position",
@@ -227,9 +319,11 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_brightness" => "Stroke Brightness",
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
+        "animator:tracking_type" => "Tracking Type",
         "animator:tracking" => "Tracking Amount",
         "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_alignment" => "Character Alignment",
         "animator:character_range" => "Character Range",
         "animator:character_value" => "Character Value",
         "animator:character_offset" => "Character Offset",
@@ -246,7 +340,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "units" => "Units",
         "based_on" => "Based On",
         "mode" if prim_type == Some(&PrimType::TEXT_SELECTOR) => "Mode",
-        "amount" => "Amount",
+        "amount" | "expression_amount" => "Amount",
         "shape" if prim_type == Some(&PrimType::TEXT_SELECTOR) => "Shape",
         "smoothness" => "Smoothness",
         "ease_high" => "Ease High",
@@ -260,6 +354,25 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "temporal_phase" => "Temporal Phase",
         "spatial_phase" => "Spatial Phase",
         "lock_dimensions" => "Lock Dimensions",
+        // Wiggle Paths and Wiggle Transform.
+        "wiggle_paths:size" => "Size",
+        "wiggle_paths:detail" => "Detail",
+        "wiggle_paths:points" => "Points",
+        "wiggle_paths:frequency" | "wiggle_transform:frequency" => "Wiggles/Second",
+        "wiggle_paths:correlation" | "wiggle_transform:correlation" => "Correlation",
+        "wiggle_paths:temporal_phase" | "wiggle_transform:temporal_phase" => "Temporal Phase",
+        "wiggle_paths:spatial_phase" | "wiggle_transform:spatial_phase" => "Spatial Phase",
+        "wiggle_paths:seed" | "wiggle_transform:seed" => "Random Seed",
+        "wiggle_transform:anchor_point" => "Anchor Point",
+        "wiggle_transform:position" => "Position",
+        "wiggle_transform:rotation" => "Rotation",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "wiggle_transform:scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
         "size" => "Size",
         "position" => "Position",
         "roundness" => "Roundness",
@@ -274,6 +387,45 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "gradient_type" => "Type",
         "start_point" => "Start Point",
         "end_point" => "End Point",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "gradient_scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
+        "gradient_rotation" => "Rotation",
+        "composite" => "Composite",
+        "fill_rule" => "Fill Rule",
+        "line_cap" => "Line Cap",
+        "line_join" => "Line Join",
+        "miter_limit" => "Miter Limit",
+        // A stroke's Dashes, Taper and Wave.
+        "dash_1" => "Dash",
+        "gap_1" => "Gap",
+        "dash_2" => "Dash 2",
+        "gap_2" => "Gap 2",
+        "dash_3" => "Dash 3",
+        "gap_3" => "Gap 3",
+        "dash_offset" => "Offset",
+        "taper:units" => "Length Units",
+        "taper:start_length" | "taper:start_length_px" => "Start Length",
+        "taper:end_length" | "taper:end_length_px" => "End Length",
+        "taper:start_width" => "Start Width",
+        "taper:end_width" => "End Width",
+        "taper:start_ease" => "Start Ease",
+        "taper:end_ease" => "End Ease",
+        "wave:amount" => "Amount",
+        "wave:units" => "Units",
+        "wave:wavelength" => "Wavelength",
+        // AE's Chinese UI: 环形 for the property, 周期 in the Units menu.
+        "wave:cycles" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "环形".into(),
+                _ => "Cycles".into(),
+            };
+        }
+        "wave:phase" => "Phase",
         "highlight_length" => "Highlight Length",
         "highlight_angle" => "Highlight Angle",
         "colors" => "Colors",
@@ -388,14 +540,32 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
 /// Unit drawn after a value.
 fn suffix(attr: &str) -> &'static str {
     match attr {
-        "transform:scale" | "transform:opacity" | "opacity" | "roundness" | "inner_roundness"
-        | "outer_roundness" => "%",
+        "transform:scale"
+        | "transform:opacity"
+        | "opacity"
+        | "roundness"
+        | "inner_roundness"
+        | "outer_roundness"
+        | "text:grouping_alignment"
+        | "gradient_scale"
+        | "wiggle_transform:scale"
+        | "taper:start_length"
+        | "taper:end_length"
+        | "taper:start_width"
+        | "taper:end_width"
+        | "taper:start_ease"
+        | "taper:end_ease"
+        | "wave:amount" => "%",
         "transform:rotation"
         | "transform:rotation_x"
         | "transform:rotation_y"
+        | "transform:orientation"
         | "rotation"
         | "transform:skew"
-        | "transform:skew_axis" => "°",
+        | "transform:skew_axis"
+        | "gradient_rotation"
+        | "wiggle_transform:rotation"
+        | "wave:phase" => "°",
         _ => "",
     }
 }
@@ -411,6 +581,9 @@ fn decimals(attr: &str) -> usize {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Edit {
     None,
+    /// A value is being typed: nothing changes yet, but the user is editing
+    /// it (others on a shared project see so).
+    Typing,
     /// Being dragged: preview only.
     Live(Value),
     /// Finished: run the command.
@@ -419,6 +592,7 @@ pub(crate) enum Edit {
 
 enum Num {
     None,
+    Typing,
     Live(f64),
     Commit(f64),
 }
@@ -444,6 +618,9 @@ pub(crate) struct NumStyle {
     /// shown as "–" (AE 26's Properties panel with several layers or
     /// shapes selected).
     pub mixed: u8,
+    /// Scale's or Size's Constrain Proportions chain is off: the components
+    /// change on their own.
+    pub unlinked: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -487,16 +664,19 @@ fn number(
             ui.add(hot)
         })
         .inner;
-    if resp.drag_stopped() {
+    if resp.drag_stopped_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.remove::<f64>(key));
         return Num::Commit(v);
     }
-    if resp.dragged() {
+    if resp.dragged_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.insert_temp(key, v));
         return Num::Live(v);
     }
     if resp.changed() {
         return Num::Commit(v);
+    }
+    if resp.has_focus() {
+        return Num::Typing;
     }
     Num::None
 }
@@ -570,13 +750,21 @@ pub(crate) fn value_editor_styled(
     let mut out = Edit::None;
     let mut apply = |n: Num, f: &dyn Fn(f64) -> Value| match n {
         Num::None => {}
+        Num::Typing => {
+            if out == Edit::None {
+                out = Edit::Typing;
+            }
+        }
         Num::Live(v) => out = Edit::Live(f(v)),
         Num::Commit(v) => out = Edit::Commit(f(v)),
     };
     ui.spacing_mut().item_spacing.x = 4.0;
     match value {
         Value::Float(v)
-            if attr.ends_with("rotation") || attr == "rotation" || attr.ends_with("skew_axis") =>
+            if attr.ends_with("rotation")
+                || attr.ends_with("rotation_x")
+                || attr.ends_with("rotation_y")
+                || attr.ends_with("skew_axis") =>
         {
             // AE shows rotation as revolutions + degrees: 1x+30.0°.
             let revs = (v / 360.0).trunc();
@@ -584,8 +772,8 @@ pub(crate) fn value_editor_styled(
             // In fields: "0x+0°" over one underline (AE's Properties panel).
             let plain = NumStyle {
                 field: None,
-                trim: style.trim,
                 mixed: style.mixed & 1,
+                ..style
             };
             let x0 = ui.cursor().left();
             if fields {
@@ -644,7 +832,7 @@ pub(crate) fn value_editor_styled(
                 Value::Vec3(a) => Some(a[2]),
                 _ => None,
             };
-            let linked = attr.ends_with("scale");
+            let linked = (attr.ends_with("scale") || attr == "size") && !style.unlinked;
             for i in 0..2 {
                 column(ui, i);
                 let n = number(
@@ -684,7 +872,9 @@ pub(crate) fn value_editor_styled(
         }
         Value::Vec3(v) => {
             let v = *v;
-            let linked = attr.ends_with("scale");
+            let linked = attr.ends_with("scale") && !style.unlinked;
+            // Orientation: each angle with its degree sign, 0.0°,0.0°,0.0° (AE).
+            let each = attr.ends_with("orientation");
             for i in 0..3 {
                 column(ui, i);
                 let n = number(
@@ -692,7 +882,11 @@ pub(crate) fn value_editor_styled(
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 2 || fields { suffix(attr) } else { "" },
+                    if i == 2 || fields || each {
+                        suffix(attr)
+                    } else {
+                        ""
+                    },
                     &axis(i),
                     tint,
                     component(style, i),
@@ -807,8 +1001,17 @@ pub(crate) fn apply_edit_with(
         }
         peers
     };
+    // What others on a shared project see this user editing.
+    if edit != Edit::None {
+        let mut props: Vec<(PrimPath, String)> = peers_of(cx.stage)
+            .into_iter()
+            .map(|p| (p, attr.to_owned()))
+            .collect();
+        props.insert(0, (path.clone(), attr.to_owned()));
+        session.lock().note_editing(props);
+    }
     match edit {
-        Edit::None => {}
+        Edit::None | Edit::Typing => {}
         Edit::Live(value) => {
             let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, true);
@@ -843,18 +1046,53 @@ pub(crate) fn apply_edit_with(
                 time: t,
                 committed: Some((cx.stage.revision(), std::time::Instant::now())),
             });
+            // AE: with the current time on one of several selected keyframes
+            // of the property, the others change as well (a typed value is
+            // set on all; a drag moves each by as much).
+            let kt = query::to_key_time(cx.stage, path, t);
+            let selected: Vec<Time> = session
+                .lock()
+                .selected_keys
+                .iter()
+                .filter(|k| k.path == *path && k.attr == attr)
+                .map(|k| k.time)
+                .collect();
+            let mut also_keys = Vec::new();
+            if selected.contains(&kt) {
+                let from = query::sample_attr(cx.stage, path, attr, kt);
+                for k in selected.into_iter().filter(|k| *k != kt) {
+                    let v = match (&from, query::sample_attr(cx.stage, path, attr, k)) {
+                        (Some(from), Some(base)) if dragged => offset(&base, from, &value),
+                        _ => value.clone(),
+                    };
+                    also_keys.push(json!({"path": path, "attr": attr, "time": k, "value": v}));
+                }
+            }
             let edits: Vec<serde_json::Value> = std::iter::once((path.clone(), value))
                 .chain(peers)
                 .map(|(p, v)| {
                     let time = query::to_key_time(cx.stage, &p, t);
                     json!({"path": p, "attr": attr, "time": time, "value": v})
                 })
+                .chain(also_keys)
                 .collect();
+            // Timeline ▸ Enable Auto-keyframe keys numbers, vectors and
+            // colors; menus, checkboxes and Source Text are not (AE).
+            let auto_key = auto_key
+                && matches!(
+                    edits[0]["value"]["type"].as_str(),
+                    Some("float" | "vec2" | "vec3" | "color")
+                );
             if let [one] = &edits[..] {
-                cx.invoke_with("attr.set_at", one.clone());
+                let mut one = one.clone();
+                one["auto_key"] = json!(auto_key);
+                cx.invoke_with("attr.set_at", one);
             } else {
                 // One undo step for all of them.
-                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                cx.invoke_with(
+                    "attr.set_many",
+                    json!({ "edits": edits, "auto_key": auto_key }),
+                );
             }
         }
     }
@@ -1038,6 +1276,126 @@ pub(crate) fn text_path_picker(
     if let Some(mask) = chosen.filter(|m| *m != current) {
         cx.invoke_with("text.set_path", json!({"layer": layer, "mask": mask}));
     }
+}
+
+/// A Clone Stamp stroke's Clone Source: this layer or another of the comp.
+pub(crate) fn clone_source_picker(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    stroke: &PrimPath,
+    id: egui::Id,
+) {
+    let stage = cx.stage;
+    let own = query::owning_layer(stage, stroke);
+    let current = stage
+        .prim(stroke)
+        .and_then(|v| query::static_value(&v, "clone:source"))
+        .and_then(|v| v.as_prim_ref().cloned());
+    let layers: Vec<PrimPath> = query::owning_comp(stage, stroke)
+        .map(|comp| query::comp_layers(stage, &comp))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| {
+            !matches!(
+                query::layer_kind(stage, l).as_deref(),
+                Some("camera" | "light" | "null" | "audio")
+            )
+        })
+        .collect();
+    let name = |l: &PrimPath| query::display_name_of(stage, l);
+    let shown = match &current {
+        Some(l) if Some(l) != own.as_ref() => name(l),
+        _ => tr("Current Layer").to_owned(),
+    };
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(140.0)
+        .show_ui(ui, |ui| {
+            for l in &layers {
+                let on = current.as_ref().or(own.as_ref()) == Some(l);
+                if ui.selectable_label(on, name(l)).clicked() {
+                    chosen = Some(l.clone());
+                }
+            }
+        });
+    if let Some(layer) = chosen.filter(|l| Some(l) != current.as_ref()) {
+        cx.invoke_with(
+            "attr.set",
+            json!({"path": stroke, "attr": "clone:source", "value": bae_model::Value::PrimRef(layer)}),
+        );
+    }
+}
+
+/// A media Essential Property of a pre-comp layer: its comp's own media (the
+/// first entry, which resets it) or another Project item shown instead.
+pub(crate) fn media_picker(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    layer: &PrimPath,
+    media: &bae_model::essential::Property,
+    id: egui::Id,
+) {
+    use bae_motion::essential_media::{choices, shown_item};
+    let stage = cx.stage;
+    let attr = media.override_attr();
+    let at = |prim: &PrimPath, attr: &str| {
+        stage
+            .prim(prim)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_prim_ref().cloned())
+    };
+    let own = at(&media.target, &media.attr);
+    let current = at(layer, &attr).map(|item| shown_item(stage, &item));
+    let name = |item: &PrimPath| query::display_name_of(stage, item);
+    let shown = current.as_ref().or(own.as_ref()).map(name);
+    // `Some(None)`: the comp's own media again.
+    let mut chosen: Option<Option<PrimPath>> = None;
+    let locked = query::locked_layer_of(stage, layer).is_some();
+    ui.add_enabled_ui(!locked, |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(shown.unwrap_or_default())
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                if let Some(own) = &own
+                    && ui
+                        .selectable_label(current.is_none(), name(own))
+                        .on_hover_text(tr("The composition's own media"))
+                        .clicked()
+                {
+                    chosen = Some(None);
+                }
+                ui.separator();
+                for item in choices(stage, layer) {
+                    let on = current.as_ref() == Some(&item);
+                    if ui.selectable_label(on, name(&item)).clicked() {
+                        chosen = Some(Some(item));
+                    }
+                }
+            });
+    });
+    match chosen {
+        Some(None) if current.is_some() => {
+            cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
+        }
+        Some(Some(item)) if current.as_ref() != Some(&item) => {
+            replace_media(cx, layer, &attr, &item)
+        }
+        _ => {}
+    }
+}
+
+/// Shows Project item `item` for `layer`'s media Essential Property `attr`.
+pub(crate) fn replace_media(
+    cx: &mut PanelContext<'_>,
+    layer: &PrimPath,
+    attr: &str,
+    item: &PrimPath,
+) {
+    cx.invoke_with(
+        "essential.replace_media",
+        json!({"layer": layer, "attr": attr, "item": item}),
+    );
 }
 
 /// Light Options > Source of an environment light (AE's 源): a popup of the
@@ -1343,14 +1701,15 @@ pub(crate) fn empty_hint(ui: &mut Ui, title: &str, body: &str) {
 // the closure and costs several KiB per closure type (about 14 KiB for a submenu), so
 // the timeline and Graph Editor menus share one instantiation each.
 
-/// `resp.context_menu(add)`.
+/// `resp.context_menu(add)`; scrolling in a floating panel window too small
+/// for it (`bae_ui::native_menu::scroll_within_window`).
 pub(crate) fn context_menu(resp: &egui::Response, add: &mut dyn FnMut(&mut Ui)) {
-    resp.context_menu(|ui| add(ui));
+    resp.context_menu(|ui| bae_ui::native_menu::scroll_within_window(ui, |ui| add(ui)));
 }
 
-/// `egui::Popup::menu(resp).show(add)`.
+/// `egui::Popup::menu(resp).show(add)`; scrolling as [`context_menu`].
 pub(crate) fn popup_menu(resp: &egui::Response, add: &mut dyn FnMut(&mut Ui)) {
-    egui::Popup::menu(resp).show(|ui| add(ui));
+    egui::Popup::menu(resp).show(|ui| bae_ui::native_menu::scroll_within_window(ui, |ui| add(ui)));
 }
 
 /// `widgets::menu_button(ui, title, add)` (a submenu inside a menu).
@@ -1386,5 +1745,71 @@ impl SelectedStyles<'_> {
             .filter(|r| r.start > self.range.start && r.start < self.range.end)
             .all(|r| get(&r.style) == first)
             .then_some(first)
+    }
+}
+
+/// AE's Constrain Proportions chain beside Scale or Size, in `rect`: lit when
+/// on, an empty switch box when off (the chain shows dimly on hover). A click
+/// turns it on or off for `paths`; Alt/Opt-click turning it on also gives
+/// every dimension the first one's value (one undo step).
+pub(crate) fn chain_switch(
+    ui: &Ui,
+    cx: &mut PanelContext<'_>,
+    rect: egui::Rect,
+    paths: &[PrimPath],
+    attr: &str,
+    now: Time,
+    name: &str,
+) {
+    let stage = cx.stage;
+    let on = paths.iter().all(|p| query::constrained(stage, p, attr));
+    let tip = if cfg!(target_os = "macos") {
+        "Constrain Proportions (Option+Click sets all dimensions to the same value.)"
+    } else {
+        "Constrain Proportions (Alt+Click sets all dimensions to the same value.)"
+    };
+    let resp = ui
+        .interact(
+            rect,
+            ui.id().with(("chain", paths[0].as_str(), attr)),
+            egui::Sense::click(),
+        )
+        .labeled_toggle(
+            egui::WidgetType::Checkbox,
+            &bae_ui::a11y::context(&[name, tr("Constrain Proportions")]),
+            on,
+        )
+        .on_hover_text(tr(tip));
+    let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(12.0, 12.0));
+    if on {
+        bae_ui::icons::paint(ui.painter(), icon, bae_ui::icons::Icon::Link, color::TEXT);
+    } else {
+        ui.painter()
+            .rect_filled(icon.expand(1.0), 1.0, color::SWITCH_BG);
+        if resp.hovered() {
+            bae_ui::icons::paint(
+                ui.painter(),
+                icon,
+                bae_ui::icons::Icon::Link,
+                color::ICON_DIM,
+            );
+        }
+    }
+    if resp.clicked()
+        && paths
+            .iter()
+            .all(|p| query::locked_layer_of(stage, p).is_none())
+    {
+        let alt = ui.input(|i| i.modifiers.alt);
+        cx.invoke_with(
+            "attr.constrain",
+            json!({
+                "paths": paths,
+                "attr": attr,
+                "on": !on,
+                "match_dimensions": alt && !on,
+                "time": query::to_key_time(stage, &paths[0], now),
+            }),
+        );
     }
 }

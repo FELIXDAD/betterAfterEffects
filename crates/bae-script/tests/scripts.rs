@@ -69,6 +69,24 @@ impl Fx {
         };
         defs.register(Owner::Core, "ADBE%20Gaussian%20Blur%202", blur)
             .unwrap();
+        let layer_control = EffectDef {
+            match_name: "ADBE Layer Control".into(),
+            name: "Layer Control".into(),
+            category: "Expression Controls".into(),
+            plugin: None,
+            params: vec![bae_model::EffectParamDef {
+                id: 1,
+                name: "Layer".into(),
+                match_name: Some("ADBE Layer Control-0001".into()),
+                kind: bae_model::ParamKind::Layer,
+                default: None,
+                flags: Default::default(),
+            }],
+            thread_safe: true,
+            gpu: true,
+        };
+        defs.register(Owner::Core, "ADBE%20Layer%20Control", layer_control)
+            .unwrap();
         let mut reg = bae_script::standard_commands(defs.clone());
         reg.register(RunScript::standalone(defs.clone())).unwrap();
         Fx {
@@ -116,8 +134,9 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
         0
     "#);
     let out = fx.ok(r#"
-        var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -203,6 +222,80 @@ fn creates_comps_and_layers_like_ae() {
     assert!(!fx.stage.can_undo(&fx.author));
 }
 
+/// A script reads AE's small integer ids of what it just made, and they
+/// stay those ids after the script (plug-ins and later scripts find them).
+#[test]
+fn ids_are_given_when_made() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Ids", 100, 100, 1, 5, 25);
+        var before = app.project.itemByID(c.id).numLayers;
+        var l = c.layers.addNull();
+        [c.id, l.id, app.project.layerByID(l.id).name, app.project.itemByID(c.id).name, before]
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let (c, l) = (
+        fx.stage.ae_id(&comp).unwrap(),
+        fx.stage.ae_id(&layer).unwrap(),
+    );
+    assert_eq!(l, c + 1);
+    assert_eq!(out, norm(json!([c, l, "Null 1", "Ids", 0])));
+    let later = fx.ok(&format!("app.project.layerByID({l}).name"));
+    assert_eq!(later, json!("Null 1"));
+}
+
+/// AE's comp render settings read and set as in AE (what AEGP's Comp suite
+/// setters go through).
+#[test]
+fn comp_render_settings_like_ae() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Settings", 640, 360, 1, 10, 25);
+        var before = [c.resolutionFactor, c.shutterAngle, c.shutterPhase,
+            c.motionBlurSamplesPerFrame, c.motionBlurAdaptiveSampleLimit, c.motionBlur,
+            c.draft3d, c.hideShyLayers, c.workAreaStart, c.workAreaDuration];
+        c.resolutionFactor = [2, 2];
+        c.shutterAngle = 90;
+        c.shutterPhase = -45;
+        c.motionBlurSamplesPerFrame = 8;
+        c.motionBlurAdaptiveSampleLimit = 64;
+        c.motionBlur = true;
+        c.frameBlending = true;
+        c.draft3d = true;
+        c.hideShyLayers = true;
+        c.preserveNestedResolution = true;
+        c.workAreaStart = 2;
+        c.workAreaDuration = 4;
+        c.displayStartTime = 1;
+        [before, [c.resolutionFactor, c.shutterAngle, c.shutterPhase,
+            c.motionBlurSamplesPerFrame, c.motionBlurAdaptiveSampleLimit, c.motionBlur,
+            c.frameBlending, c.draft3d, c.hideShyLayers, c.preserveNestedResolution,
+            c.workAreaStart, c.workAreaDuration, c.displayStartTime]]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [[1, 1], 180, -90, 16, 128, false, false, false, 0, 10],
+            [
+                [2, 2],
+                90,
+                -45,
+                8,
+                64,
+                true,
+                true,
+                true,
+                true,
+                true,
+                2,
+                4,
+                1
+            ]
+        ]))
+    );
+}
+
 #[test]
 fn keyframes_and_values() {
     let mut fx = Fx::new();
@@ -244,6 +337,257 @@ fn keyframes_and_values() {
     assert_eq!(keys, vec![SEC, 2 * SEC]);
 }
 
+/// AE's keyframe options (continuous, auto-Bezier, roving, spatial tangents,
+/// labels), value types, interpolation validity and separated dimensions.
+#[test]
+fn keyframe_options_value_types_and_separated_dimensions() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var comp = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = comp.layers.addSolid([1, 1, 1], "S", 100, 100, 1);
+        var p = s.position, o = s.opacity, kit = KeyframeInterpolationType;
+        p.setValueAtTime(0, [0, 0]); p.setValueAtTime(1, [100, 50]); p.setValueAtTime(2, [10, 10]);
+        o.setValueAtTime(0, 0); o.setValueAtTime(1, 100);
+        p.setTemporalContinuousAtKey(2, true);
+        p.setSpatialAutoBezierAtKey(2, true);
+        p.setRovingAtKey(2, true);
+        p.setSpatialTangentsAtKey(1, [1, 2], [3, 4]);
+        p.setLabelAtKey(1, 5);
+        var separated = p.dimensionsSeparated;
+        p.dimensionsSeparated = true;
+        [p.keyTemporalContinuous(2), p.keySpatialAutoBezier(2), p.keyRoving(2),
+         p.keyTemporalAutoBezier(2), p.keyInSpatialTangent(1).slice(0, 2),
+         p.keyOutSpatialTangent(1).slice(0, 2), p.keyLabel(1),
+         p.isSpatial, o.isSpatial,
+         o.propertyValueType === PropertyValueType.OneD,
+         o.isInterpolationTypeValid(kit.BEZIER), o.isInterpolationTypeValid(kit.HOLD),
+         separated, s.position.dimensionsSeparated]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true,
+            true,
+            true,
+            false,
+            [1, 2],
+            [3, 4],
+            5,
+            true,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true
+        ]))
+    );
+}
+
+/// A stroke's Dashes as scripts add them: `addProperty` gives 10 px and keeps
+/// a dash the stroke has.
+#[test]
+fn stroke_dashes_are_added_by_scripts() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var root = c.layers.addShape().property("ADBE Root Vectors Group");
+        var stroke = root.addProperty("ADBE Vector Graphic - Stroke");
+        var dashes = stroke.property("ADBE Vector Stroke Dashes");
+        var added = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.property("ADBE Vector Stroke Dash 1").setValue(40);
+        var kept = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.addProperty("ADBE Vector Stroke Gap 1").setValue(20);
+        var offset = dashes.addProperty("ADBE Vector Stroke Offset");
+        offset.setValueAtTime(0, 0);
+        offset.setValueAtTime(1, 60);
+        [added, kept, dashes.property("ADBE Vector Stroke Gap 1").value, offset.numKeys,
+         offset.valueAtTime(0.5, false), dashes.canAddProperty("ADBE Vector Stroke Gap 3"),
+         dashes.property("ADBE Vector Stroke Dash 1").name]
+    "#);
+    assert_eq!(out, norm(json!([10, 40, 20, 2, 30, true, "Dash"])));
+}
+
+/// AE's property trees for shape contents and text animators, added and
+/// edited through `addProperty`, with AE's values (menu numbers); items and
+/// layers are the same objects each time.
+#[test]
+fn shape_contents_text_animators_and_object_identity() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var grp = root.addProperty("ADBE Vector Group");
+        var contents = grp.property("ADBE Vectors Group");
+        var rect = contents.addProperty("ADBE Vector Shape - Rect");
+        rect.property("ADBE Vector Rect Size").setValue([200, 100]);
+        var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+        fill.property("ADBE Vector Fill Color").setValue([0, 1, 0, 1]);
+        var trim = contents.addProperty("ADBE Vector Filter - Trim");
+        trim.property("ADBE Vector Trim End").setValue(50);
+        trim.property("ADBE Vector Trim Type").setValue(2);
+        var t = c.layers.addText("Hello");
+        var anims = t.property("ADBE Text Properties").property("ADBE Text Animators");
+        var an = anims.addProperty("ADBE Text Animator");
+        var none = an.property("ADBE Text Selectors").numProperties;
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var op = an.property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+        op.setValue(0);
+        sel.property("ADBE Text Percent End").setValue(50);
+        [root.numProperties, contents.numProperties, rect.property("Size").value,
+         fill.property("Color").value, trim.property("End").value, trim.property("ADBE Vector Trim Type").value,
+         grp.property("ADBE Vector Transform Group").property("ADBE Vector Position").value,
+         anims.numProperties, none, an.property("ADBE Text Selectors").numProperties,
+         an.property("ADBE Text Animator Properties").numProperties, op.value,
+         sel.property("ADBE Text Percent End").value,
+         c.layer(1) === c.layer(1), c.layer(1).containingComp === c, app.project.item(1) === c]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            1,
+            3,
+            [200, 100],
+            [0, 1, 0, 1],
+            50,
+            2,
+            [0, 0],
+            1,
+            0,
+            1,
+            1,
+            0,
+            50,
+            true,
+            true,
+            true
+        ]))
+    );
+}
+
+/// CompItem.duplicate, moving items with `parentFolder`, `layer.stretch`,
+/// sourcePointToComp / compPointToSource, `app.effects` and AE's text enums.
+#[test]
+fn duplicate_move_stretch_points_and_effects() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("Main 1", 400, 300, 1, 5, 25);
+        var n = c.layers.addNull();
+        n.position.setValue([100, 50]);
+        var copy = c.duplicate();
+        var f = app.project.items.addFolder("Kept");
+        copy.parentFolder = f;
+        n.stretch = 200;
+        [copy.name, copy.numLayers, copy.parentFolder === f, n.stretch,
+         n.sourcePointToComp([0, 0]), n.compPointToSource([100, 50]),
+         ParagraphDirection.DIRECTION_RIGHT_TO_LEFT, app.effects.length, app.effects[0].matchName]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "Main 2",
+            1,
+            true,
+            200,
+            [100, 50],
+            [0, 0],
+            10213,
+            2,
+            "ADBE Gaussian Blur 2"
+        ]))
+    );
+}
+
+/// `setPropertyParameters` stores a Dropdown Menu Control's own items on the
+/// effect (`menu_items`, a JSON list), as AE keeps them per instance.
+/// AE's Dropdown Menu Control, registered on `fx`.
+fn register_dropdown(fx: &Fx) {
+    let dropdown = EffectDef {
+        match_name: "ADBE Dropdown Control".into(),
+        name: "Dropdown Menu Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Menu".into(),
+            match_name: None,
+            kind: bae_model::ParamKind::Popup {
+                options: vec!["Item 1".into(), "Item 2".into()],
+            },
+            default: Some(Value::Int(1)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Dropdown%20Control", dropdown)
+        .unwrap();
+}
+
+/// `property(n)` is AE's n-th parameter: the menu BAE has beside a layer
+/// parameter is not among them.
+#[test]
+fn effect_parameters_are_numbered_as_in_ae() {
+    let mut fx = Fx::new();
+    let param = |id, name: &str, listed: bool, kind| bae_model::EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: listed.then(|| format!("CC Glass-{id:04}")),
+        kind,
+        default: None,
+        flags: bae_model::ParamFlags {
+            hidden: !listed,
+            ..Default::default()
+        },
+    };
+    let menu = |n: usize| bae_model::ParamKind::Popup {
+        options: (1..=n).map(|i| format!("Item {i}")).collect(),
+    };
+    let glass = EffectDef {
+        match_name: "CC Glass".into(),
+        name: "CC Glass".into(),
+        category: "Stylize".into(),
+        plugin: None,
+        params: vec![
+            param(1, "Surface", true, bae_model::ParamKind::GroupStart),
+            param(2, "Bump Map", true, bae_model::ParamKind::Layer),
+            param(10002, "Input Stage", false, menu(3)),
+            param(3, "Property", true, menu(6)),
+        ],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs.register(Owner::Core, "CC%20Glass", glass).unwrap();
+    let got = fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("CC Glass");
+        e.property(3).setValue(6);
+        [e.numProperties, e.property(3).name, e.property("Property").value, e.property("Property").propertyIndex];
+    "#);
+    assert_eq!(got, norm(json!([3, "Property", 6, 3])));
+}
+
+#[test]
+fn dropdown_menu_items_are_set_per_effect() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
+    fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        e.property(1).setPropertyParameters(["Fast", "Slow", "(-", "Off"]);
+    "#);
+    let comp = fx.comps().pop().unwrap();
+    let layer = query::comp_layers(&fx.stage, &comp).remove(0);
+    let effect = fx.stage.children(&layer.child("effects").unwrap())[0].clone();
+    let view = fx.stage.prim(&effect).unwrap();
+    assert_eq!(
+        query::static_value(&view, "menu_items"),
+        Some(Value::String(r#"["Fast","Slow","(-","Off"]"#.into()))
+    );
+}
+
 #[test]
 fn errors_keep_earlier_changes_and_report_the_line() {
     let mut fx = Fx::new();
@@ -260,7 +604,9 @@ fn errors_keep_earlier_changes_and_report_the_line() {
     assert_eq!(query::comp_layers(&fx.stage, &comp).len(), 1);
     // setValue on keyframed properties fails like AE.
     let r = fx.script(
-        "var l = app.project.item(app.project.numItems).layer(1);\n\
+        "var kept;\n\
+         for (var i = 1; i <= app.project.numItems; i++) if (app.project.item(i).name === 'Kept') kept = app.project.item(i);\n\
+         var l = kept.layer(1);\n\
          l.opacity.setValueAtTime(0, 10);\n\
          l.opacity.setValue(20);",
         json!({}),
@@ -288,15 +634,44 @@ fn active_comp_selection_alerts_and_commands() {
         for (var i = 0; i < sel.length; i++) sel[i].name = "Picked " + (i + 1);
         $.writeln("renamed " + sel.length);
         alert("done");
-        bae.commands.invoke("comp.set_settings", { comp: comp.id, width: 1280 });
-        [sel.length, comp.width, comp.layers[2].name, comp.layers.length]
+        bae.commands.invoke("comp.set_settings", { comp: comp.primPath, width: 1280 });
+        var classes = [app instanceof Application, app.project instanceof Project,
+            comp instanceof AVItem, comp.layers[2] instanceof ShapeLayer,
+            app.project.renderQueue instanceof RenderQueue];
+        [sel.length, comp.width, comp.layers[2].name, comp.layers.length, classes]
         "#,
         json!({ "active_comp": comp, "selected_layers": [layers[1]] }),
     );
     assert_eq!(r.error, None);
     assert_eq!(r.alerts, vec!["done".to_owned()]);
     assert_eq!(r.log, vec!["renamed 1".to_owned()]);
-    assert_eq!(norm(r.result), norm(json!([1, 1280, "Picked 1", 2])));
+    assert_eq!(
+        norm(r.result),
+        norm(json!([
+            1,
+            1280,
+            "Picked 1",
+            2,
+            [true, true, true, true, true]
+        ]))
+    );
+}
+
+#[test]
+fn layer_comment_survives_another_script_and_a_reorder() {
+    let mut fx = Fx::new();
+    let first = fx.ok(r#"
+        var c = app.project.items.addComp("Main", 640, 360, 1, 4, 24);
+        var layer = c.layers.addNull(), before = layer.comment;
+        layer.comment = "Backdrop:42";
+        c.layers.addNull();
+        before
+    "#);
+    assert_eq!(first, json!(""));
+    assert_eq!(
+        fx.ok("app.project.item(1).layer(2).comment"),
+        json!("Backdrop:42")
+    );
 }
 
 #[test]
@@ -311,7 +686,7 @@ fn effects_text_and_expressions() {
         blur.property("Blurriness").setValue(12);
         var again = t.effect("Gaussian Blur")("Blurriness").value;
         t.transform.rotation.expression = "time * 90";
-        [doc.text, doc instanceof TextDocument, blur.matchName, again,
+        [doc.text, doc instanceof TextDocument, blur.matchName, blur.pointSpace, again,
          t.property("Effects").numProperties, t.rotation.expression, t.rotation.expressionEnabled]
     "#);
     assert_eq!(
@@ -320,6 +695,7 @@ fn effects_text_and_expressions() {
             "two",
             true,
             "ADBE Gaussian Blur 2",
+            "composition",
             12.0,
             1,
             "time * 90",
@@ -351,13 +727,13 @@ fn playheads_sample_expressions_and_expose_property_and_blend_enums() {
 fn logs_and_alerts_share_entry_and_utf8_byte_limits() {
     let mut fx = Fx::new();
     let r = fx.script(
-        "for (let i=0;i<200;i++){alert('x');console.log('y')}",
+        "for (var i=0;i<200;i++){alert('x');console.log('y')}",
         json!({}),
     );
     assert_eq!(r.error, None);
     assert_eq!((r.alerts.len(), r.log.len()), (128, 128));
     let r = fx.script(
-        "console.log('x'); alert('é'.repeat(40000)); console.log('z')",
+        "console.log('x'); alert(new Array(40001).join('é')); console.log('z')",
         json!({}),
     );
     assert_eq!(r.error, None);
@@ -536,8 +912,9 @@ fn effect_loops_read_each_snapshot_once() {
         var s = c.layers.addSolid([1, 0, 0], "S", 64, 64, 1);
         s.property("Effects").addProperty("Gaussian Blur");
         s.property("Effects").addProperty("Gaussian Blur");
-        var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -572,5 +949,831 @@ fn commands_cannot_point_footage_at_a_file() {
         fx.stage
             .prim(&clip)
             .is_some_and(|p| p.value("file:original").is_none())
+    );
+}
+
+/// A session keeps what its runs define (CEP panels: the host script, then
+/// each `evalScript`); other sessions do not see it; closing ends it. Each
+/// run is its own undo step.
+#[test]
+fn sessions_keep_their_globals_between_runs() {
+    let mut fx = Fx::new();
+    let run = |fx: &mut Fx, session: &str, source: &str| {
+        let r = fx.script(source, json!({ "session": session }));
+        assert_eq!(r.error, None, "{source}: {:?}", r.log);
+        norm(r.result)
+    };
+    run(
+        &mut fx,
+        "main",
+        "var counter = 1; function bump() { return ++counter; }",
+    );
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(2)));
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(3)));
+    assert_eq!(run(&mut fx, "panel", "typeof counter"), json!("undefined"));
+    // The project as it is now, each run one step.
+    run(
+        &mut fx,
+        "main",
+        "app.project.items.addComp('S', 64, 64, 1, 1, 24); 0",
+    );
+    assert_eq!(fx.comps().len(), 1);
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(fx.comps().is_empty());
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(4)));
+    // An error ends that run, not the session.
+    let r = fx.script("nosuch()", json!({ "session": "main" }));
+    assert!(r.error.is_some());
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(5)));
+    // The caller sets the run's time limit (CEP's evalScript: none to speak
+    // of); a run past it stops.
+    let started = std::time::Instant::now();
+    let r = fx.script(
+        "var t = Date.now(); while (Date.now() - t < 5000) {} 1",
+        json!({ "session": "limited", "time_limit": 0.2 }),
+    );
+    assert!(
+        r.error.is_some() && started.elapsed().as_secs_f64() < 4.0,
+        "{:?}",
+        r.error
+    );
+    assert_eq!(
+        bae_script::target_engine("#target aftereffects\n#targetengine \"myPanel\";\nfoo()"),
+        Some("myPanel".to_owned())
+    );
+    assert_eq!(bae_script::target_engine("foo()"), None);
+}
+
+/// This thread's CPU time (µs): timings that other load on the machine
+/// does not change much.
+#[cfg(target_os = "macos")]
+fn cpu_us() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    // SAFETY: reads a clock; 16 is CLOCK_THREAD_CPUTIME_ID.
+    unsafe { clock_gettime_nsec_np(16) / 1000 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cpu_us() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
+/// Engine timings for the PR (thread CPU time on macOS): run with
+/// `--ignored --nocapture`, once per `BAE_SCRIPT_ENGINE` (quickjs,
+/// extendscript), in release.
+#[test]
+#[ignore = "benchmark: run in release, compare engines"]
+fn engine_speed() {
+    let engine = std::env::var("BAE_SCRIPT_ENGINE").unwrap_or_else(|_| "extendscript".into());
+    for (name, source) in [
+        ("empty script (engine + host code start)", "1"),
+        (
+            "fib(24)",
+            "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } fib(24)",
+        ),
+        (
+            "string building 100k",
+            "var s = ''; for (var i = 0; i < 100000; i++) s += 'x'; s.length",
+        ),
+        (
+            "comp with 100 nulls, positions set",
+            "var c = app.project.items.addComp('B', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull().position.setValue([i, i]); c.numLayers",
+        ),
+        (
+            "read 100 layer names 10x",
+            "var c = app.project.items.addComp('R', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull(); var n = 0; for (var k = 0; k < 10; k++) for (var j = 1; j <= c.numLayers; j++) n += c.layer(j).name.length; n",
+        ),
+        (
+            "50 comps of expressions, edit + valueAtTime 100x",
+            "for (var k = 0; k < 50; k++) { var o = app.project.items.addComp('O' + k, 100, 100, 1, 4, 24); for (var j = 0; j < 5; j++) o.layers.addNull().position.expression = 'value + [time, 0]'; } var c = app.project.items.addComp('E', 100, 100, 1, 4, 24); var n = c.layers.addNull(); var t = c.layers.addText('x'); t.text.sourceText.expression = 'thisComp.layer(\"Null 1\").transform.position[0].toFixed(0)'; var s; for (var i = 0; i < 100; i++) { n.position.setValue([i, 0]); s = t.text.sourceText.valueAtTime(0, false).text; } if (s !== '99') throw Error(s); s",
+        ),
+    ] {
+        let best = (0..7)
+            .map(|_| {
+                let mut fx = Fx::new();
+                let t = cpu_us();
+                let r = fx.script(source, json!({}));
+                assert_eq!(r.error, None, "{name}");
+                cpu_us() - t
+            })
+            .min()
+            .unwrap();
+        println!("{engine}: {name}: {best} µs");
+    }
+}
+
+#[test]
+fn moved_items_track_mattes_selectors_indices_and_project_settings() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var folder = app.project.items.addFolder("Res");
+        var c = app.project.items.addComp("FMT·CRT · 像素切换", 200, 100, 1, 2, 25);
+        var tile = app.project.items.addComp("FMT·CRT · 像素单元", 20, 38, 1, 2, 25);
+        var held = c.layers.add(tile);
+        c.parentFolder = folder;
+        held.name = "像素类型";
+        var a = c.layers.addSolid([1, 0, 0], "A", 200, 100, 1);
+        var b = c.layers.addSolid([0, 1, 0], "B", 200, 100, 1);
+        var before = [a.trackMatteType, a.hasTrackMatte, b.isTrackMatte];
+        a.trackMatteType = TrackMatteType.LUMA;
+        var bad;
+        try { a.trackMatteType = 1; } catch (e) { bad = e.message; }
+        var s = c.layers.addShape();
+        var root = s.property("ADBE Root Vectors Group");
+        var g1 = root.addProperty("ADBE Vector Group");
+        var g2 = root.addProperty("ADBE Vector Group");
+        var indices = [g1.propertyIndex, g2.propertyIndex,
+            g2.property("ADBE Vectors Group").addProperty("ADBE Vector Shape - Group").propertyIndex];
+        g2.moveTo(1);
+        var t = c.layers.addText("Hello World");
+        var an = t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+        var sel = an.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var hidden;
+        try { sel.property("ADBE Text Index End").setValue(3); } catch (e) { hidden = e.message; }
+        var pct = sel.property("ADBE Text Index End").value;
+        sel.property("ADBE Text Range Advanced").property("ADBE Text Range Units").setValue(2);
+        sel.property("ADBE Text Index End").setValue(3);
+        var ex = an.property("ADBE Text Selectors").addProperty("ADBE Text Expressible Selector");
+        ex.property("ADBE Text Expressible Amount").expression = "textIndex * 10";
+        tile.layers.addNull();
+        tile.layer(1).copyToComp(c);
+        var p = app.project;
+        var depth;
+        try { p.bitsPerChannel = 12; } catch (e) { depth = e.message; }
+        p.bitsPerChannel = 32;
+        p.linearBlending = 1;
+        p.workingSpace = "Bogus";
+        var bogus = p.workingSpace;
+        p.workingSpace = "sRGB IEC61966-2.1";
+        p.linearizeWorkingSpace = true;
+        [held.name, c.layer(held.index) === held, before,
+         [a.trackMatteType, a.hasTrackMatte, a.trackMatteLayer === b, b.isTrackMatte, b.enabled], bad,
+         indices, root.property(1).propertyIndex, root.property(1) === g2 || root.property(1).name === g2.name,
+         hidden, pct, sel.property("ADBE Text Index End").value,
+         ex.numProperties, ex.property("ADBE Text Expressible Amount").expression,
+         BaselineDirection.BASELINE_VERTICAL_ROTATED, t.text.sourceText.value.baselineDirection,
+         c.layer(1).name,
+         depth, [p.bitsPerChannel, p.linearBlending, bogus, p.workingSpace, p.linearizeWorkingSpace]]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "像素类型",
+            true,
+            [5012, false, false],
+            [5015, true, true, true, false],
+            "After Effects error: Unable to set \u{201c}trackMatteType\u{201d}. The enum is of the incorrect type.",
+            [1, 2, 1],
+            1,
+            true,
+            "After Effects error: Can not \u{201c}set value\u{201d} with this property, because the property or a parent property is hidden.",
+            0,
+            3,
+            2,
+            "textIndex * 10",
+            11613,
+            11612,
+            "Null 1",
+            "After Effects error: Unable to set \u{201c}bitsPerChannel\u{201d}. Value is 12. It can only be 8, 16 or 32.",
+            [32, true, "None", "sRGB IEC61966-2.1", true],
+        ]))
+    );
+}
+
+#[test]
+fn renamed_effects_ids_dropdowns_3d_selector_amount_orient_and_line_join() {
+    let mut fx = Fx::new();
+    register_dropdown(&fx);
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var s = c.layers.addSolid([1, 0, 0], "S", 200, 100, 1);
+        var slider = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+        slider.name = "Speed";
+        var dd = s.property("ADBE Effect Parade").addProperty("ADBE Dropdown Control");
+        var ids = [typeof c.id, app.project.itemByID(c.id) === c, app.project.layerByID(s.id) === s, c.id !== s.id];
+        var before = c.id;
+        c.parentFolder = app.project.items.addFolder("F");
+        var bad;
+        try { app.project.itemByID(String(c.id)); } catch (e) { bad = e.message.indexOf("is not an unsigned integer") > 0; }
+        var t = c.layers.addText("Hi");
+        var sel = t.property("ADBE Text Properties").property("ADBE Text Animators")
+            .addProperty("ADBE Text Animator").property("ADBE Text Selectors")
+            .addProperty("ADBE Text Expressible Selector");
+        var amt = sel.property("ADBE Text Expressible Amount");
+        var initial = amt.value;
+        amt.setValueAtTime(0, [0, 0, 0]);
+        var doc = t.property("ADBE Text Properties").property("ADBE Text Document");
+        var d = doc.value;
+        d.lineJoinType = LineJoinType.LINE_JOIN_ROUND;
+        doc.setValue(d);
+        var orient = [s.autoOrient];
+        s.autoOrient = AutoOrientType.ALONG_PATH;
+        orient.push(s.autoOrient);
+        [s.effect("Speed").matchName, s.property("ADBE Effect Parade").property("Speed") === null,
+         dd.property(1).isDropdownEffect, slider.property(1).isDropdownEffect,
+         ids, c.id === before, bad, amt.propertyValueType, initial, amt.valueAtTime(0, true),
+         amt.expression !== "", doc.value.lineJoinType, orient]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "ADBE Gaussian Blur 2",
+            false,
+            true,
+            false,
+            ["number", true, true, true],
+            true,
+            true,
+            6414,
+            [100, 100, 100],
+            [0, 0, 0],
+            true,
+            11813,
+            [4212, 4213],
+        ]))
+    );
+}
+
+/// `Layer.applyPreset(File)` as AE: the preset goes onto the selected layers
+/// of the layer's comp (not the layer itself), or onto a new solid when none
+/// is selected, which is then selected; effects and layer properties, keys
+/// from the playhead. AE 26.2.1, the same script with a bundled preset: B is
+/// selected by its `addSolid`, so the first preset goes onto A and B (one
+/// effect each); after `a.selected = false` B alone takes the second (still
+/// two layers, B on top); with none selected a new solid on top takes the
+/// third and is the only one selected.
+#[test]
+fn apply_preset_goes_onto_the_selected_layers_or_a_new_solid() {
+    let dir = std::env::temp_dir().join(format!("bae-script-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Soft.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "effects": [{"match_name": "ADBE Gaussian Blur 2", "values": {"param:0001": Value::Float(7.0)}}],
+        "properties": [{"attr": "transform:rotation", "value": Value::Float(30.0)}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 640, 360, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 640, 360, 1);
+        var b = c.layers.addSolid([0, 1, 0], 'B', 640, 360, 1);
+        a.selected = true;
+        b.applyPreset(new File({path:?}));
+        var first = [a.property("Effects").numProperties, b.property("Effects").numProperties,
+                     a.effect("Gaussian Blur")("Blurriness").value, a.rotation.value];
+        a.selected = false;
+        b.applyPreset(new File({path:?}));
+        var second = [c.numLayers, c.layer(1).name, b.rotation.value];
+        b.selected = false;
+        b.applyPreset(new File({path:?}));
+        var made = c.layer(1);
+        first.concat(second, [c.numLayers, made.property("Effects").numProperties, made.rotation.value,
+                              c.selectedLayers.length, made.selected])
+    "#,
+        path = file.to_string_lossy()
+    ));
+    assert_eq!(
+        out,
+        norm(json!([1, 1, 7.0, 30.0, 2, "B", 30.0, 3, 1, 30.0, 1, true]))
+    );
+    let missing = fx.script(
+        "app.project.items.addComp('Q', 64, 64, 1, 1, 24).layers.addNull().applyPreset(new File('/nonexistent/x.ffx'))",
+        json!({}),
+    );
+    assert!(missing.error.is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// AE's Layer Styles group as FMT drives it: a preset turns Drop Shadow on
+/// (scripts cannot add a style), then each value and switch is set.
+#[test]
+fn layer_styles_come_from_presets_and_switch_on_and_off() {
+    let dir = std::env::temp_dir().join(format!("bae-script-styles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Shadow.baepreset");
+    let preset = json!({
+        "format": "bae-animation-preset",
+        "version": 1,
+        "styles": [{"style": "dropShadow", "values": {"param:0103": Value::Float(25.0)}}],
+    });
+    std::fs::write(&file, serde_json::to_vec(&preset).unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let out = fx.ok(&format!(
+        r#"
+        var c = app.project.items.addComp('P', 200, 100, 1, 4, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 200, 100, 1);
+        var styles = a.property("ADBE Layer Styles");
+        // FMT checks keys and expressions before the preset adds the styles.
+        var opacity = styles.property("dropShadow/enabled").property("dropShadow/opacity");
+        if (opacity.numKeys !== 0 || opacity.expression !== "" || opacity.propertyValueType !== PropertyValueType.OneD)
+            throw Error("unstyled values");
+        var before = [styles.enabled, styles.numProperties, styles.property(1).matchName,
+                      styles.property("dropShadow/enabled").name, styles.property("dropShadow/enabled").enabled];
+        var refused;
+        try {{ styles.addProperty("dropShadow/enabled"); }} catch (e) {{ refused = e.message.indexOf("neither an INDEXED_GROUP") > 0; }}
+        a.selected = true;
+        a.applyPreset(new File({path:?}));
+        var shadow = styles.property("dropShadow/enabled");
+        var applied = [styles.enabled, shadow.enabled, shadow.property("dropShadow/opacity").value,
+                       shadow.property("dropShadow/useGlobalAngle").value];
+        shadow.property("dropShadow/distance").setValue(40);
+        shadow.property("dropShadow/useGlobalAngle").setValue(1);
+        var glow = styles.property("outerGlow/enabled");
+        glow.property("outerGlow/opacity").setValue(60);
+        var set = [shadow.property("dropShadow/distance").value, shadow.property("dropShadow/useGlobalAngle").value,
+                   glow.enabled, glow.property("outerGlow/opacity").value];
+        shadow.enabled = false;
+        var off = [shadow.enabled, styles.enabled];
+        shadow.enabled = true;
+        styles.enabled = false;
+        [before, refused, applied, set, off, [styles.enabled, shadow.enabled], a.layerStyle.matchName]
+    "#,
+        path = file.to_string_lossy()
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(
+        out,
+        norm(json!([
+            [false, 10, "ADBE Blend Options Group", "Drop Shadow", false],
+            true,
+            [true, true, 25, 0],
+            [40, 1, false, 60],
+            [false, true],
+            [false, false],
+            "ADBE Layer Styles",
+        ]))
+    );
+}
+
+/// AE scripts set any `autoKernType`: None turns kerning off, Optical is
+/// kept (laid out as Metrics for now).
+#[test]
+fn auto_kern_types_are_kept() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var p = c.layers.addText("AV").property("ADBE Text Properties").property("ADBE Text Document");
+        var read = [p.value.autoKernType];
+        var kinds = [AutoKernType.NO_AUTO_KERN, AutoKernType.OPTICAL_KERN];
+        for (var i = 0; i < kinds.length; i++) {
+            var d = p.value;
+            d.autoKernType = kinds[i];
+            p.setValue(d);
+            read.push(p.value.autoKernType);
+        }
+        read
+    "#);
+    assert_eq!(out, norm(json!([11413, 11412, 11414])));
+}
+
+/// A Layer Control is set and read by layer index and keeps its layer when
+/// layers move; expressions get that layer (FMT's Shape Blur renderer).
+#[test]
+fn layer_controls_take_layer_indices() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var owner = c.layers.addNull(2);
+        owner.property("ADBE Transform Group").property("ADBE Opacity").setValue(40);
+        var s = c.layers.addSolid([1, 1, 1], "R", 200, 100, 1);
+        var link = s.property("ADBE Effect Parade").addProperty("ADBE Layer Control");
+        link.name = "Link";
+        var before = link.property(1).value;
+        link.property(1).setValue(owner.index);
+        s.moveAfter(owner);
+        var opacity = s.property("ADBE Transform Group").property("ADBE Opacity");
+        opacity.expression = 'effect("Link")(1).transform.opacity;';
+        var read = [before, link.property(1).value, owner.index,
+            link.property(1).propertyValueType === PropertyValueType.LAYER_INDEX, opacity.value];
+        link.property(1).setValue(0);
+        read.push(link.property(1).value);
+        read
+    "#);
+    assert_eq!(out, norm(json!([0, 1, 1, true, 40, 0])));
+}
+
+/// A solid's mainSource is a SolidSource (FMT's Glyph Flow tells solids
+/// from footage by it).
+#[test]
+fn solids_have_solid_sources() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var src = c.layers.addSolid([1, 0, 0], "S", 64, 64, 1).source.mainSource;
+        [src instanceof SolidSource, src instanceof FootageSource, src instanceof FileSource, src.color[0]]
+    "#);
+    assert_eq!(out, norm(json!([true, true, false, 1])));
+}
+
+/// AE lists selected shape groups among a comp's and layer's
+/// `selectedProperties` (FMT clears the selection through them between
+/// Copy and Paste).
+#[test]
+fn selected_groups_are_selected_properties() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        var l = c.layers.addShape();
+        var root = l.property("ADBE Root Vectors Group");
+        var a = root.addProperty("ADBE Vector Group");
+        var b = root.addProperty("ADBE Vector Group");
+        b.selected = true;
+        var before = [c.selectedProperties.length, c.selectedProperties[0].name, l.selectedProperties.length, a.selected, b.selected];
+        for (var i = 0; i < c.selectedProperties.length; i++) c.selectedProperties[i].selected = false;
+        before.concat([c.selectedProperties.length, b.selected])
+    "#);
+    assert_eq!(out, norm(json!([1, "Group 2", 1, false, true, 0, false])));
+}
+
+/// Scripts select the layer they add, and only it (AE 26.2.1, each with A and
+/// B selected first): `addSolid`, `addNull`, `addText`, `addBoxText`,
+/// `addShape`, `addCamera`, `addLight`, `add` of a comp or a footage item, and
+/// the pre-comp layer `precompose` leaves.
+#[test]
+fn scripts_select_the_layer_they_add() {
+    let out = Fx::new().ok(r#"
+        function sel(c) {
+            var a = [];
+            for (var i = 0; i < c.selectedLayers.length; i++) a.push(c.selectedLayers[i].name);
+            return a;
+        }
+        function none(c) { for (var i = 1; i <= c.numLayers; i++) c.layer(i).selected = false; }
+        var c = app.project.items.addComp('S', 640, 360, 1, 4, 24);
+        var inner = app.project.items.addComp('Inner', 640, 360, 1, 6, 24);
+        var a = c.layers.addSolid([1, 0, 0], 'A', 640, 360, 1);
+        var r = [sel(c)];
+        var b = c.layers.addSolid([0, 1, 0], 'B', 640, 360, 1);
+        r.push(sel(c));
+        a.selected = true;
+        r.push(sel(c));
+        var kinds = [
+            function () { return c.layers.addNull(); },
+            function () { return c.layers.addText('t'); },
+            function () { return c.layers.addBoxText([100, 50], 't'); },
+            function () { return c.layers.addShape(); },
+            function () { return c.layers.addCamera('Cam', [320, 180]); },
+            function () { return c.layers.addLight('Light', [320, 180]); },
+            function () { return c.layers.add(inner); },
+            function () { return c.layers.add(a.source); },
+        ];
+        for (var k = 0; k < kinds.length; k++) {
+            none(c); a.selected = true; b.selected = true;
+            kinds[k]().name = 'L' + k;
+            r.push(sel(c));
+        }
+        none(c); a.selected = true;
+        c.layers.precompose([a.index], 'PC', true);
+        r.push(sel(c));
+        r
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            ["A"],
+            ["B"],
+            ["B", "A"],
+            ["L0"],
+            ["L1"],
+            ["L2"],
+            ["L3"],
+            ["L4"],
+            ["L5"],
+            ["L6"],
+            ["L7"],
+            ["PC"]
+        ])
+    );
+}
+
+/// `propertyGroup(countUp)` and `propertyDepth` as AE 26.2.1 answers them for
+/// a Transform property, an effect parameter, a shape's rectangle size and a
+/// layer: the matchNames up to the layer (`ADBE AV Layer`, `ADBE Vector
+/// Layer`), null one level past it, and an error outside 1 to depth + 1.
+#[test]
+fn property_group_and_depth_count_up_to_the_layer() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp('G', 640, 360, 1, 4, 24);
+        var l = c.layers.addSolid([1, 0, 0], 'L', 640, 360, 1);
+        var blur = l.property('ADBE Effect Parade').addProperty('ADBE Gaussian Blur 2');
+        var shape = c.layers.addShape();
+        var grp = shape.property('ADBE Root Vectors Group').addProperty('ADBE Vector Group');
+        var rect = grp.property('ADBE Vectors Group').addProperty('ADBE Vector Shape - Rect');
+        var position = l.property('ADBE Transform Group').property('ADBE Position');
+        function up(p) {
+            var out = [p.propertyDepth];
+            for (var n = 1; n <= p.propertyDepth + 1; n++) {
+                var g = p.propertyGroup(n);
+                out.push(g === null ? null : g.matchName);
+            }
+            return out;
+        }
+        function err(p, n) { try { p.propertyGroup(n); return 'ok'; } catch (e) { return e.message; } }
+        [up(position), up(blur.property(1)), up(rect.property('ADBE Vector Rect Size')), up(l),
+         position.propertyGroup().matchName, l.propertyGroup(),
+         err(position, 0), err(position, 4), err(position, -1), err(l, 2), shape.matchName]
+    "#,
+    );
+    let range = |n: i32, max: i32| {
+        format!(
+            "After Effects error: Unable to call \u{201c}propertyGroup\u{201d} because of parameter 1. Value {n} out of range 1 to {max}."
+        )
+    };
+    assert_eq!(
+        out,
+        norm(json!([
+            [2, "ADBE Transform Group", "ADBE AV Layer", null],
+            [
+                3,
+                "ADBE Gaussian Blur 2",
+                "ADBE Effect Parade",
+                "ADBE AV Layer",
+                null
+            ],
+            [
+                5,
+                "ADBE Vector Shape - Rect",
+                "ADBE Vectors Group",
+                "ADBE Vector Group",
+                "ADBE Root Vectors Group",
+                "ADBE Vector Layer",
+                null
+            ],
+            [0, null],
+            "ADBE Transform Group",
+            null,
+            range(0, 3),
+            range(4, 3),
+            "After Effects error: Unable to call \u{201c}propertyGroup\u{201d} because of parameter 1. -1 is not an unsigned integer.",
+            range(2, 1),
+            "ADBE Vector Layer"
+        ]))
+    );
+}
+
+/// `keyInTemporalEase` / `keyOutTemporalEase` of keys without an ease of
+/// their own, as AE 26.2.1 reads them (each [speed, influence]): a linear
+/// side has its segment's speed and 16.67 %, 0 at the ends and where the
+/// segment holds (a hold on either facing side); a spatial value's speed runs
+/// along the path; a side a script makes Bezier reads 0 and 0 %, and the
+/// segment stays straight (AE: 0, 12.5 … 100 every 1/8 s).
+#[test]
+fn temporal_ease_of_keys_without_their_own() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp('E', 640, 360, 1, 6, 24);
+        var t = c.layers.addSolid([1, 0, 0], 'L', 640, 360, 1).property('ADBE Transform Group');
+        function r4(x) { return Math.round(x * 10000) / 10000; }
+        function sides(list) {
+            var o = [];
+            for (var d = 0; d < list.length; d++) o.push([r4(list[d].speed), r4(list[d].influence)]);
+            return o;
+        }
+        function ease(p) {
+            var o = [];
+            for (var i = 1; i <= p.numKeys; i++)
+                o.push([sides(p.keyInTemporalEase(i)), sides(p.keyOutTemporalEase(i))]);
+            return o;
+        }
+        var op = t.property('ADBE Opacity');
+        op.setValueAtTime(0, 0); op.setValueAtTime(1, 50); op.setValueAtTime(2, 100);
+        op.setValueAtTime(3, 20); op.setValueAtTime(5, 80);
+        op.setInterpolationTypeAtKey(3, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.HOLD);
+        var pos = t.property('ADBE Position');
+        pos.setValueAtTime(0, [100, 100]); pos.setValueAtTime(1, [400, 500]); pos.setValueAtTime(3, [400, 100]);
+        var rot = t.property('ADBE Rotate Z');
+        rot.setValueAtTime(0, 0); rot.setValueAtTime(1, 90); rot.setValueAtTime(3, 30);
+        rot.setInterpolationTypeAtKey(2, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.BEZIER);
+        var anchor = t.property('ADBE Anchor Point');
+        anchor.setValueAtTime(0, [0, 0]); anchor.setValueAtTime(1, [100, 0]); anchor.setValueAtTime(2, [100, 50]);
+        anchor.setInterpolationTypeAtKey(2, KeyframeInterpolationType.HOLD, KeyframeInterpolationType.LINEAR);
+        var straight = [];
+        for (var s = 0; s <= 8; s++) straight.push(r4(rot.valueAtTime(s / 8, true)));
+        [ease(op), ease(pos), ease(rot), ease(anchor), straight]
+    "#,
+    );
+    let e = |speed: f64, influence: f64| json!([[speed, influence]]);
+    let lin = 16.6667;
+    assert_eq!(
+        out,
+        norm(json!([
+            // Linear into linear; a hold after key 3; the ends.
+            [
+                [e(0., lin), e(50., lin)],
+                [e(50., lin), e(50., lin)],
+                [e(50., lin), e(0., lin)],
+                [e(0., lin), e(30., lin)],
+                [e(30., lin), e(0., lin)]
+            ],
+            // Spatial: one speed along the path.
+            [
+                [e(0., lin), e(500., lin)],
+                [e(500., lin), e(200., lin)],
+                [e(200., lin), e(0., lin)]
+            ],
+            // Bezier without an ease; the linear sides next to it keep theirs.
+            [
+                [e(0., lin), e(90., lin)],
+                [e(0., 0.), e(0., 0.)],
+                [e(-30., lin), e(0., lin)]
+            ],
+            // An incoming hold stops the segment before it too.
+            [
+                [json!([[0., lin]]), json!([[0., lin]])],
+                [json!([[0., lin]]), json!([[50., lin]])],
+                [json!([[50., lin]]), json!([[0., lin]])]
+            ],
+            [0, 11.25, 22.5, 33.75, 45, 56.25, 67.5, 78.75, 90]
+        ]))
+    );
+}
+
+#[test]
+fn light_options_use_ae_names_and_animate() {
+    let mut fx = Fx::new();
+    let got = fx.ok(r#"
+        var c = app.project.items.addComp("Lights", 320, 180, 1, 4, 24);
+        var map = c.layers.addSolid([1,1,1], "Sky", 320, 180, 1);
+        var l = c.layers.addLight("Key", [64, 50]);
+        var opts = l.property("ADBE Light Options Group");
+        var start = l.lightType === LightType.SPOT;
+        l.lightType = LightType.POINT;
+        opts("ADBE Light Intensity").setValueAtTime(0, 40);
+        l.intensity.setValueAtTime(2, 140);
+        opts.color.setValue([0.25,0.5,1]);
+        l.coneAngle.setValue(27);
+        l.coneFeather.setValue(30);
+        l.falloff.setValue(2);
+        l.radius.setValue(29);
+        l.falloffDistance.setValue(77);
+        l.castsShadows.setValue(true);
+        l.shadowDarkness.setValue(65);
+        l.shadowDiffusion.setValue(13);
+        var point = l.lightType === LightType.POINT;
+        l.lightType = LightType.ENVIRONMENT;
+        l.lightSource = map;
+        l.backgroundVisible.setValue(1);
+        l.backgroundOpacity.setValue(75);
+        l.backgroundBlur.setValue(15);
+        var src = l.lightSource.name;
+        l.lightSource = null;
+        [start,point,l.lightType === LightType.ENVIRONMENT,src,l.lightSource === null,
+         l.position.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
+         l.color.value,opts("Cone Angle").value,opts("ADBE Light Cone Feather 2").value,
+         l.falloff.value,l.radius.value,l.falloffDistance.value,l.castsShadows.value,
+         l.shadowDarkness.value,l.shadowDiffusion.value,l.backgroundVisible.value,
+         l.backgroundOpacity.value,l.backgroundBlur.value]
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            true,
+            true,
+            true,
+            "Sky",
+            true,
+            [64, 50],
+            90,
+            [0.25, 0.5, 1, 1],
+            27,
+            30,
+            2,
+            29,
+            77,
+            1,
+            65,
+            13,
+            1,
+            75,
+            15
+        ]))
+    );
+}
+
+/// Separate Dimensions as AE's scripts see it: Position leads X, Y and Z
+/// Position (FMT's anchor buttons write through them).
+#[test]
+fn separated_position_has_followers() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 4, 25);
+        var t = c.layers.addSolid([1, 0, 0], "s", 50, 50, 1).property("ADBE Transform Group");
+        var p = t.property("ADBE Position");
+        p.setValue([30, 40]);
+        p.dimensionsSeparated = true;
+        var x = p.getSeparationFollower(0), y = p.getSeparationFollower(1);
+        x.setValue(x.value + 5);
+        var bad;
+        try { x.getSeparationFollower(0); } catch (e) { bad = "not a leader"; }
+        [x.matchName, y.value, t.xPosition.value, p.isSeparationLeader, x.isSeparationFollower,
+         y.separationDimension, x.separationLeader.matchName, t.property("ADBE Scale").isSeparationLeader, bad]
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            "ADBE Position_0",
+            40.0,
+            35.0,
+            true,
+            true,
+            1.0,
+            "ADBE Position",
+            false,
+            "not a leader"
+        ])
+    );
+}
+
+/// Every comp has its own selection (AE 26.2.1): a layer added to another
+/// comp, and that comp's removal, leave the active comp's selection. Scripts
+/// that measure in a duplicate comp (FMT) run again and again without the
+/// user selecting the layer anew.
+#[test]
+fn each_comp_keeps_its_selection() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        function names(comp) {
+            var out = [];
+            for (var i = 0; i < comp.selectedLayers.length; i += 1) out.push(comp.selectedLayers[i].name);
+            return out.join(",");
+        }
+        var a = app.project.items.addComp("A", 100, 100, 1, 4, 25);
+        var s = a.layers.addSolid([1, 0, 0], "s", 50, 50, 1), t = a.layers.addSolid([1, 0, 0], "t", 50, 50, 1);
+        a.openInViewer();
+        s.selected = true; t.selected = false;
+        var out = [];
+        for (var i = 0; i < 2; i += 1) {
+            var other = a.duplicate();
+            other.layers.addText("x");
+            out.push(names(a) + "/" + names(other));
+            other.remove();
+            out.push(names(a));
+        }
+        t.selected = true;
+        t.remove();
+        out.push(names(a));
+        out
+    "#);
+    assert_eq!(out, json!(["s/x", "s", "s/x", "s", "s"]));
+}
+
+/// `comp.width` and `comp.height` leave the comp's layers where they are,
+/// unlike Composition Settings, and the layers showing the comp keep their
+/// anchor point at the same place of it (AE 26.2.1).
+#[test]
+fn a_comps_new_size_leaves_its_layers() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var inner = app.project.items.addComp("Inner", 300, 200, 1, 4, 25);
+        var s = inner.layers.addSolid([1, 0, 0], "s", 50, 50, 1);
+        s.position.setValue([100, 80]);
+        var l = app.project.items.addComp("C", 960, 540, 1, 4, 25).layers.add(inner);
+        inner.width = 600;
+        [s.position.value, l.anchorPoint.value]
+    "#);
+    assert_eq!(out, json!([[100.0, 80.0, 0.0], [300.0, 100.0, 0.0]]));
+}
+
+/// What scripts read and set to place anchor points: a pre-comp layer's own
+/// size, the switches that change where its pixels are, and a text's
+/// justification and box.
+#[test]
+fn layer_geometry_as_ae_reports_it() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var inner = app.project.items.addComp("Inner", 320, 180, 1, 4, 25);
+        var c = app.project.items.addComp("C", 960, 540, 1, 4, 25);
+        var l = c.layers.add(inner), r = l.sourceRectAtTime(0, false);
+        var switches = [l.collapseTransformation, l.effectsActive, l.preserveTransparency, l.guideLayer];
+        l.collapseTransformation = true; l.effectsActive = false;
+        var box = c.layers.addBoxText([400, 200], "Hello").sourceText, d = box.value;
+        d.justification = ParagraphJustification.CENTER_JUSTIFY;
+        box.setValue(d);
+        d = box.value;
+        [[r.left, r.top, r.width, r.height], switches, [l.collapseTransformation, l.effectsActive],
+         d.boxText, d.boxTextSize, d.boxTextPos, d.justification === ParagraphJustification.CENTER_JUSTIFY,
+         c.layers.addText("x").sourceText.value.pointText]
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            [0.0, 0.0, 320.0, 180.0],
+            [false, true, false, false],
+            [true, false],
+            true,
+            [400.0, 200.0],
+            [-200.0, -100.0],
+            true,
+            true
+        ])
     );
 }

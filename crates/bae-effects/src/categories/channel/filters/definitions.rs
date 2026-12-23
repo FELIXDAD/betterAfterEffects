@@ -16,8 +16,8 @@ fn arithmetic() -> Builtin {
             "Add",
             "Subtract",
             "Difference",
-            "Minimum",
-            "Maximum",
+            "Min",
+            "Max",
             "Block Above",
             "Block Below",
             "Slice",
@@ -55,7 +55,7 @@ fn arithmetic() -> Builtin {
         2,
         "none",
     );
-    b = b.checkbox(5, "Clip", "剪切", true);
+    b = b.checkbox(5, "Clipping", "剪切", true);
     let (def, labels) = b.build();
     let mut effect = rust_builtin(
         (
@@ -242,7 +242,7 @@ fn calculations() -> Builtin {
             "Silhouette Luma",
             "(-",
             "Alpha Add",
-            "Luminescent Premul",
+            "Luminescent Add",
         ],
     );
     b = b.checkbox(13, "Preserve Transparency", "保持透明度", true);
@@ -326,7 +326,7 @@ fn calculations() -> Builtin {
 fn channel_combiner() -> Builtin {
     let mut b = DefBuilder::new("ADBE Channel Combiner", "Channel Combiner", "Channel");
     b.push(1, "Source Options", "源选项", ParamKind::GroupStart, None);
-    b = b.checkbox(2, "Use Second Layer", "使用第二个图层", false);
+    b = b.checkbox(2, "Use 2nd Layer", "使用第二个图层", false);
     b = b.layer(3, "Source Layer", "源图层").layer_stage(3);
     b.push(4, "Source Layer", "源图层", ParamKind::GroupEnd, None);
     b = b.popup(
@@ -350,10 +350,10 @@ fn channel_combiner() -> Builtin {
             "Lightness",
             "Luminance",
             "Saturation",
-            "Saturation (Composite)",
+            "Saturation Multiplied",
             "(-",
-            "Minimum RGB",
-            "Maximum RGB",
+            "Min RGB",
+            "Max RGB",
         ],
     );
     b = b.popup(
@@ -371,14 +371,14 @@ fn channel_combiner() -> Builtin {
             "Lightness",
             "Saturation",
             "(-",
-            "Red Only",
-            "Green Only",
-            "Blue Only",
-            "Alpha Only",
+            "Red only",
+            "Green only",
+            "Blue only",
+            "Alpha only",
             "(-",
-            "Hue Only",
-            "Lightness Only",
-            "Saturation Only",
+            "Hue only",
+            "Lightness only",
+            "Saturation only",
         ],
     );
     b = b.checkbox(7, "Invert", "反转", false);
@@ -473,8 +473,8 @@ fn compound_arithmetic() -> Builtin {
             "And",
             "Or",
             "Xor",
-            "Lighten",
-            "Darken",
+            "Lighter",
+            "Darker",
             "Minimum",
             "Maximum",
             "Screen",
@@ -568,7 +568,7 @@ fn set_channels() -> Builtin {
     b = b.layer(1, "Source Layer 1", "源图层 1").layer_stage(1);
     b = b.popup(
         2,
-        "Set Red to Source 1",
+        "Set Red To Source 1’s",
         "将源 1 设置为红色",
         1,
         &[
@@ -580,14 +580,14 @@ fn set_channels() -> Builtin {
             "Hue",
             "Lightness",
             "Saturation",
-            "Full On",
-            "Full Off",
+            "Full",
+            "Off",
         ],
     );
     b = b.layer(3, "Source Layer 2", "源图层 2").layer_stage(3);
     b = b.popup(
         4,
-        "Set Green to Source 2",
+        "Set Green To Source 2’s",
         "将 2 设置为绿色",
         2,
         &[
@@ -599,14 +599,14 @@ fn set_channels() -> Builtin {
             "Hue",
             "Lightness",
             "Saturation",
-            "Full On",
-            "Full Off",
+            "Full",
+            "Off",
         ],
     );
     b = b.layer(5, "Source Layer 3", "源图层 3").layer_stage(5);
     b = b.popup(
         6,
-        "Set Blue to Source 3",
+        "Set Blue To Source 3’s",
         "将源 3 设置为蓝色",
         3,
         &[
@@ -618,14 +618,14 @@ fn set_channels() -> Builtin {
             "Hue",
             "Lightness",
             "Saturation",
-            "Full On",
-            "Full Off",
+            "Full",
+            "Off",
         ],
     );
     b = b.layer(7, "Source Layer 4", "源图层 4").layer_stage(7);
     b = b.popup(
         8,
-        "Set Alpha to Source 4",
+        "Set Alpha To Source 4’s",
         "将源 4 设置为 Alpha",
         4,
         &[
@@ -637,8 +637,8 @@ fn set_channels() -> Builtin {
             "Hue",
             "Lightness",
             "Saturation",
-            "Full On",
-            "Full Off",
+            "Full",
+            "Off",
         ],
     );
     b = b.checkbox(9, "If Layer Sizes Differ", "如果图层大小不同", true);

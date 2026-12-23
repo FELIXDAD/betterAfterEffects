@@ -54,6 +54,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, Op, PrimType, Specifier, Stage, Sublayer, SublayerId};
+use bae_sync::Line;
 use bae_sync::{
     AutoSnapshots, Checkpoint, CheckpointId, CheckpointKind, ClientId, DocKey, History, PeerHandle,
     ProjectDocs, ProjectVersion, Relay, Retention, RetentionTier, SessionConfig, SyncSession,
@@ -595,14 +596,14 @@ impl Sim {
             let c = &mut self.c[i];
             let cp = c
                 .history
-                .create_checkpoint(&c.stage, &c.who, "named", "")
+                .create_checkpoint(&Line::Main, &c.stage, &c.who, "named", "")
                 .unwrap();
             let vv = c.history.version();
             self.named.push(NamedRec { id: cp.id, vv });
             self.stats.named += 1;
         }
         if self.rng.chance(self.p_rename) {
-            let autos = self.c[i].history.auto_snapshots();
+            let autos = self.c[i].history.auto_snapshots(&Line::Main);
             if !autos.is_empty() {
                 let pick = autos[self.rng.below(autos.len())].id.clone();
                 let c = &mut self.c[i];
@@ -617,7 +618,7 @@ impl Sim {
             }
         }
         if self.allow_user_delete && self.rng.chance(1) {
-            let autos = self.c[i].history.auto_snapshots();
+            let autos = self.c[i].history.auto_snapshots(&Line::Main);
             if !autos.is_empty() {
                 let pick = autos[self.rng.below(autos.len())].id.clone();
                 let c = &mut self.c[i];
@@ -637,7 +638,7 @@ impl Sim {
         let c = &mut self.c[i];
         let before_vv = c.history.version();
         let arrived = c.last_tick_vv.as_ref() != Some(&before_vv);
-        let before = c.history.checkpoints();
+        let before = c.history.checkpoints(&Line::Main);
         {
             let now_ids: BTreeSet<&CheckpointId> = before.iter().map(|x| &x.id).collect();
             if c.present_ids.iter().any(|id| !now_ids.contains(id))
@@ -688,7 +689,12 @@ impl Sim {
         let after_vv = c.history.version();
         let wrote = after_vv != before_vv;
         c.last_tick_vv = Some(after_vv.clone());
-        c.tick_ids = c.history.checkpoints().into_iter().map(|x| x.id).collect();
+        c.tick_ids = c
+            .history
+            .checkpoints(&Line::Main)
+            .into_iter()
+            .map(|x| x.id)
+            .collect();
         let mut msgs = Vec::new();
         if wrote && made.is_none() && !arrived && !manual {
             msgs.push(format!(
@@ -699,8 +705,12 @@ impl Sim {
         if let Some(id) = &made {
             self.stats.created += 1;
             let deleted_now = {
-                let after: BTreeSet<CheckpointId> =
-                    c.history.checkpoints().into_iter().map(|x| x.id).collect();
+                let after: BTreeSet<CheckpointId> = c
+                    .history
+                    .checkpoints(&Line::Main)
+                    .into_iter()
+                    .map(|x| x.id)
+                    .collect();
                 before.iter().any(|x| !after.contains(&x.id))
             };
             if c.last_made.is_some_and(|m| t - m < c.interval_ms) {
@@ -745,8 +755,12 @@ impl Sim {
             new_cp = Some(cp);
         }
         if wrote {
-            let after: BTreeSet<CheckpointId> =
-                c.history.checkpoints().into_iter().map(|x| x.id).collect();
+            let after: BTreeSet<CheckpointId> = c
+                .history
+                .checkpoints(&Line::Main)
+                .into_iter()
+                .map(|x| x.id)
+                .collect();
             let mut pre_autos: Vec<&Checkpoint> = before.iter().filter(|x| x.is_auto()).collect();
             if let Some(cp) = &new_cp {
                 pre_autos.push(cp);
@@ -839,7 +853,7 @@ impl Sim {
         let skews: Vec<i64> = self.c.iter().map(|c| c.skew_ms).collect();
         for (k, c) in self.c.iter_mut().enumerate() {
             let vv = c.history.version();
-            let present = c.history.checkpoints();
+            let present = c.history.checkpoints(&Line::Main);
             self.stats.max_present = self.stats.max_present.max(present.len());
             let ids: BTreeSet<CheckpointId> = present.iter().map(|x| x.id.clone()).collect();
             // Track covers that disappeared.
@@ -1055,7 +1069,11 @@ impl Sim {
             self.sync_round(true);
         }
         // (4) convergence.
-        let sets: Vec<Vec<Checkpoint>> = self.c.iter().map(|c| c.history.checkpoints()).collect();
+        let sets: Vec<Vec<Checkpoint>> = self
+            .c
+            .iter()
+            .map(|c| c.history.checkpoints(&Line::Main))
+            .collect();
         for (i, s) in sets.iter().enumerate().skip(1) {
             if *s != sets[0] {
                 let a: Vec<&CheckpointId> = sets[0].iter().map(|x| &x.id).collect();

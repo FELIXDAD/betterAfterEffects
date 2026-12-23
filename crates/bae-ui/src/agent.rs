@@ -20,6 +20,7 @@ use crate::theme::color;
 pub mod ids {
     pub const ACCEPT: &str = "proposal.accept";
     pub const REJECT: &str = "proposal.reject";
+    pub const USE_PROPOSED: &str = "proposal.use_proposed";
 }
 
 /// One agent tool call.
@@ -50,12 +51,43 @@ pub struct ProposedPrim {
     pub attrs: Vec<String>,
 }
 
+/// An attribute the user took over from a proposal by editing it: theirs
+/// now, no longer up for review.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakenOver {
+    pub path: String,
+    /// The attribute's name as the Timeline shows it.
+    pub label: String,
+}
+
+/// An attribute someone changed after the agent proposed it: accepting the
+/// proposal kept the current value and set the proposed one aside, for the
+/// user to pick (`proposal.use_proposed`) or drop (`proposal.reject`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    pub path: String,
+    pub attr: String,
+    /// The attribute's name as the Timeline shows it.
+    pub label: String,
+}
+
 /// One proposal sublayer (`agent/<name>`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposal {
     pub sublayer: String,
     pub agent: String,
+    /// What is up for review.
     pub prims: Vec<ProposedPrim>,
+    /// What the user took over this session.
+    pub taken_over: Vec<TakenOver>,
+    /// Proposed values set aside on accept.
+    pub kept: Vec<Kept>,
+}
+
+impl Proposal {
+    fn shown(&self) -> bool {
+        !self.prims.is_empty() || !self.taken_over.is_empty() || !self.kept.is_empty()
+    }
 }
 
 /// The app's MCP endpoint for agents (Agent Activity's header).
@@ -224,14 +256,14 @@ impl Panel for ProposalsPanel {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
-                if proposals.iter().all(|p| p.prims.is_empty()) {
+                if !proposals.iter().any(Proposal::shown) {
                     ui.weak(tr("No proposals."));
                     return;
                 }
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for p in proposals.iter().filter(|p| !p.prims.is_empty()) {
+                        for p in proposals.iter().filter(|p| p.shown()) {
                             self.proposal(ui, cx, p);
                             ui.separator();
                         }
@@ -258,6 +290,9 @@ impl ProposalsPanel {
                     .color(color::TEXT_DIM),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if p.prims.is_empty() {
+                    return;
+                }
                 if ui.button(tr("Reject All")).clicked() {
                     cx.invoke_with(ids::REJECT, serde_json::json!({ "sublayer": p.sublayer }));
                 }
@@ -297,6 +332,41 @@ impl ProposalsPanel {
                 });
             });
         }
+        for k in &p.kept {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.label(
+                    RichText::new(tr("Changed After Proposal"))
+                        .size(10.0)
+                        .color(color::TEXT_DIM),
+                );
+                ui.label(RichText::new(&k.path).color(color::TEXT_STRONG));
+                ui.label(RichText::new(&k.label).size(10.5).color(color::TEXT_DIM));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let params = serde_json::json!({
+                        "sublayer": p.sublayer, "path": k.path, "attr": k.attr,
+                    });
+                    if ui.small_button(tr("Keep Current")).clicked() {
+                        cx.invoke_with(ids::REJECT, params.clone());
+                    }
+                    if ui.small_button(tr("Use Proposed")).clicked() {
+                        cx.invoke_with(ids::USE_PROPOSED, params);
+                    }
+                });
+            });
+        }
+        for t in &p.taken_over {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.label(
+                    RichText::new(tr("Taken Over by You"))
+                        .size(10.0)
+                        .color(color::TEXT_DIM),
+                );
+                ui.label(RichText::new(&t.path).color(color::TEXT_DIM));
+                ui.label(RichText::new(&t.label).size(10.5).color(color::TEXT_DIM));
+            });
+        }
     }
 }
 
@@ -328,6 +398,8 @@ mod tests {
         }
         fn proposals(&self, _stage: &Stage) -> Vec<Proposal> {
             vec![Proposal {
+                taken_over: vec![],
+                kept: vec![],
                 sublayer: "agent/claude".into(),
                 agent: "claude".into(),
                 prims: vec![ProposedPrim {
@@ -379,5 +451,79 @@ mod tests {
         let seqs: Vec<u64> = activity.entries.iter().map(|e| e.seq).collect();
         assert_eq!(seqs, [1, 2, 3], "no duplicates across frames");
         assert_eq!(clock(3_600_000 + 61_000), "01:01:01");
+    }
+
+    struct TakenOnly;
+
+    impl AgentFeed for TakenOnly {
+        fn activity_since(&self, _after: u64) -> Vec<AgentActivity> {
+            Vec::new()
+        }
+        fn proposals(&self, _stage: &Stage) -> Vec<Proposal> {
+            vec![Proposal {
+                sublayer: "agent/claude".into(),
+                agent: "claude".into(),
+                prims: vec![],
+                taken_over: vec![TakenOver {
+                    path: "/comps/c/layers/title".into(),
+                    label: "Position".into(),
+                }],
+                kept: vec![Kept {
+                    path: "/comps/c/layers/title".into(),
+                    attr: "transform:scale".into(),
+                    label: "Scale".into(),
+                }],
+            }]
+        }
+    }
+
+    /// What the user took over is listed as theirs, not as something to
+    /// accept or reject, even when nothing else is left in the proposal; what
+    /// accept set aside is listed with its two choices.
+    #[test]
+    fn taken_over_and_set_aside_attributes_are_listed() {
+        let mut resources = Resources::new();
+        resources.insert::<Arc<dyn AgentFeed>>(Arc::new(TakenOnly));
+        let stage = Stage::new();
+        let author = AuthorId::system();
+        let id = PanelId::new("agent_proposals");
+        let mut requests = PanelRequests::default();
+        let mut proposals = ProposalsPanel {
+            expanded: vec!["agent/claude".into()],
+        };
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut cx = PanelContext::new(&id, "", &stage, &author, &resources, &mut requests);
+            proposals.ui(ui, &mut cx);
+        });
+        out.textures_delta.clear();
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+                egui::Shape::Text(t) => out.push(t.galley.job.text.clone()),
+                _ => {}
+            }
+        }
+        let mut shown = Vec::new();
+        for s in &out.shapes {
+            texts(&s.shape, &mut shown);
+        }
+        assert!(
+            shown.iter().any(|t| t == tr("Taken Over by You")),
+            "{shown:?}"
+        );
+        assert!(shown.iter().any(|t| t == "Position"), "{shown:?}");
+        for text in [
+            tr("Changed After Proposal"),
+            "Scale",
+            tr("Use Proposed"),
+            tr("Keep Current"),
+        ] {
+            assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
+        }
+        assert!(
+            !shown.iter().any(|t| t == tr("Accept All")),
+            "nothing to accept"
+        );
     }
 }

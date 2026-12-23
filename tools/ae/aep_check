@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# aep_check — open .aep files in After Effects one at a time, guarded, and read
+# back what AE sees in them (tools/ae/aep_readback.jsx).
+#
+#   tools/ae/aep_check [--timeout <s>] [--rss-limit-mb <MB>] [--out <dir>] [--save-copy <dir>] file.aep...
+#
+# For files BAE wrote, which may be malformed: a bad keyframe list once made AE
+# allocate without end while opening the project. Each file gets its own hold
+# of the shared AE lock (aectl lock), a script timeout (default 40 s) and a
+# watchdog that samples AE's memory every second. When AE's resident memory
+# grows by more than the limit (default 4096 MB) over what it used before the
+# file was opened (an AE that has rendered can sit at several GB), or the
+# script runs past the timeout, AE is killed together with any AdobeCrashReport
+# attached to it, and started again before the next file.
+#
+# One JSON line per file on stdout: {"file", "status": ok|error|timeout|memory,
+# "seconds", "peak_rss_mb" (growth over the start), "result"} where result is aectl's output (the
+# readback in result.value). With --out, each readback is also written to
+# <dir>/<file name>.json (compare two with tools/ae/aep_readback_diff.py).
+# With --save-copy, AE saves the project it opened as <dir>/<file name>: what
+# AE makes of data scripts cannot read (Levels' and Curves' settings), to
+# compare with the file it opened.
+# Exit code: 0 when every file opened, 1 otherwise.
+set -uo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+AECTL="$HERE/aectl"
+timeout=40
+rss_limit_mb=4096
+out=""
+save_copy=""
+one=""
+files=()
+while (( $# )); do
+  case "$1" in
+    --timeout) timeout="$2"; shift ;;
+    --rss-limit-mb) rss_limit_mb="$2"; shift ;;
+    --out) out="$2"; shift ;;
+    --save-copy) save_copy="$2"; shift ;;
+    --one) one=1 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    *) files+=("$1") ;;
+  esac
+  shift
+done
+(( ${#files[@]} )) || { sed -n '2,20p' "$0"; exit 2; }
+
+log() { echo "aep_check: $*" >&2; }
+
+ae_pid() {
+  "$AECTL" status 2>/dev/null | python3 -c 'import json,sys; p=json.load(sys.stdin).get("pid"); print(p or "")'
+}
+
+# AdobeCrashReport started for `pid` keeps a killed AE from exiting.
+crash_reporters() {
+  ps -axo pid=,command= | awk -v p="$1" '/AdobeCrashReport/ && $0 ~ ("-p " p "( |$)") {print $1}'
+}
+
+kill_ae() {
+  local pid="$1" i
+  kill -9 "$pid" 2>/dev/null
+  for i in $(seq 1 90); do
+    for c in $(crash_reporters "$pid"); do kill -9 "$c" 2>/dev/null; done
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 1
+  done
+  log "After Effects (pid $pid) did not exit after 90 s"
+  return 1
+}
+
+# Samples AE's resident memory every second until `$stop` exists; kills AE
+# above the limit or past the deadline and records why in `$why`.
+watchdog() {
+  local pid="$1" stop="$2" why="$3" peak="$4" base="$5" deadline=$((SECONDS + timeout + 20)) rss grown max=0
+  local limit=$((rss_limit_mb * 1024))
+  while [[ ! -e "$stop" ]]; do
+    rss=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ')
+    if [[ -n "$rss" ]]; then
+      grown=$((rss - base))
+      (( grown > max )) && { max=$grown; echo $((max / 1024)) > "$peak"; }
+      if (( grown > limit )); then
+        echo memory > "$why"
+        log "After Effects grew by $((grown / 1024)) MB (to $((rss / 1024)) MB), over the $rss_limit_mb MB limit: killing it"
+        kill_ae "$pid"
+        return
+      fi
+    fi
+    if (( SECONDS > deadline )); then
+      echo timeout > "$why"
+      log "the script still runs ${timeout} s + 20 s later: killing After Effects"
+      kill_ae "$pid"
+      return
+    fi
+    sleep 1
+  done
+}
+
+check_one() {
+  local file="$1" tmp pid t0 rc result status why peak
+  tmp=$(mktemp -d /private/tmp/aep_check.XXXXXX)
+  [[ -n "$(ae_pid)" ]] || "$AECTL" start >/dev/null || { log "After Effects did not start"; return 1; }
+  pid=$(ae_pid)
+  local base
+  base=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ')
+  python3 - "$file" "$HERE/aep_readback.jsx" "$save_copy" > "$tmp/check.jsx" <<'PY'
+import json, os, sys
+print("var BAE_AEP_CHECK_FILE = %s;" % json.dumps(os.path.realpath(sys.argv[1])))
+if sys.argv[3]:
+    os.makedirs(sys.argv[3], exist_ok=True)
+    copy = os.path.join(os.path.realpath(sys.argv[3]), os.path.basename(sys.argv[1]))
+    print("var BAE_AEP_CHECK_SAVE = %s;" % json.dumps(copy))
+print(open(sys.argv[2], encoding="utf-8").read())
+PY
+  watchdog "$pid" "$tmp/stop" "$tmp/why" "$tmp/peak" "${base:-0}" &
+  local dog=$!
+  t0=$SECONDS
+  result=$("$AECTL" run --force --timeout "$timeout" "$tmp/check.jsx")
+  rc=$?
+  touch "$tmp/stop"
+  wait "$dog"
+  why=$(cat "$tmp/why" 2>/dev/null)
+  peak=$(cat "$tmp/peak" 2>/dev/null || echo 0)
+  if [[ -n "$why" ]]; then
+    status="$why"
+  elif (( rc == 4 || SECONDS - t0 >= timeout )); then
+    # aectl's recovery can fail after a timeout (a crash reporter keeps the
+    # killed AE from exiting) and then exits with another code.
+    status=timeout
+  elif (( rc == 0 )); then
+    status=ok
+  else
+    status=error
+  fi
+  # Whatever happened, leave a clean AE for the next file: no crash reporter
+  # holding the old process, the old process gone if it was killed, and an
+  # AE running.
+  for c in $(crash_reporters "$pid"); do kill -9 "$c" 2>/dev/null; done
+  if [[ "$status" == memory || "$status" == timeout ]] || ps -o stat= -p "$pid" 2>/dev/null | grep -q E; then
+    kill -0 "$pid" 2>/dev/null && kill_ae "$pid"
+  fi
+  [[ -n "$(ae_pid)" ]] || { "$AECTL" clean >/dev/null 2>&1; "$AECTL" start >/dev/null; }
+  python3 - "$file" "$status" $((SECONDS - t0)) "$peak" "$result" "$out" <<'PY'
+import json, os, sys
+file, status, seconds, peak, result, out = sys.argv[1:7]
+try:
+    parsed = json.loads(result)
+except ValueError:
+    parsed = {"raw": result}
+print(json.dumps({"file": file, "status": status, "seconds": int(seconds),
+                  "peak_rss_mb": int(peak or 0), "result": parsed}, ensure_ascii=False))
+if out and status == "ok" and isinstance(parsed, dict) and parsed.get("value"):
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, os.path.basename(file) + ".json"), "w", encoding="utf-8") as f:
+        f.write(parsed["value"])
+PY
+  rm -rf "$tmp"
+  [[ "$status" == ok ]]
+}
+
+if [[ -n "$one" ]]; then
+  check_one "${files[0]}"
+  exit $?
+fi
+
+failed=0
+for f in "${files[@]}"; do
+  [[ -f "$f" ]] || { log "no such file: $f"; failed=1; continue; }
+  # One lock hold per file: a few seconds normally, at most the timeout plus
+  # the time to kill and restart AE.
+  args=(--one --timeout "$timeout" --rss-limit-mb "$rss_limit_mb")
+  [[ -n "$out" ]] && args+=(--out "$out")
+  [[ -n "$save_copy" ]] && args+=(--save-copy "$save_copy")
+  "$AECTL" lock --lock-timeout 1800 -- "$0" "${args[@]}" "$f" || failed=1
+done
+exit "$failed"

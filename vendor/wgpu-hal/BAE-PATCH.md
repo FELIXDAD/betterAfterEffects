@@ -51,12 +51,20 @@ BAE 在创建 GPU 模块时将每用户缓存目录传给 `set_fxc_cache_directo
 
 缓存放在 `fxc/v1`。每条记录最多 4 MiB，总容量上限 64 MiB，超限时先清理最早写入的记录。读取时核对长度、DXBC 标识及与本条记录绑定的校验值。缺失、损坏、不可读的记录会重新编译。写入先落在同目录临时文件，再原子替换。只有发布和清理持有跨进程写锁。读取和 D3DCompile 可以并行。
 
-Windows 原生发布包还会在 `bae.exe` 同级的 `shaders/fxc/v1` 下携带合成、矢量绘制和常用效果的预编译记录。首次启动时，应用先查用户缓存，再按同一键和校验规则读取发布包。系统 FXC 版本、着色器或编译参数变化时，应用会在本机编译并写入用户缓存。发布包目录始终只读。
+Windows 原生发布包还会在 `bae.exe` 同级的 `shaders/fxc/v1` 下携带合成、矢量绘制、全部效果和运动跟踪的预编译记录（`bae --bake-fxc`，`bake_fxc_into`）。首次使用时，应用先查用户缓存，再按同样的校验规则读取发布包。发布包记录的键不含 FXC 版本：每个 Windows 版本自带的 `d3dcompiler_47.dll` 都不同，含版本的话打包机以外的电脑一条也用不上；而字节码由哪个版本编出来都能用。着色器或编译参数变化时，应用会在本机编译并写入用户缓存。发布包目录始终只读。
+
+## Metal：片元着色器直接读当前像素
+
+正片叠底、叠加这类混合模式要知道下面是什么颜色。苹果显卡把正在画的那一小块画面放在片上内存里，片元着色器可以直接读（MSL 的 `[[color(0)]]`），不用断开绘制、不用拷贝底图。WGSL 没有这个写法，naga 30 也没有扩展。
+
+`src/metal/device.rs` 的 `load_shader` 在 naga 生成 MSL 之后加了一处替换：片元输入 `@location(15) @interpolate(flat)` 从 `[[user(loc15), flat]]` 改成 `[[color(0)]]`。BAE 只有 `bae-render` 的合成着色器用到 15 号位置（`gpu/mod.rs` 的 `in_place`），并且只在苹果显卡上编译；其他着色器不受影响。`bae-render` 的 `exec::backdrop_tests` 逐位对比直接读和拷贝两种做法。
+
+naga 支持 framebuffer fetch 后改用它的写法，删掉这处替换。
 
 ## 升级 wgpu 时
 
 wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` 和 `shader_compilation.rs` 的 `compile_fxc`：
 
 - 上游修复 blob 的线程安全后可以去除字节拷贝补丁。另行核对上游 #10805 的管线缓存 API 能否覆盖 FXC 冷编译，迁移后比较空缓存、重启、损坏缓存和逐像素结果。两项都由上游覆盖后再删除 vendor 替换。
-- 如果还没改，把上面那处补丁带到新版本的拷贝上（同样分成原样拷贝和补丁两个提交），并重跑 `concurrent_pipelines` 的压力对比。
+- 如果还没改，把上面的补丁带到新版本的拷贝上（同样分成原样拷贝和补丁两个提交），并重跑 `concurrent_pipelines` 的压力对比。
 - 如果 BAE 改用 DXC（`dxcompiler.dll`），这个补丁就不需要了。

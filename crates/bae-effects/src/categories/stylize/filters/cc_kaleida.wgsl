@@ -1,12 +1,31 @@
+// As AE's plug-in: squares of half the Size, folded over each other from the
+// middle; a mirroring turns, flips or folds every other square on from there.
+// Rotation turns what is read, never the squares.
 fn shade(p:vec2f)->vec4f {
-    let size=max(1.,0.01*value(2)*layer_size().x);let d=rotate_2d(p-u.values[1].xy,-radians(value(4)))/size;
-    let sides=array(4.,6.,3.,4.,8.,6.,4.,8.,5.);
-    let mode=clamp(i32(value(3))-1,0,8);let wedge=3.14159265/sides[mode];
-    let a=atan2(d.y,d.x);let wrapped=abs(fract(a/(2.*wedge)+0.5)*2.-1.)*wedge;
-    let segment=floor(a/wedge);let r=length(d);
-    let radius=select(r,abs(fract(r*0.5)*2.-1.),mode!=1);
-    var q=vec2f(cos(wrapped),sin(wrapped))*radius;
-    if mode==2||mode==4||mode==7 {q=rotate_2d(q,select(0.,wedge,fract(segment*0.5)>0.));}
-    let center=select(u.values[1].xy,layer_position(vec2f(0.5)),value(5)>0.5);
-    return sample_source(layer_position(fract(layer_uv(center+rotate_2d(q*size,radians(value(4)))))));
+    let square=max(0.5,value(2)*layer_size().x/200.);
+    let center=u.values[1].xy;
+    let origin=select(layer_position(vec2f(0.5)),center,value(5)>0.5);
+    let d=(p-0.5-origin)/square;
+    // A line between two squares is the next one's.
+    let odd=(vec2i(floor(d+0.0001))&vec2i(1))==vec2i(1);
+    let a=abs(d-2.*round(0.5*d));
+    var q=a;
+    switch i32(value(3)) {
+        case 1:{}
+        case 2:{if odd.x!=odd.y {q=a.yx;}}
+        case 3:{if odd.x {q=a.yx;}}
+        case 4:{if odd.y {q=a.yx;}}
+        case 5:{if odd.y {q.y=1.-a.y;}}
+        case 8:{if odd.x!=odd.y {q.x=1.-a.x;}}
+        default:{
+            q=vec2f(min(a.x,a.y),max(a.x,a.y));
+            if i32(value(3))==7 && odd.x!=odd.y {q.x=-q.x;}
+            // Once more, at half of the eighth.
+            if i32(value(3))==9 && q.x>0.41421356*q.y {q=0.70710678*vec2f(q.y-q.x,q.x+q.y);}
+        }
+    }
+    // Past an edge the layer is read back from it.
+    let last=max(layer_size()-1.,vec2f(1.));
+    let at=abs(center-rotate_2d(q*square,radians(value(4)))-vec2f(u.layer.xy))%(2.*last);
+    return sample_source(vec2f(u.layer.xy)+last-abs(last-at)+0.5);
 }

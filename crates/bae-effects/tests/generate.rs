@@ -1,6 +1,6 @@
 mod common;
 use bae_model::{Time, Value};
-use bae_render::{IRect, RenderComp};
+use bae_render::{EffectParams, IRect, RenderComp};
 use common::*;
 
 #[test]
@@ -27,6 +27,59 @@ fn fill_respects_project_depth() {
             float,
         );
         assert_eq!(result.get(0, 0), [red, 0., 0., 0.5]);
+    }
+}
+
+/// AE 26.2.1 at 16 bits on black: (x, y, RGB), at the ends, the edges and the
+/// middle of the beam.
+#[test]
+fn beam_is_after_effects_capsule() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let beam = |length, time, thickness: [f64; 2], softness| {
+        vec![
+            (1, Value::Vec2([100., 100.])),
+            (2, Value::Vec2([540., 260.])),
+            (3, Value::Float(length)),
+            (4, Value::Float(time)),
+            (5, Value::Float(thickness[0])),
+            (6, Value::Float(thickness[1])),
+            (7, Value::Float(softness)),
+        ]
+    };
+    #[rustfmt::skip]
+    let cases = [
+        (beam(0.5, 0.3, [60., 10.], 0.), [
+            (71, 91, [0.136, 0.013, 0.013]), (71, 100, [1.000, 0.120, 0.127]),
+            (179, 101, [0.766, 0.080, 0.082]), (179, 129, [1.000, 0.739, 0.972]),
+            (287, 157, [1.000, 0.417, 0.533]), (395, 192, [0.932, 0.109, 0.115]),
+            (504, 239, [0.297, 0.029, 0.029]), (504, 244, [1.000, 0.184, 0.216]),
+        ]),
+        (beam(1., 0.5, [60., 10.], 0.6), [
+            (54, 100, [0.060, 0.006, 0.006]), (177, 105, [0.640, 0.133, 0.159]),
+            (177, 127, [1.000, 0.721, 0.948]), (300, 141, [0.048, 0.005, 0.005]),
+            (300, 172, [1.000, 0.721, 0.948]), (423, 207, [0.638, 0.133, 0.158]),
+            (547, 256, [0.021, 0.002, 0.002]), (547, 260, [0.187, 0.018, 0.018]),
+        ]),
+    ];
+    for (params, pixels) in cases {
+        let image = run_depth(
+            &gpu,
+            F32,
+            builtin("ADBE Laser"),
+            params,
+            &input,
+            rect,
+            1.,
+            false,
+        );
+        for (x, y, rgb) in pixels {
+            let got = image.get(x, y);
+            for (got, ae) in got.iter().zip(rgb) {
+                assert!((got - ae).abs() < 0.003, "{x}, {y}: {got} for {ae}");
+            }
+        }
     }
 }
 
@@ -62,6 +115,60 @@ fn gradient_points_stay_with_layer_across_tiles() {
             f32::from_le_bytes(pixel[4 * i..4 * i + 4].try_into().unwrap())
         });
         assert_eq!(rgba, [value, value, value, 1.]);
+    }
+}
+
+/// A pixel and AE's colour there.
+type Measured = (i32, i32, [f32; 3]);
+
+/// AE 26.2.1 at 16 bits on black: the glow, the rings and discs of each lens,
+/// and two more brightnesses.
+#[test]
+fn lens_flare_is_after_effects_flare() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(960, 540);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    #[rustfmt::skip]
+    let cases: [(i64, f64, [f64; 2], &[Measured]); 5] = [
+        (1, 100., [240., 270.], &[
+            (240, 270, [1.000, 1.000, 1.000]), (262, 285, [0.855, 0.674, 0.678]),
+            (321, 270, [0.580, 0.274, 0.267]), (300, 340, [0.361, 0.192, 0.192]),
+            (432, 270, [0.286, 0.184, 0.110]), (588, 240, [0.173, 0.102, 0.020]),
+            (637, 270, [0.161, 0.255, 0.420]), (720, 180, [0.082, 0.090, 0.004]),
+            (900, 500, [0.000, 0.000, 0.000]),
+        ]),
+        (2, 100., [240., 270.], &[
+            (240, 320, [0.608, 0.353, 0.373]), (398, 270, [0.157, 0.133, 0.243]),
+            (697, 270, [0.137, 0.153, 0.078]), (735, 270, [0.165, 0.161, 0.078]),
+        ]),
+        (3, 100., [160., 90.], &[
+            (200, 120, [0.604, 0.643, 0.694]), (251, 108, [0.400, 0.396, 0.463]),
+            (700, 500, [0.027, 0.020, 0.000]), (847, 477, [0.482, 0.404, 0.204]),
+        ]),
+        (1, 50., [240., 270.], &[
+            (280, 270, [0.282, 0.071, 0.071]), (588, 240, [0.075, 0.039, 0.004]),
+        ]),
+        (1, 150., [240., 270.], &[
+            (240, 350, [0.953, 0.733, 0.741]), (400, 400, [0.514, 0.420, 0.439]),
+        ]),
+    ];
+    for (lens, brightness, flare, pixels) in cases {
+        let params = vec![
+            (1, Value::Vec2(flare)),
+            (2, Value::Float(brightness)),
+            (4, Value::Int(lens)),
+        ];
+        let effect = builtin("ADBE Lens Flare");
+        let image = run_depth(&gpu, F32, effect, params, &input, rect, 1., false);
+        for (x, y, rgb) in pixels {
+            let got = image.get(*x, *y);
+            for (got, ae) in got.iter().zip(rgb) {
+                assert!(
+                    (got - ae).abs() < 0.03,
+                    "lens {lens}, {x}, {y}: {got} for {ae}"
+                );
+            }
+        }
     }
 }
 
@@ -353,4 +460,346 @@ fn glue_gun_connects_historical_brush_positions() {
         let a = Pixels::download(&gpu, &out).get(20, 8)[3];
         assert!((a - expected).abs() < 0.001, "stroke alpha {a}");
     }
+}
+
+/// AE draws Stroke along its path wherever that is on the layer: outside a
+/// mask's inside, and beside a text layer's letters.
+#[test]
+fn stroke_reaches_past_the_layers_pixels() {
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let fx = builtin("ADBE Stroke");
+    let inst = instance(&fx.info.match_name, vec![(3, Value::Float(5.))]);
+    let shape = bae_model::BezierPath {
+        vertices: vec![[40., 40.], [90., 40.], [90., 90.]],
+        in_tangents: vec![[0.; 2]; 3],
+        out_tangents: vec![[0.; 2]; 3],
+        closed: false,
+        feather: Vec::new(),
+    };
+    let paths = [RenderMask {
+        path: bae_model::PrimPath::new("/c/layers/l/masks/m").unwrap(),
+        shape,
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: Vec::new(),
+    }];
+    let p = EffectParams {
+        layer_bounds: IRect::from_size(100, 95),
+        ..EffectParams::new(&inst)
+    };
+    let letters = IRect::new(60, 50, 80, 70);
+    let fx = fx.effect();
+    // Without a path it draws nothing.
+    assert_eq!(fx.output_bounds(&p, letters), letters);
+    let p = EffectParams {
+        mask_paths: &paths,
+        ..p
+    };
+    // The path and the brush around it, on the layer.
+    assert_eq!(fx.output_bounds(&p, letters), IRect::new(33, 33, 97, 95));
+    let half = EffectParams { scale: 0.5, ..p };
+    let bounds = fx.output_bounds(&half, IRect::new(30, 25, 40, 35));
+    assert_eq!(bounds, IRect::new(16, 16, 49, 48));
+}
+
+/// A path or a shape far larger than the layer (a damaged project, a preset
+/// read wrongly) is drawn where it is seen: the same dabs, at once, without
+/// what is not seen taking all the memory.
+#[test]
+fn paths_out_of_all_bounds_are_drawn_where_they_are_seen() {
+    use bae_model::{BezierPath, PrimPath};
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let Some(gpu) = context() else { return };
+    let mask = PrimPath::new("/comps/main/layers/a/masks/m").unwrap();
+    let path = |vertices: &[[f64; 2]], closed| RenderMask {
+        path: mask.clone(),
+        shape: BezierPath {
+            in_tangents: vec![[0.; 2]; vertices.len()],
+            out_tangents: vec![[0.; 2]; vertices.len()],
+            vertices: vertices.to_vec(),
+            closed,
+            ..Default::default()
+        },
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: vec![],
+    };
+    let layer = IRect::from_size(200, 100);
+    let draw = |name: &str, masks: Vec<RenderMask>, params: Vec<(u32, Value)>, roi: IRect| {
+        let fx = builtin(name);
+        let inst = instance(name, params);
+        let p = EffectParams {
+            layer_bounds: layer,
+            mask_paths: &masks,
+            ..EffectParams::new(&inst)
+        };
+        let input = Pixels::new(roi, |_, _| [0.; 4]).upload(&gpu, F32);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let start = std::time::Instant::now();
+        let out = fx.render(&mut target, &p, &input, roi).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "{name}");
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let brush = |radius, spacing| {
+        let of = (1, Value::PrimRef(mask.clone()));
+        vec![of, (3, Value::Float(radius)), (6, Value::Float(spacing))]
+    };
+    // Every 5 pixels from either start.
+    let (far, near) = ([[-1e7, 50.], [1e7, 50.]], [[-100., 50.], [300., 50.]]);
+    let long = draw(
+        "ADBE Stroke",
+        vec![path(&far, false)],
+        brush(5., 50.),
+        layer,
+    );
+    let short = draw(
+        "ADBE Stroke",
+        vec![path(&near, false)],
+        brush(5., 50.),
+        layer,
+    );
+    assert!(short.get(100, 50)[3] > 0.9);
+    assert_close(&long, &short, layer, 1e-4, "a long line");
+    // In and out of what is drawn: as drawn whole.
+    let turns: Vec<[f64; 2]> = (0..60)
+        .map(|i| {
+            let a = f64::from(i) * 2.4;
+            let r = 20. + f64::from(i) * 9.;
+            [100. + a.cos() * r, 50. + a.sin() * r]
+        })
+        .collect();
+    let around = IRect::new(-600, -600, 800, 700);
+    for spacing in [1., 15., 100.] {
+        for radius in [1., 7.5, 60.] {
+            let [part, whole] = [layer, around].map(|roi| {
+                let params = brush(radius, spacing);
+                draw("ADBE Stroke", vec![path(&turns, true)], params, roi)
+            });
+            let what = format!("radius {radius}, spacing {spacing}");
+            assert_close(&part, &whole, layer, 1e-4, &what);
+        }
+    }
+    // Thousands of millions of dabs, and hundreds of millions of rows.
+    let square = [[-1e7, -1e7], [1e7, -9e6], [9e6, 1e7], [-1e7, 1e7]];
+    let square = || vec![path(&square, true)];
+    draw("ADBE Stroke", square(), brush(0.71, 1.), layer);
+    for (spacing, variation) in [(5., 0.), (5., 8.), (0.1, 0.)] {
+        let params = vec![
+            (64, Value::Int(4)),
+            (60, Value::Float(spacing)),
+            (62, Value::Float(variation)),
+        ];
+        let out = draw("ADBE Scribble Fill", square(), params, layer);
+        let lit = out.data.iter().filter(|p| p[3] > 0.5).count();
+        assert!(lit > 100, "{spacing}, {variation}: {lit}");
+    }
+}
+
+/// Write-on over hours takes no more moments than there is memory for, and
+/// all of them until then.
+#[test]
+fn write_on_over_hours_takes_every_so_many_moments() {
+    use bae_render::EffectParams;
+    let inst = instance("ADBE Write-on", vec![]);
+    let times = |seconds: f64| {
+        let p = EffectParams {
+            time: Time::from_seconds(seconds),
+            comp_time: Time::from_seconds(seconds),
+            ..EffectParams::new(&inst)
+        };
+        let effect = builtin("ADBE Write-on").effect();
+        effect.parameter_sample_times(&p)
+    };
+    let minute = times(60.);
+    assert_eq!(minute.len(), 6004);
+    let hours = times(4. * 3600.);
+    assert!(
+        (131_072..=262_144).contains(&hours.len()),
+        "{}",
+        hours.len()
+    );
+    assert_eq!(hours[0], minute[0]);
+    let step = hours[1] - hours[0];
+    assert!(hours.windows(2).all(|w| w[1] - w[0] == step));
+    assert!(hours.last().unwrap().as_seconds() > 4. * 3600. - 1.);
+}
+
+/// Without sound AE draws the waveform as a flat line and each band of the
+/// spectrum as a dot, along the path when there is one (AE 26.2.1).
+#[test]
+fn audio_effects_draw_silence() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 20);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]);
+    let ends = || vec![(2, Value::Vec2([20., 10.])), (3, Value::Vec2([60., 10.]))];
+    let alpha = |name: &str, params| {
+        let out = run(&gpu, F32, builtin(name), params, &empty, rect, 1.);
+        move |x: i32, y: i32| (out.get(x, y)[3] * 255.).round() as i32
+    };
+    let wave = alpha("ADBE AudWave", ends());
+    let row: Vec<i32> = (7..14).map(|y| wave(40, y)).collect();
+    assert_eq!(row, [0, 64, 191, 255, 191, 64, 0]);
+    let mut params = ends();
+    params.push((8, Value::Int(5)));
+    let spectrum = alpha("ADBE AudSpect", params);
+    let dots: Vec<i32> = (16..36).map(|x| spectrum(x, 10)).collect();
+    let dot = [64, 191, 255, 191, 64];
+    assert_eq!(dots[2..7], dot);
+    assert_eq!(dots[12..17], dot);
+    assert!(dots[7..12].iter().all(|a| *a == 0), "{dots:?}");
+}
+
+/// Any number of them in one submission: each draws its own line, also where
+/// the next frame uses the buffers again.
+#[test]
+fn many_audio_effects_in_one_submission_keep_their_lines() {
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 80);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]).upload(&gpu, F32);
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+    for frame in 0..3 {
+        let rows: Vec<i32> = (0..20).map(|i| 5 + (i * 7 + frame * 3) % 70).collect();
+        let draw = |(i, row): (usize, &i32)| {
+            let y = f64::from(*row);
+            let name = ["ADBE AudWave", "ADBE AudSpect"][i % 2];
+            let ends = [(2, [20., y]), (3, [60., y])];
+            let inst = instance(name, ends.map(|(id, p)| (id, Value::Vec2(p))).to_vec());
+            let p = EffectParams::new(&inst);
+            builtin(name).render(&mut target, &p, &empty, rect).unwrap()
+        };
+        let images: Vec<_> = rows.iter().enumerate().map(draw).collect();
+        target.finish().unwrap();
+        for (image, row) in images.iter().zip(&rows) {
+            let out = Pixels::download(&gpu, image);
+            let lit = (0..80).filter(|y| (20..60).any(|x| out.get(x, *y)[3] > 0.99));
+            assert_eq!(lit.collect::<Vec<_>>(), [*row], "frame {frame}");
+        }
+    }
+}
+
+/// The right end of a row of AE 26.2.1's own frames (opacity in 255ths, on a
+/// 300 × 300 layer with the waves in its middle).
+#[test]
+fn radio_waves_match_ae() {
+    use bae_model::{BezierPath, PrimPath};
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(300, 300);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]).upload(&gpu, F32);
+    let fx = builtin("APC Radio Waves");
+    let mask = PrimPath::new("/comps/main/layers/a/masks/m").unwrap();
+    let triangle = RenderMask {
+        path: mask.clone(),
+        shape: BezierPath {
+            vertices: vec![[150., 100.], [200., 190.], [100., 190.]],
+            in_tangents: vec![[0.; 2]; 3],
+            out_tangents: vec![[0.; 2]; 3],
+            closed: true,
+            ..Default::default()
+        },
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: vec![],
+    };
+    let float = |v: &[(u32, f64)]| -> Vec<(u32, Value)> {
+        v.iter().map(|(id, v)| (*id, Value::Float(*v))).collect()
+    };
+    let check = |what: &str, frame: i64, params: Vec<(u32, Value)>, y, x, ae: &[i32]| {
+        let mut all = vec![(4, Value::Vec2([150.; 2])), (34, Value::Float(0.1))];
+        all.retain(|(id, _)| params.iter().all(|(p, _)| p != id));
+        all.extend(params);
+        let inst = instance("APC Radio Waves", all);
+        let p = EffectParams {
+            time: Time::from_seconds(frame as f64 / 24.),
+            float: false,
+            layer_bounds: rect,
+            mask_paths: std::slice::from_ref(&triangle),
+            ..EffectParams::new(&inst)
+        };
+        // Also outside what the layer's masks leave of it.
+        let masked = IRect::from_size(20, 20);
+        assert_eq!(fx.effect().output_bounds(&p, masked), rect);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let out = fx.render(&mut target, &p, &empty, rect).unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        let got: Vec<f32> = (x..)
+            .take(ae.len())
+            .map(|x| out.get(x, y)[3] * 255.)
+            .collect();
+        let off = got.iter().zip(ae).map(|(a, b)| (a - *b as f32).abs());
+        assert!(off.fold(0., f32::max) < 2.1, "{what}: {got:?} for {ae:?}");
+    };
+    let ring = [0, 0, 63, 255, 255, 255, 255, 207, 0];
+    check("a wave", 12, vec![], 150, 217, &ring);
+    check("no frequency", 12, float(&[(34, 0.)]), 150, 217, &ring);
+    // A fade-out longer than the wave lives.
+    let fading = float(&[(60, 5.), (56, 2.), (36, 2.)]);
+    let faded = [0, 0, 47, 191, 191, 191, 191, 155, 0];
+    check("fade", 12, fading, 150, 172, &faded);
+    let moved = float(&[(40, 5.), (42, 45.)]);
+    let ae = [0, 143, 255, 255, 255, 255, 255, 31, 0];
+    check("velocity", 10, moved, 120, 200, &ae);
+    let turned = float(&[(8, 3.), (38, -20.), (44, -30.)]);
+    let ae = [0, 95, 255, 255, 255, 255, 255, 15, 0];
+    check("spin", 15, turned, 150, 193, &ae);
+    let mut star = float(&[(8, 5.)]);
+    star.push((14, Value::Bool(true)));
+    let ae = [0, 0, 175, 255, 255, 255, 255, 79, 0];
+    check("star", 15, star, 120, 173, &ae);
+    let curved = float(&[(8, 4.), (10, 0.5), (12, 0.5)]);
+    let ae = [0, 95, 239, 255, 255, 255, 255, 255, 207, 15, 0];
+    check("curves", 15, curved, 120, 205, &ae);
+    let mut mask = vec![
+        (2, Value::Int(3)),
+        (66, Value::PrimRef(mask.clone())),
+        (48, Value::Int(2)),
+    ];
+    mask.extend(float(&[(50, 20.), (52, 20.)]));
+    let ae = [205, 182, 160, 138, 116, 93, 71, 49, 27, 6, 0];
+    check("mask", 15, mask, 150, 181, &ae);
+}
+
+/// A picture that takes the GPU long is drawn in bands, each a submission of
+/// its own: the same pixels as in one piece.
+#[test]
+fn a_picture_drawn_in_bands_is_the_same() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(240, 160);
+    let input = test_image(rect).upload(&gpu, F16);
+    let fx = builtin("ADBE Fractal");
+    // Every pixel of a Julia set 16 x 16 times.
+    let settings = [(2, 6), (25, 2), (26, 16)].map(|(id, v)| (id, Value::Int(v)));
+    let instance = instance("ADBE Fractal", settings.to_vec());
+    let p = EffectParams {
+        layer_bounds: rect,
+        ..EffectParams::new(&instance)
+    };
+    let effect = fx.effect();
+    let bands =
+        bae_render::testing::render_effect(&gpu, effect.as_ref(), &p, &input, rect).unwrap();
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+    let whole = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    assert_close(
+        &Pixels::download(&gpu, &bands),
+        &Pixels::download(&gpu, &whole),
+        rect,
+        0.,
+        "bands",
+    );
 }

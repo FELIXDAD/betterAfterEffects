@@ -54,10 +54,7 @@ pub(super) fn paint(
         comp,
         paths,
     };
-    for path in selected {
-        let Some(layer) = comp.layer(path) else {
-            continue;
-        };
+    for layer in crate::common::layers_at(comp, selected) {
         if !layer.visible || !layer.switches.effects {
             continue;
         }
@@ -65,6 +62,8 @@ pub(super) fn paint(
             .effects
             .iter()
             .filter(|fx| fx.enabled && fx.match_name == "CC Particle World")
+            // AE's plug-in draws its own ([`super::plugin_handles`]).
+            .filter(|_| !bae_aex::effect::dialog::renders("CC Particle World"))
         {
             paint_effect(painter, &mut timeline, layer, fx, view, view_camera);
         }
@@ -177,7 +176,7 @@ fn paint_effect(
     };
     let comp = timeline.comp;
     let comp_size = DVec2::new(f64::from(comp.width), f64::from(comp.height));
-    let (origin, end) = render::layer_bounds(layer).unwrap_or((DVec2::ZERO, comp_size));
+    let (origin, end) = render::effect_bounds(comp, layer).unwrap_or((DVec2::ZERO, comp_size));
     let size = end - origin;
     if size.min_element() <= 0. {
         return;
@@ -198,6 +197,7 @@ fn paint_effect(
     } * DMat4::from_translation((size * 0.5).extend(0.))
         * DMat4::from_scale(DVec3::splat(size.x));
     let layer_to_comp = match view.camera {
+        _ if layer.effects_in_comp_space() => DMat3::IDENTITY,
         Some((camera, viewport)) if layer.switches.three_d => {
             camera.plane_homography(&layer.world_matrix, viewport)
         }

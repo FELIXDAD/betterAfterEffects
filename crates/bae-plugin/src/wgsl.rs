@@ -67,7 +67,7 @@ pub const FRAME_16_BPC: u32 = 64;
 /// Summary of what the prelude provides, for documentation and error messages.
 pub const PRELUDE_DOC: &str = "\
 frame: BaeFrame (target_rect, output_rect, layer_bounds, downsample, time, time_step, \
-frame_rate, pixel_aspect, shutter_angle, shutter_phase, flags, seed, frame_index, pass_index); \
+frame_rate, pixel_aspect, shutter_angle, shutter_phase, flags, seed, frame_index, pass_index, first_row); \
 params: BaeParams (one field per numeric param); bae_load_<src>, bae_sample_<src>, \
 bae_rect_<src>, bae_store, bae_target_pixel, bae_in_target, bae_scale, bae_to_layer, \
 bae_from_layer, bae_layer_uv, bae_premultiply, bae_unpremultiply, bae_input_straight, bae_to_linear, \
@@ -195,6 +195,8 @@ struct BaeFrame {
     seed: u32,
     frame_index: i32,
     pass_index: u32,
+    // The row of the target that `target_rect` starts at.
+    first_row: i32,
 }
 
 const BAE_FRAME_LINEAR: u32 = 1u;
@@ -263,7 +265,7 @@ fn bae_in_target(p: vec2<i32>) -> bool {
 
 // Writes the current pass target at render pixel `p` (premultiplied).
 fn bae_store(p: vec2<i32>, c: vec4<f32>) {
-    textureStore(bae_out, p - frame.target_rect.min, c);
+    textureStore(bae_out, p - frame.target_rect.min + vec2<i32>(0, frame.first_row), c);
 }
 
 // 8 / 16 bpc: premultiplied colour clamped like an integer buffer (straight
@@ -498,28 +500,25 @@ impl Assembled {
         Self { source, segments }
     }
 
-    fn segment(&self, offset: usize) -> Option<&Segment> {
+    /// The segment holding `offset` (past the end: the last one).
+    fn segment(&self, offset: usize) -> &Segment {
         self.segments
             .iter()
             .find(|s| offset >= s.start && offset < s.end)
-            .or(self.segments.last())
+            .unwrap_or_else(|| self.segments.last().expect("the prelude is always there"))
     }
 
     /// `true` if `offset` lies in an author file.
     fn is_author(&self, offset: usize) -> bool {
-        self.segment(offset).is_some_and(|s| s.author)
+        self.segment(offset).author
     }
 
     /// A diagnostic at byte `offset` of the assembled source.
     pub fn diagnostic_at(&self, offset: usize, message: impl Into<String>) -> Diagnostic {
-        match self.segment(offset) {
-            Some(seg) => {
-                let local = &self.source[seg.start..seg.end];
-                let (line, col) = crate::manifest::line_col(local, offset - seg.start);
-                Diagnostic::error(seg.file.clone(), message).at(line, col)
-            }
-            None => Diagnostic::error(PRELUDE_FILE, message),
-        }
+        let seg = self.segment(offset);
+        let local = &self.source[seg.start..seg.end];
+        let (line, col) = crate::manifest::line_col(local, offset - seg.start);
+        Diagnostic::error(seg.file.clone(), message).at(line, col)
     }
 }
 
@@ -625,7 +624,10 @@ pub fn compile_effect(
             modules.push(m);
         }
         ShaderStyle::Compute => {
-            for (i, format) in formats.iter().enumerate() {
+            // Pass 0 is the module compiled above.
+            errors.extend(check_pass_uses(effect, 0, &base));
+            modules.push(base);
+            for (i, format) in formats.iter().enumerate().skip(1) {
                 let m = compile(Assembled::new(prelude(effect, format), files, None), f16)?;
                 errors.extend(check_pass_uses(effect, i, &m));
                 modules.push(m);
@@ -800,14 +802,12 @@ fn pixel_signature_ok(module: &naga::Module, f: &naga::Function) -> bool {
 fn check_pass_uses(effect: &EffectDecl, index: usize, m: &CompiledModule) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let pass = &effect.passes[index];
-    let Some(ep_index) = m
+    let ep_index = m
         .module
         .entry_points
         .iter()
         .position(|e| e.name == pass.entry)
-    else {
-        return out;
-    };
+        .expect("check_author_rules found every pass's entry point");
     let info = m.info.get_entry_point(ep_index);
     let shader = effect.shader.as_deref().unwrap_or("shader");
     for (h, var) in m.module.global_variables.iter() {
@@ -992,10 +992,11 @@ fn tint(c: vec4<f32>, px: BaePixel) -> vec4<f32> {
             assert_eq!(params.size, 48);
             let frame = uniform_layout(&m.module, "BaeFrame").unwrap();
             assert_eq!(frame.offset("target_rect"), Some(0));
+            assert_eq!(frame.offset("first_row"), Some(96));
             assert_eq!(frame.offset("layer_bounds"), Some(32));
             assert_eq!(frame.offset("downsample"), Some(48));
             assert_eq!(frame.offset("pass_index"), Some(92));
-            assert_eq!(frame.buffer_size(), 96);
+            assert_eq!(frame.buffer_size(), 112);
             let sources = uniform_layout(&m.module, "BaeSources").unwrap();
             assert_eq!(sources.offset("input"), Some(0));
         }

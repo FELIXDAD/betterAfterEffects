@@ -45,6 +45,9 @@ pub struct Rewritten {
     /// Names assigned without a declaration (sloppy-mode globals in plain JS); the
     /// wrapper declares them so expressions do not leak globals into each other.
     pub undeclared_assignments: Vec<String>,
+    /// The first syntax after ES3 (`let`, arrows, template literals …) and
+    /// the error AE's ExtendScript engine gives for it: line, message.
+    pub es3_error: Option<(usize, String)>,
 }
 
 /// Rewrite an expression into the body of a function returning its completion value.
@@ -57,6 +60,7 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
         declared: HashSet::new(),
         assigned: Vec::new(),
         in_generator: false,
+        es3_error: None,
     };
     let mut stmts = Vec::new();
     while !p.at_end() {
@@ -65,7 +69,10 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
     }
     let mut out = String::from("var __c;");
     let mut current = 1;
-    let mut pr = Printer { out: &mut out };
+    let mut pr = Printer {
+        out: &mut out,
+        hidden: 0,
+    };
     for (line, s) in &stmts {
         while current < *line {
             pr.w("\n");
@@ -85,6 +92,7 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
         idents: p.idents,
         declared: p.declared,
         undeclared_assignments: undeclared,
+        es3_error: p.es3_error.map(|(_, line, message)| (line, message)),
     })
 }
 
@@ -609,6 +617,9 @@ struct Parser {
     assigned: Vec<String>,
     /// Parsing a generator's body: `yield` is an operator.
     in_generator: bool,
+    /// The earliest syntax after ES3 met: token index, line, AE ExtendScript's
+    /// message (measured in AE 26).
+    es3_error: Option<(usize, usize, String)>,
 }
 
 type PResult<T> = Result<T, SyntaxError>;
@@ -673,10 +684,30 @@ impl Parser {
 
     fn eat_punct(&mut self, p: &str) -> bool {
         if self.is_punct(p) {
+            match p {
+                "..." => self.es3(".. does not have a value"),
+                "=>" => self.es3("> does not have a value"),
+                "?." => self.es3(". does not have a value"),
+                _ => {}
+            }
             self.bump();
             true
         } else {
             false
+        }
+    }
+
+    /// Notes syntax ExtendScript lacks at the current token.
+    fn es3(&mut self, message: impl Into<String>) {
+        self.es3_at(self.i, message);
+    }
+
+    /// Notes syntax ExtendScript lacks at token `i`.
+    fn es3_at(&mut self, i: usize, message: impl Into<String>) {
+        let i = i.min(self.t.len().saturating_sub(1));
+        if self.es3_error.as_ref().is_none_or(|(at, ..)| i < *at) {
+            let line = self.t.get(i).map_or(1, |t| t.line);
+            self.es3_error = Some((i, line, message.into()));
         }
     }
 
@@ -837,6 +868,8 @@ impl Parser {
                             self.declare(&p);
                             param = Some(p);
                             self.expect_punct(")")?;
+                        } else {
+                            self.es3("Expected: (");
                         }
                         handler = Some(self.block()?);
                     }
@@ -907,9 +940,28 @@ impl Parser {
     }
 
     fn var_decl(&mut self) -> PResult<Stmt> {
+        let at = self.i;
         let kind = self.ident()?;
         let mut decls = Vec::new();
         loop {
+            if self.is_punct("[") || self.is_punct("{") {
+                self.es3("Variable expected");
+            }
+            let first = decls.is_empty();
+            let name = match self.peek() {
+                Tok::Ident(n) => Some(n.clone()),
+                _ => None,
+            };
+            if first {
+                let here = self.i;
+                self.i = at;
+                match (kind.as_str(), &name) {
+                    ("let", _) => self.es3("Expected: ;"),
+                    ("const", Some(n)) => self.es3(format!("{n} redeclared")),
+                    _ => {}
+                }
+                self.i = here;
+            }
             let target = self.binding_target()?;
             self.declare(&target);
             let init = if self.eat_punct("=") {
@@ -950,6 +1002,17 @@ impl Parser {
         if let Ok(target) = self.binding_target_or_lhs(decl.is_some())
             && (self.is_word("in") || self.is_word("of"))
         {
+            let at = self.i;
+            self.i = save;
+            match decl.as_deref() {
+                Some("const") => self.es3("Illegal use of reserved word"),
+                Some("let") => self.es3("Expected: ;"),
+                _ => {}
+            }
+            self.i = at;
+            if self.is_word("of") {
+                self.es3("Expected: ;");
+            }
             if decl.is_some() {
                 self.declare(&target);
             } else if let Expr::Atom(a) = &target {
@@ -1056,6 +1119,7 @@ impl Parser {
 
     /// `class Name extends Base { members }`.
     fn class(&mut self, is_expr: bool) -> PResult<Expr> {
+        self.es3("Illegal use of reserved word");
         self.bump();
         let name = match self.peek() {
             Tok::Ident(n) if n != "extends" => {
@@ -1147,6 +1211,9 @@ impl Parser {
                 params.push(Expr::Spread(Box::new(self.binding_target()?)));
             } else {
                 let target = self.binding_target()?;
+                if self.is_punct("=") {
+                    self.es3("Expected: )");
+                }
                 if self.eat_punct("=") {
                     let d = self.assignment()?;
                     params.push(Expr::Assign("=", Box::new(target), Box::new(d)));
@@ -1256,6 +1323,12 @@ impl Parser {
                     | "??="
             )
         {
+            match op {
+                "**=" => self.es3("*= does not have a value"),
+                "&&=" | "||=" => self.es3("= does not have a value"),
+                "??=" => self.es3("? does not have a value"),
+                _ => {}
+            }
             self.bump();
             if let Expr::Atom(a) = &lhs {
                 self.assigned.push(a.clone());
@@ -1333,6 +1406,11 @@ impl Parser {
         while let Some((op, prec)) = self.binary_op() {
             if prec < min_prec {
                 break;
+            }
+            match op {
+                BinOp::Punct("??") => self.es3("? does not have a value"),
+                BinOp::Punct("**") => self.es3("Expected: ;"),
+                _ => {}
             }
             self.bump();
             // `**` is right-associative.
@@ -1467,6 +1545,7 @@ impl Parser {
                     optional: false,
                 };
             } else if let Tok::Template(t) = self.peek().clone() {
+                self.es3("Syntax error");
                 self.bump();
                 e = Expr::Tagged(Box::new(e), t);
             } else {
@@ -1530,10 +1609,18 @@ impl Parser {
     fn primary(&mut self) -> PResult<Expr> {
         match self.peek().clone() {
             Tok::Num(n) => {
+                if n.starts_with("0b") || n.starts_with("0B") {
+                    self.es3("Bad digit in number");
+                } else if n.contains('_') || n.starts_with("0o") || n.starts_with("0O") {
+                    self.es3("Expected: ;");
+                }
                 self.bump();
                 Ok(Expr::Atom(n))
             }
             Tok::Str(s) | Tok::Template(s) | Tok::Regex(s) => {
+                if matches!(self.peek(), Tok::Template(_)) {
+                    self.es3("Syntax error");
+                }
                 self.bump();
                 Ok(Expr::Atom(s))
             }
@@ -1599,11 +1686,14 @@ impl Parser {
                     && !matches!(self.peek_at(1), Tok::Punct(":" | "(" | "," | "}"))
                 {
                     self.bump();
+                    self.es3("Expected: :");
                     kind = Some(w);
                 }
+                let at = self.i;
                 let key = match self.bump() {
                     Tok::Ident(s) | Tok::Str(s) | Tok::Num(s) => PropKey::Atom(s),
                     Tok::Punct("[") => {
+                        self.es3_at(at, "Variable expected");
                         let e = self.assignment()?;
                         self.expect_punct("]")?;
                         PropKey::Computed(e)
@@ -1615,6 +1705,7 @@ impl Parser {
                     }
                 };
                 if self.is_punct("(") {
+                    self.es3("Expected: :");
                     let params = self.params()?;
                     let body = self.block()?;
                     props.push(PropDef::Method {
@@ -1626,6 +1717,7 @@ impl Parser {
                 } else if self.eat_punct(":") {
                     props.push(PropDef::KeyValue(key, self.assignment()?));
                 } else if let PropKey::Atom(name) = key {
+                    self.es3("Expected: :");
                     if self.eat_punct("=") {
                         // Shorthand with default (only valid in patterns).
                         let d = self.assignment()?;
@@ -1707,6 +1799,9 @@ fn describe(t: &Tok) -> String {
 
 struct Printer<'a> {
     out: &'a mut String,
+    /// Hidden names made so far (destructuring lifted out of parameters and
+    /// nested patterns).
+    hidden: usize,
 }
 
 fn vector_fn(op: &str) -> Option<&'static str> {
@@ -1718,6 +1813,121 @@ fn vector_fn(op: &str) -> Option<&'static str> {
         "%" => "$bm_mod",
         _ => return None,
     })
+}
+
+/// How AE's JavaScript engine (V8) words a value it cannot iterate: `__iter`'s
+/// `how` (0 "… is not iterable", 1 "… is not a function or its return value
+/// is not iterable", 2 "… is not iterable (cannot read property
+/// Symbol(Symbol.iterator))", 3 the same with the value's type, 4 the
+/// literal's value) and the call site as V8 prints it. AE turns `+ - * /`
+/// and unary minus into calls of `__add` … (they show in its messages).
+/// Measured in AE 26.2.1.
+type IterSite = (u8, String);
+
+fn ae_operator(op: &str) -> Option<&'static str> {
+    Some(match op {
+        "+" => "__add",
+        "-" => "__sub",
+        "*" => "__mul",
+        "/" => "__div",
+        _ => return None,
+    })
+}
+
+fn is_name(a: &str) -> bool {
+    a.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
+}
+
+fn is_number(a: &str) -> bool {
+    a.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+}
+
+/// A member chain as V8 prints it at a call site: calls lose their
+/// arguments, `a["b"]` reads `a.b`.
+fn printed(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Atom(a) if is_name(a) => Some(a.clone()),
+        Expr::Member {
+            obj,
+            prop,
+            optional: false,
+        } => Some(format!("{}.{prop}", printed(obj)?)),
+        Expr::Index {
+            obj,
+            index,
+            optional: false,
+        } => match &**index {
+            Expr::Atom(k) if k.len() >= 2 && k.starts_with(['"', '\'']) => {
+                Some(format!("{}.{}", printed(obj)?, &k[1..k.len() - 1]))
+            }
+            _ => None,
+        },
+        Expr::Call { callee, .. } => printed(callee),
+        _ => None,
+    }
+}
+
+/// `s` as a JavaScript string literal.
+fn js_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The operators V8 prints the same at every site.
+fn operator_site(e: &Expr) -> Option<IterSite> {
+    Some(match e {
+        Expr::Binary(op, ..) => (1, ae_operator(op)?.to_owned()),
+        Expr::Unary("-", _) => (1, "__mul".to_owned()),
+        Expr::Unary(op, x) => (0, format!("({op}{})", printed(x)?)),
+        Expr::Cond(..) => (
+            0,
+            "(intermediate value)(intermediate value)(intermediate value)".to_owned(),
+        ),
+        Expr::Object(_) => (0, "{}".to_owned()),
+        _ => return None,
+    })
+}
+
+/// `var [a] = e`: V8 prints a name or literal, a call's callee; anything else
+/// is the value's type.
+fn declaration_site(e: &Expr) -> IterSite {
+    match e {
+        Expr::Atom(a) if is_number(a) => (4, String::new()),
+        Expr::Atom(a) if is_name(a) => (0, a.clone()),
+        Expr::Call { callee, .. } => match &**callee {
+            Expr::Atom(f) if is_name(f) => (1, f.clone()),
+            Expr::Call { callee, .. } => match &**callee {
+                Expr::Atom(f) if is_name(f) => (2, f.clone()),
+                _ => (3, String::new()),
+            },
+            _ => (3, String::new()),
+        },
+        e => operator_site(e).unwrap_or((3, String::new())),
+    }
+}
+
+/// `[...e]` and `for (… of e)`: V8 prints the whole member chain.
+fn spread_site(e: &Expr) -> IterSite {
+    match e {
+        Expr::Atom(a) if is_number(a) => (4, String::new()),
+        Expr::Call { callee, .. } => printed(callee).map_or((3, String::new()), |f| (1, f)),
+        e => operator_site(e)
+            .or_else(|| printed(e).map(|t| (0, t)))
+            .unwrap_or((3, String::new())),
+    }
 }
 
 impl Printer<'_> {
@@ -1798,8 +2008,13 @@ impl Printer<'_> {
                     self.w(" ");
                 }
                 self.pattern(target);
-                self.w(if *of { " of " } else { " in " });
-                self.expr(iter);
+                if *of {
+                    self.w(" of ");
+                    self.iterated(iter, spread_site(iter));
+                } else {
+                    self.w(" in ");
+                    self.expr(iter);
+                }
                 self.w(")");
                 self.stmt_as_block(body, completion);
             }
@@ -1928,9 +2143,9 @@ impl Printer<'_> {
         });
         self.w(name.as_deref().unwrap_or(""));
         self.w("(");
-        self.patterns(params);
+        let prologue = self.params(params);
         self.w(")");
-        self.body(body);
+        self.body_with(&prologue, body);
     }
 
     /// Binding patterns: object patterns print without the parentheses an object
@@ -1953,16 +2168,22 @@ impl Printer<'_> {
                 self.w("...");
                 self.pattern(t);
             }
-            _ => self.expr(e),
-        }
-    }
-
-    fn patterns(&mut self, items: &[Expr]) {
-        for (i, a) in items.iter().enumerate() {
-            if i > 0 {
-                self.w(",");
+            Expr::Array(items) => {
+                self.w("[");
+                for (i, it) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.w(",");
+                    }
+                    if let Some(it) = it {
+                        self.pattern(it);
+                    }
+                }
+                if matches!(items.last(), Some(None)) {
+                    self.w(",");
+                }
+                self.w("]");
             }
-            self.pattern(a);
+            _ => self.expr(e),
         }
     }
 
@@ -1979,12 +2200,114 @@ impl Printer<'_> {
             if i > 0 {
                 self.w(",");
             }
-            self.pattern(t);
+            // A pattern in a pattern is iterated on its own: V8 words it with
+            // the value's type.
+            let mut nested = Vec::new();
+            let t = self.lift(t, &mut nested);
+            self.pattern(&t);
             if let Some(e) = init {
                 self.w("=");
-                self.expr(e);
+                if matches!(t, Expr::Array(_)) {
+                    self.iterated(e, declaration_site(e));
+                } else {
+                    self.expr(e);
+                }
             }
+            self.nested(nested);
         }
+    }
+
+    /// `[[a], b]` as `[__d1, b]`, the inner pattern for `__d1` noted in
+    /// `nested`.
+    fn lift(&mut self, t: &Expr, nested: &mut Vec<(Expr, String)>) -> Expr {
+        let Expr::Array(items) = t else {
+            return t.clone();
+        };
+        let mut hide = |pr: &mut Self, inner: &Expr| {
+            pr.hidden += 1;
+            let name = format!("__d{}", pr.hidden);
+            nested.push((inner.clone(), name.clone()));
+            Expr::Atom(name)
+        };
+        let items = items
+            .iter()
+            .map(|it| {
+                Some(match it.as_ref()? {
+                    e @ Expr::Array(_) => hide(self, e),
+                    Expr::Assign("=", inner, d) if matches!(**inner, Expr::Array(_)) => {
+                        Expr::Assign("=", Box::new(hide(self, inner)), d.clone())
+                    }
+                    Expr::Spread(inner) if matches!(**inner, Expr::Array(_)) => {
+                        Expr::Spread(Box::new(hide(self, inner)))
+                    }
+                    e => e.clone(),
+                })
+            })
+            .collect();
+        Expr::Array(items)
+    }
+
+    /// The declarators destructuring lifted patterns: `,[a]=__iter(__d1,…)`.
+    fn nested(&mut self, nested: Vec<(Expr, String)>) {
+        for (inner, name) in nested {
+            let mut deeper = Vec::new();
+            let inner = self.lift(&inner, &mut deeper);
+            self.w(",");
+            self.pattern(&inner);
+            self.w("=");
+            self.iterated(&Expr::Atom(name), (3, String::new()));
+            self.nested(deeper);
+        }
+    }
+
+    /// A function's parameters; destructuring ones become hidden names the
+    /// body destructures first (`var` statements, returned).
+    fn params(&mut self, params: &[Expr]) -> String {
+        let mut prologue = String::new();
+        for (i, p) in params.iter().enumerate() {
+            if i > 0 {
+                self.w(",");
+            }
+            let (pattern, default) = match p {
+                Expr::Array(_) => (p, None),
+                Expr::Assign("=", t, d) if matches!(**t, Expr::Array(_)) => (&**t, Some(d)),
+                p => {
+                    self.pattern(p);
+                    continue;
+                }
+            };
+            self.hidden += 1;
+            let name = format!("__d{}", self.hidden);
+            self.w(&name);
+            if let Some(d) = default {
+                self.w("=");
+                self.expr(d);
+            }
+            let mut body = String::new();
+            let mut pr = Printer {
+                out: &mut body,
+                hidden: self.hidden,
+            };
+            // V8 words a parameter's value with its type.
+            pr.w("var ");
+            let mut nested = Vec::new();
+            let t = pr.lift(pattern, &mut nested);
+            pr.pattern(&t);
+            pr.w("=");
+            pr.iterated(&Expr::Atom(name), (3, String::new()));
+            pr.nested(nested);
+            self.hidden = pr.hidden;
+            prologue.push_str(&body);
+            prologue.push(';');
+        }
+        prologue
+    }
+
+    /// `e` where it is iterated: AE's error when it cannot be.
+    fn iterated(&mut self, e: &Expr, (how, site): IterSite) {
+        self.w("__iter(");
+        self.expr(e);
+        let _ = write!(self.out, ",{how},{})", js_string(&site));
     }
 
     fn list(&mut self, items: &[Expr]) {
@@ -1992,12 +2315,21 @@ impl Printer<'_> {
             if i > 0 {
                 self.w(",");
             }
-            self.expr(a);
+            match a {
+                // V8's wording for a spread argument it cannot iterate.
+                Expr::Spread(e) => {
+                    self.w("...__spreadArgs(");
+                    self.expr(e);
+                    self.w(")");
+                }
+                a => self.expr(a),
+            }
         }
     }
 
-    fn body(&mut self, b: &[Stmt]) {
+    fn body_with(&mut self, prologue: &str, b: &[Stmt]) {
         self.w("{");
+        self.w(prologue);
         for s in b {
             self.stmt(s, false);
         }
@@ -2014,8 +2346,13 @@ impl Printer<'_> {
                     if i > 0 {
                         self.w(",");
                     }
-                    if let Some(it) = it {
-                        self.expr(it);
+                    match it {
+                        Some(Expr::Spread(e)) => {
+                            self.w("...");
+                            self.iterated(e, spread_site(e));
+                        }
+                        Some(it) => self.expr(it),
+                        None => {}
                     }
                 }
                 if matches!(items.last(), Some(None)) {
@@ -2048,9 +2385,9 @@ impl Printer<'_> {
                             }
                             self.key(key);
                             self.w("(");
-                            self.patterns(params);
+                            let prologue = self.params(params);
                             self.w(")");
-                            self.body(body);
+                            self.body_with(&prologue, body);
                         }
                         PropDef::Spread(e) => {
                             self.w("...");
@@ -2074,10 +2411,17 @@ impl Printer<'_> {
                 }
                 if *is_arrow {
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")=>");
                     match body {
-                        FnBody::Block(b) => self.body(b),
+                        FnBody::Block(b) => self.body_with(&prologue, b),
+                        FnBody::Expr(e) if !prologue.is_empty() => {
+                            self.w("{");
+                            self.w(&prologue);
+                            self.w("return (");
+                            self.expr(e);
+                            self.w(");}");
+                        }
                         FnBody::Expr(e) => {
                             self.w("(");
                             self.expr(e);
@@ -2095,10 +2439,10 @@ impl Printer<'_> {
                         self.w(n);
                     }
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")");
                     if let FnBody::Block(b) = body {
-                        self.body(b);
+                        self.body_with(&prologue, b);
                     }
                 }
                 self.w(")");
@@ -2169,6 +2513,14 @@ impl Printer<'_> {
                 self.expr(a);
                 let _ = write!(self.out, " {w} ");
                 self.expr(b);
+                self.w(")");
+            }
+            // `[a] = e`: V8 always words it with the value's type.
+            Expr::Assign("=", target, value) if matches!(**target, Expr::Array(_)) => {
+                self.w("(");
+                self.pattern(target);
+                self.w("=");
+                self.iterated(value, (3, String::new()));
                 self.w(")");
             }
             Expr::Assign(op, target, value) => {
@@ -2325,9 +2677,9 @@ impl Printer<'_> {
                     }
                     self.key(key);
                     self.w("(");
-                    self.patterns(params);
+                    let prologue = self.params(params);
                     self.w(")");
-                    self.body(body);
+                    self.body_with(&prologue, body);
                 }
                 ClassMember::Field {
                     is_static,

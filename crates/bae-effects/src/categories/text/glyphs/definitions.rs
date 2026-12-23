@@ -10,7 +10,7 @@ pub(crate) fn timecode() -> Builtin {
             1,
             &[
                 "SMPTE HH:MM:SS:FFF",
-                "Frame Numbers",
+                "Frame numbers",
                 "Feet + Frames (35mm)",
                 "Feet + Frames (16mm)",
             ],

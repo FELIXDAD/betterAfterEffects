@@ -49,6 +49,69 @@ pub struct EvaluatorFrames<'a> {
 }
 
 impl crate::graph::CompFrames for EvaluatorFrames<'_> {
+    fn parameter_keys(&self, effect: &PrimPath, ids: &[u32]) -> Vec<crate::effect::ParameterKeys> {
+        let Some(fx) = self.stage.prim(effect) else {
+            return Vec::new();
+        };
+        let mut keys: Vec<_> = fx
+            .attr_names()
+            .into_iter()
+            .filter_map(|name| {
+                let id = bae_model::effect::param_id(name)?;
+                let spec = fx.attr(name)?;
+                // As bae-anim evaluates it: disabled or empty expressions
+                // do nothing.
+                let expression = spec
+                    .expression
+                    .as_ref()
+                    .filter(|e| e.enabled && !e.source.trim().is_empty());
+                let animated = spec.is_animated() || expression.is_some();
+                ((ids.is_empty() || ids.contains(&id)) && animated).then(|| {
+                    crate::effect::ParameterKeys {
+                        id,
+                        keys: spec
+                            .keyframes
+                            .iter()
+                            .map(|(time, k)| crate::effect::ParameterKey {
+                                time: *time,
+                                keyframe: k.clone(),
+                            })
+                            .collect(),
+                        spatial: bae_anim::schema::curve_kind(name, spec)
+                            == bae_anim::CurveKind::Spatial,
+                        expression: expression.map(|e| e.source.clone()),
+                    }
+                })
+            })
+            .collect();
+        keys.sort_by_key(|k| k.id);
+        keys
+    }
+
+    fn document(&self) -> u64 {
+        self.stage.revision()
+    }
+
+    fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
+        comp_facts(self.stage, comp)
+    }
+
+    fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
+        layer_properties(self.stage, layer, time)
+    }
+
+    fn ae_id(&self, layer: &PrimPath) -> Option<u32> {
+        u32::try_from(self.stage.persistent_id(layer)).ok()
+    }
+
+    fn layer_facts(&self, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+        layer_facts(self.stage, layer)
+    }
+
+    fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
+        layer_tree(self.stage, layer, time)
+    }
+
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         ids.is_empty()
             || self.stage.prim(effect).is_some_and(|fx| {
@@ -90,8 +153,7 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
             if !attr.is_animated() && attr.expression.is_none() {
                 continue;
             }
-            let curve =
-                bae_anim::Curve::new(&attr.keyframes, bae_anim::schema::curve_kind(&name, attr));
+            let curve = bae_anim::curve_of(&view, &name, attr);
             for sample in &mut samples {
                 let value = if attr.expression.is_some() {
                     self.evaluator.attribute(
@@ -137,6 +199,12 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
 /// The stage is passed per call so one evaluator (with its compiled caches) can
 /// live across edits; forward every [`StageEvent`] to [`CompEvaluator::invalidate`].
 pub trait CompEvaluator {
+    /// An independent evaluator for a sequence worker. Implementations
+    /// with caller-owned state keep evaluation on the submitting thread.
+    fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
+        None
+    }
+
     /// Evaluates `comp` of `stage` at comp time `time`.
     fn evaluate(
         &mut self,
@@ -172,6 +240,12 @@ pub trait CompEvaluator {
         })
     }
 
+    /// The file of the footage item `asset`, for its sound; `None`: where it
+    /// was imported from.
+    fn footage_file(&self, _asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
+        None
+    }
+
     /// Drops whatever `event` makes stale. Default: nothing is cached.
     fn invalidate(&mut self, _event: &StageEvent) {}
 
@@ -202,13 +276,6 @@ impl MockEvaluator {
             purpose: RenderPurpose::Final,
             warnings: Vec::new(),
         }
-    }
-
-    /// Uses `assets` to find footage files (e.g. [`AssetFiles::for_project`]).
-    #[must_use]
-    pub fn with_assets(mut self, assets: AssetFiles) -> Self {
-        self.assets = assets;
-        self
     }
 
     /// Preview or final (guide layers render only in a top-level preview).
@@ -288,6 +355,9 @@ impl<'a> MockPass<'a> {
             camera: None,
             lights: Vec::new(),
             motion_blur: None,
+            working_space: crate::input::project_working_space(stage),
+            placed: false,
+            merged: Vec::new(),
         };
 
         let layer_paths = layer_paths(stage, path);
@@ -317,6 +387,7 @@ impl<'a> MockPass<'a> {
             out.start_time = start;
             out.time_scale = if stretch == 0.0 { 1.0 } else { stretch / 100.0 };
             out.in_point = in_point;
+            out.out_point = out_point;
             out.active = in_point <= time && time < out_point && solo_ok && guide_ok;
             out.visible = boolean(layer, "enabled", local).unwrap_or(true);
             out.adjustment =
@@ -476,6 +547,7 @@ impl<'a> MockPass<'a> {
                 };
                 Ok(LayerContent::Footage(FootageRef {
                     name: crate::input::item_name(&src),
+                    color: crate::input::FootageColor::of(self.stage, &source),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
@@ -685,6 +757,271 @@ fn lerp_value(a: &Value, b: &Value, f: f64) -> Value {
         }
         _ => a.clone(),
     }
+}
+
+/// The properties AE's layer streams read, by the layer's kind.
+const TRANSFORM_PROPERTIES: &[&str] = &[
+    "transform:anchor_point",
+    "transform:position",
+    "transform:scale",
+    "transform:rotation",
+    "transform:rotation_x",
+    "transform:rotation_y",
+    "transform:orientation",
+    "transform:opacity",
+    "time_remap",
+];
+const CAMERA_PROPERTIES: &[&str] = &[
+    "camera:zoom",
+    "camera:depth_of_field",
+    "camera:focus_distance",
+    "camera:aperture",
+    "camera:blur_level",
+    "camera:iris_shape",
+    "camera:iris_rotation",
+    "camera:iris_roundness",
+    "camera:iris_aspect_ratio",
+    "camera:iris_diffraction_fringe",
+    "camera:highlight_gain",
+    "camera:highlight_threshold",
+    "camera:highlight_saturation",
+];
+const LIGHT_PROPERTIES: &[&str] = &[
+    "light:intensity",
+    "light:color",
+    "light:cone_angle",
+    "light:cone_feather",
+    "light:shadow_darkness",
+    "light:shadow_diffusion",
+    "light:casts_shadows",
+    "light:falloff_distance",
+    "light:radius",
+    "light:background_visible",
+    "light:background_opacity",
+    "light:background_blur",
+];
+const MATERIAL_PROPERTIES: &[&str] = &[
+    "material:accepts_shadows",
+    "material:accepts_lights",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:casts_shadows",
+    "material:light_transmission",
+    "material:metal",
+    "material:reflection_intensity",
+    "material:reflection_sharpness",
+    "material:reflection_rolloff",
+    "material:transparency",
+    "material:transparency_rolloff",
+    "material:index_of_refraction",
+    "material:shadow_color",
+];
+
+/// The properties of `layer` at comp time `time` that AE's layer streams
+/// read, before expressions.
+pub fn layer_properties(
+    stage: &Stage,
+    layer: &PrimPath,
+    time: Time,
+) -> Vec<crate::effect::LayerProperty> {
+    let Some(view) = stage.prim(layer) else {
+        return Vec::new();
+    };
+    let start = sample(&view, "start_time", time)
+        .and_then(|v| v.as_time())
+        .unwrap_or(Time::ZERO);
+    let stretch = float(&view, "stretch", time).unwrap_or(100.0);
+    let local = layer_time(time, start, stretch);
+    let kind = string(&view, "kind", time).unwrap_or_default();
+    let by_kind: &[&str] = match kind.as_str() {
+        "camera" => CAMERA_PROPERTIES,
+        "light" => LIGHT_PROPERTIES,
+        _ => MATERIAL_PROPERTIES,
+    };
+    TRANSFORM_PROPERTIES
+        .iter()
+        .chain(by_kind)
+        .filter_map(|&attr| {
+            let value = sample(&view, attr, local)?;
+            let animated = view
+                .attr(attr)
+                .is_some_and(|a| a.is_animated() || a.expression.is_some());
+            Some(crate::effect::LayerProperty {
+                attr,
+                value,
+                animated,
+            })
+        })
+        .collect()
+}
+
+/// What AE's comp queries say of comp `path` (its settings, not animated).
+pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompFacts> {
+    let view = stage.prim(path)?;
+    let t = Time::ZERO;
+    let time = |attr| sample(&view, attr, t).and_then(|v| v.as_time());
+    let duration = time("duration").unwrap_or(Time::from_flicks(10 * Time::FLICKS_PER_SECOND));
+    let work_start = time("work_area_start").unwrap_or(Time::ZERO);
+    let [r, g, b, _] = color(&view, "bg_color", t).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let count = |attr, default: u32| {
+        int(&view, attr, t).map_or(default, |v| v.clamp(0, i64::from(u32::MAX)) as u32)
+    };
+    Some(crate::effect::CompFacts {
+        path: path.clone(),
+        ae_id: u32::try_from(stage.persistent_id(path)).unwrap_or(0),
+        name: string(&view, "name", t).unwrap_or_default(),
+        size: [count("width", 1920), count("height", 1080)],
+        pixel_aspect: float(&view, "pixel_aspect", t).unwrap_or(1.0),
+        frame_rate: match sample(&view, "frame_rate", t) {
+            Some(Value::FrameRate(r)) => r,
+            _ => FrameRate::FPS_30,
+        },
+        duration,
+        background: [r, g, b],
+        // No duration: to the end.
+        work_area: [
+            work_start,
+            time("work_area_duration").unwrap_or(duration - work_start),
+        ],
+        display_start: time("display_start_time").unwrap_or(Time::ZERO),
+        shutter: [
+            float(&view, "shutter_angle", t).unwrap_or(180.0),
+            float(&view, "shutter_phase", t).unwrap_or(-90.0),
+        ],
+        motion_blur: boolean(&view, "motion_blur", t).unwrap_or(false),
+        motion_blur_samples: count("motion_blur_samples", 16),
+        motion_blur_adaptive_limit: count("motion_blur_adaptive_limit", 128),
+        frame_blending: boolean(&view, "frame_blending", t).unwrap_or(false),
+        draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
+        hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
+        preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+    })
+}
+
+/// Layer `layer`'s prims and their attributes at comp time `time` (in the
+/// layer's time, as its keyframes are), and whether each attribute varies.
+pub fn layer_tree(stage: &Stage, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
+    let view = stage.prim(layer)?;
+    let start = sample(&view, "start_time", time)
+        .and_then(|v| v.as_time())
+        .unwrap_or(Time::ZERO);
+    let stretch = float(&view, "stretch", time).unwrap_or(100.0);
+    let local = layer_time(time, start, stretch);
+    fn node(stage: &Stage, path: &PrimPath, t: Time) -> Option<crate::effect::TreeNode> {
+        let view = stage.prim(path)?;
+        // AE's properties exist whether set or not: the schema's animatable
+        // attributes (of the layer's kind) in the schema's order, at their
+        // defaults when not set, then the other attributes that are set.
+        let kind = sample(&view, "kind", t).and_then(|v| v.as_str().map(str::to_owned));
+        let mut names: Vec<String> = view
+            .prim_type()
+            .map(schema::attr_defs)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|def| {
+                def.animatable
+                    && (def.kinds.is_empty()
+                        || kind.as_deref().is_some_and(|k| def.kinds.contains(&k)))
+            })
+            .map(|def| def.name.to_owned())
+            .collect();
+        for attr in view.attr_names() {
+            if !names.iter().any(|n| n == attr) {
+                names.push(attr.to_owned());
+            }
+        }
+        let attrs = names
+            .iter()
+            .map(String::as_str)
+            .filter_map(|attr| {
+                let value = sample(&view, attr, t)?;
+                let animated = view
+                    .attr(attr)
+                    .is_some_and(|a| a.is_animated() || a.expression.is_some());
+                Some(crate::effect::TreeAttr {
+                    attr: attr.to_owned(),
+                    value,
+                    animated,
+                })
+            })
+            .collect();
+        Some(crate::effect::TreeNode {
+            prim_type: view
+                .prim_type()
+                .map_or_else(String::new, |t| t.as_str().to_owned()),
+            attrs,
+            children: stage
+                .children(path)
+                .iter()
+                .filter_map(|c| node(stage, c, t))
+                .collect(),
+        })
+    }
+    node(stage, layer, local)
+}
+
+/// Layer `layer`'s name, switches and source as AE's Layer and Item suites
+/// report them (their static values).
+pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::LayerFacts> {
+    let view = stage.prim(layer)?;
+    let t = Time::ZERO;
+    let on = |attr: &str, default: bool| boolean(&view, attr, t).unwrap_or(default);
+    let token =
+        |attr: &str, default: &str| string(&view, attr, t).unwrap_or_else(|| default.to_owned());
+    let prim_ref = |attr: &str| sample(&view, attr, t)?.as_prim_ref().cloned();
+    let kind = token("kind", "solid");
+    let source = prim_ref("source").and_then(|path| {
+        let item = stage.prim(&path)?;
+        let count =
+            |attr: &str| int(&item, attr, t).map_or(0, |v| v.clamp(0, i64::from(u32::MAX)) as u32);
+        Some(crate::effect::SourceFacts {
+            ae_id: u32::try_from(stage.persistent_id(&path)).unwrap_or(0),
+            kind: match kind.as_str() {
+                "pre_comp" => "comp",
+                "solid" => "solid",
+                _ => "footage",
+            },
+            name: string(&item, "name", t).unwrap_or_else(|| path.name().to_owned()),
+            size: [count("width"), count("height")],
+            duration: sample(&item, "duration", t)
+                .and_then(|v| v.as_time())
+                .unwrap_or(Time::ZERO),
+            frame_rate: match sample(&item, "frame_rate", t) {
+                Some(Value::FrameRate(r)) => r,
+                _ => FrameRate::FPS_30,
+            },
+            pixel_aspect: float(&item, "pixel_aspect", t).unwrap_or(1.0),
+            has_video: boolean(&item, "has_video", t).unwrap_or(true),
+            has_audio: boolean(&item, "has_audio", t).unwrap_or(false),
+            path,
+        })
+    });
+    Some(crate::effect::LayerFacts {
+        name: string(&view, "name", t).unwrap_or_else(|| layer.name().to_owned()),
+        kind: kind.clone(),
+        parent: prim_ref("parent"),
+        label: int(&view, "label", t).unwrap_or(0),
+        audio: on("audio_enabled", true),
+        effects: on("effects_enabled", true),
+        solo: on("solo", false),
+        shy: on("shy", false),
+        locked: on("locked", false),
+        motion_blur: on("motion_blur", false),
+        collapse: on("collapse_transformation", false),
+        guide: on("guide", false),
+        environment: on("environment_layer", false),
+        markers_locked: on("markers_locked", false),
+        hide_locked_masks: on("hide_locked_masks", false),
+        time_remap: on("time_remap_enabled", false),
+        null: kind == "null",
+        frame_blending: token("frame_blending", "off"),
+        auto_orient: token("auto_orient", "off"),
+        quality: token("quality", "best"),
+        bicubic: token("sampling", "bilinear") == "bicubic",
+        source,
+    })
 }
 
 fn float(view: &PrimView<'_>, attr: &str, t: Time) -> Option<f64> {

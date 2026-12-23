@@ -54,6 +54,17 @@ impl EvaluatedComp {
         self.layers.iter().find(|l| &l.path == path)
     }
 
+    /// What `layer`'s Position is measured in → comp space: its parent's space,
+    /// as a 2D layer sees it for one that is 2D (AE-ANI-016).
+    pub fn parent_space(&self, layer: &EvaluatedLayer) -> DMat4 {
+        let eye = matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
+        let parent = layer.parent.and_then(|i| self.layers.get(i));
+        parent.map_or(DMat4::IDENTITY, |p| match layer.switches.three_d || eye {
+            true => p.world_matrix,
+            false => p.flat_matrix,
+        })
+    }
+
     /// Whether any layer has its solo switch on (then only soloed layers are visible).
     pub fn has_solo(&self) -> bool {
         self.layers.iter().any(|l| l.switches.solo)
@@ -67,6 +78,8 @@ pub struct EvaluatedLayer {
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,
     pub kind: LayerKind,
+    /// Its place in the comp, 0 on top.
+    pub index: usize,
     pub timing: LayerTiming,
     /// The layer time that was evaluated (keyframe time base, see [`crate::time`]).
     pub layer_time: Time,
@@ -95,6 +108,12 @@ pub struct EvaluatedLayer {
     pub local_matrix: DMat4,
     /// Layer space → comp space, parents applied (AE-ANI-015/016).
     pub world_matrix: DMat4,
+    /// The same as 2D layers see it: the position's x and y, the Z rotation,
+    /// and the scale and anchor point in x and y of the layer and its parents,
+    /// 3D ones too (`world_matrix` for a 2D layer). Its 2D children lie by it,
+    /// and so do the 2D layers of a collapsed 3D pre-comp (AE 26.2.1).
+    #[serde(skip)]
+    pub flat_matrix: DMat4,
     /// 0–1, not inherited from parents.
     pub opacity: f64,
     /// Blend mode token (`bae_model::schema::BLEND_MODES`).
@@ -114,6 +133,13 @@ pub struct EvaluatedLayer {
     pub text_animators: Arc<[EvaluatedPrim]>,
     /// Text layers on a path (AE: Text > Path Options with a mask chosen).
     pub text_path: Option<TextPathOptions>,
+    /// Text layers: More Options > Fill & Stroke.
+    pub text_fill_and_stroke: bae_model::FillAndStroke,
+    /// Text layers: More Options > Inter-Character Blending
+    /// (`text:character_blend`); `None`: Normal.
+    pub text_character_blend: Option<Arc<str>>,
+    /// Text layers: what the animators turn characters around.
+    pub text_anchor: TextAnchor,
     pub camera: Option<CameraState>,
     pub light: Option<LightState>,
     /// 3D layers' Material Options.
@@ -125,6 +151,50 @@ pub struct EvaluatedLayer {
     /// Other layers this layer's expressions read at this time (`thisComp.layer(…)`,
     /// `parent`, `comp(…)`), so caches can invalidate it when they change.
     pub depends_on: Vec<PrimPath>,
+    /// Pre-comp layers this layer's effects read (layer parameters) that they
+    /// see otherwise than the layers show themselves ([`ReadPrecomp`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub read_precomps: Vec<ReadPrecomp>,
+}
+
+impl EvaluatedLayer {
+    /// Whether the layer's effects work in composition pixels.
+    pub fn effects_in_comp_space(&self) -> bool {
+        let collapsed = self.switches.collapse_transformation
+            && match &self.source {
+                LayerSource::Comp { .. } => true,
+                LayerSource::Asset { info, .. } => info.kind == "vector",
+                LayerSource::None => false,
+            };
+        bae_model::effect::effects_in_comp_space(self.kind.as_str(), collapsed)
+    }
+
+    /// Effect points to composition pixels. A shape or text raster has
+    /// already been placed, including its parents and camera projection.
+    pub fn effect_to_comp(&self) -> DMat4 {
+        if self.effects_in_comp_space() {
+            DMat4::IDENTITY
+        } else {
+            self.world_matrix
+        }
+    }
+}
+
+/// A pre-comp layer as an effect of another pre-comp layer of the same comp
+/// reads it (a layer parameter, such as Set Matte's): when both show the same
+/// comp, AE renders the read layer's comp with its Essential Properties and
+/// the reading layer's own values over them (AE 26.2.1: a Set Matte on an
+/// instance overriding a color with 25% grey, taking the luminance of an
+/// instance overriding it with white, gets 25% coverage; with the color left
+/// at the comp's value it gets the white). A layer showing another comp, or
+/// none, reads the layer as it shows itself (also measured: an instance of
+/// another comp whose own Essential Property is 25% grey gets the white).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReadPrecomp {
+    /// The layer read.
+    pub layer: PrimPath,
+    /// Its comp at its time, with both layers' values.
+    pub nested: Box<EvaluatedComp>,
 }
 
 /// Layer switches that matter for rendering.
@@ -324,10 +394,14 @@ pub struct EvaluatedEffect {
     pub path: PrimPath,
     pub match_name: String,
     pub enabled: bool,
-    /// Every `param:NNNN` attribute, evaluated, keyed by its numeric ID (`"0001"`).
-    pub params: BTreeMap<String, Value>,
+    /// Every `param:NNNN` attribute, evaluated, keyed by its numeric ID
+    /// (`"0001"`). Shared between frames when no parameter animates.
+    pub params: Arc<BTreeMap<String, Value>>,
     /// Child prims, generically evaluated (the Paint effect's strokes).
     pub children: Vec<EvaluatedPrim>,
+    /// The mask of its layer it is limited to (Compositing Options > Masks,
+    /// [`bae_model::effect::MASK_ATTR`]).
+    pub mask: Option<PrimPath>,
 }
 
 impl EvaluatedEffect {
@@ -579,4 +653,12 @@ pub struct AttrError {
     /// The expression line it happened on (AE names it in the error banner).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+}
+
+/// A text layer's More Options > Anchor Point Grouping and Grouping Alignment
+/// (percent) at one time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct TextAnchor {
+    pub grouping: bae_model::AnchorGrouping,
+    pub alignment: [f64; 2],
 }

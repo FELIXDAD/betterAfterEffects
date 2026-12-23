@@ -25,8 +25,48 @@ fn show_channel_toggles_and_a_drag_draws_the_region_of_interest() {
     );
 }
 
+/// Fast Previews is Adaptive Resolution in a new viewer and in one saved
+/// before the mode was (as in AE); a mode chosen is kept with the viewer.
+#[test]
+fn fast_previews_default_to_adaptive_resolution_and_a_choice_is_kept() {
+    use crate::viewer::display::{FAST_PREVIEWS, Fast};
+    assert_eq!(CompositionViewer::new(None).display.fast, Fast::Adaptive);
+    let old = json!({"safe": true, "grid": false, "checker": false, "pinned": null});
+    assert_eq!(
+        CompositionViewer::new(Some(&old)).display.fast,
+        Fast::Adaptive
+    );
+    let mut h = H::new();
+    assert_eq!(
+        h.viewer.save_state().unwrap()["fast"],
+        "adaptive_resolution"
+    );
+    h.action_with(FAST_PREVIEWS, json!({"mode": "off"}));
+    assert_eq!(h.viewer.display.fast, Fast::Off);
+    let saved = h.viewer.save_state().unwrap();
+    assert_eq!(saved["fast"], "off");
+    assert_eq!(CompositionViewer::new(Some(&saved)).display.fast, Fast::Off);
+    h.action_with(FAST_PREVIEWS, json!({"mode": "wireframe"}));
+    let saved = h.viewer.save_state().unwrap();
+    assert_eq!(
+        CompositionViewer::new(Some(&saved)).display.fast,
+        Fast::Wireframe
+    );
+}
+
 #[test]
 fn a_new_composition_viewer_can_present_previews_from_disk() {
+    previews_from_disk(true);
+}
+
+/// With no RAM to spare (a small machine, other programs' memory) frames
+/// still go to the disk cache, as in AE.
+#[test]
+fn previews_reach_the_disk_cache_without_ram_to_spare() {
+    previews_from_disk(false);
+}
+
+fn previews_from_disk(ram: bool) {
     use bae_gpu::{WarmUp, testing::shared_context, viewport::ViewportTextureRegistry};
     use std::{
         sync::Arc,
@@ -34,7 +74,9 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
     };
     let Some(gpu) = shared_context() else { return };
     let mut h = H::new();
-    // At 999 fps every frame renders slower than it lasts; with free reads it is stored.
+    // At 999 fps a frame must take over 1 ms of GPU time to be stored; a
+    // fast GPU draws this one quicker, so renders count as slow (and reads
+    // as free).
     h.comp = path(
         &h.run(
             "comp.create",
@@ -49,18 +91,28 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
         dir.path().to_string_lossy().as_ref(),
     );
     p.set(bae_prefs::keys::DISK_LIMIT_GB, 1);
+    if !ram {
+        p.set(bae_prefs::keys::RAM_RESERVED_GB, 1024);
+    }
     let prefs = Arc::new(bae_prefs::PrefsStore::new(p));
     let cache = crate::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
     cache.run(&gpu).unwrap();
     cache.assume_free_reads();
+    cache.assume_slow_renders();
     let registry = Arc::new(ViewportTextureRegistry::new());
     h.resources.insert(registry.clone());
     h.resources.insert(prefs);
     h.resources.insert(gpu);
     h.resources.insert(cache.clone());
-    h.layer("solid");
+    // Frames that differ: a still frame comes from the layered cache at once
+    // and is not worth storing.
+    let solid = h.layer("solid");
+    h.run(
+        "attr.set_expression",
+        json!({"path": solid, "attr": "transform:rotation", "source": "time*1000"}),
+    );
     // Only a bound for a hang: every wait below is for a condition.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = crate::tests::hang_deadline();
     while !cache.enabled() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
@@ -89,7 +141,11 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
             }
             assert!(
                 Instant::now() < deadline,
-                "disk viewer reopen={reopen}, ready={ready}, presented={presented}"
+                "disk viewer reopen={reopen}, ready={ready}, presented={presented}, stored={}, reads={}, enabled={}, slots={}",
+                cache.stored(),
+                cache.reads(),
+                cache.enabled(),
+                registry.snapshot().len()
             );
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -161,7 +217,7 @@ fn zoom_quality_changes_the_displayed_gpu_texture_in_playback_and_at_rest() {
         let mut p = (*store.current()).clone();
         p.set("previews.zoom_quality", setting);
         store.set(p).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for slot in registry.snapshot() {
                 if slot.texture.is_some() && slot.display_handle.is_none() {
@@ -221,4 +277,44 @@ fn exposure_shows_and_resets_from_the_bar() {
     h.pointer_button(reset, true, Modifiers::NONE);
     h.pointer_button(reset, false, Modifiers::NONE);
     assert_eq!(h.viewer.display.exposure, 0.0);
+}
+
+/// AE: Reset Exposure sets it to 0; clicked again it returns to the value it
+/// reset.
+#[test]
+fn reset_exposure_toggles_back_to_the_last_value() {
+    let mut h = H::new();
+    let d = &mut h.viewer.display;
+    d.exposure = 1.5;
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 0.0);
+    d.toggle_exposure();
+    assert_eq!(d.exposure, 1.5);
+}
+
+/// AE: with Caps Lock on the viewer stops refreshing and says so in a red bar.
+#[test]
+fn caps_lock_freezes_the_viewer_with_a_red_bar() {
+    let mut h = H::new();
+    let locks = bae_ui::keylocks::KeyLocks::default();
+    h.resources.insert(locks.clone());
+    let bar_shown = |h: &H| {
+        fn has(shape: &egui::Shape, text: &str) -> bool {
+            match shape {
+                egui::Shape::Text(t) => t.galley.text() == text,
+                egui::Shape::Vec(v) => v.iter().any(|s| has(s, text)),
+                _ => false,
+            }
+        }
+        let text = bae_ui::tr("Refresh Disabled (release Caps Lock to refresh view)");
+        h.shapes.iter().any(|s| has(&s.shape, text))
+    };
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
+    locks.set_caps_lock(true);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(bar_shown(&h));
+    locks.set_caps_lock(false);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(!bar_shown(&h));
 }

@@ -1,3 +1,5 @@
+pub(crate) mod fractal;
+pub(crate) use fractal::LATTICE;
 pub(crate) mod grain;
 use crate::Registry;
 
@@ -5,20 +7,13 @@ use super::packages;
 
 pub(crate) fn register(registry: &mut Registry) {
     registry.native(grain::prewarm, grain::builtins());
+    registry.native(fractal::prewarm, fractal::builtins());
     packages(
         registry,
         &[
             embedded!(
                 "add-grain",
                 ["shaders/add_grain.wgsl", "shaders/field.wgsl"]
-            ),
-            embedded!(
-                "fractal-noise",
-                [
-                    "shaders/fractal_noise.wgsl",
-                    "shaders/fractal.wgsl",
-                    "shaders/turbulent_noise.wgsl"
-                ]
             ),
             embedded!(
                 "noise-variants",

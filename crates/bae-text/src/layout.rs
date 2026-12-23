@@ -8,8 +8,8 @@
 //! * point text: the first baseline is at y = 0; Left starts lines at x = 0,
 //!   Center centres them on x = 0, Right ends them at x = 0;
 //! * paragraph text: lines wrap at the box width; the first baseline is the box
-//!   top plus the first line's ascent; lines that do not fit in the box height
-//!   are overset (not drawn, not counted);
+//!   top plus the first line's ascender height; lines whose baseline is below the
+//!   box are overset (not drawn, not counted);
 //! * baselines step down by the leading (auto = 120 % of the font size);
 //! * tracking (1/1000 em) is added after every character and left out of the
 //!   measured line width; baseline shift moves glyphs up.
@@ -17,7 +17,8 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use bae_model::{BaselineOption, TextDocument, TextJoin, TextStyle};
+use crate::animator::CharacterAlignment;
+use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle};
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
 
@@ -34,10 +35,17 @@ use crate::fonts::{FontMatch, FontSystem};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
-/// Faux bold: outline offset per side, in em (AE-TXT-023, BAE decision until measured).
-pub const FAUX_BOLD_OFFSET_EM: f64 = 0.02;
-/// Faux italic shear angle in degrees (AE-TXT-023, BAE decision until measured).
-pub const FAUX_ITALIC_DEGREES: f64 = 12.0;
+/// Faux bold: outline offset per side and what it adds to a character's advance,
+/// in em (AE 26.2.1, AE-TXT-023).
+pub const FAUX_BOLD_OFFSET_EM: f64 = 0.027;
+/// Faux italic shear angle in degrees (AE 26.2.1).
+pub const FAUX_ITALIC_DEGREES: f64 = 10.0;
+/// Superscript and subscript: their size and how far they stand above or below
+/// the baseline, in em (AE 26.2.1).
+const SCRIPT_SIZE: f64 = 0.583;
+const SCRIPT_SHIFT: f64 = 0.333;
+/// Small capitals made from capitals (AE 26.2.1).
+const SMALL_CAPS_SIZE: f64 = 0.7;
 
 /// Paragraph justification (AE-TXT-028).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -76,6 +84,16 @@ impl Justification {
         }
     }
 
+    /// See [`TextLine::anchor`].
+    fn growth(self) -> f64 {
+        match self {
+            _ if self.is_justify() => 0.5,
+            Justification::Center => 0.5,
+            Justification::Right => 1.0,
+            _ => 0.0,
+        }
+    }
+
     fn is_justify(self) -> bool {
         matches!(
             self,
@@ -86,6 +104,11 @@ impl Justification {
         )
     }
 }
+
+/// How long the miter of a corner of a text stroke may be, in stroke widths,
+/// before the corner is cut off (AE 26.2.1; found by comparing stroked text in
+/// five fonts with limits from 1 to 20: 2.45 to 2.5 leave no corner out).
+pub(crate) const MITER_LIMIT: f64 = 2.5;
 
 /// Text stroke (AE-TXT-016). Glyph outlines are closed, so there are no caps.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,6 +129,35 @@ pub struct TextPaint {
     pub stroke: Option<TextStroke>,
     /// Per character: stroke drawn over the fill (AE-TXT-017).
     pub stroke_over_fill: bool,
+    /// What an animator starts from.
+    pub base: BasePaint,
+}
+
+/// A character's fill and stroke as AE has them for animators, also when one
+/// is off: then it is transparent in the color it had, a stroke 0 px wide
+/// (AE-TXT-062, 063).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BasePaint {
+    pub fill: Rgba,
+    pub stroke: TextStroke,
+}
+
+impl TextPaint {
+    /// Neither fill nor stroke.
+    pub const NONE: TextPaint = TextPaint {
+        fill: None,
+        stroke: None,
+        stroke_over_fill: false,
+        base: BasePaint {
+            fill: [0.0; 4],
+            stroke: TextStroke {
+                color: [0.0; 4],
+                width: 0.0,
+                join: LineJoin::Miter,
+                miter_limit: MITER_LIMIT,
+            },
+        },
+    };
 }
 
 /// A glyph placed in layer space.
@@ -128,8 +180,11 @@ pub struct GlyphRun {
     pub paint: TextPaint,
     /// Font data (the same type as `vello::peniko::FontData`).
     pub font: FontData,
-    /// Pixels per em.
+    /// Pixels per em of the outlines as drawn: [`Self::em`], times what AE
+    /// makes of the font's units ([`outline_scale`]).
     pub font_size: f32,
+    /// Pixels per em of the text: advances, metrics.
+    pub em: f32,
     /// Variable font instance: normalized design coordinates as F2Dot14 bits.
     pub normalized_coords: Vec<i16>,
     /// Outline expansion per side in pixels (faux bold or synthesized bold).
@@ -137,6 +192,99 @@ pub struct GlyphRun {
     /// Shear angle in degrees (faux italic or synthesized oblique); positive leans right.
     pub skew_degrees: f32,
     pub glyphs: Vec<PositionedGlyph>,
+}
+
+/// How much larger than their font size AE draws `font`'s outlines (AE
+/// 26.2.1): it keeps the size of a unit of PostScript outlines (`CFF `) in
+/// 16.16 fixed point, 66/65536 for the usual 1/1000 em, so PingFang, Hiragino,
+/// Source Han Sans and most `.otf` fonts are drawn 0.708 % larger than their
+/// advances say. TrueType outlines are drawn at their size.
+fn outline_scale(font: &FontData) -> f32 {
+    use skrifa::raw::TableProvider as _;
+    let Ok(font) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else {
+        return 1.0;
+    };
+    if font.cff().is_err() {
+        return 1.0;
+    }
+    font.head()
+        .map_or(1.0, |head| fixed_unit_scale(head.units_per_em()))
+}
+
+/// One unit of `units_per_em` in 16.16 fixed point over its exact size.
+fn fixed_unit_scale(units_per_em: u16) -> f32 {
+    let units = f64::from(units_per_em.max(1));
+    ((65536.0 / units).round() * units / 65536.0) as f32
+}
+
+/// A glyph's bounds at a run's size, `[x_min, y_min, x_max, y_max]` (y up).
+type GlyphBox = Option<[f32; 4]>;
+
+/// Glyph bounds by font instance and glyph id.
+type GlyphBoxes = rustc_hash::FxHashMap<InstanceKey, rustc_hash::FxHashMap<u32, GlyphBox>>;
+
+/// A run's font instance: its data, face, pixels per em and variation.
+#[derive(PartialEq, Eq, Hash)]
+struct InstanceKey {
+    blob: u64,
+    index: u32,
+    size: u32,
+    coords: Vec<i16>,
+}
+
+thread_local! {
+    /// Glyph bounds by font instance and glyph ([`TextLayout::bounds`]).
+    /// Working them out draws the glyph's outline: animated text, whose
+    /// layout is new each frame, did that for every glyph each frame.
+    static GLYPH_BOXES: std::cell::RefCell<(usize, GlyphBoxes)> = Default::default();
+}
+
+/// Glyph bounds [`GLYPH_BOXES`] keeps before it starts over.
+const GLYPH_BOXES_LIMIT: usize = 1 << 16;
+
+/// The bounds of each glyph of `run`, in order (`None`: its font does not
+/// parse).
+fn glyph_boxes(run: &GlyphRun) -> Option<Vec<GlyphBox>> {
+    GLYPH_BOXES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let (len, by_instance) = &mut *cache;
+        if *len >= GLYPH_BOXES_LIMIT {
+            by_instance.clear();
+            *len = 0;
+        }
+        let known = by_instance
+            .entry(InstanceKey {
+                blob: run.font.data.id(),
+                index: run.font.index,
+                size: run.font_size.to_bits(),
+                coords: run.normalized_coords.clone(),
+            })
+            .or_default();
+        let missing: Vec<u32> = run
+            .glyphs
+            .iter()
+            .map(|g| g.id)
+            .filter(|id| !known.contains_key(id))
+            .collect();
+        if !missing.is_empty() {
+            let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+            let coords: Vec<NormalizedCoord> = run
+                .normalized_coords
+                .iter()
+                .map(|b| NormalizedCoord::from_bits(*b))
+                .collect();
+            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
+            for id in missing {
+                known.entry(id).or_insert_with(|| {
+                    *len += 1;
+                    metrics
+                        .bounds(GlyphId::new(id))
+                        .map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
+                });
+            }
+        }
+        Some(run.glyphs.iter().map(|g| known[&g.id]).collect())
+    })
 }
 
 /// What a character is.
@@ -167,6 +315,11 @@ pub struct TextChar {
     pub origin: Point,
     /// Advance to the next character, including tracking, in layer pixels.
     pub advance: f64,
+    /// The tracking in `advance`.
+    pub tracking: f64,
+    /// Half the font size and half the height of the font's capitals, at the
+    /// vertical scale: AE's unit of Grouping Alignment up and down.
+    pub rise: f64,
     pub kind: CharKind,
 }
 
@@ -184,6 +337,9 @@ pub struct TextLine {
     pub descent: f64,
     /// Range in [`TextLayout::chars`].
     pub chars: Range<usize>,
+    /// The part of its growth that goes towards its start: 0 for lines aligned
+    /// left (top), 0.5 centred and in justified paragraphs, 1 right (bottom).
+    pub anchor: f64,
 }
 
 /// The result of laying out a text document: everything needed to draw it, to
@@ -204,6 +360,10 @@ pub struct TextLayout {
     pub font: FontMatch,
     /// Paragraph text that did not fit in the box (AE-TXT-004).
     pub overset: bool,
+    /// The layer's More Options > Fill & Stroke.
+    pub fill_and_stroke: FillAndStroke,
+    /// The layer's More Options > Inter-Character Blending.
+    pub blend: bae_vector::BlendMode,
 }
 
 impl TextLayout {
@@ -219,6 +379,8 @@ impl TextLayout {
             box_rect: None,
             font: FontMatch::Missing,
             overset: false,
+            fill_and_stroke: FillAndStroke::PerCharacter,
+            blend: bae_vector::BlendMode::Normal,
         }
     }
 
@@ -320,13 +482,11 @@ impl TextLayout {
         }
     }
 
-    /// Ink bounds of all glyphs in layer space (`sourceRectAtTime` with
-    /// `includeExtents = false`, AE-TXT-007); `with_stroke` adds half the stroke
+    /// Ink bounds of all glyphs in layer space; `with_stroke` adds half the stroke
     /// width (times the miter limit for miter joins). `None` when nothing is drawn.
     pub fn bounds(&self, with_stroke: bool) -> Option<Rect> {
-        let mut out: Option<Rect> = None;
-        for run in &self.runs {
-            let stroke = match (with_stroke, run.paint.stroke) {
+        self.ink_bounds(Affine::IDENTITY, |paint| {
+            match (with_stroke, paint.stroke) {
                 (true, Some(s)) => {
                     let k = match s.join {
                         LineJoin::Miter => s.miter_limit.max(1.0),
@@ -335,41 +495,79 @@ impl TextLayout {
                     s.width.max(0.0) / 2.0 * k
                 }
                 _ => 0.0,
-            };
-            let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index)
-            else {
+            }
+        })
+    }
+
+    /// AE's `sourceRectAtTime` (AE-TXT-007): the glyphs' ink, each grown by its
+    /// whole stroke width whatever the join and whether the stroke is over or
+    /// under the fill (AE 26.2.1).
+    pub fn source_rect(&self) -> Option<Rect> {
+        self.placed_rect(Affine::IDENTITY)
+    }
+
+    /// [`Self::source_rect`] of the text placed by `matrix`: the bounds of the
+    /// characters' placed boxes.
+    pub fn placed_rect(&self, matrix: Affine) -> Option<Rect> {
+        self.ink_bounds(matrix, |paint| {
+            paint.stroke.map_or(0.0, |s| s.width.max(0.0))
+        })
+    }
+
+    /// Where the outlines of character `index` start and end from left to
+    /// right, from its origin.
+    pub(crate) fn ink_span(&self, index: usize) -> Option<(f64, f64)> {
+        self.runs
+            .iter()
+            .filter(|run| run.glyphs.iter().any(|g| g.char_index == index))
+            .filter_map(|run| Some((run, glyph_boxes(run)?)))
+            .flat_map(|(run, boxes)| {
+                run.glyphs
+                    .iter()
+                    .zip(boxes)
+                    .filter(|(g, _)| g.char_index == index)
+                    .filter_map(|(g, b)| {
+                        let b = b?.map(f64::from);
+                        let r = Rect::new(b[0], -b[3], b[2], -b[1]);
+                        let r = run.basis.transform_rect_bbox(r);
+                        let x = f64::from(g.x) - self.chars[index].origin.x;
+                        Some((x + r.x0, x + r.x1))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    fn ink_bounds(&self, matrix: Affine, stroke: impl Fn(&TextPaint) -> f64) -> Option<Rect> {
+        let mut out: Option<Rect> = None;
+        for run in &self.runs {
+            let Some(boxes) = glyph_boxes(run) else {
                 continue;
             };
-            let coords: Vec<NormalizedCoord> = run
-                .normalized_coords
-                .iter()
-                .map(|b| NormalizedCoord::from_bits(*b))
-                .collect();
-            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
             let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
             let grow = f64::from(run.embolden);
-            for g in &run.glyphs {
-                let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
+            for (g, b) in run.glyphs.iter().zip(boxes.iter()) {
+                let Some([x_min, y_min, x_max, y_max]) = *b else {
                     continue;
                 };
-                if b.x_min >= b.x_max && b.y_min >= b.y_max {
+                if x_min >= x_max && y_min >= y_max {
                     continue;
                 }
                 let (x, y) = (f64::from(g.x), f64::from(g.y));
                 // Font units are y up; layer space is y down.
-                let top = f64::from(b.y_max);
-                let bottom = f64::from(b.y_min);
+                let top = f64::from(y_max);
+                let bottom = f64::from(y_min);
                 let r = Rect::new(
-                    f64::from(b.x_min) - lean * bottom.abs().max(0.0) - grow,
+                    f64::from(x_min) - lean * bottom.abs().max(0.0) - grow,
                     -top - grow,
-                    f64::from(b.x_max) + lean * top.max(0.0) + grow,
+                    f64::from(x_max) + lean * top.max(0.0) + grow,
                     -bottom + grow,
                 );
+                let style = self.styles.get(g.char_index);
+                let stroke = stroke(style.map_or(&run.paint, |s| &s.paint));
                 let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
-                let r = self
-                    .styles
-                    .get(g.char_index)
-                    .map_or(r, |s| s.transform.transform_rect_bbox(r));
+                let place = style.map_or(matrix, |s| matrix * s.transform);
+                let r = place.transform_rect_bbox(r);
                 out = Some(out.map_or(r, |o| o.union(r)));
             }
         }
@@ -380,12 +578,15 @@ impl TextLayout {
     pub fn content_hash(&self) -> u64 {
         let mut h = FxHasher::default();
         self.orientation.hash(&mut h);
+        self.fill_and_stroke.hash(&mut h);
+        self.blend.hash(&mut h);
         for run in &self.runs {
             run.basis.as_coeffs().map(f64::to_bits).hash(&mut h);
             hash_paint(&run.paint, &mut h);
             run.font.data.id().hash(&mut h);
             run.font.index.hash(&mut h);
             run.font_size.to_bits().hash(&mut h);
+            run.em.to_bits().hash(&mut h);
             run.embolden.to_bits().hash(&mut h);
             run.skew_degrees.to_bits().hash(&mut h);
             for c in &run.normalized_coords {
@@ -559,25 +760,177 @@ fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
     p.stroke_over_fill.hash(h);
 }
 
+/// What [`keep_room`] puts a text's replaced characters by.
+pub(crate) struct Rooms<'a> {
+    pub doc: &'a TextDocument,
+    /// The text before, and the same without kerning.
+    pub original: &'a TextLayout,
+    pub unkerned: &'a TextLayout,
+    /// The text with the replacements that were placed first, where others
+    /// replaced those.
+    pub first: Option<&'a TextLayout>,
+    /// How each replaced character sits, by its place in the document.
+    pub how: &'a [Option<CharacterAlignment>],
+    /// Those that need no room.
+    pub blank: &'a [bool],
+}
+
+/// Puts the characters of `layout`, the original with some of them replaced
+/// and without kerning, where AE 26.2.1 has them (AE-TXT-066): each in the
+/// room the original's had, so the others stay in place, unless it takes its
+/// own room. Then the line grows from where its paragraph's alignment holds
+/// it, and its drawn end stays, not its last character's advance. Kerning
+/// stays the original's. A line's only character always starts where the
+/// original's did.
+pub(crate) fn keep_room(layout: &mut TextLayout, rooms: &Rooms<'_>) {
+    let Rooms {
+        doc,
+        original,
+        unkerned,
+        first,
+        how,
+        blank,
+    } = *rooms;
+    let same = |a: &TextLayout| {
+        a.chars.len() == original.chars.len()
+            && a.chars
+                .iter()
+                .zip(&original.chars)
+                .all(|(a, b)| a.source == b.source)
+    };
+    let own_room = Some(CharacterAlignment::AdjustKerning);
+    if !same(layout) || !same(unkerned) || first.is_some_and(|f| !same(f)) {
+        // A ligature came or went: as shaped.
+        return;
+    }
+    let vertical = original.vertical();
+    let along = |p: Point| if vertical { p.y } else { p.x };
+    let way = |v: f64| {
+        if vertical {
+            Vec2::new(0.0, v)
+        } else {
+            Vec2::new(v, 0.0)
+        }
+    };
+    let of = |c: &TextChar| {
+        how.get(c.source.clone())
+            .into_iter()
+            .flatten()
+            .find_map(|h| *h)
+    };
+    // The room each character needs, and what the original's leaves of its own.
+    let placed = first.unwrap_or(layout);
+    let needs: Vec<f64> = placed
+        .chars
+        .iter()
+        .map(|c| match blank.get(c.source.start) {
+            Some(true) => 0.0,
+            _ => c.advance,
+        })
+        .collect();
+    let spare: Vec<f64> = unkerned
+        .chars
+        .iter()
+        .zip(&needs)
+        .map(|(c, needs)| c.advance - needs)
+        .collect();
+    let grows = |i: usize| {
+        if of(&original.chars[i]) == own_room {
+            -spare[i]
+        } else {
+            0.0
+        }
+    };
+    // Where each room starts, and how far its character's glyphs move.
+    let mut starts = vec![Point::ZERO; layout.chars.len()];
+    let mut moves = vec![Vec2::ZERO; layout.chars.len()];
+    let mut lines = original.lines.clone();
+    for line in &mut lines {
+        let mut order: Vec<usize> = line.chars.clone().collect();
+        order.sort_by(|a, b| {
+            along(original.chars[*a].origin).total_cmp(&along(original.chars[*b].origin))
+        });
+        let mut glyphs = order
+            .iter()
+            .copied()
+            .filter(|i| original.chars[*i].kind == CharKind::Glyph);
+        let last = glyphs.next_back();
+        let alone = glyphs.next().is_none();
+        // What the line gains, and how much of it goes before its start.
+        let mut gain: f64 = order.iter().map(|i| grows(*i)).sum();
+        let paragraph = line.chars.start;
+        let paragraph = original.chars.get(paragraph).map_or(0, |c| c.source.start);
+        let justification = Justification::from_token(&doc.paragraph_at(paragraph).justification);
+        let before = match justification.simple() {
+            Justification::Center => 0.5,
+            Justification::Right => 1.0,
+            _ => 0.0,
+        };
+        line.width += gain;
+        if let Some(i) = last.filter(|i| of(&original.chars[*i]) == own_room && !vertical) {
+            // From the drawn end of the character to the end of its advance.
+            let rest = |l: &TextLayout| Some(l.chars[i].advance - l.ink_span(i)?.1);
+            if let (Some(old), Some(new)) = (rest(unkerned), rest(placed)) {
+                gain += old - new;
+            }
+        }
+        let mut shift = -gain * before;
+        line.x += shift;
+        for i in order {
+            let old = &original.chars[i];
+            let inside = match of(old) {
+                _ if alone => 0.0,
+                Some(CharacterAlignment::Center) => spare[i] / 2.0,
+                Some(CharacterAlignment::End) => spare[i],
+                _ => 0.0,
+            };
+            starts[i] = old.origin + way(shift);
+            moves[i] = starts[i] + way(inside) - layout.chars[i].origin;
+            shift += grows(i);
+        }
+    }
+    for g in layout.runs.iter_mut().flat_map(|r| &mut r.glyphs) {
+        let v = moves[g.char_index];
+        g.x += v.x as f32;
+        g.y += v.y as f32;
+    }
+    for (i, (c, old)) in layout.chars.iter_mut().zip(&original.chars).enumerate() {
+        c.origin = starts[i];
+        // It turns about the middle of the original's (AE).
+        c.advance = old.advance;
+        c.line = old.line;
+        c.word = old.word;
+        c.kind = old.kind;
+    }
+    layout.lines = lines;
+    layout.overset = original.overset;
+}
+
 /// The paint of a document (AE-TXT-015..017).
 pub fn document_paint(doc: &TextStyle) -> TextPaint {
-    let stroke = doc
-        .stroke_color
-        .filter(|_| doc.stroke_width > 0.0)
-        .map(|c| TextStroke {
-            color: paint_color(c),
-            width: doc.stroke_width,
+    let off = |[r, g, b, _]: [f64; 4]| [r, g, b, 0.0];
+    let base = BasePaint {
+        fill: paint_color(doc.fill_color),
+        stroke: TextStroke {
+            color: paint_color(
+                doc.stroke_color
+                    .unwrap_or_else(|| off(doc.stroke_off_color.unwrap_or_default())),
+            ),
+            width: doc.stroke_color.map_or(0.0, |_| doc.stroke_width),
             join: match doc.line_join {
                 TextJoin::Miter => LineJoin::Miter,
                 TextJoin::Round => LineJoin::Round,
                 TextJoin::Bevel => LineJoin::Bevel,
             },
-            miter_limit: 4.0,
-        });
+            miter_limit: MITER_LIMIT,
+        },
+    };
     TextPaint {
-        fill: Some(paint_color(doc.fill_color)),
-        stroke,
+        // Transparent: no fill (AE's applyFill off).
+        fill: (doc.fill_color[3] > 0.0).then_some(base.fill),
+        stroke: (doc.stroke_color.is_some() && doc.stroke_width > 0.0).then_some(base.stroke),
         stroke_over_fill: doc.stroke_over_fill,
+        base,
     }
 }
 
@@ -586,14 +939,23 @@ struct DisplayText {
     text: String,
     /// For every char of `text`: (byte offset in `text`, char index in the document).
     map: Vec<(usize, usize)>,
+    /// Byte ranges of `text` drawn as smaller capitals.
+    small: Vec<Range<usize>>,
 }
 
 impl DisplayText {
     /// Normalises breaks (CR, LF, CRLF → paragraph break `\n`; ETX → line
-    /// separator) and applies All Caps.
-    fn new(doc: &TextDocument, source: &str, start: usize) -> Self {
+    /// separator) and applies All Caps, and Small Caps where the font (`own_small_caps`)
+    /// has none of its own.
+    fn new(
+        doc: &TextDocument,
+        source: &str,
+        start: usize,
+        mut own_small_caps: impl FnMut(&str) -> bool,
+    ) -> Self {
         let mut text = String::with_capacity(source.len());
         let mut map = Vec::with_capacity(source.len());
+        let mut small: Vec<Range<usize>> = Vec::new();
         let chars: Vec<char> = source.chars().collect();
         let mut i = 0;
         while i < chars.len() {
@@ -620,11 +982,33 @@ impl DisplayText {
                         push(u, &mut text);
                     }
                 }
+                _ if c.is_lowercase()
+                    && doc.style_at(start + i).small_caps
+                    && !own_small_caps(&doc.style_at(start + i).font) =>
+                {
+                    let from = text.len();
+                    for u in c.to_uppercase() {
+                        push(u, &mut text);
+                    }
+                    match small.last_mut().filter(|r| r.end == from) {
+                        Some(last) => last.end = text.len(),
+                        None => small.push(from..text.len()),
+                    }
+                }
                 _ => push(c, &mut text),
             }
             i += 1;
         }
-        Self { text, map }
+        Self { text, map, small }
+    }
+
+    /// The size of the character at `byte` as a part of its style's.
+    fn size_at(&self, byte: usize) -> f64 {
+        let i = self.small.partition_point(|r| r.end <= byte);
+        match self.small.get(i).is_some_and(|r| r.start <= byte) {
+            true => SMALL_CAPS_SIZE,
+            false => 1.0,
+        }
     }
 
     /// Document char index of the display byte offset `byte`.
@@ -705,7 +1089,7 @@ pub(crate) fn shape_text_varied(
         .chain(std::iter::once(doc.text.len()))
     {
         let source = &doc.text[from..end];
-        let display = DisplayText::new(doc, source, start);
+        let display = DisplayText::new(doc, source, start, |font| fonts.has_small_caps(font));
         let count = source.chars().count();
         shape_paragraph(
             fonts,
@@ -733,7 +1117,7 @@ fn size(style: &TextStyle) -> f64 {
         * if style.baseline_option == BaselineOption::Normal {
             1.
         } else {
-            0.6
+            SCRIPT_SIZE
         }
 }
 
@@ -749,14 +1133,118 @@ fn scale_basis(style: &TextStyle) -> Affine {
     Affine::scale_non_uniform(1., v / h_scale(style))
 }
 
+/// What tracking adds after a character.
+fn tracking(style: &TextStyle) -> f64 {
+    size(style) * style.tracking / 1000. * h_scale(style)
+}
+
+/// [`tracking`] and what faux bold adds to the character itself.
 fn spacing(style: &TextStyle) -> f64 {
-    size(style)
-        * (style.tracking / 1000.
-            + if style.faux_bold {
-                2. * FAUX_BOLD_OFFSET_EM
-            } else {
-                0.
-            })
+    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
+    tracking(style) + size(style) * h_scale(style) * bold
+}
+
+/// AE's default box baseline (Ascent) measures the lowercase ascender at the
+/// character's nominal size. Glyph scaling changes the ink around that baseline.
+fn box_ascender(
+    run: &parley::layout::Run<'_, impl parley::Brush>,
+    nominal_size: f64,
+) -> Option<f64> {
+    letter_height(run, 'd', nominal_size)
+}
+
+/// The height of `letter` in the font of `run` at `nominal_size`; the font's
+/// ascent when it has no such letter.
+fn letter_height(
+    run: &parley::layout::Run<'_, impl parley::Brush>,
+    letter: char,
+    nominal_size: f64,
+) -> Option<f64> {
+    let data = run.font();
+    let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
+    let coords: Vec<_> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let location = LocationRef::new(&coords);
+    let size = Size::new(nominal_size as f32);
+    let height = font
+        .charmap()
+        .map(letter)
+        .and_then(|id| font.glyph_metrics(size, location).bounds(id))
+        .map_or_else(
+            || font.metrics(size, location).ascent,
+            |bounds| bounds.y_max,
+        );
+    Some(f64::from(height))
+}
+
+/// A character with Tsume: AE takes that much of the space on both sides of
+/// its outline off its advance, and moves it back by the part on its left.
+struct Tight {
+    /// Its bytes in the display text.
+    at: Range<usize>,
+    /// Its letter spacing, with that and the pair kerning that is lost
+    /// when characters are spaced one by one.
+    spacing: f32,
+    back: f64,
+}
+
+fn tightened<B: parley::Brush>(
+    layout: &parley::Layout<B>,
+    doc: &TextDocument,
+    display: &DisplayText,
+    vertical: bool,
+) -> Vec<Tight> {
+    let mut tight = Vec::new();
+    let runs = layout
+        .lines()
+        .flat_map(|line| line.runs().collect::<Vec<_>>());
+    // Characters that join are shaped together, and stay as they are.
+    for run in runs.filter(|run| !run.is_rtl()) {
+        let data = run.font();
+        let Ok(font) = skrifa::FontRef::from_index(data.data.as_ref(), data.index) else {
+            continue;
+        };
+        let coords: Vec<_> = run
+            .normalized_coords()
+            .iter()
+            .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+            .collect();
+        let size = Size::new(run.font_size());
+        let metrics = font.glyph_metrics(size, LocationRef::new(&coords));
+        for cluster in run.clusters() {
+            let at = cluster.text_range();
+            let tsume = doc.style_at(display.source_at(at.start)).tsume / 100.;
+            // An upright character of a column loses what is above and below it.
+            let upright = |c| vertical && vertical::vertical_forms(c);
+            if tsume <= 0. || display.text[at.clone()].chars().any(upright) {
+                continue;
+            }
+            let mut glyphs = cluster.glyphs();
+            let (Some(glyph), None) = (glyphs.next(), glyphs.next()) else {
+                continue;
+            };
+            let id = GlyphId::new(glyph.id);
+            let Some(advance) = metrics.advance_width(id) else {
+                continue;
+            };
+            // Spaces have no outline and keep their width, and what is wider than
+            // its advance is not moved apart.
+            let (left, right) = metrics
+                .bounds(id)
+                .filter(|b| b.x_max > b.x_min)
+                .map_or((0., 0.), |b| (b.x_min.max(0.), (advance - b.x_max).max(0.)));
+            tight.push(Tight {
+                at,
+                spacing: cluster.advance() - advance - tsume as f32 * (left + right),
+                back: tsume * f64::from(left),
+            });
+        }
+    }
+    tight.sort_by_key(|t| t.at.start);
+    tight
 }
 
 fn shape_paragraph(
@@ -770,8 +1258,12 @@ fn shape_paragraph(
 ) {
     let doc_len = source.end;
     let p = doc.paragraph_at(source.start);
-    let justification = Justification::from_token(&p.justification);
     let paragraph = out.box_rect.filter(|_| !out.vertical());
+    let justification = match Justification::from_token(&p.justification) {
+        // Without a box there is nothing to fill (AE).
+        j if j.is_justify() && out.box_rect.is_none() => Justification::Left,
+        j => j,
+    };
     let base = doc.style_at(source.start);
     let relevant = doc.runs.partition_point(|r| r.start <= source.start)
         ..doc.runs.partition_point(|r| r.start < source.end);
@@ -779,123 +1271,187 @@ fn shape_paragraph(
         .chain(doc.runs[relevant].iter().map(|r| (r.start, &r.style)))
         .map(|(start, style)| (start, style, fonts.resolve(&style.font)))
         .collect();
-    let locale = fonts.locale().to_owned();
-    let FontSystem { fcx, lcx, .. } = fonts;
-    let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
-    if let Ok(lang) = fontique::Language::parse(&locale) {
-        builder.push_default(StyleProperty::Locale(Some(lang)));
-    }
-    builder.push_default(StyleProperty::FontSize(size(base) as f32));
-    for (i, (start, style, face)) in faces.iter().enumerate() {
-        let byte = |index| {
-            display
-                .map
-                .get(display.map.partition_point(|(_, c)| *c < index))
-                .map_or(display.text.len(), |(b, _)| *b)
-        };
-        let range = byte(*start)
-            ..faces
-                .get(i + 1)
-                .map_or(display.text.len(), |(s, _, _)| byte(*s));
-        if let FontMatch::Found(face) = face {
-            builder.push(
-                StyleProperty::FontWeight(FontWeight::new(face.weight)),
-                range.clone(),
-            );
-            builder.push(
-                StyleProperty::FontStyle(if face.italic {
-                    FontStyle::Italic
-                } else {
-                    FontStyle::Normal
-                }),
-                range.clone(),
-            );
-            builder.push(
-                StyleProperty::FontWidth(FontWidth::from_ratio(face.width)),
-                range.clone(),
-            );
-            let families = vec![
-                FontFamilyName::Named(face.family.as_str().into()),
-                FontFamilyName::Generic(GenericFamily::SansSerif),
-            ];
-            builder.push(
-                StyleProperty::FontFamily(FontFamily::List(families.into())),
-                range.clone(),
-            );
-        }
-        // Horizontal scale: shaped at that much larger a size (advances,
-        // line breaks and alignment follow); the glyphs are then drawn
-        // squeezed back vertically (`scale_basis`).
-        builder.push(
-            StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
-            range.clone(),
-        );
-        builder.push(
-            StyleProperty::LetterSpacing(spacing(style) as f32),
-            range.clone(),
-        );
-        builder.push(
-            StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(AUTO_LEADING as f32)),
-            range.clone(),
-        );
-        let features = match (
-            individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures,
-            style.small_caps,
-        ) {
-            (true, true) => Some(r#""liga" 0, "clig" 0, "dlig" 0, "smcp" 1"#),
-            (true, false) => Some(r#""liga" 0, "clig" 0, "dlig" 0"#),
-            (false, true) => Some(r#""smcp" 1"#),
-            _ => None,
-        };
-        if out.vertical() {
-            // Apply vertical substitutions only to upright spans. A combined
-            // cell still shapes with the normal horizontal font features.
-            let mut spans = display.text[range.clone()].char_indices().peekable();
-            while let Some((start, c)) = spans.next() {
-                let upright = vertical::vertical_forms(c);
-                while spans
-                    .next_if(|(_, ch)| vertical::vertical_forms(*ch) == upright)
-                    .is_some()
-                {}
-                let end = spans.peek().map_or(range.len(), |(i, _)| *i);
-                let span = range.start + start..range.start + end;
-                if upright {
-                    let tags = match features {
-                        Some(f) => format!(r#"{f}, "vert" 1, "vrt2" 1"#),
-                        None => r#""vert" 1, "vrt2" 1"#.into(),
-                    };
-                    builder.push(StyleProperty::FontFeatures(tags.as_str().into()), span);
-                } else if let Some(f) = features {
-                    builder.push(StyleProperty::FontFeatures(f.into()), span);
-                }
-            }
-        } else if let Some(f) = features {
-            builder.push(StyleProperty::FontFeatures(f.into()), range);
-        }
-    }
-    // Variable font axes animated per character (Animate Text > Variable
-    // Font Axes): runs of characters with the same settings.
     let byte = |index| {
         display
             .map
             .get(display.map.partition_point(|(_, c)| *c < index))
             .map_or(display.text.len(), |(b, _)| *b)
     };
-    let mut i = source.start;
-    while i < source.end && !variations.is_empty() {
-        let mut j = i + 1;
-        while j < source.end && variations.get(j) == variations.get(i) {
-            j += 1;
+    let range_of =
+        |i: usize| byte(faces[i].0)..faces.get(i + 1).map_or(display.text.len(), |f| byte(f.0));
+    // A missing font's characters: the families that have their glyphs.
+    let substitutes: Vec<Vec<String>> = (0..faces.len())
+        .map(|i| {
+            let mut names: Vec<String> = Vec::new();
+            if faces[i].2 == FontMatch::Missing {
+                for ch in display.text[range_of(i)]
+                    .chars()
+                    .filter(|c| !c.is_control())
+                {
+                    if let Some(name) = fonts.substitute(ch)
+                        && !names.iter().any(|n| n == name)
+                    {
+                        names.push(name.to_owned());
+                    }
+                }
+            }
+            names
+        })
+        .collect();
+    let locale = fonts.locale().to_owned();
+    let FontSystem { fcx, lcx, .. } = fonts;
+    let mut shape = |tight: &[Tight]| {
+        let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
+        if let Ok(lang) = fontique::Language::parse(&locale) {
+            builder.push_default(StyleProperty::Locale(Some(lang)));
         }
-        if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+        builder.push_default(StyleProperty::FontSize(size(base) as f32));
+        for (i, (_, style, face)) in faces.iter().enumerate() {
+            let range = range_of(i);
+            if let FontMatch::Found(face) = face {
+                builder.push(
+                    StyleProperty::FontWeight(FontWeight::new(face.weight)),
+                    range.clone(),
+                );
+                builder.push(
+                    StyleProperty::FontStyle(if face.italic {
+                        FontStyle::Italic
+                    } else {
+                        FontStyle::Normal
+                    }),
+                    range.clone(),
+                );
+                builder.push(
+                    StyleProperty::FontWidth(FontWidth::from_ratio(face.width)),
+                    range.clone(),
+                );
+                let families = vec![
+                    FontFamilyName::Named(face.family.as_str().into()),
+                    FontFamilyName::Generic(GenericFamily::SansSerif),
+                ];
+                builder.push(
+                    StyleProperty::FontFamily(FontFamily::List(families.into())),
+                    range.clone(),
+                );
+            } else {
+                let families: Vec<_> =
+                    std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
+                        .chain(
+                            substitutes[i]
+                                .iter()
+                                .map(|n| FontFamilyName::Named(n.as_str().into())),
+                        )
+                        .collect();
+                builder.push(
+                    StyleProperty::FontFamily(FontFamily::List(families.into())),
+                    range.clone(),
+                );
+            }
+            // Horizontal scale: shaped at that much larger a size (advances,
+            // line breaks and alignment follow); the glyphs are then drawn
+            // squeezed back vertically (`scale_basis`).
             builder.push(
-                StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
-                byte(i)..byte(j),
+                StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
+                range.clone(),
             );
+            builder.push(
+                StyleProperty::LetterSpacing(spacing(style) as f32),
+                range.clone(),
+            );
+            let small = display.small.iter();
+            for r in small.map(|r| r.start.max(range.start)..r.end.min(range.end)) {
+                if !r.is_empty() {
+                    let em = size(style) * SMALL_CAPS_SIZE;
+                    builder.push(
+                        StyleProperty::FontSize((em * h_scale(style)) as f32),
+                        r.clone(),
+                    );
+                    builder.push(
+                        StyleProperty::LetterSpacing((spacing(style) * SMALL_CAPS_SIZE) as f32),
+                        r,
+                    );
+                }
+            }
+            builder.push(
+                StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(
+                    AUTO_LEADING as f32,
+                )),
+                range.clone(),
+            );
+            let mut tags: Vec<&str> = Vec::new();
+            if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
+                tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
+            }
+            // A font without them has capitals there already ([`DisplayText`]).
+            if style.small_caps {
+                tags.push(r#""smcp" 1"#);
+            }
+            // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
+            if style.auto_kern == bae_model::AutoKern::None {
+                tags.push(r#""kern" 0"#);
+            }
+            let features = (!tags.is_empty()).then(|| tags.join(", "));
+            if out.vertical() {
+                // Apply vertical substitutions only to upright spans. A combined
+                // cell still shapes with the normal horizontal font features.
+                let mut spans = display.text[range.clone()].char_indices().peekable();
+                while let Some((start, c)) = spans.next() {
+                    let upright = vertical::vertical_forms(c);
+                    while spans
+                        .next_if(|(_, ch)| vertical::vertical_forms(*ch) == upright)
+                        .is_some()
+                    {}
+                    let end = spans.peek().map_or(range.len(), |(i, _)| *i);
+                    let span = range.start + start..range.start + end;
+                    if upright {
+                        let tags = match &features {
+                            Some(f) => format!(r#"{f}, "vert" 1, "vrt2" 1"#),
+                            None => r#""vert" 1, "vrt2" 1"#.into(),
+                        };
+                        builder.push(StyleProperty::FontFeatures(tags.as_str().into()), span);
+                    } else if let Some(f) = &features {
+                        builder.push(StyleProperty::FontFeatures(f.as_str().into()), span);
+                    }
+                }
+            } else if let Some(f) = &features {
+                builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
+            }
         }
-        i = j;
+        // Variable font axes animated per character (Animate Text > Variable
+        // Font Axes): runs of characters with the same settings.
+        let byte = |index| {
+            display
+                .map
+                .get(display.map.partition_point(|(_, c)| *c < index))
+                .map_or(display.text.len(), |(b, _)| *b)
+        };
+        let mut i = source.start;
+        while i < source.end && !variations.is_empty() {
+            let mut j = i + 1;
+            while j < source.end && variations.get(j) == variations.get(i) {
+                j += 1;
+            }
+            if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+                builder.push(
+                    StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                    byte(i)..byte(j),
+                );
+            }
+            i = j;
+        }
+        for t in tight {
+            builder.push(StyleProperty::LetterSpacing(t.spacing), t.at.clone());
+        }
+        builder.build(&display.text)
+    };
+    let mut layout = shape(&[]);
+    let mut tight = Vec::new();
+    if faces.iter().any(|(_, style, _)| style.tsume > 0.) {
+        // What goes beside a character shows once it is shaped.
+        layout.break_all_lines(None);
+        tight = tightened(&layout, doc, display, out.vertical());
+        layout = shape(&tight);
     }
-    let mut layout = builder.build(&display.text);
     layout.set_text_indent(p.first_line_indent as f32, Default::default());
     let box_width = paragraph.map(|r| (r.width() - p.left_indent - p.right_indent).max(1.) as f32);
     if let (Some(_), true) = (box_width, justification.is_justify()) {
@@ -955,7 +1511,10 @@ fn shape_paragraph(
             .trim_end()
             .char_indices()
             .next_back()
-            .map_or(0., |(i, _)| spacing(line_style(bytes.start + i)));
+            .map_or(0., |(i, _)| {
+                let at = bytes.start + i;
+                tracking(line_style(at)) * display.size_at(at)
+            });
         let m = line.metrics();
         // Metrics of fonts shaped at the horizontal scale, back to the
         // vertical one.
@@ -963,7 +1522,24 @@ fn shape_paragraph(
         let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
         let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
-            (0, Some(b)) => b.y0 + ascent,
+            (0, Some(b)) => {
+                let height = line
+                    .runs()
+                    .filter_map(|run| {
+                        let styles = || {
+                            let clusters = run.clusters();
+                            clusters.map(|cluster| line_style(cluster.text_range().start))
+                        };
+                        let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
+                        // Faux bold letters stand half of what they grow lower (AE).
+                        let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
+                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_OFFSET_EM / 2.;
+                        Some(box_ascender(&run, nominal_size)? + grown)
+                    })
+                    .reduce(f64::max)
+                    .unwrap_or(ascent);
+                b.y0 + height
+            }
             (0, None) => 0.0,
             // Top-to-Top: the leading runs from the previous line's top.
             _ if p.top_leading => {
@@ -972,18 +1548,18 @@ fn shape_paragraph(
             }
             _ => out.lines[line_index - 1].baseline + leading,
         } + if local_line == 0 {
-            p.space_before
-                + if source.start > 0 {
-                    doc.paragraph_at(source.start - 1).space_after
-                } else {
-                    0.
-                }
+            // The first paragraph starts at the top all the same (AE).
+            match source.start {
+                0 => 0.,
+                start => p.space_before + doc.paragraph_at(start - 1).space_after,
+            }
         } else {
             0.
         };
         if let Some(b) = paragraph
             && line_index > 0
-            && baseline + descent > b.y1 + 1e-6
+            // Its baseline has to be in the box, its descenders not (AE).
+            && baseline > b.y1 + 1e-6
         {
             out.overset = true;
             break;
@@ -1027,7 +1603,12 @@ fn shape_paragraph(
                     b.x0 + p.left_indent + indent,
                     b.width() - p.left_indent - p.right_indent - indent,
                 ),
-                None => (p.left_indent + indent, 0.0),
+                // Point text: the side it is aligned to counts (AE).
+                None => match justification {
+                    Justification::Center => (indent, 0.0),
+                    Justification::Right => (indent - p.right_indent, 0.0),
+                    _ => (p.left_indent + indent, 0.0),
+                },
             };
             match (justification.simple(), paragraph.is_some()) {
                 (Justification::Center, true) => start + (avail - width) / 2.0,
@@ -1046,18 +1627,21 @@ fn shape_paragraph(
             let mut clusters = run.visual_clusters().peekable();
             while let Some(first) = clusters.peek() {
                 let style = line_style(first.text_range().start);
+                let part = display.size_at(first.text_range().start);
                 let paint = document_paint(style);
+                let script = SCRIPT_SHIFT * style.font_size * style.vertical_scale / 100.;
                 let shift = style.baseline_shift
                     + match style.baseline_option {
                         BaselineOption::Normal => 0.,
-                        BaselineOption::Superscript => style.font_size * 0.35,
-                        BaselineOption::Subscript => -style.font_size * 0.2,
+                        BaselineOption::Superscript => script,
+                        BaselineOption::Subscript => -script,
                     };
                 let mut out_run = GlyphRun {
                     basis: scale_basis(style),
                     paint,
                     font: run.font().clone(),
-                    font_size: run.font_size(),
+                    font_size: run.font_size() * outline_scale(run.font()),
+                    em: run.font_size(),
                     normalized_coords: run
                         .normalized_coords()
                         .iter()
@@ -1065,6 +1649,8 @@ fn shape_paragraph(
                         .collect(),
                     embolden: ((f64::from(style.faux_bold) + f64::from(synthesis.embolden()))
                         * FAUX_BOLD_OFFSET_EM
+                        * h_scale(style)
+                        * part
                         * size(style)) as f32,
                     skew_degrees: (if style.faux_italic {
                         FAUX_ITALIC_DEGREES
@@ -1074,9 +1660,15 @@ fn shape_paragraph(
                         + synthesis.skew().unwrap_or(0.),
                     glyphs: Vec::new(),
                 };
-                while let Some(cluster) =
-                    clusters.next_if(|c| std::ptr::eq(style, line_style(c.text_range().start)))
-                {
+                let nominal = size(style) * part;
+                let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
+                let rise =
+                    (nominal + capitals) / 2.0 * (style.vertical_scale / 100.).clamp(0.01, 100.);
+                let tracking = nominal * style.tracking / 1000. * h_scale(style);
+                while let Some(cluster) = clusters.next_if(|c| {
+                    let at = c.text_range().start;
+                    std::ptr::eq(style, line_style(at)) && display.size_at(at) == part
+                }) {
                     let src = display.source_range(cluster.text_range(), doc_len);
                     let kind = if cluster.is_hard_line_break() || is_break(display, &cluster) {
                         CharKind::LineBreak
@@ -1096,7 +1688,11 @@ fn shape_paragraph(
                     prev_breaks_word = kind != CharKind::Glyph;
                     let char_index = out.chars.len();
                     let origin = Point::new(pen, baseline - shift);
-                    let mut gx = pen;
+                    let start = cluster.text_range().start;
+                    let back = tight
+                        .binary_search_by_key(&start, |t| t.at.start)
+                        .map_or(0., |i| tight[i].back);
+                    let mut gx = pen - back;
                     for g in cluster.glyphs() {
                         if kind == CharKind::Glyph {
                             out_run.glyphs.push(PositionedGlyph {
@@ -1118,6 +1714,8 @@ fn shape_paragraph(
                         word,
                         origin,
                         advance: f64::from(cluster.advance()),
+                        tracking,
+                        rise,
                         kind,
                     });
                 }
@@ -1133,6 +1731,7 @@ fn shape_paragraph(
             ascent,
             descent,
             chars: line_chars_start..out.chars.len(),
+            anchor: justification.growth(),
         });
     }
 }
@@ -1214,6 +1813,90 @@ pub fn box_rect(doc: &TextDocument) -> Option<Rect> {
 
 #[cfg(test)]
 mod tests {
+    /// [`super::TextLayout::bounds`] as it was before glyph bounds were
+    /// kept: every glyph's bounds worked out from its outline.
+    fn bounds_from_outlines(layout: &super::TextLayout, with_stroke: bool) -> Option<super::Rect> {
+        use super::*;
+        let mut out: Option<Rect> = None;
+        for run in &layout.runs {
+            let stroke = match (with_stroke, run.paint.stroke) {
+                (true, Some(s)) => {
+                    let k = match s.join {
+                        LineJoin::Miter => s.miter_limit.max(1.0),
+                        _ => 1.0,
+                    };
+                    s.width.max(0.0) / 2.0 * k
+                }
+                _ => 0.0,
+            };
+            let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index)
+            else {
+                continue;
+            };
+            let coords: Vec<NormalizedCoord> = run
+                .normalized_coords
+                .iter()
+                .map(|b| NormalizedCoord::from_bits(*b))
+                .collect();
+            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
+            let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
+            let grow = f64::from(run.embolden);
+            for g in &run.glyphs {
+                let Some(b) = metrics.bounds(GlyphId::new(g.id)) else {
+                    continue;
+                };
+                if b.x_min >= b.x_max && b.y_min >= b.y_max {
+                    continue;
+                }
+                let (x, y) = (f64::from(g.x), f64::from(g.y));
+                let top = f64::from(b.y_max);
+                let bottom = f64::from(b.y_min);
+                let r = Rect::new(
+                    f64::from(b.x_min) - lean * bottom.abs().max(0.0) - grow,
+                    -top - grow,
+                    f64::from(b.x_max) + lean * top.max(0.0) + grow,
+                    -bottom + grow,
+                );
+                let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
+                let r = layout
+                    .styles
+                    .get(g.char_index)
+                    .map_or(r, |s| s.transform.transform_rect_bbox(r));
+                out = Some(out.map_or(r, |o| o.union(r)));
+            }
+        }
+        out
+    }
+
+    /// Bounds from kept glyph bounds are the ones worked out from the
+    /// outlines, the first time (nothing kept yet) and again (all kept), with
+    /// and without the stroke, for Latin, CJK, faux bold and italic text.
+    #[test]
+    fn bounds_from_kept_glyph_bounds_are_the_outlines_bounds() {
+        let mut fonts = crate::FontSystem::new();
+        let mut styled = bae_model::TextDocument::new("Faux 粗斜", "Arial", 64.0);
+        styled.style.faux_bold = true;
+        styled.style.faux_italic = true;
+        styled.style.stroke_width = 3.0;
+        for doc in [
+            bae_model::TextDocument::new("动效预览 Motion 07", "Arial", 56.0),
+            bae_model::TextDocument::new("Line one\rLine two", "ArialMT", 30.0),
+            styled,
+        ] {
+            let layout = super::layout_text(&mut fonts, &doc);
+            for _ in 0..2 {
+                for stroke in [false, true] {
+                    assert_eq!(
+                        layout.bounds(stroke),
+                        bounds_from_outlines(&layout, stroke),
+                        "{:?} stroke {stroke}",
+                        doc.text
+                    );
+                }
+            }
+        }
+    }
+
     use super::*;
 
     fn doc(text: &str) -> TextDocument {
@@ -1228,7 +1911,7 @@ mod tests {
     fn display_text_normalises_breaks_and_caps() {
         let mut d = doc("ab\r\ncd\u{3}eß");
         d.style.all_caps = true;
-        let t = DisplayText::new(&d, &d.text, 0);
+        let t = DisplayText::new(&d, &d.text, 0, |_| false);
         assert_eq!(t.text, "AB\nCD\u{2028}ESS");
         // "SS" both map back to "ß" (char 8).
         assert_eq!(t.source_at(t.text.len() - 1), 8);
@@ -1245,7 +1928,7 @@ mod tests {
         d.style.line_join = TextJoin::Round;
         d.style.stroke_color = Some([1.; 4]);
         d.style.stroke_width = 2.;
-        let t = DisplayText::new(&d, &d.text, 0);
+        let t = DisplayText::new(&d, &d.text, 0, |_| false);
         assert_eq!(t.text, "A\u{661}\u{669}");
         assert_eq!(t.source_at(3), 2);
         assert_eq!(

@@ -1,0 +1,985 @@
+//! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
+//! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
+//! plug-in's effects are and the parameters they set up; `bae-aex-runner
+//! try <plugin>` checks that BAE registers each effect and renders a test
+//! frame with it; `bae-aex-runner
+//! scan`, the effects BAE finds in AE's plug-in folders.
+
+use std::collections::HashMap;
+#[cfg(unix)]
+use std::fs::File;
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use bae_aex_host::ipc::{
+    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, Kept,
+    KeptData, LayerInfo, LayerKind, Rect, Reply, Request,
+};
+use bae_aex_host::params::ParamValue;
+use bae_aex_runner::host::{
+    Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
+    read_plugin,
+};
+use bae_ipc::shm::Mapping;
+use bae_ipc::{protocol_output, read_message, write_message};
+
+/// The reply for a frame's failure: BAE renders again with the layers'
+/// trees when the plug-in walked properties it had not sent.
+fn failure(e: bae_aex_runner::host::Error) -> Reply {
+    match e {
+        bae_aex_runner::host::Error::NeedsLayerTrees => Reply::NeedsLayerTrees,
+        e => Reply::Failed(e.to_string()),
+    }
+}
+
+fn main() {
+    // A crash says where it happened and what the plug-in was doing.
+    bae_aex_runner::report_crashes();
+    #[cfg(windows)]
+    find_ae_libraries();
+    #[cfg(windows)]
+    let gdiplus = std::mem::ManuallyDrop::new(bae_aex_runner::gdiplus::GdiPlus::start());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match &args[..] {
+        [] => serve(),
+        [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
+        [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
+        [command, flag, plugin] if command == "try" && flag == "--discover" => {
+            bae_aex_runner::discover();
+            let code = try_cli(Path::new(plugin));
+            println!("Functions BAE does not provide yet, as first called (calls):");
+            for (call, n) in bae_aex_runner::discovered() {
+                println!("  {call} ({n})");
+            }
+            code
+        }
+        [command] if command == "scan" => scan_cli(),
+        _ => {
+            eprintln!(
+                "usage: bae-aex-runner [describe <plugin> | try [--discover] <plugin> | scan]"
+            );
+            1
+        }
+    };
+    // Effects that were only described are still there, and may be using it.
+    #[cfg(windows)]
+    if !DESCRIBED.load(std::sync::atomic::Ordering::Relaxed) {
+        drop(std::mem::ManuallyDrop::into_inner(gdiplus));
+    }
+    end(code)
+}
+
+/// Ends the runner once its plug-ins are set down, or have been described,
+/// without the teardown of their libraries at exit (C++ statics, DLL detach),
+/// which hangs in some (Mocha Pro).
+fn end(code: u8) -> ! {
+    unsafe extern "C" {
+        fn fflush(stream: *mut std::ffi::c_void) -> i32;
+    }
+    let _ = io::Write::flush(&mut io::stdout());
+    // SAFETY: a null stream flushes every C stream (plug-ins' logs too).
+    unsafe { fflush(std::ptr::null_mut()) };
+    #[cfg(unix)]
+    {
+        unsafe extern "C" {
+            fn _exit(status: i32) -> !;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { _exit(code.into()) }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn TerminateProcess(process: *mut std::ffi::c_void, code: u32) -> i32;
+        }
+        // SAFETY: ends the process at once.
+        unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+        unreachable!("the process has ended")
+    }
+}
+
+/// AE's plug-ins may link to libraries next to AfterFX.exe (Intel's
+/// libmmd.dll for Sapphire's loader), which AE finds in its own folder: the
+/// runner puts that folder first on its PATH.
+#[cfg(windows)]
+fn find_ae_libraries() {
+    let Some(app) = bae_aex_host::scan::newest_ae() else {
+        return;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(app.join("Support Files")).chain(std::env::split_paths(&path));
+    if let Ok(path) = std::env::join_paths(folders) {
+        // SAFETY: the runner has one thread yet.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
+fn info(module: &Module) -> EffectInfo {
+    let d = &module.descriptor;
+    EffectInfo {
+        name: d.name.clone(),
+        category: d.category.clone(),
+        match_name: d.match_name.as_str().to_owned(),
+        caps: module.caps(),
+        params: module.params(),
+        options_button: module.options_button.clone(),
+        idle: bae_aex_runner::has_idle_hooks(),
+    }
+}
+
+/// Effects were described: they are never set down.
+static DESCRIBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the effects of a plug-in file are. They are not set down: the runner
+/// ends as soon as BAE has the answer.
+fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
+    DESCRIBED.store(true, std::sync::atomic::Ordering::Relaxed);
+    let file = read_plugin(path).map_err(|e| e.to_string())?;
+    Ok((0..file.effects.len())
+        .map(|i| {
+            let module =
+                std::mem::ManuallyDrop::new(Module::load(path, i).map_err(|e| e.to_string())?);
+            Ok(info(&module))
+        })
+        .collect())
+}
+
+fn describe_cli(path: &Path) -> u8 {
+    match describe(path) {
+        Ok(effects) => {
+            for e in effects {
+                match e {
+                    Ok(e) => {
+                        println!("{} ({}) in {}", e.name, e.match_name, e.category);
+                        for p in e.params {
+                            println!(
+                                "  #{} id {} {} {:?}",
+                                p.index,
+                                p.disk_id.0 as i32,
+                                p.name.as_str(),
+                                p.kind
+                            );
+                            if let Some((width, height)) = p.custom_ui_size {
+                                println!("    own control {width} x {height} {:?}", p.ui);
+                            }
+                        }
+                    }
+                    Err(e) => println!("{e}"),
+                }
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+/// A 64 × 64 grey frame at `depth`, opaque.
+fn grey(depth: Depth) -> Vec<u8> {
+    let pixel: Vec<u8> = match depth {
+        Depth::Eight => vec![255, 128, 128, 128],
+        Depth::Sixteen => [32768u16, 16384, 16384, 16384]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect(),
+        Depth::Float => [1.0f32, 0.5, 0.5, 0.5]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect(),
+    };
+    pixel.repeat(64 * 64)
+}
+
+/// Loads each effect of `path` and renders a grey 64 × 64 frame with its
+/// defaults at every depth it supports; says what worked. What the plug-in
+/// asked for that the runner does not give goes to stderr.
+fn try_cli(path: &Path) -> u8 {
+    let file = match read_plugin(path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    let when = When {
+        at: FrameTime {
+            time: 0,
+            step: 1,
+            scale: 30,
+        },
+        scale: 1.0,
+        layer: LayerInfo {
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            bounds: [0.0, 0.0, 64.0, 64.0],
+            comp_background: [0.0, 0.0, 0.0],
+            to_world: Some(IDENTITY),
+            kind: LayerKind::Av,
+            id: 1,
+        },
+        linear: false,
+    };
+    let mut failed = false;
+    for i in 0..file.effects.len() {
+        let loading = std::time::Instant::now();
+        let module = match Module::load(path, i) {
+            Ok(m) => m,
+            Err(e) => {
+                println!("effect {i}: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let caps = module.caps();
+        println!(
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}, MFR {}, GPU {}; loaded in {}",
+            module.descriptor.name,
+            module.descriptor.match_name.as_str(),
+            caps.smart_render,
+            caps.deep_color,
+            caps.float_color,
+            caps.threaded_rendering,
+            caps.gpu_render_f32,
+            seconds(loading)
+        );
+        // What BAE's registration makes of it (as the app would).
+        if let Err(e) = bae_aex_host::model::effect_def(&module.descriptor, &caps, &module.params())
+        {
+            println!("  BAE does not register it: {e}");
+            failed = true;
+        }
+        let mut instance = match module.instance(0, &when, [64, 64], &Kept::default()) {
+            Ok(i) => i,
+            Err(e) => {
+                println!("  {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let values = vec![ParamValue::None; module.params().len()];
+        let mut depths = vec![Depth::Eight];
+        if caps.deep_color {
+            depths.push(Depth::Sixteen);
+        }
+        if caps.float_color && caps.smart_render {
+            depths.push(Depth::Float);
+        }
+        for depth in depths {
+            let rendering = std::time::Instant::now();
+            let input_rect = Rect::sized(64, 64);
+            let rendered = module
+                .bounds(
+                    &mut instance,
+                    &when,
+                    &values,
+                    input_rect,
+                    None,
+                    depth,
+                    &[],
+                    &FrameContext::default(),
+                )
+                .and_then(|pre| {
+                    let bounds = pre.bounds;
+                    // The layer at the other times it asks for (BAE renders
+                    // them first): here the same grey frame.
+                    let mut other_pixels: Vec<Vec<u8>> =
+                        pre.times.iter().map(|_| grey(depth)).collect();
+                    let mut others: Vec<_> = pre
+                        .times
+                        .iter()
+                        .zip(other_pixels.iter_mut())
+                        .map(|((param, t), p)| {
+                            (
+                                *param,
+                                *t,
+                                World {
+                                    width: 64,
+                                    height: 64,
+                                    depth,
+                                    origin: [0, 0],
+                                    pixels: p,
+                                },
+                            )
+                        })
+                        .collect();
+                    let mut pixels = grey(depth);
+                    let mut out = vec![
+                        0;
+                        bounds.width() as usize
+                            * bounds.height() as usize
+                            * depth.pixel_bytes()
+                    ];
+                    module
+                        .render(
+                            &mut instance,
+                            &when,
+                            &values,
+                            &mut World {
+                                width: 64,
+                                height: 64,
+                                depth,
+                                origin: [0, 0],
+                                pixels: &mut pixels,
+                            },
+                            &mut others,
+                            &mut [],
+                            &[],
+                            &FrameContext::default(),
+                            &mut World {
+                                width: bounds.width(),
+                                height: bounds.height(),
+                                depth,
+                                origin: [bounds.left, bounds.top],
+                                pixels: &mut out,
+                            },
+                        )
+                        .map(|()| (bounds, pre.times.len()))
+                });
+            match rendered {
+                Ok((b, times)) => println!(
+                    "  {depth:?}: rendered {}×{} at ({}, {}){} in {}",
+                    b.width(),
+                    b.height(),
+                    b.left,
+                    b.top,
+                    if times > 0 {
+                        format!(", with the layer at {times} other times")
+                    } else {
+                        String::new()
+                    },
+                    seconds(rendering)
+                ),
+                Err(e) => {
+                    println!("  {depth:?}: {e}");
+                    failed = true;
+                }
+            }
+        }
+        // The setdowns AE does at quit, given the time BAE gives them.
+        let (done, waiting) = std::sync::mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if waiting.recv_timeout(SETDOWN).is_err() {
+                println!(
+                    "  its setdowns did not finish within {} s",
+                    SETDOWN.as_secs()
+                );
+                end(2);
+            }
+        });
+        let setting_down = std::time::Instant::now();
+        module.forget(instance);
+        drop(module);
+        let _ = done.send(());
+        let _ = watchdog.join();
+        println!("  set down in {}", seconds(setting_down));
+    }
+    if failed { 1 } else { 0 }
+}
+
+/// Time since `start`, for people.
+fn seconds(start: std::time::Instant) -> String {
+    format!("{:.2} s", start.elapsed().as_secs_f64())
+}
+
+/// How long `try` waits for an effect's setdowns.
+const SETDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The effects BAE finds in AE's plug-in folders.
+fn scan_cli() -> u8 {
+    let folders = bae_aex_host::scan::ae_folders();
+    let (found, skipped) = bae_aex_host::scan::scan(&folders);
+    for f in &folders {
+        println!("folder {}", f.display());
+    }
+    for e in &found {
+        let d = &e.descriptor;
+        // The enums are u32 on macOS, i32 on Windows.
+        let flags2 = i64::from(d.declared_flags.flags2);
+        let gpu = match (
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 as i64 != 0,
+            flags2 & after_effects_sys::PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING as i64 != 0,
+        ) {
+            (true, true) => " | GPU, DirectX",
+            (true, false) => " | GPU",
+            _ => "",
+        };
+        println!(
+            "{} | {} | {} | {}#{}{gpu}",
+            d.match_name.as_str(),
+            d.name,
+            d.category,
+            e.path.display(),
+            e.effect
+        );
+    }
+    for s in &skipped {
+        println!("skipped {s}");
+    }
+    0
+}
+
+/// The loaded effect, its instances and the frame memory.
+#[derive(Default)]
+struct State {
+    module: Option<Module>,
+    instances: HashMap<u64, Instance>,
+    kept: AllKept,
+    shm: Option<Mapping>,
+}
+
+/// What the plug-in keeps of each instance, which BAE sends once.
+#[derive(Default)]
+struct AllKept(HashMap<u64, Kept>);
+
+impl AllKept {
+    /// `sent` about `instance`, with its data.
+    fn of(&mut self, instance: u64, sent: Kept) -> &Kept {
+        let has = self.0.entry(instance).or_default();
+        if has.id != sent.id {
+            *has = sent;
+        }
+        has
+    }
+}
+
+impl State {
+    /// The loaded effect and instance `id` (set up on first use, on the
+    /// layer of `when`, and again when what the plug-in keeps of it is
+    /// another).
+    fn instance(
+        &mut self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+        kept: Kept,
+    ) -> Result<(&Module, &mut Instance), String> {
+        let kept = self.kept.of(id, kept);
+        let module = self.module.as_ref().ok_or("no effect loaded")?;
+        if let Some(old) = self.instances.remove(&id) {
+            if old.kept == kept.id {
+                return Ok((module, self.instances.entry(id).or_insert(old)));
+            }
+            module.forget(old);
+        }
+        let instance = module
+            .instance(id, when, input, kept)
+            .map_err(|e| e.to_string())?;
+        let instance = self.instances.entry(id).or_insert(instance);
+        Ok((module, instance))
+    }
+
+    fn handle(&mut self, request: Request) -> Reply {
+        match request {
+            Request::Describe { plugin } => match describe(&plugin) {
+                Ok(e) => Reply::Described(e),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::Load { plugin, effect } => match Module::load(&plugin, effect as usize) {
+                Ok(m) => {
+                    let reply = Reply::Loaded(info(&m));
+                    self.module = Some(m);
+                    reply
+                }
+                Err(e) => Reply::Failed(e.to_string()),
+            },
+            Request::Dialog { .. } | Request::DialogPixels { .. } | Request::Picked(_) => {
+                Reply::Failed("unexpected dialog request".into())
+            }
+            Request::Render {
+                instance,
+                at,
+                mut values,
+                mut frame,
+                others,
+                shm,
+                comp,
+                mut context,
+            } => {
+                // AE's layer pixels: from the layer's corner.
+                let c = layer_corner(&frame.layer, frame.scale);
+                let from_corner = |o: [i32; 2]| [o[0] - c[0], o[1] - c[1]];
+                to_layer_corner(&mut frame, &mut values, &mut context, c);
+                if let Some(spec) = shm {
+                    match spec.open() {
+                        Ok(m) => self.shm = Some(m),
+                        Err(e) => return Reply::Failed(format!("cannot map frame memory: {e}")),
+                    }
+                }
+                let mut shm = match self.shm.take() {
+                    Some(m) => m,
+                    None => return Reply::Failed("no frame memory".into()),
+                };
+                let layout = FrameLayout::new(&frame, &others);
+                let reply = if shm.len() < layout.len {
+                    Reply::Failed("the frame does not fit the frame memory".into())
+                } else {
+                    let mut regions = regions(&mut shm, &layout).into_iter();
+                    let input = regions.next().unwrap();
+                    let mut input = World {
+                        width: frame.width,
+                        height: frame.height,
+                        depth: frame.depth,
+                        origin: from_corner(frame.origin),
+                        pixels: input,
+                    };
+                    let mut other_worlds = Vec::with_capacity(others.len());
+                    let mut renders = Vec::new();
+                    for o in &others {
+                        let pixels = regions.next().unwrap();
+                        // Its own layer at other times is in its pixels;
+                        // other layers keep theirs.
+                        let own = o.render.is_none() && o.param == 0;
+                        let world = World {
+                            width: o.width,
+                            height: o.height,
+                            depth: frame.depth,
+                            origin: if own { from_corner(o.origin) } else { o.origin },
+                            pixels,
+                        };
+                        match o.render {
+                            Some(r) => renders.push((r, world)),
+                            None => other_worlds.push((o.param, o.at, world)),
+                        }
+                    }
+                    let o = frame.output;
+                    let mut output = World {
+                        width: o.width(),
+                        height: o.height(),
+                        depth: frame.depth,
+                        origin: from_corner([o.left, o.top]),
+                        pixels: regions.next().unwrap(),
+                    };
+                    let when = When {
+                        at,
+                        scale: frame.scale,
+                        layer: frame.layer,
+                        linear: frame.linear,
+                    };
+                    let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
+                    let size = [frame.width as i32, frame.height as i32];
+                    let kept = std::mem::take(&mut context.kept);
+                    let rendered = match self
+                        .instance(instance, &when, size, kept)
+                        .map_err(bae_aex_runner::host::Error::Load)
+                        .and_then(|(module, instance)| {
+                            module.render(
+                                instance,
+                                &when,
+                                &values,
+                                &mut input,
+                                &mut other_worlds,
+                                &mut renders,
+                                &comp,
+                                &context,
+                                &mut output,
+                            )?;
+                            Ok(instance.take_asked_values())
+                        }) {
+                        Ok(asked) if asked.is_empty() => Reply::Rendered,
+                        Ok(asked) => Reply::RenderedAsking(asked),
+                        Err(e) => failure(e),
+                    };
+                    if let Some(began) = began {
+                        eprintln!(
+                            "bae-aex-runner timing: render request {:.2} ms",
+                            began.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
+                    rendered
+                };
+                self.shm = Some(shm);
+                reply
+            }
+            Request::Bounds {
+                instance,
+                at,
+                mut values,
+                mut frame,
+                comp,
+                mut context,
+            } => {
+                // AE's layer pixels: from the layer's corner, and back.
+                let c = layer_corner(&frame.layer, frame.scale);
+                to_layer_corner(&mut frame, &mut values, &mut context, c);
+                let input = moved(
+                    Rect {
+                        left: frame.origin[0],
+                        top: frame.origin[1],
+                        right: frame.origin[0] + frame.width as i32,
+                        bottom: frame.origin[1] + frame.height as i32,
+                    },
+                    [-c[0], -c[1]],
+                );
+                let when = When {
+                    at,
+                    scale: frame.scale,
+                    layer: frame.layer,
+                    linear: frame.linear,
+                };
+                let size = [frame.width as i32, frame.height as i32];
+                let kept = std::mem::take(&mut context.kept);
+                match self
+                    .instance(instance, &when, size, kept)
+                    .map_err(bae_aex_runner::host::Error::Load)
+                    .and_then(|(module, instance)| {
+                        module.bounds(
+                            instance,
+                            &when,
+                            &values,
+                            input,
+                            // An empty output asks for all it can make.
+                            (frame.output.width() > 0 && frame.output.height() > 0)
+                                .then_some(moved(frame.output, [-c[0], -c[1]])),
+                            frame.depth,
+                            &comp,
+                            &context,
+                        )
+                    }) {
+                    Ok(mut r) => {
+                        r.bounds = moved(r.bounds, c);
+                        r.input = r.input.map(|i| moved(i, c));
+                        Reply::Bounds(r)
+                    }
+                    Err(e) => failure(e),
+                }
+            }
+            Request::Idle { .. } | Request::ScriptDone { .. } => {
+                Reply::Failed("idle time is served by the runner's loop".into())
+            }
+            Request::Forget { instance } => {
+                self.kept.0.remove(&instance);
+                if let (Some(module), Some(i)) =
+                    (self.module.as_ref(), self.instances.remove(&instance))
+                {
+                    module.forget(i);
+                }
+                Reply::Done
+            }
+        }
+    }
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        // Every instance's sequence setdown before the global setdown.
+        if let Some(module) = self.module.as_ref() {
+            for (_, i) in self.instances.drain() {
+                module.forget(i);
+            }
+        }
+    }
+}
+
+/// The input, other frames and output regions of the frame memory, in that
+/// order, as `layout` places them.
+fn regions<'a>(memory: &'a mut [u8], layout: &FrameLayout) -> Vec<&'a mut [u8]> {
+    let mut out = Vec::with_capacity(layout.others.len() + 2);
+    let mut rest = memory;
+    let mut at = 0;
+    for r in std::iter::once(&layout.input)
+        .chain(&layout.others)
+        .chain(std::iter::once(&layout.output))
+    {
+        let (_, tail) = rest.split_at_mut(r.start - at);
+        let (region, tail) = tail.split_at_mut(r.len());
+        out.push(region);
+        rest = tail;
+        at = r.end;
+    }
+    out
+}
+
+fn serve() -> u8 {
+    let mut output = match protocol_output() {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("bae-aex-runner: {e}");
+            return 1;
+        }
+    };
+    // Unix also carries the frame memory's descriptor on stdin: read exactly
+    // the message, so a buffered read cannot take the descriptor's byte.
+    #[cfg(unix)]
+    let mut input = {
+        use std::os::fd::AsFd;
+        match io::stdin().as_fd().try_clone_to_owned() {
+            Ok(fd) => File::from(fd),
+            Err(_) => return 1,
+        }
+    };
+    #[cfg(windows)]
+    let mut input = {
+        use std::os::windows::io::AsHandle;
+        let Ok(handle) = io::stdin().as_handle().try_clone_to_owned() else {
+            return 1;
+        };
+        std::fs::File::from(handle)
+    };
+    let mut state = State::default();
+    let mut quiet: Option<((std::path::PathBuf, u32), Module, Editors)> = None;
+    let mut kept = AllKept::default();
+    loop {
+        let Ok(bytes) = read_message(&mut input) else {
+            return 0;
+        };
+        let request: Request = match serde_json::from_slice(&bytes) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("bae-aex-runner: bad request: {e}");
+                return 1;
+            }
+        };
+        let reply = match request {
+            // Nothing to look at: the plug-in stays loaded for the next change.
+            Request::Dialog {
+                plugin,
+                effect,
+                mut dialog,
+            } if dialog.action.is_quiet() => {
+                let instance = dialog.instance;
+                let sent = std::mem::take(&mut dialog.context.kept);
+                dialog.context.kept = kept.of(instance, sent).clone();
+                let key = (plugin, effect);
+                if quiet.as_ref().is_none_or(|(k, ..)| *k != key) {
+                    if let Some((_, module, editors)) = quiet.take() {
+                        module.close_all(editors);
+                    }
+                    match Module::load(&key.0, effect as usize) {
+                        Ok(module) => quiet = Some((key, module, Editors::default())),
+                        Err(e) => {
+                            let failed = write_message(&mut output, &failure(e)).is_err();
+                            if failed {
+                                return 0;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                let (_, module, editors) = quiet.as_mut().expect("loaded above");
+                let answer = match dialog.action {
+                    DialogAction::Event(event) => {
+                        let (Ok(pipe), Ok(input)) = (output.try_clone(), input.try_clone()) else {
+                            return 1;
+                        };
+                        let pick = pick_through(Arc::new(Mutex::new((pipe, input))));
+                        let frames = Asks::none().frames;
+                        module.event(editors, *dialog, event, Asks { frames, pick })
+                    }
+                    _ => module.answer(*dialog, Asks::none()),
+                };
+                match answer {
+                    Ok(r) => {
+                        if let Some(KeptData(data)) = r.kept.clone() {
+                            kept.0.insert(instance, Kept::new(data));
+                        }
+                        Reply::Dialog(r)
+                    }
+                    Err(e) => failure(e),
+                }
+            }
+            // An editor owns its runner until the window closes. Some plug-ins
+            // request source frames on another thread during their modal loop.
+            Request::Dialog {
+                plugin,
+                effect,
+                dialog,
+            } => {
+                let Ok(pipe) = output.try_clone() else {
+                    return 1;
+                };
+                let line = Arc::new(Mutex::new((pipe, input)));
+                let pick = pick_through(line.clone());
+                let mut mapping: Option<Mapping> = None;
+                let frames = move |at, scale| {
+                    let mut line = line.lock().ok()?;
+                    let (pipe, input) = &mut *line;
+                    write_message(pipe, &Reply::DialogFrame(at, scale)).ok()?;
+                    let bytes = read_message(input).ok()?;
+                    let Request::DialogPixels { size: [w, h], shm } =
+                        serde_json::from_slice(&bytes).ok()?
+                    else {
+                        return None;
+                    };
+                    if let Some(spec) = shm {
+                        mapping = Some(spec.open().ok()?);
+                    }
+                    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+                    if len == 0 {
+                        return None;
+                    }
+                    Some(([w, h], mapping.as_ref()?.get(..len)?.to_vec()))
+                };
+                let asks = Asks {
+                    frames: Box::new(frames),
+                    pick,
+                };
+                let reply = match Module::dialog(&plugin, effect as usize, *dialog, asks) {
+                    Ok(r) => Reply::Dialog(r),
+                    Err(e) => failure(e),
+                };
+                return u8::from(write_message(&mut output, &reply).is_err());
+            }
+            // Scripts the idle hooks run go to BAE and back meanwhile.
+            Request::Idle { active_comp, stamp } => {
+                let mut script = |source: &str| -> Result<String, String> {
+                    let ask = Reply::Script {
+                        source: source.to_owned(),
+                    };
+                    write_message(&mut output, &ask).map_err(|e| e.to_string())?;
+                    let bytes = read_message(&mut input).map_err(|e| e.to_string())?;
+                    match serde_json::from_slice::<Request>(&bytes) {
+                        Ok(Request::ScriptDone { result, stamp }) => {
+                            bae_aex_runner::set_idle_stamp(stamp);
+                            result
+                        }
+                        Ok(_) => Err("BAE answered a script with another request".into()),
+                        Err(e) => Err(e.to_string()),
+                    }
+                };
+                bae_aex_runner::idle(active_comp, stamp, &mut script);
+                Reply::Done
+            }
+            request => state.handle(request),
+        };
+        if write_message(&mut output, &reply).is_err() {
+            return 0;
+        }
+    }
+}
+
+/// Asks BAE for a colour the user picks, over the pipes requests come through.
+fn pick_through(
+    line: Arc<
+        Mutex<(
+            impl io::Write + Send + 'static,
+            impl io::Read + Send + 'static,
+        )>,
+    >,
+) -> Pick {
+    Box::new(move |title, color| {
+        let mut line = line.lock().ok()?;
+        let (pipe, input) = &mut *line;
+        let title = title.to_owned();
+        write_message(pipe, &Reply::PickColor { title, color }).ok()?;
+        match serde_json::from_slice(&read_message(input).ok()?).ok()? {
+            Request::Picked(color) => color,
+            _ => None,
+        }
+    })
+}
+
+/// `r` moved by `by` pixels.
+fn moved(r: Rect, by: [i32; 2]) -> Rect {
+    Rect {
+        left: r.left + by[0],
+        top: r.top + by[1],
+        right: r.right + by[0],
+        bottom: r.bottom + by[1],
+    }
+}
+
+/// What a frame tells the plug-in about its layer, from the layer's corner
+/// `c` (render-scale pixels) as AE has it: its points now and at its
+/// keyframes, its masks and its transform to the world. The worlds and
+/// rects move where they are made.
+fn to_layer_corner(
+    frame: &mut bae_aex_host::ipc::Frame,
+    values: &mut [ParamValue],
+    context: &mut FrameContext,
+    c: [i32; 2],
+) {
+    let by = [-f64::from(c[0]), -f64::from(c[1])];
+    for v in values.iter_mut() {
+        moved_point(v, by);
+    }
+    for p in &mut context.animation.params {
+        for (_, value) in &mut p.samples {
+            moved_point(value, by);
+        }
+    }
+    for key in context
+        .animation
+        .params
+        .iter_mut()
+        .flat_map(|p| p.keys.iter_mut())
+    {
+        moved_point(&mut key.value, by);
+    }
+    // Masks are in full-resolution pixels.
+    let [x, y] = [frame.layer.bounds[0], frame.layer.bounds[1]];
+    if x.is_finite() && y.is_finite() {
+        for m in &mut context.masks {
+            for v in &mut m.vertices {
+                v[0] -= x;
+                v[1] -= y;
+            }
+        }
+    }
+    corner_to_world(&mut frame.layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_aex_host::ipc::{IDENTITY, LayerInfo, LayerKind};
+
+    fn text_layer() -> LayerInfo {
+        LayerInfo {
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            // A 512 × 385 text layer around its anchor.
+            bounds: [-256.0, -384.0, 256.0, 1.0],
+            comp_background: [0.0; 3],
+            to_world: Some(IDENTITY),
+            kind: LayerKind::Text,
+            id: 1,
+        }
+    }
+
+    /// AE's layer pixels start at the layer's corner: a 512 × 385 text
+    /// layer's input is {0, 0, 512, 385} (BAE's {-256, -384, 256, 1}),
+    /// at half resolution too; a point and the transform move with it, and
+    /// what the plug-in says moves back.
+    #[test]
+    fn smartfx_rects_are_from_the_layer_corner() {
+        let layer = text_layer();
+        assert_eq!(layer_corner(&layer, 1.0), [-256, -384]);
+        assert_eq!(layer_corner(&layer, 0.5), [-128, -192]);
+        let footage = LayerInfo {
+            bounds: [0.0, 0.0, 640.0, 360.0],
+            ..text_layer()
+        };
+        assert_eq!(layer_corner(&footage, 1.0), [0, 0]);
+        let c = layer_corner(&layer, 1.0);
+        let bae = Rect {
+            left: -256,
+            top: -384,
+            right: 256,
+            bottom: 1,
+        };
+        let ae = moved(bae, [-c[0], -c[1]]);
+        assert_eq!((ae.left, ae.top, ae.right, ae.bottom), (0, 0, 512, 385));
+        assert_eq!(moved(ae, c), bae);
+        let mut point = ParamValue::Point([0.0, -192.0]);
+        moved_point(&mut point, [256.0, 384.0]);
+        assert_eq!(point, ParamValue::Point([256.0, 192.0]));
+        // The corner's pixel (0, 0) is the layer's (-256, -384) in the world.
+        let mut placed = text_layer();
+        corner_to_world(&mut placed);
+        let m = placed.to_world.unwrap();
+        assert_eq!((m[3][0], m[3][1]), (-256.0, -384.0));
+    }
+}

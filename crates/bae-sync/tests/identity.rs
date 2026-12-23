@@ -1,13 +1,12 @@
 //! History differences and rollback match prims by Loro tree node, not by mirror
 //! path (`docs/spec/sync.md` §5.3, §5.4).
 //!
-//! Mirror paths are not stable: after concurrent creation of the same name the
-//! `_<peer>_<counter>` suffix is only applied when a mirror is rebuilt, while
-//! local structural edits patch it in place. In the reproduction used here, `a`
-//! and `b` both create `…/shared`, exchange everything (both show `shared` and
-//! `shared_<peer>_<counter>`), then `a` deletes `…/shared` and `b` imports it:
-//! the version vectors are equal, but `a` still shows the other prim as
-//! `shared_<peer>_<counter>` while `b` shows it as `shared`.
+//! Mirror paths are the same on every client with the same versions, but they do
+//! not name a prim for good: after concurrent creation of the same name the
+//! first sibling goes by it and the others by `<name>_<peer>_<counter>`. In the
+//! reproduction used here, `a` and `b` both create `…/shared`, exchange
+//! everything (both show `shared` and `shared_<peer>_<counter>`), then `a`
+//! deletes `…/shared`: the other prim is `shared` from then on.
 
 mod common;
 
@@ -213,8 +212,8 @@ fn collision() -> Collision {
     }
 }
 
-/// The reproduction: `a` deletes `…/shared` (x) and `b` imports it. Both hold
-/// the same versions; `a` may still show y as `shared_<peer>_<counter>`.
+/// `a` deletes `…/shared` (x) and `b` imports it: y, so far
+/// `shared_<peer>_<counter>`, is `shared` now, at both.
 fn diverged() -> Collision {
     let mut c = collision();
     apply(
@@ -228,9 +227,9 @@ fn diverged() -> Collision {
     assert_eq!(ProjectVersion::current(&c.a), ProjectVersion::current(&c.b));
     assert_eq!(names(&c.b), ["title", "shared"]);
     assert_eq!(node(&c.b, &layer("shared")), c.y);
-    // Not asserted, since it is a bae-model defect that may get fixed: `a`
-    // still shows ["title", "shared_<peer>_<counter>"] here.
-    eprintln!("a shows {:?}, b shows {:?}", names(&c.a), names(&c.b));
+    // The first of the siblings with the name goes by it, also where the
+    // prim before it was deleted.
+    assert_eq!(names(&c.a), names(&c.b));
     c
 }
 
@@ -838,9 +837,10 @@ fn restored_siblings_keep_their_order() {
 #[test]
 fn ambiguous_or_retyped_re_creations_are_new_prims() {
     // Both same-named prims deleted and two made again: which is which is
-    // unknown, so all four are listed.
+    // unknown, so all four are listed. (The later one first: it would go by
+    // `shared` once the other is gone.)
     let mut c = collision();
-    for n in names(&c.a).split_off(1) {
+    for n in names(&c.a).split_off(1).into_iter().rev() {
         delete(&mut c.a, &c.wa, layer(&n));
     }
     sync(&mut [&mut c.a, &mut c.b]);
@@ -1106,7 +1106,10 @@ fn diff_is_the_same_on_every_client_with_colliding_names() {
             versions.push(now);
         }
     }
-    eprintln!("{stale_rounds} of {rounds} rounds ended with different mirrors on the two clients");
+    assert_eq!(
+        stale_rounds, 0,
+        "of {rounds} rounds ended with different mirrors"
+    );
 }
 
 /// Every prim of the root sublayer that existed before a rollback, by tree node:
@@ -1195,5 +1198,5 @@ fn revert_is_the_same_on_every_client_with_colliding_names() {
             );
         }
     }
-    eprintln!("{stale} of {seeds} runs rolled back with different mirrors on the two clients");
+    assert_eq!(stale, 0, "of {seeds} runs had different mirrors");
 }

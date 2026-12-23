@@ -62,6 +62,7 @@ impl Command for ImportAe {
             tree: plan.tree,
             index: None,
         })?;
+        crate::import::set_project(tx, Vec::new(), plan.definitions)?;
         Ok(plan.report)
     }
 }

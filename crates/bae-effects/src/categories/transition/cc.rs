@@ -17,29 +17,29 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
 
 static GLASS_WIPE: Shader = Shader {
     label: "bae.effects.transition.glass_wipe",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("sampling.wgsl"),
-        include_str!("glass_wipe.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("sampling.wgsl"),
+        bae_gpu::wgsl!("glass_wipe.wgsl"),
+    ],
 };
 
 static TWISTER: Shader = Shader {
     label: "bae.effects.transition.twister",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("sampling.wgsl"),
-        include_str!("twister.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("sampling.wgsl"),
+        bae_gpu::wgsl!("twister.wgsl"),
+    ],
 };
 
 static WARPOMATIC: Shader = Shader {
     label: "bae.effects.transition.warpomatic",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("sampling.wgsl"),
-        include_str!("warpomatic.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("sampling.wgsl"),
+        bae_gpu::wgsl!("warpomatic.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {

@@ -1,6 +1,6 @@
 //! The Brushes panel gallery and its panel menu.
 use super::*;
-use egui::pos2;
+use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -99,6 +99,8 @@ impl Default for BrushLibrary {
 #[derive(Default)]
 pub(crate) struct BrushesPanel {
     dialog: Option<Dialog>,
+    /// The width the form took last.
+    width: f32,
 }
 
 enum Dialog {
@@ -109,71 +111,82 @@ enum Dialog {
 }
 
 impl Dialog {
+    /// Draws the dialog; whether it is done.
     fn show(&mut self, ui: &Ui, lib: &mut BrushLibrary) -> bool {
-        let mut close = false;
-        let modal = egui::Modal::new(ui.id().with("brush_tip_dialog")).show(ui.ctx(), |ui| {
-            let (title, prompt) = match self {
-                Self::New(..) => ("New Brush...", "New Brush Tip Name:"),
-                Self::Rename(..) => ("Rename Brush...", "Rename Brush Tip:"),
-                Self::Delete(_) => ("Delete Brush", "Delete the brush?"),
-                Self::Reset => (
-                    "Reset Brush Tips...",
-                    "Replace current brush tips with the default brush tips?",
-                ),
-            };
-            ui.heading(tr(title));
-            ui.label(tr(prompt));
-            let valid = match self {
-                Self::New(_, name) | Self::Rename(_, name) => {
-                    ui.text_edit_singleline(name);
-                    !name.trim().is_empty()
+        let (ctx, id) = (ui.ctx(), ui.id().with("brush_tip_dialog"));
+        let valid = |name: &str| !name.is_empty();
+        let title = |title: &'static str| tr(title).trim_end_matches("...");
+        let outcome = match self {
+            Self::New(_, name) => {
+                let label = tr("New Brush Tip Name:");
+                dialog::ask_name(ctx, id, title("New Brush..."), label, name, valid, None)
+            }
+            Self::Rename(_, name) => {
+                let label = tr("Rename Brush Tip:");
+                dialog::ask_name(ctx, id, title("Rename Brush..."), label, name, valid, None)
+            }
+            Self::Delete(_) => {
+                let buttons = vec![
+                    AlertButton::new(tr("OK")).default(),
+                    AlertButton::new(tr("Cancel")).cancel(),
+                ];
+                let ask = Alert::new(AlertKind::Warning, tr("Delete the brush?"), buttons);
+                match dialog::alert(ctx, id, &ask) {
+                    Some(0) => Outcome::Ok,
+                    Some(_) => Outcome::Cancel,
+                    None => Outcome::None,
                 }
-                _ => true,
-            };
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() {
-                    close = true;
-                }
-                if matches!(self, Self::Reset) && ui.button(tr("Append")).clicked() {
-                    lib.tips.extend(BrushLibrary::default().tips);
-                    close = true;
-                }
-                if valid && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    || ui.add_enabled(valid, egui::Button::new(tr("OK"))).clicked()
-                {
-                    match self {
-                        Self::New(tip, name) => {
-                            tip.name = Some(name.trim().into());
-                            lib.selected = Some(lib.tips.len());
-                            lib.tips.push(tip.clone());
-                        }
-                        Self::Rename(i, name) => {
-                            if let Some(tip) = lib.tips.get_mut(*i) {
-                                tip.name = Some(name.trim().into());
-                            }
-                        }
-                        Self::Delete(i) => {
-                            if *i < lib.tips.len() {
-                                lib.tips.remove(*i);
-                                lib.selected = None;
-                            }
-                        }
-                        Self::Reset => {
-                            lib.tips = BrushLibrary::default().tips;
-                            lib.selected = None;
-                        }
+            }
+            Self::Reset => {
+                let buttons = vec![
+                    AlertButton::new(tr("OK")).default(),
+                    AlertButton::new(tr("Append")),
+                    AlertButton::new(tr("Cancel")).cancel(),
+                ];
+                let text = tr("Replace current brush tips with the default brush tips?");
+                match dialog::alert(ctx, id, &Alert::new(AlertKind::Warning, text, buttons)) {
+                    Some(0) => Outcome::Ok,
+                    Some(1) => {
+                        lib.tips.extend(BrushLibrary::default().tips);
+                        return true;
                     }
-                    close = true;
+                    Some(_) => Outcome::Cancel,
+                    None => Outcome::None,
                 }
-            });
-        });
-        close || modal.should_close()
+            }
+        };
+        if outcome != Outcome::Ok {
+            return outcome == Outcome::Cancel;
+        }
+        match self {
+            Self::New(tip, name) => {
+                tip.name = Some(name.trim().into());
+                lib.selected = Some(lib.tips.len());
+                lib.tips.push(tip.clone());
+            }
+            Self::Rename(i, name) => {
+                if let Some(tip) = lib.tips.get_mut(*i) {
+                    tip.name = Some(name.trim().into());
+                }
+            }
+            Self::Delete(i) => {
+                if *i < lib.tips.len() {
+                    lib.tips.remove(*i);
+                    lib.selected = None;
+                }
+            }
+            Self::Reset => {
+                lib.tips = BrushLibrary::default().tips;
+                lib.selected = None;
+            }
+        }
+        true
     }
 }
 
 impl Panel for BrushesPanel {
     fn tab(&self, _: &PanelContext<'_>) -> TabInfo {
-        TabInfo::new(tr("Brushes"))
+        TabInfo::new(tr("Brushes")).min_size(vec2(self.width, 0.0))
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -246,82 +259,169 @@ impl Panel for BrushesPanel {
             self.dialog = None;
         }
         let paint = &mut state.options.paint;
-        let with_name = matches!(
-            lib.gallery,
-            Gallery::Text | Gallery::SmallList | Gallery::LargeList
-        );
-        let thumb = match lib.gallery {
-            Gallery::Text => 0.0,
-            Gallery::LargeList | Gallery::LargeThumb => 48.0,
-            _ => 30.0,
+        let labels = BRUSH_LABELS.map(tr);
+        let spec = Spec {
+            labels: &labels,
+            label_width: 80.0,
+            control_width: 105.0,
+            ..Spec::default()
+        };
+        self.width = Form::panel_width(ui, spec);
+        gallery(ui, lib, paint);
+        Form::show(ui, spec, |ui, form| brush_controls(ui, form, paint));
+    }
+}
+
+/// A brush tip: a disc, blurred towards its edge unless hard.
+pub(super) fn paint_tip(
+    p: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    hardness: f64,
+    ink: Color32,
+) {
+    if hardness >= 100.0 {
+        p.circle_filled(center, radius, ink);
+        return;
+    }
+    for ring in (1..=4u8).rev() {
+        let r = radius * f32::from(ring) / 4.0;
+        let alpha = 0.18 * f32::from(5 - ring);
+        p.circle_filled(center, r, ink.gamma_multiply(alpha));
+    }
+}
+
+/// The tip the settings make (AE's preview at the right of Diameter to
+/// Hardness): its shape, turned and flattened, fitted in the box.
+pub(super) fn preview(ui: &Ui, paint: &PaintOptions, at: Rect) {
+    let p = widgets::unfaded(ui).with_clip_rect(at);
+    let line = Stroke::new(1.0, color::FIELD_BORDER);
+    p.rect_stroke(at, 0.0, line, egui::StrokeKind::Inside);
+    let ink = if ui.is_enabled() {
+        color::TEXT_STRONG
+    } else {
+        Color32::from_gray(0x4b)
+    };
+    let radius = (paint.diameter as f32 / 2.0).clamp(1.0, at.width() / 2.0 - 5.0);
+    let flat = (paint.roundness as f32 / 100.0).clamp(0.02, 1.0);
+    let turn = egui::emath::Rot2::from_angle(-(paint.angle as f32).to_radians());
+    let rings: u8 = if paint.hardness >= 100.0 { 1 } else { 4 };
+    for ring in (1..=rings).rev() {
+        let r = radius * f32::from(ring) / f32::from(rings);
+        let outline: Vec<_> = (0..48)
+            .map(|k| {
+                let a = std::f32::consts::TAU * k as f32 / 48.0;
+                at.center() + turn * vec2(r * a.cos(), r * flat * a.sin())
+            })
+            .collect();
+        let fill = if rings == 1 {
+            ink
+        } else {
+            ink.gamma_multiply(0.18 * f32::from(5 - ring))
+        };
+        p.add(egui::Shape::convex_polygon(outline, fill, Stroke::NONE));
+    }
+}
+
+/// The brush tips: AE's grid of cells with the diameter under each tip, or a
+/// list with names.
+fn gallery(ui: &mut Ui, lib: &mut BrushLibrary, paint: &mut PaintOptions) {
+    let with_name = matches!(
+        lib.gallery,
+        Gallery::Text | Gallery::SmallList | Gallery::LargeList
+    );
+    let cell = match lib.gallery {
+        Gallery::Text => 20.0,
+        Gallery::LargeList | Gallery::LargeThumb => 48.0,
+        _ => 32.0,
+    };
+    let ink = |on: Color32| {
+        if ui.is_enabled() {
+            on
+        } else {
+            widgets::DISABLED_INK
+        }
+    };
+    let (tip_ink, text) = (ink(color::TEXT_STRONG), ink(color::TEXT));
+    let pad = theme::metrics::PANEL_PADDING;
+    let inner = egui::Margin {
+        top: pad as i8,
+        left: pad as i8,
+        right: pad as i8,
+        bottom: 0,
+    };
+    egui::Frame::new().inner_margin(inner).show(ui, |ui| {
+        let columns = if with_name {
+            1
+        } else {
+            ((ui.available_width() - 2.0) / cell).floor().max(1.0) as usize
+        };
+        let rows = lib.tips.len().div_ceil(columns);
+        let width = if with_name {
+            ui.available_width()
+        } else {
+            columns as f32 * cell
         };
         egui::ScrollArea::vertical()
             .id_salt("brush_gallery")
             .max_height(180.0)
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-                    for (i, tip) in lib.tips.iter().enumerate() {
-                        let width = if with_name {
-                            ui.max_rect().width()
-                        } else {
-                            thumb
-                        };
-                        let (r, resp) = ui.allocate_exact_size(
-                            vec2(width, f32::max(thumb, 18.0)),
-                            Sense::click(),
-                        );
-                        let name = tip.label();
-                        ui.painter().rect_filled(
-                            r,
-                            2.0,
-                            if lib.selected == Some(i) {
-                                color::ACCENT
-                            } else {
-                                color::FIELD
-                            },
-                        );
-                        if thumb > 0.0 {
-                            let center = pos2(r.left() + thumb * 0.5, r.center().y - 3.0);
-                            let radius = (tip.diameter as f32 * 0.5).clamp(1.0, thumb * 0.33);
-                            let rings = if tip.hardness >= 100.0 { 1 } else { 4 };
-                            for ring in (1..=rings).rev() {
-                                ui.painter().circle_filled(
-                                    center,
-                                    radius * ring as f32 / rings as f32,
-                                    Color32::from_white_alpha(if rings == 1 {
-                                        220
-                                    } else {
-                                        (48 * (5 - ring)) as u8
-                                    }),
-                                );
-                            }
-                        }
-                        if with_name {
-                            ui.painter().text(
-                                pos2(r.left() + thumb + 3.0, r.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                &name,
-                                theme::small(),
-                                color::TEXT,
-                            );
-                        } else {
-                            ui.painter().text(
-                                r.center_bottom(),
-                                egui::Align2::CENTER_BOTTOM,
-                                tip.diameter.to_string(),
-                                egui::FontId::proportional(8.0),
-                                color::TEXT_DIM,
-                            );
-                        }
-                        if resp.on_hover_text(name).clicked() {
-                            lib.selected = Some(i);
-                            tip.apply(paint);
-                        }
+                let size = vec2(width, rows as f32 * cell);
+                let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+                let p = widgets::unfaded(ui);
+                for (i, tip) in lib.tips.iter().enumerate() {
+                    let at = vec2((i % columns) as f32, (i / columns) as f32) * cell;
+                    let size = vec2(if with_name { width } else { cell }, cell);
+                    let r = Rect::from_min_size(area.min + at, size);
+                    if !ui.is_rect_visible(r) {
+                        continue;
                     }
-                });
+                    let name = tip.label();
+                    let on = lib.selected == Some(i);
+                    let resp = ui
+                        .interact(r, ui.id().with(("tip", i)), Sense::click())
+                        .labeled_toggle(egui::WidgetType::RadioButton, &name, on);
+                    if on || resp.hovered() {
+                        let fill = if on {
+                            color::ROW_SELECTED
+                        } else {
+                            color::HOVER
+                        };
+                        p.rect_filled(r, 0.0, fill);
+                    }
+                    let line = Stroke::new(1.0, color::FIELD_BORDER);
+                    p.rect_stroke(r, 0.0, line, egui::StrokeKind::Middle);
+                    let thumb = lib.gallery != Gallery::Text;
+                    if thumb {
+                        let up = if with_name { 0.0 } else { 5.0 };
+                        let center = pos2(r.left() + cell / 2.0, r.center().y - up);
+                        let most = if with_name { cell * 0.36 } else { cell * 0.3 };
+                        let radius = (tip.diameter as f32 / 2.0).clamp(0.6, most);
+                        paint_tip(&p, center, radius, tip.hardness, tip_ink);
+                    }
+                    if with_name {
+                        let x = if thumb { cell + 4.0 } else { 6.0 };
+                        p.text(
+                            pos2(r.left() + x, r.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            &name,
+                            theme::body(),
+                            text,
+                        );
+                    } else {
+                        p.text(
+                            r.center_bottom() - vec2(0.0, 1.0),
+                            egui::Align2::CENTER_BOTTOM,
+                            tip.diameter.to_string(),
+                            theme::font(9.0),
+                            text,
+                        );
+                    }
+                    if resp.on_hover_text(name).clicked() {
+                        lib.selected = Some(i);
+                        tip.apply(paint);
+                    }
+                }
             });
-        ui.add_space(6.0);
-        brush_controls(ui, paint);
-    }
+    });
 }

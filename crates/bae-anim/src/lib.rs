@@ -28,31 +28,42 @@ mod error;
 mod eval;
 mod evaluated;
 mod expr;
+pub mod puppet;
 mod reads;
+mod rename;
 mod samples;
 pub mod schema;
 pub mod text_select;
 pub mod time;
 mod transform;
+pub mod wiggle;
 
 pub use bae_model::{Stage, Time, Value};
-pub use bounds::{SourceBounds, SourceRect, set_source_bounds};
+pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
-pub use effect_params::{EffectParams, set_effect_params};
+pub use effect_params::{EffectParams, curve_of, set_effect_params};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
 pub use evaluated::{
     AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
     EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
     LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState, MeshState,
-    TextPathOptions, TrackMatte,
+    ReadPrecomp, TextAnchor, TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};
-pub use reads::{ExprRead, ReadKind, reads_touched};
-pub use samples::{ImageSamples, SampleKey, SampleRequests};
+#[doc(hidden)]
+pub use expr::{
+    count_expressions, expression_compiles, expression_counts, expression_refusal,
+    set_compiled_expressions,
+};
+pub use reads::{ExprRead, FrameReads, ReadKind, reads_touched};
+pub use rename::{fix_expressions, follow_renames};
+pub use samples::{
+    ImageSamples, LayerPixels, SAMPLE_ROUNDS, SampleKey, SampleRequests, SampleSource,
+};
 pub use time::{LayerTiming, MotionBlur};
-pub use transform::{AutoOrientRotation, Transform};
+pub use transform::{AutoOrientRotation, Transform, default_camera, turn_angle};
 
 /// Re-exported so consumers use the same `glam` as the matrices in [`EvaluatedLayer`].
 pub use glam;
@@ -87,8 +98,9 @@ pub fn evaluate_attribute(
     Evaluator::new().evaluate_attribute(stage, prim, attr, time)
 }
 
-/// AE's default comp camera zoom when no camera layer is active: a 50 mm lens on
-/// 36 mm film, `width * 50 / 36` pixels (AE-CMP-403).
-pub fn default_camera_zoom(comp_width: u32) -> f64 {
-    comp_width as f64 * 50.0 / 36.0
+/// AE's camera zoom for a comp `comp_width` pixels of `pixel_aspect` wide
+/// (the default camera, a new camera layer): a 50 mm lens on 36 mm film
+/// across the width in square pixels, `width · aspect · 50 / 36` (AE-CMP-403).
+pub fn default_camera_zoom(comp_width: u32, pixel_aspect: f64) -> f64 {
+    f64::from(comp_width) * pixel_aspect * 50.0 / 36.0
 }

@@ -44,6 +44,10 @@ impl bae_gpu::WarmUp for WarmUp {
         20
     }
 
+    fn waits(&self) -> bool {
+        true
+    }
+
     fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         crate::prewarm(gpu, bae_render::WorkFormat::Rgba16Float.texture_format())
             .map_err(|e| e.to_string())?;
@@ -74,7 +78,7 @@ impl AppModule for EffectsModule {
                 if let Err(e) = tx.register(
                     owner.clone(),
                     registry_id(&b.info.match_name),
-                    b.def().clone(),
+                    b.registered_def(),
                 ) {
                     tracing::warn!("effect definition not registered: {e}");
                 }

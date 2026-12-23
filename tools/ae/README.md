@@ -20,6 +20,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 - **交给 AE 的路径要用真实路径**：`Folder.create()` 碰到符号链接会失败，比如 `/tmp` → `/private/tmp`。请用 `/private/tmp/...`、`Folder.temp` 或主目录，并检查 `create()` 的返回值。
 - `aectl` 会自动包上 `app.beginSuppressDialogs()` 和 try/catch，异常不会变成弹框。
 - 全局变量可以照常用：脚本在全局作用域里执行（用 `$.evalFile`）。
+- **菜单命令要先刷新菜单**：脚本里选中图层后直接 `app.executeCommand(id)` 可能什么都不做（图层 › 图层样式里的命令就是这样：投影 9000 到描边 9008，名字是本地化的，只能按编号）。先调用一次 `app.findMenuCommandId(...)`（查什么都行），AE 按当前选择更新了菜单，命令才生效。不用把 AE 切到前台（AE 26.2.1，见 `crates/bae-interop-ae/tests/aep/build_t27.jsx`）。
 
 ## 它处理了哪些情况（都是实际遇到过的）
 
@@ -27,12 +28,13 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 |---|---|---|
 | 启动后弹 "We detected a crash in your last session…"，建议安全模式，脚本调用一直挂着 | 上次 AE 被结束或崩溃，`com.Adobe.After Effects.<版本>.plist` 里留下了 `CrashOccurred` / `ForceQuitOccured` | 启动前删掉这两个标记、`com.Adobe.After Effects` 的 `AppStates` 会话记录，以及 Sentry 残留的 `*.run` |
 | "Unable to execute script file. Scripting Plugin is not installed." | AE 还没加载完脚本插件（或者卡在上面那个框）时就发了 DoScript | 用户级 `Scripts/Startup/bae_automation_ready.jsx` 在脚本可用时写出 `ready.json`，等它出现后才发脚本 |
-| 启动弹出 "Your disk cache folder … does not have enough available space" | 磁盘剩余空间小于设置的缓存上限 | 有辅助功能权限时，按 PID 确认警告文字和已选中的 `Once Per Session`，只点 `OK`。同一启动弹框重启一次后再次出现就报错，保留 AE 供手动处理 |
+| 启动弹出 "Your disk cache folder … does not have enough available space"（中文版：“磁盘缓存文件夹所在的驱动器没有足够的可用空间……”） | 磁盘剩余空间小于设置的缓存上限 | 有辅助功能权限时，按 PID 确认警告文字和已选中的 `Once Per Session`，只点 `OK`；中文版认“每次会话”和“确定”。同一启动弹框重启一次后再次出现就报错，保留 AE 供手动处理 |
 | 弹 "A copy of your project was saved at …/After Effects Crash_N.aep" | 用 `SIGTERM` 结束、甚至正常 `app.quit()`，AE 都会走崩溃流程 | 结束 AE 一律用 `SIGKILL`；`stop` 先不保存关闭工程再结束进程 |
 | 脚本里调用了 `alert()` 等 | 原生模态框 | 主线程连续 3 次（约 9 秒）处在阻塞式模态循环里（`OS_Dialog::ModalLoop`、`runModalForWindow`、`_doModalLoop`），就判定卡住：保存现场 → 结束 → 清理 → 下次自动重启 |
 | 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复 |
 | 调用方的脚本超时后，下一个调用方也跟着超时 | osascript 放弃等待之后，AE 仍在执行那段脚本，后来的脚本只能排在它后面 | 超时就保存现场、结束 AE、清理，然后才放锁，下一个调用方会拿到一个干净的 AE。`--timeout` 要按脚本的实际耗时留足余量 |
 | 长脚本运行时主线程出现 `runModalSession` | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| AE 被结束后一直不消失，`ps` 里状态是 `UE`；`aectl status` 仍说在运行，脚本全部超时，新的 AE 也起不来（2026-12-19） | AE 被杀时，Adobe 的崩溃报告程序（`AdobeCrashReport -p <AE 的 pid>`）已经挂在它上面等人点窗口，被杀的 AE 只能停在退出状态 | 状态带 `E`（正在退出）的 AE 不算在运行，`status` 在 `exiting` 里列出它；结束 AE 之后，把挂在它上面的崩溃报告程序也结束（先 TERM，一秒后 KILL），再等 AE 真正消失；`start` 先这样清掉正在退出的 AE。最多等 20 秒（`BAE_AE_EXIT_WAIT`），等不到就报错，写明 AE 的状态，不会无限等 |
 | 需要"允许脚本写入文件和访问网络" | 偏好 `Pref_SCRIPTING_FILE_NETWORK_SECURITY` | AE 关着的时候由 `aectl install` 打开（会先备份） |
 
 检测卡死不需要辅助功能权限：用 `sample <pid>` 读主线程调用栈。对话框原文取自 AE 的 Sentry breadcrumb（`AEErrorDialog`）。每次恢复前，现场都会存到 `/private/tmp/bae-ae-automation/recoveries/`。
@@ -70,9 +72,68 @@ tools/ae/aectl lock --lock-timeout 600 -- bash path/to/golden.sh
 
 默认最多等 30 分钟，等待超时返回 1。`aectl lock` 返回所执行命令的退出码，命令结束时释放锁。若持锁进程被 SIGKILL，确认持有者和它启动的任务都已退出后，再清理遗留的锁。
 
+## 在 AE 里打开 BAE 写的 .aep（aep_check）
+
+BAE 写出的 `.aep` 如果有错，AE 可能报“文件已损坏”，也可能在读的时候一直分配内存、卡住不动（#1087 遇到过：关键帧记录长度不对，AE 停在 `TDBp_ConvertFromKeyDiskList`，内存涨到几百 GB 的虚拟地址，拖住了整台机器）。验证这类文件一律用 `aep_check`，不要直接 `app.open()`：
+
+```sh
+tools/ae/aep_check --out /private/tmp/rb original.aep written.aep   # 一个文件一行 JSON
+tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/written.aep.json
+```
+
+- 一次只开一个文件，每个文件单独拿一次 AE 锁（正常几秒，最长是超时加上结束、重启 AE 的时间），不会连续占着锁。
+- 每个文件有脚本超时（`--timeout`，默认 40 秒）和一个看门狗：每秒看一次 AE 的内存（`ps -o rss`），比打开前多出 `--rss-limit-mb`（默认 4096）就结束 AE。按增量算，是因为渲染过的 AE 本来就可能占好几 GB。超时也结束 AE。结束时一并结束挂在它上面的 `AdobeCrashReport -p <AE 的 pid>`（不结束它，被杀的 AE 会一直停在退出状态，新的 AE 起不来），然后启动一个干净的 AE 再开下一个文件。
+- 输出的 `status`：`ok` 打开了；`error` AE 报错（`result.error.message` 是 AE 的原话，例如“文件已损坏”）；`timeout`、`memory` 是被看门狗结束的。全部 `ok` 时退出码为 0。
+- 读回的内容（`aep_readback.jsx`）：每个素材项的文件、尺寸、时长、帧率、是否静帧、是否缺失、改写的帧率和有无 Alpha；每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式（路径给出顶点和切线，文字给出字符串，图层和蒙版引用给出序号）；图层样式加了哪些、每个开没开、整组开没开（`layerStyles`，脚本只能这样看到全用默认值的样式）；每个 AV 图层的品质、采样、保留基础透明度和帧混合方式。
+- `aep_readback_diff.py` 按素材名、合成名、图层序号和属性路径比较两份读回，数字容差 0.001，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
+- 先拿一个已知没问题的文件（例如 AE 自己存的工程）跑一次，确认 AE 能正常打开和读回，再开可疑的文件。
+
+### AE 能不能另存（`--save-copy`）
+
+AE 能打开的 `.aep` 不一定能保存：缺了 AE 要的结构时，`Project.save()` 返回 `false`、什么文件都不写，菜单里的“保存”也一样，没有对话框、也不写日志（AE 26.2.1，2026-12-20）。用户在 AE 里改完按保存，什么都没存下来。所以 BAE 写的工程还要核对 AE 能另存：
+
+```sh
+tools/ae/aep_check --save-copy /private/tmp/saved written.aep   # 读回里的 savedCopy 为 true 才算存下来
+```
+
+AE 把打开的工程另存到 `<目录>/<文件名>`。另存出来的文件是 AE 写的，不进仓库。全部对照工程的固定核对：
+
+```sh
+BAE_NEW_AEP_OUT=/private/tmp/new bcargo test -p bae-interop-ae --test import new_aep_files_for_after_effects_to_save
+tools/ae/aep_check --save-copy /private/tmp/saved /private/tmp/new/*.aep
+BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test import what_ae_saves_of_new_aep_files_reads_back_the_same
+```
+
+第一步把 `tests/aep` 里 BAE 写得出的每个工程写成 `<名字>_bae.aep`，最后一步把 AE 另存的文件读回，和原工程逐个属性比较（效果按在效果栈里的位置比，因为 AE 会把没改过名的效果存成它自己语言的名字；AE 存盘时略去的、值等于默认值的属性算作一致）。应用里按冒烟清单建的工程：`BAE_SMOKE_AEP_OUT=<文件> bcargo test -p bae --bin bae -- a_new_comp_with_footage` 把另存的 `.aep` 复制出来。
+
+第一步还多写一个 `t26_keys_bae.aep`：t26 改成脚本做不出来的关键帧（色阶每个关键帧、每个通道都不同，曲线第二个关键帧在四个通道上各有一条曲线），读回时和 BAE 自己读这个文件的结果比较。
+
+脚本读不到的数据（色阶、曲线、色相/饱和度的设置）也靠它逐字节核对，同一个目录再跑：
+
+```sh
+BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_layout what_ae_saves_of_effect_data_is_aes_own_data
+```
+
+它比较 AE 另存出来的 t11、t26、levels_channels、hue_saturation 里色阶、曲线、色相/饱和度的数据（`aRbp`，含曲线的 256 级查找表）和原工程里 AE 自己写的。曲线里只有编辑器状态不比：每个通道选中的点（BAE 写“没有选中”），以及点数之后没用到的槽位（AE 留着没清的内存）。
+
+### 图层样式
+
+BAE 自己的图层样式写成 AE 的图层样式组。参考工程 t27 由 `build_t27.jsx` 生成（每种样式全用默认值、改过的值、关键帧、表达式、关掉的样式、整组关掉、混合选项、渐变、每个属性都改过）。核对：
+
+```sh
+BAE_NEW_AEP_OUT=/private/tmp/new bcargo test -p bae-interop-ae --test aep_layout -- new_aep_with_layer_styles layer_styles_added
+gzip -dc crates/bae-interop-ae/tests/aep/t27.aep.gz > /private/tmp/t27.aep
+tools/ae/aep_check --save-copy /private/tmp/saved --out /private/tmp/rb /private/tmp/t27.aep /private/tmp/new/t27_styles.aep /private/tmp/new/t2_styles_edited.aep
+tools/ae/aep_readback_diff.py /private/tmp/rb/t27.aep.json /private/tmp/rb/t27_styles.aep.json
+BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_layout -- what_ae_saves_of_bae_layer_styles_is_aes_own
+```
+
+`t27_styles.aep` 是 BAE 按 t27 的样式写的新工程，`t2_styles_edited.aep` 是从 AE 打开 t2、在一个图层上加了样式再存回去的工程。读回比较样式的开关、值、关键帧和表达式；最后一步比较 AE 另存出来的图层样式组和 t27 里 AE 自己写的，逐字节一致（线性关键帧的缓入缓出除外：AE 不存，BAE 读成 16.67% 再写回去，所有属性都这样）。
+
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。
+- `bash tools/ae/tests/exiting_ae.sh` 检查正在退出的 AE 不算在运行、结束 AE 时一并结束挂在它上面的崩溃报告程序、以及别的原因让 AE 不消失时按时报错。它用假的 `ps`（`BAE_AE_PS`）和 `sleep` 进程代替 AE 和崩溃报告程序，不碰真的 AE；要单独调用 aectl 里的函数时设 `BAE_AE_SOURCE_ONLY=1` 再 `source tools/ae/aectl status`。
 - `tools/ae/aectl lock -- bash tools/ae/tests/osascript_exit.sh` 检查 osascript 提前失败和 -1712 超时处理（退出码分别是 5 和 4）。需要本机装有 AE，会结束一次 AE，下一条正常 eval 会重新启动它。
 
 ## 限制

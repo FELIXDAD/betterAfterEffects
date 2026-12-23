@@ -48,7 +48,7 @@ fn environment_pan_rotates_the_sampled_longitude() {
 
 #[test]
 fn environment_tracks_the_comp_camera() {
-    let mut camera = bae_render::camera::Camera::default_for(64, 32);
+    let mut camera = bae_render::camera::Camera::default_for(64, 32, 1.0);
     camera.world *= glam::DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2);
     let Some(out) = environment(vec![], Some(camera)) else {
         return;
@@ -155,13 +155,18 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     let rect = IRect::from_size(32, 24);
     let plate = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     let fx = builtin("ADBE 3D Tracker");
-    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, TrackPoint};
+    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint};
     let mut rows = Vec::new();
+    Shot {
+        zoom: 40.,
+        near: 30.,
+    }
+    .append(&mut rows);
     TrackPoint {
         id: 1,
         source: [8.5, 8.5],
         projected: [20.5, 14.5],
-        error: 0.,
+        depth: 100.,
     }
     .append(&mut rows);
     let render = |mode: i64, enabled: bool| {
@@ -182,13 +187,17 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     assert_eq!(render(1, false).get(8, 8), [0., 0., 0., 1.]);
     let source = render(1, true);
     let solved = render(2, true);
-    assert!(source.get(8, 8)[1] > 0.8 && solved.get(20, 14)[1] > 0.8);
-    assert_eq!(source.get(20, 14), plate.get(20, 14));
+    // The bars start beside the point.
+    let marked = |image: &Pixels, x, y| image.get(x, y)[..3].iter().any(|c| *c > 0.8);
+    assert!(marked(&source, 10, 10) && marked(&solved, 22, 16));
+    assert_eq!(source.get(8, 8), plate.get(8, 8));
+    assert_eq!(source.get(22, 16), plate.get(22, 16));
 }
 
 /// 3D Glasses with this layer as both views: Red Blue LR puts the views'
-/// luminance in red and blue; Stereo Pair (Side by Side) squeezes the left
-/// view into the left half; Scene Convergence moves the views apart.
+/// luminance in red and blue (and 55 % of the right one's in green, AE
+/// 26.2.1); Stereo Pair (Side by Side) squeezes the left view into the left
+/// half; Scene Convergence moves the left view right.
 #[test]
 fn glasses_combine_the_views() {
     use bae_effects::Standalone;
@@ -201,7 +210,9 @@ fn glasses_combine_the_views() {
         [x as f32 / 64., x as f32 / 64., x as f32 / 64., 1.]
     })
     .upload(&gpu, F32);
-    let run = |params: Vec<(u32, Value)>| {
+    let run = |mut params: Vec<(u32, Value)>| {
+        let layer = bae_model::PrimPath::new("/comps/main/layers/a").unwrap();
+        params.extend([1, 2].map(|view| (view, Value::PrimRef(layer.clone()))));
         let inst = instance("ADBE 3D Glasses2", params);
         let p = EffectParams::new(&inst);
         let fx = builtin("ADBE 3D Glasses2");
@@ -219,7 +230,7 @@ fn glasses_combine_the_views() {
     let anaglyph = run(vec![(5, Value::Int(7))]);
     let px = anaglyph.get(32, 16);
     assert!(
-        (px[0] - 0.5).abs() < 0.03 && px[1].abs() < 1e-3 && (px[2] - 0.5).abs() < 0.03,
+        (px[0] - 0.5).abs() < 0.03 && (px[1] - 0.275).abs() < 0.02 && (px[2] - 0.5).abs() < 0.03,
         "{px:?}"
     );
     // 3D View 1: the left half shows the whole view squeezed.
@@ -229,11 +240,24 @@ fn glasses_combine_the_views() {
         "{:?}",
         pair.get(16, 16)
     );
-    // Scene Convergence 20 px: the left view moves 10 px.
+    // Scene Convergence 20 px: each view moves 20 px, and there is a picture
+    // only where both are.
     let moved = run(vec![(5, Value::Int(6)), (3, Value::Float(20.0))]);
     assert!(
-        (moved.get(32, 16)[0] - 42.0 / 64.0).abs() < 0.03,
+        (moved.get(32, 16)[0] - 12.0 / 64.0).abs() < 0.03,
         "{:?}",
         moved.get(32, 16)
     );
+    assert_eq!(moved.get(19, 16)[3], 0.);
+    assert_eq!(moved.get(20, 16)[3], 1.);
+    assert_eq!(moved.get(44, 16)[3], 0.);
+    // Without any view it draws nothing.
+    let inst = instance("ADBE 3D Glasses2", vec![]);
+    let p = EffectParams::new(&inst);
+    let mut target = Standalone::new(gpu.clone(), F32);
+    let out = builtin("ADBE 3D Glasses2")
+        .render(&mut target, &p, &image, r)
+        .unwrap();
+    target.finish().unwrap();
+    assert_eq!(Pixels::download(&gpu, &out).get(32, 16), [0.; 4]);
 }

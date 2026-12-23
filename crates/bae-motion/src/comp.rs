@@ -2,13 +2,74 @@
 //! `comp.set_work_area`, `comp.trim_to_work_area`, `folder.create`.
 
 use bae_model::{
-    AttrSpec, Command, CommandError, FrameRate, PrimPath, PrimType, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query::{self, COMPS_FOLDER};
-use crate::util::{child, create, ensure_folder, fail, set, write_attr};
+use crate::util::{
+    child, composed_tree, create, ensure_folder, fail, insert, retarget_refs, set, write_attr,
+};
+
+/// The frame rates a composition can have, as in AE 26: 1 to 999 fps.
+/// New Composition, Composition Settings, `comp.create`,
+/// `comp.set_settings` and so scripts and agents all hold to it.
+pub const FRAME_RATE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=999.0;
+
+/// Edit > Duplicate on project items (comps, footage).
+pub struct DuplicateItems;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct DuplicateItemsParams {
+    pub items: Vec<PrimPath>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct DuplicateItemsOutput {
+    /// The copies, in the order of `items`.
+    pub items: Vec<PrimPath>,
+}
+
+impl Command for DuplicateItems {
+    type Params = DuplicateItemsParams;
+    type Output = DuplicateItemsOutput;
+    const ID: &'static str = "item.duplicate";
+    const TITLE: &'static str = "Duplicate";
+    const DESCRIPTION: &'static str = "Duplicate comps and footage items as AE's Edit > Duplicate does in the Project panel: each copy right after its item, numbered like AE (Comp 1 → Comp 2).";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<DuplicateItemsOutput, CommandError> {
+        let mut out = Vec::new();
+        for item in &p.items {
+            let stage = tx.stage();
+            let view = stage
+                .prim(item)
+                .ok_or_else(|| fail(format!("{item} does not exist")))?;
+            if !view.is_a(&PrimType::COMP) && !view.is_a(&PrimType::ASSET) {
+                return Err(fail(format!("{item} is not a comp or footage item")));
+            }
+            let folder = item
+                .parent()
+                .ok_or_else(|| fail(format!("{item} is not in the project")))?;
+            let name = crate::layer::duplicate_name(stage, &folder, &query::display_name(&view));
+            let path = child(&folder, &query::unique_child_name(stage, &folder, &name))?;
+            let mut tree = composed_tree(stage, item);
+            retarget_refs(&mut tree, item, &path);
+            let index = stage
+                .sublayer(tx.target())
+                .and_then(|s| s.child_index(item))
+                .map(|i| i + 1);
+            insert(tx, &path, tree, index, Place::Below(item))?;
+            set(tx, &path, "name", Value::String(name))?;
+            out.push(path);
+        }
+        Ok(DuplicateItemsOutput { items: out })
+    }
+}
 
 /// Output of commands that create a comp.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -47,7 +108,7 @@ pub struct CreateCompParams {
     /// Height in pixels (default 1080).
     #[serde(default = "default_height")]
     pub height: u32,
-    /// Frames per second: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 … (default 30).
+    /// Frames per second, 1–999: 23.976, 24, 25, 29.97, 30, 50, 59.94, 60 … (default 30).
     #[serde(default = "default_fps")]
     pub fps: f64,
     /// Duration in flicks (705600000 per second); default 10 seconds.
@@ -96,8 +157,8 @@ impl Command for CreateComp {
         if p.width == 0 || p.height == 0 || p.width > 30_000 || p.height > 30_000 {
             return Err(fail("comp size must be between 1 and 30000 pixels"));
         }
-        if !(p.fps.is_finite() && p.fps > 0.0 && p.fps <= 999.0) {
-            return Err(fail("fps must be between 0 and 999"));
+        if !FRAME_RATE_RANGE.contains(&p.fps) {
+            return Err(fail("fps must be between 1 and 999"));
         }
         let parent = match p.parent {
             Some(parent) => {
@@ -243,7 +304,7 @@ pub struct CompSettingsParams {
     pub anchor: Option<ResizeAnchor>,
     #[serde(default)]
     pub pixel_aspect: Option<f64>,
-    /// Frames per second (29.97 → 30000/1001). Keyframes keep their times.
+    /// Frames per second, 1–999 (29.97 → 30000/1001). Keyframes keep their times.
     #[serde(default)]
     pub fps: Option<f64>,
     /// Drop-frame timecode (29.97 / 59.94 only).
@@ -381,6 +442,8 @@ impl Command for SetCompSettings {
                 (f64::from(height) - f64::from(info.height)) * f[1],
             ];
             move_top_layers(tx, &p.comp, d)?;
+            let old = [f64::from(info.width), f64::from(info.height)];
+            crate::source_size::resized(tx, &p.comp, Some(old))?;
         }
         if let Some(a) = p.pixel_aspect {
             if !(a.is_finite() && (0.01..=100.0).contains(&a)) {
@@ -389,7 +452,7 @@ impl Command for SetCompSettings {
             set(tx, &p.comp, "pixel_aspect", Value::Float(a))?;
         }
         if let Some(fps) = p.fps {
-            if !(fps.is_finite() && (1.0..=999.0).contains(&fps)) {
+            if !FRAME_RATE_RANGE.contains(&fps) {
                 return Err(fail("fps must be between 1 and 999"));
             }
             let rate = FrameRate::from_fps(fps);
@@ -587,7 +650,8 @@ impl Command for CropComp {
     const DESCRIPTION: &'static str = "Composition > Crop Comp to Region of Interest / to Selected Layer(s) Bounds: the comp becomes the size of `rect` and the top-level layers move so that what was inside it stays in place on screen.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
-        query::comp_info(tx.stage(), &p.comp)
+        let old = query::comp_info(tx.stage(), &p.comp)
+            .map(|c| [f64::from(c.width), f64::from(c.height)])
             .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
         let [l, t, r, b] = p.rect;
         let (l, t, r, b) = (l.floor(), t.floor(), r.ceil(), b.ceil());
@@ -597,7 +661,8 @@ impl Command for CropComp {
         }
         set(tx, &p.comp, "width", Value::Int(w as i64))?;
         set(tx, &p.comp, "height", Value::Int(h as i64))?;
-        move_top_layers(tx, &p.comp, [-l, -t])
+        move_top_layers(tx, &p.comp, [-l, -t])?;
+        crate::source_size::resized(tx, &p.comp, Some(old))
     }
 }
 
@@ -692,7 +757,7 @@ impl Command for CreateFolder {
         let parent = p.parent.unwrap_or_else(PrimPath::root);
         tx.stage().require_prim(&parent)?;
         let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-            query::next_numbered_name(tx.stage(), &parent, crate::names::localized("Untitled"))
+            crate::names::next_numbered(tx, &parent, crate::names::localized("Untitled"))
         });
         let path = create_project_folder(tx, &parent, name, p.label)?;
         Ok(PathOutput { path })
@@ -817,7 +882,7 @@ impl Command for MoveItems {
             }
             let to = child(
                 &folder,
-                &query::unique_child_name(tx.stage(), &folder, item.name()),
+                &query::free_child_name(tx.stage(), &folder, item.name()),
             )?;
             bae_model::commands::MovePrim.run(
                 tx,

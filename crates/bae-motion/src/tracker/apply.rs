@@ -56,6 +56,9 @@ impl Command for ApplyTrack {
             query::owning_layer(tx.stage(), tracker).ok_or_else(|| fail("missing source"))?;
         let comp = query::owning_comp(tx.stage(), &source).ok_or_else(|| fail("missing comp"))?;
         let kind = mode(tx.stage(), tracker);
+        if kind == "raw" {
+            return Err(fail("a Raw track has no motion target"));
+        }
         let stabilize = kind == "stabilize";
         let corner = kind == "parallel" || kind == "perspective";
         let dest = if stabilize {
@@ -144,10 +147,9 @@ impl Command for ApplyTrack {
                 DMat4::IDENTITY
             } else {
                 let parent = if corner || effect_point {
-                    dst.world_matrix
+                    dst.effect_to_comp()
                 } else {
-                    dst.parent
-                        .map_or(DMat4::IDENTITY, |i| frame.layers[i].world_matrix)
+                    frame.parent_space(dst)
                 };
                 parent.inverse() * src.world_matrix
             };

@@ -41,6 +41,81 @@ pub enum TextJoin {
     Bevel,
 }
 
+/// Character panel ▸ Kerning's automatic modes (AE's `autoKernType`).
+/// Optical is laid out with the font's pairs, as Metrics, for now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoKern {
+    #[default]
+    Metrics,
+    Optical,
+    None,
+}
+
+/// The order of a text layer's fills and strokes (AE: Text > More Options >
+/// Fill & Stroke, also the last two items of the Character panel's stroke
+/// menu); the layer attribute `text:fill_and_stroke`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FillAndStroke {
+    /// Each character's own order (its `stroke_over_fill`), character by
+    /// character (AE: Per Character Palette).
+    #[default]
+    PerCharacter,
+    /// Every character's stroke first, then every fill.
+    AllFillsOverAllStrokes,
+    /// Every fill first, then every stroke.
+    AllStrokesOverAllFills,
+}
+
+impl FillAndStroke {
+    /// The attribute's tokens, in AE's menu order.
+    pub const TOKENS: &[&str] = &[
+        "per_character",
+        "all_fills_over_all_strokes",
+        "all_strokes_over_all_fills",
+    ];
+
+    pub fn from_token(token: &str) -> Self {
+        match token {
+            "all_fills_over_all_strokes" => FillAndStroke::AllFillsOverAllStrokes,
+            "all_strokes_over_all_fills" => FillAndStroke::AllStrokesOverAllFills,
+            _ => FillAndStroke::PerCharacter,
+        }
+    }
+
+    pub fn token(self) -> &'static str {
+        Self::TOKENS[self as usize]
+    }
+}
+
+/// What of a text layer an animator's rotation, scale and skew turn around
+/// (AE: Text > More Options > Anchor Point Grouping); the layer attribute
+/// `text:anchor_grouping`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorGrouping {
+    #[default]
+    Character,
+    Word,
+    Line,
+    All,
+}
+
+impl AnchorGrouping {
+    /// The attribute's tokens, in AE's menu order.
+    pub const TOKENS: &[&str] = &["character", "word", "line", "all"];
+
+    pub fn from_token(token: &str) -> Self {
+        match token {
+            "word" => AnchorGrouping::Word,
+            "line" => AnchorGrouping::Line,
+            "all" => AnchorGrouping::All,
+            _ => AnchorGrouping::Character,
+        }
+    }
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -61,6 +136,10 @@ pub struct TextStyle {
     pub fill_color: [f64; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_color: Option<[f64; 4]>,
+    /// The color of a stroke that is off (`stroke_color` is `None`), as AE
+    /// keeps it: an animator's Stroke Opacity can bring the stroke out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_off_color: Option<[f64; 4]>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub stroke_width: f64,
     #[serde(default)]
@@ -79,6 +158,10 @@ pub struct TextStyle {
     pub vertical_scale: f64,
     #[serde(default = "hundred", skip_serializing_if = "is_hundred")]
     pub horizontal_scale: f64,
+    /// Tsume in percent (Character panel): how much of the space beside each
+    /// character, on both of its sides, goes.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub tsume: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub faux_bold: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -102,6 +185,8 @@ pub struct TextStyle {
     pub no_break: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub line_join: TextJoin,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub auto_kern: AutoKern,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -243,6 +328,7 @@ impl TextDocument {
                 font_size,
                 fill_color: white(),
                 stroke_color: None,
+                stroke_off_color: None,
                 stroke_width: 0.,
                 stroke_over_fill: false,
                 tracking: 0.,
@@ -250,6 +336,7 @@ impl TextDocument {
                 baseline_shift: 0.,
                 vertical_scale: 100.,
                 horizontal_scale: 100.,
+                tsume: 0.,
                 faux_bold: false,
                 faux_italic: false,
                 all_caps: false,
@@ -260,6 +347,7 @@ impl TextDocument {
                 hindi_digits: false,
                 no_break: false,
                 line_join: TextJoin::Miter,
+                auto_kern: AutoKern::Metrics,
             },
             runs: vec![],
             paragraph: ParagraphStyle::default(),

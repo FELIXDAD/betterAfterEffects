@@ -12,26 +12,29 @@
 //!   `\r`), `/0/5/0` paragraph runs and `/0/6/0` character runs (`/0/0/5` or
 //!   `/0/0/6` the style, `/1` the length in UTF-16 units), `/1/0/0/0` the frame.
 
+use std::borrow::Cow;
+
 use bae_model::{
-    BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument, TextStyle,
+    BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
+    TextJoin, TextStyle,
 };
 
-/// One engine data value.
+/// One engine data value. Keys and names borrow from the data.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Cos {
-    Dict(Vec<(String, Cos)>),
-    Array(Vec<Cos>),
+pub(crate) enum Cos<'a> {
+    Dict(Vec<(Cow<'a, str>, Cos<'a>)>),
+    Array(Vec<Cos<'a>>),
     Text(String),
     Bytes(Vec<u8>),
-    Name(String),
+    Name(Cow<'a, str>),
     Number(f64),
     Bool(bool),
 }
 
-impl Cos {
+impl<'a> Cos<'a> {
     /// The value at a path of dictionary keys (`"3"`) and array indices
     /// (`"[2]"`).
-    pub(crate) fn at(&self, path: &[&str]) -> Option<&Cos> {
+    pub(crate) fn at(&self, path: &[&str]) -> Option<&Cos<'a>> {
         let mut v = self;
         for step in path {
             v = match (v, step.strip_prefix('[').and_then(|s| s.strip_suffix(']'))) {
@@ -60,7 +63,7 @@ impl Cos {
             _ => None,
         }
     }
-    fn array(&self) -> &[Cos] {
+    fn array(&self) -> &[Cos<'a>] {
         match self {
             Cos::Array(a) => a,
             _ => &[],
@@ -72,25 +75,46 @@ impl Cos {
 const MAX_DEPTH: usize = 128;
 
 /// Parses engine data (the top level is a dictionary without brackets).
-pub(crate) fn parse(data: &[u8]) -> Option<Cos> {
-    let mut p = Parser { data, at: 0 };
-    let mut entries = Vec::new();
+pub(crate) fn parse(data: &[u8]) -> Option<Cos<'_>> {
+    let mut p = Parser {
+        data,
+        at: 0,
+        entries: Vec::new(),
+        items: Vec::new(),
+    };
     loop {
         p.space();
         if p.at >= data.len() {
-            return Some(Cos::Dict(entries));
+            return Some(Cos::Dict(p.entries));
         }
         let key = p.key()?;
-        entries.push((key, p.value(0)?));
+        let value = p.value(0)?;
+        p.entries.push((key, value));
     }
 }
+
+/// The bytes that end a token.
+const DELIMITERS: [bool; 256] = {
+    let mut table = [false; 256];
+    let delimiters = b" \t\r\n\0/<>[]()";
+    let mut i = 0;
+    while i < delimiters.len() {
+        table[delimiters[i] as usize] = true;
+        i += 1;
+    }
+    table
+};
 
 struct Parser<'a> {
     data: &'a [u8],
     at: usize,
+    /// The entries and items of the dictionaries and arrays being read, each
+    /// moved into a vector of its own size when it closes.
+    entries: Vec<(Cow<'a, str>, Cos<'a>)>,
+    items: Vec<Cos<'a>>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn space(&mut self) {
         while self
             .data
@@ -104,53 +128,55 @@ impl Parser<'_> {
         self.data.get(self.at..self.at + s.len()) == Some(s)
     }
     /// A run of characters up to a delimiter.
-    fn token(&mut self) -> &[u8] {
+    fn token(&mut self) -> &'a [u8] {
         let start = self.at;
         while self
             .data
             .get(self.at)
-            .is_some_and(|b| !b" \t\r\n\0/<>[]()".contains(b))
+            .is_some_and(|&b| !DELIMITERS[b as usize])
         {
             self.at += 1;
         }
         &self.data[start..self.at]
     }
-    fn key(&mut self) -> Option<String> {
+    fn key(&mut self) -> Option<Cow<'a, str>> {
         if !self.peek(b"/") {
             return None;
         }
         self.at += 1;
-        Some(String::from_utf8_lossy(self.token()).into_owned())
+        Some(String::from_utf8_lossy(self.token()))
     }
-    fn value(&mut self, depth: usize) -> Option<Cos> {
+    fn value(&mut self, depth: usize) -> Option<Cos<'a>> {
         if depth > MAX_DEPTH {
             return None;
         }
         self.space();
         if self.peek(b"<<") {
             self.at += 2;
-            let mut entries = Vec::new();
+            let mark = self.entries.len();
             loop {
                 self.space();
                 if self.peek(b">>") {
                     self.at += 2;
-                    return Some(Cos::Dict(entries));
+                    return Some(Cos::Dict(self.entries.split_off(mark)));
                 }
                 let key = self.key()?;
-                entries.push((key, self.value(depth + 1)?));
+                let value = self.value(depth + 1)?;
+                self.entries.push((key, value));
             }
         }
         match *self.data.get(self.at)? {
             b'[' => {
                 self.at += 1;
-                let mut items = Vec::new();
+                let mark = self.items.len();
                 loop {
                     self.space();
                     if self.peek(b"]") {
                         self.at += 1;
-                        return Some(Cos::Array(items));
+                        return Some(Cos::Array(self.items.split_off(mark)));
                     }
-                    items.push(self.value(depth + 1)?);
+                    let item = self.value(depth + 1)?;
+                    self.items.push(item);
                 }
             }
             b'(' => {
@@ -215,6 +241,15 @@ const JUSTIFICATIONS: &[&str] = &[
 pub(crate) fn documents(
     btdk: &[u8],
 ) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
+    current_documents(btdk).or_else(|e| {
+        legacy_documents(btdk)
+            .map(|docs| (docs, Vec::new()))
+            .ok_or(e)
+    })
+}
+
+/// AE's text engine data with numbered keys (AE CS6 on).
+fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str>), &'static str> {
     let root = parse(btdk).ok_or("text engine data")?;
     let fonts: Vec<&str> = root
         .at(&["0", "1", "0"])
@@ -222,7 +257,7 @@ pub(crate) fn documents(
         .iter()
         .map(|f| f.at(&["0", "0", "0"]).and_then(Cos::text).unwrap_or(""))
         .collect();
-    let sheets = |at: &str, style: &str| -> Vec<&Cos> {
+    let sheets = |at: &str, style: &str| -> Vec<&Cos<'_>> {
         root.at(&["0", at, "0"])
             .map_or(&[][..], Cos::array)
             .iter()
@@ -259,20 +294,13 @@ pub(crate) fn documents(
                 Some(_) => notes.push("line orientation"),
             }
             if f.at(&["0", "2", "0"]).and_then(Cos::number) == Some(1.0) {
-                let pts: Vec<f64> = f
+                let points: Vec<f64> = f
                     .at(&["0", "1", "0"])
                     .map_or(&[][..], Cos::array)
                     .iter()
                     .filter_map(Cos::number)
                     .collect();
-                let (xs, ys): (Vec<f64>, Vec<f64>) =
-                    pts.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).unzip();
-                let min = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
-                let max = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                if !xs.is_empty() {
-                    d.box_size = Some([max(&xs) - min(&xs), max(&ys) - min(&ys)]);
-                    d.box_position = Some([min(&xs), min(&ys)]);
-                }
+                set_box(&mut d, &points);
             }
         }
         out.push(d);
@@ -283,14 +311,30 @@ pub(crate) fn documents(
     Ok((out, notes))
 }
 
+/// Paragraph text in the box around `points` (x, y, x, y …).
+fn set_box(d: &mut TextDocument, points: &[f64]) {
+    let (xs, ys): (Vec<f64>, Vec<f64>) = points
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[1]))
+        .unzip();
+    let min = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !xs.is_empty() {
+        d.box_size = Some([max(&xs) - min(&xs), max(&ys) - min(&ys)]);
+        d.box_position = Some([min(&xs), min(&ys)]);
+    }
+}
+
 /// A run's style: its own value for a key, else its style sheet's.
 struct Lookup<'a> {
-    own: Option<&'a Cos>,
-    sheet: Option<&'a Cos>,
+    own: Option<&'a Cos<'a>>,
+    sheet: Option<&'a Cos<'a>>,
 }
 
 impl<'a> Lookup<'a> {
-    fn get(&self, key: &str) -> Option<&'a Cos> {
+    fn get(&self, key: &str) -> Option<&'a Cos<'a>> {
         self.own
             .and_then(|s| s.at(&[key]))
             .or_else(|| self.sheet.and_then(|s| s.at(&[key])))
@@ -306,17 +350,15 @@ impl<'a> Lookup<'a> {
 /// A document's runs (`/0/<list>/0`), each style looked up in the run, then
 /// in its style sheet; starts in characters (AE counts UTF-16 units).
 fn runs<'a, T>(
-    doc: &'a Cos,
+    doc: &'a Cos<'a>,
     list: &str,
     style_key: &str,
-    sheets: &[&'a Cos],
+    sheets: &[&'a Cos<'a>],
     text: &str,
     style: impl Fn(&Lookup<'a>) -> T,
 ) -> Vec<StyleRun<T>> {
-    let units: Vec<usize> = text.chars().map(char::len_utf16).collect();
-    let mut out = Vec::new();
-    let (mut unit, mut index) = (0usize, 0usize);
-    for run in doc.at(&["0", list, "0"]).map_or(&[][..], Cos::array) {
+    let array = doc.at(&["0", list, "0"]).map_or(&[][..], Cos::array);
+    let runs = array.iter().map(|run| {
         let lookup = Lookup {
             own: run.at(&["0", "0", style_key]),
             sheet: run
@@ -324,14 +366,25 @@ fn runs<'a, T>(
                 .and_then(Cos::number)
                 .and_then(|i| sheets.get(i as usize).copied()),
         };
+        let len = run.at(&["1"]).and_then(Cos::number).unwrap_or(0.0) as usize;
+        (len, style(&lookup))
+    });
+    placed(runs, text)
+}
+
+/// Runs of these lengths (UTF-16 units) with their starts in characters.
+fn placed<T>(runs: impl Iterator<Item = (usize, T)>, text: &str) -> Vec<StyleRun<T>> {
+    let units: Vec<usize> = text.chars().map(char::len_utf16).collect();
+    let mut out = Vec::new();
+    let (mut unit, mut index) = (0usize, 0usize);
+    for (len, style) in runs {
         // The run of the final `\r` starts past the text.
         if index < units.len() || out.is_empty() {
             out.push(StyleRun {
                 start: index,
-                style: style(&lookup),
+                style,
             });
         }
-        let len = run.at(&["1"]).and_then(Cos::number).unwrap_or(0.0) as usize;
         let end = unit + len;
         while unit < end && index < units.len() {
             unit += units[index];
@@ -381,9 +434,12 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.vertical_scale = num("7").map_or(100.0, |v| v * 100.0);
     s.tracking = num("8").unwrap_or(0.0);
     s.baseline_shift = num("9").unwrap_or(0.0);
+    s.tsume = num("36").map_or(0.0, |v| v * 100.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
-        Some(2.0) => s.all_caps = true,
+        // All Small Caps (3) look like All Caps: AE makes only lower case
+        // letters smaller.
+        Some(2.0 | 3.0) => s.all_caps = true,
         _ => {}
     }
     s.baseline_option = match num("13") {
@@ -394,10 +450,34 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     if let Some(c) = paint("53") {
         s.fill_color = c;
     }
-    s.stroke_color = flag("57").then(|| paint("54")).flatten();
+    // Without fill (applyFill off) the color stays, transparent (BAE's way).
+    if l.flag("56") == Some(false) {
+        s.fill_color[3] = 0.0;
+    }
+    match (flag("57"), paint("54")) {
+        (true, color) => s.stroke_color = color,
+        // Black is what a stroke that never was on has.
+        (false, color) => s.stroke_off_color = color.filter(|c| *c != [0.0, 0.0, 0.0, 1.0]),
+    }
+    // 2, AE's own default, lays Latin letters on their side.
+    s.baseline_direction = baseline_direction(num("35"));
     s.stroke_width = num("63").unwrap_or(0.0);
     s.stroke_over_fill = flag("58");
+    s.line_join = match num("62") {
+        Some(1.0) => TextJoin::Round,
+        Some(2.0) => TextJoin::Bevel,
+        _ => TextJoin::Miter,
+    };
     s
+}
+
+/// AE's `BaselineDirection` as the text engine numbers it.
+fn baseline_direction(number: Option<f64>) -> BaselineDirection {
+    match number {
+        Some(1.0) => BaselineDirection::UprightRoman,
+        Some(3.0) => BaselineDirection::TateChuYoko,
+        _ => BaselineDirection::Default,
+    }
 }
 
 fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
@@ -413,6 +493,166 @@ fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
         right_indent: num("3"),
         space_before: num("4"),
         space_after: num("5"),
+        ..ParagraphStyle::default()
+    }
+}
+
+/// The text engine data AE's older presets keep: the same with named keys
+/// (`DocumentObjects ▸ TextObjects`, one per Source Text key).
+fn legacy_documents(btdk: &[u8]) -> Option<Vec<TextDocument>> {
+    use effectcraft_psd::engine_data::{self, EValue};
+    // Its keys are not wrapped in a dictionary.
+    let engine = engine_data::parse(&[b"<<", btdk, b">>"].concat());
+    let array = |v: Option<&EValue>| -> Vec<EValue> {
+        match v {
+            Some(EValue::Array(a)) => a.clone(),
+            _ => Vec::new(),
+        }
+    };
+    let font = |features: &EValue| -> Option<String> {
+        let i = features.get("Font")?.num()?;
+        let at = format!("DocumentResources/FontSet/Resources/{i}/Resource/Identifier/Name");
+        match engine.path(&at)? {
+            EValue::Str(name) => Some(name.clone()),
+            _ => None,
+        }
+    };
+    let document = |object: &EValue| -> Option<TextDocument> {
+        let model = object.get("Model")?;
+        let Some(EValue::Str(raw)) = model.get("Text") else {
+            return None;
+        };
+        let text = raw.strip_suffix('\r').unwrap_or(raw);
+        let runs = |list: &str, features: &str| -> Vec<(usize, EValue)> {
+            array(model.path(&format!("{list}/RunArray")))
+                .iter()
+                .filter_map(|run| {
+                    let length = run.get("Length").and_then(EValue::num).unwrap_or_default();
+                    let features = run.path(&format!("RunData/{features}/Features"))?;
+                    Some((length as usize, features.clone()))
+                })
+                .collect()
+        };
+        let chars = runs("StyleRun", "StyleSheet");
+        let chars = chars.iter().map(|(n, f)| {
+            let mut style = named_char_style(f);
+            style.font = font(f).unwrap_or_default();
+            (*n, style)
+        });
+        let chars = placed(chars, text);
+        let paragraphs = runs("ParagraphRun", "ParagraphSheet");
+        let paragraphs = paragraphs.iter().map(|(n, f)| (*n, named_paragraph(f)));
+        let paragraphs = placed(paragraphs, text);
+        let mut d = TextDocument::new(text, "", 0.0);
+        d.style = chars.first()?.style.clone();
+        d.runs = changes(&chars);
+        if let Some(first) = paragraphs.first() {
+            d.paragraph = first.style.clone();
+            d.paragraphs = changes(&paragraphs);
+        }
+        let frame = object.path("View/Frames/0/Resource").and_then(EValue::num);
+        let frame = frame.and_then(|i| {
+            engine.path(&format!(
+                "DocumentResources/TextFrameSet/Resources/{i}/Resource"
+            ))
+        });
+        if let Some(frame) = frame {
+            if frame.path("Data/LineOrientation").and_then(EValue::num) == Some(2.0) {
+                d.line_orientation = LineOrientation::Vertical;
+            }
+            if frame.path("Data/Type").and_then(EValue::num) == Some(1.0) {
+                let points = array(frame.path("Bezier/Points"));
+                let points: Vec<f64> = points.iter().filter_map(EValue::num).collect();
+                set_box(&mut d, &points);
+            }
+        }
+        Some(d)
+    };
+    array(engine.path("DocumentObjects/TextObjects"))
+        .iter()
+        .map(document)
+        .collect::<Option<Vec<_>>>()
+        .filter(|docs| !docs.is_empty())
+}
+
+/// [`char_style`] with named keys (without the font).
+fn named_char_style(features: &effectcraft_psd::engine_data::EValue) -> TextStyle {
+    use effectcraft_psd::engine_data::EValue;
+    let num = |k: &str| features.get(k).and_then(EValue::num);
+    let flag = |k: &str| match features.get(k) {
+        Some(EValue::Bool(b)) => Some(*b),
+        _ => None,
+    };
+    let on = |k: &str| flag(k) == Some(true);
+    let paint = |k: &str| -> Option<[f64; 4]> {
+        match features.path(&format!("{k}/Color/Values"))? {
+            EValue::Array(argb) => {
+                let c: Vec<f64> = argb.iter().filter_map(EValue::num).collect();
+                (c.len() == 4).then(|| [c[1], c[2], c[3], c[0]])
+            }
+            _ => None,
+        }
+    };
+    let mut s = TextDocument::new("", "", 0.0).style;
+    s.font_size = num("FontSize").unwrap_or_default();
+    s.faux_bold = on("FauxBold");
+    s.faux_italic = on("FauxItalic");
+    if !on("AutoLeading") {
+        s.leading = num("Leading");
+    }
+    s.horizontal_scale = num("HorizontalScale").map_or(100.0, |v| v * 100.0);
+    s.vertical_scale = num("VerticalScale").map_or(100.0, |v| v * 100.0);
+    s.tracking = num("Tracking").unwrap_or_default();
+    s.baseline_shift = num("BaselineShift").unwrap_or_default();
+    s.tsume = num("Tsume").map_or(0.0, |v| v * 100.0);
+    s.small_caps = num("FontCaps") == Some(1.0);
+    s.all_caps = num("FontCaps") == Some(2.0);
+    s.baseline_option = match num("FontBaseline") {
+        Some(1.0) => BaselineOption::Superscript,
+        Some(2.0) => BaselineOption::Subscript,
+        _ => BaselineOption::Normal,
+    };
+    if let Some(c) = paint("FillColor") {
+        s.fill_color = c;
+    }
+    if flag("FillFlag") == Some(false) {
+        s.fill_color[3] = 0.0;
+    }
+    let stroke = paint("StrokeColor");
+    if on("StrokeFlag") {
+        s.stroke_color = stroke;
+    } else {
+        s.stroke_off_color = stroke.filter(|c| *c != [0.0, 0.0, 0.0, 1.0]);
+    }
+    s.baseline_direction = baseline_direction(num("BaselineDirection"));
+    s.stroke_width = num("LineWidth").unwrap_or_default();
+    s.stroke_over_fill = on("FillFirst");
+    s.line_join = match num("LineJoin") {
+        Some(1.0) => TextJoin::Round,
+        Some(2.0) => TextJoin::Bevel,
+        _ => TextJoin::Miter,
+    };
+    s
+}
+
+/// [`paragraph_style`] with named keys.
+fn named_paragraph(features: &effectcraft_psd::engine_data::EValue) -> ParagraphStyle {
+    let num = |k: &str| {
+        let v = features.get(k);
+        v.and_then(effectcraft_psd::engine_data::EValue::num)
+            .unwrap_or_default()
+    };
+    ParagraphStyle {
+        justification: JUSTIFICATIONS
+            .get(num("Justification") as usize)
+            .copied()
+            .unwrap_or("left")
+            .to_owned(),
+        first_line_indent: num("FirstLineIndent"),
+        left_indent: num("StartIndent"),
+        right_indent: num("EndIndent"),
+        space_before: num("SpaceBefore"),
+        space_after: num("SpaceAfter"),
         ..ParagraphStyle::default()
     }
 }
@@ -435,5 +675,87 @@ mod tests {
         assert!(parse(b"/0 << /1 [ 1 2").is_none());
         let deep = format!("/0 {}", "[ ".repeat(1000));
         assert!(parse(deep.as_bytes()).is_none());
+    }
+
+    /// Text as presets of AE before CS6 keep it, keys by name: every run's
+    /// style, the paragraphs' and the text box.
+    #[test]
+    fn older_text_keeps_its_runs_and_its_box() {
+        let utf16 = |t: &str| -> Vec<u8> {
+            let units = std::iter::once(0xfeff).chain(t.encode_utf16());
+            let bytes = units.flat_map(u16::to_be_bytes);
+            // `(`, `)` and `\` inside a string are escaped.
+            bytes
+                .flat_map(|b| match b {
+                    b'(' | b')' | b'\\' => vec![b'\\', b],
+                    _ => vec![b],
+                })
+                .collect()
+        };
+        let style = |font: u8, size: f64, more: &str| {
+            format!(
+                "/RunData << /StyleSheet << /Features << /Font {font} /FontSize {size} \
+                 /AutoLeading true /FillFirst true /LineWidth 3.0 /FillColor << /Color << \
+                 /Values [ 1.0 0.5 0.25 0.0 ] >> >> {more} >> >> >>"
+            )
+        };
+        let mut data = b"/DocumentResources << /FontSet << /Resources [".to_vec();
+        for name in ["ArialMT", "Georgia"] {
+            data.extend(b"<< /Resource << /Identifier << /Name (");
+            data.extend(utf16(name));
+            data.extend(b") >> >> >>");
+        }
+        data.extend(
+            b"] >> /TextFrameSet << /Resources [ << /Resource << /Bezier << /Points [ \
+              -10.0 -20.0 90.0 -20.0 90.0 30.0 -10.0 30.0 ] >> /Data << /Type 1 \
+              /LineOrientation 0 >> >> >> ] >> >> /DocumentObjects << /TextObjects [ << \
+              /Model << /Text (",
+        );
+        data.extend(utf16("ab\rcd\r"));
+        data.extend(
+            format!(
+                ") /ParagraphRun << /RunArray [ << /RunData << /ParagraphSheet << /Features << \
+                 /Justification 2 >> >> >> /Length 3 >> << /RunData << /ParagraphSheet << \
+                 /Features << /Justification 1 /SpaceBefore 4.0 >> >> >> /Length 3 >> ] >> \
+                 /StyleRun << /RunArray [ << {} /Length 1 >> << {} /Length 5 >> ] >> >> \
+                 /View << /Frames [ << /Resource 0 >> ] >> >> ] >>",
+                style(0, 40.0, "/Tracking 25"),
+                style(
+                    1,
+                    20.0,
+                    "/HorizontalScale 1.5 /StrokeFlag true /StrokeColor << /Color << \
+                     /Values [ 1.0 0.0 0.0 1.0 ] >> >>"
+                ),
+            )
+            .bytes(),
+        );
+        let (docs, notes) = documents(&data).unwrap();
+        assert!(notes.is_empty());
+        let [d] = docs.as_slice() else {
+            panic!("{docs:?}")
+        };
+        assert_eq!(d.text, "ab\rcd");
+        assert_eq!(
+            (d.style.font.as_str(), d.style.font_size),
+            ("ArialMT", 40.0)
+        );
+        assert_eq!(d.style.fill_color, [0.5, 0.25, 0.0, 1.0]);
+        assert_eq!((d.style.tracking, d.style.leading), (25.0, None));
+        assert_eq!(
+            (d.style.stroke_width, d.style.stroke_over_fill),
+            (3.0, true)
+        );
+        let [run] = d.runs.as_slice() else {
+            panic!("{d:?}")
+        };
+        assert_eq!((run.start, run.style.font.as_str()), (1, "Georgia"));
+        assert_eq!(run.style.horizontal_scale, 150.0);
+        assert_eq!(run.style.stroke_color, Some([0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(d.paragraph.justification, "center");
+        assert_eq!(d.paragraphs[0].start, 3);
+        assert_eq!(d.paragraphs[0].style.justification, "right");
+        assert_eq!(d.paragraphs[0].style.space_before, 4.0);
+        assert_eq!(d.box_size, Some([100.0, 50.0]));
+        assert_eq!(d.box_position, Some([-10.0, -20.0]));
     }
 }

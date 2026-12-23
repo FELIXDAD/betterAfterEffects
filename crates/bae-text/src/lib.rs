@@ -33,7 +33,7 @@ pub mod render;
 
 pub use fonts::{
     DEFAULT_LOCALE, FontAxis, FontFace, FontMatch, FontSystem, SharedFonts, add_project_fonts,
-    system_fonts,
+    reload_system_fonts, system_fonts,
 };
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,

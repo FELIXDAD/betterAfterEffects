@@ -1,0 +1,317 @@
+//! AE 26 text engine dictionaries. Run lengths include the final carriage return.
+use super::streams::mask_id;
+use super::*;
+use bae_model::TextDocument;
+use std::io::Write;
+
+fn literal(out: &mut Vec<u8>, s: &str) {
+    out.extend(b"(\xfe\xff");
+    for byte in s.encode_utf16().flat_map(u16::to_be_bytes) {
+        if matches!(byte, b'(' | b')' | b'\\') {
+            out.push(b'\\');
+        }
+        out.push(byte);
+    }
+    out.push(b')');
+}
+
+fn runs<'a, T>(
+    text: &str,
+    first: &'a T,
+    changes: &'a [bae_model::StyleRun<T>],
+) -> Result<Vec<(&'a T, usize)>> {
+    let mut result = Vec::new();
+    let mut current = first;
+    let mut start = 0;
+    let mut chars = text.chars();
+    for change in changes {
+        let len = change
+            .start
+            .checked_sub(start)
+            .ok_or_else(|| format_error("unsorted text runs"))?;
+        let mut units = 0;
+        for _ in 0..len {
+            units += chars
+                .next()
+                .ok_or_else(|| format_error("style run past end of text"))?
+                .len_utf16();
+        }
+        if units > 0 {
+            result.push((current, units));
+        }
+        current = &change.style;
+        start = change.start;
+    }
+    result.push((current, chars.map(char::len_utf16).sum::<usize>() + 1));
+    Ok(result)
+}
+
+fn frame(out: &mut Vec<u8>, d: &TextDocument) {
+    out.extend(b"<< /0 << ");
+    if let Some([w, h]) = d.box_size {
+        let [x, y] = d.box_position.unwrap_or([-w / 2., -h / 2.]);
+        out.extend(b"/1 << /0 [ ");
+        let points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+        for i in 0..4 {
+            for (u, v) in [points[i], points[(i + 1) % 4]] {
+                write!(out, "{u:.6} {v:.6} {u:.6} {v:.6} ").expect("buffer");
+            }
+        }
+        out.extend(b"] >> /2 << /0 1 /6 [ -2.0 -2.0 ] ");
+    } else {
+        out.extend(b"/2 << /6 [ -1.0 -1.0 ] ");
+    }
+    if d.line_orientation == bae_model::LineOrientation::Vertical {
+        out.extend(b"/1 2 ");
+    }
+    out.extend(b">> >> >> ");
+}
+
+fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
+    let mut out = b" /98 << /0 13 >> /0 << /1 << /0 [ ".to_vec();
+    let mut fonts = Vec::new();
+    for d in docs {
+        for font in std::iter::once(&d.style.font).chain(d.runs.iter().map(|r| &r.style.font)) {
+            if !fonts.contains(&font) {
+                fonts.push(font);
+                out.extend(b"<< /0 << /99 /CoolTypeFont /0 << /0 ");
+                literal(&mut out, font);
+                out.extend(b" /2 1 >> >> >> ");
+            }
+        }
+    }
+    out.extend(b"] >> /5 << /0 [ << /0 << /0 (\xfe\xff) /6 << /0 0 /1 12.0 >> >> >> ] /1 [ << /0 0 >> ] >> /6 << /0 [ << /0 << /0 (\xfe\xff) /5 << /0 0 >> >> >> ] /1 [ << /0 0 >> ] >> /8 << /0 [ ");
+    for d in docs {
+        frame(&mut out, d);
+    }
+    out.extend(b"] >> >> /1 << /0 << /0 << /0 3 /1 [ ");
+    // Text engine whitespace classes for paragraph endings, tabs and soft hyphens.
+    for (ch, class) in [
+        (" ", "1"),
+        ("\r", "6"),
+        ("\t", "0"),
+        ("\u{2029}", "5"),
+        ("\u{3}", "5"),
+        ("\u{3000}", "1"),
+        ("\u{ad}", "3"),
+    ] {
+        out.extend(b"<< /0 ");
+        literal(&mut out, ch);
+        out.extend(b" /1 ");
+        literal(&mut out, class);
+        out.extend(b" >> ");
+    }
+    out.extend(
+        b"] >> /1 0 /2 0 /3 .583 /4 .333 /5 .583 /6 .333 /7 .7 /8 true /16 false /17 0 >> /1 [ ",
+    );
+    for (frame_id, d) in docs.iter().enumerate() {
+        out.extend(b"<< /0 << /0 ");
+        let text = d.text.replace('\n', "\r") + "\r";
+        literal(&mut out, &text);
+        out.extend(b" /5 << /0 [ ");
+        for (p, n) in runs(&d.text, &d.paragraph, &d.paragraphs)? {
+            let align = match p.justification.as_str() {
+                "right" => 1,
+                "center" => 2,
+                "justify_last_left" => 3,
+                "justify_last_right" => 4,
+                "justify_last_center" => 5,
+                "justify_all" => 6,
+                _ => 0,
+            };
+            out.extend(b"<< /0 << /0 << /0 (\xfe\xff)");
+            write!(out," /5 << /0 {align} /1 {:.6} /2 {:.6} /3 {:.6} /4 {:.6} /5 {:.6} /6 1 /7 1.2 >> /6 0 >> >> /1 {n} >> ",p.first_line_indent,p.left_indent,p.right_indent,p.space_before,p.space_after).expect("buffer");
+        }
+        out.extend(b"] >> /6 << /0 [ ");
+        for (s, n) in runs(&d.text, &d.style, &d.runs)? {
+            let font = fonts
+                .iter()
+                .position(|f| **f == s.font)
+                .expect("indexed text font");
+            write!(out, "<< /0 << /0 << /0 ").expect("buffer");
+            literal(&mut out, "");
+            write!(out, " /5 0 /6 << /0 {font}").expect("buffer");
+            write!(
+                out,
+                " /1 {:.6} /2 {} /3 {} /4 {} /5 {:.6} /6 {:.6} /7 {:.6} /8 {:.0} /9 {:.6}",
+                s.font_size,
+                s.faux_bold,
+                s.faux_italic,
+                s.leading.is_none(),
+                s.leading.unwrap_or(0.),
+                s.horizontal_scale / 100.,
+                s.vertical_scale / 100.,
+                s.tracking,
+                s.baseline_shift
+            )
+            .expect("buffer");
+            let caps = if s.all_caps {
+                2
+            } else {
+                u8::from(s.small_caps)
+            };
+            let baseline = match s.baseline_option {
+                bae_model::BaselineOption::Normal => 0,
+                bae_model::BaselineOption::Superscript => 1,
+                bae_model::BaselineOption::Subscript => 2,
+            };
+            let join = match s.line_join {
+                bae_model::TextJoin::Miter => 0,
+                bae_model::TextJoin::Round => 1,
+                bae_model::TextJoin::Bevel => 2,
+            };
+            let direction = match s.baseline_direction {
+                bae_model::BaselineDirection::UprightRoman => 1,
+                bae_model::BaselineDirection::Default => 2,
+                bae_model::BaselineDirection::TateChuYoko => 3,
+            };
+            let tsume = s.tsume / 100.;
+            write!(
+                out,
+                " /12 {caps} /13 {baseline} /35 {direction} /36 {tsume:.6}"
+            )
+            .expect("buffer");
+            for (id, [r, g, b, a]) in [
+                (53, s.fill_color),
+                (
+                    54,
+                    s.stroke_color
+                        .or(s.stroke_off_color)
+                        .unwrap_or([0., 0., 0., 1.]),
+                ),
+            ] {
+                write!(
+                    out,
+                    " /{id} << /99 /SimplePaint /0 << /0 1 /1 [ {a:.7} {r:.7} {g:.7} {b:.7} ] >> >>"
+                )
+                .expect("buffer");
+            }
+            write!(
+                out,
+                " /56 {} /57 {} /58 {} /62 {join} /63 {:.6} >> >> >> /1 {n} >> ",
+                s.fill_color[3] > 0.,
+                s.stroke_color.is_some(),
+                s.stroke_over_fill,
+                s.stroke_width
+            )
+            .expect("buffer");
+        }
+        write!(out, "] >> >> /1 << /5 0 /0 [ << /0 {frame_id} >> ] >> >> ").expect("buffer");
+    }
+    out.extend(b"] >>");
+    if !out.len().is_multiple_of(2) {
+        out.push(b' ');
+    }
+    Ok(out)
+}
+
+impl Chunks {
+    /// Path Options › Path: the mask with this id, as AE writes it (the
+    /// value in `tdli`, `cdat` zero).
+    fn text_path(&mut self, timing: Timing, mask: u32) {
+        let mut prop = Self::group("-_0_/-");
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 1;
+        info[9] = 1;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        info[59] = 4;
+        info[60] = 4;
+        info[72] = 0x80;
+        prop.leaf(b"tdb4", &info);
+        prop.leaf(b"cdat", &[0; 40]);
+        prop.number(b"tdli", mask);
+        self.match_name("ADBE Text Path");
+        self.list(b"tdbs", prop);
+    }
+    /// Source Text (`mn`), on the layer or the controller `id`.
+    pub(super) fn source_text(
+        &mut self,
+        mn: &str,
+        attr: &AttrSpec,
+        timing: Timing,
+        id: u32,
+    ) -> Result<()> {
+        let empty = TextDocument::new("", "Helvetica", 36.);
+        let mut times = Vec::new();
+        let mut docs = Vec::new();
+        if attr.keyframes.is_empty() {
+            docs.push(match attr.value.as_ref() {
+                Some(Value::TextDocument(d)) => d.as_ref(),
+                _ => &empty,
+            });
+        } else {
+            for (time, k) in timing.in_layer_order(&attr.keyframes) {
+                let Value::TextDocument(d) = &k.value else {
+                    return Err(format_error("expected source text key"));
+                };
+                times.push(timing.local(time.as_seconds())?);
+                docs.push(d.as_ref());
+            }
+        }
+        let mut source = Self::default();
+        let mut stream = Self::split(timing, &times, None);
+        stream.expression(attr);
+        source.list(b"tdbs", stream);
+        source.list(b"btdk", Self(engine(&docs)?));
+        self.match_name(mn);
+        self.list(b"btds", source);
+        let mut guids = Self::default();
+        for i in 0..docs.len() {
+            guids.leaf(b"pgui", &((i as u128) << 32 | u128::from(id)).to_be_bytes());
+        }
+        guids.leaf(b"pgui", &[0; 16]);
+        self.list(b"btgu", guids);
+        Ok(())
+    }
+    pub(super) fn text_layer(&mut self, t: &PrimTree, timing: Timing, id: u32) -> Result<()> {
+        let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
+        let none = AttrSpec::default();
+        let attr = t.spec.attrs.get(key).unwrap_or(&none);
+        let mut text = Self::group("-_0_/-");
+        text.source_text("ADBE Text Document", attr, timing, id)?;
+        // Path Options (the path is one of the layer's masks, by its id: its
+        // place among them, see `masks`) and More Options.
+        let mut path_options = Self::group("-_0_/-");
+        let path = names::encode_names(&[
+            "ADBE Text Properties",
+            "ADBE Text Path Options",
+            "ADBE Text Path",
+        ]);
+        if let Some(id) = reference(t, &path).and_then(|mask| mask_id(t, mask)) {
+            path_options.text_path(timing, id);
+        }
+        for (mn, group) in [
+            ("ADBE Text Path Options", path_options),
+            ("ADBE Text More Options", Self::group("-_0_/-")),
+        ] {
+            let mut group = group;
+            group.attributes(t, timing, &["ADBE Text Properties", mn])?;
+            text.subgroup(mn, group);
+        }
+        let mut animators = Self::group("-_0_/-");
+        for a in children(&t.children, "animators") {
+            let mut animator = Self::named(a);
+            let mut selectors = Self::group("-_0_/-");
+            for sel in children(&a.children, "selectors") {
+                let mn = string(sel, "match_name")
+                    .ok_or_else(|| format_error("missing selector type"))?;
+                let mut props = Self::named(sel);
+                props.attributes(sel, timing, &[])?;
+                selectors.subgroup(mn, props);
+            }
+            animator.subgroup("ADBE Text Selectors", selectors);
+            let mut props = Self::group("-_0_/-");
+            props.attributes(a, timing, &["ADBE Text Animator Properties"])?;
+            animator.subgroup("ADBE Text Animator Properties", props);
+            animators.subgroup("ADBE Text Animator", animator);
+        }
+        text.subgroup("ADBE Text Animators", animators);
+        self.subgroup("ADBE Text Properties", text);
+        Ok(())
+    }
+}

@@ -120,6 +120,33 @@ fn horizontal_motion_averages_every_placement() {
 }
 
 #[test]
+fn moving_precomp_matches_the_same_premultiplied_solid_at_its_edges() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = comp_with_samples(8);
+    let mut layer = solid([10, 10]);
+    let at = |x| DAffine2::from_scale_angle_translation(DVec2::splat(2.), 0., DVec2::new(x, 9.75));
+    layer.transform = at(20.25);
+    layer.opacity = 0.65;
+    layer.motion_samples = (0..8)
+        .map(|i| LayerSample {
+            transform: at(16.25 + f64::from(i)),
+            matrix_3d: None,
+        })
+        .collect();
+    comp.layers.push(layer);
+    let reference = render(&mut r, &comp);
+    let mut nested = RenderComp::new(p("/comps/nested"), 10, 10);
+    nested.layers.push(solid([10, 10]));
+    comp.layers[0].content = LayerContent::Comp(Arc::new(nested));
+    let image = render(&mut r, &comp);
+    assert!(image.px(28, 20)[3] > 150);
+    for (a, b) in image.data.iter().zip(reference.data) {
+        assert!(a.abs_diff(b) <= 1);
+    }
+}
+
+#[test]
 fn layers_that_do_not_move_stay_sharp() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
@@ -149,7 +176,7 @@ fn camera_motion_blurs_3d_layers_with_fixed_samples() {
     let mut r = Renderer::new(gpu);
     let n = 16;
     let mut comp = comp_with_samples(n);
-    let zoom = Camera::default_for(100, 40).zoom;
+    let zoom = Camera::default_for(100, 40, 1.0).zoom;
     let cam = |dx: f64| {
         Camera::new(
             DMat4::from_translation(DVec3::new(50.0 + dx, 20.0, -zoom)),
@@ -335,4 +362,38 @@ fn nested_samples_use_the_layers_essential_properties() {
         (lo - 32.5).abs() < 0.01 && (hi - (32.5 + 15.0 * 15.0 / 16.0)).abs() < 0.01,
         "{xs:?}"
     );
+}
+
+#[test]
+fn tiny_projected_image_integrates_odd_edges_at_each_shutter_position() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = comp_with_samples(2);
+    let mut inner = RenderComp::new(p("/comps/inner"), 1025, 513);
+    let mut fill = solid([1025, 513]);
+    fill.path = p("/comps/inner/layers/fill");
+    inner.layers.push(fill);
+    let mut layer = RenderLayer::new(
+        p("/comps/main/layers/inner"),
+        LayerContent::Comp(Arc::new(inner)),
+    );
+    let at = |x| {
+        DAffine2::from_translation(DVec2::new(x, 10.0))
+            * DAffine2::from_scale(DVec2::splat(1.0 / 1024.0))
+    };
+    layer.transform = at(10.5);
+    layer.motion_samples = [10.0, 11.0]
+        .into_iter()
+        .map(|x| LayerSample {
+            transform: at(x),
+            matrix_3d: None,
+        })
+        .collect();
+    comp.layers.push(layer);
+    let img = render(&mut r, &comp);
+    for x in 10..=11 {
+        let alpha = img.px(x, 10)[3];
+        assert!(alpha.abs_diff(64) <= 1, "x {x}: {alpha}");
+    }
+    assert_eq!(img.px(12, 10)[3], 0);
 }

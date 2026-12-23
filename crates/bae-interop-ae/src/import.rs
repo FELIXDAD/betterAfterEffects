@@ -32,7 +32,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::format::Interchange;
-use crate::mapping::{self, Conv};
+use crate::mapping;
 use crate::names;
 use crate::report::{EntryKind, ImportReport};
 use crate::time::{bae_rate, comp_to_layer, import_time};
@@ -66,6 +66,9 @@ pub struct ImportPlan {
     /// AE's project settings (`/project` attributes) to take, with
     /// [`ImportOptions::at_root`].
     pub settings: Vec<(String, Value)>,
+    /// How the AE project defines the plug-ins' effects it has, `/project`
+    /// attributes ([`set_project`]).
+    pub definitions: Vec<(String, Value)>,
 }
 
 /// Plans the import of `doc` (read from `file`) into `stage`. Read only.
@@ -95,9 +98,11 @@ pub fn plan_import(
     let (folder, folder_name) = if options.at_root {
         (root.clone(), String::new())
     } else {
-        let name = unique_name(&sanitize(&project_name, "ae_project"), |n| {
-            root.child(n).is_ok_and(|p| stage.has_prim(&p))
-        });
+        let mut name = sanitize(&project_name, "ae_project");
+        if let Some(tag) = stage.name_tag() {
+            name = format!("{name}_{tag}");
+        }
+        let name = unique_name(&name, |n| root.child(n).is_ok_and(|p| stage.has_prim(&p)));
         (root.child(&name)?, name)
     };
     let mut ctx = Importer {
@@ -184,6 +189,14 @@ pub fn plan_import(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
+    // The footage files, many at a time: a disk can be slow, or away.
+    let search = crate::relink::ProjectSearch::new(base_dir, project_dir, doc);
+    let assets: Vec<_> = items
+        .iter()
+        .filter(|(_, _, kind)| *kind == "asset")
+        .map(|(old, tree, _)| (old, *tree))
+        .collect();
+    let mut files = search.find_all(&assets).into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -197,7 +210,12 @@ pub fn plan_import(
             "asset" => {
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
-                crate::relink::relink(&mut t, old, doc, base_dir, project_dir, &mut ctx.report);
+                let report = &mut ctx.report;
+                let file = files.next().expect("one for each asset");
+                if crate::relink::relink(&mut t, old, doc, file, report) {
+                    report.changed_footage.push(new.clone());
+                }
+                crate::relink::mark_vector_footage(&mut t);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }
@@ -222,8 +240,15 @@ pub fn plan_import(
     sort_items(&mut top);
 
     ctx.exporter_report();
+    let mut definitions = Vec::new();
     if let Some(project) = doc.root("project") {
         ctx.project_settings(project, stage);
+        let kept = project
+            .spec
+            .attrs
+            .iter()
+            .filter(|(k, _)| crate::aep::is_kept(k));
+        definitions.extend(kept.filter_map(|(k, a)| Some((k.clone(), a.value.clone()?))));
     }
     ctx.report.sort();
     Ok(ImportPlan {
@@ -231,7 +256,38 @@ pub fn plan_import(
         tree: top,
         report: ctx.report,
         settings: ctx.settings,
+        definitions,
     })
+}
+
+/// Take `settings` for the project, and the `definitions` of plug-ins'
+/// effects it does not have yet.
+pub(crate) fn set_project(
+    tx: &mut bae_model::Transaction<'_>,
+    settings: Vec<(String, Value)>,
+    definitions: Vec<(String, Value)>,
+) -> bae_model::Result<()> {
+    let project = PrimPath::root().child(PROJECT_PRIM)?;
+    let here = tx.stage().prim(&project);
+    let known = |attr: &str| here.as_ref().is_some_and(|p| p.value(attr).is_some());
+    let definitions = definitions.into_iter().filter(|(attr, _)| !known(attr));
+    let values: Vec<_> = settings.into_iter().chain(definitions).collect();
+    if !values.is_empty() && here.is_none() {
+        tx.apply(Op::CreatePrim {
+            path: project.clone(),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::PROJECT),
+            index: None,
+        })?;
+    }
+    for (attr, value) in values {
+        tx.apply(Op::SetValue {
+            path: project.clone(),
+            attr,
+            value: Some(value),
+        })?;
+    }
+    Ok(())
 }
 
 /// The project settings prim (`bae_motion::project_settings::PROJECT`).
@@ -247,6 +303,17 @@ pub fn open_project_into(
     effects: EffectLookup<'_>,
 ) -> Result<ImportReport, crate::Error> {
     let doc = crate::read_project(file)?;
+    open_document_into(&doc, file, stage, effects)
+}
+
+/// Open an already decoded project so the caller can retain the same source
+/// bytes for incremental saves without a second read of a changing file.
+pub fn open_document_into(
+    doc: &Interchange,
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, crate::Error> {
     let options = ImportOptions {
         at_root: true,
         ..ImportOptions::default()
@@ -255,10 +322,10 @@ pub fn open_project_into(
         tree,
         report,
         settings,
+        definitions,
         ..
-    } = plan_import(&doc, file, stage, effects, &options)?;
+    } = plan_import(doc, file, stage, effects, &options)?;
     let root = PrimPath::root();
-    let project = root.child(PROJECT_PRIM)?;
     stage.transact(
         &bae_model::AuthorId::system(),
         "Open Project",
@@ -271,26 +338,32 @@ pub fn open_project_into(
                     index: None,
                 })?;
             }
-            if !settings.is_empty() && !tx.stage().has_prim(&project) {
-                tx.apply(Op::CreatePrim {
-                    path: project.clone(),
-                    specifier: Specifier::Def,
-                    prim_type: Some(PrimType::PROJECT),
-                    index: None,
-                })?;
-            }
-            for (attr, value) in settings {
-                tx.apply(Op::SetValue {
-                    path: project.clone(),
-                    attr,
-                    value: Some(value),
-                })?;
-            }
+            set_project(tx, settings, definitions)?;
             Ok(())
         },
     )?;
     stage.clear_undo();
     Ok(report)
+}
+
+/// A layer attribute an import does not write: a static value equal to the
+/// schema default, other than the ones that say what the layer is and when.
+fn is_unset_default(prim_type: &PrimType, name: &str, a: &AttrSpec) -> bool {
+    const ALWAYS: &[&str] = &[
+        "kind",
+        "name",
+        "label",
+        "ae_id",
+        "source",
+        "in_point",
+        "out_point",
+        "start_time",
+    ];
+    a.keyframes.is_empty()
+        && a.expression.is_none()
+        && a.value.is_some()
+        && !ALWAYS.contains(&name)
+        && schema::attr_def(prim_type, name).and_then(|d| d.default.to_value()) == a.value
 }
 
 fn sort_items(t: &mut PrimTree) {
@@ -485,6 +558,23 @@ impl Importer<'_> {
     }
 
     fn layer(&mut self, t: &mut PrimTree, ae: FrameRate, bae: FrameRate, crumbs: &[String]) {
+        // AE's layer styles become BAE's own (timed with the layer below, as
+        // its effects are).
+        if let Some(taken) = crate::ae_styles::take_over(&mut t.spec.attrs) {
+            if taken.pattern {
+                let mut at = crumbs.to_vec();
+                at.push(display_name(t));
+                self.report.add(
+                    EntryKind::Property,
+                    &at,
+                    "ADBE Layer Styles ▸ patternFill/enabled",
+                    "Pattern Overlay: BAE has no such layer style; kept as AE data",
+                );
+            }
+            t.children
+                .retain(|c| c.name != bae_model::layer_styles::PRIM);
+            t.children.push(taken.styles);
+        }
         for attr in LAYER_TIMES {
             convert_time(&mut t.spec, attr, |v| import_time(v, ae, bae));
         }
@@ -520,6 +610,21 @@ impl Importer<'_> {
                 });
             }
         }
+        // When paint strokes show: layer times.
+        for effect in t
+            .children
+            .iter_mut()
+            .filter(|c| c.name == "effects")
+            .flat_map(|c| &mut c.children)
+        {
+            for stroke in &mut effect.children {
+                if stroke.spec.prim_type.as_ref() == Some(&PrimType::PAINT_STROKE) {
+                    for attr in ["in_point", "out_point"] {
+                        convert_time(&mut stroke.spec, attr, |v| import_time(v, ae, bae));
+                    }
+                }
+            }
+        }
         self.report.counts.layers += 1;
         self.rewrite_tree(t, &crumbs[..crumbs.len() - 1], Some(&clock));
     }
@@ -539,6 +644,15 @@ impl Importer<'_> {
         }
         if !ty.is_empty() {
             self.rewrite_attrs(&mut t.spec, &ty, &crumbs, clock);
+        }
+        // The interchange groups an animator's selectors as AE does; in BAE
+        // they are the animator's own children (docs/spec/data-model.md), the
+        // ones the renderer, expressions and the Timeline read.
+        if ty == "TextAnimator"
+            && let Some(i) = t.children.iter().position(|c| c.name == "selectors")
+        {
+            let group = t.children.remove(i);
+            t.children.extend(group.children);
         }
         for c in &mut t.children {
             c.name = sanitize(&c.name, "item");
@@ -565,10 +679,10 @@ impl Importer<'_> {
                     .map(str::to_owned)
             })
             .flatten();
-        let def = effect.as_ref().and_then(|m| self.effect_def(m));
+        let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
-            if def.is_none() {
+            if def.is_none() && bae_model::effect::left_out(m).is_none() {
                 self.report.add(
                     EntryKind::Effect,
                     crumbs,
@@ -588,6 +702,16 @@ impl Importer<'_> {
             });
         let published_target = (ty == "EssentialProperty")
             .then(|| self.essential_target(&attrs))
+            .flatten();
+        let kind = (ty == "Layer")
+            .then(|| {
+                attrs
+                    .get("kind")?
+                    .value
+                    .as_ref()?
+                    .as_str()
+                    .map(str::to_owned)
+            })
             .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
@@ -636,6 +760,40 @@ impl Importer<'_> {
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
         }
+        // AE keeps a camera's or light's Point of Interest where other layers
+        // keep the anchor point.
+        if matches!(kind.as_deref(), Some("camera" | "light"))
+            && let Some(a) = out.remove("transform:anchor_point")
+        {
+            out.insert("transform:point_of_interest".into(), a);
+        }
+        // A camera aimed at its point of interest is a two-node camera.
+        if kind.as_deref() == Some("camera")
+            && let Some(orient) = out.get("auto_orient").and_then(|a| a.value.as_ref())
+        {
+            let two_node = orient.as_str() == Some("towards_point_of_interest");
+            let ty = if two_node { "two_node" } else { "one_node" };
+            out.insert(
+                "camera:type".into(),
+                AttrSpec::with_value(Value::Enum(ty.into())),
+            );
+        }
+        if ty == "ShapeOperator" {
+            mapping::shape_operator(&mut out);
+        }
+        if ty == "TextSelector" {
+            if let Some(kind) = mapping::selector_type(&out) {
+                out.insert("selector_type".into(), kind);
+            }
+            mapping::index_range(&mut out);
+        }
+        // AE writes every property of a layer; BAE leaves the ones at their
+        // default unset (as `layer.create` does), and reading an unset
+        // attribute gives the schema default. Three quarters of an import's
+        // attributes, each a Loro map and two operations to write.
+        if prim_type == PrimType::LAYER {
+            out.retain(|name, a| !is_unset_default(&prim_type, name, a));
+        }
         spec.attrs = out;
     }
 
@@ -660,7 +818,7 @@ impl Importer<'_> {
             .and_then(Value::as_str)
             .filter(|_| ty == "Effect")
             .map(str::to_owned)
-            .and_then(|m| self.effect_def(&m));
+            .and_then(|m| self.effect_def_of(&m, &t.spec.attrs));
         Some((ty, def))
     }
 
@@ -704,6 +862,14 @@ impl Importer<'_> {
         {
             return (name.clone(), self.effect_param(def, id, &name, a, crumbs));
         }
+        // AE's Constrain Proportions chain off (Scale, Size).
+        if let Some(m) = name
+            .strip_suffix(crate::aep::UNLINKED)
+            .and_then(names::decode)
+            .and_then(|path| mapping::property(ty, &path))
+        {
+            return (format!("{}_unlinked", m.attr), a);
+        }
         if let Some(m) = mapping::setting(ty, &name) {
             if let Some(v) = a.value.as_ref().and_then(|v| m.import(v)) {
                 return (m.attr.to_owned(), AttrSpec::with_value(v));
@@ -717,7 +883,7 @@ impl Importer<'_> {
             if let Some(what) = unused_setting(ty, &path, &a) {
                 self.report
                     .add(EntryKind::Property, crumbs, &match_path(&path), what);
-            } else if is_authored(&a) && !quiet(&path) {
+            } else if is_authored(&a) && !quiet(&path) && !mapping::is_index_range(ty, &path) {
                 self.report.add(
                     EntryKind::Property,
                     crumbs,
@@ -727,18 +893,14 @@ impl Importer<'_> {
             }
             return (name, a);
         };
-        if ty == "TextAnimator" && !is_authored(&a) && is_animator_default(m.attr, &a) {
-            // AE lists every animator property, added or not.
-            return (name, a);
-        }
-        match convert(&a, m.conv) {
+        match convert(&a, m) {
             Some(b)
                 if schema::attr_def(prim_type, m.attr).is_none()
                     || b.value.as_ref().is_none_or(|v| {
                         schema::check_value(&PrimPath::root(), Some(prim_type), m.attr, v).is_ok()
                     }) =>
             {
-                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !m.conv.keeps_keyframes() {
+                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !keeps_keyframes(m) {
                     self.report.add(
                         EntryKind::Property,
                         crumbs,
@@ -758,6 +920,21 @@ impl Importer<'_> {
                 (name, a)
             }
         }
+    }
+
+    /// An effect instance's definition: BAE's, else the one it carries (a
+    /// pseudo effect's, from the file).
+    fn effect_def_of(
+        &mut self,
+        match_name: &str,
+        attrs: &BTreeMap<String, AttrSpec>,
+    ) -> Option<EffectDef> {
+        self.effect_def(match_name).or_else(|| {
+            let def = carried_definition(attrs).filter(|d| d.match_name == match_name)?;
+            self.def_cache
+                .insert(match_name.to_owned(), Some(def.clone()));
+            Some(def)
+        })
     }
 
     fn effect_def(&mut self, match_name: &str) -> Option<EffectDef> {
@@ -780,7 +957,7 @@ impl Importer<'_> {
         let Some(p) = def.param(id) else {
             return a;
         };
-        let convert = |v: &Value| effect_value(&p.kind, v);
+        let convert = |v: &Value| param_value(&p.kind, v);
         let mut ok = true;
         if let Some(v) = a.value.as_mut() {
             match convert(v) {
@@ -807,10 +984,13 @@ impl Importer<'_> {
 
     fn remap_refs(&self, a: &mut AttrSpec) {
         let fix = |v: &mut Value| {
-            if let Value::PrimRef(p) | Value::AssetRef(p) = v
-                && let Some(n) = self.remap(p)
-            {
-                *p = n;
+            if let Value::PrimRef(p) | Value::AssetRef(p) = v {
+                if let Some(n) = self.remap(p) {
+                    *p = n;
+                }
+                if let Some(n) = out_of_selectors_group(p) {
+                    *p = n;
+                }
             }
         };
         if let Some(v) = a.value.as_mut() {
@@ -869,7 +1049,7 @@ impl Importer<'_> {
     /// imports a project); differences are reported.
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
         if self.open {
-            for attr in COMPARED_SETTINGS {
+            for attr in COMPARED_SETTINGS.iter().chain(&["time_display"]) {
                 if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }
@@ -1002,20 +1182,11 @@ fn quiet(path: &[names::Segment]) -> bool {
 /// AE: worth a report line although it is not animated.
 fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'static str> {
     let last = path.last()?.match_name.as_str();
-    let value = a.value.as_ref()?.as_f64();
     match (ty, last) {
-        // Shape blend modes inside the layer (AE's popup: 1 = Normal).
-        (
-            "Fill" | "Stroke" | "GradientFill" | "GradientStroke" | "ShapeGroup",
-            "ADBE Vector Blend Mode",
-        ) => (value? != 1.0)
-            .then_some("blend mode inside the shape layer: kept as AE data, drawn as Normal"),
         ("TextAnimator", m) if !m.starts_with("ADBE 3DText") => {
             let default = match m {
                 "ADBE Text Fill Opacity" | "ADBE Text Stroke Opacity" => 100.0,
-                "ADBE Text Character Range"
-                | "ADBE Text Character Change Type"
-                | "ADBE Text Track Type" => 1.0,
+                "ADBE Text Character Range" => 1.0,
                 "ADBE Text Line Anchor" => 50.0,
                 _ => 0.0,
             };
@@ -1031,19 +1202,44 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
     }
 }
 
-fn is_authored(a: &AttrSpec) -> bool {
+/// A reference to a text selector in its animator's `selectors` group (the
+/// interchange groups them as AE does, e.g. an Essential Graphics property
+/// published from a selector): in BAE the selectors are the animator's own
+/// children (`Importer::rewrite_tree`), so the group is left out.
+fn out_of_selectors_group(p: &PrimPath) -> Option<PrimPath> {
+    let segments: Vec<&str> = p.segments().collect();
+    let at = segments
+        .windows(4)
+        .position(|w| w[0] == "animators" && w[2] == "selectors")?;
+    let mut out = PrimPath::root();
+    for (i, s) in segments.iter().enumerate() {
+        if i != at + 2 {
+            out = out.child(s).ok()?;
+        }
+    }
+    Some(out)
+}
+
+pub(crate) fn is_authored(a: &AttrSpec) -> bool {
     !a.keyframes.is_empty() || a.expression.is_some()
 }
 
-/// An animator property at AE's value for a property not added to it.
-fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
+/// An animator property at AE's value for a property not added to it (the
+/// reader's guess for a property without AE's `tdsb` flags).
+pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     let Some(v) = &a.value else {
         return true;
     };
     let close = |x: &[f64], y: &[f64]| x.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-9);
     match (attr, v) {
         ("animator:scale", Value::Vec3(s)) => close(s, &[100.0; 3]),
-        ("animator:opacity", Value::Float(o)) => (*o - 100.0).abs() < 1e-9,
+        (
+            "animator:opacity" | "animator:fill_opacity" | "animator:stroke_opacity",
+            Value::Float(o),
+        ) => (*o - 100.0).abs() < 1e-9,
+        ("animator:character_range", v) => v.as_str() == Some("preserve_case_digits"),
+        ("animator:tracking_type", v) => v.as_str() == Some("before_and_after"),
+        ("animator:character_alignment", v) => v.as_str() == Some("left_or_top"),
         ("animator:fill_color" | "animator:stroke_color", Value::Color(c)) => {
             close(c, &[1.0, 0.0, 0.0, 1.0])
         }
@@ -1054,8 +1250,9 @@ fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
     }
 }
 
-/// An AE effect parameter value with BAE's type for `kind`.
-fn effect_value(kind: &ParamKind, v: &Value) -> Option<Value> {
+/// An AE effect parameter value with BAE's type for `kind` (popups and
+/// checkboxes are numbers in AE).
+pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
     let want = kind.value_type()?;
     if v.value_type() == want {
         return Some(v.clone());
@@ -1074,9 +1271,27 @@ fn effect_value(kind: &ParamKind, v: &Value) -> Option<Value> {
     })
 }
 
+/// The definition an effect instance carries (`definition`: a pseudo
+/// effect's, as JSON).
+pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDef> {
+    let json = attrs
+        .get(bae_model::effect::DEFINITION_ATTR)?
+        .value
+        .as_ref()?
+        .as_str()?;
+    serde_json::from_str(json).ok()
+}
+
 /// An attribute's value and keyframes through `conv`; `None` when a value
 /// does not convert.
-fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
+/// Whether BAE's attribute keeps the keyframes of AE's property.
+pub(crate) fn keeps_keyframes(m: &mapping::PropertyMap) -> bool {
+    m.conv.keeps_keyframes()
+        || schema::attr_def(&PrimType::new(m.prim), m.attr).is_some_and(|d| d.animatable)
+}
+
+pub(crate) fn convert(a: &AttrSpec, m: &mapping::PropertyMap) -> Option<AttrSpec> {
+    let conv = m.conv;
     let mut out = AttrSpec {
         value: None,
         keyframes: BTreeMap::new(),
@@ -1085,7 +1300,7 @@ fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
     if let Some(v) = &a.value {
         out.value = Some(conv.import(v)?);
     }
-    if conv.keeps_keyframes() {
+    if keeps_keyframes(m) {
         for (t, k) in &a.keyframes {
             out.keyframes.insert(
                 *t,
@@ -1189,5 +1404,6 @@ pub const COMPARED_SETTINGS: &[&str] = &[
     "bit_depth",
     "working_space",
     "linearize",
+    "blend_colors_using_gamma_1",
     "expression_engine",
 ];

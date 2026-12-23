@@ -1,5 +1,6 @@
 #[path = "common/time_scene.rs"]
 mod scene;
+use bae_gpu::wgpu;
 use bae_model::{Time, Value};
 use bae_render::RenderComp;
 use scene::*;
@@ -250,7 +251,7 @@ fn reference_frame_screenshots() {
             let image = bae_gpu::transfer::ImageData {
                 width: 160,
                 height: 96,
-                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 bytes_per_row: 160 * 4,
                 data,
             };
@@ -330,6 +331,147 @@ fn roto_without_its_seed_frame_still_renders() {
     assert_eq!(frame[(4 * 64 + 45) * 4 + 3], 255);
 }
 
+/// The way from a base frame without strokes: what it left on the frames
+/// before the first stroke is taken up again when they are drawn.
+#[test]
+fn roto_frames_before_the_first_stroke_render_again() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let step = bae_model::FrameRate::FPS_30.frame_duration();
+    let at = |frame: i64| Time(frame * step.0);
+    let scene = |t: Time| {
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        comp.frame_rate = bae_model::FrameRate::FPS_30;
+        let mut layer = solid(CLIP, 64, [1.; 4]);
+        layer.time = t;
+        let span = bae_vision::Span {
+            start: at(0),
+            base: at(0),
+            end: at(9),
+        };
+        let stroke = vec![at(3).0 as f64, 2., 3., 4., 6., 4.];
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![
+                (bae_vision::STROKES, Value::FloatList(stroke)),
+                (bae_vision::SPAN, bae_vision::span_value(&[span])),
+            ],
+        ));
+        comp.layers.push(layer);
+        comp
+    };
+    let mut far = |frame| {
+        let image = pixels(&mut renderer, scene, at(frame).as_seconds());
+        image[(4 * 64 + 45) * 4 + 3]
+    };
+    far(5);
+    assert_eq!([far(1), far(2), far(0)], [255; 3], "nothing selected yet");
+}
+
+/// Paints the layer grey once `ready`; until then its picture is still to
+/// come.
+struct Later(
+    bae_model::EffectDef,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+
+impl bae_render::Effect for Later {
+    fn def(&self) -> &bae_model::EffectDef {
+        &self.0
+    }
+    fn render(
+        &self,
+        ctx: &mut bae_render::EncodeContext<'_>,
+        _: &bae_render::EffectParams<'_>,
+        input: &bae_render::GpuImage,
+        _: bae_render::IRect,
+    ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+        if !self.1.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(bae_render::warming_up("test.later"));
+        }
+        let out = ctx.allocate(input.rect, input.pixel_scale)?;
+        let view = out.view.clone();
+        let grey = wgpu::Color {
+            r: 0.5,
+            g: 0.5,
+            b: 0.5,
+            a: 1.,
+        };
+        let pass = wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(grey),
+                store: wgpu::StoreOp::Store,
+            },
+        };
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(pass)],
+                ..Default::default()
+            });
+        Ok(out)
+    }
+}
+
+/// A matte made while the layer's picture was still to come would stay.
+#[test]
+fn roto_waits_for_the_picture_it_selects_on() {
+    use std::sync::{Arc, atomic::AtomicBool};
+    let with = |ready: &Arc<AtomicBool>| {
+        let mut renderer = renderer()?;
+        let def = bae_model::EffectDef {
+            match_name: "test.later".into(),
+            name: "Later".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        renderer
+            .effects_mut()
+            .register(Arc::new(Later(def, ready.clone())));
+        Some(renderer)
+    };
+    let scene = |t: Time| {
+        let mut sub = RenderComp::new(path("/comps/sub"), 64, 8);
+        sub.layers = vec![
+            solid("/comps/sub/layers/subject", 16, [1., 0., 0., 1.]),
+            solid("/comps/sub/layers/back", 64, [0., 0., 1., 1.]),
+        ];
+        let mut layer =
+            bae_render::RenderLayer::new(path(CLIP), bae_render::LayerContent::Comp(sub.into()));
+        layer.time = t;
+        let stroke = Value::FloatList(vec![0., 2., 3., 4., 12., 4.]);
+        layer.effects = vec![
+            effect("later", "test.later", Vec::new()),
+            effect("roto", bae_vision::ROTO, vec![(0, stroke)]),
+        ];
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        comp.layers.push(layer);
+        comp
+    };
+    let request = bae_render::RenderRequest::default();
+    let ready = Arc::new(AtomicBool::new(false));
+    let (Some(mut early), Some(mut fresh)) = (with(&ready), with(&ready)) else {
+        return;
+    };
+    let mut frames = Frames(scene);
+    let frame = early.render_frame_with(&scene(Time::ZERO), &request, Some(&mut frames));
+    assert!(frame.unwrap().incomplete);
+    ready.store(true, std::sync::atomic::Ordering::Relaxed);
+    let want = pixels(&mut fresh, scene, 0.);
+    assert_eq!(pixels(&mut early, scene, 0.), want);
+    // Not the matte of the picture without the effect.
+    assert!(want[(4 * 64 + 20) * 4 + 3] > 127, "past the red subject");
+}
+
 /// Freezing before any stroke stores "nothing masked out", not the layer's
 /// own pixels as a matte.
 #[test]
@@ -372,7 +514,12 @@ fn roto_views_show_the_whole_layer_with_the_boundary_or_an_overlay() {
         )];
         if view != 0 {
             params.push((bae_vision::VIEW, Value::Int(view)));
-            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., 0.5])));
+            let opacity = if view == bae_vision::VIEW_BOUNDARY {
+                1.
+            } else {
+                0.5
+            };
+            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., opacity])));
         }
         layer.effects.push(effect("roto", bae_vision::ROTO, params));
         comp.layers.push(layer);
@@ -443,7 +590,12 @@ fn roto_view_screenshots() {
         )];
         if view != 0 {
             params.push((bae_vision::VIEW, Value::Int(view)));
-            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., 0.5])));
+            let opacity = if view == bae_vision::VIEW_BOUNDARY {
+                1.
+            } else {
+                0.5
+            };
+            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., opacity])));
         }
         layer.effects.push(effect("roto", bae_vision::ROTO, params));
         comp.layers.push(layer);
@@ -473,7 +625,7 @@ fn roto_view_screenshots() {
             let image = bae_gpu::transfer::ImageData {
                 width: w,
                 height: h,
-                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 bytes_per_row: w * 4,
                 data,
             };
@@ -481,5 +633,272 @@ fn roto_view_screenshots() {
                 .unwrap();
         }
         assert_eq!(view != 0, magenta > 0, "{name}: {magenta} magenta texels");
+    }
+}
+
+#[test]
+fn roto_connects_a_multicolour_subject_without_selecting_the_backdrop() {
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else { return };
+    let rect = bae_render::IRect::new(0, 0, 160, 144);
+    let subject = |x: i32, y: i32| {
+        if (x - 80).pow(2) + (y - 34).pow(2) < 23 * 23 {
+            if y < 27 { 1 } else { 2 }
+        } else if (53..107).contains(&x) && (52..129).contains(&y) {
+            3
+        } else if (36..124).contains(&x) && (58..113).contains(&y) {
+            2
+        } else {
+            0
+        }
+    };
+    let pixels = Pixels::new(rect, |x, y| match subject(x, y) {
+        1 => [0.09, 0.06, 0.04, 1.],
+        2 => [0.94, 0.68, 0.49, 1.],
+        3 if (x + y) % 8 < 3 => [0.52, 0.10, 0.08, 1.],
+        3 => [0.83, 0.21, 0.14, 1.],
+        _ => [0.27, 0.5, 0.64, 1.],
+    });
+    // Dabs on the hair, the face, the shirt and both arms.
+    let mut strokes = Vec::new();
+    for at in [[80., 20.], [80., 40.], [80., 90.], [45., 85.], [115., 85.]] {
+        bae_vision::append_stroke(&mut strokes, bae_model::Time::ZERO, 4., &[at]);
+    }
+    // The texels of each class in the matte, and all of them.
+    let select = |strokes, mode| {
+        let mask = common::run(
+            &gpu,
+            F16,
+            common::builtin(bae_vision::ROTO),
+            vec![
+                (0, Value::FloatList(strokes)),
+                (bae_vision::STROKE_MODES, Value::FloatList(vec![mode; 5])),
+            ],
+            &pixels,
+            rect,
+            1.,
+        );
+        let mut hit = [0; 4];
+        let mut total = [0; 4];
+        for y in 0..144 {
+            for x in 0..160 {
+                let class = subject(x, y);
+                total[class] += 1;
+                hit[class] += i32::from(mask.get(x, y)[3] > 0.5);
+            }
+        }
+        eprintln!("mode {mode}: hits {hit:?} of {total:?}");
+        (hit, total)
+    };
+    let (hit, total) = select(strokes, 0.);
+    assert!(hit[0] < total[0] / 50 && (1..4).all(|i| hit[i] * 10 > total[i] * 9));
+    // Quick Selection: one dab on the shirt gets the shirt around it.
+    let mut dab = Vec::new();
+    bae_vision::append_stroke(&mut dab, bae_model::Time::ZERO, 4., &[[80., 90.]]);
+    let (hit, total) = select(dab, 2.);
+    assert!(hit[0] < total[0] / 50 && hit[3] * 4 > total[3], "{hit:?}");
+}
+
+#[test]
+fn roto_corrections_follow_each_arrow_and_stop_at_the_next_span() {
+    use bae_vision::{SPAN, STROKE_MODES, STROKES, Span, append_stroke, span_value};
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let at = Time::from_seconds;
+    let scene = |t: Time| {
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        let mut layer = solid(CLIP, 64, [1.; 4]);
+        layer.time = t;
+        let mut data = Vec::new();
+        for (seed, x, radius) in [
+            (1., 6., 2.),
+            (1.04, 25., 2.),
+            (0.96, 40., 2.),
+            (1.08, 6., -2.),
+            (1.2, 54., 2.),
+        ] {
+            append_stroke(&mut data, at(seed), radius, &[[x, 4.]]);
+        }
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![
+                (STROKES, Value::FloatList(data)),
+                (STROKE_MODES, Value::FloatList(vec![1.; 5])),
+                (
+                    SPAN,
+                    span_value(&[
+                        Span {
+                            start: at(0.92),
+                            base: at(1.),
+                            end: at(1.08),
+                        },
+                        Span {
+                            start: at(1.12),
+                            base: at(1.2),
+                            end: at(1.28),
+                        },
+                    ]),
+                ),
+            ],
+        ));
+        comp.layers.push(layer);
+        comp
+    };
+    for (t, expected) in [
+        (0.92, [true, false, true, false]),
+        (1., [true, false, false, false]),
+        (1.04, [true, true, false, false]),
+        (1.08, [false, true, false, false]),
+        (1.12, [false, false, false, true]),
+    ] {
+        let frame = pixels(&mut renderer, scene, t);
+        assert_eq!(
+            [6usize, 25, 40, 54].map(|x| frame[(4 * 64 + x) * 4 + 3] > 127),
+            expected,
+            "at {t}"
+        );
+    }
+}
+
+/// A two-coloured subject crosses a striped backdrop, past a look-alike: its
+/// matte goes along from the only frame with strokes, the same whichever
+/// frame is asked for first, and a correction holds from its frame on.
+#[test]
+fn roto_follows_a_moving_subject_from_frame_to_frame() {
+    use bae_vision::{STROKES, append_stroke};
+    use glam::{DAffine2, DVec2};
+    const SIZE: [u32; 2] = [320, 180];
+    let step = bae_model::FrameRate::FPS_30.frame_duration();
+    let at = |frame: i64| Time(frame * step.0);
+    let block = |name: &str, [x, y]: [f64; 2], [width, height]: [u32; 2], color: [f32; 4]| {
+        let mut layer = bae_render::RenderLayer::new(
+            path(&format!("/comps/sub/layers/{name}")),
+            bae_render::LayerContent::Solid {
+                color,
+                width,
+                height,
+            },
+        );
+        layer.transform = DAffine2::from_translation(DVec2::new(x, y));
+        layer
+    };
+    let corner = |t: Time| {
+        let frame = t.0 as f64 / step.0 as f64;
+        [40. + 5. * frame, 50. + 1.5 * frame]
+    };
+    // A stroke on frame 6: its radius (negative: background) and its ends
+    // from the subject's corner.
+    type Fix = Option<(f64, [[f64; 2]; 2])>;
+    let scene = |t: Time, fix: Fix| {
+        let mut sub = RenderComp::new(path("/comps/sub"), SIZE[0], SIZE[1]);
+        let [x, y] = corner(t);
+        let red = [0.75, 0.2, 0.15, 1.];
+        sub.layers = vec![
+            block("head", [x + 10., y], [30, 26], [0.2, 0.12, 0.1, 1.]),
+            block("body", [x, y + 26.], [50, 44], red),
+            block("twin", [250., 20.], [40, 40], red),
+        ];
+        for i in 0..8 {
+            let x = f64::from(i) * 40. + 7.;
+            sub.layers.push(block(
+                &format!("bar{i}"),
+                [x, 0.],
+                [9, 180],
+                [0.5, 0.62, 0.4, 1.],
+            ));
+        }
+        sub.layers
+            .push(block("back", [0., 0.], SIZE, [0.3, 0.5, 0.7, 1.]));
+        let mut strokes = Vec::new();
+        append_stroke(&mut strokes, at(0), 4., &[[65., 60.], [65., 110.]]);
+        if let Some((radius, ends)) = fix {
+            let corner = corner(at(6));
+            let ends = ends.map(|p| [0, 1].map(|i| corner[i] + p[i]));
+            append_stroke(&mut strokes, at(6), radius, &ends);
+        }
+        let mut layer =
+            bae_render::RenderLayer::new(path(CLIP), bae_render::LayerContent::Comp(sub.into()));
+        layer.time = t;
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![(STROKES, Value::FloatList(strokes))],
+        ));
+        let mut comp = RenderComp::new(path("/comps/main"), SIZE[0], SIZE[1]);
+        comp.time = t;
+        comp.frame_rate = bae_model::FrameRate::FPS_30;
+        comp.layers.push(layer);
+        comp
+    };
+    // Overlap of the matte with the subject, or with its body alone.
+    let overlap = |frame: &[u8], t: Time, headless: bool| {
+        let [x, y] = corner(t);
+        let (mut both, mut either) = (0, 0);
+        for (i, px) in frame.as_chunks::<4>().0.iter().enumerate() {
+            let p = [i as u32 % SIZE[0], i as u32 / SIZE[0]].map(|v| f64::from(v) + 0.5);
+            let [dx, dy] = [p[0] - x, p[1] - y];
+            let body = (0. ..50.).contains(&dx) && (26. ..70.).contains(&dy);
+            let head = !headless && (10. ..40.).contains(&dx) && (0. ..26.).contains(&dy);
+            let (truth, got) = (body || head, px[3] > 127);
+            both += i32::from(truth && got);
+            either += i32::from(truth || got);
+        }
+        f64::from(both) / f64::from(either)
+    };
+    let shot = |renderer: &mut _, frame: i64, fix: Fix| {
+        pixels(renderer, |t| scene(t, fix), at(frame).as_seconds())
+    };
+    let (Some(mut forth), Some(mut back)) = (renderer(), renderer()) else {
+        return;
+    };
+    let last = shot(&mut forth, 20, None);
+    assert!(
+        overlap(&last, at(20), false) > 0.93,
+        "{}",
+        overlap(&last, at(20), false)
+    );
+    for frame in [0, 7, 13] {
+        let image = shot(&mut forth, frame, None);
+        let same = overlap(&image, at(frame), false);
+        assert!(same > 0.93, "frame {frame}: {same}");
+        assert_eq!(image, shot(&mut back, frame, None), "frame {frame}");
+    }
+    assert_eq!(last, shot(&mut back, 20, None));
+    let behead = Some((-4., [[25., 5.], [25., 20.]]));
+    let before = shot(&mut forth, 5, behead);
+    assert!(overlap(&before, at(5), false) > 0.93);
+    for frame in [6, 12] {
+        let image = shot(&mut forth, frame, behead);
+        let same = overlap(&image, at(frame), true);
+        assert!(same > 0.9, "corrected, frame {frame}: {same}");
+    }
+    // Strokes on what is on their side already change nothing.
+    let plain = shot(&mut back, 6, None);
+    for (radius, ends) in [
+        (4., [[20., 45.], [30., 55.]]),
+        (-4., [[90., 60.], [120., 60.]]),
+    ] {
+        let image = shot(&mut back, 6, Some((radius, ends)));
+        assert!(image == plain, "a stroke of {radius} at {ends:?}");
+    }
+    // A preview plans several frames before it draws the first.
+    let Some(mut preview) = renderer() else {
+        return;
+    };
+    let plain = |t| scene(t, None);
+    let plans: Vec<_> = (0..6)
+        .map(|frame| {
+            let comp = plain(at(frame)).into();
+            preview
+                .prepare_frame(comp, Default::default(), &mut Frames(plain))
+                .unwrap()
+        })
+        .collect();
+    for (frame, plan) in plans.into_iter().enumerate() {
+        let (image, _) = preview.render_prepared_output(plan, None).unwrap();
+        assert!(!image.incomplete, "planned ahead, frame {frame}");
     }
 }

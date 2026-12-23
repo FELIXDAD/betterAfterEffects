@@ -21,10 +21,18 @@ members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe"]
 default-members = ["apps/bae"]
 # Vendored third-party crates are `[patch.crates-io]` targets, not BAE crates: they keep
 # their upstream lints and formatting (see the `[patch.crates-io]` section below).
-exclude = ["vendor/epaint", "vendor/wgpu-hal"]
+exclude = [
+    "vendor/epaint",
+    "vendor/loro-common",
+    "vendor/loro-internal",
+    "vendor/vello_common",
+    "vendor/vello_shaders",
+    "vendor/wgpu-core",
+    "vendor/wgpu-hal",
+]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -69,12 +77,18 @@ bae-anim = { path = "crates/bae-anim" }
 bae-agent = { path = "crates/bae-agent" }
 bae-media = { path = "crates/bae-media" }
 bae-sync = { path = "crates/bae-sync" }
+bae-ui-collab = { path = "crates/bae-ui-collab" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
 bae-plugin = { path = "crates/bae-plugin" }
+bae-extendscript = { path = "crates/bae-extendscript" }
 bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
+bae-aex = { path = "crates/bae-aex" }
+bae-aex-host = { path = "crates/bae-aex-host" }
+bae-ipc = { path = "crates/bae-ipc" }
 bae-script = { path = "crates/bae-script" }
+bae-cep = { path = "crates/bae-cep" }
 bae-package = { path = "crates/bae-package" }
 bae-motion = { path = "crates/bae-motion" }
 bae-vision = { path = "crates/bae-vision" }
@@ -117,10 +131,19 @@ muda = { version = "0.21.2", default-features = false }
 # IFileDialog / MessageBoxW). No default features: the Linux GTK / portal backends
 # are not built; the app depends on it only on macOS and Windows.
 rfd = { version = "0.18.0", default-features = false }
+# CEP extension panels in the system WebView (WKWebView / WebView2), created
+# only when a panel opens; no bundled browser (AGENTS.md, ARCHITECTURE §11).
+# No default features: they are Linux's WebKitGTK.
+wry = { version = "=0.57.3", default-features = false }
 
 # ---- document model, collaboration, scripting ----
 loro = "1.18.0"
+loro-internal = "1.18.0"
 rquickjs = "0.14.0"
+rquickjs-sys = "0.14.0"
+# Comparing sublayer IDs as file names (macOS and Windows ignore case and
+# Unicode normalization form); already in the tree through rmcp.
+unicode-normalization = "0.1.26"
 
 # ---- serialization, errors, logging, CLI ----
 serde = { version = "1.0.229", features = ["derive"] }
@@ -186,6 +209,8 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 # Native plugins (bae-plugin). 0.8 (not 0.9): the version wgpu-hal already links on
 # Windows, so no second copy.
 libloading = "0.8.9"
+# AE plug-in ABI: bindings generated from the AE SDK, shipped in the crate (bae-aex-runner only).
+after-effects-sys = "=0.4.0"
 # Shared memory for out-of-process native plugins (bae-plugin); the version fontique
 # already links.
 memmap2 = "0.9.12"
@@ -235,6 +260,26 @@ epaint = { path = "vendor/epaint" }
 # concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
 # compiled FXC bytecode on disk. Upgrade criteria: vendor/wgpu-hal/BAE-PATCH.md.
 wgpu-hal = { path = "vendor/wgpu-hal" }
+# wgpu-core 30.0.2 calling the callbacks it collected when configuring a surface fails
+# because another thread submits meanwhile: it dropped them, and whoever waited for one
+# (the preview, a readback) waited forever. Upgrade criteria: vendor/wgpu-core/BAE-PATCH.md.
+wgpu-core = { path = "vendor/wgpu-core" }
+# vello_shaders 0.12.0 with fine.wgsl's area coverage summed in fixed point: the
+# segments of a tile come in an atomics-set order, and the float sum made the same
+# scene render differently from run to run. Re-apply on upgrade: vendor/vello_shaders/BAE-PATCH.md.
+vello_shaders = { path = "vendor/vello_shaders" }
+# vello_common 0.1.0 (vello_cpu's core) with the same 0.02 px flattening tolerance, so the
+# software path draws shape edges where the GPU path does. vendor/vello_common/BAE-PATCH.md.
+vello_common = { path = "vendor/vello_common" }
+# loro-common 1.18.0 with the mergeable-container marker CRC computed from a table and
+# the marker/name scans walking bytes: the same results and bytes, a fraction of the time
+# (half of an .aep import went there). Re-apply on upgrade: vendor/loro-common/BAE-PATCH.md.
+loro-common = { path = "vendor/loro-common" }
+# loro-internal 1.18.0 with a way to encode a document for export in small steps that
+# leave the document's locks between them (and wait while an edit is open), so encoding a
+# just-imported project in the background never holds up an edit on the UI thread.
+# Re-apply on upgrade: vendor/loro-internal/BAE-PATCH.md.
+loro-internal = { path = "vendor/loro-internal" }
 
 # ---------------------------------------------------------------------------
 # Profiles (ARCHITECTURE §11)
@@ -275,6 +320,13 @@ incremental = false
 # runtime, JSON and schemas, archives and hashing, menus/clipboard, URL/Unicode tables,
 # image codecs used at import time, and BAE's own UI/agent/platform glue. Per-frame paths (wgpu, naga, vello, egui painting,
 # loro, bae-render/bae-anim, the png export encoder) keep opt-level 3. Measured in the PR that added this.
+# The application crate itself (apps/bae): the shell, panels' glue and the frame
+# loop's bookkeeping; the per-frame work is in bae-render, bae-anim and the GPU.
+# `strip = true` again: an override of the binary's own package resets `strip`, and
+# the release bae came out unstripped (+10 MB). (2026-12-20 size cleanup.)
+[profile.release.package.bae]
+opt-level = "s"
+strip = true
 [profile.release.package.bae-ui]
 opt-level = "s"
 [profile.release.package.bae-agent]
@@ -303,6 +355,14 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.bae-sync]
 opt-level = "s"
+# The Version History panel (UI, like bae-ui). Not bae-interop-ai or bae-interop-psd:
+# measured larger at "s" (+87 KB, +25 KB). (2026-12-19 size cleanup.)
+[profile.release.package.bae-ui-collab]
+opt-level = "s"
+# ExtendScript, the language of AE scripts (.jsx / .jsxbin): only bae-script runs it,
+# one script per user action, like bae-script itself. AE expressions do not go through it.
+[profile.release.package.bae-extendscript]
+opt-level = "s"
 [profile.release.package.rmcp]
 opt-level = "s"
 [profile.release.package.tokio]
@@ -328,6 +388,20 @@ opt-level = "s"
 [profile.release.package.zlib-rs]
 opt-level = "s"
 [profile.release.package.blake3]
+opt-level = "s"
+# CEP panels: the bridge answers a page's calls, the system WebView renders;
+# nothing here is per frame.
+[profile.release.package.bae-cep]
+opt-level = "s"
+[profile.release.package.wry]
+opt-level = "s"
+[profile.release.package.webview2-com]
+opt-level = "s"
+[profile.release.package.webview2-com-sys]
+opt-level = "s"
+[profile.release.package.cookie]
+opt-level = "s"
+[profile.release.package.time]
 opt-level = "s"
 [profile.release.package.muda]
 opt-level = "s"
@@ -385,6 +459,43 @@ opt-level = "s"
 opt-level = "s"
 # Audio tag parsing when a file is opened (symphonia-metadata); not the decode loop.
 [profile.release.package.regex-lite]
+opt-level = "s"
+# Audio decoding (symphonia): a few kilobytes per video frame of compressed audio,
+# far below real time either way; the audio thread reads ahead of playback.
+[profile.release.package.symphonia]
+opt-level = "s"
+[profile.release.package.symphonia-core]
+opt-level = "s"
+[profile.release.package.symphonia-common]
+opt-level = "s"
+[profile.release.package.symphonia-metadata]
+opt-level = "s"
+[profile.release.package.symphonia-format-isomp4]
+opt-level = "s"
+[profile.release.package.symphonia-format-riff]
+opt-level = "s"
+[profile.release.package.symphonia-codec-aac]
+opt-level = "s"
+[profile.release.package.symphonia-codec-pcm]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-flac]
+opt-level = "s"
+# Window and input events: a handful per frame, the frame time is the renderer's.
+[profile.release.package.winit]
+opt-level = "s"
+# Accessibility tree for screen readers: built only while an assistive technology
+# asks for it (egui-winit's AccessKit adapter), not on the frame path otherwise.
+[profile.release.package.accesskit]
+opt-level = "s"
+[profile.release.package.accesskit_consumer]
+opt-level = "s"
+[profile.release.package.accesskit_winit]
+opt-level = "s"
+[profile.release.package.accesskit_macos]
+opt-level = "s"
+[profile.release.package.accesskit_windows]
 opt-level = "s"
 
 # Benchmarks: release code generation plus line tables for profilers.

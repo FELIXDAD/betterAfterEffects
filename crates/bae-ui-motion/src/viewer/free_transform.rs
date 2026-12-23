@@ -96,7 +96,7 @@ impl FreeTransform {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         DVec2::new(v.x, v.y)
     }
 
@@ -171,13 +171,14 @@ impl FreeTransform {
         self.drag.is_some()
     }
 
-    /// Follow the pointer (screen).
-    pub fn update(&mut self, view: &View, pos: Pos2, shift: bool) {
+    /// Follow the pointer (screen). A handle scales about the opposite one,
+    /// about the box's anchor with Cmd/Ctrl (AE).
+    pub fn update(&mut self, view: &View, pos: Pos2, shift: bool, command: bool) {
         let Some(d) = self.drag.as_mut() else {
             return;
         };
         let p = {
-            let v = self.to_comp.inverse().transform_point3(DVec3::new(
+            let v = self.to_comp.inverse().project_point3(DVec3::new(
                 view.to_comp(pos).x,
                 view.to_comp(pos).y,
                 0.0,
@@ -199,7 +200,7 @@ impl FreeTransform {
                 ([1.0, 0.0, 0.0, 1.0], dv)
             }
             Grab::Scale(h) => {
-                let hp = {
+                let handle = |h: usize| {
                     let (a, b) = (self.lo, self.hi);
                     let corners = [a, DVec2::new(b.x, a.y), b, DVec2::new(a.x, b.y)];
                     let i = h / 2;
@@ -209,13 +210,15 @@ impl FreeTransform {
                         (corners[i] + corners[(i + 1) % 4]) / 2.0
                     }
                 };
+                let hp = handle(h);
+                let pivot = if command { c } else { handle((h + 4) % 8) };
                 let (ax, ay) = match h {
                     1 | 5 => (false, true),
                     3 | 7 => (true, false),
                     _ => (true, true),
                 };
-                let dd = hp - c;
-                let q = p - c;
+                let dd = hp - pivot;
+                let q = p - pivot;
                 let mut sx = if ax && dd.x.abs() > 1e-9 {
                     q.x / dd.x
                 } else {
@@ -234,7 +237,9 @@ impl FreeTransform {
                         (sx, sy) = (k, k);
                     }
                 }
-                ([sx, 0.0, 0.0, sy], DVec2::ZERO)
+                // About `pivot`: x' = m (x - c) + c + (P - c) - m (P - c).
+                let pc = pivot - c;
+                ([sx, 0.0, 0.0, sy], pc - DVec2::new(sx * pc.x, sy * pc.y))
             }
             Grab::Rotate => {
                 let a0 = (d.start - c).y.atan2((d.start - c).x).to_degrees();

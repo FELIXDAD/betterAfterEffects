@@ -38,8 +38,8 @@ const SEPARATOR: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
 const TOOLS_END: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
 
 /// The shortcut action shown for a group (tooltips and flyouts).
-fn group_action(group: Group) -> Option<&'static str> {
-    Some(match group {
+fn group_action(group: Group) -> &'static str {
+    match group {
         Group::Selection => ids::SELECTION,
         Group::Hand => ids::HAND,
         Group::Zoom => ids::ZOOM,
@@ -55,11 +55,11 @@ fn group_action(group: Group) -> Option<&'static str> {
         Group::Brush | Group::CloneStamp | Group::Eraser => ids::PAINT,
         Group::Roto => ids::ROTO_BRUSH,
         Group::Puppet => ids::PUPPET,
-    })
+    }
 }
 
 fn shortcut_text(keymap: &Keymap, group: Group) -> Option<String> {
-    let action = group_action(group)?;
+    let action = group_action(group);
     keymap.chords_for(action).next().map(|c| c.display())
 }
 
@@ -76,6 +76,20 @@ struct ViewState {
 pub struct AeToolbar {
     tools: SharedTools,
     view: Mutex<ViewState>,
+    /// What the options bar shows about the selected layers, for the stage
+    /// revision and selection it was worked out for: not looked up again
+    /// every frame (with hundreds of layers selected that took a
+    /// millisecond).
+    selection: Mutex<Option<SelectionFacts>>,
+}
+
+/// [`AeToolbar::selection_facts`].
+#[derive(Clone)]
+struct SelectionFacts {
+    revision: u64,
+    layers: Vec<PrimPath>,
+    paint: SelectedPaint,
+    any_3d: bool,
 }
 
 impl AeToolbar {
@@ -83,11 +97,32 @@ impl AeToolbar {
         AeToolbar {
             tools,
             view: Mutex::new(ViewState::default()),
+            selection: Mutex::new(None),
         }
     }
 
     fn view(&self) -> std::sync::MutexGuard<'_, ViewState> {
-        self.view.lock().unwrap_or_else(|e| e.into_inner())
+        self.view.lock().unwrap()
+    }
+
+    /// The selected layers' paint and whether one is 3D, worked out again
+    /// only when the stage or the selection changed.
+    fn selection_facts(&self, stage: &bae_model::Stage, layers: &[PrimPath]) -> SelectionFacts {
+        let mut cached = self.selection.lock().unwrap();
+        if let Some(facts) = cached
+            .as_ref()
+            .filter(|f| f.revision == stage.revision() && f.layers == layers)
+        {
+            return facts.clone();
+        }
+        let facts = SelectionFacts {
+            revision: stage.revision(),
+            layers: layers.to_vec(),
+            paint: SelectedPaint::of(stage, layers),
+            any_3d: layers.iter().any(|l| common::is_3d(stage, l)),
+        };
+        *cached = Some(facts.clone());
+        facts
     }
 }
 
@@ -317,7 +352,8 @@ impl AeToolbar {
         let selected = session.lock().selected_layers.clone();
         let one_shape_layer = selected.len() == 1
             && query::layer_kind(cx.stage, &selected[0]).as_deref() == Some("shape");
-        let paint = SelectedPaint::of(cx.stage, &selected);
+        let facts = self.selection_facts(cx.stage, &selected);
+        let paint = facts.paint;
         match tool.group() {
             Group::Selection
             | Group::Rotation
@@ -327,7 +363,7 @@ impl AeToolbar {
             | Group::Dolly => {
                 // AE 26 dims the axis modes and hides the 3D gizmo modes
                 // unless a 3D layer is selected.
-                let any_3d = selected.iter().any(|l| common::is_3d(cx.stage, l));
+                let any_3d = facts.any_3d;
                 ui.add_enabled_ui(any_3d, |ui| axis_modes(ui, &mut o));
                 if tool == Tool::Selection && any_3d {
                     divider_line(ui);
@@ -371,7 +407,7 @@ impl AeToolbar {
                 if tool == Tool::Selection && !paint.is_empty() {
                     divider_line(ui);
                     selection_paint_controls(ui, cx, &o, &paint);
-                    add_menu(ui, cx, &o);
+                    add_menu(ui, cx, &o, !paint.is_empty());
                     auto_open(ui, cx, &mut o);
                 }
             }
@@ -387,7 +423,7 @@ impl AeToolbar {
                         selection_paint_controls(ui, cx, &o, &paint);
                     }
                 });
-                add_menu(ui, cx, &o);
+                add_menu(ui, cx, &o, !paint.is_empty());
                 if tool.is_pen() {
                     widgets::checkbox(ui, &mut o.roto_bezier, tr("RotoBezier"));
                 } else {
@@ -400,55 +436,168 @@ impl AeToolbar {
             Group::Type | Group::Brush | Group::CloneStamp | Group::Eraser => {
                 auto_open(ui, cx, &mut o);
             }
-            Group::Puppet => {
-                // Mesh: Show draws the selected layers' meshes; Expansion and
-                // Density are the new Puppet effect's.
-                ui.label(small(tr("Mesh:")));
-                widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"))
-                    .on_hover_text(tr("Show the underlying structure used by the Puppet tool"));
-                for (value, label, tip, range) in [
-                    (
-                        &mut o.puppet_expansion,
-                        "Expansion:",
-                        "Expansion of intrinsic shape used for deformation",
-                        0.0..=100.0,
-                    ),
-                    (
-                        &mut o.puppet_density,
-                        "Density:",
-                        "Target mesh triangle density",
-                        1.0..=100.0,
-                    ),
-                ] {
-                    ui.label(small(tr(label))).on_hover_text(tr(tip));
-                    ui.add(
-                        egui::DragValue::new(value)
-                            .range(range)
-                            .speed(0.25)
-                            .max_decimals(0),
-                    )
-                    .labeled(egui::WidgetType::DragValue, tr(label.trim_end_matches(':')))
-                    .on_hover_text(tr(tip));
-                }
-                let tip = if cfg!(target_os = "macos") {
-                    "To record pin motion, Command-click and drag pins"
-                } else {
-                    "To record pin motion, Ctrl-click and drag pins"
-                };
-                if widgets::link(ui, tr("Record Options"))
-                    .on_hover_text(tr(tip))
-                    .clicked()
-                {
-                    crate::dialogs::open(
-                        cx.resources,
-                        crate::dialogs::Dialog::PuppetRecordOptions(o.puppet_record),
-                    );
-                }
-            }
+            Group::Puppet => puppet_options(ui, cx, &session, tool, &selected, &mut o),
             Group::Hand | Group::Zoom | Group::Mesh | Group::Roto => {}
         }
         if o != before {
             self.tools.lock().options = o;
+        }
+    }
+}
+
+/// The Puppet tools' options. Mesh: Show draws the selected layers' meshes. The
+/// numbers are those of the selected layers' Puppet effects or, with the
+/// Overlap and Starch tools, of the selected pins; with none, a new one's.
+fn puppet_options(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &crate::session::SharedSession,
+    tool: Tool,
+    layers: &[PrimPath],
+    o: &mut ToolOptions,
+) {
+    use bae_effects::effects::puppet::{DENSITY, EXPANSION};
+    let param = bae_model::effect::param_attr;
+    let stage = cx.stage;
+    let now = session.lock().active_time();
+    let effects: Vec<PrimPath> = layers
+        .iter()
+        .filter_map(|l| bae_motion::puppet::effect_on(stage, l))
+        .collect();
+    let number = |p: &PrimPath, attr: &str| {
+        let kt = query::to_key_time(stage, p, now);
+        query::sample_attr(stage, p, attr, kt)?.as_f64()
+    };
+    let legacy = effects
+        .iter()
+        .any(|e| bae_motion::puppet::is_legacy(stage, e));
+    let kind = match tool {
+        Tool::PuppetOverlap => "overlap",
+        // The Advanced engine's Starch pins have no strength.
+        Tool::PuppetStarch if legacy => "starch",
+        _ => "",
+    };
+    let mut pins = crate::viewer::puppet_tool::selected_pins(stage, &session.lock());
+    pins.retain(|p| {
+        let v = stage
+            .prim(p)
+            .and_then(|v| query::static_value(&v, "pin_type"));
+        v.as_ref().and_then(Value::as_str) == Some(kind)
+    });
+    ui.label(small(tr("Mesh:")));
+    widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"))
+        .on_hover_text(tr("Show the underlying structure used by the Puppet tool"));
+    let expansion = param(EXPANSION);
+    let density = param(DENSITY);
+    type Number<'a> = (
+        &'a mut f64,
+        &'a [PrimPath],
+        // Where it is and what it is when it is not set.
+        (&'a str, f64),
+        [&'static str; 2],
+        std::ops::RangeInclusive<f64>,
+    );
+    let numbers: [Number<'_>; 2] = match kind {
+        "overlap" => [
+            (
+                &mut o.puppet_in_front,
+                &pins,
+                ("in_front", 0.0),
+                ["In Front:", "Relative occlusion level"],
+                -100.0..=100.0,
+            ),
+            (
+                &mut o.puppet_overlap_extent,
+                &pins,
+                ("extent", 15.0),
+                ["Extent:", "Distance from the pin that In Front reaches"],
+                0.0..=10_000.0,
+            ),
+        ],
+        "starch" => [
+            (
+                &mut o.puppet_starch_amount,
+                &pins,
+                ("amount", 0.3),
+                ["Amount:", "Strength of the starch"],
+                -100.0..=100.0,
+            ),
+            (
+                &mut o.puppet_starch_extent,
+                &pins,
+                ("extent", 15.0),
+                ["Extent:", "Distance from the pin that the starch reaches"],
+                0.0..=10_000.0,
+            ),
+        ],
+        _ => [
+            (
+                &mut o.puppet_expansion,
+                &effects,
+                (&expansion, 3.0),
+                [
+                    "Expansion:",
+                    "Expansion of intrinsic shape used for deformation",
+                ],
+                0.0..=100.0,
+            ),
+            (
+                &mut o.puppet_density,
+                &effects,
+                (&density, 10.0),
+                ["Density:", "Target mesh triangle density"],
+                1.0..=100.0,
+            ),
+        ],
+    };
+    for (new, of, (attr, unset), [label, tip], range) in numbers {
+        ui.label(small(tr(label))).on_hover_text(tr(tip));
+        let id = ui.id().with(("puppet option", label));
+        let held = ui.data(|d| d.get_temp::<f64>(id));
+        let mut v = match (held, of.first()) {
+            (Some(v), _) => v,
+            (None, Some(p)) => number(p, attr).unwrap_or(unset),
+            (None, None) => *new,
+        };
+        let whole = attr != "amount";
+        let resp = ui
+            .add(
+                egui::DragValue::new(&mut v)
+                    .range(range)
+                    .speed(if whole { 0.25 } else { 0.01 })
+                    .max_decimals(if whole { 0 } else { 2 })
+                    .suffix(if attr == "in_front" { "%" } else { "" }),
+            )
+            .labeled(egui::WidgetType::DragValue, tr(label.trim_end_matches(':')))
+            .on_hover_text(tr(tip));
+        // Live while it is dragged, one undo step at the end.
+        let busy = resp.dragged() || resp.has_focus();
+        if resp.changed() || held.is_some() {
+            *new = v;
+            let values: Vec<_> = of.iter().map(|p| (p.clone(), Value::Float(v))).collect();
+            crate::viewer::puppet_tool::edit_pins(cx, session, attr, &values, now, !busy);
+            ui.data_mut(|d| {
+                d.remove_temp::<f64>(id);
+                if busy {
+                    d.insert_temp(id, v);
+                }
+            });
+        }
+    }
+    if kind.is_empty() {
+        let tip = if cfg!(target_os = "macos") {
+            "To record pin motion, Command-click and drag pins"
+        } else {
+            "To record pin motion, Ctrl-click and drag pins"
+        };
+        if widgets::link(ui, tr("Record Options"))
+            .on_hover_text(tr(tip))
+            .clicked()
+        {
+            crate::dialogs::open(
+                cx.resources,
+                crate::dialogs::Dialog::PuppetRecordOptions(o.puppet_record),
+            );
         }
     }
 }
@@ -483,16 +632,7 @@ const ADD_MENU: &[Option<(&str, &str)>] = &[
 /// Timeline, else the selected shape layers.
 fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession) -> Vec<PrimPath> {
     let s = session.lock();
-    let in_shape = |p: &PrimPath| {
-        query::owning_layer(stage, p)
-            .is_some_and(|l| query::layer_kind(stage, &l).as_deref() == Some("shape"))
-    };
-    let rows: Vec<PrimPath> = s
-        .selected_groups
-        .iter()
-        .filter_map(|id| crate::session::group_prim(id))
-        .filter(|p| in_shape(p) && query::layer_kind(stage, p).is_none())
-        .collect();
+    let rows = group_targets(stage, &s);
     if !rows.is_empty() {
         return rows;
     }
@@ -503,36 +643,63 @@ fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession
         .collect()
 }
 
+/// The selected shape groups [`add_targets`] adds to.
+fn group_targets(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<PrimPath> {
+    let in_shape = |p: &PrimPath| {
+        query::owning_layer(stage, p)
+            .is_some_and(|l| query::layer_kind(stage, &l).as_deref() == Some("shape"))
+    };
+    s.selected_groups
+        .iter()
+        .filter_map(|id| crate::session::group_prim(id))
+        .filter(|p| in_shape(p) && query::layer_kind(stage, p).is_none())
+        .collect()
+}
+
 /// The Add link and its menu (AE): one `shape.add_item` per pick.
-pub(crate) fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
+/// `shape_layers`: a shape layer is selected ([`SelectedPaint`], kept per
+/// selection: not every selected layer looked up each frame).
+pub(crate) fn add_menu(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    o: &ToolOptions,
+    shape_layers: bool,
+) {
     let session = common::session(cx.resources);
-    let targets = add_targets(cx.stage, &session);
-    let mut picked = None;
-    ui.add_enabled_ui(!targets.is_empty(), |ui| {
+    let enabled = shape_layers || !group_targets(cx.stage, &session.lock()).is_empty();
+    ui.add_enabled_ui(enabled, |ui| {
         ui.label(small(tr("Add:")));
         let resp = icons::button(ui, Icon::PlayCircle, 20.0, false)
             .labeled(egui::WidgetType::Button, tr("Add"))
             .on_hover_text(tr("Add"))
             .on_disabled_hover_text(tr("Add"));
-        common::popup_menu(&resp, &mut |ui| {
-            for entry in ADD_MENU {
-                match entry {
-                    None => {
-                        ui.separator();
-                    }
-                    Some((id, title)) => {
-                        if ui.button(tr(title)).clicked() {
-                            picked = Some(*id);
-                            ui.close();
-                        }
-                    }
+        common::popup_menu(&resp, &mut |ui| add_menu_items(ui, cx, o));
+    });
+}
+
+/// The Add menu's items: a pick adds the item to the selected shape groups,
+/// else to the selected shape layers (the Timeline's Contents row has the
+/// same menu).
+pub(crate) fn add_menu_items(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
+    let mut picked = None;
+    for entry in ADD_MENU {
+        match entry {
+            None => {
+                ui.separator();
+            }
+            Some((id, title)) => {
+                if ui.button(tr(title)).clicked() {
+                    picked = Some(*id);
+                    ui.close();
                 }
             }
-        });
-    });
+        }
+    }
     let Some(item) = picked else {
         return;
     };
+    let session = common::session(cx.resources);
+    let targets = add_targets(cx.stage, &session);
     let mut params = json!({"targets": targets, "item": item});
     match item {
         "fill" => params["color"] = json!(o.fill.color),
@@ -709,12 +876,18 @@ fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) {
 
 /// The Fill and Stroke items of the selected shape layers: while one is
 /// selected, AE's swatches show them and edits change them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct SelectedPaint {
     /// A shape layer is selected.
     any: bool,
     fills: Vec<PrimPath>,
     strokes: Vec<PrimPath>,
+    /// The colour all `fills` have, all `strokes` have, and the stroke width
+    /// they all have (`None`: they differ), worked out with the rest: not
+    /// every item looked up each frame.
+    fill_color: Option<[f64; 4]>,
+    stroke_color: Option<[f64; 4]>,
+    stroke_width: Option<f64>,
 }
 
 impl SelectedPaint {
@@ -738,6 +911,26 @@ impl SelectedPaint {
                 _ => stack.extend(prim.children().into_iter().rev()),
             }
         }
+        let color = |items: &[PrimPath]| match Self::common(stage, items, "color") {
+            Some(Value::Color(c)) => Some(c),
+            _ => None,
+        };
+        out.fill_color = color(&out.fills);
+        out.stroke_color = color(&out.strokes);
+        out.stroke_width = match Self::common(stage, &out.strokes, "width") {
+            Some(Value::Float(w)) => Some(w),
+            // The default of a Stroke item without a width opinion.
+            None if !out.strokes.is_empty()
+                && out.strokes.iter().all(|p| {
+                    stage
+                        .prim(p)
+                        .is_some_and(|prim| prim.value("width").is_none())
+                }) =>
+            {
+                Some(2.0)
+            }
+            _ => None,
+        };
         out
     }
 
@@ -765,26 +958,7 @@ fn selection_paint_controls(
     o: &ToolOptions,
     paint: &SelectedPaint,
 ) {
-    let color = |items: &[PrimPath]| match SelectedPaint::common(cx.stage, items, "color") {
-        Some(Value::Color(c)) => Some(c),
-        _ => None,
-    };
-    let fill = color(&paint.fills);
-    let stroke = color(&paint.strokes);
-    let width = match SelectedPaint::common(cx.stage, &paint.strokes, "width") {
-        Some(Value::Float(w)) => Some(w),
-        // The default of a Stroke item without a width opinion.
-        None if !paint.strokes.is_empty()
-            && paint.strokes.iter().all(|p| {
-                cx.stage
-                    .prim(p)
-                    .is_some_and(|prim| prim.value("width").is_none())
-            }) =>
-        {
-            Some(2.0)
-        }
-        _ => None,
-    };
+    let (fill, stroke, width) = (paint.fill_color, paint.stroke_color, paint.stroke_width);
     let mut shown = o.clone();
     let solid = |c: Option<[f64; 4]>, base: &Paint| Paint {
         kind: PaintKind::Solid,

@@ -336,9 +336,21 @@ impl Mcp {
         Self::spawn(bae_in(env), project)
     }
 
-    fn spawn(mut command: Command, project: &Path) -> Mcp {
+    fn spawn(command: Command, project: &Path) -> Mcp {
+        Self::spawn_as(command, project, "acceptance", "own-layer")
+    }
+
+    fn spawn_as(mut command: Command, project: &Path, name: &str, permission: &str) -> Mcp {
         let mut child = command
-            .args(["mcp", "--create", "--name", "acceptance", "--audit-log"])
+            .args([
+                "mcp",
+                "--create",
+                "--name",
+                name,
+                "--permission",
+                permission,
+                "--audit-log",
+            ])
             .arg(project.with_extension("audit.jsonl"))
             .arg(project)
             .stdin(Stdio::piped())
@@ -418,6 +430,163 @@ impl Drop for Mcp {
         }
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn proposal_accept_preserves_the_mcp_layer_stack() {
+    let tmp = tempfile::tempdir().unwrap();
+    for scope in ["all", "layer", "name"] {
+        let project = tmp.path().join(format!("{scope}.bae"));
+        let mut mcp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer");
+        let comp = mcp.call("comp_create", json!({"name":"Comp"}))["output"]["path"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for name in ["bottom", "middle", "top"] {
+            mcp.call(
+                "layer_create",
+                json!({"comp":comp,"kind":"null","name":name}),
+            );
+        }
+        let children = |mcp: &mut Mcp| {
+            mcp.call("prim_get", json!({"path":format!("{comp}/layers")}))["children"].clone()
+        };
+        let expected = json!(["top", "middle", "bottom"]);
+        assert_eq!(children(&mut mcp), expected);
+        let mut accept = json!({"sublayer":"agent/author-a"});
+        if scope != "all" {
+            accept["path"] = json!(format!("{comp}/layers/bottom"));
+        }
+        if scope == "name" {
+            accept["attr"] = json!("name");
+        }
+        mcp.call("proposal_accept", accept);
+        assert_eq!(children(&mut mcp), expected, "{scope}");
+    }
+}
+
+/// Two agents at one file at once, each saving after every edit: both of the
+/// layers they make at the same moment are there afterwards.
+#[test]
+fn agents_editing_one_project_keep_each_others_layers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("shared.bae");
+    let comp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer")
+        .call("comp_create", json!({"name":"Comp"}))["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut agents =
+        ["author-a", "author-b"].map(|name| Mcp::spawn_as(bae(), &project, name, "any-layer"));
+    for round in 0..3 {
+        for (who, agent) in agents.iter_mut().enumerate() {
+            let made = agent.call("layer_create", json!({"comp":comp,"kind":"null"}));
+            let path = made["output"]["path"].clone();
+            agent.call(
+                "attr_set",
+                json!({"path":path,"attr":"name","value":{"type":"string","value":format!("{who}-{round}")}}),
+            );
+        }
+    }
+    drop(agents);
+    let mut reader = Mcp::spawn_as(bae(), &project, "reader", "read-only");
+    let layers = reader.call("prim_get", json!({"path":format!("{comp}/layers")}));
+    let names = layers["children"].as_array().unwrap();
+    assert_eq!(names.len(), 6, "{layers}");
+}
+
+/// Exercise the actual agent tool, the saved Loro trees and a fresh
+/// renderer each time, so a preview cache cannot hide a lost operator.
+#[test]
+fn accepting_a_proposal_keeps_nested_shape_pixels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("shapes.bae");
+    let mut mcp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer");
+    let comp = mcp.call(
+        "comp_create",
+        json!({"name":"Shapes","width":384,"height":128}),
+    )["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let shape = mcp.call("shape_add",json!({
+        "comp":comp, "kind":"path",
+        "path":{"vertices":[[-128.,32.],[-100.,-32.],[-72.,32.]],
+            "in_tangents":[[0.,0.],[0.,0.],[0.,0.]],"out_tangents":[[0.,0.],[0.,0.],[0.,0.]],"closed":true},
+        "fill":{"color":[1.,0.,0.,1.]}, "stroke":{"width":4.,"color":[0.,1.,0.,1.]}
+    }));
+    let grouped = mcp.call("shape_group", json!({"items":[shape["output"]["group"]]}));
+    let outer = grouped["output"]["prims"][0].as_str().unwrap();
+    let contents = format!("{outer}/contents");
+    let tree = mcp.call("prim_get", json!({"path":contents}));
+    let inner = format!("{contents}/{}", tree["children"][0].as_str().unwrap());
+    let op = mcp.call(
+        "shape_add_item",
+        json!({"targets":[inner],"item":"repeater"}),
+    );
+    let repeater = &op["output"]["items"][0];
+    mcp.call(
+        "attr_set",
+        json!({"path":repeater,"attr":"repeater:copies","value":{"type":"float","value":3.}}),
+    );
+    mcp.call("attr_set",json!({"path":repeater,"attr":"repeater:position","value":{"type":"vec2","value":[100.,0.]}}));
+    let render = |name: &str| {
+        let out = bae()
+            .arg("render")
+            .arg(&project)
+            .args(["--comp", &comp, "--frames", "0-0", "-o"])
+            .arg(tmp.path().join(format!("{name}_####.png")))
+            .output_within_limit()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let data = std::fs::read(tmp.path().join(format!("{name}_0000.png"))).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(data))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let channels = info.color_type.samples();
+        // Require both paints in each copy, not two equally blank frames.
+        for x in [92, 192, 292] {
+            let area = pixels
+                .chunks_exact(channels)
+                .enumerate()
+                .filter(|(i, _)| (i % 384).abs_diff(x) < 34)
+                .map(|(_, p)| p);
+            assert!(
+                area.clone().any(|p| p[0] > 200 && p[1] < 50),
+                "missing fill at {x}"
+            );
+            assert!(
+                area.clone().any(|p| p[1] > 200 && p[0] < 50),
+                "missing stroke at {x}"
+            );
+        }
+        pixels
+    };
+    let before = render("proposed");
+    let check = |name| {
+        let after = render(name);
+        assert_eq!(before.len(), after.len());
+        assert_eq!(
+            before.iter().zip(&after).filter(|(a, b)| a != b).count(),
+            0,
+            "{name}"
+        );
+    };
+    mcp.call(
+        "proposal_accept",
+        json!({"sublayer":"agent/author-a","path":repeater,"attr":"repeater:copies"}),
+    );
+    check("partial");
+    mcp.call("history_undo", json!({}));
+    mcp.call("proposal_accept", json!({"sublayer":"agent/author-a"}));
+    drop(mcp);
+    check("accepted");
 }
 
 #[test]
@@ -560,11 +729,8 @@ fn pack_writes_a_baez_and_names_the_file_on_errors() {
     let project = dir.join("打包 工程.bae");
     let want = make_project(&project);
     // The desktop app's saved view rides along in project.json.
-    let manifest = project.join("project.json");
-    let mut m: Json = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let view = json!({"comps": [{"path": "/comps/x", "time": 705600000}], "active": "/comps/x"});
-    m["view"] = view.clone();
-    std::fs::write(&manifest, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    set_manifest_fields(&project, [("view", view.clone())]);
 
     // Default output: next to the project, same name.
     let out = bae()
@@ -1029,19 +1195,34 @@ fn a_lock_from_another_sublayer_binds_the_agent() {
 
 // ---- Retest of #131 / #111 (dev 277f11a): bae pack, CLI errors ----
 
+/// Sets top-level fields of a saved project's project.json that are not
+/// project data.
+fn set_manifest_fields<const N: usize>(path: &Path, fields: [(&str, Json); N]) {
+    let mut project = Project::open(path).unwrap();
+    for (key, value) in fields {
+        project.manifest.extra.insert(key.to_owned(), value);
+    }
+    project.save().unwrap();
+}
+
 /// A `.bae` with two comps, a saved view (second comp active at 1 s) and a
 /// field this version does not know.
 fn project_with_view(path: &Path) {
     make_project(path);
-    let manifest = path.join("project.json");
-    let mut j: Json = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let comp = bae_motion::query::comps(&Project::open(path).unwrap().stage)[0].to_string();
-    j["view"] = json!({"comps": [{"path": comp, "time": SEC}], "active": comp});
-    j["x_future_field"] = json!({"keep": "me"});
-    std::fs::write(&manifest, serde_json::to_vec_pretty(&j).unwrap()).unwrap();
+    set_manifest_fields(
+        path,
+        [
+            (
+                "view",
+                json!({"comps": [{"path": comp, "time": SEC}], "active": comp}),
+            ),
+            ("x_future_field", json!({"keep": "me"})),
+        ],
+    );
 }
 
-/// The top-level fields of a `.baez`'s project.json that are not project data.
+/// The top-level fields of a project's project.json that are not project data.
 fn baez_manifest(path: &Path) -> Json {
     let project = Project::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     Json::Object(project.manifest.extra.clone())
@@ -1053,10 +1234,7 @@ fn bae_pack_keeps_the_view_and_unknown_fields_and_guards_overwrites() {
     let dir = tricky(tmp.path());
     let project = dir.join("打包 测试.bae");
     project_with_view(&project);
-    let want_view =
-        serde_json::from_slice::<Json>(&std::fs::read(project.join("project.json")).unwrap())
-            .unwrap()["view"]
-            .clone();
+    let want_view = baez_manifest(&project)["view"].clone();
     // Default output: next to the project, same name.
     let out = bae()
         .arg("pack")
@@ -1178,10 +1356,7 @@ fn mcp_package_pack_keeps_the_view() {
     let dir = tricky(tmp.path());
     let project = dir.join("智能体 打包.bae");
     project_with_view(&project);
-    let want =
-        serde_json::from_slice::<Json>(&std::fs::read(project.join("project.json")).unwrap())
-            .unwrap()["view"]
-            .clone();
+    let want = baez_manifest(&project)["view"].clone();
     let out = dir.join("智能体 打包.baez");
     {
         let mut mcp = Mcp::start(&project);
@@ -1318,12 +1493,8 @@ fn every_entry_point_explains_open_failures_the_same_way() {
     ];
     // English and Chinese UI; the system's / model's own text never shows.
     for (lang, missing_why, damaged_why) in [
-        (
-            "en",
-            "does not exist",
-            "is damaged or is not a .baez project package",
-        ),
-        ("zh", "不存在", "已损坏，或者不是 .baez 项目包"),
+        ("en", "does not exist", "is damaged or was not saved by BAE"),
+        ("zh", "不存在", "已损坏，或者不是 BAE 保存的"),
     ] {
         for (path, why) in [(&missing, missing_why), (&garbage, damaged_why)] {
             let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -1356,25 +1527,17 @@ fn every_entry_point_explains_open_failures_the_same_way() {
 #[test]
 fn mcp_autosave_failures_are_explained() {
     use std::os::unix::fs::PermissionsExt;
-    fn set_mode(dir: &Path, dir_mode: u32, file_mode: u32) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                set_mode(&p, dir_mode, file_mode);
-            } else {
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(file_mode)).unwrap();
-            }
-        }
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(dir_mode)).unwrap();
-    }
+    let set_mode = |file: &Path, mode: u32| {
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
     let tmp = tempfile::tempdir().unwrap();
     let project = tricky(tmp.path()).join("只读 自动保存.bae");
     let mut mcp = Mcp::start(&project);
     let first = mcp.call("comp_create", json!({"name": "A", "fps": 30}));
     assert_eq!(first["saved"], true, "{first}");
-    set_mode(&project, 0o555, 0o444);
+    set_mode(&project, 0o444);
     let reply = mcp.call("comp_create", json!({"name": "B", "fps": 30}));
-    set_mode(&project, 0o755, 0o644);
+    set_mode(&project, 0o644);
     if std::env::var("USER").is_ok_and(|u| u == "root") {
         return;
     }
@@ -1399,9 +1562,9 @@ fn every_entry_says_the_same_sentence_in_both_languages() {
         (
             "en",
             "does not exist.",
-            "is damaged or is not a .baez project package.",
+            "is damaged or was not saved by BAE.",
         ),
-        ("zh", "不存在。", "已损坏，或者不是 .baez 项目包。"),
+        ("zh", "不存在。", "已损坏，或者不是 BAE 保存的。"),
     ] {
         let entries: Vec<Vec<std::ffi::OsString>> = vec![
             vec!["--headless".into()],
@@ -1461,9 +1624,38 @@ fn all_names(stage: &bae_model::Stage) -> std::collections::BTreeMap<String, Str
         .collect()
 }
 
+/// Whether an app launched with no locale variables at all works in
+/// Chinese: the system's preferred language decides, as `bae`'s
+/// `i18n::init_from_env` reads it (macOS: Language & Region; Windows: the
+/// user's locale; elsewhere English).
+fn system_is_chinese() -> bool {
+    system_locale().is_some_and(|l| bae_ui::i18n::Lang::from_locale(&l) == bae_ui::Lang::Zh)
+}
+
+#[cfg(target_os = "macos")]
+fn system_locale() -> Option<String> {
+    let languages = objc2_foundation::NSLocale::preferredLanguages();
+    languages.firstObject().map(|l| l.to_string())
+}
+
+#[cfg(windows)]
+fn system_locale() -> Option<String> {
+    let mut name = [0u16; 85];
+    // SAFETY: the buffer is LOCALE_NAME_MAX_LENGTH (85) UTF-16 units.
+    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) };
+    (n > 1).then(|| String::from_utf16_lossy(&name[..n as usize - 1]))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn system_locale() -> Option<String> {
+    None
+}
+
 /// #152 retest: `bae mcp` names unnamed comps, layers, shape contents and the
 /// default folders in the language of its environment (`BAE_LANG`, then
-/// `LC_ALL` / `LC_MESSAGES` / `LANG`, else English); a project reopened in the
+/// `LC_ALL` / `LC_MESSAGES` / `LANG`, else the system's preferred language,
+/// [`system_is_chinese`]: the test passes whatever the machine's language);
+/// a project reopened in the
 /// other language keeps every name and new items follow that language;
 /// `bae export-json` prints the same in both languages.
 #[test]
@@ -1492,8 +1684,10 @@ fn mcp_names_new_items_in_the_language_of_its_environment() {
         (&[("LANG", "zh_CN.UTF-8")], zh),
         (&[("LC_ALL", "zh_CN.UTF-8"), ("LANG", "en_US.UTF-8")], zh),
         (&[("BAE_LANG", "en"), ("LC_ALL", "zh_CN.UTF-8")], en),
-        // Launched from Finder / Explorer: no locale variables at all.
-        (&[], en),
+        // Launched from Finder / Explorer: no locale variables at all, so
+        // the system's preferred language (that of the machine running the
+        // test, not always English).
+        (&[], if system_is_chinese() { zh } else { en }),
     ];
     let mut zh_project = None;
     for (i, (env, want)) in cases.iter().enumerate() {
@@ -1720,4 +1914,193 @@ fn render_comp_by_display_name() {
         err.contains("主 合成") && err.contains("Comp A"),
         "the comps are not listed: {err}"
     );
+}
+
+/// Every file under `dir` and its bytes.
+fn folder_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.insert(path, bytes);
+            }
+        }
+    }
+    out
+}
+
+/// While people have a project open, their edits since its last save are in
+/// the logs of its team folder (`updates/`). Every command that reads a
+/// project without joining them reads those too (sync spec 4.9):
+/// `export-json` and `pack` have them, `--headless` counts their prims,
+/// `render` renders a composition only the logs have. None of them changes a
+/// byte of the project or the folder, nor adds a file to it.
+#[test]
+fn the_command_line_reads_a_project_with_the_edits_since_its_last_save() {
+    reads_the_edits_since_the_last_save(false);
+}
+
+/// The same for a `.bae` folder of an earlier version, which has the logs in
+/// itself.
+#[test]
+fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
+    reads_the_edits_since_the_last_save(true);
+}
+
+fn reads_the_edits_since_the_last_save(old_folder: bool) {
+    use bae_sync::{ClientId, DirConfig, DirTransport, SessionConfig, SyncSession, Transport};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tricky(tmp.path());
+    let project = dir.join("共享 工程.bae");
+    let saved = make_project(&project);
+    if old_folder {
+        let mut p = Project::open(&project).unwrap();
+        std::fs::remove_file(&project).unwrap();
+        p.save_as_folder(&project).unwrap();
+    }
+    let on_disk = || {
+        if old_folder {
+            return folder_bytes(&project);
+        }
+        let mut files = folder_bytes(&bae_model::project::team_folder(&project));
+        assert!(!files.is_empty(), "no team folder");
+        files.insert(project.clone(), std::fs::read(&project).unwrap());
+        files
+    };
+    // Its runs keep their settings, state, caches, plug-ins and crash
+    // markers apart from the other tests' `bae` processes running meanwhile
+    // (`--headless` starts like the app: it reads and writes them).
+    let home = tmp.path().join("bae home");
+    let bae = || {
+        let mut c = bae();
+        c.env("BAE_HOME", &home);
+        c
+    };
+
+    // Someone shares it and adds a composition with a solid; nobody saves.
+    let mut builder = bae_app::AppBuilder::new();
+    builder.add_module(bae_motion::MotionModule);
+    let app = builder.build();
+    let mut reg = bae_model::CommandRegistry::with_builtins();
+    if let Some(r) = app.get_registry::<dyn bae_model::DynCommand>() {
+        for e in r.snapshot().iter() {
+            let _ = reg.register_dyn(e.item().clone());
+        }
+    }
+    let mut stage = Project::open(&project).unwrap().stage;
+    let author = bae_model::AuthorId::new("user:alice").unwrap();
+    let run = |stage: &mut bae_model::Stage, id: &str, p: Json| {
+        reg.execute(stage, &author, id, p)
+            .unwrap_or_else(|e| panic!("{id}: {e}"))
+            .output
+    };
+    let comp = run(
+        &mut stage,
+        "comp.create",
+        json!({"name": "共享 合成", "fps": 30, "duration": SEC, "width": 320, "height": 180}),
+    );
+    let comp = comp["path"].as_str().unwrap().to_owned();
+    run(
+        &mut stage,
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "name": "共享 Solid", "color": [0.9, 0.1, 0.1, 1.0]}),
+    );
+    let alice = ClientId::new("alice").unwrap();
+    let folder = DirConfig {
+        poll_interval: Duration::ZERO,
+        watch: false,
+        ..DirConfig::default()
+    };
+    let mut link = DirTransport::open(&project, alice.clone(), folder).unwrap();
+    let mut config = SessionConfig::new(alice);
+    config.hello_interval = None;
+    config.min_send_interval = Duration::ZERO;
+    let mut session = SyncSession::new(config);
+    for _ in 0..50 {
+        session.pump(&mut stage, &mut link).unwrap();
+        if session.unsynced(&stage).is_empty() {
+            break;
+        }
+    }
+    assert!(session.unsynced(&stage).is_empty(), "written to the folder");
+    link.close().unwrap();
+    let want = bae_model::export_flattened_json(&stage);
+    assert_ne!(want, saved, "the edits are only in the logs");
+    let before = on_disk();
+
+    let out = bae()
+        .arg("export-json")
+        .arg(&project)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Json = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(got, want, "export-json lacks the edits in the logs");
+
+    let out = bae()
+        .arg("--headless")
+        .arg(&project)
+        .output_within_limit()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "--headless: {stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let prims: usize = stage.sublayers().map(|l| l.len()).sum();
+    assert!(stdout.contains(&format!("{prims} prim(s)")), "{stdout}");
+
+    let frames = dir.join("共享 帧_####.png");
+    let out = bae()
+        .arg("render")
+        .arg(&project)
+        .args(["--comp", "共享 合成", "--frames", "0-0", "-o"])
+        .arg(&frames)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "render: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(dir.join("共享 帧_0000.png").is_file());
+
+    let baez = dir.join("共享 包.baez");
+    let out = bae()
+        .arg("pack")
+        .arg(&project)
+        .arg("-o")
+        .arg(&baez)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "pack: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let exported = bae()
+        .arg("export-json")
+        .arg(&baez)
+        .output_within_limit()
+        .unwrap();
+    assert!(
+        exported.status.success(),
+        "export-json of the package: {}",
+        String::from_utf8_lossy(&exported.stderr)
+    );
+    let packed: Json = serde_json::from_slice(&exported.stdout).unwrap();
+    assert_eq!(packed, want, "the package lacks the edits in the logs");
+
+    assert_eq!(on_disk(), before, "the project or its folder changed");
 }

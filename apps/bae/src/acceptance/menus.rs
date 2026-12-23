@@ -42,7 +42,11 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     // ⌘M and ⌥⌘H belong to macOS (Minimize, Hide Others): AE adds Control.
     (
         "motion.composition.render_queue",
-        Some("Ctrl+Cmd+M"),
+        Some(if cfg!(target_os = "macos") {
+            "Ctrl+Cmd+M"
+        } else {
+            "Cmd+M"
+        }),
         "添加到渲染队列",
     ),
     ("motion.layer.new.text", Some("Cmd+Alt+Shift+T"), "文本"),
@@ -78,7 +82,11 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     ("motion.animation.reverse", None, "时间反向关键帧"),
     (
         "motion.animation.hold",
-        Some("Ctrl+Cmd+Alt+H"),
+        Some(if cfg!(target_os = "macos") {
+            "Ctrl+Cmd+Alt+H"
+        } else {
+            "Cmd+Alt+H"
+        }),
         "切换定格关键帧",
     ),
     ("motion.edit.duplicate", Some("Cmd+D"), "重复"),
@@ -107,6 +115,22 @@ const BAE_ONLY: &[&str] = &[
     "shell.window.workspace.agent",
     // File ▸ Scripts ▸ Open Script Editor... (#763).
     "motion.file.script_editor",
+    // File ▸ Collaborate: who and what (a project folder is edited together
+    // by whoever opens it).
+    "shell.file.collaborate.collaborators",
+    "shell.file.collaborate.activity_log",
+    "shell.file.collaborate.version_history",
+    "shell.window.collaborators",
+    // Window ▸ Version History, File ▸ Save Version….
+    "shell.window.version_history",
+    "shell.file.save_version",
+    "shell.file.branches.new",
+    "shell.file.branches.merge",
+    "shell.file.branches.switch_to",
+    "shell.file.branches.rename",
+    "shell.file.branches.delete",
+    // Window ▸ Activity Log (#1267).
+    "shell.window.activity_log",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
@@ -887,6 +911,7 @@ fn walk_screens(h: &mut Ui, mut each: impl FnMut(&str, &Ui)) {
             files: 30,
             first: tmp.clone(),
             seconds: 1.2,
+            warnings: Vec::new(),
         },
         bae_ui_motion::render_queue::ItemStatus::Stopped {
             done: 3,
@@ -1178,4 +1203,47 @@ fn shortcut_variant_rows_say_what_they_do() {
         wrong.is_empty() && raw.is_empty(),
         "{wrong:#?}\nraw ids: {raw:?}"
     );
+}
+
+/// AE's Open Most Recent Project: Ctrl+Alt+Shift+P (Cmd+Opt+Shift+P) runs
+/// the shell's `file.open_recent`.
+#[test]
+fn ctrl_alt_shift_p_opens_the_most_recent_project() {
+    let mut h = gui();
+    key(
+        &mut h,
+        Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT,
+        Key::P,
+    );
+    let ids: Vec<_> = h.state().dispatched.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(ids, [bae_ui::action::ids::OPEN_RECENT], "{ids:?}");
+}
+
+/// Whoever opens a project folder edits it with the others: File ▸
+/// Collaborate has nothing to share, join, stop or take offline, and no
+/// hub; it opens who and what.
+#[test]
+fn collaborate_has_no_sharing_or_disconnecting() {
+    let h = gui();
+    let ids: Vec<String> = h.state().menu_items().into_iter().map(|i| i.id).collect();
+    for gone in [
+        "shell.file.collaborate.share",
+        "shell.file.collaborate.join",
+        "shell.file.collaborate.stop",
+        "shell.file.collaborate.offline",
+        "shell.file.collaborate.share_hub",
+        "shell.file.collaborate.join_hub",
+    ] {
+        assert!(
+            !ids.iter().any(|i| i == gone),
+            "{gone} is still in the menus"
+        );
+    }
+    for here in [
+        "shell.file.collaborate.collaborators",
+        "shell.file.collaborate.activity_log",
+        "shell.file.collaborate.version_history",
+    ] {
+        assert!(ids.iter().any(|i| i == here), "{here} is not in the menus");
+    }
 }

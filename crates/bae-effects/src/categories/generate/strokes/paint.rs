@@ -13,15 +13,49 @@ use crate::{
 
 const LABEL: &str = "bae.effects.path_paint";
 const TILE: u32 = 32;
-const UNIFORM_SIZE: u32 = 128;
-/// Style: the Clone Stamp, the dab showing the image at [`Paint::offset`].
-pub(super) const CLONE: u32 = 6;
-/// Style: the dab restores [`Paint::restore`] (Eraser: Paint Only, Last
-/// Stroke Only).
-pub(super) const RESTORE: u32 = 7;
-/// Style: the Clone Stamp reading another layer or time, [`Paint::restore`],
-/// at [`Paint::offset`].
-pub(super) const CLONE_FROM: u32 = 8;
+const UNIFORM_SIZE: u32 = 80;
+/// Style: the marks alone.
+pub(super) const ONLY: u32 = 0;
+/// More marks than any picture needs; a damaged project can ask for more than
+/// there is memory for.
+const MAX_MARKS: usize = 1 << 22;
+/// Bytes of the lists of what is in each tile.
+const MAX_BINS: u64 = 1 << 30;
+
+/// Where marks are seen, in layer pixels.
+#[derive(Clone, Copy)]
+pub(super) struct Seen {
+    min: DVec2,
+    max: DVec2,
+    /// A render pixel.
+    grid: f64,
+}
+
+impl Seen {
+    pub fn new(p: &EffectParams<'_>, input: &GpuImage, roi: IRect) -> Self {
+        let grid = image_grid::grid_scale(p, input);
+        let corner = |x, y| DVec2::new(f64::from(x), f64::from(y)) * grid;
+        Self {
+            min: corner(roi.x0, roi.y0),
+            max: corner(roi.x1, roi.y1),
+            grid,
+        }
+    }
+
+    pub fn corners(&self) -> [DVec2; 4] {
+        let (a, b) = (self.min, self.max);
+        [a, DVec2::new(b.x, a.y), b, DVec2::new(a.x, b.y)]
+    }
+
+    /// How far a brush of `radius` at `center` is from being seen, 0 when it
+    /// is.
+    pub fn away(&self, center: DVec2, radius: f64) -> f64 {
+        // As far as the shader's brush reaches, and a little more.
+        let reach = radius + 3. * self.grid;
+        let nearest = center.clamp(self.min, self.max);
+        (center.distance(nearest) - reach).max(0.)
+    }
+}
 
 pub(super) struct Paint {
     pub marks: Vec<Mark>,
@@ -29,10 +63,6 @@ pub(super) struct Paint {
     pub profile: u32,
     pub opacity: f32,
     pub gradient: [f32; 4],
-    /// [`CLONE`]: where each dab reads, relative to it (layer pixels).
-    pub offset: DVec2,
-    /// [`RESTORE`]: the image the dabs bring back.
-    pub restore: Option<GpuImage>,
 }
 
 pub(super) struct Mark {
@@ -67,9 +97,12 @@ impl Paint {
             profile,
             opacity,
             gradient: [1., 1., 1., 0.5],
-            offset: DVec2::ZERO,
-            restore: None,
         }
+    }
+
+    /// Whether there is room for more marks.
+    pub fn has_room(&self) -> bool {
+        self.marks.len() < MAX_MARKS
     }
 
     pub fn render(
@@ -87,6 +120,9 @@ impl Paint {
         let mut tiles = vec![Vec::new(); (width * height) as usize];
         let origin = DVec2::new(f64::from(roi.x0), f64::from(roi.y0));
         let mut marks = Vec::new();
+        let limits = target.gpu().device().limits();
+        let room = limits.max_storage_buffer_binding_size.min(MAX_BINS) / 4;
+        let mut entries = 0u64;
         for mark in self.marks {
             if mark.radius <= 0. {
                 continue;
@@ -118,8 +154,14 @@ impl Paint {
                     let t = (relative.dot(direction) / length_sq.max(f64::EPSILON)).clamp(0., 1.);
                     if (relative - t * direction).length_squared() <= reach * reach {
                         tiles[(y as u32 * width + x as u32) as usize].push(index);
+                        entries += 1;
                     }
                 }
+            }
+            if entries > room {
+                return Err(RenderError::Other(
+                    "paint geometry exceeds the GPU buffer limit".into(),
+                ));
             }
             marks.extend(
                 [
@@ -176,11 +218,7 @@ impl Paint {
             .u32(52, self.style)
             .u32(56, self.profile | (u32::from(p.float) << 31))
             .f32(60, self.opacity)
-            .f32s(64, &self.gradient)
-            .f32(80, (self.offset.x / grid) as f32)
-            .f32(84, (self.offset.y / grid) as f32);
-        let restore = self.restore.as_ref().unwrap_or(input);
-        image_grid::image_coords(&mut u, 96, restore, grid);
+            .f32s(64, &self.gradient);
         let offset = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
             &pipeline,
@@ -190,7 +228,6 @@ impl Paint {
                 Resource::View(&out.view),
                 Resource::Buffer(&marks),
                 Resource::Buffer(&bins),
-                Resource::View(&restore.view),
             ],
         );
         let mut pass = target
@@ -219,9 +256,9 @@ pub(super) fn kernel(
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
-                    include_str!("../../../shaders/image_grid.wgsl"),
-                    include_str!("dash.wgsl"),
-                    include_str!("paint.wgsl"),
+                    bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
+                    bae_gpu::wgsl!("dash.wgsl"),
+                    bae_gpu::wgsl!("paint.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
@@ -232,7 +269,6 @@ pub(super) fn kernel(
                     (2, Binding::Storage(format)),
                     (3, Binding::ReadBuffer),
                     (4, Binding::ReadBuffer),
-                    (5, Binding::Texture),
                 ],
                 workgroup: [8, 8, 1],
             })

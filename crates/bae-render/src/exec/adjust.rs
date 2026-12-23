@@ -3,11 +3,13 @@
 //! the adjustment layer's coverage.
 
 use bae_gpu::wgpu;
+use bae_gpu::wgpu::util::DeviceExt;
 use rustc_hash::FxHashMap;
 
 use crate::source::{GpuImage, ImageAlpha};
 
 /// The mix pipelines (one per working format), created on first use.
+#[derive(Clone)]
 pub(crate) struct MixPipelines {
     module: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
@@ -19,7 +21,7 @@ impl MixPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.adjust"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/adjust.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/adjust.wgsl").into()),
         });
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -62,6 +64,11 @@ impl MixPipelines {
         }
     }
 
+    /// Keeps what `other`, a copy of `self`, compiled since.
+    pub(crate) fn adopt(&mut self, other: Self) {
+        self.pipelines.extend(other.pipelines);
+    }
+
     /// Compiles the pipeline for `format` (the warm-up).
     pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         self.pipeline(device, format);
@@ -74,6 +81,7 @@ impl MixPipelines {
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
         self.pipelines.entry(format).or_insert_with(|| {
+            crate::compiling("an adjustment layer's pipeline");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("bae-render.adjust"),
                 layout: Some(layout),
@@ -127,7 +135,7 @@ fn image_params(image: &GpuImage) -> [f32; 8] {
 pub(crate) fn encode(
     pipelines: &mut Option<MixPipelines>,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    weight: Option<f32>,
     encoder: &mut wgpu::CommandEncoder,
     format: wgpu::TextureFormat,
     target: &GpuImage,
@@ -138,19 +146,16 @@ pub(crate) fn encode(
         target.rect.x0 as f32,
         target.rect.y0 as f32,
         target.pixel_scale as f32,
-        0.0,
+        weight.unwrap_or(-1.),
     ];
     for image in [base, over, cover] {
         params.extend(image_params(image));
     }
-    let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("bae-render.adjust"),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
+        contents: bytemuck::cast_slice(&params),
+        usage: wgpu::BufferUsages::UNIFORM,
     });
-    queue.write_buffer(&uniform, 0, &bytes);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bae-render.adjust"),
         layout: &pipelines.layout,

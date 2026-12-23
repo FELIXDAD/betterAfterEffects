@@ -28,7 +28,6 @@ pub(crate) enum Operation {
     Display,
     File,
     Look,
-    Cineon,
     Profile,
 }
 impl Operation {
@@ -45,12 +44,7 @@ impl Operation {
             if self == Self::Profile && i == 8 {
                 return i64::from(p.linear);
             }
-            let v = params.f(i as u32 + 1);
-            if self == Self::Cineon {
-                v.to_bits() as i64
-            } else {
-                v as i64
-            }
+            params.f(i as u32 + 1) as i64
         })
     }
 
@@ -60,11 +54,6 @@ impl Operation {
         s: [i64; 9],
     ) -> Result<ColorTransform, RenderError> {
         let grade = (|| -> Result<ColorTransform, ColorError> {
-            if self == Self::Cineon {
-                return crate::categories::utility::aliases::cineon_processor(
-                    s.map(|v| f64::from_bits(v as u64)),
-                );
-            }
             if self == Self::Profile {
                 return crate::categories::utility::aliases::profile_processor(s);
             }
@@ -116,6 +105,11 @@ impl Operation {
                         space(if self == Self::Look { s[2] } else { s[1] })?,
                     )?,
                 }
+            } else if !(1..=builtin::ALL.len() as i64).contains(&s[0]) {
+                // No input space chosen (AE's own default, or its projects'
+                // 0): without an OCIO config AE leaves the picture alone
+                // (26.2.1).
+                return Ok(ColorTransform::identity());
             } else {
                 let space = |n: i64| &SPACES[fallback(n, builtin::ALL.len())];
                 let dst = match self {
@@ -269,11 +263,11 @@ pub(crate) fn entries() -> Vec<Builtin> {
                     2
                 };
                 b = b
-                    .checkbox(inv, "Invert Transform", "逆向变换", false)
+                    .checkbox(inv, "Inverse transform", "逆向变换", false)
                     .checkbox(inv + 1, " ", " ", false);
                 inv + 2
             }
-            Operation::Cineon | Operation::Profile => unreachable!("registered as utility aliases"),
+            Operation::Profile => unreachable!("registered as a utility alias"),
             Operation::Space | Operation::Look | Operation::Display => {
                 b = b.popup(1, "Input Color Space", "输入色彩空间", 1, &spaces);
                 match op {
@@ -284,17 +278,17 @@ pub(crate) fn entries() -> Vec<Builtin> {
                         b = b
                             .popup(2, "Look", "Look", 1, &looks)
                             .popup(3, "Output Color Space", "输出色彩空间：", 1, &spaces)
-                            .checkbox(4, "Invert Transform", "逆向变换", false)
+                            .checkbox(4, "Inverse transform", "逆向变换", false)
                     }
                     _ => {
                         b = b
                             .popup(2, "Display Device", "显示设备", 1, &displays)
                             .popup(3, "View Transform", "视图变换", 1, &views)
-                            .checkbox(4, "Invert Transform", "逆向变换", false)
+                            .checkbox(4, "Inverse transform", "逆向变换", false)
                     }
                 }
                 let reset = if op == Operation::Space { 3 } else { 5 };
-                b = b.checkbox(reset, "Reset Controls", "重置控制", false);
+                b = b.checkbox(reset, "Reset Control", "重置控制", false);
                 reset + 1
             }
         };

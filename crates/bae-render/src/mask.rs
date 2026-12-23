@@ -9,12 +9,14 @@
 //! 1. **Coverage.** The flattened path is accumulated as exact signed area per
 //!    texel: every edge adds, to each texel of its rows, the part of the texel to
 //!    its right (additive blending into an RG16F buffer). R holds the path's
-//!    winding number, G the winding of the Mask Expansion outline: a stroke of
-//!    width `2·|expansion|` with round joins (kurbo), so growing is the union with
-//!    the stroke (rounded outer corners, like a morphological dilation) and
-//!    shrinking removes the stroke from the inside (sharp inner corners). The
-//!    resolve applies the fill rule and clips to the layer frame (feather sees
-//!    transparent pixels outside the layer, AE-CMP-041).
+//!    winding number, G the coverage of the Mask Expansion outline: the texels
+//!    within `|expansion|` of the path ([`Outline`]), so growing is the union
+//!    with it (a morphological dilation: rounded outer corners, and the whole
+//!    layer once the distance reaches everywhere) and shrinking removes it
+//!    from the inside (an erosion: sharp inner corners, nothing left once the
+//!    distance passes the shape's inner radius). The resolve applies the fill
+//!    rule and clips to the layer frame (feather sees transparent pixels
+//!    outside the layer, AE-CMP-041).
 //! 2. **Feather.** A separable Gaussian with `sigma = FEATHER_TO_SIGMA × feather`,
 //!    separately in x and y. Large feathers are rasterised and blurred at a
 //!    reduced resolution (the result is smooth, so a bilinear upsample is
@@ -34,7 +36,7 @@
 use std::hash::{Hash, Hasher};
 
 use bae_model::{BezierPath, PrimPath};
-use kurbo::{BezPath, PathEl, Point, Stroke, StrokeOpts};
+use kurbo::{BezPath, PathEl, Point};
 
 use crate::blend::MaskMode;
 use crate::geom::{IRect, Rect};
@@ -60,8 +62,6 @@ pub struct MaskEdge {
     pub p0: [f32; 2],
     /// End.
     pub p1: [f32; 2],
-    /// Part of the expansion outline (G channel) rather than the path (R).
-    pub stroke: bool,
     /// Winding contribution: 1, or `1 / FEATHER_STEPS` for a variable-width
     /// feather contour.
     pub weight: f32,
@@ -262,6 +262,170 @@ pub enum Expansion {
     Shrink,
 }
 
+/// Mask Expansion's outline: the raster's texels within `distance` of the
+/// path, as tiles. A tile wholly within the distance is covered; a tile on
+/// its boundary lists the path segments that can be nearest to its texels,
+/// and the GPU takes the distance to them per texel, anti-aliased over one
+/// texel. Tiles wholly beyond the distance are left out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outline {
+    /// `|expansion|` in layer pixels.
+    pub distance: f32,
+    /// The tiles within reach of the distance.
+    pub tiles: Vec<OutlineTile>,
+    /// Path segments `[x0, y0, x1, y1]` in layer pixels from the raster's
+    /// origin: the boundary tiles' lists one after the other.
+    pub segments: Vec<[f32; 4]>,
+}
+
+/// One tile of an [`Outline`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct OutlineTile {
+    /// Its texels `x0, y0, x1, y1` in the raster.
+    pub texels: [u32; 4],
+    /// First of its segments and how many (none: wholly within the distance).
+    pub segments: [u32; 2],
+}
+
+/// Largest side (texels) of an outline tile on the boundary.
+const OUTLINE_TILE: u32 = 16;
+
+/// Distance from `p` to the segment `s` (`[x0, y0, x1, y1]`).
+fn point_segment(p: [f64; 2], s: &[f64; 4]) -> f64 {
+    let (dx, dy) = (s[2] - s[0], s[3] - s[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p[0] - s[0]) * dx + (p[1] - s[1]) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p[0] - s[0] - t * dx).hypot(p[1] - s[1] - t * dy)
+}
+
+/// Distance from `p` to the rectangle `r` (`[x0, y0, x1, y1]`).
+fn point_rect(p: [f64; 2], r: &[f64; 4]) -> f64 {
+    let dx = (r[0] - p[0]).max(p[0] - r[2]).max(0.0);
+    let dy = (r[1] - p[1]).max(p[1] - r[3]).max(0.0);
+    dx.hypot(dy)
+}
+
+fn corners(r: &[f64; 4]) -> [[f64; 2]; 4] {
+    [[r[0], r[1]], [r[2], r[1]], [r[0], r[3]], [r[2], r[3]]]
+}
+
+/// Nearest and farthest distance from the rectangle `r` to the segment `s`
+/// (the farthest at a corner: the distance to a segment is convex).
+fn rect_segment(r: &[f64; 4], s: &[f64; 4]) -> (f64, f64) {
+    let to_corners = corners(r).map(|c| point_segment(c, s));
+    let far = to_corners.iter().copied().fold(0.0, f64::max);
+    // Liang–Barsky: does the segment touch the rectangle?
+    let (dx, dy) = (s[2] - s[0], s[3] - s[1]);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    let mut touches = true;
+    for (p, q) in [
+        (-dx, s[0] - r[0]),
+        (dx, r[2] - s[0]),
+        (-dy, s[1] - r[1]),
+        (dy, r[3] - s[1]),
+    ] {
+        if p == 0.0 {
+            touches &= q >= 0.0;
+        } else if p < 0.0 {
+            t0 = t0.max(q / p);
+        } else {
+            t1 = t1.min(q / p);
+        }
+    }
+    if touches && t0 <= t1 {
+        return (0.0, far);
+    }
+    // Apart, two convex shapes are nearest at a vertex of one of them.
+    let near = to_corners
+        .into_iter()
+        .chain([point_rect([s[0], s[1]], r), point_rect([s[2], s[3]], r)])
+        .fold(f64::INFINITY, f64::min);
+    (near, far)
+}
+
+/// The [`Outline`] of the path `segments` (layer pixels from the raster's
+/// origin) at `distance` on a raster of `texels` at `pixel_scale`: a quadtree
+/// over the texel centres, keeping per node only the segments that can be
+/// nearest to one of them within reach of the distance.
+fn outline(
+    segments: &[[f64; 4]],
+    distance: f64,
+    pixel_scale: [f64; 2],
+    texels: [u32; 2],
+) -> Outline {
+    let mut out = Outline {
+        distance: distance as f32,
+        ..Outline::default()
+    };
+    // Coverage ramps over one texel across the distance (see `mask.wgsl`).
+    let margin = 0.5 * pixel_scale[0].max(pixel_scale[1]);
+    let (lo, hi) = (distance - margin, distance + margin);
+    let mut stack: Vec<([u32; 4], Vec<u32>)> = Vec::new();
+    if texels[0] > 0 && texels[1] > 0 && !segments.is_empty() {
+        stack.push((
+            [0, 0, texels[0], texels[1]],
+            (0..segments.len() as u32).collect(),
+        ));
+    }
+    while let Some((t, candidates)) = stack.pop() {
+        // The texel centres' bounds, in layer pixels.
+        let centres = [
+            (f64::from(t[0]) + 0.5) * pixel_scale[0],
+            (f64::from(t[1]) + 0.5) * pixel_scale[1],
+            (f64::from(t[2]) - 0.5) * pixel_scale[0],
+            (f64::from(t[3]) - 0.5) * pixel_scale[1],
+        ];
+        let reach: Vec<(f64, f64)> = candidates
+            .iter()
+            .map(|&i| rect_segment(&centres, &segments[i as usize]))
+            .collect();
+        let near = reach.iter().map(|r| r.0).fold(f64::INFINITY, f64::min);
+        // Every centre has a segment at most this far.
+        let far = reach.iter().map(|r| r.1).fold(f64::INFINITY, f64::min);
+        if near >= hi {
+            continue;
+        }
+        if far <= lo {
+            out.tiles.push(OutlineTile {
+                texels: t,
+                segments: [0, 0],
+            });
+            continue;
+        }
+        // A segment farther than `far` from every centre is nobody's nearest.
+        let keep: Vec<u32> = candidates
+            .iter()
+            .zip(&reach)
+            .filter(|(_, r)| r.0 <= far.min(hi))
+            .map(|(i, _)| *i)
+            .collect();
+        let (w, h) = (t[2] - t[0], t[3] - t[1]);
+        if w <= OUTLINE_TILE && h <= OUTLINE_TILE {
+            out.tiles.push(OutlineTile {
+                texels: t,
+                segments: [out.segments.len() as u32, keep.len() as u32],
+            });
+            out.segments
+                .extend(keep.iter().map(|&i| segments[i as usize].map(|v| v as f32)));
+            continue;
+        }
+        let xm = if w > OUTLINE_TILE { t[0] + w / 2 } else { t[2] };
+        let ym = if h > OUTLINE_TILE { t[1] + h / 2 } else { t[3] };
+        for (x0, x1) in [(t[0], xm), (xm, t[2])] {
+            for (y0, y1) in [(t[1], ym), (ym, t[3])] {
+                if x0 < x1 && y0 < y1 {
+                    stack.push(([x0, y0, x1, y1], keep.clone()));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// One mask, rasterised and feathered on its own buffer.
 #[derive(Clone, Debug)]
 pub struct MaskRaster {
@@ -271,6 +435,8 @@ pub struct MaskRaster {
     pub value: [f32; 2],
     /// Expansion outline usage.
     pub expansion: Expansion,
+    /// The expansion outline (empty without expansion).
+    pub outline: Outline,
     /// Edges in raster texels.
     pub edges: Vec<MaskEdge>,
     /// Right bound of all edges (texels, at most the raster width): the edge
@@ -285,13 +451,55 @@ pub struct MaskRaster {
     pub sigma: [f32; 2],
     /// The layer frame in raster texels: coverage outside it is 0 (decal border).
     pub clip: Option<[f32; 4]>,
+    /// The texels drawn (x0, y0, x1, y1 of the raster's texels): all of them
+    /// for a layer shown whole; for a layer the view cuts off, the part it
+    /// shows plus the blur's reach, snapped out to [`WINDOW_GRID`] texels.
+    pub window: [u32; 4],
 }
 
 impl MaskRaster {
-    /// Raster size in texels.
+    /// Size in texels of what is drawn (the window).
     pub fn texels(&self) -> [u32; 2] {
+        let [x0, y0, x1, y1] = self.window;
+        [x1 - x0, y1 - y0]
+    }
+
+    /// The whole raster's size in texels.
+    pub fn full_texels(&self) -> [u32; 2] {
         texels_xy(self.rect, self.pixel_scale)
     }
+
+    /// The window covering `visible` (layer pixels): its texels plus what the
+    /// feather and the bilinear reads reach, snapped out to [`WINDOW_GRID`]
+    /// texels (it changes only when the visible part crosses a grid line).
+    fn window_for(&self, visible: IRect) -> [u32; 4] {
+        let reach = self.sigma.map(|s| kernel_radius(s) as i64 + 2);
+        let full = self.full_texels();
+        let origin = [f64::from(self.rect.x0), f64::from(self.rect.y0)];
+        let lo = [visible.x0, visible.y0];
+        let hi = [visible.x1, visible.y1];
+        let mut w = [0u32; 4];
+        for i in 0..2 {
+            let a =
+                ((f64::from(lo[i]) - origin[i]) / self.pixel_scale[i]).floor() as i64 - reach[i];
+            let b = ((f64::from(hi[i]) - origin[i]) / self.pixel_scale[i]).ceil() as i64 + reach[i];
+            w[i] = snap_down(a).clamp(0, i64::from(full[i])) as u32;
+            w[i + 2] = snap_up(b).clamp(i64::from(w[i]), i64::from(full[i])) as u32;
+        }
+        w
+    }
+}
+
+/// Grid (texels of a raster, from its origin) the window of a layer cut off
+/// by the view snaps out to.
+pub const WINDOW_GRID: i64 = 128;
+
+fn snap_down(v: i64) -> i64 {
+    v.div_euclid(WINDOW_GRID) * WINDOW_GRID
+}
+
+fn snap_up(v: i64) -> i64 {
+    (v + WINDOW_GRID - 1).div_euclid(WINDOW_GRID) * WINDOW_GRID
 }
 
 /// The mask stage of a layer.
@@ -309,6 +517,8 @@ pub struct MaskNode {
     pub rect: IRect,
     /// Layer pixels per accumulator texel.
     pub pixel_scale: f64,
+    /// The accumulator texels drawn ([`MaskRaster::window`]).
+    pub window: [u32; 4],
 }
 
 impl MaskNode {
@@ -393,29 +603,88 @@ impl<'a> MaskStack<'a> {
         }
     }
 
-    /// Plans the GPU work for an output covering `region` (layer pixels) at
-    /// `pixel_scale` layer pixels per texel. `frame` is the layer frame for
+    /// Plans the GPU work for an output covering `visible` (layer pixels) at
+    /// `pixel_scale` layer pixels per texel, of a layer whose output would
+    /// cover `full` were it shown whole. `frame` is the layer frame for
     /// raster layers (coverage outside it is 0 before feathering).
+    ///
+    /// The rasters are planned for `full` and only their window over
+    /// `visible` is drawn: a layer the view cuts off gets the very texels it
+    /// would have shown whole, whatever the cut. Rasters too large to plan
+    /// whole are planned for `visible` instead (feathered ones snapped out to
+    /// [`WINDOW_GRID`] layer pixels, so they change less often).
     pub fn plan(
         &self,
         layer: &PrimPath,
-        region: IRect,
+        full: IRect,
+        visible: IRect,
         pixel_scale: f64,
         frame: Option<Rect>,
     ) -> MaskNode {
-        let largest = f64::from(region.width().max(region.height()).max(1));
-        let pixel_scale = pixel_scale.max(largest / MAX_TEXELS);
+        let side = |r: IRect| f64::from(r.width().max(r.height()).max(1));
+        if side(full) / pixel_scale <= MAX_TEXELS {
+            let rasters: Option<Vec<MaskRaster>> = self
+                .masks
+                .iter()
+                .map(|m| {
+                    let (mut r, resized) = plan_raster(m, full, pixel_scale, frame);
+                    r.window = r.window_for(visible);
+                    (!resized).then_some(r)
+                })
+                .collect();
+            if let Some(rasters) = rasters {
+                let acc = crate::source::texels_for(full, pixel_scale);
+                let mut window = [0u32; 4];
+                for i in 0..2 {
+                    let (lo, hi) = if i == 0 {
+                        (visible.x0 - full.x0, visible.x1 - full.x0)
+                    } else {
+                        (visible.y0 - full.y0, visible.y1 - full.y0)
+                    };
+                    let a = (f64::from(lo) / pixel_scale).floor() as i64 - 1;
+                    let b = (f64::from(hi) / pixel_scale).ceil() as i64 + 1;
+                    window[i] = snap_down(a).clamp(0, i64::from(acc[i])) as u32;
+                    window[i + 2] =
+                        snap_up(b).clamp(i64::from(window[i]), i64::from(acc[i])) as u32;
+                }
+                return MaskNode {
+                    layer: layer.clone(),
+                    rasters,
+                    init: self.init,
+                    rect: full,
+                    pixel_scale,
+                    window,
+                };
+            }
+        }
+        let pixel_scale = pixel_scale.max(side(visible) / MAX_TEXELS);
+        let snapped = IRect::new(
+            snap_down(i64::from(visible.x0)) as i32,
+            snap_down(i64::from(visible.y0)) as i32,
+            snap_up(i64::from(visible.x1)) as i32,
+            snap_up(i64::from(visible.y1)) as i32,
+        )
+        .intersect(&full);
         let rasters = self
             .masks
             .iter()
-            .map(|m| plan_raster(m, region, pixel_scale, frame))
+            .map(|m| {
+                let feathered = sigma_px(m).iter().any(|s| *s > 0.0);
+                let region = if feathered { snapped } else { visible };
+                let (mut r, _) = plan_raster(m, region, pixel_scale, frame);
+                let [w, h] = r.full_texels();
+                r.window = [0, 0, w, h];
+                r
+            })
             .collect();
+        let [w, h] = crate::source::texels_for(visible, pixel_scale);
         MaskNode {
             layer: layer.clone(),
             rasters,
             init: self.init,
-            rect: region,
+            rect: visible,
             pixel_scale,
+            window: [0, 0, w, h],
         }
     }
 }
@@ -520,6 +789,24 @@ pub(crate) fn intersect(a: &Rect, b: &Rect) -> Rect {
     if r.is_empty() { Rect::default() } else { r }
 }
 
+/// [`kurbo::flatten`] of a path anywhere: points nothing can be drawn at come
+/// to the edge of what can ([`bae_model::drawable`]).
+pub fn flatten(
+    path: impl IntoIterator<Item = PathEl>,
+    tolerance: f64,
+    callback: impl FnMut(PathEl),
+) {
+    let near = |p: Point| Point::new(bae_model::drawable(p.x), bae_model::drawable(p.y));
+    let path = path.into_iter().map(|el| match el {
+        PathEl::MoveTo(p) => PathEl::MoveTo(near(p)),
+        PathEl::LineTo(p) => PathEl::LineTo(near(p)),
+        PathEl::QuadTo(a, p) => PathEl::QuadTo(near(a), near(p)),
+        PathEl::CurveTo(a, b, p) => PathEl::CurveTo(near(a), near(b), near(p)),
+        PathEl::ClosePath => PathEl::ClosePath,
+    });
+    kurbo::flatten(path, tolerance, callback);
+}
+
 /// AE's vertex + relative-tangent form as a kurbo path (one closed sub-path).
 pub fn to_bez_path(path: &BezierPath) -> BezPath {
     let mut out = BezPath::new();
@@ -527,7 +814,7 @@ pub fn to_bez_path(path: &BezierPath) -> BezPath {
     if n == 0 {
         return out;
     }
-    let point = |p: [f64; 2]| Point::new(p[0], p[1]);
+    let point = |p: [f64; 2]| Point::new(bae_model::drawable(p[0]), bae_model::drawable(p[1]));
     let tangent = |list: &[[f64; 2]], k: usize| list.get(k).copied().unwrap_or([0.0, 0.0]);
     out.move_to(point(path.vertices[0]));
     let segments = if path.closed { n } else { n - 1 };
@@ -553,7 +840,14 @@ pub fn to_bez_path(path: &BezierPath) -> BezPath {
 }
 
 /// Plans one mask's raster for an output `region` (layer px) at `pixel_scale`.
-fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Rect>) -> MaskRaster {
+/// The raster of `m` covering `region`, and whether it had to be reduced to
+/// fit [`MAX_TEXELS`].
+fn plan_raster(
+    m: &RenderMask,
+    region: IRect,
+    pixel_scale: f64,
+    frame: Option<Rect>,
+) -> (MaskRaster, bool) {
     let sigma = sigma_px(m);
     // Reduce each axis so its sigma keeps 3–6 texels: the blur costs at most
     // 37 taps per pass whatever the feather, on a buffer a fraction of the size.
@@ -583,7 +877,8 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
         f64::from(rect.width().max(1)),
         f64::from(rect.height().max(1)),
     ];
-    if (0..2).any(|i| side[i] / (pixel_scale * reduce[i]) > MAX_TEXELS) {
+    let resized = (0..2).any(|i| side[i] / (pixel_scale * reduce[i]) > MAX_TEXELS);
+    if resized {
         for i in 0..2 {
             reduce[i] = reduce[i].max((side[i] / (MAX_TEXELS * pixel_scale)).ceil());
         }
@@ -600,6 +895,7 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
     let to_texel = |p: Point| [((p.x - ox) / ps[0]) as f32, ((p.y - oy) / ps[1]) as f32];
 
     let mut edges = Vec::new();
+    let mut expansion_outline = Outline::default();
     let mut xmax = f32::NEG_INFINITY;
     // Motion blur: every sample's path at 1/N of the winding, so the coverage
     // is their average.
@@ -615,7 +911,7 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
             let path = to_bez_path(shape);
             // Flatten to within 1/20 texel of the raster.
             let tolerance = (0.05 * ps[0].min(ps[1])).max(1e-4);
-            let mut push = |el_path: &BezPath, stroke: bool| {
+            let mut push = |el_path: &BezPath| {
                 let mut start = Point::ZERO;
                 let mut last = Point::ZERO;
                 let mut edge = |a: Point, b: Point| {
@@ -633,17 +929,14 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
                     edges.push(MaskEdge {
                         p0,
                         p1,
-                        stroke,
-                        weight: if stroke {
-                            1.0
-                        } else if contours.is_empty() {
+                        weight: if contours.is_empty() {
                             share
                         } else {
                             share / FEATHER_STEPS as f32
                         },
                     });
                 };
-                kurbo::flatten(el_path.iter(), tolerance, |el| match el {
+                flatten(el_path.iter(), tolerance, |el| match el {
                     PathEl::MoveTo(p) => {
                         if last != start {
                             edge(last, start);
@@ -670,7 +963,7 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
                 }
             };
             if contours.is_empty() {
-                push(&path, false);
+                push(&path);
             } else {
                 for c in &contours {
                     let mut bez = BezPath::new();
@@ -679,19 +972,40 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
                         bez.line_to(*p);
                     }
                     bez.close_path();
-                    push(&bez, false);
+                    push(&bez);
                 }
             }
-            let e = f64::from(m.expansion);
-            // The expansion outline: of the frame's path only (one at full weight).
-            if e.abs() > 1e-6 && k == 0 {
-                let outline = kurbo::stroke(
-                    path.iter(),
-                    &Stroke::new(2.0 * e.abs()),
-                    &StrokeOpts::default(),
-                    tolerance,
-                );
-                push(&outline, true);
+            // The expansion outline: of the frame's path only.
+            if m.expansion.abs() > 1e-6 && k == 0 {
+                let mut segments: Vec<[f64; 4]> = Vec::new();
+                let (mut start, mut last) = (Point::ZERO, Point::ZERO);
+                let mut segment = |a: Point, b: Point| {
+                    segments.push([a.x - ox, a.y - oy, b.x - ox, b.y - oy]);
+                };
+                flatten(path.iter(), tolerance, |el| match el {
+                    PathEl::MoveTo(p) => {
+                        if last != start {
+                            segment(last, start);
+                        }
+                        (start, last) = (p, p);
+                    }
+                    PathEl::LineTo(p) => {
+                        segment(last, p);
+                        last = p;
+                    }
+                    PathEl::ClosePath => {
+                        if last != start {
+                            segment(last, start);
+                        }
+                        last = start;
+                    }
+                    PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+                });
+                // The fill closes open sub-paths: so does the outline.
+                if last != start {
+                    segment(last, start);
+                }
+                expansion_outline = outline(&segments, f64::from(m.expansion.abs()), ps, [tw, th]);
             }
         }
     }
@@ -710,17 +1024,22 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
             ((f.y1 - oy) / ps[1]) as f32,
         ]
     });
-    MaskRaster {
-        mode: m.mode,
-        value: mask_value(m),
-        expansion,
-        edges,
-        xmax: xmax.clamp(-1.0, tw as f32),
-        rect,
-        pixel_scale: ps,
-        sigma: [(sigma[0] / ps[0]) as f32, (sigma[1] / ps[1]) as f32],
-        clip,
-    }
+    (
+        MaskRaster {
+            mode: m.mode,
+            value: mask_value(m),
+            expansion,
+            outline: expansion_outline,
+            edges,
+            xmax: xmax.clamp(-1.0, tw as f32),
+            rect,
+            pixel_scale: ps,
+            sigma: [(sigma[0] / ps[0]) as f32, (sigma[1] / ps[1]) as f32],
+            clip,
+            window: [0, 0, tw, th],
+        },
+        resized,
+    )
 }
 
 /// Texels covering `rect` (pixels) at `pixel_scale` pixels per texel per axis.
@@ -780,6 +1099,28 @@ mod tests {
         }
     }
 
+    /// Vertices of a damaged project, or out of an expression: a few lines,
+    /// not more of them than there is memory for.
+    #[test]
+    fn a_path_to_nowhere_is_cut_into_few_lines() {
+        let far = [1e200, f64::INFINITY];
+        let path = BezierPath {
+            vertices: vec![[0.0, 0.0], far, [f64::NAN, 5.0]],
+            in_tangents: vec![[-1e300, 3.0]; 3],
+            out_tangents: vec![[4.0, 1e300]; 3],
+            closed: true,
+            feather: Vec::new(),
+        };
+        let mut lines = 0;
+        flatten(to_bez_path(&path).iter(), 0.05, |el| {
+            if let PathEl::MoveTo(p) | PathEl::LineTo(p) = el {
+                assert!(p.x.is_finite() && p.y.is_finite());
+            }
+            lines += 1;
+        });
+        assert!((4..200_000).contains(&lines), "{lines}");
+    }
+
     #[test]
     fn feather_points_make_nested_contours_out_to_their_radius() {
         let mut m = mask(MaskMode::Add, rect_path(0.0, 0.0, 100.0, 100.0));
@@ -808,7 +1149,7 @@ mod tests {
         assert!(reach(&smooth[0]) > reach(&contours[0]));
         assert!(reach(&smooth[FEATHER_STEPS - 1]) < reach(&contours[FEATHER_STEPS - 1]));
         // The raster draws them at 1/N winding each.
-        let r = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
+        let (r, _) = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
         assert!(
             r.edges
                 .iter()
@@ -896,6 +1237,7 @@ mod tests {
         let node = stack.plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 100, 100),
+            IRect::new(0, 0, 100, 100),
             1.0,
             Some(Rect::from_size(100.0, 100.0)),
         );
@@ -912,6 +1254,7 @@ mod tests {
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 100, 100),
+            IRect::new(0, 0, 100, 100),
             1.0,
             None,
         );
@@ -925,6 +1268,7 @@ mod tests {
         let masks = [wide];
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
+            IRect::new(0, 0, 100, 100),
             IRect::new(0, 0, 100, 100),
             1.0,
             None,
@@ -940,12 +1284,166 @@ mod tests {
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 40, 40),
+            IRect::new(0, 0, 40, 40),
             1.0,
             None,
         );
         let r = &node.rasters[0];
         assert_eq!(r.expansion, Expansion::Grow);
-        assert!(r.edges.iter().filter(|e| e.stroke).count() > 8);
+        assert!(r.outline.tiles.len() > 1);
+        assert_eq!(r.outline.distance, 4.0);
+        // Out to 4 px from the edges, rounded at the corners.
+        let at = |x: f64, y: f64| outline_at(r, [x, y]);
+        assert_eq!(at(6.5, 20.5), 1.0);
+        assert_eq!(at(5.5, 20.5), 0.0);
+        assert_eq!(
+            at(20.5, 20.5),
+            0.0,
+            "the middle is the fill's, beyond reach"
+        );
+        assert_eq!(at(8.5, 8.5), 1.0);
+        assert_eq!(at(6.5, 6.5), 0.0, "rounded corner");
+    }
+
+    /// The outline's coverage of the texel at layer pixel `p`, as `mask.wgsl`
+    /// computes it.
+    fn outline_at(r: &MaskRaster, p: [f64; 2]) -> f64 {
+        let o = [f64::from(r.rect.x0), f64::from(r.rect.y0)];
+        let t = [0, 1].map(|i| ((p[i] - o[i]) / r.pixel_scale[i]).floor() as u32);
+        r.outline
+            .tiles
+            .iter()
+            .find(|tile| {
+                (tile.texels[0]..tile.texels[2]).contains(&t[0])
+                    && (tile.texels[1]..tile.texels[3]).contains(&t[1])
+            })
+            .map_or(0.0, |tile| {
+                let [first, n] = tile.segments.map(|v| v as usize);
+                let segments: Vec<[f64; 4]> = r.outline.segments[first..first + n]
+                    .iter()
+                    .map(|s| s.map(f64::from))
+                    .collect();
+                outline_cov(
+                    &segments,
+                    f64::from(r.outline.distance),
+                    r.pixel_scale,
+                    t,
+                    n == 0,
+                )
+            })
+    }
+
+    /// `outline_cov` of `mask.wgsl`.
+    fn outline_cov(
+        segments: &[[f64; 4]],
+        distance: f64,
+        ps: [f64; 2],
+        texel: [u32; 2],
+        full: bool,
+    ) -> f64 {
+        if full {
+            return 1.0;
+        }
+        let q = [0, 1].map(|i| (f64::from(texel[i]) + 0.5) * ps[i]);
+        let (d, s) = segments
+            .iter()
+            .map(|s| (point_segment(q, s), s))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .unwrap();
+        let (dx, dy) = (s[2] - s[0], s[3] - s[1]);
+        let len2 = (dx * dx + dy * dy).max(1e-20);
+        let t = (((q[0] - s[0]) * dx + (q[1] - s[1]) * dy) / len2).clamp(0.0, 1.0);
+        let v = [q[0] - s[0] - t * dx, q[1] - s[1] - t * dy];
+        let step = if d > 1e-6 {
+            (ps[0] * v[0]).hypot(ps[1] * v[1]) / d
+        } else {
+            ps[0].max(ps[1])
+        };
+        ((distance - d) / step + 0.5).clamp(0.0, 1.0)
+    }
+
+    /// A closed polygon's segments.
+    fn polygon(points: &[[f64; 2]]) -> Vec<[f64; 4]> {
+        (0..points.len())
+            .map(|i| {
+                let (a, b) = (points[i], points[(i + 1) % points.len()]);
+                [a[0], a[1], b[0], b[1]]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn outline_tiles_cover_what_lies_within_the_distance() {
+        // A concave star: its outward offset folds in the notches, its inward
+        // one past the arms' width.
+        let star: Vec<[f64; 2]> = (0..10)
+            .map(|i| {
+                let a = std::f64::consts::PI * f64::from(i) / 5.0;
+                let r = if i % 2 == 0 { 70.0 } else { 25.0 };
+                [100.0 + r * a.cos(), 90.0 + r * a.sin()]
+            })
+            .collect();
+        let segments = polygon(&star);
+        for (distance, ps) in [
+            (0.4, [1.0, 1.0]),
+            (6.0, [1.0, 1.0]),
+            (30.0, [1.0, 1.0]),
+            (30.0, [2.0, 1.0]),
+            (60.0, [1.0, 1.0]),
+        ] {
+            let texels = [(200.0 / ps[0]) as u32, (180.0 / ps[1]) as u32];
+            let o = outline(&segments, distance, ps, texels);
+            let r = MaskRaster {
+                mode: MaskMode::Add,
+                value: [0.0, 1.0],
+                expansion: Expansion::Grow,
+                outline: o,
+                edges: Vec::new(),
+                xmax: 0.0,
+                rect: IRect::new(0, 0, 200, 180),
+                pixel_scale: ps,
+                sigma: [0.0, 0.0],
+                clip: None,
+                window: [0, 0, texels[0], texels[1]],
+            };
+            let mut partial = 0;
+            for y in 0..texels[1] {
+                for x in 0..texels[0] {
+                    let p = [(f64::from(x) + 0.5) * ps[0], (f64::from(y) + 0.5) * ps[1]];
+                    let want = outline_cov(&segments, distance, ps, [x, y], false);
+                    let got = outline_at(&r, p);
+                    assert!(
+                        (got - want).abs() < 1e-4,
+                        "distance {distance}, scale {ps:?}, texel ({x}, {y}): {got} vs {want}"
+                    );
+                    partial += usize::from(want > 0.0 && want < 1.0);
+                }
+            }
+            // Only the boundary tiles test segments.
+            let tested: u32 = r
+                .outline
+                .tiles
+                .iter()
+                .filter(|t| t.segments[1] > 0)
+                .map(|t| (t.texels[2] - t.texels[0]) * (t.texels[3] - t.texels[1]))
+                .sum();
+            assert!(partial > 0);
+            assert!(
+                (tested as usize) < 40 * partial.max(texels[0] as usize),
+                "distance {distance}: {tested} texels tested"
+            );
+        }
+        // Far past a small circle every texel is within reach: one covered tile.
+        let circle: Vec<[f64; 2]> = (0..64)
+            .map(|i| {
+                let a = std::f64::consts::TAU * f64::from(i) / 64.0;
+                [961.0 + 129.0 * a.cos(), 540.0 + 129.0 * a.sin()]
+            })
+            .collect();
+        let o = outline(&polygon(&circle), 2000.0, [1.0, 1.0], [1920, 1080]);
+        assert_eq!(o.tiles.len(), 1);
+        assert_eq!(o.tiles[0].segments, [0, 0]);
+        assert!(o.segments.is_empty());
     }
 
     #[test]

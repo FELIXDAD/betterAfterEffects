@@ -33,7 +33,7 @@ impl PanelProgram {
     fn current(&self, stamp: &Stamp) -> bool {
         self.code
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .as_ref()
             .is_some_and(|(s, _)| s == stamp)
     }
@@ -68,10 +68,22 @@ impl PanelProgram {
             return;
         }
         let code = Arc::new(self.compile());
-        *self.code.lock().unwrap_or_else(|e| e.into_inner()) = Some((stamp, code));
+        *self.code.lock().unwrap() = Some((stamp, code));
+    }
+
+    /// The panel file's path and text (the native engine reads it each
+    /// time a panel opens; JSXBIN stays JSXBIN).
+    pub(crate) fn source(&self) -> Result<(String, String), String> {
+        let source = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
+        Ok((self.path.to_string_lossy().into_owned(), source))
     }
 
     fn compile(&self) -> Result<Vec<u8>, String> {
+        if crate::native::enabled() {
+            // Nothing to compile ahead: the native engine reads the file
+            // when the panel opens.
+            return Ok(Vec::new());
+        }
         let source = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
         let mut source = super::engine::panel_source(&source)?;
         source.push('\0');
@@ -124,7 +136,7 @@ impl PanelProgram {
         let compiled = self
             .code
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .as_ref()
             .map(|(_, code)| code.clone());
         let code = match compiled.as_deref() {
@@ -156,6 +168,7 @@ impl PanelProgram {
 }
 
 pub(crate) enum InteractiveSource {
-    Text(String),
+    /// Source text and the file it came from.
+    Text(String, Option<String>),
     Panel(Arc<PanelProgram>),
 }

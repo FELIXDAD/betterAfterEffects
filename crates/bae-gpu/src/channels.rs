@@ -2,7 +2,7 @@
 use crate::wgpu;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 /// How a channel's samples are stored.
@@ -21,8 +21,6 @@ pub enum ChannelKind {
 pub struct Channel {
     pub name: String,
     pub kind: ChannelKind,
-    /// Its layer in the array of its kind.
-    pub slice: u32,
 }
 
 /// The rank-ordered ID/coverage planes of one Cryptomatte pass.
@@ -33,7 +31,7 @@ pub struct CryptoLayer {
     pub ranks: Vec<[i32; 4]>,
     pub manifest: BTreeMap<u32, String>,
     /// First-ranked contribution at each source pixel, for synchronous viewport picks.
-    pub dominant: Vec<u32>,
+    pub dominant: OnceLock<Vec<u32>>,
 }
 
 #[derive(Debug)]
@@ -50,6 +48,7 @@ impl ChannelInfo {
             .then(|| {
                 layer
                     .dominant
+                    .get()?
                     .get(y as usize * self.size[0] as usize + x as usize)
                     .copied()
             })
@@ -59,7 +58,7 @@ impl ChannelInfo {
     pub fn pick_bytes(&self) -> u64 {
         self.crypto
             .iter()
-            .map(|l| l.dominant.len() as u64 * 4)
+            .map(|l| l.dominant.get().map_or(0, Vec::len) as u64 * 4)
             .sum()
     }
     /// Prefer exact names before looking for a dot-qualified suffix.
@@ -97,9 +96,11 @@ pub struct ChannelPlanes {
     pub words: wgpu::TextureView,
     pub halves: wgpu::TextureView,
     pub bytes: u64,
+    /// Index in the bound texture array for each requested source channel.
+    pub indices: BTreeMap<usize, i32>,
 }
 
-type Loader = Box<dyn Fn() -> Option<ChannelPlanes> + Send + Sync>;
+type Loader = Box<dyn Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync>;
 
 /// The auxiliary channels of one decoded frame. Names (and Cryptomatte pick
 /// tables) are known at decode; the planes are uploaded the first time an
@@ -107,7 +108,7 @@ type Loader = Box<dyn Fn() -> Option<ChannelPlanes> + Send + Sync>;
 /// GPU memory.
 pub struct FootageChannels {
     pub info: Arc<ChannelInfo>,
-    planes: OnceLock<Option<ChannelPlanes>>,
+    planes: Mutex<Option<Arc<ChannelPlanes>>>,
     load: Loader,
 }
 
@@ -115,7 +116,7 @@ impl std::fmt::Debug for FootageChannels {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FootageChannels")
             .field("info", &self.info)
-            .field("loaded", &self.planes.get().is_some())
+            .field("loaded", &self.planes.lock().unwrap().is_some())
             .finish_non_exhaustive()
     }
 }
@@ -123,27 +124,34 @@ impl std::fmt::Debug for FootageChannels {
 impl FootageChannels {
     pub fn new(
         info: Arc<ChannelInfo>,
-        load: impl Fn() -> Option<ChannelPlanes> + Send + Sync + 'static,
+        load: impl Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync + 'static,
     ) -> Self {
         Self {
             info,
-            planes: OnceLock::new(),
+            planes: Mutex::new(None),
             load: Box::new(load),
         }
     }
 
-    /// The planes, uploaded on first use (`None` when that failed).
-    pub fn planes(&self) -> Option<&ChannelPlanes> {
-        self.planes.get_or_init(|| (self.load)()).as_ref()
+    /// Reuse the current allocation while it contains every requested channel.
+    pub fn planes(&self, indices: &[usize]) -> Option<Arc<ChannelPlanes>> {
+        let mut cached = self.planes.lock().unwrap();
+        if let Some(planes) = cached.as_ref()
+            && indices.iter().all(|i| planes.indices.contains_key(i))
+        {
+            return Some(planes.clone());
+        }
+        // Keep previously requested planes when consecutive effects use different passes.
+        let mut required = indices.to_vec();
+        if let Some(planes) = cached.as_ref() {
+            required.extend(planes.indices.keys().copied());
+        }
+        let planes = Arc::new((self.load)(&required)?);
+        *cached = Some(planes.clone());
+        Some(planes)
     }
 
-    /// Memory of the pick tables, plus the planes once uploaded.
     pub fn byte_size(&self) -> u64 {
-        self.info.pick_bytes()
-            + self
-                .planes
-                .get()
-                .and_then(Option::as_ref)
-                .map_or(0, |p| p.bytes)
+        self.info.pick_bytes() + self.planes.lock().unwrap().as_ref().map_or(0, |p| p.bytes)
     }
 }

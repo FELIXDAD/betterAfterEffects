@@ -94,19 +94,21 @@ impl Engine {
 
     fn new(device: &wgpu::Device) -> Result<Self, RenderError> {
         use wgpu::ShaderStages as Stage;
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let source = concat!(
-            include_str!("shared.wgsl"),
-            include_str!("motion.wgsl"),
-            include_str!("sprites.wgsl"),
-            include_str!("foam.wgsl"),
-            include_str!("tiles.wgsl"),
-            include_str!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
-            include_str!("playground.wgsl"),
-            include_str!("surfaces.wgsl"),
-            include_str!("classic.wgsl"),
-            include_str!("draw.wgsl")
-        );
+        let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let source = [
+            bae_gpu::wgsl!("shared.wgsl"),
+            bae_gpu::wgsl!("motion.wgsl"),
+            bae_gpu::wgsl!("sprites.wgsl"),
+            bae_gpu::wgsl!("foam.wgsl"),
+            bae_gpu::wgsl!("tiles.wgsl"),
+            bae_gpu::wgsl!(concat!(env!("OUT_DIR"), "/playground_slots.wgsl")),
+            bae_gpu::wgsl!("playground.wgsl"),
+            bae_gpu::wgsl!("surfaces.wgsl"),
+            bae_gpu::wgsl!("classic.wgsl"),
+            bae_gpu::wgsl!("draw.wgsl"),
+        ]
+        .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(LABEL),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -129,7 +131,7 @@ impl Engine {
         let viewport = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: true,
-            min_binding_size: std::num::NonZeroU64::new(272),
+            min_binding_size: std::num::NonZeroU64::new(surface::FRAME_BYTES as u64),
         };
         let write = buf(wgpu::BufferBindingType::Storage { read_only: false });
         let mut entries = vec![
@@ -237,7 +239,8 @@ impl Engine {
                 cache: None,
             })
         });
-        if let Some(err) = pollster::block_on(scope.pop()) {
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
             return Err(RenderError::Other(format!("{LABEL}: {err}")));
         }
         Ok(Self {
@@ -347,7 +350,6 @@ pub(super) fn render(
     let advance = engine.advance[advance].clone();
     let mut frame = surface::frame(kind, scene, input, roi, maps);
     let controls = scene.controls(kind, seed);
-    let config_offset = rt.uniform(&controls.bytes);
     let config = wgpu::BindGroupEntry {
         binding: 0,
         resource: rt.uniform_binding(controls.bytes.len() as u64),
@@ -368,7 +370,15 @@ pub(super) fn render(
     // Split large image grids at the device storage-binding limit. The source
     // index is global, so fragments at the bottom of a 4K layer are retained.
     let scratch = &engine.scratch;
-    let max = (scratch.size() / SPRITE_BYTES) as u32;
+    let room = (scratch.size() / SPRITE_BYTES) as u32;
+    let at_once = scene.sprites_at_once(kind, roi);
+    // Sprites that only depend on their number: a page of them can start
+    // anywhere. Births at a rate are the same to the bit in whole pages only.
+    let max = if matches!(kind, Kind::Hair | Kind::Ball) {
+        room.min(at_once)
+    } else {
+        room
+    };
     let mut compute_entries = vec![
         config.clone(),
         buffer_entry(1, &engine.unused_intervals),
@@ -400,6 +410,8 @@ pub(super) fn render(
     let pages = batches
         .chunks(group_size)
         .flat_map(|group| emission::pages(group, max));
+    let pace = bae_gpu::Pace::default();
+    let mut recorded = 0;
     for (page_index, page) in pages.enumerate() {
         let count = page.count;
         let records = &page.intervals.bytes;
@@ -424,35 +436,56 @@ pub(super) fn render(
             table_bind = group(&rt.device, &compute_layout, &entries);
             &table_bind
         };
-        let offsets = [config_offset, rt.uniform(&frame.bytes)];
-        dispatch(target.encoder(), &advance, compute_bind, count, &offsets);
-        let mut pass = target
-            .encoder()
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(LABEL),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &overlay.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if page_index == 0 {
-                            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+        let mut ready = None;
+        let mut first = 0u32;
+        // Once without a sprite, too: it clears `overlay`.
+        loop {
+            let end = first.saturating_add(at_once).min(count);
+            if recorded > 0 && end - first > at_once - recorded {
+                target.flush_part(&pace)?;
+                recorded = 0;
+                ready = None;
+            }
+            recorded += end - first;
+            // Again in every submission: other frames use the uniforms' ring
+            // and `scratch`, too.
+            let offsets = *ready.get_or_insert_with(|| {
+                let offsets = [rt.uniform(&controls.bytes), rt.uniform(&frame.bytes)];
+                dispatch(target.encoder(), &advance, compute_bind, count, &offsets);
+                offsets
             });
-        pass.set_pipeline(&engine.draw[blend]);
-        pass.set_bind_group(0, &draw_bind, &offsets);
-        pass.set_vertex_buffer(0, scratch.slice(..));
-        pass.set_viewport(0., 0., roi.width() as f32, roi.height() as f32, 0., 1.);
-        pass.draw(0..4, 0..count);
+            let mut pass = target
+                .encoder()
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(LABEL),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &overlay.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: if page_index == 0 && first == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            pass.set_pipeline(&engine.draw[blend]);
+            pass.set_bind_group(0, &draw_bind, &offsets);
+            pass.set_vertex_buffer(0, scratch.slice(..));
+            pass.set_viewport(0., 0., roi.width() as f32, roi.height() as f32, 0., 1.);
+            pass.draw(0..4, first..end);
+            first = end;
+            if first == count {
+                break;
+            }
+        }
     }
     if kind == Kind::Foam
         && p.popup(2) == 2

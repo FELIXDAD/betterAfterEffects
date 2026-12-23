@@ -16,14 +16,16 @@
 //! access, no such project, client ID in use) wait for [`Connection::retry`],
 //! or a slow retry.
 
+use std::collections::BTreeSet;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use bae_model::loro::LoroDoc;
 use bae_model::{PrimPath, StageEvent};
 
 use crate::client::ClientId;
@@ -206,7 +208,11 @@ pub struct ConnectionConfig {
     /// Called from background threads (never from inside a call on the
     /// [`Connection`]) whenever the connection wants a [`Connection::pump`]:
     /// something arrived, a connect attempt finished, a retry or keep-alive is
-    /// due, a close finished, a pump could not take everything that arrived.
+    /// due, a close finished, a pump could not take everything that arrived,
+    /// the link's notes changed (a shared-folder log started or finished
+    /// being rewritten, or cannot be written: [`Connection::link_notes`]),
+    /// a backlog the session held sends back for drained, a stall shown as
+    /// unsynced ([`io_stall`](Self::io_stall)) ended.
     /// It must not block. Hook it to something that runs a pump even when the
     /// window draws no frames (minimized, covered): an event-loop wake-up the
     /// shell handles without a repaint, not only egui's `request_repaint`. A
@@ -239,7 +245,9 @@ pub struct ConnectionConfig {
     #[cfg(feature = "hub")]
     pub hub_timeout: Duration,
     /// Hubs: message size, write-buffer and stall limits of the link
-    /// ([`HubLimits::default`]: 256 MiB messages both ways). The session's
+    /// ([`HubLimits::default`]: 256 MiB messages both ways; a hub that says
+    /// in the handshake it takes less is sent at most that,
+    /// [`HubTransport::max_message_size`]). The session's
     /// flow control is its own `max_backlog`, counted over the link's whole
     /// backlog (its I/O thread's queue and the WebSocket's write buffer).
     #[cfg(feature = "hub")]
@@ -304,6 +312,12 @@ pub enum Failure {
     Refused(u16),
     /// The target itself is unusable: an invalid or unsupported URL.
     BadTarget,
+    /// Our `Hello` does not fit in one message on this link (it lists every
+    /// document): the hub's limit for this connection is too small for the
+    /// project (e.g. its `read_only_max_message_kib` for read-only tokens).
+    /// Retrying does not help; the hub's administrator can raise the limit
+    /// (#1056).
+    LimitTooSmall,
 }
 
 /// Where a connection stands.
@@ -344,14 +358,32 @@ pub struct ConnectionStatus {
     /// yet (offline, read-only, held back by `min_send_interval`), not
     /// confirmed since the last reconnect, handed to a link that failed
     /// before the remote confirmed them, waiting on a link whose I/O is
-    /// stuck ([`ConnectionConfig::io_stall`]), or taken by a link that does
-    /// not write them ([`Connection::link_notes`]).
+    /// stuck ([`ConnectionConfig::io_stall`]), taken by a link that does
+    /// not write them, or not yet ([`Connection::link_notes`], `not_written`:
+    /// a shared-folder log of a newer format, one being rewritten from a
+    /// snapshot, or one whose snapshot is too large), or not sent because a
+    /// document's changes do not fit in one message on the link
+    /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
+    /// [`ConnectionOutcome::errors`] when skipped), or on a branch the remote
+    /// is too old to be sent ([`branches_withheld`](Self::branches_withheld))
+    /// with ops it does not have of the main line (edits on the branch: no
+    /// retry sends them, they are only here until the hub is upgraded).
     pub unsynced: bool,
+    /// The remote said a protocol too old for branches (a hub that was not
+    /// upgraded), and the project has branches: their documents are never
+    /// sent on this link ([`SyncSession::withholds_branches`]), only the
+    /// history that lists them. Show "this hub is too old to sync branches;
+    /// changes on branches stay on this computer" (spec 7.9). Edits on a
+    /// branch keep [`unsynced`](Self::unsynced) set; a branch never edited
+    /// does not once the main line is synced. Offline, the last link's;
+    /// false on a new link until its remote's `Hello`.
+    pub branches_withheld: bool,
     /// Others online (0 unless online).
     pub peers: usize,
     /// Increases whenever any of the above changes (the countdown in
-    /// `Offline::retry_in` aside) or someone's presence changes: redraw when
-    /// it differs from the one last drawn.
+    /// `Offline::retry_in` aside), someone's presence changes, or whether
+    /// ours reaches the others ([`Connection::presence_too_large`]): redraw
+    /// when it differs from the one last drawn.
     pub generation: u64,
 }
 
@@ -371,7 +403,26 @@ pub struct ConnectionOutcome {
     pub presence_changed: bool,
     /// [`ConnectionStatus`] changed (its `generation` increased).
     pub status_changed: bool,
-    /// Messages that were skipped (corrupt payloads, unknown types).
+    /// Problems with single messages or documents; the link is still
+    /// usable (the session's [`PumpOutcome::errors`](crate::PumpOutcome::errors)):
+    /// received data that could not be imported (corrupt payload, unknown
+    /// type, model error), a document that could not be exported, or one
+    /// whose changes do not fit in one message on this link
+    /// ([`SyncError::MessageTooLarge`]). That one is reported when it is
+    /// skipped, then not sent: it stays unsynced
+    /// ([`ConnectionStatus::unsynced`], [`Closing::unsynced`]) and
+    /// `session().too_large(docs)` lists it ([`SyncSession::too_large`]). It
+    /// is tried again only when it may fit now (the remote got more of it
+    /// another way, or the document was replaced; spec 2.4 step 3), and
+    /// reported again if it still does not; every reconnect starts over (a
+    /// new link may take more), so it is reported again then too. A snapshot
+    /// answer that does not fit is only reported, once per link. So show
+    /// what `session().too_large(docs)` lists, e.g. "this layer is too large
+    /// to sync through the hub", rather than one notice per error. Our
+    /// presence that does not fit (a very long selection; no `doc`) is
+    /// reported once, and again only after a smaller one (or "left") went
+    /// out or after a reconnect, not for a changed one that still does not
+    /// fit: show [`Connection::presence_too_large`] instead.
     pub errors: Vec<SyncError>,
 }
 
@@ -379,6 +430,9 @@ pub struct ConnectionOutcome {
 struct Link {
     transport: ThreadedTransport,
     access: Access,
+    /// A shared folder with `updates/` in it ([`DirTransport::has_updates`]):
+    /// later connects to it are [`DirConfig::rejoin`]s.
+    has_updates: bool,
     /// Until adopted, nobody may be going to use the link (the connection was
     /// closed or dropped meanwhile): a folder link counts as being let go.
     /// Dropped after `transport` (field order).
@@ -395,7 +449,7 @@ static RELEASING: Mutex<Vec<(PathBuf, ClientId)>> = Mutex::new(Vec::new());
 static RELEASED: Condvar = Condvar::new();
 
 fn releasing() -> MutexGuard<'static, Vec<(PathBuf, ClientId)>> {
-    RELEASING.lock().unwrap_or_else(PoisonError::into_inner)
+    RELEASING.lock().unwrap()
 }
 
 /// One entry of [`RELEASING`] while it lives (nothing for hub targets).
@@ -419,7 +473,7 @@ impl Releasing {
     fn wait(path: &Path, client: &ClientId) {
         let mut list = releasing();
         while list.iter().any(|(p, c)| p == path && c == client) {
-            list = RELEASED.wait(list).unwrap_or_else(PoisonError::into_inner);
+            list = RELEASED.wait(list).unwrap();
         }
     }
 }
@@ -519,7 +573,7 @@ fn folder_writable_again(path: &Path, client: &ClientId) -> bool {
 #[cfg(test)]
 mod fault {
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::sync::{Mutex, MutexGuard};
 
     #[derive(Clone, Copy, Debug, Default)]
     pub(super) struct Denied {
@@ -534,7 +588,7 @@ mod fault {
     static FOLDERS: Mutex<Vec<(PathBuf, Denied)>> = Mutex::new(Vec::new());
 
     fn folders() -> MutexGuard<'static, Vec<(PathBuf, Denied)>> {
-        FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+        FOLDERS.lock().unwrap()
     }
 
     pub(super) fn set(path: &Path, denied: Denied) {
@@ -598,10 +652,16 @@ impl Worker {
                     }
                 };
                 let tick = self.io_tick.unwrap_or(FOLDER_TICK);
+                let has_updates = dir.has_updates();
                 Ok(Link {
-                    transport: ThreadedTransport::try_spawn(dir, tick, wake)
-                        .map_err(SyncError::io(path))?,
+                    transport: if self.folder.live {
+                        ThreadedTransport::folder(dir, tick, self.wake.clone())
+                    } else {
+                        ThreadedTransport::try_spawn(dir, tick, wake)
+                    }
+                    .map_err(SyncError::io(path))?,
                     access,
+                    has_updates,
                     _releasing: Releasing::new(target, &self.client),
                 })
             }
@@ -625,6 +685,7 @@ impl Worker {
                     transport: ThreadedTransport::try_spawn(hub, tick, wake)
                         .map_err(SyncError::io(std::path::Path::new(url)))?,
                     access,
+                    has_updates: false,
                     _releasing: Releasing(None),
                 })
             }
@@ -686,6 +747,8 @@ struct StatusKey {
     peers: usize,
     /// Changes of [`Connection::link_notes`].
     notes: u64,
+    presence_too_large: bool,
+    branches_withheld: bool,
 }
 
 /// Calls `wake` at the earliest deadline it was given: pumps that are due
@@ -701,7 +764,7 @@ struct Alarm {
 }
 
 fn lock_armed(armed: &Mutex<Option<Instant>>) -> MutexGuard<'_, Option<Instant>> {
-    armed.lock().unwrap_or_else(PoisonError::into_inner)
+    armed.lock().unwrap()
 }
 
 impl Alarm {
@@ -799,10 +862,37 @@ pub struct Connection {
     /// Connect attempts in a row that failed on our own lock file in a
     /// shared folder we can write ([`LOCK_DENIED_ATTEMPTS`]).
     lock_denied: u32,
+    /// A link to the shared folder had `updates/` in it: every later connect
+    /// is a [`DirConfig::rejoin`], which does not take a folder without it
+    /// (an empty mount point left by an unmounted share) for a new one.
+    rejoin: bool,
     attempts: u64,
     unsynced: bool,
+    /// The session holds local edits back ([`SyncSession::unsynced`]):
+    /// for `min_send_interval`, or for flow control (`max_backlog`, also
+    /// while the link is stuck with a large message queued). With a
+    /// non-zero `min_send_interval` (folder links) the next pump is due
+    /// when it has passed: flow control lets the session send again once
+    /// the link's backlog is under `max_backlog`. With none (hub links)
+    /// there is no such alarm, which would be due at once: the next pump
+    /// comes when the link's I/O thread wakes the app (for the backlog,
+    /// only once it is empty), a message arrives, or the next `Hello` or
+    /// heartbeat is due. Not edits it sent that the link did not write
+    /// ([`LinkNotes::not_written`]): pumping does not write those, and a
+    /// change of the link's notes wakes the app itself. Nor edits handed
+    /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
+    /// wakes the app once the stall ended ([`ThreadedTransport::stuck`]).
+    /// Nor edits on branches a remote too old for them never gets
+    /// ([`SyncSession::withholds_branches`]): no pump sends those.
+    held_back: bool,
+    /// [`ConnectionStatus::branches_withheld`] as of the last pump.
+    branches_withheld: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
-    /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
+    /// `notes_seq` moved (`notes_seen`).
+    raw_notes: LinkNotes,
+    /// `raw_notes` as [`link_notes`](Self::link_notes) shows them: only
+    /// documents the [`DocSet`] of the last pump or close holds.
+    /// `notes_changes` counts their changes.
     link_notes: LinkNotes,
     notes_seen: u64,
     notes_changes: u64,
@@ -853,8 +943,12 @@ impl Connection {
             failures: 0,
             in_use_since: None,
             lock_denied: 0,
+            rejoin: false,
             attempts: 0,
             unsynced: false,
+            held_back: false,
+            branches_withheld: false,
+            raw_notes: LinkNotes::default(),
             link_notes: LinkNotes::default(),
             notes_seen: 0,
             notes_changes: 0,
@@ -875,6 +969,12 @@ impl Connection {
 
     pub fn client(&self) -> &ClientId {
         &self.config.client
+    }
+
+    /// [`SessionConfig::import_budget`] from the next pump on: more while
+    /// nobody would notice a late frame.
+    pub fn set_import_budget(&mut self, budget: Option<Duration>) {
+        self.session.config_mut().import_budget = budget;
     }
 
     /// The session (statistics, what the remote said); read-only.
@@ -902,20 +1002,39 @@ impl Connection {
     }
 
     /// Increases whenever [`status`](Self::status) or
-    /// [`link_notes`](Self::link_notes) change.
+    /// [`link_notes`](Self::link_notes) change, someone's presence changes,
+    /// or [`presence_too_large`](Self::presence_too_large) changes.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
     /// What the current link works around without failing (the last link's
-    /// while offline; empty before the first): its last skipped problem
-    /// (`last_error`, e.g. a shared-folder log it could not read), and the
-    /// documents it does not write (`not_written`: our shared-folder log of
-    /// them is of a newer format version, after a downgrade; spec 4.3).
-    /// Edits to those count as unsynced ([`ConnectionStatus::unsynced`],
-    /// [`Closing::unsynced`]) and closing the link fails. Show them, e.g.
-    /// "changes to these layers are not saved to the shared folder: open the
-    /// project with the newer BAE". A change bumps
+    /// while offline; empty before the first; spec 4.3):
+    ///
+    /// - `last_error`: its last skipped problem (e.g. a shared-folder log it
+    ///   could not read).
+    /// - `not_written`: documents it does not write, or not yet, and why
+    ///   ([`NotWritten`](crate::NotWritten)): our shared-folder log of them
+    ///   is of a newer format version (after a downgrade), is being
+    ///   rewritten from a snapshot (usually for a poll or two), or needs a
+    ///   rewrite from a snapshot larger than a log record. Their edits that
+    ///   the remote did not show it has count as unsynced
+    ///   ([`ConnectionStatus::unsynced`], [`Closing::unsynced`]) until they
+    ///   are written, and closing the link fails while one is being
+    ///   rewritten, its snapshot is too large, or it is of a newer format
+    ///   and edits to it were sent.
+    /// - `not_compacted`: documents whose log is written but not compacted
+    ///   because their snapshot is larger than a log record (only a hint).
+    ///
+    /// `not_written` and `not_compacted` list only documents the [`DocSet`]
+    /// of the last [`pump`](Self::pump) or [`close`](Self::close) holds
+    /// (its `doc_keys`): not a deleted branch or a sublayer removed from
+    /// the stack, which the link may still know of, and again once it is
+    /// back. `last_error` is shown as it is.
+    ///
+    /// Show them, e.g. "changes to these layers are not saved to the shared
+    /// folder: open the project with the newer BAE" or "this layer is too
+    /// large to save to the shared folder". A change bumps
     /// [`generation`](Self::generation).
     pub fn link_notes(&self) -> &LinkNotes {
         &self.link_notes
@@ -928,15 +1047,40 @@ impl Connection {
             _ => None,
         };
         self.keep_notes(fresh);
+        // The next link is to the file where it is now.
+        if let (Target::Folder(path), Some(now)) = (&mut self.target, &self.raw_notes.file.moved_to)
+        {
+            path.clone_from(now);
+        }
     }
 
     fn keep_notes(&mut self, fresh: Option<(u64, LinkNotes)>) {
         if let Some((seq, notes)) = fresh {
             self.notes_seen = seq;
-            if notes != self.link_notes {
-                self.link_notes = notes;
-                self.notes_changes += 1;
-            }
+            self.raw_notes = notes;
+        }
+    }
+
+    /// Show the link's notes of the documents in `held` (the `DocSet`'s
+    /// keys), on every pump, offline too: the documents can change while
+    /// the notes do not, and a dead link's last notes must not keep a
+    /// deleted branch listed either.
+    fn show_notes(&mut self, held: &BTreeSet<DocKey>) {
+        let shown = LinkNotes {
+            last_error: self.raw_notes.last_error.clone(),
+            not_written: (self.raw_notes.not_written.iter())
+                .filter(|(doc, _)| held.contains(doc))
+                .cloned()
+                .collect(),
+            not_compacted: (self.raw_notes.not_compacted.iter())
+                .filter(|doc| held.contains(*doc))
+                .cloned()
+                .collect(),
+            file: self.raw_notes.file.clone(),
+        };
+        if shown != self.link_notes {
+            self.link_notes = shown;
+            self.notes_changes += 1;
         }
     }
 
@@ -952,14 +1096,15 @@ impl Connection {
         out
     }
 
-    /// Documents of [`LinkNotes::not_written`] with local ops the remote did
-    /// not show it has: the session counted them as delivered when it sent
-    /// them, but they were not written.
+    /// Documents of [`LinkNotes::not_written`] (whatever the reason) with
+    /// local ops the remote did not show it has: the session counted them
+    /// as delivered when it sent them, but they were not written (yet).
     fn not_written(&self, docs: &dyn DocSet) -> Vec<DocKey> {
         let confirmed = self.session.remote_versions();
         self.link_notes
             .not_written
             .iter()
+            .map(|(doc, _)| doc)
             .filter(|doc| {
                 docs.version(doc).is_some_and(|local| {
                     !local.is_empty()
@@ -970,6 +1115,33 @@ impl Connection {
             })
             .cloned()
             .collect()
+    }
+
+    /// While online, our presence does not fit in one message on the link
+    /// ([`SyncSession::presence_too_large`]): it is not sent, so the others
+    /// see our last presence that fitted (an older selection) until it
+    /// expires (`presence_ttl`), then not us, until a smaller one fits. A
+    /// change of it changes [`ConnectionStatus::generation`].
+    pub fn presence_too_large(&self) -> bool {
+        self.is_online() && self.session.presence_too_large()
+    }
+
+    /// Documents of `docs` the remote has ops of that we lack, while online
+    /// ([`SyncSession::behind`]); empty otherwise (after a link failure the
+    /// session still answers for the old link). Usually on their way: they
+    /// leave the list as they arrive, which on a first sync of a large
+    /// project over a slow link takes as long as the transfer. One that
+    /// stays listed may not be coming on this link, e.g. it does not fit in
+    /// one message from the hub to us (only the hub knows, and logs it):
+    /// [`status`](Self::status) still says online, and `unsynced` is only
+    /// about local edits. See [`SyncSession::behind`] for when to show a
+    /// document as not received.
+    pub fn behind(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        if self.is_online() {
+            self.session.behind(docs)
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn status(&self) -> ConnectionStatus {
@@ -1000,6 +1172,7 @@ impl Connection {
             state,
             access: self.access,
             unsynced: self.unsynced,
+            branches_withheld: self.branches_withheld,
             peers: self.peer_count(),
             generation: self.generation,
         }
@@ -1026,9 +1199,11 @@ impl Connection {
                     }
                     if o.received >= self.session.config().max_messages_per_pump
                         || self.session.pending_snapshot_requests() > 0
+                        || self.session.is_importing()
                     {
                         // More may be waiting (messages, or snapshot requests
-                        // left for later pumps); the link only wakes on news.
+                        // and imports left for later pumps); the link only
+                        // wakes on news.
                         // Woken from the alarm thread, not from in here.
                         self.alarm.set(now);
                     }
@@ -1036,15 +1211,24 @@ impl Connection {
                     out.unknown_docs = o.unknown_docs;
                     out.errors = o.errors;
                     out.presence_changed = o.presence_changed;
-                    stuck = transport.stalled() >= self.config.io_stall;
+                    // The link's I/O thread wakes us once it is unstuck.
+                    stuck = transport.stuck(self.config.io_stall);
                 }
                 Err(e) => failed = Some(e),
             }
+        } else if self.session.is_importing() {
+            // The link was let go of in between.
+            let o = self.session.finish_import(docs);
+            out.events = o.events;
+            out.unknown_docs = o.unknown_docs;
+            out.errors = o.errors;
         }
         // After the pump: the link's thread copies its notes before it hands
         // on a message, so they are here with every message this pump took
         // (the shared folder's first scan, with its `Hello`).
         self.take_notes();
+        let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
+        self.show_notes(&held);
         if let Some(e) = failed {
             self.lost(e, now);
         }
@@ -1052,8 +1236,15 @@ impl Connection {
         self.unresponsive = self
             .connecting_since()
             .is_some_and(|t| now.saturating_duration_since(t) >= self.unresponsive_after());
-        self.unsynced =
-            stuck || !self.session.unsynced(docs).is_empty() || !self.not_written(docs).is_empty();
+        let unsynced = self.session.unsynced(docs);
+        // Branch documents a remote too old for them never gets: no pump
+        // sends them, so they are not held back (an alarm for them would
+        // wake the app every `min_send_interval` for nothing), but their
+        // edits are unsynced.
+        let withheld = self.session.withholds_branches();
+        self.held_back = unsynced.iter().any(|d| !(withheld && d.is_branch()));
+        self.branches_withheld = withheld && held.iter().any(DocKey::is_branch);
+        self.unsynced = stuck || !unsynced.is_empty() || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
         out.presence_changed |= presence;
@@ -1123,7 +1314,17 @@ impl Connection {
     /// everything (up to `HubLimits::stall_timeout` without progress).
     /// [`Closing`] tells which documents had edits that could not be sent,
     /// and later whether the link delivered the rest.
+    ///
+    /// Pass the same [`DocSet`] as to [`pump`](Self::pump) (with branches,
+    /// `ProjectDocs::with_lines`): the link is told the documents it holds
+    /// ([`Transport::set_held_docs`]), and a shared folder's close then
+    /// fails only for unwritten edits of those. A deleted branch's, or a
+    /// removed sublayer's, are given up, as [`Closing::unsynced`] does.
     pub fn close(mut self, docs: &mut dyn DocSet) -> Closing {
+        let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
+        // There is no later pump for what is left.
+        self.session.config_mut().import_budget = None;
+        self.session.finish_import(docs);
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
         let mut transport = match phase {
             Phase::Linked { transport, .. } => transport,
@@ -1131,20 +1332,26 @@ impl Connection {
                 // Connecting: a link the worker may still deliver is dropped
                 // on a background thread. Offline or failed: nothing to
                 // close (what the dead link did not confirm is unsynced).
-                if let Phase::Connecting { rx } = other {
-                    self.abandon(rx);
-                }
+                let connecting = match other {
+                    Phase::Connecting { rx } => Some(rx),
+                    _ => None,
+                };
+                self.show_notes(&held);
+                let unsynced = self.unsynced_docs(docs);
+                let rx = self.let_go(connecting);
                 return Closing {
-                    unsynced: self.unsynced_docs(docs),
-                    rx: None,
-                    result: Some(Ok(())),
+                    unsynced,
+                    result: rx.is_none().then_some(Ok(())),
+                    rx,
                 };
             }
         };
         self.session.clear_presence();
+        // Before anything the last pump sends, so before the close.
+        transport.set_held_docs(&held);
         // The last pump sends as usual (flow control included); what it held
         // back is collected here and sent by the closing thread.
-        let mut rest = Collect::default();
+        let mut rest = Collect::for_link(&transport);
         let sent = self
             .session
             .pump(docs, &mut transport)
@@ -1156,6 +1363,7 @@ impl Connection {
         }
         let fresh = fresh_notes(&transport, self.notes_seen);
         self.keep_notes(fresh);
+        self.show_notes(&held);
         let unsynced = self.unsynced_docs(docs);
         let pacing = Pacing {
             max_backlog: self.session.config().max_backlog,
@@ -1167,7 +1375,7 @@ impl Connection {
         let spawned = std::thread::Builder::new()
             .name("bae-sync-close".into())
             .spawn(move || {
-                let paced = sent.and_then(|()| send_paced(&mut transport, rest.0, pacing));
+                let paced = sent.and_then(|()| send_paced(&mut transport, rest.msgs, pacing));
                 let closed = transport.close();
                 drop(transport);
                 drop(releasing);
@@ -1229,6 +1437,7 @@ impl Connection {
                 };
                 self.in_use_since = None;
                 self.lock_denied = 0;
+                self.rejoin |= link.has_updates;
                 // Ours now: no longer counts as being let go.
                 let Link {
                     transport,
@@ -1237,6 +1446,7 @@ impl Connection {
                 } = link;
                 drop(adopted);
                 // The old link's notes go with it.
+                self.raw_notes = LinkNotes::default();
                 if !self.link_notes.is_empty() {
                     self.link_notes = LinkNotes::default();
                     self.notes_changes += 1;
@@ -1281,9 +1491,11 @@ impl Connection {
         self.attempts += 1;
         self.attempt_started = now;
         self.unresponsive = false;
+        let mut folder = self.config.folder.clone();
+        folder.rejoin |= self.rejoin;
         let worker = Worker {
             client: self.config.client.clone(),
-            folder: self.config.folder.clone(),
+            folder,
             read_only_if_denied: self.lock_denied >= LOCK_DENIED_ATTEMPTS,
             io_tick: self.config.io_tick,
             #[cfg(feature = "hub")]
@@ -1452,6 +1664,34 @@ impl Connection {
         self.on_retire_thread(move || drop(rx.recv()));
     }
 
+    /// The connection is closed while `connecting`, or without a link: the link
+    /// that attempt may still deliver is dropped as in
+    /// [`abandon`](Self::abandon). Until then, or until the one that failed last
+    /// is dropped, a shared folder looks as if we had the project open: that
+    /// link holds our lock there, or is about to take it. Told on the returned
+    /// channel once it does not (`None`: it does not now).
+    fn let_go(
+        &mut self,
+        connecting: Option<Receiver<Result<Link, SyncError>>>,
+    ) -> Option<Receiver<Result<(), SyncError>>> {
+        let retiring = self.retired.as_ref().is_some_and(|t| !t.is_finished());
+        let in_folder = matches!(self.target, Target::Folder(_));
+        if connecting.is_none() && !(retiring && in_folder) {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        let wake = self.config.wake.clone();
+        self.on_retire_thread(move || {
+            if let Some(link) = connecting {
+                drop(link.recv());
+            }
+            if tx.send(Ok(())).is_ok() {
+                wake();
+            }
+        });
+        in_folder.then_some(rx)
+    }
+
     /// Run `f` on a background thread after the one before it.
     fn on_retire_thread(&mut self, f: impl FnOnce() + Send + 'static) {
         let previous = self.retired.take();
@@ -1518,6 +1758,8 @@ impl Connection {
             unsynced: self.unsynced,
             peers: self.peer_count(),
             notes: self.notes_changes,
+            presence_too_large: self.presence_too_large(),
+            branches_withheld: self.branches_withheld,
         }
     }
 
@@ -1592,7 +1834,7 @@ impl Connection {
         let at = match &self.phase {
             Phase::Linked { transport, .. } => {
                 let c = self.session.config();
-                let mut at = if self.unsynced
+                let mut at = if self.held_back
                     && c.send_data
                     && self.session.is_connected()
                     && !c.min_send_interval.is_zero()
@@ -1606,11 +1848,22 @@ impl Connection {
                         .map_or(c.presence_heartbeat, |h| h.min(c.presence_heartbeat));
                     now + every
                 };
-                let stalled = transport.stalled();
-                if !stalled.is_zero() && stalled < self.config.io_stall {
-                    // Sent edits wait for the link's I/O: unsynced if it
-                    // stays stuck.
-                    at = at.min(now + (self.config.io_stall - stalled));
+                // Sent edits wait for the link's I/O: unsynced once they
+                // waited `io_stall`. Due at that instant (`stuck` reads the
+                // same clock), not at `now` plus what is left as measured
+                // here, after `now`: that was early by however long this
+                // pump took, and a stall that reached `io_stall` between
+                // `stuck` and here got no alarm at all (shown as synced
+                // until the next heartbeat, and its end woke nothing).
+                // `pump` asked `stuck` after `now`, so only a stall due
+                // after `now` may have been missed: then the alarm is due
+                // already, and the next pump sees it.
+                if let Some(due) = transport
+                    .stall_start()
+                    .and_then(|since| since.checked_add(self.config.io_stall))
+                    && due > now
+                {
+                    at = at.min(due);
                 }
                 if let WriteCheck::At(t) = self.write_check {
                     at = at.min(t);
@@ -1647,6 +1900,10 @@ impl Drop for Connection {
 fn classify(e: &SyncError) -> Option<Failure> {
     match e {
         SyncError::ClientIdInUse(_) => Some(Failure::ClientIdInUse),
+        // Not a document's data (that is skipped, spec 2.4 step 3) nor our
+        // presence (skipped too): the `Hello`, which the link cannot work
+        // without (#1056).
+        SyncError::MessageTooLarge { doc: None, .. } => Some(Failure::LimitTooSmall),
         SyncError::HubRefused { status, .. } => match *status {
             401 => Some(Failure::BadToken),
             403 => Some(Failure::NoAccess),
@@ -1662,17 +1919,52 @@ fn classify(e: &SyncError) -> Option<Failure> {
 
 /// What a session sends, kept instead of sent: [`Connection::close`] flushes
 /// into it on the thread that owns the documents, the closing thread sends it.
-#[derive(Default)]
-struct Collect(Vec<Message>);
+/// Takes what the link takes ([`Transport::max_message_size`]), so a
+/// document that does not fit is skipped by the session and stays unsynced
+/// ([`Closing::unsynced`]) instead of failing the closing thread's send.
+struct Collect {
+    msgs: Vec<Collected>,
+    max_message: Option<usize>,
+}
+
+#[derive(Debug)]
+enum Collected {
+    Message(Message),
+    /// [`Transport::send_snapshot_of`].
+    Snapshot(DocKey, LoroDoc),
+}
+
+impl Collect {
+    fn for_link(link: &dyn Transport) -> Collect {
+        Collect {
+            msgs: Vec::new(),
+            max_message: link.max_message_size(),
+        }
+    }
+}
 
 impl Transport for Collect {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
-        self.0.push(msg);
+        crate::transport::check_size(&msg, self.max_message)?;
+        self.msgs.push(Collected::Message(msg));
         Ok(())
+    }
+
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        let takes = self.max_message.is_none();
+        if takes {
+            self.msgs
+                .push(Collected::Snapshot(doc.clone(), source.clone()));
+        }
+        takes
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         Ok(None)
+    }
+
+    fn max_message_size(&self) -> Option<usize> {
+        self.max_message
     }
 }
 
@@ -1692,7 +1984,7 @@ struct Pacing {
 /// a link that failed says so there, and the error is returned.
 fn send_paced(
     transport: &mut ThreadedTransport,
-    msgs: Vec<Message>,
+    msgs: Vec<Collected>,
     pacing: Pacing,
 ) -> Result<(), SyncError> {
     for msg in msgs {
@@ -1719,7 +2011,14 @@ fn send_paced(
                 std::thread::sleep(CLOSE_POLL);
             }
         }
-        transport.send(msg)?;
+        match msg {
+            Collected::Message(msg) => transport.send(msg)?,
+            Collected::Snapshot(doc, source) => {
+                if !transport.send_snapshot_of(&doc, &source) {
+                    return Err(SyncError::Closed);
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1740,16 +2039,42 @@ impl Closing {
     /// the remote confirming them; a shared folder confirms only with its
     /// `Hello`s and what it reads of others, not our writes, so after a lost
     /// folder link this is every document edited on it (spec 7.4). And
-    /// documents the link took edits of but does not write
-    /// ([`LinkNotes::not_written`]). Known at once. Warn before quitting when
-    /// this is not empty or the link reports an error.
+    /// documents the link took edits of but does not write, or had not
+    /// written yet, as its notes stood when [`Connection::close`] was
+    /// called ([`LinkNotes::not_written`]: a log still being rewritten from
+    /// a snapshot is listed although the closing may still write it, see
+    /// [`try_result`](Self::try_result)); not those that the closing's own
+    /// last writes leave unwritten (an update over the record limit, a
+    /// write that failed, a log deleted underneath it), which only make
+    /// [`try_result`](Self::try_result) an error. That error names one log
+    /// the link did not write: a failed write's, if one failed (its error
+    /// comes first), else the first document by key whose log is still
+    /// being rewritten, then too large, then of a newer format, which may
+    /// be one already listed here. And documents whose changes do not fit
+    /// in one message on the link ([`SyncSession::too_large`]: the session
+    /// skips them, also when flushing). And branch documents a remote too
+    /// old for branches never gets ([`SyncSession::withholds_branches`])
+    /// holding ops it does not have of the main line: edits on the branch,
+    /// only here. Known at once. Warn before quitting when this is not empty
+    /// or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }
 
     /// How closing the link went, once it is done (does not block). An error
     /// means the last messages may not have arrived (the hub did not confirm,
-    /// a shared-folder write failed).
+    /// a shared-folder write failed). For a shared folder it also means that
+    /// edits to a document were not written ([`LinkNotes::not_written`]):
+    /// its log was still being rewritten when the link closed, the snapshot
+    /// to rewrite it with is too large, or the log is of a newer format and
+    /// edits to it were sent; only documents the [`DocSet`] passed to
+    /// [`Connection::close`] holds count (a deleted branch's unwritten
+    /// edits are given up, as [`unsynced`](Self::unsynced) does). `Ok` from
+    /// a shared folder: every edit it took of those documents is written,
+    /// so a document [`unsynced`](Self::unsynced) listed only because its
+    /// log was being rewritten was written by the closing (documents listed
+    /// for another reason, e.g. edits never handed to the link, are still
+    /// not). A write that failed is an error whichever document it was for.
     pub fn try_result(&mut self) -> Option<&Result<(), SyncError>> {
         self.wait(Duration::ZERO)
     }
@@ -1775,7 +2100,7 @@ mod tests {
     use super::*;
     use crate::dir::LOCK_WAIT;
     use crate::docs::{DocSet, MemDocs};
-    use crate::transport::MemoryTransport;
+    use crate::transport::{MemoryTransport, NotWritten};
     use bae_model::SublayerId;
     use bae_model::loro::{ExportMode, LoroDoc};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1870,7 +2195,7 @@ mod tests {
     /// Closing or dropping the connection while a connect attempt's link
     /// waits to be adopted: the link is dropped on a background thread, which
     /// may wait for its I/O thread (here stuck in a NAS read), never on the
-    /// calling thread.
+    /// calling thread. Closing is done once it is: that link has the folder.
     #[test]
     fn a_link_nobody_adopted_is_dropped_off_the_calling_thread() {
         for close in [false, true] {
@@ -1880,6 +2205,7 @@ mod tests {
             tx.send(Ok(Link {
                 transport,
                 access: Access::Write,
+                has_updates: true,
                 _releasing: Releasing(None),
             }))
             .ok()
@@ -1893,19 +2219,101 @@ mod tests {
                 drop(release);
             });
             let started = Instant::now();
+            let mut closing = None;
             if close {
-                let mut closing = c.close(&mut MemDocs::new());
-                assert!(matches!(closing.try_result(), Some(Ok(()))));
+                closing = Some(c.close(&mut MemDocs::new()));
+                let closing = closing.as_mut().unwrap();
+                assert!(closing.try_result().is_none(), "the link is still there");
             } else {
                 drop(c);
             }
             let took = started.elapsed();
             drop(done);
             releaser.join().unwrap();
+            if let Some(closing) = &mut closing {
+                let result = closing.wait(Duration::from_secs(20));
+                assert!(matches!(result, Some(Ok(()))));
+            }
             assert!(
                 took < Duration::from_secs(1),
                 "close={close}: the calling thread waited {took:?}"
             );
+        }
+    }
+
+    /// The inner transport of a link with these notes from the start, and
+    /// nothing to send or receive.
+    struct Noted(LinkNotes);
+
+    impl Transport for Noted {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.0.clone()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            1
+        }
+    }
+
+    /// A new link (a reconnect) takes the old link's notes away, also when
+    /// it has none of its own (its notes never change, so they are never
+    /// copied): notes of each kind alone, a `not_compacted` hint too, are
+    /// cleared and bump the generation.
+    #[test]
+    fn a_new_link_clears_the_old_links_notes() {
+        let doc = DocKey::sublayer(&SublayerId::root());
+        let cases = [
+            LinkNotes {
+                last_error: Some("unreadable".into()),
+                ..LinkNotes::default()
+            },
+            LinkNotes {
+                not_written: vec![(doc.clone(), NotWritten::Rewriting)],
+                ..LinkNotes::default()
+            },
+            LinkNotes {
+                not_compacted: vec![doc.clone()],
+                ..LinkNotes::default()
+            },
+        ];
+        let tick = Duration::from_millis(1);
+        for notes in cases {
+            assert!(!notes.is_empty(), "{notes:?}");
+            let mut c = bare("renoted", quiet());
+            let mut docs = MemDocs::new();
+            // Notes are shown only for documents the set holds.
+            edit(&mut docs, &doc, 1);
+            linked(
+                &mut c,
+                ThreadedTransport::spawn(Noted(notes.clone()), tick, || {}),
+            );
+            wait_for("the old link's notes", || {
+                c.pump(&mut docs);
+                *c.link_notes() == notes
+            });
+            let generation = c.generation();
+            let (tx, rx) = mpsc::sync_channel(1);
+            tx.send(Ok(Link {
+                transport: ThreadedTransport::spawn(Noted(LinkNotes::default()), tick, || {}),
+                access: Access::Write,
+                has_updates: true,
+                _releasing: Releasing(None),
+            }))
+            .ok()
+            .unwrap();
+            c.phase = Phase::Connecting { rx };
+            c.pump(&mut docs);
+            assert!(matches!(c.phase, Phase::Linked { .. }), "adopted");
+            assert_eq!(*c.link_notes(), LinkNotes::default(), "{notes:?}");
+            assert!(c.generation() > generation, "{notes:?}");
         }
     }
 
@@ -2243,6 +2651,207 @@ mod tests {
         assert_eq!(got, want);
     }
 
+    /// A link that says hello once and takes messages of at most `max`
+    /// bytes, as a hub link does; records the documents of the data it took.
+    struct Limited {
+        hello: Option<Message>,
+        max: usize,
+        took: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for Limited {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            crate::transport::check_size(&msg, Some(self.max))?;
+            if let Message::Updates { doc, .. } | Message::Snapshot { doc, .. } = msg {
+                self.took.lock().unwrap().push(doc.to_string());
+            }
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn max_message_size(&self) -> Option<usize> {
+            Some(self.max)
+        }
+    }
+
+    /// A document whose changes do not fit in one message on the link is
+    /// skipped and reported once; the link stays up, the document counts as
+    /// unsynced, and `Closing::unsynced` lists it. Also when its edits wait
+    /// for `close` (here: held back by `min_send_interval`): the closing
+    /// thread's queue takes what the link takes, so the document is skipped
+    /// there too. It used to be counted as sent and fail the closing
+    /// thread's send: `close` reported an error and not the document.
+    #[test]
+    fn a_document_that_does_not_fit_stays_unsynced_and_closing_lists_it() {
+        let mut docs = MemDocs::new();
+        let load = |docs: &mut MemDocs, name: &str, len: usize| {
+            let d = LoroDoc::new();
+            d.get_map("m").insert("v", text(len as u64, len)).unwrap();
+            d.commit();
+            docs.load(
+                DocKey::parse(name).unwrap(),
+                &d.export(ExportMode::Snapshot).unwrap(),
+            )
+            .unwrap();
+        };
+        load(&mut docs, "a", 100);
+        load(&mut docs, "b", 8000);
+        let took = Arc::new(Mutex::new(Vec::new()));
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+            max: 4000,
+            took: took.clone(),
+        };
+        let mut c = bare("too-large", quiet());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        let mut errors = Vec::new();
+        wait_for("a to be sent", || {
+            let out = c.pump(&mut docs);
+            errors.extend(out.errors);
+            took.lock().unwrap().contains(&"a".to_owned())
+        });
+        for _ in 0..5 {
+            errors.extend(c.pump(&mut docs).errors);
+        }
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        assert!(c.is_online());
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            matches!(&errors[0], SyncError::MessageTooLarge { doc: Some(d), max: 4000, .. } if *d == key("b")),
+            "{errors:?}"
+        );
+        assert!(c.status().unsynced);
+        assert_eq!(c.session().too_large(&docs), [key("b")]);
+
+        c.session.config_mut().min_send_interval = Duration::from_secs(3600);
+        edit(&mut docs, &key("a"), 1);
+        load(&mut docs, "c", 8000);
+        c.pump(&mut docs);
+        let mut closing = c.close(&mut docs);
+        assert_eq!(closing.unsynced(), [key("b"), key("c")]);
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+        assert_eq!(*took.lock().unwrap(), ["a", "a"]);
+    }
+
+    /// Our presence that does not fit in one message on the link (a very
+    /// long selection) does not fail the link: the connection stays online,
+    /// `presence_too_large` says the others do not see us, and the status
+    /// generation changes when that starts and when a smaller one fits.
+    #[test]
+    fn a_presence_that_does_not_fit_keeps_the_link_and_is_shown() {
+        let mut docs = MemDocs::new();
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+            max: 4000,
+            took: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut c = bare("presence", quiet());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online", || {
+            c.pump(&mut docs);
+            c.is_online()
+        });
+        assert!(!c.presence_too_large());
+        let before = c.status().generation;
+        let presence = |name: String| crate::PresenceState {
+            name,
+            ..crate::PresenceState::default()
+        };
+        c.set_presence(presence("n".repeat(5000)));
+        let mut errors = Vec::new();
+        wait_for("the presence to be refused", || {
+            errors.extend(c.pump(&mut docs).errors);
+            c.presence_too_large()
+        });
+        for _ in 0..5 {
+            errors.extend(c.pump(&mut docs).errors);
+        }
+        assert!(c.is_online());
+        assert!(
+            matches!(
+                &errors[..],
+                [SyncError::MessageTooLarge {
+                    doc: None,
+                    max: 4000,
+                    ..
+                }]
+            ),
+            "{errors:?}"
+        );
+        let refused = c.status().generation;
+        assert!(refused > before);
+        c.set_presence(presence("short".to_owned()));
+        wait_for("the smaller presence to go out", || {
+            c.pump(&mut docs);
+            !c.presence_too_large()
+        });
+        assert!(c.status().generation > refused);
+        assert!(c.is_online());
+    }
+
+    /// A document the remote has more of than we do is listed by `behind`
+    /// while online (not after the link failed). Nothing else shows it: the
+    /// status is online and nothing is unsynced (e.g. a sublayer that does
+    /// not fit in one message from the hub to us, which only the hub knows).
+    #[test]
+    fn documents_the_remote_has_more_of_are_listed_while_online() {
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &key("a"), 1);
+        edit(&mut docs, &key("b"), 1);
+        // The hub has an edit of `a` we lack, and `b` as we have it.
+        let theirs = LoroDoc::new();
+        theirs
+            .import(&docs.export_snapshot(&key("a")).unwrap())
+            .unwrap();
+        theirs.get_map("m").insert("w", 2).unwrap();
+        theirs.commit();
+        let versions = vec![
+            (key("a"), theirs.oplog_vv()),
+            (key("b"), docs.version(&key("b")).unwrap()),
+        ];
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), versions)),
+            max: 1 << 20,
+            took: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut c = bare("behind", quiet());
+        assert!(c.behind(&docs).is_empty());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online", || {
+            c.pump(&mut docs);
+            c.is_online()
+        });
+        assert_eq!(c.behind(&docs), [key("a")]);
+        assert!(!c.session().is_caught_up(&docs));
+        let status = c.status();
+        assert!(
+            matches!(status.state, ConnectionState::Online { .. }) && !status.unsynced,
+            "{status:?}"
+        );
+        // Offline, the session still answers for the old link; the
+        // connection does not.
+        c.lost(SyncError::Hub("gone".into()), Instant::now());
+        assert!(!c.is_online());
+        assert_eq!(c.session().behind(&docs), [key("a")]);
+        assert!(c.behind(&docs).is_empty());
+    }
+
     /// A connect attempt that hangs on the NAS (here: it waits for our old
     /// link to the folder to let go, whose I/O is stuck in a read) is
     /// reported as unresponsive after `unresponsive_after`, also to an app
@@ -2348,6 +2957,328 @@ mod tests {
             c.pump(&mut docs);
             !c.status().unsynced
         });
+    }
+
+    /// Hands out `first`; then never blocks, except for one `recv` that hangs
+    /// (a NAS read) once `hang` is set, until `release` is sent to or
+    /// dropped. `entered` hears when it hangs.
+    struct Hangs {
+        first: Option<Message>,
+        hang: Arc<std::sync::atomic::AtomicBool>,
+        entered: mpsc::Sender<()>,
+        release: Receiver<()>,
+    }
+
+    impl Transport for Hangs {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            if let Some(m) = self.first.take() {
+                return Ok(Some(m));
+            }
+            if self.hang.swap(false, Ordering::AcqRel) {
+                let _ = self.entered.send(());
+                let _ = self.release.recv();
+            }
+            Ok(None)
+        }
+    }
+
+    /// An app that pumps only when woken sees a stuck link's edits as
+    /// unsynced, and synced again right after the stall ended: the link's
+    /// I/O thread wakes it then (nothing arrives, nothing waits to be
+    /// written, no note changes). A link with no `min_send_interval` (a
+    /// hub) used to show them unsynced until the next heartbeat (5 s). A
+    /// folder link like this one was pumped every `min_send_interval` while
+    /// unsynced; it no longer is for a stuck link (only for held-back
+    /// edits), so without this wake-up it would wait for the heartbeat too.
+    /// Nothing else wakes it here for an hour, so a
+    /// wake-up that does not come fails at the deadline; that only bounds
+    /// how long a busy machine may take to deliver one (it was 3 s, which a
+    /// starved I/O or alarm thread can take). While the link stays stuck,
+    /// the app is not woken over and over (an alarm armed for when the
+    /// stall reached `io_stall`, already past, would wake it after every
+    /// pump, see `schedule`), nor every `min_send_interval`.
+    #[test]
+    fn the_end_of_a_stall_wakes_the_app() {
+        let (wake_tx, woken) = mpsc::channel::<()>();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = wake_tx.send(());
+        });
+        let mut c = bare("unstuck", wake.clone());
+        c.config.io_stall = Duration::from_millis(200);
+        // No other reason to wake for an hour (heartbeats, `Hello`s).
+        let hour = Duration::from_secs(3600);
+        c.session.config_mut().presence_heartbeat = hour;
+        c.session.config_mut().hello_interval = None;
+        let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let inner = Hangs {
+            first: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            hang: hang.clone(),
+            entered: entered_tx,
+            release: release_rx,
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(inner, Duration::from_millis(1), move || wake()),
+        );
+        let root = DocKey::sublayer(&SublayerId::root());
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        wait_for("the first edit written", || {
+            c.pump(&mut docs);
+            c.is_online() && !c.status().unsynced
+        });
+        // The next read hangs; an edit of the same document waits for it.
+        hang.store(true, Ordering::Release);
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the I/O thread got stuck");
+        edit(&mut docs, &root, 2);
+        while woken.try_recv().is_ok() {}
+        c.pump(&mut docs);
+        // From here on, pumped only when woken.
+        let pump_when_woken =
+            |c: &mut Connection,
+             docs: &mut MemDocs,
+             what: &str,
+             done: &dyn Fn(&Connection, &MemDocs) -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(30);
+                while !done(c, docs) {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    match woken.recv_timeout(left) {
+                        Ok(()) => {
+                            c.pump(docs);
+                        }
+                        Err(_) => panic!("not woken: {what}"),
+                    }
+                }
+            };
+        // Handed to the link (not held back), and shown unsynced.
+        pump_when_woken(&mut c, &mut docs, "stuck", &|c, docs| {
+            c.session.unsynced(docs).is_empty() && c.status().unsynced
+        });
+        assert!(!c.held_back, "a stuck link's edits are not held back");
+        // While it stays stuck, nothing wakes the app over and over: the
+        // stall alarm's time (`stall_start + io_stall`) has passed, and an
+        // alarm armed for it would fire at once, after every pump. Nor
+        // every `min_send_interval`: watched for 5 of those.
+        let every = c.session.config().min_send_interval;
+        assert_eq!(every, FOLDER_SEND_INTERVAL);
+        let until = Instant::now() + 5 * every;
+        let mut wakes = 0;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            if woken.recv_timeout(left).is_ok() {
+                wakes += 1;
+                c.pump(&mut docs);
+            }
+        }
+        assert!(wakes <= 2, "woken {wakes} times while stuck");
+        assert!(c.status().unsynced, "still stuck");
+        drop(release);
+        pump_when_woken(&mut c, &mut docs, "unstuck", &|c, _| !c.status().unsynced);
+    }
+
+    /// A stall that reaches `io_stall` after `pump` asked `stuck` (false),
+    /// but before `schedule` arms the next alarm, still wakes the app at
+    /// once, so the next pump shows the link as stuck (and its end wakes
+    /// the app, see `the_end_of_a_stall_wakes_the_app`). `schedule` used to
+    /// arm the stall alarm only while the stall was below `io_stall` as it
+    /// measured it, later than the pump's start: then no alarm came until
+    /// the next heartbeat (an hour here), and that test failed about a
+    /// third of the time on a busy machine. Here `schedule` is called with
+    /// a pump's start just before the stall reached `io_stall`, after it
+    /// did.
+    ///
+    /// The stall is started by a message the test hands the link itself,
+    /// so no pump sees it before that `schedule`, however long anything
+    /// takes on a busy machine. It used to be started by the pump that
+    /// handed an edit over, which then had to ask `stuck` within
+    /// `io_stall` (200 ms) of handing it: a pump descheduled for that long
+    /// saw the link stuck already, and the test failed. Nothing else can
+    /// wake the app meanwhile: no `min_send_interval`, neither a heartbeat
+    /// nor the "unresponsive" alarm armed while linking for an hour, and
+    /// the link's I/O thread is stuck. So the wake-up is that `schedule`'s.
+    #[test]
+    fn a_stall_that_reaches_io_stall_during_a_pump_wakes_the_app() {
+        let (wake_tx, woken) = mpsc::channel::<()>();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = wake_tx.send(());
+        });
+        let mut c = bare("crossing", wake.clone());
+        let io_stall = Duration::from_millis(200);
+        c.config.io_stall = io_stall;
+        let hour = Duration::from_secs(3600);
+        c.config.unresponsive_after = hour;
+        c.session.config_mut().presence_heartbeat = hour;
+        c.session.config_mut().hello_interval = None;
+        // No alarm for edits held back.
+        c.session.config_mut().min_send_interval = Duration::ZERO;
+        let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let inner = Hangs {
+            first: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            hang: hang.clone(),
+            entered: entered_tx,
+            release: release_rx,
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(inner, Duration::from_millis(1), move || wake()),
+        );
+        let root = DocKey::sublayer(&SublayerId::root());
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        wait_for("the first edit written", || {
+            c.pump(&mut docs);
+            c.is_online() && !c.status().unsynced
+        });
+        hang.store(true, Ordering::Release);
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the I/O thread got stuck");
+        // A message waits for the stuck I/O thread; no pump runs until the
+        // alarm below.
+        let Phase::Linked { transport, .. } = &mut c.phase else {
+            panic!("linked");
+        };
+        transport
+            .send(Message::hello(
+                ClientId::new("crossing").unwrap(),
+                Vec::new(),
+            ))
+            .unwrap();
+        let since = transport.stall_start().expect("a stall");
+        // Until it reached `io_stall` (as long as that takes).
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while transport.stalled() < io_stall {
+            assert!(Instant::now() < deadline, "the stall did not last");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Wake-ups from before (the first edit's): none can come now.
+        while woken.try_recv().is_ok() {}
+        assert!(!c.unsynced, "no pump saw it stuck");
+        c.schedule(since + io_stall - Duration::from_millis(1));
+        woken
+            .recv_timeout(Duration::from_secs(30))
+            .expect("woken for the stall");
+        c.pump(&mut docs);
+        assert!(c.status().unsynced, "stuck");
+        drop(release);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while c.status().unsynced {
+            let left = deadline.saturating_duration_since(Instant::now());
+            woken.recv_timeout(left).expect("woken once unstuck");
+            c.pump(&mut docs);
+        }
+    }
+
+    /// Says hello once and takes every message (`sent` hears of each); once
+    /// `lose` is set, its next read reports `error` (the link is lost), with
+    /// `reported` set right before, then nothing more.
+    struct Losing {
+        hello: Option<Message>,
+        sent: mpsc::Sender<Message>,
+        lose: Arc<std::sync::atomic::AtomicBool>,
+        reported: Arc<std::sync::atomic::AtomicBool>,
+        error: Option<SyncError>,
+    }
+
+    impl Transport for Losing {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let _ = self.sent.send(msg);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            if let Some(m) = self.hello.take() {
+                return Ok(Some(m));
+            }
+            if self.lose.load(Ordering::Acquire)
+                && let Some(e) = self.error.take()
+            {
+                self.reported.store(true, Ordering::Release);
+                return Err(e);
+            }
+            Ok(None)
+        }
+    }
+
+    /// The link's I/O thread reported the link lost (a hub that went away)
+    /// but no pump took the report yet: closing still finds it, in its last
+    /// pump, so an edit handed to the link that the remote never confirmed
+    /// is listed as unsynced, and the result is that error. Whether the
+    /// error ends the I/O thread (`Closed`) or not. Deterministic: the test
+    /// closes on the I/O thread's first wake-up after its read returned the
+    /// error, and the thread wakes the app only after it queued the error
+    /// for `recv` (it is the only thread that calls `on_receive`). The hub
+    /// test `edits_a_lost_link_did_not_confirm_stay_unsynced` closes before
+    /// anything noticed the loss; it used to wait for any wake-up instead,
+    /// which may come first from something else.
+    #[test]
+    fn close_lists_edits_a_lost_link_reported_before_any_pump_saw_it() {
+        use std::sync::atomic::AtomicBool;
+        let root = DocKey::sublayer(&SublayerId::root());
+        for error in [SyncError::Closed, SyncError::Hub("connection reset".into())] {
+            let lose = Arc::new(AtomicBool::new(false));
+            let reported = Arc::new(AtomicBool::new(false));
+            let (sent_tx, sent) = mpsc::channel();
+            let inner = Losing {
+                hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+                sent: sent_tx,
+                lose: lose.clone(),
+                reported: reported.clone(),
+                error: Some(error),
+            };
+            let (noticed_tx, noticed) = mpsc::channel();
+            let on_receive = move || {
+                if reported.load(Ordering::Acquire) {
+                    let _ = noticed_tx.send(());
+                }
+            };
+            let mut c = bare("losing", quiet());
+            c.session.config_mut().hello_interval = None;
+            c.session.config_mut().min_send_interval = Duration::ZERO;
+            linked(
+                &mut c,
+                ThreadedTransport::spawn(inner, Duration::from_millis(1), on_receive),
+            );
+            let mut docs = MemDocs::new();
+            edit(&mut docs, &root, 1);
+            wait_for("the edit handed to the link", || {
+                c.pump(&mut docs);
+                c.is_online() && c.session.unsynced(&docs).is_empty()
+            });
+            // Handed over counts as synced while the link is up; the
+            // remote's `Hello` confirmed nothing of it.
+            assert!(!c.status().unsynced);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                match sent.recv_timeout(left).expect("the edit reached the link") {
+                    Message::Updates { doc, .. } | Message::Snapshot { doc, .. } if doc == root => {
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            lose.store(true, Ordering::Release);
+            noticed
+                .recv_timeout(Duration::from_secs(20))
+                .expect("the I/O thread reported the loss");
+            // No pump since.
+            let mut closing = c.close(&mut docs);
+            assert_eq!(closing.unsynced(), std::slice::from_ref(&root));
+            let result = closing
+                .wait(Duration::from_secs(20))
+                .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+            assert!(matches!(result, Some(Err(_))), "{result:?}");
+        }
     }
 
     /// When one pump could not take everything that arrived, the next pump
@@ -2579,6 +3510,24 @@ mod tests {
         );
         assert_eq!(classify(&SyncError::Closed), None);
         assert_eq!(classify(&SyncError::Hub("reset".into())), None);
+        // A `Hello` that does not fit: retrying does not help (#1056). A
+        // document's data that does not fit is not a link error at all.
+        assert_eq!(
+            classify(&SyncError::MessageTooLarge {
+                doc: None,
+                size: 2 << 20,
+                max: 1 << 20,
+            }),
+            Some(Failure::LimitTooSmall)
+        );
+        assert_eq!(
+            classify(&SyncError::MessageTooLarge {
+                doc: Some(DocKey::History),
+                size: 2 << 20,
+                max: 1 << 20,
+            }),
+            None
+        );
     }
 
     #[test]
@@ -2839,5 +3788,315 @@ mod tests {
             "{:?}",
             c.status()
         );
+    }
+
+    /// A remote too old for branches (protocol 1, a hub that was not
+    /// upgraded) is never sent branch documents. A branch made while
+    /// linked to one sets `branches_withheld` at once (the generation
+    /// moves), and, never edited (a fork of main, which the remote has), the
+    /// status stays synced. Edited, it is unsynced and closing lists it: the
+    /// edits are only here. It is not held back either way: no pump sends
+    /// it, so no alarm is armed for it every `min_send_interval` (300 ms on
+    /// this folder-configured session). A new link withholds nothing before
+    /// its remote's `Hello`, and one that knows branches is sent them.
+    #[test]
+    fn a_remote_too_old_for_branches_sets_branches_withheld_and_only_edits_stay_unsynced() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch =
+            |id: &str| DocKey::branch(&crate::BranchId::parse(id).unwrap(), &SublayerId::root());
+        let (untouched, edited) = (branch("untouched"), branch("edited"));
+        let hello = |protocol| Message::Hello {
+            protocol,
+            client: ClientId::new("hub").unwrap(),
+            versions: Vec::new(),
+            seq: 1,
+            ack: None,
+        };
+        // The documents `theirs` was sent data of since the last call.
+        let data = |theirs: &mut MemoryTransport| {
+            let mut got = Vec::new();
+            while let Some(m) = theirs.recv().unwrap() {
+                if let Message::Updates { doc, .. } | Message::Snapshot { doc, .. } = m {
+                    got.push(doc);
+                }
+            }
+            got
+        };
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        let mut c = bare("old-hub", quiet());
+        assert!(!c.session.config().min_send_interval.is_zero());
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        theirs.send(hello(1)).unwrap();
+        let mut sent = Vec::new();
+        // Synced once handed to the link; received once its I/O thread
+        // sent it.
+        wait_for("main synced and received", || {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            c.is_online() && !c.status().unsynced && sent.contains(&root)
+        });
+        assert!(!c.status().branches_withheld, "no branch yet");
+
+        // A branch, never edited: a fork of main.
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(untouched.clone(), &main).unwrap();
+        let generation = c.generation();
+        c.pump(&mut docs);
+        let status = c.status();
+        assert!(status.branches_withheld);
+        assert!(c.generation() > generation);
+        assert!(!status.unsynced, "only main's ops, which the remote has");
+        assert!(!c.held_back);
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert_eq!(c.generation(), generation, "moves only when it changes");
+
+        // Another branch, edited.
+        docs.load(edited.clone(), &main).unwrap();
+        edit(&mut docs, &edited, 2);
+        c.pump(&mut docs);
+        assert!(c.status().unsynced);
+        assert_eq!(c.session.unsynced(&docs), std::slice::from_ref(&edited));
+        assert!(!c.held_back, "no pump sends it");
+        // Pumped past `min_send_interval`: still nothing of the branches.
+        let until = Instant::now() + 2 * c.session.config().min_send_interval;
+        while Instant::now() < until {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!sent.iter().any(DocKey::is_branch), "{sent:?}");
+        assert!(c.status().unsynced && c.status().branches_withheld);
+
+        // A new link (an upgraded hub): nothing withheld before its `Hello`.
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert!(!c.status().branches_withheld);
+        assert!(c.generation() > generation);
+        theirs.send(hello(crate::BRANCHES_SINCE)).unwrap();
+        let mut sent = Vec::new();
+        wait_for("the branches sent and received", || {
+            c.pump(&mut docs);
+            sent.extend(data(&mut theirs));
+            c.is_online()
+                && !c.status().unsynced
+                && sent.contains(&untouched)
+                && sent.contains(&edited)
+        });
+        assert!(!c.status().branches_withheld);
+    }
+
+    /// Closing while linked to a remote too old for branches lists the
+    /// branch with edits (they are only here: the app warns before
+    /// quitting), not the one never edited, and succeeds: nothing failed.
+    #[test]
+    fn closing_lists_only_edited_branches_a_remote_too_old_for_them_never_got() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch =
+            |id: &str| DocKey::branch(&crate::BranchId::parse(id).unwrap(), &SublayerId::root());
+        let (untouched, edited) = (branch("untouched"), branch("edited"));
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(untouched.clone(), &main).unwrap();
+        docs.load(edited.clone(), &main).unwrap();
+        edit(&mut docs, &edited, 2);
+        let mut c = bare("old-hub-close", quiet());
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        theirs
+            .send(Message::Hello {
+                protocol: 1,
+                client: ClientId::new("hub").unwrap(),
+                versions: Vec::new(),
+                seq: 1,
+                ack: None,
+            })
+            .unwrap();
+        wait_for("main handed to the link", || {
+            c.pump(&mut docs);
+            while theirs.recv().unwrap().is_some() {}
+            c.is_online() && !c.session.unsynced(&docs).contains(&root)
+        });
+        let mut closing = c.close(&mut docs);
+        assert_eq!(closing.unsynced(), std::slice::from_ref(&edited));
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+    }
+
+    /// Says hello once; then has `notes` (from the start); logs what reaches
+    /// it, in order.
+    struct NotedLog {
+        hello: Option<Message>,
+        notes: LinkNotes,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for NotedLog {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let what = match &msg {
+                Message::Hello { .. } => "hello".to_owned(),
+                m => format!("send {}", m.doc().map_or("", DocKey::as_str)),
+            };
+            self.log.lock().unwrap().push(what);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            self.log.lock().unwrap().push("close".into());
+            Ok(())
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.notes.clone()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            1
+        }
+
+        fn set_held_docs(&mut self, docs: &BTreeSet<DocKey>) {
+            let names: Vec<&str> = docs.iter().map(DocKey::as_str).collect();
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("held {}", names.join(",")));
+        }
+    }
+
+    /// The link's notes about a document the `DocSet` does not hold (a
+    /// deleted branch, a removed sublayer; here one not added yet) are not
+    /// shown, nor do they make the status unsynced; its `last_error` is
+    /// shown. Once the set holds the document they are shown (the
+    /// generation moves) and its unwritten edits are unsynced; gone again,
+    /// they are not, also offline, where the dead link's last notes stay.
+    #[test]
+    fn link_notes_list_only_documents_the_doc_set_holds() {
+        let (a, b) = (DocKey::parse("a").unwrap(), DocKey::parse("b").unwrap());
+        let notes = LinkNotes {
+            last_error: Some("unreadable".into()),
+            not_written: vec![(b.clone(), NotWritten::Rewriting)],
+            not_compacted: vec![b.clone()],
+            ..LinkNotes::default()
+        };
+        let only_error = LinkNotes {
+            last_error: notes.last_error.clone(),
+            ..LinkNotes::default()
+        };
+        let mut without_b = MemDocs::new();
+        edit(&mut without_b, &a, 1);
+        let mut with_b = MemDocs::new();
+        edit(&mut with_b, &a, 1);
+        edit(&mut with_b, &b, 2);
+        let mut c = bare("held-notes", quiet());
+        c.session.config_mut().min_send_interval = Duration::ZERO;
+        let link = NotedLog {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            notes: notes.clone(),
+            log: Arc::new(Mutex::new(Vec::new())),
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online with the link's notes", || {
+            c.pump(&mut without_b);
+            c.is_online() && c.link_notes().last_error.is_some() && !c.status().unsynced
+        });
+        assert_eq!(*c.link_notes(), only_error);
+
+        let generation = c.generation();
+        c.pump(&mut with_b);
+        assert_eq!(*c.link_notes(), notes);
+        assert!(c.generation() > generation);
+        assert!(c.status().unsynced, "b's edits are not written");
+
+        let generation = c.generation();
+        c.pump(&mut without_b);
+        assert_eq!(*c.link_notes(), only_error);
+        assert!(c.generation() > generation);
+        assert!(!c.status().unsynced);
+
+        // Offline: the dead link's notes, filtered by each pump's set.
+        c.phase = Phase::Offline {
+            retry_at: Instant::now() + Duration::from_secs(3600),
+            error: "gone".into(),
+        };
+        c.pump(&mut with_b);
+        assert_eq!(*c.link_notes(), notes);
+        c.pump(&mut without_b);
+        assert_eq!(*c.link_notes(), only_error);
+    }
+
+    /// Closing tells the link which documents the `DocSet` holds before the
+    /// last pump sends anything, so before the link closes: a shared folder
+    /// then fails the close only for unwritten edits of those
+    /// (`DirTransport::close`). Pumps do not tell it.
+    #[test]
+    fn closing_tells_the_link_the_documents_it_holds_first() {
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &key("a"), 1);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let link = NotedLog {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            notes: LinkNotes::default(),
+            log: log.clone(),
+        };
+        let mut c = bare("told", quiet());
+        c.session.config_mut().hello_interval = None;
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        let sent = |what: &str| log.lock().unwrap().iter().any(|l| l == what);
+        wait_for("a sent", || {
+            c.pump(&mut docs);
+            sent("send a")
+        });
+        // Not pumped: only the close sends it.
+        edit(&mut docs, &key("b"), 2);
+        let mut closing = c.close(&mut docs);
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+        let log = log.lock().unwrap().clone();
+        let held: Vec<usize> = (log.iter().enumerate())
+            .filter(|(_, l)| l.starts_with("held"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(held.len(), 1, "only the close: {log:?}");
+        assert_eq!(log[held[0]], "held a,b", "{log:?}");
+        let at = |what: &str| log.iter().position(|l| l == what).unwrap();
+        assert!(held[0] < at("send b"), "{log:?}");
+        assert_eq!(log.last().map(String::as_str), Some("close"), "{log:?}");
     }
 }

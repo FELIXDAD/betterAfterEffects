@@ -67,11 +67,16 @@ pub mod layer {
     pub const TEXT_FORCE_ALIGNMENT: &str = "text:force_alignment";
     pub const TEXT_FIRST_MARGIN: &str = "text:first_margin";
     pub const TEXT_LAST_MARGIN: &str = "text:last_margin";
+    pub const TEXT_FILL_AND_STROKE: &str = "text:fill_and_stroke";
+    pub const TEXT_CHARACTER_BLEND: &str = "text:character_blend";
+    pub const TEXT_ANCHOR_GROUPING: &str = "text:anchor_grouping";
+    pub const TEXT_GROUPING_ALIGNMENT: &str = "text:grouping_alignment";
     /// Child folders.
     pub const MASKS: &str = "masks";
     pub const EFFECTS: &str = "effects";
     pub const CONTENTS: &str = "contents";
     pub const ANIMATORS: &str = "animators";
+    pub const TRACKERS: &str = "motion_trackers";
 }
 
 /// `Asset` prim attributes.
@@ -157,7 +162,6 @@ pub mod effect {
     pub const MATCH_NAME: &str = "match_name";
     pub const NAME: &str = "name";
     pub const ENABLED: &str = "enabled";
-    pub const EFFECTS_ENABLED: &str = "effects_enabled";
     pub const PARAM_PREFIX: &str = "param:";
 }
 
@@ -174,7 +178,12 @@ pub fn default_value(prim_type: &PrimType, attr: &str) -> Option<Value> {
 /// Layer Anchor Point, Position and Point of Interest are spatial; so is any other
 /// `vec2`/`vec3` attribute whose keyframes carry spatial tangents (AE exports tangents
 /// only for spatial properties, e.g. point effect parameters, shape positions).
+///
+/// Orientation takes the shortest turn from key to key.
 pub fn curve_kind(attr: &str, spec: &AttrSpec) -> CurveKind {
+    if attr == transform::ORIENTATION {
+        return CurveKind::Turn;
+    }
     let known = matches!(
         attr,
         transform::ANCHOR_POINT | transform::POSITION | transform::POINT_OF_INTEREST

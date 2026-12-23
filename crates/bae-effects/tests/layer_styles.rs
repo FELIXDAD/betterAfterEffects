@@ -153,7 +153,181 @@ fn gradient_stops_and_precise_glow_use_the_original_shape() {
     ];
     let out = run(&gpu, F32, fx, params, &shape, rect, 1.);
     assert!(out.get(16, 16)[1] > 0.9);
-    assert!(out.get(8, 16)[0] > out.get(23, 16)[0]);
-    assert!(out.get(23, 16)[2] > out.get(8, 16)[2]);
+    // At 0° AE starts on the right.
+    assert!(out.get(23, 16)[0] > out.get(8, 16)[0]);
+    assert!(out.get(8, 16)[2] > out.get(23, 16)[2]);
     assert!(out.get(25, 16)[3] > 0. && out.get(0, 0)[3] == 0.);
+}
+
+/// AE 26.2.1's own values, measured with one style at a time on an 80 × 50
+/// layer in the middle of a 200 × 140 comp: a channel along the row at 78, at
+/// every `step`th pixel from `x`.
+#[test]
+fn styles_fall_off_from_the_outline_as_in_ae() {
+    use bae_model::{
+        Value,
+        layer_styles::{Control, GROUPS, RENDER_ID},
+    };
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 140);
+    let fx = get(RENDER_ID).unwrap();
+    let draw = |style: &str, gray: f32, set: &[(&str, f64)]| {
+        let group = GROUPS.iter().find(|g| g.token == style).unwrap();
+        let mut params = vec![(group.enabled, Value::Bool(true))];
+        let white = [("mode2", 1.), ("opacity", 100.), ("color", 1.)];
+        let given = |name: &str| set.iter().any(|(n, _)| *n == name);
+        for (name, v) in white.iter().filter(|(n, _)| !given(n)).chain(set) {
+            let named = |m: &str| m.rsplit('/').next() == Some(name);
+            let Some(field) = group.fields.iter().find(|f| named(f.match_name)) else {
+                assert!(!given(name), "{style}/{name}");
+                continue;
+            };
+            let value = match field.kind {
+                Control::Color(_) => Value::Color([*v, *v, *v, 1.]),
+                Control::Switch(_) => Value::Bool(*v != 0.),
+                Control::Menu(..) => Value::Int(*v as i64),
+                _ => Value::Float(*v),
+            };
+            params.push((field.id, value));
+        }
+        let layer = IRect::new(60, 45, 140, 95);
+        let shape = Pixels::new(layer, |_, _| [gray, gray, gray, 1.]);
+        run(&gpu, F32, fx, params, &shape, rect, 1.)
+    };
+    let check = |style: &str, gray, set: &[(&str, f64)], x: i32, step: i32, ae: &[u8]| {
+        let out = draw(style, gray, set);
+        for (i, want) in ae.iter().enumerate() {
+            let at = x + step * i as i32;
+            let got = out.get(at, 78)[2] * 255.;
+            let off = (got - f32::from(*want)).abs();
+            assert!(off < 1.6, "{style} {set:?} at {at}: {got} for {want}");
+        }
+    };
+    let glow = |technique: f64, size: f64, spread: f64| {
+        [
+            ("glowTechnique", technique),
+            ("blur", size),
+            ("chokeMatte", spread),
+            ("inputRange", 100.),
+        ]
+    };
+    let shadow = [("distance", 0.), ("blur", 20.), ("chokeMatte", 50.)];
+    let outer = [&shadow[..], &[("layerConceals", 0.)]].concat();
+    check(
+        "outerGlow",
+        0.,
+        &glow(1., 10., 0.),
+        140,
+        3,
+        &[115, 53, 15, 0],
+    );
+    let precise = [232, 186, 139, 93, 46, 0];
+    check("outerGlow", 0., &glow(2., 20., 50.), 140, 4, &precise);
+    check(
+        "innerGlow",
+        0.,
+        &glow(1., 20., 0.),
+        118,
+        4,
+        &[4, 5, 17, 38, 70],
+    );
+    check(
+        "dropShadow",
+        0.,
+        &outer,
+        140,
+        4,
+        &[255, 230, 163, 71, 15, 0],
+    );
+    check("innerShadow", 0., &shadow, 120, 4, &[15, 39, 102, 188, 241]);
+    let satin = [
+        ("localLightingAngle", 0.),
+        ("distance", 10.),
+        ("blur", 10.),
+        ("invert", 0.),
+    ];
+    check("chromeFX", 0., &satin, 118, 4, &[0, 7, 53, 140, 217]);
+    let bevel = |technique: f64| {
+        [
+            ("highlightMode", 1.),
+            ("shadowMode", 1.),
+            ("highlightOpacity", 100.),
+            ("shadowOpacity", 100.),
+            ("highlightColor", 0.),
+            ("shadowColor", 1.),
+            ("useGlobalAngle", 0.),
+            ("localLightingAngle", 90.),
+            ("localLightingAltitude", 30.),
+            ("bevelTechnique", technique),
+            ("blur", 10.),
+        ]
+    };
+    let smooth = [127, 127, 132, 144, 158];
+    check("bevelEmboss", 0.5, &bevel(1.), 126, 3, &smooth);
+    let chisel = [127, 131, 139, 139, 139];
+    check("bevelEmboss", 0.5, &bevel(2.), 126, 3, &chisel);
+    let radial = [("gradientSmoothness", 0.), ("angle", 0.), ("type", 2.)];
+    let ramp = [7, 63, 118, 168, 203, 187, 141];
+    check("gradientFill", 0.5, &radial, 62, 9, &ramp);
+}
+
+/// AE 26.2.1: a channel switched off keeps what is below it, not lightened by
+/// the transparency the layer adds; with all three off that stays too.
+#[test]
+fn channels_switched_off_keep_what_is_below() {
+    use bae_model::{PrimPath, Value, layer_styles::RENDER_ID};
+    use bae_render::{
+        LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
+    };
+    let Some(gpu) = context() else { return };
+    let mut renderer = Renderer::new(gpu);
+    renderer
+        .effects_mut()
+        .register(get(RENDER_ID).unwrap().effect());
+    let path = PrimPath::new("/comps/C").unwrap();
+    // On nothing, and on half a coat of (51, 102, 153).
+    for (off, empty, half) in [
+        (&[][..], [138, 107, 46, 153], [148, 127, 76, 204]),
+        (&[4], [0, 107, 46, 153], [25, 127, 76, 204]),
+        (&[4, 5], [0, 0, 46, 153], [25, 51, 76, 204]),
+        (&[4, 5, 6], [0, 0, 0, 0], [25, 51, 76, 127]),
+    ] {
+        let mut comp = RenderComp::new(path.clone(), 16, 8);
+        let mut solid = |name: &str, color, width, opacity| {
+            let content = LayerContent::Solid {
+                color,
+                width,
+                height: 8,
+            };
+            let mut layer = RenderLayer::new(path.child(name).unwrap(), content);
+            layer.opacity = opacity;
+            comp.layers.push(layer);
+        };
+        solid("styled", [0.5, 0.5, 0.5, 1.], 16, 0.6);
+        solid("below", [0.2, 0.4, 0.6, 1.], 8, 0.5);
+        let mut params = vec![
+            (700, Value::Bool(true)),
+            (702, Value::Color([0.9, 0.7, 0.3, 1.])),
+        ];
+        params.extend(off.iter().map(|id| (*id, Value::Bool(false))));
+        let styled = &mut comp.layers[0];
+        styled.layer_styles = Some(RenderEffect {
+            path: styled.path.child("layer_styles").unwrap(),
+            effect: RENDER_ID.into(),
+            enabled: true,
+            params,
+        });
+        let frame = renderer
+            .render_frame(&comp, &RenderRequest::full())
+            .unwrap();
+        let px = bae_render::testing::read_pixels(renderer.gpu(), &frame.image).unwrap();
+        for (x, want) in [(4, half), (12, empty)] {
+            let got = px[4 * 16 + x].map(|v| v * 255.);
+            let near = |(a, b): (&f32, i32)| (a - b as f32).abs() < 1.6;
+            assert!(
+                got.iter().zip(want).all(near),
+                "{off:?}: {got:?} for {want:?}"
+            );
+        }
+    }
 }

@@ -76,7 +76,7 @@ fn view_options_background_custom_resolution_and_camera_from_view() {
     let size = DVec2::new(640.0, 360.0);
     let ViewCamera::Perspective {
         position, target, ..
-    } = ViewCamera::initial(View3d::Custom(1), size)
+    } = ViewCamera::initial(View3d::Custom(1), size, 1.0)
     else {
         panic!("perspective");
     };

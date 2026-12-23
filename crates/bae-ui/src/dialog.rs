@@ -95,11 +95,15 @@ pub const TITLE_BAR_H: f32 = 32.0;
 pub const MARGIN: f32 = 20.0;
 /// Height of a dialog's dropdowns and buttons.
 pub const CONTROL_H: f32 = 24.0;
+/// Between a label and its control ([`label_to`], [`at_x`]).
+pub const LABEL_GAP: f32 = 8.0;
+/// Width of the contents of [`ask_name`]'s and [`busy`]'s boxes.
+const ASK_NAME_W: f32 = 360.0;
 /// Labels and values of a disabled control.
 pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
-const TITLE_BG: Color32 = Color32::from_rgb(0x23, 0x28, 0x2a);
-const TITLE_INK: Color32 = Color32::from_rgb(0x9f, 0xa4, 0xa6);
+pub(crate) const TITLE_BG: Color32 = Color32::from_rgb(0x23, 0x28, 0x2a);
+pub(crate) const TITLE_INK: Color32 = Color32::from_rgb(0x9f, 0xa4, 0xa6);
 const TITLE_SIZE: f32 = 14.4;
 /// macOS 26 rounds windows by 16 pt, Windows 11 by 8.
 const CORNER: f32 = if cfg!(target_os = "macos") { 16.0 } else { 8.0 };
@@ -117,12 +121,15 @@ const MENU_TEXT: Color32 = Color32::from_rgb(0xeb, 0xeb, 0xeb);
 const MENU_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 const MENU_HOVER: Color32 = Color32::from_rgb(0x34, 0x34, 0x34);
 const MENU_HOVER_TEXT: Color32 = Color32::WHITE;
-const MENU_CHECK: Color32 = Color32::from_rgb(0x5e, 0xaa, 0xf7);
+pub(crate) const MENU_CHECK: Color32 = Color32::from_rgb(0x5e, 0xaa, 0xf7);
 const MENU_ROW_H: f32 = 24.0;
 const MENU_SEPARATOR_H: f32 = 8.0;
 const MENU_PAD: f32 = 3.0;
-const OK_FILL: Color32 = Color32::from_rgb(0x06, 0x6c, 0xe7);
-const OK_HOVER: Color32 = Color32::from_rgb(0x1a, 0x7c, 0xf0);
+pub(crate) const OK_FILL: Color32 = Color32::from_rgb(0x06, 0x6c, 0xe7);
+pub(crate) const OK_HOVER: Color32 = Color32::from_rgb(0x1a, 0x7c, 0xf0);
+/// Alerts' icons: warning, error, information.
+pub(crate) const ALERT_WARNING: Color32 = Color32::from_rgb(0xf2, 0x8c, 0x1a);
+pub(crate) const ALERT_ERROR: Color32 = Color32::from_rgb(0xe3, 0x4a, 0x3c);
 const BUTTON_BORDER: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
 const BUTTON_BORDER_HOVER: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
@@ -158,6 +165,55 @@ pub fn window_inset<R>(
     inset: egui::Margin,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    show_window(
+        ctx,
+        id,
+        title,
+        inset,
+        !cfg!(target_os = "macos"),
+        add_contents,
+    )
+}
+
+/// [`window`] without an inset and with a close button in its title bar on
+/// every platform: a web page's window (a CEP extension's modal dialog, an
+/// operating-system window with a close button in AE).
+pub fn page_window<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    show_window(ctx, id, title, egui::Margin::ZERO, true, add_contents)
+}
+
+fn show_window<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    inset: egui::Margin,
+    close_button: bool,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let mut add = Some(add_contents);
+    let mut out = None;
+    let keep = show_window_dyn(ctx, id, title, inset, close_button, &mut |ui| {
+        out = add.take().map(|add| add(ui));
+    });
+    out.filter(|_| keep)
+}
+
+/// [`show_window`]'s body, compiled once for every dialog (not once per
+/// contents closure). Whether the contents' result counts: not when the title
+/// bar closed the window or the window was not shown.
+fn show_window_dyn(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    inset: egui::Margin,
+    close_button: bool,
+    add_contents: &mut dyn FnMut(&mut Ui),
+) -> bool {
     // Newly opened (not shown in the previous pass): center it again and put
     // it on top.
     let pass = ctx.cumulative_pass_nr();
@@ -197,18 +253,14 @@ pub fn window_inset<R>(
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let top = ui.cursor().min;
         ui.add_space(TITLE_BAR_H);
-        let inner = egui::Frame::new()
-            .inner_margin(inset)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                add_contents(ui)
-            })
-            .inner;
+        egui::Frame::new().inner_margin(inset).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+            add_contents(ui);
+        });
         let bar = Rect::from_min_size(top, vec2(ui.min_rect().width(), TITLE_BAR_H));
-        let (moved, close) = title_bar(ui, id, bar, title);
+        let (moved, close) = title_bar(ui, id, bar, title, close_button);
         center += moved;
         closed = close;
-        inner
     });
     ctx.data_mut(|d| d.insert_temp(center_id, center));
     let layer = egui::LayerId::new(Order::Foreground, id);
@@ -220,16 +272,13 @@ pub fn window_inset<R>(
     // right above it. Popups the dialog opens stay above both.
     ctx.set_sublayer(blocker_layer(id), layer);
     ctx.data_mut(|d| d.insert_temp(id.with("closed"), closed));
-    if closed {
-        return None;
-    }
-    shown.and_then(|r| r.inner)
+    !closed && shown.is_some()
 }
 
 /// Paints the title bar in `bar` (the window's top) and lets it drag the
-/// window. Returns how far it was dragged and whether its close button
-/// (Windows; macOS dialogs have none) was clicked.
-fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str) -> (Vec2, bool) {
+/// window. Returns how far it was dragged and whether its close button (AE's
+/// dialogs have one on Windows, none on macOS) was clicked.
+fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str, close_button: bool) -> (Vec2, bool) {
     let drag = ui
         .interact(bar, id.with("title_bar"), Sense::drag())
         .labeled(egui::WidgetType::Label, title);
@@ -254,7 +303,7 @@ fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str) -> (Vec2, bool) {
         TITLE_INK,
     );
     let mut close = false;
-    if !cfg!(target_os = "macos") {
+    if close_button {
         let rect = Rect::from_min_max(pos2(bar.right() - 46.0, bar.top()), bar.right_bottom());
         let resp = ui
             .interact(rect, id.with("title_close"), Sense::click())
@@ -315,8 +364,14 @@ pub fn buttons(ui: &mut Ui, ok_enabled: bool) -> Outcome {
 
 /// [`buttons`] with other labels (e.g. "Import" / "Cancel").
 pub fn buttons_labeled(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) -> Outcome {
-    let mut out = Outcome::None;
     ui.add_space(9.0);
+    button_row(ui, ok_enabled, ok, cancel)
+}
+
+/// [`buttons_labeled`] without the space above, for a row that has something
+/// at its left.
+pub fn button_row(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) -> Outcome {
+    let mut out = Outcome::None;
     // One row high: a right-to-left layout straight in a vertical one would
     // take all the height the window offers and leave a gap above the row.
     let row = vec2(ui.available_width(), CONTROL_H);
@@ -370,7 +425,7 @@ pub fn pill_width(
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let p = unfaded(ui);
+    let p = widgets::unfaded(ui);
     let hovered = enabled && resp.hovered();
     let ink = if default {
         let fill = match (enabled, hovered) {
@@ -380,7 +435,7 @@ pub fn pill_width(
         };
         p.rect_filled(rect, CONTROL_H / 2.0, fill);
         if enabled {
-            Color32::WHITE
+            crate::theme::color::ON_ACCENT
         } else {
             TEXT_DISABLED
         }
@@ -420,22 +475,18 @@ pub fn button(ui: &mut Ui, label: &str, width: f32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
     let resp = resp.labeled(egui::WidgetType::Button, label);
     if ui.is_rect_visible(rect) {
-        let p = unfaded(ui);
-        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        let p = widgets::unfaded(ui);
+        let ink = if ui.is_enabled() {
+            well(&p, rect, true, resp.hovered(), false)
+        } else {
+            // AE: only its outline.
+            let line = Stroke::new(1.0, WELL_BORDER);
+            p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+            TEXT_DISABLED
+        };
         p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, ink);
     }
     resp
-}
-
-/// The painter of `ui` without egui's fading of disabled controls: AE keeps a
-/// disabled control's dark well and dims only its text, so the widgets here
-/// draw their disabled colors as they are.
-fn unfaded(ui: &Ui) -> egui::Painter {
-    let mut p = ui.painter().clone();
-    if !ui.is_enabled() {
-        p.set_opacity(1.0);
-    }
-    p
 }
 
 /// Paints AE's dark well (dropdowns, square buttons) in `rect`; returns the
@@ -459,6 +510,39 @@ fn well(p: &egui::Painter, rect: Rect, enabled: bool, hovered: bool, open: bool)
         (true, true) => color::TEXT_STRONG,
         (true, false) => color::TEXT,
     }
+}
+
+/// A square button with a chevron that opens a menu (AE: the frame rate
+/// presets after the Frame Rate field), named `label` for accessibility.
+pub fn chevron_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::click());
+    let resp = resp.labeled(egui::WidgetType::Button, label);
+    if ui.is_rect_visible(rect) {
+        let p = widgets::unfaded(ui);
+        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        chevron(&p, rect.center(), ink);
+    }
+    resp
+}
+
+/// The frame of one cell in a grid of choices (AE: Composition Settings'
+/// anchor): the picked cell is lighter. Returns the color to draw in it with.
+pub fn cell(p: &egui::Painter, rect: Rect, on: bool, enabled: bool, hovered: bool) -> Color32 {
+    if on {
+        let fill = if enabled { MENU_BORDER } else { WELL_DISABLED };
+        p.rect_filled(rect, WELL_RADIUS, fill);
+        let line = Stroke::new(1.0, WELL_OPEN_BORDER);
+        p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+        return color::TEXT_STRONG;
+    }
+    let ink = well(p, rect, true, enabled && hovered, false);
+    if enabled { ink } else { TEXT_DISABLED }
+}
+
+/// A line across a dialog, `y` its top.
+pub fn rule(ui: &Ui, x: egui::Rangef, y: f32) {
+    let rect = Rect::from_x_y_ranges(x, y..=y + 2.0);
+    ui.painter().rect_filled(rect, 0.0, MENU_HOVER);
 }
 
 /// The pass in which Esc closed an open menu of a dialog (see [`keys`]).
@@ -545,11 +629,138 @@ pub fn keys(ctx: &egui::Context, ok_enabled: bool) -> Outcome {
     Outcome::None
 }
 
+/// Runs `body` with `add` behind a `&mut dyn FnMut`, so the layout code is
+/// compiled once for every dialog instead of once per contents closure, and
+/// returns `add`'s result (`body` runs it exactly once).
+fn with_contents<R>(
+    add: impl FnOnce(&mut Ui) -> R,
+    body: impl FnOnce(&mut dyn FnMut(&mut Ui)),
+) -> R {
+    let mut add = Some(add);
+    let mut out = None;
+    body(&mut |ui| out = add.take().map(|add| add(ui)));
+    out.expect("dialog contents run once")
+}
+
+/// From here on the `ui`'s rows, dropdowns, numbers and [`name_field`]s are
+/// [`CONTROL_H`] high, as in AE's dialogs (a panel's are lower).
+pub fn tall(ui: &mut Ui) {
+    ui.spacing_mut().interact_size.y = CONTROL_H;
+}
+
+/// A text field [`CONTROL_H`] high and `width` wide.
+pub fn text_edit(text: &mut String, width: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .desired_width(width)
+        .margin(vec2(8.0, 5.0))
+        .text_color(color::TEXT_STRONG)
+}
+
+/// A dialog's name field. The first time it is drawn it takes the focus with
+/// its text selected, so typing replaces the default name (AE); `focused`
+/// remembers that this happened.
+pub fn name_field(
+    ui: &mut Ui,
+    id: Id,
+    name: &mut String,
+    width: f32,
+    label: &str,
+    focused: &mut bool,
+) -> egui::Response {
+    let r = ui
+        .add(text_edit(name, width).id(id))
+        .labeled(egui::WidgetType::TextEdit, label);
+    if !*focused {
+        r.request_focus();
+        select_all(ui.ctx(), r.id, name);
+        *focused = true;
+    }
+    r
+}
+
+/// Selects all of `text` in the text edit `id`.
+pub fn select_all(ctx: &egui::Context, id: Id, text: &str) {
+    if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
+        let all = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(text.chars().count()),
+        );
+        state.cursor.set_char_range(Some(all));
+        state.store(ctx, id);
+    }
+}
+
+/// AE's box that asks for one name (New Workspace, New Brush): the label, the
+/// field with its text selected, OK (while `valid`) and Cancel. `error`: why
+/// the last OK did not work.
+pub fn ask_name(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    label: &str,
+    name: &mut String,
+    valid: impl FnOnce(&str) -> bool,
+    error: Option<&str>,
+) -> Outcome {
+    // Not shown in the previous pass: opened now.
+    let pass = ctx.cumulative_pass_nr();
+    let mut focused = ctx
+        .data(|d| d.get_temp::<u64>(id.with("pass")))
+        .is_some_and(|last| last + 1 >= pass);
+    let mut valid = Some(valid);
+    let shown = window(ctx, id, title, |ui| {
+        tall(ui);
+        ui.set_width(ASK_NAME_W);
+        ui.horizontal(|ui| {
+            ui.label(label);
+            let width = ui.available_width();
+            name_field(ui, id.with("name"), name, width, label, &mut focused);
+        });
+        if let Some(error) = error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        let valid = valid.take().is_some_and(|valid| valid(name.trim()));
+        buttons(ui, valid)
+    });
+    match shown {
+        Some(outcome) => outcome,
+        None if closed_by_title_bar(ctx, id) => Outcome::Cancel,
+        None => Outcome::None,
+    }
+}
+
+/// A box shown while something runs in the background: a spinner and `text`,
+/// and Cancel when `cancel`; whether it was cancelled.
+pub fn busy(ctx: &egui::Context, id: Id, title: &str, text: &str, cancel: bool) -> bool {
+    let shown = window(ctx, id, title, |ui| {
+        tall(ui);
+        ui.set_width(ASK_NAME_W);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text);
+        });
+        if !cancel {
+            return false;
+        }
+        let mut cancelled = false;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            cancelled = pill(ui, tr("Cancel"), false, true).clicked();
+        });
+        cancelled || keys(ui.ctx(), false) == Outcome::Cancel
+    });
+    shown.unwrap_or(cancel && closed_by_title_bar(ctx, id))
+}
+
 /// A label column of fixed width followed by the row's controls, the layout
 /// of AE's settings dialogs ("Width: [1920] px").
 pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| row_dyn(ui, label_width, label, add))
+}
+
+fn row_dyn(ui: &mut Ui, label_width: f32, label: &str, add: &mut dyn FnMut(&mut Ui)) {
+    let height = ui.spacing().interact_size.y.max(18.0);
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(label_width, 18.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(label_width, height), Sense::hover());
         ui.painter().text(
             rect.right_center(),
             egui::Align2::RIGHT_CENTER,
@@ -557,25 +768,27 @@ pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut 
             theme::body(),
             color::TEXT,
         );
-        add(ui)
-    })
-    .inner
+        add(ui);
+    });
 }
 
 /// One row `height` pt high of controls placed left to right with no gaps
 /// between them: AE lays its dialogs out at fixed positions, so place each
 /// control with [`at_x`] (and labels with [`label_to`]).
 pub fn line<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| line_dyn(ui, height, add))
+}
+
+fn line_dyn(ui: &mut Ui, height: f32, add: &mut dyn FnMut(&mut Ui)) {
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), height),
         Layout::left_to_right(Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.set_min_height(height);
-            add(ui)
+            add(ui);
         },
-    )
-    .inner
+    );
 }
 
 /// Moves a [`line`]'s cursor to `x` pt from the line's left edge (no-op when
@@ -602,6 +815,18 @@ pub fn label_to(ui: &mut Ui, right: f32, text: &str) -> egui::Response {
     resp.labeled(egui::WidgetType::Label, text)
 }
 
+/// Width of the widest of `labels`: where a column of right-aligned labels
+/// ends ([`label_to`], [`row`]).
+pub fn widest(ui: &Ui, labels: &[&str]) -> f32 {
+    let width = |label: &&str| {
+        let galley = ui
+            .painter()
+            .layout_no_wrap((*label).to_owned(), theme::body(), color::TEXT);
+        galley.size().x
+    };
+    labels.iter().map(width).fold(0.0, f32::max).ceil()
+}
+
 /// A dropdown that only shows `value`, greyed (a setting BAE does not have).
 pub fn fixed_dropdown(ui: &mut Ui, id_salt: &str, value: &str, width: f32) -> egui::Response {
     enabled_ui(ui, false, |ui| {
@@ -618,13 +843,16 @@ pub fn fixed_check(ui: &mut Ui, on: bool, label: &str) -> egui::Response {
 /// `Ui::add_enabled_ui`, a scope inside one already greyed is not faded a
 /// second time (AE greys a box's nested controls once).
 pub fn enabled_ui<R>(ui: &mut Ui, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| enabled_ui_dyn(ui, enabled, add))
+}
+
+fn enabled_ui_dyn(ui: &mut Ui, enabled: bool, add: &mut dyn FnMut(&mut Ui)) {
     ui.scope(|ui| {
         if !enabled && ui.is_enabled() {
             ui.disable();
         }
-        add(ui)
-    })
-    .inner
+        add(ui);
+    });
 }
 
 /// A group box titled with text (AE: "Advanced: Motion Blur", "Color Space"):
@@ -658,6 +886,10 @@ pub enum GroupTitle<'a> {
 /// width, its title set into the top edge, the controls 10 pt inside.
 /// Returns `add`'s result.
 pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    with_contents(add, |add| group_box_dyn(ui, title, add))
+}
+
+fn group_box_dyn(ui: &mut Ui, title: GroupTitle<'_>, add: &mut dyn FnMut(&mut Ui)) {
     let outer = ui.available_rect_before_wrap();
     let left = outer.left();
     let right = left + ui.available_width();
@@ -724,7 +956,7 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
     if !on && content_ui.is_enabled() {
         content_ui.disable();
     }
-    let inner = add(&mut content_ui);
+    add(&mut content_ui);
     let bottom = (content_ui.min_rect().bottom() + 9.0).max(line_y + 19.0);
     let frame = Rect::from_min_max(pos2(left, line_y), pos2(right, bottom));
     ui.painter()
@@ -733,7 +965,21 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
         Rect::from_min_max(outer.min, pos2(right, bottom)),
         Sense::hover(),
     );
-    inner
+}
+
+/// AE's box without a title around a few controls (Go to Time): the border of
+/// a [`group_box`], the controls 9 pt inside.
+pub fn frame<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let frame = egui::Frame::new()
+        .stroke(Stroke::new(1.0, GROUP_BORDER))
+        .corner_radius(GROUP_RADIUS)
+        .inner_margin(8);
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
 }
 
 /// The rounded border of `frame` with its top edge open between `gap`'s x.
@@ -847,6 +1093,19 @@ pub fn dropdown(
     choices: &[Choice<'_>],
     width: f32,
 ) -> egui::Response {
+    dropdown_sized(ui, id_salt, selected, choices, vec2(width, CONTROL_H))
+}
+
+/// [`dropdown`] of another height (a panel form's rows are lower than a
+/// dialog's).
+pub fn dropdown_sized(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut usize,
+    choices: &[Choice<'_>],
+    size: Vec2,
+) -> egui::Response {
+    let width = size.x;
     let entries: Vec<(&str, bool)> = choices
         .iter()
         .filter_map(|c| match *c {
@@ -856,12 +1115,12 @@ pub fn dropdown(
         })
         .collect();
     let id = ui.id().with(id_salt);
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
     let current = entries.get(*selected).map_or("", |e| e.0);
     resp = resp.labeled_value(egui::WidgetType::ComboBox, current, current);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     if ui.is_rect_visible(rect) {
-        let p = unfaded(ui);
+        let p = widgets::unfaded(ui);
         let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), open);
         p.with_clip_rect(rect.with_max_x(rect.right() - 24.0)).text(
             pos2(rect.left() + 8.0, rect.center().y),
@@ -971,7 +1230,7 @@ pub fn dropdown(
 }
 
 /// AE's dropdown chevron: an 8 × 4 pt "v" centered on `c`.
-fn chevron(p: &egui::Painter, c: Pos2, ink: Color32) {
+pub(crate) fn chevron(p: &egui::Painter, c: Pos2, ink: Color32) {
     crate::icons::path(
         p,
         vec![
@@ -1426,7 +1685,7 @@ const ALERT_MAX: f32 = 440.0;
 const ALERT_PAD: f32 = 32.0;
 const ALERT_BUTTON_GAP: f32 = 10.0;
 const ALERT_RULE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
-const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
+pub(crate) const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
 
 /// The label a button shows: Windows adds the mnemonic to a Chinese label
 /// ("保存(S)"), as AE does.
@@ -1491,26 +1750,20 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
             let icon =
                 Rect::from_center_size(pos2(row.right() - 10.0, row.center().y), Vec2::splat(20.0));
             match alert.kind {
-                AlertKind::Warning => crate::icons::paint(
-                    p,
-                    icon,
-                    crate::icons::Icon::Alert,
-                    Color32::from_rgb(0xf2, 0x8c, 0x1a),
-                ),
-                AlertKind::Error => crate::icons::paint(
-                    p,
-                    icon,
-                    crate::icons::Icon::Alert,
-                    Color32::from_rgb(0xe3, 0x4a, 0x3c),
-                ),
+                AlertKind::Warning => {
+                    crate::icons::paint(p, icon, crate::icons::Icon::Alert, ALERT_WARNING)
+                }
+                AlertKind::Error => {
+                    crate::icons::paint(p, icon, crate::icons::Icon::Alert, ALERT_ERROR)
+                }
                 AlertKind::Info => {
-                    p.circle_filled(icon.center(), 9.0, Color32::from_rgb(0x37, 0x8e, 0xf0));
+                    p.circle_filled(icon.center(), 9.0, ALERT_RING);
                     p.text(
                         icon.center(),
                         Align2::CENTER_CENTER,
                         "i",
                         FontId::proportional(13.0),
-                        Color32::WHITE,
+                        crate::theme::color::ON_ACCENT,
                     );
                 }
             }

@@ -69,7 +69,7 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
     if pending.is_empty() {
         return None;
     }
-    let catalog = character::font_menu::CATALOG.get()?;
+    let catalog = character::font_menu::catalog()?;
     if !catalog.indexed() {
         return None;
     }

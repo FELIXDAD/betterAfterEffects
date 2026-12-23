@@ -1133,7 +1133,10 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   if Character Value present and m != 0: cp = CharacterValue    (UNVERIFIED: replacement only when |m| >= 0.5)
   cp' = cp + off
   Preserve Case & Digits: wrap within the character's class:
-      'a'..'z' (26), 'A'..'Z' (26), '0'..'9' (10), other classes (symbols, katakana, hiragana, CJK, Hangul, Hebrew...) wrap within their Unicode block (UNVERIFIED);
+      'a'..'z' (26), 'A'..'Z' (26), '0'..'9' (10),
+      the 32 ASCII symbols !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ in this order (32; verified in AE 26.2.1:
+      offset 1 turns '/' into ':', '@' into '[', '`' into '{', '~' into '!'; offset 32 changes nothing),
+      other classes (katakana, hiragana, CJK, Hangul, Hebrew...) wrap within their Unicode block (UNVERIFIED; BAE moves them freely);
       cp' = classStart + mod(cp - classStart + off, classSize)
   Full Unicode: cp' = cp + off with no wrapping (invalid/unassigned results render as .notdef or nothing, UNVERIFIED)
   Spaces and line breaks are never changed (UNVERIFIED).

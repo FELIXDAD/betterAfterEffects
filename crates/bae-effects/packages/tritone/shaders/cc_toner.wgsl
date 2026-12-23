@@ -10,5 +10,9 @@ fn cc_toner(c:vec4f,px:BaePixel)->vec4f {
         }
         default:{}
     }
-    return vec4f(mix(ramp,rgb,params.blend_w_original)*c.a,c.a);
+    var out=mix(ramp,rgb,params.blend_w_original);
+    // CC Toner computes in 8 bits at 8 bpc and truncates (half a level below
+    // what the final rounding would give).
+    if (frame.flags&(BAE_FRAME_FLOAT|BAE_FRAME_16_BPC))==0u {out=max(out-0.5/255.,vec3f(0.));}
+    return vec4f(out*c.a,c.a);
 }

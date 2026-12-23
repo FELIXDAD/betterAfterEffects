@@ -26,7 +26,7 @@ pub(crate) struct Whip {
 }
 
 fn js(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_default()
+    serde_json::to_string(s).unwrap()
 }
 
 /// A layer's own property (`transform.position`), an effect parameter
@@ -58,8 +58,27 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
         return Some(shape);
     }
     let name = js(&query::display_name_of(stage, path));
+    if prim.is_a(&PrimType::PUPPET_PIN) {
+        return puppet_ref(stage, path, &name, attr);
+    }
     if prim.is_a(&PrimType::EFFECT) {
-        let index: u32 = attr.strip_prefix("param:")?.parse().ok()?;
+        // The parameter's position as AE numbers it (`effect("Magnify")(6)`
+        // is Feather): the same in every UI language and unambiguous where
+        // names repeat; `effect(…)(n)` reads it back. An effect the app has
+        // no definition of reads its parameter id.
+        let id: u32 = attr.strip_prefix("param:")?.parse().ok()?;
+        let of = query::static_value(&prim, "match_name");
+        if of.as_ref().and_then(Value::as_str) == Some(bae_motion::puppet::PUPPET)
+            && let Some(number) = ["expansion", "density"].get((id as usize).wrapping_sub(4))
+        {
+            return Some(format!("effect({name}).arap.mesh(1).{number}"));
+        }
+        let index = query::static_value(&prim, "match_name")
+            .and_then(|m| m.as_str().map(str::to_owned))
+            .and_then(|m| crate::effects::definition(&m))
+            .map_or(Some(id as usize), |def| {
+                crate::effects::param_position(&def, id)
+            })?;
         return Some(format!("effect({name})({index})"));
     }
     if prim.is_a(&PrimType::MASK) {
@@ -73,6 +92,38 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
         return Some(format!("mask({name}).{prop}"));
     }
     None
+}
+
+/// A puppet pin's property as AE's pick whip writes it: `effect("Puppet").
+/// arap.mesh("Mesh 1").deform("Puppet Pin 1").position`.
+fn puppet_ref(stage: &Stage, pin: &PrimPath, name: &str, attr: &str) -> Option<String> {
+    let text = |attr: &str| {
+        let v = query::static_value(&stage.prim(pin)?, attr)?;
+        v.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+    };
+    let effect = pin.parent()?;
+    let starch = text("pin_type").as_deref() == Some("starch");
+    let list = match text("pin_type").as_deref() {
+        Some("overlap") => ".overlap",
+        // AE has no expression name for this group.
+        Some("starch") if bae_motion::puppet::is_legacy(stage, &effect) => "(\"Starch\")",
+        _ => ".deform",
+    };
+    let property = match attr {
+        "position" => "position",
+        "scale" => "scale",
+        "rotation" => "rotation",
+        "pin_type" => "pinType",
+        "in_front" => "inFront",
+        "extent" => "extent",
+        "amount" if starch => "amount",
+        _ => return None,
+    };
+    let effect = js(&query::display_name_of(stage, &effect));
+    let mesh = js(&text("mesh").unwrap_or_else(|| "Mesh 1".to_owned()));
+    Some(format!(
+        "effect({effect}).arap.mesh({mesh}){list}({name}).{property}"
+    ))
 }
 
 /// A shape layer content property: `content("Group 1").content("Rectangle
@@ -113,6 +164,26 @@ fn shape_ref(
             ("Fill" | "Stroke", "color") => "color",
             ("Stroke" | "GradientStroke", "width") => "strokeWidth",
             ("Stroke" | "GradientStroke", "miter_limit") => "miterLimit",
+            ("Stroke" | "GradientStroke", "dash_1") => "dash.dash",
+            ("Stroke" | "GradientStroke", "gap_1") => "dash.gap",
+            ("Stroke" | "GradientStroke", "dash_2") => "dash.dash2",
+            ("Stroke" | "GradientStroke", "gap_2") => "dash.gap2",
+            ("Stroke" | "GradientStroke", "dash_3") => "dash.dash3",
+            ("Stroke" | "GradientStroke", "gap_3") => "dash.gap3",
+            ("Stroke" | "GradientStroke", "dash_offset") => "dash.offset",
+            ("Stroke" | "GradientStroke", "taper:units") => "taper.lengthUnits",
+            ("Stroke" | "GradientStroke", "taper:start_length") => "taper.startLength",
+            ("Stroke" | "GradientStroke", "taper:end_length") => "taper.endLength",
+            ("Stroke" | "GradientStroke", "taper:start_width") => "taper.startWidth",
+            ("Stroke" | "GradientStroke", "taper:end_width") => "taper.endWidth",
+            ("Stroke" | "GradientStroke", "taper:start_ease") => "taper.startEase",
+            ("Stroke" | "GradientStroke", "taper:end_ease") => "taper.endEase",
+            ("Stroke" | "GradientStroke", "wave:amount") => "wave.amount",
+            ("Stroke" | "GradientStroke", "wave:units") => "wave.units",
+            ("Stroke" | "GradientStroke", "wave:wavelength") => "wave.wavelength",
+            ("Stroke" | "GradientStroke", "wave:phase") => "wave.phase",
+            ("GradientFill" | "GradientStroke", "gradient_scale") => "scale",
+            ("GradientFill" | "GradientStroke", "gradient_rotation") => "rotation",
             ("GradientFill" | "GradientStroke", "start_point") => "startPoint",
             ("GradientFill" | "GradientStroke", "end_point") => "endPoint",
             ("GradientFill" | "GradientStroke", "highlight_length") => "highlightLength",

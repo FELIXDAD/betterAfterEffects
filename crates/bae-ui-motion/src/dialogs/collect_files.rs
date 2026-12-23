@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use bae_model::{PrimPath, PrimType, Project, ProjectManifest, Stage};
+use bae_model::{PrimPath, PrimType, ProjectManifest, Stage};
 use bae_motion::query;
 use bae_package::{AssetStatus, PackOptions, PackSource, PackageError, PackageReport};
 use bae_ui::dialog::{self, Outcome};
@@ -277,6 +277,9 @@ impl CollectFilesDialog {
                     ui.label(tr("Determining what to collect..."));
                 }
             }
+            if !self.report_only {
+                super::no_history_note(ui);
+            }
             ui.add_space(6.0);
             let ok = if self.report_only {
                 "Save..."
@@ -308,7 +311,7 @@ impl CollectFilesDialog {
         if let Some((sources, rx)) = &self.scanning {
             let got = rx
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap()
                 .as_ref()
                 .and_then(|rx| rx.try_recv().ok());
             match got {
@@ -417,11 +420,7 @@ impl CollectFilesDialog {
         let Some((progress, rx)) = &self.collecting else {
             return false;
         };
-        let got = rx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|rx| rx.try_recv());
+        let got = rx.lock().unwrap().as_ref().map(|rx| rx.try_recv());
         match got {
             Some(Ok(Ok((written, warnings)))) => {
                 if self.reveal {
@@ -446,11 +445,7 @@ impl CollectFilesDialog {
             Some(Err(mpsc::TryRecvError::Disconnected)) | None => return false,
             Some(Err(mpsc::TryRecvError::Empty)) => {}
         }
-        let (done, total, file) = progress
-            .at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let (done, total, file) = progress.at.lock().unwrap().clone();
         let id = Id::new("bae-ui-motion.collect-files.progress");
         let shown = dialog::window(ctx, id, tr(TITLE), |ui| {
             ui.set_min_width(360.0);
@@ -534,32 +529,30 @@ impl Job {
         let at = &self.progress.at;
         let report_progress = |done: usize, total: usize, file: &str| {
             let name = file.rsplit('/').next().unwrap_or(file).to_owned();
-            *at.lock().unwrap_or_else(|e| e.into_inner()) = (done, total, name);
+            *at.lock().unwrap() = (done, total, name);
         };
         let from = pack_source(stage, manifest.as_ref(), source)
             .with_progress(&report_progress, &self.progress.stop);
-        let project_dir = self.folder.join(format!("{}.bae", source.name));
+        let project_file = self.folder.join(format!("{}.bae", source.name));
         let report = match (self.report_only, self.sources) {
             (true, Sources::None) => None,
             (true, _) => Some(bae_package::scan(&from, &self.options).map_err(|e| err(&e))?),
             (false, Sources::None) => {
                 // The project alone: its files stay where they are.
-                let mut project = Project::from_stage(copy(stage)?);
-                if let Some(m) = manifest {
-                    project.manifest = m;
-                }
-                if project_dir.exists() {
-                    return Err(format!("{} exists", project_dir.display()));
-                }
-                project.save_as(&project_dir).map_err(|e| err(&e))?;
+                let alone = PackOptions {
+                    project_only: true,
+                    ..self.options.clone()
+                };
+                bae_package::collect_files(&from, &project_file, &alone)
+                    .map_err(|e| cancelled_or(&e))?;
                 None
             }
             (false, _) => Some(
-                bae_package::collect_files(&from, &project_dir, &self.options)
+                bae_package::collect_files(&from, &project_file, &self.options)
                     .map_err(|e| cancelled_or(&e))?,
             ),
         };
-        let text = report_text(stage, self, report.as_ref(), &project_dir);
+        let text = report_text(stage, self, report.as_ref(), &project_file);
         let file = self
             .folder
             .join(tr("{name} Report.txt").replace("{name}", &source.name));
@@ -567,7 +560,7 @@ impl Job {
         let warnings = report.map_or(Vec::new(), |r| {
             r.warnings.iter().map(|w| w.message.clone()).collect()
         });
-        Ok((if self.report_only { file } else { project_dir }, warnings))
+        Ok((if self.report_only { file } else { project_file }, warnings))
     }
 }
 
@@ -577,11 +570,6 @@ fn cancelled_or(e: &PackageError) -> String {
         PackageError::Cancelled => String::new(),
         other => other.to_string(),
     }
-}
-
-/// An independent copy of `stage` (the same sublayers).
-fn copy(stage: &Stage) -> Result<Stage, String> {
-    stage.snapshot_reader()().map_err(|e| e.to_string())
 }
 
 /// The comps a collection covers: the roots and the comps nested in them
@@ -619,7 +607,7 @@ fn report_text(
     stage: &Stage,
     job: &Job,
     report: Option<&PackageReport>,
-    project_dir: &Path,
+    project_file: &Path,
 ) -> String {
     let n = |key: &str, v: &dyn std::fmt::Display| tr(key).replace("{n}", &v.to_string());
     let mut lines: Vec<String> = Vec::new();
@@ -639,7 +627,10 @@ fn report_text(
         lines.push(format!(
             "{}{}",
             tr("Source files collected to: "),
-            project_dir.display()
+            project_file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         ));
     }
     if let Some(report) = report {
@@ -648,8 +639,9 @@ fn report_text(
             .iter()
             .filter(|a| a.status == AssetStatus::Packed)
         {
+            // Names only: the report goes along with the project.
             if let Some(src) = &a.source {
-                lines.push(format!("    {src}"));
+                lines.push(format!("    {}", bae_model::asset::name_of(src)));
             }
         }
     }
@@ -667,7 +659,7 @@ fn report_text(
             let name = a.name.clone().unwrap_or_else(|| a.path.to_string());
             lines.push(format!(
                 "    {name}  {}",
-                a.original.as_deref().unwrap_or("")
+                a.original.as_deref().map_or("", bae_model::asset::name_of)
             ));
         }
     }
@@ -805,8 +797,8 @@ mod tests {
         };
         let (written, _) = job.run(&stage, &source).unwrap();
         assert_eq!(written, out.join("Shot.bae"));
-        assert!(written.join("project.json").is_file());
-        let copied: Vec<_> = walk(&written.join("assets"));
+        assert!(written.is_file());
+        let copied: Vec<_> = walk(&out.join("assets"));
         assert_eq!(copied.len(), 1, "{copied:?}");
         let report = std::fs::read_to_string(out.join("Shot Report.txt")).unwrap();
         assert!(report.contains("Number of collected files:  1"), "{report}");

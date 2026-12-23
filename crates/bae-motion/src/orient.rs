@@ -1,6 +1,7 @@
 //! Layer ▸ Transform ▸ Auto-Orient (AE: Cmd/Ctrl+Alt+O): `layer.auto_orient`
-//! sets how layers turn by themselves — off, along their motion path, or (a
-//! camera or light) towards its point of interest — in one undo step.
+//! sets how layers turn by themselves — off, along their motion path, or
+//! towards a point: a camera or light towards its point of interest, another 3D
+//! layer towards the camera — in one undo step.
 
 use bae_model::{Command, CommandError, PrimPath, Transaction, Value};
 use schemars::JsonSchema;
@@ -14,7 +15,8 @@ pub struct AutoOrient;
 #[derive(Deserialize, JsonSchema)]
 pub struct AutoOrientParams {
     pub layers: Vec<PrimPath>,
-    /// `off`, `along_path`, or `towards_point_of_interest` (cameras and lights).
+    /// `off`, `along_path`, or `towards_point_of_interest`: a camera's or light's
+    /// point of interest, for another 3D layer the camera.
     pub mode: String,
 }
 
@@ -23,7 +25,7 @@ impl Command for AutoOrient {
     type Output = ();
     const ID: &'static str = "layer.auto_orient";
     const TITLE: &'static str = "Auto-Orient";
-    const DESCRIPTION: &'static str = "Set layers' auto-orientation (AE: Layer > Transform > Auto-Orient): off, along the motion path, or towards the point of interest (cameras and lights).";
+    const DESCRIPTION: &'static str = "Set layers' auto-orientation (AE: Layer > Transform > Auto-Orient): off, along the motion path, or towards the point of interest (cameras and lights) or the camera (other 3D layers).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         if !matches!(
@@ -38,11 +40,11 @@ impl Command for AutoOrient {
         for l in &p.layers {
             let kind = query::layer_kind(tx.stage(), l)
                 .ok_or_else(|| fail(format!("{l} is not a layer")))?;
-            if p.mode == "towards_point_of_interest" && !matches!(kind.as_str(), "camera" | "light")
-            {
-                return Err(fail(format!(
-                    "{l}: only cameras and lights orient towards a point of interest"
-                )));
+            let view = tx.stage().require_prim(l)?;
+            let three_d = matches!(kind.as_str(), "camera" | "light")
+                || query::static_value(&view, "three_d") == Some(Value::Bool(true));
+            if p.mode == "towards_point_of_interest" && !three_d {
+                return Err(fail(format!("{l}: only 3D layers turn towards the camera")));
             }
             set(tx, l, "auto_orient", Value::Enum(p.mode.clone()))?;
         }
@@ -88,7 +90,7 @@ mod tests {
             stage.prim(&solid).unwrap().value("auto_orient"),
             Some(&Value::Enum("along_path".into()))
         );
-        // A solid has no point of interest.
+        // A 2D solid cannot turn towards the camera, a 3D one can.
         assert!(
             run(
                 &mut stage,
@@ -97,5 +99,17 @@ mod tests {
             )
             .is_err()
         );
+        for (id, params) in [
+            (
+                "layer.set_attr",
+                json!({"layers": [solid], "attr": "three_d", "value": Value::Bool(true)}),
+            ),
+            (
+                "layer.auto_orient",
+                json!({"layers": [solid], "mode": "towards_point_of_interest"}),
+            ),
+        ] {
+            run(&mut stage, id, params).unwrap();
+        }
     }
 }

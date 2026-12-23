@@ -86,9 +86,6 @@ pub fn segments(layers: &[RenderLayer]) -> Vec<Segment> {
 pub struct Homography(pub DMat3);
 
 impl Homography {
-    /// The identity map.
-    pub const IDENTITY: Homography = Homography(DMat3::IDENTITY);
-
     /// An affine map as a homography.
     pub fn from_affine(a: &DAffine2) -> Self {
         Homography(DMat3::from_cols(
@@ -593,7 +590,7 @@ mod tests {
 
     #[test]
     fn visible_part_clips_near_plane_and_canvas() {
-        let cam = Camera::default_for(100, 100);
+        let cam = Camera::default_for(100, 100, 1.0);
         // A layer receding from z = 0 at its left edge through the camera plane.
         let m = DMat4::from_translation(DVec3::new(0.0, 0.0, 0.0))
             * DMat4::from_rotation_y(-80f64.to_radians());
@@ -618,7 +615,7 @@ mod tests {
 
     #[test]
     fn axis_scales_halve_at_double_distance() {
-        let cam = Camera::default_for(100, 100);
+        let cam = Camera::default_for(100, 100, 1.0);
         let m = DMat4::from_translation(DVec3::new(0.0, 0.0, cam.zoom));
         let h = Homography(cam.plane_homography(&m, DVec2::splat(100.0)));
         let s = h.axis_scales_at(DVec2::new(30.0, 70.0));

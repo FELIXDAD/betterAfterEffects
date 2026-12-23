@@ -174,7 +174,7 @@ fn doubled_distance_halves_the_size() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let mut comp = RenderComp::new(p("/comps/main"), 100, 100);
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     comp.layers.push(solid_3d(
         "a",
         RED,
@@ -311,7 +311,7 @@ fn camera_layer_moves_the_view() {
         DVec3::new(50.0, 50.0, 0.0),
         DVec3::ZERO,
     ));
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     // Same zoom, 30 px to the right: the layer appears 30 px to the left.
     comp.camera = Some(Camera::new(
         DMat4::from_translation(DVec3::new(80.0, 50.0, -zoom)),
@@ -341,7 +341,7 @@ fn geometry_behind_the_camera_is_clipped() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let mut comp = RenderComp::new(p("/comps/main"), 100, 100);
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     // A long floor 30 px below the camera, from far behind it to far ahead.
     let layer = solid_3d(
         "floor",
@@ -376,7 +376,7 @@ fn evaluator_feeds_3d_layers_and_the_camera() {
         )
         .unwrap();
     let cam = b.layer(&comp, "cam", "camera", None).unwrap();
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     b.set(&cam, "camera:zoom", Value::Float(zoom)).unwrap();
     b.set(&cam, "camera:type", Value::Enum("one_node".into()))
         .unwrap();
@@ -513,7 +513,7 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
         );
         camera.depth_of_field = dof;
         camera.focus_distance = zoom;
-        camera.aperture = 20.0;
+        camera.aperture = 180.0;
         comp.camera = Some(camera);
         comp.layers = vec![solid_3d(
             "a",
@@ -535,7 +535,8 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
         "in focus: {}",
         soft(&sharp, 0..200)
     );
-    // Twice the focus distance: a 10 px blur (20 px aperture, half of it).
+    // Twice the focus distance: a 10 px blur (180 px aperture, a ninth of it
+    // for the lens, half of that).
     let far = render(&mut r, &comp_with(200.0, DVec3::ZERO, true));
     assert!(
         soft(&far, 0..200) >= 10,
@@ -544,9 +545,9 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
     );
     let off = render(&mut r, &comp_with(200.0, DVec3::ZERO, false));
     assert!(soft(&off, 0..200) <= 4, "depth of field off");
-    // A wide aperture: a 25 px blur, gathered over a reduced copy.
+    // A wide aperture: a 50 px blur, gathered over a reduced copy.
     let mut wide = comp_with(200.0, DVec3::ZERO, true);
-    wide.camera.as_mut().unwrap().aperture = 100.0;
+    wide.camera.as_mut().unwrap().aperture = 900.0;
     let wide = render(&mut r, &wide);
     assert!(
         soft(&wide, 0..200) >= 30,
@@ -1192,4 +1193,49 @@ fn parametric_mesh_layers_draw() {
     let img = render(&mut r, &comp);
     assert_eq!(img.px(200, 200)[3], 255, "the cube");
     assert_eq!(img.px(5, 5)[3], 0, "around it");
+}
+
+/// Six 3D layers at different depths, each blurred (half of them through a
+/// reduced copy): a worker renderer submitting the frame in slices of a few
+/// nodes renders the same bits as one submission (the records and the depth
+/// of field's uniforms are uploaded before every slice).
+#[test]
+fn depth_of_field_in_slices_matches_one_submission() {
+    let Some(gpu) = gpu() else { return };
+    let zoom = 200.0;
+    let mut comp = RenderComp::new(p("/comps/main"), 240, 120);
+    let mut camera = Camera::new(
+        DMat4::from_translation(DVec3::new(120.0, 60.0, -zoom)),
+        zoom,
+    );
+    camera.depth_of_field = true;
+    camera.focus_distance = zoom;
+    camera.aperture = 60.0;
+    comp.camera = Some(camera);
+    comp.layers = (0..6)
+        .map(|i| {
+            let colour = [1.0 - i as f32 * 0.15, 0.2 + i as f32 * 0.1, 0.5, 1.0];
+            solid_3d(
+                &format!("l{i}"),
+                colour,
+                [50, 40],
+                DVec3::new(30.0 + f64::from(i) * 36.0, 60.0, 80.0 + f64::from(i) * 60.0),
+                DVec3::new(0.0, f64::from(i) * 10.0, 0.0),
+            )
+        })
+        .collect();
+    let frame = |sliced: bool| {
+        let mut r = Renderer::new(gpu.clone());
+        r.set_frame_cache_budget(0);
+        r.yield_to_ui(sliced);
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        let pixels = bae_render::testing::read_pixels(r.gpu(), &frame.image).unwrap();
+        pixels
+            .iter()
+            .map(|p| p.map(f32::to_bits))
+            .collect::<Vec<_>>()
+    };
+    let whole = frame(false);
+    assert!(whole.iter().any(|p| p[3] != 0), "something drawn");
+    assert!(frame(true) == whole, "sliced frame differs");
 }

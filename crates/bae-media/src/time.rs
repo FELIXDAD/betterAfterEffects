@@ -26,6 +26,15 @@ pub fn frame_rate_from_f64(fps: f64) -> Option<FrameRate> {
     if !fps.is_finite() || fps <= 0.0 {
         return None;
     }
+    if let Some(rate) = common_rate(fps) {
+        return Some(rate);
+    }
+    let num = (fps * 1000.0).round();
+    (num >= 1.0 && num <= f64::from(u32::MAX)).then(|| FrameRate::new(num as u32, 1000))
+}
+
+/// The common rate within 0.01 fps of a measured one.
+pub(crate) fn common_rate(fps: f64) -> Option<FrameRate> {
     const COMMON: &[FrameRate] = &[
         FrameRate::new(24_000, 1001),
         FrameRate::new(24, 1),
@@ -42,15 +51,10 @@ pub fn frame_rate_from_f64(fps: f64) -> Option<FrameRate> {
         FrameRate::new(12, 1),
         FrameRate::new(15, 1),
     ];
-    if let Some(rate) = COMMON
+    COMMON
         .iter()
         .copied()
         .find(|rate| (rate.as_f64() - fps).abs() < 0.01)
-    {
-        return Some(rate);
-    }
-    let num = (fps * 1000.0).round();
-    (num >= 1.0 && num <= f64::from(u32::MAX)).then(|| FrameRate::new(num as u32, 1000))
 }
 
 /// Frames counted per timecode second (24, 25, 30, 60 …).

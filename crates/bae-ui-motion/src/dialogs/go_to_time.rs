@@ -6,12 +6,24 @@
 
 use bae_model::{PrimPath, Stage, Time};
 use bae_motion::query::{self, CompInfo};
+use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 
 use super::fields;
 use crate::session::SharedSession;
+
+/// The comp frame `text` names (a timecode, frames, `2.`, or an offset from
+/// `current` such as `+10`), if it parses.
+pub(crate) fn target(info: &CompInfo, current: i64, text: &str) -> Option<i64> {
+    let fps = info.frame_rate.as_f64();
+    let start = info.frame_rate.time_to_frame(info.display_start);
+    let t = text.trim();
+    let relative = t.starts_with('+') || t.starts_with('-');
+    let n = bae_ui::widgets::TimeFormat::timecode(fps).parse(t)?;
+    Some(if relative { current + n } else { n - start })
+}
 
 /// The open Go to Time dialog.
 #[derive(Clone, Debug)]
@@ -37,18 +49,8 @@ impl GoToTime {
         })
     }
 
-    /// The comp frame the text names, if it parses.
     fn target(&self, info: &CompInfo) -> Option<i64> {
-        let fps = info.frame_rate.as_f64();
-        let start = info.frame_rate.time_to_frame(info.display_start);
-        let t = self.text.trim();
-        let relative = t.starts_with('+') || t.starts_with('-');
-        let n = fields::parse_timecode(t, fps, false)?;
-        Some(if relative {
-            self.current + n
-        } else {
-            n - start
-        })
+        target(info, self.current, &self.text)
     }
 
     /// Draw the dialog; returns whether it stays open.
@@ -82,27 +84,30 @@ impl GoToTime {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo) -> Outcome {
-        ui.set_width(380.0);
+        fields::rows(ui);
+        ui.set_width(334.0);
         let target = self.target(info);
-        ui.horizontal(|ui| {
-            fields::name_field(
-                ui,
-                id.with("time"),
-                &mut self.text,
-                120.0,
-                tr("Time Input"),
-                &mut self.focused,
-            );
-            let base = super::fields::timecode_base(info.frame_rate.as_f64());
-            let is = target.map_or_else(String::new, |f| shown(info, f));
-            ui.label(
-                tr("is {time}  Base {base}")
-                    .replace("{time}", &is)
-                    .replace("{base}", &base.to_string()),
-            );
+        dialog::frame(ui, |ui| {
+            dialog::line(ui, 20.0, |ui| {
+                let field = ui
+                    .add(fields::time_text(&mut self.text).id(id.with("time")))
+                    .labeled(egui::WidgetType::TextEdit, tr("Time Input"));
+                // AE opens it with the time selected.
+                if !std::mem::replace(&mut self.focused, true) {
+                    field.request_focus();
+                    dialog::select_all(ui.ctx(), field.id, &self.text);
+                }
+                ui.add_space(4.0);
+                let base = bae_ui::widgets::timecode_base(info.frame_rate.as_f64());
+                let is = target.map_or_else(String::new, |f| shown(info, f));
+                ui.label(
+                    tr("is {time}  Base {base}")
+                        .replace("{time}", &is)
+                        .replace("{base}", &base.to_string()),
+                );
+            });
         });
-        ui.add_space(6.0);
-        dialog::buttons(ui, target.is_some())
+        fields::buttons(ui, target.is_some())
     }
 }
 

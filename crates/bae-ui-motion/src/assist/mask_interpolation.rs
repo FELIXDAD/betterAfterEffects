@@ -8,8 +8,8 @@ use bae_model::{BezierPath, PrimType, Stage, Time, Value};
 use bae_motion::KeyRef;
 use bae_motion::path as bez;
 use bae_motion::query;
-use bae_ui::theme::color;
-use bae_ui::widgets;
+use bae_ui::form::{self, Form, Spec};
+use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{Invocation, Panel, PanelContext, TabInfo, tr};
 use egui::Ui;
 use serde_json::json;
@@ -147,11 +147,13 @@ fn match_vertices(a: &BezierPath, b: &BezierPath, s: &Settings) -> (BezierPath, 
 pub struct MaskInterpolationPanel {
     settings: Settings,
     message: Option<&'static str>,
+    /// The panel's width that shows the whole form.
+    width: f32,
 }
 
 impl Panel for MaskInterpolationPanel {
     fn tab(&self, _cx: &PanelContext<'_>) -> TabInfo {
-        TabInfo::new(tr("Mask Interpolation"))
+        TabInfo::new(tr("Mask Interpolation")).min_size(egui::vec2(self.width, 0.0))
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -160,46 +162,86 @@ impl Panel for MaskInterpolationPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let labels = [
+            tr("Keyframe Rate:"),
+            tr("Bending Resistance:"),
+            tr("Quality:"),
+            tr("Matching Method:"),
+        ];
+        let checks = [
+            tr("Keyframe Fields (doubles rate)"),
+            tr("Use \u{201c}Linear\u{201d} Vertex Paths"),
+        ];
+        let widest = checks
+            .iter()
+            .map(|c| widgets::checkbox_width(ui, c))
+            .fold(0.0, f32::max);
+        let units = [
+            tr("Pixels Between Vertices"),
+            tr("Total Vertices"),
+            tr("Percentage of Outline"),
+        ];
+        // The vertex count and its unit, set in under their checkbox.
+        let widest = widest.max(form::dropdown_width(ui, &units) + 56.0);
+        let spec = Spec {
+            labels: &labels,
+            label_width: 74.0,
+            control_width: (widest - 78.0).max(120.0),
+            ..Spec::default()
+        };
+        self.width = Form::panel_width(ui, spec);
+        Form::show(ui, spec, |ui, form| self.form(ui, cx, form, checks, units));
+    }
+}
+
+impl MaskInterpolationPanel {
+    fn form(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        form: &Form,
+        checks: [&str; 2],
+        units: [&str; 3],
+    ) {
         let s = &mut self.settings;
-        ui.horizontal(|ui| {
-            ui.label(tr("Keyframe Rate:"));
+        form.row(ui, tr("Keyframe Rate:"), |ui| {
             let names: Vec<String> = RATES
                 .iter()
                 .map(|r| r.map_or_else(|| tr("Auto").to_owned(), |r| r.to_string()))
                 .collect();
             let items: Vec<&str> = names.iter().map(String::as_str).collect();
-            widgets::dropdown(ui, ui.id().with("rate"), &mut s.rate, &items, 60.0);
+            widgets::dropdown(ui, "rate", &mut s.rate, &items, 70.0);
             ui.label(tr("per second"));
         });
-        widgets::checkbox(ui, &mut s.fields, tr("Keyframe Fields (doubles rate)"));
-        widgets::checkbox(
-            ui,
-            &mut s.linear,
-            tr("Use \u{201c}Linear\u{201d} Vertex Paths"),
-        );
-        ui.separator();
+        widgets::checkbox(ui, &mut s.fields, checks[0]);
+        widgets::checkbox(ui, &mut s.linear, checks[1]);
+        form.separator(ui);
         for (label, v) in [
             ("Bending Resistance:", &mut s.bending),
             ("Quality:", &mut s.quality),
         ] {
-            ui.horizontal(|ui| {
-                ui.label(tr(label));
-                ui.add(egui::DragValue::new(v).range(0.0..=100.0));
+            form.row(ui, tr(label), |ui| {
+                let number = HotNumber::new(v).label(tr(label)).range(0.0..=100.0);
+                ui.add(number.suffix(" %"));
             });
         }
-        ui.separator();
+        form.separator(ui);
         widgets::checkbox(ui, &mut s.add_vertices, tr("Add Mask Path Vertices"));
-        ui.add_enabled_ui(s.add_vertices, |ui| {
+        bae_ui::dialog::enabled_ui(ui, s.add_vertices, |ui| {
             ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.add(egui::DragValue::new(&mut s.vertex_amount).range(1.0..=1000.0));
-                let units = [
-                    tr("Pixels Between Vertices"),
-                    tr("Total Vertices"),
-                    tr("Percentage of Outline"),
-                ];
+                // Under the checkbox's text, the dropdown ending with the
+                // others.
+                ui.add_space(18.0);
+                let left = ui.cursor().left();
+                ui.add(
+                    HotNumber::new(&mut s.vertex_amount)
+                        .label(tr("Add Mask Path Vertices"))
+                        .range(1.0..=1000.0),
+                );
+                ui.add_space((left + 30.0 - ui.cursor().left()).max(0.0));
                 let mut i = s.vertex_unit as usize;
-                widgets::dropdown(ui, ui.id().with("unit"), &mut i, &units, 140.0);
+                let width = ui.max_rect().left() + form.width() - ui.cursor().left();
+                widgets::dropdown(ui, "unit", &mut i, &units, width.max(40.0));
                 s.vertex_unit = [
                     VertexUnit::PixelsBetween,
                     VertexUnit::Total,
@@ -207,40 +249,29 @@ impl Panel for MaskInterpolationPanel {
                 ][i];
             });
         });
-        ui.horizontal(|ui| {
-            ui.label(tr("Matching Method:"));
+        form.separator(ui);
+        form.row(ui, tr("Matching Method:"), |ui| {
             let methods = [tr("Auto"), tr("Curve"), tr("Polyline")];
-            widgets::dropdown(
-                ui,
-                ui.id().with("matching"),
-                &mut s.matching,
-                &methods,
-                80.0,
-            );
+            widgets::dropdown(ui, "matching", &mut s.matching, &methods, form.control);
         });
         widgets::checkbox(ui, &mut s.one_to_one, tr("Use 1:1 Vertex Matches"));
         widgets::checkbox(ui, &mut s.first_match, tr("First Vertices Match"));
-        ui.separator();
-        ui.horizontal(|ui| {
-            if let Some(m) = self.message {
-                ui.colored_label(color::TEXT_DIM, tr(m));
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr("Apply")).clicked() {
-                    let session = common::session(cx.resources);
-                    let keys = session.lock().selected_keys.clone();
-                    let fps = common::active_comp(cx.stage, &session)
-                        .map_or(30.0, |c| c.frame_rate.as_f64());
-                    match interpolation_edits(cx.stage, &keys, &self.settings, fps) {
-                        Ok(edits) => {
-                            self.message = None;
-                            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                        }
-                        Err(m) => self.message = Some(m),
-                    }
+        if form.end_button(ui, tr("Apply")).clicked() {
+            let session = common::session(cx.resources);
+            let keys = session.lock().selected_keys.clone();
+            let fps =
+                common::active_comp(cx.stage, &session).map_or(30.0, |c| c.frame_rate.as_f64());
+            match interpolation_edits(cx.stage, &keys, &self.settings, fps) {
+                Ok(edits) => {
+                    self.message = None;
+                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
                 }
-            });
-        });
+                Err(m) => self.message = Some(m),
+            }
+        }
+        if let Some(m) = self.message {
+            form.note(ui, tr(m));
+        }
     }
 }
 

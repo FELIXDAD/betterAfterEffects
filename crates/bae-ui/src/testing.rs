@@ -38,6 +38,60 @@ pub fn first_pass_installs_fonts(ctx: &egui::Context) -> bool {
     true
 }
 
+/// The lines `draw` puts in a menu, as screen readers get them: each
+/// button, checkbox or radio line's title (a submenu's arrow left out),
+/// whether it can be chosen and its check mark, top to bottom. Separators
+/// are not lines. For checking a menu's system-menu lines
+/// ([`crate::native_menu::top_lines`]) against the drawn ones.
+pub fn drawn_menu_lines(
+    ctx: &egui::Context,
+    mut draw: impl FnMut(&mut egui::Ui),
+) -> Vec<crate::native_menu::MenuLine> {
+    use egui::accesskit::{Role, Toggled};
+    ctx.enable_accesskit();
+    let input = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1600.0, 2000.0),
+        )),
+        ..Default::default()
+    };
+    // The second pass: a first one may be a sizing pass, where nothing can
+    // be clicked (all lines would read greyed).
+    let mut update = None;
+    for _ in 0..2 {
+        let mut output = ctx.run_ui(input(), |ui| draw(ui));
+        output.textures_delta.clear();
+        update = output.platform_output.accesskit_update;
+    }
+    let Some(update) = update else {
+        return Vec::new();
+    };
+    let mut lines: Vec<(f64, f64, crate::native_menu::MenuLine)> = update
+        .nodes
+        .iter()
+        .filter(|(_, n)| {
+            matches!(
+                n.role(),
+                Role::Button | Role::CheckBox | Role::RadioButton | Role::MenuItem
+            )
+        })
+        .map(|(_, n)| {
+            let (y, x) = n.bounds().map_or((0.0, 0.0), |b| (b.y0, b.x0));
+            let label = n.label().unwrap_or_default();
+            let label = label.trim_end_matches(crate::widgets::SUBMENU_ARROW).trim();
+            let line = crate::native_menu::MenuLine {
+                label: label.to_owned(),
+                enabled: !n.is_disabled(),
+                checked: n.toggled().map(|t| t == Toggled::True),
+            };
+            (y, x, line)
+        })
+        .collect();
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    lines.into_iter().map(|(_, _, l)| l).collect()
+}
+
 #[cfg(test)]
 mod tests {
     fn first_pass_text_width(ctx: &egui::Context) -> f32 {

@@ -1,8 +1,32 @@
 use super::gpu::{Matcher, Options, Region};
 use bae_gpu::WarmUp;
 
+/// Held by the tests that keep the GPU at work for long: on a software GPU
+/// one waits in its queue for over a minute behind another.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The next of `job`'s updates, after `got` frames.
+fn next(job: &super::worker::Job, got: usize) -> super::worker::Update {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut patience = crate::tests::Patience::new(got);
+    loop {
+        let tick = std::time::Duration::from_millis(100);
+        match job.updates.recv_timeout(tick) {
+            Ok(update) => return update,
+            Err(RecvTimeoutError::Timeout) => patience.check(got, "tracking"),
+            Err(RecvTimeoutError::Disconnected) => panic!("the analysis is gone"),
+        }
+    }
+}
+
 #[test]
 fn background_analysis_follows_motion_inside_a_precomp() {
+    let _alone = alone();
     use bae_model::{AuthorId, CommandRegistry, FrameRate, PrimPath, Time, Value};
     use bae_ui::{PanelContext, PanelId, PanelRequests};
     use serde_json::json;
@@ -60,11 +84,7 @@ fn background_analysis_follows_motion_inside_a_precomp() {
         super::worker::start(&cx, &egui::Context::default(), &track, Time::ZERO, 1, false).unwrap();
     let mut frames = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Frame(f) => frames.push(f),
             super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -106,6 +126,7 @@ fn background_analysis_follows_motion_inside_a_precomp() {
 /// follows it, a key per frame from the start frame on.
 #[test]
 fn mask_tracking_follows_the_image_inside_the_mask() {
+    let _alone = alone();
     use bae_model::{AuthorId, BezierPath, CommandRegistry, FrameRate, PrimPath, Time, Value};
     use bae_ui::{PanelContext, PanelId, PanelRequests};
     use serde_json::json;
@@ -180,11 +201,7 @@ fn mask_tracking_follows_the_image_inside_the_mask() {
     .unwrap();
     let mut frames: Vec<(Time, Vec<(PrimPath, BezierPath)>)> = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Mask(t, paths) => frames.push((t, paths)),
             super::worker::Update::Frame(_) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -221,6 +238,89 @@ fn mask_tracking_follows_the_image_inside_the_mask() {
 }
 
 use bae_gpu::{testing::shared_context, transfer::create_texture_with_data, wgpu};
+/// A picture whose green is `green` at each pixel.
+fn picture(
+    gpu: &bae_gpu::GpuContext,
+    [width, height]: [u32; 2],
+    green: impl Fn(f32, f32) -> f32,
+) -> wgpu::Texture {
+    let mut pixels = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let green = green(x as f32, y as f32).round() as u8;
+            pixels.extend_from_slice(&[240, green, 220, 255]);
+        }
+    }
+    create_texture_with_data(
+        gpu,
+        &wgpu::TextureDescriptor {
+            label: Some("tracker fixture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        &pixels,
+    )
+    .unwrap()
+}
+/// A large region is searched by blocks first, a long one in parts: both end
+/// between pixels.
+#[test]
+fn gpu_finds_large_features_far_away() {
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let matcher = Matcher::new(gpu.device());
+    // Waves of 7 to 60 pixels in all directions.
+    let texture = |dx: f32, dy: f32| {
+        picture(&gpu, [420, 380], |x, y| {
+            let waves = (0..16).map(|i| {
+                let (i, turn) = (i as f32, i as f32 * 2.4);
+                let along = (x - dx) * turn.cos() + (y - dy) * turn.sin();
+                (along * std::f32::consts::TAU / (7.0 + 0.23 * i * i) + i).sin()
+            });
+            128.0 + 7.0 * waves.sum::<f32>()
+        })
+    };
+    let reference = texture(0., 0.);
+    let (dx, dy) = (43.3, -37.6);
+    let current = texture(dx, dy);
+    let region = |feature, search| Region {
+        reference: &reference,
+        field: 0,
+        center: [200, 190],
+        search_center: [200, 190],
+        feature,
+        search,
+    };
+    let options = Options {
+        channel: 1,
+        subpixel: true,
+        enhance: 0,
+        radius: 2,
+        field: 0,
+    };
+    let regions = [
+        region([128, 128], [240, 240]),
+        region([7, 240], [420, 380]),
+        region([20, 20], [120, 120]),
+    ];
+    let found = matcher.analyze(&gpu, &current, &regions, options).unwrap();
+    for m in found {
+        assert!(
+            (m[0] - 200. - dx).hypot(m[1] - 190. - dy) < 0.05 && m[2] > 0.98,
+            "{m:?}"
+        );
+    }
+}
 #[test]
 fn gpu_finds_translated_feature_in_all_channels() {
     let Some(gpu) = shared_context() else {
@@ -228,33 +328,10 @@ fn gpu_finds_translated_feature_in_all_channels() {
     };
     let matcher = Matcher::new(gpu.device());
     let texture = |dx: f32, dy: f32| {
-        let mut pixels = Vec::new();
-        for y in 0..40 {
-            for x in 0..48 {
-                let (x, y) = (x as f32 - 20.0 - dx, y as f32 - 18.0 - dy);
-                let green = (30.0 + 160.0 * (-(x * x + y * y) / 9.0).exp()).round() as u8;
-                pixels.extend_from_slice(&[240, green, 220, 255]);
-            }
-        }
-        create_texture_with_data(
-            &gpu,
-            &wgpu::TextureDescriptor {
-                label: Some("tracker fixture"),
-                size: wgpu::Extent3d {
-                    width: 48,
-                    height: 40,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            &pixels,
-        )
-        .unwrap()
+        picture(&gpu, [48, 40], |x, y| {
+            let (x, y) = (x - 20.0 - dx, y - 18.0 - dy);
+            30.0 + 160.0 * (-(x * x + y * y) / 9.0).exp()
+        })
     };
     let reference = texture(0., 0.);
     for (dx, dy) in [(3.0, -2.0), (3.35, -2.4)] {
@@ -283,7 +360,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
                 )
                 .unwrap()[0];
             assert!(
-                (m[0] - 20. - dx).hypot(m[1] - 18. - dy) < 0.1 && m[2] > 0.96,
+                (m[0] - 20. - dx).hypot(m[1] - 18. - dy) < 0.05 && m[2] > 0.98,
                 "channel {channel}, shift ({dx}, {dy}): {m:?}"
             );
         }
@@ -292,6 +369,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
 
 #[test]
 fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
+    let _alone = alone();
     use bae_model::{
         AuthorId, CommandRegistry, FrameRate, Time, Value,
         effect::{
@@ -361,11 +439,7 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
     .unwrap();
     let mut frames = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Frame(frame) => frames.push(frame),
             super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -405,6 +479,7 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
 
 #[test]
 fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
+    let _alone = alone();
     let Some(gpu) = shared_context() else {
         return;
     };
@@ -444,9 +519,19 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
         .unwrap()
     };
     let (a, b, blank) = (texture(0, false), texture(3, false), texture(0, true));
-    let mut ids = vec![];
-    let seeds = tracker.measure(&gpu, &a, &a, 0, false, &mut ids).unwrap();
-    let moved = tracker.measure(&gpu, &a, &b, 1, false, &mut ids).unwrap();
+    let c = texture(6, false);
+    let follow = |size, detailed, frames: &[&wgpu::Texture]| {
+        let mut shot = tracker.start(&gpu, size, detailed);
+        let mut found: Vec<_> = frames
+            .iter()
+            .filter_map(|f| shot.push(f).unwrap())
+            .collect();
+        while let Some(last) = shot.next().unwrap() {
+            found.push(last);
+        }
+        found
+    };
+    let [seeds, moved, last] = follow([128, 96], false, &[&a, &b, &c]).try_into().unwrap();
     let hits = moved
         .iter()
         .filter(|p| {
@@ -456,8 +541,6 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
         })
         .count();
     assert!(hits > 100, "{hits} of {} seeds", seeds.len());
-    let c = texture(6, false);
-    let last = tracker.measure(&gpu, &b, &c, 2, false, &mut ids).unwrap();
     use bae_motion::camera_track::{Measurements, Settings, solve};
     let frames = [seeds, moved, last]
         .into_iter()
@@ -482,11 +565,75 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
     .unwrap();
     assert_eq!(solution.frames.len(), 3);
     assert!(solution.points.len() > 100 && solution.error < 0.75);
-    assert!(solution.frames[2].camera.position().length() > 1.);
-    assert!(
-        tracker
-            .measure(&gpu, &blank, &blank, 0, false, &mut ids)
-            .unwrap()
-            .is_empty()
-    );
+    // The plate moved 6 pixels.
+    let depth = solution.points.values().map(|p| p.world[2]).sum::<f64>();
+    let depth = depth / solution.points.len() as f64;
+    let camera = solution.frames[2].camera;
+    let moved = camera.position().length() / depth * camera.zoom;
+    assert!((moved - 6.).abs() < 0.5, "{moved}");
+    assert!(follow([128, 96], false, &[&blank])[0].is_empty());
+}
+
+#[test]
+fn camera_search_reaches_fast_motion_on_a_portrait_plate() {
+    let _alone = alone();
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let tracker = super::features::Features::new(gpu.device());
+    let texture = |dy: u32| {
+        let mut pixels = Vec::new();
+        for y in 0u32..768 {
+            for x in 0u32..432 {
+                let seed = (x / 5).wrapping_mul(747796405)
+                    ^ (y.wrapping_sub(dy) / 5).wrapping_mul(2891336453);
+                let value = ((seed ^ (seed >> 15)).wrapping_mul(2246822519) >> 24) as u8;
+                pixels.extend_from_slice(&[value, value, value, 255]);
+            }
+        }
+        create_texture_with_data(
+            &gpu,
+            &wgpu::TextureDescriptor {
+                label: Some("Portrait camera plate"),
+                size: wgpu::Extent3d {
+                    width: 432,
+                    height: 768,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            &pixels,
+        )
+        .unwrap()
+    };
+    let a = texture(0);
+    for (detailed, dy) in [(false, 37), (true, 69)] {
+        let b = texture(dy);
+        let mut shot = tracker.start(&gpu, [432, 768], detailed);
+        for frame in [&a, &b] {
+            assert!(shot.push(frame).unwrap().is_none());
+        }
+        let seeds = shot.next().unwrap().unwrap();
+        let moved = shot.next().unwrap().unwrap();
+        let hits = moved
+            .iter()
+            .filter(|s| {
+                seeds.iter().any(|p| {
+                    p.id == s.id
+                        && (s.pixel[0] - p.pixel[0]).hypot(s.pixel[1] - p.pixel[1] - dy as f32)
+                            < 0.5
+                })
+            })
+            .count();
+        assert!(
+            hits * 4 > seeds.len() * 3,
+            "{hits}/{} at {dy} px",
+            seeds.len()
+        );
+    }
 }

@@ -1,0 +1,215 @@
+//! Effects that draw a shape or text from just its own pixels
+//! (`Effect::ink_output`) draw exactly what they draw from the whole
+//! composition-sized surface, whatever their controls say.
+
+mod common;
+
+use bae_effects::{Builtin, Standalone};
+use bae_model::{Time, Value};
+use bae_render::effect::{LayerKind, ParameterSample};
+use bae_render::{EffectParams, IRect};
+use common::{F32, Pixels, Rng, context, instance, tolerance_scale, values};
+
+/// The composition, and the picture's rectangle in it (render pixels).
+const COMP: IRect = IRect::new(0, 0, 200, 140);
+const INK: IRect = IRect::new(71, 43, 128, 90);
+
+/// A soft-edged, coloured picture inside [`INK`].
+fn picture(rect: IRect) -> Pixels {
+    Pixels::new(rect, |x, y| {
+        let (dx, dy) = (f64::from(x) + 0.5 - 99.3, f64::from(y) + 0.5 - 66.2);
+        let edge = 22.0 - (dx * dx * 0.7 + dy * dy).sqrt();
+        let a = (edge.clamp(-0.5, 0.5) + 0.5) as f32;
+        if !(INK.x0..INK.x1).contains(&x) || !(INK.y0..INK.y1).contains(&y) || a <= 0.0 {
+            return [0.0; 4];
+        }
+        let a = if (x / 7 + y / 5) % 4 == 0 { a * 0.6 } else { a };
+        let c = [
+            (x % 19) as f32 / 18.0,
+            (y % 13) as f32 / 12.0,
+            ((x + 2 * y) % 23) as f32 / 22.0,
+        ];
+        [c[0] * a, c[1] * a, c[2] * a, a]
+    })
+}
+
+/// Draws `picture` (only its part in `input`) on the composition.
+fn draw(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    fx: &Builtin,
+    params: &EffectParams<'_>,
+    picture: &dyn Fn(IRect) -> Pixels,
+    input: IRect,
+    output: IRect,
+) -> Pixels {
+    let effect = fx.effect();
+    let out = if effect.full_surface() {
+        output
+    } else {
+        output.intersect(&COMP)
+    };
+    let nothing = || Pixels::new(IRect::EMPTY, |_, _| [0.0; 4]);
+    if out.is_empty() {
+        return nothing();
+    }
+    let needed = effect.required_input(params, out, input);
+    if needed.is_empty() {
+        return nothing();
+    }
+    // Images are placed in full-resolution pixels.
+    let size = (1.0 / params.scale) as i32;
+    let times = |r: IRect| IRect::new(r.x0 * size, r.y0 * size, r.x1 * size, r.y1 * size);
+    let texels = |r: IRect| IRect::new(r.x0 / size, r.y0 / size, r.x1 / size, r.y1 / size);
+    let mut image = picture(needed).upload(gpu, F32);
+    image.rect = times(needed);
+    image.pixel_scale = f64::from(size);
+    let mut target = Standalone::new(gpu.clone(), F32);
+    // A map layer (Displacement Map) covers the composition.
+    let mut map = common::test_image(COMP).upload(gpu, F32);
+    map.rect = times(COMP);
+    map.pixel_scale = f64::from(size);
+    let layers = effect.layer_dependencies(params).into_iter();
+    target.set_effect_inputs(layers.map(|dep| (dep, map.clone())).collect(), Vec::new());
+    let mut image = fx.render(&mut target, params, &image, out).unwrap();
+    target.finish().unwrap();
+    image.rect = texels(image.rect);
+    let got = Pixels::download(gpu, &image);
+    // Only the requested region is defined.
+    Pixels::new(got.rect.intersect(&out), |x, y| got.get(x, y))
+}
+
+/// The largest difference over the composition (infinities can be equal).
+fn difference(a: &Pixels, b: &Pixels) -> f32 {
+    let mut worst = 0.0f32;
+    for y in COMP.y0..COMP.y1 {
+        for x in COMP.x0..COMP.x1 {
+            for (a, b) in a.get(x, y).into_iter().zip(b.get(x, y)) {
+                if a != b {
+                    let off = (a - b).abs();
+                    worst = if off.is_nan() {
+                        f32::INFINITY
+                    } else {
+                        worst.max(off)
+                    };
+                }
+            }
+        }
+    }
+    worst
+}
+
+#[test]
+fn an_input_cropped_to_the_ink_draws_the_same() {
+    check(0);
+}
+
+#[test]
+fn an_input_cropped_to_the_ink_draws_the_same_2() {
+    check(1);
+}
+
+#[test]
+fn an_input_cropped_to_the_ink_draws_the_same_3() {
+    check(2);
+}
+
+/// Every third built-in effect from the one at `first`.
+fn check(first: usize) {
+    let Some(gpu) = context() else { return };
+    let tolerance = tolerance_scale(&gpu) / 1024.0;
+    let software = tolerance_scale(&gpu) > 1.0;
+    let mut wrong = Vec::new();
+    let mut checked = std::collections::BTreeSet::new();
+    for fx in bae_effects::builtins().iter().skip(first).step_by(3) {
+        let name = &fx.info.match_name;
+        let effect = fx.effect();
+        if !effect.renders_pixels() {
+            continue;
+        }
+        // Its half-size copies start at the picture's corner.
+        let tolerance = match name.as_str() {
+            "ADBE Gaussian Blur 2" => tolerance.max(2.0 / 255.0),
+            _ => tolerance,
+        };
+        let mut rng = Rng::of(name);
+        // What moves the picture has more to get wrong. A software GPU takes
+        // over ten minutes for as many as a real one draws in half a minute.
+        let rounds = match (fx.info.category == "Distort", software) {
+            (true, false) => 30,
+            (false, false) | (true, true) => 6,
+            (false, true) => 3,
+        };
+        for round in 0..rounds {
+            let scale = if round % 3 == 2 { 0.5 } else { 1.0 };
+            let layer = IRect::from_size(
+                (f64::from(COMP.x1) / scale) as u32,
+                (f64::from(COMP.y1) / scale) as u32,
+            );
+            let size = [layer.x1.into(), layer.y1.into()];
+            let mut controls = values(fx, &mut rng, size);
+            // Median reads its whole window again and again at every pixel:
+            // with a wide one a software GPU was at it for 23 minutes.
+            if software && name == "ADBE PS Median" {
+                for (_, value) in &mut controls {
+                    if let Value::Int(radius) = value {
+                        *radius = 1 + *radius % 6;
+                    }
+                }
+            }
+            let instance = instance(name, controls);
+            let time = Time::from_seconds(rng.within(0.0, 3.0));
+            let params = EffectParams {
+                scale,
+                layer_bounds: layer,
+                layer_kind: LayerKind::Text,
+                time,
+                comp_time: time,
+                ..EffectParams::new(&instance)
+            };
+            let samples = effect.parameter_times(&params).into_iter().map(|time| {
+                let mut values = values(fx, &mut rng, size);
+                values.retain(|(id, _)| effect.parameter_ids().contains(id));
+                ParameterSample { time, values }
+            });
+            let mut samples: Vec<_> = samples.collect();
+            samples.sort_by_key(|s| s.time);
+            let params = EffectParams {
+                parameter_samples: &samples,
+                ..params
+            };
+            let Some(tight) = effect.ink_output(&params, INK) else {
+                continue;
+            };
+            checked.insert(name.as_str());
+            let whole = effect.output_bounds(&params, COMP);
+            let tight = tight.intersect(&whole);
+            let draw = |picture: &dyn Fn(IRect) -> Pixels, input, output| {
+                draw(&gpu, fx, &params, picture, input, output)
+            };
+            let want = draw(&picture, COMP, whole);
+            let blank = |r| Pixels::new(r, |_, _| [0.0; 4]);
+            for (what, off) in [
+                ("cropped", difference(&draw(&picture, INK, tight), &want)),
+                // Asked for more than it draws, the rest is transparent.
+                (
+                    "and drawn whole",
+                    difference(&draw(&picture, INK, whole), &want),
+                ),
+                (
+                    "without a picture",
+                    difference(&draw(&blank, COMP, whole), &blank(COMP)),
+                ),
+            ] {
+                if off > tolerance {
+                    wrong.push(format!(
+                        "{name} {what}: off by {off}, {:?} at {scale}",
+                        instance.params
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // Colour and noise effects, the blurs, Drop Shadow, Glow...
+    assert!(checked.len() > 20, "{checked:?}");
+}

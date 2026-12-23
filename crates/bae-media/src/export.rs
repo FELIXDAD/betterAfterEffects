@@ -22,20 +22,17 @@
 //! Movie encoders (VideoToolbox / AVFoundation, Media Foundation) live in the
 //! platform modules.
 
-use std::collections::VecDeque;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use bae_gpu::transfer::{PendingReadback, TextureReadback};
 use half::f16;
 use serde::{Deserialize, Serialize};
 
 use crate::audio::AudioBuffer;
-use crate::frame::{CpuFrame, GpuFrame, PixelFormat};
-use crate::gpu::{ExportTexture, MediaGpu};
+use crate::frame::{CpuFrame, PixelFormat};
 use crate::meta::{
     AlphaMode, ColorInfo, ColorPrimaries, MatrixCoefficients, PixelAspect, TransferFunction,
 };
@@ -148,18 +145,29 @@ pub enum VideoCodec {
     Exr(ExrCompression),
     /// TIFF image sequence (8 or 16 bit, or 32-bit float).
     Tiff(TiffCompression),
+    /// JPEG image sequence (8 bit, no alpha) with this quality, 1–100.
+    Jpeg(u8),
 }
 
 impl VideoCodec {
     /// `true` for image-sequence codecs (one file per frame).
     pub fn is_image_sequence(self) -> bool {
-        matches!(self, Self::Png | Self::Exr(_) | Self::Tiff(_))
+        matches!(
+            self,
+            Self::Png | Self::Exr(_) | Self::Tiff(_) | Self::Jpeg(_)
+        )
+    }
+
+    /// Whether frames need an even width and height (4:2:0 chroma). ProRes
+    /// takes any size.
+    pub fn needs_even_size(self) -> bool {
+        matches!(self, Self::H264 | Self::Hevc)
     }
 
     /// Whether the codec can carry alpha.
     pub fn supports_alpha(self) -> bool {
         match self {
-            Self::H264 => false,
+            Self::H264 | Self::Jpeg(_) => false,
             Self::Hevc => cfg!(target_vendor = "apple"),
             Self::Png | Self::Animation | Self::Exr(_) | Self::Tiff(_) => true,
             Self::ProRes(profile) => profile.supports_alpha(),
@@ -218,6 +226,11 @@ impl AudioEncodeSettings {
     }
 }
 
+/// 16 × 16 blocks of the largest H.264 frame (level 6.2: 8192 × 4352). Larger
+/// ones are no H.264 any more: some fail, and one of 8192 × 8192 stops the
+/// Mac's encoder for every program until this one ends.
+const H264_BLOCKS: u64 = 139_264;
+
 /// Everything an encoder needs to know (AE's Output Module settings).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EncodeSettings {
@@ -255,6 +268,10 @@ pub struct EncodeSettings {
     pub start_number: i64,
     /// Start timecode written to movies / EXR headers.
     pub start_timecode: Option<Timecode>,
+    /// How many frames will be written, when it is known: the length of a
+    /// movie's timecode track. A movie may still end earlier.
+    #[serde(default)]
+    pub frames: Option<u64>,
     /// Optional native AAC track for movie exports.
     pub audio: Option<AudioEncodeSettings>,
     /// PNG compression effort (PNG only).
@@ -265,6 +282,10 @@ pub struct EncodeSettings {
     /// [`SEQUENCE_QUEUE_BYTES`]). Not written to the output.
     #[serde(default)]
     pub threads: Option<usize>,
+    /// ProRes in the media engine where there is one (AE's Preferences ▸
+    /// Export ▸ Enable Hardware Accelerated Encoding for ProRes); software
+    /// otherwise. H.264 / HEVC always use the hardware encoder.
+    pub hardware_prores: bool,
 }
 
 impl EncodeSettings {
@@ -295,7 +316,9 @@ impl EncodeSettings {
     ) -> Self {
         let color = match codec {
             VideoCodec::Exr(_) => ColorInfo::linear_bt709(),
-            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) => ColorInfo::srgb(),
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) | VideoCodec::Jpeg(_) => {
+                ColorInfo::srgb()
+            }
             // Same tags as AE's H.264 / QuickTime output (checked against AE
             // 2026 renders): BT.709 for HD and larger, SMPTE-C primaries with
             // the BT.601 matrix below 720 lines; BT.709 transfer either way.
@@ -330,9 +353,11 @@ impl EncodeSettings {
             keyframe_interval: None,
             start_number: 0,
             start_timecode: None,
+            frames: None,
             audio: None,
             png_compression: PngCompression::default(),
             threads: None,
+            hardware_prores: false,
         }
     }
 
@@ -365,10 +390,12 @@ impl EncodeSettings {
         let depth_ok = match self.codec {
             VideoCodec::Png => matches!(self.bit_depth, 8 | 16),
             VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16 | 32),
-            VideoCodec::Animation => self.bit_depth == 8,
+            VideoCodec::Animation | VideoCodec::Jpeg(_) => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
-            VideoCodec::H264 | VideoCodec::ProRes(_) => true,
+            // The H.264 encoders write 8 bits whatever is asked.
+            VideoCodec::H264 => self.bit_depth == 8,
+            VideoCodec::ProRes(_) => true,
         };
         if !depth_ok {
             return bad(format!("{} bit {:?}", self.bit_depth, self.codec));
@@ -395,7 +422,8 @@ impl EncodeSettings {
                 AAC_SAMPLE_RATES.contains(&audio.sample_rate)
             } else {
                 crate::pcm::Pcm::from_codec(&audio.codec).is_some()
-                    && cfg!(target_os = "macos")
+                    && (cfg!(target_os = "macos")
+                        || matches!(self.codec, VideoCodec::H264 | VideoCodec::Hevc))
                     && mov
                     && PCM_SAMPLE_RATES.contains(&audio.sample_rate)
             }) || !(1..=2).contains(&audio.channels)
@@ -408,15 +436,20 @@ impl EncodeSettings {
                 "Unsupported movie audio codec, container, sample rate or channel count".into(),
             );
         }
-        // 4:2:0 / 4:2:2 chroma subsampling needs even sizes.
-        if matches!(
-            self.codec,
-            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::ProRes(_)
-        ) && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))
+        let blocks = u64::from(self.width.div_ceil(16)) * u64::from(self.height.div_ceil(16));
+        if self.codec == VideoCodec::H264 && blocks > H264_BLOCKS {
+            return Err(MediaError::EncodeSize {
+                codec: "H.264",
+                width: self.width,
+                height: self.height,
+            });
+        }
+        if self.codec.needs_even_size()
+            && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))
         {
             return bad(format!(
-                "{}×{} (video codecs need even sizes)",
-                self.width, self.height
+                "{}×{} ({:?} needs an even width and height)",
+                self.width, self.height, self.codec
             ));
         }
         Ok(())
@@ -502,10 +535,14 @@ pub trait Encoder: Send {
     /// Frames written so far.
     fn frames_written(&self) -> u64;
 
-    /// The pixel layout and alpha the encoder works in. The render loop
-    /// converts GPU frames into it before readback
-    /// ([`MediaGpu::convert_for_export`]), so `push_frame` receives frames it
-    /// can use without per-pixel work. `None`: no preference.
+    /// Size of the file being written, in bytes (movies).
+    fn bytes_written(&self) -> u64 {
+        std::fs::metadata(&self.settings().path).map_or(0, |m| m.len())
+    }
+
+    /// The pixel layout and alpha the encoder works in. The exporter
+    /// converts GPU frames into it before readback, so `push_frame` receives
+    /// frames it can use without per-pixel work. `None`: no preference.
     fn input_format(&self) -> Option<(PixelFormat, AlphaMode)> {
         None
     }
@@ -590,7 +627,10 @@ impl MediaEncoders {
             .ok_or_else(|| {
                 MediaError::Unsupported(format!("no encoder for {:?}", settings.codec))
             })?;
-        format.create(settings)
+        if settings.codec.is_image_sequence() {
+            return format.create(settings);
+        }
+        crate::movie_file::encoder(settings, |settings| format.create(settings))
     }
 }
 
@@ -838,7 +878,7 @@ pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
     let format = match (s.codec, s.bit_depth) {
         (VideoCodec::Png | VideoCodec::Tiff(_), 16) => PixelFormat::Rgba16,
         (VideoCodec::Tiff(_), 32) => PixelFormat::Rgba32Float,
-        (VideoCodec::Png | VideoCodec::Tiff(_), _) => PixelFormat::Rgba8,
+        (VideoCodec::Png | VideoCodec::Tiff(_) | VideoCodec::Jpeg(_), _) => PixelFormat::Rgba8,
         (VideoCodec::Exr(_), 16) => PixelFormat::Rgba16Float,
         _ => PixelFormat::Rgba32Float,
     };
@@ -1002,6 +1042,7 @@ impl SequenceWriter {
             VideoCodec::Png => self.encode_png(path, frame)?,
             VideoCodec::Exr(compression) => self.encode_exr(path, frame, compression, index)?,
             VideoCodec::Tiff(compression) => self.encode_tiff(path, frame, compression)?,
+            VideoCodec::Jpeg(quality) => self.encode_jpeg(path, frame, quality)?,
             other => unreachable!("checked in ImageSequenceEncoder::new: {other:?}"),
         };
         let encoded = Instant::now();
@@ -1016,6 +1057,26 @@ impl SequenceWriter {
             bytes: bytes.len() as u64,
             threads: 0,
         })
+    }
+
+    fn encode_jpeg(
+        &self,
+        path: &Path,
+        frame: &CpuFrame,
+        quality: u8,
+    ) -> Result<Vec<u8>, MediaError> {
+        let frame = convert_frame_cow(frame, PixelFormat::Rgba8, AlphaMode::Opaque);
+        let rgb = drop_alpha(&frame.data);
+        let mut out = Vec::with_capacity(rgb.len() / 8);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
+            .encode(
+                &rgb,
+                frame.width,
+                frame.height,
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| MediaError::decode(path, e))?;
+        Ok(out)
     }
 
     fn encode_png(&self, path: &Path, frame: &CpuFrame) -> Result<Vec<u8>, MediaError> {
@@ -1434,501 +1495,6 @@ impl EncoderFormat for ImageSequenceFormat {
 
 // ---- GPU readback ----------------------------------------------------------
 
-/// Reads rendered GPU frames back to the CPU asynchronously, keeping up to
-/// `depth` copies in flight so the GPU can render the next frame while earlier
-/// ones are mapped (double buffering with `depth = 2`). Frames come out in
-/// submission order.
-pub struct FrameReadback {
-    depth: usize,
-    in_flight: VecDeque<(PendingReadback, ReadbackMeta)>,
-}
-
-/// What a readback's bytes are.
-#[derive(Clone, Debug)]
-struct ReadbackMeta {
-    format: PixelFormat,
-    alpha: AlphaMode,
-    color: ColorInfo,
-    pixel_aspect: PixelAspect,
-}
-
-impl fmt::Debug for FrameReadback {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FrameReadback")
-            .field("depth", &self.depth)
-            .field("in_flight", &self.in_flight.len())
-            .finish()
-    }
-}
-
-impl FrameReadback {
-    /// A queue keeping up to `depth` (at least 1) readbacks in flight.
-    pub fn new(depth: usize) -> Self {
-        FrameReadback {
-            depth: depth.max(1),
-            in_flight: VecDeque::new(),
-        }
-    }
-
-    /// Readbacks not yet collected.
-    pub fn len(&self) -> usize {
-        self.in_flight.len()
-    }
-
-    /// `true` when nothing is in flight.
-    pub fn is_empty(&self) -> bool {
-        self.in_flight.is_empty()
-    }
-
-    /// `true` when [`Self::submit`] would exceed the depth; collect first.
-    pub fn is_full(&self) -> bool {
-        self.in_flight.len() >= self.depth
-    }
-
-    /// Starts copying `frame` (its texture needs `COPY_SRC`, which every
-    /// [`GpuFrame`] from [`MediaGpu`] has).
-    pub fn submit(&mut self, gpu: &MediaGpu, frame: &GpuFrame) -> Result<(), MediaError> {
-        let pending = TextureReadback::start(gpu.context(), &frame.texture)?;
-        self.in_flight.push_back((
-            pending,
-            ReadbackMeta {
-                format: PixelFormat::Rgba16Float,
-                alpha: frame.alpha,
-                color: frame.color.clone(),
-                pixel_aspect: frame.pixel_aspect,
-            },
-        ));
-        Ok(())
-    }
-
-    /// Starts copying a frame converted for an encoder
-    /// ([`MediaGpu::convert_for_export`]).
-    pub fn submit_export(
-        &mut self,
-        gpu: &MediaGpu,
-        frame: &ExportTexture,
-    ) -> Result<(), MediaError> {
-        let pending = TextureReadback::start(gpu.context(), &frame.texture)?;
-        self.in_flight.push_back((
-            pending,
-            ReadbackMeta {
-                format: frame.format,
-                alpha: frame.alpha,
-                color: frame.color.clone(),
-                pixel_aspect: frame.pixel_aspect,
-            },
-        ));
-        Ok(())
-    }
-
-    /// The oldest frame if its copy has finished (non-blocking; the device must
-    /// be polled, e.g. by the event loop or [`bae_gpu::GpuContext::poll`]).
-    pub fn try_next(&mut self) -> Option<Result<CpuFrame, MediaError>> {
-        let result = self.in_flight.front()?.0.try_finish()?;
-        let (_, frame) = self.in_flight.pop_front()?;
-        Some(
-            result
-                .map_err(MediaError::from)
-                .map(|image| to_cpu(image, &frame)),
-        )
-    }
-
-    /// The oldest frame, blocking until its copy has finished.
-    pub fn wait_next(&mut self, gpu: &MediaGpu) -> Option<Result<CpuFrame, MediaError>> {
-        let (pending, frame) = self.in_flight.pop_front()?;
-        Some(
-            pending
-                .wait(gpu.context())
-                .map_err(MediaError::from)
-                .map(|image| to_cpu(image, &frame)),
-        )
-    }
-}
-
-fn to_cpu(image: bae_gpu::transfer::ImageData, frame: &ReadbackMeta) -> CpuFrame {
-    CpuFrame {
-        width: image.width,
-        height: image.height,
-        format: frame.format,
-        data: image.data,
-        alpha: frame.alpha,
-        color: frame.color.clone(),
-        pixel_aspect: frame.pixel_aspect,
-    }
-}
-
-// ---- render loop -----------------------------------------------------------
-
-/// A frame produced for export: on the GPU (normal) or in memory.
-#[derive(Clone, Debug)]
-pub enum ProducedFrame {
-    /// A rendered texture (read back asynchronously).
-    Gpu(GpuFrame),
-    /// Pixels in memory (CPU renderers, tests).
-    Cpu(CpuFrame),
-}
-
-/// Renders the frames of a job (the compositor implements this for a comp).
-pub trait FrameProducer {
-    /// Renders frame `frame` (in the job's frame numbering).
-    fn produce(&mut self, frame: i64) -> Result<ProducedFrame, MediaError>;
-}
-
-impl<F: FnMut(i64) -> Result<ProducedFrame, MediaError>> FrameProducer for F {
-    fn produce(&mut self, frame: i64) -> Result<ProducedFrame, MediaError> {
-        self(frame)
-    }
-}
-
-/// One export: what to render and how to write it (AE: a render queue item
-/// with its output module).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RenderJob {
-    /// Display name (usually the comp name).
-    pub name: String,
-    /// Frames to render, half-open, in the producer's numbering.
-    pub frames: std::ops::Range<i64>,
-    /// Output settings.
-    pub settings: EncodeSettings,
-}
-
-impl RenderJob {
-    /// Number of frames.
-    pub fn frame_count(&self) -> u64 {
-        (self.frames.end - self.frames.start).max(0) as u64
-    }
-}
-
-/// Shared cancellation flag of a running job.
-#[derive(Clone, Debug, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
-
-impl CancelToken {
-    /// A token that is not cancelled.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Requests cancellation.
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-
-    /// `true` once cancelled.
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-/// Progress of a running job.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RenderProgress {
-    /// Frames written.
-    pub done: u64,
-    /// Frames to write.
-    pub total: u64,
-    /// Time since the job started.
-    pub elapsed: Duration,
-}
-
-impl RenderProgress {
-    /// Fraction done, 0–1.
-    pub fn fraction(&self) -> f64 {
-        if self.total == 0 {
-            1.0
-        } else {
-            self.done as f64 / self.total as f64
-        }
-    }
-
-    /// Estimated time left, once at least one frame is done.
-    pub fn remaining(&self) -> Option<Duration> {
-        (self.done > 0).then(|| {
-            self.elapsed
-                .mul_f64((self.total - self.done.min(self.total)) as f64 / self.done as f64)
-        })
-    }
-}
-
-/// Readbacks in flight during [`render`].
-pub const READBACK_DEPTH: usize = 2;
-
-/// Renders `job`: produces each frame, reads GPU frames back asynchronously
-/// ([`READBACK_DEPTH`] in flight) and encodes them. Calls `progress` after
-/// every written frame. On cancellation or error the partial output is
-/// removed; cancellation returns [`MediaError::Canceled`].
-pub fn render(
-    job: &RenderJob,
-    producer: &mut dyn FrameProducer,
-    gpu: Option<&MediaGpu>,
-    encoders: &MediaEncoders,
-    cancel: &CancelToken,
-    progress: &mut dyn FnMut(&RenderProgress),
-) -> Result<EncodeOutput, MediaError> {
-    let start = Instant::now();
-    let total = job.frame_count();
-    let mut encoder = encoders.create(&job.settings)?;
-    let mut readback = FrameReadback::new(READBACK_DEPTH);
-    let mut report = |encoder: &dyn Encoder| {
-        progress(&RenderProgress {
-            done: encoder.frames_written(),
-            total,
-            elapsed: start.elapsed(),
-        });
-    };
-    let mut run = || -> Result<(), MediaError> {
-        for frame in job.frames.clone() {
-            if cancel.is_cancelled() {
-                return Err(MediaError::Canceled);
-            }
-            match producer.produce(frame)? {
-                ProducedFrame::Cpu(cpu) => {
-                    // Keep order: drain GPU frames submitted before this one.
-                    while let Some(done) = gpu.and_then(|gpu| readback.wait_next(gpu)) {
-                        encoder.push_frame_owned(done?)?;
-                        report(encoder.as_ref());
-                    }
-                    encoder.push_frame_owned(cpu)?;
-                    report(encoder.as_ref());
-                }
-                ProducedFrame::Gpu(gpu_frame) => {
-                    let gpu = gpu.ok_or_else(|| {
-                        MediaError::Unsupported("GPU frame without a MediaGpu".into())
-                    })?;
-                    if readback.is_full()
-                        && let Some(done) = readback.wait_next(gpu)
-                    {
-                        encoder.push_frame_owned(done?)?;
-                        report(encoder.as_ref());
-                    }
-                    match encoder.input_format() {
-                        Some((format, alpha))
-                            if (format, alpha) != (PixelFormat::Rgba16Float, gpu_frame.alpha) =>
-                        {
-                            let converted = gpu.convert_for_export(&gpu_frame, format, alpha)?;
-                            readback.submit_export(gpu, &converted)?;
-                        }
-                        _ => readback.submit(gpu, &gpu_frame)?,
-                    }
-                }
-            }
-        }
-        if let Some(gpu) = gpu {
-            while let Some(done) = readback.wait_next(gpu) {
-                if cancel.is_cancelled() {
-                    return Err(MediaError::Canceled);
-                }
-                encoder.push_frame_owned(done?)?;
-                report(encoder.as_ref());
-            }
-        }
-        Ok(())
-    };
-    match run() {
-        Ok(()) => encoder.finish(),
-        Err(error) => {
-            encoder.abort();
-            Err(error)
-        }
-    }
-}
-
-// ---- render queue ----------------------------------------------------------
-
-/// Progress state of a render-queue item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RenderStatus {
-    /// Waiting in the queue.
-    Queued,
-    /// Rendering; frames done so far out of the total.
-    Rendering {
-        /// Frames written.
-        done: u64,
-        /// Frames to write.
-        total: u64,
-    },
-    /// Finished successfully.
-    Done,
-    /// Stopped by the user.
-    Canceled,
-    /// Failed (see [`RenderItem::error`]).
-    Failed,
-}
-
-/// Id of a render-queue item, unique within its queue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct RenderJobId(pub u64);
-
-/// A job in the [`RenderQueue`] with its runtime state.
-#[derive(Clone, Debug)]
-pub struct RenderItem {
-    /// Id.
-    pub id: RenderJobId,
-    /// The job.
-    pub job: RenderJob,
-    /// Current state.
-    pub status: RenderStatus,
-    /// Error message of a failed job.
-    pub error: Option<String>,
-    /// What was written, once done.
-    pub output: Option<EncodeOutput>,
-    /// Cancels the job while it renders (or before it starts).
-    pub cancel: CancelToken,
-}
-
-/// The runtime render queue: jobs in order, run one at a time.
-#[derive(Clone, Debug, Default)]
-pub struct RenderQueue {
-    items: Vec<RenderItem>,
-    next_id: u64,
-}
-
-impl RenderQueue {
-    /// An empty queue.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Appends a job; returns its id.
-    pub fn add(&mut self, job: RenderJob) -> RenderJobId {
-        let id = RenderJobId(self.next_id);
-        self.next_id += 1;
-        self.items.push(RenderItem {
-            id,
-            job,
-            status: RenderStatus::Queued,
-            error: None,
-            output: None,
-            cancel: CancelToken::new(),
-        });
-        id
-    }
-
-    /// The items in order.
-    pub fn items(&self) -> &[RenderItem] {
-        &self.items
-    }
-
-    /// One item.
-    pub fn get(&self, id: RenderJobId) -> Option<&RenderItem> {
-        self.items.iter().find(|item| item.id == id)
-    }
-
-    /// Removes an item that is not rendering. Returns it.
-    pub fn remove(&mut self, id: RenderJobId) -> Option<RenderItem> {
-        let index = self.items.iter().position(|item| {
-            item.id == id && !matches!(item.status, RenderStatus::Rendering { .. })
-        })?;
-        Some(self.items.remove(index))
-    }
-
-    /// Moves an item to position `index` (clamped).
-    pub fn move_to(&mut self, id: RenderJobId, index: usize) -> bool {
-        let Some(from) = self.items.iter().position(|item| item.id == id) else {
-            return false;
-        };
-        let item = self.items.remove(from);
-        self.items.insert(index.min(self.items.len()), item);
-        true
-    }
-
-    /// Cancels a queued or rendering item.
-    pub fn cancel(&mut self, id: RenderJobId) -> bool {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
-            return false;
-        };
-        item.cancel.cancel();
-        if item.status == RenderStatus::Queued {
-            item.status = RenderStatus::Canceled;
-        }
-        true
-    }
-
-    /// Puts a finished, cancelled or failed item back into the queue.
-    pub fn requeue(&mut self, id: RenderJobId) -> bool {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
-            return false;
-        };
-        if matches!(item.status, RenderStatus::Rendering { .. }) {
-            return false;
-        }
-        item.status = RenderStatus::Queued;
-        item.error = None;
-        item.output = None;
-        item.cancel = CancelToken::new();
-        true
-    }
-
-    /// The first queued item.
-    pub fn next_queued(&self) -> Option<RenderJobId> {
-        self.items
-            .iter()
-            .find(|item| item.status == RenderStatus::Queued)
-            .map(|item| item.id)
-    }
-
-    /// Records progress of a rendering item (called from the render loop's
-    /// progress callback, possibly through a channel).
-    pub fn set_progress(&mut self, id: RenderJobId, progress: &RenderProgress) {
-        if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
-            item.status = RenderStatus::Rendering {
-                done: progress.done,
-                total: progress.total,
-            };
-        }
-    }
-
-    /// Records the result of a render.
-    pub fn set_result(&mut self, id: RenderJobId, result: Result<EncodeOutput, MediaError>) {
-        let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
-            return;
-        };
-        match result {
-            Ok(output) => {
-                item.status = RenderStatus::Done;
-                item.output = Some(output);
-            }
-            Err(MediaError::Canceled) => item.status = RenderStatus::Canceled,
-            Err(error) => {
-                item.status = RenderStatus::Failed;
-                item.error = Some(error.to_string());
-            }
-        }
-    }
-
-    /// Renders every queued item in order on the calling thread (headless
-    /// `bae render`, tests). `producer_for` creates the frame producer of a job.
-    pub fn render_all(
-        &mut self,
-        mut producer_for: impl FnMut(&RenderJob) -> Result<Box<dyn FrameProducer>, MediaError>,
-        gpu: Option<&MediaGpu>,
-        encoders: &MediaEncoders,
-    ) {
-        while let Some(id) = self.next_queued() {
-            let (job, cancel) = {
-                let item = self.get(id).expect("queued item exists");
-                (item.job.clone(), item.cancel.clone())
-            };
-            self.set_progress(
-                id,
-                &RenderProgress {
-                    total: job.frame_count(),
-                    ..RenderProgress::default()
-                },
-            );
-            let result = producer_for(&job).and_then(|mut producer| {
-                let mut last = RenderProgress::default();
-                let result = render(&job, producer.as_mut(), gpu, encoders, &cancel, &mut |p| {
-                    last = *p;
-                });
-                self.set_progress(id, &last);
-                result
-            });
-            self.set_result(id, result);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1977,6 +1543,14 @@ mod tests {
             ..ok.clone()
         };
         assert!(odd.validate().is_err());
+        // 10 bits: HEVC Main 10 only.
+        let deep = |codec| EncodeSettings {
+            codec,
+            bit_depth: 10,
+            ..ok.clone()
+        };
+        assert!(deep(VideoCodec::Hevc).validate().is_ok());
+        assert!(deep(VideoCodec::H264).validate().is_err());
         let prores = EncodeSettings::new(
             "a.mov",
             VideoCodec::ProRes(ProResProfile::P4444),
@@ -2044,40 +1618,5 @@ mod tests {
             convert_frame(&straight, PixelFormat::Rgba8, AlphaMode::Straight),
             straight
         );
-    }
-
-    #[test]
-    fn progress_math() {
-        let p = RenderProgress {
-            done: 25,
-            total: 100,
-            elapsed: Duration::from_secs(10),
-        };
-        assert!((p.fraction() - 0.25).abs() < 1e-9);
-        assert_eq!(p.remaining(), Some(Duration::from_secs(30)));
-    }
-
-    #[test]
-    fn queue_bookkeeping() {
-        let job = |name: &str| RenderJob {
-            name: name.into(),
-            frames: 0..10,
-            settings: EncodeSettings::new("a.png", VideoCodec::Png, 4, 4, FrameRate::FPS_24),
-        };
-        let mut queue = RenderQueue::new();
-        let a = queue.add(job("a"));
-        let b = queue.add(job("b"));
-        assert_eq!(queue.next_queued(), Some(a));
-        assert!(queue.cancel(a));
-        assert_eq!(queue.get(a).unwrap().status, RenderStatus::Canceled);
-        assert_eq!(queue.next_queued(), Some(b));
-        assert!(queue.move_to(b, 0));
-        assert_eq!(queue.items()[0].id, b);
-        assert!(queue.requeue(a));
-        assert!(!queue.get(a).unwrap().cancel.is_cancelled());
-        queue.set_result(b, Err(MediaError::Unsupported("x".into())));
-        assert_eq!(queue.get(b).unwrap().status, RenderStatus::Failed);
-        assert!(queue.remove(b).is_some());
-        assert_eq!(queue.items().len(), 1);
     }
 }

@@ -444,3 +444,218 @@ fn vr_master_and_3d_edit_refresh_the_six_camera_scenes() {
         directions.push(forward);
     }
 }
+
+/// A docked ScriptUI panel can be shown explicitly. A tab selection
+/// changes the visible controls and calls the script with the new tab.
+#[test]
+fn docked_script_tabs_select_the_visible_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let folder = dirs.data.join("Scripts/ScriptUI Panels");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Tabs.jsx"),
+        r#"(function (panel) {
+            var data = {name:"Panel", values:[1, 2]};
+            data.link = data;
+            var copy = eval(data.toSource());
+            if (copy.name !== "Panel" || copy.values[1] !== 2 || copy.link === data) throw Error("toSource");
+            if ($.locale !== app.isoLanguage || BridgeTalk.appLocale !== app.isoLanguage ||
+                localize({en:"en_US", zh:"zh_CN"}) !== app.isoLanguage) {
+                throw Error("Inconsistent script locale");
+            }
+            var tabs = panel.add("tabbedpanel");
+            var first = tabs.add("tab", undefined, "Page A");
+            var second = tabs.add("tab", undefined, "Page B");
+            var group = first.add("group { label: StaticText { text: 'First page' }, " +
+                "list: ListBox { properties: { numberOfColumns: 2 } } }");
+            var label = group.label;
+            var row = group.list.add("item", "item");
+            row.subItems[0].text = "column";
+            group.list.selection = row;
+            group.list.removeAll();
+            if (group.list.items.length || group.list.selection) throw Error("list not cleared");
+            label.preferredSize.width = 120;
+            var status = second.add("statictext", undefined, "Not changed");
+            tabs.selection = first;
+            tabs.onChange = function () {
+                status.text = tabs.selection.text + " selected";
+            };
+            panel.show();
+        })(this);"#,
+    )
+    .unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let app = crate::assemble_modules(builder).build();
+    app.resource::<bae_script::ScriptWindows>()
+        .unwrap()
+        .prewarm_panels();
+    let mut h = gui_with(Gui::with_app(app));
+    let id = h
+        .state()
+        .menu_items()
+        .into_iter()
+        .find(|i| i.title == "Tabs.jsx")
+        .unwrap()
+        .id;
+    assert!(h.state_mut().menu(&id));
+    settle(&mut h);
+    assert!(h.query_by_label("First page").is_some());
+    assert!(h.query_by_label("Not changed").is_none());
+    let button = h.get_by_label("Page B").rect().center();
+    click_at(&mut h, button);
+    settle(&mut h);
+    assert!(h.query_by_label("First page").is_none());
+    assert!(h.query_by_label("Page B selected").is_some());
+}
+
+#[test]
+fn script_welcome_data_is_json_for_the_calling_cep_page() {
+    let mut h = panel_gui();
+    // The CEP page parses the string. ExtendScript does not expose JSON.
+    let source = r#"
+        var welcome = app.getCCXUserJSONData();
+        if (welcome !== app.getCCXUserJSONData()) throw Error("Unstable session");
+        [welcome, app.isoLanguage, app.version].join('|');
+    "#;
+    let inv = Invocation::with_params(bae_script::RUN_SCRIPT, json!({"source":source}));
+    let out = h.state_mut().doc.run_with_output(&inv).1;
+    assert!(out["error"].is_null(), "{out}");
+    let mut fields = out["result"].as_str().unwrap().split('|');
+    let data: serde_json::Value = serde_json::from_str(fields.next().unwrap()).unwrap();
+    assert_eq!(data["appLocale"], fields.next().unwrap());
+    assert_eq!(data["appVersion"], fields.next().unwrap());
+    assert_eq!(data["hostID"], "AEFT");
+    assert_eq!(data["sessionGUID"].as_str().unwrap().len(), 36);
+    assert_eq!(data["tabs"], json!([{"type":"recentfile", "list":[]}]));
+}
+
+#[test]
+fn scriptui_resource_window_and_list_events() {
+    let mut h = panel_gui();
+    let windows = h
+        .state()
+        .app
+        .resource::<bae_script::ScriptWindows>()
+        .unwrap()
+        .clone();
+    let source = r#"
+        if (File.fs === "Windows" && (system.osName !== "" || $.os.indexOf("Windows") !== 0))
+            throw Error("Windows detection");
+        if (app.language !== (app.isoLanguage === "zh_CN" ? Language.CHINESE : Language.ENGLISH))
+            throw Error("UI language");
+        var dialog = new Window("palette {text:'Lists', " +
+            "list: ListBox {properties:{multiselect:true,items:['Alpha','Beta','Gamma']}}, " +
+            "tree: TreeView {}, field: EditText {properties:{multiline:true,readonly:true}}, " +
+            "status: StaticText {text:'start'} }");
+        var list = dialog.list, tree = dialog.tree;
+        var beta = list.find("Beta");
+        list.selection = [0, 2];
+        if (!list.items[0].selected || beta.selected) throw Error("selection");
+        list.remove(0);
+        list.add("item", "New", 0);
+        if (list.selection.length !== 1 || list.selection[0].index !== 2) throw Error("remove");
+        beta.selected = true;
+        list.remove("Gamma");
+        if (list.selection.length !== 1 || list.selection[0] !== beta) throw Error("selection lost");
+        var branch = tree.add("node", "Folder");
+        branch.add("item", "Clip");
+        tree.onExpand = function (row) { dialog.status.text = row.text; };
+        tree.onChange = function () { dialog.status.text = this.selection.text; };
+        list.onChange = function () { dialog.status.text = this.selection.length.toString(); };
+        dialog.onShow = function () { list.notify("onChange"); };
+        if (list.window !== dialog) throw Error("window");
+        dialog.show();
+    "#;
+    let inv = Invocation::with_params(
+        bae_script::RUN_SCRIPT,
+        json!({"source":source,"interactive":true}),
+    );
+    let out = h.state_mut().doc.run_with_output(&inv).1;
+    assert!(out["error"].is_null(), "{out}");
+    let window = windows.windows().remove(0);
+    let children = &window.tree["children"];
+    assert_eq!(children[0]["selection"], json!([1]));
+    assert_eq!(children[1]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(children[2]["multiline"], true);
+    assert_eq!(children[2]["readonly"], true);
+    assert_eq!(children[3]["text"], "1");
+    let mut act = |control: usize, kind: &str, index: usize| {
+        let params = json!({"window":window.id, "event":{"kind":kind,"id":children[control]["id"],"value":index,"modifiers":{"ctrl":true}}});
+        let inv = Invocation::with_params(bae_script::RUN_SCRIPT, params);
+        let out = h.state_mut().doc.run_with_output(&inv).1;
+        assert!(out["error"].is_null(), "{out}");
+        settle(&mut h);
+        windows.windows()[0].tree["children"][3]["text"].clone()
+    };
+    assert_eq!(act(0, "onChange", 0), "2");
+    assert_eq!(act(1, "onExpand", 0), "Folder");
+    assert_eq!(act(1, "onChange", 1), "Clip");
+}
+
+#[test]
+fn scheduled_script_tasks_run_in_their_engine_and_can_be_cancelled() {
+    let mut h = panel_gui();
+    let sessions = h
+        .state()
+        .app
+        .resource::<bae_script::ScriptSessions>()
+        .unwrap()
+        .clone();
+    let mut run = |params| {
+        let inv = Invocation::with_params(bae_script::RUN_SCRIPT, params);
+        let out = h.state_mut().doc.run_with_output(&inv).1;
+        assert!(out["error"].is_null(), "{out}");
+        out["result"].clone()
+    };
+    run(json!({"session":"tasks","source":r#"
+        var count = 0;
+        app.cancelTask(app.scheduleTask("count += 100", 0, false));
+        var timer = app.scheduleTask("++count", 50, true);
+        app.scheduleTask("++count", 0, false);
+    "#}));
+    let now = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let (batch, next) = sessions.due_tasks(now);
+    assert_eq!(batch.len(), 2);
+    assert_eq!(next, Some(std::time::Duration::from_millis(50)));
+    for task in batch {
+        run(task);
+    }
+    assert_eq!(
+        run(json!({"session":"tasks","source":"app.cancelTask(timer); count;"})).as_f64(),
+        Some(2.0)
+    );
+    assert_eq!(
+        sessions.due_tasks(now + std::time::Duration::from_secs(1)),
+        (Vec::new(), None)
+    );
+}
+
+#[test]
+fn script_plugplug_events_are_queued_once_for_cep() {
+    let mut h = panel_gui();
+    let source = r#"
+        var plug = new ExternalObject("lib:PlugPlugExternalObject");
+        var event = new CSXSEvent();
+        event.type = "test.change";
+        event.data = "中文";
+        event.dispatch();
+    "#;
+    let inv = Invocation::with_params(
+        bae_script::RUN_SCRIPT,
+        json!({"source":source,"session":"events"}),
+    );
+    let out = h.state_mut().doc.run_with_output(&inv).1;
+    assert!(out["error"].is_null(), "{out}");
+    let desktop = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap();
+    assert_eq!(
+        desktop.take_cep_events(),
+        vec![("test.change".to_owned(), "中文".to_owned())]
+    );
+    assert!(desktop.take_cep_events().is_empty());
+}

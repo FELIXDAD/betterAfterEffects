@@ -81,6 +81,76 @@ fn scene(reg: &CommandRegistry) -> Stage {
     s
 }
 
+/// [`Stage::reading_copy`] shows the project as it was, with its layers in
+/// their order and the projects it refers to, and no later edit.
+#[test]
+fn a_reading_copy_is_the_project_as_it_was() {
+    let reg = CommandRegistry::with_builtins();
+    let mut lib = Stage::new();
+    create(&reg, &mut lib, "/robot", "Layer");
+    set(&reg, &mut lib, "/robot", "scale", float(2.0));
+    let mut s = scene(&reg);
+    s.insert_sublayer(bae_model::Sublayer::new(sl("top")), 0)
+        .unwrap();
+    s.set_edit_target(&sl("top")).unwrap();
+    create(&reg, &mut s, "/robot", "Layer");
+    run(
+        &reg,
+        &mut s,
+        "prim.set_references",
+        json!({"path": "/robot", "references": [{"project": "lib.bae", "prim": "/robot"}]}),
+    );
+    s.attach_project("lib.bae", lib);
+    let all = |s: &Stage| -> Vec<(PrimPath, Option<Value>, Option<Value>)> {
+        let read = |p: PrimPath| {
+            let value = |a| val(s, p.as_str(), a);
+            (p.clone(), value("opacity"), value("scale"))
+        };
+        s.traverse().into_iter().map(read).collect()
+    };
+    let before = all(&s);
+    let copy = s.reading_copy();
+    assert_eq!(val(&copy, "/robot", "scale"), Some(Value::Float(2.0)));
+    set(&reg, &mut s, "/robot", "scale", float(3.0));
+    run(&reg, &mut s, "prim.delete", json!({"path": "/robot"}));
+    assert_eq!(all(&copy), before);
+    assert_ne!(all(&s), before);
+}
+
+/// [`Stage::prims_with`] finds what composing every prim finds: through
+/// references, in a sublayer above, and not what is only an `over`.
+#[test]
+fn prims_with_an_attribute_are_the_composed_ones() {
+    let reg = CommandRegistry::with_builtins();
+    let composed = |s: &Stage, attr: &str| {
+        let mut all = s.traverse();
+        all.retain(|p| s.attr_opinion(p, attr).is_some());
+        all.sort();
+        all
+    };
+    let mut s = Stage::new();
+    create(&reg, &mut s, "/a", "Comp");
+    create(&reg, &mut s, "/a/b", "Layer");
+    set(&reg, &mut s, "/a/b", "opacity", float(1.0));
+    s.insert_sublayer(bae_model::Sublayer::new(sl("top")), 0)
+        .unwrap();
+    s.set_edit_target(&sl("top")).unwrap();
+    set(&reg, &mut s, "/a", "opacity", float(2.0));
+    set(&reg, &mut s, "/a/b", "opacity", float(3.0));
+    assert_eq!(s.prims_with("opacity"), [p("/a"), p("/a/b")]);
+    assert_eq!(s.prims_with("opacity"), composed(&s, "opacity"));
+    // What the sublayer above says about a prim that is gone.
+    s.set_edit_target(&SublayerId::root()).unwrap();
+    run(&reg, &mut s, "prim.delete", json!({"path": "/a/b"}));
+    assert_eq!(s.prims_with("opacity"), composed(&s, "opacity"));
+
+    let s = scene(&reg);
+    let found = s.prims_with("opacity");
+    assert!(found.contains(&p("/shots/s1/hero/arm")), "{found:?}");
+    assert_eq!(found, composed(&s, "opacity"));
+    assert!(s.prims_with("nothing").is_empty());
+}
+
 #[test]
 fn referenced_subtree_composes_under_the_referencing_prim() {
     let reg = CommandRegistry::with_builtins();

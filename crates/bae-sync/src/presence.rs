@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bae_model::{AuthorId, PrimPath, Time};
 use serde::{Deserialize, Serialize};
 
+use crate::branch::BranchId;
 use crate::client::ClientId;
 use crate::protocol::Message;
 
@@ -30,12 +31,95 @@ pub struct PresenceState {
     /// Workspace in use, e.g. `motion`, `storyboard`, `edit`, `review`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
-    /// Advisory locks: prims (usually comps) this user says they are working on.
-    /// Others get a hint, nobody is blocked.
+    /// Advisory locks: prims this user says they are working on: the comp,
+    /// and the prims of [`PresenceState::editing_props`]. Others get a hint,
+    /// nobody is blocked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editing: Vec<PrimPath>,
+    /// The properties this user is changing right now (dragging a value or
+    /// a layer, typing a value) or changed a few seconds ago; empty once they
+    /// stop. Others mark them and are told once when they start changing one
+    /// too; nobody is blocked. Clients from before this field keep it in
+    /// `extra`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub editing_props: Vec<PropertyRef>,
+    /// Comps open in this user's viewer and Timeline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<PrimPath>,
+    /// The property being edited, or the last one this user changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub property: Option<PropertyRef>,
+    /// The panel in front (the app's panel kind, e.g. `effect_controls`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    /// The branch this user works on (`None`: the main line); where they
+    /// are only makes sense on the same line (`docs/spec/sync.md` §5.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<BranchId>,
+    /// Where this user's mouse pointer is: over a comp in their viewer
+    /// (`None`: elsewhere, or they keep it to themselves). Clients from
+    /// before this field keep it in `extra`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pointer: Option<PointerPos>,
+    /// Agents working in this user's app (MCP) and where their pointers
+    /// are. Clients from before this field keep it in `extra`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentPresence>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A property: the prim and the attribute.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropertyRef {
+    pub path: PrimPath,
+    pub attr: String,
+}
+
+/// Where a pointer is (`docs/spec/sync.md` §6): over a comp in a viewer
+/// (`comp` and `at`), on a row of a comp's Timeline at a time (`comp`,
+/// `layer`, `time`, and `prim` and `attr` for a property's row), on a
+/// property's row wherever it shows (`prim`, `attr`), or on a control of a
+/// panel (`panel`, the panel kind, and `control`, the control's accessible
+/// name). Every field is
+/// optional, so a client reads what it knows of a newer one's and ignores
+/// the rest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PointerPos {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comp: Option<PrimPath>,
+    /// Comp pixels from the comp's top left corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<PrimPath>,
+    /// A property's row (a prim and its attribute): in the Timeline with
+    /// `comp` and `time`, or in Properties or Effect Controls alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prim: Option<PrimPath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<Time>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<String>,
+    /// What its owner does there, in a few words ("Change Position").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+}
+
+/// An agent working in a user's app, as the others see it: its name, color
+/// and pointer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentPresence {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub pointer: PointerPos,
 }
 
 /// Playhead position: which comp, what time.
@@ -60,6 +144,15 @@ impl PeerPresence {
             .editing
             .iter()
             .any(|e| e.is_prefix_of(path) || path.is_prefix_of(e))
+    }
+
+    /// Whether this peer is changing `attr` of `path` right now
+    /// ([`PresenceState::editing_props`]).
+    pub fn is_editing_prop(&self, path: &PrimPath, attr: &str) -> bool {
+        self.state
+            .editing_props
+            .iter()
+            .any(|p| p.path == *path && p.attr == attr)
     }
 }
 
@@ -165,6 +258,6 @@ impl PresenceTable {
 pub(crate) fn initial_seq() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(1)
+        .unwrap()
+        .as_millis() as u64
 }

@@ -161,42 +161,40 @@ fn cartoon_finish(@builtin(global_invocation_id) id: vec3<u32>) {
     store(p, vec4<f32>(rgb * (1.0 - stroke), c.a));
 }
 
-fn noise_slice(p: vec2<f32>, seed: u32) -> f32 {
-    let i = vec2<i32>(floor(p));
-    let t = fract(p);
-    let s = t * t * (3.0 - 2.0 * t);
-    let a = random(i, seed);
-    let b = random(i + vec2<i32>(1, 0), seed);
-    let c = random(i + vec2<i32>(0, 1), seed);
-    let d = random(i + 1, seed);
-    return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);
-}
-
+// Roughen Edges (AE 26.2.1, measured on 32-bpc ramps, steps and even alphas).
+// The noise is Fractal Noise's Spline: each octave 1.75 times as fine as the
+// one before and 0.757 times as strong. About 0, not normalised.
 fn rough_fractal(p: vec2<f32>) -> f32 {
-    // Four lattice seeds per revolution also let a one-revolution cycle evolve.
-    let evolution = f.arg[2].y * 4.0;
-    let cycle = f.arg[2].z * 4.0;
-    let z0 = floor(evolution);
-    var z1 = z0 + 1.0;
-    if cycle > 0.0 && z1 >= cycle { z1 = 0.0; }
-    let t = fract(evolution);
-    let fade = t * t * (3.0 - 2.0 * t);
-    let seed = u32(f.arg[2].w);
-    let seed_a = seed ^ (bitcast<u32>(i32(z0)) * 0x9e3779b9u);
-    let seed_b = seed ^ (bitcast<u32>(i32(z1)) * 0x9e3779b9u);
+    let e = Evolution(u32(f.arg[2].w) * 747796405u, f.arg[2].y, i32(f.arg[2].z), 0u);
     let count = clamp(f.arg[2].x, 1.0, 10.0);
     var sum = 0.0;
-    var weight = 0.0;
     var amp = 1.0;
     var q = p;
     for (var i = 0; i < i32(ceil(count)); i++) {
-        let w = amp * min(1.0, count - f32(i));
-        sum += w * mix(noise_slice(q, seed_a), noise_slice(q, seed_b), fade);
-        weight += w;
-        q = q * 2.0 + vec2<f32>(9.13, 4.42);
-        amp *= 0.5;
+        let uv = q - 0.5;
+        let cell = vec2<i32>(floor(uv));
+        let wx = bspline(fract(uv.x));
+        let wy = bspline(fract(uv.y));
+        var v = 0.0;
+        for (var j = 0; j < 4; j++) {
+            for (var k = 0; k < 4; k++) {
+                v += wy[j] * wx[k] * lattice(cell + vec2<i32>(k - 1, j - 1), e);
+            }
+        }
+        sum += amp * min(1.0, count - f32(i)) * SPLINE_CONTRAST * SPLINE_CONTRAST * (v - 0.5);
+        q = q * 1.75 + vec2<f32>(19.13, 44.42);
+        amp *= 0.757;
     }
-    return sum / weight;
+    return sum;
+}
+
+// Whether the input has something at p or beside it.
+fn near_input(p: vec2<i32>) -> bool {
+    var a = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) { a += load(src, f.src, p + vec2<i32>(x, y)).a; }
+    }
+    return a > 0.0;
 }
 
 @compute @workgroup_size(8, 8)
@@ -209,24 +207,42 @@ fn rough_output(@builtin(global_invocation_id) id: vec3<u32>) {
         store(p, c);
         return;
     }
-    let sharpness = sqrt(0.1 + 0.9 * max(0.0, f.arg[0].y));
     let influence = f.arg[0].z;
     let mode = i32(f.arg[0].w);
-    var noise = 0.5;
-    if influence > 0.0 && blur.a < 1.0 {
-        let q = (vec2<f32>(p) + 0.5 - f.arg[1].xy) / f.arg[1].zw;
-        noise = rough_fractal(q);
+    let q = (vec2<f32>(p) + 0.5 - f.arg[1].xy) / f.arg[1].zw;
+    var rgb = straight(select(blur, c, c.a > 0.0));
+    if mode == 1 || mode == 2 {
+        // Roughen: the blurred alpha b times how far b, moved by the noise,
+        // is past the middle.
+        let b = min(blur.a, 1.0);
+        // Steeper with Edge Sharpness times Scale: 11 at 1 and 100.
+        let gain = f.arg[0].x;
+        let reach = 0.6 * 4.0 * b * (1.0 - b) * influence;
+        let middle = 0.5 + gain * (b - 0.5);
+        // No octaves add up to more than this.
+        let most = gain * reach * 3.2;
+        var noise = 0.0;
+        if reach > 0.0 && (mode == 2 || (b * (middle - most) < 1.0 && middle + most > 0.0)) {
+            noise = rough_fractal(q);
+        }
+        var coverage = 0.0;
+        if near_input(p) { coverage = saturate(b * (middle + gain * reach * noise)); }
+        if mode == 2 {
+            let rim = 1.0 - smoothstep(0.59, 0.77, b + 0.63 * noise * influence);
+            rgb = mix(rgb, f.arg[3].rgb, rim);
+        }
+        store(p, vec4<f32>(rgb * coverage, coverage));
+        return;
     }
+    // The other types are matched to AE's pictures by eye only.
+    let sharpness = sqrt(0.1 + 0.9 * max(0.0, f.arg[0].y));
+    var noise = 0.5;
+    if influence > 0.0 && blur.a < 1.0 { noise += 0.75 * rough_fractal(q); }
     let modulation = (noise - 0.5) * influence;
     let strength = select(0.70, 1.2, mode == 4);
     let contour = blur.a + strength * modulation;
     let edge = 0.5 + (contour - 0.5368) * (4.99 * sharpness);
     var coverage = smoothstep(0.0, 1.0, edge);
-    var rgb = straight(select(blur, c, c.a > 0.0));
-    if mode == 2 {
-        let rim = 1.0 - smoothstep(0.59, 0.77, contour);
-        rgb = mix(rgb, f.arg[3].rgb, rim);
-    }
     if mode == 3 {
         coverage = c.a * saturate(0.76 + (blur.a - abs(modulation) - 0.53) * (4.0 * sharpness));
     }

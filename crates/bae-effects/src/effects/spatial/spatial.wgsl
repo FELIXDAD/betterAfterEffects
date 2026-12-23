@@ -2,7 +2,9 @@ struct Frame {
     src: vec4<i32>,
     aux: vec4<i32>,
     out: vec4<i32>,
-    flags: vec4<u32>,
+    flags: vec2<u32>,
+    // 1 over the size of `src`'s texture.
+    texel: vec2<f32>,
     arg: array<vec4<f32>, 6>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -23,6 +25,17 @@ fn bilinear(tex: texture_2d<f32>, rect: vec4<i32>, pos: vec2<f32>) -> vec4<f32> 
     return mix(top,bottom,t.y);
 }
 
+// `src` between its pixels: repeating its edge pixels, or fading to nothing
+// within a pixel beyond them. `pass.rs` has `src_inside`: `bilinear` where the
+// texture cannot be filtered, or one read by the hardware.
+fn src_at(pos: vec2<f32>, repeats: bool) -> vec4<f32> {
+    let inside = clamp(pos, vec2<f32>(f.src.xy), vec2<f32>(f.src.zw - 1));
+    let color = src_inside(inside);
+    if repeats { return color; }
+    let near = saturate(1.0 - abs(pos - inside));
+    return color * (near.x * near.y);
+}
+
 fn store(p: vec2<i32>, color: vec4<f32>) {
     var c = color;
     if f.flags.x == 0u {
@@ -30,16 +43,6 @@ fn store(p: vec2<i32>, color: vec4<f32>) {
         c = vec4<f32>(clamp(c.rgb,vec3<f32>(0),vec3<f32>(a)),a);
     }
     textureStore(dst,p-f.out.xy,c);
-}
-
-fn straight(c: vec4<f32>) -> vec3<f32> {
-    return c.rgb / select(1.0,c.a,c.a>0.0);
-}
-
-fn random(p:vec2<i32>, seed:u32) -> f32 {
-    var h = u32(p.x)*0x9e3779b9u ^ u32(p.y)*0x85ebca6bu ^ seed;
-    h = (h ^ (h >> 16u)) * 0x7feb352du;
-    return f32(h >> 8u) / 16777216.0;
 }
 
 // The cardinal large-radius path runs in the shared Gaussian pyramid.
@@ -53,53 +56,78 @@ fn directional(@builtin(global_invocation_id) id: vec3<u32>) {
     let step_px = radius / f32(taps);
     var sum = load(src,f.src,p);
     var norm = 1.0;
+    // exp(-0.5 (i step_px / sigma)^2), each from the one before.
+    let fall = exp(-0.5 * step_px * step_px / (sigma * sigma));
+    var ratio = fall;
+    var w = 1.0;
+    let repeats = f.arg[0].w > 0.0;
     for (var i = 1; i <= taps; i++) {
-        let x = f32(i) * step_px;
-        let w = exp(-0.5 * x * x / (sigma * sigma));
-        let d = x * f.arg[0].xy;
-        var a=vec2f(p)-d;
-        var b=vec2f(p)+d;
-        if f.arg[0].w>0.0 {
-            a=clamp(a,vec2f(f.src.xy),vec2f(f.src.zw-1));
-            b=clamp(b,vec2f(f.src.xy),vec2f(f.src.zw-1));
-        }
-        sum+=w*(bilinear(src,f.src,a)+bilinear(src,f.src,b));
+        w *= ratio;
+        ratio *= fall * fall;
+        let d = f32(i) * step_px * f.arg[0].xy;
+        sum += w * (src_at(vec2<f32>(p) - d, repeats) + src_at(vec2<f32>(p) + d, repeats));
         norm += 2.0 * w;
     }
     store(p,sum/norm);
+}
+
+fn turned(v:vec2f, by:vec2f) -> vec2f {
+    return vec2f(v.x*by.x-v.y*by.y, v.x*by.y+v.y*by.x);
+}
+
+// Radial Blur (kind 0) and CC Radial Blur's Types: 1 and 2 zoom to one side, 5 and
+// 7 turn to one side (half a turn at 100), 3 and 6 do so to both; 2 and 7 fade.
+// Those find nothing past the edges.
+fn swept(p:vec2i, kind:u32) -> vec4f {
+    let center=f.arg[0].xy-0.5;
+    let v=vec2<f32>(p)-center;
+    let spin=f.arg[0].w==1.0;
+    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z)*select(1.8,1.0,kind==0u),spin);
+    // AE's Spin (26.2 impulse responses) takes a sample per pixel of arc in
+    // both qualities; Low at most 20, at positions jittered per pixel.
+    let ae_spin=kind==0u && spin;
+    let density=select(select(select(0.5,1.0,f.arg[1].x==2.0),1.0,ae_spin),f.arg[1].z,kind!=0u);
+    var n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
+    let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
+    if capped {n=20;}
+    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || capped);
+    // Each sample's place from the one before: turned about the centre, or
+    // moved along the ray.
+    let trails=kind==1u || kind==2u || kind==5u || kind==7u;
+    let first=select(phase/f32(n)-0.5,-phase/f32(n),trails)*span;
+    let step=select(1.0,-1.0,trails)*span/f32(n);
+    var ray=v*(1.0+first);
+    var turn=vec2f(1.0,0.0);
+    var slide=v*step;
+    if spin {
+        ray=turned(v,vec2f(cos(first),sin(first)));
+        turn=vec2f(cos(step),sin(step));
+        slide=vec2f(0);
+    }
+    let fades=kind==2u || kind==7u;
+    var sum=vec4f(0);
+    var norm=0.0;
+    for(var i=0;i<n;i++){
+        let weight=select(1.0,1.0-(f32(i)+phase)/f32(n),fades);
+        sum+=weight*src_at(center+ray,kind==0u);
+        norm+=weight;
+        ray=turned(ray,turn)+slide;
+    }
+    return sum/max(norm,1e-6);
 }
 
 @compute @workgroup_size(8,8)
 fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
     let p=f.out.xy+vec2<i32>(id.xy);
     if any(p>=f.out.zw){return;}
-    let center=f.arg[0].xy-0.5;
-    let v=vec2<f32>(p)-center;
-    let spin=f.arg[0].w==1.0;
-    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z),spin);
-    let kind=u32(f.arg[1].w);
-    let density=select(select(0.5,1.0,f.arg[1].x==2.0),f.arg[1].z,kind!=0u);
-    let n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
-    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u);
-    let blend=u32(f.arg[2].x);
-    var sum=vec4f(0);
-    var norm=0.0;
-    for(var i=0;i<n;i++){
-        let t=(f32(i)+phase)/f32(n);
-        var offset=t-0.5;
-        if kind==1u || kind==2u {offset=-t;}
-        var ray=v*(1.0+span*offset);
-        if spin{
-            let a=offset*span;
-            ray=vec2f(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
-        }
-        let c=bilinear(src,f.src,clamp(center+ray, vec2f(f.src.xy), vec2f(f.src.zw-1)));
-        let weight=select(1.0,1.0-t,kind==2u || kind==7u);
-        if blend==2u {sum=max(sum,c);}
-        else if blend==3u {sum=select(min(sum,c),c,i==0);}
-        else {sum+=c*weight;norm+=weight;}
-    }
-    store(p,sum/select(max(norm,1e-6),1.0,blend==2u || blend==3u));
+    store(p,swept(p,0u));
+}
+
+@compute @workgroup_size(8,8)
+fn cc_radial(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    store(p,swept(p,u32(f.arg[1].w)));
 }
 
 // Integrate fractional coverage on each axis before expanding the block grid.
@@ -175,140 +203,6 @@ fn mosaic_output(@builtin(global_invocation_id) id:vec3<u32>) {
 }
 
 @compute @workgroup_size(8,8)
-fn unsharp(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
-    let c=load(src,f.src,p);
-    let detail=straight(c)-straight(load(aux,f.aux,p));
-    let luma=dot(detail,vec3<f32>(0.299,0.587,0.114));
-    let threshold = f.arg[0].y;
-    let channel_detail = sign(detail) * max(abs(detail)-threshold, vec3<f32>(0));
-    let color_detail = detail * max(0.0,1.0-threshold/max(abs(luma),1e-6));
-    let correction = select(channel_detail,color_detail,f.arg[0].z!=0.0);
-    store(p,vec4<f32>(c.rgb+correction*f.arg[0].x*c.a,c.a));
-}
-
-@compute @workgroup_size(8,8)
-fn shadow(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
-    let a=bilinear(aux,f.aux,vec2<f32>(p)-f.arg[0].xy).a*f.arg[0].z;
-    let shadow_color=vec4<f32>(f.arg[1].rgb*a,a);
-    let c=select(load(src,f.src,p),vec4<f32>(0),f.arg[0].w!=0.0);
-    store(p,c+shadow_color*(1.0-c.a));
-}
-
-fn glow_ramp(x: f32) -> vec3<f32> {
-    let cycle = fract(x * f.arg[1].w + f.arg[2].x);
-    var t = cycle;
-    if f.arg[1].z >= 3.0 { t = 1.0 - abs(2.0 * cycle - 1.0); }
-    if f.arg[1].z == 2.0 || f.arg[1].z == 4.0 { t = 1.0 - t; }
-    let mid = clamp(f.arg[2].y,0.009995,0.990005);
-    t = select(0.5 + 0.5*(t-mid)/(1.0-mid), 0.5*t/mid, t<mid);
-    return mix(f.arg[4].rgb, f.arg[3].rgb, t);
-}
-
-@compute @workgroup_size(8,8)
-fn glow_extract(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p = f.out.xy + vec2<i32>(id.xy);
-    if any(p >= f.out.zw) { return; }
-    let c = load(src,f.src,p);
-    let alpha_channel = f.arg[0].x == 1.0;
-    let signal = select(straight(c),vec3<f32>(c.a),alpha_channel);
-    let threshold = f.arg[0].y;
-    // AE's radius-zero ramp opens 16 code values either side of the
-    // threshold (the transition narrows at the ends of the 8-bit range).
-    let low = max(0.0, threshold - 16.0/255.0);
-    let high = min(1.0, threshold + 16.0/255.0);
-    let bright = saturate((signal - low)/(high-low));
-    let a = select(c.a, 1.0, alpha_channel);
-    store(p,vec4<f32>(bright*a,select(c.a,bright.r,alpha_channel)));
-}
-
-fn luma(c: vec3<f32>) -> f32 { return dot(c,vec3<f32>(0.299,0.587,0.114)); }
-fn chroma(c: vec3<f32>) -> f32 { return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b)); }
-fn with_chroma(c: vec3<f32>, s: f32) -> vec3<f32> {
-    return (c-min(c.r,min(c.g,c.b)))*(s/max(1e-6,chroma(c)));
-}
-fn with_luma(c: vec3<f32>, y: f32) -> vec3<f32> {
-    var v = c+y-luma(c);
-    let lo = min(v.r,min(v.g,v.b));
-    let hi = max(v.r,max(v.g,v.b));
-    if lo<0.0 && lo<y { v=y+(v-y)*(y/(y-lo)); }
-    if hi>1.0 && hi>y { v=y+(v-y)*((1.0-y)/(hi-y)); }
-    return v;
-}
-fn hard_light(b:vec3<f32>,s:vec3<f32>) -> vec3<f32> {
-    return select(1.0-2.0*(1.0-b)*(1.0-s),2.0*b*s,s<=vec3<f32>(0.5));
-}
-fn burn_color(b: vec3<f32>,s: vec3<f32>)->vec3<f32> {
-    return select(saturate(1.0-(1.0-b)/max(s,vec3<f32>(1e-6))),vec3<f32>(1),b>=vec3<f32>(1));
-}
-fn overlap(op:u32,b:vec3<f32>,s:vec3<f32>)->vec3<f32>{
-    switch op {
-        case 4u: { return b*s; }
-        case 6u: { return b+s-b*s; }
-        case 7u: { return hard_light(s,b); }
-        case 8u: {
-            let d=select(sqrt(max(b,vec3<f32>(0))),((16.0*b-12.0)*b+4.0)*b,b<=vec3<f32>(0.25));
-            return select(b+(2.0*s-1.0)*(d-b),b-(1.0-2.0*s)*b*(1.0-b),s<=vec3<f32>(0.5));
-        }
-        case 9u: { return hard_light(b,s); }
-        case 10u: { return min(b,s); }
-        case 11u: { return max(b,s); }
-        case 12u: { return abs(b-s); }
-        case 13u: { return with_luma(with_chroma(s,chroma(b)),luma(b)); }
-        case 14u: { return with_luma(with_chroma(b,chroma(s)),luma(b)); }
-        case 15u: { return with_luma(s,luma(b)); }
-        case 16u: { return with_luma(b,luma(s)); }
-        case 17u: { return 1.0-burn_color(1.0-b,1.0-s); }
-        case 18u: { return burn_color(b,s); }
-        case 19u: { return b+s-2.0*b*s; }
-        default: { return s; }
-    }
-}
-
-fn place_original(p:vec2<i32>,result:vec4<f32>,orig:vec4<f32>,placement:u32) {
-    var color = result;
-    if placement == 1u { color = orig + result * (1.0-orig.a); }
-    if placement == 2u { color = result + orig * (1.0-result.a); }
-    store(p,color);
-}
-
-@compute @workgroup_size(8,8)
-fn glow_composite(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p = f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw) { return; }
-    let orig = load(src,f.src,p);
-    let soft = load(aux,f.aux,p)*f.arg[0].z;
-    var glow = vec4<f32>(soft.rgb,saturate(soft.a));
-    if f.arg[1].y == 2.0 {
-        glow = vec4<f32>(glow_ramp(soft.a) * soft.a,glow.a);
-    }
-    let placement = u32(f.arg[0].w);
-    let op = u32(f.arg[1].x);
-    if op == 1u { place_original(p,glow,orig,placement); return; }
-    var s = glow;
-    let b = orig;
-    if op>=20u && op<=23u {
-        var mask=saturate(select(s.a,luma(s.rgb),op==21u || op==23u));
-        if op>=22u {mask=1.0-mask;}
-        place_original(p,b*mask,orig,placement);return;
-    }
-    if op==5u {
-        if random(p,0u)>=s.a { place_original(p,b,orig,placement); return; }
-        s=vec4<f32>(straight(s),1.0);
-    }
-    var a=s.a+b.a*(1.0-s.a);
-    let blended=overlap(op,straight(b),straight(s));
-    var rgb=s.rgb*(1.0-b.a)+b.rgb*(1.0-s.a)+s.a*b.a*blended;
-    if op==3u {rgb=s.rgb+b.rgb;}
-    if op==24u {rgb=s.rgb+b.rgb*(1.0-s.a);}
-    if op==25u {a=min(1.0,s.a+b.a);rgb=s.rgb+straight(b)*(a-s.a);}
-    place_original(p,vec4<f32>(rgb,a),orig,placement);
-}
-
-@compute @workgroup_size(8,8)
 fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
     let p=f.out.xy+vec2<i32>(id.xy);
     if any(p>=f.out.zw) { return; }
@@ -341,4 +235,110 @@ fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
     let alpha=saturate(select(threshold,b.a-args.y,width==255.0));
     let original=load(aux,f.aux,p);
     store(p,vec4<f32>(select(straight(b),straight(original),original.a>0.0)*alpha,alpha));
+}
+
+// Linear Wipe (arg[0].x = 0), Venetian Blinds (1) and Radial Wipe (2): the
+// hard matte, with antialiased edges. AE 26.2 feathers it with a three-pass
+// box blur. arg[0] = (kind, completion, angle in radians, blind width),
+// arg[1] = the layer's rect, arg[3] = Radial Wipe's (centre, start angle in
+// radians, wipe: 1 clockwise, 2 counterclockwise, 3 both).
+fn wipe_coverage(p: vec2<f32>) -> f32 {
+    let t = f.arg[0].y;
+    if t >= 1.0 { return 0.0; }
+    if f.arg[0].x == 2.0 {
+        let q = p - f.arg[3].xy;
+        let tau = 6.28318530718;
+        var turns = fract((atan2(q.x, -q.y) - f.arg[3].z) / tau);
+        if f.arg[3].w == 2.0 { turns = fract(-turns); }
+        if f.arg[3].w == 3.0 { turns = fract(turns + 0.5 * t); }
+        // Signed distance to the nearer bounding ray, including the start seam.
+        let inside = turns < t;
+        let a = select(min(turns - t, 1.0 - turns), min(turns, t - turns), inside);
+        let d = length(q) * sin(min(a * tau, tau * 0.25));
+        return saturate(0.5 + select(d, -d, inside));
+    }
+    let angle = f.arg[0].z;
+    let size = f.arg[1].zw - f.arg[1].xy;
+    let center = 0.5 * (f.arg[1].xy + f.arg[1].zw);
+    if f.arg[0].x == 0.0 {
+        let dir = vec2<f32>(sin(angle), -cos(angle));
+        let span = dot(abs(dir), size);
+        let dist = dot(p - center, dir) - (t - 0.5) * span;
+        return floor(saturate(0.5 + dist) * 16.0) / 16.0;
+    }
+    let dir = vec2<f32>(cos(angle), sin(angle));
+    let width = max(0.0001, f.arg[0].w);
+    // AE's integer-aligned edges cover about 143/255 and 112/255 of a
+    // pixel. Apply the measured 1/16 px phase in layer space before rotation.
+    let coord = dot(p - center - (0.5 + 1.0 / 16.0), dir);
+    // Use the normalized coordinate only to pick the nearest slat. Measure
+    // both edge distances in pixels so a rounded phase cannot move an edge.
+    let slat = floor(coord / width - t * 0.5 + 0.5);
+    let local = coord - slat * width;
+    return saturate(0.5 + max(-local, local - width * t));
+}
+
+@compute @workgroup_size(8,8)
+fn wipe_matte(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    store(p,vec4<f32>(wipe_coverage(vec2<f32>(p)+0.5)));
+}
+
+// The layer times its feathered matte (aux), or its hard matte (arg[2].x = 1).
+@compute @workgroup_size(8,8)
+fn wipe_apply(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let m=select(load(aux,f.aux,p).a,wipe_coverage(vec2<f32>(p)+0.5),f.arg[2].x!=0.0);
+    store(p,load(src,f.src,p)*m);
+}
+
+// CC Radial Fast Blur (AE 26.2): a recursive filter along each ray from the
+// centre, one pixel per step: Standard out = (1 - k) in + k prev; Brightest
+// out = max(in, (1 - k) in + k prev); Darkest the same on 1 - in. Each
+// pixel's step is the map x -> max(A, C + w x); maps compose by doubling,
+// a pass joining each pixel's map with the one s pixels nearer the centre
+// (C alone is Standard). arg[0] = (centre, s, w = k^s), arg[1] = (zoom: 1
+// standard, 2 brightest, 3 darkest; 1 on the first pass; 1 on the last pass;
+// k), arg[2].x = role: 0 C step (src C), 1 A step (src A, aux C), 2 final
+// (src A, aux C).
+fn fast_in(c: vec4<f32>) -> vec4<f32> {
+    return select(c, 1.0 - c, f.arg[1].x == 3.0);
+}
+
+fn fast_c(c: vec4<f32>) -> vec4<f32> {
+    return select(c, (1.0 - f.arg[1].w) * fast_in(c), f.arg[1].y != 0.0);
+}
+
+fn fast_a(c: vec4<f32>) -> vec4<f32> {
+    return select(c, fast_in(c), f.arg[1].y != 0.0);
+}
+
+@compute @workgroup_size(8,8)
+fn radial_fast(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let v=vec2<f32>(p)-(f.arg[0].xy-0.5);
+    let len=length(v);
+    let s=f.arg[0].z;
+    let role=f.arg[2].x;
+    // The ray starts at the centre: nothing beyond it.
+    let reach=len>0.0 && s<=len+0.5;
+    let q=vec2<f32>(p)-s*v/max(len,1e-6);
+    // Weight the steps reached; near the centre fewer pixels share it.
+    let total=1.0-pow(f.arg[1].w,floor(len+0.5)+1.0);
+    var out:vec4<f32>;
+    if role==0.0 {
+        out=fast_c(load(src,f.src,p));
+        if reach {out+=f.arg[0].w*fast_c(bilinear(src,f.src,q));}
+        if f.arg[1].z!=0.0 && f.arg[1].x==1.0 {out/=total;}
+    } else if role==1.0 {
+        out=fast_a(load(src,f.src,p));
+        if reach {out=max(out,fast_c(load(aux,f.aux,p))+f.arg[0].w*fast_a(bilinear(src,f.src,q)));}
+    } else {
+        out=max(load(src,f.src,p),load(aux,f.aux,p)/total);
+        if f.arg[1].x==3.0 {out=1.0-out;}
+    }
+    store(p,out);
 }

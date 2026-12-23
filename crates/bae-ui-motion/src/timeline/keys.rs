@@ -256,6 +256,19 @@ impl TimelinePanel {
                     let keys = clicked_set(&selected_keys, &kr);
                     let edits = click_conversion(k, &keys, mods.alt);
                     cx.invoke_with("key.edit", json!({ "edits": edits }));
+                } else if mods.alt && !mods.shift {
+                    // AE: Alt/Option-click two keyframes: the Info panel shows
+                    // the duration between them; the selection stays.
+                    if let Some(prev) = self.alt_clicked_key.replace(ct)
+                        && prev != ct
+                    {
+                        let mut s = session.lock();
+                        let d = common::duration_code(info, Time((ct.0 - prev.0).abs()));
+                        s.info.note = Some((
+                            s.selected_layers.clone(),
+                            format!("{}\n{d}", tr("Duration between keyframes:")),
+                        ));
+                    }
                 } else {
                     let mut s = session.lock();
                     if mods.shift {
@@ -269,12 +282,30 @@ impl TimelinePanel {
                     }
                 }
             }
+            // AE: double-click a keyframe to type its value (whatever the
+            // current time); an Audio Levels keyframe brings up the Audio panel.
             if bae_ui::clicks::double_clicked(&resp) {
-                session.lock().set_time(info, ct);
+                let plain = ui.input(|i| i.modifiers.is_none());
+                let kind = crate::dialogs::TransformKind::of_attr(attr)
+                    .filter(|_| plain && query::is_layer(stage, path) && !locked);
+                if attr == "audio:levels" && plain {
+                    cx.open_panel("audio");
+                } else if let Some(kind) = kind {
+                    crate::dialogs::transform_value(
+                        cx,
+                        &info.path,
+                        std::slice::from_ref(path),
+                        ct,
+                        kind,
+                        Some(attr),
+                    );
+                } else {
+                    session.lock().set_time(info, ct);
+                }
             }
             // The drag starts where the button went down (egui reports it a few
             // points later), so the keyframes stay under the pointer.
-            if resp.drag_started()
+            if resp.drag_started_by(egui::PointerButton::Primary)
                 && let Some(pos) = ui
                     .input(|i| i.pointer.press_origin())
                     .or(resp.interact_pointer_pos())

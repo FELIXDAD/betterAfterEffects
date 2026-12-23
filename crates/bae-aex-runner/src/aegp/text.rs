@@ -1,0 +1,315 @@
+//! The AEGP Text Layer and Text Document suites: a text layer's character
+//! outlines as BAE draws them at the frame (paths the PF Path Data suite
+//! reads), and the text of text document values (read only: AE refuses
+//! project changes while rendering).
+
+use after_effects_sys as ae;
+use bae_aex_host::ipc::{LayerKind, MaskPath};
+
+use super::{bad, is_now, ok};
+use crate::host::{When, running, unsupported};
+
+/// A text document value's handle: its text.
+pub(super) fn new_document(text: &str) -> ae::AEGP_TextDocumentH {
+    Box::into_raw(Box::new(text.to_owned())).cast()
+}
+
+/// # Safety
+/// `h` is null or a handle from [`new_document`], not used after.
+pub(super) unsafe fn free_document(h: ae::AEGP_TextDocumentH) {
+    if !h.is_null() {
+        // SAFETY: as the caller accepts.
+        drop(unsafe { Box::from_raw(h.cast::<String>()) });
+    }
+}
+
+/// AEGP_GetNewText: the document's text as a UTF-16 handle.
+unsafe extern "C" fn new_text(
+    _: ae::AEGP_PluginID,
+    doc: ae::AEGP_TextDocumentH,
+    out: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: a handle from `new_document`; the plug-in's out value.
+    match unsafe { (doc.cast::<String>().as_ref(), out.as_mut()) } {
+        (Some(text), Some(out)) => {
+            *out = super::script::utf16_handle(text);
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_SetText: reported (AE refuses project changes while rendering).
+unsafe extern "C" fn set_text(
+    _: ae::AEGP_TextDocumentH,
+    _: *const ae::A_u_short,
+    _: ae::A_long,
+) -> ae::A_Err {
+    // SAFETY: called while the plug-in runs a command, or outside one.
+    match unsafe { running() } {
+        Some(call) => unsupported(call, "changing a text layer's text"),
+        None => bad(),
+    }
+}
+
+pub(super) static TEXT_DOCUMENT_SUITE1: ae::AEGP_TextDocumentSuite1 = ae::AEGP_TextDocumentSuite1 {
+    AEGP_GetNewText: Some(new_text),
+    AEGP_SetText: Some(set_text),
+};
+
+/// What AEGP_GetNewTextOutlines finds for a layer.
+enum Found {
+    Outlines(Vec<MaskPath>),
+    NotText,
+    /// BAE sent the layer without its tree and outlines.
+    NotSent,
+}
+
+/// AEGP_GetNewTextOutlines: the text layer's character contours at the
+/// frame, at other times too. A layer BAE sent without them makes
+/// the frame render again with them, as walking its tree does.
+unsafe extern "C" fn new_outlines(
+    layer: ae::AEGP_LayerH,
+    time: *const ae::A_Time,
+    out: *mut ae::AEGP_TextOutlinesH,
+) -> ae::A_Err {
+    // SAFETY: called in a command; layer handles are `When`s first; the
+    // plug-in's time and out value.
+    let (Some(call), Some(when), Some(t), Some(out)) = (unsafe {
+        (
+            running(),
+            layer.cast::<When>().as_ref(),
+            time.as_ref(),
+            out.as_mut(),
+        )
+    }) else {
+        return bad();
+    };
+    let Some(frame) = call.frame.as_mut() else {
+        return unsupported(call, "text outlines outside a render");
+    };
+    let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
+    let found = match frame.comp.iter().find(|s| s.when.layer.id == when.layer.id) {
+        None => return bad(),
+        Some(s) if s.when.layer.kind != LayerKind::Text => Found::NotText,
+        Some(s) if s.tree.is_empty() => Found::NotSent,
+        Some(s) => {
+            if !is_now(&s.when, layer_time, t) {
+                crate::gaps::as_now("a text's outlines");
+            }
+            Found::Outlines(s.text_outlines.clone())
+        }
+    };
+    match found {
+        Found::Outlines(paths) => {
+            *out = Box::into_raw(Box::new(paths)).cast();
+            ok()
+        }
+        Found::NotText => bad(),
+        Found::NotSent => {
+            frame.trees_wanted = true;
+            crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
+        }
+    }
+}
+
+/// The contours an outlines handle holds.
+///
+/// # Safety
+/// `h` is null or a handle from [`new_outlines`].
+unsafe fn outlines<'a>(h: ae::AEGP_TextOutlinesH) -> Option<&'a Vec<MaskPath>> {
+    // SAFETY: as the caller accepts.
+    unsafe { h.cast::<Vec<MaskPath>>().as_ref() }
+}
+
+/// AEGP_DisposeTextOutlines.
+unsafe extern "C" fn dispose_outlines(h: ae::AEGP_TextOutlinesH) -> ae::A_Err {
+    if h.is_null() {
+        return bad();
+    }
+    // SAFETY: a handle from `new_outlines`, disposed once.
+    drop(unsafe { Box::from_raw(h.cast::<Vec<MaskPath>>()) });
+    ok()
+}
+
+/// AEGP_GetNumTextOutlines.
+unsafe extern "C" fn num_outlines(h: ae::AEGP_TextOutlinesH, out: *mut ae::A_long) -> ae::A_Err {
+    // SAFETY: the plug-in's handle and out value.
+    match unsafe { (outlines(h), out.as_mut()) } {
+        (Some(paths), Some(out)) => {
+            *out = paths.len() as ae::A_long;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetIndexedTextOutline: a contour as a path outline (valid while
+/// the handle is).
+unsafe extern "C" fn indexed_outline(
+    h: ae::AEGP_TextOutlinesH,
+    index: ae::A_long,
+    out: *mut ae::PF_PathOutlinePtr,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's handle and out value.
+    match unsafe { (outlines(h), out.as_mut()) } {
+        (Some(paths), Some(out)) => match usize::try_from(index).ok().and_then(|i| paths.get(i)) {
+            Some(path) => {
+                *out = (&raw const *path).cast_mut().cast();
+                ok()
+            }
+            None => bad(),
+        },
+        _ => bad(),
+    }
+}
+
+pub(super) static TEXT_LAYER_SUITE1: ae::AEGP_TextLayerSuite1 = ae::AEGP_TextLayerSuite1 {
+    AEGP_GetNewTextOutlines: Some(new_outlines),
+    AEGP_DisposeTextOutlines: Some(dispose_outlines),
+    AEGP_GetNumTextOutlines: Some(num_outlines),
+    AEGP_GetIndexedTextOutline: Some(indexed_outline),
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::{Call, World};
+    use bae_aex_host::ipc::{
+        CompLayer, Depth, FrameTime, IDENTITY, LayerInfo, StreamGroup, StreamKind, StreamNode,
+    };
+
+    fn layer(id: u32, sent: bool) -> CompLayer {
+        let triangle = MaskPath {
+            id: 0,
+            name: String::new(),
+            closed: true,
+            inverted: false,
+            mode: 0,
+            vertices: vec![
+                [0.0; 6],
+                [10.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                [0.0, 10.0, 0.0, 0.0, 0.0, 0.0],
+            ],
+            opacity: 100.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            feathers: Vec::new(),
+        };
+        CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Text,
+            to_world: Some(IDENTITY),
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: None,
+            tree: sent.then(|| StreamNode {
+                match_name: "ADBE Text Layer".into(),
+                group: StreamGroup::Named,
+                kind: StreamKind::NoData,
+                ..StreamNode::default()
+            }),
+            text_outlines: if sent { vec![triangle] } else { Vec::new() },
+        }
+    }
+
+    /// A text layer's contours are path outlines while their handle lives;
+    /// a text layer sent without them asks for the trees.
+    #[test]
+    fn text_outlines_are_paths_and_missing_ones_asked_for() {
+        let comp = [layer(1, true), layer(2, false)];
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 10.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 4.0, 4.0],
+                comp_background: [0.0; 3],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Text,
+                id: 1,
+            },
+            linear: false,
+        };
+        let mut pixels = [0u8; 64];
+        let mut input = World {
+            width: 4,
+            height: 4,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        Call::running_frame(when, &mut input, &mut [], &comp, true, |call| {
+            let frame = call.frame.as_mut().unwrap();
+            let (one, two) = (
+                frame.layer_handle(1).unwrap(),
+                frame.layer_handle(2).unwrap(),
+            );
+            let now = ae::A_Time {
+                value: 0,
+                scale: 30,
+            };
+            // SAFETY: handles of the running frame; out values are locals.
+            unsafe {
+                let mut h = std::ptr::null_mut();
+                assert_eq!(new_outlines(one, &now, &mut h), ok());
+                let mut n = 0;
+                assert_eq!(num_outlines(h, &mut n), ok());
+                assert_eq!(n, 1);
+                let mut path = std::ptr::null_mut();
+                assert_eq!(indexed_outline(h, 0, &mut path), ok());
+                let path = path.cast::<MaskPath>().as_ref().unwrap();
+                assert_eq!((path.closed, path.vertices.len()), (true, 3));
+                let mut none = std::ptr::null_mut();
+                assert_ne!(indexed_outline(h, 1, &mut none), ok());
+                assert_eq!(dispose_outlines(h), ok());
+                let mut missing = std::ptr::null_mut();
+                assert_ne!(new_outlines(two, &now, &mut missing), ok());
+            }
+            assert!(call.frame.as_ref().unwrap().trees_wanted);
+        });
+    }
+
+    /// A text document value reads as its text (UTF-16, NUL-terminated).
+    #[test]
+    fn a_text_document_reads_as_its_text() {
+        type Lock =
+            unsafe extern "C" fn(ae::AEGP_MemHandle, *mut *mut std::ffi::c_void) -> ae::A_Err;
+        // SAFETY: the slot holds the function of that name, with the SDK's
+        // signature.
+        let lock: Lock = unsafe {
+            std::mem::transmute::<super::super::Stub, Lock>(super::super::function(
+                ae::kAEGPMemorySuite,
+                ae::kAEGPMemorySuiteVersion1 as i32,
+                "AEGP_LockMemHandle",
+            ))
+        };
+        let doc = new_document("Hé");
+        let mut mem = std::ptr::null_mut();
+        // SAFETY: a document from `new_document`; out values are locals.
+        unsafe {
+            assert_eq!(new_text(0, doc, &mut mem), ok());
+            let mut at = std::ptr::null_mut();
+            assert_eq!(lock(mem, &mut at), ok());
+            let units = std::slice::from_raw_parts(at.cast::<u16>(), 3);
+            assert_eq!(units, [u16::from(b'H'), 0xe9, 0]);
+            free_document(doc);
+        }
+    }
+}

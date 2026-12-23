@@ -21,11 +21,11 @@ use std::sync::Arc;
 mod definition;
 static SHADER: Shader = Shader {
     label: "bae.effects/rolling-shutter",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../effects/temporal/flow_sampling.wgsl"),
-        include_str!("rolling.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/temporal/flow_sampling.wgsl"),
+        bae_gpu::wgsl!("rolling.wgsl"),
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel(rt, fmt)?;
@@ -53,6 +53,11 @@ fn neighbor(p: &EffectParams<'_>) -> (Time, f32) {
     }
 }
 impl Effect for Rolling {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

@@ -21,7 +21,7 @@ use bae_model::{
 };
 
 use crate::format::{AssetEntry, Generator, Interchange, ReportItem};
-use crate::mapping::{self, Conv};
+use crate::mapping::{self, Conv, Layout};
 use crate::names::{self, Segment};
 use crate::time;
 
@@ -46,6 +46,10 @@ pub struct ExportOptions {
 }
 
 /// The interchange document of the whole project on `stage`.
+/// The group a text animator's selectors are in, in the file (AE's "Text
+/// Selectors"; the .aep reader and the AE export script write the same).
+const SELECTORS: &str = "selectors";
+
 pub fn export(stage: &Stage, options: &ExportOptions) -> Interchange {
     export_mapped(stage, options).0
 }
@@ -56,7 +60,7 @@ pub fn export_mapped(
     stage: &Stage,
     options: &ExportOptions,
 ) -> (Interchange, Vec<(String, String)>) {
-    let trees = stage.flatten();
+    let mut trees = stage.flatten();
     let mut ex = Exporter {
         options: options.clone(),
         ..Exporter::default()
@@ -69,15 +73,29 @@ pub fn export_mapped(
             if let Some(ty) = &t.spec.prim_type {
                 ex.types.insert(path.clone(), ty.as_str().to_owned());
             }
+            ex.layouts.insert(path.clone(), layout_of(t));
+            if t.spec
+                .prim_type
+                .as_ref()
+                .is_some_and(|p| p.as_str() == "Asset")
+                && let Some(styles) = t
+                    .children
+                    .iter()
+                    .find(|c| c.name == bae_model::layer_styles::PRIM)
+            {
+                ex.source_styles.insert(path.clone(), styles.clone());
+            }
             index(&t.children, &path, ex);
         }
     }
     index(&trees, "", &mut ex);
+    drop_unpublished(&mut trees, "", None, &ex.types);
     for comp in stage.traverse() {
         if stage.prim(&comp).is_some_and(|v| v.is_a(&PrimType::COMP)) {
             let props: HashMap<String, (String, String)> =
                 bae_model::essential::properties(stage, &comp)
                     .into_iter()
+                    .filter(|p| is_published(p.target.as_str(), comp.as_str(), &ex.types))
                     .map(|p| {
                         (
                             p.path.name().to_owned(),
@@ -187,9 +205,16 @@ struct Exporter {
     stats: [u64; 4],
     /// BAE path → prim type.
     types: HashMap<String, String>,
+    /// Where AE keeps the properties of text selectors and mesh layers (BAE
+    /// paths).
+    layouts: HashMap<String, Layout>,
     /// Comp (BAE path) → its published properties by entry name: target
     /// (BAE path) and attribute.
     essential: HashMap<String, HashMap<String, (String, String)>>,
+    /// Footage (BAE path) → its layer styles, which the layers showing it
+    /// show unless they have their own (a PSD layer's,
+    /// `bae_model::layer_styles::source_styles`).
+    source_styles: HashMap<String, PrimTree>,
 }
 
 /// What a prim's times are relative to.
@@ -232,11 +257,66 @@ fn rate_of(tree: &PrimTree) -> Option<FrameRate> {
     }
 }
 
+/// Where AE keeps a text selector's or mesh layer's properties.
+fn layout_of(tree: &PrimTree) -> Layout {
+    let token = |a| static_value(tree, a).and_then(Value::as_str);
+    if token("kind") == Some("mesh") {
+        return Layout::Mesh(mapping::mesh::number(token("mesh:shape")));
+    }
+    Layout::of(token("selector_type"), token("units"))
+}
+
 fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
     tree.spec.attrs.get(attr)?.value.as_ref()
 }
 
 /// The settings both BAE and the file call the same (interchange §6).
+/// A layer's unset attributes that AE has a property or setting for, at
+/// their schema default (for the layer's kind).
+fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(String, AttrSpec)> {
+    let kind = static_value(tree, "kind")
+        .and_then(Value::as_str)
+        .unwrap_or("solid");
+    bae_model::schema::attr_defs(&PrimType::LAYER)
+        .into_iter()
+        .filter(|d| d.kinds.is_empty() || d.kinds.contains(&kind))
+        .filter(|d| !tree.spec.attrs.contains_key(d.name))
+        .filter(|d| {
+            property_of_attr("Layer", d.name, layout).is_some()
+                || mapping::setting_of_attr("Layer", d.name).is_some()
+                || shared_setting("Layer", d.name)
+                // Written as the anchor point (`Exporter::prim`): AE's own
+                // default is the comp's center.
+                || d.name == "transform:point_of_interest"
+        })
+        .filter_map(|d| {
+            Some((
+                d.name.to_owned(),
+                AttrSpec::with_value(d.default.to_value()?),
+            ))
+        })
+        .collect()
+}
+
+/// What BAE keeps for its own viewers and panels that has no place in an
+/// AE file: viewer guides (a comp's, a footage item's), the comp's and a
+/// layer's marker lock, the comp's poster frame, a layer's Hide Locked
+/// Masks. Left out without a report, which would stop "Save as AE project".
+fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
+    matches!(
+        (prim_type, attr),
+        ("Comp", "guides" | "markers_locked" | "poster_time")
+            | ("Asset", "guides")
+            | ("Layer", "markers_locked" | "hide_locked_masks")
+            // The plug-in providing an effect: AE finds it by the effect's
+            // matchName. And which controls it shows, which AE asks it.
+            | (
+                "Effect",
+                "plugin:id" | "plugin:version" | bae_model::effect::AEX_CONTROLS_ATTR
+            )
+    )
+}
+
 fn shared_setting(prim_type: &str, attr: &str) -> bool {
     const PROJECT: &[&str] = &[
         "bit_depth",
@@ -263,10 +343,16 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "solid_color",
         "loop",
         "sequence:first_frame",
+        "sequence:pattern",
         "file:original",
         "file:relative",
         "file:size",
         "file:mtime",
+        // One layer of a PSD (`bae_model::psd`): the `.aep` writer gives AE
+        // its index; a script can only import the whole file.
+        "psd:layer",
+        "psd:canvas",
+        "psd:layer_name",
     ];
     const COMP: &[&str] = &[
         "name",
@@ -305,6 +391,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "locked",
         "guide",
         "three_d",
+        "text:per_char_3d",
         "adjustment_layer",
         "collapse_transformation",
         "motion_blur",
@@ -317,6 +404,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "sampling",
         "transform:separate_dimensions",
         "light:type",
+        "mesh:shape",
     ];
     const MASK: &[&str] = &[
         "name",
@@ -338,6 +426,45 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "label",
         "protected_region",
     ];
+    // All of a tracker's settings: `aep::trackers` writes the ones AE has.
+    const TRACKER: &[&str] = &[
+        "name",
+        "match_name",
+        "track_type",
+        "position",
+        "rotation",
+        "scale",
+        "channel",
+        "enhance",
+        "enhance_radius",
+        "track_fields",
+        "subpixel",
+        "adapt",
+        "low_confidence",
+        "threshold",
+        "target",
+        "target_property",
+        "origin",
+    ];
+    // The rest of a stroke is AE's properties; these are the writer's to lay
+    // out (`aep::paint`).
+    const STROKE: &[&str] = &[
+        "name",
+        "enabled",
+        "tool",
+        "erase",
+        "in_point",
+        "out_point",
+        "clone:lock_time",
+        "timing",
+        "pressure:diameter",
+        "pressure:opacity",
+        "pressure:flow",
+        "pressure:angle",
+        "pressure:roundness",
+    ];
+    // A pin's; its properties are kept with their keyframes.
+    const PIN: &[&str] = &["match_name", "name", "pin_type", "rest"];
     const ITEM: &[&str] = &["match_name", "name", "enabled", "operator"];
     let list = match prim_type {
         "Project" => PROJECT,
@@ -347,21 +474,64 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "Layer" => LAYER,
         "Mask" => MASK,
         "Marker" => MARKER,
+        "MotionTracker" => TRACKER,
+        "PaintStroke" => STROKE,
+        "PuppetPin" => PIN,
         _ => ITEM,
     };
     list.contains(&attr)
 }
 
+/// The AE property of `attr` of a `prim_type` prim laid out as `layout`.
+fn property_of_attr(
+    prim_type: &str,
+    attr: &str,
+    layout: Layout,
+) -> Option<&'static mapping::PropertyMap> {
+    match (prim_type, layout) {
+        ("TextSelector", _) => mapping::selector_property_of_attr(attr, layout),
+        ("Layer", Layout::Mesh(shape)) => mapping::mesh::of(shape)
+            .find(|m| m.attr == attr)
+            .or_else(|| mapping::property_of_attr(prim_type, attr)),
+        _ => mapping::property_of_attr(prim_type, attr),
+    }
+}
+
+/// What a Clone Stamp stroke of an earlier version of BAE samples, relative
+/// to its path: it kept where its first point does.
+fn clone_offset(stroke: &PrimTree) -> Option<[f64; 2]> {
+    let (Some(Value::Vec2(at)), Some(Value::Bezier(path))) = (
+        static_value(stroke, "clone:position"),
+        static_value(stroke, "path"),
+    ) else {
+        return None;
+    };
+    let first = path.vertices.first()?;
+    Some([at[0] - first[0], at[1] - first[1]])
+}
+
 /// AE's matchName for a BAE prim that has none of its own (made in BAE).
 fn match_name_of(prim_type: &str, tree: &PrimTree) -> Option<String> {
-    let token = |a: &str| {
+    ae_match_name(prim_type, |a| {
         static_value(tree, a)
             .and_then(Value::as_str)
             .map(str::to_owned)
-    };
+    })
+}
+
+/// AE's matchName for a BAE prim type; `token` reads its enum attributes
+/// (`operator`, `selector_type`).
+pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) -> Option<String> {
     Some(
         match prim_type {
             "Mask" => "ADBE Mask Atom",
+            "MotionTracker" => "ADBE MTracker",
+            "TrackPoint" => "ADBE MTracker Pt",
+            "PaintStroke" => "ADBE Paint Atom",
+            "PuppetPin" => match token("pin_type").as_deref() {
+                Some("overlap") => "ADBE FreePin3 HghtPin Atom",
+                _ => "ADBE FreePin3 PosPin Atom",
+            },
             "ShapeGroup" => "ADBE Vector Group",
             "Path" => "ADBE Vector Shape - Group",
             "Rect" => "ADBE Vector Shape - Rect",
@@ -400,11 +570,48 @@ const OPERATORS: &[(&str, &str)] = &[
     ("RC", "round_corners"),
     ("Trim", "trim"),
     ("Twist", "twist"),
-    ("Roughen", "roughen"),
-    ("Wiggler", "wiggle_paths"),
+    ("Roughen", "wiggle_paths"),
+    ("Wiggler", "wiggle_transform"),
     ("Zigzag", "zig_zag"),
-    ("Wiggle Transform", "wiggle_transform"),
 ];
+
+/// Whether an entry of `comp`'s Essential Graphics list has something to
+/// publish: `target` is there, in one of its layers.
+fn is_published(target: &str, comp: &str, types: &HashMap<String, String>) -> bool {
+    let inside = target.strip_prefix(comp);
+    inside.is_some_and(|t| t.starts_with("/layers/")) && types.contains_key(target)
+}
+
+/// Takes out the Essential Graphics entries whose layer, effect … was deleted
+/// (AE removes them with it).
+fn drop_unpublished(
+    trees: &mut Vec<PrimTree>,
+    parent: &str,
+    comp: Option<&str>,
+    types: &HashMap<String, String>,
+) {
+    trees.retain(|t| {
+        let ty = t.spec.prim_type.as_ref().map(PrimType::as_str);
+        let gone = match (ty, static_value(t, "target")) {
+            (Some("EssentialProperty"), Some(Value::PrimRef(target))) => {
+                !comp.is_some_and(|c| is_published(target.as_str(), c, types))
+            }
+            (Some("EssentialProperty"), _) => true,
+            _ => false,
+        };
+        !gone
+    });
+    for t in trees {
+        let path = format!("{parent}/{}", t.name);
+        let is_comp = t.spec.prim_type.as_ref() == Some(&PrimType::COMP);
+        let comp = if is_comp { Some(path.as_str()) } else { comp };
+        // Nothing else holds a list.
+        if !is_comp && comp.is_some() && !path.contains("/essential") {
+            continue;
+        }
+        drop_unpublished(&mut t.children, &path, comp, types);
+    }
+}
 
 /// Prim types the file has (interchange §5); others stay in BAE.
 fn exportable(prim_type: &str) -> bool {
@@ -426,6 +633,10 @@ fn exportable(prim_type: &str) -> bool {
             | "ShapeOperator"
             | "TextAnimator"
             | "TextSelector"
+            | "MotionTracker"
+            | "TrackPoint"
+            | "PaintStroke"
+            | "PuppetPin"
             | "EssentialProperty"
             | "EssentialGroup"
             | "EssentialComment"
@@ -521,10 +732,34 @@ impl Exporter {
             self.stats[0] += 1;
         }
         let mut attrs = BTreeMap::new();
-        for (name, spec) in &tree.spec.attrs {
+        let aims = prim_type == "Layer"
+            && matches!(
+                static_value(tree, "kind").and_then(Value::as_str),
+                Some("camera" | "light")
+            );
+        let layout = layout_of(tree);
+        let mut camera_type = None;
+        // A layer's unset attributes are at their default (see
+        // `bae_model::schema`): AE gets them written out, as AE wrote them.
+        let defaults = if prim_type == "Layer" {
+            unset_layer_defaults(tree, layout)
+        } else {
+            Vec::new()
+        };
+        for (name, spec) in tree
+            .spec
+            .attrs
+            .iter()
+            .chain(defaults.iter().map(|(n, a)| (n, a)))
+        {
             // A pre-comp layer's value for a published property: in AE's
             // units of that property.
             if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX) {
+                // Left over from a property or a comp that is gone: AE drops
+                // the value with it.
+                if !self.publishes(tree, entry) {
+                    continue;
+                }
                 match self.essential_override(tree, entry, spec, &ctx) {
                     Some(out) => {
                         attrs.insert(name.clone(), out);
@@ -533,7 +768,7 @@ impl Exporter {
                         "no_ae_equivalent",
                         path,
                         Some(name),
-                        "the comp no longer publishes this property",
+                        "AE has no property for this Essential Graphics entry",
                     ),
                 }
                 continue;
@@ -562,8 +797,40 @@ impl Exporter {
                 }
                 continue;
             }
-            if let Some((name, spec)) = self.attr(prim_type, name, spec, path, &ctx) {
+            // AE keeps a camera's or light's Point of Interest where other
+            // layers keep the anchor point (they have none).
+            let name = match (aims, name.as_str()) {
+                (true, "transform:anchor_point") => continue,
+                (true, "transform:point_of_interest") => "transform:anchor_point",
+                // How the camera is aimed: AE's auto-orient (below).
+                (true, "camera:type") => {
+                    camera_type = spec.value.as_ref().and_then(Value::as_str);
+                    continue;
+                }
+                _ => name,
+            };
+            if let Some((name, spec)) = self.attr(prim_type, name, spec, path, layout, &ctx) {
                 attrs.insert(name, spec);
+            }
+        }
+        // A one-node camera has no auto-orient; a two-node one looks at its
+        // point of interest (unless it follows its path).
+        if let Some(ty) = camera_type {
+            let orient = attrs
+                .get("auto_orient")
+                .and_then(|a| a.value.as_ref())
+                .and_then(Value::as_str);
+            let aimed = match (ty, orient) {
+                ("one_node", Some("towards_point_of_interest")) => Some("off"),
+                ("two_node", Some("along_path")) => None,
+                ("two_node", _) => Some("towards_point_of_interest"),
+                _ => None,
+            };
+            if let Some(o) = aimed {
+                attrs.insert(
+                    "auto_orient".into(),
+                    AttrSpec::with_value(Value::Enum(o.into())),
+                );
             }
         }
         if container {
@@ -576,12 +843,21 @@ impl Exporter {
                 AttrSpec::with_value(Value::String(tree.name.replace('_', " "))),
             );
         }
+        if prim_type == "PaintStroke"
+            && let Some(offset) = clone_offset(tree)
+        {
+            let key = names::encode_names(&["ADBE Paint Properties", "ADBE Paint Clone Position"]);
+            attrs.insert(key, AttrSpec::with_value(Value::Vec2(offset)));
+        }
         if !attrs.contains_key("match_name")
             && let Some(mn) = match_name_of(prim_type, tree)
         {
             attrs.insert("match_name".into(), AttrSpec::with_value(Value::String(mn)));
         }
         let mut children = Vec::new();
+        // A text animator's selectors: in its `selectors` group, as AE has
+        // them (in BAE they are the animator's own children).
+        let mut selectors = Vec::new();
         // Folders and assets are flat items; a comp's prims follow it.
         if !matches!(prim_type, "Folder" | "Asset" | "Project") || container {
             for c in &tree.children {
@@ -590,6 +866,8 @@ impl Exporter {
                 if cty.is_empty() || cty == "Folder" {
                     // BAE's layers / masks / effects … folders: the file's untyped containers.
                     children.push(self.prim_in(c, "", &cpath, &ctx, true));
+                } else if prim_type == "TextAnimator" && cty == "TextSelector" {
+                    selectors.push(self.prim(c, cty, &cpath, &ctx));
                 } else if exportable(cty) {
                     children.push(self.prim(c, cty, &cpath, &ctx));
                 } else {
@@ -601,6 +879,36 @@ impl Exporter {
                     );
                 }
             }
+        }
+        if !selectors.is_empty() {
+            children.push(PrimTree {
+                name: SELECTORS.to_owned(),
+                spec: PrimSpec::default(),
+                children: selectors,
+            });
+        }
+        // A layer showing its footage's layer styles (a PSD layer's): a copy
+        // of them, as its own.
+        if prim_type == "Layer"
+            && !tree
+                .children
+                .iter()
+                .any(|c| c.name == bae_model::layer_styles::PRIM)
+            && static_value(tree, bae_model::layer_styles::USE_SOURCE).and_then(Value::as_bool)
+                != Some(false)
+            && let Some(styles) = static_value(tree, "source")
+                .and_then(Value::as_prim_ref)
+                .and_then(|source| self.source_styles.get(source.as_str()))
+                .cloned()
+        {
+            let cpath = format!("{path}/{}", styles.name);
+            let ty = styles
+                .spec
+                .prim_type
+                .as_ref()
+                .map_or("Effect", PrimType::as_str)
+                .to_owned();
+            children.push(self.prim(&styles, &ty, &cpath, &ctx));
         }
         PrimTree {
             name: tree.name.clone(),
@@ -621,12 +929,25 @@ impl Exporter {
     /// `attr` of the prim at `target` (BAE path) in AE's words.
     fn ae_attr(&self, target: &str, attr: &str) -> Option<String> {
         let ty = self.types.get(target)?;
-        if attr.starts_with(names::PREFIX) || (ty == "Effect" && attr.starts_with("param:")) {
+        // A parameter, and what a media layer shows, go by the same name.
+        if attr.starts_with(names::PREFIX)
+            || (ty == "Effect" && attr.starts_with("param:"))
+            || (ty == "Layer" && attr == "source")
+        {
             return Some(attr.to_owned());
         }
-        let m = mapping::property_of_attr(ty, attr)?;
+        let m = property_of_attr(ty, attr, self.layout(target))?;
         let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
         Some(names::encode(&segments))
+    }
+
+    /// Whether the comp `layer` shows publishes `entry`.
+    fn publishes(&self, layer: &PrimTree, entry: &str) -> bool {
+        let Some(Value::PrimRef(comp)) = static_value(layer, "source") else {
+            return false;
+        };
+        let list = self.essential.get(comp.as_str());
+        list.is_some_and(|l| l.contains_key(entry))
     }
 
     /// A pre-comp layer's value for its comp's published property `entry`,
@@ -644,19 +965,39 @@ impl Exporter {
         let (target, attr) = self.essential.get(comp.as_str())?.get(entry)?.clone();
         let ty = self.types.get(&target)?.clone();
         // Stand-in names give the target's conversion.
-        self.attr(&ty, &attr, spec, &target, ctx)
+        let layout = self.layout(&target);
+        self.attr(&ty, &attr, spec, &target, layout, ctx)
             .map(|(_, out)| out)
     }
 
-    /// One attribute in the file's words, or `None` when AE has no place for it.
+    /// The layout of the prim at `target` (BAE path).
+    fn layout(&self, target: &str) -> Layout {
+        self.layouts.get(target).copied().unwrap_or(Layout::Range)
+    }
+
+    /// One attribute in the file's words, or `None` when AE has no place for
+    /// it; `layout`: where AE keeps the prim's.
     fn attr(
         &mut self,
         prim_type: &str,
         name: &str,
         spec: &AttrSpec,
         path: &str,
+        layout: Layout,
         ctx: &Ctx,
     ) -> Option<(String, AttrSpec)> {
+        // Only an expression (BAE keeps only what was set): AE's file needs
+        // the value under it, the default.
+        let mut under = None;
+        if spec.expression.is_some() && spec.value.is_none() && spec.keyframes.is_empty() {
+            under = bae_model::schema::attr_def(&PrimType::parse(prim_type), name)
+                .and_then(|def| def.default.to_value())
+                .map(|value| AttrSpec {
+                    value: Some(value),
+                    ..spec.clone()
+                });
+        }
+        let spec = under.as_ref().unwrap_or(spec);
         // Essential Graphics: names and the template's name as they are.
         if (matches!(
             prim_type,
@@ -669,8 +1010,49 @@ impl Exporter {
         if prim_type == "EssentialProperty" && name == "target" {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
         }
+        if name == bae_model::AE_ID {
+            return Some(("ae:id".to_owned(), spec.clone()));
+        }
+        // Where a Clone Stamp stroke of an earlier version samples: AE's is
+        // relative to the path (`clone_offset`).
+        if prim_type == "PaintStroke" && name == "clone:position" {
+            return None;
+        }
+        if kept_out_of_ae(prim_type, name) {
+            return None;
+        }
+        // The mask an effect keeps to (its Compositing Options).
+        if prim_type == "Effect" && name == bae_model::effect::MASK_ATTR {
+            return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
+        }
+        // A pseudo effect's definition: written as its parameters' `pard`. What
+        // a plug-in keeps besides its parameters: as it is.
+        if prim_type == "Effect" && ["definition", bae_model::effect::STATE_ATTR].contains(&name) {
+            return Some((name.to_owned(), spec.clone()));
+        }
+        // A text selector's kind is its matchName (`ae_match_name`).
+        if prim_type == "TextSelector" && name == "selector_type" {
+            return None;
+        }
+        // Constrain Proportions off: a flag on AE's property (`tdsb` bit 13,
+        // read back as `<property>#unlinked`).
+        if let Some(base) = name.strip_suffix("_unlinked")
+            && let Some(m) = property_of_attr(prim_type, base, layout)
+        {
+            let on = spec.value.as_ref().and_then(Value::as_bool) == Some(true);
+            return on.then(|| {
+                (
+                    format!("{}{}", names::encode_names(m.ae), crate::aep::UNLINKED),
+                    AttrSpec::with_value(Value::Bool(true)),
+                )
+            });
+        }
         // Kept from an AE import, or an effect parameter (param:NNNN is AE's number).
         if name.starts_with(names::PREFIX) {
+            return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
+        }
+        // A puppet pin's properties go by BAE's names (`aep::write::puppet`).
+        if prim_type == "PuppetPin" && !matches!(name, "name" | "pin_type" | "rest") {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
         }
         // Effect parameters: BAE's checkboxes and popups are bool / int, AE's floats.
@@ -689,10 +1071,10 @@ impl Exporter {
             }
             return Some((name.to_owned(), out));
         }
-        if let Some(m) = mapping::property_of_attr(prim_type, name) {
+        if let Some(m) = property_of_attr(prim_type, name, layout) {
             let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
             let mut out = self.property(spec, m.conv, ctx);
-            if !m.conv.keeps_keyframes() && !out.keyframes.is_empty() {
+            if !crate::import::keeps_keyframes(m) && !out.keyframes.is_empty() {
                 // A discrete BAE attribute keeps one value in AE.
                 out.keyframes.clear();
             }
@@ -731,6 +1113,10 @@ impl Exporter {
                 },
             ));
         }
+        // An option of another shape than the mesh layer's: it shows none.
+        if name.starts_with("mesh:") && matches!(layout, Layout::Mesh(_)) {
+            return None;
+        }
         self.unsupported(
             "no_ae_equivalent",
             path,
@@ -767,15 +1153,31 @@ impl Exporter {
 
     fn follow(&self, v: Value) -> Value {
         match v {
-            Value::PrimRef(p) => Value::PrimRef(self.link(&p)),
+            Value::PrimRef(p) => Value::PrimRef(self.reference(&p)),
             other => other,
         }
+    }
+
+    /// Where a reference to the BAE prim at `path` points in the file:
+    /// folders, assets and comps followed, a text selector in its animator's
+    /// `selectors` group.
+    fn reference(&self, path: &PrimPath) -> PrimPath {
+        let grouped = (self.types.get(path.as_str()).map(String::as_str) == Some("TextSelector"))
+            .then(|| {
+                path.parent()?
+                    .child(SELECTORS)
+                    .ok()?
+                    .child(path.name())
+                    .ok()
+            })
+            .flatten();
+        self.link(grouped.as_ref().unwrap_or(path))
     }
 
     /// A shared setting: references followed, times and rates as AE counts them.
     fn setting(&self, prim_type: &str, name: &str, v: &Value, ctx: &Ctx) -> Value {
         match v {
-            Value::PrimRef(p) => Value::PrimRef(self.link(p)),
+            Value::PrimRef(p) => Value::PrimRef(self.reference(p)),
             Value::FrameRate(r) => Value::FrameRate(time::ae_rate(*r)),
             Value::Time(t) if prim_type == "Marker" && name == "time" => {
                 Value::Time(ctx.key_time(*t))
@@ -784,7 +1186,7 @@ impl Exporter {
                 let stretch = ctx.layer.map_or(100.0, |(_, s)| s).abs();
                 Value::Time(Time((t.0 as f64 * stretch / 100.0).round() as i64))
             }
-            Value::Time(t) if prim_type == "Comp" || prim_type == "Layer" => {
+            Value::Time(t) if matches!(prim_type, "Comp" | "Layer" | "PaintStroke") => {
                 Value::Time(ctx.comp_time(*t))
             }
             other => other.clone(),
@@ -802,11 +1204,24 @@ impl Exporter {
         if kind != "footage" && kind != "sequence" {
             return;
         }
-        let absolute = attr("file:original").map(PathBuf::from).or_else(|| {
-            let rel = attr("file:relative")?;
-            Some(self.options.project_dir.as_ref()?.join(rel))
-        });
-        let Some(absolute) = absolute else {
+        // The project may only name it, or say where it is from itself.
+        let original = attr("file:original").map(|o| bae_model::asset::shown(&o).into_owned());
+        let known = original
+            .clone()
+            .filter(|o| bae_model::asset::is_absolute(o));
+        let beside = || {
+            let base = self.options.project_dir.as_ref()?;
+            let path = bae_model::asset::join_relative(base, &attr("file:relative")?);
+            path.is_file().then(|| slashes(&path))
+        };
+        let file = known.or_else(beside).or(original);
+        if let Some(file) = &file {
+            asset.spec.attrs.insert(
+                "file:original".into(),
+                AttrSpec::with_value(Value::String(file.clone())),
+            );
+        }
+        let Some(absolute) = file.map(PathBuf::from) else {
             self.warnings.push(ReportItem {
                 code: "missing_footage".into(),
                 path: Some(path.into()),
@@ -820,11 +1235,15 @@ impl Exporter {
             .output_dir
             .as_deref()
             .and_then(|dir| relative_path(dir, &absolute));
-        if let Some(rel) = &relative {
-            asset.spec.attrs.insert(
-                "file:relative".into(),
-                AttrSpec::with_value(Value::String(rel.clone())),
-            );
+        match &relative {
+            Some(rel) => {
+                let rel = AttrSpec::with_value(Value::String(rel.clone()));
+                asset.spec.attrs.insert("file:relative".into(), rel);
+            }
+            // Not the one from the project.
+            None => {
+                asset.spec.attrs.remove("file:relative");
+            }
         }
         self.manifest.push(AssetEntry {
             prim: path.into(),
@@ -875,6 +1294,20 @@ fn relative_path(from: &Path, to: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A plug-in effect names its plug-in (`plugin:id`, `plugin:version`):
+    /// AE finds the plug-in by the effect's matchName, so they stay out of
+    /// the project without making it unsavable.
+    #[test]
+    fn a_plugin_effects_provider_is_left_to_its_match_name() {
+        assert!(kept_out_of_ae("Effect", "plugin:id"));
+        assert!(kept_out_of_ae("Effect", "plugin:version"));
+        assert!(kept_out_of_ae("Effect", "aex:controls"));
+        assert!(!kept_out_of_ae("Effect", "state"));
+        assert!(!kept_out_of_ae("Effect", "param:0050"));
+        assert!(!kept_out_of_ae("Layer", "plugin:id"));
+    }
+
     use super::*;
 
     /// An absolute path on this platform ("/a" is not one on Windows).
@@ -931,6 +1364,51 @@ mod tests {
                 .unwrap_or_else(|| panic!("{p} in {path}"));
         }
         t
+    }
+
+    /// Text selectors in AE's places: a Range Selector's range in Index
+    /// units, a Wiggly Selector's properties at its top level.
+    #[test]
+    fn text_selectors_in_ae_words() {
+        let float = |v: f64| serde_json::json!({"value": {"type": "float", "value": v}});
+        let token = |v: &str| serde_json::json!({"value": {"type": "enum", "value": v}});
+        let st = stage(serde_json::json!([
+            {"name": "comps", "prim_type": "Folder", "children": [
+                {"name": "Main", "prim_type": "Comp", "children": [{"name": "layers", "children": [
+                    {"name": "T", "prim_type": "Layer", "attrs": {"kind": token("text")},
+                     "children": [{"name": "animators", "children": [
+                        {"name": "a1", "prim_type": "TextAnimator", "children": [
+                            {"name": "r", "prim_type": "TextSelector",
+                             "attrs": {"units": token("index"), "end": float(3.0), "mode": token("subtract")}},
+                            {"name": "w", "prim_type": "TextSelector",
+                             "attrs": {"selector_type": token("wiggly"), "mode": token("subtract"),
+                                       "max_amount": float(80.0)}}]}]}]}]}]}]}
+        ]));
+        let doc = export(&st, &ExportOptions::default());
+        let attrs = |p: &str| -> Vec<String> {
+            let t = find(
+                &doc.prims,
+                &format!("/comps/Main/layers/T/animators/a1/selectors/{p}"),
+            );
+            t.spec.attrs.keys().cloned().collect()
+        };
+        let ae = |path: &[&str]| names::encode_names(path);
+        let advanced = "ADBE Text Range Advanced";
+        let range = attrs("r");
+        assert!(range.contains(&ae(&["ADBE Text Index End"])), "{range:?}");
+        assert!(
+            range.contains(&ae(&[advanced, "ADBE Text Selector Mode"])),
+            "{range:?}"
+        );
+        let wiggly = attrs("w");
+        assert!(
+            wiggly.contains(&ae(&["ADBE Text Selector Mode"])),
+            "{wiggly:?}"
+        );
+        assert!(
+            wiggly.contains(&ae(&["ADBE Text Wiggly Max Amount"])),
+            "{wiggly:?}"
+        );
     }
 
     #[test]

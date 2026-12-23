@@ -5,55 +5,115 @@
 //! message as one WebSocket binary frame.
 
 use std::fmt;
+use std::sync::Arc;
 
 use bae_model::SublayerId;
 use bae_model::loro::VersionVector;
 
+use crate::branch::{BranchId, Line};
 use crate::client::ClientId;
 use crate::error::SyncError;
 
 /// Version of the sync protocol spoken by this build, sent in [`Message::Hello`].
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// The first protocol version that knows [`DocKey::Branch`]: older peers
+/// cannot decode a `Hello` that lists one, so branches are only offered to
+/// peers that said at least this.
+pub const BRANCHES_SINCE: u32 = 2;
 
 /// A document synchronized by the protocol: one sublayer, or the project history
 /// (named versions).
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DocKey {
+    /// A sublayer of the main line.
     Sublayer(SublayerId),
-    /// Named versions and other project-wide history metadata.
+    /// Named versions, branches and other project-wide history metadata.
     History,
+    /// A sublayer of a branch.
+    Branch(BranchDoc),
+}
+
+/// [`DocKey::Branch`]: which branch, which sublayer, and the wire name.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BranchDoc {
+    wire: Arc<str>,
+    branch: BranchId,
+    sublayer: SublayerId,
 }
 
 impl DocKey {
     /// Wire name of [`DocKey::History`]. `@` cannot appear in sublayer IDs.
     pub const HISTORY: &'static str = "@history";
+    /// Wire names of [`DocKey::Branch`] start with this, then
+    /// `<branch-id>/<sublayer-id>`.
+    pub const BRANCH_PREFIX: &'static str = "@branch/";
 
     pub fn sublayer(id: &SublayerId) -> Self {
         DocKey::Sublayer(id.clone())
     }
 
-    /// Wire and file-system name: the sublayer ID, or `@history`.
+    pub fn branch(branch: &BranchId, sublayer: &SublayerId) -> Self {
+        DocKey::Branch(BranchDoc {
+            wire: format!("{}{branch}/{sublayer}", Self::BRANCH_PREFIX).into(),
+            branch: branch.clone(),
+            sublayer: sublayer.clone(),
+        })
+    }
+
+    /// The document of `sublayer` on `line`.
+    pub fn in_line(line: &Line, sublayer: &SublayerId) -> Self {
+        match line {
+            Line::Main => Self::sublayer(sublayer),
+            Line::Branch(b) => Self::branch(b, sublayer),
+        }
+    }
+
+    /// Wire and file-system name: the sublayer ID, `@history`, or
+    /// `@branch/<branch-id>/<sublayer-id>`.
     pub fn as_str(&self) -> &str {
         match self {
             DocKey::Sublayer(id) => id.as_str(),
             DocKey::History => Self::HISTORY,
+            DocKey::Branch(b) => &b.wire,
         }
     }
 
     pub fn parse(s: &str) -> Result<Self, SyncError> {
+        let invalid = || SyncError::InvalidDocKey(s.to_owned());
         if s == Self::HISTORY {
             return Ok(DocKey::History);
         }
+        if let Some(rest) = s.strip_prefix(Self::BRANCH_PREFIX) {
+            let (branch, sublayer) = rest.split_once('/').ok_or_else(invalid)?;
+            let branch = BranchId::parse(branch).map_err(|_| invalid())?;
+            let sublayer = SublayerId::new(sublayer).map_err(|_| invalid())?;
+            return Ok(Self::branch(&branch, &sublayer));
+        }
         SublayerId::new(s)
             .map(DocKey::Sublayer)
-            .map_err(|_| SyncError::InvalidDocKey(s.to_owned()))
+            .map_err(|_| invalid())
     }
 
+    /// The sublayer of a main-line document.
     pub fn as_sublayer(&self) -> Option<&SublayerId> {
         match self {
             DocKey::Sublayer(id) => Some(id),
-            DocKey::History => None,
+            _ => None,
         }
+    }
+
+    /// The line and sublayer of a sublayer document (not the history).
+    pub fn line_sublayer(&self) -> Option<(Line, &SublayerId)> {
+        match self {
+            DocKey::Sublayer(id) => Some((Line::Main, id)),
+            DocKey::History => None,
+            DocKey::Branch(b) => Some((Line::Branch(b.branch.clone()), &b.sublayer)),
+        }
+    }
+
+    pub fn is_branch(&self) -> bool {
+        matches!(self, DocKey::Branch(_))
     }
 }
 
@@ -206,6 +266,53 @@ impl Message {
         }
     }
 
+    /// How many bytes [`encode`](Self::encode) produces, counted field by
+    /// field without encoding the message (a `Hello` and our presence are
+    /// checked against the link's limit on every send, #1056): what a
+    /// transport compares with its limit
+    /// ([`crate::Transport::max_message_size`]).
+    pub fn encoded_len(&self) -> usize {
+        match self {
+            Message::Hello {
+                protocol,
+                client,
+                versions,
+                seq,
+                ack,
+            } => {
+                1 + varint_len(u64::from(*protocol))
+                    + bytes_len(client.as_str().len())
+                    + varint_len(versions.len() as u64)
+                    + versions
+                        .iter()
+                        .map(|(doc, vv)| {
+                            bytes_len(doc.as_str().len()) + bytes_len(vv.encode().len())
+                        })
+                        .sum::<usize>()
+                    + varint_len(*seq)
+                    + varint_len(ack.map_or(0, |a| a.saturating_add(1)))
+            }
+            Message::Updates { doc, version, data } | Message::Snapshot { doc, version, data } => {
+                1 + bytes_len(doc.as_str().len())
+                    + bytes_len(version.encode().len())
+                    + bytes_len(data.len())
+            }
+            Message::SnapshotRequest { doc } => 1 + bytes_len(doc.as_str().len()),
+            Message::Presence {
+                client,
+                seq,
+                ttl_ms,
+                state,
+            } => {
+                1 + bytes_len(client.as_str().len())
+                    + varint_len(*seq)
+                    + varint_len(u64::from(*ttl_ms))
+                    + 1
+                    + state.as_ref().map_or(0, |s| bytes_len(s.len()))
+            }
+        }
+    }
+
     /// Binary encoding: a tag byte, then the fields; strings and byte arrays are
     /// LEB128-length-prefixed, version vectors use Loro's encoding.
     pub fn encode(&self) -> Vec<u8> {
@@ -267,6 +374,30 @@ impl Message {
             }
         }
         w
+    }
+
+    /// The message with its update in blocks small enough to import over
+    /// several frames ([`crate::SessionConfig::import_budget`]). For a link's
+    /// own thread: a large one takes about as long as decoding it. A snapshot
+    /// becomes such an update if the document `has` something already (or did
+    /// when the link last heard of it: nothing is left out because of that).
+    #[must_use]
+    pub fn in_small_blocks(self, has: impl Fn(&DocKey) -> Option<VersionVector>) -> Self {
+        match self {
+            Message::Snapshot { doc, version, data } => {
+                let known = has(&doc).filter(|known| !known.is_empty());
+                match known.and_then(|known| bae_model::snapshot_as_update(&data, &known)) {
+                    Some(data) => Message::Updates { doc, version, data },
+                    None => Message::Snapshot { doc, version, data },
+                }
+            }
+            Message::Updates { doc, version, data } => Message::Updates {
+                doc,
+                version,
+                data: bae_model::small_blocks(data),
+            },
+            other => other,
+        }
     }
 
     /// Decode one message. Bytes after the known fields are ignored, so later
@@ -352,6 +483,22 @@ fn put_bytes(w: &mut Vec<u8>, b: &[u8]) {
     w.extend_from_slice(b);
 }
 
+/// Encoded size of a byte string of `len` bytes ([`put_bytes`]).
+fn bytes_len(len: usize) -> usize {
+    varint_len(len as u64) + len
+}
+
+/// Encoded size of a LEB128 varint ([`put_varint`]).
+fn varint_len(v: u64) -> usize {
+    let mut n = 1;
+    let mut v = v >> 7;
+    while v != 0 {
+        n += 1;
+        v >>= 7;
+    }
+    n
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -426,6 +573,20 @@ mod tests {
         assert_eq!(DocKey::parse("@history").unwrap(), DocKey::History);
         assert!(DocKey::parse("@other").is_err());
         assert!(DocKey::parse("../x").is_err());
+        let b = DocKey::parse("@branch/0193ab/anim/shot010").unwrap();
+        assert_eq!(b.as_str(), "@branch/0193ab/anim/shot010");
+        let (line, sublayer) = b.line_sublayer().unwrap();
+        assert_eq!(line, Line::Branch(BranchId::parse("0193ab").unwrap()));
+        assert_eq!(sublayer.as_str(), "anim/shot010");
+        for bad in [
+            "@branch/",
+            "@branch/x",
+            "@branch//root",
+            "@branch/a.b/root",
+            "@branch/x/a b",
+        ] {
+            assert!(DocKey::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -463,8 +624,13 @@ mod tests {
             },
             Message::Snapshot {
                 doc: DocKey::parse("root").unwrap(),
-                version: vv,
+                version: vv.clone(),
                 data: vec![0; 300],
+            },
+            Message::Updates {
+                doc: DocKey::parse("root").unwrap(),
+                version: vv,
+                data: vec![7; 20_000],
             },
             Message::Presence {
                 client: ClientId::new("bob").unwrap(),
@@ -482,6 +648,7 @@ mod tests {
         for m in msgs {
             let bytes = m.encode();
             assert_eq!(Message::decode(&bytes).unwrap(), m);
+            assert_eq!(m.encoded_len(), bytes.len(), "{m:?}");
             // Appended fields from a newer protocol version are ignored.
             let mut longer = bytes.clone();
             longer.extend_from_slice(&[9, 9, 9]);

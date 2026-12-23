@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bae_agent::http::{self, Endpoint};
 use bae_agent::{
@@ -37,7 +37,7 @@ pub struct EndpointFile {
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.lock().unwrap()
 }
 
 /// Tool calls waiting for the UI thread (a [`Host`] for `bae-agent`).
@@ -238,7 +238,7 @@ fn write_private(path: &Path, info: &EndpointFile) -> io::Result<()> {
     #[cfg(windows)]
     windows_acl::current_user_only(path)?;
     file.write_all(&serde_json::to_vec_pretty(info)?)?;
-    file.sync_all()
+    bae_model::durable::sync_file(&file)
 }
 
 /// Read the endpoint file of a running BAE.
@@ -384,6 +384,265 @@ mod tests {
             log.entries().last().unwrap().label,
             "claude-code: Create Prim"
         );
+        assert!(matches!(
+            doc.run(&Invocation::new(bae_ui::action::ids::UNDO)),
+            Outcome::Changed
+        ));
+        assert!(!doc.stage().has_prim(&title));
+        service.shutdown();
+    }
+
+    /// An agent's call moves its pointer to what it changed: over the layer
+    /// in the viewer, at the layer's position, in its color, saying what it
+    /// does; the user's own edits move no agent pointer.
+    #[test]
+    fn an_agent_call_puts_its_pointer_over_what_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        let mut doc = Document::new(None);
+        let comp = "/C";
+        let layer = "/C/L";
+        for (path, ty) in [(comp, "Comp"), (layer, "Layer")] {
+            call(
+                &service,
+                dir.path(),
+                &mut doc,
+                "prim_create",
+                json!({"path": path, "prim_type": ty}),
+            );
+        }
+        let _ = doc.take_agent_touch();
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "attr_set",
+            json!({"path": layer, "attr": "transform:position",
+                "value": {"type": "vec3", "value": [100.0, 60.0, 0.0]}}),
+        );
+        let touch = doc.take_agent_touch().expect("the agent's change");
+        assert_eq!(touch.agent.as_str(), "agent:claude-code");
+        assert_eq!(touch.path.as_str(), layer);
+        assert_eq!(touch.attr.as_deref(), Some("transform:position"));
+        let pointers = crate::collab::agent_pointer(
+            doc.stage(),
+            &touch,
+            bae_model::Time::ZERO,
+            Some("claude-code: Set Value"),
+        );
+        assert_eq!(pointers.len(), 2, "{pointers:?}");
+        // And on the property's row (the Timeline, Properties, Effect
+        // Controls).
+        assert_eq!(
+            pointers[1].at,
+            bae_ui::pointers::PointerAt::Property {
+                path: layer.parse().unwrap(),
+                attr: "transform:position".into()
+            }
+        );
+        assert_ne!(pointers[0].id, pointers[1].id);
+        let pointer = pointers[0].clone();
+        assert_eq!(pointer.name, "claude-code");
+        assert_eq!(pointer.kind, bae_ui::pointers::PointerKind::Agent);
+        assert_eq!(
+            pointer.at,
+            bae_ui::pointers::PointerAt::Viewer {
+                comp: comp.parse().unwrap(),
+                pos: [100.0, 60.0]
+            }
+        );
+        let doing = pointer.doing.unwrap();
+        assert!(doing.starts_with("Set Value · "), "{doing}");
+        assert!(doing.contains("Position"), "{doing}");
+        // The user's own edit: no agent pointer.
+        let inv = Invocation::with_params(
+            "attr.set",
+            json!({"path": layer, "attr": "transform:opacity",
+                "value": {"type": "float", "value": 70.0}}),
+        );
+        assert!(matches!(doc.run(&inv), Outcome::Changed));
+        assert_eq!(doc.take_agent_touch(), None);
+        service.shutdown();
+    }
+
+    /// One tool call over the endpoint, the document running the jobs (as
+    /// `Shell::run_agent_calls`); the call's result.
+    fn call(
+        service: &AgentService,
+        dir: &std::path::Path,
+        doc: &mut Document,
+        name: &str,
+        args: Json,
+    ) -> Json {
+        let reply = reply(service, dir, doc, name, args);
+        assert_eq!(reply["result"]["isError"], false, "{name}: {reply}");
+        reply["result"]["structuredContent"].clone()
+    }
+
+    /// [`call`]'s whole JSON-RPC reply, an error too.
+    fn reply(
+        service: &AgentService,
+        dir: &std::path::Path,
+        doc: &mut Document,
+        name: &str,
+        args: Json,
+    ) -> Json {
+        let info = read_endpoint_file(dir).unwrap();
+        let input = [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "claude-code", "version": "1"}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": name, "arguments": args}}),
+        ]
+        .map(|m| m.to_string())
+        .join("\n");
+        let relay = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            http::relay(info.port, &info.token, input.as_bytes(), &mut out).unwrap();
+            out
+        });
+        while !relay.is_finished() {
+            let jobs = service.mailbox().take();
+            doc.with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                jobs.into_iter().for_each(|j| j(ws))
+            });
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let out = String::from_utf8(relay.join().unwrap()).unwrap();
+        serde_json::from_str(out.lines().last().unwrap()).unwrap()
+    }
+
+    /// #737 E: an agent working in the app of a member who may only read the
+    /// shared project cannot change it either: no edit, undo or named
+    /// version (it could never reach the others).
+    #[test]
+    fn agents_cannot_change_a_read_only_shared_project() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        // Alice made the project; anyone else may only read it.
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "alice".into(),
+            token: "alice-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        config.anonymous = bae_hub::Anonymous::Read;
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let online = |doc: &Document, access: bae_sync::Access| {
+            doc.sharing()
+                .and_then(|s| s.connection())
+                .is_some_and(|c| c.is_online() && c.status().access == access)
+        };
+        let mut alice = Document::new(None);
+        alice.share_hub(
+            &address,
+            "film",
+            Some("alice-token-0123456789".into()),
+            bae_sync::ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        let mut doc = Document::new(None);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !online(&alice, bae_sync::Access::Write) {
+            assert!(std::time::Instant::now() < deadline, "alice not online");
+            alice.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        doc.share_hub(
+            &address,
+            "film",
+            None,
+            bae_sync::ClientId::new("bob").unwrap(),
+            Arc::new(|| {}),
+        );
+        while !online(&doc, bae_sync::Access::Read) {
+            assert!(std::time::Instant::now() < deadline, "not online");
+            doc.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        for (tool, args) in [
+            (
+                "prim_create",
+                json!({"path": "/title", "prim_type": "Comp"}),
+            ),
+            ("history_checkpoint", json!({"name": "Agent cut"})),
+        ] {
+            let reply = reply(&service, dir.path(), &mut doc, tool, args);
+            assert_eq!(reply["result"]["isError"], true, "{tool}: {reply}");
+        }
+        let title = bae_model::PrimPath::new("/title").unwrap();
+        assert!(!doc.stage().has_prim(&title));
+        assert!(
+            doc.versions()
+                .lock()
+                .history
+                .checkpoints(&bae_sync::Line::Main)
+                .is_empty()
+        );
+        assert!(!doc.is_dirty());
+        service.shutdown();
+        doc.stop_sharing();
+        alice.stop_sharing();
+    }
+
+    /// An agent makes a branch, edits on it, switches back and merges it:
+    /// the user's view follows, and Edit > Undo takes the merge back.
+    #[test]
+    fn agents_make_switch_and_merge_branches() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        let mut doc = Document::new(None);
+        let made = call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_create",
+            json!({"name": "Client A"}),
+        );
+        let id = made["branch"].as_str().unwrap().to_owned();
+        assert_eq!(
+            doc.line(),
+            bae_sync::Line::Branch(bae_sync::BranchId::parse(&id).unwrap())
+        );
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "prim_create",
+            json!({"path": "/title", "prim_type": "Comp"}),
+        );
+        let list = call(&service, dir.path(), &mut doc, "branch_list", json!({}));
+        assert_eq!(list["editing"], id.as_str());
+        assert_eq!(list["lines"][1]["name"], "Client A");
+
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_switch",
+            json!({"line": ""}),
+        );
+        let title = bae_model::PrimPath::new("/title").unwrap();
+        assert!(!doc.stage().has_prim(&title));
+        let merged = call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "branch_merge",
+            json!({"source": id}),
+        );
+        assert_eq!(merged["merged"], true, "{merged}");
+        assert_eq!(merged["editing"], "");
+        assert!(doc.stage().has_prim(&title));
         assert!(matches!(
             doc.run(&Invocation::new(bae_ui::action::ids::UNDO)),
             Outcome::Changed

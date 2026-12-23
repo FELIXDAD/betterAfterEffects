@@ -11,7 +11,7 @@ use bae_media::{
     FrameRate, FrameRequest, MediaFormats, MediaSource, OpenOptions, Time, TimeRange, TrimMode,
     TrimRequest,
 };
-use common::movie::{Codec, frame_of, write_movie};
+use common::movie::{Codec, Content, frame_of, write_movie, write_movie_with};
 
 const RATE: FrameRate = FrameRate::FPS_25;
 
@@ -144,4 +144,104 @@ fn intra_codecs_trim_exactly_without_reencoding() {
     assert!(result.passthrough);
     assert_eq!((result.first_frame, result.frame_count), (5, 4));
     check_offset(&output, 5, 4);
+}
+
+/// How far the decoded pixels of `a` are from `b`: mean and largest
+/// difference per RGB channel, in 0–255.
+fn difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> (f32, f32) {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let (mut sum, mut max, mut n) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for y in 0..a.height {
+        for x in 0..a.width {
+            let (p, q) = (a.pixel_f32(x, y), b.pixel_f32(x, y));
+            for c in 0..3 {
+                let d = (p[c] - q[c]).abs() * 255.0;
+                sum += d;
+                max = max.max(d);
+                n += 1.0;
+            }
+        }
+    }
+    (sum / n, max)
+}
+
+/// An exact re-encode keeps the picture: the clip's decoded pixels are the
+/// source's, within the noise of one more encode. 8-bit H.264 is handed
+/// to the encoder as the decoder's own 4:2:0, without a round trip through
+/// RGB; the untagged source (BT.601 at this size) gives the clip its matrix.
+#[test]
+fn reencode_keeps_the_source_colors() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("src.mov");
+    write_movie_with(
+        &source,
+        Codec::H264 { gop: 10 },
+        128,
+        64,
+        RATE,
+        30,
+        Content::Textured,
+    );
+    let output = dir.path().join("exact.mov");
+    bae_media::apple::AvTrimmer
+        .trim(&request(&source, &output, 5..15, TrimMode::Reencode))
+        .unwrap();
+    let (mut src, mut clip) = (open(&source), open(&output));
+    // The matrix itself: on this pale texture BT.709 read as BT.601 (or the
+    // reverse) moves pixels by 0.5–1.4 / 255 on average, at most 2.8, less
+    // than the noise of the encode, so the pixels cannot tell.
+    let matrix = clip.info().video.as_ref().unwrap().color.matrix;
+    assert_eq!(matrix, bae_media::MatrixCoefficients::Bt601);
+    for i in 0_i64..10 {
+        let a = src.decode_cpu(&FrameRequest::new(5 + i)).unwrap();
+        let b = clip.decode_cpu(&FrameRequest::new(i)).unwrap();
+        let (mean, max) = difference(&a, &b);
+        println!("frame {i}: mean {mean:.2}, max {max:.1} (of 255)");
+        // Noise of one more encode of the grain, which grows from P frame to
+        // P frame until the next keyframe: on CI's VideoToolbox from 0.65 to
+        // 1.04 / 255 on average within six frames and up to 7.9 at single
+        // pixels (less here). Video range read as full range moves this pale
+        // texture by 6 on average, the code bars' 20 and 235 by 13 and
+        // 17.
+        assert!(
+            mean < 2.0 && max < 12.0,
+            "frame {i}: mean {mean}, max {max}"
+        );
+    }
+}
+
+/// `BAE_TRIM_BENCH=<4K H.264 movie>`: seconds to re-encode 2 s of it
+/// exactly (frames 30–89 at 30 fps).
+#[test]
+#[ignore = "set BAE_TRIM_BENCH to a 4K H.264 movie of at least 3 s"]
+fn reencode_4k_throughput() {
+    let Some(path) = std::env::var_os("BAE_TRIM_BENCH") else {
+        return;
+    };
+    let source = std::path::PathBuf::from(path);
+    let rate = open(&source)
+        .info()
+        .video
+        .as_ref()
+        .unwrap()
+        .frame_rate
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("exact.mov");
+    let request = TrimRequest {
+        source,
+        output,
+        range: TimeRange::new(rate.frame_to_time(30), rate.frame_to_time(90)),
+        handles: Time::from_flicks(0),
+        mode: TrimMode::Reencode,
+        reencode_codec: None,
+    };
+    let started = std::time::Instant::now();
+    let result = bae_media::apple::AvTrimmer.trim(&request).unwrap();
+    let seconds = started.elapsed().as_secs_f64();
+    println!(
+        "4K exact trim: {} frames in {seconds:.2} s ({:.1} ms a frame)",
+        result.frame_count,
+        seconds * 1000.0 / result.frame_count as f64
+    );
 }

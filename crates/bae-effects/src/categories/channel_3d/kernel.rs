@@ -19,8 +19,8 @@ pub(super) fn pipeline(
             workgroup: [8, 8, 1],
             wgsl: [
                 image_grid::CHANNEL_MATH,
-                include_str!("../../shaders/image_grid.wgsl"),
-                include_str!("channels.wgsl"),
+                bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                bae_gpu::wgsl!("channels.wgsl"),
             ]
             .concat()
             .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
@@ -31,6 +31,7 @@ pub(super) fn pipeline(
                 (3, Binding::Texture),
                 (4, Binding::Storage(format)),
                 (5, Binding::UintTextureArray),
+                (6, Binding::ReadBuffer),
             ],
         })
     })

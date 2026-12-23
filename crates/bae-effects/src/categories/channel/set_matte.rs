@@ -13,10 +13,10 @@ use std::sync::Arc;
 const MATCH_NAME: &str = "ADBE Set Matte3";
 static MATTE: Shader = Shader {
     label: "bae.effects.set_matte",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("set_matte.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("set_matte.wgsl"),
+    ],
 };
 
 pub(crate) fn builtin() -> Builtin {

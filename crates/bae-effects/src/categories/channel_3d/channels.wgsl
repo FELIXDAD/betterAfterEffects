@@ -10,6 +10,7 @@ struct Controls {
 @group(0) @binding(3) var ramp: texture_2d<f32>;
 @group(0) @binding(4) var dst: texture_storage_2d<WORKING_FORMAT,write>;
 @group(0) @binding(5) var halves: texture_2d_array<u32>;
+@group(0) @binding(6) var<storage,read> selection:array<u32>;
 fn v(i:u32)->f32 { return u.values[i].x; }
 // Plane ids: FLOAT slices >= 0, UINT slices below -1, HALF slices from HALF
 // (as f32 bits); -1 = none.
@@ -62,27 +63,53 @@ fn id_matte(q:vec2i)->f32 {
     if v(5)!=0.0 && u.planes.y != -1 { a*=clamp(scalar(u.planes.y,q),0.0,1.0); }
     return a;
 }
+fn matches_id(id:u32)->bool {
+    var lo=0u;
+    var hi=u.selected;
+    while lo<hi {
+        let mid=lo+(hi-lo)/2u;
+        let candidate=selection[mid];
+        if candidate==id {return true;}
+        if candidate<id {lo=mid+1u;} else {hi=mid;}
+    }
+    return false;
+}
+fn crypto_color(id:u32)->vec3f {
+    return vec3f((vec3u(id) << vec3u(0,2,4)) & vec3u(0x3fffff)) / 16777216.;
+}
 fn crypto(q:vec2i,c:vec4f)->vec4f {
     var mask=0.0;
     var colors=vec3f(0.0);
+    if v(3)!=0.0 && u.rank_count!=0u {return vec4f(bitcast<f32>(word(u.ranks[0].x,q)),0,0,1);}
     for(var i=0u;i<u.rank_count;i++){
         let rank=u.ranks[i];
         let id0=word(rank.x,q);
         let id1=word(rank.z,q);
         let w0=scalar(rank.y,q);
         let w1=scalar(rank.w,q);
-        colors+=color_id(id0)*w0+color_id(id1)*w1;
+        let selected0=matches_id(id0);
+        let selected1=matches_id(id1);
+        colors+=crypto_color(id0)*w0+crypto_color(id1)*w1;
         if u.selected!=0u {
-            mask+=select(0.0,w0,id0==u.selected)+select(0.0,w1,id1==u.selected);
+            mask+=select(0.0,w0,selected0)+select(0.0,w1,selected1);
         }
     }
-    mask=clamp(mask,0.0,1.0);
+    // Float projects retain coverage outside the display range.
+    colors=mix(colors,vec3f(1),mask);
     switch u32(v(2)) {
         case 2u: {return vec4f(colors*mask,mask);}
         case 3u: {return vec4f(fx_unpremult(c).rgb*mask,mask);}
         case 4u: {return vec4f(vec3f(mask),1);}
         default: {return vec4f(colors,1);}
     }
+}
+fn route(id: i32, q: vec2i, copy: f32, alpha: bool) -> f32 {
+    if id == -1 { return copy; }
+    if id == 2147483647 { return 1.; }
+    if id == 2147483646 { return 0.; }
+    let sample = scalar(id, q);
+    if alpha { return clamp(sample, 0., 1.); }
+    return level(sample, v(5), v(6));
 }
 fn evaluate(p:vec2f)->vec4f {
     let q=vec2i(floor(p*u.grid));
@@ -139,12 +166,11 @@ fn evaluate(p:vec2f)->vec4f {
         }
         case 5u: {return crypto(q,c);}
         case 6u: {
-            let ids=u.planes;
-            var out=select(vec4f(scalar(ids.x,q),scalar(ids.y,q),scalar(ids.z,q),scalar(ids.w,q)),c,ids==vec4i(-1));
-            if v(7)!=0.0 && out.a!=0.0 {out=vec4f(out.rgb/out.a,out.a);}
-            if v(5)!=0.0 || v(6)!=1.0 {
-                out=vec4f(level(out.r,v(5),v(6)),level(out.g,v(5),v(6)),level(out.b,v(5),v(6)),out.a);
-            }
+            let straight=fx_unpremult(c);
+            let ids = u.planes;
+            var out = vec4f(route(ids.x,q,straight.r,false), route(ids.y,q,straight.g,false),
+                            route(ids.z,q,straight.b,false), route(ids.w,q,straight.a,true));
+            if v(7)==0.0 {out=vec4f(out.rgb*out.a,out.a);}
             return out;
         }
         case 7u: {

@@ -1,21 +1,160 @@
-用户实测 bug	bug-audio-stop	停止后音频仍在播放	todo
-用户实测 bug	bug-camera-layer	摄像机 / 灯光图层：双击打开设置、只显示适用开关	todo
-用户实测 bug	bug-drag-feedback	拖放反馈：拖动轮廓、落点提示、禁止光标	todo
-用户实测 bug	bug-effects-panel	效果和预设面板：点击高亮、方向键、双击应用	todo
-用户实测 bug	bug-timeline-input	时间轴输入与编辑	todo
-用户实测 bug	bug-accessible-contrast	无障碍色彩对比度	todo
-用户实测 bug	bug-render-queue-ui	渲染队列界面	todo
-用户实测 bug	bug-timeline-style	时间轴外观	todo
-用户实测 bug	perf-video-playback	视频播放流畅度	todo
-用户实测 bug	perf-ui-responsive	界面响应速度	todo
-0.1.0 留下的	ae-proxies	代理	todo
-0.1.0 留下的	roto-content-fill	Roto 笔刷和内容识别填充	todo
-0.1.0 留下的	camera-tracker	3D 摄像机跟踪器	todo
-0.1.0 留下的	warp-stabilizer	变形稳定器	todo
-0.1.0 留下的	ae-script-compat	AE 脚本兼容	todo
-0.1.0 留下的	disk-cache	磁盘预览缓存	todo
-0.1.0 留下的	collab	多人协同（#737）	todo
-M2 交接与协同	m2-ae-project	导入和导回 AE 工程	todo
-M2 交接与协同	m2-pack-trim	打包时裁切视频	todo
-M2 交接与协同	m2-agent-mcp	Agent 通过 MCP 操作	todo
-M2 交接与协同	m2-history	历史和命名版本	todo
+用户实测 bug	bug-audio-stop	停止后音频仍在播放	done
+用户实测 bug	bug-camera-layer	摄像机 / 灯光图层：双击打开设置、只显示适用开关	done
+用户实测 bug	bug-drag-feedback	拖放反馈：拖动轮廓、落点提示、禁止光标	done
+用户实测 bug	bug-effects-panel	效果和预设面板：点击高亮、方向键、双击应用	done
+用户实测 bug	bug-timeline-input	时间轴输入与编辑	done
+用户实测 bug	bug-accessible-contrast	无障碍色彩对比度	done
+用户实测 bug	bug-render-queue-ui	渲染队列界面	done
+用户实测 bug	bug-timeline-style	时间轴外观	done
+用户实测 bug	perf-video-playback	视频播放流畅度	done
+用户实测 bug	perf-ui-responsive	界面响应速度	done
+用户实测 bug	bug-empty-comp-panel	默认布局补上素材、图层、流程图面板	done
+用户实测 bug	bug-dialog-click-outside	修复点对话框外面后对话框点不动	done
+用户实测 bug	bug-viewer-flicker	编辑和切换分辨率时查看器闪烁	done
+用户实测 bug	perf-scene-prep	打开项目后第一次拖动要等几秒	doing
+用户实测 bug	perf-video-decode	Windows 视频解码更快（硬件解码）	doing
+用户实测 bug	bug-open-while-running	运行中双击项目文件也能打开	done
+用户实测 bug	perf-audit	渲染文字和导入 AE 项目提速	done
+用户实测 bug	perf-ae-plugins	AE 插件速度：蓝宝石这类插件比在 AE 里慢	doing
+用户实测 bug	bug-dock-like-ae	拖动面板停靠做成和 AE 一样	doing
+用户实测 bug	bug-decoder-crash-mac	视频解码闪退（Mac）	doing
+用户实测 bug	bug-save-integrity	保存不丢东西：嵌入素材、版本历史、自动保存	doing
+用户实测 bug	bug-render-errors-zh	渲染出错时用中文说清原因	done
+用户实测 bug	bug-win-menu-bar	Windows 加载插件时界面不再上下跳	doing
+0.1.0 留下的	ae-proxies	代理	done
+0.1.0 留下的	roto-content-fill	Roto 笔刷和内容识别填充	done
+0.1.0 留下的	camera-tracker	3D 摄像机跟踪器	done
+0.1.0 留下的	warp-stabilizer	变形稳定器	done
+0.1.0 留下的	ae-script-compat	AE 脚本兼容	done
+0.1.0 留下的	disk-cache	磁盘预览缓存	done
+0.1.0 留下的	collab	多人协同（#737）	doing
+M2 交接与协同	m2-ae-project	导入和导回 AE 项目	done
+M2 交接与协同	m2-pack-trim	打包时修剪视频	done
+M2 交接与协同	m2-agent-mcp	Agent 通过 MCP 操作	done
+M2 交接与协同	m2-history	历史和命名版本	done
+新增能力	prefs-hw-decode	Windows 导入视频的硬件解码首选项	done
+新增能力	ae-856-fix	项目面板双击导入、拖到新建合成	done
+新增能力	ae-857-fix	修复完整测试超时（菜单检查分四路并行）	done
+新增能力	ae-parity	时间轴列、标尺和界面外观对齐 AE	done
+新增能力	ae-862-feature	查看器标尺原点、参考线样式、网格细分对齐	done
+新增能力	ae-863-feature	视图选项、面板背景颜色、分辨率勾选	done
+新增能力	ae-7a8d5703-feature	3D 视图命令：创建空轨道、用摄像机控制光线	done
+新增能力	ae-bfb5898f-feature	表达式命令、提升和提取工作区域	done
+新增能力	ae-91053c66-feature	从文字创建形状和蒙版、启用逐字 3D	done
+新增能力	ae-7f62cb3b-feature	快捷键显示或隐藏网格、新建查看器	done
+新增能力	ae-8623e835-feature	跟踪蒙版和“跟踪此属性”	done
+新增能力	ae-fa476f2b-feature	图层和素材查看器里的网格、参考线、标尺	done
+新增能力	ae-591	所有右键菜单对齐 AE 26	done
+新增能力	ae-6eabe617-feature	转换为可编辑文字、粘贴文本并匹配格式	done
+新增能力	ae-1da5fc38-feature	位置点的空控制器、粘贴反向关键帧	done
+新增能力	ae-cba231c0-feature	文字的摆动选择器和表达式选择器	done
+新增能力	ae-61f25924-feature	3D 模型按 AE 尺寸，从模型创建摄像机和灯光	done
+新增能力	ae-cba63762-feature	草图 3D：合成开关和快速预览菜单	done
+新增能力	ae-70189264-feature	动画文本：锚点、倾斜、颜色、描边宽度等	done
+新增能力	ae-769ed5a8-feature	摄像机工具下用快捷键查看所有图层	done
+新增能力	ae-a8af509c-feature	文字范围选择器：六种形状、缓和高低	done
+新增能力	ae-2a9cc11e-feature	文字范围选择器：六种形状、缓和高低	done
+新增能力	ae-043d89d3-feature	动画文本：行锚点、字符位移、字符值	done
+新增能力	ae-046fb68d-feature	3D 模型图层的位置和锚点与 AE 一致	done
+新增能力	ae-c476645e-feature	添加并显示新的位置、缩放等关键帧	done
+新增能力	ae-20f7523f-feature	新建 3D 形状图层：立方体、球体等	done
+新增能力	ae-3ea55dee-feature	形状图层的点也能用位置点的空控制器	done
+新增能力	ae-b2bf5a43-feature	人偶控点、文字动画器的点可加空控制器	done
+新增能力	ae-e962d5ab-feature	3D 形状自动切到高级 3D，查看器可点选	done
+新增能力	ae-d2005516-feature	项目、效果控件、渲染队列可用方向键	done
+新增能力	ae-cd929263-feature	3D 形状：切片、平滑角度、平面圆角	done
+新增能力	ae-6149f144-feature	3D 形状的材质：颜色、粗糙度、金属质感	done
+新增能力	font-names-en	字体名可用英文显示，每个字体族一项	done
+新增能力	ae-c97dab69-feature	3D 形状：斜面选项和端盖	done
+新增能力	ae-9c5ca334-feature	回车打开图层源和素材、缩放到工作区域	done
+新增能力	ae-47bbc937-feature	新增 3D 眼镜效果（立体图像）	done
+新增能力	ae-eb5b7284-feature	编辑文字时的 AE 快捷键（对齐、字号等）	done
+新增能力	ae-59563778-feature	创建立体 3D 设备和立体 3D 控件效果	done
+新增能力	ae-39785357-feature	核对 16 个工具快捷键均可用	done
+新增能力	animation-import	导入 QuickTime Animation 编码的影片	done
+新增能力	ae-a52c3917-feature	图层面板缩放到 100%、Esc 取消预览	done
+新增能力	ae-45f137bc-feature	环境光背景图层、合成菜单的 VR 命令	done
+新增能力	ae-2dd14975-feature	导入 Illustrator/PDF 矢量素材，可转成形状	done
+新增能力	ae-41d50528-feature	自动追踪：把图层轮廓描成蒙版	done
+新增能力	ae-030c5348-feature	自动追踪的默认设置和结果与 AE 一致	done
+新增能力	ae-4d3c6ec2-feature	从源更新标记、隐藏锁定的蒙版等	done
+新增能力	ae-1986f9da-feature	文字逐字 3D 渲染、动画文本的模糊	done
+新增能力	ae-8ee82c70-feature	数据驱动动画：导入 JSON/CSV 数据	done
+新增能力	ae-pixel-parity	工具栏、开关框、GPU 标记等细节对齐 AE	done
+新增能力	ae-71d60346-feature	场景编辑检测：按剪切点加标记或拆分	done
+新增能力	ae-54fc2ead-feature	动画文本：可变字体轴	done
+新增能力	ae-ced971b5-feature	蒙版羽化衰减（平滑/线性）	done
+新增能力	ae-checkbox	全应用的复选框和单选按钮照 AE 26	done
+新增能力	ae-de0b443c-feature	合成菜单的保存当前预览	done
+新增能力	ae-48dc4c22-feature	蒙版的运动模糊设置	done
+新增能力	ae-5a9fcb02-feature	字符垂直/水平缩放、图层帧混合菜单	done
+新增能力	ae-f86c6cd7-feature	创建 3D 图层实例	done
+新增能力	ae-padenter	小键盘回车单独识别，绑定 AE 的回车快捷键	done
+新增能力	ae-040ba274-feature	Roto 笔刷：调笔刷大小、Alpha 视图等	done
+新增能力	ae-8aa65cc2-feature	查看器里切换合成、切换投射阴影、清理快照	done
+新增能力	ae-cee7c182-feature	图层质量：双线性和双立方采样	done
+新增能力	ae-7cab9687-feature	内容识别填充：创建参考帧	done
+新增能力	ae-a7abdc44-feature	质量快捷键作用到嵌套合成，修复采样菜单	done
+新增能力	ae-8efe1812-feature	合成预览：只播放音频	done
+新增能力	ae-f1d1fdee-feature	预合成的帧混合与 AE 一致	done
+新增能力	ae-163df5b5-feature	绘画快捷键：透明度、流量、仿制预设	done
+新增能力	ae-6cfa22cd-feature	内容识别填充：删除未使用的填充素材	done
+新增能力	ae-5e83799b-feature	修复内容识别填充撤消测试偶尔失败	done
+新增能力	ae-ab74cae7-feature	替换图层源、项目流程图、切回上一个合成	done
+新增能力	ae-0ce76233-feature	内容识别填充面板的提示与 AE 一致	done
+新增能力	ae-6ae6a7ce-feature	安装 ScriptUI 面板、关闭左右侧时间轴面板	done
+新增能力	ae-e3b8534b-feature	安装 ScriptUI 面板、关闭左右侧时间轴面板	done
+新增能力	ae-f86faaf2-feature	复制粘贴多个属性的关键帧和值	done
+新增能力	ae-b9997550-feature	收集文件对话框、帮助菜单的快捷键和反馈	done
+新增能力	ae-bae9e5b2-feature	Agent 通过 MCP 编辑当前打开的项目	done
+新增能力	crash-recovery	崩溃后恢复项目、崩溃修复选项对话框	done
+新增能力	ae-home-screen	启动时显示主页（去掉角色选择）	done
+新增能力	ae-parity-hunt	工具栏选项和中文用词对齐 AE	done
+新增能力	vector-data	导入矢量素材和数据文件	done
+新增能力	view-3d	3D 视图命令	done
+新增能力	menu-backlog	菜单补齐：清理缓存、添加输出模块	done
+新增能力	ae-bb02f84f-feature	帧另存为分层 Photoshop 文件	done
+新增能力	m2-user-docs	每日提示和新功能使用说明	done
+新增能力	aex-compat	直接运行 AE 的第三方效果插件	done
+新增能力	help-menu-docs	帮助菜单：教程、脚本和表达式参考	done
+新增能力	board-direct-done	进度看板：直接推送的工作也能显示完成	done
+新增能力	ae-dialog-parity	常用对话框照 AE：数值、摄像机、预合成等	done
+新增能力	view-misc	扫描更改的素材、复制帧等视图命令	done
+新增能力	ae-5c804b97-feature	清除缓存时按 AE 弹出确认框	done
+新增能力	dialogs-render-queue	渲染队列的输出模块和渲染设置对话框	done
+新增能力	expr-compat	表达式与 AE 逐项对照，差异修完	done
+新增能力	dialog-common	对话框外观照 AE 26（标题栏、按钮等）	done
+新增能力	ae-731	中文界面沉浸式视频效果按 AE 顺序排列	done
+新增能力	rq-dialogs	输出模块的调整大小、裁剪、音频等生效	doing
+新增能力	properties-panel	属性面板的文字、段落、文本动画三块	done
+新增能力	3d-gizmo-rotate	3D 小工具的旋转和手柄与 AE 一致	done
+新增能力	ae-1a04d409-feature	表达式与 AE 26 逐项对照并修复	done
+新增能力	project-dblclick	双击按系统设置的速度识别	done
+新增能力	project-rocket	项目面板底部按钮打开项目设置	done
+新增能力	ae-867-fix	没有遮罩图层的轨道遮罩不再起作用	done
+新增能力	missing-footage-bars	缺失素材显示 AE 彩条	done
+新增能力	gradient-editor	渐变编辑器：色标、拾色器、预览	done
+新增能力	3d-camera-parity	导入的 3D 摄像机和旋转显示与 AE 一致	done
+新增能力	collab-sync	通过共享文件夹实时协作	done
+新增能力	text-fill-stroke	文字填充和描边与 AE 一致，编辑时字形不变	done
+新增能力	collab-presence	看见协作者在编辑哪里	done
+新增能力	collab-history	共享项目的版本历史和自动快照	done
+新增能力	text-glyph-fallback	缺失字体自动补字形、新装字体立即可用	done
+新增能力	cep-host	打开 AE 的扩展面板（CEP）	done
+新增能力	collab-conflicts	协作冲突提示和离线工作	done
+新增能力	collab-branches	项目分支与合并	done
+新增能力	extendscript-engine	自研脚本引擎、表达式提速、预设按 AE 应用	done
+新增能力	collab-hub	通过 Hub 共享和加入项目	done
+新增能力	collab-followups	协作补充：逐条解决冲突、切换分支	done
+新增能力	effects-ae-accuracy	内置效果的画面逐个和 AE 对齐	doing
+新增能力	color-management	颜色管理：线性工作空间、项目位深	done
+新增能力	effect-controls	效果控件的参数名、下拉项和操作与 AE 一致	done
+新增能力	dialogs	对话框、首选项和效果控件逐项对齐 AE	done
+新增能力	layer-cache	分层预览缓存：只重画改动的图层	done
+新增能力	perf	导出时分层缓存不再拖慢速度	done
+新增能力	script-panel-compat	第三方脚本面板兼容：4 处和 AE 不一致的行为	doing
+新增能力	fx-keylight	Keylight 抠像和 AE 对齐	done
+新增能力	pre-render	预渲染，渲染后自动导入并替换	done
+新增能力	release-docs-0-2-0	0.2.0 发布清单和更新记录	done
+新增能力	collab-sync-gaps	协作同步的三处修补	doing
+新增能力	handoff-1218	换机前攒下的 12 项改动合入	done

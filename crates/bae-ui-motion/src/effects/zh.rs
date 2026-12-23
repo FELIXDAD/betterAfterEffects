@@ -2,16 +2,34 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Click to select, Shift-click to add, Alt-click to remove",
+        "单击选择，Shift 加选，Alt 移除",
+    ),
     ("Source channels unavailable", "当前帧没有可用的素材通道"),
+    ("Layers", "图层"),
     ("Copy source", "复制源通道"),
     ("No object selected", "尚未选择物体"),
     (
         "Enable Selection Mode and click an object in the viewer",
         "启用选择模式后，在查看器中点击物体",
     ),
+    // The Curves control (AE 26 zh_CN $$$/AE/Curves/...).
+    ("Curves", "曲线"),
+    ("Pencil", "铅笔"),
+    ("Open...", "打开..."),
+    ("Load Curve/Map Settings", "加载曲线/映射设置"),
+    ("Save Curve Settings", "保存曲线设置"),
+    ("Save Map Settings", "保存映射设置"),
+    ("Curve Files", "曲线设置"),
+    ("Map Files", "映射设置"),
+    ("Curve.ACV", "曲线.ACV"),
+    ("Pencil.AMP", "铅笔.AMP"),
+    ("File version not recognized", "文件版本未被识别"),
     // Effect Controls / Effects & Presets.
     ("Swap Colors", "交换颜色"),
     ("Missing effect", "缺失效果"),
+    ("BAE does not support {name}", "BAE 不支持 {name}"),
     ("BAE built-in effect", "BAE 内置效果"),
     ("Not available in BAE yet", "BAE 暂不支持"),
     // AE 26 zh_CN ($$$/AE/EGG/LStr/1926).
@@ -49,7 +67,23 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Built-in Effects", "内置效果"),
     // Effect commands (bae-motion `effect.*`).
     ("Apply Effect", "应用效果"),
+    ("Remove All Effects", "移除全部效果"),
+    // AE 26.2 EGG/LStr/0085.
+    ("Missing: ", "缺失: "),
+    (
+        "This effect works in 8 bits per channel",
+        "此效果仅支持每通道 8 位",
+    ),
+    (
+        "GPU memory has no room for the pictures these settings ask for: only {used} are used",
+        "这些设置需要的画面太多，显存放不下：只用了 {used} 幅",
+    ),
+    (
+        "Apply Recently Used Animation Preset",
+        "应用最近使用的动画预设",
+    ),
     ("Paint Stroke", "绘画描边"),
+    ("Stroke Duration", "描边持续时间"),
     ("Add Puppet Pin", "添加操控点"),
     ("Remove Selected Puppet Parameters", "移除所选操控参数"),
     ("Create Puppet Mesh", "创建操控网格"),

@@ -12,6 +12,7 @@
 //! project goes back to AE.
 
 pub mod camera_tracks;
+pub mod exr;
 pub mod stabilizer;
 use indexmap::IndexMap;
 use schemars::JsonSchema;
@@ -31,6 +32,48 @@ pub fn param_id(attr: &str) -> Option<u32> {
     attr.strip_prefix("param:")?.parse().ok()
 }
 
+/// Attribute of an effect instance naming the mask of its layer it is
+/// limited to (Compositing Options > Masks): a reference to a `Mask` prim.
+pub const MASK_ATTR: &str = "compositing:mask";
+
+/// Attribute of an effect instance holding a pseudo effect's definition
+/// (an [`EffectDef`] as JSON), from the project or preset that brought it.
+pub const DEFINITION_ATTR: &str = "definition";
+
+/// Attribute of an effect instance holding what its plug-in keeps besides the
+/// parameters (AE's sequence data: an Element 3D scene, which mocha project is
+/// its own), as an AE project has it. Only the plug-in knows what it is.
+pub const STATE_ATTR: &str = "state";
+
+/// The parameter ID evaluation gives a plug-in's effect its [`STATE_ATTR`] with:
+/// no parameter has it.
+pub const STATE_PARAM: u32 = u32::MAX;
+
+/// Per-instance AE control labels, popup choices and UI flags by parameter ID.
+pub const AEX_CONTROLS_ATTR: &str = "aex:controls";
+
+/// Whether `match_name` names a pseudo effect: one AE users define in XML
+/// (`Pseudo/…`; Dropdown Menu Controls among them). It draws nothing; its
+/// definition travels with its instances ([`DEFINITION_ATTR`]).
+pub fn is_pseudo(match_name: &str) -> bool {
+    match_name.starts_with("Pseudo/")
+}
+
+/// The product whose effect `match_name` names, if BAE leaves it out on
+/// purpose. Its plug-in is not read, and nothing warns that it is missing:
+/// only Effect Controls says so. An instance keeps its data like any effect
+/// BAE does not have.
+///
+/// Cineware renders Cinema 4D files with Maxon's own programs. mocha shape
+/// needs a suite Adobe does not publish (PF AE Private Effect Suite).
+pub fn left_out(match_name: &str) -> Option<&'static str> {
+    match match_name {
+        "CINEMA 4D Effect" => Some("Cineware"),
+        "ISL MochaShapeImporter" => Some("mocha shape"),
+        _ => None,
+    }
+}
+
 /// Parameter kinds (AE `PF_Param_*` superset).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -47,7 +90,9 @@ pub enum ParamKind {
         /// Integer slider (AE `PF_Param_SLIDER`).
         #[serde(default)]
         integer: bool,
-        /// `none`, `percent`, `pixels`, `degrees` (display only).
+        /// `none`, `percent`, `fraction` (the value's share of the valid
+        /// range, shown as a percentage: AE's fixed sliders with the percent
+        /// flag), `pixels`, `degrees` (display only).
         #[serde(default = "none_str")]
         display: String,
     },
@@ -60,14 +105,17 @@ pub enum ParamKind {
     Popup {
         options: Vec<String>,
     },
-    /// A layer of the same comp (value: prim_ref, none = this layer / none).
+    /// A layer of the same comp (value: prim_ref; an empty string: None;
+    /// no value: where the parameter starts, [`ParamFlags::default_ref`]).
     Layer,
     /// Start of a twirly group; parameters until the matching `GroupEnd` belong to it.
     GroupStart,
     GroupEnd,
     /// Curves as a flat list of (channel, x, y) control points.
     CurvePoints,
-    /// Opaque plugin-defined data (value: bytes).
+    /// Opaque plugin-defined data (value: bytes), or numeric data kept as a
+    /// list of numbers so that it animates element by element (AE's Levels
+    /// and Hue/Saturation interpolate their data that way).
     ArbitraryData,
     /// Editable Unicode text.
     Text,
@@ -121,6 +169,9 @@ pub struct ParamFlags {
     /// The value never depends on time even if keyframed (AE `CANNOT_TIME_VARY`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cannot_time_vary: bool,
+    /// The row starts twirled closed in Effect Controls (AE
+    /// `COLLAPSE_TWIRLY` / `START_COLLAPSED`): a group's contents, a
+    /// slider's slider, an angle's dial.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
     /// Parameter has a custom-drawn UI (control panel or comp viewer).
@@ -134,9 +185,79 @@ pub struct ParamFlags {
     /// The default is in AE reference-layer pixels (640 × 360), rather than layer pixels.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reference_point_default: bool,
+    /// How AE stores the parameter (the SDK's `PF_Param_*`: 1 integer
+    /// slider, 2 fixed-point slider, 10 float slider, 9 no data …), for an
+    /// AE plug-in's parameter or one read from an .aep: what an .aep written
+    /// again must say, which [`ParamKind`] alone does not tell (a fixed
+    /// slider is not a float one). `None` for BAE's own effects (AE's
+    /// table of its built-in effects has theirs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ae_type: Option<u8>,
+    /// What a layer or path parameter starts on: a layer parameter on the
+    /// effect's own layer ([`OWN_LAYER`]), a path parameter on the layer's
+    /// n-th mask (n from 1: Stroke's Path on the first). 0: on nothing.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub default_ref: i32,
 }
 
-/// Coordinate units of an unauthored effect point. Authored points use layer pixels.
+/// [`ParamFlags::default_ref`] of a layer parameter that starts on the
+/// effect's own layer (AE's `PF_LayerDefault_MYSELF`).
+pub const OWN_LAYER: i32 = -1;
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
+}
+
+/// Whether effects on a layer of this kind see a composition-sized image
+/// after placement. This also determines the space of authored point values,
+/// for 2D and 3D layers alike. Mask vertices themselves stay layer-local.
+/// Text and shape layers, and `collapsed` ones: pre-comps with Collapse
+/// Transformations and vector footage with Continuously Rasterize on. AE keeps
+/// the points as fractions of that image's size, so its numbers change when
+/// the switch does (AE 26.2.1).
+pub fn effects_in_comp_space(kind: &str, collapsed: bool) -> bool {
+    matches!(kind, "shape" | "text") || collapsed
+}
+
+/// [`effects_in_comp_space`] for the layer `layer` of `stage`.
+pub fn layer_effects_in_comp_space(stage: &crate::Stage, layer: &crate::PrimView<'_>) -> bool {
+    let vector = || {
+        layer
+            .value("source")
+            .and_then(Value::as_prim_ref)
+            .and_then(|s| stage.prim(s))
+            .is_some_and(|s| s.value("kind").and_then(Value::as_str) == Some("vector"))
+    };
+    let on = layer
+        .value("collapse_transformation")
+        .and_then(Value::as_bool)
+        == Some(true);
+    layer
+        .value("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| effects_in_comp_space(kind, on && (kind == "pre_comp" || vector())))
+}
+
+/// Coordinate system of point controls for a layer or one of its children.
+/// The names are also returned to scripts and MCP clients.
+pub fn point_space(stage: &crate::Stage, path: &crate::PrimPath) -> &'static str {
+    let in_comp = std::iter::once(path.clone())
+        .chain(path.ancestors())
+        .find_map(|p| {
+            let layer = stage.prim(&p)?;
+            layer
+                .is_a(&PrimType::LAYER)
+                .then(|| layer_effects_in_comp_space(stage, &layer))
+        });
+    if in_comp == Some(true) {
+        "composition"
+    } else {
+        "layer"
+    }
+}
+
+/// Coordinate units of an unauthored effect point. Authored points use
+/// full-resolution effect input pixels (see [`effects_in_comp_space`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointDefaultSpace {
     Pixels,
@@ -157,7 +278,7 @@ impl ParamFlags {
 }
 
 impl PointDefaultSpace {
-    /// Resolve the default in layer pixels, relative to the layer's origin.
+    /// Resolve the default in pixels relative to the effect input's origin.
     pub fn layer_pixels(self, [x, y]: [f64; 2], [w, h]: [f64; 2]) -> [f64; 2] {
         match self {
             Self::Pixels => [x, y],
@@ -297,7 +418,8 @@ impl EffectRegistry {
             return Err(format!("parameter {id} ({}) has no value", p.name));
         };
         let got = value.value_type();
-        if got != want && !(want == ValueType::Float && got == ValueType::Int) {
+        let numeric_data = want == ValueType::Bytes && got == ValueType::FloatList;
+        if got != want && !(want == ValueType::Float && got == ValueType::Int) && !numeric_data {
             return Err(format!(
                 "parameter {id} ({}) expects {want:?}, got {got:?}",
                 p.name
@@ -318,6 +440,23 @@ impl EffectRegistry {
 
 #[cfg(test)]
 mod tests {
+
+    /// An AE parameter type is kept when there is one and left out of the
+    /// JSON when not, so files from before read the same.
+    #[test]
+    fn the_ae_parameter_type_is_kept_when_there_is_one() {
+        let none = ParamFlags::default();
+        assert!(!serde_json::to_string(&none).unwrap().contains("ae_type"));
+        let fixed = ParamFlags {
+            ae_type: Some(2),
+            ..ParamFlags::default()
+        };
+        let json = serde_json::to_string(&fixed).unwrap();
+        assert_eq!(json, r#"{"ae_type":2}"#);
+        assert_eq!(serde_json::from_str::<ParamFlags>(&json).unwrap(), fixed);
+        assert_eq!(serde_json::from_str::<ParamFlags>("{}").unwrap(), none);
+    }
+
     use super::*;
 
     #[test]
@@ -365,5 +504,28 @@ mod tests {
         let json = serde_json::to_value(reg.get(m).unwrap()).unwrap();
         assert_eq!(json["params"][1]["kind"], "popup");
         assert_eq!(reg.unregister_plugin("none"), 0);
+    }
+
+    /// Arbitrary data holds bytes, or numbers that animate element-wise.
+    #[test]
+    fn arbitrary_data_may_hold_numbers() {
+        let def: EffectDef = serde_json::from_value(serde_json::json!({
+            "match_name": "ADBE Easy Levels2",
+            "name": "Levels",
+            "category": "Color Correction",
+            "params": [{"id": 2, "name": "Histogram", "kind": "arbitrary_data"}]
+        }))
+        .unwrap();
+        let mut reg = EffectRegistry::new();
+        reg.register(def);
+        let m = "ADBE Easy Levels2";
+        reg.check_param(m, "param:0002", &Value::Bytes(vec![0; 8]))
+            .unwrap();
+        reg.check_param(m, "param:0002", &Value::FloatList(vec![0.0; 25]))
+            .unwrap();
+        assert!(
+            reg.check_param(m, "param:0002", &Value::Float(1.0))
+                .is_err()
+        );
     }
 }

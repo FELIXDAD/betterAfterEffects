@@ -18,6 +18,22 @@ use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, s, w};
 
 use crate::{FrameRate, MediaError};
 
+/// A Media Foundation failure writing `path`: [`MediaError::Write`] with
+/// the Win32 file error when the system says why in file terms (a full disk,
+/// no permission, the file in use, a path too long, a missing folder), so
+/// callers explain it in their own words instead of Media Foundation's text
+/// (#302); the framework's error otherwise.
+pub(super) fn write_error(path: &std::path::Path, error: windows::core::Error) -> MediaError {
+    use bae_platform::disk::{WriteProblem, win32_error};
+    match win32_error(error.code().0).filter(|&code| WriteProblem::from_win32(code).is_some()) {
+        Some(code) => MediaError::Write {
+            path: path.to_owned(),
+            source: std::io::Error::from_raw_os_error(code as i32),
+        },
+        None => error.into(),
+    }
+}
+
 impl From<windows::core::Error> for MediaError {
     fn from(error: windows::core::Error) -> Self {
         Self::Platform {
@@ -220,7 +236,7 @@ impl Platform {
         type Names = Vec<((u128, bool), Vec<(String, Option<GUID>)>)>;
         static NAMES: std::sync::Mutex<Names> = std::sync::Mutex::new(Vec::new());
         let key = (subtype.to_u128(), hardware);
-        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut names = NAMES.lock().unwrap();
         if let Some((_, found)) = names.iter().find(|(k, _)| *k == key) {
             return found.clone();
         }
@@ -263,7 +279,7 @@ static ADAPTER: std::sync::Mutex<Option<(u32, u32)>> = std::sync::Mutex::new(Non
 /// decoded where they are drawn, not on whichever GPU Windows lists first
 /// (an integrated one without 10-bit HEVC, say). Readers opened later use it.
 pub(crate) fn use_adapter(vendor: u32, device: u32) {
-    *ADAPTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((vendor, device));
+    *ADAPTER.lock().unwrap() = Some((vendor, device));
 }
 
 /// The hardware DXGI adapter with these PCI ids.
@@ -294,7 +310,7 @@ static DEVICE: std::sync::Mutex<CachedDevice> = std::sync::Mutex::new(None);
 pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
     let device = DEVICE
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap()
         .as_ref()
         .map(|(device, _)| device.clone());
     // SAFETY: plain DXGI queries on live, reference-counted objects.
@@ -302,7 +318,7 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
         let adapter: IDXGIAdapter = match device {
             Some(device) => device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?,
             None => {
-                let (vendor, device) = (*ADAPTER.lock().unwrap_or_else(|e| e.into_inner()))?;
+                let (vendor, device) = (*ADAPTER.lock().unwrap())?;
                 find_adapter(vendor, device)?
             }
         };
@@ -343,8 +359,8 @@ pub(super) fn decoder_device(hardware: bool) -> windows::core::Result<Option<ID3
 }
 
 pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
-    let wanted = *ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
-    let mut cached = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    let wanted = *ADAPTER.lock().unwrap();
+    let mut cached = DEVICE.lock().unwrap();
     if let Some((device, made_for)) = cached.as_ref() {
         // SAFETY: GetDeviceRemovedReason only queries the current device.
         let removed = unsafe { device.GetDeviceRemovedReason() };

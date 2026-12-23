@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 static SHADER: Shader = Shader {
     label: "bae.effects.basic_3d",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("basic_3d.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("basic_3d.wgsl"),
+    ],
 };
 
 pub(super) fn register(r: &mut Registry) {

@@ -159,11 +159,6 @@ impl GpuSnippet {
             .collect()
     }
 
-    /// Size of the uniform buffer in bytes.
-    pub fn params_size(&self) -> u64 {
-        (self.params.len() * 16) as u64
-    }
-
     /// Builds a call expression, e.g. `call("c", "u_color", &["lut0"])` →
     /// `P_apply(c, u_color, lut0)`; `premul` selects the RGBA entry point.
     pub fn call(&self, color: &str, params: &str, textures: &[&str], premul: bool) -> String {

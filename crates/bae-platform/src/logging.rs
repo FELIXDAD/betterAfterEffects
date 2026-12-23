@@ -30,9 +30,10 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::time::UtcTime;
 
-/// Filter used when nothing else is configured. wgpu/naga are noisy at `info`.
-pub const DEFAULT_FILTER: &str =
-    "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn";
+/// Filter used when nothing else is configured. Keep per-frame GPU,
+/// CRDT export and plug-in diagnostics behind explicit logging.
+pub const DEFAULT_FILTER: &str = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn,\
+     loro=warn,bae_aex_runner=warn";
 
 /// Environment variable with filter directives (takes precedence over `RUST_LOG`).
 pub const LOG_ENV: &str = "BAE_LOG";
@@ -97,16 +98,7 @@ pub enum LogError {
 /// Keeps logging alive; dropping it flushes and stops the file writer thread.
 #[must_use = "dropping the guard stops file logging"]
 #[derive(Debug)]
-pub struct LogGuard {
-    file: Option<PathBuf>,
-}
-
-impl LogGuard {
-    /// The current session's log file, if file logging is enabled.
-    pub fn file(&self) -> Option<&Path> {
-        self.file.as_deref()
-    }
-}
+pub struct LogGuard;
 
 impl Drop for LogGuard {
     fn drop(&mut self) {
@@ -201,6 +193,7 @@ pub fn init(options: &LogOptions) -> Result<LogGuard, LogError> {
 
     tracing_subscriber::registry()
         .with(filter)
+        .with(WarnOnce::default())
         .with(stderr_layer)
         .with(file_layer)
         .try_init()
@@ -208,7 +201,69 @@ pub fn init(options: &LogOptions) -> Result<LogGuard, LogError> {
     let _ = RELOAD.set((handle, targets));
 
     tracing::debug!(filter = %filter_str, file = ?file_path, "logging initialized");
-    Ok(LogGuard { file: file_path })
+    Ok(LogGuard)
+}
+
+/// Each warning once per session (#1239): a library can log the same
+/// warning thousands of times in a moment (Loro's `Missing in parent's
+/// children` while a version of a sublayer is read: 2,046 lines and 200 KB
+/// for one read), burying the rest of the log. A warning with the same
+/// target and fields as one written before is not written again, to stderr
+/// nor to the file; errors and other levels always are.
+struct WarnOnce(Mutex<std::collections::HashSet<u64>>);
+
+impl Default for WarnOnce {
+    fn default() -> Self {
+        WarnOnce(Mutex::new(std::collections::HashSet::new()))
+    }
+}
+
+/// Distinct warnings remembered; then the memory starts over (each of them
+/// may be written once more).
+const WARNINGS_REMEMBERED: usize = 4096;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for WarnOnce {
+    fn event_enabled(
+        &self,
+        event: &tracing::Event<'_>,
+        _: tracing_subscriber::layer::Context<'_, S>,
+    ) -> bool {
+        if *event.metadata().level() != tracing::Level::WARN {
+            return true;
+        }
+        use std::hash::{Hash as _, Hasher as _};
+        let mut key = WarningKey(std::hash::DefaultHasher::new());
+        event.metadata().target().hash(&mut key.0);
+        event.record(&mut key);
+        let key = key.0.finish();
+        let mut seen = self.0.lock();
+        if seen.len() >= WARNINGS_REMEMBERED {
+            seen.clear();
+        }
+        seen.insert(key)
+    }
+}
+
+/// Hashes an event's fields, names and values ([`WarnOnce`]).
+struct WarningKey(std::hash::DefaultHasher);
+
+impl tracing::field::Visit for WarningKey {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write as _;
+        use std::hash::Hash as _;
+        field.name().hash(&mut self.0);
+        let _ = write!(HashWriter(&mut self.0), "{value:?}");
+    }
+}
+
+struct HashWriter<'a>(&'a mut std::hash::DefaultHasher);
+
+impl std::fmt::Write for HashWriter<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        use std::hash::Hasher as _;
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
 }
 
 /// Path of the current session log file (if file logging is active).
@@ -281,7 +336,7 @@ mod poison_free {
         }
         pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, T> {
             // A poisoned log mutex must never take the app down.
-            self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+            self.0.lock().unwrap()
         }
     }
 }
@@ -507,6 +562,93 @@ impl<'a> MakeWriter<'a> for SinkWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same warning (target and fields) is written once; another
+    /// warning, or the same text with another value, is written too, and
+    /// errors every time (#1239).
+    #[test]
+    fn a_warning_is_written_once() {
+        use std::sync::Arc;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        #[derive(Default)]
+        struct Count(std::sync::Mutex<Vec<(tracing::Level, String)>>);
+        struct Capture(Arc<Count>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                struct Message(String);
+                impl tracing::field::Visit for Message {
+                    fn record_debug(
+                        &mut self,
+                        field: &tracing::field::Field,
+                        value: &dyn std::fmt::Debug,
+                    ) {
+                        if field.name() == "message" {
+                            self.0 = format!("{value:?}");
+                        }
+                    }
+                }
+                let mut m = Message(String::new());
+                event.record(&mut m);
+                self.0
+                    .0
+                    .lock()
+                    .unwrap()
+                    .push((*event.metadata().level(), m.0));
+            }
+        }
+        let count = Arc::new(Count::default());
+        let subscriber = tracing_subscriber::registry()
+            .with(WarnOnce::default())
+            .with(Capture(count.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..2046 {
+                tracing::warn!("Missing in parent's children");
+            }
+            tracing::warn!(layer = "a", "cannot read");
+            tracing::warn!(layer = "b", "cannot read");
+            tracing::warn!(layer = "a", "cannot read");
+            tracing::error!("failed");
+            tracing::error!("failed");
+            tracing::info!("note");
+            tracing::info!("note");
+        });
+        let got = count.0.lock().unwrap().clone();
+        let levels: Vec<tracing::Level> = got.iter().map(|(l, _)| *l).collect();
+        use tracing::Level;
+        assert_eq!(
+            levels,
+            [
+                Level::WARN,
+                Level::WARN,
+                Level::WARN,
+                Level::ERROR,
+                Level::ERROR,
+                Level::INFO,
+                Level::INFO
+            ]
+        );
+        assert_eq!(got[0].1, "Missing in parent's children");
+    }
+
+    #[test]
+    fn default_filter_keeps_failures_but_skips_per_frame_diagnostics() {
+        use tracing::Level;
+        let normal = parse_filter(DEFAULT_FILTER).unwrap();
+        let verbose = parse_filter(VERBOSE_FILTER).unwrap();
+        for target in ["loro", "loro_internal::encoding", "bae_aex_runner"] {
+            assert!(!normal.would_enable(target, &Level::INFO));
+            assert!(normal.would_enable(target, &Level::WARN));
+            assert!(normal.would_enable(target, &Level::ERROR));
+            assert!(verbose.would_enable(target, &Level::INFO));
+        }
+        assert!(normal.would_enable("bae_sync", &Level::INFO));
+        assert!(normal.would_enable("bae_aex_host", &Level::INFO));
+    }
 
     #[test]
     fn filter_precedence_and_parsing() {

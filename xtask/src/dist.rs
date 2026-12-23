@@ -19,9 +19,12 @@ use anyhow::{Context as _, Result, bail};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
+use crate::dmg;
 use crate::icon;
 use crate::size::Budgets;
-use crate::util::{self, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace};
+use crate::util::{
+    self, AEX_RUNNER_BIN, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace,
+};
 
 const USAGE: &str = "\
 Usage: cargo xtask dist [--target <triple>] [--no-build]
@@ -34,8 +37,10 @@ Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
 
 /// Licenses and notices of third-party assets compiled into `bae` (source in the
 /// repository, path inside `ThirdPartyNotices/`): Adobe's open-source Spectrum icons
-/// (Apache-2.0 section 4: ship the license and the copyright notice).
+/// (Apache-2.0 section 4: ship the license and the copyright notice) and the
+/// open-source color themes the UI skins follow (MIT).
 const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
+    ("tools/media/FFmpeg.txt", "FFmpeg.txt"),
     ("assets/icons/spectrum/LICENSE", "Spectrum-Icons/LICENSE"),
     (
         "assets/icons/spectrum/COPYRIGHT",
@@ -46,6 +51,8 @@ const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
         "assets/icons/spectrum/README.md",
         "Spectrum-Icons/README.md",
     ),
+    // The color themes the UI skins follow (MIT notices; docs/ui/skins.md).
+    ("assets/skins/NOTICE", "UI-Skins/NOTICE"),
 ];
 
 fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
@@ -62,11 +69,17 @@ fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
 
 const BUNDLE_ID: &str = "io.github.felixdad.bae";
 const BUNDLE_NAME: &str = "BAE";
+/// The disk image's link to `/Applications`.
+const APPLICATIONS: &str = "Applications";
 const MIN_MACOS: &str = "12.0";
 /// `Contents/Resources/<ICON_NAME>.icns` (`CFBundleIconFile`).
 const ICON_NAME: &str = "bae";
 /// Uniform type identifiers the bundle exports for its documents.
+/// A `.bae` folder, what earlier versions saved.
 const PROJECT_UTI: &str = "io.github.felixdad.bae.project";
+/// A `.bae` file. macOS tells the two apart by what they are, as with
+/// Keynote's documents (a package or one file, both `.key`).
+const PROJECT_FILE_UTI: &str = "io.github.felixdad.bae.project-file";
 const PACKAGE_UTI: &str = "io.github.felixdad.bae.package";
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -102,6 +115,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ws.build_release_app(&target)?;
     }
     let binary = ws.existing_release_binary(&target)?;
+    let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
+    let binaries = Binaries {
+        app: &binary,
+        runner: &runner,
+    };
     if target.is_windows() {
         check_exe_resources(&binary)?;
     }
@@ -111,13 +129,20 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let name = format!("{BUNDLE_NAME}-{version}-{}-macos", target.arch());
         let stage = dist.join(&name);
         recreate_dir(&stage)?;
-        let app = assemble_macos_bundle(&ws, &binary, &version, &stage)?;
+        let app = assemble_macos_bundle(&ws, binaries, &version, build_time(), &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
-        // onto, as Mac installers do.
+        // onto, as Mac installers do, in a window that says so.
         #[cfg(unix)]
-        std::os::unix::fs::symlink("/Applications", stage.join("Applications"))
+        std::os::unix::fs::symlink("/Applications", stage.join(APPLICATIONS))
             .context("failed to link /Applications into the disk image")?;
+        dmg::add_layout(
+            &ws.workspace_root,
+            &stage,
+            BUNDLE_NAME,
+            &file_name(&app),
+            APPLICATIONS,
+        )?;
         let dmg = dist.join(format!("{name}.dmg"));
         util::run(
             Command::new("hdiutil")
@@ -149,11 +174,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
         };
         package_windows(
             &ws,
-            &binary,
+            binaries,
             &version,
             &target,
             &dist,
-            zip_timestamp(),
+            dos_datetime(build_time()),
             shaders.as_ref().map(|dir| dir.path()),
         )?
     };
@@ -208,10 +233,20 @@ fn file_name(path: &Path) -> String {
 }
 
 /// Assembles the application before signing and imaging it.
+/// The executables a package holds.
+#[derive(Clone, Copy)]
+struct Binaries<'a> {
+    /// `bae`.
+    app: &'a Path,
+    /// `bae-aex-runner`, the process AE plug-ins run in.
+    runner: &'a Path,
+}
+
 fn assemble_macos_bundle(
     ws: &Workspace,
-    binary: &Path,
+    binaries: Binaries<'_>,
     version: &str,
+    built: u64,
     stage: &Path,
 ) -> Result<PathBuf> {
     let app = stage.join(format!("{BUNDLE_NAME}.app"));
@@ -221,8 +256,12 @@ fn assemble_macos_bundle(
     for dir in [&macos, &resources] {
         fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
     }
-    write_file(&contents.join("Info.plist"), info_plist(version).as_bytes())?;
-    copy_file(binary, &macos.join(APP_BIN))?;
+    write_file(
+        &contents.join("Info.plist"),
+        info_plist(version, built).as_bytes(),
+    )?;
+    copy_file(binaries.app, &macos.join(APP_BIN))?;
+    copy_file(binaries.runner, &macos.join(AEX_RUNNER_BIN))?;
     copy_file(
         &icon::icon_file(&ws.workspace_root, "bae.icns"),
         &resources.join(format!("{ICON_NAME}.icns")),
@@ -238,7 +277,7 @@ fn assemble_macos_bundle(
 /// Builds `dist/BAE-<version>-<arch>-windows/` and zips its contents (at the archive root).
 fn package_windows(
     ws: &Workspace,
-    binary: &Path,
+    binaries: Binaries<'_>,
     version: &str,
     target: &Target,
     dist: &Path,
@@ -248,7 +287,11 @@ fn package_windows(
     let name = format!("{BUNDLE_NAME}-{version}-{}-windows", target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
-    copy_file(binary, &stage.join(target.exe_name(APP_BIN)))?;
+    copy_file(binaries.app, &stage.join(target.exe_name(APP_BIN)))?;
+    copy_file(
+        binaries.runner,
+        &stage.join(target.exe_name(AEX_RUNNER_BIN)),
+    )?;
     for doc in ["LICENSE", "README.md"] {
         copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
     }
@@ -403,10 +446,12 @@ fn exported_type<'a>(
     ])
 }
 
-/// The bundle's `Info.plist` (XML property list).
-pub fn info_plist(version: &str) -> String {
+/// The bundle's `Info.plist` (XML property list), of a package made at `built`
+/// (seconds since 1970).
+pub fn info_plist(version: &str, built: u64) -> String {
     use Plist::{Array, Bool, String as Str};
     let bundle_version = bundle_version(version);
+    let build = bundle_build(built);
     let entries = [
         ("CFBundleName", Str(BUNDLE_NAME)),
         ("CFBundleDisplayName", Str(BUNDLE_NAME)),
@@ -414,7 +459,7 @@ pub fn info_plist(version: &str) -> String {
         ("CFBundleExecutable", Str(APP_BIN)),
         ("CFBundlePackageType", Str("APPL")),
         ("CFBundleShortVersionString", Str(bundle_version)),
-        ("CFBundleVersion", Str(bundle_version)),
+        ("CFBundleVersion", Str(&build)),
         ("CFBundleInfoDictionaryVersion", Str("6.0")),
         ("CFBundleIconFile", Str(ICON_NAME)),
         ("LSMinimumSystemVersion", Str(MIN_MACOS)),
@@ -425,8 +470,9 @@ pub fn info_plist(version: &str) -> String {
             Str("public.app-category.video"),
         ),
         ("NSHumanReadableCopyright", Str("Apache-2.0")),
-        // A `.bae` project is a folder: as a package Finder shows it as one document
-        // that opens in BAE on double-click. `.baez` is a single (zip) file.
+        // A `.bae` or `.baez` project is one file. A `.bae` folder of an earlier
+        // version is a package: Finder shows it as one document that opens in BAE on
+        // double-click too.
         (
             "CFBundleDocumentTypes",
             Array(vec![
@@ -465,6 +511,7 @@ pub fn info_plist(version: &str) -> String {
                         ]),
                     ),
                 ]),
+                document_type("BAE Project", PROJECT_FILE_UTI, false),
             ]),
         ),
         (
@@ -481,6 +528,12 @@ pub fn info_plist(version: &str) -> String {
                     "BAE Project Package",
                     &["public.data", "public.composite-content"],
                     "baez",
+                ),
+                exported_type(
+                    PROJECT_FILE_UTI,
+                    "BAE Project",
+                    &["public.data", "public.composite-content"],
+                    "bae",
                 ),
             ]),
         ),
@@ -524,6 +577,19 @@ fn write_plist(xml: &mut String, value: &Plist<'_>, depth: usize) {
 /// macOS wants up to three dot-separated integers: drop SemVer pre-release/build suffixes.
 fn bundle_version(version: &str) -> &str {
     version.split(['-', '+']).next().unwrap_or(version)
+}
+
+/// The build number of a package: when it was made (UTC), as `2026.1222.955`.
+/// Of several BAEs of one version, macOS keeps opening projects in the first
+/// one it saw; it moves to a higher build number once that one was started.
+fn bundle_build(built: u64) -> String {
+    let (year, month, day) = civil_from_days(built / 86_400);
+    let minutes = built % 86_400 / 60;
+    format!(
+        "{year}.{}.{}",
+        u32::from(month) * 100 + u32::from(day),
+        minutes / 60 * 100 + minutes % 60
+    )
 }
 
 fn xml_escape(s: &str) -> String {
@@ -601,17 +667,17 @@ fn collect_entries(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>
     Ok(())
 }
 
-/// Entry timestamp: `SOURCE_DATE_EPOCH` when set (reproducible builds), otherwise now (UTC).
-fn zip_timestamp() -> DateTime {
-    let secs = std::env::var("SOURCE_DATE_EPOCH")
+/// When the package is made, in seconds since 1970: `SOURCE_DATE_EPOCH` when set
+/// (reproducible builds), otherwise now.
+fn build_time() -> u64 {
+    std::env::var("SOURCE_DATE_EPOCH")
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .unwrap_or_else(|| {
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs())
-        });
-    dos_datetime(secs)
+        })
 }
 
 /// Unix seconds to a zip (MS-DOS) timestamp; out-of-range times become 1980-01-01.
@@ -649,9 +715,12 @@ fn civil_from_days(days: u64) -> (u64, u8, u8) {
 mod tests {
     use super::*;
 
+    /// 2023-11-14 22:13:20 UTC.
+    const BUILT: u64 = 1_700_000_000;
+
     #[test]
     fn plist_has_every_required_key() {
-        let xml = info_plist("0.1.0");
+        let xml = info_plist("0.1.0", BUILT);
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist"));
         assert!(xml.ends_with("</dict>\n</plist>\n"));
         for (key, value) in [
@@ -664,7 +733,7 @@ mod tests {
             ("CFBundleExecutable", "<string>bae</string>"),
             ("CFBundlePackageType", "<string>APPL</string>"),
             ("CFBundleShortVersionString", "<string>0.1.0</string>"),
-            ("CFBundleVersion", "<string>0.1.0</string>"),
+            ("CFBundleVersion", "<string>2023.1114.2213</string>"),
             ("CFBundleInfoDictionaryVersion", "<string>6.0</string>"),
             ("CFBundleIconFile", "<string>bae</string>"),
             ("LSMinimumSystemVersion", "<string>12.0</string>"),
@@ -683,7 +752,7 @@ mod tests {
         for (open, close) in [("<dict>", "</dict>"), ("<array>", "</array>")] {
             assert_eq!(xml.matches(open).count(), xml.matches(close).count());
         }
-        for uti in [PROJECT_UTI, PACKAGE_UTI] {
+        for uti in [PROJECT_UTI, PACKAGE_UTI, PROJECT_FILE_UTI] {
             // Declared as a document type and exported as a type.
             assert_eq!(xml.matches(&format!("<string>{uti}</string>")).count(), 2);
         }
@@ -697,7 +766,7 @@ mod tests {
     #[test]
     fn plutil_reads_the_document_types() {
         let path = scratch_dir("plist").join("Info.plist");
-        fs::write(&path, info_plist("0.1.0")).unwrap();
+        fs::write(&path, info_plist("0.1.0", BUILT)).unwrap();
         let plutil = |args: &[&str]| {
             let out = Command::new("plutil")
                 .args(args)
@@ -756,7 +825,30 @@ mod tests {
         assert_eq!(bundle_version("0.1.0"), "0.1.0");
         assert_eq!(bundle_version("1.2.3-alpha.1"), "1.2.3");
         assert_eq!(bundle_version("1.2.3+build.5"), "1.2.3");
-        assert!(info_plist("1.0.0-rc.1").contains("<string>1.0.0</string>"));
+        assert!(info_plist("1.0.0-rc.1", BUILT).contains("<string>1.0.0</string>"));
+    }
+
+    /// Higher with every later package, and than the 0.1.1 and 0.2.0 that had
+    /// their version here; no leading zeros.
+    #[test]
+    fn bundle_builds_grow() {
+        let day = 86_400;
+        let new_year = 1_798_761_600; // 2027-01-01 00:00 UTC
+        let builds = [
+            (new_year - 60, "2026.1231.2359"),
+            (new_year, "2027.101.0"),
+            (new_year + 5 * 60, "2027.101.5"),
+            (new_year + 9 * 3_600 + 5 * 60, "2027.101.905"),
+            (new_year + 31 * day, "2027.201.0"),
+        ];
+        let mut last = vec![0, 2, 0];
+        for (built, expected) in builds {
+            let build = bundle_build(built);
+            assert_eq!(build, expected);
+            let numbers: Vec<u32> = build.split('.').map(|n| n.parse().unwrap()).collect();
+            assert!(numbers > last, "{build}");
+            last = numbers;
+        }
     }
 
     #[test]
@@ -830,13 +922,24 @@ mod tests {
         let tmp = scratch_dir("mac");
         let binary = tmp.join("bae-input");
         fs::write(&binary, b"binary").unwrap();
-        let app = assemble_macos_bundle(&test_workspace(&tmp), &binary, "0.1.0", &tmp).unwrap();
+        let runner = tmp.join("runner-input");
+        fs::write(&runner, b"runner").unwrap();
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
+        let app =
+            assemble_macos_bundle(&test_workspace(&tmp), binaries, "0.1.0", BUILT, &tmp).unwrap();
         assert_eq!(file_name(&app), "BAE.app");
         let contents = app.join("Contents");
         assert_eq!(fs::read(contents.join("MacOS/bae")).unwrap(), b"binary");
         assert_eq!(
+            fs::read(contents.join("MacOS/bae-aex-runner")).unwrap(),
+            b"runner"
+        );
+        assert_eq!(
             fs::read_to_string(contents.join("Info.plist")).unwrap(),
-            info_plist("0.1.0")
+            info_plist("0.1.0", BUILT)
         );
         let resources = contents.join("Resources");
         assert!(resources.join("bae.icns").is_file());
@@ -852,6 +955,8 @@ mod tests {
         let tmp = scratch_dir("win");
         let binary = tmp.join("bae-input.exe");
         fs::write(&binary, b"MZ").unwrap();
+        let runner = tmp.join("runner-input.exe");
+        fs::write(&runner, b"MZ").unwrap();
         let shaders = tmp.join("baked");
         let records = shaders.join("v1");
         fs::create_dir_all(&records).unwrap();
@@ -862,9 +967,13 @@ mod tests {
             triple: "x86_64-pc-windows-msvc".into(),
             explicit: true,
         };
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
         let (stage, zip) = package_windows(
             &test_workspace(&tmp),
-            &binary,
+            binaries,
             "0.1.0",
             &target,
             &tmp,
@@ -882,11 +991,15 @@ mod tests {
                 "LICENSE",
                 "README.md",
                 "ThirdPartyNotices/",
+                "ThirdPartyNotices/FFmpeg.txt",
                 "ThirdPartyNotices/Spectrum-Icons/",
                 "ThirdPartyNotices/Spectrum-Icons/COPYRIGHT",
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",
                 "ThirdPartyNotices/Spectrum-Icons/NOTICE",
                 "ThirdPartyNotices/Spectrum-Icons/README.md",
+                "ThirdPartyNotices/UI-Skins/",
+                "ThirdPartyNotices/UI-Skins/NOTICE",
+                "bae-aex-runner.exe",
                 "bae.exe",
                 "shaders/",
                 "shaders/fxc/",

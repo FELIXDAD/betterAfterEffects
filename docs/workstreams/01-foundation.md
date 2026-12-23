@@ -44,6 +44,11 @@
 
 ## 进度
 
+- [x] 默认日志过滤 Loro 导出和插件运行器的逐帧信息，保留警告和错误。开启详细日志仍可排查这两类问题。
+- 2026-12-19：Windows 扫描 AE 插件时保留原生菜单栏和已有命令，只更新有变化的下拉菜单（#1046）。加载效果时工具栏和 CEP 面板保持原位，切换语言后保留最近项目和分支列表。
+
+- 2026-12-16：恢复 Windows 离线重连摘要测试（#998）。先由第三个客户端确认能从共享目录读到改名，再让离线客户端重连。分支合并测试等主线改动和合并记录都到达，再核对记录的来源、目标和单步撤销结果。
+
 - 2026-12-03：Agent 渲染测试改为复用进程内的测试 GPU。Windows 同时执行对象遮罩冻结验收时，两者使用同一 D3D12 设备和调试层设置。
 
 - [x] 工作区与工具链：虚拟工作区（`apps/*`、`crates/*`、`services/*`、`xtask`、`tools/dep-probe`）、统一依赖版本（见 `docs/spec/dependencies.md`）、`rust-toolchain.toml`（1.100）、dev/release/bench 配置。
@@ -66,6 +71,8 @@
 - [x] 应用图标和文档类型（#115，2026-11-21）：`cargo xtask icons` 从 `xtask/src/icon.rs` 的矢量定义（vello_cpu 渲染）生成 `assets/icons/app/` 下的 `bae.icns`、`bae.ico`、`bae.res`、`bae.svg`；`dist` 把 `bae.icns` 放进 `BAE.app`，Info.plist 声明 `.bae`（包）和 `.baez` 两种文档类型并导出 UTI；`apps/bae/build.rs` 把 `bae.res` 链接进 `bae.exe`，`dist` 在 Windows 上检查 exe 带图标。macOS 从访达双击打开工程：`shell::open_documents` 给 winit 的应用代理加上 `application:openURLs:`，走普通的 `file.open_project`。Windows 的双击打开要等安装器写文件关联。
 
 - [x] 命令行合成选择与 Windows 版本资源（#214、#217）：`bae render --comp` 支持界面显示名、内部名称和路径。重名时列出候选路径，找不到时列出工程里的合成。Windows 构建时按 Cargo 版本生成 `VERSIONINFO`，与图标一起链接；打包时检查资源类型，Windows CI 从发布 zip 解出 exe 并读取版本字段。
+
+- [x] 同一条告警每次运行只记一次（#1239，2026-12-20，09 sync 的 worker 改的）：`logging.rs` 加了 `WarnOnce` 层，目标和各字段都相同的 WARN 不再写第二次（stderr 和日志文件都是），ERROR 和别的级别照写；最多记 4096 条不同的告警，满了重新开始。起因是 Loro 读旧版本工程层时一次写两千多条 `Missing in parent's children`。
 
 后续（不阻塞合并）：
 

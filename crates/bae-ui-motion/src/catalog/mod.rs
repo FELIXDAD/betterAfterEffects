@@ -85,6 +85,9 @@ pub const SAME_IN_CHINESE: &[&str] = &[
     // AE's bundled script panels (file names; Windows only).
     "Create Nulls From Paths.jsx",
     "VR Comp Editor.jsx",
+    // Their panel tabs: the script names without the extension.
+    "Create Nulls From Paths",
+    "VR Comp Editor",
     "Adobe Dynamic Link",
     "Maxon Cinema 4D Exporter...",
     "Shift+F10",
@@ -138,6 +141,10 @@ impl Key {
 
     /// The BAE panel kind the AE context corresponds to (`None` = everywhere).
     pub fn scope(&self) -> Option<&'static str> {
+        // The mini-flowchart follows the pointer across workbench panels.
+        if self.action == crate::actions::ids::MINI_FLOW {
+            return None;
+        }
         context_scope(self.context)
     }
 }
@@ -204,6 +211,107 @@ pub fn walk(
 
 /// Every menu item with its English path (top-level menu first), the macOS
 /// application menu (path `BAE`) included.
+/// Whether running `action` from the top-level menu `menu` changes the open
+/// project: such items are greyed while it may only be read
+/// ([`bae_ui::MenuItemSpec::edits_project`]). Edit, Composition, Layer,
+/// Effect and Animation change it except for what only reads ([`READS`]:
+/// copying, selecting, previewing, rendering, revealing, preferences);
+/// File and View only for what [`EDITS`] lists (importing, footage, project
+/// settings, guides, cameras).
+pub fn edits_project(menu: &str, action: &str) -> bool {
+    match menu {
+        "Edit" | "Composition" | "Layer" | "Effect" | "Animation" => !READS.contains(&action),
+        _ => EDITS.contains(&action),
+    }
+}
+
+/// What only reads the project in the menus that change it.
+const READS: &[&str] = &[
+    // Edit
+    "edit.copy",
+    "motion.edit.copy_with_property_links",
+    "motion.edit.copy_with_relative_property_links",
+    "motion.edit.copy_expression_only",
+    "motion.select_all",
+    "motion.deselect_all",
+    "motion.edit.select_label_group",
+    "motion.edit.select_keyframe_label_group",
+    "motion.edit.edit_label_colors",
+    "motion.edit.purge",
+    "motion.edit.edit_original",
+    "motion.edit.edit_in_adobe_audition",
+    "motion.edit.templates_render_settings",
+    "motion.edit.templates_output_module",
+    "app.settings",
+    "app.keyboard_shortcuts",
+    // Composition: previews, renders, exports, flowcharts
+    "motion.add_to_render_queue",
+    "motion.comp.add_to_adobe_media_encoder_queue",
+    "motion.comp.add_output_module",
+    "motion.play",
+    "motion.comp.cache_frames_when_idle",
+    "motion.comp.preview_audio",
+    "motion.comp.save_frame_as_file",
+    "motion.comp.save_frame_as_photoshop_layers",
+    "motion.comp.save_frame_as_proexr",
+    "motion.comp.save_current_preview",
+    "motion.comp.open_in_essential_graphics",
+    "motion.comp.composition_flowchart",
+    "motion.comp.composition_mini_flowchart",
+    // Layer: opening and revealing
+    "motion.layer.open_layer",
+    "motion.layer.open_layer_source",
+    "motion.file.reveal_in_explorer",
+    "motion.layer.reveal_layer_source_in_project",
+    "motion.layer.reveal_layer_in_project_flowchart",
+    "motion.layer.reveal_composition_in_project",
+    "motion.layer.reveal_expression_errors",
+    "motion.view.reset_3d_view",
+    // Effect ▸ Effect Controls
+    "window.panel",
+    // Animation: presets are files of their own; revealing
+    "motion.anim.browse_presets",
+    "motion.anim.save_animation_preset",
+    "motion.reveal",
+];
+
+/// What changes the project in File and View.
+const EDITS: &[&str] = &[
+    "motion.file.new_folder",
+    "motion.file.adobe_photoshop_file",
+    "motion.file.maxon_cinema_4d_file",
+    "motion.file.import_file",
+    "motion.file.import_multiple_files",
+    "motion.file.from_libraries",
+    "motion.file.import_adobe_premiere_project",
+    "motion.file.vanishing_point_vpe",
+    "motion.file.import_placeholder",
+    "motion.file.import_solid",
+    "motion.file.import_recent_footage",
+    "motion.file.import_premiere_sequence",
+    "motion.file.add_footage_to_comp",
+    "motion.file.new_comp_from_selection",
+    "motion.file.consolidate_all_footage",
+    "motion.file.remove_unused_footage",
+    "motion.file.reduce_project",
+    "motion.file.create_proxy_still",
+    "motion.file.create_proxy_movie",
+    "motion.file.set_proxy_file",
+    "motion.file.set_proxy_none",
+    "motion.file.interpret_footage_main",
+    "motion.file.interpret_footage_proxy",
+    "motion.file.apply_interpretation",
+    "motion.file.replace_footage_file",
+    "motion.file.replace_footage_with_layered_comp",
+    "motion.file.replace_footage_placeholder",
+    "motion.file.replace_footage_solid",
+    "motion.file.project_settings",
+    "motion.view.create_camera_from_3d_view",
+    "motion.view.clear_guides",
+    "motion.view.import_guides",
+    "motion.layer.camera_settings",
+];
+
 pub fn menu_items() -> Vec<(Vec<&'static str>, &'static Item)> {
     let mut out = Vec::new();
     let (menus, app) = (menus(), mac_app_menu());

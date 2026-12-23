@@ -66,6 +66,40 @@ pub enum EventOrigin {
     Remote,
     /// Layer stack or edit target changes.
     Stack,
+    /// A dialog's preview, shown or taken back ([`crate::Stage::preview`]):
+    /// nothing in the project's documents changed.
+    Preview,
+}
+
+/// What the author of a step should be told about it (not a change itself;
+/// the changes are in [`StageEvent::changes`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EditNote {
+    /// A user edited an attribute an agent's proposal decided: the user took
+    /// it over. The proposal's opinion moved into the user's edit target (the
+    /// edit applied on it) and is no longer part of the proposal.
+    TakenOver {
+        path: PrimPath,
+        attr: String,
+        /// The proposal sublayer (`agent/<name>`).
+        proposal: SublayerId,
+    },
+    /// A user edited an attribute that a stronger sublayer, not an agent's
+    /// proposal, decides: the edit is stored but hidden by `by`.
+    Hidden {
+        path: PrimPath,
+        attr: String,
+        by: SublayerId,
+    },
+    /// Accepting a proposal kept someone's value of an attribute they changed
+    /// after the agent proposed it; the proposed value is set aside in the
+    /// proposal (`proposal.use_proposed`).
+    Kept {
+        path: PrimPath,
+        attr: String,
+        proposal: SublayerId,
+    },
 }
 
 /// Emitted after every committed transaction, undo, redo, remote import or layer
@@ -79,6 +113,9 @@ pub struct StageEvent {
     /// Sublayers that were written.
     pub sublayers: Vec<SublayerId>,
     pub changes: Vec<Change>,
+    /// What the step's author should be told (local transactions only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<EditNote>,
 }
 
 impl StageEvent {

@@ -5,7 +5,10 @@
 //
 // Normal, Add (float) and Screen use fixed-function blending (the shader returns
 // the premultiplied source). Every other case reads the backdrop from a copy of
-// the target (`t_dst`) and the pipeline replaces the pixel.
+// the target (`t_dst`; from the target itself on Apple's GPUs, `in_place` in
+// gpu/mod.rs) and the pipeline replaces the pixel. With Blend Colors
+// Using 1.0 Gamma every blend reads the backdrop: source and backdrop colour
+// are raised to the gamma, blended, and the result raised to its inverse.
 //
 // 3D layers (FLAG_PROJECTIVE) use full homographies: the vertex stage emits
 // homogeneous clip positions (w = camera depth, clipped at the near plane) and
@@ -39,11 +42,11 @@ struct Draw {
     tgt: vec4<f32>,
     // Blend mode index, flags, matte mode, dissolve seed.
     mode: vec4<u32>,
-    // Input texel -> mask texture uv: u * xy + zw.
+    // Input texel -> mask region texel: u * xy + zw.
     mask_uv: vec4<f32>,
-    // Mask value a + b * sample (x, y).
+    // Mask value a + b * sample (x, y); z: the blend gamma (0: off).
     mask_val: vec4<f32>,
-    // The mask's region in its atlas page (uv min, max).
+    // The mask's region in its atlas page (origin, size in texels).
     mask_clip: vec4<f32>,
     // Forward homography w row (input texel -> target texel), near-plane weight.
     fwd_w: vec4<f32>,
@@ -55,8 +58,12 @@ struct Draw {
     // Clip count, first motion sample, sample count, lighting record (vec4 index).
     extra: vec4<u32>,
     // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
-    // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
+    // (x, y). |w|: 1 perspective (1 / depth), 2 orthographic (depth).
+    // Negative draws the portion behind the models, positive the front.
     occl: vec4<f32>,
+    // First texel of the mask's window (x, y): mask_uv gives texels of the
+    // whole mask, its region holds the window.
+    mask_win: vec4<f32>,
 }
 
 // One motion-blur placement: target texel -> input texel (rows of the inverse
@@ -127,6 +134,7 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 // farther.
 const FLAG_OCCLUDE: u32 = 16384u;
 const FLAG_BICUBIC: u32 = 32768u;
+const FLAG_AREA: u32 = 65536u;
 
 // AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
 // (matched to AE 26.2.1 renders of a magnified step).
@@ -181,6 +189,7 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 @group(1) @binding(4) var t_mask: texture_2d<f32>;
 // Image shadow casters of the composite (exec/shadow.rs).
 @group(1) @binding(5) var t_shadow: texture_2d<f32>;
+@group(1) @binding(6) var t_area: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -342,6 +351,31 @@ struct Shaded {
     shadow: f32,
 }
 
+// Texel `cell` of a mask region (origin, size), 0 in the gutter around it.
+fn mask_texel(cell: vec2<i32>, region: vec4<f32>) -> f32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(region.zw)) {
+        return 0.0;
+    }
+    return textureLoad(t_mask, cell + vec2<i32>(region.xy), 0).x;
+}
+
+// A mask region read bilinearly at region texel `m`, half a texel into its
+// zero gutter and no further. From region texels, not page uv: the same mask
+// reads the same wherever the atlas put it.
+fn mask_sample(m: vec2<f32>, region: vec4<f32>) -> f32 {
+    let p = clamp(m, vec2<f32>(-0.5), region.zw + 0.5) - 0.5;
+    let i = floor(p);
+    let f = p - i;
+    let a = vec2<i32>(i);
+    let top = mix(mask_texel(a, region), mask_texel(a + vec2<i32>(1, 0), region), f.x);
+    let bottom = mix(
+        mask_texel(a + vec2<i32>(0, 1), region),
+        mask_texel(a + vec2<i32>(1, 1), region),
+        f.x,
+    );
+    return mix(top, bottom, f.y);
+}
+
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     let p = lighting[o].xyz * u.x + lighting[o + 1u].xyz * u.y + lighting[o + 2u].xyz;
     let header = lighting[o + 3u];
@@ -419,6 +453,81 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     return out;
 }
 
+// Each cell is the sum of a power-of-two square in the original source.
+// Weight partial cells by the covered fraction of their actual content,
+// including the smaller cells on the right and bottom. A footprint covering
+// the entire layer reads just the last level, with no edge approximation.
+fn large_area(a: vec2<f32>, b: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
+    let last = i32(textureNumLevels(t_area)) - 1;
+    let extent = b - a;
+    let level = select(clamp(i32(ceil(log2(max(extent.x, extent.y) / 128.0))), 0, last),
+                       last, all(a == rect.xy) && all(b == rect.zw));
+    let span = f32(4u << u32(level));
+    let origin = floor(rect.xy);
+    let first = vec2<i32>(floor((a - origin) / span));
+    let end = vec2<i32>(ceil((b - origin) / span));
+    var sum = vec4<f32>(0.0);
+    for (var y = first.y; y < end.y; y++) {
+        for (var x = first.x; x < end.x; x++) {
+            let cell = vec2<i32>(x, y);
+            let p = origin + vec2<f32>(cell) * span;
+            let lo = max(p, rect.xy);
+            let hi = min(p + span, rect.zw);
+            let fraction = (min(hi, b) - max(lo, a)) / (hi - lo);
+            sum += textureLoad(t_area, cell, level) * (fraction.x * fraction.y);
+        }
+    }
+    return sum;
+}
+
+// AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
+// rotated, anisotropic, off the pixel grid): every source texel under a box
+// `widths` texels wide along the source axes, centred on the pixel, weighted
+// by the area of it the box covers; texels outside the content `rect` count
+// as transparent, so the result carries the layer's edge coverage (one texel
+// wide, the box is bilinear interpolation with a transparent border). Two
+// neighbouring texels are read with one bilinear lookup at the point that
+// weights them as the box does: 3 × 3 lookups at 25 %. A `straight` source's
+// colour is the average over the part inside (it is premultiplied after).
+fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, straight: bool, reduced: bool) -> vec4<f32> {
+    let w = max(widths, vec2<f32>(1.0));
+    let a = max(u - 0.5 * w, rect.xy);
+    let b = min(u + 0.5 * w, rect.zw);
+    if any(b <= a) {
+        return vec4<f32>(0.0);
+    }
+    let extent = b - a;
+    if reduced && extent.x * extent.y > 4096.0 {
+        return area_value(large_area(a, b, rect), w, a, b, straight);
+    }
+    let first = floor(a);
+    let count = vec2<i32>(ceil(b) - first);
+    var acc = vec4<f32>(0.0);
+    for (var gy = 0; gy < count.y; gy += 2) {
+        let y = first.y + f32(gy);
+        let wy0 = min(b.y, y + 1.0) - max(a.y, y);
+        let wy1 = select(0.0, min(b.y, y + 2.0) - (y + 1.0), gy + 1 < count.y);
+        let py = y + 0.5 + wy1 / (wy0 + wy1);
+        for (var gx = 0; gx < count.x; gx += 2) {
+            let x = first.x + f32(gx);
+            let wx0 = min(b.x, x + 1.0) - max(a.x, x);
+            let wx1 = select(0.0, min(b.x, x + 2.0) - (x + 1.0), gx + 1 < count.x);
+            let px = x + 0.5 + wx1 / (wx0 + wx1);
+            acc += textureSampleLevel(t_src, s_linear, vec2<f32>(px, py) * inv_size, 0.0) * ((wx0 + wx1) * (wy0 + wy1));
+        }
+    }
+    return area_value(acc, w, a, b, straight);
+}
+
+fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight: bool) -> vec4<f32> {
+    let area = w.x * w.y;
+    if straight {
+        let inside = (b.x - a.x) * (b.y - a.y);
+        return vec4<f32>(acc.rgb / inside, acc.a / area);
+    }
+    return acc / area;
+}
+
 // `d` is draw `di`, loaded once by the caller (motion blur calls this per
 // sample); `k_affine` are the edge scales of an affine placement; `lit` turns
 // on lighting (a constant at each call site, so plain draws compile without).
@@ -468,31 +577,26 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         src = vec4<f32>(1.0);
         light = src.rgb;
     } else if (flags & FLAG_TEXTURE) != 0u {
-        // Minified layers average a grid of bilinear samples over the pixel's
-        // footprint in the source (a box prefilter, like AE's downsampling);
-        // others take one sample.
+        // Minified layers average the source over the pixel's footprint as
+        // AE does (`area_sample`); others take one sample.
         // Lookups stay half a texel inside the content, so texels beyond it
         // (pooled textures are larger) never bleed in: edges come from the
         // coverage ramp alone, alike on all four sides.
         let lo = d.rect.xy + 0.5;
         let hi = max(d.rect.zw - 0.5, lo);
-        let n = u32(clamp(ceil(max(length(du_dx), length(du_dy))), 1.0, 4.0));
+        // Source texels per target pixel along each source axis.
+        let widths = 1.0 / kxy;
+        let minified = any(widths > vec2<f32>(1.0));
         if (flags & FLAG_DRAFT) != 0u {
             src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
-        } else if n == 1u && (flags & FLAG_BICUBIC) != 0u {
+        } else if !minified && (flags & FLAG_BICUBIC) != 0u {
             src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
-        } else if n == 1u {
+        } else if !minified {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {
-            var acc = vec4<f32>(0.0);
-            for (var j = 0u; j < n; j++) {
-                for (var i = 0u; i < n; i++) {
-                    let o = (vec2<f32>(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
-                    let us = clamp(u + o.x * du_dx + o.y * du_dy, lo, hi);
-                    acc += textureSampleLevel(t_src, s_linear, us * d.src.xy, 0.0);
-                }
-            }
-            src = acc / f32(n * n);
+            src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u, (flags & FLAG_AREA) != 0u);
+            // The box already weighs the layer's edge.
+            k = 1.0;
         }
         light = src.rgb;
         if (flags & FLAG_STRAIGHT) != 0u {
@@ -522,8 +626,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
     // Layer masks (AE-CMP-038): the combined mask, or one mask's coverage with
     // its value transform, in layer space.
     if (flags & FLAG_MASK) != 0u {
-        let muv = clamp(u * d.mask_uv.xy + d.mask_uv.zw, d.mask_clip.xy, d.mask_clip.zw);
-        let mv = textureSampleLevel(t_mask, s_linear, muv, 0.0).x;
+        let m = u * d.mask_uv.xy + d.mask_uv.zw;
+        let mv = mask_sample(m - d.mask_win.xy, d.mask_clip);
         k = k * clamp(d.mask_val.x + d.mask_val.y * mv, 0.0, 1.0);
     }
     // Pieces of 3D layers cut at intersections (AE-CMP-405): the piece drawn
@@ -607,28 +711,63 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
         k = k * clamp(v, 0.0, 1.0);
     }
     if (flags & FLAG_OCCLUDE) != 0u {
+        var behind = false;
         let mt = vec2<i32>(floor(p - d.matte.xy));
         if all(mt >= vec2<i32>(0)) && all(vec2<f32>(mt) < d.matte.zw) {
             let m = textureLoad(t_matte, mt, 0);
             let kz = d.occl.x * p.x + d.occl.y * p.y + d.occl.z;
             var z = kz;
-            if d.occl.w < 1.5 {
+            if abs(d.occl.w) < 1.5 {
                 z = select(-1.0, 1.0 / kz, kz > 0.0);
             }
-            let model = m.x + m.y;
-            if m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3 {
-                k = k * (1.0 - m.z);
-            }
+            // MSAA averages the two depth halves with the zero clear.
+            // Divide by geometric coverage, independently of material opacity.
+            let model = (m.x + m.y) / max(m.w, 1e-6);
+            behind = m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3;
         }
+        if behind != (d.occl.w < 0.0) { k = 0.0; }
     }
     src = src * k;
-
     if (flags & FLAG_DST) == 0u {
         return src;
     }
+    return over_backdrop(d, p, src, light, k);
+}
 
+// `src` (premultiplied, coverage `k` applied) blended with what is below it.
+fn over_backdrop(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    var src = src_in;
+    var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
+    // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
+    // blend below (it is inlined: a second call would double the shader).
+    let gamma = d.mask_val.z;
+    var lit = light;
+    if gamma != 0.0 {
+        src = regamma(src, gamma);
+        backdrop = regamma(backdrop, gamma);
+        lit = regamma(vec4<f32>(light, 1.0), gamma).rgb;
+    }
+    let out = blend_px(d, p, src, backdrop, lit, k);
+    if gamma == 0.0 {
+        return out;
+    }
+    return regamma(out, 1.0 / gamma);
+}
+
+// Premultiplied colour with its straight colour raised to `e` (signed).
+fn regamma(c: vec4<f32>, e: f32) -> vec4<f32> {
+    if c.a <= 0.0 {
+        return c;
+    }
+    let s = c.rgb / c.a;
+    return vec4<f32>(sign(s) * pow(abs(s), vec3<f32>(e)) * c.a, c.a);
+}
+
+// `src` (premultiplied, coverage `k` applied) blended over the backdrop `b`.
+fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    let flags = d.mode.y;
+    var src = src_in;
     // Generic blend (AE-CMP-012) / preserve underlying transparency (AE-CMP-032).
-    let b = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     let mode = d.mode.x;
     if mode >= MODE_STENCIL_ALPHA && mode <= MODE_SILHOUETTE_LUMA {
         var m = saturate(select(src.a, luma(src.rgb), mode == MODE_STENCIL_LUMA || mode == MODE_SILHOUETTE_LUMA));

@@ -6,12 +6,21 @@
 //! Each raster (and each accumulator) is a region of a page with a one-texel
 //! zero gutter around it; draws are scissored to their region and reads stay in
 //! it, so regions never see each other.
+//!
+//! Everything is computed in region-local texels, so a region's texels do not
+//! depend on where the atlas put it. The feathered pages stay for the next
+//! frame ([`Kept`]): a raster whose inputs are the same bit for bit is not
+//! drawn again but kept in place (same layout) or copied to its new region,
+//! so a layer that only moves (its masks live in layer space) rasterises and
+//! feathers nothing, and every frame is what drawing it from scratch gives.
 
 use super::{ExecCtx, MaskBuffers};
 use crate::error::RenderError;
 use crate::gpu::{EdgeData, MASK_ACCUM_FORMAT, MASK_FORMAT, MaskBlend, MaskPassData};
 use crate::graph::{MaskNode, MaskRaster, NodeKind, RenderGraph};
-use crate::mask::{Expansion, MASK_EVEN_ODD, kernel_norm, kernel_radius};
+use std::hash::{Hash, Hasher};
+
+use crate::mask::{Expansion, MASK_EVEN_ODD, OutlineTile, kernel_norm, kernel_radius};
 use crate::pool::TexturePool;
 use crate::source::GpuImage;
 use crate::{IRect, MaskMode};
@@ -26,10 +35,13 @@ pub(super) struct MaskOut {
     pub origin: [f64; 2],
     /// Region size in texels.
     pub texels: [f64; 2],
-    /// Layer pixel at the region's texel (0, 0) corner.
+    /// Layer pixel at the corner of the mask's texel (0, 0) (of the whole
+    /// raster or accumulator; the region holds its window).
     pub px_origin: [f64; 2],
     /// Layer pixels per texel along x and y.
     pub scale: [f64; 2],
+    /// The window's first texel (the region's texel (0, 0)).
+    pub window: [f64; 2],
 }
 
 /// A region of an atlas page.
@@ -83,11 +95,6 @@ fn pack(sizes: &[[u32; 2]], limit: u32) -> (Vec<Place>, Vec<[u32; 2]>) {
     (places, pages)
 }
 
-fn src_of(img: &GpuImage) -> [f32; 4] {
-    let [w, h] = img.texture_size();
-    [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32]
-}
-
 fn rect_of(place: &Place) -> [f32; 4] {
     [
         place.origin[0] as f32,
@@ -115,6 +122,7 @@ pub(super) fn encode(
     pool: &mut TexturePool,
     buffers: &mut MaskBuffers,
     graph: &RenderGraph,
+    needed: &[bool],
 ) -> Result<Vec<Option<MaskOut>>, RenderError> {
     let mut outs: Vec<Option<MaskOut>> = vec![None; graph.nodes.len()];
     let nodes: Vec<(usize, &MaskNode)> = graph
@@ -122,11 +130,14 @@ pub(super) fn encode(
         .iter()
         .enumerate()
         .filter_map(|(i, n)| match &n.kind {
-            NodeKind::Mask(m) if !m.rasters.is_empty() => Some((i, m)),
+            NodeKind::Mask(m) if !m.rasters.is_empty() && needed[i] => Some((i, m)),
             _ => None,
         })
         .collect();
+    buffers.drawn = 0;
+    buffers.reused = 0;
     if nodes.is_empty() {
+        buffers.kept = None;
         return Ok(outs);
     }
     let gpu = ctx.gpu.clone();
@@ -152,43 +163,145 @@ pub(super) fn encode(
             size,
         )
     };
+
+    // What the frame before drew. A raster with the same inputs (bit for
+    // bit) is not drawn again: in place when the atlas has the same layout,
+    // else copied from the kept page to its new region (a region's texels do
+    // not depend on where it is).
+    let inputs: Vec<RasterInputs> = rasters
+        .iter()
+        .zip(&sizes)
+        .map(|((_, r), size)| RasterInputs::of(r, *size))
+        .collect();
+    let kept = buffers.kept.take();
+    let found: Vec<Option<usize>> = match &kept {
+        Some(k) => inputs
+            .iter()
+            .enumerate()
+            .map(|(i, input)| k.find(i, input))
+            .collect(),
+        None => vec![None; rasters.len()],
+    };
+    let matched = found.iter().any(Option::is_some);
+    let idle = match &kept {
+        Some(k) if !matched => k.idle + 1,
+        _ => 0,
+    };
+    let (old_pages, in_place) = match kept {
+        Some(k) if k.pages_in_budget() => {
+            let in_place = k.places == places && k.pages == pages;
+            (k.feathered.map(|f| (f.0, k.places, f.1)), in_place)
+        }
+        _ => (None, false),
+    };
+    // Per raster: `None` to draw it, else where its texels are (page, region).
+    let reuse: Vec<Option<(GpuImage, Place)>> = match &old_pages {
+        Some((images, old_places, _)) => found
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let j = (*f)?;
+                (!in_place || j == i).then(|| {
+                    let place = old_places[j];
+                    (images[place.page].clone(), place)
+                })
+            })
+            .collect(),
+        None => vec![None; rasters.len()],
+    };
+    let fresh: Vec<bool> = reuse.iter().map(Option::is_none).collect();
+    // Pages with a raster to draw, and those keeping some of their texels.
+    let mut dirty = vec![false; pages.len()];
+    let mut keeps = vec![false; pages.len()];
+    for (place, fresh) in places.iter().zip(&fresh) {
+        if *fresh {
+            dirty[place.page] = true;
+        } else if in_place {
+            keeps[place.page] = true;
+        }
+    }
+    let (feathered, charge) = match old_pages {
+        Some((images, _, charge)) if in_place => (images, Some(charge)),
+        _ => {
+            let mut feathered = Vec::with_capacity(pages.len());
+            for size in &pages {
+                feathered.push(page_image(pool, MASK_FORMAT, *size)?);
+            }
+            (feathered, None)
+        }
+    };
     let mut accum = Vec::with_capacity(pages.len());
     let mut resolved = Vec::with_capacity(pages.len());
-    let mut feathered = Vec::with_capacity(pages.len());
-    for size in &pages {
-        accum.push(page_image(pool, MASK_ACCUM_FORMAT, *size)?);
-        resolved.push(page_image(pool, MASK_FORMAT, *size)?);
-        feathered.push(page_image(pool, MASK_FORMAT, *size)?);
+    for (size, dirty) in pages.iter().zip(&dirty) {
+        if *dirty {
+            accum.push(Some(page_image(pool, MASK_ACCUM_FORMAT, *size)?));
+            resolved.push(Some(page_image(pool, MASK_FORMAT, *size)?));
+        } else {
+            accum.push(None);
+            resolved.push(None);
+        }
     }
 
-    // Edges (atlas texels) and pass records.
+    // Edges (atlas texels) and pass records. Outline tiles draw with the
+    // edges; the segments they test follow all draws in the buffer.
     let mut edges: Vec<EdgeData> = Vec::new();
+    let mut segments: Vec<EdgeData> = Vec::new();
     let mut records: Vec<MaskPassData> = Vec::new();
     let mut edge_draws: Vec<Vec<Draw>> = (0..pages.len()).map(|_| Vec::new()).collect();
     let mut h_draws: Vec<Vec<Draw>> = (0..pages.len()).map(|_| Vec::new()).collect();
     let mut v_draws: Vec<Vec<Draw>> = (0..pages.len()).map(|_| Vec::new()).collect();
     let rule = u32::from(MASK_EVEN_ODD);
-    for ((_, r), place) in rasters.iter().zip(&places) {
+    for (((_, r), place), _) in rasters
+        .iter()
+        .zip(&places)
+        .zip(&fresh)
+        .filter(|(_, fresh)| **fresh)
+    {
+        let accum = accum[place.page].as_ref().expect("a dirty page");
         let [ox, oy] = place.origin.map(|v| v as f32);
+        let lo = [r.window[0] as f32, r.window[1] as f32];
         let size = {
-            let [w, h] = accum[place.page].texture_size();
+            let [w, h] = accum.texture_size();
             [w as f32, h as f32]
         };
         let first = edges.len() as u32;
+        // Edges stay in the whole raster's texels; the page holds the window.
         edges.extend(r.edges.iter().map(|e| EdgeData {
-            p0: [e.p0[0] + ox, e.p0[1] + oy],
-            p1: [e.p1[0] + ox, e.p1[1] + oy],
-            xmax: r.xmax + ox,
-            chan: u32::from(e.stroke),
+            p0: e.p0,
+            p1: e.p1,
+            origin: [ox - lo[0], oy - lo[1]],
             size,
+            xmax: r.xmax,
+            chan: 0,
             weight: e.weight,
             _pad: 0.0,
         }));
-        if !r.edges.is_empty() {
+        let ps = r.pixel_scale.map(|v| v as f32);
+        let base = segments.len() as u32;
+        edges.extend(r.outline.tiles.iter().map(|t| EdgeData {
+            p0: [t.texels[0] as f32, t.texels[1] as f32],
+            p1: [t.texels[2] as f32, t.texels[3] as f32],
+            origin: [ox - lo[0], oy - lo[1]],
+            size,
+            xmax: r.outline.distance,
+            chan: 2,
+            // Made absolute below.
+            weight: (base + t.segments[0]) as f32,
+            _pad: t.segments[1] as f32,
+        }));
+        segments.extend(r.outline.segments.iter().map(|s| EdgeData {
+            p0: [s[0], s[1]],
+            p1: [s[2], s[3]],
+            origin: ps,
+            chan: 3,
+            ..EdgeData::default()
+        }));
+        let count = (edges.len() as u32) - first;
+        if count > 0 {
             edge_draws[place.page].push(Draw {
                 scissor: *place,
                 first,
-                count: r.edges.len() as u32,
+                count,
                 blend: MaskBlend::Replace,
                 source: 0,
             });
@@ -199,7 +312,9 @@ pub(super) fn encode(
             Expansion::Grow => 1,
             Expansion::Shrink => 2,
         };
-        let map = [1.0, 1.0, -ox, -oy];
+        let map = [1.0, 1.0, 0.0, 0.0];
+        let origin = [ox, oy, 0.0, 0.0];
+        let window = [lo[0], lo[1], lo[0], lo[1]];
         h_draws[place.page].push(Draw {
             scissor: *place,
             first: records.len() as u32,
@@ -209,7 +324,8 @@ pub(super) fn encode(
         });
         records.push(MaskPassData {
             map,
-            src: src_of(&accum[place.page]),
+            origin,
+            window,
             blur: [1.0, 0.0, sx, kernel_radius(sx) as f32],
             clip: r.clip.unwrap_or_default(),
             value: [0.0, 1.0, kernel_norm(sx), 0.0],
@@ -225,7 +341,8 @@ pub(super) fn encode(
         });
         records.push(MaskPassData {
             map,
-            src: src_of(&resolved[place.page]),
+            origin,
+            window,
             blur: [0.0, 1.0, sy, kernel_radius(sy) as f32],
             value: [0.0, 1.0, kernel_norm(sy), 0.0],
             mode: [1, 0, 0, 0],
@@ -243,7 +360,8 @@ pub(super) fn encode(
     let acc_sizes: Vec<[u32; 2]> = multi
         .iter()
         .map(|(_, m)| {
-            crate::source::texels_for(m.rect, m.pixel_scale).map(|v| v.clamp(1, limit - 2))
+            let [x0, y0, x1, y1] = m.window;
+            [x1 - x0, y1 - y0].map(|v| v.clamp(1, limit - 2))
         })
         .collect();
     let (acc_places, acc_pages) = pack(&acc_sizes, limit);
@@ -275,7 +393,8 @@ pub(super) fn encode(
             });
             records.push(MaskPassData {
                 map: [1.0, 1.0, 0.0, 0.0],
-                src: src_of(&feathered[places[first_raster].page]),
+                origin: [ax as f32, ay as f32, 0.0, 0.0],
+                window: [m.window[0] as f32, m.window[1] as f32, 0.0, 0.0],
                 value: [1.0, 0.0, 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(&places[first_raster]),
@@ -296,15 +415,22 @@ pub(super) fn encode(
                 },
                 source: rp.page,
             });
-            // Accumulator texel (page) → layer px → raster texel (region).
+            // Accumulator texel → layer px → raster texel (both in their
+            // regions).
             records.push(MaskPassData {
                 map: [
                     (ps / sx) as f32,
                     (ps / sy) as f32,
-                    ((f64::from(m.rect.x0 - r.rect.x0) - ax * ps) / sx) as f32,
-                    ((f64::from(m.rect.y0 - r.rect.y0) - ay * ps) / sy) as f32,
+                    (f64::from(m.rect.x0 - r.rect.x0) / sx) as f32,
+                    (f64::from(m.rect.y0 - r.rect.y0) / sy) as f32,
                 ],
-                src: src_of(&feathered[rp.page]),
+                origin: [ax as f32, ay as f32, 0.0, 0.0],
+                window: [
+                    m.window[0] as f32,
+                    m.window[1] as f32,
+                    r.window[0] as f32,
+                    r.window[1] as f32,
+                ],
                 value: [r.value[0], r.value[1], 1.0, 0.0],
                 mode: [2, 0, 0, 0],
                 src_rect: rect_of(rp),
@@ -317,6 +443,7 @@ pub(super) fn encode(
             texels: place.size.map(f64::from),
             px_origin: [f64::from(m.rect.x0), f64::from(m.rect.y0)],
             scale: [ps, ps],
+            window: [f64::from(m.window[0]), f64::from(m.window[1])],
         });
     }
     for ((n, r), place) in rasters.iter().zip(&places) {
@@ -327,9 +454,16 @@ pub(super) fn encode(
                 texels: place.size.map(f64::from),
                 px_origin: [f64::from(r.rect.x0), f64::from(r.rect.y0)],
                 scale: r.pixel_scale,
+                window: [f64::from(r.window[0]), f64::from(r.window[1])],
             });
         }
     }
+
+    let drawn = edges.len() as u32;
+    for e in edges.iter_mut().filter(|e| e.chan == 2) {
+        e.weight += drawn as f32;
+    }
+    edges.append(&mut segments);
 
     // Upload.
     let queue = gpu.queue();
@@ -358,11 +492,14 @@ pub(super) fn encode(
     // accumulators.
     let dummy = ctx.pipelines.dummy.clone();
     let masks = ctx.pipelines.masks();
-    let mut run = |ctx: &mut ExecCtx<'_>,
-                   target: &GpuImage,
-                   sources: &[&wgpu::TextureView],
-                   draws: &[Draw],
-                   edges_pass: bool| {
+    // `load`: keep the target's texels outside the draws (else cleared).
+    let run = |ctx: &mut ExecCtx<'_>,
+               encoder: &mut wgpu::CommandEncoder,
+               target: &GpuImage,
+               sources: &[&wgpu::TextureView],
+               draws: &[Draw],
+               edges_pass: bool,
+               load: bool| {
         let mut slot = masks.lock();
         let pipelines = slot.get_or_insert_with(|| crate::gpu::MaskPipelines::new(device));
         let groups: Vec<wgpu::BindGroup> = sources
@@ -401,7 +538,11 @@ pub(super) fn encode(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load: if load {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    },
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -440,23 +581,280 @@ pub(super) fn encode(
         }
     };
     for page in 0..pages.len() {
-        run(ctx, &accum[page], &[&dummy], &edge_draws[page], true);
-        let h: Vec<Draw> = h_draws[page]
-            .iter()
-            .map(|d| Draw { source: 0, ..*d })
-            .collect();
-        run(ctx, &resolved[page], &[&accum[page].view], &h, false);
-        let v: Vec<Draw> = v_draws[page]
-            .iter()
-            .map(|d| Draw { source: 0, ..*d })
-            .collect();
-        run(ctx, &feathered[page], &[&resolved[page].view], &v, false);
+        match (&accum[page], &resolved[page]) {
+            (Some(accum), Some(resolved)) => {
+                run(
+                    ctx,
+                    encoder,
+                    accum,
+                    &[&dummy],
+                    &edge_draws[page],
+                    true,
+                    false,
+                );
+                let h: Vec<Draw> = h_draws[page]
+                    .iter()
+                    .map(|d| Draw { source: 0, ..*d })
+                    .collect();
+                run(ctx, encoder, resolved, &[&accum.view], &h, false, false);
+                let v: Vec<Draw> = v_draws[page]
+                    .iter()
+                    .map(|d| Draw { source: 0, ..*d })
+                    .collect();
+                run(
+                    ctx,
+                    encoder,
+                    &feathered[page],
+                    &[&resolved.view],
+                    &v,
+                    false,
+                    keeps[page],
+                );
+            }
+            // Nothing drawn on a new page: its gutters still start at zero.
+            _ if !in_place => run(ctx, encoder, &feathered[page], &[&dummy], &[], false, false),
+            _ => {}
+        }
+        if in_place {
+            continue;
+        }
+        for (reuse, place) in reuse.iter().zip(&places) {
+            if let Some((image, from)) = reuse
+                && place.page == page
+            {
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &image.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: from.origin[0],
+                            y: from.origin[1],
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &feathered[page].texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: place.origin[0],
+                            y: place.origin[1],
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: place.size[0],
+                        height: place.size[1],
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
     }
+    // The pages copied from go back to the pool (the copies are recorded).
+    drop(reuse);
     let sources: Vec<&wgpu::TextureView> = feathered.iter().map(|f| &f.view).collect();
     for (page, draws) in acc_draws.iter().enumerate() {
-        run(ctx, &acc_images[page], &sources, draws, false);
+        run(
+            ctx,
+            encoder,
+            &acc_images[page],
+            &sources,
+            draws,
+            false,
+            false,
+        );
     }
+
+    // Keep this frame's inputs, and its pages while rasters are reused.
+    let drawn = fresh.iter().filter(|f| **f).count();
+    buffers.drawn = drawn;
+    buffers.reused = rasters.len() - drawn;
+    let (kept, short) = Kept::new(inputs, places, pages, feathered, charge, idle);
+    buffers.kept = Some(kept);
+    buffers.short = short;
     Ok(outs)
+}
+
+/// Bytes of a feathered mask page.
+fn page_bytes(page: &GpuImage) -> u64 {
+    let [w, h] = page.texture_size();
+    u64::from(w) * u64::from(h) * u64::from(MASK_FORMAT.block_copy_size(None).unwrap_or(2))
+}
+
+/// Most bytes of feathered mask pages kept for the next frame.
+const MAX_KEPT_BYTES: u64 = 256 << 20;
+
+/// Frames in a row in which no raster had the inputs of one in the frame
+/// before, after which the pages are no longer kept (masks animating
+/// everywhere); they are again once a raster repeats.
+const KEEP_IDLE_FRAMES: u32 = 3;
+
+/// What the frame before drew: the inputs of every raster, and its feathered
+/// pages while rasters are being reused.
+pub(super) struct Kept {
+    inputs: Vec<RasterInputs>,
+    /// Raster indices by input hash.
+    by_hash: rustc_hash::FxHashMap<u64, Vec<usize>>,
+    /// Region of each raster.
+    places: Vec<Place>,
+    /// Page sizes as packed.
+    pages: Vec<[u32; 2]>,
+    /// The pages, and their bytes in the budget of retained GPU memory.
+    feathered: Option<(Vec<GpuImage>, crate::cache::RetainedGpuBytes)>,
+    /// Frames in a row whose rasters all differed from the frame before's.
+    idle: u32,
+}
+
+impl Kept {
+    /// Keeps the pages unless the rasters stopped repeating, the pages are
+    /// larger than [`MAX_KEPT_BYTES`] or they do not fit the GPU memory budget
+    /// (`charge`: theirs already, when kept from the frame before). Also
+    /// returns the bytes the budget lacked (0 when it was not short).
+    fn new(
+        inputs: Vec<RasterInputs>,
+        places: Vec<Place>,
+        pages: Vec<[u32; 2]>,
+        images: Vec<GpuImage>,
+        charge: Option<crate::cache::RetainedGpuBytes>,
+        idle: u32,
+    ) -> (Self, u64) {
+        let mut by_hash: rustc_hash::FxHashMap<u64, Vec<usize>> = Default::default();
+        for (i, input) in inputs.iter().enumerate() {
+            by_hash.entry(input.hash).or_default().push(i);
+        }
+        let bytes: u64 = images.iter().map(page_bytes).sum();
+        let mut short = 0;
+        let feathered = if idle < KEEP_IDLE_FRAMES && bytes <= MAX_KEPT_BYTES {
+            match charge.or_else(|| crate::cache::RetainedGpuBytes::claim(bytes)) {
+                Some(charge) => Some((images, charge)),
+                None => {
+                    short = bytes;
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        (
+            Self {
+                inputs,
+                by_hash,
+                places,
+                pages,
+                feathered,
+                idle,
+            },
+            short,
+        )
+    }
+
+    /// The raster of the frame before with the same inputs as raster
+    /// `index` of this frame: the one at the same index first (rasters with
+    /// the same inputs on several layers keep their places).
+    fn find(&self, index: usize, input: &RasterInputs) -> Option<usize> {
+        if self.inputs.get(index) == Some(input) {
+            return Some(index);
+        }
+        self.by_hash
+            .get(&input.hash)?
+            .iter()
+            .copied()
+            .find(|&i| self.inputs[i] == *input)
+    }
+
+    /// Bytes of the pages kept.
+    pub(super) fn bytes(&self) -> u64 {
+        self.feathered
+            .as_ref()
+            .map_or(0, |(images, _)| images.iter().map(page_bytes).sum())
+    }
+
+    /// The pages are kept and still fit the GPU memory budget.
+    fn pages_in_budget(&self) -> bool {
+        self.feathered.is_some() && crate::cache::RetainedGpuBytes::within_budget()
+    }
+}
+
+/// Everything a feathered raster's texels are made from: the passes that
+/// draw it read nothing else, and nothing about where the atlas puts it.
+/// Mode, inversion and opacity apply where the raster is read; the fill rule
+/// is fixed ([`MASK_EVEN_ODD`]). Compared bit for bit.
+struct RasterInputs {
+    /// Edges as `[p0, p1, weight]` bits.
+    edges: Vec<[u32; 5]>,
+    /// The expansion outline: distance and pixel scale bits, tiles, segments.
+    outline: ([u32; 3], Vec<OutlineTile>, Vec<[u32; 4]>),
+    xmax: u32,
+    texels: [u32; 2],
+    /// The window's first texel (the texels are the whole raster's there).
+    window: [u32; 2],
+    sigma: [u32; 2],
+    clip: Option<[u32; 4]>,
+    expansion: Expansion,
+    hash: u64,
+}
+
+impl RasterInputs {
+    fn of(r: &MaskRaster, texels: [u32; 2]) -> Self {
+        let edges: Vec<[u32; 5]> = r
+            .edges
+            .iter()
+            .map(|e| [e.p0[0], e.p0[1], e.p1[0], e.p1[1], e.weight].map(f32::to_bits))
+            .collect();
+        let o = &r.outline;
+        let outline = (
+            [
+                o.distance.to_bits(),
+                (r.pixel_scale[0] as f32).to_bits(),
+                (r.pixel_scale[1] as f32).to_bits(),
+            ],
+            o.tiles.clone(),
+            o.segments.iter().map(|s| s.map(f32::to_bits)).collect(),
+        );
+        let xmax = r.xmax.to_bits();
+        let sigma = r.sigma.map(f32::to_bits);
+        let clip = r.clip.map(|c| c.map(f32::to_bits));
+        let window = [r.window[0], r.window[1]];
+        let mut h = rustc_hash::FxHasher::default();
+        (
+            &edges,
+            &outline,
+            xmax,
+            texels,
+            window,
+            sigma,
+            clip,
+            r.expansion,
+        )
+            .hash(&mut h);
+        Self {
+            edges,
+            outline,
+            xmax,
+            texels,
+            window,
+            sigma,
+            clip,
+            expansion: r.expansion,
+            hash: h.finish(),
+        }
+    }
+}
+
+impl PartialEq for RasterInputs {
+    fn eq(&self, other: &Self) -> bool {
+        self.hash == other.hash
+            && self.texels == other.texels
+            && self.window == other.window
+            && self.expansion == other.expansion
+            && self.xmax == other.xmax
+            && self.sigma == other.sigma
+            && self.clip == other.clip
+            && self.edges == other.edges
+            && self.outline == other.outline
+    }
 }
 
 #[cfg(test)]

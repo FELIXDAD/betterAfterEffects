@@ -431,7 +431,7 @@ pub fn prim_json(stage: &Stage, params: &PrimGetParams) -> Result<Json, bae_mode
         let Some(spec) = view.attr(name) else {
             continue;
         };
-        let mut entry = serde_json::to_value(spec).unwrap_or(Json::Null);
+        let mut entry = serde_json::to_value(spec).unwrap();
         if let Json::Object(obj) = &mut entry {
             if let Some(src) = view.attr_source(name) {
                 obj.insert("source".into(), json!(src));
@@ -484,6 +484,12 @@ pub fn prim_json(stage: &Stage, params: &PrimGetParams) -> Result<Json, bae_mode
         "attributes": attrs,
         "children": view.children().iter().map(|p| p.name().to_owned()).collect::<Vec<_>>(),
     });
+    if view.is_a(&PrimType::EFFECT)
+        || view.is_a(&PrimType::PUPPET_PIN)
+        || view.is_a(&PrimType::PAINT_STROKE)
+    {
+        out["point_space"] = json!(bae_model::effect::point_space(stage, &params.path));
+    }
     if !view.references().is_empty() {
         out["references"] = json!(view.references());
     }
@@ -752,6 +758,31 @@ mod tests {
         )
         .unwrap();
         assert!(tiny.contains("more prims not shown"), "{tiny}");
+    }
+
+    #[test]
+    fn prim_get_identifies_effect_point_space() {
+        let mut stage = stage();
+        let reg = CommandRegistry::with_builtins();
+        let user = AuthorId::new("user:test").unwrap();
+        let path = PrimPath::new("/comps/main/layers/title/twirl").unwrap();
+        reg.execute(
+            &mut stage,
+            &user,
+            "prim.create",
+            json!({"path":path,"prim_type":"Effect"}),
+        )
+        .unwrap();
+        let result = prim_json(
+            &stage,
+            &PrimGetParams {
+                path,
+                checkpoint: None,
+                include_defaults: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(result["point_space"], "composition");
     }
 
     #[test]

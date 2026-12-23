@@ -6,45 +6,158 @@
 //! folders above it, AE's "relative to the project" when a project moved
 //! with its footage), then the file name near the project.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_model::asset::AssetFile;
 use bae_model::{AttrSpec, PrimPath, PrimTree, Value};
 
+use crate::disk::{Disk, at_once};
 use crate::format::{AssetEntry, Interchange};
 use crate::report::{EntryKind, ImportReport};
 
 const RELATIVE: &str = "file:relative";
 const ORIGINAL: &str = "file:original";
+const SIZE: &str = "file:size";
+const MTIME: &str = "file:mtime";
 
 /// How deep and how wide the search by file name looks.
 const SEARCH_DEPTH: usize = 3;
 const SEARCH_ENTRIES: usize = 5000;
 
-/// Points the asset `t` (at `old` in the file) at its file, if it has one.
+/// Shared by every asset in one import. Build the bounded name index only
+/// when recorded and project-relative paths have failed.
+pub(crate) struct ProjectSearch<'a> {
+    doc: &'a Interchange,
+    base: &'a Path,
+    /// The folder the BAE project is saved in.
+    project: Option<&'a Path>,
+    disk: Disk,
+    duplicates: HashSet<String>,
+    names: OnceLock<HashMap<String, Vec<PathBuf>>>,
+}
+
+impl<'a> ProjectSearch<'a> {
+    pub(crate) fn new(base: &'a Path, project: Option<&'a Path>, doc: &'a Interchange) -> Self {
+        Self {
+            doc,
+            base,
+            project,
+            disk: Disk::default(),
+            duplicates: duplicate_names(doc),
+            names: OnceLock::new(),
+        }
+    }
+
+    fn file(&self, path: &Path) -> Option<AssetFile> {
+        self.disk.file(path, self.project)
+    }
+
+    fn by_name(&self, name: &str, size: Option<u64>) -> Option<AssetFile> {
+        let paths = self
+            .names
+            .get_or_init(|| index_names(self.base).unwrap_or_default());
+        self.only(paths.get(name)?.iter().cloned(), size)
+    }
+
+    /// The one file of `paths` that is there, `size` bytes long.
+    fn only(&self, paths: impl Iterator<Item = PathBuf>, size: Option<u64>) -> Option<AssetFile> {
+        let mut found = paths
+            .filter_map(|p| self.file(&p))
+            .filter(|f| size.is_none_or(|s| f.size == s));
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+
+    /// The file of each of `assets` (their paths in the interchange file).
+    pub(crate) fn find_all(&self, assets: &[(&PrimPath, &PrimTree)]) -> Vec<Option<AssetFile>> {
+        at_once(assets, |(old, t)| self.find(old, t))
+    }
+
+    fn find(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+        let (entry, original) = recorded(old, t, self.doc)?;
+        let size = entry.and_then(|e| e.size);
+        candidates(t, entry, self.doc, self.base, &original)
+            .iter()
+            .find_map(|p| self.file(p))
+            .or_else(|| {
+                let name = file_name(&original);
+                if self.duplicates.contains(&name.to_ascii_lowercase()) {
+                    return None;
+                }
+                let moved = moved_with_project(&original, self.base);
+                let mut there = moved.iter().filter_map(|p| self.file(p));
+                match there.find(|f| size.is_none_or(|s| f.size == s)) {
+                    Some(first) => {
+                        let another = there.any(|f| size.is_none_or(|s| f.size == s));
+                        (!another).then_some(first)
+                    }
+                    None => self.by_name(name, size),
+                }
+            })
+    }
+}
+
+/// The manifest's entry of the asset `t` (at `old` in the file) and the path
+/// its file had; `None` when it has no file.
+fn recorded<'d>(
+    old: &PrimPath,
+    t: &PrimTree,
+    doc: &'d Interchange,
+) -> Option<(Option<&'d AssetEntry>, String)> {
+    let kind = string(t, "kind").unwrap_or_default();
+    if !matches!(kind.as_str(), "footage" | "sequence") {
+        return None;
+    }
+    let entry = doc.assets.iter().find(|e| e.prim == old.as_str());
+    let original = string(t, ORIGINAL).or_else(|| entry.and_then(|e| e.path_absolute.clone()))?;
+    Some((entry, original))
+}
+
+/// Ambiguous source names must never be recovered by basename on initial open.
+fn duplicate_names(doc: &Interchange) -> HashSet<String> {
+    let mut originals = HashMap::<String, HashSet<String>>::new();
+    let trees = doc
+        .root("assets")
+        .into_iter()
+        .flat_map(|root| &root.children)
+        .filter_map(|t| string(t, ORIGINAL));
+    for path in trees.chain(
+        doc.assets
+            .iter()
+            .filter_map(|entry| entry.path_absolute.clone()),
+    ) {
+        originals
+            .entry(file_name(&path).to_ascii_lowercase())
+            .or_default()
+            .insert(path.replace('\\', "/"));
+    }
+    originals
+        .into_iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Points the asset `t` (at `old` in the file) at its file, `found` by
+/// [`ProjectSearch::find_all`], if it has one. Whether that may be another file
+/// by now ([`ImportReport::changed_footage`]).
 pub(crate) fn relink(
     t: &mut PrimTree,
     old: &PrimPath,
     doc: &Interchange,
-    base_dir: &Path,
-    project_dir: Option<&Path>,
+    found: Option<AssetFile>,
     report: &mut ImportReport,
-) {
-    let kind = string(t, "kind").unwrap_or_default();
-    if !matches!(kind.as_str(), "footage" | "sequence") {
-        return;
-    }
-    let entry = doc.assets.iter().find(|e| e.prim == old.as_str());
-    let original = string(t, ORIGINAL).or_else(|| entry.and_then(|e| e.path_absolute.clone()));
-    let Some(original) = original else {
-        return;
+) -> bool {
+    let Some((entry, original)) = recorded(old, t, doc) else {
+        return false;
     };
+    let kind = string(t, "kind").unwrap_or_default();
+    let seen = [SIZE, MTIME].map(|a| t.spec.attrs.get(a).cloned());
     let size = entry.and_then(|e| e.size);
-    let found = candidates(t, entry, doc, base_dir, &original)
-        .into_iter()
-        .find(|p| p.is_file())
-        .or_else(|| by_name(base_dir, file_name(&original), size));
-    match found.and_then(|p| AssetFile::from_path(&p, project_dir, false).ok()) {
+    match found {
         Some(file) => {
             for op in file.to_ops(&PrimPath::root()) {
                 if let bae_model::Op::SetValue { attr, value, .. } = op {
@@ -59,8 +172,37 @@ pub(crate) fn relink(
                 }
             }
             report.counts.footage_found += 1;
+            // A file of another length is another file: the item keeps what the
+            // project knew of it, so that it is found changed and read again
+            // (as AE does, which reloads no sequences by itself). Its time
+            // alone also changes when it is copied.
+            let recorded = match seen[0].as_ref().and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(length)) => Some(*length),
+                _ => None,
+            };
+            let length = size.and_then(|s| i64::try_from(s).ok()).or(recorded);
+            let changed = kind == "footage" && length != i64::try_from(file.size).ok();
+            if changed && let Some(length) = length {
+                let length = AttrSpec::with_value(Value::Int(length));
+                t.spec.attrs.insert(SIZE.into(), length);
+                match &seen[1] {
+                    Some(time) => t.spec.attrs.insert(MTIME.into(), time.clone()),
+                    None => t.spec.attrs.remove(MTIME),
+                };
+            }
+            changed
         }
         None => {
+            // Not where it was for whoever made the project.
+            t.spec.attrs.insert(
+                ORIGINAL.into(),
+                AttrSpec::with_value(Value::String(bae_model::asset::named(&original))),
+            );
+            if let Some(size) = size.and_then(|s| i64::try_from(s).ok()) {
+                t.spec
+                    .attrs
+                    .insert("file:size".into(), AttrSpec::with_value(Value::Int(size)));
+            }
             // Relative to the interchange file, which is not the project.
             t.spec.attrs.remove(RELATIVE);
             t.spec.attrs.insert(
@@ -76,8 +218,30 @@ pub(crate) fn relink(
                 "file not found: imported as missing footage (File ▸ Replace Footage relinks it)"
                     .into(),
             );
+            false
         }
     }
+}
+
+/// Illustrator and PDF footage becomes vector footage (kind `vector`, as
+/// BAE's own import makes it): drawn as vectors, not decoded as media, which
+/// drew colour bars. AE's project and its export call it footage.
+pub(crate) fn mark_vector_footage(t: &mut PrimTree) {
+    let vector = string(t, "kind").as_deref() == Some("footage")
+        && string(t, ORIGINAL).is_some_and(|f| is_vector_file(&f));
+    if vector {
+        t.spec.attrs.insert(
+            "kind".to_owned(),
+            AttrSpec::with_value(Value::Enum("vector".into())),
+        );
+    }
+}
+
+/// An Illustrator or PDF file (by its extension; the path may be Windows').
+fn is_vector_file(path: &str) -> bool {
+    file_name(path)
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ai") || ext.eq_ignore_ascii_case("pdf"))
 }
 
 fn string(t: &PrimTree, attr: &str) -> Option<String> {
@@ -129,7 +293,6 @@ fn candidates(
         // The .aep's folder moved along with the interchange file.
         out.push(base_dir.join(r));
     }
-    out.extend(moved_with_project(original, base_dir));
     out
 }
 
@@ -182,36 +345,51 @@ fn moved_with_project(original: &str, base_dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A file named `name` in `dir` or below (and of `size` bytes when known).
-fn by_name(dir: &Path, name: &str, size: Option<u64>) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
-    let mut queue = vec![(dir.to_owned(), 0)];
-    let mut seen = 0;
-    while let Some((d, depth)) = queue.pop() {
-        let Ok(read) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        for e in read.flatten() {
-            seen += 1;
-            if seen > SEARCH_ENTRIES {
+/// A partial scan cannot establish that a basename is unique.
+fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
+    let seen = AtomicUsize::new(0);
+    let read = |dir: &PathBuf| {
+        let mut out = (Vec::new(), Vec::new());
+        for e in std::fs::read_dir(dir).ok()? {
+            let e = e.ok()?;
+            if seen.fetch_add(1, Ordering::Relaxed) >= SEARCH_ENTRIES {
                 return None;
             }
-            let p = e.path();
-            let Ok(ty) = e.file_type() else {
-                continue;
-            };
-            if ty.is_dir() {
-                if depth < SEARCH_DEPTH {
-                    queue.push((p, depth + 1));
+            let folder = e.file_type().ok()?.is_dir();
+            if folder { &mut out.0 } else { &mut out.1 }.push(e.path());
+        }
+        Some(out)
+    };
+    let mut names = HashMap::<String, Vec<PathBuf>>::new();
+    let mut folders = vec![dir.to_owned()];
+    for _ in 0..=SEARCH_DEPTH {
+        let mut below = Vec::new();
+        for read in at_once(&folders, read) {
+            let (inner, files) = read?;
+            below.extend(inner);
+            for file in files {
+                if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
+                    names.entry(name.to_owned()).or_default().push(file);
                 }
-            } else if e.file_name().to_str() == Some(name)
-                && size.is_none_or(|s| e.metadata().is_ok_and(|m| m.len() == s))
-            {
-                return Some(p);
             }
         }
+        folders = below;
     }
-    None
+    Some(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Illustrator and PDF files are vector footage, whatever the case of
+    /// their extension and whichever system's path AE stored.
+    #[test]
+    fn illustrator_and_pdf_files_are_vector_footage() {
+        assert!(is_vector_file("/Users/me/logo.ai"));
+        assert!(is_vector_file("C:\\art\\Poster.PDF"));
+        assert!(!is_vector_file("/Users/me/clip.mov"));
+        assert!(!is_vector_file("/Users/me/pdf"));
+        assert!(!is_vector_file("/Users/me.ai/notes.txt"));
+    }
 }

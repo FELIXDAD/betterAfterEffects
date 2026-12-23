@@ -247,7 +247,8 @@ fn tip_text() -> Option<String> {
             }
             let i = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos() as usize)
+                .unwrap()
+                .subsec_nanos() as usize
                 % tips.len();
             Some(tips.swap_remove(i))
         })

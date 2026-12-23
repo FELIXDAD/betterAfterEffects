@@ -7,7 +7,7 @@ pub use secondary_curve::LumetriCurve;
 
 pub use key::lumetri_key_edits;
 
-use crate::blur::{self, Edge};
+use crate::blur::{self, Edge, Shape};
 use crate::effects::{
     image_grid,
     lut::{LutCache, LutSource},
@@ -159,13 +159,26 @@ fn sharpen_radius(amount: f64) -> i32 {
     }
 }
 
+/// σ of the HSL Secondary mask blur (AE 26.2, measured on the blurred mask
+/// at Blur 10 and 30: a Gaussian of 1.05 × Blur that ends at 2.25σ).
+fn mask_sigma(blur: f64) -> f64 {
+    1.05 * blur
+}
+
 fn secondary_roi(v: Params<'_>, roi: IRect) -> IRect {
     if !v.b(68) {
         return roi;
     }
-    let sigma = v.f(82) * v.p.scale;
+    let sigma = mask_sigma(v.f(82)) * v.p.scale;
     let mask = if sigma > 0. {
-        blur::plan_gaussian(IRect::EMPTY, [sigma; 2], Edge::Repeat, roi).read
+        blur::plan_shape(
+            Shape::ShortGaussian,
+            IRect::EMPTY,
+            [sigma; 2],
+            Edge::Repeat,
+            roi,
+        )
+        .read
     } else {
         roi
     };
@@ -360,6 +373,49 @@ fn curves(v: Params<'_>, u: &mut UniformWriter) -> u32 {
 
 // The hue axis wraps at red. A local extremum has a horizontal tangent;
 // adjacent monotone intervals share their harmonic-mean secant slope.
+/// Points of `channel` (0 master, 1 red, 2 green, 3 blue) in an RGB Curve
+/// value (parameter 39), sorted by x.
+pub fn lumetri_rgb_points(value: Option<&Value>, channel: usize) -> Vec<[f64; 2]> {
+    let Some(Value::FloatList(values)) = value else {
+        return Vec::new();
+    };
+    let mut points: Vec<_> = values
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter(|p| p[0] == channel as f64 && p[1].is_finite() && p[2].is_finite())
+        .map(|p| [p[1], p[2]])
+        .collect();
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    points
+}
+
+/// `value` with the points of `channel` replaced.
+pub fn lumetri_rgb_with(value: Option<&Value>, channel: usize, points: &[[f64; 2]]) -> Value {
+    let mut out: Vec<f64> = match value {
+        Some(Value::FloatList(values)) => values
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|p| p[0] != channel as f64)
+            .flatten()
+            .copied()
+            .collect(),
+        _ => Vec::new(),
+    };
+    out.extend(points.iter().flat_map(|&[x, y]| [channel as f64, x, y]));
+    Value::FloatList(out)
+}
+
+/// The graded RGB Curve of `points` at 256 inputs (the identity without
+/// points).
+pub fn lumetri_rgb_samples(points: &[[f64; 2]]) -> [f64; 256] {
+    if points.is_empty() {
+        return std::array::from_fn(|k| k as f64 / 255.);
+    }
+    curve_samples(&mut points.to_vec(), false)
+}
+
 fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
     if points.is_empty() {
         return [0.; 256];
@@ -409,22 +465,18 @@ fn kernel(
     format: wgpu::TextureFormat,
     basic: bool,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
+    const SHARED: &str = bae_gpu::wgsl!("shared.wgsl");
     let (label, shader) = if basic {
-        (
-            "Lumetri Basic",
-            concat!(include_str!("shared.wgsl"), include_str!("basic.wgsl")),
-        )
+        ("Lumetri Basic", [SHARED, bae_gpu::wgsl!("basic.wgsl")])
     } else {
-        (
-            "Lumetri Grading",
-            concat!(include_str!("shared.wgsl"), include_str!("grading.wgsl")),
-        )
+        ("Lumetri Grading", [SHARED, bae_gpu::wgsl!("grading.wgsl")])
     };
-    image_grid::kernel_with_inputs(
+    image_grid::kernel_at(
         rt,
         format,
         label,
-        shader,
+        &shader,
+        "main",
         if basic { BASIC_BYTES } else { GRADING_BYTES } as u32,
         if basic { 1 } else { 2 },
     )
@@ -476,37 +528,6 @@ impl TargetEffect for Lumetri {
             image_grid::layer_rect(p)
         };
         let input_grid = image_grid::pixel_rect(input.rect, 1. / grid);
-        if self.def.match_name == "CS Vignette" {
-            let amount = (-v.f(1) / 100.).clamp(-5., 5.);
-            if amount == 0. {
-                return Ok(input.clone());
-            }
-            let mut u = UniformWriter::with_size(CHROMA_OFFSET + CHROMA_GRID);
-            vignette_curve(&mut u, amount);
-            let center = match p.value(3) {
-                Some(Value::Vec2(xy)) => xy.map(|a| (a * p.scale) as f32),
-                _ => [
-                    (bounds.x0 + bounds.x1) as f32 * 0.5,
-                    (bounds.y0 + bounds.y1) as f32 * 0.5,
-                ],
-            };
-            let dx = (center[0] - 0.5 * (bounds.x0 + bounds.x1) as f32).round() as i32;
-            let dy = (center[1] - 0.5 * (bounds.y0 + bounds.y1) as f32).round() as i32;
-            u.u32(40, u32::from(p.float))
-                .u32(44, 8 | 256)
-                .i32s(
-                    48,
-                    &[
-                        bounds.x0 + dx,
-                        bounds.y0 + dy,
-                        bounds.x1 + dx,
-                        bounds.y1 + dy,
-                    ],
-                )
-                .f32(64, (v.f(5) * 0.01) as f32)
-                .f32s(224, &[amount as f32, (1. - v.f(2) / 120.) as f32, 0., 1.]);
-            return render_pass(target, input, roi, grid, false, u, None);
-        }
         let secondary_read = secondary_roi(v, roi).intersect(&input_grid);
         let read = secondary_read
             .inflate(sharpen_radius(v.f(29)) * i32::from(v.b(23)))
@@ -671,8 +692,14 @@ impl TargetEffect for Lumetri {
         }
         let mut mask = None;
         if refine {
-            let sigma = v.f(82) * p.scale;
-            let plan = blur::plan_gaussian(input_grid, [sigma; 2], Edge::Repeat, roi);
+            let sigma = mask_sigma(v.f(82)) * p.scale;
+            let plan = blur::plan_shape(
+                Shape::ShortGaussian,
+                input_grid,
+                [sigma; 2],
+                Edge::Repeat,
+                roi,
+            );
             let mask_rect = plan.read.intersect(&input_grid);
             let mut settings = UniformWriter {
                 bytes: u.bytes.clone(),
@@ -698,6 +725,10 @@ impl TargetEffect for Lumetri {
         let y = correction[0] * 0.2126 + correction[1] * 0.7152 + correction[2] * 0.0722;
         u.f32s(CORRECTION_OFFSET, &correction.map(|c| c - y));
         u.u32(44, flags);
+        // Large pictures: no submission may take a slow GPU long.
+        if (refine || sharpen) && roi.area() > 4_000_000 {
+            target.flush();
+        }
         render_pass(target, &image, roi, grid, false, u, mask.as_ref())
     }
 }
@@ -707,51 +738,4 @@ fn vignette_curve(u: &mut UniformWriter, amount: f64) {
     let at = SPLIT_OFFSET - 512;
     u.bytes[at..at + 512]
         .copy_from_slice(&include_bytes!("vignette.bin")[row * 256..row * 256 + 512]);
-}
-pub(crate) fn cc_vignette() -> Builtin {
-    let mut b = crate::catalog::DefBuilder::new("CS Vignette", "CC Vignette", "Stylize");
-    b = b.slider(
-        1,
-        "Amount",
-        "Amount",
-        100.0,
-        [-1000.0, 1000.0],
-        [-1000.0, 1000.0],
-        2,
-        "none",
-    );
-    b = b.slider(
-        2,
-        "Angle of View",
-        "Angle of View",
-        45.0,
-        [0.0, 120.0],
-        [0.0, 120.0],
-        2,
-        "none",
-    );
-    b.push(
-        3,
-        "Center",
-        "Center",
-        bae_model::ParamKind::Point,
-        Some(Value::Vec2([320.0, 180.0])),
-    );
-    b = b.slider(
-        5,
-        "Pin Highlights",
-        "Pin Highlights",
-        0.0,
-        [0.0, 100.0],
-        [0.0, 100.0],
-        2,
-        "none",
-    );
-    let (def, labels) = b.reference_points().build();
-    rust_builtin(
-        (Arc::new(Lumetri { def }), labels),
-        "cc-vignette",
-        "CC Vignette",
-        &["晕影", "vignette"],
-    )
 }

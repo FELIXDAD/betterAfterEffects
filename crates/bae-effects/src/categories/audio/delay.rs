@@ -4,7 +4,7 @@ pub(super) fn effect() -> Builtin {
     let builder = DefBuilder::new("ADBE Aud Delay", "Delay", "Audio")
         .slider(
             1,
-            "Delay Time (ms)",
+            "Delay Time (milliseconds)",
             "延迟时间（毫秒）",
             500.0,
             [0.0, 5000.0],

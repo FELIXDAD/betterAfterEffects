@@ -106,7 +106,7 @@ impl RenderLog {
         std::fs::create_dir_all(&dir)?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
+            .unwrap()
             .as_millis();
         for suffix in 0.. {
             let path = dir.join(format!(
@@ -136,7 +136,7 @@ impl RenderLog {
                         job.comp,
                         job.start,
                         job.end,
-                        job.rate.as_f64()
+                        job.frame_rate.unwrap_or(job.rate).as_f64()
                     );
                     for m in &job.outputs {
                         let _ = writeln!(
@@ -161,7 +161,8 @@ impl RenderLog {
             && let Some((_, out)) = &mut self.file
         {
             let count = (total / job.outputs.len()).max(1);
-            let frame = job.start.max(0) + ((done - 1) % count) as i64;
+            let first = Frames::of(job.rate, job.frame_rate, (job.start.max(0), job.end)).first;
+            let frame = first + ((done - 1) % count) as i64;
             let _ = writeln!(
                 out,
                 "{} · {} · {:.3}s",
@@ -173,12 +174,26 @@ impl RenderLog {
         }
     }
 
-    pub fn finish(mut self, job: &Job, status: &ItemStatus) -> Option<PathBuf> {
-        if self.file.is_none() && matches!(status, ItemStatus::Failed(_)) {
+    /// Ends the log with the item's status, then `cause`, the error as
+    /// reported, when the status words it differently (#302).
+    pub fn finish(
+        mut self,
+        job: &Job,
+        status: &ItemStatus,
+        cause: Option<&str>,
+    ) -> Option<PathBuf> {
+        let warned = matches!(status, ItemStatus::Done { warnings, .. } if !warnings.is_empty());
+        if self.file.is_none() && (matches!(status, ItemStatus::Failed(_)) || warned) {
             self.file = Self::create(job).ok();
         }
         let (path, mut out) = self.file?;
-        writeln!(out, "{status:?}").and_then(|_| out.flush()).ok()?;
+        writeln!(out, "{status:?}").ok()?;
+        if let Some(cause) =
+            cause.filter(|c| !matches!(status, ItemStatus::Failed(m) if m.as_str() == *c))
+        {
+            writeln!(out, "{cause}").ok()?;
+        }
+        out.flush().ok()?;
         Some(path)
     }
 }

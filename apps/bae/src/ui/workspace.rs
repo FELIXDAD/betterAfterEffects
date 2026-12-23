@@ -31,10 +31,28 @@ pub struct StatusInfo {
     /// When the notice was set: AE has no status bar, so it shows for a few
     /// seconds at the window's lower left.
     pub notice_at: Option<std::time::Instant>,
+    /// The notice's action, a link after its text ([`edit_notice_action`]).
+    pub notice_action: Option<NoticeAction>,
+}
+
+/// What a notice offers to do about it: a link after its text.
+#[derive(Debug, Clone)]
+pub struct NoticeAction {
+    pub label: String,
+    pub invocation: Invocation,
 }
 
 /// How long a notice stays up.
 const NOTICE_SECONDS: f32 = 6.0;
+/// How long a notice with a link stays up, after it was set or the pointer
+/// last left it: time to read it, then reach for the link.
+const NOTICE_WITH_ACTION_SECONDS: f32 = 12.0;
+
+/// Where the status bar remembers when the pointer was last over a notice
+/// with a link (egui temporary data).
+fn notice_hover_id() -> egui::Id {
+    egui::Id::new("bae-notice-hovered-at")
+}
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
@@ -81,16 +99,123 @@ pub(crate) fn gpu_kind(kind: bae_gpu::wgpu::DeviceType) -> &'static str {
 pub fn failure_notice(error: &bae_model::CommandError) -> String {
     match error {
         bae_model::CommandError::Model(bae_model::ModelError::LayerLocked { name, .. }) => {
-            tr("Layer “{name}” is locked. Unlock it first.").replace("{name}", name)
+            tr(bae_ui::read_only::LAYER_LOCKED).replace("{name}", name)
         }
         other => tr("The last action failed: {reason}").replace("{reason}", &other.to_string()),
     }
+}
+
+/// The status bar text for what a command's step says to the user
+/// ([`bae_model::EditNote`]): the agent proposal they took over by editing
+/// it, or that a stronger sublayer hides their edit. Empty when it says
+/// nothing.
+pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> String {
+    use bae_model::EditNote;
+    let name = |path, attr| bae_ui_motion::attr_display_name(stage, path, attr);
+    // Notes of one kind about proposals: the first one named, the rest counted.
+    let about_proposal = |pick: fn(&EditNote) -> bool, one: &str, more: &str| {
+        let picked: Vec<_> = notes
+            .iter()
+            .filter(|n| pick(n))
+            .filter_map(|n| match n {
+                EditNote::TakenOver {
+                    path,
+                    attr,
+                    proposal,
+                }
+                | EditNote::Kept {
+                    path,
+                    attr,
+                    proposal,
+                } => Some((path, attr, proposal)),
+                EditNote::Hidden { .. } => None,
+            })
+            .collect();
+        let (path, attr, proposal) = picked.first()?;
+        let text = if picked.len() == 1 { tr(one) } else { tr(more) };
+        Some(
+            text.replace("{agent}", proposal.as_str().trim_start_matches("agent/"))
+                .replace("{property}", &name(path, attr))
+                .replace("{count}", &(picked.len() - 1).to_string()),
+        )
+    };
+    let taken = about_proposal(
+        |n| matches!(n, EditNote::TakenOver { .. }),
+        "Took over {agent}’s proposal for “{property}”",
+        "Took over {agent}’s proposal for “{property}” and {count} more",
+    );
+    let kept = || {
+        about_proposal(
+            |n| matches!(n, EditNote::Kept { .. }),
+            "Kept the current “{property}”: it changed after {agent} proposed it",
+            "Kept the current “{property}” and {count} more: they changed after {agent} proposed them",
+        )
+    };
+    let hidden = || {
+        let hidden: Vec<_> = notes
+            .iter()
+            .filter_map(|n| match n {
+                EditNote::Hidden { path, attr, by } => Some((path, attr, by)),
+                _ => None,
+            })
+            .collect();
+        let (path, attr, by) = hidden.first()?;
+        let text = if hidden.len() == 1 {
+            tr("“{property}” is overridden by “{layer}”: your change is hidden for now")
+        } else {
+            tr(
+                "“{property}” and {count} more are overridden by other layers: your changes are hidden for now",
+            )
+        };
+        Some(
+            text.replace("{property}", &name(path, attr))
+                .replace("{layer}", by.as_str())
+                .replace("{count}", &(hidden.len() - 1).to_string()),
+        )
+    };
+    taken.or_else(kept).or_else(hidden).unwrap_or_default()
+}
+
+/// The action of [`edit_notice`]'s text when it says edits are hidden under
+/// other sublayers and the user may write them: “Edit in That Layer” moves
+/// each new opinion up into the sublayer that hides it, taking over agents'
+/// proposals above that one, all in one step (`opinion.move_up`), so they
+/// show.
+pub fn edit_notice_action(
+    stage: &bae_model::Stage,
+    notes: &[bae_model::EditNote],
+    writable: bool,
+) -> Option<NoticeAction> {
+    use bae_model::EditNote;
+    // The notice names a take-over or a kept value first; then this is not it.
+    if !writable || notes.iter().any(|n| !matches!(n, EditNote::Hidden { .. })) {
+        return None;
+    }
+    let moves: Vec<serde_json::Value> = notes
+        .iter()
+        .filter_map(|n| match n {
+            EditNote::Hidden { path, attr, by } if stage.layer_stack().contains(by) => {
+                Some(serde_json::json!({
+                    "path": path, "attr": attr, "from": stage.edit_target(), "to": by,
+                }))
+            }
+            _ => None,
+        })
+        .collect();
+    (!moves.is_empty()).then(|| NoticeAction {
+        label: tr("Edit in That Layer").to_owned(),
+        invocation: Invocation::with_params(
+            "opinion.move_up",
+            serde_json::json!({ "moves": moves }),
+        ),
+    })
 }
 
 /// The status bar template of a plugin notice (`{plugin}`, `{detail}`).
 pub fn plugin_notice_template(kind: bae_plugin::NoticeKind) -> &'static str {
     use bae_plugin::NoticeKind as K;
     match kind {
+        // Shown as a number of plug-ins instead (`crate::plugin_failures`).
         K::LoadFailed => "Plugin {plugin} could not be loaded and is disabled: {detail}",
         K::RenderFailed => "Plugin {plugin} failed to render a frame: {detail}",
         K::Crashed => "Plugin {plugin} crashed and will be restarted: {detail}",
@@ -299,6 +424,8 @@ impl Workspace {
                     "disk.clean_database_and_cache",
                     crate::file_association::SET_BAE,
                     crate::file_association::RESTORE_AE,
+                    bae_ui::settings::IMPORT_SKIN,
+                    bae_ui::settings::EXPORT_SKIN,
                 ]),
         }
         .with_file_association_unknown()
@@ -379,6 +506,17 @@ impl Workspace {
         self.settings.set_cache_free_space(dir, free);
     }
 
+    /// Preferences ▸ Appearance ▸ Skin ▸ Import…: adds the skin in `text`
+    /// (the chosen file) and selects it; returns its name.
+    pub fn import_skin(&mut self, text: &str) -> Result<String, bae_ui::skin::SkinError> {
+        self.settings.import_skin(text)
+    }
+
+    /// Preferences ▸ Appearance ▸ Skin ▸ Export…: a file name and the file.
+    pub fn skin_to_export(&self) -> Option<(String, String)> {
+        self.settings.skin_to_export()
+    }
+
     /// Answers a Choose Folder… button.
     pub fn set_setting(&mut self, key: &str, value: String) {
         self.settings.set(key, value);
@@ -399,6 +537,11 @@ impl Workspace {
         self.dismiss_home();
         (inv.id == bae_ui::action::ids::QUIT && self.alerts.is_empty())
             || !self.modal_open(resources)
+    }
+
+    /// An alert is showing or waiting to show.
+    pub fn has_alerts(&self) -> bool {
+        !self.alerts.is_empty()
     }
 
     /// Shows `pending` after the alerts before it (the same alert once).
@@ -524,9 +667,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Where Keyboard Shortcuts keeps its presets (acceptance tests, macOS run:
-    /// a temporary folder).
-    #[cfg(all(test, target_os = "macos"))]
+    /// Use a temporary presets folder for shortcut acceptance tests.
+    #[cfg(all(test, any(target_os = "macos", windows)))]
     pub fn set_shortcut_presets_dir(&mut self, dir: Option<std::path::PathBuf>) {
         self.workbench.set_shortcut_presets_dir(dir);
     }
@@ -560,6 +702,46 @@ impl Workspace {
         out
     }
 
+    /// `panels` side by side on black, each `size` large, wrapped at the
+    /// window's right edge: the headless mode's screenshots of panel layouts.
+    pub fn panel_sheet(
+        &mut self,
+        ui: &mut egui::Ui,
+        panels: &[(bae_ui::PanelId, egui::Vec2)],
+        doc: &Document,
+        resources: &Resources,
+    ) -> Vec<Invocation> {
+        const GAP: f32 = 4.0;
+        let title = doc.title();
+        let cx = WorkbenchContext {
+            stage: doc.stage(),
+            author: doc.author(),
+            resources,
+            title: &title,
+            dirty: doc.is_dirty(),
+        };
+        let screen = ui.ctx().viewport_rect();
+        ui.painter()
+            .rect_filled(screen, 0.0, bae_ui::theme::color::APP_BG);
+        let (mut at, mut row) = (screen.min, 0.0_f32);
+        let mut out = Vec::new();
+        for (i, (panel, size)) in panels.iter().enumerate() {
+            if at.x > screen.left() && at.x + size.x > screen.right() {
+                at = egui::pos2(screen.left(), at.y + row + GAP);
+                row = 0.0;
+            }
+            let rect = egui::Rect::from_min_size(at, *size);
+            ui.painter()
+                .rect_filled(rect, 0.0, bae_ui::theme::color::PANEL);
+            let mut child = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(rect));
+            child.set_clip_rect(rect);
+            out.extend(self.workbench.present_panel(&mut child, &cx, panel.clone()));
+            at.x += size.x + GAP;
+            row = row.max(size.y);
+        }
+        out
+    }
+
     fn frame_ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -567,6 +749,15 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        // Preferences ▸ Appearance ▸ Use System Color Picker.
+        bae_ui::color_picker::set_system_picker(
+            ui.ctx(),
+            self.prefs
+                .current()
+                .bool("appearance.use_system_color_picker")
+                .then(crate::shell::system_color::picker)
+                .flatten(),
+        );
         // egui uses these timings for hover tips on both enabled and disabled controls.
         let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
         let interaction = &ui.ctx().global_style().interaction;
@@ -594,7 +785,11 @@ impl Workspace {
             self.audio_page_visible = audio_page;
             let mut s = session.lock();
             s.sync_playback(doc.stage());
-            s.tick(std::time::Instant::now());
+            let now = std::time::Instant::now();
+            s.tick(now);
+            if let Some(delay) = s.animate_peers(doc.stage(), now) {
+                ui.ctx().request_repaint_after(delay);
+            }
             if audio_page {
                 let devices = s.output_devices();
                 self.settings.set_audio_output(
@@ -614,6 +809,16 @@ impl Workspace {
                 s.stop();
             }
             fullscreen = s.fullscreen_preview();
+            drop(s);
+            // Follow (Window ▸ Collaborators): the view stays on theirs; Esc
+            // stops it unless a field or a menu takes it.
+            if let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() {
+                let escape = collaborators.following().is_some()
+                    && ui.memory(|m| m.focused().is_none())
+                    && !egui::Popup::is_any_open(ui.ctx())
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                bae_ui_motion::presence::follow(session, doc.stage(), collaborators, escape);
+            }
         }
         if fullscreen && self.fullscreen_before_preview.is_none() {
             self.fullscreen_before_preview =
@@ -649,7 +854,13 @@ impl Workspace {
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some(),
         );
-        let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
+        self.workbench
+            .set_notice_clickable(status.notice_action.is_some());
+        let mut clicked = None;
+        let mut out = self
+            .workbench
+            .ui(ui, &cx, |ui| clicked = status_bar(ui, status));
+        out.extend(clicked);
         if let Some(dialog) = &self.crash_repair {
             use super::crash_repair::Choice;
             match dialog.show(ui.ctx()) {
@@ -842,7 +1053,6 @@ impl Workspace {
     }
 
     /// The panel kind that has the keyboard focus.
-    #[cfg(test)]
     pub fn focused_kind(&self) -> Option<String> {
         self.workbench.focused_panel().map(|p| p.kind().to_owned())
     }
@@ -906,33 +1116,63 @@ impl Workspace {
 }
 
 /// A refused edit's notice, shown for a few seconds at the window's lower
-/// left (BAE keeps AE's window: no status bar).
-fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
+/// left (BAE keeps AE's window: no status bar). Its action, when clicked.
+/// A notice with a link stays longer, and while the pointer is over it.
+fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) -> Option<Invocation> {
     if status.notice.is_empty() {
-        return;
+        return None;
     }
-    let age = status
-        .notice_at
-        .map_or(0.0, |at| at.elapsed().as_secs_f32());
-    if age > NOTICE_SECONDS {
-        return;
+    let linked = status.notice_action.is_some();
+    let (limit, hovered_at) = if linked {
+        let hovered_at: Option<std::time::Instant> =
+            ui.ctx().data(|d| d.get_temp(notice_hover_id()));
+        (NOTICE_WITH_ACTION_SECONDS, hovered_at)
+    } else {
+        (NOTICE_SECONDS, None)
+    };
+    // The later of when it was set and when the pointer last left it.
+    let since = match (status.notice_at, hovered_at) {
+        (Some(at), Some(hovered)) => Some(at.max(hovered)),
+        (at, _) => at,
+    };
+    let age = since.map_or(0.0, |at| at.elapsed().as_secs_f32());
+    if age > limit {
+        return None;
     }
     ui.ctx()
-        .request_repaint_after(std::time::Duration::from_secs_f32(
-            (NOTICE_SECONDS - age).max(0.05),
-        ));
-    egui::Frame::new()
+        .request_repaint_after(std::time::Duration::from_secs_f32((limit - age).max(0.05)));
+    let shown = egui::Frame::new()
         .fill(bae_ui::theme::color::FIELD)
         .stroke(egui::Stroke::new(1.0, bae_ui::theme::color::FIELD_BORDER))
         .corner_radius(3.0)
         .inner_margin(egui::Margin::symmetric(8, 4))
         .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(&status.notice)
-                    .size(11.5)
-                    .color(bae_ui::theme::color::TEXT_STRONG),
-            );
+            ui.horizontal(|ui| {
+                // One line: the floating area has no width to wrap to (it
+                // broke the text after every character).
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(&status.notice)
+                            .size(11.5)
+                            .color(bae_ui::theme::color::TEXT_STRONG),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Extend),
+                );
+                let action = status.notice_action.as_ref()?;
+                let link = egui::Link::new(
+                    egui::RichText::new(&action.label)
+                        .size(11.5)
+                        .color(bae_ui::theme::color::ACCENT),
+                );
+                ui.add(link).clicked().then(|| action.invocation.clone())
+            })
+            .inner
         });
+    if linked && ui.rect_contains_pointer(shown.response.rect) {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(notice_hover_id(), std::time::Instant::now()));
+    }
+    shown.inner
 }
 
 /// Shows the published viewport texture, fitted into the panel.
@@ -973,5 +1213,93 @@ impl Panel for CompositionViewer {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// The texts `status_bar` draws for `status` in one frame, with the
+    /// pointer at `pointer`.
+    fn draw(ctx: &egui::Context, status: &StatusInfo, pointer: egui::Pos2) -> Vec<String> {
+        let raw = egui::RawInput {
+            events: vec![egui::Event::PointerMoved(pointer)],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(raw, |ui| {
+            status_bar(ui, status);
+        });
+        out.textures_delta.clear();
+        fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+                _ => {}
+            }
+        }
+        let mut texts = Vec::new();
+        for s in &out.shapes {
+            collect(&s.shape, &mut texts);
+        }
+        texts
+    }
+
+    fn status(age: Duration, linked: bool) -> StatusInfo {
+        StatusInfo {
+            notice: "hidden".into(),
+            notice_at: Some(Instant::now() - age),
+            notice_action: linked.then(|| NoticeAction {
+                label: "Edit in That Layer".into(),
+                invocation: Invocation::new("opinion.move_up"),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// A notice with a link stays 12 s (others 6 s), and while the pointer
+    /// is over it; once the pointer leaves, the 12 s start again.
+    #[test]
+    fn a_notice_with_a_link_stays_longer_and_while_hovered() {
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let away = egui::pos2(900.0, 900.0);
+        let shown = |texts: &[String]| texts.iter().any(|t| t == "hidden");
+        assert!(!shown(&draw(
+            &ctx,
+            &status(Duration::from_secs(8), false),
+            away
+        )));
+        assert!(shown(&draw(
+            &ctx,
+            &status(Duration::from_secs(8), true),
+            away
+        )));
+        assert!(!shown(&draw(
+            &ctx,
+            &status(Duration::from_secs(13), true),
+            away
+        )));
+
+        // Hovered: it stays however old it is.
+        let fresh = status(Duration::ZERO, true);
+        draw(&ctx, &fresh, away);
+        let over = egui::pos2(12.0, 8.0);
+        let old = status(Duration::from_secs(60), true);
+        // Last hovered 10 s ago: still up, and the pointer over it now
+        // starts the time again.
+        ctx.data_mut(|d| {
+            d.insert_temp(notice_hover_id(), Instant::now() - Duration::from_secs(10))
+        });
+        assert!(shown(&draw(&ctx, &old, over)));
+        let hovered_at: Option<Instant> = ctx.data(|d| d.get_temp(notice_hover_id()));
+        assert!(hovered_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)));
+        // The pointer left 5 s ago: still up; 13 s ago: gone.
+        ctx.data_mut(|d| d.insert_temp(notice_hover_id(), Instant::now() - Duration::from_secs(5)));
+        assert!(shown(&draw(&ctx, &old, away)));
+        ctx.data_mut(|d| {
+            d.insert_temp(notice_hover_id(), Instant::now() - Duration::from_secs(13))
+        });
+        assert!(!shown(&draw(&ctx, &old, away)));
     }
 }

@@ -50,18 +50,6 @@ impl EffectInfo {
             .find(|(i, _)| *i == id)
             .map(|(_, n)| n.as_str())
     }
-
-    /// True if `query` (case-insensitive) matches a name or keyword.
-    pub fn matches(&self, query: &str) -> bool {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return true;
-        }
-        self.name.to_lowercase().contains(&q)
-            || self.name_zh.contains(&q)
-            || self.match_name.to_lowercase().contains(&q)
-            || self.keywords.iter().any(|k| k.to_lowercase().contains(&q))
-    }
 }
 
 /// Chinese name of an AE effect category (Adobe's official translations).
@@ -226,6 +214,11 @@ impl DefBuilder {
         self.def.params.last_mut().unwrap().flags.hidden = true;
     }
 
+    /// The last parameter's default is a fraction of the layer.
+    pub(crate) fn relative_last(&mut self) {
+        self.def.params.last_mut().unwrap().flags.relative_default = true;
+    }
+
     /// Marks the last parameter as static, as for AE path selectors.
     pub(crate) fn static_param(mut self) -> Self {
         let flags = &mut self.def.params.last_mut().unwrap().flags;
@@ -263,6 +256,8 @@ impl DefBuilder {
         stage.match_name = None;
         stage.flags.cannot_animate = true;
         stage.flags.cannot_time_vary = true;
+        // AE 26 shows it beside the layer menu, not as a row of its own.
+        stage.flags.hidden = true;
         self
     }
 
@@ -271,8 +266,24 @@ impl DefBuilder {
     }
 }
 
-pub(crate) const fn layer_stage_id(layer_id: u32) -> u32 {
+/// The id of the source menu (Source, Masks, Effects & Masks) of layer
+/// parameter `layer_id`.
+pub const fn layer_stage_id(layer_id: u32) -> u32 {
     0x10000 + layer_id
+}
+
+/// The text beside a checkbox (English, Chinese) where AE's differs from the
+/// parameter's name, which the Timeline and expressions use: Channel Blur's
+/// "Edge Behavior" box reads "Repeat Edge Pixels".
+pub fn box_label(match_name: &str, param_id: u32) -> Option<(&'static str, &'static str)> {
+    Some(match (match_name, param_id) {
+        ("ADBE Channel Blur", 5) | ("ADBE Camera Lens Blur", 21) => {
+            ("Repeat Edge Pixels", "重复边缘像素")
+        }
+        ("ADBE Lightning", 25) => ("Rerun At Each Frame", "在每一帧处重新运行"),
+        ("ADBE Remove Color Matting", 2) => ("Clip HDR Results", "剪切 HDR 结果"),
+        _ => return None,
+    })
 }
 
 /// Chinese popup labels for Rust effects in the controls and channel group,
@@ -280,7 +291,7 @@ pub(crate) const fn layer_stage_id(layer_id: u32) -> u32 {
 pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static str]> {
     Some(match (match_name, param_id) {
         (_, 0x10001..=0x1ffff) => &["源", "蒙版", "效果和蒙版"],
-        ("ADBE Samurai", 1) => &["1.0（经典）", "2.0", "3.0"],
+        ("ADBE Samurai", 1) => &["1.0（经典）", "2.0", "3.0", "4.0"],
         ("ADBE 3D Glasses2", 8) => &["像素", "源的 %"],
         ("ADBE Stereo 3D Controls", 2) => &["中央", "左边对象", "右边对象"],
         ("ADBE Stereo 3D Controls", 7) => &["摄像机位置", "摄像机目标点", "焦距"],
@@ -375,6 +386,9 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
         ],
         _ => {
             return crate::categories::keying::keyer::definitions::options(match_name, param_id)
+                .or_else(|| {
+                    crate::categories::noise_grain::fractal::options_zh(match_name, param_id)
+                })
                 .or_else(|| {
                     crate::categories::noise_grain::grain::definitions::options(
                         match_name, param_id,

@@ -11,8 +11,8 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
-use super::comp_settings::menu_field;
 use super::fields;
+use bae_ui::widgets::menu_dropdown;
 
 /// Which mask property the dialog edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,9 +81,11 @@ pub struct MaskValue {
     unit: Unit,
     reset: bool,
     ellipse: bool,
-    /// The first value opens edited (AE); Preview (live preview not yet).
+    /// The first value opens edited (AE); Preview: the project shows the
+    /// values while the dialog is open (Mask Opacity, Mask Expansion).
     first: bool,
     preview: bool,
+    live: super::live::LivePreview,
 }
 
 impl MaskValue {
@@ -121,7 +123,7 @@ impl MaskValue {
         let layer = query::owning_layer(stage, first)?;
         let lb = crate::masks::layer_box(stage, comp, &layer, now);
         let bbox = path.as_ref().and_then(crate::masks::bounds).unwrap_or(lb);
-        Some(MaskValue {
+        let mut dialog = MaskValue {
             kind,
             masks,
             values,
@@ -134,23 +136,41 @@ impl MaskValue {
             ellipse: false,
             first: true,
             preview: true,
-        })
+            live: Default::default(),
+        };
+        dialog.live = super::live::LivePreview::opened_with(dialog.commands());
+        Some(dialog)
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.mask-value");
         let shown = dialog::window(ctx, id, tr(self.kind.title()), |ui| self.body(ui, id));
-        match shown {
+        let commands = self.commands();
+        let open = match shown {
             Some(Outcome::Ok) => {
-                let edits = self.edits();
-                if !edits.is_empty() {
-                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                }
-                false
+                self.live.finish(cx, commands);
+                return false;
             }
             Some(Outcome::Cancel) => false,
             Some(Outcome::None) => true,
             None => !dialog::closed_by_title_bar(ctx, id),
+        };
+        // AE: Mask Opacity and Mask Expansion have Preview.
+        if open && self.preview && matches!(self.kind, Kind::Opacity | Kind::Expansion) {
+            self.live.show(cx, commands);
+        } else {
+            self.live.revert(cx);
+        }
+        open
+    }
+
+    /// The command the values come to (none when no mask changes).
+    fn commands(&self) -> super::live::Commands {
+        let edits = self.edits();
+        if edits.is_empty() {
+            Vec::new()
+        } else {
+            vec![("attr.set_many", json!({ "edits": edits }))]
         }
     }
 
@@ -178,27 +198,22 @@ impl MaskValue {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_min_width(220.0);
-        const LW: f32 = 80.0;
+        fields::rows(ui);
         let mut first_value = std::mem::take(&mut self.first);
         let first = &mut first_value;
         // AE: Mask Feather and Mask Shape have no Preview.
-        let mut preview = None;
+        let mut preview = false;
         match self.kind {
             Kind::Feather => {
+                ui.set_width(260.0);
                 let old = self.values;
-                for (i, label) in ["Horizontal:", "Vertical:"].into_iter().enumerate() {
-                    dialog::row(ui, LW, tr(label), |ui| {
-                        let name = label.trim_end_matches(':');
-                        fields::value(
-                            ui,
-                            &mut self.values[i],
-                            0.0..=32000.0,
-                            1,
-                            tr("px"),
-                            tr(name),
-                            first,
-                        );
+                let labels = ["Horizontal:", "Vertical:"];
+                let column = dialog::widest(ui, &labels.map(tr)).max(27.0);
+                let unit = format!(" {}", tr("px"));
+                for (label, value) in labels.into_iter().zip(&mut self.values) {
+                    let name = tr(label.trim_end_matches(':'));
+                    dialog::row(ui, column, tr(label), |ui| {
+                        fields::value(ui, value, 0.0..=32000.0, 1, &unit, name, first, 82.0);
                     });
                 }
                 if self.lock {
@@ -209,122 +224,105 @@ impl MaskValue {
                     }
                 }
                 // Under the values (AE).
-                dialog::row(ui, LW, "", |ui| {
+                ui.add_space(-5.0);
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    dialog::at_x(ui, column + 12.0);
                     bae_ui::widgets::checkbox(ui, &mut self.lock, tr("Lock"));
                 });
             }
-            Kind::Opacity => {
-                dialog::row(ui, LW, tr("Opacity:"), |ui| {
-                    fields::value(
-                        ui,
-                        &mut self.values[0],
-                        0.0..=100.0,
-                        1,
-                        "",
-                        tr("Opacity"),
-                        first,
-                    );
+            Kind::Opacity | Kind::Expansion => {
+                ui.set_width(fields::value_width(ui));
+                let (name, range, at, width) = match self.kind {
+                    Kind::Opacity => (tr("Opacity"), 0.0..=100.0, 61.0, 100.0_f32),
+                    _ => (tr("Expansion"), -32000.0..=32000.0, 38.0, 122.0),
+                };
+                let label = format!("{name}:");
+                let column = dialog::widest(ui, &[&label]).max(at);
+                let width = width.min(ui.available_width() - column - dialog::LABEL_GAP);
+                let value = &mut self.values[0];
+                dialog::row(ui, column, &label, |ui| {
+                    fields::value(ui, value, range, 1, "", name, first, width);
                 });
-                preview = Some(());
-            }
-            Kind::Expansion => {
-                dialog::row(ui, LW, tr("Expansion:"), |ui| {
-                    fields::value(
-                        ui,
-                        &mut self.values[0],
-                        -32000.0..=32000.0,
-                        1,
-                        "",
-                        tr("Expansion"),
-                        first,
-                    );
-                });
-                preview = Some(());
+                if self.kind == Kind::Expansion {
+                    ui.add_space(8.0);
+                }
+                preview = true;
             }
             Kind::Shape | Kind::ShapePath => {
-                let suffix = tr(self.suffix()).to_owned();
+                ui.set_width(285.0);
                 dialog::group(ui, tr("Bounding Box"), |ui| {
-                    // AE: Top above, Left and Right on one row, Bottom below.
-                    let mut side = |ui: &mut Ui,
-                                    i: usize,
-                                    label: &str,
-                                    x: bool,
-                                    first: &mut bool| {
-                        let k = self.per_unit(x);
-                        let mut shown = self.bbox[i] / k;
-                        ui.label(tr(label));
-                        let name = label.trim_end_matches(':');
-                        if fields::value(ui, &mut shown, -1e6..=1e6, 1, &suffix, tr(name), first)
-                            .changed()
-                        {
-                            self.bbox[i] = shown * k;
-                        }
-                    };
-                    egui::Grid::new(id.with("bbox"))
-                        .num_columns(3)
-                        .spacing([8.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label("");
-                            ui.horizontal(|ui| side(ui, 1, "Top:", false, &mut false));
-                            ui.end_row();
-                            ui.horizontal(|ui| side(ui, 0, "Left:", true, first));
-                            ui.label("");
-                            ui.horizontal(|ui| side(ui, 2, "Right:", true, &mut false));
-                            ui.end_row();
-                            ui.label("");
-                            ui.horizontal(|ui| side(ui, 3, "Bottom:", false, &mut false));
-                            ui.end_row();
-                        });
-                    dialog::row(ui, 60.0, tr("Units:"), |ui| {
-                        let items: Vec<Option<String>> = UNITS
-                            .iter()
-                            .map(|u| Some(tr(u.name()).to_owned()))
-                            .collect();
-                        if let Some(i) = menu_field(
-                            ui,
-                            id.with("units"),
-                            tr(self.unit.name()),
-                            &items,
-                            150.0,
-                            tr("Units"),
-                        ) {
-                            self.unit = UNITS[i];
-                        }
-                    });
+                    self.bounding_box(ui, id, first)
                 });
-                dialog::group(ui, tr("Shape"), |ui| {
-                    ui.horizontal(|ui| {
-                        bae_ui::widgets::checkbox(ui, &mut self.reset, tr("Reset To:"));
-                        // AE keeps the shape menu enabled; choosing one does
-                        // not tick Reset To.
-                        let items = [
-                            Some(tr("Rectangle").to_owned()),
-                            Some(tr("Ellipse").to_owned()),
-                        ];
-                        let current = if self.ellipse {
-                            tr("Ellipse")
-                        } else {
-                            tr("Rectangle")
-                        };
-                        if let Some(i) = menu_field(
-                            ui,
-                            id.with("reset-to"),
-                            current,
-                            &items,
-                            150.0,
-                            tr("Reset To"),
-                        ) {
-                            self.ellipse = i == 1;
-                        }
-                    });
-                });
+                dialog::group(ui, tr("Shape"), |ui| self.reset_row(ui, id));
             }
         }
-        ui.add_space(6.0);
-        match preview {
-            Some(()) => fields::preview_and_buttons(ui, &mut self.preview, true),
-            None => dialog::buttons(ui, true),
+        if preview {
+            fields::preview_and_buttons(ui, &mut self.preview, true)
+        } else {
+            fields::buttons(ui, true)
         }
+    }
+
+    /// AE: Top above, Left and Right on one row, Bottom below, then Units.
+    fn bounding_box(&mut self, ui: &mut Ui, id: Id, first: &mut bool) {
+        const FIELD: f32 = 77.0;
+        const GAP: f32 = dialog::LABEL_GAP;
+        let unit = format!(" {}", tr(self.suffix()));
+        let labels = ["Left:", "Top:", "Right:", "Bottom:"];
+        let shown = labels.map(tr);
+        let width = shown.map(|label| dialog::widest(ui, &[label]));
+        let mut side = |ui: &mut Ui, i: usize, right: f32, first: &mut bool| {
+            let k = self.per_unit(i.is_multiple_of(2));
+            let mut value = self.bbox[i] / k;
+            dialog::label_to(ui, right, shown[i]);
+            dialog::at_x(ui, right + GAP);
+            let (range, name) = (-1e6..=1e6, tr(labels[i].trim_end_matches(':')));
+            if fields::value(ui, &mut value, range, 1, &unit, name, first, FIELD).changed() {
+                self.bbox[i] = value * k;
+            }
+        };
+        // The labels end where AE's do unless they are longer: Left and Units
+        // in one column, Right after Left's field, the others in the middle.
+        let left = width[0].max(dialog::widest(ui, &[tr("Units:")])).max(62.0);
+        let right = (left + GAP + FIELD + 8.0 + width[2]).max(182.0);
+        let middle = |label: f32| (ui.available_width() - label - GAP - FIELD) / 2.0 + label;
+        let (top, bottom) = (middle(width[1]), middle(width[3]));
+        ui.add_space(1.0);
+        dialog::line(ui, dialog::CONTROL_H, |ui| side(ui, 1, top, &mut false));
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            side(ui, 0, left, first);
+            side(ui, 2, right, &mut false);
+        });
+        dialog::line(ui, dialog::CONTROL_H, |ui| side(ui, 3, bottom, &mut false));
+        let items: Vec<Option<String>> = UNITS
+            .iter()
+            .map(|u| Some(tr(u.name()).to_owned()))
+            .collect();
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::label_to(ui, left, tr("Units:"));
+            dialog::at_x(ui, left + GAP);
+            let (id, shown) = (id.with("units"), tr(self.unit.name()));
+            if let Some(i) = menu_dropdown(ui, id, shown, &items, 160.0, tr("Units")) {
+                self.unit = UNITS[i];
+            }
+        });
+    }
+
+    fn reset_row(&mut self, ui: &mut Ui, id: Id) {
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, 16.0);
+            bae_ui::widgets::checkbox(ui, &mut self.reset, tr("Reset To:"));
+            // AE keeps the shape menu enabled; choosing one does not tick
+            // Reset To.
+            let names = [tr("Rectangle"), tr("Ellipse")];
+            let items = names.map(|name| Some(name.to_owned()));
+            ui.add_space(5.0);
+            dialog::at_x(ui, 88.0);
+            let (id, shown) = (id.with("reset-to"), names[usize::from(self.ellipse)]);
+            if let Some(i) = menu_dropdown(ui, id, shown, &items, 160.0, tr("Reset To")) {
+                self.ellipse = i == 1;
+            }
+        });
     }
 
     /// The new mask path: Reset To's rectangle / ellipse in the box, else the
@@ -390,9 +388,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "Vertical",
     "px",
     "Lock",
-    "Opacity:",
     "Opacity",
-    "Expansion:",
     "Expansion",
     "Bounding Box",
     "Top:",

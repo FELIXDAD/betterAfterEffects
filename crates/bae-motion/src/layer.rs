@@ -1,18 +1,21 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
-use bae_anim::glam::{DMat4, DVec3};
+use std::collections::{HashMap, HashSet};
+
+use bae_anim::glam::DVec3;
 use bae_model::{
-    AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, PrimPath, PrimType,
-    Stage, TextDocument, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, Place, PrimPath,
+    PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query::{self, SOLIDS_FOLDER};
+use crate::reparent::{ParentSpace, keep_in_place};
 use crate::util::{
-    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, retarget_refs, set,
-    write_attr,
+    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, insert, map_refs,
+    retarget_refs, set, write_attr,
 };
 
 /// Output of commands that create one layer.
@@ -68,6 +71,41 @@ fn default_base_name(kind: LayerKind) -> &'static str {
     }
 }
 
+/// A solid item in the project's Solids folder (made on first use).
+fn add_solid(
+    tx: &mut Transaction<'_>,
+    (folder_name, folder_label): (Option<&str>, Option<i64>),
+    name: &str,
+    [w, h]: [u32; 2],
+    color: [f64; 4],
+    pixel_aspect: f64,
+) -> Result<PrimPath, CommandError> {
+    let solids = PrimPath::new(SOLIDS_FOLDER).expect("valid");
+    if !tx.stage().has_prim(&solids) {
+        ensure_folder(tx, &solids)?;
+        if let Some(name) = folder_name.filter(|n| !n.trim().is_empty()) {
+            set(tx, &solids, "name", Value::String(name.to_owned()))?;
+        }
+        if let Some(label) = folder_label.filter(|l| (0..=16).contains(l)) {
+            set(tx, &solids, "label", Value::Int(label))?;
+        }
+    }
+    let asset = child(
+        &solids,
+        &query::unique_child_name(tx.stage(), &solids, name),
+    )?;
+    create(tx, &asset, PrimType::ASSET, None)?;
+    set(tx, &asset, "name", Value::String(name.to_owned()))?;
+    set(tx, &asset, "kind", Value::Enum("solid".into()))?;
+    set(tx, &asset, "solid_color", Value::Color(color))?;
+    set(tx, &asset, "width", Value::Int(i64::from(w)))?;
+    set(tx, &asset, "height", Value::Int(i64::from(h)))?;
+    if pixel_aspect != 1.0 {
+        set(tx, &asset, "pixel_aspect", Value::Float(pixel_aspect))?;
+    }
+    Ok(asset)
+}
+
 // ---------------------------------------------------------------------------
 
 pub struct CreateLayer;
@@ -87,6 +125,10 @@ pub struct NewLayerDefaults {
     /// Separate the final initial position into its component properties.
     #[serde(default)]
     pub separate_position: bool,
+    /// A footage layer copies its file's markers (default on: AE's Create
+    /// Layer Markers from Footage XMP Metadata).
+    #[serde(default)]
+    pub footage_markers: Option<bool>,
 }
 
 impl NewLayerDefaults {
@@ -123,10 +165,11 @@ pub struct CreateLayerParams {
     /// Position in the layer stack, 0 = top (default 0, like AE).
     #[serde(default)]
     pub index: Option<usize>,
-    /// Solid color, shape fill or text fill, straight RGBA 0–1.
+    /// Solid color, shape fill or text fill, straight RGBA 0–1; a null's is
+    /// its solid's.
     #[serde(default)]
     pub color: Option<[f64; 4]>,
-    /// Solid size in pixels (default the comp size).
+    /// Solid size in pixels (default the comp size; a null's 100 x 100).
     #[serde(default)]
     pub size: Option<[u32; 2]>,
     /// Display name assigned only when this layer creates the solids folder.
@@ -234,7 +277,17 @@ impl Command for CreateLayer {
         if !tx.stage().has_prim(&folder) {
             create(tx, &folder, PrimType::FOLDER, None)?;
         }
-        let kind = p.kind;
+        // Footage without a picture is an audio layer (AE): as footage it
+        // would show colour bars.
+        let kind = match (p.kind, &p.source) {
+            (LayerKind::Footage, Some(source))
+                if crate::replace_source::kind_for_item(tx.stage(), source)
+                    == Some(LayerKind::Audio) =>
+            {
+                LayerKind::Audio
+            }
+            (kind, _) => kind,
+        };
         let needs_source = matches!(
             kind,
             LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio
@@ -268,8 +321,8 @@ impl Command for CreateLayer {
                     .take(64)
                     .collect(),
                 (_, Some(src), _) => query::display_name_of(tx.stage(), src),
-                _ => query::next_numbered_name(
-                    tx.stage(),
+                _ => crate::names::next_numbered(
+                    tx,
                     &folder,
                     crate::names::localized(default_base_name(kind)),
                 ),
@@ -285,6 +338,7 @@ impl Command for CreateLayer {
             .sublayer(tx.target())
             .map_or(0, |s| s.children(&folder).len());
         create(tx, &path, PrimType::LAYER, Some(index.min(siblings)))?;
+        tx.place_child(&path, Place::At(index));
         set(tx, &path, "kind", Value::Enum(kind.as_str().to_owned()))?;
         set(tx, &path, "name", Value::String(name.clone()))?;
         let label = p
@@ -334,34 +388,12 @@ impl Command for CreateLayer {
                 } else {
                     [0.5, 0.5, 0.5, 1.0]
                 });
-                let solids = PrimPath::new(SOLIDS_FOLDER).expect("valid");
-                if !tx.stage().has_prim(&solids) {
-                    ensure_folder(tx, &solids)?;
-                    if let Some(name) = p.solids_folder_name.filter(|name| !name.trim().is_empty())
-                    {
-                        set(tx, &solids, "name", Value::String(name))?;
-                    }
-                    if let Some(label) = p.solids_folder_label.filter(|l| (0..=16).contains(l)) {
-                        set(tx, &solids, "label", Value::Int(label))?;
-                    }
-                }
-                let asset = child(
-                    &solids,
-                    &query::unique_child_name(tx.stage(), &solids, &name),
-                )?;
-                create(tx, &asset, PrimType::ASSET, None)?;
-                set(tx, &asset, "name", Value::String(name.clone()))?;
-                set(tx, &asset, "kind", Value::Enum("solid".into()))?;
-                set(tx, &asset, "solid_color", Value::Color(color))?;
-                set(tx, &asset, "width", Value::Int(i64::from(sw)))?;
-                set(tx, &asset, "height", Value::Int(i64::from(sh)))?;
                 let par = p.pixel_aspect.unwrap_or(info.pixel_aspect);
                 if !(par.is_finite() && (0.01..=100.0).contains(&par)) {
                     return Err(fail("pixel aspect ratio must be between 0.01 and 100"));
                 }
-                if par != 1.0 {
-                    set(tx, &asset, "pixel_aspect", Value::Float(par))?;
-                }
+                let folder = (p.solids_folder_name.as_deref(), p.solids_folder_label);
+                let asset = add_solid(tx, folder, &name, [sw, sh], color, par)?;
                 set(tx, &path, "source", Value::PrimRef(asset))?;
                 anchor = [f64::from(sw) / 2.0, f64::from(sh) / 2.0];
                 if kind == LayerKind::Adjustment {
@@ -380,6 +412,15 @@ impl Command for CreateLayer {
                 set(tx, &path, "source", Value::PrimRef(src.clone()))?;
                 // Data footage: a data layer with the file's values (AE).
                 crate::data::add_streams(tx, &path, src)?;
+                // The file's markers (a footage item's, not a comp's: AE).
+                if p.defaults.footage_markers != Some(false)
+                    && tx
+                        .stage()
+                        .prim(src)
+                        .is_some_and(|v| v.is_a(&PrimType::ASSET))
+                {
+                    crate::markers::copy_source_markers(tx, &path, src)?;
+                }
                 anchor = if model {
                     [0.0, 0.0]
                 } else {
@@ -411,12 +452,23 @@ impl Command for CreateLayer {
             }
             LayerKind::Null => {
                 // AE 26: a 100x100 null anchored at its top-left corner, at 0%
-                // opacity (docs/reference/ae/interaction/layers-timeline-dnd).
+                // opacity (docs/reference/ae/interaction/layers-timeline-dnd),
+                // backed by a white 100x100 solid named like it in Solids
+                // (its `source` in expressions: "Null 1" after a rename too).
                 set(tx, &path, "transform:opacity", Value::Float(0.0))?;
+                let asset = add_solid(
+                    tx,
+                    (p.solids_folder_name.as_deref(), p.solids_folder_label),
+                    &name,
+                    p.size.unwrap_or([100, 100]),
+                    p.color.unwrap_or([1.0; 4]),
+                    info.pixel_aspect,
+                )?;
+                set(tx, &path, "source", Value::PrimRef(asset))?;
             }
             LayerKind::Text => {
                 let text = p.text.clone().filter(|t| !t.is_empty()).unwrap_or(name);
-                let mut doc = TextDocument::new(text, "Arial", p.font_size.unwrap_or(72.0));
+                let mut doc = crate::text::new_document(text, p.font_size.unwrap_or(72.0));
                 if let Some(c) = p.color {
                     doc.style.fill_color = c;
                 }
@@ -431,7 +483,7 @@ impl Command for CreateLayer {
             }
             LayerKind::Camera | LayerKind::Light => {
                 set(tx, &path, "three_d", Value::Bool(true))?;
-                let zoom = bae_anim::default_camera_zoom(info.width);
+                let zoom = bae_anim::default_camera_zoom(info.width, info.pixel_aspect);
                 position = [pos[0], pos[1], -zoom];
                 if kind == LayerKind::Camera {
                     set(tx, &path, "camera:zoom", Value::Float(zoom))?;
@@ -531,8 +583,8 @@ impl Command for CreateMesh {
         };
         let name = match p.name.filter(|n| !n.trim().is_empty()) {
             Some(n) => n,
-            None => query::next_numbered_name(
-                tx.stage(),
+            None => crate::names::next_numbered(
+                tx,
                 &query::layers_folder(&p.comp),
                 crate::names::localized(base),
             ),
@@ -655,6 +707,7 @@ pub(crate) fn apply_order(
     folder: &PrimPath,
     order: &[PrimPath],
 ) -> Result<(), CommandError> {
+    tx.order_children(folder, order);
     let stack: Vec<_> = tx.stage().layer_stack().to_vec();
     for id in stack {
         let Some(layer) = tx.stage().sublayer(&id) else {
@@ -733,55 +786,166 @@ impl Command for ReorderLayers {
 // ---------------------------------------------------------------------------
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
-    let (base, _) = match name.rsplit_once(' ') {
-        Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
-        _ => (name, ""),
-    };
-    let taken: Vec<String> = stage
-        .children(folder)
-        .iter()
-        .map(|p| query::display_name_of(stage, p))
-        .collect();
-    (2..)
-        .map(|i| format!("{base} {i}"))
-        .find(|n| !taken.contains(n))
-        .expect("unbounded")
+pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
+    CopyNames::new(folder).numbered(stage, name)
 }
 
-/// Duplicate `layer` directly above itself; returns the new path.
-fn duplicate_layer(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<PrimPath, CommandError> {
-    duplicate_layer_at(tx, layer, false)
+/// Names for the copies one command puts into a comp's folder of layers: each as
+/// if those before it were there, without looking through all layers for each.
+pub(crate) struct CopyNames {
+    folder: PrimPath,
+    /// The names given that are not in the project yet when `taken` is made.
+    given: Vec<String>,
+    /// The names of all layers, once one is asked for.
+    taken: Option<HashSet<String>>,
+    /// The last number given to copies of a name.
+    numbers: HashMap<String, u32>,
+    /// The prim names given, and the last number given to one.
+    prims: HashSet<String>,
+    prim_numbers: HashMap<String, u32>,
 }
 
-/// Duplicates `layer` directly above it, or directly below it (`below`).
+impl CopyNames {
+    pub(crate) fn new(folder: &PrimPath) -> Self {
+        CopyNames {
+            folder: folder.clone(),
+            given: Vec::new(),
+            taken: None,
+            numbers: HashMap::new(),
+            prims: HashSet::new(),
+            prim_numbers: HashMap::new(),
+        }
+    }
+
+    /// The name of a duplicated or pasted copy of a layer named `name` whose
+    /// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
+    /// after its source keeps the name; any other gets the next number.
+    fn copy(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
+        match self.keeps_its_source_name(stage, name, source) {
+            true => name.to_owned(),
+            false => self.numbered(stage, name),
+        }
+    }
+
+    /// Like [`Self::copy`] for a pasted layer: a name that is free in this comp
+    /// stays (AE).
+    fn pasted(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
+        if self.keeps_its_source_name(stage, name, source)
+            || self.taken(stage).insert(name.to_owned())
+        {
+            return name.to_owned();
+        }
+        self.numbered(stage, name)
+    }
+
+    /// Whether `source` has that name: the copy gets it, too.
+    fn keeps_its_source_name(
+        &mut self,
+        stage: &Stage,
+        name: &str,
+        source: Option<&PrimPath>,
+    ) -> bool {
+        let is =
+            source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
+        match &mut self.taken {
+            _ if !is => {}
+            Some(taken) => _ = taken.insert(name.to_owned()),
+            None => self.given.push(name.to_owned()),
+        }
+        is
+    }
+
+    /// The names of all layers and those given.
+    fn taken(&mut self, stage: &Stage) -> &mut HashSet<String> {
+        self.taken.get_or_insert_with(|| {
+            (stage.children(&self.folder).iter())
+                .map(|p| query::display_name_of(stage, p))
+                .chain(self.given.drain(..))
+                .collect()
+        })
+    }
+
+    fn numbered(&mut self, stage: &Stage, name: &str) -> String {
+        let base = match name.rsplit_once(' ') {
+            Some((base, n)) if n.parse::<u32>().is_ok() => base,
+            _ => name,
+        };
+        self.taken(stage);
+        let taken = self.taken.get_or_insert_default();
+        let last = self.numbers.entry(base.to_owned()).or_insert(1);
+        loop {
+            *last += 1;
+            let name = format!("{base} {last}");
+            if taken.insert(name.clone()) {
+                return name;
+            }
+        }
+    }
+
+    /// The path of the new layer called `name`.
+    fn path(&mut self, stage: &Stage, name: &str) -> Result<PrimPath, CommandError> {
+        let base = query::own_name(stage, name);
+        let last = self.prim_numbers.entry(base.clone()).or_default();
+        let name = query::next_child_name(&base, last, |name| {
+            !self.prims.contains(name) && query::child_name_is_free(stage, &self.folder, name)
+        });
+        self.prims.insert(name.clone());
+        child(&self.folder, &name)
+    }
+}
+
+fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
+    stage
+        .prim(layer)
+        .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
+}
+
+/// Duplicates `layer` directly above it, or directly below it (`below`); returns
+/// the new path. `names`: of the copies the command makes in this comp.
 pub(crate) fn duplicate_layer_at(
     tx: &mut Transaction<'_>,
+    names: &mut Option<CopyNames>,
     layer: &PrimPath,
     below: bool,
 ) -> Result<PrimPath, CommandError> {
     let stage = tx.stage();
     let folder = layer.parent().ok_or(ModelError::RootNotEditable)?;
+    let names = names.get_or_insert_with(|| CopyNames::new(&folder));
     let name = query::display_name_of(stage, layer);
-    let new_name = duplicate_name(stage, &folder, &name);
-    let new_path = child(
-        &folder,
-        &query::unique_child_name(stage, &folder, &new_name),
-    )?;
+    let new_name = names.copy(stage, &name, source_of(stage, layer).as_ref());
+    let new_path = names.path(stage, &new_name)?;
     let mut tree = composed_tree(stage, layer);
     retarget_refs(&mut tree, layer, &new_path);
     let index = stage
         .sublayer(tx.target())
         .and_then(|s| s.child_index(layer))
         .map(|i| i + usize::from(below));
-    tx.ensure_spec(&folder)?;
-    tx.apply(Op::RestorePrim {
-        path: new_path.clone(),
-        tree,
-        index,
-    })?;
+    let place = match below {
+        true => Place::Below(layer),
+        false => Place::Above(layer),
+    };
+    insert(tx, &new_path, tree, index, place)?;
     set(tx, &new_path, "name", Value::String(new_name))?;
     Ok(new_path)
+}
+
+/// Layers copied together: a copy whose parent or track matte was copied, too,
+/// gets that one's copy (AE; layers that effects name stay the originals).
+fn link_copies(
+    tx: &mut Transaction<'_>,
+    originals: &[PrimPath],
+    copies: &[PrimPath],
+) -> Result<(), CommandError> {
+    let of: HashMap<&PrimPath, &PrimPath> = originals.iter().zip(copies).collect();
+    for copy in copies {
+        for attr in ["parent", "track_matte_layer"] {
+            let new = (tx.stage().prim(copy)).and_then(|v| of.get(v.value(attr)?.as_prim_ref()?));
+            if let Some(&new) = new {
+                set(tx, copy, attr, Value::PrimRef(new.clone()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A layer on the clipboard (Edit > Copy): where it was and everything it holds
@@ -790,20 +954,27 @@ pub(crate) fn duplicate_layer_at(
 pub struct CopiedLayer {
     pub path: PrimPath,
     pub tree: bae_model::PrimTree,
+    /// Its parent's space when it was copied: pasted without the parent it
+    /// stays where it was.
+    #[serde(default)]
+    pub parent: Option<ParentSpace>,
 }
 
-/// The clipboard form of `layers` (top first), for [`PasteLayers`].
-pub fn copy_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<CopiedLayer> {
-    let mut v: Vec<PrimPath> = layers.to_vec();
-    // Top first, as in the comp.
-    if let Some(folder) = v.first().and_then(PrimPath::parent) {
-        let order = stage.children(&folder);
-        v.sort_by_key(|l| order.iter().position(|o| o == l).unwrap_or(usize::MAX));
-    }
-    v.iter()
-        .map(|l| CopiedLayer {
+/// The clipboard form of `layers` for [`PasteLayers`], in the given order:
+/// AE pastes layers in the order they were selected, the first on top.
+/// `time`: the comp's, at which one pasted without its parent stays in place.
+pub fn copy_layers(stage: &Stage, layers: &[PrimPath], time: Time) -> Vec<CopiedLayer> {
+    let parents: Vec<Option<PrimPath>> = layers.iter().map(|l| parent_of(stage, l)).collect();
+    let comp = layers.first().and_then(|l| query::owning_comp(stage, l));
+    let comp = comp.filter(|_| parents.iter().any(Option::is_some));
+    let comp = comp.and_then(|c| bae_anim::evaluate_comp(stage, &c, time).ok());
+    let space = |parent: &PrimPath| Some(ParentSpace::of(comp.as_ref()?.layer(parent)?));
+    let copied = layers.iter().zip(&parents);
+    copied
+        .map(|(l, parent)| CopiedLayer {
             path: l.clone(),
             tree: composed_tree(stage, l),
+            parent: parent.as_ref().and_then(space),
         })
         .collect()
 }
@@ -835,58 +1006,72 @@ impl Command for PasteLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         tx.stage().require_prim(&p.comp)?;
         let folder = query::layers_folder(&p.comp);
-        let start = match &p.above {
-            Some(above) => tx
-                .stage()
-                .sublayer(tx.target())
-                .and_then(|s| s.child_index(above))
-                .unwrap_or(0),
-            None => 0,
-        };
+        let start = p.above.as_ref().and_then(|above| {
+            let layer = tx.stage().sublayer(tx.target())?;
+            layer.child_index(above)
+        });
+        let start = start.unwrap_or(0);
         // New paths first, so links between the pasted layers can follow them.
-        let mut names: Vec<(PrimPath, String)> = Vec::new();
+        let stage = tx.stage();
+        let mut names = CopyNames::new(&folder);
+        let mut new = Vec::with_capacity(p.layers.len());
         for c in &p.layers {
-            let stage = tx.stage();
-            let name = c
-                .tree
-                .spec
-                .attrs
-                .get("name")
-                .and_then(|a| a.value.as_ref())
-                .and_then(|v| match v {
-                    Value::String(s) => Some(s.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| c.path.name().to_owned());
-            let mut new_name = duplicate_name(stage, &folder, &name);
-            // Names already given in this paste count as taken.
-            while names.iter().any(|(_, n)| *n == new_name) {
-                new_name = format!("{new_name} 2");
-            }
-            let mut leaf = query::unique_child_name(stage, &folder, &new_name);
-            while names.iter().any(|(p, _)| p.name() == leaf) {
-                leaf = format!("{leaf}_2");
-            }
-            names.push((child(&folder, &leaf)?, new_name));
+            let value = |attr: &str| c.tree.spec.attrs.get(attr)?.value.as_ref();
+            let name = match value("name") {
+                Some(Value::String(name)) => name,
+                _ => c.path.name(),
+            };
+            let name = names.pasted(stage, name, value("source").and_then(Value::as_prim_ref));
+            new.push((names.path(stage, &name)?, name));
         }
-        tx.ensure_spec(&folder)?;
-        let mut paths = Vec::new();
-        for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&names).enumerate() {
+        let moved: HashMap<&str, (&PrimPath, &PrimPath)> = (p.layers.iter().zip(&new))
+            .map(|(c, (path, _))| (c.path.as_str(), (&c.path, path)))
+            .collect();
+        let follow = |target: &PrimPath| {
+            let (from, to) = target.self_and_ancestors().find_map(|up| moved.get(up))?;
+            target.reparent(from, to)
+        };
+        let mut paths = Vec::<PrimPath>::new();
+        for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&new).enumerate() {
             let mut tree = c.tree.clone();
             tree.name = new_path.name().to_owned();
-            for (other, (other_new, _)) in p.layers.iter().zip(&names) {
-                retarget_refs(&mut tree, &other.path, other_new);
-            }
+            map_refs(&mut tree, &follow);
             if c.path.parent().as_ref() != Some(&folder) {
                 drop_refs_into(&mut tree, c.path.parent().as_ref());
             }
-            tx.apply(Op::RestorePrim {
-                path: new_path.clone(),
-                tree,
-                index: Some(start + i),
-            })?;
+            let place = match (paths.last(), &p.above) {
+                (Some(last), _) => Place::Below(last),
+                (None, Some(above)) => Place::Above(above),
+                (None, None) => Place::At(0),
+            };
+            insert(tx, new_path, tree, Some(start + i), place)?;
             set(tx, new_path, "name", Value::String(new_name.clone()))?;
             paths.push(new_path.clone());
+        }
+        // Pasted without its parent a layer has none, in the same comp either,
+        // and stays where it was (AE).
+        let alone = |c: &CopiedLayer| {
+            let parent = c.tree.spec.attrs.get("parent");
+            let parent = parent.and_then(|a| a.value.as_ref()?.as_prim_ref());
+            parent.is_some_and(|parent| !moved.contains_key(parent.as_str()))
+        };
+        let alone: Vec<(&CopiedLayer, &PrimPath)> = p
+            .layers
+            .iter()
+            .zip(&paths)
+            .filter(|(c, _)| alone(c))
+            .collect();
+        for (_, l) in &alone {
+            write_attr(tx, l, "parent", AttrSpec::default())?;
+        }
+        if alone.iter().any(|(c, _)| c.parent.is_some()) {
+            let comp = bae_anim::evaluate_comp(tx.stage(), &p.comp, Time::ZERO)
+                .map_err(|e| fail(e.to_string()))?;
+            for (c, l) in &alone {
+                if let (Some(space), Some(l)) = (&c.parent, comp.layer(l)) {
+                    keep_in_place(tx, l, Some(space), None, Time::ZERO)?;
+                }
+            }
         }
         if let Some(at) = p.time
             && let Some(first) = paths
@@ -952,10 +1137,11 @@ impl Command for DuplicateLayers {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         same_comp(tx.stage(), &p.layers)?;
-        let mut paths = Vec::new();
+        let (mut paths, mut names) = (Vec::new(), None);
         for l in &p.layers {
-            paths.push(duplicate_layer(tx, l)?);
+            paths.push(duplicate_layer_at(tx, &mut names, l, false)?);
         }
+        link_copies(tx, &p.layers, &paths)?;
         Ok(LayersOutput { paths })
     }
 }
@@ -990,7 +1176,7 @@ impl Command for SplitLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
-        let mut paths = Vec::new();
+        let (mut paths, mut split, mut names) = (Vec::new(), Vec::new(), None);
         for l in &p.layers {
             let timing = query::layer_timing(tx.stage(), l);
             let (a, b) = (
@@ -1000,11 +1186,13 @@ impl Command for SplitLayers {
             if !(a < p.time && p.time < b) {
                 continue;
             }
-            let new = duplicate_layer_at(tx, l, !p.above)?;
+            let new = duplicate_layer_at(tx, &mut names, l, !p.above)?;
             set(tx, l, "out_point", Value::Time(p.time))?;
             set(tx, &new, "in_point", Value::Time(p.time))?;
             paths.push(new);
+            split.push(l.clone());
         }
+        link_copies(tx, &split, &paths)?;
         if paths.is_empty() {
             return Err(fail("no layer is active at the split time"));
         }
@@ -1095,15 +1283,6 @@ fn parent_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .filter(|p| query::is_layer(stage, p))
 }
 
-/// 2D part of a transform: rotation (degrees) and axis scales.
-fn decompose(m: &DMat4) -> (f64, [f64; 2]) {
-    let (a, b, c, d) = (m.x_axis.x, m.x_axis.y, m.y_axis.x, m.y_axis.y);
-    let sx = (a * a + b * b).sqrt();
-    let det = a * d - b * c;
-    let sy = if sx > 0.0 { det / sx } else { 0.0 };
-    (b.atan2(a).to_degrees(), [sx, sy])
-}
-
 fn map_values(spec: &mut AttrSpec, mut f: impl FnMut(&Value) -> Option<Value>) {
     if let Some(v) = spec.value.as_ref().and_then(&mut f) {
         spec.value = Some(v);
@@ -1152,21 +1331,20 @@ impl Command for SetParent {
         } else {
             None
         };
-        let world = |path: &Option<PrimPath>| -> DMat4 {
-            match (path, &evaluated) {
-                (Some(path), Some(e)) => e.layer(path).map_or(DMat4::IDENTITY, |l| l.world_matrix),
-                _ => DMat4::IDENTITY,
-            }
-        };
-        let new_world = world(&p.parent);
         for layer in &p.layers {
             let old_parent = parent_of(tx.stage(), layer);
             if old_parent == p.parent {
                 continue;
             }
-            if evaluated.is_some() {
-                let delta = new_world.inverse() * world(&old_parent);
-                compensate(tx, layer, &delta)?;
+            if let Some(e) = &evaluated
+                && let Some(l) = e.layer(layer)
+            {
+                let at = |parent: &Option<PrimPath>| {
+                    let parent = e.layer(parent.as_ref()?);
+                    parent.map(ParentSpace::of)
+                };
+                let (old, new) = (at(&old_parent), at(&p.parent));
+                keep_in_place(tx, l, old.as_ref(), new.as_ref(), p.time)?;
             }
             if let (true, Some(parent)) = (p.move_to_parent, &p.parent) {
                 move_to(tx, layer, parent, p.time)?;
@@ -1226,65 +1404,6 @@ fn move_to(
     write_attr(tx, layer, POSITION, position)
 }
 
-/// Rewrite a layer's position, rotation and scale (static values and keyframes) by
-/// the parent-space change `delta`, so the layer stays where it is on screen.
-fn compensate(
-    tx: &mut Transaction<'_>,
-    layer: &PrimPath,
-    delta: &DMat4,
-) -> Result<(), CommandError> {
-    if delta.abs_diff_eq(DMat4::IDENTITY, 1e-12) {
-        return Ok(());
-    }
-    let (d_rot, d_scale) = decompose(delta);
-    let stage = tx.stage();
-    let view = stage
-        .prim(layer)
-        .ok_or_else(|| ModelError::NoSuchPrim(layer.clone()))?;
-    let spec_or_default = |attr: &str| -> AttrSpec {
-        view.attr(attr).cloned().unwrap_or_else(|| AttrSpec {
-            value: query::static_value(&view, attr),
-            ..Default::default()
-        })
-    };
-    let mut position = spec_or_default("transform:position");
-    let mut rotation = spec_or_default("transform:rotation");
-    let mut scale = spec_or_default("transform:scale");
-    map_values(&mut position, |v| match v {
-        Value::Vec3(p) => {
-            let q = delta.transform_point3(DVec3::from_array(*p));
-            Some(Value::Vec3(q.to_array()))
-        }
-        Value::Vec2(p) => {
-            let q = delta.transform_point3(DVec3::new(p[0], p[1], 0.0));
-            Some(Value::Vec2([q.x, q.y]))
-        }
-        _ => None,
-    });
-    // Spatial tangents rotate and scale with the path.
-    for k in position.keyframes.values_mut() {
-        for t in [&mut k.spatial_in, &mut k.spatial_out]
-            .into_iter()
-            .flatten()
-        {
-            let v = delta.transform_vector3(DVec3::from_array(*t));
-            *t = v.to_array();
-        }
-    }
-    map_values(&mut rotation, |v| {
-        v.as_f64().map(|r| Value::Float(r + d_rot))
-    });
-    map_values(&mut scale, |v| match v {
-        Value::Vec3(s) => Some(Value::Vec3([s[0] * d_scale[0], s[1] * d_scale[1], s[2]])),
-        Value::Vec2(s) => Some(Value::Vec2([s[0] * d_scale[0], s[1] * d_scale[1]])),
-        _ => None,
-    });
-    write_attr(tx, layer, "transform:position", position)?;
-    write_attr(tx, layer, "transform:rotation", rotation)?;
-    write_attr(tx, layer, "transform:scale", scale)?;
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 
 pub struct ShiftLayers;
@@ -1310,17 +1429,13 @@ impl Command for ShiftLayers {
         if p.delta == Time::ZERO {
             return Ok(());
         }
+        // The out point moves too, past the comp's end if need be (AE); a
+        // layer that ended with the comp gets an out point of its own.
         for l in &p.layers {
             let t = query::layer_timing(tx.stage(), l);
-            let has_out = tx
-                .stage()
-                .prim(l)
-                .is_some_and(|v| v.value("out_point").is_some());
             set(tx, l, "start_time", Value::Time(t.start_time + p.delta))?;
             set(tx, l, "in_point", Value::Time(t.in_point + p.delta))?;
-            if has_out {
-                set(tx, l, "out_point", Value::Time(t.out_point + p.delta))?;
-            }
+            set(tx, l, "out_point", Value::Time(t.out_point + p.delta))?;
         }
         Ok(())
     }
@@ -1542,7 +1657,8 @@ impl Command for SlipLayers {
 // ---------------------------------------------------------------------------
 
 /// Delete prims from every sublayer that has them. Layers parented to a deleted
-/// layer are unparented first, keeping their on-screen transform (at `time`).
+/// layer get its parent first, the closest one that stays (AE), keeping their
+/// on-screen transform (at `time`).
 pub(crate) fn delete_prims(
     tx: &mut Transaction<'_>,
     paths: &[PrimPath],
@@ -1565,14 +1681,23 @@ pub(crate) fn delete_prims(
             }
         }
     }
-    // AE unparents them in place, locked ones too (the parent is gone).
+    // Locked ones, too: the parent is gone.
     for l in orphans {
+        let mut parent = parent_of(tx.stage(), &l);
+        // (Two people editing at once can leave a circle of parents.)
+        for _ in 0..paths.len() {
+            let Some(gone) = parent.as_ref().filter(|p| paths.contains(p)) else {
+                break;
+            };
+            parent = parent_of(tx.stage(), gone);
+        }
+        parent = parent.filter(|p| !paths.contains(p));
         tx.allow_locked(|tx| {
             SetParent.run(
                 tx,
                 SetParentParams {
                     layers: vec![l],
-                    parent: None,
+                    parent,
                     keep_transform: true,
                     time,
                     move_to_parent: false,
@@ -1673,9 +1798,114 @@ impl Command for SetLayerAttr {
             };
         for l in &p.layers {
             tx.stage().require_prim(l)?;
+            let in_comp = crate::effect::effects_in_comp_space(tx.stage(), l);
+            if p.attr == "three_d" && p.value.as_bool() == Some(false) {
+                flatten(tx, l)?;
+            }
             set(tx, l, &p.attr, p.value.clone())?;
+            if p.attr == "collapse_transformation" {
+                crate::source_size::collapsed(tx, l, in_comp)?;
+            }
             if enable_master && let Some(comp) = query::owning_comp(tx.stage(), l) {
                 set(tx, &comp, &p.attr, Value::Bool(true))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What turning 3D off takes from a layer (AE 26.2.1): its depth, Orientation,
+/// X and Y Rotation, Geometry and Material Options, keyframes and expressions
+/// included, and a text's Per-character 3D. Turned on again it starts anew.
+fn flatten(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+    let view = tx.stage().require_prim(layer)?;
+    let is_3d = query::static_value(&view, "three_d").and_then(|v| v.as_bool());
+    if is_3d != Some(true) {
+        return Ok(());
+    }
+    let own = |a: &&str| {
+        a.starts_with("material:")
+            || a.starts_with("geometry:")
+            || matches!(
+                *a,
+                "transform:orientation"
+                    | "transform:rotation_x"
+                    | "transform:rotation_y"
+                    | "transform:position_z"
+            )
+    };
+    let gone: Vec<String> = view
+        .attr_names()
+        .into_iter()
+        .filter(own)
+        .map(str::to_owned)
+        .collect();
+    let depths = [
+        ("transform:position", 0.0),
+        ("transform:anchor_point", 0.0),
+        ("transform:scale", 100.0),
+    ];
+    let mut edited = Vec::new();
+    for (attr, depth) in depths {
+        let Some(mut spec) = view.attr(attr).cloned() else {
+            continue;
+        };
+        map_values(&mut spec, |v| match v {
+            Value::Vec3([x, y, _]) => Some(Value::Vec3([*x, *y, depth])),
+            _ => None,
+        });
+        for k in spec.keyframes.values_mut() {
+            for t in [&mut k.spatial_in, &mut k.spatial_out]
+                .into_iter()
+                .flatten()
+            {
+                t[2] = 0.0;
+            }
+        }
+        edited.push((attr, spec));
+    }
+    crate::text_outlines::PerCharacter3d.run(
+        tx,
+        crate::text_outlines::PerCharacter3dParams {
+            layers: vec![layer.clone()],
+            enabled: Some(false),
+        },
+    )?;
+    for attr in gone {
+        write_attr(tx, layer, &attr, AttrSpec::default())?;
+    }
+    for (attr, spec) in edited {
+        write_attr(tx, layer, attr, spec)?;
+    }
+    Ok(())
+}
+
+pub struct SoloOnly;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SoloOnlyParams {
+    pub layer: PrimPath,
+}
+
+impl Command for SoloOnly {
+    type Params = SoloOnlyParams;
+    type Output = ();
+    const ID: &'static str = "layer.solo_only";
+    const TITLE: &'static str = "Change Layers";
+    const DESCRIPTION: &'static str = "Solo a layer and unsolo every other layer of its composition (AE: Alt/Opt-click the Solo switch).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        tx.stage().require_prim(&p.layer)?;
+        let comp = query::owning_comp(tx.stage(), &p.layer)
+            .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+        for l in query::comp_layers(tx.stage(), &comp) {
+            let solo = l == p.layer;
+            let was = tx
+                .stage()
+                .prim(&l)
+                .and_then(|v| query::static_value(&v, "solo"));
+            if was.and_then(|v| v.as_bool()).unwrap_or(false) != solo {
+                set(tx, &l, "solo", Value::Bool(solo))?;
             }
         }
         Ok(())
@@ -1705,7 +1935,9 @@ impl Command for DeleteLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
-        delete_prims(tx, &p.layers, p.time)
+        let comps = crate::essential::comps_around(tx.stage(), &p.layers);
+        delete_prims(tx, &p.layers, p.time)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }
 
@@ -1715,6 +1947,22 @@ pub struct DeleteItems;
 pub struct DeleteItemsParams {
     /// Project items (comps, folders, footage, solids) or layers.
     pub paths: Vec<PrimPath>,
+}
+
+/// The layers whose source is one of `items` or in one (a folder), but not
+/// those that are in one themselves.
+fn layers_showing(stage: &Stage, items: &[PrimPath]) -> Vec<PrimPath> {
+    let gone = |p: &PrimPath| items.iter().any(|i| i.is_prefix_of(p));
+    let layers = query::comps(stage)
+        .into_iter()
+        .filter(|c| !gone(c))
+        .flat_map(|c| query::comp_layers(stage, &c));
+    layers
+        .filter(|l| {
+            let source = stage.prim(l).and_then(|v| v.value("source"));
+            !gone(l) && source.and_then(|v| v.as_prim_ref()).is_some_and(gone)
+        })
+        .collect()
 }
 
 impl Command for DeleteItems {
@@ -1728,6 +1976,12 @@ impl Command for DeleteItems {
         for path in &p.paths {
             tx.stage().require_prim(path)?;
         }
-        delete_prims(tx, &p.paths, Time::ZERO)
+        // AE: the layers that show an item go with it, locked ones too.
+        let showing = layers_showing(tx.stage(), &p.paths);
+        let all: Vec<_> = p.paths.iter().chain(&showing).cloned().collect();
+        let comps = crate::essential::comps_around(tx.stage(), &all);
+        tx.allow_locked(|tx| delete_prims(tx, &showing, Time::ZERO))?;
+        delete_prims(tx, &p.paths, Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }

@@ -54,7 +54,8 @@
 | 新建工程层 | `sublayer_create` | 不用 | 可用 |
 | 切换编辑目标 | `sublayer_set_edit_target` | **不用**（会话开始时就是自己的提案层） | 可用 |
 | 下推覆盖 / 合并工程层 | `opinion_move` / `sublayer_merge` | 不用，这是人审核时的操作 | 可用 |
-| 接受 / 拒绝提案 | `proposal_accept` / `proposal_reject`（17） | **不用**，这是用户的决定 | 可用 |
+| 把被更强的层盖住的修改移进那一层（界面上的“改在那一层”） | `opinion_move_up` | 不用，这是用户的操作 | 可用 |
+| 接受 / 拒绝提案、对提议后被改过的属性改用提议的值 | `proposal_accept` / `proposal_reject` / `proposal_use_proposed`（17） | **不用**，这是用户的决定 | 可用 |
 
 **删除、移动、改名是命名空间操作。** `prim_delete`、`prim_move`、`prim_rename` 作用于层叠里**所有**在该路径上有意见的工程层——对别人定义的节点做这三个操作，就是在改别人的层。Agent 只对自己在提案层里新建（`def`）的节点使用它们；需要从画面里去掉别人的节点、或改别人节点的名字时，先问用户。（权限是"只写自己的层"时，服务器会在写入前拒绝这类调用。）
 

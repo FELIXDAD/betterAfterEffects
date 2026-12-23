@@ -14,8 +14,6 @@
 //! * [`MediaGpu`] (one per `GpuContext`) uploads CPU frames and converts
 //!   decoder textures to the working format with a compute pass.
 //! * [`FrameCache`] is an LRU of decoded GPU frames bounded by memory.
-//! * [`MediaModule`] registers the built-in formats into the app's
-//!   `Registry<dyn MediaFormat>`, where plugins add theirs.
 //!
 //! Time is `bae-model`'s [`Time`] (integer flicks) and [`FrameRate`]; frame
 //! indices are 0-based from the source's first frame.
@@ -35,7 +33,7 @@
 //!
 //! | Kind | Formats | Implementation |
 //! |---|---|---|
-//! | Still / sequence | PNG, JPEG, WebP, OpenEXR | pure Rust (`png`, `zune-jpeg`, `image-webp`, `exr`) |
+//! | Still / sequence | PNG, JPEG, WebP, TIFF, OpenEXR, DPX | pure Rust (`png`, `zune-jpeg`, `image-webp`, `tiff`, `exr`, built-in DPX reader) |
 //! | Video (macOS) | H.264, HEVC, ProRes (QuickTime / MP4) | AVFoundation / VideoToolbox, IOSurface → Metal texture, zero copy ([`apple`]) |
 //! | Video (Windows) | H.264, HEVC | Media Foundation / D3D11, one upload into wgpu |
 //!
@@ -51,6 +49,7 @@ pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
+pub mod component;
 pub mod conform;
 pub mod export;
 mod frame;
@@ -61,12 +60,15 @@ pub mod media_foundation;
 pub mod memory;
 mod meta;
 pub mod mix;
-mod module;
 pub mod mov_animation;
+mod movie_file;
 mod mp4;
+mod orientation;
 pub mod pcm;
 pub mod playback;
+mod prores;
 pub mod psd;
+pub mod quicktime;
 pub mod sequence;
 mod source;
 pub mod still;
@@ -74,22 +76,26 @@ pub mod time;
 pub mod timing;
 pub mod trim;
 pub mod visual_audio;
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+mod watched;
 pub mod wav;
+pub mod xmp;
 mod yuv;
 
 use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
-pub use gpu::{ExportTexture, MediaGpu, SourceTexture, YuvTextures};
-pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation};
+pub use gpu::{MediaGpu, SourceTexture, YuvTextures};
+pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation, SourceInfo};
 pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
     AlphaMode, AudioInfo, Chromaticities, ColorInfo, ColorPrimaries, ColorRange,
     MatrixCoefficients, MediaInfo, MediaKind, PixelAspect, SampleType, SequenceInfo,
     TransferFunction, VideoInfo,
 };
-pub use module::{DEFAULT_CACHE_BUDGET, MediaModule};
+pub use mp4::picture_size;
+pub use orientation::Orientation;
 pub use sequence::{ImageSequence, ImageSequenceSource, detect_sequence};
 pub use source::{MediaError, MediaFormat, MediaFormats, MediaSource, OpenOptions, SequenceMode};
 pub use time::{FrameRate, Time, Timecode};
@@ -97,9 +103,8 @@ pub use time::{FrameRate, Time, Timecode};
 pub use audio::{AudioBuffer, AudioSource, FileAudio, MemoryAudio, Waveform};
 pub use audio_fx::eq_band_response_db;
 pub use export::{
-    CancelToken, EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, ExrCompression,
-    FrameProducer, FrameReadback, MediaEncoders, PngCompression, ProResProfile, ProducedFrame,
-    RenderJob, RenderJobId, RenderProgress, RenderQueue, RenderStatus, TiffCompression, VideoCodec,
+    EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, ExrCompression,
+    MediaEncoders, PngCompression, ProResProfile, TiffCompression, VideoCodec,
 };
 pub use trim::{TimeRange, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 pub use yuv::YuvLayout;
@@ -115,6 +120,7 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
     formats.push(Arc::new(apple::AvFoundationFormat));
     #[cfg(windows)]
     formats.push(Arc::new(media_foundation::MediaFoundationFormat));
+    formats.push(Arc::new(component::Movies));
     formats
 }
 

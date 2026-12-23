@@ -5,7 +5,7 @@
 # checks, the release size budget (`cargo xtask size`), a headless smoke run, packaging
 # (`cargo xtask dist`) and the macOS bundle signature.
 #
-# When: every push to main/dev, version tags and manual runs. Pull requests only run the
+# When: every push to main/dev and manual runs; version tags make the packages only. Pull requests only run the
 # fast tier (ci-fast.yml); the merge train merges once that is green. This full run is the
 # backstop: if it goes red on dev, the merge train pauses until it is fixed (2026-11-24,
 # simplified so a PR waits ~10 min instead of queueing for scarce macOS runners). CI uses
@@ -37,12 +37,15 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
+  # A version tag is put on a commit whose full run has passed: only its packages are made.
+  PACKAGES_ONLY: ${{ inputs.packages_only || github.ref_type == 'tag' }}
 
 jobs:
   full:
-    name: ${{ inputs.packages_only && 'package' || 'full' }} / ${{ matrix.name }}
+    name: ${{ (inputs.packages_only || github.ref_type == 'tag') && 'package' || 'full' }} / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # The Windows runner takes about two hours for all of it.
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
@@ -87,15 +90,20 @@ jobs:
           save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
 
       - name: Format
-        if: (!inputs.packages_only && runner.os == 'macOS')
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'macOS')
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Mark the start of the tests (crash reports)
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'macOS')
+        run: touch "$RUNNER_TEMP/tests-started"
+
       - name: Test
-        if: ${{ !inputs.packages_only }}
+        id: test
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
         # Windows runners have the D3D12 debug layer installed; debug builds would turn it
         # on (GpuContextDescriptor::validation), so this pass runs without it, like user
@@ -105,35 +113,72 @@ jobs:
           # The AE shortcut sweep (apps/bae acceptance::shortcut_sweep) writes its
           # coverage report here; uploaded with the package.
           BAE_SHORTCUT_REPORT: ${{ github.workspace }}/shortcut-sweep.md
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test with the D3D12 debug layer
         # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
         # still fail CI. GPU tests share one context per test process (bae_gpu::testing).
-        if: (!inputs.packages_only && runner.os == 'Windows')
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'Windows')
         env:
           BAE_GPU_VALIDATION: "1"
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test the UI crates one by one
-        if: ${{ !inputs.packages_only }}
+        id: test-ui
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # `--workspace` unifies features across all crates, so a test that only passes
         # with a feature some other crate enables (e.g. egui's bundled fonts, through a
         # dev-dependency) still passes there and fails when the crate is tested alone.
         # These are the crates whose tests run egui.
         run: |
+          failed=0
           for crate in bae-ui bae-ui-motion bae; do
-            cargo test --locked -p "$crate"
+            cargo test --locked --no-fail-fast -p "$crate" || failed=1
           done
+          exit $failed
+
+      - name: Collect the system crash reports of the tests
+        # A test process killed by a signal (issue #249: SIGSEGV / SIGTRAP in bae-media)
+        # prints no backtrace; the system's crash report (.ips, every thread's stack) is
+        # the only trace. Only when a test step failed, only reports written since the
+        # tests started (the test binaries and the system services they used, such as
+        # the VideoToolbox decoder). Never changes the job's result.
+        id: crash-reports
+        if: failure() && runner.os == 'macOS' && (steps.test.outcome == 'failure' || steps.test-ui.outcome == 'failure')
+        continue-on-error: true
+        run: |
+          reports="$HOME/Library/Logs/DiagnosticReports"
+          out="$RUNNER_TEMP/crash-reports"
+          mkdir -p "$out"
+          new() { find "$reports" -name '*.ips' -newer "$RUNNER_TEMP/tests-started" 2>/dev/null || true; }
+          # ReportCrash writes the report a few seconds after the process died.
+          for _ in $(seq 30); do
+            [ -n "$(new)" ] && break
+            sleep 1
+          done
+          sleep 3
+          new | while IFS= read -r f; do cp "$f" "$out/"; done
+          ls -l "$out"
+          echo "count=$(find "$out" -name '*.ips' | wc -l | tr -d ' ')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the system crash reports of the tests
+        if: failure() && steps.crash-reports.outputs.count > 0
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash-reports-${{ matrix.target }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/crash-reports
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: One wgpu in the dependency graph
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # Errors ("specification `wgpu` is ambiguous") when two wgpu versions are resolved:
         # renderer, UI and plugins must share one wgpu::Device (docs/spec/dependencies.md).
         run: cargo tree --locked -p bae-dep-probe -i wgpu --edges normal
 
       - name: One font stack in the app
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # egui (vendored epaint, vendor/epaint/BAE-PATCH.md), vello and parley must share one
         # skrifa / read-fonts / harfrust; a second set adds ~0.9 MiB to bae.
         run: |
@@ -179,7 +224,7 @@ jobs:
           retention-days: 90
 
       - name: Headless smoke run
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # Allowed to fail: hosted runners have no reliable GPU (paravirtualized Metal, WARP).
         # The binary path comes from the size report, so it follows the real target dir.
         continue-on-error: true
@@ -190,7 +235,7 @@ jobs:
           "$bin" --headless --smoke-test 30
 
       - name: Crash report and recovery copy (release, panic = abort)
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # BAE_DEBUG_PANIC makes the release binary panic once a project is open
         # (headless, no GPU). The panic hook must write the crash report (message,
         # frames, backtrace) and a recovery copy of the project before the process
@@ -282,9 +327,10 @@ jobs:
           ditto "$mount/BAE.app" "$app"
           test -x "$app/Contents/MacOS/bae"
           version="$(jq -er .version size-report.json)"
-          for key in CFBundleShortVersionString CFBundleVersion; do
-            test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "${version%%[-+]*}"
-          done
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "${version%%[-+]*}"
+          # The build number: when the package was made.
+          plutil -extract CFBundleVersion raw "$plist" | grep -Eqx '20[0-9]{2}\.[0-9]{3,4}\.[0-9]{1,4}'
           xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");CI;" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=2 "$app"

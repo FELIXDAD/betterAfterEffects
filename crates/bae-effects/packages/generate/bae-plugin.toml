@@ -17,6 +17,11 @@ implementation = "wgsl"
 ae_match_names = ["ADBE Lens Flare"]
 shader = "shaders/lens_flare.wgsl"
 
+[[effect.pass]]
+entry = "lens_flare"
+reads = ["input"]
+writes = "output"
+
 [[effect.param]]
 id = 1
 key = "flare_center"
@@ -152,7 +157,7 @@ key = "lightning_type"
 type = "popup"
 name = "Lightning Type"
 default = 1
-choices = ["Direction", "Strike", "Breaking", "Bouncy", "(-", "Omni", "Anywhere", "Vertical", "Two-Way Strike"]
+choices = ["Direction", "Strike", "Breaking", "Bouncey", "(-", "Omni", "Anywhere", "Vertical", "Two-Way Strike"]
 
 [[effect.param]]
 id = 2
@@ -165,7 +170,7 @@ default = [0.45, 0.05]
 id = 3
 key = "context_control"
 type = "point"
-name = "Context Control"
+name = "Contextual Control"
 default = [0.5, 0.95]
 
 [[effect.param]]
@@ -285,7 +290,7 @@ default = false
 id = 20
 key = "composite_on_original"
 type = "checkbox"
-name = "Composite On Original"
+name = "Composite on Original"
 default = false
 
 [[effect.param]]
@@ -326,7 +331,7 @@ range = [0.25, 100]
 id = 25
 key = "main_core_collisions_only"
 type = "checkbox"
-name = "Main Core Collisions Only"
+name = "Main Core Collision Only"
 group = "expert_settings"
 default = false
 
@@ -375,11 +380,21 @@ ae_match_names = ["CC Light Sweep"]
 shader = "shaders/cc_light_sweep.wgsl"
 
 [effect.roi]
-read = "params.edge_thickness + 2"
+read = "params.edge_thickness * 2 + 2"
+
+[[effect.texture]]
+name = "box"
+format = "r32f"
+rect = "input"
+
+[[effect.pass]]
+entry = "cc_light_sweep_box"
+reads = ["input"]
+writes = "box"
 
 [[effect.pass]]
 entry = "cc_light_sweep"
-reads = ["input"]
+reads = ["input", "box"]
 writes = "output"
 
 [[effect.param]]
@@ -458,6 +473,7 @@ category = "Generate"
 implementation = "wgsl"
 ae_match_names = ["ADBE Fractal"]
 shader = "shaders/fractal.wgsl"
+cost = "0.02 * min(65536, max(params.mandelbrot_escape_limit, params.julia_escape_limit) * (1 + params.oversample_factor * params.oversample_factor * (0.96 * params.oversample_method - 0.92)))"
 
 [[effect.param]]
 id = 2
@@ -565,7 +581,7 @@ range = [1, 1000000]
 id = 28
 key = "offset_after_inversion"
 type = "group"
-name = "Offset After Inversion"
+name = "Post-inversion offset"
 end_id = 31
 
 [[effect.param]]
@@ -616,7 +632,7 @@ type = "popup"
 name = "Palette"
 group = "color"
 default = 1
-choices = ["Lightness Gradient", "Hue Wheel", "Black and White", "Solid Color", "Escape Angle", "Grayscale", "Apple ]["]
+choices = ["Lightness Gradient", "Hue Wheel", "Black And White", "Solid Color", "Escape Angle", "Grayscale", "Apple ]["]
 
 [[effect.param]]
 id = 19
@@ -665,7 +681,7 @@ type = "popup"
 name = "Oversample Method"
 group = "high_quality_settings"
 default = 1
-choices = ["Edge Detect - Fast - May Miss Pixels", "Brute Force - Slow - Every Pixel"]
+choices = ["Edge Detect-Fast-May miss pixels", "Brute Force-Slow-Every pixel"]
 
 [[effect.param]]
 id = 26

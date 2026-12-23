@@ -1,0 +1,652 @@
+//! A binary project keeps its source file and the corresponding BAE model
+//! together. Both advance only after a successful replacement.
+use super::{AssetLocator, Document, OpenedProject, Project, same_path};
+use crate::i18n::tr;
+use anyhow::Context as _;
+use bae_interop_ae::{EffectLookup, ImportReport, Interchange, aep, export, mogrt};
+use std::path::{Path, PathBuf};
+
+pub struct AepSource {
+    pub(super) path: PathBuf,
+    bytes: Vec<u8>,
+    model: Interchange,
+}
+
+pub type AeRead = (AepSource, ImportReport);
+
+impl Document {
+    pub fn load_ae(
+        path: &Path,
+        effects: EffectLookup<'_>,
+    ) -> anyhow::Result<(OpenedProject, AeRead)> {
+        let context = || path.display().to_string();
+        // A Motion Graphics template: the project in it, unpacked next to it.
+        let unpacked = match mogrt::is_template(path) {
+            true => Some(mogrt::unpack(path).with_context(context)?),
+            false => None,
+        };
+        let path = unpacked.as_deref().unwrap_or(path);
+        let context = || path.display().to_string();
+        let bytes = std::fs::read(path).with_context(context)?;
+        let input = bae_interop_ae::read_project_bytes(path, &bytes).with_context(context)?;
+        let mut project = Project::new();
+        let report = bae_interop_ae::open_document_into(&input, path, &mut project.stage, effects)
+            .with_context(context)?;
+        let model = export::export(&project.stage, &Default::default());
+        let source = AepSource {
+            path: path.to_owned(),
+            bytes,
+            model,
+        };
+        Ok((
+            OpenedProject {
+                project,
+                assets: AssetLocator::default(),
+            },
+            (source, report),
+        ))
+    }
+
+    /// Writes the project as the AE project `path`; what to tell the user of
+    /// it besides ([`Document::take_save_notes`]).
+    pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<(AepSource, Vec<String>)> {
+        let source = self.aep.as_ref();
+        let options = export::ExportOptions {
+            project_dir: self.project.base_dir().map(Path::to_owned),
+            ..Default::default()
+        };
+        // What is new gets AE's ids here, the same ones at the next save.
+        let source = source.filter(|s| aep::is_aep(&s.bytes));
+        let model = aep::with_ids(
+            export::export(self.stage(), &options),
+            source.map(|s| (&s.model, &s.bytes[..])),
+        );
+        // Effects BAE has are matched by the registries the effect crates
+        // published (as when opening an `.aep`).
+        let resources = bae_app::Resources::default();
+        let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
+        let mut notes = Vec::new();
+        let mut anew = false;
+        let mut bytes = match source {
+            Some(prev)
+                if prev.model.prims == model.prims
+                    && prev.model.report.unsupported == model.report.unsupported =>
+            {
+                prev.bytes.clone()
+            }
+            _ => {
+                // The changes, put into the file as AE wrote it. Where that
+                // cannot be done, or something of the project is not there
+                // when it is read again, the whole project anew: without what
+                // BAE does not know of the file, but saved.
+                let edited = source.and_then(|prev| {
+                    let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
+                    let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
+                        match aep::missing(&model, &bytes, true) {
+                            Some(missing) => Err(format!("{missing:?}")),
+                            None => Ok(bytes),
+                        }
+                    });
+                    whole
+                        .inspect_err(|e| {
+                            tracing::warn!("not put into the AE file, written anew: {e}");
+                        })
+                        .ok()
+                });
+                // What no AE file can have; a new file more than a changed one.
+                if !self.ae_without {
+                    let mut lines = not_exported(&model);
+                    if edited.is_none() {
+                        lines.extend(not_writable(&aep::unwritable(&model, &effects)));
+                    }
+                    if !lines.is_empty() {
+                        return Err(refused(lines).into());
+                    }
+                }
+                match edited {
+                    Some(bytes) => bytes,
+                    None => {
+                        anew = source.is_some();
+                        let left;
+                        let model = if self.ae_without {
+                            left = aep::without_unwritable(&model, &effects);
+                            &left
+                        } else {
+                            &model
+                        };
+                        let bytes = aep::encode(model, &effects)?;
+                        // Nothing is replaced by a file that lacks a comp, a
+                        // layer, an effect, a mask or a shape.
+                        if let Some(missing) = aep::missing(model, &bytes, false) {
+                            tracing::error!("not all of it is in the AE file: {missing:?}");
+                            let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
+                                .replace("{what}", &missing_text(&missing));
+                            return Err(AeRefused {
+                                text,
+                                without: false,
+                            }
+                            .into());
+                        }
+                        if let Some(missing) = aep::missing(model, &bytes, true) {
+                            tracing::error!("not all keyframes are in the AE file: {missing:?}");
+                            notes.push(
+                                tr("Saved, but some keyframes are not in the AE file ({what}). Save a .bae project too, to keep them.")
+                                    .replace("{what}", &missing_text(&missing)),
+                            );
+                        }
+                        bytes
+                    }
+                }
+            }
+        };
+        // What BAE wrote before 0.2 opens in AE once saved again.
+        if let Some(mended) = aep::mended(&bytes) {
+            bytes = mended;
+        }
+        let expected = source
+            .filter(|s| same_path(&s.path, path))
+            .map(|s| s.bytes.as_slice());
+        let backup =
+            aep::save_aep(path, &bytes, expected).with_context(|| path.display().to_string())?;
+        if anew && let Some(old) = backup.as_deref().or(source.map(|s| s.path.as_path())) {
+            let old = old.file_name().unwrap_or(old.as_os_str());
+            notes.push(
+                tr("Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.")
+                    .replace("{file}", &old.to_string_lossy()),
+            );
+        }
+        let saved = AepSource {
+            path: path.to_owned(),
+            bytes,
+            model,
+        };
+        Ok((saved, notes))
+    }
+}
+/// BAE's effect definitions (the registries the effect crates published),
+/// and the names AE shows for each of its effects that is not renamed (in
+/// English and in Chinese).
+struct AppEffects<F>(F);
+
+impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects<F> {
+    fn def(&self, match_name: &str) -> Option<bae_model::EffectDef> {
+        (self.0)(match_name)
+    }
+    fn default_names(&self, match_name: &str) -> Vec<String> {
+        bae_ui_motion::effects::directory()
+            .iter()
+            .filter(|e| e.match_name == match_name)
+            .flat_map(|e| [e.name.to_owned(), e.name_zh.to_owned()])
+            .collect()
+    }
+}
+
+/// "Save as AE project" refused, with what and where in the UI's language
+/// (the save dialog shows it as it is).
+#[derive(Debug)]
+pub struct AeRefused {
+    pub text: String,
+    /// Whether it can be saved without what the text lists
+    /// ([`Document::leaving_out`]).
+    pub without: bool,
+}
+
+/// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
+fn missing_text(missing: &aep::Missing) -> String {
+    let what = match missing.what {
+        "comps" => tr("comps"),
+        "layers" => tr("layers"),
+        "effects" => tr("effects"),
+        "masks" => tr("masks"),
+        "shapes" => tr("shapes"),
+        "animators" => tr("text animators"),
+        "keyframes" => tr("keyframes"),
+        _ => return tr("the file cannot be read again").to_owned(),
+    };
+    let (is, should) = missing.count;
+    let place = match missing.place.as_str() {
+        "" => String::new(),
+        place => format!("{place}: "),
+    };
+    format!("{place}{what} {is} / {should}")
+}
+
+impl std::fmt::Display for AeRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for AeRefused {}
+
+/// What the export found no place for in an AE file (its report), with
+/// where it is; the report's own words go to the log.
+fn not_exported(model: &Interchange) -> Vec<(String, String)> {
+    let items = &model.report.unsupported;
+    for i in items {
+        tracing::warn!(
+            code = %i.code,
+            path = i.path.as_deref().unwrap_or(""),
+            attr = i.attr.as_deref().unwrap_or(""),
+            match_name = i.match_name.as_deref().unwrap_or(""),
+            "not saved as AE: {}",
+            i.message.as_deref().unwrap_or("")
+        );
+    }
+    let line = |i: &bae_interop_ae::ReportItem| {
+        let what = i
+            .attr
+            .as_deref()
+            .or(i.match_name.as_deref())
+            .unwrap_or(&i.code);
+        (
+            place(model, i.path.as_deref().unwrap_or("")),
+            tr("“{what}”, which an AE project has no place for").replace("{what}", what),
+        )
+    };
+    items.iter().map(line).collect()
+}
+
+/// Refused for `lines`: where and what.
+fn refused(lines: Vec<(String, String)>) -> AeRefused {
+    let text = format!(
+        "{}\n{}",
+        tr("This project cannot be saved as an AE project yet. Not supported:"),
+        grouped_lines(lines).join("\n")
+    );
+    AeRefused {
+        text,
+        without: true,
+    }
+}
+
+/// Where a prim of `model` is, by name: "Comp › Layer › Effect" (a comp or
+/// footage item alone by its name).
+fn place(model: &Interchange, path: &str) -> String {
+    let mut names = Vec::new();
+    let mut level: &[bae_model::PrimTree] = &model.prims;
+    let mut segments = path.trim_start_matches('/').split('/');
+    while let Some(group) = segments.next() {
+        let Some(folder) = level.iter().find(|t| t.name == group) else {
+            break;
+        };
+        let Some(prim) = segments
+            .next()
+            .and_then(|n| folder.children.iter().find(|t| t.name == n))
+        else {
+            break;
+        };
+        names.push(
+            match prim.spec.attrs.get("name").and_then(|a| a.value.as_ref()) {
+                Some(bae_model::Value::String(n)) => n.clone(),
+                _ => prim.name.clone(),
+            },
+        );
+        level = &prim.children;
+    }
+    if names.is_empty() {
+        path.to_owned()
+    } else {
+        names.join(" › ")
+    }
+}
+
+/// What a new `.aep` cannot carry yet, in the UI's language: where and what.
+fn not_writable(items: &[aep::NotWritable]) -> Vec<(String, String)> {
+    let line = |i: &aep::NotWritable| (i.place.clone(), unwritable_text(&i.what));
+    items.iter().map(line).collect()
+}
+
+/// The lines listed at most.
+const REFUSED_LINES: usize = 10;
+/// The places named on a line at most.
+const REFUSED_PLACES: usize = 3;
+
+/// One line per kind of content (in the order first found) with the places
+/// it is in; past [`REFUSED_LINES`], how many places are left.
+fn grouped_lines(items: impl IntoIterator<Item = (String, String)>) -> Vec<String> {
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (place, what) in items {
+        match groups.iter_mut().find(|g| g.0 == what) {
+            Some(g) => g.1.push(place),
+            None => groups.push((what, vec![place])),
+        }
+    }
+    let mut lines = Vec::new();
+    let mut left = 0;
+    for (n, (what, places)) in groups.iter().enumerate() {
+        if n >= REFUSED_LINES {
+            left += places.len();
+            continue;
+        }
+        let named = places[..places.len().min(REFUSED_PLACES)].join(", ");
+        let places = if places.len() > REFUSED_PLACES {
+            tr("{places} and {n} more")
+                .replace("{places}", &named)
+                .replace("{n}", &(places.len() - REFUSED_PLACES).to_string())
+        } else {
+            named
+        };
+        lines.push(format!("{what}: {places}"));
+    }
+    if left > 0 {
+        lines.push(tr("{n} more places").replace("{n}", &left.to_string()));
+    }
+    lines
+}
+
+fn unwritable_text(what: &aep::Unwritable) -> String {
+    use aep::Unwritable;
+    match what {
+        Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
+        Unwritable::EffectData(e) => {
+            tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
+                .replace("{effect}", e)
+        }
+        Unwritable::EffectParameter(e) => {
+            tr("a parameter of the effect “{effect}”").replace("{effect}", e)
+        }
+        Unwritable::UnknownEffect(e) => {
+            tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
+        Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
+        Unwritable::WorkingSpace(s) => tr("the working space {name}").replace("{name}", s),
+        Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
+        Unwritable::LayerStyles => {
+            tr("layer styles read from an AE project (BAE does not take them over yet)").to_owned()
+        }
+        Unwritable::PatternOverlay => {
+            tr("the layer style Pattern Overlay, which BAE does not have").to_owned()
+        }
+        Unwritable::StyleGradient(s) => {
+            tr("the gradient of the layer style “{style}”").replace("{style}", &style_name(s))
+        }
+        Unwritable::BlendIf => {
+            tr("the Blend If ranges of the layer styles (from a PSD file)").to_owned()
+        }
+        Unwritable::StyleParameter(s) => {
+            tr("a parameter of the layer style “{style}”").replace("{style}", &style_name(s))
+        }
+        Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
+    }
+}
+
+/// A layer style's name (`Unwritable` names it in English) in the UI's
+/// language.
+fn style_name(english: &str) -> String {
+    let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
+    bae_model::layer_styles::GROUPS
+        .iter()
+        .find(|g| g.name == english)
+        .map_or(english, |g| if zh { g.zh } else { g.name })
+        .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Outcome;
+    use bae_ui::Invocation;
+    use serde_json::json;
+
+    /// Each of AE's own effects BAE has can be written as AE's: BAE's
+    /// definition has each parameter AE has, of a kind that carries AE's
+    /// (`aep::missing_ae_params`). OCIO CDL Transform's Direction is a popup
+    /// in AE and a number in BAE.
+    #[test]
+    fn bae_defines_every_parameter_of_aes_own_effects() {
+        let mut missing: Vec<(String, Vec<u32>)> = bae_effects::builtins()
+            .iter()
+            .map(|b| b.registered_def())
+            .map(|d| {
+                (
+                    d.match_name.clone(),
+                    aep::missing_ae_params(&d.match_name, &d),
+                )
+            })
+            .filter(|(_, m)| !m.is_empty())
+            .collect();
+        missing.sort();
+        assert_eq!(
+            missing,
+            [("ADBE OCIO CDL Transform".to_owned(), vec![2])],
+            "{missing:?}"
+        );
+    }
+
+    /// The same content in many places is one line naming three of them; at
+    /// most ten lines, then how many places are left.
+    #[test]
+    fn what_cannot_be_saved_as_ae_is_grouped_and_capped() {
+        use aep::{NotWritable, Unwritable};
+        let at = |place: String, what| NotWritable { place, what };
+        let mut items: Vec<NotWritable> = (1..=5)
+            .map(|i| {
+                at(
+                    format!("Main › L{i}"),
+                    Unwritable::UnknownEffect("Dropdown".into()),
+                )
+            })
+            .collect();
+        items.extend((1..=12).map(|i| at(format!("C{i}"), Unwritable::LayerKind(format!("k{i}")))));
+        items.push(at("C1".into(), Unwritable::LayerKind("k1".into())));
+        let lines = grouped_lines(
+            items
+                .iter()
+                .map(|i| (i.place.clone(), unwritable_text(&i.what))),
+        );
+        assert_eq!(lines.len(), REFUSED_LINES + 1, "{lines:#?}");
+        assert!(
+            lines[0].contains("Main › L1, Main › L2, Main › L3"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            !lines[0].contains("L4") && lines[0].contains('2'),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[1].ends_with(": C1, C1"), "{}", lines[1]);
+        // k10, k11 and k12 are left.
+        assert!(
+            lines[10].contains('3') && !lines[10].contains("C1"),
+            "{}",
+            lines[10]
+        );
+    }
+
+    #[test]
+    fn new_solid_save_copy_and_format_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("New.aep");
+        let bae = dir.path().join("Native.bae");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        for (command, args) in [
+            (
+                "comp.create",
+                json!({"name":"Main","width":320,"height":180,"fps":25}),
+            ),
+            (
+                "layer.create",
+                json!({"comp":"/comps/Main","kind":"solid","name":"Tile","size":[80,60],"color":[1.,0.25,0.,1.]}),
+            ),
+        ] {
+            assert!(matches!(
+                doc.run(&Invocation::with_params(command, args)),
+                Outcome::Changed
+            ));
+        }
+        doc.save_as(&bae).unwrap();
+        doc.save_as(&aep).unwrap();
+        assert_eq!(doc.location(), Some(aep.as_path()));
+        assert!(!doc.is_dirty());
+        let first = std::fs::read(&aep).unwrap();
+        let rename = Invocation::with_params(
+            "attr.set",
+            json!({"path":"/comps/Main","attr":"name","value":{"type":"string","value":"Revised"}}),
+        );
+        assert!(matches!(doc.run(&rename), Outcome::Changed));
+        let copy = dir.path().join("Copy.aep");
+        doc.save_a_copy(&copy).unwrap();
+        assert!(doc.is_dirty());
+        assert_eq!(std::fs::read(&aep).unwrap(), first);
+        doc.save().unwrap();
+        assert!(!doc.is_dirty());
+        assert_eq!(std::fs::read(&aep).unwrap(), std::fs::read(&copy).unwrap());
+        doc.open(&aep).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        assert_eq!(comps.len(), 1);
+        assert_eq!(
+            bae_motion::query::display_name_of(doc.stage(), &comps[0]),
+            "Revised"
+        );
+        doc.save_as(&bae).unwrap();
+        assert_eq!(doc.location(), Some(bae.as_path()));
+        assert!(doc.origin().is_none());
+    }
+
+    /// A `.aep` BAE wrote before 0.2, whose keyframe lists say there is room
+    /// for 4: opened and saved as it is, AE opens it again.
+    #[test]
+    fn saving_an_old_aep_again_mends_its_keyframe_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Old.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let mut commands = vec![
+            (
+                "comp.create",
+                json!({"name":"Main","width":320,"height":180,"fps":25}),
+            ),
+            (
+                "layer.create",
+                json!({"comp":"/comps/Main","kind":"solid","name":"Tile","size":[80,60],"color":[1.,0.25,0.,1.]}),
+            ),
+        ];
+        commands.extend((0..9).map(|i| {
+            (
+                "key.set",
+                json!({"path":"/comps/Main/layers/Tile","attr":"transform:opacity","time":i * 28_224_000,"keyframe":{"value":{"type":"float","value":f64::from(i)}}}),
+            )
+        }));
+        for (command, args) in commands {
+            assert!(matches!(
+                doc.run(&Invocation::with_params(command, args)),
+                Outcome::Changed
+            ));
+        }
+        doc.save_as(&aep).unwrap();
+        let good = std::fs::read(&aep).unwrap();
+        let mut old = good.clone();
+        let nine = [b"\0\xd0\x0b\xee\0\0\0\0".as_slice(), &9u32.to_be_bytes()].concat();
+        let at = (0..old.len())
+            .find(|&i| old[i..].starts_with(&nine))
+            .unwrap();
+        assert_eq!(old[at + 12..at + 16], 3u32.to_be_bytes());
+        old[at + 12..at + 16].copy_from_slice(&1u32.to_be_bytes());
+        old[at + 28..at + 32].copy_from_slice(&4u32.to_be_bytes());
+        std::fs::write(&aep, &old).unwrap();
+        doc.open(&aep).unwrap();
+        doc.save().unwrap();
+        assert!(std::fs::read(&aep).unwrap() == good);
+    }
+
+    /// A `.aep` of AE's, changed where AE's file and BAE's writing of it do
+    /// not line up (the orientation of a 3D layer, which AE writes and BAE
+    /// does not while it is 0), is saved all the same; so is a change that
+    /// has no place in an AE file.
+    #[test]
+    fn a_change_that_does_not_fit_the_ae_file_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Changed.aep");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/t6.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        std::fs::write(&aep, bytes).unwrap();
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        doc.open(&aep).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        let layers: Vec<_> = comps
+            .iter()
+            .flat_map(|c| doc.stage().children(&bae_motion::query::layers_folder(c)))
+            .collect();
+        let set = |path: &bae_model::PrimPath, attr: &str, value: serde_json::Value| {
+            Invocation::with_params(
+                "attr.set",
+                json!({"path": path.as_str(), "attr": attr, "value": value}),
+            )
+        };
+        let turned = json!({"type": "vec3", "value": [10.0, 20.0, 30.0]});
+        for layer in &layers {
+            let three_d = json!({"type": "bool", "value": true});
+            doc.run(&set(layer, "three_d", three_d));
+            doc.run(&set(layer, "transform:orientation", turned.clone()));
+        }
+        doc.save().unwrap();
+        doc.open(&aep).unwrap();
+        for layer in &layers {
+            let v = doc.stage().prim(layer).unwrap();
+            assert_eq!(
+                v.value("transform:orientation"),
+                Some(&bae_model::Value::Vec3([10.0, 20.0, 30.0])),
+                "{layer}"
+            );
+        }
+    }
+
+    /// Changes that cannot be put into the AE file: the project is written
+    /// anew, and the user is told which file has what BAE does not know of
+    /// the old one.
+    #[test]
+    fn a_file_written_anew_says_where_the_old_one_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Old.aep");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/t2.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        std::fs::write(&aep, &bytes).unwrap();
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        doc.open(&aep).unwrap();
+        // Cut short since: nothing can be put into it.
+        bytes.truncate(bytes.len() / 2);
+        std::fs::write(&aep, &bytes).unwrap();
+        doc.aep.as_mut().unwrap().bytes = bytes;
+        let comp = bae_motion::query::comps(doc.stage())[0].clone();
+        let rename =
+            json!({"path": comp, "attr": "name", "value": {"type": "string", "value": "Revised"}});
+        doc.run(&Invocation::with_params("attr.set", rename));
+        doc.save().unwrap();
+        let notes = doc.take_save_notes();
+        let [note] = &notes[..] else {
+            panic!("one note: {notes:?}")
+        };
+        let backup = std::fs::read_dir(dir.path()).unwrap().flatten();
+        let mut backup = backup.map(|f| f.file_name().into_string().unwrap());
+        let backup = backup.find(|n| n != "Old.aep").expect("a backup");
+        assert!(note.contains(&backup), "{note}");
+        // Put into it the next time: nothing to say.
+        let again =
+            json!({"path": comp, "attr": "name", "value": {"type": "string", "value": "Again"}});
+        doc.run(&Invocation::with_params("attr.set", again));
+        doc.save().unwrap();
+        assert!(doc.take_save_notes().is_empty());
+        doc.open(&aep).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        let names = comps
+            .iter()
+            .map(|c| bae_motion::query::display_name_of(doc.stage(), c));
+        let names: Vec<_> = names.collect();
+        assert!(names.iter().any(|n| n == "Again"), "{names:?}");
+    }
+}

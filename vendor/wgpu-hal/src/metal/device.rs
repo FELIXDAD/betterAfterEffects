@@ -261,6 +261,13 @@ impl super::Device {
                     &pipeline_options,
                 )
                 .map_err(|e| crate::PipelineError::Linkage(stage_bit, format!("MSL: {e:?}")))?;
+                // BAE: what is in the first colour attachment (BAE-PATCH.md).
+                let source = match naga_stage {
+                    naga::ShaderStage::Fragment => {
+                        source.replace("[[user(loc15), flat]]", "[[color(0)]]")
+                    }
+                    _ => source,
+                };
 
                 log::debug!(
                     "Naga generated shader for entry point '{}' and stage {:?}\n{}",

@@ -1,0 +1,272 @@
+//! What a project holds that a new `.aep` cannot carry yet, found before a
+//! byte is written ([`unwritable`]): each with the comp and layer (or the
+//! footage item) it is on, for "Save as AE project" to say so.
+
+use super::definitions::Definitions;
+use super::effects::{self, EffectDefs};
+use super::layer_styles::{self, Problem};
+use super::{children, name, string};
+use crate::Interchange;
+use bae_model::{PrimTree, Value};
+
+/// Something a new `.aep` cannot carry yet, and where it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotWritable {
+    /// The comp and layer (`Comp › Layer`), or the footage item's name.
+    pub place: String,
+    pub what: Unwritable,
+}
+
+/// The kinds of content a new `.aep` cannot carry yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unwritable {
+    /// A layer of a kind AE files have no place for here.
+    LayerKind(String),
+    /// An effect whose own data BAE keeps in its own form and does not lay
+    /// out as AE's yet (Mesh Warp's grid, Cryptomatte's and EXtractoR's
+    /// settings), or data out of AE's range (more than 16 curve points).
+    EffectData(String),
+    /// An effect parameter of a kind this writer does not know, one BAE's
+    /// definition of one of AE's effects lacks, or one only BAE has (set
+    /// away from its default).
+    EffectParameter(String),
+    /// One of AE's own effects BAE has no definition of (its parameters'
+    /// defaults and ranges are not known).
+    UnknownEffect(String),
+    /// A working gamma other than 2.2 and 2.4.
+    WorkingGamma,
+    /// A working space (its name) BAE has no profile of.
+    WorkingSpace(String),
+    /// A property the comp publishes (Essential Graphics) that AE has not.
+    EssentialGraphics,
+    /// A layer's layer styles as read from an AE file (AE's properties, kept
+    /// as they were): BAE does not take them over as its own yet, so they
+    /// are not written back.
+    LayerStyles,
+    /// Pattern Overlay, a layer style BAE does not have (read from an AE
+    /// file).
+    PatternOverlay,
+    /// The gradient of a layer style (its English name) where it shows:
+    /// how AE keeps one could not be measured (AE's scripts cannot set it).
+    StyleGradient(String),
+    /// Blend If ranges a layer's styles took from a PSD file.
+    BlendIf,
+    /// A layer style parameter BAE's styles do not have, or of a type its
+    /// field does not take (the style's English name).
+    StyleParameter(String),
+    /// Content under a layer of a kind this writer does not know (the
+    /// group's name).
+    LayerContent(String),
+}
+
+impl std::fmt::Display for NotWritable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = match &self.what {
+            Unwritable::LayerKind(k) => format!("a layer of kind {k}"),
+            Unwritable::EffectData(e) => format!("the data of the effect {e}"),
+            Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
+            Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
+            Unwritable::WorkingGamma => "the working gamma".to_owned(),
+            Unwritable::WorkingSpace(s) => format!("the working space {s}"),
+            Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
+            Unwritable::LayerStyles => "its layer styles, read from an AE project".to_owned(),
+            Unwritable::PatternOverlay => "its Pattern Overlay layer style".to_owned(),
+            Unwritable::StyleGradient(s) => format!("the gradient of its {s} layer style"),
+            Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
+            Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
+            Unwritable::LayerContent(g) => format!("its content of kind {g}"),
+        };
+        write!(f, "{}: {what}", self.place)
+    }
+}
+
+/// Everything in `doc` a new `.aep` cannot carry yet (empty: it can be
+/// written).
+pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> {
+    let defs = Definitions::new(doc, defs);
+    let mut out = Vec::new();
+    for t in &doc.prims {
+        walk(t, "", &mut out, &defs);
+    }
+    out
+}
+
+/// The group of a layer's layer styles.
+const LAYER_STYLES: &str = "ADBE Layer Styles";
+/// What a layer holds that the writer knows (`Index::layer`).
+pub(super) const LAYER_GROUPS: [&str; 6] = [
+    "masks",
+    "effects",
+    "markers",
+    "contents",
+    "animators",
+    crate::aep::trackers::FOLDER,
+];
+
+/// A prim under a layer the writer does not write: not one of
+/// `LAYER_GROUPS` nor the layer's styles, holding something (an empty
+/// untyped folder holds nothing).
+pub(super) fn unknown_content(g: &PrimTree) -> bool {
+    !LAYER_GROUPS.contains(&g.name.as_str())
+        && g.name != bae_model::layer_styles::PRIM
+        && (!g.children.is_empty() || g.spec.prim_type.is_some())
+}
+
+/// Whether AE has layers of `kind`.
+pub(super) fn known_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "shape" | "camera" | "light" | "mesh") || super::needs_source(kind)
+}
+
+fn is_odd(gamma: f64) -> bool {
+    gamma != 2.4 && gamma != 2.2
+}
+
+/// Whether the project has a working gamma AE has not.
+pub(super) fn odd_gamma(doc: &Interchange) -> bool {
+    let project = doc.root("project");
+    project.is_some_and(|p| is_odd(super::number(p, "ae:workingGamma", 2.4)))
+}
+
+/// AE's styles BAE has taken over as its own are in its styles prim; what is
+/// left as AE's properties (`attr`) is Pattern Overlay's, or from an
+/// interchange that does not say which styles are added.
+pub(super) fn kept_styles(attr: &str) -> bool {
+    let path = crate::names::decode(attr).unwrap_or_default();
+    path.first().is_some_and(|s| s.match_name == LAYER_STYLES)
+}
+
+fn pattern_overlay(attr: &str) -> bool {
+    let path = crate::names::decode(attr).unwrap_or_default();
+    let pattern = path.get(1);
+    kept_styles(attr) && pattern.is_some_and(|s| s.match_name == "patternFill/enabled")
+}
+
+/// Whether attribute `k` of effect `mn` is a parameter with a value that
+/// cannot be written: `true` when it is the effect's own data.
+pub(super) fn parameter_problem(mn: &str, k: &str, a: &bae_model::AttrSpec) -> Option<bool> {
+    let id = k.strip_prefix("param:")?;
+    // Its outlines and meshes, in whichever form: the effect's group has them
+    // (`super::puppet`).
+    if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
+        return None;
+    }
+    let mut values = a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
+    match values.clone().next()? {
+        Value::FloatList(_) | Value::Bytes(_) => {
+            // Each key's data, or the static value's.
+            let param = format!("{mn}-{id}");
+            let bad = values.any(|v| super::streams::custom_data(&param, v).is_err());
+            bad.then_some(true)
+        }
+        Value::Bool(_)
+        | Value::Color(_)
+        | Value::Vec2(_)
+        | Value::Vec3(_)
+        | Value::Float(_)
+        | Value::Int(_)
+        | Value::PrimRef(_) => None,
+        // A layer or path parameter set to None.
+        Value::String(s) if s.is_empty() => None,
+        _ => Some(false),
+    }
+}
+
+fn ty(t: &PrimTree) -> &str {
+    t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
+}
+
+fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definitions<'_>) {
+    let mut push = |place: &str, what| {
+        out.push(NotWritable {
+            place: place.to_owned(),
+            what,
+        })
+    };
+    let here = match ty(t) {
+        "Comp" => name(t).to_owned(),
+        "Layer" => format!("{place} › {}", name(t)),
+        _ => place.to_owned(),
+    };
+    match ty(t) {
+        "Comp" if super::essential::unknown_entry(t, &format!("/comps/{}", t.name), defs) => {
+            push(&here, Unwritable::EssentialGraphics);
+        }
+        _ => {}
+    }
+    match ty(t) {
+        "Project" => {
+            if is_odd(super::number(t, "ae:workingGamma", 2.4)) {
+                push(&here, Unwritable::WorkingGamma);
+            }
+            if crate::aep::color::written(Some(t)).is_none() {
+                let name = string(t, "working_space").unwrap_or_default();
+                push(&here, Unwritable::WorkingSpace(name.to_owned()));
+            }
+        }
+        "Layer" => {
+            let kind = string(t, "kind").unwrap_or("solid");
+            if !known_kind(kind) {
+                push(&here, Unwritable::LayerKind(kind.to_owned()));
+            }
+            // AE's styles BAE has taken over as its own are in its styles prim;
+            // what is left as AE's properties is Pattern Overlay's (below), or
+            // from an interchange that does not say which styles are added.
+            if t.spec
+                .attrs
+                .keys()
+                .any(|k| kept_styles(k) && !pattern_overlay(k))
+            {
+                push(&here, Unwritable::LayerStyles);
+            }
+            if t.spec.attrs.keys().any(|k| pattern_overlay(k)) {
+                push(&here, Unwritable::PatternOverlay);
+            }
+            if let Some(styles) = layer_styles::of(t) {
+                let mut seen = Vec::new();
+                for (problem, style, _) in layer_styles::not_written(styles) {
+                    let what = match problem {
+                        Problem::Gradient => Unwritable::StyleGradient(style.to_owned()),
+                        Problem::BlendIf => Unwritable::BlendIf,
+                        Problem::Parameter => Unwritable::StyleParameter(style.to_owned()),
+                    };
+                    if !seen.contains(&what) {
+                        seen.push(what.clone());
+                        push(&here, what);
+                    }
+                }
+            }
+            for g in &t.children {
+                if unknown_content(g) {
+                    push(&here, Unwritable::LayerContent(g.name.clone()));
+                }
+            }
+            for effect in children(&t.children, "effects") {
+                let mn = string(effect, "match_name").unwrap_or("");
+                let label = name(effect);
+                let def = defs.of(effect).def;
+                match effects::plan(effect, mn, def.as_deref()) {
+                    Ok(_) => {}
+                    Err(effects::Problem::NoDefinition) => {
+                        push(&here, Unwritable::UnknownEffect(label.to_owned()));
+                        continue;
+                    }
+                    Err(effects::Problem::Parameter(_)) => {
+                        push(&here, Unwritable::EffectParameter(label.to_owned()));
+                        continue;
+                    }
+                }
+                for (k, a) in &effect.spec.attrs {
+                    match parameter_problem(mn, k, a) {
+                        Some(true) => push(&here, Unwritable::EffectData(label.to_owned())),
+                        Some(false) => push(&here, Unwritable::EffectParameter(label.to_owned())),
+                        None => {}
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    for c in &t.children {
+        walk(c, &here, out, defs);
+    }
+}

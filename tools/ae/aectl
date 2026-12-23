@@ -121,9 +121,25 @@ DEFAULTS_VER="com.Adobe.After Effects.$MAJMIN"
 DEFAULTS_APP="com.Adobe.After Effects"
 EXE="$APP/Contents/MacOS/After Effects"
 
-# Match the executable itself: helper processes (AdobeIPCBroker, crashpad) carry the AE
-# path in their arguments.
-ae_pid() { ps -axo pid=,comm= | awk -v exe="$EXE" '{pid=$1; $1=""; sub(/^ /, ""); if ($0 == exe) {print pid; exit}}'; }
+# `ps` can be replaced for tests (BAE_AE_PS), as osascript can (BAE_AE_OSASCRIPT).
+PS="${BAE_AE_PS:-ps}"
+# AE processes as "pid state": match the executable itself (helper processes such as
+# AdobeIPCBroker and crashpad carry the AE path in their arguments).
+ae_processes() {
+  "$PS" -axo pid=,stat=,comm= | awk -v exe="$EXE" \
+    '{pid=$1; st=$2; $1=""; $2=""; sub(/^  /, ""); if ($0 == exe) print pid, st}'
+}
+# The running AE. A process that is exiting (state E: killed, but held in the process
+# table, e.g. by Adobe's crash reporter) is not running: no script reaches it.
+ae_pid() { ae_processes | awk '$2 !~ /E/ {print $1; exit}'; }
+ae_exiting() { ae_processes | awk '$2 ~ /E/ {print $1}'; }
+# The state of AE process `pid` while it is in the process table at all.
+ae_state() { ae_processes | awk -v p="$1" '$1 == p {print $2; found=1} END {exit !found}'; }
+# Adobe's crash reporter attached to AE process `pid` (AdobeCrashReport -p <pid>).
+crash_reporters() {
+  "$PS" -axo pid=,command= | awk -v p="$1" \
+    '/AdobeCrashReport/ && index(" " $0 " ", " -p " p " ") {print $1}'
+}
 owned() { [[ -f "$STATE/aectl.pid" && "$(cat "$STATE/aectl.pid")" == "$1" ]]; }
 
 main_stack() {
@@ -221,8 +237,32 @@ install() {
 kill_ae() {
   local pid="$1"
   kill -9 "$pid" 2>/dev/null
-  for _ in $(seq 1 10); do kill -0 "$pid" 2>/dev/null || break; nap 0.3; done
+  wait_gone "$pid"
   rm -f "$STATE/aectl.pid"
+}
+
+# How long a killed AE may stay in the process table (seconds).
+EXIT_WAIT="${BAE_AE_EXIT_WAIT:-20}"
+# Wait until AE process `pid` has left the process table. Adobe's crash reporter
+# attaches to a dying AE (AdobeCrashReport -p <pid>) and waits for a click on its
+# window; until it ends, the killed AE stays there as exiting ("UE") and macOS
+# starts no new one. The reporter is ended (TERM, KILL a second later); anything
+# else holding AE is reported, not waited for forever.
+wait_gone() {
+  local pid="$1" tenths=0 state r ended=" "
+  while state=$(ae_state "$pid"); do
+    for r in $(crash_reporters "$pid"); do
+      if [[ "$ended" != *" $r "* ]]; then
+        log "ending Adobe's crash reporter (pid $r) that holds After Effects (pid $pid)"
+        kill "$r" 2>/dev/null
+        ended+="$r "
+      elif (( tenths % 10 == 0 )); then
+        kill -9 "$r" 2>/dev/null
+      fi
+    done
+    (( tenths >= EXIT_WAIT * 10 )) && die "After Effects (pid $pid) is still exiting after ${EXIT_WAIT}s (ps state $state) and no crash reporter holds it; see 'ps -o pid,stat,command -p $pid' and 'sample $pid'"
+    nap 0.1; tenths=$((tenths + 1))
+  done
 }
 
 all_dialog_texts() {
@@ -304,7 +344,9 @@ wait_ready() {
 }
 
 start() {
-  local force="${1:-0}" pid attempt last_modal=""
+  local force="${1:-0}" pid attempt last_modal="" gone
+  # A killed AE still exiting keeps macOS from starting a new one.
+  for gone in $(ae_exiting); do wait_gone "$gone"; done
   pid=$(ae_pid)
   if [[ -n "$pid" ]]; then
     if stuck "$pid" && { ! dismiss_disk_cache_warning "$pid" || stuck "$pid"; }; then
@@ -449,7 +491,7 @@ stop() {
   fi
   # Discard the project, then kill: app.quit() crashes on quit on some installs (see kill_ae).
   if ! stuck "$pid"; then
-    osascript -e 'with timeout of 20 seconds' \
+    "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 20 seconds' \
       -e "tell application id \"$BUNDLE_ID\" to DoScript \"app.beginSuppressDialogs(); try { app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); } catch (e) {}\"" \
       -e 'end timeout' >/dev/null 2>&1
   fi
@@ -462,11 +504,13 @@ stop() {
 status() {
   local pid; pid=$(ae_pid)
   python3 - "$pid" "$(owned "${pid:-x}" && echo 1 || echo 0)" "$( [[ -n "$pid" ]] && is_modal "$pid" && echo 1 || echo 0)" \
-    "$( [[ -f "$STATE/ready.json" ]] && cat "$STATE/ready.json" || echo null)" "$APP" "$VERSION" <<'PY'
+    "$( [[ -f "$STATE/ready.json" ]] && cat "$STATE/ready.json" || echo null)" "$APP" "$VERSION" \
+    "$(ae_exiting | tr '\n' ' ')" <<'PY'
 import json, sys
-pid, owned, modal, ready, app, ver = sys.argv[1:7]
+pid, owned, modal, ready, app, ver, exiting = sys.argv[1:8]
 print(json.dumps({"running": bool(pid), "pid": int(pid) if pid else None, "owned_by_aectl": owned == "1",
-                  "modal_dialog": modal == "1", "ready": json.loads(ready), "app": app, "version": ver}))
+                  "modal_dialog": modal == "1", "ready": json.loads(ready), "app": app, "version": ver,
+                  "exiting": [int(p) for p in exiting.split()]}))
 PY
 }
 
@@ -504,6 +548,8 @@ acquire_lock() {
   trap 'rm -rf "$LOCK"; release_shared_lock' EXIT
 }
 
+# Tests source this file to call its functions (BAE_AE_SOURCE_ONLY=1).
+if [[ -n "${BAE_AE_SOURCE_ONLY:-}" ]]; then return 0 2>/dev/null || exit 0; fi
 case "$cmd" in
   start|stop|eval|run|clean|install) acquire_lock "$lock_timeout" ;;
 esac

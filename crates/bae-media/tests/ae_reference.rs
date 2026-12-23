@@ -9,11 +9,9 @@
 
 #![cfg(target_vendor = "apple")]
 
-use bae_media::export::{RenderJob, render};
 use bae_media::{
-    AlphaMode, CancelToken, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest,
-    MediaEncoders, MediaFormats, OpenOptions, PixelAspect, PixelFormat, ProResProfile,
-    ProducedFrame, VideoCodec,
+    AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
+    MediaFormats, OpenOptions, PixelAspect, PixelFormat, ProResProfile, VideoCodec,
 };
 
 /// The AE test comp as a premultiplied frame.
@@ -56,19 +54,13 @@ fn write_ours(dir: &std::path::Path) {
         let mut settings =
             EncodeSettings::new(dir.join(name), codec, 1920, 1080, FrameRate::FPS_24);
         settings.alpha = alpha;
-        render(
-            &RenderJob {
-                name: name.into(),
-                frames: 0..2,
-                settings,
-            },
-            &mut |_| Ok(ProducedFrame::Cpu(reference_frame(1920, 1080))),
-            None,
-            &MediaEncoders::builtin(),
-            &CancelToken::new(),
-            &mut |_| {},
-        )
-        .unwrap();
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        for _ in 0..2 {
+            encoder
+                .push_frame_owned(reference_frame(1920, 1080))
+                .unwrap();
+        }
+        encoder.finish().unwrap();
     }
 }
 

@@ -1,8 +1,14 @@
 // Layer coordinates denote pixel edges; texel (0, 0) is centred at (0.5, 0.5).
+// One Transform motion-blur sample: its inverse matrix and (opacity, scale
+// height, scale width, uniform scale).
+struct Blur { inverse: mat3x3<f32>, look: vec4<f32> }
 struct Uniforms {
     src: vec4<i32>, dst: vec4<i32>, layer: vec4<f32>,
     bulge_aspect_error: f32, scale: f32, time: f32, hdr: u32,
     params: array<vec4<f32>, 15>, inverse: mat3x3<f32>,
+    blur_count: u32, blur: array<Blur, 16>,
+    // Wave Warp's noise over a cycle.
+    noise: array<vec4<f32>, 64>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -101,7 +107,7 @@ fn center() -> vec2<f32> {
     return u.layer.xy + 0.5 * u.layer.zw;
 }
 
-// Value noise changes continuously between lattice points, including in evolution.
+// Value noise changes continuously between lattice points.
 fn lattice(i: vec3<i32>) -> f32 {
     let k = vec3<u32>(i) * vec3(1597334677u, 3812015801u, 2798796415u);
     var n = k.x ^ k.y ^ k.z;
@@ -109,65 +115,90 @@ fn lattice(i: vec3<i32>) -> f32 {
     return f32(n ^ (n>>13u)) / 2147483648. - 1.;
 }
 
-fn noise_row(i: vec3<i32>, blend: f32, evolution: bool) -> f32 {
-    var base = i;
-    if evolution {
-        if val(8) > 0. {
-            let period = 2 * i32(val(9));
-            base.z = ((base.z % period) + period) % period;
-        }
-        base.z += 13 * i32(val(10));
-    }
-    return mix(lattice(base), lattice(base + vec3(1, 0, 0)), blend);
+fn noise_row(i: vec3<i32>, blend: f32) -> f32 {
+    return mix(lattice(i), lattice(i + vec3(1, 0, 0)), blend);
 }
 
-fn noise(p: vec3<f32>, smoother: bool, evolution: bool) -> f32 {
+fn noise(p: vec3<f32>, smoother: bool) -> f32 {
     let i = vec3<i32>(floor(p));
     let t = fract(p);
     let s = select(t * t * (3. - 2. * t), t * t * t * (t * (6. * t - 15.) + 10.), smoother);
-    let z0 = mix(noise_row(i, s.x, evolution), noise_row(i + vec3(0, 1, 0), s.x, evolution), s.y);
-    let z1 = mix(noise_row(i + vec3(0, 0, 1), s.x, evolution), noise_row(i + vec3(0, 1, 1), s.x, evolution), s.y);
+    let z0 = mix(noise_row(i, s.x), noise_row(i + vec3(0, 1, 0), s.x), s.y);
+    let z1 = mix(noise_row(i + vec3(0, 0, 1), s.x), noise_row(i + vec3(0, 1, 1), s.x), s.y);
     return mix(z0, z1, s.z);
+}
+
+// Turbulent Displace's noise (AE 26.2, measured on coordinate images): each
+// lattice point runs through its own sequence of values at its own phase, so
+// the field changes at a steady rate, decorrelating over about 112 degrees of
+// Evolution (Cycle Evolution wraps the sequence).
+fn evolving_point(i: vec2<i32>, z: f32) -> f32 {
+    let t = z + 0.5 + 0.5 * lattice(vec3(i, -7919));
+    let k = floor(t);
+    let w = t - k;
+    var a = i32(k);
+    var b = a + 1;
+    if val(8) > 0. {
+        let period = max(2, i32(round(val(9) * 360. / 112.)));
+        a = ((a % period) + period) % period;
+        b = (a + 1) % period;
+    }
+    let seed = 13 * i32(val(10));
+    let norm = inverseSqrt(w * w + (1. - w) * (1. - w));
+    return mix(lattice(vec3(i, a + seed)), lattice(vec3(i, b + seed)), w) * norm;
+}
+
+fn evolving_noise(p: vec3<f32>, smoother: bool) -> f32 {
+    let i = vec2<i32>(floor(p.xy));
+    let t = fract(p.xy);
+    let s = select(t * t * (3. - 2. * t), t * t * t * (t * (6. * t - 15.) + 10.), smoother);
+    return mix(mix(evolving_point(i, p.z), evolving_point(i + vec2(1, 0), p.z), s.x),
+               mix(evolving_point(i + vec2(0, 1), p.z), evolving_point(i + vec2(1, 1), p.z), s.x), s.y);
 }
 
 // The AE coordinate probes show that vertical displacement is constant down
 // each column and horizontal displacement across each row. Bulge and Twist
-// use the same scalar field, with their vectors a quarter-turn apart.
+// use the same scalar field, with their vectors a quarter-turn apart. Gains:
+// AE's displacement sd per axis is 0.42 Amount at Size 100 (Bulge Smoother
+// half that).
 fn turbulence_field(p: vec3<f32>, mode: i32) -> vec2<f32> {
     let smoother = mode >= 5 && mode <= 7;
     let a = vec3(14.31, 5.19, 2.07);
     let b = vec3(3.79, 41.83, 7.17);
     if mode >= 9 {
-        let h = noise(vec3(0., p.y, p.z) + b, false, true);
-        let v = noise(vec3(p.x, 0., p.z) + a, false, true);
-        return 0.65 * vec2(select(h, 0., mode == 9), select(v, 0., mode == 10));
+        let h = evolving_noise(vec3(0., p.y, p.z) + b, false);
+        let v = evolving_noise(vec3(p.x, 0., p.z) + a, false);
+        return 1.09 * vec2(select(h, 0., mode == 9), select(v, 0., mode == 10));
     }
     if mode == 2 || mode == 3 || mode == 6 || mode == 7 {
         let step = vec2(0.35, 0.);
-        let dx = noise(p + a + step.xyy, smoother, true) - noise(p + a - step.xyy, smoother, true);
-        let dy = noise(p + a + step.yxy, smoother, true) - noise(p + a - step.yxy, smoother, true);
-        return 0.65 * select(vec2(dx, dy), vec2(-dy, dx), mode == 3 || mode == 7);
+        let dx = evolving_noise(p + a + step.xyy, smoother) - evolving_noise(p + a - step.xyy, smoother);
+        let dy = evolving_noise(p + a + step.yxy, smoother) - evolving_noise(p + a - step.yxy, smoother);
+        return select(0.98, 0.38, smoother) * select(vec2(dx, dy), vec2(-dy, dx), mode == 3 || mode == 7);
     }
-    return 0.65 * vec2(noise(p + a, smoother, true), noise(p + b, smoother, true));
+    return select(0.98, 0.9, smoother) * vec2(evolving_noise(p + a, smoother), evolving_noise(p + b, smoother));
 }
 
 fn turbulent(p: vec2<f32>) -> vec2<f32> {
     let mode = i32(val(1));
     let size = val(3) * u.scale;
-    var xy = (p - pt(4)) / size;
-    // Two independent lattice planes per turn. Wrapping the integer plane
-    // index gives looping evolution a continuous seam without moving the field.
-    var z = val(6) / 180.;
+    // AE: features about 1.9 Size across; the displacement scales with Size.
+    var xy = (p - pt(4)) / (1.9 * size);
+    var z = val(6) / 112.;
+    if val(8) > 0. {
+        z = fract(val(6) / (360. * val(9))) * f32(max(2, i32(round(val(9) * 360. / 112.))));
+    }
+    // Octaves add up (AE: sd 1.36, 1.51, 1.58 times one octave's at
+    // Complexity 2, 3, 6): weights 1, 0.93, then 0.69 times the one before,
+    // each 1.5 times finer (the field's correlation length shrinks only from
+    // 112 to 86 px from Complexity 1 to 6).
     var d = vec2(0.);
-    var norm = 0.;
     var amp = 1.;
     for (var i = 0; i < i32(ceil(val(5))); i++) {
-        let w = amp * min(1., val(5) - f32(i));
-        d += w * turbulence_field(vec3(xy, z), mode);
-        norm += w;
-        amp *= 0.5;
-        xy = xy * 2. + 3.7;
-        z = z * 2. + 0.9;
+        d += amp * min(1., val(5) - f32(i)) * turbulence_field(vec3(xy, z), mode);
+        amp = select(amp * 0.69, 0.93, i == 0);
+        xy = xy * 1.5 + 3.7;
+        z = z * 1.5 + 0.9;
     }
     let pin = i32(val(12));
     let locked = pin >= 11;
@@ -195,13 +226,17 @@ fn turbulent(p: vec2<f32>) -> vec2<f32> {
     if locked {
         weight = vec2(min(weight.x, weight.y));
     }
-    return p + d * (val(2) * u.scale / norm) * weight;
+    return p + d * (val(2) * size * 0.01) * weight;
 }
 
-fn waveform(x: f32, mode: i32) -> f32 {
-    // The seven periodic shapes share a 2048-step phase table in AE 26.
-    // A division can round just below an exact table boundary on Metal or D3D.
-    let t = fract(floor(x * 2048. + 0.001) / 2048.);
+fn wave_noise(step: i32) -> f32 {
+    let i = step & 255;
+    return u.noise[i / 4][i % 4];
+}
+
+// `step`: where it is in the 2048 steps of a cycle AE 26 has.
+fn waveform(step: i32, mode: i32) -> f32 {
+    let t = f32(step & 2047) / 2048.;
     let tri = 4. * abs(t - 0.5) - 1.;
     let half_arc = 2. * fract(2. * t) - 1.;
     let circle = sqrt(max(0., 1. - half_arc * half_arc));
@@ -225,22 +260,33 @@ fn waveform(x: f32, mode: i32) -> f32 {
         return select(1. - circle, circle - 1., t < 0.5);
     }
     if mode == 8 {
-        return lattice(vec3(i32(floor(t * val(3) * 2.)), 0, 0));
+        return wave_noise(step >> 3u);
     }
     if mode == 9 {
-        return 0.35 * noise(vec3(t * val(3) * 0.75, 0.5, 0.25), true, false);
+        // Between two of its numbers: a cubic through four.
+        let i = step >> 3u;
+        let x = f32(step & 7) / 8.;
+        let a = wave_noise(i - 1);
+        let b = wave_noise(i);
+        let c = wave_noise(i + 1);
+        let d = wave_noise(i + 2);
+        return b + 0.5 * x * (c - a + x * (2. * a - 5. * b + 4. * c - d + x * (3. * (b - c) + d - a)));
     }
     return -sin(TAU * t);
 }
 
-fn wave_displacement(p: vec2<f32>) -> vec2<f32> {
+// `gap`: how far apart the samples are.
+fn wave_displacement(p: vec2<f32>, gap: f32) -> vec2<f32> {
     let a = radians(val(4));
     let axis = vec2(sin(a), -cos(a));
     let cardinal = round(axis);
     let dir = select(axis, cardinal, abs(axis - cardinal) < vec2(1e-6));
     let perp = vec2(-dir.y, dir.x);
     let xy = p - u.layer.xy;
-    let phase = dot(xy, dir) / (2. * val(3) * u.scale) - val(5) * u.time + val(7) / 1440.;
+    // A pixel's part of the cycle is rounded to 1/65536 step (`params[3].y`),
+    // and a degree of Phase is one step. The wave takes the sample's top edge
+    // (AE, eight directions), pinning its bottom.
+    let step = i32(floor(dot(xy - vec2(0., gap), dir) * u.params[3].y - fract(val(5) * u.time) * 2048. + val(7)));
     let n = clamp((xy - 0.75) / (u.layer.zw - vec2(0.5)), vec2(0.), vec2(1.));
     let e = min(4. * min(n, 1. - n), vec2(1.));
     var weight = 1.;
@@ -262,7 +308,7 @@ fn wave_displacement(p: vec2<f32>) -> vec2<f32> {
     } else if pin == 11 {
         weight = e.x;
     }
-    return perp * val(2) * u.scale * waveform(phase, i32(val(1))) * weight;
+    return perp * val(2) * u.scale * waveform(step, i32(val(1))) * weight;
 }
 
 // Measured on the pin, taper and wave amplitude ramps.
@@ -344,7 +390,7 @@ fn wave_color(p: vec2<f32>) -> vec4<f32> {
         for (var x = 0; x < count; x++) {
             let sub = p - 0.5 + (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(count);
             let probe = sub + 0.5 / f32(count);
-            let displacement = floor(wave_displacement(probe) * f32(count) + 0.0001) / f32(count);
+            let displacement = floor(wave_displacement(probe, 1. / f32(count)) * f32(count) + 0.0001) / f32(count);
             c += texel(vec2<i32>(floor(sub + displacement)), false);
         }
     }
@@ -352,22 +398,32 @@ fn wave_color(p: vec2<f32>) -> vec4<f32> {
 }
 
 fn projective(p: vec2<f32>, corner: bool) -> vec4<f32> {
+    return projected(p, corner, u.inverse, vec4(val(8), val(3), val(4), val(11)));
+}
+
+fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) -> vec4<f32> {
     let bias = select(0., 0.5, corner);
-    let v = u.inverse * vec3(p - bias, 1.);
+    let v = inverse * vec3(p - bias, 1.);
     if abs(v.z) < 1e-8 {
         return vec4(0.);
     }
-    let q = v.xy / v.z + bias;
-    let dx = (u.inverse[0].xy - u.inverse[0].z * v.xy / v.z) / v.z;
-    let dy = (u.inverse[1].xy - u.inverse[1].z * v.xy / v.z) / v.z;
+    var q = v.xy / v.z + bias;
+    var dx = (inverse[0].xy - inverse[0].z * v.xy / v.z) / v.z;
+    var dy = (inverse[1].xy - inverse[1].z * v.xy / v.z) / v.z;
+    if corner && val(0) != 0. {
+        let r = pin_remap(v.xy / v.z);
+        q = r.xy + bias;
+        dx *= r.zw;
+        dy *= r.zw;
+    }
     let footprint = abs(dx) + abs(dy);
     if !corner {
-        let opacity = val(8) * 0.01;
+        let opacity = look.x * 0.01;
         if val(12) == 2. {
             return cubic(q) * opacity;
         }
         // Pure rotations and skews preserve AE's bilinear sampling.
-        if min(abs(val(3)), select(abs(val(4)), abs(val(3)), val(11) > 0.)) < 100. {
+        if min(abs(look.y), select(abs(look.z), abs(look.y), look.w > 0.)) < 100. {
             let width = vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)));
             return area(q, 0.992 * width) * opacity;
         }
@@ -376,33 +432,50 @@ fn projective(p: vec2<f32>, corner: bool) -> vec4<f32> {
     return area(q, footprint);
 }
 
+// Motion blur: the mean of the shutter samples, premultiplied.
 fn transform_color(p: vec2<f32>) -> vec4<f32> {
-    return projective(p, false);
+    if u.blur_count == 0u {
+        return projective(p, false);
+    }
+    var c = vec4(0.);
+    for (var i = 0u; i < u.blur_count; i++) {
+        c += projected(p, false, u.blur[i].inverse, u.blur[i].look);
+    }
+    return c / f32(u.blur_count);
+}
+
+// CC Power Pin, pixel indices (centres on integers): `s` from the perspective
+// map in the unit square's terms e (0 to 1 between the pins, Expansion
+// beyond), remapped per axis by e -> e / (k - (k - 1) e). Returns the
+// remapped point and the remap's slope.
+fn pin_remap(s: vec2<f32>) -> vec4<f32> {
+    let low = vec2(val(10), val(9)) * 0.01;
+    let span = 1. + low + vec2(val(11), val(12)) * 0.01;
+    let k = u.params[6].yz;
+    let e = (s - u.layer.xy) / u.layer.zw * span - low;
+    let d = k - (k - 1.) * e;
+    return vec4(u.layer.xy + u.layer.zw * (e / d + low) / span, k / (d * d));
 }
 
 fn corner_color(p: vec2<f32>) -> vec4<f32> {
-    if val(0) != 0. && val(6) == 0. {
-        // Non-perspective pins interpolate all four corners bilinearly.
+    if val(0) != 0. && val(7) != 0. {
+        // Unstretch: (1 - t) x bilinear + t x perspective of the layer's
+        // point, both between the pins.
+        let t = clamp(val(6), 0., 1.);
         let a = pt(2);
         let dx = pt(3) - a;
         let dy = pt(4) - a;
         let twist = pt(5) - pt(3) - pt(4) + a;
         let low = vec2(val(10), val(9)) * 0.01;
         let span = 1. + low + vec2(val(11), val(12)) * 0.01;
-        var q = (p - u.layer.xy) / u.layer.zw;
-        if val(7) != 0. {
-            q = q * span - low;
-            return linear(a + dx*q.x + dy*q.y + twist*q.x*q.y, false);
+        var s: array<vec2<f32>, 3>;
+        for (var i = 0; i < 3; i++) {
+            let o = p - 0.5 + vec2(f32(i == 1), f32(i == 2));
+            let q = (o - u.layer.xy) / u.layer.zw * span - low;
+            let v = u.inverse * vec3(o, 1.);
+            s[i] = mix(a + dx*q.x + dy*q.y + twist*q.x*q.y, v.xy / v.z, t);
         }
-        for (var i=0; i<8; i++) {
-            let err = p - (a + dx*q.x + dy*q.y + twist*q.x*q.y);
-            let x = dx + twist*q.y;
-            let y = dy + twist*q.x;
-            let det = x.x*y.y - x.y*y.x;
-            if abs(det)<1e-7 || dot(err,err)<1e-6 {break;}
-            q += vec2(err.x*y.y - err.y*y.x, x.x*err.y - x.y*err.x)/det;
-        }
-        return linear(u.layer.xy + u.layer.zw*(q+low)/span,false);
+        return area(s[0] + 0.5, abs(s[1] - s[0]) + abs(s[2] - s[0]));
     }
     return projective(p, true);
 }

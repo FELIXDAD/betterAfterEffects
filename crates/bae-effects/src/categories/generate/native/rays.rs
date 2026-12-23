@@ -6,7 +6,7 @@ pub(super) struct LightRays {
 }
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.light-rays",
-    shader: include_str!("rays.wgsl"),
+    shader: bae_gpu::wgsl!("rays.wgsl"),
     bytes: 144,
 };
 
@@ -37,7 +37,15 @@ impl TargetEffect for LightRays {
     ) -> Result<GpuImage, RenderError> {
         let v = Params::new(&self.def, p);
         let mut u = UniformWriter::with_size(PASS.bytes as usize);
-        // Both AE parameter layouts feed one radial-integration pipeline.
+        // Radius is of a 32nd of the layer's diagonal, Warp Softness of Radius.
+        let layer = if p.layer_bounds.is_empty() {
+            input.rect
+        } else {
+            image_grid::layer_rect(p)
+        };
+        let [width, height] = layer.size().map(f64::from);
+        let unit = width.hypot(height) / 3200.;
+        // Both AE parameter layouts feed one pipeline.
         let (center, intensity, radius, span, angle, shape, tint, mode, halo, brighten, rgb) =
             if self.burst {
                 (
@@ -57,8 +65,8 @@ impl TargetEffect for LightRays {
                 (
                     2,
                     1,
-                    v.f(3) * p.scale,
-                    v.f(4) * 0.02,
+                    v.f(3) * unit,
+                    v.f(4) * 0.01 * v.f(3) * unit,
                     v.f(6).to_radians(),
                     v.popup(5),
                     !v.b(7),

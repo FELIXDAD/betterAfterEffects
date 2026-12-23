@@ -22,6 +22,9 @@ pub(super) const SUITE: Suite = Suite {
             neutral_grid(x, y, [12., 8., -14.], 9.)
         }),
         ("neutral-patch", neutral_patch),
+        // Grays without black or white: what the clips stretch (Shadow/Highlight).
+        ("gray-edge", |x, _| gray([64., 191.], x)),
+        ("gray-steps", |x, _| gray([64., 128., 191.], x)),
     ],
     straight_inputs: &[
         "ADBE AutoLevels",
@@ -37,6 +40,13 @@ fn ramp(x: u32, y: u32) -> [f64; 4] {
     let v = x as f64 / (w - 1) as f64;
     let v = if y < h / 2 { v } else { 0.5 * v };
     [v, v, v, 1.0]
+}
+
+/// Vertical bands of `levels` (8-bit), left to right.
+fn gray<const N: usize>(levels: [f64; N], x: u32) -> [f64; 4] {
+    let band = (x as usize * N / super::SIZE[0] as usize).min(N - 1);
+    let v = levels[band] / 255.;
+    [v, v, v, 1.]
 }
 
 fn rgb_cube(x: u32, y: u32) -> [f64; 4] {

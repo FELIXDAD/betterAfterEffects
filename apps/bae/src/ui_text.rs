@@ -111,6 +111,8 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "After Effects",
     "Photoshop",
     "Agent",
+    // BAE's collaboration server (`bae-hub`), named like Agent in both.
+    "Hub",
     "3D",
     "CPU",
     // AE's Chinese UI keeps these: RotoBezier.

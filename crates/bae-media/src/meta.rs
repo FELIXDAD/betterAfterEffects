@@ -242,6 +242,25 @@ pub enum MatrixCoefficients {
 }
 
 impl MatrixCoefficients {
+    /// The matrix a `width` × `height` picture is read with: untagged SD
+    /// video uses BT.601, larger pictures BT.709.
+    pub(crate) fn resolved(self, width: u32, height: u32) -> Self {
+        match self {
+            Self::Unspecified if width <= 720 && height <= 576 => Self::Bt601,
+            Self::Unspecified => Self::Bt709,
+            other => other,
+        }
+    }
+
+    /// Red and blue luma weights for Y'CbCr conversion ([`Self::resolved`]).
+    pub(crate) fn luma_weights(self, width: u32, height: u32) -> (f32, f32) {
+        match self.resolved(width, height) {
+            Self::Bt601 => (0.299, 0.114),
+            Self::Bt2020Ncl | Self::Bt2020Cl => (0.2627, 0.0593),
+            _ => (0.2126, 0.0722),
+        }
+    }
+
     /// From an H.273 `MatrixCoefficients` code point.
     pub fn from_cicp(code: u8) -> Self {
         match code {
@@ -330,15 +349,6 @@ impl ColorInfo {
             },
             icc_profile: None,
         }
-    }
-
-    /// `true` when the transfer function is high dynamic range (PQ / HLG) or
-    /// scene-linear.
-    pub fn is_hdr_or_linear(&self) -> bool {
-        matches!(
-            self.transfer,
-            TransferFunction::Pq | TransferFunction::Hlg | TransferFunction::Linear
-        )
     }
 }
 
@@ -455,6 +465,16 @@ pub struct VideoInfo {
     pub color: ColorInfo,
     /// Alpha interpretation.
     pub alpha: AlphaMode,
+    /// The file does not say whether its alpha is straight or premultiplied
+    /// (AE 26: a TIFF without `ExtraSamples` or tagged unspecified).
+    /// `alpha` is then Straight, what AE assumes when nobody is asked; File ▸
+    /// Import follows Preferences ▸ Import ▸ Interpret Unlabeled Alpha As.
+    #[serde(default)]
+    pub alpha_unlabeled: bool,
+    /// The matte colour of premultiplied alpha, when the file names one
+    /// (Adobe's QuickTime `ALFA` label); black otherwise.
+    #[serde(default)]
+    pub matte: [u8; 3],
     /// Codec / compression name (`"png"`, `"h264"`, `"prores4444"`, `"exr/piz"` …).
     pub codec: String,
 }
@@ -566,6 +586,10 @@ impl MediaInfo {
             if let Some(alpha) = alpha {
                 attrs.push(("alpha_mode", Value::Enum(alpha.into())));
             }
+            if video.alpha == AlphaMode::Premultiplied && video.matte != [0; 3] {
+                let [r, g, b] = video.matte.map(|c| f64::from(c) / 255.0);
+                attrs.push(("premultiply_color", Value::Color([r, g, b, 1.0])));
+            }
         }
         if self.video.is_none()
             && let Some(track) = self.audio.first()
@@ -605,7 +629,7 @@ mod tests {
         let hlg = ColorInfo::from_cicp(9, 18, 9, false);
         assert_eq!(hlg.primaries, ColorPrimaries::Bt2020);
         assert_eq!(hlg.range, ColorRange::Limited);
-        assert!(hlg.is_hdr_or_linear());
+        assert_eq!(hlg.transfer, TransferFunction::Hlg);
     }
 
     #[test]
@@ -650,6 +674,8 @@ mod tests {
                 sample_type: SampleType::Half,
                 color: ColorInfo::linear_bt709(),
                 alpha: AlphaMode::Premultiplied,
+                alpha_unlabeled: false,
+                matte: [0; 3],
                 codec: "exr/piz".into(),
             }),
             audio: Vec::new(),
@@ -702,6 +728,8 @@ mod tests {
             sample_type: SampleType::UInt,
             color: ColorInfo::srgb(),
             alpha: AlphaMode::Straight,
+            alpha_unlabeled: false,
+            matte: [0; 3],
             codec: "png".into(),
         };
         assert_eq!(info.duration(), Some(Time::from_flicks(2 * 705_600_000)));

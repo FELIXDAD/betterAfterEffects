@@ -19,83 +19,9 @@ pub(crate) const MASK_ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R
 /// Mask coverage and combined mask images.
 pub(crate) const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
-/// A WGSL file without comments, indentation and blank lines, as a `&'static str`
-/// built at compile time: the shaders keep their comments in the source but do
-/// not ship them inside the executable (about 6.8 KB).
-macro_rules! wgsl {
-    ($file:literal) => {{
-        const SRC: &[u8] = include_bytes!($file);
-        const LEN: usize = crate::gpu::minified_len(SRC);
-        const OUT: [u8; LEN] = crate::gpu::minify::<LEN>(SRC);
-        const TEXT: &str = match std::str::from_utf8(&OUT) {
-            Ok(text) => text,
-            Err(_) => panic!("WGSL source is not UTF-8"),
-        };
-        TEXT
-    }};
-}
-
-/// Line `start..` of `src`: its content without `//` comment and surrounding
-/// whitespace (`a..b`) and where the next line starts. WGSL has no string
-/// literals, so `//` always starts a comment.
-const fn wgsl_line(src: &[u8], start: usize) -> (usize, usize, usize) {
-    let mut end = start;
-    while end < src.len() && src[end] != b'\n' {
-        end += 1;
-    }
-    let next = if end < src.len() { end + 1 } else { end };
-    let mut cut = start;
-    while cut < end && !(src[cut] == b'/' && cut + 1 < end && src[cut + 1] == b'/') {
-        cut += 1;
-    }
-    let mut a = start;
-    while a < cut && is_blank(src[a]) {
-        a += 1;
-    }
-    let mut b = cut;
-    while b > a && is_blank(src[b - 1]) {
-        b -= 1;
-    }
-    (a, b, next)
-}
-
-const fn is_blank(c: u8) -> bool {
-    c == b' ' || c == b'\t' || c == b'\r'
-}
-
-/// Length of [`minify`]'s output.
-pub(crate) const fn minified_len(src: &[u8]) -> usize {
-    let (mut i, mut n) = (0, 0);
-    while i < src.len() {
-        let (a, b, next) = wgsl_line(src, i);
-        if b > a {
-            n += b - a + 1;
-        }
-        i = next;
-    }
-    n
-}
-
-/// `src` without comments, indentation and blank lines (one line per line).
-pub(crate) const fn minify<const N: usize>(src: &[u8]) -> [u8; N] {
-    let mut out = [0u8; N];
-    let (mut i, mut o) = (0, 0);
-    while i < src.len() {
-        let (a, b, next) = wgsl_line(src, i);
-        if b > a {
-            let mut k = a;
-            while k < b {
-                out[o] = src[k];
-                o += 1;
-                k += 1;
-            }
-            out[o] = b'\n';
-            o += 1;
-        }
-        i = next;
-    }
-    out
-}
+/// WGSL files are embedded without comments, indentation and blank lines
+/// (`bae_gpu::wgsl!`).
+use bae_gpu::wgsl;
 
 /// Shader flags (must match `composite.wgsl`).
 pub(crate) mod flags {
@@ -122,6 +48,7 @@ pub(crate) mod flags {
     pub const OCCLUDE: u32 = 16384;
     /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
     pub const BICUBIC: u32 = 32768;
+    pub const AREA: u32 = 65536;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay
@@ -133,6 +60,9 @@ pub(crate) enum Variant {
     /// Ordinary textured 2D draws on Metal.
     #[cfg(target_os = "macos")]
     AffineImage,
+    /// Affine image shutter samples that all use bilinear filtering.
+    #[cfg(target_os = "macos")]
+    MotionImage,
     /// `fs_lit`: 3D layers lit by the comp's lights.
     Lit,
     /// `fs_motion`: motion-blurred layers (lit or not).
@@ -157,11 +87,12 @@ pub(crate) struct DrawData {
     pub matte: [f32; 4],
     pub target: [f32; 4],
     pub mode: [u32; 4],
-    /// Input texel `u` → mask texture uv: `u · xy + zw`.
+    /// Input texel `u` → mask region texel: `u · xy + zw`.
     pub mask_uv: [f32; 4],
-    /// Mask value `a + b · sample` (x, y).
+    /// Mask value `a + b · sample` (x, y); z: the blend gamma of Blend Colors
+    /// Using 1.0 Gamma (0: blend the stored values).
     pub mask_val: [f32; 4],
-    /// The mask's region in its atlas page (uv min x, y, max x, y).
+    /// The mask's region in its atlas page (origin x, y and size in texels).
     pub mask_clip: [f32; 4],
     /// Forward homography w row (input texel → target texel) and, in `w`, the
     /// near-plane weight below which geometry is clipped.
@@ -175,6 +106,9 @@ pub(crate) struct DrawData {
     /// The plane's camera depth `a·x + b·y + c` at target texel (x, y); w: 1
     /// perspective (it is `1 / depth`), 2 orthographic.
     pub occlusion: [f32; 4],
+    /// The first texel of the mask's window (x, y): `mask_uv` gives texels
+    /// of the whole mask, its region holds the window.
+    pub mask_window: [f32; 4],
 }
 
 /// One motion-blur sample of a draw: target texel → input texel homography,
@@ -367,6 +301,9 @@ pub(crate) enum BlendKind {
     Screen,
     /// The shader computes the result from a backdrop copy.
     Replace,
+    /// The shader computes the result from the target's own pixel: `Replace`
+    /// on GPUs that blend in tile memory ([`Pipelines::reads_in_place`]).
+    InPlace,
 }
 
 impl BlendKind {
@@ -403,7 +340,7 @@ impl BlendKind {
                 dst_factor: F::One,
                 operation: O::Add,
             },
-            BlendKind::Replace => return None,
+            BlendKind::Replace | BlendKind::InPlace => return None,
         };
         Some(wgpu::BlendState { color, alpha: over })
     }
@@ -412,9 +349,12 @@ impl BlendKind {
 /// Compiled pipelines and shared objects.
 pub(crate) struct Pipelines {
     module: wgpu::ShaderModule,
+    /// `module` for [`BlendKind::InPlace`], where the GPU can.
+    in_place: Option<wgpu::ShaderModule>,
     layout: wgpu::PipelineLayout,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
+    area: Option<wgpu::ComputePipeline>,
     /// By target format, blend kind and motion blur (`fs_motion`).
     composite: FxHashMap<(wgpu::TextureFormat, BlendKind, Variant), wgpu::RenderPipeline>,
     pub sampler: wgpu::Sampler,
@@ -439,6 +379,68 @@ pub(crate) struct Pipelines {
 
 type CompositeKey = (wgpu::TextureFormat, BlendKind, Variant);
 
+/// Pipelines some frames need beside those that draw layers into composites
+/// ([`Shared::composite`]): compiled all together, before the frame is
+/// recorded ([`Pipelines::prepare`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Part {
+    /// Layers' masks.
+    Masks,
+    /// Adjustment layers.
+    Mix(wgpu::TextureFormat),
+    /// Depth of field.
+    Dof(wgpu::TextureFormat),
+    /// 3D models: opaque, see-through and their shadows.
+    Models(wgpu::TextureFormat),
+    ModelsSeeThrough(wgpu::TextureFormat),
+    ModelShadows,
+    /// Lit layers' shadow maps.
+    ShadowMap,
+    /// Images drawn at less than half their size.
+    Area,
+}
+
+impl Part {
+    /// Calls `f` for what `graph` needs in the working format `format` (a part
+    /// can come more than once).
+    fn of_graph(
+        graph: &crate::graph::RenderGraph,
+        format: wgpu::TextureFormat,
+        mut f: impl FnMut(Part),
+    ) {
+        use crate::graph::NodeKind;
+        for node in &graph.nodes {
+            match &node.kind {
+                NodeKind::Composite(c) if !c.ops.is_empty() => f(Part::Area),
+                NodeKind::Composite(_)
+                | NodeKind::Fill(_)
+                | NodeKind::Source(_)
+                | NodeKind::Effect(_) => {}
+                NodeKind::Mask(_) => f(Part::Masks),
+                NodeKind::Mix(_) => f(Part::Mix(format)),
+                NodeKind::DepthBlur(_) => f(Part::Dof(format)),
+                NodeKind::Sky(_) => f(Part::Models(format)),
+                NodeKind::Mesh(m) => {
+                    f(Part::Models(format));
+                    if crate::exec::mesh::maybe_see_through(m) {
+                        f(Part::ModelsSeeThrough(format));
+                    }
+                    if crate::exec::mesh::may_have_shadows(m) {
+                        f(Part::ModelShadows);
+                    }
+                }
+                NodeKind::ShadowMap(m) => {
+                    f(Part::ShadowMap);
+                    if !m.lighting.models.is_empty() {
+                        f(Part::Models(format));
+                        f(Part::ModelShadows);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Compositor state compiled once per device and shared by every renderer on
 /// it (the preview, the render queue, …): the shader modules, layouts and
 /// pipelines. The app's warm-up compiles the common pipelines in advance
@@ -454,8 +456,14 @@ pub(crate) struct Shared {
     pub mix: Arc<Mutex<Option<crate::exec::adjust::MixPipelines>>>,
     pub dof: Arc<Mutex<Option<crate::exec::dof::DofPipelines>>>,
     pub display_color: Arc<crate::display_color::DisplayColorPipelines>,
+    pub input_color: Arc<crate::color_pass::ColorPasses>,
     pub mesh: Arc<Mutex<Option<crate::exec::mesh::MeshPipelines>>>,
     pub shadow_map: Arc<Mutex<Option<crate::exec::shadowmap::ShadowMapPipeline>>>,
+    area: Mutex<Option<wgpu::ComputePipeline>>,
+    /// The parts compiled (`true`) or being compiled for a frame (`false`).
+    parts: Mutex<FxHashMap<Part, bool>>,
+    /// One of `parts` is done.
+    part_done: parking_lot::Condvar,
 }
 
 static SHARED: Mutex<Vec<(std::sync::Weak<bae_gpu::GpuContext>, Arc<Shared>)>> =
@@ -475,14 +483,18 @@ impl Shared {
         let shared = Arc::new(Shared {
             device: gpu.device().clone(),
             outputs: Default::default(),
-            base: Pipelines::build(gpu.device()),
+            base: Pipelines::build(gpu),
             composite: Mutex::new(FxHashMap::default()),
             masks: Arc::new(Mutex::new(None)),
             mix: Arc::new(Mutex::new(None)),
             dof: Arc::new(Mutex::new(None)),
             display_color: Default::default(),
+            input_color: Default::default(),
             mesh: Arc::new(Mutex::new(None)),
             shadow_map: Arc::new(Mutex::new(None)),
+            area: Mutex::new(None),
+            parts: Default::default(),
+            part_done: Default::default(),
         });
         all.push((Arc::downgrade(gpu), shared.clone()));
         shared
@@ -493,9 +505,11 @@ impl Shared {
         let b = &self.base;
         Pipelines {
             module: b.module.clone(),
+            in_place: b.in_place.clone(),
             layout: b.layout.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
+            area: None,
             composite: FxHashMap::default(),
             sampler: b.sampler.clone(),
             dummy: b.dummy.clone(),
@@ -540,7 +554,11 @@ impl Shared {
     }
 
     fn create(&self, key: CompositeKey) -> wgpu::RenderPipeline {
-        composite_pipeline(&self.device, &self.base.module, &self.base.layout, key)
+        let module = match &self.base.in_place {
+            Some(module) if key.1 == BlendKind::InPlace => module,
+            _ => &self.base.module,
+        };
+        composite_pipeline(&self.device, module, &self.base.layout, key)
     }
 
     /// Compiles the composite pipeline `key` unless it exists.
@@ -552,23 +570,136 @@ impl Shared {
         self.composite.lock().insert(key, Some(p));
     }
 
+    /// Whether `part` is compiled. On an interactive thread it compiles in the
+    /// background when it is not (a redraw is requested when done); other
+    /// threads compile it here, or wait for the thread that does.
+    fn part(self: &Arc<Self>, part: Part) -> bool {
+        let interactive = crate::is_interactive_thread();
+        {
+            let mut parts = self.parts.lock();
+            loop {
+                match parts.get(&part) {
+                    Some(true) => return true,
+                    Some(false) if interactive => return false,
+                    Some(false) => self.part_done.wait(&mut parts),
+                    None => break,
+                }
+            }
+            parts.insert(part, false);
+        }
+        // Forgotten should it panic: nobody waits for it for ever.
+        struct Making(Arc<Shared>, Part, bool);
+        impl Drop for Making {
+            fn drop(&mut self) {
+                let mut parts = self.0.parts.lock();
+                if self.2 {
+                    parts.insert(self.1, true);
+                } else {
+                    parts.remove(&self.1);
+                }
+                drop(parts);
+                self.0.part_done.notify_all();
+            }
+        }
+        let mut making = Making(self.clone(), part, false);
+        let mut make = move || {
+            making.0.make(part);
+            making.2 = true;
+        };
+        if !interactive {
+            make();
+            return true;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("bae-render-compile".into())
+            .spawn(move || {
+                make();
+                drop(make);
+                bae_gpu::warm_up::request_redraw();
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("pipeline compile thread: {e}");
+        }
+        false
+    }
+
+    /// Compiles `part`, holding none of the locks renderers draw under.
+    fn make(&self, part: Part) {
+        use crate::exec::{adjust::MixPipelines, dof::DofPipelines, mesh};
+        fn put<T>(slot: &Mutex<Option<T>>, make: impl FnOnce() -> T) {
+            if slot.lock().is_none() {
+                let made = make();
+                slot.lock().get_or_insert(made);
+            }
+        }
+        let device = &self.device;
+        let started = std::time::Instant::now();
+        match part {
+            Part::Masks => put(&self.masks, || {
+                let mut masks = MaskPipelines::new(device);
+                masks.warm(device);
+                masks
+            }),
+            Part::ShadowMap => put(&self.shadow_map, || {
+                crate::exec::shadowmap::ShadowMapPipeline::new(device)
+            }),
+            Part::Area => put(&self.area, || area_pipeline(device)),
+            Part::Mix(format) => {
+                let held = self.mix.lock().clone();
+                let mut mix = held.unwrap_or_else(|| MixPipelines::new(device));
+                mix.warm(device, format);
+                match &mut *self.mix.lock() {
+                    Some(m) => m.adopt(mix),
+                    slot => *slot = Some(mix),
+                }
+            }
+            Part::Dof(format) => {
+                let held = self.dof.lock().clone();
+                let mut dof = held.unwrap_or_else(|| DofPipelines::new(device));
+                dof.warm(device, format);
+                match &mut *self.dof.lock() {
+                    Some(d) => d.adopt(dof),
+                    slot => *slot = Some(dof),
+                }
+            }
+            Part::Models(format) => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Opaque(format));
+            }
+            Part::ModelsSeeThrough(format) => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::SeeThrough(format));
+            }
+            Part::ModelShadows => {
+                mesh::MeshPipelines::compile(&self.mesh, device, mesh::Need::Shadows);
+            }
+        }
+        tracing::debug!(
+            "compositor: {part:?} compiled in {:.1} ms",
+            started.elapsed().as_secs_f64() * 1e3
+        );
+    }
+
     /// Compiles the composite pipelines of `formats` (with whether the format
     /// blends in fixed function), the mask passes and the adjustment mixes.
     pub fn warm(&self, formats: &[(wgpu::TextureFormat, bool)]) {
+        let shaded = if self.base.reads_in_place() {
+            BlendKind::InPlace
+        } else {
+            BlendKind::Replace
+        };
         for &(format, blendable) in formats {
             let kinds: &[BlendKind] = if blendable {
-                &[
-                    BlendKind::Normal,
-                    BlendKind::Add,
-                    BlendKind::Screen,
-                    BlendKind::Replace,
-                ]
+                &[BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded]
             } else {
-                &[BlendKind::Replace]
+                &[shaded]
             };
             #[cfg(target_os = "macos")]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
+                self.warm_one((format, BlendKind::Screen, Variant::AffineImage));
+                if shaded == BlendKind::InPlace {
+                    self.warm_one((format, shaded, Variant::AffineImage));
+                }
+                self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
             for &kind in kinds {
                 for variant in [Variant::Plain, Variant::Lit, Variant::Motion] {
@@ -576,41 +707,32 @@ impl Shared {
                 }
             }
         }
-        // Built outside the locks, kept unless a renderer made one meanwhile.
-        if self.masks.lock().is_none() {
-            let mut masks = MaskPipelines::new(&self.device);
-            masks.warm(&self.device);
-            self.masks.lock().get_or_insert(masks);
+        let mut parts = vec![Part::Area, Part::Masks];
+        for &(format, _) in formats {
+            parts.extend([Part::Mix(format), Part::Models(format)]);
         }
-        if self.mix.lock().is_none() {
-            let mut mix = crate::exec::adjust::MixPipelines::new(&self.device);
-            for &(format, _) in formats {
-                mix.warm(&self.device, format);
+        parts.extend([Part::ModelShadows, Part::ShadowMap]);
+        for &(format, _) in formats {
+            parts.extend([Part::Dof(format), Part::ModelsSeeThrough(format)]);
+        }
+        for part in parts {
+            // Not marked meanwhile: a frame that needs it does not wait for
+            // this thread of low priority, it compiles its own.
+            if !self.parts.lock().contains_key(&part) {
+                self.make(part);
+                self.parts.lock().insert(part, true);
+                self.part_done.notify_all();
             }
-            self.mix.lock().get_or_insert(mix);
-        }
-        if self.dof.lock().is_none() {
-            let mut dof = crate::exec::dof::DofPipelines::new(&self.device);
-            for &(format, _) in formats {
-                dof.warm(&self.device, format);
-            }
-            self.dof.lock().get_or_insert(dof);
-        }
-        if self.mesh.lock().is_none() {
-            let mut mesh = crate::exec::mesh::MeshPipelines::new(&self.device);
-            for &(format, _) in formats {
-                mesh.warm(&self.device, format);
-            }
-            self.mesh.lock().get_or_insert(mesh);
-        }
-        if self.shadow_map.lock().is_none() {
-            let pipeline = crate::exec::shadowmap::ShadowMapPipeline::new(&self.device);
-            self.shadow_map.lock().get_or_insert(pipeline);
         }
         // Viewer display colour management for the usual working spaces.
         for t in crate::display_color::common_transforms() {
             self.display_color
                 .warm(&self.device, &self.base.output_layout, &t);
+        }
+        // Footage into linearized working spaces.
+        let formats: Vec<_> = formats.iter().map(|&(f, _)| f).collect();
+        for t in crate::color_pass::common_transforms() {
+            self.input_color.warm(&self.device, &t, &formats);
         }
     }
 }
@@ -689,10 +811,17 @@ impl Pipelines {
     }
 
     /// The shared base: shader modules, layouts and the RGBA8 output.
-    fn build(device: &wgpu::Device) -> Self {
+    fn build(gpu: &bae_gpu::GpuContext) -> Self {
+        let device = gpu.device();
         let composite = [wgsl!("composite.wgsl"), wgsl!("shadow.wgsl")].concat();
         #[cfg(target_os = "macos")]
         let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
+        let in_place = blends_in_tiles(gpu).then(|| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("bae-render.composite in place"),
+                source: wgpu::ShaderSource::Wgsl(in_place(&composite).into()),
+            })
+        });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.composite"),
             source: wgpu::ShaderSource::Wgsl(composite.into()),
@@ -736,6 +865,14 @@ impl Pipelines {
                 },
                 tex(4),
                 tex(5),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..tex(6)
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -795,6 +932,10 @@ impl Pipelines {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&dummy),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&dummy),
+                },
             ],
         });
 
@@ -846,9 +987,11 @@ impl Pipelines {
 
         Self {
             module,
+            in_place,
             layout,
             draws_layout,
             textures_layout,
+            area: None,
             composite: FxHashMap::default(),
             sampler,
             dummy,
@@ -862,6 +1005,13 @@ impl Pipelines {
             frame: 0,
             shared: None,
         }
+    }
+
+    /// Whether layers that blend with what is below them read it from the
+    /// target as they draw ([`BlendKind::InPlace`]): no copy of it, and no
+    /// new pass for each.
+    pub fn reads_in_place(&self) -> bool {
+        self.in_place.is_some()
     }
 
     /// Ends a frame: forgets bind groups unused in the last two frames (they
@@ -971,6 +1121,40 @@ impl Pipelines {
         self.composite.get(&key)
     }
 
+    /// Makes ready what `graph` needs beside the composite pipelines. `false`
+    /// on an interactive thread while something compiles in the background:
+    /// recording the graph would compile it right there.
+    pub(crate) fn prepare(
+        &self,
+        graph: &crate::graph::RenderGraph,
+        format: wgpu::TextureFormat,
+    ) -> bool {
+        let Some(shared) = &self.shared else {
+            return true;
+        };
+        let mut ready = true;
+        let mut asked = Vec::new();
+        Part::of_graph(graph, format, |part| {
+            if !asked.contains(&part) {
+                asked.push(part);
+                // Every one: they compile side by side.
+                ready &= shared.part(part);
+            }
+        });
+        ready
+    }
+
+    pub fn area_pipeline(&mut self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+        self.area.get_or_insert_with(|| match &self.shared {
+            Some(shared) => shared
+                .area
+                .lock()
+                .get_or_insert_with(|| area_pipeline(device))
+                .clone(),
+            None => area_pipeline(device),
+        })
+    }
+
     /// A texture bind group (unused slots get the dummy texture; `shadow` is
     /// the shadow atlas of lit layers).
     #[allow(clippy::too_many_arguments)]
@@ -982,14 +1166,19 @@ impl Pipelines {
         dst: Option<&wgpu::TextureView>,
         mask: Option<&wgpu::TextureView>,
         shadow: Option<&wgpu::TextureView>,
+        area: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         let key: TextureKey = [src, matte, dst, mask, shadow].map(|v| v.cloned());
+        // A reduction belongs to just this draw. Do not retain its texture.
+        if area.is_some() {
+            return self.create_textures(device, src, matte, dst, mask, shadow, area);
+        }
         let frame = self.frame;
         if let Some((group, used)) = self.bind_groups.get_mut(&key) {
             *used = frame;
             return group.clone();
         }
-        let group = self.create_textures(device, src, matte, dst, mask, shadow);
+        let group = self.create_textures(device, src, matte, dst, mask, shadow, area);
         self.bind_groups.insert(key, (group.clone(), frame));
         group
     }
@@ -1003,6 +1192,7 @@ impl Pipelines {
         dst: Option<&wgpu::TextureView>,
         mask: Option<&wgpu::TextureView>,
         shadow: Option<&wgpu::TextureView>,
+        area: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bae-render.textures"),
@@ -1031,6 +1221,10 @@ impl Pipelines {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(shadow.unwrap_or(&self.dummy)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(area.unwrap_or(&self.dummy)),
                 },
             ],
         })
@@ -1078,11 +1272,15 @@ impl MaskBlend {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct EdgeData {
+    /// Ends in region texels.
     pub p0: [f32; 2],
     pub p1: [f32; 2],
+    /// The region's origin in its page.
+    pub origin: [f32; 2],
+    /// The page size.
+    pub size: [f32; 2],
     pub xmax: f32,
     pub chan: u32,
-    pub size: [f32; 2],
     /// Winding contribution (1; 1/N for variable-width feather contours).
     pub weight: f32,
     pub _pad: f32,
@@ -1092,8 +1290,13 @@ pub(crate) struct EdgeData {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct MaskPassData {
+    /// Target region texel → source region texel: `t · xy + zw`.
     pub map: [f32; 4],
-    pub src: [f32; 4],
+    /// The target region's origin in its page (x, y).
+    pub origin: [f32; 4],
+    /// First texel of the target's window (x, y) and of the source's (z, w):
+    /// regions hold windows of whole rasters, computed in their texels.
+    pub window: [f32; 4],
     pub blur: [f32; 4],
     pub clip: [f32; 4],
     pub value: [f32; 4],
@@ -1221,6 +1424,21 @@ impl MaskPipelines {
     }
 }
 
+fn area_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
+    crate::compiling("the reduction of large images");
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("bae-render.area"),
+        layout: None,
+        module: &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bae-render.area"),
+            source: wgpu::ShaderSource::Wgsl(wgsl!("area.wgsl").into()),
+        }),
+        entry_point: Some("cs_area"),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
 fn mask_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -1229,6 +1447,7 @@ fn mask_pipeline(
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
+    crate::compiling("masks");
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.mask"),
         layout: Some(layout),
@@ -1290,6 +1509,44 @@ pub(crate) fn output_pipeline(
     })
 }
 
+/// Whether fragments can read the pixel they draw over: Apple's GPUs keep it in
+/// tile memory. (Not the virtual one of CI machines.)
+fn blends_in_tiles(gpu: &bae_gpu::GpuContext) -> bool {
+    let info = gpu.adapter_info();
+    info.backend == wgpu::Backend::Metal
+        && info.name.starts_with("Apple ")
+        && !info.name.contains("Paravirtual")
+}
+
+/// `composite.wgsl` reading the target's own pixel instead of `t_dst`, a copy
+/// of it. WGSL has no word for that pixel: our wgpu-hal gives it to a fragment
+/// input at location 15 (`vendor/wgpu-hal/BAE-PATCH.md`).
+fn in_place(composite: &str) -> String {
+    let changes = [
+        (
+            "@interpolate(flat) draw: u32,",
+            "@interpolate(flat) draw: u32,\n\
+             @location(15) @interpolate(flat) under: vec4<f32>,",
+        ),
+        (
+            "(in: VsOut) -> @location(0) vec4<f32> {",
+            "(in: VsOut) -> @location(0) vec4<f32> { under = in.under;",
+        ),
+        #[cfg(target_os = "macos")]
+        (
+            "(in: ImageVertex) -> @location(0) vec4<f32> {",
+            "(in: ImageVertex) -> @location(0) vec4<f32> { under = in.under;",
+        ),
+        ("textureLoad(t_dst, vec2<i32>(floor(p)), 0)", "under"),
+    ];
+    let mut wgsl = format!("var<private> under: vec4<f32>;\n{composite}");
+    for (from, to) in changes {
+        assert!(wgsl.contains(from), "composite.wgsl has no `{from}`");
+        wgsl = wgsl.replace(from, to);
+    }
+    wgsl
+}
+
 /// A composite pipeline (`composite.wgsl`) for a target format, blend kind and
 /// fragment variant.
 fn composite_pipeline(
@@ -1303,7 +1560,11 @@ fn composite_pipeline(
         Variant::Lit => ("vs_main", "fs_lit"),
         Variant::Motion => ("vs_main", "fs_motion"),
         #[cfg(target_os = "macos")]
+        Variant::AffineImage if kind == BlendKind::InPlace => ("vs_image", "fs_image_mode"),
+        #[cfg(target_os = "macos")]
         Variant::AffineImage => ("vs_image", "fs_image"),
+        #[cfg(target_os = "macos")]
+        Variant::MotionImage => ("vs_main", "fs_motion_image"),
     };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.composite"),
@@ -1333,6 +1594,9 @@ fn composite_pipeline(
 }
 
 #[cfg(test)]
+mod part_tests;
+
+#[cfg(test)]
 mod tests {
     use glam::DVec2;
 
@@ -1340,18 +1604,16 @@ mod tests {
 
     #[test]
     fn draw_record_matches_wgsl_layout() {
-        // 22 vec4s: the WGSL struct stride.
-        assert_eq!(std::mem::size_of::<DrawData>(), 352);
+        // 23 vec4s: the WGSL struct stride.
+        assert_eq!(std::mem::size_of::<DrawData>(), 368);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
-        assert_eq!(std::mem::size_of::<EdgeData>(), 40);
-        assert_eq!(std::mem::size_of::<MaskPassData>(), 112);
+        // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.
+        assert_eq!(std::mem::size_of::<EdgeData>(), 48);
+        assert_eq!(std::mem::size_of::<MaskPassData>(), 128);
     }
 
     #[test]
     fn shaders_ship_without_comments() {
-        const SRC: &[u8] = b"// header\n  let a = 1; // note\n\n\tfn f() {}\n";
-        const LEN: usize = minified_len(SRC);
-        assert_eq!(&minify::<LEN>(SRC), b"let a = 1;\nfn f() {}\n");
         let composite: &str = wgsl!("composite.wgsl");
         assert!(!composite.contains("//") && composite.contains("fn fs_main"));
         assert!(composite.len() < include_str!("composite.wgsl").len() * 3 / 4);

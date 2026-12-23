@@ -1,0 +1,72 @@
+BAE UI skins (assets/skins/*.toml, Preferences > Appearance > Skin)
+
+The preset skins other than "Adobe" and "BAE" take their colors from the color
+themes and design tokens below. Only color values are used: no code, icons,
+logos, fonts or other assets. Product and theme names are trademarks of their
+owners and are used only to say which look a skin follows ("... Style"); the
+skins are not affiliated with or endorsed by them. Where colors were changed
+to meet WCAG AA contrast or to fill roles the original does not have, the
+skin files and docs/ui/skins.md say so.
+
+VS Code Dark+ Style, VS Code Light+ Style (vscode-dark.toml, vscode-light.toml)
+  Source:    https://github.com/microsoft/vscode
+             src/vs/platform/theme/common/colors/*.ts,
+             src/vs/workbench/common/theme.ts,
+             extensions/theme-defaults/themes/{dark_vs,light_vs}.json
+  License:   MIT
+  Copyright: Copyright (c) 2015 - present Microsoft Corporation
+
+One Dark Style (one-dark.toml)
+  Source:    https://github.com/atom/atom
+             packages/one-dark-ui/styles/ui-variables*.less,
+             packages/one-dark-syntax/styles/colors.less
+  License:   MIT
+  Copyright: Copyright (c) 2011-2022 GitHub Inc.
+
+Dracula Style (dracula.toml)
+  Source:    https://github.com/dracula/visual-studio-code, src/dracula.yml
+  License:   MIT
+  Copyright: Copyright (c) 2016 Dracula Theme
+
+Nord Style (nord.toml)
+  Source:    https://github.com/nordtheme/visual-studio-code,
+             themes/nord-color-theme.json (the Nord palette)
+  License:   MIT
+  Copyright: Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)
+
+GitHub Dark Style (github-dark.toml)
+  Source:    https://github.com/primer/primitives (@primer/primitives 11.10.1),
+             dist/css/functional/themes/dark.css
+  License:   MIT
+  Copyright: Copyright (c) 2018 GitHub Inc.
+
+Codex Style (codex.toml)
+  Source:    the Codex app's dark design tokens; https://github.com/openai/codex,
+             codex-rs/tui/styles.md (Apache License 2.0)
+  Note:      colors only; Codex and OpenAI are trademarks of OpenAI.
+
+Claude Code Style (claude.toml)
+  Source:    https://github.com/anthropics/skills, skills/brand-guidelines
+             (Apache License 2.0): the Anthropic brand colors
+  Note:      colors only; Claude and Anthropic are trademarks of Anthropic.
+
+The MIT License (for the MIT-licensed sources above, each under its own
+copyright line):
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

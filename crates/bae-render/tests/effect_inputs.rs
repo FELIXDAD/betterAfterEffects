@@ -118,23 +118,48 @@ impl Effect for White {
             IRect::new(px(roi.x0), px(roi.y0), px(roi.x1), px(roi.y1)),
             s,
         )?;
-        ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test.white"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &out.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.white"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
         Ok(out)
+    }
+}
+
+/// Notes whether what it reads is still to change.
+struct Careful(EffectDef, Arc<std::sync::Mutex<Vec<bool>>>);
+
+impl Effect for Careful {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        dependency(params).into_iter().collect()
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.1.lock().unwrap().push(ctx.late());
+        Ok(input.clone())
     }
 }
 
@@ -422,4 +447,146 @@ fn other_frames_come_from_the_frame_source() {
         "{:?}",
         frame.warnings
     );
+}
+
+/// An effect that keeps what it makes hears that the layer it reads is still
+/// drawn without an effect whose pipeline compiles.
+#[test]
+fn an_effect_is_told_what_it_reads_is_still_to_change() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = renderer(gpu);
+    let heard = Arc::default();
+    renderer
+        .effects_mut()
+        .register(Arc::new(Careful(def("test.careful"), Arc::clone(&heard))));
+    let careful = |layer| RenderEffect {
+        effect: "test.careful".into(),
+        ..read(layer, 2, 0., false)
+    };
+    let shown = |reads| {
+        let mut comp = scene(RED, careful(reads));
+        comp.layers[1].effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/white"),
+            effect: "test.white".into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        // Late as well, but nothing the effect reads.
+        comp.layers[1].visible = true;
+        comp
+    };
+    // Compiled before: what every frame draws with. An interactive one waits for
+    // it with nothing in it, and here only the effect above is to be late.
+    let common = scene(RED, read("a", 2, 0., false));
+    renderer
+        .render_frame(&common, &RenderRequest::default())
+        .unwrap();
+    bae_render::set_interactive_thread(true);
+    for layer in ["a", "none"] {
+        let frame = renderer.render_frame(&shown(layer), &RenderRequest::default());
+        assert!(frame.unwrap().incomplete);
+    }
+    bae_render::set_interactive_thread(false);
+    let frame = renderer.render_frame(&shown("a"), &RenderRequest::default());
+    assert!(!frame.unwrap().incomplete);
+    assert_eq!(*heard.lock().unwrap(), [true, false, false]);
+}
+
+/// Starts on the frames that come next, as an AE plug-in in several processes;
+/// counts the frames it renders and the ones it started.
+struct Starts(EffectDef, Arc<std::sync::Mutex<(u32, Vec<Time>)>>);
+
+impl Effect for Starts {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        let (layer, effect) = (p("/comps/main/layers/b"), &params.effect.path);
+        let next = params.ahead.iter();
+        next.map(|t| {
+            let before = LayerDependency::before_effect(layer.clone(), *t, effect.clone());
+            (*t, before)
+        })
+        .collect()
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let mut seen = self.1.lock().unwrap();
+        seen.0 += 1;
+        for (time, before) in self.starts_ahead(params) {
+            assert!(params.history.iter().any(|(t, _)| *t == time));
+            if ctx.effect_layer(&before).is_some() {
+                seen.1.push(time);
+            }
+        }
+        Ok(input.clone())
+    }
+}
+
+/// A layer that stands still, or changes its colour in every frame.
+struct Coming {
+    changes: bool,
+    next: Vec<Time>,
+}
+
+impl Coming {
+    fn at(&self, time: Time) -> RenderComp {
+        let blue = match self.changes {
+            true => time.as_seconds() as f32 / 10.0,
+            false => 1.0,
+        };
+        let effect = RenderEffect {
+            path: p("/comps/main/layers/b/effects/starts"),
+            effect: "test.starts".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let mut comp = scene(RED, effect);
+        comp.layers[0].content = solid("b", [0.0, 0.0, blue, 1.0]).content;
+        comp.time = time;
+        comp
+    }
+}
+
+impl CompFrames for Coming {
+    fn comp_at(&mut self, _comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
+        Ok(Some(self.at(time)))
+    }
+
+    fn next_times(&self) -> &[Time] {
+        &self.next
+    }
+}
+
+/// What an effect starts for the frames that come next is not part of this
+/// frame's picture: on a layer that stands still the effect renders once, and
+/// starts nothing for the frames that show the same.
+#[test]
+fn frames_started_ahead_are_not_part_of_the_picture() {
+    let Some(gpu) = gpu() else { return };
+    let second = |n: u32| Time::from_seconds(f64::from(n));
+    for (changes, rendered) in [(false, 1), (true, 3)] {
+        let mut r = renderer(Arc::clone(&gpu));
+        let seen = Arc::default();
+        let starts = Starts(def("test.starts"), Arc::clone(&seen));
+        r.effects_mut().register(Arc::new(starts));
+        for n in 1..=3 {
+            let mut coming = Coming {
+                changes,
+                next: vec![second(n + 1), second(n + 2)],
+            };
+            let comp = coming.at(second(n));
+            pixel(&mut r, &comp, Some(&mut coming));
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.0, rendered, "changes: {changes}");
+        assert_eq!(seen.1[..2], [second(2), second(3)]);
+    }
 }

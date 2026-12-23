@@ -5,7 +5,7 @@
 //! or drag it onto a layer in the timeline or the composition viewer.
 //! Effects BAE does not implement are greyed.
 
-use crate::presets::PresetIndex;
+use crate::presets::{IndexedPreset, PresetIndex, PresetSource};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::{path::PathBuf, sync::Arc};
@@ -114,24 +114,22 @@ impl Options {
     }
 }
 
+/// The project's color depth as an effect capability bit.
 fn project_depth(stage: &bae_model::Stage) -> u8 {
-    let path = bae_model::PrimPath::new(bae_motion::project_settings::PROJECT).unwrap();
-    let depth = stage
-        .prim(&path)
-        .and_then(|v| bae_motion::query::static_value(&v, "bit_depth"));
-    match depth.as_ref().and_then(|v| v.as_str()) {
-        Some("8") => 1,
-        Some("32") => 4,
+    match bae_motion::project_settings::bit_depth(stage) {
+        8 => 1,
+        32 => 4,
         _ => 2,
     }
 }
 
 impl EffectsPanel {
+    /// A folder's row, `label` as shown; whether what is in it is drawn.
     fn preset_folder(&mut self, ui: &mut Ui, key: &str, label: &str, searching: bool) -> bool {
         let mut open = searching || self.open.contains(key);
         ui.horizontal(|ui| {
             let toggle = widgets::disclosure(ui, &mut open).clicked();
-            let label = ui.selectable_label(false, tr(label)).clicked();
+            let label = ui.selectable_label(false, label).clicked();
             if label {
                 open = !open;
             }
@@ -153,7 +151,7 @@ impl EffectsPanel {
         recipes: &'static [crate::presets::builtins::Recipe],
         prefix: &str,
         query: &str,
-        apply: &mut Option<Arc<[bae_motion::effect::PresetEffect]>>,
+        apply: &mut Option<(PresetSource, crate::presets::Parts)>,
         rows: &mut Rows,
     ) {
         let segment = |r: &crate::presets::builtins::Recipe| {
@@ -171,7 +169,12 @@ impl EffectsPanel {
             {
                 continue;
             }
-            if self.preset_folder(ui, &format!("presets/{path}"), folder, !query.is_empty()) {
+            if self.preset_folder(
+                ui,
+                &format!("presets/{path}"),
+                tr(folder),
+                !query.is_empty(),
+            ) {
                 ui.indent(&path, |ui| {
                     if group[0].folder != path {
                         self.builtin_folders(ui, group, &format!("{path}/"), query, apply, rows);
@@ -187,12 +190,68 @@ impl EffectsPanel {
                             crate::drag_feedback::source(
                                 &resp,
                                 || crate::drag_feedback::Ghost::of(&resp, 1),
-                                || EffectDrag::Preset(vec![r.build()].into()),
+                                || EffectDrag::Preset(PresetSource::Builtin(r.name.into()), vec![r.build()].into()),
                             );
-                            if bae_ui::clicks::double_clicked(&resp) { *apply = Some(vec![r.build()].into()); }
+                            if bae_ui::clicks::double_clicked(&resp) { *apply = Some((PresetSource::Builtin(r.name.into()), vec![r.build()].into())); }
                         }
                     }
                 });
+            }
+        }
+    }
+
+    /// The preset files in folder `below` ("" at the top) of `entries`, which
+    /// are in folder order, its folders first. `key` names the list among the
+    /// panel's open folders.
+    #[allow(clippy::too_many_arguments)]
+    fn preset_files(
+        &mut self,
+        ui: &mut Ui,
+        key: &str,
+        entries: &[IndexedPreset],
+        below: &str,
+        query: &str,
+        apply: &mut Option<(PresetSource, crate::presets::Parts)>,
+        rows: &mut Rows,
+    ) {
+        let here = entries.iter().take_while(|e| e.folder == below).count();
+        let (files, deeper) = entries.split_at(here);
+        let start = if below.is_empty() { 0 } else { below.len() + 1 };
+        let folder = |e: &IndexedPreset| -> String {
+            let rest = e.folder.get(start..).unwrap_or_default();
+            rest.split('/').next().unwrap_or_default().to_owned()
+        };
+        for group in deeper.chunk_by(|a, b| folder(a) == folder(b)) {
+            if !group.iter().any(|e| preset_matches(e, query)) {
+                continue;
+            }
+            let name = folder(&group[0]);
+            let path = format!("{}{name}", &group[0].folder[..start]);
+            let id = format!("{key}/{path}");
+            if self.preset_folder(ui, &id, &name, !query.is_empty()) {
+                ui.indent(&id, |ui| {
+                    self.preset_files(ui, key, group, &path, query, apply, rows);
+                });
+            }
+        }
+        for entry in files.iter().filter(|e| preset_matches(e, query)) {
+            let selected =
+                matches!(&self.selection, Some(Selection::Preset(p)) if *p == entry.path);
+            let resp = ui
+                .selectable_label(selected, &entry.name)
+                .interact(egui::Sense::drag());
+            self.reveal_if(selected, &resp);
+            rows.push((Selection::Preset(entry.path.clone()), None));
+            crate::drag_feedback::source(
+                &resp,
+                || crate::drag_feedback::Ghost::of(&resp, 1),
+                || EffectDrag::Preset(entry.source(), entry.parts()),
+            );
+            if resp.clicked() {
+                self.selection = Some(Selection::Preset(entry.path.clone()));
+            }
+            if bae_ui::clicks::double_clicked(&resp) {
+                *apply = Some((entry.source(), entry.parts()));
             }
         }
     }
@@ -242,8 +301,44 @@ impl EffectsPanel {
     }
 }
 
+/// Whether a search finds `preset`: by its name or a folder it is in.
+fn preset_matches(preset: &IndexedPreset, query: &str) -> bool {
+    query.is_empty()
+        || preset.name.to_lowercase().contains(query)
+        || preset.folder.to_lowercase().contains(query)
+}
+
 /// Category key of the user presets (AE lists it first).
 const PRESETS: &str = "* Animation Presets";
+
+/// The rows of the registered effects the AE directory does not list:
+/// plugins' (with or without a category) and BAE's own. Pseudo effects come
+/// with the projects that use them (AE lists only its own and the user's
+/// PresetEffects.xml), and AE's preset controls only with presets: no list
+/// shows either.
+fn registry_rows(defs: &bae_app::Registry<bae_model::EffectDef>) -> Vec<Row> {
+    let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
+    defs.snapshot()
+        .iter()
+        .map(|entry| entry.item())
+        .filter(|def| {
+            !catalogued.contains(def.match_name.as_str())
+                && !bae_model::effect::is_pseudo(&def.match_name)
+                && !bae_effects::is_preset_control(&def.match_name)
+        })
+        .map(|def| Row {
+            match_name: def.match_name.clone(),
+            name: tr(&def.name).to_owned(),
+            category: def.category.clone(),
+            folder: def
+                .plugin
+                .as_ref()
+                .map_or_else(|| "Built-in Effects".into(), |p| p.id.clone()),
+            capabilities: 7 | if def.gpu { 8 } else { 0 },
+            extra: def.name.clone(),
+        })
+        .collect()
+}
 
 /// One effect row: an AE effect or a registered effect AE does not have.
 struct Row {
@@ -291,12 +386,12 @@ impl Panel for EffectsPanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.options).ok()
+        Some(serde_json::to_value(&self.options).unwrap())
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
-        let can_save = !crate::presets::effects_to_save(cx.stage, &session).is_empty();
+        let can_save = !crate::presets::effects_to_save(&session).is_empty();
         if ui
             .add_enabled(can_save, egui::Button::new(save_preset_title()))
             .clicked()
@@ -401,40 +496,26 @@ impl Panel for EffectsPanel {
             })
             .collect();
         if let Some(r) = &registries {
-            let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
-            for entry in r.defs.snapshot().iter() {
-                let def = entry.item();
-                if catalogued.contains(def.match_name.as_str()) {
-                    continue;
-                }
-                rows.push(Row {
-                    match_name: def.match_name.clone(),
-                    name: tr(&def.name).to_owned(),
-                    category: def.category.clone(),
-                    folder: def
-                        .plugin
-                        .as_ref()
-                        .map_or_else(|| "Built-in Effects".into(), |p| p.id.clone()),
-                    capabilities: 7 | if def.gpu { 8 } else { 0 },
-                    extra: def.name.clone(),
-                });
-            }
+            rows.extend(registry_rows(&r.defs));
         }
         let query = self.search.trim().to_lowercase();
         let depth = project_depth(cx.stage);
         rows.retain(|r| r.matches(&query) && self.options.accepts(r.capabilities, depth));
-        let presets = cx
+        let (presets, ae) = cx
             .resources
             .get::<Arc<PresetIndex>>()
             .map(|index| {
                 if self.options.show_presets {
                     index.refresh(false);
                 }
-                index.entries()
+                (index.entries(), index.ae())
             })
             .unwrap_or_default();
         if let Some(Selection::Preset(selected)) = &self.selection
-            && !presets.iter().any(|entry| entry.path == *selected)
+            && !presets
+                .iter()
+                .chain(ae.iter().flat_map(|ae| ae.entries.iter()))
+                .any(|entry| entry.path == *selected)
         {
             self.selection = None;
         }
@@ -463,32 +544,22 @@ impl Panel for EffectsPanel {
         scroll
             .show(ui, |ui| {
                 // * Animation Presets first, as in AE.
-                if self.options.show_presets && self.preset_folder(ui, PRESETS, PRESETS, searching) {
+                if self.options.show_presets && self.preset_folder(ui, PRESETS, tr(PRESETS), searching) {
                     ui.indent(PRESETS, |ui| {
-                        self.builtin_folders(ui, crate::presets::builtins::LIBRARY, "", &query, &mut apply_preset, &mut list);
-                        if !self.preset_folder(ui, "presets/user", "User Presets", searching) { return; }
-                        for entry in presets
-                            .iter()
-                            .filter(|e| query.is_empty() || e.name.to_lowercase().contains(&query))
+                        // The presets that come with the After Effects
+                        // installed here, in its folders.
+                        if let Some(ae) = &ae
+                            && ae.entries.iter().any(|e| preset_matches(e, &query))
+                            && self.preset_folder(ui, "presets/ae", &ae.app, searching)
                         {
-                            let (name, path) = (&entry.name, &entry.path);
-                            ui.horizontal(|ui| {
-                                ui.add_space(28.0);
-                                let selected = matches!(&self.selection,Some(Selection::Preset(p)) if p == path);
-                                let resp = ui.selectable_label(selected, name).interact(egui::Sense::drag());
-                                self.reveal_if(selected, &resp);
-                                list.push((Selection::Preset(path.clone()), None));
-                                crate::drag_feedback::source(
-                                    &resp,
-                                    || crate::drag_feedback::Ghost::of(&resp, 1),
-                                    || EffectDrag::Preset(entry.effects.clone()),
-                                );
-                                if resp.clicked() {
-                                    self.selection = Some(Selection::Preset(path.clone()));
-                                }
-                                if bae_ui::clicks::double_clicked(&resp) {
-                                    apply_preset = Some(entry.effects.clone());
-                                }
+                            ui.indent("presets/ae", |ui| {
+                                self.preset_files(ui, "presets/ae", &ae.entries, "", &query, &mut apply_preset, &mut list);
+                            });
+                        }
+                        self.builtin_folders(ui, crate::presets::builtins::LIBRARY, "", &query, &mut apply_preset, &mut list);
+                        if self.preset_folder(ui, "presets/user", tr("User Presets"), searching) {
+                            ui.indent("presets/user", |ui| {
+                                self.preset_files(ui, "presets/user", &presets, "", &query, &mut apply_preset, &mut list);
                             });
                         }
                     });
@@ -559,15 +630,22 @@ impl Panel for EffectsPanel {
             let layers = super::selected_layers(cx);
             super::apply(cx, &layers, &m);
         }
-        if let Some(effects) = apply_preset {
-            let audio = effects.iter().all(|e| super::is_audio(cx, &e.match_name));
-            let (layers, refused) = super::applicable(cx, &super::selected_layers(cx), audio);
-            if layers.is_empty() {
+        if let Some((source, parts)) = apply_preset {
+            let audio = !parts.effects.is_empty()
+                && parts
+                    .effects
+                    .iter()
+                    .all(|e| super::is_audio(cx, &e.match_name));
+            let selected = super::selected_layers(cx);
+            let (layers, refused) = super::applicable(cx, &selected, audio);
+            if selected.is_empty() {
+                crate::presets::apply_to_new_layer(cx, &source, &parts);
+            } else if layers.is_empty() {
                 if refused {
                     super::refuse_lights_and_cameras(cx);
                 }
             } else {
-                crate::presets::apply_to_layers(cx, &layers, &effects);
+                crate::presets::apply_to_layers(cx, &layers, &source, &parts);
             }
         }
     }
@@ -576,6 +654,49 @@ impl Panel for EffectsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Registered effects AE's directory does not have are listed, a
+    /// plug-in's with no category too (under the plug-in's folder); AE's
+    /// preset controls are not: they come with presets.
+    #[test]
+    fn uncategorized_plugin_effects_are_listed_but_not_preset_controls() {
+        use bae_render::effect::registry_id;
+        let mut app = bae_app::AppBuilder::new();
+        app.add_module(bae_effects::EffectsModule);
+        let defs = app.build().registry::<bae_model::EffectDef>();
+        let owner = bae_app::Owner::plugin("vendor");
+        for (m, plugin) in [("Vendor Glow", true), ("Vendor Edge", false)] {
+            let def = bae_model::EffectDef {
+                match_name: m.into(),
+                name: m.into(),
+                category: String::new(),
+                plugin: plugin.then(|| bae_model::PluginRef {
+                    id: "vendor".into(),
+                    version: "1".into(),
+                }),
+                params: Vec::new(),
+                thread_safe: true,
+                gpu: false,
+            };
+            defs.register(owner.clone(), registry_id(m).into_owned(), def)
+                .unwrap();
+        }
+        let rows = registry_rows(&defs);
+        let listed = |m: &str| rows.iter().find(|r| r.match_name == m);
+        assert_eq!(
+            listed("Vendor Glow").map(|r| r.folder.as_str()),
+            Some("vendor")
+        );
+        assert!(listed("Vendor Edge").is_some());
+        for m in [
+            "ADBE CM Throw",
+            "ADBE Sample Image",
+            "ADBE Separate XYZ Position",
+        ] {
+            assert!(defs.contains(&registry_id(m)), "{m} is registered");
+            assert!(listed(m).is_none(), "{m} is listed");
+        }
+    }
 
     /// Up / Down move through the rows as drawn (search results too), Left /
     /// Right close and open the selection's category.

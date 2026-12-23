@@ -52,7 +52,7 @@ const SOURCES: [(Sources, &str); 4] = [
     (Sources::QueuedComps, "For Queued Comps"),
 ];
 
-const FORMATS: [&str; 2] = ["Single Package (.baez)", "Project Folder (.bae)"];
+const FORMATS: [&str; 2] = ["Single Package (.baez)", "Folder with Project and Footage"];
 
 /// The trimming options in Premiere's Project Manager words
 /// (`$$$/Premiere/DLG/ProjectManagerDialog/…`).
@@ -73,13 +73,21 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Save As:", "存储为:"),
     ("Single Package (.baez)", "单个包 (.baez)"),
-    ("Project Folder (.bae)", "项目文件夹 (.bae)"),
+    ("Folder with Project and Footage", "文件夹（项目和素材）"),
     ("BAE Package", "BAE 包"),
     (
         "{n} file(s) ({size}) will be packaged.",
         "将打包 {n} 个文件 ({size})。",
     ),
-    (DETERMINING, "正在确定要打包的内容..."),
+    (
+        "{n} file(s) (about {size}) will be packaged.",
+        "将打包 {n} 个文件（约 {size}）。",
+    ),
+    (
+        super::NO_HISTORY,
+        "不包含编辑历史，也不包含这台电脑上的文件夹路径。",
+    ),
+    (DETERMINING, "正在计算要打包的文件和大小..."),
     ("Package...", "打包..."),
     ("Packaging “{file}” ({n})...", "正在打包“{file}”({n})..."),
     ("Reveal in Finder when finished", "完成时在 Finder 中显示"),
@@ -111,6 +119,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 struct Summary {
     files: u64,
     bytes: u64,
+    /// `bytes` is an estimate: movies are trimmed only when packaged.
+    about: bool,
     missing: usize,
     missing_fonts: usize,
 }
@@ -158,7 +168,8 @@ pub struct PackageProjectDialog {
     reencode: bool,
     /// Collect Fonts.
     fonts: bool,
-    /// Index into [`FORMATS`]: 0 `.baez`, 1 `.bae` folder.
+    /// Index into [`FORMATS`]: 0 `.baez`, 1 a folder with a `.bae` and its
+    /// footage.
     format: usize,
     reveal: bool,
     location: Option<PathBuf>,
@@ -353,8 +364,13 @@ impl PackageProjectDialog {
             ui.add_space(6.0);
             match &self.summary {
                 Some(Ok(s)) => {
+                    let text = if s.about {
+                        "{n} file(s) (about {size}) will be packaged."
+                    } else {
+                        "{n} file(s) ({size}) will be packaged."
+                    };
                     ui.label(
-                        tr("{n} file(s) ({size}) will be packaged.")
+                        tr(text)
                             .replace("{n}", &s.files.to_string())
                             .replace("{size}", &crate::project::format_bytes(s.bytes)),
                     );
@@ -376,6 +392,7 @@ impl PackageProjectDialog {
                 }
                 None => {}
             }
+            super::no_history_note(ui);
             ui.add_space(6.0);
             let reveal = if cfg!(windows) {
                 "Reveal in Explorer when finished"
@@ -399,7 +416,7 @@ impl PackageProjectDialog {
 
     /// Reads the worker's replies; `false` when the dialog is done.
     fn poll(&mut self, cx: &PanelContext<'_>, worker: &Worker) -> bool {
-        let replies = worker.replies.lock().unwrap_or_else(|e| e.into_inner());
+        let replies = worker.replies.lock().unwrap();
         loop {
             match replies.try_recv() {
                 Ok(Reply::Scanned(n, result)) if n == self.asked => self.summary = Some(result),
@@ -437,7 +454,6 @@ impl PackageProjectDialog {
     /// Asks where, then hands the work to the worker.
     fn start(&mut self, cx: &PanelContext<'_>, worker: &Worker, options: PackOptions) -> bool {
         let folder = self.format == 1;
-        let ext = if folder { "bae" } else { "baez" };
         let request = SaveRequest {
             title: tr(TITLE).to_owned(),
             filters: if folder {
@@ -450,16 +466,25 @@ impl PackageProjectDialog {
                 .as_deref()
                 .and_then(Path::parent)
                 .map(Path::to_owned),
-            file_name: format!("{}.{ext}", self.name),
+            file_name: if folder {
+                self.name.clone()
+            } else {
+                format!("{}.baez", self.name)
+            },
         };
         let Some(mut path) = SharedFilePicker::save(cx.resources, &request) else {
             return true;
         };
-        if !path
+        if folder {
+            // The project's file in the folder chosen, by the same name.
+            let name = path.file_name().unwrap_or_default().to_owned();
+            path.push(name);
+            path.as_mut_os_string().push(".bae");
+        } else if !path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+            .is_some_and(|e| e.eq_ignore_ascii_case("baez"))
         {
-            path.as_mut_os_string().push(format!(".{ext}"));
+            path.as_mut_os_string().push(".baez");
         }
         if worker
             .requests
@@ -589,7 +614,8 @@ fn spawn(stage: &Stage, location: Option<PathBuf>, ui: egui::Context) -> Arc<Wor
 fn summary(report: &PackageReport) -> Summary {
     Summary {
         files: report.stats.files,
-        bytes: report.stats.asset_bytes,
+        bytes: report.stats.expected_bytes,
+        about: report.stats.expected_bytes != report.stats.asset_bytes,
         missing: report.stats.missing,
         missing_fonts: report.missing_fonts().count(),
     }

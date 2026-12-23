@@ -12,8 +12,6 @@ use std::path::Path;
 use parking_lot::Mutex;
 
 use crate::frame::{FrameRequest, GpuFrame};
-use crate::gpu::MediaGpu;
-use crate::source::{MediaError, MediaSource};
 
 /// Cache key of one decoded frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -201,12 +199,6 @@ impl FrameCache {
         inner.bytes = 0;
     }
 
-    /// Evicts least recently used frames until at most `bytes` are held
-    /// (GPU memory is short); the budget stays.
-    pub fn trim_to(&self, bytes: u64) {
-        self.inner.lock().evict_to(bytes);
-    }
-
     /// Changes the budget, evicting as needed.
     pub fn set_budget(&self, budget_bytes: u64) {
         let mut inner = self.inner.lock();
@@ -224,24 +216,6 @@ impl FrameCache {
             hits: inner.hits,
             misses: inner.misses,
         }
-    }
-
-    /// Returns the cached frame for `request`, or decodes it with `source` on
-    /// `gpu` and caches it.
-    pub fn decode(
-        &self,
-        source_id: u64,
-        source: &mut dyn MediaSource,
-        request: &FrameRequest,
-        gpu: &MediaGpu,
-    ) -> Result<GpuFrame, MediaError> {
-        let key = FrameKey::new(source_id, request);
-        if let Some(frame) = self.get(&key) {
-            return Ok(frame);
-        }
-        let frame = source.decode_gpu(request, gpu)?;
-        self.insert(key, frame.clone());
-        Ok(frame)
     }
 }
 

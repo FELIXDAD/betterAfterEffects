@@ -1,7 +1,9 @@
 //! Sparse reconstruction in AE coordinates (+X right, +Y down, +Z forward).
 pub mod attach;
+mod bundle;
 mod geometry;
 mod math;
+mod shot;
 use crate::{
     query,
     util::{ensure_unlocked, fail, set},
@@ -17,6 +19,8 @@ fn attr(stage: &Stage, path: &PrimPath, key: &str) -> Option<Value> {
 }
 pub const MATCH_NAME: &str = "ADBE 3D Tracker";
 pub const ERROR: &str = "tracker:average_error";
+/// What the shot was solved as ([`Method::name`]).
+pub const METHOD: &str = "tracker:method";
 pub const SOLUTION: &str = "tracker:solution";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct Settings {
@@ -87,244 +91,134 @@ pub struct Frame {
     /// Maps composition pixels back to the analyzed layer for overlays and export.
     pub layer_from_comp: [f64; 6],
     pub camera: Pose,
+    #[serde(with = "packed")]
+    #[schemars(with = "String")]
     pub samples: Vec<Sample>,
+}
+/// What a shot was solved as (the effect's "Method Used").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Method {
+    #[default]
+    Typical,
+    Flat,
+    Tripod,
+}
+/// The samples are most of a solution: twelve bytes each, in base64. Older
+/// projects have them as plain JSON.
+mod packed {
+    use super::Sample;
+    use bae_model::base64_bytes;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(samples: &[Sample], s: S) -> Result<S::Ok, S::Error> {
+        let rows = samples.iter().flat_map(|s| {
+            let [x, y] = s.pixel.map(f32::to_le_bytes);
+            [s.id.to_le_bytes(), x, y]
+        });
+        base64_bytes::serialize(rows.collect::<Vec<_>>().as_flattened(), s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Sample>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Samples {
+            Packed(String),
+            Plain(Vec<Sample>),
+        }
+        let text = match Samples::deserialize(d)? {
+            Samples::Packed(text) => text,
+            Samples::Plain(samples) => return Ok(samples),
+        };
+        let bytes = base64_bytes::decode(&text).map_err(D::Error::custom)?;
+        let rows = bytes.as_chunks::<4>().0.as_chunks::<3>().0;
+        let samples = rows.iter().map(|&[id, x, y]| Sample {
+            id: u32::from_le_bytes(id),
+            pixel: [x, y].map(f32::from_le_bytes),
+        });
+        Ok(samples.collect())
+    }
+}
+impl Method {
+    /// Its name in the Solve Method menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Typical => "Typical",
+            Method::Flat => "Mostly Flat Scene",
+            Method::Tripod => "Tripod Pan",
+        }
+    }
 }
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Solution {
     pub settings: Settings,
+    #[serde(default)]
+    pub method: Method,
     pub size: [u32; 2],
     pub frames: Vec<Frame>,
     pub points: BTreeMap<u32, Landmark>,
     pub error: f64,
 }
 
-const INSUFFICIENT: &str = "Insufficient matching track points";
+pub const SHORT: &str = "Too few frames. Extend the layer to at least two frames.";
+pub const FEATURES: &str =
+    "Too few distinct features. Try Detailed Analysis or use footage with more texture.";
+pub const LINKS: &str =
+    "Track points were lost. Split at cuts or try Detailed Analysis for fast motion.";
+pub const DEPTH: &str =
+    "Insufficient parallax. Try Tripod Pan for rotation or Mostly Flat Scene for a plane.";
+pub const UNSTABLE: &str =
+    "No consistent camera motion. Mask moving objects or split the shot and analyze again.";
 pub struct Measurements {
     pub time: Time,
     pub samples: Vec<Sample>,
     pub layer_from_comp: [f64; 6],
 }
 
+const STOPPED: &str = "Tracking stopped";
+
+/// Step 2: the cameras and points that explain the measurements.
 pub fn solve(
     size: [u32; 2],
     frames: Vec<Measurements>,
     settings: Settings,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Solution, String> {
     if frames.len() < 2 || size.contains(&0) {
-        return Err(INSUFFICIENT.into());
+        return Err(SHORT.into());
     }
-    let check = || {
-        if cancelled() {
-            Err("Tracking stopped".to_string())
-        } else {
-            Ok(())
-        }
-    };
-    let width = f64::from(size[0]);
-    let variable = settings.shot == 2;
-    let specified = if settings.shot == 4 {
+    let zoom = if settings.shot == 4 {
         if !(0. < settings.angle && settings.angle < 180.) {
             return Err("Specify a horizontal angle of view between 0 and 180 degrees".into());
         }
-        Some(crate::camera::lens::zoom_from_angle(settings.angle, width))
+        Some(crate::camera::lens::zoom_from_angle(
+            settings.angle,
+            f64::from(size[0]),
+        ))
     } else {
         None
     };
-    let first: BTreeMap<_, _> = frames[0].samples.iter().map(|s| (s.id, s.xy())).collect();
-    let mut baseline = 0.;
-    let mut pairs = Vec::new();
-    let mut seed = 1;
-    for (i, frame) in frames.iter().enumerate().skip(1).take(45) {
-        let samples = &frame.samples;
-        check()?;
-        let candidate: Vec<_> = samples
-            .iter()
-            .filter_map(|s| Some((s.id, *first.get(&s.id)?, s.xy())))
-            .collect();
-        if candidate.len() < 8 {
-            continue;
-        }
-        let mut movement: Vec<_> = candidate.iter().map(|(_, a, b)| a.distance(*b)).collect();
-        movement.sort_by(f64::total_cmp);
-        let score =
-            movement[movement.len() / 2] * ((candidate.len() as f64) / (first.len() as f64)).sqrt();
-        if pairs.is_empty() || score > baseline {
-            baseline = score;
-            seed = i;
-            pairs = candidate;
-        }
+    if cancelled() {
+        return Err(STOPPED.into());
     }
-    if pairs.len() < 8 {
-        return Err(INSUFFICIENT.into());
+    if frames.iter().any(|f| f.samples.len() < 6) {
+        return Err(FEATURES.into());
     }
-    let mut zoom = specified.unwrap_or(width);
-    let mut pan = settings.method == 5;
-    let mut flat = settings.method == 4;
-    let endpoints: Vec<_> = pairs.iter().map(|&(_, a, b)| (a, b)).collect();
-    let mut scene = BTreeMap::new();
-    if !pan
-        && !flat
-        && let Some((pose, f)) = geometry::bootstrap(&endpoints, width, specified)
-    {
-        zoom = f;
-        for &(id, a, b) in &pairs {
-            if let Some(p) = geometry::triangulate([(Pose::new(f), a), (pose, b)].into_iter())
-                && pose.pixel(p).is_some_and(|v| v.distance(b) < 3.)
-                && Pose::new(f).pixel(p).is_some_and(|v| v.distance(a) < 3.)
-            {
-                scene.insert(id, p);
-            }
-        }
+    let shot = shot::Shot::new(&frames, size, zoom, settings.shot == 2);
+    if shot.cut() {
+        return Err(LINKS.into());
     }
-    if scene.len() < 8 {
-        if settings.method == 3 {
-            return Err("Could not recover camera depth".into());
-        }
-        // A panorama has no measurable depth. Test the fixed-centre model before allowing translation.
-        scene = first
-            .iter()
-            .map(|(&id, &xy)| (id, xy.extend(zoom)))
-            .collect();
-        if settings.method == 1 {
-            let guess = geometry::refine(
-                Pose::new(zoom),
-                &frames[seed].samples,
-                &scene,
-                true,
-                variable,
-            );
-            let inliers = guess.map_or(0, |c| {
-                pairs
-                    .iter()
-                    .filter(|(id, _, b)| c.pixel(scene[id]).is_some_and(|p| p.distance(*b) < 1.5))
-                    .count()
-            });
-            pan = inliers * 5 >= pairs.len() * 4;
-            flat = !pan;
-        }
-    }
-    let mut cameras = vec![Pose::new(zoom); frames.len()];
-    let mut by_point: BTreeMap<u32, Vec<(usize, DVec2)>> = BTreeMap::new();
-    for (i, frame) in frames.iter().enumerate() {
-        let samples = &frame.samples;
-        for &s in samples {
-            by_point.entry(s.id).or_default().push((i, s.xy()));
-        }
-    }
-    // Incremental resection; triangulate new tracks once an observed baseline exists.
-    for (i, frame) in frames.iter().enumerate().skip(1) {
-        let samples = &frame.samples;
-        check()?;
-        cameras[i] =
-            geometry::refine(cameras[i - 1], samples, &scene, pan, variable).ok_or(INSUFFICIENT)?;
-        for s in samples {
-            if scene.contains_key(&s.id) {
-                continue;
-            }
-            let &(start, xy) = by_point[&s.id].first().unwrap();
-            let c = cameras[start];
-            let point = if pan || flat {
-                let ray = c.quat() * (xy / c.zoom).extend(1.);
-                let depth = (zoom - c.position().z) / ray.z;
-                (depth > 0.).then(|| c.position() + ray * depth)
-            } else if i > start && c.position().distance(cameras[i].position()) > 0.015 {
-                geometry::triangulate([(c, xy), (cameras[i], s.xy())].into_iter())
-            } else {
-                None
-            };
-            if let Some(p) = point
-                && cameras[i]
-                    .pixel(p)
-                    .is_some_and(|v| v.distance(s.xy()) < 2.5)
-            {
-                scene.insert(s.id, p);
-            }
-        }
-    }
-    // Block coordinate bundle adjustment: solve 3D points against all their rays, then
-    // re-estimate each camera against the same world. Frame zero fixes the gauge.
-    for _ in 0..if settings.detailed { 10 } else { 5 } {
-        check()?;
-        if !pan {
-            for (&id, obs) in &by_point {
-                if let Some(p) = geometry::triangulate(obs.iter().map(|&(i, xy)| (cameras[i], xy)))
-                    && p.is_finite()
-                    && cameras[obs[0].0].pixel(p).is_some()
-                {
-                    scene.insert(id, p);
-                }
-            }
-            if flat {
-                geometry::flatten(&mut scene);
-            }
-        }
-        for (i, frame) in frames.iter().enumerate().skip(1) {
-            let samples = &frame.samples;
-            check()?;
-            cameras[i] =
-                geometry::refine(cameras[i], samples, &scene, pan, variable).ok_or(INSUFFICIENT)?;
-        }
-        if specified.is_none() && !variable && !pan {
-            let (mut num, mut den) = (0., 0.);
-            for (i, frame) in frames.iter().enumerate() {
-                let samples = &frame.samples;
-                for s in samples {
-                    if let Some(x) = scene.get(&s.id).and_then(|&p| cameras[i].pixel(p)) {
-                        let u = x / zoom;
-                        let w = 1. / (1. + x.distance(s.xy()));
-                        num += w * u.dot(s.xy());
-                        den += w * u.length_squared();
-                    }
-                }
-            }
-            if den > 0. {
-                zoom = (num / den).clamp(width * 0.1, width * 10.);
-                for c in &mut cameras {
-                    c.zoom = zoom;
-                }
-            }
-        }
-    }
-    let mut points = BTreeMap::new();
-    let (mut sum, mut count) = (0., 0);
-    for (id, p) in scene {
-        let obs = &by_point[&id];
-        let err: Option<f64> = obs
-            .iter()
-            .map(|&(i, xy)| cameras[i].pixel(p).map(|v| v.distance(xy)))
-            .sum();
-        if let Some(e) = err
-            && obs.len() >= 2
-            && e / (obs.len() as f64) < 4.
-        {
-            sum += e;
-            count += obs.len();
-            points.insert(
-                id,
-                Landmark {
-                    world: p.to_array(),
-                    error: e / (obs.len() as f64),
-                },
-            );
-        }
-    }
-    if points.len() < 6
-        || frames.iter().any(|f| {
-            f.samples
-                .iter()
-                .filter(|p| points.contains_key(&p.id))
-                .count()
-                < 6
-        })
-    {
-        return Err(INSUFFICIENT.into());
-    }
+    // Threads of its own: previews wait for the shared ones.
+    let threads = rayon::ThreadPoolBuilder::new()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let solved = threads.install(|| shot.solve(settings, &cancelled))?;
+    let method = solved.method;
+    let (cameras, points, error) = shot.export(solved)?;
     Ok(Solution {
         settings,
+        method,
         size,
         points,
-        error: sum / count as f64,
+        error,
         frames: frames
             .into_iter()
             .zip(cameras)
@@ -337,15 +231,21 @@ pub fn solve(
             .collect(),
     })
 }
+
 pub const RECORDED_SETTINGS: &str = "tracker:settings";
+/// The layer's start time and stretch when its solution was recorded, whose
+/// frames are at the composition's times of then.
+const TIMING: &str = "tracker:timing";
 pub struct Record;
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Recording {
     pub effect: PrimPath,
     pub settings: Settings,
+    pub method: Method,
     pub error: f64,
     pub data: Value,
     pub samples: bae_model::AttrSpec,
+    pub timing: Value,
 }
 impl Recording {
     /// Build the command payload on the analysis thread. Applying it replaces two attributes.
@@ -354,27 +254,52 @@ impl Recording {
         effect: &PrimPath,
         solution: &Solution,
     ) -> Result<Self, CommandError> {
-        use bae_model::{AttrSpec, Keyframe, effect::camera_tracks::TrackPoint};
+        use bae_model::{
+            AttrSpec, Keyframe,
+            effect::camera_tracks::{self, Shot, TrackPoint},
+        };
         let half = DVec2::new(solution.size[0] as f64, solution.size[1] as f64) * 0.5;
         let timing = query::key_timing(stage, effect);
+        let unit = attach::World::new(solution).unit;
+        let depth = |f: &Frame, s: &Sample| {
+            let z = attach::depth(f.camera, solution.points.get(&s.id)?);
+            (z > 1e-6).then_some(z * unit)
+        };
+        // AE: the marks of the nearest points are full size, the others' as
+        // much smaller as they are farther.
+        let mut depths: Vec<_> = solution
+            .frames
+            .iter()
+            .flat_map(|f| f.samples.iter().filter_map(move |s| depth(f, s)))
+            .collect();
+        let near = depths.len() / 10;
+        let near = if depths.is_empty() {
+            1.
+        } else {
+            *depths.select_nth_unstable_by(near, f64::total_cmp).1
+        };
         let mut samples = AttrSpec::default();
         for f in &solution.frames {
-            let mut rows = Vec::with_capacity(f.samples.len() * TrackPoint::BYTES);
+            let mut rows = Vec::with_capacity(camera_tracks::bytes(f.samples.len()));
+            Shot {
+                zoom: f.camera.zoom as f32,
+                near: near as f32,
+            }
+            .append(&mut rows);
             let layer = DAffine2::from_cols_array(&f.layer_from_comp);
             for s in &f.samples {
                 let xy = s.xy() + half;
-                let (projected, error) = solution
-                    .points
-                    .get(&s.id)
-                    .and_then(|p| {
-                        Some((f.camera.pixel(DVec3::from_array(p.world))? + half, p.error))
+                let (projected, depth) = depth(f, s)
+                    .and_then(|z| {
+                        let p = DVec3::from_array(solution.points[&s.id].world);
+                        Some((f.camera.pixel(p)? + half, z))
                     })
                     .unwrap_or((xy, -1.));
                 TrackPoint {
                     id: s.id,
                     source: layer.transform_point2(xy).as_vec2().to_array(),
                     projected: layer.transform_point2(projected).as_vec2().to_array(),
-                    error: error as f32,
+                    depth: depth as f32,
                 }
                 .append(&mut rows);
             }
@@ -387,9 +312,11 @@ impl Recording {
         Ok(Self {
             effect: effect.clone(),
             settings: solution.settings,
+            method: solution.method,
             error: solution.error,
             data,
             samples,
+            timing: Value::FloatList(vec![timing.start_time.0 as f64, timing.stretch]),
         })
     }
 }
@@ -415,6 +342,7 @@ impl Command for Record {
         if !matches!(&p.data, Value::Bytes(data) if !data.is_empty())
             || p.samples.keyframes.is_empty()
             || !p.error.is_finite()
+            || !matches!(&p.timing, Value::FloatList(_))
         {
             return Err(fail("Invalid camera reconstruction"));
         }
@@ -436,6 +364,8 @@ impl Command for Record {
             p.samples,
         )?;
         set(tx, &p.effect, ERROR, Value::Float(p.error))?;
+        let method = p.method.name().to_owned();
+        set(tx, &p.effect, METHOD, Value::String(method))?;
         set(
             tx,
             &p.effect,
@@ -443,6 +373,7 @@ impl Command for Record {
             Value::String(serde_json::to_string(&p.settings).map_err(|e| fail(e.to_string()))?),
         )?;
         set(tx, &p.effect, SOLUTION, p.data)?;
+        set(tx, &p.effect, TIMING, p.timing)?;
         set(tx, &p.effect, "tracker:needs_solve", Value::Bool(false))
     }
 }

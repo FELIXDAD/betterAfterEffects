@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bae_model::{AuthorId, CommandRegistry, DynCommand, PrimPath, Project, Time};
-use bae_sync::{History, SyncError};
+use bae_sync::history::HISTORY_FILE;
+use bae_sync::{History, Line, Prefer, SyncError};
 use parking_lot::Mutex;
 
 /// An open project plus the commands agents may call.
@@ -16,7 +17,8 @@ pub struct Workspace {
     pub project: Project,
     pub registry: CommandRegistry,
     /// Named versions (`bae-sync`): metadata next to the stage, not in it. Loaded
-    /// from and saved to `history.loro` in a `.bae` folder; in memory otherwise.
+    /// from and saved to `history.loro` in the project; in memory until it is
+    /// saved.
     pub history: History,
 }
 
@@ -41,8 +43,17 @@ impl Workspace {
         Self::with_registry(project, agent_registry(extra))
     }
 
+    /// A `history.loro` that cannot be read is logged and left as it is: the
+    /// workspace starts with no named versions, reads the file again before
+    /// listing or saving them, and does not save over it while it cannot be
+    /// read ([`WorkspaceMut::save_history`]).
     pub fn with_registry(project: Project, registry: CommandRegistry) -> Self {
-        let history = named_versions(&project);
+        let history = load_named_versions(&project).unwrap_or_else(|e| {
+            tracing::warn!(
+                "{e}; it is left as it is and read again before versions are listed or saved"
+            );
+            History::new()
+        });
         Workspace {
             project,
             registry,
@@ -62,12 +73,6 @@ impl Workspace {
             history: &mut self.history,
             user: None,
         }
-    }
-
-    /// Save the named versions next to the project. `Ok(false)` when they cannot
-    /// be persisted (unsaved project or a `.baez` file): they live in memory only.
-    pub fn save_history(&self) -> Result<bool, SyncError> {
-        save_history(&self.project, &self.history)
     }
 }
 
@@ -91,7 +96,47 @@ pub struct UserSide<'a> {
     pub label_next: &'a dyn Fn(&str),
     /// What they have selected (`selection.get`).
     pub selection: &'a dyn Fn() -> Selection,
+    /// The line of the project they edit (the history tools list its
+    /// versions).
+    pub line: Line,
+    /// Queues branch work (`branch.*`): the app runs it once the call's
+    /// workspace is released, since a switch replaces the stage being edited.
+    pub branches: Option<&'a dyn Fn(BranchJob)>,
+    /// They may only read the project (a shared project they have
+    /// read-only access to): nothing done in their app could reach the
+    /// others, so agents there cannot change it either (edits, undo, redo,
+    /// named versions; the app refuses branch work itself).
+    pub read_only: bool,
 }
+
+/// The project's branches as the desktop app keeps them, for agents
+/// (`branch.*` tools). Errors are the text the agent gets.
+pub trait Branches {
+    /// Every line (the main line first) and the one being edited.
+    fn branches(&self) -> serde_json::Value;
+    /// A branch of the line being edited (of the line a version `from` is on,
+    /// as it was then), edited from now on.
+    fn create_branch(
+        &mut self,
+        name: &str,
+        note: &str,
+        from: Option<&str>,
+    ) -> Result<serde_json::Value, String>;
+    /// Edit another line (a branch ID, `""` the main line).
+    fn switch_branch(&mut self, line: &str) -> Result<serde_json::Value, String>;
+    /// Merge `source` into `target` (`None`: the line it branched from),
+    /// switching to it: where both changed the same thing, `keep` decides.
+    /// The user's Edit ▸ Undo takes it back.
+    fn merge_branch(
+        &mut self,
+        source: &str,
+        target: Option<&str>,
+        keep: Prefer,
+    ) -> Result<serde_json::Value, String>;
+}
+
+/// Branch work for [`Branches`] (see [`UserSide::branches`]).
+pub type BranchJob = Box<dyn FnOnce(&mut dyn Branches) + Send>;
 
 /// What the user has selected in the desktop app.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -112,9 +157,45 @@ pub struct Selection {
 }
 
 impl WorkspaceMut<'_> {
-    /// [`Workspace::save_history`] for the borrowed parts.
-    pub fn save_history(&self) -> Result<bool, SyncError> {
-        save_history(self.project, self.history)
+    /// The line being edited: the user's in the app, else the main line.
+    pub fn line(&self) -> Line {
+        self.user.as_ref().map_or(Line::Main, |u| u.line.clone())
+    }
+
+    /// The project cannot be changed here ([`UserSide::read_only`]): what
+    /// an agent is told when it tries.
+    pub fn read_only(&self) -> Result<(), crate::AgentError> {
+        if self.user.as_ref().is_some_and(|u| u.read_only) {
+            Err(crate::AgentError::Denied(
+                "the user may only read this shared project, so it cannot be changed from their app"
+                    .into(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Writes the named versions into the project (`history.loro` in its file
+    /// or `.bae` folder): the versions already there are merged in first,
+    /// so it always keeps them. `Ok(false)`: the project is not saved
+    /// anywhere, they stay in memory. A `history.loro` that cannot be
+    /// read is not written over ([`HistoryError::Unreadable`]); the versions
+    /// in memory are written by the first save after it can be read again.
+    pub fn save_history(&mut self) -> Result<bool, HistoryError> {
+        let Some(dir) = history_dir(self.project) else {
+            return Ok(false);
+        };
+        merge_saved(&dir, self.history)?;
+        self.history.save(&dir)?;
+        Ok(true)
+    }
+
+    /// Merges the named versions in the saved project into the ones in
+    /// memory: versions saved there since (by someone else), or all of them
+    /// when they could not be read when the project was opened. `Ok(false)`:
+    /// the project is not saved anywhere.
+    pub fn reload_history(&mut self) -> Result<bool, HistoryError> {
+        reload_named_versions(self.project, self.history)
     }
 }
 
@@ -160,29 +241,81 @@ pub fn agent_registry(extra: impl IntoIterator<Item = Arc<dyn DynCommand>>) -> C
     registry
 }
 
-/// The project's named versions (`history.loro` in its `.bae` folder); empty
-/// for an unsaved project, a `.baez` file or an unreadable file.
+/// Named versions that could not be read or written.
+#[derive(Debug, thiserror::Error)]
+pub enum HistoryError {
+    /// `history.loro` is there but cannot be read (I/O error, no permission,
+    /// not a Loro document). Saving the versions in memory over it would lose
+    /// every version in it, so it is not written.
+    #[error("the named versions in {path} cannot be read: {source}")]
+    Unreadable {
+        path: PathBuf,
+        #[source]
+        source: SyncError,
+    },
+    #[error(transparent)]
+    Sync(#[from] SyncError),
+}
+
+/// The project's named versions (`history.loro` in its file or `.bae`
+/// folder). Empty for an unsaved project or one without any; ones that are
+/// there but cannot be read are [`HistoryError::Unreadable`].
+pub fn load_named_versions(project: &Project) -> Result<History, HistoryError> {
+    match history_dir(project) {
+        Some(dir) => load_from(&dir),
+        None => Ok(History::new()),
+    }
+}
+
+/// [`load_named_versions`], empty (and logged) when the file cannot be read.
+/// Whoever saves that empty history over the file loses every version in it:
+/// prefer [`load_named_versions`] (the desktop app still calls this one).
 pub fn named_versions(project: &Project) -> History {
-    match history_dir(project) {
-        Some(dir) => History::load(&dir).unwrap_or_else(|e| {
-            tracing::warn!("named versions in {} unreadable: {e}", dir.display());
-            History::new()
-        }),
-        None => History::new(),
-    }
+    load_named_versions(project).unwrap_or_else(|e| {
+        tracing::warn!("{e}");
+        History::new()
+    })
 }
 
-fn save_history(project: &Project, history: &History) -> Result<bool, SyncError> {
-    match history_dir(project) {
-        Some(dir) => history.save(dir).map(|()| true),
-        None => Ok(false),
-    }
+/// Merges the named versions in the saved project into `history`
+/// (a CRDT merge: nothing in `history` is lost): the versions saved there
+/// since it was read, or all of them when the file could not be read then.
+/// `Ok(false)`: the project is not saved. [`WorkspaceMut::reload_history`]
+/// for the agent, the desktop app before it saves versions it could not read.
+pub fn reload_named_versions(
+    project: &Project,
+    history: &mut History,
+) -> Result<bool, HistoryError> {
+    let Some(dir) = history_dir(project) else {
+        return Ok(false);
+    };
+    merge_saved(&dir, history)?;
+    Ok(true)
 }
 
-/// The `.bae` folder named versions are stored in, if the project has one.
+fn load_from(dir: &Path) -> Result<History, HistoryError> {
+    History::load(dir).map_err(|source| HistoryError::Unreadable {
+        path: if dir.is_dir() {
+            dir.join(HISTORY_FILE)
+        } else {
+            dir.to_owned()
+        },
+        source,
+    })
+}
+
+/// Imports the versions saved in `dir` into `history` (a CRDT merge: nothing
+/// in memory is lost, saving the same file twice changes nothing).
+fn merge_saved(dir: &Path, history: &mut History) -> Result<(), HistoryError> {
+    let saved = load_from(dir)?;
+    history.import(&saved.export_snapshot()?)?;
+    Ok(())
+}
+
+/// The project's file or `.bae` folder, which named versions are stored in.
 fn history_dir(project: &Project) -> Option<PathBuf> {
     project
         .location()
-        .filter(|p| p.is_dir())
+        .filter(|p| p.exists())
         .map(Path::to_path_buf)
 }

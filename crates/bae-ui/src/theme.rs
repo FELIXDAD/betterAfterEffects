@@ -3,6 +3,10 @@
 //! Colors were measured from After Effects 2026 (default brightness) on macOS and are
 //! stored as the raw display values, so the shell looks the same when shown side by side.
 //! Metrics are in egui points (1 pt = 2 px on a Retina display).
+//!
+//! The UI always paints with these tokens. Preferences ▸ Appearance ▸ Skin and
+//! Color Theme recolor the tessellated frame ([`apply_appearance`]): a skin
+//! ([`crate::skin`]) maps every token to its own color for the same role.
 
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, TextStyle};
 
@@ -19,6 +23,8 @@ pub mod color {
     pub const TITLE_BAR: Color32 = rgb(0x22, 0x28, 0x2b);
     /// The line under AE's title bar.
     pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
+    /// A floating panel window's title bar (AE 26.2.1 on macOS).
+    pub const FLOATING_BAR: Color32 = rgb(0x2c, 0x2a, 0x2b);
     pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
     pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);
@@ -30,7 +36,9 @@ pub mod color {
     /// Darker wells: search fields, dropdowns, list separators.
     pub const FIELD: Color32 = rgb(0x0e, 0x0e, 0x0e);
     pub const FIELD_BORDER: Color32 = rgb(0x30, 0x30, 0x30);
-    pub const SEPARATOR: Color32 = rgb(0x0e, 0x0e, 0x0e);
+    /// Lines between rows: AE's #0e0e0e, one level bluer so skins can tell
+    /// them from wells (invisible).
+    pub const SEPARATOR: Color32 = rgb(0x0e, 0x0e, 0x0f);
     pub const DIVIDER: Color32 = rgb(0x3a, 0x3a, 0x3a);
     pub const TEXT: Color32 = rgb(0xb1, 0xb1, 0xb1);
     pub const TEXT_STRONG: Color32 = rgb(0xd1, 0xd1, 0xd1);
@@ -44,6 +52,13 @@ pub mod color {
     pub const ACCENT_HOVER: Color32 = rgb(0x6c, 0xae, 0xf6);
     /// 1pt border of the focused panel frame.
     pub const FOCUS: Color32 = rgb(0x40, 0x96, 0xf3);
+    /// The current-time indicator: AE's accent, one level bluer so skins can
+    /// give it its own color (invisible).
+    pub const PLAYHEAD: Color32 = rgb(0x40, 0x96, 0xf4);
+    /// Text and icons on [`TOOL_SELECTED`] and default buttons: white with a
+    /// trace of blue, far enough from white for skins to tell them apart
+    /// even while a dialog fades in (invisible on the blue).
+    pub const ON_ACCENT: Color32 = rgb(0xfa, 0xfa, 0xff);
     /// AE's frame count under the Timeline's current time.
     pub const ACCENT_DARK: Color32 = rgb(0x1a, 0x66, 0xc0);
     /// Gray rule under hot text fields in the Properties panel.
@@ -59,23 +74,42 @@ pub mod color {
     pub const TAB_CLOSE: Color32 = rgb(0x96, 0x96, 0x96);
     /// Separator before the tab overflow chevron.
     pub const TAB_SEPARATOR: Color32 = rgb(0x4b, 0x4b, 0x4b);
-    /// Drop-zone highlight while dragging a panel tab.
-    pub const DROP_ZONE: Color32 = Color32::from_rgba_premultiplied(0x2c, 0x4a, 0x76, 0x80);
+    /// The drop zone under the pointer while a panel is dragged, over
+    /// [`DROP_ZONE_IDLE`] (AE 26.2.1: the blue-violet center, #35354c over
+    /// a #262626 panel).
+    pub const DROP_ZONE: Color32 = Color32::from_rgba_premultiplied(0x05, 0x05, 0x1e, 0x40);
+    /// The wash over the panel group under a dragged panel (AE 26.2.1:
+    /// #262626 shows as #3f3f3f).
+    pub const DROP_ZONE_IDLE: Color32 = Color32::from_rgba_premultiplied(0x1c, 0x1c, 0x1c, 0x1c);
+    /// The diagonals and the center outline of the drop zones.
+    pub const DROP_ZONE_LINE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 0x40);
+    /// A window's docking zone along an edge (AE 26.2.1: a green strip,
+    /// #355048 over a #1d1d1d panel).
+    pub const DROP_ZONE_EDGE: Color32 = Color32::from_rgba_premultiplied(0x26, 0x41, 0x39, 0x80);
     /// Background of the selected tool in the toolbar.
     pub const TOOL_SELECTED: Color32 = rgb(0x2f, 0x6a, 0xdf);
     pub const BUTTON_ON: Color32 = rgb(0x3d, 0x3d, 0x3d);
     pub const HOVER: Color32 = rgb(0x2a, 0x2a, 0x2a);
     pub const TIMELINE_BG: Color32 = rgb(0x26, 0x26, 0x26);
     pub const ROW: Color32 = rgb(0x30, 0x30, 0x30);
-    pub const ROW_SELECTED: Color32 = rgb(0x4b, 0x4b, 0x4b);
-    /// Text on AE 26's light selection field (a selected item's name).
+    /// Selected rows and on toggles: AE's #4b4b4b, one level bluer so skins
+    /// can tell selection from the borders AE draws in the same gray
+    /// (invisible).
+    pub const ROW_SELECTED: Color32 = rgb(0x4b, 0x4b, 0x4c);
+    /// Dark text on light colors (labels, collaborators' colors).
     pub const PANEL_DARK_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1e);
+    /// AE 26's light field behind a selected item's name: body text gray,
+    /// one level redder so skins can give it its own color (invisible).
+    pub const NAME_FIELD: Color32 = rgb(0xb2, 0xb1, 0xb1);
+    /// A selected item's name on [`NAME_FIELD`]: [`PANEL_DARK_TEXT`], one
+    /// level bluer (invisible).
+    pub const NAME_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1f);
     pub const NAVIGATOR: Color32 = rgb(0x65, 0x66, 0x66);
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);
-    pub const KEYFRAME: Color32 = rgb(0xb1, 0xb1, 0xb1);
-    pub const MOTION_PATH: Color32 = rgb(0x6c, 0x7d, 0xda);
-    pub const HANDLE: Color32 = rgb(0x6c, 0x7d, 0xda);
+    /// Keyframes that are not selected: AE's #b1b1b1 (body text), one level
+    /// bluer so skins can color them apart (invisible).
+    pub const KEYFRAME: Color32 = rgb(0xb1, 0xb1, 0xb2);
 }
 
 /// AE's default label colors (Edit > Preferences > Labels), as shown on screen.
@@ -109,6 +143,19 @@ const fn default_label_colors() -> [Color32; 17] {
     out
 }
 
+/// AE's default colors of labels 1–16 (index 0, None, is not a color).
+pub fn default_labels() -> [Color32; 16] {
+    std::array::from_fn(|i| LABELS[i + 1].1)
+}
+
+/// Label `index`'s color before the user changes it: the skin's own, or AE's.
+pub fn default_label_color(index: usize) -> Color32 {
+    match (index, active_skin()) {
+        (1..=16, Some(skin)) => skin.skin.labels[index - 1],
+        _ => LABELS.get(index).unwrap_or(&LABELS[0]).1,
+    }
+}
+
 /// Label colors in use (Preferences > Labels; [`set_label_colors`]).
 static LABEL_COLORS: std::sync::RwLock<[Color32; 17]> =
     std::sync::RwLock::new(default_label_colors());
@@ -118,25 +165,25 @@ static LABEL_NAMES: std::sync::RwLock<[Option<String>; 17]> =
 
 /// Uses `colors` for labels 0..=16 from now on (index 0, None, stays fixed).
 pub fn set_label_colors(colors: [Color32; 17]) {
-    let mut table = LABEL_COLORS.write().unwrap_or_else(|e| e.into_inner());
+    let mut table = LABEL_COLORS.write().unwrap();
     *table = colors;
     table[0] = LABELS[0].1;
 }
 
 /// Uses `names` for labels (`None` or the English default: the translated default).
 pub fn set_label_names(names: [Option<String>; 17]) {
-    *LABEL_NAMES.write().unwrap_or_else(|e| e.into_inner()) = names;
+    *LABEL_NAMES.write().unwrap() = names;
 }
 
 /// Color of label `index` (Preferences > Labels).
 pub fn label_color(index: usize) -> Color32 {
-    let table = LABEL_COLORS.read().unwrap_or_else(|e| e.into_inner());
+    let table = LABEL_COLORS.read().unwrap();
     table.get(index).copied().unwrap_or(table[0])
 }
 
 /// Name of label `index` as shown (the user's name or the translated default).
 pub fn label_name(index: usize) -> String {
-    let names = LABEL_NAMES.read().unwrap_or_else(|e| e.into_inner());
+    let names = LABEL_NAMES.read().unwrap();
     match names.get(index).and_then(Option::as_ref) {
         Some(name) => name.clone(),
         None => crate::i18n::tr(LABELS.get(index).map_or(LABELS[0].0, |l| l.0)).to_owned(),
@@ -149,10 +196,21 @@ pub fn label_name(index: usize) -> String {
 pub fn layer_bar_color(label: usize, selected: bool) -> Color32 {
     let c = label_color(label);
     if selected {
-        brighten(c, 2)
-    } else {
-        lerp(color::TIMELINE_BG, c, 0.62)
+        return brighten(c, 2);
     }
+    // With a skin, mixed into the skin's time graph; a mix that comes out
+    // gray is left to the skin's mapping (it would map it again).
+    if let Some(skin) = active_skin() {
+        let mixed = lerp(skin.skin.colors.surface, c, 0.62);
+        let (max, min) = (
+            mixed.r().max(mixed.g()).max(mixed.b()),
+            mixed.r().min(mixed.g()).min(mixed.b()),
+        );
+        if max - min > 6 {
+            return mixed;
+        }
+    }
+    lerp(color::TIMELINE_BG, c, 0.62)
 }
 
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -202,12 +260,20 @@ pub(crate) fn set_gradients(enabled: bool) {
 /// Use Gradients on (measured: tab rows #1d1d1d top to bottom), so the
 /// preference only reaches buttons.
 pub(crate) fn bar_fill(painter: &egui::Painter, rect: egui::Rect, base: Color32) {
-    painter.rect_filled(rect, 0.0, base);
+    painter.rect_filled(rect, 0.0, title_gray(base, appearance()));
 }
 
-/// Preferences > Appearance > Use Gradients.
-pub fn gradients() -> bool {
-    GRADIENTS.load(std::sync::atomic::Ordering::Relaxed)
+/// `c` as drawn in appearance `a` on a title bar: AE's macOS title bar
+/// grays are tinted, and Light remaps only plain grays, so there they
+/// become the gray of the same luma and turn light with the rest of the
+/// chrome (they stayed dark over the light workbench).
+pub(crate) fn title_gray(c: Color32, a: Appearance) -> Color32 {
+    if a != Appearance::Light {
+        return c;
+    }
+    let luma = 0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b());
+    let v = luma.round() as u8;
+    Color32::from_rgba_premultiplied(v, v, v, c.a())
 }
 
 static APPEARANCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -248,13 +314,148 @@ pub fn sync_contrast(ui: &mut egui::Ui) {
     ui.visuals_mut().widgets.inactive.bg_stroke.color = border;
 }
 
+/// The skin in use and its mapping ([`set_skin`]).
+#[derive(Debug)]
+pub struct ActiveSkin {
+    pub skin: crate::skin::Skin,
+    pub look: crate::skin::Look,
+}
+
+static SKIN: std::sync::RwLock<Option<std::sync::Arc<ActiveSkin>>> = std::sync::RwLock::new(None);
+static SKIN_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Draws the UI in `skin` from the next frame on; `None` (or the Adobe
+/// skin): AE's colors, with Color Theme.
+pub fn set_skin(skin: Option<crate::skin::Skin>) {
+    let skin = skin.filter(|s| s.id != crate::skin::ADOBE);
+    let mut current = SKIN
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if current.as_ref().map(|a| &a.skin) == skin.as_ref() {
+        return;
+    }
+    *current = skin.map(|skin| {
+        std::sync::Arc::new(ActiveSkin {
+            look: crate::skin::Look::new(&skin),
+            skin,
+        })
+    });
+    SKIN_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The skin in use; `None`: the Adobe skin.
+pub fn active_skin() -> Option<std::sync::Arc<ActiveSkin>> {
+    SKIN.read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Changes on every [`set_skin`] that changes the skin.
+pub fn skin_generation() -> u64 {
+    SKIN_GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the UI is light (dark text on light panels): a light skin, or
+/// the Adobe skin's Light theme. The native title bar and menus follow.
+pub fn is_light() -> bool {
+    match active_skin() {
+        Some(skin) => skin.skin.light,
+        None => appearance() == Appearance::Light,
+    }
+}
+
+/// `c` (premultiplied) as the UI draws it now: the skin's color for it, or
+/// AE's with Color Theme. For colors drawn outside egui's own meshes (icons,
+/// native menus, the window background).
+pub fn shade(c: Color32) -> Color32 {
+    match active_skin() {
+        Some(skin) => skin.look.map(c),
+        None => adjust(c, appearance()),
+    }
+}
+
+/// A text token as drawn now, including Accessibility Color Contrast.
+pub fn shade_text(c: Color32) -> Color32 {
+    let accessible = accessible_contrast();
+    match active_skin() {
+        Some(skin) if accessible => skin.look.map_with(c, contrast_text_gray),
+        Some(skin) => skin.look.map(c),
+        None => adjust_text(c, appearance(), accessible),
+    }
+}
+
+/// Keeps egui's selection (selected list rows, text selection) on the
+/// skin's quiet accent: AE's accent with the Adobe skin. Call once per frame.
+pub fn sync_skin(ui: &mut egui::Ui) {
+    let fill = if active_skin().is_some() {
+        color::ACCENT_DIM
+    } else {
+        color::ACCENT
+    };
+    if ui.visuals().selection.bg_fill == fill {
+        return;
+    }
+    ui.ctx()
+        .all_styles_mut(|style| style.visuals.selection.bg_fill = fill);
+    ui.visuals_mut().selection.bg_fill = fill;
+}
+
+/// A 1×1 white texture: meshes drawn with it keep their colors whatever the
+/// skin or Color Theme (only egui's own texture is recolored). For content
+/// colors: a solid's swatch, the Color Picker's field, a skin's preview.
+pub fn true_color_texture(ctx: &Context) -> egui::TextureId {
+    let id = egui::Id::new("bae.true-color");
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture.id();
+    }
+    let texture = ctx.load_texture(
+        "bae.true-color",
+        egui::ColorImage::filled([1, 1], Color32::WHITE),
+        egui::TextureOptions::NEAREST,
+    );
+    let tid = texture.id();
+    ctx.data_mut(|d| d.insert_temp(id, texture));
+    tid
+}
+
+/// An empty mesh for content colors ([`true_color_texture`]); its vertices are
+/// [`true_color_vertex`]s (`Mesh::colored_vertex` is for egui's own texture).
+pub fn true_color_mesh(ctx: &Context) -> egui::Mesh {
+    egui::Mesh::with_texture(true_color_texture(ctx))
+}
+
+/// A vertex of a [`true_color_mesh`].
+pub fn true_color_vertex(pos: egui::Pos2, color: Color32) -> egui::epaint::Vertex {
+    egui::epaint::Vertex {
+        pos,
+        uv: egui::pos2(0.5, 0.5),
+        color,
+    }
+}
+
+/// Fills `rect` with `color` as it is, unchanged by the skin
+/// ([`true_color_texture`]).
+pub fn paint_true_color(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let texture = true_color_texture(painter.ctx());
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    painter.image(texture, rect, uv, color);
+}
+
 /// Uses `a` from the next frame on.
 pub fn set_appearance(a: Appearance) {
     APPEARANCE.store(a as u8, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The appearance in use.
+/// The Color Theme in use: the Adobe skin's; with another skin the UI is
+/// painted in Darkest's tokens and the skin recolors them, so Darkest.
 pub fn appearance() -> Appearance {
+    if SKIN
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_some()
+    {
+        return Appearance::Darkest;
+    }
     match APPEARANCE.load(std::sync::atomic::Ordering::Relaxed) {
         1 => Appearance::Dark,
         2 => Appearance::Light,
@@ -266,6 +467,13 @@ pub fn appearance() -> Appearance {
 /// label and image colors keep their values.
 pub fn adjust(c: Color32, a: Appearance) -> Color32 {
     map_gray(c, |v| theme_gray(v, a))
+}
+
+/// A text token as displayed in the workbench, including accessible contrast.
+pub fn adjust_text(c: Color32, a: Appearance, accessible: bool) -> Color32 {
+    map_gray(c, |g| {
+        theme_gray(if accessible { contrast_text_gray(g) } else { g }, a)
+    })
 }
 
 /// A Darkest gray as drawn with appearance `a`.
@@ -308,16 +516,20 @@ fn map_gray(c: Color32, f: impl Fn(f32) -> f32) -> Color32 {
     Color32::from_rgba_premultiplied(q(r), q(g), q(b), alpha)
 }
 
-/// Applies the current [`Appearance`] and Accessibility Color Contrast to a
-/// tessellated frame. Only meshes drawn with egui's own texture (shapes and
-/// text) change; images and the viewer are left alone. Darkest without
-/// accessible contrast (AE's default) is drawn as measured.
+/// Applies the skin, or the current [`Appearance`], and Accessibility Color
+/// Contrast to a tessellated frame. Only meshes drawn with egui's own texture
+/// (shapes and text) change; images, icons (tinted when drawn, `icons`) and
+/// the viewer are left alone. The Adobe skin's Darkest without accessible
+/// contrast (AE's default) is drawn as measured.
 pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
+    let skin = active_skin();
     let a = appearance();
     let accessible = accessible_contrast();
-    if a == Appearance::Darkest && !accessible {
+    if skin.is_none() && a == Appearance::Darkest && !accessible {
         return;
     }
+    // Runs of vertices share a color (a rectangle, a word): map each once.
+    let mut last: Option<(Color32, bool, Color32)> = None;
     for prim in prims {
         if let egui::epaint::Primitive::Mesh(mesh) = &mut prim.primitive
             && mesh.texture_id == egui::TextureId::default()
@@ -325,9 +537,20 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             for v in &mut mesh.vertices {
                 // Glyphs sample the font atlas; shapes use its white texel.
                 let text = accessible && v.uv != egui::epaint::WHITE_UV;
-                v.color = map_gray(v.color, |g| {
-                    theme_gray(if text { contrast_text_gray(g) } else { g }, a)
-                });
+                if let Some((from, was_text, to)) = last
+                    && from == v.color
+                    && was_text == text
+                {
+                    v.color = to;
+                    continue;
+                }
+                let to = match &skin {
+                    Some(skin) if text => skin.look.map_with(v.color, contrast_text_gray),
+                    Some(skin) => skin.look.map(v.color),
+                    None => adjust_text(v.color, a, text),
+                };
+                last = Some((v.color, text, to));
+                v.color = to;
             }
         }
     }
@@ -342,7 +565,13 @@ pub mod metrics {
     pub const TAB_BAR_H: f32 = 28.0;
     /// Header of a collapsed panel in a stacked frame.
     pub const STACK_HEADER_H: f32 = 24.0;
-    pub const ROW_H: f32 = 17.0;
+    /// Title bar of a floating panel window drawn inside the app window
+    /// (AE 26.2.1 on macOS: 25 pt).
+    pub const FLOATING_TITLE_H: f32 = 25.0;
+    /// Width of the drop zones' lines.
+    pub const DROP_ZONE_LINE: f32 = 1.0;
+    /// Width of the marker showing where a dropped tab goes.
+    pub const DROP_MARKER: f32 = 2.0;
     /// Inner margin of panels laid out as forms (Render Queue, …), the
     /// inset of the Preview and Timeline controls.
     pub const PANEL_PADDING: f32 = 8.0;
@@ -619,6 +848,15 @@ pub fn ui_font_definitions() -> FontDefinitions {
 pub fn apply(ctx: &Context) {
     install_fonts(ctx);
     crate::clicks::configure(ctx, None);
+    ctx.options_mut(|o| {
+        // One palette whatever the system's theme: the other appearances are
+        // drawn by mapping its grays (`apply_appearance`).
+        o.theme_preference = egui::ThemePreference::Dark;
+        // The shell sets the native window theme from the workbench
+        // appearance; egui would hand it back to the system's on the first
+        // pass (a dark title bar over Light on a dark-mode Mac).
+        o.sync_window_theme = false;
+    });
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, small()),
@@ -692,4 +930,46 @@ fn accessible_contrast_brightens_text_like_ae() {
         assert_eq!(adjust(Color32::RED, theme), Color32::RED);
     }
     assert_eq!(adjust(color::PANEL, Appearance::Darkest), color::PANEL);
+}
+
+#[cfg(test)]
+#[test]
+fn the_native_window_theme_is_left_to_the_shell() {
+    let ctx = Context::default();
+    apply(&ctx);
+    // egui would hand the window back to the system's theme on the first
+    // pass: a dark title bar over the Light appearance on a dark-mode Mac.
+    let input = egui::RawInput {
+        system_theme: Some(egui::Theme::Light),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(input, |_| {});
+    out.textures_delta.clear();
+    let commands = out
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map(|v| v.commands.clone())
+        .unwrap_or_default();
+    assert!(
+        !commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::SetTheme(_))),
+        "{commands:?}"
+    );
+    // One palette whatever the system's theme.
+    assert_eq!(ctx.theme(), egui::Theme::Dark);
+}
+
+#[cfg(test)]
+#[test]
+fn the_title_bar_turns_light_with_the_light_appearance() {
+    let bar = |a| adjust(title_gray(color::TITLE_BAR, a), a);
+    // Darkest keeps AE's measured tint.
+    assert_eq!(bar(Appearance::Darkest), color::TITLE_BAR);
+    let light = bar(Appearance::Light);
+    assert!(light.r() > 0xc0, "{light:?}");
+    assert!(
+        light.r() == light.g() && light.g() == light.b(),
+        "{light:?}"
+    );
 }

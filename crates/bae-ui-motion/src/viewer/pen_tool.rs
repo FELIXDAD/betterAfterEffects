@@ -78,6 +78,8 @@ struct ConvertDrag {
 pub(crate) struct PenState {
     pub(crate) drawing: Option<PenPath>,
     convert: Option<ConvertDrag>,
+    /// This frame's press added a motion-path keyframe: it adds no vertex.
+    pub(crate) press_taken: bool,
 }
 
 impl PenState {
@@ -124,21 +126,19 @@ impl PenPath {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         [v.x, v.y]
     }
 
-    fn local_vector(&self, d: DVec2) -> [f64; 2] {
-        let v = self
-            .to_comp
-            .inverse()
-            .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-        [v.x, v.y]
+    fn local_vector(&self, origin: DVec2, d: DVec2) -> [f64; 2] {
+        let a = self.to_local(origin);
+        let b = self.to_local(origin + d);
+        [b[0] - a[0], b[1] - a[1]]
     }
 
     fn comp_point(&self, i: usize) -> DVec2 {
         let [x, y] = self.path.vertices[i];
-        let v = self.to_comp.transform_point3(DVec3::new(x, y, 0.0));
+        let v = self.to_comp.project_point3(DVec3::new(x, y, 0.0));
         DVec2::new(v.x, v.y)
     }
 
@@ -198,6 +198,7 @@ pub(super) fn frame(
     let tools = crate::tools::shared(cx.resources);
     let current = tools.lock().current();
     let selected = session.lock().selected_layers.clone();
+    let press_taken = std::mem::take(&mut state.press_taken);
     if let Some(path) = sync_open_path(state, stage, info, current, &selected) {
         super::select_tool::target_path(stage, &mut session.lock(), &path);
     }
@@ -211,7 +212,7 @@ pub(super) fn frame(
     let options = tools.lock().options.clone();
     let prefs = super::prefs::ViewerPrefs::current(cx.resources);
     let paths = if session.lock().view_options.paths {
-        overlay::editable_paths(stage, comp, &selected, Some(prefs))
+        overlay::editable_paths(stage, comp, &selected, Some(prefs), Some(view))
     } else {
         Vec::new()
     };
@@ -249,6 +250,7 @@ pub(super) fn frame(
 
     // Presses.
     if pressed
+        && !press_taken
         && resp.hovered()
         && let Some(pos) = hover
     {
@@ -313,7 +315,7 @@ pub(super) fn frame(
             let at = view.to_comp(pos);
             if space {
                 // Space moves the vertex being placed.
-                let delta = d.local_vector(at - pl.last);
+                let delta = d.local_vector(pl.last, at - pl.last);
                 let v = &mut d.path.vertices[pl.index];
                 *v = [v[0] + delta[0], v[1] + delta[1]];
                 pl.origin += at - pl.last;
@@ -323,7 +325,7 @@ pub(super) fn frame(
                 if shift {
                     handle = constrain45(handle);
                 }
-                let out = d.local_vector(handle);
+                let out = d.local_vector(pl.origin, handle);
                 d.path.out_tangents[pl.index] = out;
                 if !alt {
                     d.path.in_tangents[pl.index] = [-out[0], -out[1]];
@@ -509,7 +511,7 @@ fn start_vertex(
     let mask = tools.lock().options.creates_mask;
     let selected = session.lock().selected_layers.clone();
     let target = Target::of(cx.stage, &info.path, &selected, mask);
-    let to_comp = shape_tool::target_matrix(info, comp, &target);
+    let to_comp = shape_tool::target_matrix(info, comp, &target, view);
     let color = shape_tool::preview_color(cx, &target, info, session.lock().info.color);
     let center_new_anchor = matches!(target, Target::NewLayer)
         && super::prefs::ViewerPrefs::current(cx.resources).center_shape_anchor;
@@ -562,7 +564,7 @@ fn commit(
             // The path remains in its original coordinates. Move the anchor and
             // compensate Position in the same undo step as each new vertex.
             let [x, y] = bae_motion::path::drawing_center(&path);
-            let position = d.to_comp.transform_point3(DVec3::new(x, y, 0.0));
+            let position = d.to_comp.project_point3(DVec3::new(x, y, 0.0));
             let time = query::to_key_time(cx.stage, prim, session.lock().time(&info.path));
             let mut edits = vec![
                 json!({"path": prim, "attr": bae_motion::path::PATH_ATTR, "time": time, "value": Value::Bezier(path)}),

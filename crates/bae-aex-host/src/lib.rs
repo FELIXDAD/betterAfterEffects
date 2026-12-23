@@ -1,10 +1,11 @@
 //! # bae-aex-host — reserved After Effects plug-in compatibility layer
 //!
-//! **Status: P1 design skeleton.** This crate loads nothing, calls nothing and
-//! links nothing from Adobe. It exists so that the *translation layer* between
+//! **Status: P3b, first runner.** This crate is the BAE side of running
 //! third-party After Effects effect plug-ins (Windows `.aex` DLLs, macOS
-//! `.plugin` bundles) and BAE's own interfaces is designed now, while the core
-//! (02 doc model, 04 render graph, 19 plug-in system) is still malleable.
+//! `.plugin` bundles): it reads their PiPLs ([`binary`]), maps their
+//! parameters onto BAE's effect model, and drives `bae-aex-runner`, the
+//! process that loads and calls them ([`ipc`]). It loads and links nothing
+//! from Adobe itself.
 //! The design (Chinese), the capability mapping table and the requests sent to
 //! other workstreams are in `docs/spec/aex-compat.md`.
 //!
@@ -54,10 +55,12 @@
 //! | [`smart`] | SmartFX pre-render / render, checkouts | ROI negotiation, dynamic deps (04) |
 //! | [`sequence`] | global / sequence / frame data | opaque per-instance state slot (02) |
 //! | [`gpu`] | GPU frameworks, BGRA128 GPU worlds | native device interop (01/04/19) |
-//! | [`ui`] | `PF_Cmd_EVENT`, custom UI, Drawbot | custom-draw region + overlay (19, 11/12) |
+//! | [`ui`] | `PF_Cmd_EVENT`, custom UI, Drawbot | controls a plug-in draws itself |
 //! | [`suites`] | PICA suites, AEGP suites | versioned C ABI suites (19) |
 //! | [`process`] | (host choice) | in-process vs out-of-process hosting (19) |
 //! | [`resolve`] | effect match-name resolution on import | effect registry (19), placeholders (02) |
+//! | [`binary`] | PiPL resources in `.rsrc` files and DLLs | scanning installed plug-ins |
+//! | [`ipc`] | (host choice) the runner process and its protocol | `bae-aex-runner` |
 //! | [`error`] | `PF_Err_*` | host error model |
 //!
 //! [`shaders::CONVERT_WGSL`] is a WGSL compute shader that converts between
@@ -67,23 +70,39 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod binary;
 pub mod caps;
 pub mod error;
 pub mod geometry;
 pub mod gpu;
+pub mod ipc;
 pub mod model;
 pub mod params;
 pub mod pipl;
 pub mod pixel;
 pub mod process;
 pub mod resolve;
+pub mod scan;
 pub mod selector;
 pub mod sequence;
 pub mod shaders;
 pub mod smart;
 pub mod suites;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod time;
+pub mod turns;
 pub mod ui;
+
+/// Plug-ins render on the GPU when this is `1` (until that is measured
+/// faster than the CPU).
+pub const GPU_ENV: &str = "BAE_AEX_GPU";
+
+/// Whether plug-ins render on the GPU ([`GPU_ENV`]).
+pub fn gpu_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os(GPU_ENV).is_some_and(|v| v == "1"))
+}
 
 /// Version of the translation-layer design this crate implements. Bumped
 /// whenever a reservation request to 02/04/19 changes shape.

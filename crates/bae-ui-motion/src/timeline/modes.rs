@@ -33,6 +33,12 @@ fn blend_modes() -> &'static [(&'static str, String)] {
     })
 }
 
+/// A blending mode's name in the interface's language.
+pub(super) fn blend_mode_name(token: &str) -> Option<&'static str> {
+    let (title, _) = blend_modes().iter().find(|(_, mode)| mode == token)?;
+    Some(tr(title))
+}
+
 fn enum_attr(stage: &Stage, layer: &PrimPath, attr: &str, default: &str) -> String {
     stage
         .prim(layer)
@@ -146,10 +152,12 @@ impl TimelinePanel {
         if on {
             widgets::paint_check(ui.painter(), t.shrink(1.0), color::TEXT_STRONG);
         }
-        if resp.clicked() && !locked {
+        if resp.clicked() {
+            // A locked layer's is refused, and the status bar says why.
+            let layers = if locked { vec![layer.clone()] } else { targets };
             cx.invoke_with(
                 "layer.set_attr",
-                json!({"layers": targets, "attr": "preserve_transparency", "value": {"type": "bool", "value": !on}}),
+                json!({"layers": layers, "attr": "preserve_transparency", "value": {"type": "bool", "value": !on}}),
             );
         }
 
@@ -165,7 +173,7 @@ impl TimelinePanel {
                 egui::WidgetType::Button,
                 &bae_ui::a11y::context(&[layer_ctx, tr("Track Matte Pick Whip")]),
             );
-        if wresp.drag_started() && !locked {
+        if wresp.drag_started_by(egui::PointerButton::Primary) && !locked {
             self.drag = Some(Drag::MatteWhip {
                 layer: layer.clone(),
                 origin: whip.center(),
@@ -267,7 +275,7 @@ impl TimelinePanel {
                     c,
                 );
             }
-            if resp.clicked() && has && !locked {
+            if resp.clicked() && has {
                 cx.invoke_with(
                     "layer.set_track_matte",
                     json!({"layers": [layer], "matte": flip_matte(&matte, luma, !luma)}),

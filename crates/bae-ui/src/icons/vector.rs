@@ -536,12 +536,10 @@ pub(super) fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             None => color,
             Some(c) => c.gamma_multiply(tint_alpha),
         };
-        // The shell applies Preferences > Appearance only to meshes on egui's
-        // own texture (`theme::apply_appearance`), so atlas quads adjust here.
-        let tint = crate::theme::adjust(
-            base.gamma_multiply(f32::from(layer.alpha) / 255.0),
-            crate::theme::appearance(),
-        );
+        // The shell applies the skin and Preferences > Appearance only to
+        // meshes on egui's own texture (`theme::apply_appearance`), so atlas
+        // quads adjust here.
+        let tint = crate::theme::shade(base.gamma_multiply(f32::from(layer.alpha) / 255.0));
         let mut mesh = Mesh::with_texture(atlas.pages[slot.page].texture.id());
         mesh.add_rect_with_uv(quad, slot.uv, tint);
         painter.add(Shape::mesh(mesh));

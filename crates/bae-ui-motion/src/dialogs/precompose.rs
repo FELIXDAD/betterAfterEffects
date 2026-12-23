@@ -137,55 +137,68 @@ impl PrecomposeDialog {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(440.0);
-        ui.horizontal(|ui| {
+        fields::rows(ui);
+        ui.set_width(378.0);
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
             ui.label(tr("New composition name:"));
-            fields::name_field(
-                ui,
-                id.with("name"),
-                &mut self.name,
-                220.0,
-                tr("New composition name"),
-                &mut self.name_focused,
-            );
+            ui.add_space(dialog::LABEL_GAP);
+            let width = ui.available_width();
+            let label = tr("New composition name");
+            let focused = &mut self.name_focused;
+            fields::name_field(ui, id.with("name"), &mut self.name, width, label, focused);
         });
-        ui.add_space(6.0);
-        // AE: the explanations in the normal text color (greyed with their option).
-        let dim = |s: String| egui::RichText::new(s);
-        ui.add_enabled_ui(self.can_leave, |ui| {
+        // AE: a choice 16 pt in, what it does 38 pt in and right below, in
+        // the normal text colour (greyed with the choice).
+        let help = |ui: &mut Ui, height: f32, text: &str| {
+            ui.add_space(-12.0);
+            let size = egui::vec2(ui.available_width(), height);
+            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                ui.set_min_height(height);
+                ui.spacing_mut().interact_size.y = 18.0;
+                dialog::at_x(ui, 38.0);
+                ui.vertical(|ui| ui.label(text));
+            });
+        };
+        let choice = |ui: &mut Ui, on: bool, label: &str| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::at_x(ui, 16.0);
+                bae_ui::widgets::radio(ui, on, label).clicked()
+            })
+        };
+        let moving = !(self.leave && self.can_leave);
+        dialog::enabled_ui(ui, self.can_leave, |ui| {
             let label = tr("Leave all attributes in '{comp}'").replace("{comp}", &self.comp_name);
-            if bae_ui::widgets::radio(ui, self.leave && self.can_leave, &label).clicked() {
+            if choice(ui, !moving, &label) {
                 self.leave = true;
             }
-            let layer = self.layer_name.clone().unwrap_or_default();
-            ui.indent(id.with("leave-help"), |ui| {
-                ui.label(dim(tr(
+            let layer = self.layer_name.as_deref().unwrap_or_default();
+            help(
+                ui,
+                54.0,
+                &tr(
                     "Use this option to create a new intermediate composition with only '{layer}' in it. The new composition will become the source to the current layer.",
                 )
-                .replace("{layer}", &layer)));
-            });
+                .replace("{layer}", layer),
+            );
         });
-        ui.add_space(4.0);
-        if bae_ui::widgets::radio(
+        if choice(
             ui,
-            !(self.leave && self.can_leave),
+            moving,
             tr("Move all attributes into the new composition"),
-        )
-        .clicked()
-        {
+        ) {
             self.leave = false;
         }
-        ui.indent(id.with("move-help"), |ui| {
-            ui.label(dim(tr(
+        help(
+            ui,
+            20.0,
+            tr(
                 "Use this option to place the currently selected layers together into a new intermediate composition.",
-            )
-            .to_owned()));
-        });
-        ui.add_space(6.0);
+            ),
+        );
         // Under Move, which it belongs to (AE).
-        let moving = !(self.leave && self.can_leave);
-        ui.indent(id.with("adjust"), |ui| {
-            ui.add_enabled_ui(moving, |ui| {
+        dialog::enabled_ui(ui, moving, |ui| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::at_x(ui, 38.0);
                 bae_ui::widgets::checkbox(
                     ui,
                     &mut self.adjust_duration,
@@ -193,9 +206,11 @@ impl PrecomposeDialog {
                 );
             });
         });
-        bae_ui::widgets::checkbox(ui, &mut self.open_new, tr("Open New Composition"));
-        ui.add_space(4.0);
-        dialog::buttons(ui, !self.name.trim().is_empty())
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, 16.0);
+            bae_ui::widgets::checkbox(ui, &mut self.open_new, tr("Open New Composition"));
+        });
+        fields::buttons(ui, !self.name.trim().is_empty())
     }
 }
 

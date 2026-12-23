@@ -185,6 +185,49 @@ fn exr_half_premultiplied_linear() {
 }
 
 #[test]
+fn exr_image_is_the_root_rgba_like_ae() {
+    use exr::prelude::{
+        AnyChannel, AnyChannels, Encoding, FlatSamples, Image, Layer, LayerAttributes, SmallVec,
+        WritableImage as _, f16,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, root: bool| {
+        let path = dir.path().join(name);
+        let plane = |v: f32| FlatSamples::F16(vec![f16::from_f32(v); 4]);
+        let mut list: SmallVec<[AnyChannel<FlatSamples>; 4]> = ["R", "G", "B", "A"]
+            .iter()
+            .zip([0.25, 0.5, 0.75, 1.0])
+            .map(|(c, v)| AnyChannel::new(format!("ViewLayer.Combined.{c}").as_str(), plane(v)))
+            .collect();
+        if root {
+            list.extend(["R", "G", "B"].map(|c| AnyChannel::new(c, plane(2.0))));
+        }
+        let layer = Layer::new(
+            (2, 2),
+            LayerAttributes::default(),
+            Encoding::FAST_LOSSLESS,
+            AnyChannels::sort(list),
+        );
+        Image::from_layer(layer).write().to_file(&path).unwrap();
+        path
+    };
+    // Blender's multilayer EXR has no root RGBA: AE shows opaque black, the
+    // Combined pass only comes through EXtractoR.
+    let mut source = open(&write("blender.exr", false));
+    assert_eq!(
+        source.info().video.as_ref().unwrap().alpha,
+        AlphaMode::Opaque
+    );
+    let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_close(frame.pixel_f32(1, 1), [0.0, 0.0, 0.0, 1.0], 1e-3);
+    // With root channels next to the passes, those are the image.
+    let mut source = open(&write("root.exr", true));
+    let frame = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_close(frame.pixel_f32(1, 1), [2.0, 2.0, 2.0, 1.0], 1e-3);
+}
+
+#[test]
 fn format_is_sniffed_not_guessed_from_extension() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("actually_png.jpg");
@@ -292,7 +335,8 @@ fn set_extra_samples(path: &Path, value: u16) {
 fn tiff_depths_and_alpha_modes() {
     let dir = tempfile::tempdir().unwrap();
 
-    // 8-bit RGBA, unassociated alpha → straight.
+    // 8-bit RGBA without `ExtraSamples` (the image crate writes none):
+    // unlabeled, straight (AE 26).
     let rgba8 = dir.path().join("a.tif");
     let pixels = [200_u8, 100, 50, 128, 10, 20, 30, 255];
     save_tiff(&rgba8, &pixels, 2, 1, image::ExtendedColorType::Rgba8);
@@ -300,20 +344,26 @@ fn tiff_depths_and_alpha_modes() {
     assert_eq!(source.info().format, "tiff");
     let video = source.info().video.clone().unwrap();
     assert_eq!(
-        (video.width, video.bit_depth, video.alpha),
-        (2, 8, AlphaMode::Straight)
+        (
+            video.width,
+            video.bit_depth,
+            video.alpha,
+            video.alpha_unlabeled
+        ),
+        (2, 8, AlphaMode::Straight, true)
     );
     assert_eq!(
         source.decode_cpu(&FrameRequest::new(0)).unwrap().data,
         pixels
     );
 
-    // Associated alpha → premultiplied.
+    // Associated alpha → premultiplied, labeled.
     set_extra_samples(&rgba8, 1);
     let mut source = open(&rgba8);
+    let video = source.info().video.clone().unwrap();
     assert_eq!(
-        source.info().video.as_ref().unwrap().alpha,
-        AlphaMode::Premultiplied
+        (video.alpha, video.alpha_unlabeled),
+        (AlphaMode::Premultiplied, false)
     );
     // Stored values are delivered as stored (tagged premultiplied, not divided).
     assert_eq!(
@@ -321,22 +371,26 @@ fn tiff_depths_and_alpha_modes() {
         pixels
     );
 
-    // AE writes premultiplied pixels tagged "unspecified" (0).
+    // Tagged "unspecified" (0, what AE writes over premultiplied pixels):
+    // unlabeled, straight unless File ▸ Import is told otherwise (AE 26).
     set_extra_samples(&rgba8, 0);
     let mut source = open(&rgba8);
+    let video = source.info().video.clone().unwrap();
     assert_eq!(
-        source.info().video.as_ref().unwrap().alpha,
-        AlphaMode::Premultiplied
+        (video.alpha, video.alpha_unlabeled),
+        (AlphaMode::Straight, true)
     );
     // The unspecified alpha sample is kept (decoders tend to drop it).
     assert_eq!(
         source.decode_cpu(&FrameRequest::new(0)).unwrap().data,
         pixels
     );
+    // Unassociated: straight, labeled.
     set_extra_samples(&rgba8, 2);
+    let video = open(&rgba8).info().video.clone().unwrap();
     assert_eq!(
-        open(&rgba8).info().video.as_ref().unwrap().alpha,
-        AlphaMode::Straight
+        (video.alpha, video.alpha_unlabeled),
+        (AlphaMode::Straight, false)
     );
 
     // 16-bit RGB keeps precision.

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use bae_model::{BezierPath, Ease, FeatherPoint, Interpolation, Keyframe, Time, Value};
 
 use crate::bezier::{SpatialSegment, cubic, solve_monotonic_x};
+use crate::transform::turn_between;
 
 /// How a multi-dimensional value is interpolated over time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +24,10 @@ pub enum CurveKind {
     /// `TwoD_SPATIAL`/`ThreeD_SPATIAL`: Position, Anchor Point, Point of Interest,
     /// point effect parameters).
     Spatial,
+    /// The shortest turn from one key's angles to the next's, with one temporal
+    /// ease (AE: Orientation). Its speed counts whole turns from key to key in the
+    /// time from key to key: 1 is linear, however far and long that is.
+    Turn,
 }
 
 /// Lowest influence (fraction). AE's UI clamps entries to 0.1 %, but keys converted
@@ -124,10 +129,9 @@ impl Curve {
                 .all(|k| matches!(k.value, Value::Vec2(_) | Value::Vec3(_)));
         let mut curve = Curve {
             keys,
-            kind: if spatial {
-                CurveKind::Spatial
-            } else {
-                CurveKind::PerDimension
+            kind: match kind {
+                CurveKind::Spatial if !spatial => CurveKind::PerDimension,
+                kind => kind,
             },
             segments: Vec::new(),
             span_of: Vec::new(),
@@ -144,6 +148,26 @@ impl Curve {
     /// clamps Opacity to 0–100 even when a Bezier ease overshoots).
     pub fn with_clamp(mut self, min: f64, max: f64) -> Self {
         self.clamp = Some((min, max));
+        self
+    }
+
+    /// Whole numbers pass through the ones between two keys, rounded, as AE's
+    /// integer sliders do. (Without it one waits for the next key: a menu's
+    /// choice is a number here as well.)
+    pub fn counting(mut self) -> Self {
+        for k in &mut self.keys {
+            if let Value::Int(n) = k.value {
+                k.comps = Comps::Num(vec![n as f64]);
+            }
+        }
+        self
+    }
+
+    /// Each key's value until the next key.
+    pub(crate) fn held(mut self) -> Self {
+        for k in &mut self.keys {
+            k.interp_out = Interpolation::Hold;
+        }
         self
     }
 
@@ -224,6 +248,14 @@ impl Curve {
             Ok(i) => i,
             Err(k) => return self.finish(self.keys[k].value.clone()),
         };
+        // Roving keys before a key that holds on its way in stay with the first
+        // one: AE 26.2 has nothing to time them by.
+        if let Some(span) = self.span_of.get(i).map(|s| &self.spans[*s])
+            && span.last - span.first > 1
+            && self.keys[span.last].interp_in == Interpolation::Hold
+        {
+            return self.finish(self.keys[span.first].value.clone());
+        }
         let (a, b) = (&self.keys[i], &self.keys[i + 1]);
         if t == a.time {
             return self.finish(a.value.clone());
@@ -243,6 +275,13 @@ impl Curve {
         let x = (t - a.time).as_seconds();
         let dt = (b.time - a.time).as_seconds();
         let v = match (&a.comps, &b.comps) {
+            _ if self.kind == CurveKind::Turn
+                && let (Value::Vec3(va), Value::Vec3(vb)) = (&a.value, &b.value) =>
+            {
+                let ho = turn_handle(&a.ease_out, a.interp_out, *va, *vb, dt);
+                let hi = turn_handle(&b.ease_in, b.interp_in, *va, *vb, dt);
+                Value::Vec3(turn_between(*va, *vb, ease_1d(dt, x, 0.0, 1.0, ho, hi)))
+            }
             (Comps::Num(va), Comps::Num(vb)) if va.len() == vb.len() => {
                 if matches!(a.value, Value::Color(_)) {
                     progress_lerp(va, vb, color_distance(va, vb), dt, x, a, b)
@@ -389,6 +428,31 @@ fn spatial_handle(eases: &[Ease], interp: Interpolation, length: f64, dt: f64) -
     }
 }
 
+/// Temporal ease handle of a turn from `v0` to `v1`, as progress per second.
+fn turn_handle(
+    eases: &[Ease],
+    interp: Interpolation,
+    v0: [f64; 3],
+    v1: [f64; 3],
+    dt: f64,
+) -> Handle {
+    let change = |d: usize| v1[d] - v0[d];
+    // Projects from before a turn had one ease: one per angle, in degrees per
+    // second. The angle that changes most speaks for all.
+    let per_angle = eases.len() == 3;
+    let d = (0..3).max_by(|a, b| change(*a).abs().total_cmp(&change(*b).abs()));
+    let d = d.filter(|_| per_angle).unwrap_or(0);
+    let mut h = handle(eases, d, interp, 0.0, 1.0, dt);
+    if interp == Interpolation::Bezier {
+        h.speed /= match per_angle {
+            true if change(d) == 0.0 => 1.0,
+            true => change(d),
+            false => dt,
+        };
+    }
+    h
+}
+
 /// AE temporal Bezier (AE-ANI-033) on one dimension: `x` seconds into a segment of
 /// `dt` seconds from `y0` to `y1`.
 fn ease_1d(dt: f64, x: f64, y0: f64, y1: f64, out: Handle, inn: Handle) -> f64 {
@@ -453,6 +517,7 @@ fn recompose(template: &Value, c: &[f64]) -> Value {
         Value::Color(_) => Value::Color([c[0], c[1], c[2], c[3]]),
         Value::FloatList(_) => Value::FloatList(c.to_vec()),
         Value::Time(_) => Value::Time(Time::from_seconds(c[0])),
+        Value::Int(_) => Value::Int(c[0].round() as i64),
         other => other.clone(),
     }
 }
@@ -565,6 +630,130 @@ mod tests {
         .unwrap();
         let v = f(c.sample(Time(11_760_000)));
         assert!((v - 0.074_583_333_333_33).abs() < 1e-9, "{v}");
+    }
+
+    /// Position keys at 0, 1 (roving) and 2 s, the last one held on both sides:
+    /// AE 26.2.1 stays at the first until the last.
+    #[test]
+    fn roving_keys_before_a_hold_wait() {
+        let key = |x: f64, interp: Interpolation, roving: bool| {
+            let mut k = Keyframe::linear(Value::Vec3([x, 540.0, 0.0]));
+            (k.interp_in, k.interp_out) = (interp, interp);
+            k.flags.roving = roving;
+            k
+        };
+        let keys = [
+            (0.0, key(200.0, Interpolation::Bezier, false)),
+            (1.0, key(960.0, Interpolation::Linear, true)),
+            (2.0, key(1720.0, Interpolation::Hold, false)),
+        ];
+        let keys = keys.map(|(t, k)| (Time::from_seconds(t), k)).into();
+        let curve = Curve::new(&keys, CurveKind::Spatial).unwrap();
+        for (t, x) in [(0.5, 200.0), (1.0, 200.0), (1.9, 200.0), (2.0, 1720.0)] {
+            let at = curve.sample(Time::from_seconds(t));
+            assert_eq!(at, Value::Vec3([x, 540.0, 0.0]), "{t}");
+        }
+    }
+
+    /// Orientation keys as AE 26.2.1 shows them in between: the shortest turn,
+    /// one ease whose speed 1 is linear.
+    #[test]
+    fn orientation_takes_the_shortest_turn() {
+        type At = (f64, [f64; 3]);
+        let bezier = |speed: f64, influence: f64| {
+            let ease = vec![Ease { speed, influence }];
+            (Interpolation::Bezier, ease)
+        };
+        let linear = || (Interpolation::Linear, Vec::new());
+        let check = |keys: &[At], ease: (Interpolation, Vec<Ease>), want: &[At]| {
+            let keys: BTreeMap<Time, Keyframe> = keys
+                .iter()
+                .map(|(t, v)| {
+                    let mut k = Keyframe::linear(Value::Vec3(*v));
+                    (k.interp_in, k.ease_in) = ease.clone();
+                    (k.interp_out, k.ease_out) = ease.clone();
+                    (Time::from_seconds(*t), k)
+                })
+                .collect();
+            let curve = Curve::new(&keys, CurveKind::Turn).unwrap();
+            for (t, want) in want {
+                let Value::Vec3(got) = curve.sample(Time::from_seconds(*t)) else {
+                    panic!();
+                };
+                for (g, w) in got.iter().zip(want) {
+                    assert!((g - w).abs() < 1e-3, "{keys:?} at {t}: {got:?} {want:?}");
+                }
+            }
+        };
+        let zero = [0.0; 3];
+        let a = [90.0, 45.0, 10.0];
+        check(
+            &[(0.0, [0.0, 10.0, 0.0]), (1.0, [0.0, 350.0, 0.0])],
+            linear(),
+            &[(0.25, [0.0, 5.0, 0.0]), (0.75, [0.0, 355.0, 0.0])],
+        );
+        check(
+            &[(0.0, zero), (1.0, a), (2.0, [10.0, 80.0, 200.0])],
+            linear(),
+            &[
+                (0.25, [21.5279, 8.8262, 9.1904]),
+                (0.5, [42.3625, 20.3618, 14.7304]),
+                (1.0, [90.0, 45.0, 10.0]),
+                (1.5, [107.757, 68.2725, 49.4893]),
+                (1.875, [49.6097, 83.5288, 147.294]),
+            ],
+        );
+        check(
+            &[(0.0, [20.0, 30.0, 40.0]), (1.0, [200.0, 100.0, 300.0])],
+            linear(),
+            &[
+                (0.25, [29.0786, 41.273, 53.3933]),
+                (0.875, [34.2914, 74.0146, 96.7265]),
+            ],
+        );
+        check(
+            &[(0.0, zero), (1.0, [0.0, 0.0, 200.0])],
+            linear(),
+            &[(0.25, [0.0, 0.0, 320.0])],
+        );
+        check(
+            &[(0.0, [30.0, 90.0, 0.0]), (1.0, [0.0, 90.0, 30.0])],
+            linear(),
+            &[(0.5, [0.0, 90.0, 30.0])],
+        );
+        check(
+            &[(0.0, zero), (1.0, a)],
+            bezier(0.0, 60.0),
+            &[
+                (0.25, [7.1154, 2.4757, 3.3294]),
+                (0.625, [66.1856, 34.1324, 15.4462]),
+            ],
+        );
+        // The speed is per segment, not per second.
+        let y = [0.0, 90.0, 0.0];
+        let third = 100.0 / 3.0;
+        check(
+            &[(0.0, zero), (4.0, y)],
+            bezier(1.0, third),
+            &[(0.5, [0.0, 11.25, 0.0])],
+        );
+        check(
+            &[(0.0, zero), (4.0, y)],
+            bezier(0.25, third),
+            &[(1.0, [0.0, 16.1719, 0.0])],
+        );
+        // Projects from before: an ease per angle, in degrees per second.
+        let old = (
+            Interpolation::Bezier,
+            vec![
+                Ease {
+                    speed: 22.5,
+                    influence: third
+                };
+                3
+            ],
+        );
+        check(&[(0.0, zero), (4.0, y)], old, &[(0.5, [0.0, 11.25, 0.0])]);
     }
 
     #[test]

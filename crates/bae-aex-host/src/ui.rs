@@ -1,277 +1,270 @@
-//! Custom UI: events, effect-controls custom areas, viewer overlays, Drawbot.
+//! What a plug-in draws itself: controls in Effect Controls (`PF_PUI_CONTROL`),
+//! and handles over the picture in the Composition panel (`PF_CustomEFlag_COMP`).
 //!
-//! Effects with custom UI receive `PF_Cmd_EVENT` with an event record that
-//! names the window (effect controls, composition, layer), the area (param
-//! title or control), the event type and its payload, plus callbacks to map
-//! coordinates between layer, comp, source and screen space; they draw
-//! through the Drawbot suites (a small 2D vector API: paths, pens, brushes,
-//! images, text, transforms, clipping) on a host-supplied drawing surface
-//! (SDK guide, "Effect UI & Events", "› Custom UI & Drawbot").
-//!
-//! BAE plan (requests R19-05, notes for 11/12): the host never hands a
-//! native window to a plug-in. Drawbot calls are recorded into a
-//! backend-neutral [`DisplayList`] that the UI replays with egui/Vello; the
-//! same list serializes across the out-of-process boundary. Input events are
-//! delivered as [`UiEvent`]s in the plug-in's expected coordinate space.
+//! AE sends such a plug-in `PF_Cmd_EVENT`: to draw them, and what the user does
+//! on them with the pointer. The plug-in draws with the Drawbot suites
+//! (paths, pens, brushes, images, text). BAE never gives it a window: what it
+//! draws is recorded as [`DrawCmd`]s, which the user interface draws, and a
+//! click travels to it as a [`UiEvent`].
 
-use crate::geometry::LRect;
+use serde::{Deserialize, Serialize};
 
-/// Window an event belongs to (`PF_Window_*`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum UiWindow {
-    /// Effect controls panel.
-    EffectControls,
-    /// Composition viewer.
-    Comp,
-    /// Layer viewer.
-    Layer,
+/// What happens on a control, or on the handles over the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiEvent {
+    /// The parameter it belongs to: by its disk id, by its index on the way to
+    /// the runner. ([`HANDLES`] if it is about `over`.)
+    pub param: u32,
+    /// The panel it happens in: two may show the same effect.
+    pub panel: u64,
+    /// The Composition panel, for the handles.
+    pub over: Option<Over>,
+    /// What it is.
+    pub kind: UiEventKind,
+    /// Where the control or the panel is, in points: left, top, right, bottom.
+    pub frame: [i32; 4],
+    /// Pixels per point.
+    pub scale: f32,
+    /// What BAE's interface looks like.
+    pub interface: Interface,
+    /// Where the pointer is, in the coordinates of `frame`.
+    pub point: [i32; 2],
+    /// Which click it is in a row (2: a double-click).
+    pub clicks: u32,
+    /// Keys held.
+    pub modifiers: Modifiers,
 }
 
-/// Area inside the effect-controls panel (`PF_EA_*`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum EffectArea {
-    /// Not in the effect controls panel.
-    None,
-    /// The param's title (topic) row.
-    ParamTitle,
-    /// The param's control area.
-    Control,
+/// Colours of BAE's interface, which a control is to fit into: red, green,
+/// blue. They change with the skin and the Color Theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Interface {
+    /// Behind the controls.
+    pub panel: [u8; 3],
+    /// Text.
+    pub text: [u8; 3],
+    /// Text of what cannot be used.
+    pub disabled: [u8; 3],
+    /// Values, what is chosen.
+    pub accent: [u8; 3],
+    /// Frames, light edges.
+    pub frame: [u8; 3],
+    /// Buttons.
+    pub button: [u8; 3],
+    /// Fields, dark edges.
+    pub field: [u8; 3],
 }
 
-/// Event types (`PF_Event_*`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+impl Interface {
+    /// As it is without a skin.
+    pub const DARK: Self = Interface {
+        panel: [0x1d; 3],
+        text: [0xb1; 3],
+        disabled: [0x5a; 3],
+        accent: [0x40, 0x96, 0xf3],
+        frame: [0x3d; 3],
+        button: [0x2a; 3],
+        field: [0x0e; 3],
+    };
+}
+
+/// [`UiEvent::param`] of an effect's handles.
+pub const HANDLES: u32 = u32::MAX;
+
+/// How the panel shows the layer.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Over {
+    /// From the effect's input to the composition, in pixels of each: for
+    /// `[x, y, w]`, the row `[x, y, 1]` times this, it is `[x / w, y / w]`. (A
+    /// 3D layer is seen through a camera.)
+    pub to_comp: [[f64; 3]; 3],
+    /// The middle of the effect's input.
+    pub middle: [f64; 2],
+    /// From the composition to the panel, in points:
+    /// `[a x + c y + e, b x + d y + f]`.
+    pub to_frame: [f64; 6],
+}
+
+/// The kinds of [`UiEvent`]; it is drawn again after each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiEventKind {
-    /// A drawing context was created (window opened).
-    NewContext,
-    /// The context became active.
-    Activate,
-    /// Mouse down.
-    DoClick,
-    /// Mouse drag after a click the plug-in asked to track.
-    Drag,
-    /// Redraw request.
+    /// Only drawn.
     Draw,
-    /// Context deactivated.
-    Deactivate,
-    /// Context closed.
-    CloseContext,
-    /// Idle tick.
-    Idle,
-    /// Cursor may change.
-    AdjustCursor,
-    /// Key pressed.
-    KeyDown,
-    /// Mouse left the area.
-    MouseExited,
+    /// The pointer moved over it: the plug-in may mark what it is on. Drawn again
+    /// only if the plug-in says so ([`UiAnswer::same`]).
+    Hover,
+    /// The button went down on it.
+    Click,
+    /// The pointer moved with the button down, after a click the plug-in wants
+    /// to follow ([`UiAnswer::drag`]).
+    Drag {
+        /// The button is up now.
+        last: bool,
+    },
 }
 
-/// Keyboard/mouse modifier state.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+impl UiEventKind {
+    /// The button is down, or was until now.
+    pub fn is_press(self) -> bool {
+        matches!(self, UiEventKind::Click | UiEventKind::Drag { .. })
+    }
+}
+
+/// Keys held during a [`UiEvent`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Modifiers {
     /// Shift.
     pub shift: bool,
-    /// Command (macOS) / Control (Windows).
+    /// Command on macOS, Ctrl on Windows.
     pub command: bool,
-    /// Option / Alt.
+    /// Option, Alt.
     pub option: bool,
-    /// Control (macOS).
+    /// Control on macOS.
     pub control: bool,
-    /// Caps lock.
-    pub caps_lock: bool,
 }
 
-/// An event as delivered to the plug-in (payload in *frame/screen* pixels of
-/// the viewer; the host also provides the layer↔comp↔screen transforms).
-#[derive(Clone, Debug, PartialEq)]
-pub struct UiEvent {
-    /// Window.
-    pub window: UiWindow,
-    /// Effect-controls area.
-    pub area: EffectArea,
-    /// Param the area belongs to (effect controls only).
-    pub param: Option<crate::params::ParamIndex>,
-    /// Kind.
-    pub kind: UiEventKind,
-    /// Pointer position, viewer pixels.
-    pub point: (f32, f32),
-    /// Modifiers.
-    pub modifiers: Modifiers,
-    /// Click count for `DoClick`.
-    pub clicks: u8,
-    /// Key (`KeyDown`): platform-neutral key code or character.
-    pub key: Option<KeyInput>,
-    /// Rect to redraw (`Draw`).
-    pub update_rect: Option<LRect>,
+/// What a plug-in made of a [`UiEvent`], besides the parameters it changed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UiAnswer {
+    /// The control as it looks now.
+    pub drawing: Vec<DrawCmd>,
+    /// It looks as before: there is no `drawing`.
+    pub same: bool,
+    /// The pointer is on something the plug-in would take hold of.
+    pub on: bool,
+    /// The plug-in has no handles, whatever its values are.
+    pub never: bool,
+    /// It follows the pointer until the button is up.
+    pub drag: bool,
+    /// It had a window of its own open meanwhile: BAE's comes to the front
+    /// again.
+    pub window: bool,
 }
 
-/// Key payload.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeyInput {
-    /// Printable character.
-    Char(char),
-    /// Non-character key, by name (e.g. "Left", "Delete").
-    Named(String),
-}
+/// Straight red, green, blue, alpha.
+pub type Rgba = [f32; 4];
 
-/// What the plug-in reports back after an event (`PF_EO_*` and friends).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EventOutcome {
-    /// The plug-in consumed the event (`HANDLED_EVENT`).
-    pub handled: bool,
-    /// Keep sending drag events for this click.
-    pub continue_drag: bool,
-    /// Redraw now (`UPDATE_NOW`).
-    pub update_now: bool,
-    /// Always redraw on every event (`ALWAYS_UPDATE`).
-    pub always_update: bool,
-    /// Never redraw (`NEVER_UPDATE`).
-    pub never_update: bool,
-    /// Cursor the plug-in asked for (`AdjustCursor`).
-    pub cursor: Option<Cursor>,
-}
-
-/// Cursor requests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cursor {
-    /// Host default.
-    Default,
-    /// Hide.
-    None,
-    /// Crosshair.
-    Crosshair,
-    /// Hand.
-    Hand,
-    /// Move.
-    Move,
-    /// Plug-in drew its own cursor (`PF_Cursor_CUSTOM`).
-    Custom,
-}
-
-/// RGBA colour with float channels (Drawbot colours are float RGBA).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rgba(pub [f32; 4]);
-
-/// Path segment.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A piece of a path.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PathEl {
-    /// Move to.
-    MoveTo(f32, f32),
-    /// Line to.
-    LineTo(f32, f32),
-    /// Cubic bezier (c1, c2, end).
-    CubicTo(f32, f32, f32, f32, f32, f32),
-    /// Arc around a centre (cx, cy, radius, start angle, sweep), degrees.
-    Arc(f32, f32, f32, f32, f32),
-    /// Close the sub-path.
+    /// A new outline from here.
+    Move([f32; 2]),
+    /// A line to here.
+    Line([f32; 2]),
+    /// A Bézier curve: two control points, the end.
+    Curve([[f32; 2]; 3]),
+    /// A piece of a circle, an outline of its own unless one is begun.
+    Arc {
+        /// The circle's middle.
+        center: [f32; 2],
+        /// And radius.
+        radius: f32,
+        /// Where it starts, in degrees clockwise from the right.
+        start: f32,
+        /// How far it goes on from there.
+        sweep: f32,
+    },
+    /// Back to where the outline began.
     Close,
 }
 
-/// One recorded drawing command. Coordinates are in the surface's current
-/// transform, exactly as the plug-in issued them.
-#[derive(Clone, Debug, PartialEq)]
+/// How text is placed at its origin.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Align {
+    /// It begins there.
+    #[default]
+    Left,
+    /// Its middle is there.
+    Center,
+    /// It ends there.
+    Right,
+}
+
+/// One thing drawn, in points in the coordinates of [`UiEvent::frame`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DrawCmd {
-    /// Push a 2D affine transform (a, b, c, d, tx, ty).
-    PushTransform([f32; 6]),
-    /// Pop transform.
-    PopTransform,
-    /// Push a rectangular clip.
-    PushClip(LRect),
-    /// Pop clip.
-    PopClip,
-    /// Fill a path with a solid brush.
-    FillPath {
-        /// Geometry.
+    /// Keeps the transform and the clip for [`DrawCmd::Restore`].
+    Save,
+    /// The ones before the last [`DrawCmd::Save`].
+    Restore,
+    /// Applied before the transform there is: `x' = a x + c y + e`,
+    /// `y' = b x + d y + f`.
+    Transform([f32; 6]),
+    /// Nothing outside of this shows: left, top, right, bottom.
+    Clip([f32; 4]),
+    /// A path filled.
+    Fill {
+        /// The path.
         path: Vec<PathEl>,
-        /// Colour.
+        /// Its colour.
         color: Rgba,
-        /// Even-odd instead of non-zero winding.
+        /// Holes where it overlaps itself.
         even_odd: bool,
     },
-    /// Stroke a path with a pen.
-    StrokePath {
-        /// Geometry.
+    /// A line along a path.
+    Stroke {
+        /// The path.
         path: Vec<PathEl>,
-        /// Colour.
+        /// Its colour.
         color: Rgba,
-        /// Width in surface units.
+        /// Its width.
         width: f32,
-        /// Dash pattern (empty = solid).
+        /// Lengths of dashes and gaps (none: a whole line).
         dashes: Vec<f32>,
     },
-    /// Draw text with a host font.
+    /// A line of text in BAE's own font.
     Text {
-        /// Baseline origin.
-        origin: (f32, f32),
-        /// UTF-8 text.
+        /// On its baseline.
+        origin: [f32; 2],
+        /// The text.
         text: String,
-        /// Size in surface units.
+        /// The font's size.
         size: f32,
-        /// Colour.
+        /// Its colour.
         color: Rgba,
+        /// Where it is at `origin`.
+        align: Align,
+        /// Cut off where it is wider.
+        width: Option<f32>,
+        /// With an ellipsis then.
+        ellipsis: bool,
     },
-    /// Draw an image (RGBA8 premultiplied, row-major).
+    /// An image, a pixel a point.
     Image {
-        /// Destination top-left.
-        origin: (f32, f32),
-        /// Image width.
-        width: u32,
-        /// Image height.
-        height: u32,
-        /// Pixels.
+        /// Its left top corner.
+        origin: [f32; 2],
+        /// Width and height.
+        size: [u32; 2],
+        /// Its pixels: premultiplied red, green, blue, alpha, rows from the top.
+        #[serde(with = "hex")]
         rgba8: Vec<u8>,
-        /// Global opacity.
+        /// How much of it shows.
         opacity: f32,
+        /// Points a pixel covers.
+        scale: f32,
     },
 }
 
-/// A recorded drawing for one area/window, replayed by the UI (and shipped
-/// over IPC in out-of-process mode). Antialiasing is the UI's default.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DisplayList {
-    /// Commands in order.
-    pub cmds: Vec<DrawCmd>,
-}
+/// Bytes as text: a list of numbers is four times as long.
+mod hex {
+    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
 
-impl DisplayList {
-    /// Record a command.
-    pub fn push(&mut self, c: DrawCmd) {
-        self.cmds.push(c);
+    pub fn serialize<S: Serializer>(bytes: &[u8], to: S) -> Result<S::Ok, S::Error> {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let digits = bytes.iter().flat_map(|b| [b >> 4, b & 15]);
+        let text: String = digits.map(|d| DIGITS[usize::from(d)] as char).collect();
+        to.serialize_str(&text)
     }
 
-    /// True when push/pop pairs balance (a malformed list is discarded
-    /// rather than leaking a transform/clip into the host UI).
-    pub fn is_balanced(&self) -> bool {
-        let (mut t, mut c) = (0i32, 0i32);
-        for cmd in &self.cmds {
-            match cmd {
-                DrawCmd::PushTransform(_) => t += 1,
-                DrawCmd::PopTransform => t -= 1,
-                DrawCmd::PushClip(_) => c += 1,
-                DrawCmd::PopClip => c -= 1,
-                _ => {}
-            }
-            if t < 0 || c < 0 {
-                return false;
-            }
-        }
-        t == 0 && c == 0
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<u8>, D::Error> {
+        let text = std::borrow::Cow::<str>::deserialize(from)?;
+        let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+        let pairs = text.as_bytes().chunks(2);
+        pairs
+            .map(|pair| Some(digit(pair[0])? << 4 | digit(*pair.get(1)?)?))
+            .collect::<Option<_>>()
+            .ok_or_else(|| D::Error::custom("bytes in hexadecimal"))
     }
-}
-
-/// Overlay theme the host must supply to plug-ins that draw comp-viewer
-/// handles (colours and shadow settings matching the host UI theme).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OverlayTheme {
-    /// Foreground handle colour.
-    pub foreground: Rgba,
-    /// Shadow colour.
-    pub shadow: Rgba,
-    /// Shadow offset in pixels.
-    pub shadow_offset: (f32, f32),
-    /// Default stroke width.
-    pub stroke_width: f32,
-    /// Default vertex (handle) size.
-    pub vertex_size: f32,
 }
 
 #[cfg(test)]
@@ -279,22 +272,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_list_balance() {
-        let mut d = DisplayList::default();
-        d.push(DrawCmd::PushTransform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
-        d.push(DrawCmd::FillPath {
-            path: vec![
-                PathEl::MoveTo(0.0, 0.0),
-                PathEl::LineTo(1.0, 0.0),
-                PathEl::Close,
-            ],
-            color: Rgba([1.0; 4]),
-            even_odd: false,
-        });
-        assert!(!d.is_balanced());
-        d.push(DrawCmd::PopTransform);
-        assert!(d.is_balanced());
-        d.push(DrawCmd::PopClip);
-        assert!(!d.is_balanced());
+    fn a_drawing_travels() {
+        let drawing = vec![
+            DrawCmd::Save,
+            DrawCmd::Image {
+                origin: [1.0, 2.5],
+                size: [1, 2],
+                rgba8: vec![0, 1, 127, 255, 16, 200, 9, 128],
+                opacity: 0.5,
+                scale: 1.0,
+            },
+            DrawCmd::Restore,
+        ];
+        let text = serde_json::to_string(&drawing).unwrap();
+        assert!(text.contains("\"00017fff10c80980\""));
+        assert_eq!(
+            serde_json::from_str::<Vec<DrawCmd>>(&text).unwrap(),
+            drawing
+        );
+        assert!(serde_json::from_str::<Vec<DrawCmd>>(&text.replace("7f", "7")).is_err());
     }
 }

@@ -1,80 +1,20 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Sampled, Shader, unchanged},
-    gpu, rust_builtin,
+    effects::sampled::{Bumped, Sampled, Shader, unchanged},
+    gpu,
+    ink::Area,
+    rust_builtin,
 };
-use crate::{EffectTarget, TargetEffect, common};
-use crate::{
-    effects::{image_grid, layer_input},
-    params::Params,
-};
+use crate::{EffectTarget, TargetEffect};
+use crate::{effects::image_grid, params::Params};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, ParamKind, Time, Value};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
+use glam::DVec2;
 use std::sync::Arc;
-
-/// Blobbylize blurs the blob layer by Softness first, then finds the normals and
-/// the Cut Away threshold on that smooth height field in one pass.
-struct Blobbylize(Sampled);
-
-impl Effect for Blobbylize {
-    fn def(&self) -> &EffectDef {
-        self.0.def()
-    }
-    fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
-        self.0.uses_scene(p)
-    }
-    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
-        self.0.scene_lights(p)
-    }
-    fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
-        self.0.input_roi(p, roi)
-    }
-    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
-        self.0.output_bounds(p, input)
-    }
-    fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
-        self.0.layer_dependencies(p)
-    }
-    fn render(
-        &self,
-        ctx: &mut EncodeContext<'_>,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        self.encode(ctx, p, input, roi)
-    }
-}
-
-impl TargetEffect for Blobbylize {
-    fn encode(
-        &self,
-        target: &mut dyn EffectTarget,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        if roi.is_empty() {
-            return Ok(input.clone());
-        }
-        let s = &self.0;
-        let blob = layer_input::dependency(p, 2, true).and_then(|dep| {
-            target.effect_layer(&dep).cloned().or_else(|| {
-                (p.layer_bounds.is_empty() && p.value(2).is_none()).then(|| input.clone())
-            })
-        });
-        let v = Params::new(&s.def, p);
-        let blob = blob
-            .map(|b| common::blurred(target, &b, v.f(4) * 0.5))
-            .transpose()?;
-        s.shader
-            .dispatch(target, v, roi, input, [blob.as_ref()], [s.mode, 0])
-    }
-}
 
 /// CC Ripple Pulse: the Pulse Level over the last Time Span, asked for at 64
 /// delays (newest first) through `parameter_times`, fills the uniform slots
@@ -93,6 +33,11 @@ impl RipplePulse {
 }
 
 impl Effect for RipplePulse {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         self.0.def()
     }
@@ -168,13 +113,85 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
     roi.union(&image_grid::layer_rect(p.p))
 }
 
+/// Where the effects that only move a picture put one covering `ink`, from the
+/// maps in `cc.wgsl` (`None`: not one of these).
+pub(crate) fn reach(v: Params<'_>, ink: IRect) -> Option<IRect> {
+    let layer = image_grid::layer_rect(v.p);
+    let (origin, size) = (
+        [f64::from(layer.x0), f64::from(layer.y0)],
+        layer.size().map(f64::from),
+    );
+    let point = |id| {
+        let at = v
+            .def
+            .param(id)
+            .and_then(|p| v.render_point(p, origin, size));
+        DVec2::from_array(at.unwrap_or_default())
+    };
+    let ink = Area::of(ink).grown(DVec2::splat(0.5));
+    let along = |d: DVec2| ink.grown(d.abs());
+    let drawn = match v.def.match_name.as_str() {
+        "CC Bender" => {
+            let axis = point(4) - point(5);
+            let unit = if v.b(3) {
+                axis.length() * 0.005
+            } else {
+                DVec2::from_array(size).length() * 0.0025
+            };
+            // Bend goes on past Top, the farthest at a corner of the layer.
+            let up = |x: f64, y: f64| {
+                let corner = DVec2::new(origin[0] + x * size[0], origin[1] + y * size[1]);
+                2. * (corner - point(5)).dot(axis) / axis.length_squared() - 1.
+            };
+            let ups = [up(0., 0.), up(1., 0.), up(0., 1.), up(1., 1.)];
+            let most = ups.into_iter().fold(1., f64::max);
+            along(axis.normalize_or_zero().perp() * v.f(1) * unit * most)
+        }
+        "CC Ripple Pulse" => {
+            let level = |s: &bae_render::effect::ParameterSample| {
+                let value = s.values.iter().find(|(id, _)| *id == 2);
+                value.and_then(|(_, v)| v.as_f64()).unwrap_or(v.f(2))
+            };
+            let levels = v.p.parameter_samples.iter().map(level);
+            let (lo, hi) = levels.fold((v.f(2), v.f(2)), |(lo, hi), l| (lo.min(l), hi.max(l)));
+            ink.grown(DVec2::splat((hi - lo) * 0.01 * v.f(4).abs() * v.p.scale))
+        }
+        "CC Slant" => {
+            let amount = v.f(1) * 0.01;
+            let angle = amount * std::f64::consts::FRAC_PI_2;
+            let (lean, stretch) = if v.b(2) {
+                (amount, 1.)
+            } else {
+                (angle.sin(), angle.cos())
+            };
+            let floor = point(4).y;
+            let height = v.f(3) * 0.01 * stretch;
+            ink.mapped(|q| {
+                let y = q.y - floor;
+                DVec2::new(q.x - y * lean, floor + y * height)
+            })
+        }
+        "CC Smear" => along((point(2) - point(1)) * v.f(3) * 0.01),
+        "CC Split" | "CC Split 2" => {
+            let gap = if v.def.match_name == "CC Split" {
+                v.f(3)
+            } else {
+                v.f(3).max(v.f(4))
+            };
+            along((point(2) - point(1)).perp() * gap * 0.01 * 0.5)
+        }
+        _ => return None,
+    };
+    Some(drawn.pixels())
+}
+
 static SHADER: Shader = Shader {
     label: "bae.effects.distort.cc",
-    source: concat!(
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("../../effects/surface_lights.wgsl"),
-        include_str!("cc.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../effects/surface_lights.wgsl"),
+        bae_gpu::wgsl!("cc.wgsl"),
+    ],
 };
 
 pub(super) fn register(registry: &mut Registry) {
@@ -390,7 +407,7 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Blobbylize(Sampled {
+            Arc::new(Bumped(Sampled {
                 lights: Some(22),
                 def,
                 shader: &SHADER,

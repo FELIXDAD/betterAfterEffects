@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use bae_model::schema;
 use bae_model::{
-    AttrSpec, CommandError, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Specifier,
-    Stage, Transaction, Value,
+    AttrSpec, CommandError, ModelError, Op, Place, PrimPath, PrimSpec, PrimTree, PrimType,
+    Specifier, Stage, Transaction, Value,
 };
 
 pub(crate) fn fail(msg: impl Into<String>) -> CommandError {
@@ -58,6 +58,28 @@ pub(crate) fn create(
         prim_type: Some(ty),
         index,
     })?;
+    tx.place_child(path, index.map_or(Place::Last, Place::At));
+    Ok(())
+}
+
+/// Adds the subtree `tree` at `path` (its parent exists) in one op, at `index`
+/// in the edit target and at `place` among all its siblings.
+pub(crate) fn insert(
+    tx: &mut Transaction<'_>,
+    path: &PrimPath,
+    tree: PrimTree,
+    index: Option<usize>,
+    place: Place<'_>,
+) -> Result<(), CommandError> {
+    if let Some(parent) = path.parent() {
+        tx.ensure_spec(&parent)?;
+    }
+    tx.apply(Op::RestorePrim {
+        path: path.clone(),
+        tree,
+        index,
+    })?;
+    tx.place_child(path, place);
     Ok(())
 }
 
@@ -102,18 +124,22 @@ pub(crate) fn set(
     Ok(())
 }
 
-/// Replace the edit target's whole opinion about an attribute.
+/// Replace the edit target's whole opinion about an attribute; an empty one
+/// clears it ([`Transaction::clear_attr`]).
 pub(crate) fn write_attr(
     tx: &mut Transaction<'_>,
     path: &PrimPath,
     attr: &str,
     spec: AttrSpec,
 ) -> Result<(), CommandError> {
+    if spec.is_empty() {
+        return Ok(tx.clear_attr(path, attr)?);
+    }
     tx.ensure_spec(path)?;
     tx.apply(Op::SetAttr {
         path: path.clone(),
         attr: attr.to_owned(),
-        spec: (!spec.is_empty()).then_some(spec),
+        spec: Some(spec),
     })?;
     Ok(())
 }
@@ -169,22 +195,24 @@ pub(crate) fn composed_tree(stage: &Stage, path: &PrimPath) -> PrimTree {
 /// Rewrite every `PrimRef`/`AssetRef` value (static and keyframed) inside `tree`
 /// whose target lies under `from` so it points under `to` instead.
 pub(crate) fn retarget_refs(tree: &mut PrimTree, from: &PrimPath, to: &PrimPath) {
-    fn fix(v: &mut Value, from: &PrimPath, to: &PrimPath) {
+    map_refs(tree, &|p| p.reparent(from, to));
+}
+
+/// Rewrite the target of every `PrimRef`/`AssetRef` value (static and
+/// keyframed) inside `tree` to what `to` says, when it says something.
+pub(crate) fn map_refs(tree: &mut PrimTree, to: &impl Fn(&PrimPath) -> Option<PrimPath>) {
+    let fix = |v: &mut Value| {
         if let Value::PrimRef(p) | Value::AssetRef(p) = v
-            && let Some(n) = p.reparent(from, to)
+            && let Some(n) = to(p)
         {
             *p = n;
         }
-    }
+    };
     for a in tree.spec.attrs.values_mut() {
-        if let Some(v) = &mut a.value {
-            fix(v, from, to);
-        }
-        for k in a.keyframes.values_mut() {
-            fix(&mut k.value, from, to);
-        }
+        a.value.iter_mut().for_each(fix);
+        a.keyframes.values_mut().map(|k| &mut k.value).for_each(fix);
     }
     for c in &mut tree.children {
-        retarget_refs(c, from, to);
+        map_refs(c, to);
     }
 }

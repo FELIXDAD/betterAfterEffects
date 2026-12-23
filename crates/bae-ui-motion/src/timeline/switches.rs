@@ -10,6 +10,8 @@ pub(super) struct SwitchInput {
     pos: Option<Pos2>,
     cancel: bool,
     pixel_motion: bool,
+    /// Alt/Opt held (Alt-click Solo solos only that layer).
+    alt: bool,
 }
 
 impl SwitchInput {
@@ -19,7 +21,14 @@ impl SwitchInput {
             press: i.pointer.primary_pressed(),
             release: i.pointer.primary_released(),
             pos: i.pointer.interact_pos(),
-            cancel: i.key_pressed(egui::Key::Escape) || !i.focused,
+            // The keyboard leaving during the stroke cancels it. Not a window
+            // without it: on Windows a CEP panel's page keeps the keyboard
+            // after a click in it, and every switch was dead from then on.
+            cancel: i.key_pressed(egui::Key::Escape)
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::WindowFocused(false))),
+            alt: i.modifiers.alt,
         }
     }
 }
@@ -193,8 +202,27 @@ impl TimelinePanel {
         mut value: SwitchValue,
         locked: bool,
     ) -> egui::Response {
-        let resp = ui.interact(rect, id, Sense::click_and_drag());
-        if !locked || bae_model::editable_on_locked_layer(attr) {
+        // A project that may only be read: shown, not switched
+        // (`bae_ui::read_only`).
+        let read_only = bae_ui::read_only::locked(ui);
+        let sense = if read_only {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
+        let resp = ui.interact(rect, id, sense);
+        if read_only {
+            // Nothing changes, and the status bar says why.
+            if resp.contains_pointer() && ui.input(|i| i.pointer.primary_clicked()) {
+                bae_ui::read_only::refused(ui);
+            }
+        } else if attr == "solo" && input.alt {
+            // AE: Alt/Opt-click Solo solos this layer and unsolos all the
+            // others (one step).
+            if resp.clicked() {
+                cx.invoke_with("layer.solo_only", json!({"layer": layer}));
+            }
+        } else if !locked || bae_model::editable_on_locked_layer(attr) {
             if input.press
                 && resp.is_pointer_button_down_on()
                 && let Some(pos) = input.pos
@@ -228,6 +256,9 @@ impl TimelinePanel {
                 // Activation through the keyboard or accessibility tree has no pointer stroke.
                 set_switch(cx, [layer], attr, value.next(input.pixel_motion));
             }
+        } else if resp.clicked() {
+            // The model refuses it: “Layer … is locked” in the status bar.
+            set_switch(cx, [layer], attr, value.next(input.pixel_motion));
         }
         let name = tr(rows::switch_name(icon));
         let (on, mode) = match value {
@@ -251,13 +282,19 @@ impl TimelinePanel {
             )
         };
         let cell = cell(rect);
-        let ink = if resp.hovered() {
+        let ink = if read_only {
+            color::TEXT_DISABLED
+        } else if resp.hovered() {
             color::TEXT_STRONG
         } else {
             color::ICON
         };
         let p = ui.painter();
         paint_cell(p, cell, true);
+        if resp.hovered() && !read_only {
+            // AE 26: the switch under the pointer sits in a black cell.
+            p.rect_filled(cell.shrink(1.0), 1.5, Color32::BLACK);
+        }
         if matches!(icon, Icon::Shy) {
             icons::paint(
                 p,

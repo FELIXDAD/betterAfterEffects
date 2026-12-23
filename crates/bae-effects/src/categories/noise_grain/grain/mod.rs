@@ -9,37 +9,37 @@ use std::sync::Arc;
 
 const MATCH: Shader = Shader {
     label: "bae.effects.match-grain",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("hash.wgsl"),
-        include_str!("../../../../packages/add-grain/shaders/field.wgsl"),
-        include_str!("grain.wgsl"),
-        include_str!("match.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("hash.wgsl"),
+        bae_gpu::wgsl!("../../../../packages/add-grain/shaders/field.wgsl"),
+        bae_gpu::wgsl!("grain.wgsl"),
+        bae_gpu::wgsl!("match.wgsl"),
+    ],
 };
 const REMOVE: Shader = Shader {
     label: "bae.effects.remove-grain",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("grain.wgsl"),
-        include_str!("remove.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("grain.wgsl"),
+        bae_gpu::wgsl!("remove.wgsl"),
+    ],
 };
 /// Remove Grain fills a workgroup tile before the non-local means loop.
 const REMOVE_ENTRY: &str = "remove_main";
 const PROFILE: Shader = Shader {
     label: "bae.effects.grain-patches",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("profile.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("profile.wgsl"),
+    ],
 };
 const REDUCE: Shader = Shader {
     label: "bae.effects.grain-profile",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("reduce.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("reduce.wgsl"),
+    ],
 };
 pub(crate) fn prewarm(
     rt: &crate::gpu::Runtime,
@@ -100,6 +100,11 @@ impl Grain {
     }
 }
 impl Effect for Grain {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

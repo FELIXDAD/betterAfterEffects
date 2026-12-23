@@ -39,6 +39,20 @@ pub struct ImportFile {
     /// folder keeps its structure); created when missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Markers the file carries (its XMP metadata: AE's and Premiere's
+    /// markers), kept on the item; new layers of it copy them (AE's
+    /// Create Layer Markers from Footage XMP Metadata).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<FootageMarker>,
+}
+
+/// A marker of a file, at file time.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+pub struct FootageMarker {
+    /// From the file's first frame, in flicks.
+    pub time: Time,
+    #[serde(flatten)]
+    pub fields: crate::markers::MarkerFields,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -61,6 +75,10 @@ pub struct ImportParams {
     /// Create a composition matching the first imported source.
     #[serde(default)]
     pub create_comp: bool,
+    /// The layers added to `comp` copy their files' markers (default on:
+    /// AE's Create Layer Markers from Footage XMP Metadata).
+    #[serde(default)]
+    pub footage_markers: Option<bool>,
 }
 
 /// Output of `item.import`.
@@ -90,6 +108,8 @@ const ATTRS: &[&str] = &[
     "duration",
     "pixel_aspect",
     "alpha_mode",
+    "premultiply_color",
+    "invert_alpha",
     "has_video",
     "has_audio",
     "sequence:first_frame",
@@ -210,6 +230,17 @@ impl Command for ImportItems {
             for (attr, value) in f.attrs {
                 set(tx, &item, &attr, value)?;
             }
+            if !f.markers.is_empty() {
+                let markers = child(&item, query::MARKERS)?;
+                ensure_folder(tx, &markers)?;
+                for m in &f.markers {
+                    let name = query::unique_child_name(tx.stage(), &markers, "Marker");
+                    let path = child(&markers, &name)?;
+                    create(tx, &path, PrimType::MARKER, None)?;
+                    set(tx, &path, "time", Value::Time(m.time))?;
+                    m.fields.write(tx, &path)?;
+                }
+            }
             for op in file.to_ops(&item) {
                 tx.apply(op)?;
             }
@@ -227,7 +258,10 @@ impl Command for ImportItems {
                 } else {
                     LayerKind::Footage
                 };
-                layers.insert(0, add_imported_layer(tx, &comp, kind, &item)?);
+                layers.insert(
+                    0,
+                    add_imported_layer(tx, &comp, kind, &item, p.footage_markers)?,
+                );
             }
             if p.precompose && layers.len() > 1 {
                 let result = crate::precompose::Precompose.run(
@@ -385,9 +419,11 @@ impl Command for NewItem {
                         == Some(Value::PrimRef(old.clone()))
                 })
                 .collect();
+            let old_size = crate::source_size::size_of(tx.stage(), &old);
             tx.allow_locked(|tx| -> Result<(), CommandError> {
                 for layer in &users {
                     set(tx, layer, "source", Value::PrimRef(item.clone()))?;
+                    crate::source_size::replaced(tx, layer, old_size)?;
                 }
                 Ok(())
             })?;
@@ -403,10 +439,12 @@ pub(crate) fn add_imported_layer(
     comp: &PrimPath,
     kind: LayerKind,
     item: &PrimPath,
+    footage_markers: Option<bool>,
 ) -> Result<PrimPath, CommandError> {
     let mut params = CreateLayerParams::with_source(comp, kind, item, Time::ZERO);
     params.name = Some(query::display_name_of(tx.stage(), item));
     params.index = Some(0);
+    params.defaults.footage_markers = footage_markers;
     Ok(CreateLayer.run(tx, params)?.path)
 }
 
@@ -482,6 +520,7 @@ impl Command for ReplaceFile {
         if !view.is_a(&PrimType::ASSET) || kind == "solid" {
             return Err(fail(format!("{} is not a footage item", p.item)));
         }
+        let old_size = crate::source_size::size_of(tx.stage(), &p.item);
         let path = Path::new(&p.file.path);
         let mut file = AssetFile::from_path(path, None, false)
             .map_err(|e| fail(format!("cannot use {}: {e}", p.file.path)))?;
@@ -489,7 +528,9 @@ impl Command for ReplaceFile {
             && let Some(old) = AssetFile::from_prim(&view)
             && old.file_name() == file.file_name()
         {
-            file.relative = old.relative;
+            // Not the copy in the project (`.baez`): that is of the file as it
+            // was. The next save takes this one in.
+            file.relative = old.relative.filter(|r| !r.starts_with("assets/"));
         }
         if let Some(bad) = p.file.attrs.keys().find(|k| !ATTRS.contains(&k.as_str())) {
             return Err(fail(format!("{bad} is not a footage attribute")));
@@ -563,6 +604,6 @@ impl Command for ReplaceFile {
         for op in file.to_ops(&p.item) {
             tx.apply(op)?;
         }
-        Ok(())
+        crate::source_size::resized(tx, &p.item, old_size)
     }
 }

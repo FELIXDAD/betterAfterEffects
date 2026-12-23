@@ -60,9 +60,7 @@ fn prop_line(
         widgets::clipped_text(ui.painter(), pos2(r.left(), r.center().y), label, theme::body(), color::TEXT, r.width());
         let value = session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(path, attr))
+            .preview_value(path, attr)
             .cloned()
             .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
         if let Some(v) = value {
@@ -201,7 +199,9 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
         );
         let galley = ui.painter().layout_job(job);
         let lift = PROP_ROW_H - height;
-        let text_top = row_top + (PROP_ROW_H - galley.size().y) / 2.0 - lift;
+        // A taller UI font can use up the first row's entire top inset.
+        // Keep both the title and the Reset hit target inside the panel.
+        let text_top = row_top + ((PROP_ROW_H - galley.size().y) / 2.0 - lift).max(0.0);
         let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x, height), Sense::hover());
         resp.labeled(egui::WidgetType::Label, title);
         let r = Rect::from_min_size(pos2(r.left(), text_top), galley.size());
@@ -220,14 +220,23 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
                 .painter()
                 .layout_no_wrap(a.to_owned(), theme::body(), color::ACCENT);
             let at = pos2(ui.cursor().left(), text_top);
+            // Reset changes the project: shown, not run, while it may only
+            // be read (`bae_ui::read_only`).
+            let locked = bae_ui::read_only::locked(ui);
             let resp = ui
                 .interact(
                     Rect::from_min_size(at, link.size()),
                     ui.id().with(("prop-action", title, a)),
-                    Sense::click(),
+                    if locked {
+                        Sense::hover()
+                    } else {
+                        Sense::click()
+                    },
                 )
                 .labeled(egui::WidgetType::Link, a);
-            let c = if resp.hovered() {
+            let c = if locked {
+                color::TEXT_DISABLED
+            } else if resp.hovered() {
                 color::ACCENT_HOVER
             } else {
                 color::ACCENT
@@ -289,32 +298,24 @@ fn prop_row(
             }
             common::goto(ui, left + PROP_NAME);
             // Scale's and a rectangle's or ellipse's Size's link (AE).
-            let linked = attr.ends_with("scale") || attr == "size";
+            let linked = query::chain_attr(stage, path, attr).is_some();
             let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
             let (r, _) = ui.allocate_exact_size(
                 vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
                 Sense::hover(),
             );
-            widgets::clipped_text(
-                ui.painter(),
-                pos2(r.left(), r.center().y),
-                label,
-                theme::body(),
-                color::TEXT,
-                r.width(),
-            );
+            crate::origin::name_with_marker(ui, r, label, color::TEXT, cx, path, attr);
             if linked {
-                // AE's Constrain Proportions link (BAE's scale stays linked).
+                // AE's Constrain Proportions chain.
                 common::goto(ui, left + PROP_LINK);
                 let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                icons::paint(ui.painter(), r, Icon::Link, color::ACCENT);
+                let paths: Vec<PrimPath> = std::iter::once(path).chain(also).cloned().collect();
+                common::chain_switch(ui, cx, r, &paths, attr, now, tr(label));
             }
             common::goto(ui, left + PROP_VALUE);
             let value = session
                 .lock()
-                .scrub
-                .as_ref()
-                .and_then(|s| s.value_for(path, attr))
+                .preview_value(path, attr)
                 .cloned()
                 .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
             if let Some(v) = value {
@@ -324,6 +325,7 @@ fn prop_row(
                     field: Some(PROP_FIELD),
                     trim: true,
                     mixed,
+                    unlinked: !query::constrained(stage, path, attr),
                 };
                 let right = left + size.x - PROP_MARGIN;
                 let edit = match choice(ui, id, stage, path, attr, &v, label, right) {
@@ -421,6 +423,17 @@ pub struct EffectControlsPanel {
     locked: Option<PrimPath>,
     /// The layer shown last (what the tab's lock locks to).
     shown: Option<PrimPath>,
+    /// Where it is listed among the open Effect Controls (`controls_views`),
+    /// until it closes.
+    listed: Option<(SharedSession, String)>,
+}
+
+impl Drop for EffectControlsPanel {
+    fn drop(&mut self) {
+        if let Some((session, id)) = &self.listed {
+            session.lock().controls_views.remove(id);
+        }
+    }
 }
 
 impl Panel for EffectControlsPanel {
@@ -443,6 +456,12 @@ impl Panel for EffectControlsPanel {
 
     fn set_locked(&mut self, locked: bool) {
         self.locked = if locked { self.shown.clone() } else { None };
+        if let Some((session, id)) = &self.listed {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -488,21 +507,39 @@ impl Panel for EffectControlsPanel {
             }
             return true;
         }
-        if action.id == ids::DUPLICATE
+        // Cmd+`: the selected effects open with all their groups and
+        // twirled rows, or all close (AE 26.2).
+        if action.id == ids::TWIRL
+            && let Some(layer) = self.layer(cx.stage, &session)
+            && let Some(registries) = crate::effects::registries(cx.resources)
+        {
+            let selected = session.lock().selected_effects.clone();
+            let defs: Vec<_> = bae_motion::effect::effects_of(cx.stage, &layer)
+                .into_iter()
+                .filter(|e| selected.contains(e))
+                .filter_map(|e| {
+                    let prim = cx.stage.prim(&e)?;
+                    let name = bae_motion::query::static_value(&prim, "match_name")?;
+                    let def = registries.def(name.as_str()?)?;
+                    Some((e, def))
+                })
+                .collect();
+            // The top selected effect decides: open, everything closes.
+            if let Some((top, _)) = defs.first() {
+                let open = !self.controls.is_open(top);
+                for (e, def) in &defs {
+                    self.controls.twirl_all(e, def, open);
+                }
+                return true;
+            }
+        }
+        // Select All here: all of the layer's effects (AE 26.2).
+        if action.id == ids::SELECT_ALL
             && let Some(layer) = self.layer(cx.stage, &session)
         {
-            let before = bae_motion::effect::effects_of(cx.stage, &layer);
-            let mut s = session.lock();
-            let selected: Vec<_> = before
-                .iter()
-                .filter(|p| s.selected_effects.contains(p))
-                .collect();
-            if !selected.is_empty() {
-                cx.invoke_with("effect.duplicate", json!({"effects":selected}));
-                s.expect(crate::session::Pending::NewEffects {
-                    layers: vec![layer],
-                    before,
-                });
+            let effects = bae_motion::effect::effects_of(cx.stage, &layer);
+            if !effects.is_empty() {
+                session.lock().select_effects(effects);
                 return true;
             }
         }
@@ -526,12 +563,31 @@ impl Panel for EffectControlsPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        self.panel_ui(ui, cx);
+        // Pointers on the property rows (others', agents'), this user's
+        // for them.
+        crate::presence::row_pointers(ui, cx, None, None);
+        crate::effects::plugin_color_picker(ui);
+    }
+}
+
+impl EffectControlsPanel {
+    /// The panel's own drawing ([`Panel::ui`] adds the pointers after it).
+    fn panel_ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
         let stage = cx.stage;
         if self.locked.as_ref().is_some_and(|l| !stage.has_prim(l)) {
             self.locked = None;
         }
+        let id = cx.panel.as_str().to_owned();
+        if session.lock().controls_views.get(&id) != Some(&self.locked) {
+            session
+                .lock()
+                .controls_views
+                .insert(id.clone(), self.locked.clone());
+        }
+        self.listed = Some((session.clone(), id));
         self.shown = self.layer(stage, &session);
         let Some(layer) = self.shown.clone() else {
             common::empty_hint(
@@ -545,7 +601,10 @@ impl Panel for EffectControlsPanel {
         // pointer (AE 26 marks nothing else); a drop applies it to the layer
         // shown.
         let area = ui.max_rect();
+        // Effects of this layer dragged here reorder (their headers and the
+        // space below take them); others are applied or copied to it.
         if let Some(fx) = egui::DragAndDrop::payload::<crate::effects::EffectDrag>(ui.ctx())
+            && fx.moved_within(&layer).is_none()
             && ui.rect_contains_pointer(area)
         {
             crate::drag_feedback::accept(ui.ctx());
@@ -695,6 +754,12 @@ impl Panel for PreviewPanel {
                 .on_hover_text(tr(tip))
                 .clicked()
             {
+                // AE: Shift-click the frame buttons steps 10 frames.
+                let mut inv = inv;
+                if inv.id == ids::STEP && ui.input(|i| i.modifiers.shift) {
+                    let step = inv.params["frames"].as_i64().unwrap_or(1);
+                    inv = Invocation::with_params(ids::STEP, json!({"frames": step * 10}));
+                }
                 actions::handle(&inv, cx, &session);
             }
         }
@@ -705,126 +770,228 @@ impl Panel for PreviewPanel {
         // The options below the transport row show when the panel has room for
         // them (AE's Default workspace shows the transport row only).
         if ui.available_height() >= PREVIEW_OPTIONS_H {
-            egui::ScrollArea::vertical()
+            let options = egui::ScrollArea::vertical()
                 .id_salt("preview-options")
-                .show(ui, |ui| preview_options(ui, &session, info.as_ref()));
+                .show(ui, |ui| {
+                    preview_options(ui, &session, info.as_ref());
+                    ui.unique_id()
+                });
+            // egui exposes the bar but not the scrollable options.
+            ui.ctx().accesskit_node_builder(options.inner, |node| {
+                node.set_role(egui::accesskit::Role::ScrollView);
+                node.set_scroll_y(options.state.offset.y.into());
+                node.set_scroll_y_min(0.0);
+                node.set_scroll_y_max(
+                    (options.content_size.y - options.inner_rect.height())
+                        .max(0.0)
+                        .into(),
+                );
+            });
         }
     }
 }
 
+/// The Preview panel's frame rate presets after Auto.
+const PREVIEW_RATES: [f64; 12] = [
+    8.0, 10.0, 12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0,
+];
+
+/// The Preview panel's frame rate: typed, from 1 to 999 fps like a
+/// composition's own rate (no question above 240 fps: Composition Settings
+/// asks that), or picked from the presets. The first preset is Auto, the
+/// composition's rate in brackets. The new rate when it changed (`None` is Auto).
+fn preview_fps(ui: &mut Ui, fps: Option<f64>, auto: f64) -> Option<Option<f64>> {
+    use crate::dialogs::fps_text;
+    let id = ui.id().with("preview-fps");
+    let auto_text = format!("({auto:.2})");
+    let mut text = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| fps.map_or_else(|| auto_text.clone(), fps_text));
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let r = ui
+            .add(
+                egui::TextEdit::singleline(&mut text)
+                    .desired_width(52.0)
+                    .text_color(color::TEXT_STRONG),
+            )
+            .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(id, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(id));
+            picked = typed_preview_fps(&text).map(Some);
+        }
+        let items: Vec<Option<String>> = std::iter::once(auto_text)
+            .chain(PREVIEW_RATES.iter().map(|r| fps_text(*r)))
+            .map(Some)
+            .collect();
+        let menu =
+            crate::dialogs::menu_button(ui, id.with("menu"), &items, tr("Frame Rate Presets"));
+        if let Some(i) = menu {
+            ui.data_mut(|d| d.remove::<String>(id));
+            picked = Some((i > 0).then(|| PREVIEW_RATES[i - 1]));
+        }
+    });
+    picked.filter(|p| *p != fps)
+}
+
+/// A typed preview frame rate: a number from 1 to 999 fps
+/// ([`bae_motion::comp::FRAME_RATE_RANGE`]). Anything else keeps the rate.
+fn typed_preview_fps(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|f| bae_motion::comp::FRAME_RATE_RANGE.contains(f))
+}
+
+/// The width of AE 26's preview options, 7 pt from the panel's left edge.
+const PREVIEW_FORM_W: f32 = 195.0;
+/// Where the icon buttons at its right are, and one's size.
+const PREVIEW_ICON: egui::Vec2 = egui::vec2(22.0, 20.0);
+
+/// The preview options, laid out as AE 26's: each label above its control,
+/// every control across the form, the icon buttons lined up at its right edge.
 /// Each shortcut has its own playback settings.
 fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>) {
+    let width = PREVIEW_FORM_W.min(ui.available_width() - 14.0).max(120.0);
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 7,
+            right: 7,
+            top: 6,
+            bottom: 6,
+        })
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = egui::vec2(3.0, 4.0);
+            ui.spacing_mut().interact_size.y = 19.0;
+            preview_form(ui, session, info, width);
+        });
+}
+
+/// An icon that is on or off in the preview options.
+fn preview_toggle(ui: &mut Ui, icon: Icon, name: &str, on: &mut bool) {
+    let (rect, _) = ui.allocate_exact_size(PREVIEW_ICON, Sense::hover());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    if icons::button(&mut child, icon, 20.0, *on)
+        .labeled_toggle(egui::WidgetType::Checkbox, tr(name), *on)
+        .on_hover_text(tr(name))
+        .clicked()
+    {
+        *on = !*on;
+    }
+}
+
+fn preview_form(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>, width: f32) {
     use crate::session::{PreviewRange, PreviewShortcut};
-    const RATES: [f64; 12] = [
-        8.0, 10.0, 12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0,
-    ];
-    let lw = 82.0;
+    use bae_ui::dialog;
+    let heading = |ui: &mut Ui, text: &str| {
+        ui.label(tr(text));
+        ui.add_space(-2.0);
+    };
     let mut shortcut = session.lock().preview.selected;
-    ui.add_space(4.0);
-    bae_ui::dialog::row(ui, lw, tr("Shortcut"), |ui| {
+    let mut reset = false;
+    heading(ui, "Shortcut");
+    dialog::line(ui, PREVIEW_ICON.y, |ui| {
         let mut i = shortcut as usize;
         let names = PreviewShortcut::ALL.map(|s| tr(s.name()));
-        if widgets::dropdown(ui, "preview-shortcut", &mut i, &names, 145.0).changed() {
+        let combo = width - PREVIEW_ICON.x - 4.0;
+        if widgets::dropdown(ui, "preview-shortcut", &mut i, &names, combo).changed() {
             shortcut = PreviewShortcut::ALL[i];
             session.lock().preview.selected = shortcut;
         }
+        dialog::at_x(ui, width - PREVIEW_ICON.x);
+        let tip = tr("Reset this shortcut's preview options");
+        reset = icons::button(ui, Icon::ResetValue, 20.0, false)
+            .labeled(egui::WidgetType::Button, tip)
+            .on_hover_text(tip)
+            .clicked();
     });
     let mut o = session.lock().preview.profiles[shortcut as usize].clone();
     let before = o.clone();
-    widgets::checkbox(ui, &mut o.repeat, tr("Loop"));
-    bae_ui::dialog::row(ui, lw, tr("Include:"), |ui| {
-        for (icon, name, on) in [
-            (Icon::Eye, "Include Video", &mut o.video),
-            (Icon::Speaker, "Include Audio", &mut o.audio),
-        ] {
-            if icons::button(ui, icon, 18.0, *on)
-                .labeled_toggle(egui::WidgetType::Checkbox, tr(name), *on)
-                .on_hover_text(tr(name))
-                .clicked()
-            {
-                *on = !*on;
-            }
-        }
+    ui.add_space(2.0);
+    dialog::line(ui, PREVIEW_ICON.y, |ui| {
+        ui.label(tr("Include:"));
+        // Left of the column of Reset and Loop, as AE's.
+        dialog::at_x(ui, width - 3.0 * PREVIEW_ICON.x - 12.0);
+        preview_toggle(ui, Icon::Eye, "Include Video", &mut o.video);
+        ui.add_space(2.0);
+        preview_toggle(ui, Icon::Speaker, "Include Audio", &mut o.audio);
+        dialog::at_x(ui, width - PREVIEW_ICON.x);
+        preview_toggle(ui, Icon::Loop, "Loop", &mut o.repeat);
     });
     widgets::checkbox(ui, &mut o.cache_before, tr("Cache Before Playback"));
     widgets::checkbox(ui, &mut o.cache_from_current, tr("Cache From Current Time"));
-    bae_ui::dialog::row(ui, lw, tr("Range"), |ui| {
-        let names = [
-            tr("Work Area"),
-            tr("Work Area Extended By Current Time"),
-            tr("Entire Duration"),
-        ];
-        let ranges = [
-            PreviewRange::WorkArea,
-            PreviewRange::WorkAreaExtended,
-            PreviewRange::EntireDuration,
-        ];
-        let mut i = ranges.iter().position(|r| *r == o.range).unwrap_or(1);
-        if widgets::dropdown(ui, "preview-range", &mut i, &names, 180.0).changed() {
-            o.range = ranges[i];
-        }
-    });
-    bae_ui::dialog::row(ui, lw, tr("Play From"), |ui| {
-        let names = [tr("Start of Range"), tr("Current Time")];
-        let mut i = usize::from(o.from_current);
-        if widgets::dropdown(ui, "preview-from", &mut i, &names, 180.0).changed() {
-            o.from_current = i == 1;
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.add_space(4.0);
-        ui.vertical(|ui| {
-            ui.label(tr("Frame Rate"));
-            let auto = info.map_or(30.0, |i| i.frame_rate.as_f64());
-            let mut names = vec![format!("({auto:.2})")];
-            names.extend(RATES.iter().map(|r| format!("{r}")));
-            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            let mut i = o
-                .fps
-                .and_then(|f| RATES.iter().position(|r| (r - f).abs() < 1e-3))
-                .map_or(0, |p| p + 1);
-            if widgets::dropdown(ui, "preview-fps", &mut i, &refs, 70.0).changed() {
-                o.fps = (i > 0).then(|| RATES[i - 1]);
-            }
-        });
-        ui.vertical(|ui| {
-            ui.label(tr("Skip"));
-            let mut skip = f64::from(o.skip);
-            if ui
-                .add(
-                    widgets::HotNumber::new(&mut skip)
-                        .label(tr("Skip"))
-                        .range(0.0..=99.0)
-                        .decimals(0),
-                )
-                .changed()
-            {
-                o.skip = skip as u32;
-            }
-        });
-        ui.vertical(|ui| {
-            ui.label(tr("Resolution"));
-            let names = [
-                tr("Auto"),
-                tr("Full"),
-                tr("Half"),
-                tr("Third"),
-                tr("Quarter"),
-            ];
-            let mut i = o.resolution.map_or(0, |r| r as usize);
-            if widgets::dropdown(ui, "preview-res", &mut i, &names, 90.0).changed() {
-                o.resolution = (i > 0).then_some(i as u32);
-            }
-        });
-    });
-    widgets::checkbox(ui, &mut o.fullscreen, tr("Full Screen"));
     ui.add_space(2.0);
-    ui.label(tr("On ({shortcut}) Stop:").replace("{shortcut}", tr(shortcut.name())));
-    ui.indent("preview-stop", |ui| {
-        widgets::checkbox(ui, &mut o.play_cached, tr("If caching, play cached frames"));
-        widgets::checkbox(ui, &mut o.move_time, tr("Move time to preview time"));
+    heading(ui, "Range");
+    let names = [
+        tr("Work Area"),
+        tr("Work Area Extended By Current Time"),
+        tr("Entire Duration"),
+    ];
+    let ranges = [
+        PreviewRange::WorkArea,
+        PreviewRange::WorkAreaExtended,
+        PreviewRange::EntireDuration,
+    ];
+    let mut i = ranges.iter().position(|r| *r == o.range).unwrap_or(1);
+    if widgets::dropdown(ui, "preview-range", &mut i, &names, width).changed() {
+        o.range = ranges[i];
+    }
+    ui.add_space(2.0);
+    heading(ui, "Play From");
+    let names = [tr("Start of Range"), tr("Current Time")];
+    let mut i = usize::from(o.from_current);
+    if widgets::dropdown(ui, "preview-from", &mut i, &names, width).changed() {
+        o.from_current = i == 1;
+    }
+    ui.add_space(2.0);
+    // Frame rate, skip and resolution under their labels.
+    let (skip_x, res_x) = (78.0, 128.0_f32.min(width - 60.0));
+    dialog::line(ui, 14.0, |ui| {
+        for (x, text) in [(0.0, "Frame Rate"), (skip_x, "Skip"), (res_x, "Resolution")] {
+            dialog::at_x(ui, x);
+            ui.label(tr(text));
+        }
     });
-    if ui.button(tr("Reset")).clicked() {
+    ui.add_space(-2.0);
+    dialog::line(ui, 19.0, |ui| {
+        let auto = info.map_or(30.0, |i| i.frame_rate.as_f64());
+        if let Some(fps) = preview_fps(ui, o.fps, auto) {
+            o.fps = fps;
+        }
+        dialog::at_x(ui, skip_x);
+        let mut skip = f64::from(o.skip);
+        let number = widgets::HotNumber::new(&mut skip)
+            .label(tr("Skip"))
+            .range(0.0..=99.0)
+            .decimals(0);
+        if ui.add(number).changed() {
+            o.skip = skip as u32;
+        }
+        dialog::at_x(ui, res_x);
+        let names = [
+            tr("Auto"),
+            tr("Full"),
+            tr("Half"),
+            tr("Third"),
+            tr("Quarter"),
+        ];
+        let mut i = o.resolution.map_or(0, |r| r as usize);
+        if widgets::dropdown(ui, "preview-res", &mut i, &names, width - res_x).changed() {
+            o.resolution = (i > 0).then_some(i as u32);
+        }
+    });
+    ui.add_space(4.0);
+    widgets::checkbox(ui, &mut o.fullscreen, tr("Full Screen"));
+    ui.add_space(6.0);
+    ui.label(tr("On ({shortcut}) Stop:").replace("{shortcut}", tr(shortcut.name())));
+    widgets::checkbox(ui, &mut o.play_cached, tr("If caching, play cached frames"));
+    widgets::checkbox(ui, &mut o.move_time, tr("Move time to preview time"));
+    if reset {
         o = shortcut.defaults();
     }
     if o != before {
@@ -859,6 +1026,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Numpad 0", "数字小键盘 0"),
     ("Shift + Numpad 0", "Shift + 数字小键盘 0"),
     ("Cache From Current Time", "从当前时间缓存"),
+    (
+        "Reset this shortcut's preview options",
+        "将这个快捷键的预览选项重置为默认值",
+    ),
     ("If caching, play cached frames", "如果缓存，则播放缓存的帧"),
     ("Move time to preview time", "将时间移到预览时间"),
     // Properties
@@ -886,6 +1057,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Force Alignment", "强制对齐"),
     ("First Margin", "首字边距"),
     ("Last Margin", "末字边距"),
+    ("More Options", "更多选项"),
+    ("Fill & Stroke", "填充和描边"),
+    ("Inter-Character Blending", "字符间混合"),
+    ("Anchor Point Grouping", "锚点分组"),
+    ("Grouping Alignment", "分组对齐"),
     ("Roundness", "圆度"),
     ("Points", "点"),
     ("Inner Radius", "内径"),
@@ -1047,7 +1223,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     crate::register_panel(
         app,
         "properties",
-        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default())),
+        bae_ui::PanelKind::new("Properties", |_| Box::new(PropertiesPanel::default()))
+            .edits_project(),
     );
     crate::register_panel(
         app,
@@ -1059,7 +1236,9 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
                 .and_then(|v| v["show_presets"].as_bool())
                 .unwrap_or(false);
             Box::new(panel)
-        }),
+        })
+        .multi_instance()
+        .edits_project(),
     );
     crate::register_panel(
         app,

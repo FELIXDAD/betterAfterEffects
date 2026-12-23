@@ -9,11 +9,9 @@ use bae_gpu::wgpu;
 use glam::{DAffine2, DVec2};
 use rustc_hash::FxHashMap;
 
-use crate::error::RenderError;
 use crate::geom::IRect;
 use crate::gpu::{BlendKind, DrawData, Variant, flags};
 use crate::graph::{CompositeNode, NodeId};
-use crate::light::CasterPixels;
 use crate::source::{GpuImage, ImageAlpha};
 
 /// Texels between atlas entries (bilinear lookups stay inside their entry).
@@ -35,10 +33,8 @@ pub(crate) fn casters(c: &CompositeNode, skipped: impl Fn(NodeId) -> bool) -> Ve
         else {
             continue;
         };
-        for caster in lighting.casters.iter() {
-            if let CasterPixels::Image(id) = caster.pixels
-                && !ids.contains(&id)
-            {
+        for id in lighting.caster_images() {
+            if !ids.contains(&id) {
                 ids.push(id);
             }
         }
@@ -107,7 +103,7 @@ impl super::ExecCtx<'_> {
         atlas: &GpuImage,
         slots: &FxHashMap<NodeId, [u32; 2]>,
         outputs: &[Option<GpuImage>],
-    ) -> Result<(), RenderError> {
+    ) {
         let device = self.gpu.device();
         let size = atlas.texture_size();
         let mut draws = Vec::with_capacity(slots.len());
@@ -132,10 +128,15 @@ impl super::ExecCtx<'_> {
                     ImageAlpha::Opaque => flags::OPAQUE,
                 };
             draws.push(d);
-            groups.push(
-                self.pipelines
-                    .textures(device, Some(&img.view), None, None, None, None),
-            );
+            groups.push(self.pipelines.textures(
+                device,
+                Some(&img.view),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ));
         }
         let first = self.write_draws(&draws);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -165,7 +166,7 @@ impl super::ExecCtx<'_> {
             .composite(device, self.format, kind, Variant::Plain)
         else {
             self.incomplete = true;
-            return Ok(());
+            return;
         };
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, self.draws_group, &[]);
@@ -175,7 +176,6 @@ impl super::ExecCtx<'_> {
             pass.draw(0..6, n..n + 1);
             self.draw_calls += 1;
         }
-        Ok(())
     }
 }
 

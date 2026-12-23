@@ -36,12 +36,6 @@ pub enum AgentError {
     Invalid(String),
 }
 
-impl AgentError {
-    pub fn is_denied(&self) -> bool {
-        matches!(self, AgentError::Denied(_))
-    }
-}
-
 /// One command invocation inside [`AgentSession::execute`].
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -122,10 +116,6 @@ impl AgentSession {
         self.permission
     }
 
-    pub fn set_permission(&mut self, permission: Permission) {
-        self.permission = permission;
-    }
-
     /// The sublayer this agent's edits are written to (its proposal layer unless it
     /// switched with `sublayer.set_edit_target`).
     pub fn edit_target(&self) -> &SublayerId {
@@ -172,7 +162,13 @@ impl AgentSession {
         if stage.sublayer(&target).is_some() {
             return Ok(target);
         }
-        let proposal = self.identity.proposal_layer().clone();
+        let mut proposal = self.identity.proposal_layer().clone();
+        // Its layer as an earlier version spelled it (`agent/Claude`), or as
+        // another machine's agent of that name did: the same files, so the
+        // same layer (`docs/spec/sync.md` 4.1).
+        if let Some(existing) = stage.sublayer_sharing_files(&proposal) {
+            proposal = existing.clone();
+        }
         if stage.sublayer(&proposal).is_none() {
             let params = serde_json::json!({ "id": proposal, "index": 0 });
             if ws.registry.get("sublayer.create").is_some() {
@@ -199,6 +195,7 @@ impl AgentSession {
         steps: &[Step],
     ) -> Result<ExecOutcome, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         if steps.is_empty() {
             return Err(AgentError::Invalid("no commands to run".into()));
         }
@@ -284,6 +281,15 @@ impl AgentSession {
                             },
                         }
                     })?;
+                crate::attrs::check(tx.stage(), &cmd.info().id, &params).map_err(|message| {
+                    TxError {
+                        step: i,
+                        error: CommandError::InvalidParams {
+                            command: cmd.info().id.clone(),
+                            message,
+                        },
+                    }
+                })?;
                 let out = cmd
                     .run_json(tx, params)
                     .map_err(|error| TxError { step: i, error })?;
@@ -342,12 +348,14 @@ impl AgentSession {
     /// As the user, only when the user's last step is this agent's.
     pub fn undo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         self.step(ws, true)
     }
 
     /// Redo this agent's most recently undone step.
     pub fn redo(&mut self, ws: &mut WorkspaceMut<'_>) -> Result<Option<StageEvent>, AgentError> {
         self.require_write()?;
+        ws.read_only()?;
         self.step(ws, false)
     }
 
@@ -437,6 +445,36 @@ mod tests {
         AgentSession::new(AgentIdentity::new("claude").unwrap(), p)
     }
 
+    /// A project an earlier version had agent `Claude` write: its layer is
+    /// `agent/Claude`. The agent now proposes in `agent/claude`, which would
+    /// be the same files (and creating it is refused): it goes on writing
+    /// the layer it has, with its own-layer permission.
+    #[test]
+    fn an_agent_writes_its_layer_as_an_earlier_version_spelled_it() {
+        let mut ws = workspace();
+        let old = SublayerId::new("agent/Claude").unwrap();
+        ws.project.stage.create_sublayer(old.clone(), 0).unwrap();
+        let mut s = AgentSession::new(AgentIdentity::new("Claude").unwrap(), Permission::OwnLayer);
+        let out = s
+            .execute(
+                &mut ws.view(),
+                None,
+                &[step(
+                    "attr.set",
+                    json!({ "path": "/comp/title", "attr": "transform:opacity", "value": {"type": "float", "value": 50.0} }),
+                )],
+            )
+            .unwrap();
+        assert_eq!(out.event.sublayers, vec![old.clone()]);
+        let stage = &ws.project.stage;
+        assert_eq!(stage.layer_stack()[0], old);
+        assert!(
+            stage
+                .sublayer(&SublayerId::new("agent/claude").unwrap())
+                .is_none()
+        );
+    }
+
     #[test]
     fn writes_go_to_the_proposal_layer() {
         let mut ws = workspace();
@@ -447,7 +485,7 @@ mod tests {
                 None,
                 &[step(
                     "attr.set",
-                    json!({ "path": "/comp/title", "attr": "opacity", "value": {"type": "float", "value": 50.0} }),
+                    json!({ "path": "/comp/title", "attr": "transform:opacity", "value": {"type": "float", "value": 50.0} }),
                 )],
             )
             .unwrap();
@@ -456,7 +494,7 @@ mod tests {
         let stage = &ws.project.stage;
         assert_eq!(stage.layer_stack()[0], own);
         let title = stage.prim(&PrimPath::new("/comp/title").unwrap()).unwrap();
-        assert_eq!(title.attr_source("opacity"), Some(&own));
+        assert_eq!(title.attr_source("transform:opacity"), Some(&own));
         // The stage's own edit target is restored for other users.
         assert_eq!(stage.edit_target(), &SublayerId::root());
         // Undo is per agent.
@@ -466,7 +504,7 @@ mod tests {
             .stage
             .prim(&PrimPath::new("/comp/title").unwrap())
             .unwrap();
-        assert!(title.attr("opacity").is_none());
+        assert!(title.attr("transform:opacity").is_none());
     }
 
     #[test]
@@ -479,10 +517,16 @@ mod tests {
             let err = s
                 .execute(&mut ws.view(), None, &[step(&id, json!({}))])
                 .unwrap_err();
-            assert!(err.is_denied(), "{id}: {err}");
+            assert!(matches!(err, AgentError::Denied(_)), "{id}: {err}");
         }
-        assert!(s.undo(&mut ws.view()).unwrap_err().is_denied());
-        assert!(s.redo(&mut ws.view()).unwrap_err().is_denied());
+        assert!(matches!(
+            s.undo(&mut ws.view()).unwrap_err(),
+            AgentError::Denied(_)
+        ));
+        assert!(matches!(
+            s.redo(&mut ws.view()).unwrap_err(),
+            AgentError::Denied(_)
+        ));
         assert_eq!(snapshot(&ws), before);
     }
 
@@ -519,7 +563,7 @@ mod tests {
             let err = s
                 .execute(&mut ws.view(), None, std::slice::from_ref(&d))
                 .unwrap_err();
-            assert!(err.is_denied(), "{}: {err}", d.command);
+            assert!(matches!(err, AgentError::Denied(_)), "{}: {err}", d.command);
             assert_eq!(snapshot(&ws), before, "{}", d.command);
         }
         // A batch is all-or-nothing: the allowed first step is rolled back too.
@@ -536,7 +580,7 @@ mod tests {
                 ],
             )
             .unwrap_err();
-        assert!(err.is_denied());
+        assert!(matches!(err, AgentError::Denied(_)));
         assert_eq!(snapshot(&ws), before);
         // Deleting its own prim is fine.
         s.execute(

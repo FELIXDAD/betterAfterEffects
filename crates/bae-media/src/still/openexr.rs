@@ -1,104 +1,276 @@
-//! Decode all flat parts together. Channel words bypass the beauty image's half conversion.
+//! Read the root RGBA and auxiliary channels from the flat parts that contain them.
+mod zip;
+
 use super::*;
 use bae_gpu::{
     channels::{Channel, ChannelInfo, ChannelKind, ChannelPlanes, FootageChannels},
     transfer, wgpu,
 };
-use exr::prelude::{AttributeValue, FlatSamples, Sample};
+use exr::{
+    block::{UncompressedBlock, reader::ChunksReader},
+    error::UnitResult,
+    meta::{attribute::SampleType as ExrType, header::Header},
+    prelude::AttributeValue,
+};
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 type DecodedExr = (CpuFrame, Option<Arc<FootageChannels>>);
 
-/// Select RGB from an unqualified, dotted-pass or multipart image. Both the
-/// header probe and the pixel reader must select exactly the same pass.
-pub(super) fn beauty_group<'a>(
-    part: Option<&exr::prelude::Text>,
-    names: impl Iterator<Item = &'a exr::prelude::Text>,
-) -> Option<(u8, [Option<usize>; 4])> {
-    let names: Vec<_> = names.map(|n| n.to_string().to_ascii_lowercase()).collect();
-    let part = part
-        .map(ToString::to_string)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    names
-        .iter()
-        .filter_map(|name| {
-            let (prefix, component) = name.rsplit_once('.').unwrap_or(("", name));
-            if component != "r" {
-                return None;
-            }
-            let ids = ["r", "g", "b", "a"].map(|c| {
-                let key = if prefix.is_empty() {
-                    c.to_owned()
-                } else {
-                    format!("{prefix}.{c}")
-                };
-                names.iter().position(|n| n == &key)
-            });
-            if ids[..3].contains(&None) {
-                return None;
-            }
-            let group = format!("{part}.{prefix}");
-            let rank = if group.contains("crypto") {
-                3
-            } else if group.split('.').any(|p| matches!(p, "beauty" | "combined")) {
-                0
-            } else if prefix.is_empty() {
-                1
-            } else {
-                2
-            };
-            Some((rank, ids))
+/// AE shows the unqualified R, G, B and A of the first flat part. Named passes
+/// such as Blender's `ViewLayer.Combined` are only reachable through EXtractoR,
+/// so a file without root channels is black. The header probe and the pixel
+/// reader both use this.
+pub(super) fn root_rgba(headers: &[Header]) -> Option<(usize, [Option<usize>; 4])> {
+    let (part, h) = headers.iter().enumerate().find(|(_, h)| !h.deep)?;
+    Some((
+        part,
+        ["R", "G", "B", "A"].map(|name| h.channels.list.iter().position(|ch| ch.name.eq(name))),
+    ))
+}
+
+type Source = (usize, usize);
+
+/// Both packed RGBA and auxiliary planes use the same display-window clip.
+/// Check byte ranges before slicing: corrupt chunks can be shorter than the
+/// rows described by the channel list.
+fn visit_lines(
+    meta: &exr::meta::MetaData,
+    block: UncompressedBlock,
+    size: [usize; 2],
+    mut copy: impl FnMut(Source, ExrType, std::ops::Range<usize>, &[u8]),
+) -> UnitResult {
+    let h = &meta.headers[block.index.layer];
+    let display = h.shared_attributes.display_window;
+    for (range, loc) in exr::block::lines::LineIndex::lines_in_block(block.index, &h.channels) {
+        let x = i64::from(h.own_attributes.layer_position.0) - i64::from(display.position.0)
+            + loc.position.0 as i64;
+        let y = i64::from(h.own_attributes.layer_position.1) - i64::from(display.position.1)
+            + loc.position.1 as i64;
+        let left = x.max(0);
+        let right = (x + loc.sample_count as i64).min(size[0] as i64);
+        if y < 0 || y >= size[1] as i64 || left >= right {
+            continue;
+        }
+        let kind = h.channels.list[loc.channel].sample_type;
+        let stride = kind.bytes_per_sample();
+        let start = (left - x) as usize * stride;
+        let dst = y as usize * size[0] + left as usize;
+        let len = (right - left) as usize;
+        let bytes = block
+            .data
+            .get(range)
+            .and_then(|line| line.get(start..start + len * stride))
+            .ok_or_else(|| exr::error::Error::Invalid("short EXR row".into()))?;
+        copy((loc.layer, loc.channel), kind, dst..dst + len, bytes);
+    }
+    Ok(())
+}
+
+/// Read just the chunks containing the requested channels. Copy complete scanline
+/// spans, keeping float ID words intact and clipping each part to the display window.
+fn read_planes<R: std::io::Read + std::io::Seek + Send>(
+    reader: exr::block::reader::Reader<R>,
+    path: &Path,
+    sources: &[Source],
+    size: [usize; 2],
+) -> Result<Vec<Vec<u8>>, MediaError> {
+    let mut destinations = BTreeMap::new();
+    let mut parts = BTreeSet::new();
+    let mut planes = Vec::new();
+    for (index, &(part, ch)) in sources.iter().enumerate() {
+        let header = reader
+            .headers()
+            .get(part)
+            .ok_or_else(|| MediaError::decode(path, "missing EXR part"))?;
+        let channel = header
+            .channels
+            .list
+            .get(ch)
+            .ok_or_else(|| MediaError::decode(path, "missing EXR channel"))?;
+        let stride = channel.sample_type.bytes_per_sample();
+        let len = size[0]
+            .checked_mul(size[1])
+            .and_then(|n| n.checked_mul(stride))
+            .ok_or_else(|| MediaError::decode(path, "display window too large"))?;
+        planes.push(vec![0u8; len]);
+        destinations.insert((part, ch), (index, stride));
+        parts.insert(part);
+    }
+    if parts.is_empty() {
+        return Ok(planes);
+    }
+    reader
+        .filter_chunks(false, |_, tile, block| {
+            tile.is_largest_resolution_level() && parts.contains(&block.layer)
         })
-        .min_by_key(|g| g.0)
+        .and_then(|r| {
+            unpack(r, size, |meta, block| {
+                visit_lines(meta, block, size, |src, _, dst, bytes| {
+                    if let Some(&(index, stride)) = destinations.get(&src) {
+                        planes[index][dst.start * stride..dst.end * stride].copy_from_slice(bytes);
+                    }
+                })
+            })
+        })
+        .map_err(|e| MediaError::decode(path, e))?;
+    Ok(planes)
+}
+
+fn read_header(path: &Path) -> Result<exr::block::reader::Reader<BufReader<File>>, MediaError> {
+    exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))
+}
+
+// Sequence frames already run concurrently. Limit the extra block workers
+// across *all* frames, including direct still and auxiliary-channel reads.
+static HELPERS: AtomicUsize = AtomicUsize::new(0);
+
+struct BlockWorkers(usize);
+
+impl Drop for BlockWorkers {
+    fn drop(&mut self) {
+        HELPERS.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+fn unpack(
+    chunks: impl ChunksReader + Send,
+    size: [usize; 2],
+    insert: impl FnMut(&exr::meta::MetaData, UncompressedBlock) -> UnitResult + Send,
+) -> UnitResult {
+    if chunks.len() < 4 || size[0] * size[1] < 512 * 512 {
+        return chunks.decompress_sequential(false, insert);
+    }
+    // Read one chunk at a time. Inflate outside both locks. Never accumulate
+    // another full image of compressed chunks or uncompressed channel planes.
+    let meta = chunks.meta_data().clone();
+    let source = Mutex::new(chunks);
+    let output = Mutex::new(insert);
+    let work = || -> UnitResult {
+        loop {
+            let Some(chunk) = source.lock().next() else {
+                return Ok(());
+            };
+            let block = UncompressedBlock::decompress_chunk(chunk?, &meta, false)?;
+            output.lock()(&meta, block)?;
+        }
+    };
+    run_workers(work)
+}
+
+/// Each worker keeps a single block in flight. The limit applies across
+/// all parts and frames, including direct reads outside the play queue.
+fn run_workers(work: impl Fn() -> UnitResult + Sync) -> UnitResult {
+    let limit = std::thread::available_parallelism().map_or(0, |n| n.get() / 2);
+    let mut helpers = BlockWorkers(0);
+    while helpers.0 < 3
+        && HELPERS
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < limit).then_some(count + 1)
+            })
+            .is_ok()
+    {
+        helpers.0 += 1;
+    }
+    if helpers.0 == 0 {
+        return work();
+    }
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..helpers.0)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("bae-exr-block".into())
+                    .spawn_scoped(scope, &work)
+                    .ok()
+            })
+            .collect();
+        work()?;
+        for thread in threads {
+            thread.join().expect("EXR block worker panicked")?;
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn decode(
     path: &Path,
-    video: &VideoInfo,
+    input: impl std::io::Read + std::io::Seek + Send,
     gpu: Option<&crate::MediaGpu>,
+    mut data: Vec<u8>,
 ) -> Result<DecodedExr, MediaError> {
-    let image = exr::prelude::read_all_flat_layers_from_file(path)
-        .map_err(|e| MediaError::decode(path, e))?;
-    let display = image.attributes.display_window;
-    let [width, height] = [display.size.0, display.size.1];
-    let rgba_len = width
-        .checked_mul(height)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or_else(|| MediaError::decode(path, "display window too large"))?;
-    let mut rgba = vec![f16::ZERO; rgba_len];
-    let beauty = beauty_of(&image);
-    if let Some((_, part, ids)) = beauty {
-        let layer = &image.layer_data[part];
-        for (c, idx) in ids.iter().enumerate() {
-            let Some(ch) = idx.map(|i| &layer.channel_data.list[i]) else {
-                continue;
-            };
-            if ch.sampling != exr::math::Vec2(1, 1) || ch.sample_data.len() != layer.size.area() {
-                return Err(MediaError::decode(
-                    path,
-                    "subsampled EXR channels are unsupported",
-                ));
-            }
-            for_each_sample(&image, part, ch, |i, sample| {
-                rgba[i * 4 + c] = f16::from_f32(sample.to_f32());
-            });
-        }
-        if ids[3].is_none() {
-            rgba.iter_mut()
-                .skip(3)
-                .step_by(4)
-                .for_each(|a| *a = f16::ONE);
-        }
+    let reader = exr::block::read(input, false).map_err(|e| MediaError::decode(path, e))?;
+    let headers = reader.headers();
+    let (video, _) = super::exr_video(path, headers)?;
+    let channels = gpu.map(|g| channels(path, headers, [video.width, video.height], g));
+    let size = [video.width as usize, video.height as usize];
+    let (part, ids) =
+        root_rgba(headers).ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
+    let zip = zip::supported(&headers[part], ids);
+    let bytes = size[0] * size[1] * 8;
+    if data.len() != bytes {
+        // A sequence can change dimensions. Drop the old allocation first.
+        drop(data);
+        data = vec![0; bytes];
     }
-    let size = [width as u32, height as u32];
-    let channels = gpu.and_then(|gpu| channels(path, &image, beauty, size, gpu));
+    let rgba: &mut [[u8; 8]] = bytemuck::cast_slice_mut(&mut data);
+    // Only the ZIP path proves that every pixel was overwritten. A
+    // cropped part or a missing channel must never show an earlier frame.
+    if !zip {
+        let mut empty = [0u8; 8];
+        if ids[3].is_none() {
+            empty[6..].copy_from_slice(&f16::ONE.to_ne_bytes());
+        }
+        rgba.fill(empty);
+    }
+    if ids.iter().any(Option::is_some) {
+        let chunks = reader
+            .filter_chunks(false, |_, tile, block| {
+                tile.is_largest_resolution_level() && block.layer == part
+            })
+            .map_err(|e| MediaError::decode(path, e))?;
+        if zip {
+            zip::read(chunks, rgba, size[0], part, ids[3].is_some())
+        } else {
+            unpack(chunks, size, |meta, block| {
+                if block.index.layer != part {
+                    return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
+                }
+                visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
+                    let Some(c) = ids.iter().position(|&i| i == Some(channel)) else {
+                        return;
+                    };
+                    let dest = &mut rgba[dst];
+                    let slot = c * 2..c * 2 + 2;
+                    match kind {
+                        ExrType::F16 => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                                px[slot.clone()].copy_from_slice(b);
+                            }
+                        }
+                        kind => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                                let v = if kind == ExrType::F32 {
+                                    f32::from_ne_bytes(*b)
+                                } else {
+                                    u32::from_ne_bytes(*b) as f32
+                                };
+                                px[slot.clone()].copy_from_slice(&f16::from_f32(v).to_ne_bytes());
+                            }
+                        }
+                    }
+                })
+            })
+        }
+        .map_err(|e| MediaError::decode(path, e))?;
+    }
     Ok((
         CpuFrame {
-            width: size[0],
-            height: size[1],
+            width: video.width,
+            height: video.height,
             format: PixelFormat::Rgba16Float,
-            data: bytemuck::cast_slice(&rgba).to_vec(),
+            data,
             alpha: video.alpha,
             color: video.color.clone(),
             pixel_aspect: video.pixel_aspect,
@@ -107,132 +279,185 @@ pub(super) fn decode(
     ))
 }
 
-type FlatImage = exr::image::FlatImage;
-type Beauty = (u8, usize, [Option<usize>; 4]);
-
-fn beauty_of(image: &FlatImage) -> Option<Beauty> {
-    image
-        .layer_data
-        .iter()
-        .enumerate()
-        .filter_map(|(part, layer)| {
-            let (rank, ids) = beauty_group(
-                layer.attributes.layer_name.as_ref(),
-                layer.channel_data.list.iter().map(|c| &c.name),
-            )?;
-            Some((rank, part, ids))
-        })
-        .min_by_key(|g| g.0)
-}
-
-/// Calls `f` with the display-window index of each of a full-resolution
-/// channel's samples inside the display window.
-fn for_each_sample(
-    image: &FlatImage,
-    part: usize,
-    ch: &exr::image::AnyChannel<FlatSamples>,
-    mut f: impl FnMut(usize, Sample),
-) {
-    let display = image.attributes.display_window;
-    let layer = &image.layer_data[part];
-    let pos = layer.attributes.layer_position;
-    let dx = i64::from(pos.0) - i64::from(display.position.0);
-    let dy = i64::from(pos.1) - i64::from(display.position.1);
-    let (width, height) = (display.size.0 as i64, display.size.1 as i64);
-    for y in (-dy).max(0)..(height - dy).min(layer.size.1 as i64) {
-        for x in (-dx).max(0)..(width - dx).min(layer.size.0 as i64) {
-            let i = (y + dy) as usize * width as usize + (x + dx) as usize;
-            f(
-                i,
-                ch.sample_data
-                    .value_by_flat_index(y as usize * layer.size.0 + x as usize),
-            );
+#[test]
+fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
+    use exr::prelude::{
+        Compression, Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2,
+        WritableImage as _,
+    };
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("half.exr");
+    let size = (513, 517);
+    let sample = |p: Vec2<usize>| {
+        (
+            f16::from_f32(p.0 as f32),
+            f16::from_f32(-(p.1 as f32)),
+            f16::from_f32((p.0 ^ p.1) as f32),
+            f16::from_f32((p.1 % 8) as f32 / 8.),
+        )
+    };
+    for (alpha, compression) in [(false, Compression::ZIP16), (true, Compression::ZIP1)] {
+        let encoding = Encoding {
+            compression,
+            ..Encoding::SMALL_LOSSLESS
+        };
+        if alpha {
+            let channels = SpecificChannels::rgba(sample);
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
+        } else {
+            let channels = SpecificChannels::rgb(|p| {
+                let (r, g, b, _) = sample(p);
+                (r, g, b)
+            });
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
         }
+        let bytes = std::fs::read(&path).unwrap();
+        let old = vec![0xff; size.0 * size.1 * 8];
+        let ptr = old.as_ptr();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, old).unwrap();
+        assert_eq!(ptr, frame.data.as_ptr());
+        for (i, pixel) in frame.data.as_chunks::<8>().0.iter().enumerate() {
+            let (r, g, b, a) = sample(Vec2(i % size.0, i / size.0));
+            let values = [r, g, b, if alpha { a } else { f16::ONE }];
+            assert_eq!(pixel, bytemuck::bytes_of(&values));
+        }
+        let mut bad = bytes;
+        bad.truncate(bad.len() - 1);
+        assert!(decode(&path, Cursor::new(bad), None, frame.data).is_err());
     }
 }
 
-/// The auxiliary (non-beauty) channels, uploaded when an effect first asks
-/// (half as 16 bit). `None` when there are none or they do not fit the GPU's
-/// array limits: the beauty pass still shows.
+#[test]
+fn parallel_blocks_preserve_half_and_float_rows_and_reject_bad_data() {
+    use exr::prelude::{
+        Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2, WritableImage as _,
+    };
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sequence.exr");
+    for encoding in [Encoding::SMALL_LOSSLESS, Encoding::FAST_LOSSLESS] {
+        let channels = SpecificChannels::rgba(|pos: Vec2<usize>| {
+            (
+                f16::from_f32(pos.0 as f32),
+                pos.1 as f32,
+                f16::from_f32(-1.5),
+                f16::from_f32(0.5),
+            )
+        });
+        let layer = Layer::new((513, 517), LayerAttributes::default(), encoding, channels);
+        Image::from_layer(layer).write().to_file(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, Vec::new()).unwrap();
+        for y in 0..517 {
+            for x in [0, 16, 127, 512] {
+                assert_eq!(frame.pixel_f32(x, y), [x as f32, y as f32, -1.5, 0.5]);
+            }
+        }
+        assert!(
+            decode(
+                &path,
+                Cursor::new(&bytes[..bytes.len() / 2]),
+                None,
+                Vec::new()
+            )
+            .is_err()
+        );
+    }
+}
+
 fn channels(
     path: &Path,
-    image: &FlatImage,
-    beauty: Option<Beauty>,
+    headers: &[Header],
     size: [u32; 2],
     gpu: &crate::MediaGpu,
-) -> Option<Arc<FootageChannels>> {
+) -> Arc<FootageChannels> {
     let mut list = Vec::new();
     let mut sources = Vec::new();
-    let mut counts = [0u32; 2];
-    let mut attributes = BTreeMap::new();
-    let mut first_ids = BTreeMap::new();
-    for (part, layer) in image.layer_data.iter().enumerate() {
-        for (key, attr) in image.attributes.other.iter().chain(&layer.attributes.other) {
-            let key = key.to_string();
-            if key.starts_with("cryptomatte/")
-                && let AttributeValue::Text(value) = attr
+    let mut attrs = BTreeMap::new();
+    let mut prefixes = BTreeSet::new();
+    for (part, h) in headers.iter().enumerate().filter(|(_, h)| !h.deep) {
+        for (k, v) in h
+            .shared_attributes
+            .other
+            .iter()
+            .chain(&h.own_attributes.other)
+        {
+            let k = k.to_string();
+            if k.starts_with("cryptomatte/")
+                && let AttributeValue::Text(v) = v
             {
-                attributes.insert(key, value.to_string());
+                attrs.insert(k, v.to_string());
             }
         }
-        for (idx, ch) in layer.channel_data.list.iter().enumerate() {
-            let in_beauty = beauty.is_some_and(|(_, p, ids)| p == part && ids.contains(&Some(idx)));
-            if in_beauty
-                || ch.sampling != exr::math::Vec2(1, 1)
-                || ch.sample_data.len() != layer.size.area()
-            {
+        for (idx, ch) in h.channels.list.iter().enumerate() {
+            if ch.sampling != exr::math::Vec2(1, 1) {
                 continue;
             }
-            let kind = match ch.sample_data {
-                FlatSamples::F16(_) => ChannelKind::Half,
-                FlatSamples::F32(_) => ChannelKind::Float,
-                FlatSamples::U32(_) => ChannelKind::Uint,
+            // AE exposes the first part's own names. In later parts the part and
+            // channel names are both significant, even if a writer repeats them.
+            let name = match &h.own_attributes.layer_name {
+                Some(part_name) if part > 0 => format!("{part_name}.{}", ch.name),
+                _ => ch.name.to_string(),
             };
-            let array = usize::from(kind == ChannelKind::Half);
-            list.push(Channel {
-                name: match &layer.attributes.layer_name {
-                    Some(part_name) => format!("{part_name}.{}", ch.name),
-                    None => ch.name.to_string(),
-                },
-                kind,
-                slice: counts[array],
-            });
-            if let Some((group, component)) = list.last().and_then(|c| c.name.rsplit_once('.'))
+            if let Some((pass, component)) = name.rsplit_once('.')
                 && (component.eq_ignore_ascii_case("r") || component.eq_ignore_ascii_case("red"))
-                && let Some(prefix) = group.strip_suffix("00")
+                && let Some(prefix) = pass.strip_suffix("00")
             {
-                // First-rank Cryptomatte IDs stay on the CPU for viewer picks.
-                let mut ids = vec![0u32; size[0] as usize * size[1] as usize];
-                for_each_sample(image, part, ch, |i, s| ids[i] = s.to_f32().to_bits());
-                first_ids.insert(prefix.to_owned(), ids);
+                prefixes.insert(prefix.to_owned());
             }
+            let kind = match ch.sample_type {
+                ExrType::F16 => ChannelKind::Half,
+                ExrType::F32 => ChannelKind::Float,
+                ExrType::U32 => ChannelKind::Uint,
+            };
+            list.push(Channel { name, kind });
             sources.push((part, idx));
-            counts[array] += 1;
         }
     }
-    let limits = gpu.context().device().limits();
-    if list.is_empty()
-        || counts.iter().any(|&n| n > limits.max_texture_array_layers)
-        || size.iter().any(|&x| x > limits.max_texture_dimension_2d)
-    {
-        return None;
-    }
-    let kinds: Vec<_> = list.iter().map(|c| (c.kind, c.slice)).collect();
     let info = Arc::new(ChannelInfo {
-        crypto: crypto_layers(path, &attributes, &list, first_ids),
+        crypto: crypto_layers(path, &attrs, &list, prefixes),
         channels: list,
         size,
     });
-    let path = path.to_owned();
     let ctx = gpu.context().clone();
-    Some(Arc::new(FootageChannels::new(info, move || {
-        // Read again: keeping every frame's samples on the CPU until an
-        // effect might ask would cost more than the occasional re-read.
-        let image = exr::prelude::read_all_flat_layers_from_file(&path).ok()?;
-        let display = image.attributes.display_window.size;
-        if [display.0 as u32, display.1 as u32] != size {
+    let path = path.to_owned();
+    Arc::new(FootageChannels::new(info.clone(), move |request| {
+        let mut counts = [0u32; 2];
+        let mut indices = BTreeMap::new();
+        let ids: Vec<_> = request
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let sources: Vec<_> = ids.iter().map(|&i| sources[i]).collect();
+        for &i in &ids {
+            let kind = info.channels[i].kind;
+            let n = &mut counts[usize::from(kind == ChannelKind::Half)];
+            let slice = *n as i32;
+            *n += 1;
+            indices.insert(
+                i,
+                match kind {
+                    ChannelKind::Half => 65536 + slice,
+                    ChannelKind::Float => slice,
+                    ChannelKind::Uint => -2 - slice,
+                },
+            );
+        }
+        if counts
+            .iter()
+            .any(|&n| n > ctx.device().limits().max_texture_array_layers)
+        {
             return None;
         }
+        let planes = read_header(&path)
+            .and_then(|reader| read_planes(reader, &path, &sources, size.map(|x| x as usize)))
+            .map_err(|e| tracing::warn!("EXR channel read failed: {e}"))
+            .ok()?;
         let array = |format, layers: u32| {
             let [w, h] = if layers == 0 { [1, 1] } else { size };
             ctx.device().create_texture(&wgpu::TextureDescriptor {
@@ -252,35 +477,32 @@ fn channels(
         };
         let words = array(wgpu::TextureFormat::R32Uint, counts[0]);
         let halves = array(wgpu::TextureFormat::R16Uint, counts[1]);
-        let total = size[0] as usize * size[1] as usize;
-        for (&(part, idx), &(kind, slice)) in sources.iter().zip(&kinds) {
-            let ch = image.layer_data.get(part)?.channel_data.list.get(idx)?;
-            let (tex, bytes) = match (kind, &ch.sample_data) {
-                (ChannelKind::Half, FlatSamples::F16(_)) => {
-                    let mut plane = vec![0u16; total];
-                    for_each_sample(&image, part, ch, |i, s| {
-                        if let Sample::F16(h) = s {
-                            plane[i] = h.to_bits();
-                        }
-                    });
-                    (&halves, bytemuck::cast_slice(&plane).to_vec())
-                }
-                (ChannelKind::Float, FlatSamples::F32(_))
-                | (ChannelKind::Uint, FlatSamples::U32(_)) => {
-                    let mut plane = vec![0u32; total];
-                    for_each_sample(&image, part, ch, |i, s| {
-                        plane[i] = match s {
-                            Sample::U32(n) => n,
-                            _ => s.to_f32().to_bits(),
-                        };
-                    });
-                    (&words, bytemuck::cast_slice(&plane).to_vec())
-                }
-                _ => return None,
+        let mut bytes = 0;
+        for (&i, plane) in ids.iter().zip(planes) {
+            let index = indices[&i];
+            let (tex, slice) = if index >= 65536 {
+                (&halves, index - 65536)
+            } else if index < 0 {
+                (&words, -2 - index)
+            } else {
+                (&words, index)
             };
             let mut region = transfer::TextureRegion::full(tex);
-            region.origin.z = slice;
-            transfer::upload_texture(&ctx, tex, region, &bytes).ok()?;
+            region.origin.z = slice as u32;
+            transfer::upload_texture(&ctx, tex, region, &plane).ok()?;
+            bytes += plane.len() as u64;
+            for group in &info.crypto {
+                if group.ranks[0][0] == i as i32 && info.channels[i].kind == ChannelKind::Float {
+                    group.dominant.get_or_init(|| {
+                        plane
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|b| u32::from_ne_bytes(*b))
+                            .collect()
+                    });
+                }
+            }
         }
         let view = |tex: &wgpu::Texture| {
             tex.create_view(&wgpu::TextureViewDescriptor {
@@ -291,9 +513,10 @@ fn channels(
         Some(ChannelPlanes {
             words: view(&words),
             halves: view(&halves),
-            bytes: total as u64 * (u64::from(counts[0]) * 4 + u64::from(counts[1]) * 2),
+            bytes,
+            indices,
         })
-    })))
+    }))
 }
 
 /// Build each rank table once at decode time, including optional sidecar manifests.
@@ -301,15 +524,15 @@ fn crypto_layers(
     path: &Path,
     attributes: &BTreeMap<String, String>,
     channels: &[Channel],
-    mut first_ids: BTreeMap<String, Vec<u32>>,
+    mut prefixes: BTreeSet<String>,
 ) -> Vec<bae_gpu::channels::CryptoLayer> {
     let mut result = Vec::new();
     for (key, name) in attributes {
         let Some(root) = key.strip_suffix("/name") else {
             continue;
         };
-        let Some(prefix) = first_ids
-            .keys()
+        let Some(prefix) = prefixes
+            .iter()
             .find(|s| *s == name || s.strip_suffix(name).is_some_and(|q| q.ends_with('.')))
             .cloned()
         else {
@@ -360,24 +583,62 @@ fn crypto_layers(
             .unwrap_or_default()
             .into_iter()
             .filter_map(|(name, hex)| {
-                let mut id = u32::from_str_radix(&hex, 16).ok()?;
-                if matches!((id >> 23) & 255, 0 | 255) {
-                    id ^= 1 << 23;
-                }
+                let id = bae_model::effect::exr::encoded_id(u32::from_str_radix(&hex, 16).ok()?);
                 Some((id, name))
             })
             .collect();
         // Two names can point at one pass: its table goes to the first.
-        let Some(dominant) = first_ids.remove(&prefix) else {
+        if !prefixes.remove(&prefix) {
             continue;
         };
         result.push(bae_gpu::channels::CryptoLayer {
-            name: name.clone(),
+            name: prefix,
             ranks,
             manifest,
-            dominant,
+            dominant: Default::default(),
         });
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_share_the_published_layer_prefix() {
+        let attrs = [("cryptomatte/1234567/name".into(), "Object".into())].into();
+        for (repeated, expected) in [(false, 2), (true, 1)] {
+            let mut channels = Vec::new();
+            for index in 0..2 {
+                let part = format!("Object{index:02}");
+                for lane in ["R", "G", "B", "A"] {
+                    let name = if repeated {
+                        format!("{part}.{part}.{lane}")
+                    } else {
+                        format!("{part}.{lane}")
+                    };
+                    channels.push(Channel {
+                        name,
+                        kind: ChannelKind::Float,
+                    });
+                }
+            }
+            let prefix = if repeated {
+                "Object00.Object"
+            } else {
+                "Object"
+            };
+            let groups = crypto_layers(
+                Path::new("fixture.exr"),
+                &attrs,
+                &channels,
+                [prefix.to_string()].into(),
+            );
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].name, prefix);
+            assert_eq!(groups[0].ranks.len(), expected);
+        }
+    }
 }

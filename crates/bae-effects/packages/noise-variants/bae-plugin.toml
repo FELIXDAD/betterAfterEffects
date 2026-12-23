@@ -53,7 +53,7 @@ choices = ["Clip", "Wrap Back", "Wrap"]
 id = 5
 key = "phase"
 type = "angle"
-name = "Noise Phase"
+name = "Contextual Control"
 default = 0
 
 [[effect.param]]

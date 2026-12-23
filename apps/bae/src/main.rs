@@ -14,23 +14,36 @@
 // builds everywhere: the AE shortcut sweep runs on both CI platforms.
 #[cfg(test)]
 mod acceptance;
+mod ae_prefs;
 mod agent_feed;
 mod agent_host;
 mod agent_render;
 mod autosave;
+mod cep;
+mod collab;
 mod document;
 mod emergency;
+mod expr_corpus;
 mod file_association;
 mod file_error;
 mod files;
 mod headless;
 mod i18n;
+mod last_line;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
+mod plugin_failures;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;
+mod session;
+#[cfg(test)]
+mod sharing_followups;
+#[cfg(test)]
+mod sharing_read_only;
+#[cfg(test)]
+mod sharing_safety;
 mod shell;
 mod startup;
 mod ui;
@@ -49,6 +62,11 @@ fn main() -> ExitCode {
     {
         return bake_fxc(std::path::Path::new(directory));
     }
+    if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == "--expr-corpus"
+    {
+        return expr_corpus::run(std::path::Path::new(directory));
+    }
     if std::env::args_os()
         .skip(1)
         .eq(["plugin", "runner"].map(std::ffi::OsString::from))
@@ -62,25 +80,38 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Opening a project this machine opened before reuses its mirror.
+    bae_model::set_mirror_cache(Some(dirs.cache.join("mirrors")));
+    // Where footage is on this computer, which projects do not say.
+    bae_model::asset::keep_in(&dirs.state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)
 }
 
-/// Packaging runs the same shader generators and FXC path as the desktop app.
+/// Packaging runs the same shader generators and FXC path as the desktop app. One
+/// that does not compile here does not on any computer, where only its effect or
+/// the whole picture would be missing: there is no package then.
 #[cfg(windows)]
 fn bake_fxc(directory: &std::path::Path) -> ExitCode {
     use bae_gpu::WarmUp;
+    let _log = bae_platform::logging::init(&bae_platform::logging::LogOptions {
+        filter: Some("warn".into()),
+        ..Default::default()
+    });
     let build = || -> anyhow::Result<()> {
-        bae_gpu::set_fxc_cache_directory(directory.to_owned(), None);
+        bae_gpu::bake_fxc_into(directory.to_owned());
         let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
         bae_render::CompositorWarmUp::Full
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
-        bae_vector::render::VectorWarmUp
-            .run(&gpu)
-            .map_err(anyhow::Error::msg)?;
-        bae_effects::prepare_distribution(&gpu)?;
+        bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
+        let effects = bae_effects::prepare_distribution(&gpu);
+        bae_aex::gpu_frame::FramePasses::get(&gpu);
+        bae_ui_motion::prepare_distribution(&gpu);
+        effects?;
+        let errors = gpu.uncaptured_error_count();
+        anyhow::ensure!(errors == 0, "{errors} GPU errors");
         Ok(())
     };
     match build() {
@@ -133,7 +164,9 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         .add_module(bae_plugin::PluginModule)
         .add_module(shell::ShellModule)
         // Motion workspace panels (project, composition, timeline …).
-        .add_module(bae_ui_motion::MotionUiModule);
+        .add_module(bae_ui_motion::MotionUiModule)
+        // Window ▸ Version History, File ▸ Save Version….
+        .add_module(bae_ui_collab::CollabUiModule);
     // Layer sources drawn by other workstreams (05: shape and text layers), used by the
     // renderer and `bae render`.
     if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(

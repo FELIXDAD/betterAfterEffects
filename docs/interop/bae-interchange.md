@@ -287,6 +287,8 @@ AE 的属性树由三种节点组成（`PropertyBase.propertyType`）：`PROPERT
 
 属性树展开出来的 `ae:` 属性：`ae:ADBE_Transform_Group:…`、`ae:ADBE_Time_Remapping`、`ae:ADBE_Audio_Group:…`、`ae:ADBE_Material_Options_Group:…`、`ae:ADBE_Camera_Options_Group:…`、`ae:ADBE_Light_Options_Group:…`、`ae:ADBE_Text_Properties:…` 等，导入器映射到 `transform:*`、`time_remap`、`audio:levels`、`material:*`、`camera:*`、`light:*`、`text:source`、`text:path`。
 
+图层样式（`ae:ADBE_Layer_Styles:…`）：除了属性，还要说明加了哪些样式、开没开。AE 没有属性记这些，全用默认值的样式也没有别的东西能看出来。所以用组本身的值表示：`ae:ADBE_Layer_Styles`（布尔）是整组开没开，`ae:ADBE_Layer_Styles:dropShadow-2Fenabled` 这类（布尔）是加了的样式开没开，没加的样式不写，也不写它的属性。图层没有样式时这些都不写。导入器把它们连同属性一起转成 BAE 自己的图层样式（图层下的 `layer_styles`）。图案叠加 BAE 没有，它的属性留作 AE 的数据，并写进报告。没有 `ae:ADBE_Layer_Styles` 的旧文件不知道加了哪些样式，样式属性按原样保留。
+
 ### 6.6 `Mask`
 
 设置项 `mode`（`none` / `add` / `subtract` / `intersect` / `lighten` / `darken` / `difference`）、`inverted`、`locked`、`color`；`ae:rotoBezier`、`ae:maskMotionBlur`、`ae:maskFeatherFalloff`。属性树：`ae:ADBE_Mask_Shape`（bezier，含羽化点）、`ae:ADBE_Mask_Feather`、`ae:ADBE_Mask_Opacity`、`ae:ADBE_Mask_Offset`，导入器映射到 02 的 `path`、`feather`、`opacity`、`expansion`。
@@ -332,7 +334,7 @@ AE 的标记是 `ADBE Marker` 属性上的「关键帧」，值是 `MarkerValue`
 | `ADBE Text Selector`、`ADBE Text Wiggly Selector`、`ADBE Text Expressible Selector` | `TextSelector` | `selectors` |
 | 其他索引组的子组 | `ae:Group` | 容器名 = 索引组 matchName 净化后的结果 |
 
-`operator` token：`Merge` → `merge`、`Offset` → `offset`、`PB` → `pucker_bloat`、`Repeater` → `repeater`、`RC` → `round_corners`、`Trim` → `trim`、`Twist` → `twist`、`Roughen` → `roughen`、`Wiggler` → `wiggle_paths`、`Zigzag` → `zig_zag`、`Wiggle Transform` → `wiggle_transform`；不认识的写 matchName 原文。
+`operator` token：`Merge` → `merge`、`Offset` → `offset`、`PB` → `pucker_bloat`、`Repeater` → `repeater`、`RC` → `round_corners`、`Trim` → `trim`、`Twist` → `twist`、`Roughen`（摆动路径）→ `wiggle_paths`、`Wiggler`（摆动变换）→ `wiggle_transform`、`Zigzag` → `zig_zag`；不认识的写 matchName 原文。旧版导出脚本把前两个写成 `roughen` 和 `wiggle_paths`：导入时以 matchName 为准。
 
 ## 7. 示例
 

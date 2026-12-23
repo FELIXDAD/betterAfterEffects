@@ -31,7 +31,14 @@ fn kernel(
     rt: &gpu::Runtime,
     format: wgpu::TextureFormat,
 ) -> Result<std::sync::Arc<gpu::Kernel>, RenderError> {
-    image_grid::kernel_with_inputs(rt, format, LABEL, include_str!("layer_wipe.wgsl"), BYTES, 3)
+    image_grid::kernel_with_inputs(
+        rt,
+        format,
+        LABEL,
+        bae_gpu::wgsl!("layer_wipe.wgsl"),
+        BYTES,
+        3,
+    )
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel(rt, format)?;
@@ -52,6 +59,11 @@ impl LayerWipe {
     }
 }
 impl Effect for LayerWipe {
+    /// It reads the time itself.
+    fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }

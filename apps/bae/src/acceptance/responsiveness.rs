@@ -6,7 +6,9 @@
 //!
 //! `cargo test --release -p bae --bin bae responsiveness -- --ignored --nocapture`
 //!
-//! `BAE_HEAVY_VIDEO=<file.mp4>` makes 40 of the layers video layers.
+//! `ui_frame_times_on_a_heavy_project` has 200 layers,
+//! `ui_frame_times_on_a_1000_layer_project` 1000.
+//! `BAE_HEAVY_VIDEO=<file.mp4>` makes a fifth of the layers video layers.
 
 use std::time::{Duration, Instant};
 
@@ -16,12 +18,10 @@ use serde_json::json;
 
 use super::*;
 
-const LAYERS: usize = 200;
-
-/// A comp with [`LAYERS`] layers: video (or solids), text with expressions,
+/// A comp with `count` layers: video (or solids), text with expressions,
 /// shapes with expressions and keyframes, solids with effects, adjustment
 /// layers and nulls parenting others.
-fn heavy_project(h: &mut Ui) {
+pub(super) fn heavy_project(h: &mut Ui, count: usize) {
     new_comp(h);
     let comp = h.state().active_comp().expect("comp");
     let video = std::env::var_os("BAE_HEAVY_VIDEO").map(std::path::PathBuf::from);
@@ -50,7 +50,7 @@ fn heavy_project(h: &mut Ui) {
         h.state_mut()
             .invoke(Invocation::with_params("layer.create", params));
     };
-    for i in 0..LAYERS {
+    for i in 0..count {
         let (x, y) = (
             100.0 + (i * 137 % 1720) as f64,
             80.0 + (i * 71 % 920) as f64,
@@ -86,7 +86,7 @@ fn heavy_project(h: &mut Ui) {
     }
     settle(h);
     let layers = h.state().layers();
-    assert!(layers.len() >= LAYERS, "{} layers", layers.len());
+    assert!(layers.len() >= count, "{} layers", layers.len());
     let names: Vec<(PrimPath, String)> = layers
         .iter()
         .map(|l| (l.clone(), h.state().name(l)))
@@ -137,15 +137,17 @@ fn heavy_project(h: &mut Ui) {
     assert!(failed.is_empty(), "{failed:?}");
 }
 
-/// Frame times of one interaction: wall time, and the UI thread's CPU time,
-/// which other processes' load hardly changes (compare runs with that).
+/// Wall time per UI frame. On macOS also report CPU time. Windows thread
+/// accounting is too coarse for individual frames.
 struct Times {
     name: &'static str,
     frames: Vec<Duration>,
+    #[cfg(target_os = "macos")]
     cpu: Vec<Duration>,
 }
 
 /// CPU time this thread has used.
+#[cfg(target_os = "macos")]
 fn thread_cpu() -> Duration {
     let mut t = libc::timespec {
         tv_sec: 0,
@@ -161,6 +163,7 @@ impl Times {
         Times {
             name,
             frames: Vec::new(),
+            #[cfg(target_os = "macos")]
             cpu: Vec::new(),
         }
     }
@@ -168,9 +171,12 @@ impl Times {
     /// One frame with `events` as its input.
     fn frame(&mut self, h: &mut Ui, events: impl IntoIterator<Item = Event>) {
         h.input_mut().events.extend(events);
-        let (t, c) = (Instant::now(), thread_cpu());
+        let t = Instant::now();
+        #[cfg(target_os = "macos")]
+        let c = thread_cpu();
         frame(h);
         self.frames.push(t.elapsed());
+        #[cfg(target_os = "macos")]
         self.cpu.push(thread_cpu() - c);
     }
 
@@ -180,19 +186,27 @@ impl Times {
             ms.sort_by(f64::total_cmp);
             ms
         };
-        let (ms, cpu) = (sorted(&self.frames), sorted(&self.cpu));
+        let ms = sorted(&self.frames);
         let at = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-        format!(
-            "{:<10} {:>4} frames  p50 {:>7.2} ms  p99 {:>7.2} ms  max {:>7.2} ms  | CPU p50 {:>6.2}  p99 {:>6.2}  max {:>6.2}",
+        let wall = format!(
+            "{:<10} {:>4} frames  p50 {:>7.2} ms  p99 {:>7.2} ms  max {:>7.2} ms",
             self.name,
             ms.len(),
             at(&ms, 0.5),
             at(&ms, 0.99),
             ms[ms.len() - 1],
-            at(&cpu, 0.5),
-            at(&cpu, 0.99),
-            cpu[cpu.len() - 1]
-        )
+        );
+        #[cfg(target_os = "macos")]
+        let wall = {
+            let cpu = sorted(&self.cpu);
+            format!(
+                "{wall}  | CPU p50 {:>6.2}  p99 {:>6.2}  max {:>6.2}",
+                at(&cpu, 0.5),
+                at(&cpu, 0.99),
+                cpu[cpu.len() - 1]
+            )
+        };
+        wall
     }
 }
 
@@ -221,6 +235,25 @@ fn rows(h: &Ui) -> Vec<Rect> {
 #[test]
 #[ignore = "benchmark: run in release with --ignored --nocapture"]
 fn ui_frame_times_on_a_heavy_project() {
+    ui_frame_times(200);
+}
+
+/// [`ui_frame_times_on_a_heavy_project`] with 1000 layers.
+#[test]
+#[ignore = "benchmark: run in release with --ignored --nocapture"]
+fn ui_frame_times_on_a_1000_layer_project() {
+    ui_frame_times(1000);
+}
+
+fn ui_frame_times(count: usize) {
+    // The app's main thread runs at the user-interactive QoS (performance
+    // cores); without it the test thread shares cores with builds and its
+    // frame times swing with the machine's load.
+    #[cfg(target_os = "macos")]
+    // SAFETY: sets the calling thread's own QoS class.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
     let mut app = Gui::new();
     if !app.with_gpu() {
         return;
@@ -230,7 +263,7 @@ fn ui_frame_times_on_a_heavy_project() {
     ));
     let mut h = gui_with(app);
     let t = Instant::now();
-    heavy_project(&mut h);
+    heavy_project(&mut h, count);
     let built = t.elapsed();
     pause(&mut h);
     let mut report = vec![format!(

@@ -25,7 +25,7 @@ identity_when = "params.channels == 1 && params.master_exposure == 0 && params.m
 id = 1
 key = "channels"
 type = "popup"
-name = "Channels"
+name = "Channels:"
 default = 1
 choices = ["Master", "Individual Channels"]
 

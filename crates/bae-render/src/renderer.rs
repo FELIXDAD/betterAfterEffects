@@ -1,7 +1,6 @@
 //! The renderer: builds and executes render graphs on the shared GPU context,
 //! caches frames, and reads frames back for export.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,12 +14,15 @@ use crate::effect::EffectLibrary;
 use crate::error::RenderError;
 use crate::exec::{DrawBuffer, MaskBuffers, execute};
 use crate::footage::FootageCache;
+use crate::geom::IRect;
 use crate::gpu::Pipelines;
 use crate::graph::{self, RenderGraph, SourceResolver};
 use crate::input::{CustomContent, FootageRef, RenderComp};
+use crate::layer_cache::LayerCache;
 use crate::pool::{PoolStats, TexturePool};
 use crate::request::{RenderRequest, WorkFormat};
 use crate::source::{GpuImage, LayerSource, SourceProviders};
+use std::hash::BuildHasher;
 
 /// Renderer settings.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +33,14 @@ pub struct RendererConfig {
     pub frame_cache_bytes: u64,
     /// Idle bytes the texture pool keeps for reuse.
     pub pool_idle_bytes: u64,
+    /// Keep what layers and composites rendered in the GPU's layered cache
+    /// ([`crate::layer_cache`]) and draw only what changed.
+    pub layer_cache: bool,
+    /// Frames are rendered one after another, each once (export): the
+    /// layered cache only gets what this renderer drew the same in the frame
+    /// before (what stays the same over time). What changes every frame
+    /// would only hold textures the pool then has to make again.
+    pub batch: bool,
 }
 
 impl Default for RendererConfig {
@@ -40,6 +50,8 @@ impl Default for RendererConfig {
         Self {
             frame_cache_bytes: 256 << 20,
             pool_idle_bytes: 128 << 20,
+            layer_cache: true,
+            batch: false,
         }
     }
 }
@@ -55,6 +67,12 @@ pub struct FrameStats {
     pub draw_calls: usize,
     /// Render passes.
     pub passes: usize,
+    /// Mask rasters drawn (rasterised and feathered).
+    pub masks_drawn: usize,
+    /// Mask rasters reused from the frame before (the same inputs).
+    pub masks_reused: usize,
+    /// Bytes of mask pages kept for the next frame.
+    pub mask_bytes_kept: u64,
     /// CPU time building the graph.
     pub build: Duration,
     /// CPU time encoding and submitting.
@@ -78,6 +96,15 @@ pub struct RenderedFrame {
     pub stats: FrameStats,
     /// Things that were not rendered faithfully.
     pub warnings: Vec<String>,
+    /// Effects that could not render this frame and were left out of it
+    /// ([`crate::effect::effect_failed`]).
+    pub effect_failures: Vec<crate::effect::EffectFailure>,
+    /// Effects that drew this frame with fewer pictures than their settings
+    /// ask for ([`crate::effect::effect_short`]).
+    pub effect_shortages: Vec<crate::effect::EffectShortage>,
+    /// Footage drawn as colour bars in this frame: its file could not be
+    /// read ([`crate::footage::footage_failed`]).
+    pub footage_failures: Vec<crate::footage::FootageFailure>,
     /// Something was still warming up and is missing (a vector or text layer,
     /// an effect): the frame is not cached and should be drawn again when the
     /// warm-up reports progress (`bae_gpu::warm_up::request_redraw`).
@@ -91,6 +118,10 @@ pub struct RenderedFrame {
     /// a frame or two earlier), when the device has timestamp queries inside
     /// encoders; empty otherwise.
     pub layer_gpu_times: Vec<(PrimPath, Duration)>,
+    /// The frame's content key as drawn ([`crate::layer_cache`]): the same
+    /// key, the same picture. `None` when it cannot tell (lit 3D layers,
+    /// feedback effects) or nothing was keyed.
+    pub content_key: Option<u64>,
 }
 
 /// How [`Renderer::read_rgba8`] treats alpha.
@@ -123,7 +154,7 @@ pub struct Display {
 }
 
 /// Size of the output pass's uniform block.
-pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 48;
+pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 64;
 
 /// The output pass's uniform block (`output.wgsl` `Params`). `float`: the
 /// target is a float format, so colour outside `[0, alpha]` is kept.
@@ -183,24 +214,83 @@ fn reborrow<'s>(
     }
 }
 
+/// Layer-aligned sampling cells covering a viewer ROI, in composition pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct DisplayGrid {
+    rect: IRect,
+    steps: [u32; 2],
+    size: [u32; 2],
+}
+
+impl DisplayGrid {
+    /// Cover each partially intersected texel at either edge of the region.
+    pub fn new(region: IRect, steps: [u32; 2]) -> Self {
+        if region.is_empty() {
+            return Self {
+                rect: IRect::EMPTY,
+                steps,
+                size: [0, 0],
+            };
+        }
+        let [sx, sy] = steps.map(f64::from);
+        let cells = crate::Rect::new(
+            f64::from(region.x0) / sx,
+            f64::from(region.y0) / sy,
+            f64::from(region.x1) / sx,
+            f64::from(region.y1) / sy,
+        )
+        .round_out();
+        let rect = IRect::new(
+            (f64::from(cells.x0) * sx) as i32,
+            (f64::from(cells.y0) * sy) as i32,
+            (f64::from(cells.x1) * sx) as i32,
+            (f64::from(cells.y1) * sy) as i32,
+        );
+        let size = cells.size();
+        Self { rect, steps, size }
+    }
+    /// The destination rectangle the viewer draws, including partial edge cells.
+    pub fn rect(self) -> IRect {
+        self.rect
+    }
+}
+
 /// Exact-sized display output. Keep the view with the texture so repeated
 /// presentations never sample the padding of a working texture.
-pub struct OutputTarget(wgpu::TextureView);
+pub struct OutputTarget {
+    view: wgpu::TextureView,
+    rect: IRect,
+}
 
 impl OutputTarget {
     /// The persistent sampled view used by the viewer registration.
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.0
+        &self.view
     }
 
-    /// Exact pixel dimensions of this RGBA8 display target.
+    /// The covered region in composition pixels after a display conversion.
+    pub fn rect(&self) -> IRect {
+        self.rect
+    }
+
+    /// Exact pixel dimensions of this display target.
     pub fn size(&self) -> [u32; 2] {
-        [self.0.texture().width(), self.0.texture().height()]
+        [self.view.texture().width(), self.view.texture().height()]
     }
 
-    /// A new display target of `size` (allocated ahead of the frames it will
-    /// hold, such as playback's spare targets).
-    pub fn new(device: &wgpu::Device, [w, h]: [u32; 2]) -> Self {
+    /// A new RGBA8 display target of `size` (allocated ahead of the frames
+    /// it will hold, such as playback's spare targets).
+    pub fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        Self::with_format(device, size, wgpu::TextureFormat::Rgba8Unorm)
+    }
+
+    /// A display target of `size` in `format` (RGBA8, or Rgba16Float for the
+    /// display's extended range: [`Renderer::set_extended_output`]).
+    pub fn with_format(
+        device: &wgpu::Device,
+        [w, h]: [u32; 2],
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("bae-render.output"),
             size: wgpu::Extent3d {
@@ -211,19 +301,25 @@ impl OutputTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        OutputTarget(texture.create_view(&Default::default()))
+        OutputTarget {
+            view: texture.create_view(&Default::default()),
+            rect: IRect::from_size(w, h),
+        }
     }
 }
 
 pub(crate) struct DisplayOutput {
+    grid: Option<DisplayGrid>,
     available: Option<OutputTarget>,
+    /// The target's format.
+    format: wgpu::TextureFormat,
     uniform: wgpu::Buffer,
     /// Viewer display colour management ([`Renderer::set_display_transform`]).
     color: Option<Arc<crate::display_color::DisplayColor>>,
@@ -244,18 +340,20 @@ impl DisplayOutput {
         if incomplete && let Some(target) = self.available {
             return target;
         }
-        let [w, h] = image.texel_size();
-        let target = self
+        let [w, h] = self.grid.map_or_else(|| image.texel_size(), |g| g.size);
+        let format = self.format;
+        let mut target = self
             .available
-            .filter(|t| t.size() == [w.max(1), h.max(1)])
-            .unwrap_or_else(|| OutputTarget::new(device, [w, h]));
+            .filter(|t| t.size() == [w.max(1), h.max(1)] && t.view.texture().format() == format)
+            .unwrap_or_else(|| OutputTarget::with_format(device, [w, h], format));
+        target.rect = self.grid.map_or(image.rect, |g| g.rect);
         crate::exec::record_output_pass(
             device,
             pipelines,
             encoder,
             image,
             target.view(),
-            wgpu::TextureFormat::Rgba8Unorm,
+            format,
             &self.uniform,
             self.color.as_deref(),
         );
@@ -280,11 +378,38 @@ pub struct Renderer {
     /// Viewer display colour management: the transform (by content hash) and,
     /// once its pipeline is ready, its bound values.
     display_color: Option<DisplayColorState>,
+    /// Viewer output in the display's extended range (HDR previews): float
+    /// targets keeping values above 1 ([`Renderer::set_extended_output`]).
+    extended: bool,
     /// Receiver-space shadow maps kept across frames.
     shadow_maps: crate::exec::shadowmap::ShadowMapCache,
     readback_target: Option<OutputTarget>,
     mask_buffers: MaskBuffers,
     frames: FrameCache<GpuImage>,
+    /// The layered cache this renderer shares with the others on its GPU.
+    layers: Option<LayerCache>,
+    /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
+    /// an edit that changed nothing drawn finds the frame again.
+    roots: rustc_hash::FxHashMap<FrameKey, u64>,
+    /// An effect of the last frame goes on when it is rendered again.
+    unfinished: bool,
+    /// A lookup hint only. The image stays in the budgeted frame cache.
+    last_frame: Option<FrameKey>,
+    /// The effect whose input histogram Effect Controls shows
+    /// ([`Renderer::set_histogram_probe`]), and the content key of the input
+    /// the last histogram was taken of.
+    probe: Option<(PrimPath, Option<u64>)>,
+    probe_pass: crate::probe::HistogramPass,
+    histogram: Arc<parking_lot::Mutex<Option<Arc<crate::probe::Histogram>>>>,
+    /// Batch renderers ([`RendererConfig::batch`]) and previews rendering
+    /// frames one after another ([`Renderer::set_continuous_preview`]): the
+    /// content keys of what the last frame drew.
+    drawn_before: Option<rustc_hash::FxHashSet<u64>>,
+    /// Content keys of the composites the last frame let an effect overwrite
+    /// instead of keeping them in the layered cache.
+    overwritten_before: rustc_hash::FxHashSet<u64>,
+    /// [`RendererConfig::batch`].
+    batch: bool,
     footage: FootageCache,
     /// AE's colour bars for footage that is missing or cannot be read.
     placeholders: Placeholders,
@@ -298,9 +423,11 @@ pub struct Renderer {
     gpu_timer: Option<crate::gpu_timer::GpuTimer>,
     /// The newest per-layer GPU times read back.
     gpu_times: Vec<(PrimPath, Duration)>,
-    /// Worker renderers: frames go to the GPU in short slices so the UI's
+    /// Worker renderers: frames go to the GPU a little at a time so the UI's
     /// frames are never queued behind a heavy one ([`Renderer::yield_to_ui`]).
-    slicer: Option<crate::exec::Slicer>,
+    paced: bool,
+    /// Finishes and submits large frames in parts while they are recorded.
+    submitter: crate::exec::submitter::Submitter,
     /// The pool's idle budget before the GPU memory scale.
     #[cfg_attr(not(feature = "media"), allow(dead_code))]
     pool_idle_bytes: u64,
@@ -321,6 +448,43 @@ impl std::fmt::Debug for Renderer {
 
 /// Colour bars by item, with or without the name.
 type Placeholders = rustc_hash::FxHashMap<PlaceholderRef, Arc<dyn LayerSource>>;
+
+/// The CPU-built graph and its exact input for ordered playback submission.
+/// It has no encoder, transient targets or pending writes to the GPU.
+pub struct PreparedFrame {
+    comp: Arc<RenderComp>,
+    request: RenderRequest,
+    plan: Built,
+}
+
+/// How much of the GPU's memory textures of the last few frames may take while
+/// frames are rendered one after another ([`TexturePool::set_working_budget`]):
+/// an eighth of BAE's limit, nothing while it is over it.
+fn working_budget() -> u64 {
+    const UNKNOWN: u64 = 1 << 30;
+    #[cfg(feature = "media")]
+    {
+        if bae_media::memory::under_pressure() {
+            return 0;
+        }
+        bae_media::memory::gpu_memory().map_or(UNKNOWN, |memory| memory.limit() / 8)
+    }
+    #[cfg(not(feature = "media"))]
+    UNKNOWN
+}
+
+struct Built {
+    graph: RenderGraph,
+    warnings: Vec<String>,
+    failures: Vec<crate::footage::FootageFailure>,
+    build: Duration,
+}
+
+enum Plan<'a> {
+    Build(Option<&'a mut dyn graph::CompFrames>),
+    Built(Box<Built>),
+    Layer(Box<Built>),
+}
 
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
@@ -380,23 +544,19 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
+            crate::footage::footage_failed(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(
-            file,
-            &footage.asset,
-            footage.file_revision,
-            footage.sequence,
-            footage.alphabetical,
-            footage.psd_layer,
-        ) {
-            Ok(source) => Ok(Some(source)),
+        match self.footage.get(file, footage) {
+            Ok(Some(source)) => Ok(Some(source)),
+            Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
             Err(message) => {
                 self.warnings.push(format!(
                     "{message}; colour bars are drawn for {}",
                     footage.name
                 ));
+                crate::footage::footage_failed(&file.display().to_string(), &message);
                 self.placeholder(footage).map(Some)
             }
         }
@@ -408,6 +568,10 @@ impl SourceResolver for Resolver<'_> {
 
     fn outlines(&mut self, content: &CustomContent) -> Option<Arc<crate::source::Outlines>> {
         self.providers.get(&content.provider)?.outlines(content)
+    }
+
+    fn paths(&mut self, content: &CustomContent) -> Option<Arc<[bae_model::BezierPath]>> {
+        self.providers.get(&content.provider)?.paths(content)
     }
 
     fn planes(&mut self, content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
@@ -432,10 +596,21 @@ impl Renderer {
             draws: DrawBuffer::default(),
             output_uniform: None,
             display_color: None,
+            extended: false,
             shadow_maps: Default::default(),
             readback_target: None,
             mask_buffers: MaskBuffers::default(),
             frames: FrameCache::shared(config.frame_cache_bytes),
+            layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
+            roots: Default::default(),
+            unfinished: false,
+            last_frame: None,
+            probe: None,
+            probe_pass: Default::default(),
+            histogram: Default::default(),
+            drawn_before: config.batch.then(Default::default),
+            overwritten_before: Default::default(),
+            batch: config.batch,
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -444,7 +619,8 @@ impl Renderer {
             sample_jobs: Default::default(),
             gpu_timer: None,
             gpu_times: Vec::new(),
-            slicer: None,
+            paced: false,
+            submitter: Default::default(),
             gpu,
         }
     }
@@ -453,11 +629,49 @@ impl Renderer {
     /// Time column, [`RenderedFrame::layer_times`]). Off by default: it times
     /// every graph node.
     /// For renderers on worker threads (playback, live drags, caching): each
-    /// frame is submitted in slices of a few milliseconds, waiting (without
-    /// holding the device) for each, so the UI thread's frames get the GPU in
+    /// frame reaches the GPU in parts of a few milliseconds, each once the GPU
+    /// has done the one before, so the UI thread's frames get the GPU in
     /// between however heavy the comp. Never on the UI thread: it would wait.
     pub fn yield_to_ui(&mut self, on: bool) {
-        self.slicer = on.then(crate::exec::Slicer::default);
+        self.paced = on;
+    }
+
+    /// Frames are rendered one after another (export, the render queue):
+    /// the textures each frame used stay for the next one outside the memory
+    /// budgets. Off (the renders stop) gives back what the budgets do not
+    /// hold at once. Only textures of the bucketed size are reused: a frame
+    /// renders the same bytes whatever the pool holds.
+    pub fn set_continuous(&mut self, on: bool) {
+        self.pool.set_working_budget(working_budget());
+        self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(false);
+        if !on {
+            self.mask_buffers.release();
+        }
+        if !self.batch {
+            self.drawn_before = None;
+        }
+    }
+
+    /// [`Self::set_continuous`] for an interactive preview (the viewer,
+    /// playback, RAM preview): the pool also reuses free textures larger than
+    /// asked for ([`TexturePool::set_reuse_larger`]), so frames whose working
+    /// images change size a little every frame make almost no new textures,
+    /// and a few pixels may round differently (well under one 8-bit step).
+    /// While it is on, the layered cache gets only what this renderer drew
+    /// the same in the frame before, as a batch renderer's: what changes from
+    /// frame to frame (a moving layer and its effects) would never be found
+    /// again, and would hold textures and the GPU budget the pool then lacks.
+    pub fn set_continuous_preview(&mut self, on: bool) {
+        self.pool.set_working_budget(working_budget());
+        self.pool.set_continuous(on);
+        self.pool.set_reuse_larger(on);
+        if !on {
+            self.mask_buffers.release();
+        }
+        if !self.batch {
+            self.drawn_before = on.then(Default::default);
+        }
     }
 
     pub fn set_layer_times(&mut self, on: bool) {
@@ -496,6 +710,7 @@ impl Renderer {
         let changed = self.effects.sync(registry);
         if changed {
             self.frames.clear();
+            self.clear_layers();
         }
         changed
     }
@@ -504,6 +719,7 @@ impl Renderer {
     pub fn providers_mut(&mut self) -> &mut SourceProviders {
         // Colour bars drawn without a name provider get one.
         self.placeholders.clear();
+        self.clear_layers();
         &mut self.providers
     }
 
@@ -532,12 +748,21 @@ impl Renderer {
         self.frames.invalidate(event)
     }
 
-    /// Shares the app's media library (`bae_media::MediaModule` resource) so
-    /// footage frames are decoded and cached once for every consumer.
+    /// Switch to a new preview file snapshot. The shared decoder cache has
+    /// already been updated by the scanner. Retry cold opens on workers.
+    #[cfg(feature = "media")]
+    pub fn refresh_preview_footage(&mut self) {
+        self.footage.refresh_preview();
+        self.frames.clear();
+        self.clear_layers();
+    }
+
+    /// Shares a media library so footage frames are decoded and cached once for every consumer.
     #[cfg(feature = "media")]
     pub fn set_media_library(&mut self, library: Arc<bae_media::MediaLibrary>) {
         self.footage.set_library(library);
         self.frames.clear();
+        self.clear_layers();
     }
 
     /// The media library footage is decoded through: the one given to
@@ -561,17 +786,38 @@ impl Renderer {
     pub fn reload_footage(&mut self) {
         self.footage.clear();
         self.frames.clear();
+        self.clear_layers();
+    }
+
+    /// The layered cache this renderer uses (`None`: off,
+    /// [`RendererConfig::layer_cache`]).
+    pub fn layer_cache(&self) -> Option<&LayerCache> {
+        self.layers.as_ref()
+    }
+
+    /// Uses `cache` as its layered cache (`None`: none), e.g. a
+    /// [`LayerCache::private`] one.
+    pub fn set_layer_cache(&mut self, cache: Option<LayerCache>) {
+        self.layers = cache;
+    }
+
+    /// Drops the layered cache (what its keys stand for changed).
+    fn clear_layers(&self) {
+        if let Some(layers) = &self.layers {
+            layers.clear();
+        }
     }
 
     /// The working format actually used for `request` (RGBA32F falls back to
     /// RGBA16F when the device cannot filter and blend 32-bit floats).
     pub fn work_format(&self, request: &RenderRequest) -> wgpu::TextureFormat {
         let needed = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
-        match request.format {
-            WorkFormat::Rgba32Float if self.gpu.features().contains(needed) => {
-                wgpu::TextureFormat::Rgba32Float
-            }
-            _ => wgpu::TextureFormat::Rgba16Float,
+        if (request.format == WorkFormat::Rgba32Float || request.depth == crate::BitDepth::Float32)
+            && self.gpu.features().contains(needed)
+        {
+            wgpu::TextureFormat::Rgba32Float
+        } else {
+            wgpu::TextureFormat::Rgba16Float
         }
     }
 
@@ -593,7 +839,9 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<RenderedFrame, RenderError> {
-        Ok(self.render(comp, request, frames, None)?.0)
+        Ok(self
+            .render(comp, request, Plan::Build(frames), None, None)?
+            .0)
     }
 
     /// [`Renderer::render_frame_with`] followed by [`Renderer::output_texture`]
@@ -607,9 +855,102 @@ impl Renderer {
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
-        let output = self.display_output(alpha, Display::default(), available);
-        let (frame, target) = self.render(comp, request, frames, Some(output))?;
+        self.render_frame_output_over(comp, request, frames, alpha, available, None)
+    }
+
+    /// [`Renderer::render_frame_output`] onto a target that shows the frame
+    /// with content key `shown` (converted the same way): when the frame
+    /// comes out the same picture, the target comes back as it is, with no
+    /// GPU work at all.
+    pub fn render_frame_output_over(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn crate::graph::CompFrames>,
+        alpha: OutputAlpha,
+        available: Option<OutputTarget>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
+        let output = self.display_output(output_params(alpha, false), None, available);
+        let (frame, target) =
+            self.render(comp, request, Plan::Build(frames), Some(output), shown)?;
         Ok((frame, target.expect("display output requested")))
+    }
+
+    /// Content keys of `graph`'s nodes under `request`
+    /// ([`crate::layer_cache::content_keys`]).
+    fn content_keys(&self, graph: &RenderGraph, request: &RenderRequest) -> Vec<Option<u64>> {
+        let salt = rustc_hash::FxBuildHasher.hash_one((
+            self.work_format(request),
+            graph.depth,
+            graph.blend_gamma.map(f32::to_bits),
+            RenderRequest {
+                roi: None,
+                ..*request
+            }
+            .fingerprint(),
+        ));
+        crate::layer_cache::content_keys(graph, salt)
+    }
+
+    /// The content key `comp` would be drawn with under `request`
+    /// ([`RenderedFrame::content_key`]), planned without drawing anything: a
+    /// frame kept through an edit is the same picture when its key is.
+    pub fn content_key(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn crate::graph::CompFrames>,
+    ) -> Result<Option<u64>, RenderError> {
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
+        if graph.incomplete {
+            return Ok(None);
+        }
+        Ok(self.content_keys(&graph, request)[graph.output.index()])
+    }
+
+    /// [`Renderer::content_key`] of a frame that is planned already.
+    pub fn prepared_key(&self, frame: &PreparedFrame) -> Option<u64> {
+        let graph = &frame.plan.graph;
+        let keys = (!graph.incomplete).then(|| self.content_keys(graph, &frame.request))?;
+        keys[graph.output.index()]
+    }
+
+    /// Asks for the input histogram of the effect instance `effect` (AE's
+    /// Levels histogram in Effect Controls): frames draw that effect's input
+    /// again until a histogram of the current input is taken, then come from
+    /// the caches as usual. `None` stops.
+    pub fn set_histogram_probe(&mut self, effect: Option<PrimPath>) {
+        if effect.is_some() {
+            // Made in the background the first time.
+            self.probe_pass.ready(self.gpu.device());
+        }
+        if self.probe.as_ref().map(|(p, _)| p) != effect.as_ref() {
+            self.probe = effect.map(|e| (e, None));
+        }
+    }
+
+    /// Whether the probed effect's histogram is still to be taken and can be
+    /// (the next frame should be drawn).
+    pub fn histogram_pending(&self) -> bool {
+        self.probe.as_ref().is_some_and(|(_, key)| key.is_none()) && self.probe_pass.is_ready()
+    }
+
+    /// Whether the probed effect's histogram was taken of the input it had
+    /// in the frame drawn last.
+    pub fn histogram_taken(&self) -> bool {
+        self.probe.as_ref().is_some_and(|(_, key)| key.is_some())
+    }
+
+    /// The latest histogram taken ([`Renderer::set_histogram_probe`]).
+    pub fn histogram(&self) -> Option<Arc<crate::probe::Histogram>> {
+        self.histogram.lock().clone()
     }
 
     /// While GPU memory is over BAE's limit the frame cache and the idle
@@ -625,33 +966,218 @@ impl Renderer {
             }
             self.memory_epoch = epoch;
             self.frames.fit();
+            if let Some(layers) = &self.layers {
+                layers.fit();
+            }
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
+            self.pool.set_working_budget(working_budget());
             if bae_media::memory::under_pressure() {
+                self.mask_buffers.release();
                 self.pool.trim();
             }
         }
     }
 
+    fn build_graph(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: Option<&mut dyn graph::CompFrames>,
+    ) -> Result<Built, RenderError> {
+        let started = Instant::now();
+        // Failures of this frame's footage only.
+        let _ = crate::footage::take_footage_failures();
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
+        let mut warnings = resolver.warnings;
+        warnings.extend(graph.warnings.iter().cloned());
+        let build = started.elapsed();
+
+        // Footage diagnostics belong to the thread that opened the source.
+        let failures = crate::footage::take_footage_failures();
+        Ok(Built {
+            graph,
+            warnings,
+            failures,
+            build,
+        })
+    }
+
+    /// Draw a layer in its own coordinates, stopping at the requested
+    /// effect. A layer is never a composited frame in the frame cache.
+    pub fn render_layer(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: &mut dyn graph::CompFrames,
+        dep: &crate::effect::LayerDependency,
+        region: crate::IRect,
+    ) -> Result<Option<RenderedFrame>, RenderError> {
+        let started = Instant::now();
+        let _ = crate::footage::take_footage_failures();
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let Some(graph) = graph::build_layer_image(
+            comp,
+            request,
+            &mut resolver,
+            &self.effects,
+            Some(frames),
+            dep,
+            region,
+        )?
+        else {
+            return Ok(None);
+        };
+        let mut warnings = resolver.warnings;
+        warnings.extend(graph.warnings.iter().cloned());
+        let plan = Built {
+            graph,
+            warnings,
+            failures: crate::footage::take_footage_failures(),
+            build: started.elapsed(),
+        };
+        Ok(Some(
+            self.render(comp, request, Plan::Layer(Box::new(plan)), None, None)?
+                .0,
+        ))
+    }
+
+    /// Plan a preview on a worker with its own evaluator and source tables.
+    pub fn prepare_frame(
+        &mut self,
+        comp: Arc<RenderComp>,
+        request: RenderRequest,
+        frames: &mut dyn graph::CompFrames,
+    ) -> Result<PreparedFrame, RenderError> {
+        let plan = self.build_graph(&comp, &request, Some(frames))?;
+        Ok(PreparedFrame {
+            comp,
+            request,
+            plan,
+        })
+    }
+
+    /// Submit a worker's frame on the renderer owning playback's GPU caches.
+    pub fn render_prepared_output(
+        &mut self,
+        frame: PreparedFrame,
+        available: Option<OutputTarget>,
+    ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
+        let output = self.display_output(
+            output_params(OutputAlpha::Premultiplied, false),
+            None,
+            available,
+        );
+        let (frame, target) = self.render(
+            &frame.comp,
+            &frame.request,
+            Plan::Built(Box::new(frame.plan)),
+            Some(output),
+            None,
+        )?;
+        Ok((frame, target.expect("display output requested")))
+    }
+
+    fn cache_frame(
+        &mut self,
+        comp: &RenderComp,
+        key: FrameKey,
+        hash: u64,
+        root: Option<u64>,
+        image: &GpuImage,
+    ) {
+        if let Some(root) = root {
+            self.roots.insert(key.clone(), root);
+            self.last_frame = Some(key.clone());
+        } else {
+            self.roots.remove(&key);
+        }
+        self.frames.insert(
+            key,
+            image.clone(),
+            image.byte_size(),
+            comp.dependencies(),
+            hash,
+        );
+        // Keys of frames the cache no longer holds.
+        if self.roots.len() > 2 * self.frames.stats().entries + 64 {
+            let frames = &self.frames;
+            self.roots.retain(|key, _| frames.contains(key));
+        }
+    }
+
+    /// [`Self::render_once`] until the frame's effects are done
+    /// ([`RenderError::Unfinished`]), unless the thread is the user
+    /// interface's or nobody waits for the frame any more.
     fn render(
         &mut self,
         comp: &RenderComp,
         request: &RenderRequest,
-        frames: Option<&mut dyn crate::graph::CompFrames>,
+        plan: Plan<'_>,
         output: Option<DisplayOutput>,
+        shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        let Plan::Build(Some(frames)) = plan else {
+            return self.render_once(comp, request, plan, output, shown);
+        };
+        let mut output = output;
+        loop {
+            // For another turn.
+            let look = output
+                .as_ref()
+                .map(|o| (o.grid, o.format, o.uniform.clone(), o.color.clone()));
+            let plan = Plan::Build(Some(&mut *frames));
+            let (frame, target) = self.render_once(comp, request, plan, output, shown)?;
+            if !self.unfinished
+                || crate::is_interactive_thread()
+                || crate::effect::frame_wanted().is_some_and(|wanted| !wanted())
+            {
+                return Ok((frame, target));
+            }
+            output = look.map(|(grid, format, uniform, color)| DisplayOutput {
+                grid,
+                available: target,
+                format,
+                uniform,
+                color,
+            });
+        }
+    }
+
+    fn render_once(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        plan: Plan<'_>,
+        output: Option<DisplayOutput>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        self.unfinished = false;
         self.follow_gpu_memory();
-        let lookup = (self.frames.stats().budget > 0).then(|| {
-            (
-                FrameKey {
-                    comp: comp.path.clone(),
-                    time: comp.time,
-                    request: request.fingerprint(),
-                },
-                self.content_hash(comp),
-            )
-        });
+        let lookup =
+            (!matches!(plan, Plan::Layer(_)) && self.frames.stats().budget > 0).then(|| {
+                (
+                    FrameKey {
+                        comp: comp.path.clone(),
+                        time: comp.time,
+                        request: request.fingerprint(),
+                    },
+                    self.content_hash(comp),
+                )
+            });
         if let Some((key, hash)) = &lookup
+            && !self.histogram_pending()
             && self.frames.content_hash(key) == Some(*hash)
             && let Some(image) = self.frames.get(key)
         {
@@ -665,32 +1191,126 @@ impl Renderer {
                     from_cache: true,
                     stats: FrameStats::default(),
                     warnings: Vec::new(),
+                    effect_failures: Vec::new(),
+                    effect_shortages: Vec::new(),
+                    footage_failures: Vec::new(),
                     incomplete: false,
                     layer_times: Vec::new(),
                     layer_gpu_times: Vec::new(),
+                    content_key: self.roots.get(key).copied(),
                 },
                 output,
             ));
         }
 
-        let started = Instant::now();
-        let mut resolver = Resolver {
-            footage: &mut self.footage,
-            placeholders: &mut self.placeholders,
-            providers: &self.providers,
-            warnings: Vec::new(),
+        let Built {
+            graph,
+            mut warnings,
+            failures: mut footage_failures,
+            build,
+        } = match plan {
+            Plan::Build(frames) => self.build_graph(comp, request, frames)?,
+            Plan::Built(graph) | Plan::Layer(graph) => *graph,
         };
-        let graph = graph::build_with(comp, request, &mut resolver, &self.effects, frames)?;
-        let mut warnings = resolver.warnings;
-        warnings.extend(graph.warnings.iter().cloned());
-        let build = started.elapsed();
+        let _ = crate::footage::take_footage_failures();
 
         let format = self.work_format(request);
+        // The UI thread compiles nothing: an incomplete frame until it is there.
+        let graph = if self.pipelines.prepare(&graph, format) {
+            graph
+        } else {
+            graph.waiting()
+        };
+        // Content keys of the graph's nodes: what the layered cache finds,
+        // and the frame as drawn.
+        let keys =
+            (self.layers.is_some() || lookup.is_some()).then(|| self.content_keys(&graph, request));
+        let root = keys.as_ref().and_then(|k| k[graph.output.index()]);
+        // The probed effect's node, when its histogram is not of this input.
+        let probe = self.probe.as_ref().and_then(|(effect, taken)| {
+            let node = graph.nodes.iter().position(|n| {
+                matches!(&n.kind, crate::graph::NodeKind::Effect(fx) if fx.instance.path == *effect)
+            })?;
+            let crate::graph::NodeKind::Effect(fx) = &graph.nodes[node].kind else {
+                return None;
+            };
+            let input = keys.as_ref().and_then(|k| k[fx.input.index()]);
+            (input.is_none() || *taken != input).then_some((node, input))
+        });
+        if self.probe.is_some()
+            && probe.is_none()
+            && let Some((_, taken)) = &mut self.probe
+            && taken.is_none()
+        {
+            // Not in this frame (hidden, another comp): nothing to wait for.
+            *taken = Some(0);
+        }
+        // A static frame can survive even when its full-size intermediate
+        // layers did not fit in the layer cache. Only the graph's content
+        // key knows about effects that advance without parameter changes.
+        let cached = |key: &FrameKey, root: u64| {
+            if self.roots.get(key) == Some(&root) && self.frames.contains(key) {
+                return Some(key.clone());
+            }
+            let last = self.last_frame.as_ref()?;
+            (!graph.time_dependent
+                && !graph.incomplete
+                && last.comp == key.comp
+                && last.request == key.request
+                && self.roots.get(last) == Some(&root))
+            .then(|| last.clone())
+        };
+        if let (Some((key, hash)), Some(root)) = (&lookup, root)
+            && probe.is_none()
+            && let Some(hit) = cached(key, root)
+            && let Some(image) = self.frames.get(&hit).cloned()
+        {
+            if hit == *key {
+                self.frames.set_content_hash(key, *hash);
+            } else {
+                // Keep the new timeline entry and its own invalidation
+                // dependencies. Cloning the image shares the GPU texture.
+                self.cache_frame(comp, key.clone(), *hash, Some(root), &image);
+            }
+            let output = output.map(|out| match out.available {
+                // The target already shows this picture.
+                Some(target) if shown == Some(root) => target,
+                _ => self.submit_output(&image, out, false),
+            });
+            return Ok((
+                RenderedFrame {
+                    image,
+                    comp: comp.path.clone(),
+                    time: comp.time,
+                    from_cache: true,
+                    stats: FrameStats {
+                        nodes: graph.nodes.len(),
+                        build,
+                        ..FrameStats::default()
+                    },
+                    warnings,
+                    effect_failures: Vec::new(),
+                    effect_shortages: Vec::new(),
+                    footage_failures: Vec::new(),
+                    incomplete: false,
+                    layer_times: Vec::new(),
+                    layer_gpu_times: Vec::new(),
+                    content_key: Some(root),
+                },
+                output,
+            ));
+        }
         if request.format == WorkFormat::Rgba32Float && format != wgpu::TextureFormat::Rgba32Float {
             warnings.push("RGBA32F is not filterable/blendable on this GPU; using RGBA16F".into());
         }
         let encode_start = Instant::now();
         let feedback = graph.nodes.iter().any(|node|matches!(&node.kind, crate::graph::NodeKind::Effect(fx) if fx.feedback.is_some()));
+        // The mask pages the frame before reused did not fit the GPU memory
+        // budget: this renderer's oldest cached frames make room for them.
+        let short = std::mem::take(&mut self.mask_buffers.short);
+        if short > 0 {
+            self.frames.make_room(short);
+        }
         let tiles = (self.frames.stats().budget > 0 || feedback).then(|| crate::exec::TileCache {
             whole_surfaces: request.roi.is_some(),
             frames: &mut self.frames,
@@ -701,6 +1321,9 @@ impl Renderer {
             .fingerprint(),
             comp,
         });
+        // Failures of this frame's effects only.
+        let _ = crate::effect::take_effect_failures();
+        let _ = crate::effect::take_effect_shortages();
         let executed = execute(
             &self.gpu,
             &mut self.pipelines,
@@ -710,20 +1333,50 @@ impl Renderer {
             &graph,
             format,
             tiles,
+            self.layers
+                .as_ref()
+                .filter(|_| probe.is_none())
+                .zip(keys.as_deref())
+                .map(|(cache, keys)| crate::layer_cache::LayerLookup {
+                    cache,
+                    keys,
+                    // The frame cache keeps the frame itself.
+                    keep_output: lookup.is_none(),
+                    only: self.drawn_before.as_ref(),
+                    overwritten_before: &self.overwritten_before,
+                }),
             &mut self.shadow_maps,
+            &mut self.submitter,
             crate::exec::Timing {
                 cpu: self.layer_times,
                 gpu: self.gpu_timer.as_mut(),
-                slices: self.slicer.as_mut(),
+                paced: self.paced,
             },
             output,
+            probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
+        let effect_failures = crate::effect::take_effect_failures();
+        let effect_shortages = crate::effect::take_effect_shortages();
+        footage_failures.extend(crate::footage::take_footage_failures());
+        if let (Some(read), Some((_, input)), Some((effect, taken))) =
+            (executed.histogram.clone(), probe, &mut self.probe)
+        {
+            crate::probe::finish(read, effect.clone(), comp.time, self.histogram.clone());
+            *taken = Some(input.unwrap_or(0));
+        }
         if let Some(timer) = &mut self.gpu_timer {
             let period = self.gpu.queue().get_timestamp_period();
             if let Some(times) = timer.collect(self.gpu.device(), period) {
                 self.gpu_times = times;
             }
         }
+        if let (Some(before), Some(keys)) = (&mut self.drawn_before, &keys) {
+            before.clear();
+            before.extend(keys.iter().flatten());
+        }
+        self.overwritten_before.clear();
+        self.overwritten_before
+            .extend(executed.overwritable.iter().copied());
         let encode = encode_start.elapsed();
         self.pool.end_frame();
         self.shadow_maps.end_frame();
@@ -731,18 +1384,13 @@ impl Renderer {
         let output = executed.output;
         let image = executed.image;
         let incomplete = graph.incomplete || executed.incomplete;
+        self.unfinished = executed.unfinished;
         if !graph.time_dependent
             && !incomplete
             && image.byte_size() <= self.frames.stats().budget
             && let Some((key, hash)) = lookup
         {
-            self.frames.insert(
-                key,
-                image.clone(),
-                image.byte_size(),
-                comp.dependencies(),
-                hash,
-            );
+            self.cache_frame(comp, key, hash, root, &image);
         }
         for w in &warnings {
             tracing::debug!(comp = %comp.path, "{w}");
@@ -758,13 +1406,20 @@ impl Renderer {
                     draws: graph.draw_count(),
                     draw_calls: executed.draw_calls,
                     passes: executed.passes,
+                    masks_drawn: self.mask_buffers.drawn,
+                    masks_reused: self.mask_buffers.reused,
+                    mask_bytes_kept: self.mask_buffers.kept_bytes(),
                     build,
                     encode,
                 },
                 warnings,
+                effect_failures,
+                effect_shortages,
+                footage_failures,
                 incomplete,
                 layer_times: layer_times(&graph, &executed.node_times),
                 layer_gpu_times: self.gpu_times.clone(),
+                content_key: root.filter(|_| !incomplete),
             },
             output,
         ))
@@ -783,12 +1438,12 @@ impl Renderer {
         mut frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<(), RenderError> {
         use crate::effect::{LayerDependency, LayerStage};
-        let taken = samples.take_requests();
+        let mut taken = samples.take_requests();
         if taken.keys.is_empty() {
             return Ok(());
         }
         let mut groups: Vec<(LayerDependency, PrimPath, Vec<bae_anim::SampleKey>)> = Vec::new();
-        for key in taken.keys {
+        for key in std::mem::take(&mut taken.keys) {
             let stage = if key.post_effect {
                 LayerStage::EffectsAndMasks
             } else {
@@ -824,6 +1479,9 @@ impl Renderer {
         let mut started = Vec::new();
         let mut failed = None;
         for (dep, comp_path, keys) in groups {
+            // Asked for before: more samples of it will follow.
+            let source = keys[0].source();
+            let whole = taken.whole(&source);
             match self.sample_group(
                 comp,
                 &request,
@@ -831,14 +1489,22 @@ impl Renderer {
                 &mut frames,
                 &dep,
                 &comp_path,
-                &keys,
+                (!whole).then(|| crate::sample::region(&keys)),
                 &mut encoder,
             ) {
-                Ok(Some((readback, image))) => started.push((readback, image, keys)),
+                Ok(Some((readback, image))) => started.push((readback, image, keys, whole)),
                 // Nothing to draw (or it failed): transparent black.
                 result => {
-                    if let Err(e) = result {
-                        failed.get_or_insert(e);
+                    match result {
+                        Err(e) => {
+                            failed.get_or_insert(e);
+                        }
+                        Ok(_) if whole => samples.store_image(
+                            taken.generation,
+                            source,
+                            Arc::new(crate::sample::NoPixels),
+                        ),
+                        Ok(_) => {}
                     }
                     for key in keys {
                         samples.fulfil(taken.generation, key, [0.0; 4]);
@@ -850,14 +1516,21 @@ impl Renderer {
         self.gpu.queue().submit([encoder.finish()]);
         // The images stayed leased until their copies were submitted (the pool
         // could otherwise hand a texture to the next group's draws first).
-        for (readback, image, keys) in started {
-            self.sample_jobs
-                .push(taken.generation, readback.map(), image.rect, keys);
+        for (readback, image, keys, whole) in started {
+            self.sample_jobs.push(
+                taken.generation,
+                readback.map(),
+                image.rect,
+                keys,
+                whole,
+                request.depth,
+            );
         }
         failed.map_or(Ok(()), Err)
     }
 
-    /// Draws one sampled layer and records the read-back of its sample region.
+    /// Draws one sampled layer and records the read-back of `region` of it
+    /// (`None`: all of it).
     #[allow(clippy::too_many_arguments)]
     fn sample_group(
         &mut self,
@@ -867,7 +1540,7 @@ impl Renderer {
         frames: &mut Option<&mut dyn crate::graph::CompFrames>,
         dep: &crate::effect::LayerDependency,
         comp_path: &PrimPath,
-        keys: &[bae_anim::SampleKey],
+        region: Option<crate::geom::IRect>,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<Option<(bae_gpu::transfer::TextureReadback, GpuImage)>, RenderError> {
         {
@@ -882,7 +1555,6 @@ impl Renderer {
                     None => None,
                 },
             };
-            let region = crate::sample::region(keys);
             let graph = match at {
                 Some(at) => {
                     let mut resolver = Resolver {
@@ -891,7 +1563,7 @@ impl Renderer {
                         providers: &self.providers,
                         warnings: Vec::new(),
                     };
-                    graph::build_layer_image(
+                    graph::build_sampled_image(
                         at,
                         request,
                         &mut resolver,
@@ -915,12 +1587,15 @@ impl Renderer {
                 &graph,
                 format,
                 None,
+                None,
                 &mut self.shadow_maps,
+                &mut self.submitter,
                 crate::exec::Timing {
                     cpu: false,
                     gpu: None,
-                    slices: None,
+                    paced: false,
                 },
+                None,
                 None,
             )?
             .image;
@@ -958,11 +1633,6 @@ impl Renderer {
         self.sample_jobs.wait(&self.gpu, samples)
     }
 
-    /// Whether `sampleImage` read-backs are in flight.
-    pub fn samples_pending(&self) -> bool {
-        !self.sample_jobs.is_empty()
-    }
-
     /// Blocks until the GPU has finished all submitted work.
     pub fn wait_idle(&self) -> Result<(), RenderError> {
         Ok(self.gpu.wait_idle()?)
@@ -975,7 +1645,7 @@ impl Renderer {
         alpha: OutputAlpha,
     ) -> Result<ImageData, RenderError> {
         let available = self.readback_target.take();
-        let target = self.output_texture(frame, alpha, available)?;
+        let target = self.output_texture(frame, alpha, available);
         let pixels = bae_gpu::transfer::read_texture(&self.gpu, target.view().texture());
         self.readback_target = Some(target);
         Ok(pixels?)
@@ -986,6 +1656,21 @@ impl Renderer {
     /// the viewer conversions ([`Self::output_texture_display`],
     /// [`Self::render_frame_output`]) on RGB views; `None` (or an identity)
     /// shows the values as they are. Exports and read-backs never apply it.
+    /// Viewer output in the display's extended range (Preferences ▸ Video ▸
+    /// Enable HDR Previews): display targets become Rgba16Float and keep
+    /// values above 1 (the display transform then ends in the surface's
+    /// extended space). Exports and read-backs are not affected.
+    pub fn set_extended_output(&mut self, on: bool) {
+        if self.extended == on {
+            return;
+        }
+        self.extended = on;
+        // Prepared for the other target format.
+        if let Some(state) = &mut self.display_color {
+            state.prepared = None;
+        }
+    }
+
     pub fn set_display_transform(&mut self, transform: Option<&bae_color::ColorTransform>) {
         let transform = transform.filter(|t| !t.is_identity());
         let hash = transform.map(|t| t.content_hash());
@@ -1005,7 +1690,7 @@ impl Renderer {
         frame: &RenderedFrame,
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
-    ) -> Result<OutputTarget, RenderError> {
+    ) -> OutputTarget {
         self.output_texture_display(frame, alpha, Display::default(), available)
     }
 
@@ -1017,9 +1702,37 @@ impl Renderer {
         alpha: OutputAlpha,
         display: Display,
         available: Option<OutputTarget>,
-    ) -> Result<OutputTarget, RenderError> {
-        let out = self.display_output(alpha, display, available);
-        Ok(self.submit_output(&frame.image, out, frame.incomplete))
+    ) -> OutputTarget {
+        self.output_texture_on_grid(frame, alpha, display, None, available)
+    }
+
+    /// Convert the square-texel working surface onto an optional, independently
+    /// sampled X/Y display grid. Integrate premultiplied pixels before applying
+    /// the viewer's exposure, channel and colour transform.
+    pub fn output_texture_on_grid(
+        &mut self,
+        frame: &RenderedFrame,
+        alpha: OutputAlpha,
+        display: Display,
+        grid: Option<DisplayGrid>,
+        available: Option<OutputTarget>,
+    ) -> OutputTarget {
+        let mut params = output_params_display(alpha, false, display);
+        if let Some(g) = grid {
+            let src = &frame.image;
+            let scale = src.pixel_scale;
+            let sampling = [
+                f64::from(g.steps[0]) / scale,
+                f64::from(g.steps[1]) / scale,
+                (f64::from(g.rect.x0) - f64::from(src.rect.x0)) / scale,
+                (f64::from(g.rect.y0) - f64::from(src.rect.y0)) / scale,
+            ]
+            .map(|n| n as f32);
+            params[48..64].copy_from_slice(bytemuck::cast_slice(&sampling));
+            params[40..48].copy_from_slice(bytemuck::cast_slice(&src.texel_size()));
+        }
+        let out = self.display_output(params, grid, available);
+        self.submit_output(&frame.image, out, frame.incomplete)
     }
 
     fn submit_output(
@@ -1039,11 +1752,17 @@ impl Renderer {
 
     fn display_output(
         &mut self,
-        alpha: OutputAlpha,
-        display: Display,
+        mut params: [u8; OUTPUT_PARAMS_SIZE as usize],
+        grid: Option<DisplayGrid>,
         available: Option<OutputTarget>,
     ) -> DisplayOutput {
-        let params = output_params_display(alpha, false, display);
+        let format = if self.extended {
+            // Keep colour outside [0, alpha] (`output.wgsl` mode.y).
+            params[20..24].copy_from_slice(&1u32.to_ne_bytes());
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
         let device = self.gpu.device();
         let (previous, uniform) = self.output_uniform.get_or_insert_with(|| {
             use wgpu::util::DeviceExt;
@@ -1073,6 +1792,7 @@ impl Renderer {
                             self.gpu.queue(),
                             &self.pipelines.output_layout,
                             &state.transform,
+                            format,
                         )
                         .map(Arc::new);
                 }
@@ -1081,7 +1801,9 @@ impl Renderer {
             None => None,
         };
         DisplayOutput {
+            grid,
             available,
+            format,
             uniform: uniform.clone(),
             color,
         }
@@ -1108,18 +1830,6 @@ impl Renderer {
             uniform,
             None,
         );
-    }
-
-    /// Writes a frame as an 8-bit RGBA PNG (straight alpha unless `alpha` says
-    /// otherwise).
-    pub fn write_png(
-        &mut self,
-        frame: &RenderedFrame,
-        path: &Path,
-        alpha: OutputAlpha,
-    ) -> Result<(), RenderError> {
-        let image = self.read_rgba8(frame, alpha)?;
-        crate::png_out::write_rgba8(path, &image)
     }
 }
 

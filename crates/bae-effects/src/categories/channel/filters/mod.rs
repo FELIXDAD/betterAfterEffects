@@ -8,28 +8,28 @@ pub(crate) use definitions::entries;
 use std::sync::Arc;
 static SET_CHANNELS: Shader = Shader {
     label: "bae.effects/set_channels",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("set_channels.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("set_channels.wgsl"),
+    ],
 };
 static CHANNEL_COMBINER: Shader = Shader {
     label: "bae.effects/channel_combiner",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("channel_combiner.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("channel_combiner.wgsl"),
+    ],
 };
 static BLEND: Shader = Shader {
     label: "bae.effects/channel_blend",
-    source: concat!(
-        include_str!("../../../effects/sampled.wgsl"),
-        include_str!("../../../shaders/layer_sampling.wgsl"),
-        include_str!("../../../shaders/generated_blend.wgsl"),
-        include_str!("blend.wgsl")
-    ),
+    source: &[
+        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl"),
+        bae_gpu::wgsl!("blend.wgsl"),
+    ],
 };
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

@@ -18,10 +18,10 @@ use crate::EffectTarget;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 
 const LABEL: &str = "bae.effects.flow";
-const SHADER: &str = concat!(
-    include_str!("flow_sampling.wgsl"),
-    include_str!("flow.wgsl")
-);
+const SHADER: [&str; 2] = [
+    bae_gpu::wgsl!("flow_sampling.wgsl"),
+    bae_gpu::wgsl!("flow.wgsl"),
+];
 const BYTES: u32 = 224;
 const ENTRIES: [&str; 7] = [
     "luma_base",
@@ -54,8 +54,9 @@ fn kernel(
             label: LABEL,
             wgsl: [
                 image_grid::CHANNEL_MATH,
-                include_str!("../../shaders/image_grid.wgsl"),
-                SHADER,
+                bae_gpu::wgsl!("../../shaders/image_grid.wgsl"),
+                SHADER[0],
+                SHADER[1],
             ]
             .concat()
             .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
@@ -109,6 +110,15 @@ impl Default for Analysis {
 }
 
 impl Analysis {
+    /// The vectors as they are found, not evened out: the motion on both
+    /// sides of an outline stays apart.
+    fn sharp() -> Self {
+        Self {
+            local: 0.,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn timewarp(v: crate::params::Params<'_>) -> Self {
         Self {
             weights: [18, 19, 20].map(|id| (v.f(id) / 100.) as f32),
@@ -142,7 +152,7 @@ struct Call<'a> {
     size: [u32; 4],
     data: [f32; 4],
     flags: [u32; 4],
-    coarse: [u32; 2],
+    coarse: [u32; 4],
 }
 
 /// Encodes one dispatch of `entry` over `threads` writing `out`. `images[0]`
@@ -175,7 +185,9 @@ fn run(
     for i in 0..4 {
         w.u32(96 + 4 * i, c.size[i]).u32(128 + 4 * i, c.flags[i]);
     }
-    w.u32(144, c.coarse[0]).u32(148, c.coarse[1]);
+    for (i, v) in c.coarse.into_iter().enumerate() {
+        w.u32(144 + 4 * i, v);
+    }
     let resources: Vec<Resource<'_>> = std::iter::once(Resource::Uniform)
         .chain(
             images
@@ -191,42 +203,58 @@ fn run(
         .collect();
     let group = rt.bind_group(&kernel, &resources);
     let offset = gpu::push_uniform(&rt, &w);
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(LABEL),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], threads);
+    gpu::dispatch(target.compute_pass(), &kernel, &group, &[offset], threads);
     Ok(())
 }
 
 /// Both frames' luma from the finest flow level up.
 struct Pyramid {
     levels: Vec<(GpuImage, [u32; 2])>,
-    finest: u32,
+    /// Render pixels per texel of the finest.
+    texel: f32,
     region: IRect,
     grid: f64,
+}
+
+/// Which flow of the two between two frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    There = 0,
+    Back = 1,
+    /// Both at once, the way back to the right of the other: small images
+    /// take about as long as one.
+    Both = 2,
 }
 
 /// A flow field: render-pixel motion per texel of the finest level.
 pub(crate) struct Field {
     pub(crate) image: GpuImage,
-    size: [u32; 2],
+    /// Texels ([`between`]: of either way).
+    pub(crate) size: [u32; 2],
     pub(crate) scale: f32,
     pub(crate) region: IRect,
 }
 
-impl Field {
-    /// Reuse the flow texture in render-grid coordinates. Its two channels are
-    /// displacements in render pixels, including at reduced preview resolution.
-    pub(crate) fn grid_image(&self, grid: f64) -> GpuImage {
-        let mut image = self.image.clone();
-        image.rect = image_grid::pixel_rect(self.region, grid);
-        image.pixel_scale = grid * f64::from(self.scale);
-        image.alpha = bae_render::ImageAlpha::Straight;
-        image
+/// Where the motion matters: an image of squares of the first frame, bright
+/// where it does.
+#[derive(Clone, Copy)]
+pub(crate) struct Wanted<'a> {
+    pub image: &'a GpuImage,
+    /// The first square's corner, render pixels.
+    pub origin: [i32; 2],
+    /// Render pixels along a square.
+    pub texel: u32,
+}
+
+/// The texels a patch's samples hit along a side of `block`, and how often
+/// each, 4 bits apiece (`flow.wgsl`).
+fn sampling(block: u32) -> [u32; 2] {
+    const PATCH: u32 = 8;
+    if block >= PATCH {
+        return [PATCH, 0x1111_1111];
     }
+    let at = |k: u32| (k * (block - 1) + (PATCH - 1) / 2) / (PATCH - 1);
+    [block, (0..PATCH).map(|k| 1 << (4 * at(k))).sum()]
 }
 
 fn patches(n: u32, block: u32) -> u32 {
@@ -268,6 +296,23 @@ fn pyramid(
         &base,
         size,
     )?;
+    let levels = halved(target, base, size)?;
+    // Each level its own submission (see `EffectTarget::flush`).
+    target.flush();
+    Ok(Pyramid {
+        levels,
+        texel: n as f32,
+        region,
+        grid,
+    })
+}
+
+/// The levels from the finest one up.
+fn halved(
+    target: &mut dyn EffectTarget,
+    base: GpuImage,
+    size: [u32; 2],
+) -> Result<Vec<(GpuImage, [u32; 2])>, RenderError> {
     let mut levels = vec![(base, size)];
     while levels.len() < MAX_LEVELS {
         let (prev, [pw, ph]) = levels.last().expect("non-empty");
@@ -284,7 +329,7 @@ fn pyramid(
         run(
             target,
             "luma_down",
-            grid,
+            1.,
             [Some(&prev), None, None, None],
             &call,
             &image,
@@ -292,40 +337,70 @@ fn pyramid(
         )?;
         levels.push((image, next));
     }
-    // Each level its own submission (see `EffectTarget::flush`).
-    target.flush();
-    Ok(Pyramid {
-        levels,
-        finest,
-        region,
-        grid,
-    })
+    Ok(levels)
 }
 
-/// The flow from the pyramid's first frame to its second (`reverse`: second
-/// to first).
+/// The flow between two frames there and back (side by side in the image),
+/// not looked up and not kept, from their brightness (`pair`: x and y) in
+/// cells of `texel` render pixels over `region`; to its full detail only
+/// where it is `wanted`.
+pub(crate) fn between(
+    target: &mut dyn EffectTarget,
+    pair: GpuImage,
+    region: IRect,
+    texel: f32,
+    wanted: Wanted<'_>,
+) -> Result<Field, RenderError> {
+    let size = pair.texel_size();
+    let pyramid = Pyramid {
+        levels: halved(target, pair, size)?,
+        texel,
+        region,
+        grid: 1.,
+    };
+    flow(target, &pyramid, Way::Both, Analysis::sharp(), Some(wanted))
+}
+
+/// The flow from the pyramid's first frame to its second, or `way`.
 fn flow(
     target: &mut dyn EffectTarget,
     pyramid: &Pyramid,
-    reverse: bool,
+    way: Way,
     analysis: Analysis,
+    wanted: Option<Wanted<'_>>,
 ) -> Result<Field, RenderError> {
     let mut coarser: Option<(GpuImage, [u32; 2])> = None;
+    let wide = |[w, h]: [u32; 2]| [w * (1 + u32::from(way == Way::Both)), h];
     for (k, (luma, size)) in pyramid.levels.iter().enumerate().rev() {
-        let scale = (1u32 << (pyramid.finest + k as u32)) as f32;
+        let scale = pyramid.texel * (1u32 << k) as f32;
+        // The finest two are nearly all the work.
+        let near = wanted.as_ref().filter(|_| k <= 1);
         let block = analysis.block.min(size[0].min(size[1])).max(4);
         let grid_n = size.map(|n| patches(n, block));
-        let found = target.allocate(IRect::from_size(grid_n[0], grid_n[1]), 1.)?;
+        let found = target.allocate(IRect::from_size(wide(grid_n)[0], grid_n[1]), 1.)?;
         let call = Call {
             size: [size[0], size[1], grid_n[0], grid_n[1]],
             data: [scale, analysis.global, analysis.threshold, block as f32],
             flags: [
-                u32::from(reverse),
+                way as u32,
                 u32::from(analysis.correct_luma),
                 ITERATIONS,
                 u32::from(coarser.is_some()),
             ],
-            coarse: coarser.as_ref().map_or([0, 0], |c| c.1),
+            coarse: {
+                let [w, h] = coarser.as_ref().map_or([0, 0], |c| c.1);
+                let [hits, times] = sampling(block);
+                [w, h, hits, times]
+            },
+            roi: near.map_or(IRect::default(), |n| {
+                let [w, h] = n.image.texel_size();
+                IRect::new(
+                    pyramid.region.x0 - n.origin[0],
+                    pyramid.region.y0 - n.origin[1],
+                    n.texel as i32,
+                    (w | h << 16) as i32,
+                )
+            }),
             ..Call::default()
         };
         let prev = coarser.as_ref().map(|c| c.0.clone());
@@ -333,20 +408,20 @@ fn flow(
             target,
             "search",
             pyramid.grid,
-            [Some(luma), prev.as_ref(), None, None],
+            [Some(luma), prev.as_ref(), near.map(|n| n.image), None],
             &call,
             &found,
-            grid_n,
+            wide(grid_n),
         )?;
-        let mut field = target.allocate(IRect::from_size(size[0], size[1]), 1.)?;
+        let mut field = target.allocate(IRect::from_size(wide(*size)[0], size[1]), 1.)?;
         run(
             target,
             "densify",
             pyramid.grid,
-            [Some(luma), Some(&found), None, None],
+            [Some(luma), Some(&found), near.map(|n| n.image), None],
             &call,
             &field,
-            *size,
+            wide(*size),
         )?;
         if k == 0 && analysis.local != 0. {
             let mut scratch = target.allocate(IRect::from_size(size[0], size[1]), 1.)?;
@@ -369,14 +444,17 @@ fn flow(
         }
         coarser = Some((field, *size));
         // One submission per level: the search and the smoothing are the
-        // longest dispatches (see `EffectTarget::flush`).
-        target.flush();
+        // longest dispatches (see `EffectTarget::flush`). For a small image it
+        // is one for all, so that the GPU sets out on it.
+        if wanted.is_none() || k == 0 {
+            target.flush();
+        }
     }
     let (image, size) = coarser.expect("at least one level");
     Ok(Field {
         image,
         size,
-        scale: (1u32 << pyramid.finest) as f32,
+        scale: pyramid.texel,
         region: pyramid.region,
     })
 }
@@ -472,10 +550,7 @@ impl Pair<'_> {
         levels: &mut Option<Pyramid>,
     ) -> Result<Field, RenderError> {
         let region = self.roi.inflate(MARGIN);
-        let finest = (100. / self.detail.clamp(5., 100.))
-            .log2()
-            .round()
-            .clamp(0., 4.) as u32;
+        let finest = self.finest();
         let i = usize::from(reverse);
         let signature = |i: usize| {
             let image = self.images[i];
@@ -517,11 +592,19 @@ impl Pair<'_> {
                 self.analysis,
             )?),
         };
-        let field = flow(target, pyramid, reverse, self.analysis)?;
+        let way = if reverse { Way::Back } else { Way::There };
+        let field = flow(target, pyramid, way, self.analysis, None)?;
         if let Some(key) = key {
             target.remember_image(key, field.image.clone());
         }
         Ok(field)
+    }
+
+    fn finest(&self) -> u32 {
+        (100. / self.detail.clamp(5., 100.))
+            .log2()
+            .round()
+            .clamp(0., 4.) as u32
     }
 
     pub(crate) fn forward(&self, target: &mut dyn EffectTarget) -> Result<Field, RenderError> {

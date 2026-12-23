@@ -1,5 +1,5 @@
 //! The viewer's GPU preview: 04's compositor (`bae_render::Renderer`) renders the
-//! evaluated comp, converts it to an 8-bit texture on the GPU and publishes it in
+//! evaluated comp, converts it to a display texture on the GPU and publishes it in
 //! the shell's `ViewportTextureRegistry`; the viewer draws it with
 //! `egui::TextureId::User`. Pixels never leave the GPU.
 //!
@@ -58,15 +58,19 @@ pub(crate) struct ChannelFrame {
     pub layers: std::collections::HashMap<bae_model::PrimPath, Arc<bae_gpu::channels::ChannelInfo>>,
 }
 impl ChannelFrame {
+    fn picks_channels(layer: &bae_render::RenderLayer) -> bool {
+        layer.effects.iter().any(|e| {
+            matches!(
+                e.effect.as_str(),
+                "Cryptomatte" | "EXtractoR" | "IDentifier"
+            )
+        })
+    }
     fn from_comp(renderer: &Renderer, rc: &bae_render::RenderComp) -> Option<Arc<Self>> {
         let mut layers = std::collections::HashMap::new();
         for layer in &rc.layers {
-            if layer.effects.iter().any(|e| {
-                matches!(
-                    e.effect.as_str(),
-                    "Cryptomatte" | "EXtractoR" | "IDentifier"
-                )
-            }) && let bae_render::LayerContent::Footage(f) = &layer.content
+            if Self::picks_channels(layer)
+                && let bae_render::LayerContent::Footage(f) = &layer.content
                 && let Some(info) = renderer.footage_channels(f)
             {
                 layers.insert(layer.path.clone(), info);
@@ -81,7 +85,16 @@ impl ChannelFrame {
         })
     }
 }
+
+pub(super) struct PlaybackGraph {
+    frame: bae_render::PreparedFrame,
+    temporal: bool,
+    /// The content key of the picture, unless it takes other frames too.
+    pub(super) key: Option<u64>,
+}
+
 pub(super) struct RenderEngine {
+    files: Option<u64>,
     pub(super) channels: Option<Arc<ChannelFrame>>,
     pub(super) renderer: Renderer,
     pub(super) anim: AnimEvaluator,
@@ -94,26 +107,89 @@ pub(super) struct RenderEngine {
     /// How long the last frame rendered (not from the cache) took: AE's
     /// Frame Render Time under the Timeline.
     pub(super) render_time: Option<std::time::Duration>,
+    /// Float frames in the window's extended space while it is in the
+    /// display's extended range (HDR previews), for 32-bpc projects (the
+    /// viewer's, the live renderer's, and playback's when its scene is).
+    pub(super) extended: bool,
+    /// The last frame's content key ([`bae_render::RenderedFrame::content_key`]).
+    pub(super) content_key: Option<u64>,
     /// The display transform set on the renderer (its key).
     color: u64,
+    /// The comp times rendered after this frame, in order (RAM preview,
+    /// idle caching): effects may start on them now.
+    pub(super) ahead: Vec<Time>,
 }
 
 impl RenderEngine {
     pub(super) fn new(gpu: Arc<GpuContext>, cache: u64) -> Self {
         Self {
+            files: None,
             channels: None,
             renderer: Renderer::with_config(
                 gpu,
                 RendererConfig {
                     frame_cache_bytes: cache,
                     pool_idle_bytes: 128 << 20,
+                    layer_cache: true,
+                    batch: false,
                 },
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
             layer_times: None,
             render_time: None,
+            extended: false,
+            content_key: None,
             color: 0,
+            ahead: Vec::new(),
         }
+    }
+
+    pub(super) fn sync_files(&mut self, snapshot: &crate::footage_status::Snapshot) -> bool {
+        if self.files == Some(snapshot.generation) {
+            return false;
+        }
+        self.renderer.refresh_preview_footage();
+        self.files = Some(snapshot.generation);
+        self.anim.set_preview_files(snapshot.files.clone());
+        true
+    }
+
+    /// Prepare on the graph thread. Channel pickers read the
+    /// submitting renderer's decoder tables. A non-square sampling grid also
+    /// needs the viewer's separate display pass.
+    pub(super) fn plan(
+        &mut self,
+        stage: &Stage,
+        rc: &Arc<bae_render::RenderComp>,
+        resolution: [u32; 2],
+        stride: i64,
+    ) -> Result<Option<PlaybackGraph>, bae_render::RenderError> {
+        let (request, grid) = Self::request(stage, rc, resolution, None);
+        if grid.is_some() || rc.layers.iter().any(ChannelFrame::picks_channels) {
+            return Ok(None);
+        }
+        let step = rc.frame_rate.frame_duration().flicks() * stride;
+        let ahead: [Time; 8] =
+            std::array::from_fn(|k| Time::from_flicks(rc.time.flicks() + step * (k as i64 + 1)));
+        let mut frames = SampledFrames {
+            sampled: false,
+            inner: bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut self.anim,
+            },
+            ahead: &ahead,
+        };
+        let frame = self
+            .renderer
+            .prepare_frame(rc.clone(), request, &mut frames)?;
+        let temporal = frames.sampled;
+        Ok(Some(PlaybackGraph {
+            key: (!temporal)
+                .then(|| self.renderer.prepared_key(&frame))
+                .flatten(),
+            frame,
+            temporal,
+        }))
     }
 
     /// Draws the layers `samples` asks for (`sampleImage`) and starts reading
@@ -127,6 +203,7 @@ impl RenderEngine {
     ) -> Result<(), bae_render::RenderError> {
         let request = RenderRequest {
             purpose: RenderPurpose::Preview,
+            depth: crate::project::render_depth(stage),
             ..RenderRequest::full()
         };
         let mut frames = bae_render::eval::EvaluatorFrames {
@@ -141,25 +218,94 @@ impl RenderEngine {
     /// frame's size) and its floating-point image, `None` when the frame is incomplete
     /// (something still warming up: not shown, and `reuse` comes back
     /// untouched).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render(
         &mut self,
         stage: &Stage,
         rc: &bae_render::RenderComp,
-        resolution: u32,
+        resolution: [u32; 2],
         display: bae_render::Display,
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
+        shown: Option<u64>,
+        prepared: Option<PlaybackGraph>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
         let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
-        // Simulate Output): the viewers' current transform.
-        let (color, transform) = crate::display_color::current();
+        // Simulate Output): the viewers' current transform, into the
+        // window's extended space for a viewer's float frames (HDR).
+        // Only 32-bpc projects have super-whites: 8 and 16 bpc stay 8-bit.
+        let extended = (self.extended
+            && crate::project::render_depth(stage) == bae_render::BitDepth::Float32)
+            .then(crate::display_color::current_extended)
+            .flatten();
+        self.renderer.set_extended_output(extended.is_some());
+        let (color, transform) = extended.unwrap_or_else(crate::display_color::current);
         if color != self.color {
             self.renderer.set_display_transform(transform.as_deref());
             self.color = color;
         }
+        let (request, sampled) = Self::request(stage, rc, resolution, roi);
+        let mut frames = SampledFrames {
+            sampled: false,
+            inner: bae_render::eval::EvaluatorFrames {
+                stage,
+                evaluator: &mut self.anim,
+            },
+            ahead: &self.ahead,
+        };
+        let (frame, target) = if let Some(prepared) = prepared {
+            frames.sampled = prepared.temporal;
+            self.renderer
+                .render_prepared_output(prepared.frame, reuse)?
+        } else if display == bae_render::Display::default() && sampled.is_none() {
+            // The frame and its 8-bit conversion in one GPU submission.
+            self.renderer.render_frame_output_over(
+                rc,
+                &request,
+                Some(&mut frames),
+                OutputAlpha::Premultiplied,
+                reuse,
+                shown,
+            )?
+        } else {
+            // Show Channel / Exposure: the conversion applies them.
+            let frame = self
+                .renderer
+                .render_frame_with(rc, &request, Some(&mut frames))?;
+            let target = self.renderer.output_texture_on_grid(
+                &frame,
+                OutputAlpha::Premultiplied,
+                display,
+                sampled,
+                reuse,
+            );
+            (frame, target)
+        };
+        if !frame.from_cache {
+            self.render_time = Some(started.elapsed());
+        }
+        self.content_key = frame.content_key;
+        self.layer_times = (!frame.from_cache).then(|| (frame.comp.clone(), frame.layer_times));
+        self.channels = ChannelFrame::from_comp(&self.renderer, rc);
+        let source = (!frame.incomplete).then_some(frame.image);
+        Ok((target, source, frames.sampled))
+    }
+
+    /// What [`Self::render`] draws `rc` with at `resolution` (sampled on a
+    /// display grid when the two factors differ).
+    fn request(
+        stage: &Stage,
+        rc: &bae_render::RenderComp,
+        resolution: [u32; 2],
+        roi: Option<IRect>,
+    ) -> (RenderRequest, Option<bae_render::DisplayGrid>) {
+        let [x, y] = resolution.map(|n| n.max(1));
+        let region = IRect::from_size(rc.width, rc.height);
+        let region = roi.map_or(region, |r| r.intersect(&region));
+        let sampled = (x != y).then(|| bae_render::DisplayGrid::new(region, [x, y]));
         let request = RenderRequest {
-            resolution: match resolution {
+            resolution: match x.min(y) {
                 0 | 1 => Resolution::Full,
                 2 => Resolution::Half,
                 3 => Resolution::Third,
@@ -167,47 +313,34 @@ impl RenderEngine {
                 n => Resolution::Custom(n),
             },
             purpose: RenderPurpose::Preview,
-            roi,
+            roi: sampled.map(|s| s.rect()).or(roi),
+            depth: crate::project::render_depth(stage),
             ..RenderRequest::full()
         };
+        (request, sampled)
+    }
+
+    /// The content key [`Self::render`] would draw `rc` with at
+    /// `resolution`, found without drawing (`None`: it cannot tell).
+    pub(super) fn content_key(
+        &mut self,
+        stage: &Stage,
+        rc: &bae_render::RenderComp,
+        resolution: [u32; 2],
+    ) -> Option<u64> {
+        let (request, _) = Self::request(stage, rc, resolution, None);
         let mut frames = SampledFrames {
             sampled: false,
             inner: bae_render::eval::EvaluatorFrames {
                 stage,
                 evaluator: &mut self.anim,
             },
+            ahead: &self.ahead,
         };
-        let (frame, target) = if display == bae_render::Display::default() {
-            // The frame and its 8-bit conversion in one GPU submission.
-            self.renderer.render_frame_output(
-                rc,
-                &request,
-                Some(&mut frames),
-                OutputAlpha::Premultiplied,
-                reuse,
-            )?
-        } else {
-            // Show Channel / Exposure: the conversion applies them.
-            let frame = self
-                .renderer
-                .render_frame_with(rc, &request, Some(&mut frames))?;
-            let target = self.renderer.output_texture_display(
-                &frame,
-                OutputAlpha::Premultiplied,
-                display,
-                reuse,
-            )?;
-            (frame, target)
-        };
-        tracing::debug!(target: "bae_graph_timing", frame = rc.frame_rate.time_to_frame(rc.time), build_us = frame.stats.build.as_micros() as u64,
-            encode_us = frame.stats.encode.as_micros() as u64, draws = frame.stats.draw_calls, passes = frame.stats.passes, "preview graph");
-        if !frame.from_cache {
-            self.render_time = Some(started.elapsed());
-        }
-        self.layer_times = (!frame.from_cache).then(|| (frame.comp.clone(), frame.layer_times));
-        self.channels = ChannelFrame::from_comp(&self.renderer, rc);
-        let source = (!frame.incomplete).then_some(frame.image);
-        Ok((target, source, frames.sampled))
+        self.renderer
+            .content_key(rc, &request, Some(&mut frames))
+            .ok()
+            .flatten()
     }
 }
 
@@ -216,6 +349,9 @@ impl RenderEngine {
 struct SampledFrames<'a> {
     inner: bae_render::eval::EvaluatorFrames<'a>,
     sampled: bool,
+    /// Times rendered next: frames read there ahead of time do not make
+    /// this frame depend on them.
+    ahead: &'a [Time],
 }
 
 impl bae_render::graph::CompFrames for SampledFrames<'_> {
@@ -223,6 +359,29 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     // (`Effect::parameter_times`, `integrated_parameters`), as in export.
     fn animated_controls(&self, effect: &bae_model::PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
+    }
+    fn parameter_keys(
+        &self,
+        effect: &bae_model::PrimPath,
+        ids: &[u32],
+    ) -> Vec<bae_render::effect::ParameterKeys> {
+        self.inner.parameter_keys(effect, ids)
+    }
+    fn document(&self) -> u64 {
+        self.inner.document()
+    }
+    fn comp_facts(&self, comp: &bae_model::PrimPath) -> Option<bae_render::effect::CompFacts> {
+        self.inner.comp_facts(comp)
+    }
+    fn layer_properties(
+        &self,
+        layer: &bae_model::PrimPath,
+        time: Time,
+    ) -> Vec<bae_render::effect::LayerProperty> {
+        self.inner.layer_properties(layer, time)
+    }
+    fn ae_id(&self, layer: &bae_model::PrimPath) -> Option<u32> {
+        self.inner.ae_id(layer)
     }
     fn parameters_at(
         &mut self,
@@ -246,13 +405,20 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
         path: &bae_model::PrimPath,
         t: Time,
     ) -> Result<Option<bae_render::RenderComp>, bae_render::RenderError> {
-        self.sampled = true;
+        self.sampled |= !self.ahead.contains(&t);
         self.inner.comp_at(path, t)
+    }
+    fn next_times(&self) -> &[Time] {
+        self.ahead
     }
 }
 
 /// Keeps a background renderer's frame (and its texture) alive.
 type Hold = Arc<dyn Send + Sync>;
+
+/// No frame drawn for this long: the frames stopped following one another
+/// (as playback's worker decides it).
+const RENDERS_STOPPED: std::time::Duration = std::time::Duration::from_millis(250);
 
 pub(crate) struct GpuPreview {
     gpu: Arc<GpuContext>,
@@ -262,13 +428,15 @@ pub(crate) struct GpuPreview {
     pub(super) playback: super::playback::PlaybackPreview,
     changes: StageChanges,
     sources_gen: Option<u64>,
+    /// The version of the effects this renderer has ([`Self::effects_version`]).
+    effects_synced: Option<u64>,
     solid_reload: u64,
     /// Edit ▸ Purge generation last applied (`Session::purge`).
     purged: u64,
     /// The Edit ▸ Purge ▸ Snapshot generation last applied.
     snapshots_purged: u64,
     /// `(content hash, time, resolution)` of the published frame.
-    last: Option<(u64, Time, u32)>,
+    last: Option<(u64, Time, [u32; 2])>,
     rect: Option<IRect>,
     /// The published frame (the Info panel reads pixels from it) and the last
     /// pixel read: (texel, value).
@@ -276,6 +444,8 @@ pub(crate) struct GpuPreview {
     direct_source: Option<bae_render::GpuImage>,
     sampled: Option<(PixelKey, [u8; 4])>,
     pending_pixel: Option<(PixelKey, bae_gpu::transfer::PendingReadback)>,
+    /// A paint eyedropper reading: its first texel and size, the frame.
+    pending_sample: Option<((u32, u32, u32, u64), bae_gpu::transfer::PendingReadback)>,
     /// How the viewer shows the frame (Show Channel, Exposure).
     pub display: bae_render::Display,
     /// Region of interest (comp pixels): only it is rendered.
@@ -284,6 +454,9 @@ pub(crate) struct GpuPreview {
     last_view: Option<(bae_render::Display, Option<IRect>)>,
     /// The display transform of the published frame (its key).
     color: u64,
+    /// Content key of the frame `target` holds as converted for `last_view`
+    /// and `color`: an edit that leaves it the same picture keeps it.
+    shown: Option<u64>,
     /// Snapshots 1–4 (AE's Take Snapshot): a published frame.
     snapshots: [Option<(wgpu::Texture, IRect, Option<Hold>)>; 4],
     /// The registry shows `target`'s view (not a snapshot).
@@ -291,6 +464,10 @@ pub(crate) struct GpuPreview {
     /// A frame of the background renderer or its cache the viewer shows
     /// instead (the Info panel and snapshots read it).
     cached: Option<(wgpu::Texture, IRect, Hold)>,
+    /// The render queue's picture of the frame it renders (Preview Output
+    /// During Render Queue Output): its viewport and the texture published
+    /// there.
+    render_preview: Option<(ViewportTextureId, wgpu::Texture)>,
     /// The newest frame was incomplete (something still warming up): the
     /// viewer keeps showing the last complete frame with a "Preparing…" hint
     /// until it is redrawn complete.
@@ -303,7 +480,22 @@ pub(crate) struct GpuPreview {
     /// ahead of a drag.
     live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
     /// The comp and resolution it last rendered a frame of ahead of a drag.
-    live_warm_frame: Option<(bae_model::PrimPath, u32)>,
+    live_warm_frame: Option<(bae_model::PrimPath, [u32; 2])>,
+    /// When the effects of the comp shown were last asked to get ready
+    /// ([`GpuPreview::prepare_effects`]).
+    effects_prepared: PrepareKey,
+    /// Whether the comp shown has effects that may wait on another process
+    /// ([`comp_may_wait`]), for which comp, project version and effect
+    /// table.
+    may_wait: Option<(CompKey, bool)>,
+    /// The comp whose frames take longer than [`HEAVY`] of this thread's work:
+    /// they come from the live thread.
+    heavy: Option<bae_model::PrimPath>,
+    /// Tests: how much longer it takes on this thread.
+    #[cfg(test)]
+    pub(crate) slower: std::time::Duration,
+    /// Whether the user came back after being away.
+    presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -311,6 +503,10 @@ pub(crate) struct GpuPreview {
     /// had input, so the edit may have changed. Set before each
     /// [`Self::frame`].
     pub live_edit: Option<bool>,
+    /// The values a drag in the viewer has reached, when the comp shown was
+    /// evaluated with them ([`crate::viewer`]): samples of other times are,
+    /// too. Set before each [`Self::frame`].
+    pub edit_overrides: Vec<bae_anim::AttrOverride>,
     /// The live target the registry shows.
     live_texture: Option<wgpu::Texture>,
     live_generation: u64,
@@ -319,9 +515,25 @@ pub(crate) struct GpuPreview {
     samples: Arc<bae_anim::ImageSamples>,
     /// The last frame held the previous image back for missing samples.
     waiting: bool,
+    /// The render times of the frames rendered here.
+    cost: crate::frame_cost::FrameCost,
+    /// When the viewer renderer last drew a frame, and whether it keeps the
+    /// frame's working textures for the next one
+    /// ([`bae_render::Renderer::set_continuous_preview`]): frames drawn one after
+    /// another (playback through this renderer: Render Time column, region
+    /// of interest, Show Channel) reuse them instead of making new ones.
+    last_render: Option<std::time::Instant>,
+    continuous: bool,
+    /// Asks for a repaint, so the continuous mode ends once frames stop.
+    repaint: Option<egui::Context>,
+    files: Arc<crate::footage_status::Snapshot>,
 }
 
 type PixelKey = (u32, u32, u64);
+
+/// A frame that takes longer to put together is not made on the UI's thread,
+/// where everything stands still meanwhile.
+const HEAVY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// A live frame request; a new one goes when it changes (or on input while
 /// the viewer edits).
@@ -329,7 +541,7 @@ type PixelKey = (u32, u32, u64);
 struct LiveRequest {
     revision: u64,
     time: Time,
-    resolution: u32,
+    resolution: [u32; 2],
     camera: Option<bae_render::Camera>,
     view: (bae_render::Display, Option<IRect>),
     overrides: Vec<bae_anim::AttrOverride>,
@@ -342,6 +554,7 @@ impl GpuPreview {
         let gpu = resources.get::<Arc<GpuContext>>()?.clone();
         let registry = resources.get::<Arc<ViewportTextureRegistry>>()?.clone();
         let mut preview = Self::with(gpu, registry);
+        preview.repaint = Some(ui.clone());
         let ui = ui.clone();
         preview
             .engine
@@ -353,6 +566,7 @@ impl GpuPreview {
     pub fn with(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         let id = registry.create("motion composition viewer");
         let mut engine = RenderEngine::new(gpu.clone(), 256 << 20);
+        engine.extended = true;
         let samples = Arc::new(bae_anim::ImageSamples::new());
         bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
         let playback = super::playback::PlaybackPreview::new(gpu.clone(), registry.clone());
@@ -365,6 +579,7 @@ impl GpuPreview {
             playback,
             changes: StageChanges::default(),
             sources_gen: None,
+            effects_synced: None,
             solid_reload: 0,
             purged: 0,
             snapshots_purged: 0,
@@ -374,25 +589,91 @@ impl GpuPreview {
             direct_source: None,
             sampled: None,
             pending_pixel: None,
+            pending_sample: None,
             display: bae_render::Display::default(),
             roi: None,
             last_view: None,
+            shown: None,
             color: 0,
             snapshots: Default::default(),
             target_shown: false,
             cached: None,
+            render_preview: None,
             preparing: false,
             live,
             live_scene: None,
             live_warmed: None,
             live_warm_frame: None,
+            effects_prepared: PrepareKey::default(),
+            may_wait: None,
+            heavy: None,
+            #[cfg(test)]
+            slower: std::time::Duration::ZERO,
+            presence: Presence::default(),
             live_sent: None,
             live_edit: None,
+            edit_overrides: Vec::new(),
             live_texture: None,
             live_generation: 0,
             samples,
             waiting: false,
+            cost: Default::default(),
+            last_render: None,
+            continuous: false,
+            repaint: None,
+            files: Arc::default(),
         }
+    }
+
+    /// Ends the continuous mode once no frame was drawn for
+    /// [`RENDERS_STOPPED`]: the textures kept for the next frame go back to
+    /// the memory budgets (the viewer calls it every UI frame).
+    pub fn end_continuous_if_idle(&mut self) {
+        if self.continuous
+            && self
+                .last_render
+                .is_none_or(|t| t.elapsed() >= RENDERS_STOPPED)
+        {
+            self.continuous = false;
+            self.engine.renderer.set_continuous_preview(false);
+        }
+    }
+
+    /// A frame is about to be drawn: within [`RENDERS_STOPPED`] of the last
+    /// one, it follows it, and the renderer keeps the working textures from
+    /// one frame to the next (as playback's worker does).
+    fn starting_render(&mut self) {
+        let now = std::time::Instant::now();
+        let following = self
+            .last_render
+            .is_some_and(|t| now.duration_since(t) < RENDERS_STOPPED);
+        self.last_render = Some(now);
+        if following != self.continuous {
+            self.continuous = following;
+            self.engine.renderer.set_continuous_preview(following);
+        }
+        if following && let Some(ui) = &self.repaint {
+            // A later UI frame ends it if no frame follows.
+            ui.request_repaint_after(RENDERS_STOPPED);
+        }
+    }
+
+    /// The viewer renderer's texture pool (benchmarks count new textures).
+    #[cfg(test)]
+    pub(crate) fn pool_stats(&self) -> bae_render::PoolStats {
+        self.engine.renderer.pool_stats()
+    }
+
+    /// Frames in the viewer renderer's frame cache (benchmarks).
+    #[cfg(test)]
+    pub(crate) fn cached_frames(&self) -> usize {
+        self.engine.renderer.frame_cache().stats().entries
+    }
+
+    /// Whether the renderer keeps frames' working textures for the next one.
+    #[cfg(test)]
+    pub(crate) fn continuous(&self) -> bool {
+        self.continuous
     }
 
     /// The `sampleImage` cache: give it to the evaluator of the comps passed to
@@ -416,6 +697,21 @@ impl GpuPreview {
             && !self.gpu.is_lost()
     }
 
+    fn sync_files(&mut self, resources: &Resources, stage: &Stage) -> Option<()> {
+        if let Some(ctx) = &self.repaint {
+            let snapshot = crate::footage_status::FootageStatus::shared(ctx)
+                .snapshot(stage, resources, ctx)?;
+            if self.engine.sync_files(&snapshot) {
+                self.files = snapshot;
+                self.live_scene = None;
+                self.live_sent = None;
+                self.last = None;
+                self.shown = None;
+            }
+        }
+        Some(())
+    }
+
     fn sync_sources(&mut self, resources: &Resources) {
         let Some(PreviewSources(registry)) = resources.get::<PreviewSources>() else {
             return;
@@ -432,12 +728,24 @@ impl GpuPreview {
         self.last = None;
     }
 
-    fn sync_effects(&mut self, resources: &Resources) {
+    fn sync_effects(&mut self, resources: &Resources, stage: &Stage) {
+        let version = self.effects_version(resources, stage);
+        if self.effects_synced == version {
+            return;
+        }
+        self.effects_synced = version;
         if let Some(PreviewEffects(registry)) = resources.get::<PreviewEffects>()
             && self.engine.renderer.sync_effects(registry)
         {
             self.last = None;
         }
+    }
+
+    /// The version of the effect table that counts for `stage`
+    /// ([`super::playback::PlaybackPreview::effects_version`]).
+    fn effects_version(&mut self, resources: &Resources, stage: &Stage) -> Option<u64> {
+        let effects = resources.get::<PreviewEffects>()?;
+        Some(self.playback.effects_version(stage, effects))
     }
 
     /// Edit ▸ Purge ▸ Image Cache Memory / All Memory: drop the rendered frames
@@ -470,6 +778,7 @@ impl GpuPreview {
             author: None,
             sublayers: vec![],
             changes: vec![bae_model::Change::Resynced { path: item.clone() }],
+            notes: Vec::new(),
         };
         self.engine.renderer.invalidate(&event);
         self.engine.anim.clear_compiled();
@@ -486,7 +795,47 @@ impl GpuPreview {
         resources: &Resources,
         stage: &Stage,
         comp: &EvaluatedComp,
-        resolution: u32,
+        resolution: [u32; 2],
+        camera: Option<bae_render::Camera>,
+        measure_layer_times: bool,
+    ) -> Option<PreviewImage> {
+        self.frame_of(
+            resources,
+            stage,
+            CompRef::Borrowed(comp),
+            resolution,
+            camera,
+            measure_layer_times,
+        )
+    }
+
+    /// [`GpuPreview::frame`] of a shared evaluation: a frame rendered on the
+    /// live renderer's thread takes it along without a copy.
+    pub(crate) fn frame_shared(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &Arc<EvaluatedComp>,
+        resolution: [u32; 2],
+        camera: Option<bae_render::Camera>,
+        measure_layer_times: bool,
+    ) -> Option<PreviewImage> {
+        self.frame_of(
+            resources,
+            stage,
+            CompRef::Shared(comp),
+            resolution,
+            camera,
+            measure_layer_times,
+        )
+    }
+
+    fn frame_of(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: CompRef<'_>,
+        resolution: [u32; 2],
         camera: Option<bae_render::Camera>,
         measure_layer_times: bool,
     ) -> Option<PreviewImage> {
@@ -494,16 +843,36 @@ impl GpuPreview {
             self.sampled = None;
             self.pending_pixel = None;
         }
+        self.end_continuous_if_idle();
+        self.sync_files(resources, stage)?;
         self.sync_sources(resources);
-        self.sync_effects(resources);
+        self.sync_effects(resources, stage);
         // A value or keyframe drag in a panel: motion blur samples and effects
         // reading other frames evaluate the uncommitted values too (#593).
         let overrides = resources
             .get::<crate::session::SharedSession>()
             .map(|s| s.lock().live_overrides(stage))
             .unwrap_or_default();
+        let overrides =
+            crate::viewer::merged(&overrides, &std::mem::take(&mut self.edit_overrides));
         let live_edit = self.live_edit.take();
-        let live = (!overrides.is_empty() || live_edit.is_some()).then(|| overrides.clone());
+        // An AE plug-in's frame waits on its runner for as long as the
+        // plug-in works on it: never on this (the UI's) thread. The
+        // histogram Effect Controls asks for is taken here, though.
+        let path = &comp.get().path;
+        let heavy = self.is_heavy(path);
+        // Its histogram once the user pauses: that frame is made here.
+        let histogram = self.engine.renderer.histogram_pending()
+            && !(heavy && bae_gpu::warm_up::user_is_busy());
+        if heavy
+            && self.engine.renderer.histogram_pending()
+            && let Some(repaint) = &self.repaint
+        {
+            repaint.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        let wait = !histogram && (heavy || self.comp_may_wait(resources, stage, path));
+        let live =
+            (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
         );
@@ -521,7 +890,7 @@ impl GpuPreview {
             self.waiting = arrived || self.samples.is_waiting();
             let request = LiveRequest {
                 revision: stage.revision(),
-                time: comp.time,
+                time: comp.get().time,
                 resolution,
                 camera,
                 view: (self.display, self.roi),
@@ -538,7 +907,10 @@ impl GpuPreview {
                 overrides,
             );
         }
-        let rc = match self.engine.anim.convert(stage, comp, 0) {
+        let began = std::time::Instant::now();
+        #[cfg(test)]
+        std::thread::sleep(self.slower);
+        let rc = match self.engine.anim.convert(stage, comp.get(), 0) {
             Ok(rc) => rc,
             Err(e) => {
                 tracing_warn(&format!("preview: {e}"));
@@ -567,19 +939,26 @@ impl GpuPreview {
                 rect: self.rect?,
             });
         }
-        // Another display transform redraws the frame.
-        let color = crate::display_color::current().0;
+        // Another display transform (or the window entering or leaving the
+        // display's extended range) redraws the frame.
+        let color = crate::display_color::current_extended()
+            .unwrap_or_else(crate::display_color::current)
+            .0;
         if color != self.color {
             self.color = color;
             self.last = None;
+            self.shown = None;
         }
         let key = (self.engine.renderer.content_hash(&rc), rc.time, resolution);
         let view = (self.display, self.roi);
         self.live_sent = None;
         if self.last != Some(key) || self.last_view != Some(view) {
+            let shown = self.shown.filter(|_| self.last_view == Some(view));
             self.last_view = Some(view);
             self.engine.renderer.set_layer_times(measure_layer_times);
-            let old_size = self.target.as_ref().map(OutputTarget::size);
+            let old_texture = self.target.as_ref().map(|t| t.view().texture().clone());
+            self.starting_render();
+            let started = std::time::Instant::now();
             let rendered = match self.engine.render(
                 stage,
                 &rc,
@@ -587,6 +966,8 @@ impl GpuPreview {
                 self.display,
                 self.roi,
                 self.target.take(),
+                shown,
+                None,
             ) {
                 Ok(rendered) => rendered,
                 Err(e) => {
@@ -594,10 +975,14 @@ impl GpuPreview {
                     return None;
                 }
             };
-            if let Some(elapsed) = self.engine.render_time.take()
-                && let Some(session) = resources.get::<crate::session::SharedSession>()
-            {
-                session.lock().frame_render_time = Some(elapsed);
+            if self.holds_up(began.elapsed()) {
+                self.heavy = Some(comp.get().path.clone());
+            }
+            if let Some(elapsed) = self.engine.render_time.take() {
+                self.cost.record_when_done(&self.gpu, resolution, started);
+                if let Some(session) = resources.get::<crate::session::SharedSession>() {
+                    session.lock().frame_render_time = Some(elapsed);
+                }
             }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
@@ -614,21 +999,10 @@ impl GpuPreview {
             let (target, source, _) = rendered;
             self.preparing = source.is_none();
             let Some(source) = source else {
-                // The published target (if any) still shows the last complete
-                // frame; a new one holds the incomplete frame and is dropped.
-                if old_size.is_some() {
-                    self.target = Some(target);
-                }
-                return Some(PreviewImage {
-                    viewport: self.id,
-                    handle: self.registry.display_handle(self.id)?,
-                    rect: self.rect?,
-                });
+                return self.incomplete_frame(old_texture.as_ref(), target);
             };
-            // Display-encoded 8-bit values, sampled as they are (egui blends in
-            // gamma space, see docs/spec/app-shell.md §5).
-            // Egui keeps the same view until the render dimensions change.
-            if (old_size != Some(target.size()) || !self.target_shown)
+            // Switching between SDR and HDR can replace the target at the same size.
+            if (old_texture.as_ref() != Some(target.view().texture()) || !self.target_shown)
                 && let Err(e) = self.registry.publish_view(
                     self.id,
                     target.view().clone(),
@@ -644,7 +1018,8 @@ impl GpuPreview {
                 session.lock().channel_frame = self.engine.channels.clone();
             }
             self.last = Some(key);
-            self.rect = Some(source.rect);
+            self.shown = self.engine.content_key;
+            self.rect = Some(target.rect());
             self.direct_source = Some(source);
             self.target = Some(target);
             self.target_shown = true;
@@ -653,6 +1028,21 @@ impl GpuPreview {
             self.pending_pixel = None;
         }
         self.image()
+    }
+
+    /// Keep displaying the last complete picture. Only its original texture
+    /// can be reused without publishing a new one on the next complete frame.
+    fn incomplete_frame(
+        &mut self,
+        previous: Option<&wgpu::Texture>,
+        target: OutputTarget,
+    ) -> Option<PreviewImage> {
+        self.target = (previous == Some(target.view().texture())).then_some(target);
+        Some(PreviewImage {
+            viewport: self.id,
+            handle: self.registry.display_handle(self.id)?,
+            rect: self.rect?,
+        })
     }
 
     /// Whether `image` is this preview's own picture (rendered here, live or
@@ -701,7 +1091,10 @@ impl GpuPreview {
             return Some((texture.clone(), self.live_generation));
         }
         let (hash, time, resolution) = self.last?;
-        let key = hash ^ (time.flicks() as u64).rotate_left(17) ^ u64::from(resolution);
+        let key = hash
+            ^ (time.flicks() as u64).rotate_left(17)
+            ^ u64::from(resolution[0])
+            ^ (u64::from(resolution[1]) << 32);
         Some((self.target.as_ref()?.view().texture().clone(), key))
     }
 
@@ -769,6 +1162,46 @@ impl GpuPreview {
         )
     }
 
+    /// Shows the render queue's picture of the frame it renders now.
+    pub(crate) fn show_render_preview(
+        &mut self,
+        preview: &crate::render_queue::RenderPreview,
+    ) -> Option<PreviewImage> {
+        let texture = preview.view.texture();
+        let id = match &self.render_preview {
+            Some((id, published)) if published == texture => *id,
+            other => {
+                let id = other.as_ref().map_or_else(
+                    || self.registry.create("render queue preview"),
+                    |(id, _)| *id,
+                );
+                self.registry
+                    .publish_view(
+                        id,
+                        preview.view.clone(),
+                        preview.size,
+                        texture.format(),
+                        wgpu::FilterMode::Linear,
+                    )
+                    .ok()?;
+                self.render_preview = Some((id, texture.clone()));
+                id
+            }
+        };
+        Some(PreviewImage {
+            viewport: id,
+            handle: self.registry.display_handle(id)?,
+            rect: preview.rect,
+        })
+    }
+
+    /// The render queue stopped rendering this comp: its picture goes.
+    pub(crate) fn end_render_preview(&mut self) {
+        if let Some((id, _)) = self.render_preview.take() {
+            self.registry.remove(id);
+        }
+    }
+
     pub(crate) fn show_cached(&mut self, frame: crate::playback::ShownFrame) {
         // Told apart by frame, not by texture: playback recycles textures.
         if self
@@ -826,7 +1259,7 @@ impl GpuPreview {
         let scene_key = (
             stage.revision(),
             sources.map(|s| s.0.generation()),
-            effects.map(|e| e.0.generation()),
+            self.effects_version(resources, stage),
         );
         let nested_switches =
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps");
@@ -837,6 +1270,7 @@ impl GpuPreview {
             _ => {
                 let scene = Arc::new(crate::live_preview::LiveScene {
                     key: scene_key,
+                    files: self.files.clone(),
                     nested_switches,
                     snapshot: crate::preview_snapshot::PreviewSnapshot::take(stage),
                     sources: sources.cloned(),
@@ -848,6 +1282,39 @@ impl GpuPreview {
         }
     }
 
+    /// The newest render time reported since the last call, from the live
+    /// renderer, the background renderer or this one.
+    /// Takes the input histogram of `effect` while drawing frames
+    /// ([`bae_render::Renderer::set_histogram_probe`]).
+    pub(crate) fn set_histogram_probe(&mut self, effect: Option<bae_model::PrimPath>) {
+        self.engine.renderer.set_histogram_probe(effect);
+        if self.engine.renderer.histogram_pending() {
+            // Drawn again (not from the caches) to take it.
+            self.last = None;
+        }
+    }
+
+    /// Whether the histogram was taken of the frame drawn last.
+    pub(crate) fn histogram_taken(&self) -> bool {
+        self.engine.renderer.histogram_taken()
+    }
+
+    /// The latest histogram taken.
+    pub(crate) fn histogram(&self) -> Option<Arc<bae_render::probe::Histogram>> {
+        self.engine.renderer.histogram()
+    }
+
+    pub(crate) fn take_cost(&self) -> Option<crate::frame_cost::Cost> {
+        [
+            self.cost.take(),
+            self.playback.cost().take(),
+            self.live.cost().take(),
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|c| c.at)
+    }
+
     /// Once the background renderer has restored the project, the live
     /// renderer restores it too (on its thread) and follows later edits,
     /// and renders a frame of each comp unseen: the first drag renders at
@@ -857,10 +1324,13 @@ impl GpuPreview {
         &mut self,
         resources: &Resources,
         stage: &Stage,
-        comp: &EvaluatedComp,
-        resolution: u32,
+        comp: &Arc<EvaluatedComp>,
+        resolution: [u32; 2],
     ) {
-        if self.playback.projects_restored() == 0 || self.playback.preparing() {
+        if self.playback.projects_restored() == 0
+            || self.playback.preparing()
+            || self.sync_files(resources, stage).is_none()
+        {
             return;
         }
         let scene = self.live_scene(resources, stage);
@@ -875,7 +1345,7 @@ impl GpuPreview {
         let render = self.live_warm_frame != frame;
         self.live.warm(crate::live_preview::LiveJob {
             scene: scene.clone(),
-            comp: Box::new(comp.clone()),
+            comp: comp.clone(),
             camera: None,
             overrides: Vec::new(),
             resolution,
@@ -888,6 +1358,106 @@ impl GpuPreview {
         });
         self.live_warmed = Some(scene);
         self.live_warm_frame = frame;
+    }
+
+    /// Asks the effects that render in `comp` ([`comp_effects`]) to get
+    /// ready in the background ([`bae_render::Effect::prepare`]: an AE
+    /// plug-in starts and warms up its runner, one plug-in after another)
+    /// when the comp, the project or the effect table changed (plug-ins
+    /// found after the comp was shown), and when the user comes back
+    /// (`input`, `focused`: [`Presence`]) after runners were stopped for
+    /// going unused, so a frame that shows them does not wait for that.
+    /// Not while `busy` (an edit, a drag, playback): the comp is looked at
+    /// once that ends.
+    pub(crate) fn prepare_effects(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+        busy: bool,
+        input: bool,
+        focused: bool,
+    ) {
+        // Back after being away, with runners stopped meanwhile: again.
+        if self
+            .presence
+            .returned(std::time::Instant::now(), input, focused)
+        {
+            let readiness = bae_render::effect::readiness_generation();
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "the user came back (effects let go of what they had ready {readiness} times)"
+            );
+            self.effects_prepared.user_returned(readiness);
+        }
+        let effects = resources.get::<PreviewEffects>();
+        let key = (
+            comp.clone(),
+            stage.revision(),
+            self.effects_version(resources, stage),
+        );
+        // Edits since the comp was looked at that change nothing the look
+        // reads (a layer moved, a value changed): no walk over every layer.
+        let _ = stage.changes_since(stage.revision());
+        self.effects_prepared
+            .carry_over(&key, |since| !effects_may_differ(stage, since));
+        if !self.effects_prepared.due(key, busy) {
+            return;
+        }
+        let Some(effects) = effects else {
+            return;
+        };
+        let names = comp_effects(stage, comp);
+        tracing::debug!(
+            target: "bae_ui_motion::viewer",
+            "the effects of {comp} get ready ({} kinds)",
+            names.len()
+        );
+        for effect in names {
+            if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
+                e.prepare();
+            }
+        }
+    }
+
+    /// Whether a frame of `comp` holds this thread up: from the last one it
+    /// made, or the background renderer did.
+    fn is_heavy(&self, comp: &bae_model::PrimPath) -> bool {
+        self.heavy.as_ref() == Some(comp)
+            || (self.playback.frame_work(comp)).is_some_and(|work| self.holds_up(work))
+    }
+
+    /// Whether `work` is too long for this thread.
+    fn holds_up(&self, work: std::time::Duration) -> bool {
+        // (Tests: not because the machine is slow or busy.)
+        #[cfg(test)]
+        let work = work.min(self.slower);
+        work > HEAVY
+    }
+
+    /// [`comp_may_wait`] for `comp`, again only when it, the project or
+    /// the effect table changed.
+    fn comp_may_wait(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+    ) -> bool {
+        let Some(effects) = resources.get::<PreviewEffects>() else {
+            return false;
+        };
+        let version = self.effects_version(resources, stage);
+        let key = (comp.clone(), stage.revision(), version);
+        if let Some((k, wait)) = &mut self.may_wait
+            && (&k.0, k.2) == (&key.0, key.2)
+            && !effects_may_differ(stage, k.1)
+        {
+            *k = key;
+            return *wait;
+        }
+        let wait = comp_may_wait(stage, comp, &effects.0);
+        self.may_wait = Some((key, wait));
+        wait
     }
 
     /// Live frames shown so far.
@@ -904,12 +1474,14 @@ impl GpuPreview {
         &mut self,
         resources: &Resources,
         stage: &Stage,
-        comp: &EvaluatedComp,
+        comp: CompRef<'_>,
         (request, input): (LiveRequest, bool),
-        resolution: u32,
+        resolution: [u32; 2],
         measure_layer_times: bool,
         overrides: Vec<bae_anim::AttrOverride>,
     ) -> Option<PreviewImage> {
+        #[cfg(test)]
+        use crate::live_preview::LiveFrame;
         use crate::live_preview::LiveJob;
         // The frame is rendered again here once the drag ends.
         self.last = None;
@@ -921,7 +1493,7 @@ impl GpuPreview {
                 let scene = self.live_scene(resources, stage);
                 self.live.submit(LiveJob {
                     scene,
-                    comp: Box::new(comp.clone()),
+                    comp: comp.shared(),
                     camera: request.camera,
                     overrides,
                     resolution,
@@ -943,7 +1515,7 @@ impl GpuPreview {
             let scene = self.live_scene(resources, stage);
             self.live.submit(LiveJob {
                 scene,
-                comp: Box::new(comp.clone()),
+                comp: comp.shared(),
                 camera: request.camera,
                 overrides,
                 resolution,
@@ -957,7 +1529,19 @@ impl GpuPreview {
             self.live_sent = Some(request);
         }
         if let Some(frame) = self.live.take() {
+            #[cfg(test)]
+            let frame = LiveFrame {
+                work: frame.work + self.slower,
+                ..frame
+            };
+            if frame.work < HEAVY / 2 {
+                self.heavy = None;
+            }
             self.preparing = frame.source.is_none();
+            if self.preparing {
+                // The pointer can stop while the decoder opens. Resubmit the same value.
+                self.live_sent = None;
+            }
             if let Some(source) = frame.source {
                 if self.live_texture.as_ref() != Some(frame.view.texture()) {
                     if let Err(e) = self.registry.publish_view(
@@ -973,9 +1557,16 @@ impl GpuPreview {
                     self.live_texture = Some(frame.view.texture().clone());
                     self.target_shown = false;
                 }
-                self.rect = Some(source.rect);
+                self.rect = Some(frame.rect);
                 self.direct_source = Some(source);
                 self.live_generation = self.live_generation.wrapping_add(1);
+                // Viewer timing (`--log bae_ui_motion::viewer=debug`).
+                tracing::debug!(
+                    target: "bae_ui_motion::viewer",
+                    "shows a live frame ({}x{})",
+                    frame.size[0],
+                    frame.size[1]
+                );
                 self.sampled = None;
                 self.pending_pixel = None;
             }
@@ -1009,6 +1600,96 @@ impl GpuPreview {
         })
     }
 
+    /// The straight 8-bit RGBA average of the `n` × `n` texels of the
+    /// published frame around comp point `p` (AE's paint eyedropper: 1, or 4
+    /// with Ctrl/Cmd); `None` until that reading has arrived (a redraw is
+    /// requested meanwhile).
+    pub fn sample(&mut self, p: [f64; 2], n: u32, repaint: &egui::Context) -> Option<[u8; 4]> {
+        let (texture, rect) = match &self.cached {
+            Some((texture, rect, _)) => (texture, *rect),
+            None => (self.target.as_ref()?.view().texture(), self.rect?),
+        };
+        let (w, h) = (texture.width(), texture.height());
+        let n = n.clamp(1, w.min(h).max(1));
+        let (rw, rh) = (f64::from(rect.x1 - rect.x0), f64::from(rect.y1 - rect.y0));
+        if rw <= 0.0 || rh <= 0.0 {
+            return None;
+        }
+        let at = |v: f64, size: u32| (v * f64::from(size)).max(0.0) as u32;
+        let x = at((p[0] - f64::from(rect.x0)) / rw, w);
+        let y = at((p[1] - f64::from(rect.y0)) / rh, h);
+        let key = (
+            x.saturating_sub(n / 2).min(w - n),
+            y.saturating_sub(n / 2).min(h - n),
+            n,
+            self.last
+                .map_or(0, |k| k.0 ^ u64::from(k.2[0]) ^ (u64::from(k.2[1]) << 32)),
+        );
+        if let Some((k, pending)) = &self.pending_sample {
+            self.gpu.poll();
+            let k = *k;
+            if let Some(result) = pending.try_finish() {
+                self.pending_sample = None;
+                if k == key
+                    && let Ok(image) = result
+                {
+                    let mut sum = [0u32; 4];
+                    for j in 0..n {
+                        for i in 0..n {
+                            for (s, c) in sum.iter_mut().zip(image.pixel(i, j)) {
+                                *s += u32::from(*c);
+                            }
+                        }
+                    }
+                    let count = n * n;
+                    let a = (sum[3] + count / 2) / count;
+                    // Premultiplied in the frame: straight colour of the average.
+                    let straight = |s: u32| {
+                        ((s + count / 2) / count * 255 + a / 2)
+                            .checked_div(a)
+                            .unwrap_or(0)
+                            .min(255) as u8
+                    };
+                    return Some([
+                        straight(sum[0]),
+                        straight(sum[1]),
+                        straight(sum[2]),
+                        a as u8,
+                    ]);
+                }
+            } else {
+                repaint.request_repaint_after(std::time::Duration::from_millis(8));
+                return None;
+            }
+        }
+        let region = bae_gpu::transfer::TextureRegion {
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: key.0,
+                y: key.1,
+                z: 0,
+            },
+            size: wgpu::Extent3d {
+                width: n,
+                height: n,
+                depth_or_array_layers: 1,
+            },
+        };
+        let mut encoder =
+            self.gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("bae-ui-motion.paint-sample"),
+                });
+        let readback =
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, texture, region)
+                .ok()?;
+        self.gpu.queue().submit([encoder.finish()]);
+        self.pending_sample = Some((key, readback.map()));
+        repaint.request_repaint_after(std::time::Duration::from_millis(8));
+        None
+    }
+
     /// Straight (unpremultiplied) 8-bit RGBA of the published frame at comp
     /// point `p`, transparent outside the image. Starts at most one readback
     /// at a time and requests a redraw when the requested texel is pending;
@@ -1031,13 +1712,16 @@ impl GpuPreview {
         let texel = (
             ((u * f64::from(w)) as u32).min(w - 1),
             ((v * f64::from(h)) as u32).min(h - 1),
-            self.last.map_or(0, |k| k.0 ^ u64::from(k.2)),
+            self.last
+                .map_or(0, |k| k.0 ^ u64::from(k.2[0]) ^ (u64::from(k.2[1]) << 32)),
         );
         if let Some((key, pending)) = &self.pending_pixel {
             self.gpu.poll();
             if let Some(result) = pending.try_finish() {
                 if let Ok(image) = result {
-                    let px = image.pixel(0, 0);
+                    let linear = crate::display_color::extended_display()
+                        == Some(crate::display_color::ExtendedDisplay::LinearSrgb);
+                    let px = display_rgba8(&image, linear);
                     let a = px[3];
                     let straight = |c: u8| {
                         (u32::from(c) * 255 + u32::from(a) / 2)
@@ -1118,4 +1802,402 @@ fn tracing_warn(message: &str) {
             *l.borrow_mut() = message.to_owned();
         }
     });
+}
+
+/// The first texel of a read-back viewer target as display RGBA8: as it is
+/// for 8-bit targets; float targets (HDR previews) hold the window's
+/// extended values (`linear`: linear sRGB, else sRGB-encoded), encoded back
+/// (super-whites read as white).
+fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] {
+    let px = image.pixel(0, 0);
+    if image.format != wgpu::TextureFormat::Rgba16Float {
+        return [px[0], px[1], px[2], px[3]];
+    }
+    let half = |i: usize| half::f16::from_le_bytes([px[2 * i], px[2 * i + 1]]).to_f32();
+    let a = half(3).clamp(0.0, 1.0);
+    let encode = |c: f32| {
+        // Premultiplied: encoded straight, then premultiplied again.
+        let straight = if a > 0.0 { c / a } else { 0.0 };
+        let v = if linear && straight > 0.003_130_8 {
+            1.055 * straight.powf(1.0 / 2.4) - 0.055
+        } else if linear {
+            straight * 12.92
+        } else {
+            straight
+        };
+        (v.clamp(0.0, 1.0) * a * 255.0).round() as u8
+    };
+    [
+        encode(half(0)),
+        encode(half(1)),
+        encode(half(2)),
+        (a * 255.0).round() as u8,
+    ]
+}
+
+/// The evaluated comp [`GpuPreview::frame`] renders: a frame that renders
+/// on the live renderer's thread takes a shared one along as it is.
+#[derive(Clone, Copy)]
+enum CompRef<'a> {
+    Borrowed(&'a EvaluatedComp),
+    Shared(&'a Arc<EvaluatedComp>),
+}
+
+impl CompRef<'_> {
+    fn get(&self) -> &EvaluatedComp {
+        match self {
+            Self::Borrowed(c) => c,
+            Self::Shared(c) => c,
+        }
+    }
+
+    /// For another thread: a copy only of a borrowed one.
+    fn shared(&self) -> Arc<EvaluatedComp> {
+        match self {
+            Self::Borrowed(c) => Arc::new((*c).clone()),
+            Self::Shared(c) => Arc::clone(c),
+        }
+    }
+}
+
+/// A comp, the project version and the effect table's generation: what
+/// a look at the comp's effects holds for.
+pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
+
+/// The last comps (each with its project version and effect table) whose
+/// effects were asked to get ready ([`GpuPreview::prepare_effects`]), and how
+/// many times effects had let go of that then
+/// ([`bae_render::effect::readiness_lost`]).
+#[derive(Debug, Default)]
+pub(crate) struct PrepareKey {
+    keys: std::collections::VecDeque<CompKey>,
+    readiness: u64,
+}
+
+/// Comps a [`PrepareKey`] remembers: switching between a few comps does not
+/// look at each of them again.
+const PREPARED_COMPS: usize = 8;
+
+impl PrepareKey {
+    /// Whether to look at the comp of `key` now: never while `busy`, then
+    /// once for each comp, project version and effect table.
+    pub(crate) fn due(&mut self, key: CompKey, busy: bool) -> bool {
+        if busy || self.keys.contains(&key) {
+            return false;
+        }
+        // An older version of this comp is not looked at again.
+        self.keys.retain(|(comp, ..)| comp != &key.0);
+        if self.keys.len() == PREPARED_COMPS {
+            self.keys.pop_front();
+        }
+        self.keys.push_back(key);
+        self.readiness = bae_render::effect::readiness_generation();
+        true
+    }
+
+    /// The comp of `key` counts as looked at in `key`'s project version when
+    /// it was in an older one of which `unchanged` says that the edits since
+    /// cannot change what the look found.
+    pub(crate) fn carry_over(&mut self, key: &CompKey, unchanged: impl FnOnce(u64) -> bool) {
+        if let Some(k) = self
+            .keys
+            .iter_mut()
+            .find(|k| k.0 == key.0 && k.2 == key.2 && k.1 != key.1)
+            && unchanged(k.1)
+        {
+            k.1 = key.1;
+        }
+    }
+
+    /// The user came back ([`Presence`]): the comps are looked at again if
+    /// effects let go of what they had ready since (`readiness`).
+    pub(crate) fn user_returned(&mut self, readiness: u64) {
+        if readiness != self.readiness {
+            self.keys.clear();
+            self.readiness = readiness;
+        }
+    }
+}
+
+/// The user is away after this long without pointer or keyboard input.
+pub(crate) const AWAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Whether the user came back to the window: the first pointer or keyboard
+/// input after [`AWAY`] without, the window focused again, or the first
+/// frame after [`AWAY`] without any (an app idle behind others draws
+/// none, not even when it loses the focus).
+#[derive(Debug, Default)]
+pub(crate) struct Presence {
+    last_input: Option<std::time::Instant>,
+    last_frame: Option<std::time::Instant>,
+    focused: bool,
+}
+
+impl Presence {
+    /// This frame's input (`input`: pointer or keys) and focus at `now`:
+    /// whether the user just came back.
+    pub(crate) fn returned(&mut self, now: std::time::Instant, input: bool, focused: bool) -> bool {
+        let away = |t: Option<std::time::Instant>| {
+            t.is_some_and(|t| now.saturating_duration_since(t) >= AWAY)
+        };
+        let back =
+            (input && away(self.last_input)) || (focused && !self.focused) || away(self.last_frame);
+        if focused != self.focused || back {
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "presence: focused {} -> {focused}, input {input}, since input {:?}, since frame {:?}, back {back}",
+                self.focused,
+                self.last_input.map(|t| now.saturating_duration_since(t)),
+                self.last_frame.map(|t| now.saturating_duration_since(t)),
+            );
+        }
+        if input {
+            self.last_input = Some(now);
+        }
+        self.last_frame = Some(now);
+        self.focused = focused;
+        back
+    }
+}
+
+/// Whether an effect that renders in `comp` ([`comp_effects`]) may wait on
+/// another process ([`bae_render::Effect::may_wait`]).
+pub(crate) fn comp_may_wait(
+    stage: &Stage,
+    comp: &bae_model::PrimPath,
+    effects: &Registry<dyn bae_render::Effect>,
+) -> bool {
+    comp_effects(stage, comp).iter().any(|name| {
+        effects
+            .get(&bae_render::effect::registry_id(name))
+            .is_some_and(|e| e.may_wait())
+    })
+}
+
+/// Whether the edits since `revision` may change what [`comp_effects`]
+/// finds: anything but changes of attributes it does not read (and a history
+/// that no longer reaches back that far).
+pub(crate) fn effects_may_differ(stage: &Stage, revision: u64) -> bool {
+    const READ: [&str; 8] = [
+        "enabled",
+        "solo",
+        "guide",
+        "track_matte_layer",
+        "effects_enabled",
+        "kind",
+        "source",
+        "match_name",
+    ];
+    !stage.holds_since(revision, |change| match change {
+        bae_model::Change::AttrChanged { attr, .. } => {
+            READ.contains(&attr.as_str()) || attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
+        }
+        _ => true,
+    })
+}
+
+/// The match names of the effects that render in `comp` and the comps
+/// nested in it, each once: switched-on effects, on layers with their
+/// effects switched on whose video is on (only the soloed ones when a
+/// layer is soloed; guide layers only in `comp` itself), and on the track
+/// mattes those use. Nested comps count only through such layers.
+pub(crate) fn comp_effects(stage: &Stage, comp: &bae_model::PrimPath) -> Vec<String> {
+    use bae_motion::query;
+    let on = |view: &bae_model::PrimView<'_>, attr: &str, default: bool| {
+        query::static_value(view, attr)
+            .and_then(|v| v.as_bool())
+            .unwrap_or(default)
+    };
+    let mut names = Vec::new();
+    let mut comps = vec![(comp.clone(), true)];
+    let mut seen = std::collections::HashSet::new();
+    while let Some((comp, top)) = comps.pop() {
+        if !seen.insert(comp.clone()) {
+            continue;
+        }
+        let views: Vec<_> = query::comp_layers(stage, &comp)
+            .into_iter()
+            .filter_map(|l| stage.prim(&l))
+            .collect();
+        let any_solo = views.iter().any(|v| on(v, "solo", false));
+        let shown: Vec<_> = views
+            .iter()
+            .filter(|v| {
+                on(v, "enabled", true)
+                    && (!any_solo || on(v, "solo", false))
+                    && (top || !on(v, "guide", false))
+            })
+            .collect();
+        let mut rendered: Vec<bae_model::PrimPath> =
+            shown.iter().map(|v| v.path().clone()).collect();
+        for v in &shown {
+            if let Some(bae_model::Value::PrimRef(matte)) = v.value("track_matte_layer")
+                && !rendered.contains(matte)
+            {
+                rendered.push(matte.clone());
+            }
+        }
+        for layer in &rendered {
+            let Some(view) = stage.prim(layer) else {
+                continue;
+            };
+            if let Some(nested) = query::precomp_source(stage, layer) {
+                comps.push((nested, false));
+                // Other media it shows there (a footage item has no layers).
+                let shown = bae_model::essential::replaced_media(stage, layer);
+                comps.extend(shown.into_iter().map(|(_, item)| (item, false)));
+            }
+            if !on(&view, "effects_enabled", true) {
+                continue;
+            }
+            for effect in bae_motion::effect::effects_of(stage, layer) {
+                let Some(e) = stage.prim(&effect).filter(|e| on(e, "enabled", true)) else {
+                    continue;
+                };
+                if let Some(name) = e.value("match_name").and_then(|v| v.as_str())
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+    }
+    names
+}
+
+#[cfg(test)]
+mod hdr_tests {
+    use super::*;
+
+    /// Leaving HDR keeps the comp size, but the renderer replaces the float target.
+    #[test]
+    fn viewer_republishes_after_leaving_hdr_at_the_same_size() {
+        check_hdr_transition(false);
+    }
+
+    #[test]
+    fn viewer_republishes_after_an_incomplete_first_frame() {
+        check_hdr_transition(true);
+    }
+
+    fn check_hdr_transition(incomplete_first: bool) {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let mut preview = GpuPreview::with(gpu.clone(), registry.clone());
+        let id = preview.viewport();
+        registry.set_display_handle(id, Some(1));
+
+        // Start with a float frame without changing the process-wide display mode.
+        preview.target = Some(OutputTarget::with_format(
+            gpu.device(),
+            [40, 24],
+            wgpu::TextureFormat::Rgba16Float,
+        ));
+        preview.rect = Some(IRect::from_size(40, 24));
+        preview.image().unwrap();
+        let original = registry.get(id).unwrap();
+        assert_eq!(original.format, wgpu::TextureFormat::Rgba16Float);
+
+        if incomplete_first {
+            let previous = original.view.texture();
+            let reused = preview.target.take().unwrap();
+            preview.incomplete_frame(Some(previous), reused).unwrap();
+            assert_eq!(preview.target.take().unwrap().view().texture(), previous);
+
+            let replacement = OutputTarget::new(gpu.device(), [40, 24]);
+            preview
+                .incomplete_frame(Some(previous), replacement)
+                .unwrap();
+            assert!(preview.target.is_none());
+            assert_eq!(registry.get(id).unwrap().view.texture(), previous);
+        }
+
+        let mut builder = bae_render::fixture::SceneBuilder::new();
+        let comp = builder
+            .comp(
+                "main",
+                40,
+                24,
+                bae_model::FrameRate::FPS_30,
+                Time::ONE_SECOND,
+            )
+            .unwrap();
+        let stage = builder.into_stage();
+        let frame = bae_anim::evaluate_comp(&stage, &comp, Time::ZERO).unwrap();
+        preview
+            .frame(&Resources::new(), &stage, &frame, [1; 2], None, false)
+            .unwrap();
+        let published = registry.get(id).unwrap();
+        assert_eq!(published.format, wgpu::TextureFormat::Rgba8Unorm);
+        assert_eq!(published.view.texture(), &preview.output().unwrap().0);
+    }
+
+    /// Frames drawn one after another keep the renderer's working textures
+    /// for the next frame (as playback's worker does); once they stop for
+    /// [`RENDERS_STOPPED`], the textures go back to the budgets.
+    #[test]
+    fn successive_frames_render_continuously_until_they_stop() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let mut preview = GpuPreview::with(gpu.clone(), registry.clone());
+        let pause = || std::thread::sleep(RENDERS_STOPPED + std::time::Duration::from_millis(20));
+        preview.starting_render();
+        assert!(!preview.continuous(), "a single frame");
+        preview.starting_render();
+        preview.starting_render();
+        assert!(preview.continuous(), "frames following one another");
+        pause();
+        preview.end_continuous_if_idle();
+        assert!(!preview.continuous(), "frames stopped");
+        preview.starting_render();
+        assert!(!preview.continuous(), "the first frame of the next run");
+        preview.starting_render();
+        assert!(preview.continuous());
+
+        // Drawing a frame goes through it, and a frame later than the pause
+        // ends it first (the viewer also asks every UI frame).
+        registry.set_display_handle(preview.viewport(), Some(1));
+        let mut builder = bae_render::fixture::SceneBuilder::new();
+        let comp = builder
+            .comp(
+                "main",
+                40,
+                24,
+                bae_model::FrameRate::FPS_30,
+                Time::ONE_SECOND,
+            )
+            .unwrap();
+        let stage = builder.into_stage();
+        let evaluated = bae_anim::evaluate_comp(&stage, &comp, Time::ZERO).unwrap();
+        pause();
+        let before = preview.last_render;
+        preview.frame(&Resources::new(), &stage, &evaluated, [1; 2], None, false);
+        assert_ne!(preview.last_render, before, "the frame was not drawn");
+        assert!(!preview.continuous(), "a frame after a pause");
+    }
+
+    /// The Info panel reads a float (HDR) frame as the 8-bit display values
+    /// it shows in SDR: linear mid grey reads 188 (sRGB-encoded), a
+    /// super-white reads white.
+    #[test]
+    fn float_frames_read_as_display_values() {
+        let image = |rgba: [f32; 4]| bae_gpu::transfer::ImageData {
+            width: 1,
+            height: 1,
+            format: wgpu::TextureFormat::Rgba16Float,
+            bytes_per_row: 8,
+            data: rgba
+                .iter()
+                .flat_map(|v| half::f16::from_f32(*v).to_le_bytes())
+                .collect(),
+        };
+        let grey = display_rgba8(&image([0.5, 0.5, 0.5, 1.0]), true);
+        let white = display_rgba8(&image([2.0, 2.0, 2.0, 1.0]), true);
+        assert!(grey[0].abs_diff(188) <= 1, "{grey:?}");
+        assert_eq!(white, [255; 4]);
+    }
 }

@@ -1,9 +1,21 @@
-//! Comp tabs, the time header (current time, ruler, work area, CTI) and the footer.
+//! The time header (current time, ruler, work area, CTI) and the footer.
 
 use super::*;
 
 /// AE 26's Frame Render Time value.
 const RENDER_TIME: egui::Color32 = egui::Color32::from_rgb(0x5d, 0xd9, 0xae);
+/// The same green, darker, for the Light appearance: the mint above is
+/// barely 1.3:1 on Light's pale panel gray (only grays follow the
+/// appearance, so it has to be chosen here).
+const RENDER_TIME_LIGHT: egui::Color32 = egui::Color32::from_rgb(0x0e, 0x66, 0x46);
+
+/// The Frame Render Time value's color in appearance `a`.
+fn render_time_color(a: theme::Appearance) -> egui::Color32 {
+    match a {
+        theme::Appearance::Light => RENDER_TIME_LIGHT,
+        theme::Appearance::Darkest | theme::Appearance::Dark => RENDER_TIME,
+    }
+}
 /// The ruler's ticks.
 const TICK: egui::Color32 = egui::Color32::from_rgb(0x5f, 0x5f, 0x5f);
 
@@ -88,76 +100,6 @@ pub(super) fn ruler_label(frame: i64, info: &CompInfo, step: i64) -> String {
     }
 }
 
-pub(super) fn comp_tabs(ui: &Ui, rect: Rect, stage: &Stage, session: &SharedSession) {
-    let (open, active) = {
-        let s = session.lock();
-        (s.open_comps.clone(), s.active_comp.clone())
-    };
-    let mut x = rect.left() + 6.0;
-    let mut close = None;
-    let mut activate = None;
-    for c in &open {
-        let name = query::display_name_of(stage, c);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(name.clone(), theme::body(), color::TEXT);
-        let w = galley.size().x + 34.0;
-        let tab = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(w, rect.height() - 2.0));
-        let is_active = active.as_ref() == Some(c);
-        let resp = ui
-            .interact(tab, ui.id().with(("comp_tab", c.as_str())), Sense::click())
-            .labeled_toggle(egui::WidgetType::SelectableLabel, &name, is_active);
-        let p = ui.painter();
-        icons::paint(
-            p,
-            Rect::from_center_size(pos2(tab.left() + 9.0, tab.center().y), vec2(12.0, 12.0)),
-            Icon::Composition,
-            color::ICON_DIM,
-        );
-        p.text(
-            pos2(tab.left() + 18.0, tab.center().y),
-            Align2::LEFT_CENTER,
-            &name,
-            theme::body(),
-            if is_active {
-                color::TAB_ACTIVE
-            } else {
-                color::TAB_INACTIVE
-            },
-        );
-        if is_active {
-            p.hline(
-                tab.x_range(),
-                tab.bottom() - 1.0,
-                Stroke::new(1.5, color::TAB_ACTIVE),
-            );
-        }
-        let xr = Rect::from_center_size(pos2(tab.right() - 8.0, tab.center().y), vec2(10.0, 10.0));
-        let xresp = ui
-            .interact(xr, ui.id().with(("comp_tab_x", c.as_str())), Sense::click())
-            .labeled(
-                egui::WidgetType::Button,
-                &bae_ui::a11y::context(&[&name, tr("Close")]),
-            );
-        if resp.hovered() || is_active {
-            icons::paint(ui.painter(), xr, Icon::Close, color::TAB_CLOSE);
-        }
-        if xresp.clicked() {
-            close = Some(c.clone());
-        } else if resp.clicked() {
-            activate = Some(c.clone());
-        }
-        x += w + 4.0;
-    }
-    let mut s = session.lock();
-    if let Some(c) = close {
-        s.close_comp(&c);
-    }
-    if let Some(c) = activate {
-        s.open_comp(&c);
-    }
-}
-
 impl TimelinePanel {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn header(
@@ -182,7 +124,12 @@ impl TimelinePanel {
             .and_then(|v| query::static_value(&v, "time_display"))
             .is_some_and(|v| v.as_str() == Some("frames"));
         let start_frame = info.frame_rate.time_to_frame(info.display_start);
-        let frames = format!("{:05}", common::frame_of(info, now + info.display_start));
+        let frames = widgets::TimeFormat {
+            fps: info.frame_rate.as_f64(),
+            display: widgets::TimeDisplay::Frames { start: 0 },
+            drop_frame: false,
+        }
+        .format(common::frame_of(info, now + info.display_start));
         let tc_text = common::timecode(info, now);
         let (primary, alternate) = if frames_first {
             (frames, tc_text)
@@ -191,13 +138,30 @@ impl TimelinePanel {
         };
         // AE 26: the time in blue, 15 pt, the frames under it in dark blue.
         let tc = Rect::from_min_size(head.min + vec2(13.0, 0.0), vec2(84.0, head.height() - 1.0));
-        p.text(
-            pos2(tc.left(), head.top() + if show_both { 7.5 } else { 15.0 }),
-            Align2::LEFT_CENTER,
-            &primary,
-            theme::font(15.0),
-            color::ACCENT,
-        );
+        // AE: a click on the time makes it a field; Enter goes to the typed
+        // time ("+20" frames on, "300" = 3:00, "013417" = 1:34:17).
+        if let Some(buf) = &mut self.time_edit {
+            let field = Rect::from_min_size(tc.min + vec2(-2.0, 3.0), vec2(tc.width(), 20.0));
+            if let Some(done) = common::rename_field(ui, field, buf, ui.id().with("time_edit")) {
+                if let Some(frame) = done.and_then(|text| {
+                    let current = info.frame_rate.time_to_frame(now);
+                    crate::dialogs::go_to_time::target(info, current, &text)
+                }) {
+                    let mut s = session.lock();
+                    s.stop();
+                    s.set_time(info, info.frame_rate.frame_to_time(frame));
+                }
+                self.time_edit = None;
+            }
+        } else {
+            p.text(
+                pos2(tc.left(), head.top() + if show_both { 7.5 } else { 15.0 }),
+                Align2::LEFT_CENTER,
+                &primary,
+                theme::font(15.0),
+                color::ACCENT,
+            );
+        }
         if show_both {
             p.text(
                 pos2(tc.left() - 2.0, head.top() + 22.0),
@@ -213,18 +177,25 @@ impl TimelinePanel {
             head.bottom() - 0.5,
             Stroke::new(1.0, color::SEPARATOR),
         );
-        let tresp = ui
-            .interact(tc, ui.id().with("cti_scrub"), Sense::drag())
-            .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
-        if tresp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        if tresp.dragged() {
-            let frames = (tresp.drag_delta().x / 3.0).round() as i64;
-            if frames != 0 {
-                let mut s = session.lock();
-                s.stop();
-                s.set_time(info, now + Time(info.frame_duration().0 * frames));
+        if self.time_edit.is_none() {
+            let tresp = ui
+                .interact(tc, ui.id().with("cti_scrub"), Sense::click_and_drag())
+                .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
+            // A click or an accessibility focus opens it for typing.
+            if tresp.clicked() || bae_ui::a11y::focus_requested(&tresp) {
+                self.time_edit = Some(primary.clone());
+                ui.data_mut(|d| d.remove::<bool>(ui.id().with("time_edit")));
+            }
+            if tresp.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            }
+            if tresp.dragged_by(egui::PointerButton::Primary) {
+                let frames = (tresp.drag_delta().x / 3.0).round() as i64;
+                if frames != 0 {
+                    let mut s = session.lock();
+                    s.stop();
+                    s.set_time(info, now + Time(info.frame_duration().0 * frames));
+                }
             }
         }
 
@@ -522,6 +493,70 @@ impl TimelinePanel {
         );
         // AE: blue half-pills just outside the bar's ends.
         handle_caps(&p, nav, 6.0);
+        // Dragging the navigator's middle scrolls, its ends zoom; a
+        // double-click zooms to frames and back, Shift-double-click toggles
+        // the whole comp (AE).
+        let nav_resp = ui
+            .interact(
+                nav.expand2(vec2(6.0, 1.0)),
+                ui.id().with("time_navigator"),
+                Sense::click_and_drag(),
+            )
+            .labeled(egui::WidgetType::Slider, tr("Time Navigator"));
+        #[cfg(test)]
+        {
+            self.last_navigator = Some(nav);
+        }
+        if bae_ui::clicks::double_clicked(&nav_resp) {
+            let shift = ui.input(|i| i.modifiers.shift);
+            let id = if shift {
+                actions::ids::ZOOM_TOGGLE
+            } else {
+                actions::ids::ZOOM_FRAMES
+            };
+            self.run_queued(id, cx.stage, session);
+        }
+        if nav_resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(nav_resp.interact_pointer_pos())
+        {
+            // The ends are the caps just outside the bar.
+            let near_start = pos.x < nav.left() + 1.0;
+            let near_end = pos.x > nav.right() - 1.0;
+            self.drag = Some(Drag::Navigator {
+                origin: pos.x,
+                from: (axis.start, axis.start + axis.span),
+                start: !near_end,
+                end: !near_start,
+            });
+        }
+        if let Some(Drag::Navigator {
+            origin,
+            from,
+            start,
+            end,
+        }) = self.drag.clone()
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            let d = Time(((pos.x - origin) / span.width().max(1.0) * total) as i64);
+            if start && end {
+                self.scroll = (from.0 + d).max(Time::ZERO);
+            } else {
+                let (a, b) = if start {
+                    ((from.0 + d).clamp(Time::ZERO, from.1), from.1)
+                } else {
+                    (from.0, (from.1 + d).clamp(from.0, info.duration))
+                };
+                self.fit_span(info, a, b, 1.0);
+                // Keep the edge that is not dragged where it was.
+                let span = self.axis(info, 0.0, 1000.0).span;
+                self.scroll = if start { b - span } else { a };
+            }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                self.drag = None;
+            }
+        }
         // Work area bar (15 pt between black rules).
         let wa_top = head.top() + 31.0;
         let wa = Rect::from_min_max(
@@ -533,13 +568,19 @@ impl TimelinePanel {
             && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
         {
             let d = Time(((pos.x - origin) as f64 * axis.per_point()) as i64);
-            let snap = |t: Time| info.frame_rate.snap(t + Time(info.frame_duration().0 / 2));
-            if *start {
-                ws = snap(ws + d);
-            }
-            if *end {
-                we = snap(we + d);
-            }
+            let frame = info.frame_duration();
+            let snap = |t: Time| info.frame_rate.snap(t + Time(frame.0 / 2));
+            // One end stops a frame before the other; the whole area keeps its
+            // length and stays in the comp.
+            (ws, we) = match (*start, *end) {
+                (true, false) => (snap(ws + d).min(we - frame).max(Time::ZERO), we),
+                (false, true) => (ws, snap(we + d).max(ws + frame).min(info.duration)),
+                _ => {
+                    let from = snap(ws + d).min(info.duration - (we - ws));
+                    let from = from.max(Time::ZERO);
+                    (from, from + (we - ws))
+                }
+            };
         }
         p.rect_filled(
             Rect::from_min_max(
@@ -622,13 +663,13 @@ impl TimelinePanel {
                 pos2(x, handle_bottom),
                 pos2(x - 5.0, handle_bottom - 6.0),
             ],
-            color::ACCENT,
+            color::PLAYHEAD,
             Stroke::NONE,
         ));
         p.vline(
             x,
             handle_bottom - 6.0..=ruler.bottom(),
-            Stroke::new(1.0, color::ACCENT),
+            Stroke::new(1.0, color::PLAYHEAD),
         );
 
         // Interaction: work area handles, then the ruler (CTI).
@@ -653,18 +694,60 @@ impl TimelinePanel {
         if wa_resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
-        if wa_resp.drag_started()
-            && let Some(pos) = wa_resp.interact_pointer_pos()
+        // What was pressed, not where the pointer is once it moved far enough to
+        // drag: off the end by then, which moved both.
+        if wa_resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(wa_resp.interact_pointer_pos())
         {
             let near_start = (pos.x - wa.left()).abs() <= handle_w;
             let near_end = (pos.x - wa.right()).abs() <= handle_w;
+            // Both, on a short one: the nearer.
+            let to_start = (pos.x - wa.left()).abs() < (pos.x - wa.right()).abs();
+            let (near_start, near_end) = match (near_start, near_end) {
+                (true, true) => (to_start, !to_start),
+                near => near,
+            };
             self.drag = Some(Drag::WorkArea {
                 origin: pos.x,
                 start: near_start || !near_end,
                 end: near_end || !near_start,
             });
         }
-        if wa_resp.drag_stopped() && matches!(self.drag, Some(Drag::WorkArea { .. })) {
+        #[cfg(test)]
+        {
+            self.last_work_area = Some(wa);
+        }
+        // AE: a click on the work area shows it in the Info panel.
+        if wa_resp.clicked() {
+            let (start, end) = (info.work_area.start, info.work_area.end);
+            let note = format!(
+                "{}\n{}",
+                tr("Start: {start}, End: {end}")
+                    .replace("{start}", &common::timecode(info, start))
+                    .replace(
+                        "{end}",
+                        &common::timecode(info, (end - info.frame_duration()).max(start)),
+                    ),
+                tr("Work Area Duration: {d}")
+                    .replace("{d}", &common::duration_code(info, end - start)),
+            );
+            let mut s = session.lock();
+            s.info.note = Some((s.selected_layers.clone(), note));
+        }
+        // AE: double-click the work area: the whole comp.
+        if bae_ui::clicks::double_clicked(&wa_resp)
+            && (info.work_area.start, info.work_area.end) != (Time::ZERO, info.duration)
+        {
+            cx.invoke_with(
+                "comp.set_work_area",
+                json!({"comp": info.path, "start": Time::ZERO, "end": info.duration}),
+            );
+        }
+        if wa_resp.drag_stopped_by(egui::PointerButton::Primary)
+            && matches!(self.drag, Some(Drag::WorkArea { .. }))
+        {
             self.drag = None;
             if (ws, we) != (info.work_area.start, info.work_area.end) {
                 cx.invoke_with(
@@ -673,7 +756,7 @@ impl TimelinePanel {
                 );
             }
         }
-        if (ruler_resp.clicked() || ruler_resp.dragged())
+        if (ruler_resp.clicked() || ruler_resp.dragged_by(egui::PointerButton::Primary))
             && let Some(pos) = ruler_resp.interact_pointer_pos()
         {
             let sound = ui.input(|i| i.modifiers.command);
@@ -696,13 +779,16 @@ impl TimelinePanel {
                 }
             }
             let mut s = session.lock();
-            if !self.display.live && ruler_resp.dragged() && s.held_viewer_time.is_none() {
+            if !self.display.live
+                && ruler_resp.dragged_by(egui::PointerButton::Primary)
+                && s.held_viewer_time.is_none()
+            {
                 s.held_viewer_time = Some((info.path.clone(), now));
             }
             s.scrub_to(cx, info, t, sound);
             self.drag = Some(Drag::Cti);
         }
-        if ruler_resp.drag_stopped() {
+        if ruler_resp.drag_stopped_by(egui::PointerButton::Primary) {
             session.lock().held_viewer_time = None;
             session.lock().stop();
             self.drag = None;
@@ -816,7 +902,12 @@ impl TimelinePanel {
             Align2::LEFT_CENTER,
             format!("{ms}{}", tr("ms")),
             theme::body(),
-            RENDER_TIME,
+            // A light skin needs the dark green as much as the Light theme.
+            render_time_color(if theme::is_light() {
+                theme::Appearance::Light
+            } else {
+                theme::appearance()
+            }),
         );
         // Toggle Switches / Modes (AE's button under the switch columns; F4).
         let text = tr("Toggle Switches / Modes");
@@ -869,7 +960,7 @@ impl TimelinePanel {
                 tr("Zoom"),
                 &format!("{:.0}%", self.zoom * 100.0),
             );
-        if (resp.dragged() || resp.clicked())
+        if (resp.dragged_by(egui::PointerButton::Primary) || resp.clicked())
             && let Some(at) = resp.interact_pointer_pos()
         {
             let z = ((at.x - from) / (to - from)).clamp(0.0, 1.0);
@@ -887,7 +978,7 @@ impl TimelinePanel {
             4.0,
             Stroke::new(
                 2.0,
-                if resp.hovered() || resp.dragged() {
+                if resp.hovered() || resp.dragged_by(egui::PointerButton::Primary) {
                     color::TEXT_STRONG
                 } else {
                     color::TEXT
@@ -902,6 +993,45 @@ impl TimelinePanel {
             if dx != 0.0 {
                 self.scroll = axis.start - Time((f64::from(dx) * axis.per_point()) as i64);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod render_time_tests {
+    use super::*;
+    use bae_ui::theme::Appearance;
+
+    /// WCAG relative luminance of an opaque color.
+    fn luminance(c: egui::Color32) -> f64 {
+        let [r, g, b] = [c.r(), c.g(), c.b()].map(|v| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn the_frame_render_time_reads_on_the_footer_in_every_appearance() {
+        for appearance in [Appearance::Darkest, Appearance::Dark, Appearance::Light] {
+            let value = render_time_color(appearance);
+            // As drawn: grays follow the appearance, the green stays.
+            let ground = theme::adjust(color::PANEL, appearance);
+            assert_eq!(theme::adjust(value, appearance), value);
+            let ratio = contrast(value, ground);
+            assert!(
+                ratio >= 4.5,
+                "{appearance:?}: {value:?} on {ground:?} is only {ratio:.2}:1"
+            );
         }
     }
 }

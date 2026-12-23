@@ -7,7 +7,7 @@
 //! invocation a shortcut binding carries, so a menu item and its shortcut are one
 //! action, and the menu shows the shortcut the active keymap binds to it.
 //!
-//! [`build_menus`] turns the registry into a sorted tree: top-level menus in AE
+//! [`build_menus_localized`] turns the registry into a sorted tree: top-level menus in AE
 //! order ([`MENU_ORDER`]), items by `(group, order, registration)`, a separator
 //! between groups. An item can give its position at every level of its path
 //! ([`MenuItemSpec::at`]): the AE menus (`bae-ui-motion`'s catalog) place each
@@ -205,6 +205,8 @@ pub struct MenuItemSpec {
     pub handler_needed: bool,
     /// The letter Alt picks on Windows (AE's underlined letter), if any.
     pub mnemonic: Option<char>,
+    /// Running it changes the project ([`MenuItemSpec::edits_project`]).
+    pub edits: bool,
     enabled: Option<Arc<MenuEnabled>>,
     checked: Option<Arc<MenuChecked>>,
     label: Option<Arc<MenuLabel>>,
@@ -253,6 +255,7 @@ impl MenuItemSpec {
             is_placeholder: false,
             handler_needed: false,
             mnemonic: None,
+            edits: false,
             enabled: None,
             checked: None,
             label: None,
@@ -337,6 +340,13 @@ impl MenuItemSpec {
         self
     }
 
+    /// Running it changes the project: greyed while the project may only be
+    /// read ([`crate::ProjectReadOnly`]), whatever its own check says.
+    pub fn edits_project(mut self) -> Self {
+        self.edits = true;
+        self
+    }
+
     /// Greyed until a module handles the action ([`MenuContext::handles`]): the
     /// AE items whose command another module implements light up once it
     /// registers a handler for it.
@@ -353,10 +363,13 @@ impl MenuItemSpec {
     }
 
     /// Whether the item is enabled now: its action can run
-    /// ([`MenuItemSpec::needs_handler`]) and its check passes (always without one).
+    /// ([`MenuItemSpec::needs_handler`]), it does not change a project that may
+    /// only be read ([`MenuItemSpec::edits_project`]) and its check passes
+    /// (always without one).
     pub fn is_enabled(&self, cx: &MenuContext<'_>) -> bool {
         !self.is_placeholder
             && (!self.handler_needed || cx.handles(&self.handler_key()))
+            && !(self.edits && crate::ProjectReadOnly::of(cx.resources))
             && self.enabled.as_ref().is_none_or(|f| f(cx))
     }
 
@@ -400,16 +413,7 @@ pub enum MenuEntry {
     },
 }
 
-impl MenuEntry {
-    /// English title (empty for a separator).
-    pub fn title(&self) -> &str {
-        match self {
-            MenuEntry::Item { spec, .. } => &spec.title,
-            MenuEntry::Submenu { title, .. } => title,
-            MenuEntry::Separator => "",
-        }
-    }
-}
+impl MenuEntry {}
 
 /// The contributed menus, ready to render.
 #[derive(Clone, Debug, Default)]
@@ -555,14 +559,9 @@ pub fn handled_actions(
     out
 }
 
-/// Resolve the registered items into menus (see the module docs); sorted levels
-/// follow the English titles.
-pub fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, active_workspace: &str) -> MenuTree {
-    build_menus_localized(items, active_workspace, &|t| t.to_owned())
-}
-
-/// [`build_menus`] with the entries AE sorts by name ([`MenuPos::sorted`]) in the
-/// order of their titles as `localize` shows them (the shell passes `tr`).
+/// Resolve the registered items into menus (see the module docs), with the
+/// entries AE sorts by name ([`MenuPos::sorted`]) in the order of their titles
+/// as `localize` shows them (the shell passes `tr`).
 pub fn build_menus_localized(
     items: &RegistrySnapshot<MenuItemSpec>,
     active_workspace: &str,
@@ -622,6 +621,11 @@ mod tests {
     use super::*;
     use bae_app::{Owner, Registry};
     use serde_json::json;
+
+    /// Menus with English titles.
+    fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, workspace: &str) -> MenuTree {
+        build_menus_localized(items, workspace, &|t| t.to_owned())
+    }
 
     fn reg(items: Vec<(&str, MenuItemSpec)>) -> Registry<MenuItemSpec> {
         let r = Registry::new();
@@ -725,6 +729,27 @@ mod tests {
         let edit = build_menus(&r.snapshot(), "edit");
         assert_eq!(edit.items()[0].1.action, "b.run");
         assert_eq!(edit.items().len(), 1);
+    }
+
+    /// One switch greys every item that changes the project while it may
+    /// only be read, whatever the item's own check says; the others stay.
+    #[test]
+    fn items_that_change_the_project_grey_while_it_may_only_be_read() {
+        let stage = Stage::new();
+        let flag = crate::ProjectReadOnly::default();
+        let mut resources = Resources::new();
+        resources.insert(flag.clone());
+        let cx = MenuContext::new(&stage, &resources, "motion");
+        let solid = MenuItemSpec::new(&["Layer", "New"], "Solid...", "motion.new_layer")
+            .enabled_when(|_| true)
+            .edits_project();
+        let copy = MenuItemSpec::new(&["Edit"], "Copy", "edit.copy");
+        assert!(solid.is_enabled(&cx) && copy.is_enabled(&cx));
+        flag.set(true);
+        assert!(!solid.is_enabled(&cx));
+        assert!(copy.is_enabled(&cx));
+        flag.set(false);
+        assert!(solid.is_enabled(&cx));
     }
 
     #[test]

@@ -211,20 +211,6 @@ pub enum DependencySpec {
     },
 }
 
-impl DependencySpec {
-    /// The version requirement.
-    pub fn requirement(&self) -> &semver::VersionReq {
-        match self {
-            DependencySpec::Req(r) | DependencySpec::Detailed { version: r, .. } => r,
-        }
-    }
-
-    /// `true` for optional dependencies.
-    pub fn is_optional(&self) -> bool {
-        matches!(self, DependencySpec::Detailed { optional: true, .. })
-    }
-}
-
 /// `[exports]`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,24 +270,6 @@ pub enum EffectFlag {
     NonDeterministic,
     /// (Native CPU) output may alias input.
     InPlace,
-}
-
-impl EffectFlag {
-    /// The `BAE_EFFECT_FLAG_*` bit of `bae_plugin.h`.
-    pub const fn bit(self) -> u64 {
-        1 << match self {
-            EffectFlag::PixelIndependent => 0,
-            EffectFlag::ExpandsBuffer => 1,
-            EffectFlag::ShrinksBuffer => 2,
-            EffectFlag::NonParamVary => 3,
-            EffectFlag::WideTimeInput => 4,
-            EffectFlag::UsesShutter => 5,
-            EffectFlag::UsesCamera => 6,
-            EffectFlag::UsesLights => 7,
-            EffectFlag::NonDeterministic => 8,
-            EffectFlag::InPlace => 9,
-        }
-    }
 }
 
 /// Native threading declaration (informational in the manifest).
@@ -388,6 +356,11 @@ pub struct EffectDecl {
     /// Declarative: skip the effect when this expression is true.
     #[serde(default)]
     pub identity_when: Option<String>,
+    /// Declarative: about how many nanoseconds a pixel takes an Apple M4's GPU
+    /// in each pass, for effects that can take long: the host then draws the
+    /// picture in bands, each a submission of its own.
+    #[serde(default)]
+    pub cost: Option<String>,
     /// Declarative: ROI rules.
     #[serde(default)]
     pub roi: Option<RoiDecl>,
@@ -425,21 +398,6 @@ impl EffectDecl {
     /// `true` if the flag is declared.
     pub fn has_flag(&self, flag: EffectFlag) -> bool {
         self.flags.contains(&flag)
-    }
-
-    /// `BAE_EFFECT_FLAG_*` bits, including flags implied by the declaration
-    /// (pixel style → pixel-independent, `grows` → expands-buffer).
-    pub fn flag_bits(&self) -> u64 {
-        let mut bits = self.flags.iter().fold(0, |b, f| b | f.bit());
-        if self.implementation == EffectImplementation::Wgsl
-            && self.shader_style() == ShaderStyle::Pixel
-        {
-            bits |= EffectFlag::PixelIndependent.bit();
-        }
-        if self.roi.as_ref().is_some_and(|r| r.grows) {
-            bits |= EffectFlag::ExpandsBuffer.bit();
-        }
-        bits
     }
 
     /// A parameter by key.
@@ -1235,6 +1193,7 @@ impl Validator {
                 ("style", e.style.is_some()),
                 ("entry", e.entry.is_some()),
                 ("identity_when", e.identity_when.is_some()),
+                ("cost", e.cost.is_some()),
                 ("roi", e.roi.is_some()),
                 ("texture", !e.textures.is_empty()),
                 ("pass", !e.passes.is_empty()),
@@ -1263,7 +1222,7 @@ impl Validator {
         let mut groups: Vec<&str> = Vec::new();
         let mut open_groups = Vec::<&str>::new();
         let mut progress = 0;
-        for (index, p) in e.params.iter().enumerate() {
+        for p in &e.params {
             self.context = format!("{base}, param \"{}\"", p.key);
             self.check(id::check_param_key(&p.key));
             if p.id == 0 || p.id > i32::MAX as u32 {
@@ -1313,7 +1272,7 @@ impl Validator {
                 groups.push(&p.key);
                 open_groups.push(&p.key);
             }
-            self.param(e, p, index);
+            self.param(e, p);
         }
         self.context = base.clone();
         match e.class {
@@ -1342,7 +1301,7 @@ impl Validator {
         self.context = base;
     }
 
-    fn param(&mut self, e: &EffectDecl, p: &ParamDecl, _index: usize) {
+    fn param(&mut self, e: &EffectDecl, p: &ParamDecl) {
         let t = p.ty;
         let wgsl = e.implementation == EffectImplementation::Wgsl;
         // Keys allowed per type.
@@ -1526,6 +1485,9 @@ impl Validator {
         };
         if let Some(src) = &e.identity_when {
             expr(self, "identity_when", src);
+        }
+        if let Some(src) = &e.cost {
+            expr(self, "cost", src);
         }
         if let Some(roi) = &e.roi {
             for (name, src) in [

@@ -10,7 +10,7 @@
 
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bae_gpu::GpuContext;
 use bae_gpu::wgpu;
@@ -20,10 +20,7 @@ use parking_lot::Mutex;
 
 use crate::diag::Diagnostic;
 use crate::expr::{Expr, ExprEnv};
-use crate::manifest::{
-    EffectClass, EffectDecl, ParamType, PluginInfo, RoiExtent, ShaderStyle, TextureFormat,
-    TextureRect,
-};
+use crate::manifest::{EffectDecl, ParamType, ShaderStyle, TextureFormat, TextureRect};
 use crate::package::{EffectPackage, Package, PackageSource};
 use crate::wgsl::{self, Source, SourceFile, UniformLayout, WorkingFormat};
 
@@ -41,20 +38,48 @@ struct Slot {
 /// A declarative WGSL effect (manifest + shaders), ready to render.
 pub struct DeclarativeEffect {
     def: EffectDef,
-    decl: EffectDecl,
-    files: Vec<SourceFile>,
+    shader: Arc<Shader>,
     slots: Vec<Slot>,
     /// Index into `slots` for every scalar key, in [`Expr::parse`] key order.
     scalar_slots: Vec<usize>,
     identity: Option<Expr>,
+    /// Nanoseconds a pixel, for effects that can take long.
+    cost: Option<Expr>,
     /// Read margins `[left, top, right, bottom]`.
     margins: [Option<Expr>; 4],
     canvas_size: Option<[Expr; 2]>,
     whole_input: bool,
-    extent: RoiExtent,
     grows: bool,
+    /// Its shaders read the frame's time (`frame.time`, `frame.frame_index`).
+    timed: bool,
+    programs: Mutex<Vec<Arc<ProgramSlot>>>,
+}
+
+// Only the immutable shader inputs have to travel to a compiler thread.
+struct Shader {
+    decl: EffectDecl,
+    files: Vec<SourceFile>,
     sources: Vec<Source>,
-    programs: Mutex<Vec<(wgpu::TextureFormat, Arc<GpuProgram>)>>,
+}
+
+struct ProgramSlot {
+    device: wgpu::Device,
+    format: wgpu::TextureFormat,
+    result: OnceLock<Result<Arc<GpuProgram>, String>>,
+    redraw: Mutex<bool>,
+}
+
+impl ProgramSlot {
+    fn compile(&self, shader: &Shader, name: &str) -> Result<Arc<GpuProgram>, RenderError> {
+        let result = self.result.get_or_init(|| {
+            GpuProgram::build(shader, name, &self.device, self.format).map(Arc::new)
+        });
+        let redraw = std::mem::take(&mut *self.redraw.lock());
+        if redraw {
+            bae_gpu::warm_up::request_redraw();
+        }
+        result.clone().map_err(RenderError::Other)
+    }
 }
 
 impl std::fmt::Debug for DeclarativeEffect {
@@ -66,19 +91,11 @@ impl std::fmt::Debug for DeclarativeEffect {
 }
 
 impl DeclarativeEffect {
-    /// Builds the effect from a validated package entry. Shaders were checked
-    /// by [`Package::load`]; GPU pipelines are created on first use (or
-    /// [`DeclarativeEffect::prewarm`]).
-    pub fn new(plugin: &PluginInfo, effect: &EffectPackage) -> Result<Self, Vec<Diagnostic>> {
+    /// Builds the effect from a validated WGSL package entry. Shaders and
+    /// expressions were checked by [`Package::load`]; GPU pipelines are
+    /// created on first use (or [`DeclarativeEffect::prewarm`]).
+    fn new(effect: &EffectPackage) -> Self {
         let decl = effect.decl.clone();
-        let ctx = format!("effect \"{}\"", decl.id);
-        let err = |m: String| {
-            vec![Diagnostic::error(crate::manifest::MANIFEST_FILE, m).in_context(ctx.clone())]
-        };
-        if decl.implementation != crate::manifest::EffectImplementation::Wgsl {
-            return Err(err("not a declarative (wgsl) effect".into()));
-        }
-        let _ = plugin;
         let slots: Vec<Slot> = decl
             .params
             .iter()
@@ -112,60 +129,53 @@ impl DeclarativeEffect {
             .params
             .iter()
             .filter(|p| p.ty.is_scalar())
-            .map(|p| slots.iter().position(|s| s.id == p.id).unwrap_or(0))
+            .map(|p| {
+                slots
+                    .iter()
+                    .position(|s| s.id == p.id)
+                    .expect("scalar parameters have slots")
+            })
             .collect();
-        let parse =
-            |src: &str| Expr::parse(src, &scalar_keys).map_err(|e| err(format!("`{src}`: {e}")));
-        let identity = decl.identity_when.as_deref().map(parse).transpose()?;
-        let (margins, extent, grows) = match &decl.roi {
-            Some(roi) => {
-                let [l, t, r, b] = roi.margin_sources();
-                (
-                    [
-                        l.map(parse).transpose()?,
-                        t.map(parse).transpose()?,
-                        r.map(parse).transpose()?,
-                        b.map(parse).transpose()?,
-                    ],
-                    roi.extent,
-                    roi.grows,
-                )
-            }
-            None => ([None, None, None, None], None, false),
+        let parse = |src: &str| Expr::parse(src, &scalar_keys).expect("validated at load");
+        let identity = decl.identity_when.as_deref().map(parse);
+        let cost = decl.cost.as_deref().map(parse);
+        let (margins, grows) = match &decl.roi {
+            Some(roi) => (roi.margin_sources().map(|m| m.map(parse)), roi.grows),
+            None => ([None, None, None, None], false),
         };
         let whole_input = decl.roi.as_ref().is_some_and(|r| r.whole_input);
-        let canvas_size = match decl.roi.as_ref().and_then(|r| r.size.as_ref()) {
-            Some([w, h]) => Some([parse(w)?, parse(h)?]),
-            None => None,
-        };
-        let extent = extent.unwrap_or(match decl.class {
-            EffectClass::Generator => RoiExtent::Layer,
-            _ => RoiExtent::Input,
-        });
-        Ok(Self {
+        let canvas_size = decl
+            .roi
+            .as_ref()
+            .and_then(|r| r.size.as_ref())
+            .map(|[w, h]| [parse(w), parse(h)]);
+        Self {
             def: effect.def.clone(),
-            sources: wgsl::sources(&decl),
-            decl,
-            files: effect.shader_files.clone(),
+            timed: effect.shader_files.iter().any(|f| reads_time(&f.text)),
+            shader: Arc::new(Shader {
+                sources: wgsl::sources(&decl),
+                decl,
+                files: effect.shader_files.clone(),
+            }),
             slots,
             scalar_slots,
             canvas_size,
             whole_input,
             identity,
+            cost,
             margins,
-            extent,
             grows,
             programs: Mutex::new(Vec::new()),
-        })
+        }
     }
 
     /// All declarative effects of a loaded package.
-    pub fn from_package(package: &Package) -> Result<Vec<Arc<Self>>, Vec<Diagnostic>> {
+    pub fn from_package(package: &Package) -> Vec<Arc<Self>> {
         package
             .effects
             .iter()
             .filter(|e| e.decl.implementation == crate::manifest::EffectImplementation::Wgsl)
-            .map(|e| Self::new(&package.manifest.plugin, e).map(Arc::new))
+            .map(|e| Arc::new(Self::new(e)))
             .collect()
     }
 
@@ -189,12 +199,12 @@ impl DeclarativeEffect {
                 ),
             )]);
         }
-        package
+        Ok(package
             .effects
             .iter()
             .filter(|e| e.decl.implementation == crate::manifest::EffectImplementation::Wgsl)
             .map(|e| {
-                let mut fx = Self::new(&package.manifest.plugin, e)?;
+                let mut fx = Self::new(e);
                 fx.def.plugin = None;
                 if let Some(ae) = e.decl.ae_match_names.first() {
                     fx.def.match_name = ae.clone();
@@ -202,14 +212,14 @@ impl DeclarativeEffect {
                         param.match_name = Some(format!("{ae}-{:04}", param.id));
                     }
                 }
-                Ok(Arc::new(fx))
+                Arc::new(fx)
             })
-            .collect()
+            .collect())
     }
 
     /// The manifest declaration.
     pub fn decl(&self) -> &EffectDecl {
-        &self.decl
+        &self.shader.decl
     }
 
     /// Compiles the pipelines for `format` ahead of the first frame.
@@ -223,7 +233,11 @@ impl DeclarativeEffect {
 
     /// Number of compiled pipeline sets (one per working format used).
     pub fn compiled_formats(&self) -> usize {
-        self.programs.lock().len()
+        self.programs
+            .lock()
+            .iter()
+            .filter(|slot| matches!(slot.result.get(), Some(Ok(_))))
+            .count()
     }
 
     fn program(
@@ -231,24 +245,74 @@ impl DeclarativeEffect {
         gpu: &GpuContext,
         format: wgpu::TextureFormat,
     ) -> Result<Arc<GpuProgram>, RenderError> {
-        if let Some((_, p)) = self.programs.lock().iter().find(|(f, _)| *f == format) {
-            return Ok(p.clone());
-        }
-        let program = Arc::new(GpuProgram::build(self, gpu, format)?);
         let mut programs = self.programs.lock();
-        if let Some((_, p)) = programs.iter().find(|(f, _)| *f == format) {
-            return Ok(p.clone());
+        let interactive = bae_render::is_interactive_thread();
+        // Preview must see a completed error on redraw. Only a worker may
+        // replace that attempt, and a new device needs its own pipelines.
+        programs.retain(|slot| {
+            let retry =
+                !interactive && slot.format == format && matches!(slot.result.get(), Some(Err(_)));
+            &slot.device == gpu.device() && !retry
+        });
+        let slot = if let Some(slot) = programs.iter().find(|s| s.format == format) {
+            if let Some(result) = slot.result.get() {
+                return result.clone().map_err(RenderError::Other);
+            }
+            if interactive {
+                // An export or a project warm-up can own the build. Subscribe
+                // before checking again so completion cannot race the redraw.
+                let mut redraw = slot.redraw.lock();
+                if let Some(result) = slot.result.get() {
+                    return result.clone().map_err(RenderError::Other);
+                }
+                *redraw = true;
+                return Err(bae_render::warming_up("a declarative effect pipeline"));
+            }
+            slot.clone()
+        } else {
+            let slot = Arc::new(ProgramSlot {
+                device: gpu.device().clone(),
+                format,
+                result: OnceLock::new(),
+                redraw: Mutex::new(interactive),
+            });
+            programs.push(slot.clone());
+            slot
+        };
+
+        // Only workers and exports may wait for a build already in progress.
+        if !interactive {
+            drop(programs);
+            return slot.compile(&self.shader, &self.def.match_name);
         }
-        programs.push((format, program.clone()));
-        Ok(program)
+        let shader = self.shader.clone();
+        let name = self.def.match_name.clone();
+        let worker = slot.clone();
+        if let Err(error) = std::thread::Builder::new()
+            .name("bae-wgsl-compile".into())
+            .spawn(move || {
+                bae_gpu::warm_up::lower_priority();
+                if let Err(error) = worker.compile(&shader, &name) {
+                    tracing::warn!("effect {name}: {error}");
+                }
+            })
+        {
+            // The new slot is still private under the programs lock.
+            return slot
+                .result
+                .get_or_init(|| Err(error.to_string()))
+                .clone()
+                .map_err(RenderError::Other);
+        }
+        Err(bae_render::warming_up("a declarative effect pipeline"))
     }
 
     /// Evaluates every numeric parameter at the frame (render-pixel units).
     fn evaluate(&self, params: &EffectParams<'_>, layer: IRect) -> Values {
         let scale = params.scale;
         let layer_size = [
-            f64::from(layer.width()) / scale.max(1e-9),
-            f64::from(layer.height()) / scale.max(1e-9),
+            f64::from(layer.width()) / scale,
+            f64::from(layer.height()) / scale,
         ];
         let mut slots = Vec::with_capacity(self.slots.len());
         for s in &self.slots {
@@ -353,8 +417,9 @@ impl DeclarativeEffect {
             output_roi.x1 + r,
             output_roi.y1 + b,
         );
-        let textures = if self.decl.shader_style() == ShaderStyle::Compute {
-            self.decl
+        let textures = if self.shader.decl.shader_style() == ShaderStyle::Compute {
+            self.shader
+                .decl
                 .textures
                 .iter()
                 .map(|t| match t.rect {
@@ -378,14 +443,14 @@ impl DeclarativeEffect {
     fn encode(
         &self,
         gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
+        work: &mut dyn Work,
         program: &GpuProgram,
         values: &Values,
         frame: &FrameInfo,
         input: &GpuImage,
         output: &GpuImage,
         textures: &[GpuImage],
-    ) {
+    ) -> Result<(), RenderError> {
         let device = gpu.device();
         // Frames, parameters and source descriptors occupy aligned slices of one lease.
         let pool = &program.uniforms;
@@ -414,10 +479,11 @@ impl DeclarativeEffect {
             gpu.queue().write_buffer(&buffer, pool.params_at, &bytes);
         }
         let mut src_bytes = vec![0u8; program.sources.buffer_size() as usize];
-        for (i, src) in self.sources.iter().enumerate() {
+        for (i, src) in self.shader.sources.iter().enumerate() {
             let image = match src {
                 Source::Input => Some(input),
                 Source::Texture(name) => self
+                    .shader
                     .decl
                     .textures
                     .iter()
@@ -444,19 +510,17 @@ impl DeclarativeEffect {
         }
         gpu.queue()
             .write_buffer(&buffer, pool.sources_at, &src_bytes);
-        let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(self.def.match_name.as_str()),
-            timestamp_writes: None,
-        });
+        let cost = self.cost.as_ref().filter(|_| work.has_parts());
+        let cost = cost.map(|e| e.eval(&self.env(values)));
+        let pace = bae_gpu::Pace::default();
+        let mut cpass = None;
         for (index, pass) in program.passes.iter().enumerate() {
             let target = match pass.target {
                 PassTarget::Output => output,
                 PassTarget::Texture(k) => &textures[k],
             };
             let target_rect = render_rect(target.rect, frame.pixel_scale);
-            let frame_bytes = frame.pack(&program.frame, target_rect, values.scale, index as u32);
             let frame_at = index as u64 * pool.frame_stride;
-            gpu.queue().write_buffer(&buffer, frame_at, &frame_bytes);
             let mut entries = vec![
                 wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_FRAME,
@@ -477,11 +541,16 @@ impl DeclarativeEffect {
                     resource: binding(pool.params_at, layout.buffer_size()),
                 });
             }
-            for (i, src) in self.sources.iter().enumerate() {
+            for (i, src) in self.shader.sources.iter().enumerate() {
                 let view = match src {
                     Source::Input => &input.view,
                     Source::Texture(name) => {
-                        let k = self.decl.textures.iter().position(|t| &t.name == name);
+                        let k = self
+                            .shader
+                            .decl
+                            .textures
+                            .iter()
+                            .position(|t| &t.name == name);
                         match k {
                             Some(k) if pass.target != PassTarget::Texture(k) => &textures[k].view,
                             _ => &program.placeholder,
@@ -499,21 +568,50 @@ impl DeclarativeEffect {
                 layout: &pass.layout,
                 entries: &entries,
             });
-            let [w, h] = target_rect.size();
-            if w == 0 || h == 0 {
+            if target_rect.is_empty() {
                 continue;
             }
-            cpass.set_pipeline(&pass.pipeline);
-            cpass.set_bind_group(0, &bind_group, &[]);
-            cpass.dispatch_workgroups(
-                w.div_ceil(pass.workgroup[0]),
-                h.div_ceil(pass.workgroup[1]),
-                1,
-            );
+            let rows = cost.map_or(i32::MAX, |ns| {
+                let row = ns * f64::from(target_rect.width());
+                let rows = (PART_NANOSECONDS / row.max(1.0)) as u32;
+                rows.max(1).next_multiple_of(pass.workgroup[1]) as i32
+            });
+            let mut y = target_rect.y0;
+            while y < target_rect.y1 {
+                let mut band = target_rect;
+                band.y0 = y;
+                band.y1 = y.saturating_add(rows).min(target_rect.y1);
+                y = band.y1;
+                let first_row = band.y0 - target_rect.y0;
+                let bytes = frame.pack(&program.frame, band, first_row, values.scale, index as u32);
+                gpu.queue().write_buffer(&buffer, frame_at, &bytes);
+                let open = cpass.get_or_insert_with(|| {
+                    work.encoder()
+                        .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                            label: Some(self.def.match_name.as_str()),
+                            timestamp_writes: None,
+                        })
+                        .forget_lifetime()
+                });
+                open.set_pipeline(&pass.pipeline);
+                open.set_bind_group(0, &bind_group, &[]);
+                let [w, h] = band.size();
+                open.dispatch_workgroups(
+                    w.div_ceil(pass.workgroup[0]),
+                    h.div_ceil(pass.workgroup[1]),
+                    1,
+                );
+                if band != target_rect {
+                    cpass = None;
+                    work.flush_part(&pace)?;
+                }
+            }
         }
         drop(cpass);
         let idle = pool.idle.clone();
-        encoder.on_submitted_work_done(move || idle.lock().push(buffer));
+        work.encoder()
+            .on_submitted_work_done(move || idle.lock().push(buffer));
+        Ok(())
     }
 
     /// Renders with explicit GPU objects instead of an `EncodeContext`
@@ -545,7 +643,7 @@ impl DeclarativeEffect {
         let plan = self.plan(&values, output_roi);
         let output = allocate(pixel_rect(plan.output, grid), grid, format)?;
         let mut textures = Vec::with_capacity(plan.textures.len());
-        for (t, rect) in self.decl.textures.iter().zip(&plan.textures) {
+        for (t, rect) in self.shader.decl.textures.iter().zip(&plan.textures) {
             let f = texture_format(t.format, format);
             textures.push(allocate(pixel_rect(*rect, grid), grid, f)?);
         }
@@ -555,7 +653,7 @@ impl DeclarativeEffect {
         }
         self.encode(
             gpu, encoder, &program, &values, &frame, input, &output, &textures,
-        );
+        )?;
         Ok(output)
     }
 }
@@ -563,6 +661,10 @@ impl DeclarativeEffect {
 impl Effect for DeclarativeEffect {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+
+    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
+        self.timed
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -573,18 +675,15 @@ impl Effect for DeclarativeEffect {
         if let Some(canvas) = self.canvas(&values, input) {
             return canvas;
         }
-        match self.extent {
-            // Layer bounds are not in EffectParams yet (R04-11): the input
-            // extent is the layer's own extent for the first effect.
-            RoiExtent::Input | RoiExtent::Layer | RoiExtent::Infinite => {
-                if self.grows {
-                    let [l, t, r, b] = self.margins(&values);
-                    // Content read from the left spreads to the right, and so on.
-                    IRect::new(input.x0 - r, input.y0 - b, input.x1 + l, input.y1 + t)
-                } else {
-                    input
-                }
-            }
+        // Layer bounds are not in EffectParams yet (R04-11): the input
+        // extent is the layer's own extent for the first effect, whatever the
+        // manifest's `extent`.
+        if self.grows {
+            let [l, t, r, b] = self.margins(&values);
+            // Content read from the left spreads to the right, and so on.
+            IRect::new(input.x0 - r, input.y0 - b, input.x1 + l, input.y1 + t)
+        } else {
+            input
         }
     }
 
@@ -639,7 +738,7 @@ impl Effect for DeclarativeEffect {
         let plan = self.plan(&values, output_roi);
         let output = ctx.allocate(pixel_rect(plan.output, grid), grid)?;
         let mut textures = Vec::with_capacity(plan.textures.len());
-        for (t, rect) in self.decl.textures.iter().zip(&plan.textures) {
+        for (t, rect) in self.shader.decl.textures.iter().zip(&plan.textures) {
             let f = texture_format(t.format, format);
             textures.push(if f == format {
                 ctx.allocate(pixel_rect(*rect, grid), grid)?
@@ -652,16 +751,43 @@ impl Effect for DeclarativeEffect {
             frame.output_rect = canvas;
         }
         self.encode(
-            &gpu,
-            ctx.encoder,
-            &program,
-            &values,
-            &frame,
-            input,
-            &output,
-            &textures,
-        );
+            &gpu, ctx, &program, &values, &frame, input, &output, &textures,
+        )?;
         Ok(output)
+    }
+}
+
+/// What a submission of an effect with a `cost` takes an Apple M4; slower GPUs
+/// take several times as long, and Windows resets one after two seconds.
+const PART_NANOSECONDS: f64 = 40e6;
+
+/// Where the passes go: a frame of the renderer, or a plain encoder.
+trait Work {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
+    /// Whether it can submit work in parts; a plain encoder keeps it whole.
+    fn has_parts(&self) -> bool {
+        false
+    }
+    fn flush_part(&mut self, _pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        Ok(())
+    }
+}
+
+impl Work for EncodeContext<'_> {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        EncodeContext::encoder(self)
+    }
+    fn has_parts(&self) -> bool {
+        true
+    }
+    fn flush_part(&mut self, pace: &bae_gpu::Pace) -> Result<(), RenderError> {
+        EncodeContext::flush_part(self, pace)
+    }
+}
+
+impl Work for wgpu::CommandEncoder {
+    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self
     }
 }
 
@@ -681,12 +807,9 @@ impl ExprEnv for Env<'_> {
     fn input_aspect(&self) -> f64 {
         self.values.aspect
     }
+    /// `index` counts the scalar parameters, as the expressions were parsed.
     fn param(&self, index: usize) -> f64 {
-        self.effect
-            .scalar_slots
-            .get(index)
-            .and_then(|&s| self.values.slots.get(s))
-            .map_or(0.0, |v| v[0])
+        self.values.slots[self.effect.scalar_slots[index]][0]
     }
 
     fn downsample(&self) -> [f64; 2] {
@@ -727,6 +850,14 @@ fn pixel_rect(r: IRect, scale: f64) -> IRect {
     IRect::new(px(r.x0), px(r.y0), px(r.x1), px(r.y1))
 }
 
+/// Whether WGSL `source` names the time a shader can read (`BaeFrame`'s
+/// `time` and `frame_index`): any such word counts, comments included.
+fn reads_time(source: &str) -> bool {
+    source
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| word == "time" || word == "frame_index")
+}
+
 /// Per-frame values of `BaeFrame` that do not depend on the pass.
 struct FrameInfo {
     output_rect: IRect,
@@ -762,7 +893,14 @@ impl FrameInfo {
         }
     }
 
-    fn pack(&self, layout: &UniformLayout, target: IRect, scale: f64, pass: u32) -> Vec<u8> {
+    fn pack(
+        &self,
+        layout: &UniformLayout,
+        target: IRect,
+        first_row: i32,
+        scale: f64,
+        pass: u32,
+    ) -> Vec<u8> {
         let mut b = vec![0u8; layout.buffer_size() as usize];
         let output = if self.output_rect == IRect::EMPTY {
             target
@@ -799,6 +937,7 @@ impl FrameInfo {
         u32s("seed", self.seed);
         u32s("pass_index", pass);
         u32s("frame_index", self.frame_index as u32);
+        u32s("first_row", first_row as u32);
         b
     }
 }
@@ -957,44 +1096,44 @@ impl UniformPool {
 
 impl GpuProgram {
     fn build(
-        effect: &DeclarativeEffect,
-        gpu: &GpuContext,
+        effect: &Shader,
+        name: &str,
+        device: &wgpu::Device,
         format: wgpu::TextureFormat,
-    ) -> Result<Self, RenderError> {
+    ) -> Result<Self, String> {
         let working = match format {
             wgpu::TextureFormat::Rgba16Float => WorkingFormat::Rgba16Float,
             wgpu::TextureFormat::Rgba32Float => WorkingFormat::Rgba32Float,
             other => {
-                return Err(RenderError::Other(format!(
-                    "{}: unsupported working format {other:?}",
-                    effect.def.match_name
-                )));
+                return Err(format!("{name}: unsupported working format {other:?}"));
             }
         };
         let modules = wgsl::compile_effect(&effect.decl, &effect.files, working).map_err(|d| {
             let text: Vec<String> = d.iter().map(ToString::to_string).collect();
-            RenderError::Other(format!("{}: {}", effect.def.match_name, text.join("; ")))
+            format!("{name}: {}", text.join("; "))
         })?;
+        // The prelude declares these.
         let first = &modules[0].module;
-        let frame = wgsl::uniform_layout(first, "BaeFrame")
-            .ok_or_else(|| RenderError::Other("prelude without BaeFrame".into()))?;
+        let frame = wgsl::uniform_layout(first, "BaeFrame").expect("prelude");
         let params = wgsl::uniform_layout(first, "BaeParams");
-        let sources = wgsl::uniform_layout(first, "BaeSources")
-            .ok_or_else(|| RenderError::Other("prelude without BaeSources".into()))?;
+        let sources = wgsl::uniform_layout(first, "BaeSources").expect("prelude");
         let param_offsets = effect
             .decl
             .params
             .iter()
             .filter(|p| p.ty.wgsl_type().is_some())
-            .map(|p| params.as_ref().and_then(|l| l.offset(&p.key)).unwrap_or(0))
+            .map(|p| {
+                params
+                    .as_ref()
+                    .and_then(|l| l.offset(&p.key))
+                    .expect("prelude")
+            })
             .collect();
         let source_offsets = effect
             .sources
             .iter()
-            .map(|s| sources.offset(s.name()).unwrap_or(0))
+            .map(|s| sources.offset(s.name()).expect("prelude"))
             .collect();
-        let device = gpu.device();
-        let formats = wgsl::pass_target_formats(&effect.decl, working);
 
         let pixel = effect.decl.shader_style() == ShaderStyle::Pixel;
         let pass_specs: Vec<(String, PassTarget)> = if pixel {
@@ -1016,22 +1155,22 @@ impl GpuProgram {
         };
         let mut passes = Vec::with_capacity(pass_specs.len());
         for (i, (entry, target)) in pass_specs.into_iter().enumerate() {
-            let compiled = &modules[i.min(modules.len() - 1)];
+            let compiled = &modules[i];
             let target_format = match target {
                 PassTarget::Output => format,
                 PassTarget::Texture(k) => texture_format(effect.decl.textures[k].format, format),
             };
-            debug_assert_eq!(formats.len(), modules.len());
-            let workgroup = compiled
+            // Entry points were checked at load; naga validated the sizes.
+            let size = compiled
                 .module
                 .entry_points
                 .iter()
                 .find(|e| e.name == entry)
-                .map_or([1, 1], |e| {
-                    [e.workgroup_size[0].max(1), e.workgroup_size[1].max(1)]
-                });
+                .expect("checked at load")
+                .workgroup_size;
+            let workgroup = [size[0], size[1]];
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(effect.def.match_name.as_str()),
+                label: Some(name),
                 source: wgpu::ShaderSource::Wgsl(Cow::Owned(compiled.assembled.source.clone())),
             });
             let uniform = |binding: u32, size: u64| wgpu::BindGroupLayoutEntry {
@@ -1083,7 +1222,7 @@ impl GpuProgram {
                 immediate_size: 0,
             });
             let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(effect.def.match_name.as_str()),
+                label: Some(name),
                 layout: Some(&pipeline_layout),
                 module: &shader,
                 entry_point: Some(entry.as_str()),
@@ -1131,4 +1270,71 @@ impl GpuProgram {
             placeholder,
         })
     }
+}
+
+#[cfg(test)]
+fn vignette() -> DeclarativeEffect {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples/vignette");
+    let package = Package::load(&crate::DirSource::new(path)).unwrap();
+    DeclarativeEffect::new(&package.effects[0])
+}
+
+#[test]
+fn failed_preview_build_redraws_then_reports_the_error_on_every_frame() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut effect = vignette();
+    Arc::get_mut(&mut effect.shader).unwrap().files[0]
+        .text
+        .clear();
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let (tx, rx) = std::sync::mpsc::channel();
+    bae_gpu::warm_up::set_redraw(move || tx.send(()).unwrap());
+
+    bae_render::set_interactive_thread(true);
+    let first = effect.prewarm(&gpu, format).unwrap_err();
+    let redraw = rx.recv_timeout(std::time::Duration::from_secs(10));
+    bae_gpu::warm_up::set_redraw(|| {});
+    assert!(first.is_warming_up());
+    redraw.expect("a failed build must wake the viewer");
+    for _ in 0..3 {
+        let error = effect.prewarm(&gpu, format).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("pixel function `vignette` not found")
+        );
+    }
+    bae_render::set_interactive_thread(false);
+    assert_eq!(effect.compiled_formats(), 0);
+}
+
+#[test]
+fn failed_build_can_retry_the_same_format() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut effect = vignette();
+    let format = wgpu::TextureFormat::Rgba16Float;
+
+    // Make just the first compile fail, without replacing the effect or device.
+    let source = std::mem::take(&mut Arc::get_mut(&mut effect.shader).unwrap().files[0].text);
+    let failed = effect.prewarm(&gpu, format).unwrap_err();
+    assert_eq!(effect.compiled_formats(), 0);
+    Arc::get_mut(&mut effect.shader).unwrap().files[0].text = source;
+
+    // Even with valid source, preview must not start a new build.
+    bae_render::set_interactive_thread(true);
+    let preview = effect.prewarm(&gpu, format).unwrap_err();
+    bae_render::set_interactive_thread(false);
+    assert_eq!(preview.to_string(), failed.to_string());
+
+    let program = effect.program(&gpu, format).unwrap();
+    bae_render::set_interactive_thread(true);
+    let cached = effect.program(&gpu, format).unwrap();
+    bae_render::set_interactive_thread(false);
+    assert!(Arc::ptr_eq(&program, &cached));
+    assert_eq!(effect.compiled_formats(), 1);
 }

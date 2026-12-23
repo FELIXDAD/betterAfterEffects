@@ -22,6 +22,7 @@
 //! This crate has no GPU, window or platform dependencies; the app injects a real
 //! renderer and wires `bae mcp` (see `apps/bae`).
 
+mod attrs;
 pub mod audit;
 pub mod describe;
 pub mod http;
@@ -46,8 +47,9 @@ pub use server::{
 };
 pub use session::{AgentError, AgentSession, ExecOutcome, Step};
 pub use workspace::{
-    Host, HostError, Job, Selection, SharedWorkspace, UserSide, Workspace, WorkspaceMut,
-    agent_registry, named_versions,
+    BranchJob, Branches, HistoryError, Host, HostError, Job, Selection, SharedWorkspace, UserSide,
+    Workspace, WorkspaceMut, agent_registry, load_named_versions, named_versions,
+    reload_named_versions,
 };
 
 /// Register this crate's commands (`proposal.accept`, `proposal.reject`).

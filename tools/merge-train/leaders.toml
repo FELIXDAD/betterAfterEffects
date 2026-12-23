@@ -4,23 +4,38 @@
 # keys it sets match: `host` (Orca host the branch's worktree lives on: "local" or a
 # paired server name), `branch_prefix` (any of), `worktree_prefix` (Orca worktree
 # display name, any of), `label` (any of).
+# A leader on another machine needs `on = "<paired server name>"` (as `orca host list`
+# prints it on the machine the merge train runs on).
 
-default = "032978cc"
+default = "0c733f19"
 # Told when dev CI goes red and the queue pauses.
-pause_notify = ["032978cc"]
+pause_notify = ["0c733f19"]
 
-# Sole leader since 2026-11-24 (0.1.0 sprint); ca3a6511 and 09fe9cc0 stood down.
+# Sole leader since 2026-12-20; runs on the same Mac as the merge train.
+[leaders.0c733f19]
+address = "orca_session_id:0c733f19-3d1d-404e-b341-803ba78a4af2"
+
+# Leader 2026-12-19 .. 2026-12-20; stood down.
+[leaders.74c2aed9]
+address = "orca_session_id:74c2aed9-c186-4544-a53b-2d7332b0eedb"
+
+# Earlier leaders, kept for the record. They ran on the old coordinator Mac (MacMiniM4).
+# 032978cc was sole leader 2026-11-24 .. 2026-12-19; ca3a6511 and 09fe9cc0 stood down
+# 2026-11-24.
 [leaders.032978cc]
 address = "orca_session_id:032978cc-504f-4b7e-86aa-6cfb84184325"
+on = "MacMiniM4"
 
 [leaders.ca3a6511]
 address = "orca_session_id:ca3a6511-c6a8-4cd9-aca7-379637d84b6f"
+on = "MacMiniM4"
 
 [leaders.09fe9cc0]
 address = "orca_session_id:09fe9cc0-76f2-4ae5-934c-b33f04bc0c0b"
+on = "MacMiniM4"
 
 [leaders.milan]
-# 米兰 planner, reached through the paired server.
+# 米兰 planner, reached through the paired server 米兰Mac (retired 2026-11-23).
 address = "orca_session_id:83fb8048-90ac-480a-b85f-2408991ec53e"
 on = "米兰Mac"
 

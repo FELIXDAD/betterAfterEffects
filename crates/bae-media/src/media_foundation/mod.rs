@@ -7,7 +7,7 @@
 //! after the decoder, and when that pair cannot agree on a hardware format
 //! the reader takes the D3D device away and decodes on the CPU (10-bit HEVC
 //! did). YUV → RGB happens in BAE's own GPU pass
-//! ([`MediaGpu::convert_yuv`](crate::MediaGpu::convert_yuv)), or on the CPU for
+//! (`MediaGpu::convert_yuv_submitted`), or on the CPU for
 //! [`MediaSource::decode_cpu`]. Hardware-decoded frames reach that pass
 //! without leaving the GPU (`share`: a texture shared with wgpu's D3D12
 //! device); software-decoded ones are uploaded.
@@ -15,6 +15,7 @@
 mod color;
 mod encode;
 mod platform;
+mod preroll;
 mod share;
 #[cfg(test)]
 mod tests;
@@ -45,12 +46,17 @@ use crate::{
 
 static HARDWARE_DECODE: AtomicBool = AtomicBool::new(true);
 
+pub(crate) fn hardware_enabled() -> bool {
+    HARDWARE_DECODE.load(Ordering::Relaxed)
+}
+
 /// The import preference takes effect at the next app launch.
 pub fn set_hardware_decoding(enabled: bool) {
     HARDWARE_DECODE.store(enabled, Ordering::Relaxed);
 }
 
-pub(crate) struct DecoderWarmUp;
+/// Creates the H.264 and HEVC decoders once so the first movie opens fast.
+pub struct DecoderWarmUp;
 
 impl bae_gpu::WarmUp for DecoderWarmUp {
     fn name(&self) -> &str {
@@ -106,6 +112,7 @@ impl MediaFormat for MediaFoundationFormat {
 struct Source {
     reader: IMFSourceReader,
     info: MediaInfo,
+    display: crate::orientation::Display,
     rate: FrameRate,
     start: i64,
     next: Option<i64>,
@@ -113,9 +120,11 @@ struct Source {
     /// sample; half/full requests for this index share the native pixels.
     current: Option<(i64, IMFSample)>,
     shared_picture: Option<share::SharedFrame>,
-    /// The decoder's output frames (NV12 / P010, coded size); follows the
+    preroll: Option<preroll::Pictures>,
+    /// The decoder's output frames (NV12 / P010 / Y210, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
+    packed_422: bool,
     configured: bool,
     /// The decoder setup has been reported (after the first frame).
     reported: bool,
@@ -133,6 +142,9 @@ struct Source {
 /// Frames a seek costs beyond decoding from the keyframe (flushing and
 /// refilling the decoder): reading on wins unless a seek saves more.
 const SEEK_FRAMES: i64 = 4;
+/// A short rewind should hit the cache. Bound the copies on the seek's
+/// critical path independently of the distance to the preceding keyframe.
+const PREROLL_FRAMES: i64 = 64;
 
 // SAFETY: the synchronous MF reader is free-threaded; MediaSource serializes reads.
 // The platform holds an MTA usage reference across thread moves.
@@ -155,6 +167,37 @@ fn decode_error(hevc: bool, error: windows::core::Error) -> MediaError {
     }
 }
 
+/// Media Foundation can negotiate NV12 even for AVC it cannot decode.
+/// High 4:2:2 also allows 8-bit samples, so check the SPS before reporting
+/// a 10-bit stream. The reader gives us Annex B, including the start codes.
+fn h264_422_10(native: &IMFMediaType) -> bool {
+    // SAFETY: the native type is live and GetBlob receives its reported size.
+    unsafe {
+        if native
+            .GetUINT32(&MF_MT_MPEG2_PROFILE)
+            .is_ok_and(|p| p != eAVEncH264VProfile_422.0 as u32)
+        {
+            return false;
+        }
+        let Ok(size) = native.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) else {
+            return false;
+        };
+        let mut header = vec![0; size as usize];
+        native
+            .GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut header, None)
+            .is_ok()
+            && h264_422_10_sps(&header)
+    }
+}
+
+fn h264_422_10_sps(header: &[u8]) -> bool {
+    header
+        .windows(4)
+        .position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)
+        .and_then(|i| crate::mp4::h264_sps(&header[i + 3..]))
+        == Some((2, 10))
+}
+
 impl Source {
     fn open(path: &Path) -> Result<Self, MediaError> {
         Self::open_with_hardware(path, HARDWARE_DECODE.load(Ordering::Relaxed))
@@ -167,6 +210,17 @@ impl Source {
     }
 
     fn open_headers(path: &Path, hardware: bool) -> Result<Self, MediaError> {
+        // Before Media Foundation opens anything: for a stream it cannot
+        // decode that is lost time, for each decoder of the movie again.
+        // The Windows decoder advertises NV12 even for High 10, High 4:2:2
+        // and High 4:4:4, then fails at the first sample.
+        let moov = crate::mp4::read_moov(path);
+        let layout = moov.as_deref().and_then(crate::mp4::avc_layout);
+        match layout {
+            Some((2, 10)) => return Err(MediaError::UnsupportedH264422TenBit),
+            Some((_, 9..)) => return Err(MediaError::DecoderComponentRequired),
+            _ => {}
+        }
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
         let device = platform::decoder_device(hardware)?;
@@ -195,6 +249,12 @@ impl Source {
             let native = reader.GetNativeMediaType(VIDEO, 0)?;
             let subtype = native.GetGUID(&MF_MT_SUBTYPE)?;
             let codec = if subtype == MFVideoFormat_H264 {
+                if layout.is_none() && h264_422_10(&native) {
+                    return Err(MediaError::UnsupportedH264422TenBit);
+                }
+                if matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244)) {
+                    return Err(MediaError::DecoderComponentRequired);
+                }
                 "h264"
             } else if subtype == MFVideoFormat_HEVC {
                 "hevc"
@@ -220,7 +280,17 @@ impl Source {
             if !crate::time::is_valid_rate(rate) {
                 return Err(MediaError::decode(path, "missing video frame rate"));
             }
-            let (start, duration) = match crate::mp4::video_range(path) {
+            // Measured in 100 ns: some rates come out a little off.
+            let rate = crate::time::common_rate(rate.as_f64()).unwrap_or(rate);
+            let orientation = moov
+                .as_deref()
+                .and_then(crate::mp4::orientation)
+                .unwrap_or_else(|| {
+                    crate::Orientation::clockwise(
+                        native.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0),
+                    )
+                });
+            let (start, duration) = match moov.as_deref().and_then(crate::mp4::video_range) {
                 Some(range) => range,
                 None => (
                     0,
@@ -232,9 +302,15 @@ impl Source {
             };
             let count = frame_index(duration, rate);
             let (x, y) = pair(native.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).unwrap_or(0));
+            let hevc = moov.as_deref().and_then(crate::mp4::hevc_layout);
+            // Avoid interpreting YUY2, AYUV or Y410 buffers as NV12.
+            if subtype == MFVideoFormat_HEVC && matches!(hevc, Some((3, 10) | (2, 8))) {
+                return Err(MediaError::DecoderComponentRequired);
+            }
             let ten_bit = subtype == MFVideoFormat_HEVC
-                && native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
-                    == Some(eAVEncH265VProfile_Main_420_10.0 as u32);
+                && (native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
+                    == Some(eAVEncH265VProfile_Main_420_10.0 as u32)
+                    || matches!(hevc, Some((_, 10))));
             let video = VideoInfo {
                 width,
                 height,
@@ -245,6 +321,8 @@ impl Source {
                 sample_type: SampleType::UInt,
                 color: color::read(&native),
                 alpha: AlphaMode::Opaque,
+                alpha_unlabeled: false,
+                matte: [0; 3],
                 codec: codec.into(),
             };
             let info = MediaInfo {
@@ -258,17 +336,21 @@ impl Source {
             };
             Ok(Self {
                 reader,
+                display: crate::orientation::Display::new(&info, orientation),
                 info,
                 rate,
                 start,
                 next: Some(0),
                 current: None,
                 shared_picture: None,
+                preroll: Some(preroll::Pictures::default()),
                 layout: YuvLayout {
                     width,
                     height,
                     bits: if ten_bit { 10 } else { 8 },
+                    sub: crate::yuv::HALF,
                 },
+                packed_422: false,
                 configured: false,
                 reported: false,
                 shared: None,
@@ -300,7 +382,7 @@ impl Source {
             self.reader
                 .SetCurrentMediaType(VIDEO, None, &output)
                 .map_err(|e| decode_error(video.codec == "hevc", e))?;
-            let layout = output_layout(&self.reader)?;
+            let (layout, packed_422) = output_layout(&self.reader)?;
             if layout.width < width || layout.height < height {
                 return Err(MediaError::decode(
                     &self.info.path,
@@ -311,12 +393,13 @@ impl Source {
                 ));
             }
             self.layout = layout;
+            self.packed_422 = packed_422;
         }
         self.configured = true;
         Ok(())
     }
 
-    /// The frame's 4:2:0 pixels, tightly packed as [`Self::layout`] (copied
+    /// The frame's YUV pixels, tightly packed as [`Self::layout`] (copied
     /// from the decoder's D3D11 texture when it decoded on the GPU).
     fn pixels(&self, sample: &IMFSample) -> Result<Vec<u8>, MediaError> {
         let _readback = timing::Timed::new(Stage::Readback);
@@ -326,15 +409,17 @@ impl Source {
         unsafe {
             let buffer: IMF2DBuffer = sample.GetBufferByIndex(0)?.cast()?;
             let len = buffer.GetContiguousLength()? as usize;
-            if len != self.layout.len() {
+            let expected = if self.packed_422 {
+                yuv::y210_len(self.layout)
+            } else {
+                self.layout.len()
+            };
+            if len != expected {
                 return Err(MediaError::decode(
                     &self.info.path,
                     format!(
                         "{len}-byte frame from the decoder, expected {} ({}×{} {}-bit)",
-                        self.layout.len(),
-                        self.layout.width,
-                        self.layout.height,
-                        self.layout.bits
+                        expected, self.layout.width, self.layout.height, self.layout.bits
                     ),
                 ));
             }
@@ -357,33 +442,18 @@ impl Source {
             return Ok(None);
         }
         let _upload = timing::Timed::new(Stage::Upload);
-        // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
-        // `from_raw`) and the slice the frame is in.
-        let (texture, index, desc) = unsafe {
-            let Ok(dxgi) = sample.GetBufferByIndex(0)?.cast::<IMFDXGIBuffer>() else {
-                return Ok(None);
-            };
-            let mut raw = std::ptr::null_mut();
-            dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
-            let texture = ID3D11Texture2D::from_raw(raw);
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            texture.GetDesc(&mut desc);
-            (texture, dxgi.GetSubresourceIndex()?, desc)
+        let Some((texture, index)) = texture(sample, self.layout)? else {
+            return Ok(None);
         };
-        let format = if self.layout.bits > 8 {
-            DXGI_FORMAT_P010
-        } else {
-            DXGI_FORMAT_NV12
-        };
-        if desc.Format != format
-            || desc.Width < self.layout.width
-            || desc.Height < self.layout.height
-        {
-            return Err(MediaError::Unsupported(format!(
-                "decoder texture {:?} {}×{}, expected {format:?} of at least {}×{}",
-                desc.Format, desc.Width, desc.Height, self.layout.width, self.layout.height
-            )));
-        }
+        self.share_texture(gpu, &texture, index).map(Some)
+    }
+
+    fn share_texture(
+        &mut self,
+        gpu: &MediaGpu,
+        texture: &ID3D11Texture2D,
+        index: u32,
+    ) -> Result<share::SharedFrame, MediaError> {
         if self
             .shared
             .as_ref()
@@ -394,8 +464,7 @@ impl Source {
             self.shared = Some(share::SharedFrames::new(gpu, &device, self.layout)?);
         }
         let shared = self.shared.as_mut().unwrap();
-        let frame = shared.copy(gpu, &texture, index)?;
-        Ok(Some(frame))
+        shared.copy(gpu, texture, index)
     }
 
     fn convert_shared(
@@ -407,12 +476,22 @@ impl Source {
         if self.shared_picture.is_none() {
             self.shared_picture = self.copy_shared(sample, gpu)?;
         }
-        let Some(frame) = &self.shared_picture else {
-            return Ok(None);
-        };
+        self.shared_picture
+            .as_ref()
+            .map(|frame| self.convert_picture(frame, request, gpu))
+            .transpose()
+    }
+
+    fn convert_picture(
+        &self,
+        frame: &share::SharedFrame,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
         let video = self.info.video.as_ref().unwrap();
         let (converted, index) = gpu.convert_yuv_submitted(
             &YuvTextures {
+                orientation: self.display.orientation,
                 luma: &frame.luma,
                 chroma: &frame.chroma,
                 format: frame.format,
@@ -425,7 +504,7 @@ impl Source {
             request,
         )?;
         frame.converted(gpu, index);
-        Ok(Some(converted))
+        Ok(converted)
     }
 
     /// Logs (once) how the reader decodes: its transforms and whether the
@@ -477,7 +556,13 @@ impl Source {
             } else {
                 chain.join(" → ")
             },
-            if self.layout.bits > 8 { "P010" } else { "NV12" },
+            if self.packed_422 {
+                "Y210"
+            } else if self.layout.bits > 8 {
+                "P010"
+            } else {
+                "NV12"
+            },
             if on_gpu {
                 "D3D11 textures (hardware decoding)"
             } else {
@@ -497,51 +582,77 @@ impl Source {
         self.keyframes.as_deref().unwrap_or_default()
     }
 
-    /// Whether reading on from frame `next` to `index` decodes more frames
-    /// than seeking (which decodes from the keyframe before `index`). Forward
-    /// within two seconds reads on unless a keyframe lies in between, close
-    /// enough before `index`: with long GOPs a seek decodes every frame since
-    /// the keyframe, and playback that falls one frame behind would otherwise
-    /// seek on every frame from then on.
-    fn reads_on(&mut self, next: Option<i64>, index: i64) -> bool {
-        let Some(next) = next else {
-            return false;
-        };
-        let ahead = index - next;
+    /// Read on for short forward steps. When seeking, start at the preceding
+    /// sync sample in presentation order: MF can otherwise land on the next
+    /// HEVC random access point and discard the pictures displayed before it.
+    fn seek_target(&mut self, next: Option<i64>, index: i64) -> Option<i64> {
         let limit = (2.0 * self.rate.as_f64()).ceil().max(8.0) as i64;
-        if !(0..=limit).contains(&ahead) {
-            return false;
+        let forward = next.filter(|&n| (0..=limit).contains(&(index - n)));
+        if forward.is_some_and(|n| index - n <= SEEK_FRAMES) {
+            return None;
         }
-        if ahead <= SEEK_FRAMES {
-            return true;
+        // The software HEVC decoder needs the preceding GOP for reference
+        // pictures after a discontinuity at a CRA. Starting at the CRA can
+        // produce no samples at all until the following random access point.
+        let preroll = !self.hardware
+            && self
+                .info
+                .video
+                .as_ref()
+                .is_some_and(|video| video.codec == "hevc");
+        let keys = self.keyframes();
+        let end = keys.partition_point(|&k| k <= index);
+        let start = end.saturating_sub(if preroll { 2 } else { 1 });
+        let key = keys[..end].get(start).copied();
+        match forward {
+            Some(n) => key.filter(|&k| k - n > SEEK_FRAMES),
+            // Without a sample table only the reader can locate the GOP.
+            None => Some(key.unwrap_or(index)),
         }
-        let keyframes = self.keyframes();
-        let key = keyframes[..keyframes.partition_point(|&k| k <= index)].last();
-        !key.is_some_and(|&k| k > next && index - k + SEEK_FRAMES < ahead)
+    }
+
+    // A failed cache must not prevent access to the reader's current
+    // sample, including its normal CPU readback path. Stop trying for this reader.
+    fn disable_preroll(&mut self, error: MediaError) {
+        self.preroll = None;
+        tracing::warn!("disabling the DXVA preroll cache for this decoder: {error}");
+    }
+
+    fn can_retain_preroll(&self, gpu: &MediaGpu) -> bool {
+        !self.packed_422
+            && self.preroll.is_some()
+            && !self.share_failed
+            && self.hardware
+            && share::SharedFrames::supported(gpu, self.layout.bits)
     }
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
+        self.read_picture(index, false)
+    }
+
+    fn read_picture(&mut self, index: i64, retain_preroll: bool) -> Result<IMFSample, MediaError> {
         check_index(&self.info, index)?;
         if let Some((frame, sample)) = &self.current
             && *frame == index
         {
-            tracing::trace!(target: "bae_movie_request", index, "reusing native movie picture");
             return Ok(sample.clone());
         }
         self.current = None;
         self.shared_picture = None;
         let _timed = timing::Timed::new(Stage::Decode);
+        let first_to_keep = (index - PREROLL_FRAMES).max(0);
+        let mut saving = None;
         self.configure()?;
         let next = self.next.take();
-        let seek = !self.reads_on(next, index);
+        let seek = self.seek_target(next, index);
         // SAFETY: synchronous reads; MF seeks to the preceding keyframe. Discard
-        // preroll by presentation timestamp, keeping this reader for the next call.
+        // or retain earlier samples by presentation time, keeping this reader for the next call.
         unsafe {
-            if seek {
+            if let Some(target) = seek {
                 timing::note(timing::Event::Seek);
                 self.reader.SetCurrentPosition(
                     &GUID::zeroed(),
-                    &(self.start + timestamp(index, self.rate)).into(),
+                    &(self.start + timestamp(target, self.rate)).into(),
                 )?;
             }
             loop {
@@ -565,10 +676,29 @@ impl Source {
                 }
                 if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                     // The decoder found the stream's real coded size.
-                    self.layout = output_layout(&self.reader)?;
+                    (self.layout, self.packed_422) = output_layout(&self.reader)?;
+                    saving = None;
                 }
                 if let Some(sample) = sample {
-                    if frame_index(pts - self.start, self.rate) >= index {
+                    let n = frame_index(pts - self.start, self.rate);
+                    // Skip the rest of the GOP before touching the GPU cache.
+                    // Include the target only if we passed pictures on the way:
+                    // ordinary sequential reads never start a run.
+                    if retain_preroll
+                        && !self.packed_422
+                        && (first_to_keep..=index).contains(&n)
+                        && let Some(cache) = &mut self.preroll
+                    {
+                        if n < index && saving.is_none() {
+                            saving = Some(cache.begin(self.layout));
+                        }
+                        if saving == Some(true)
+                            && let Err(error) = cache.save(n, index, &sample, self.layout)
+                        {
+                            self.disable_preroll(error);
+                        }
+                    }
+                    if n >= index {
                         self.next = Some(index + 1);
                         self.current = Some((index, sample.clone()));
                         return Ok(sample);
@@ -586,22 +716,27 @@ impl Source {
     }
 }
 
-/// The 4:2:0 layout of the reader's current video output type.
-fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<YuvLayout> {
+/// The layout and packed 4:2:2 flag of the reader's current video output type.
+fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<(YuvLayout, bool)> {
     // SAFETY: the video stream has a current type after SetCurrentMediaType.
     unsafe {
         let current = reader.GetCurrentMediaType(VIDEO)?;
         let (width, height) = pair(current.GetUINT64(&MF_MT_FRAME_SIZE)?);
-        let bits = match current.GetGUID(&MF_MT_SUBTYPE)? {
-            s if s == MFVideoFormat_P010 => 10,
+        let subtype = current.GetGUID(&MF_MT_SUBTYPE)?;
+        let bits = match subtype {
+            s if s == MFVideoFormat_P010 || s == MFVideoFormat_Y210 => 10,
             s if s == MFVideoFormat_P016 => 16,
             _ => 8,
         };
-        Ok(YuvLayout {
-            width,
-            height,
-            bits,
-        })
+        Ok((
+            YuvLayout {
+                width,
+                height,
+                bits,
+                sub: crate::yuv::HALF,
+            },
+            subtype == MFVideoFormat_Y210,
+        ))
     }
 }
 
@@ -727,7 +862,7 @@ fn audio_streams(reader: &IMFSourceReader, path: &Path) -> windows::core::Result
 
 impl MediaSource for Source {
     fn info(&self) -> &MediaInfo {
-        &self.info
+        self.display.info(&self.info)
     }
 
     /// From the video track's sample table, mapped to frames like the
@@ -752,11 +887,16 @@ impl MediaSource for Source {
         let video = self.info.video.as_ref().unwrap();
         let transform =
             YuvTransform::new(&video.color, self.layout.bits, video.width, video.height);
-        let (format, data) = yuv::to_rgb(&data, self.layout, video.width, video.height, &transform)
+        let decode = if self.packed_422 {
+            yuv::y210_to_rgb
+        } else {
+            yuv::to_rgb
+        };
+        let (format, data) = decode(&data, self.layout, video.width, video.height, &transform)
             .ok_or_else(|| {
                 MediaError::decode(&self.info.path, "decoder frame smaller than the picture")
             })?;
-        Ok(CpuFrame {
+        Ok(self.display.orientation.frame(CpuFrame {
             width: video.width,
             height: video.height,
             format,
@@ -768,7 +908,28 @@ impl MediaSource for Source {
                 ..video.color.clone()
             },
             pixel_aspect: video.pixel_aspect,
-        })
+        }))
+    }
+
+    fn preroll_frame(&mut self, request: &FrameRequest, gpu: &MediaGpu) -> Option<GpuFrame> {
+        if !self.can_retain_preroll(gpu) {
+            return None;
+        }
+        let (texture, slice) = self.preroll.as_mut()?.get(request.index, self.layout)?;
+        // The ring can reuse the slot of the current sample. Leave the reader
+        // and its physical cursor alone; re-share that sample if requested.
+        self.shared_picture = None;
+        let shared = {
+            let _upload = timing::Timed::new(Stage::Upload);
+            self.share_texture(gpu, &texture, slice)
+        };
+        match shared.and_then(|frame| self.convert_picture(&frame, request, gpu)) {
+            Ok(frame) => Some(frame),
+            Err(error) => {
+                self.disable_preroll(error);
+                None
+            }
+        }
     }
 
     /// Converts the decoder's NV12 / P010 frame on the GPU: straight from
@@ -779,8 +940,23 @@ impl MediaSource for Source {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let sample = self.sample(request.index)?;
+        if let Some(frame) = self.preroll_frame(request, gpu) {
+            return Ok(frame);
+        }
+        let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
         self.report(&sample);
+        if self.packed_422 {
+            let bytes = self.pixels(&sample)?;
+            return gpu.upload_planes(
+                &[(&bytes, self.layout.width.div_ceil(2) * 8)],
+                self.info.video.as_ref().unwrap(),
+                10,
+                6,
+                [2, 1],
+                self.display.orientation,
+                request,
+            );
+        }
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {
                 Ok(Some(frame)) => return Ok(frame),
@@ -791,6 +967,7 @@ impl MediaSource for Source {
                         "decoded frames cannot be shared with the renderer ({error}); reading them back"
                     );
                     self.share_failed = true;
+                    self.preroll = None;
                     self.shared_picture = None;
                     self.shared = None;
                 }
@@ -805,7 +982,39 @@ impl MediaSource for Source {
             video.height,
             &video.color,
             video.pixel_aspect,
+            self.display.orientation,
             request,
         )
     }
+}
+
+fn texture(
+    sample: &IMFSample,
+    layout: YuvLayout,
+) -> Result<Option<(ID3D11Texture2D, u32)>, MediaError> {
+    // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
+    // `from_raw`) and the slice the frame is in.
+    let (texture, index, desc) = unsafe {
+        let Ok(dxgi) = sample.GetBufferByIndex(0)?.cast::<IMFDXGIBuffer>() else {
+            return Ok(None);
+        };
+        let mut raw = std::ptr::null_mut();
+        dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
+        let texture = ID3D11Texture2D::from_raw(raw);
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        texture.GetDesc(&mut desc);
+        (texture, dxgi.GetSubresourceIndex()?, desc)
+    };
+    let format = if layout.bits > 8 {
+        DXGI_FORMAT_P010
+    } else {
+        DXGI_FORMAT_NV12
+    };
+    if desc.Format != format || desc.Width < layout.width || desc.Height < layout.height {
+        return Err(MediaError::Unsupported(format!(
+            "decoder texture {:?} {}×{}, expected {format:?} of at least {}×{}",
+            desc.Format, desc.Width, desc.Height, layout.width, layout.height
+        )));
+    }
+    Ok(Some((texture, index)))
 }

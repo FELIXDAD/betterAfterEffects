@@ -9,13 +9,14 @@ use bae_anim::EvaluatedPrim;
 use bae_model::{BezierPath, PrimPath, PrimType, Value};
 use kurbo::{Affine, BezPath};
 
-use crate::operators::{Offset, Repeater, Wiggle};
+use crate::operators::{Noise, Offset, Repeater, Wiggle, WiggleTransform};
 use crate::paint::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, LineCap, LineJoin, Paint,
     PaintKind, StrokeStyle, paint_color,
 };
 use crate::path::{point, reversed, to_bez_path};
 use crate::primitive::{Direction, EllipseShape, RectShape, StarShape, StarType};
+use crate::variable_stroke::{Taper, Wave, WaveLength, WidthProfile};
 
 /// A group transform (AE-SHP-029). Units as in AE: pixels, percent, degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,6 +178,7 @@ pub enum Operator {
         center: [f64; 2],
     },
     Wiggle(Wiggle),
+    WiggleTransform(WiggleTransform),
     Zigzag {
         size: f64,
         detail: f64,
@@ -205,6 +207,9 @@ pub struct ShapeGroup {
     pub blend: BlendMode,
     /// Timeline order: index 0 is the top item.
     pub items: Vec<ShapeItem>,
+    /// Each item's place, counting those that are turned off; what wiggles
+    /// goes by it. Empty when there are none.
+    pub places: Vec<usize>,
 }
 
 impl ShapeGroup {
@@ -220,40 +225,46 @@ impl ShapeGroup {
         self
     }
 
+    /// [`Self::places`] of the item at `i`.
+    pub(crate) fn place(&self, i: usize) -> usize {
+        self.places.get(i).copied().unwrap_or(i)
+    }
+
     /// The root group of a shape layer from bae-anim's evaluated contents
     /// ([`bae_anim::EvaluatedLayer::contents`]). Unknown prims and disabled items
     /// (`enabled = false`) are skipped; problems are appended to `warnings`.
     pub fn from_evaluated(contents: &[EvaluatedPrim], warnings: &mut Vec<String>) -> Self {
         let mut root = ShapeGroup::new();
-        parse_items(contents, &mut root.items, warnings, 0);
+        parse_items(contents, &mut root, warnings, &mut Vec::new());
         root
     }
 }
 
 const MAX_DEPTH: usize = 64;
 
+/// `groups`: the way here, each group by its place among its parent's items.
 fn parse_items(
     prims: &[EvaluatedPrim],
-    out: &mut Vec<ShapeItem>,
+    out: &mut ShapeGroup,
     warnings: &mut Vec<String>,
-    depth: usize,
+    groups: &mut Vec<usize>,
 ) {
-    if depth > MAX_DEPTH {
+    if groups.len() > MAX_DEPTH {
         warnings.push("shape groups nested too deeply".to_owned());
         return;
     }
-    for prim in prims {
+    for (index, prim) in prims.iter().enumerate() {
         if prim.get("enabled").and_then(Value::as_bool) == Some(false) {
             continue;
         }
         let a = Attrs(prim);
         let Some(ty) = &prim.prim_type else {
             // Untyped prims are folders of items (e.g. a group's `contents`).
-            parse_items(&prim.children, out, warnings, depth + 1);
+            parse_items(&prim.children, out, warnings, groups);
             continue;
         };
         let item = if *ty == PrimType::FOLDER {
-            parse_items(&prim.children, out, warnings, depth + 1);
+            parse_items(&prim.children, out, warnings, groups);
             continue;
         } else if *ty == PrimType::SHAPE_GROUP {
             let mut group = ShapeGroup {
@@ -268,9 +279,11 @@ fn parse_items(
                     opacity: a.f64("transform:opacity", 100.0),
                 },
                 blend: a.blend(warnings),
-                items: Vec::new(),
+                ..Default::default()
             };
-            parse_items(&prim.children, &mut group.items, warnings, depth + 1);
+            groups.push(index);
+            parse_items(&prim.children, &mut group, warnings, groups);
+            groups.pop();
             ShapeItem::Group(group)
         } else if *ty == PrimType::PATH {
             let source = match prim.get("path") {
@@ -345,7 +358,7 @@ fn parse_items(
                 composite: a.composite(),
             })
         } else if *ty == PrimType::SHAPE_OPERATOR {
-            ShapeItem::Operator(parse_operator(&a, warnings))
+            ShapeItem::Operator(parse_operator(&a, warnings, groups, index))
         } else {
             warnings.push(format!(
                 "{}: `{}` is not a shape item",
@@ -354,11 +367,17 @@ fn parse_items(
             ));
             continue;
         };
-        out.push(item);
+        out.places.push(index);
+        out.items.push(item);
     }
 }
 
-fn parse_operator(a: &Attrs<'_>, warnings: &mut Vec<String>) -> Operator {
+fn parse_operator(
+    a: &Attrs<'_>,
+    warnings: &mut Vec<String>,
+    groups: &[usize],
+    index: usize,
+) -> Operator {
     let token = a
         .token("match_name")
         .or_else(|| a.token("operator"))
@@ -366,6 +385,22 @@ fn parse_operator(a: &Attrs<'_>, warnings: &mut Vec<String>) -> Operator {
     let param = |name| crate::operators::parameter_attr(name);
     let number = |name, legacy, default| a.f64(&param(name), a.f64(legacy, default));
     let vector = |name, legacy, default| a.vec2(&param(name), a.vec2(legacy, default));
+    // What Wiggle Paths and Wiggle Transform share.
+    let noise = |frequency, operator: &str| {
+        let number = |name, own: &str, default| {
+            let own = format!("{operator}:{own}");
+            a.f64(&param(name), a.f64(&own, default))
+        };
+        Noise {
+            frequency: number(frequency, "frequency", 2.0),
+            correlation: number("ADBE Vector Correlation", "correlation", 50.0),
+            temporal_phase: number("ADBE Vector Temporal Phase", "temporal_phase", 0.0),
+            spatial_phase: number("ADBE Vector Spatial Phase", "spatial_phase", 0.0),
+            seed: number("ADBE Vector Random Seed", "seed", 0.0),
+            groups: groups.into(),
+            index,
+        }
+    };
     match token.as_str() {
         "ADBE Vector Filter - Trim" | "trim" => Operator::Trim(TrimPaths {
             start: a.f64("trim:start", 0.0),
@@ -449,20 +484,33 @@ fn parse_operator(a: &Attrs<'_>, warnings: &mut Vec<String>) -> Operator {
             size: number("ADBE Vector Roughen Size", "wiggle_paths:size", 10.0),
             detail: number("ADBE Vector Roughen Detail", "wiggle_paths:detail", 10.0),
             smooth: number("ADBE Vector Roughen Points", "wiggle_paths:points", 1.0) == 2.0,
-            frequency: number("ADBE Vector Temporal Freq", "wiggle_paths:frequency", 2.0),
-            correlation: number("ADBE Vector Correlation", "wiggle_paths:correlation", 50.0),
-            temporal_phase: number(
-                "ADBE Vector Temporal Phase",
-                "wiggle_paths:temporal_phase",
-                0.0,
-            ),
-            spatial_phase: number(
-                "ADBE Vector Spatial Phase",
-                "wiggle_paths:spatial_phase",
-                0.0,
-            ),
-            seed: number("ADBE Vector Random Seed", "wiggle_paths:seed", 0.0) as i32,
+            noise: noise("ADBE Vector Temporal Freq", "wiggle_paths"),
         }),
+        "ADBE Vector Filter - Wiggler" | "wiggle_transform" => {
+            Operator::WiggleTransform(WiggleTransform {
+                anchor: vector(
+                    "ADBE Vector Wiggler Anchor",
+                    "wiggle_transform:anchor_point",
+                    [0.0; 2],
+                ),
+                position: vector(
+                    "ADBE Vector Wiggler Position",
+                    "wiggle_transform:position",
+                    [0.0; 2],
+                ),
+                scale: vector(
+                    "ADBE Vector Wiggler Scale",
+                    "wiggle_transform:scale",
+                    [0.0; 2],
+                ),
+                rotation: number(
+                    "ADBE Vector Wiggler Rotation",
+                    "wiggle_transform:rotation",
+                    0.0,
+                ),
+                noise: noise("ADBE Vector Xform Temporal Freq", "wiggle_transform"),
+            })
+        }
         "ADBE Vector Filter - Zigzag" | "zig_zag" => Operator::Zigzag {
             size: number("ADBE Vector Zigzag Size", "zig_zag:size", 5.0),
             detail: number("ADBE Vector Zigzag Detail", "zig_zag:detail", 10.0),
@@ -543,9 +591,37 @@ impl Attrs<'_> {
     }
 
     fn stroke_style(&self) -> StrokeStyle {
+        // The dashes and gaps added, in AE's order; else a longer pattern.
+        let added: Vec<f64> = ["dash_1", "gap_1", "dash_2", "gap_2", "dash_3", "gap_3"]
+            .iter()
+            .filter_map(|a| self.0.f64(a))
+            .collect();
         let dashes = match self.0.get("dashes") {
+            _ if !added.is_empty() => added,
             Some(Value::FloatList(l)) => l.clone(),
             _ => Vec::new(),
+        };
+        let pixels = self.token("taper:units").as_deref() == Some("pixels");
+        let length = |percent: &str, px: &str| self.f64(if pixels { px } else { percent }, 0.0);
+        let profile = WidthProfile {
+            taper: Taper {
+                pixels,
+                start_length: length("taper:start_length", "taper:start_length_px"),
+                end_length: length("taper:end_length", "taper:end_length_px"),
+                start_width: self.f64("taper:start_width", 0.0),
+                end_width: self.f64("taper:end_width", 0.0),
+                start_ease: self.f64("taper:start_ease", 0.0),
+                end_ease: self.f64("taper:end_ease", 0.0),
+            },
+            wave: Wave {
+                amount: self.f64("wave:amount", 0.0),
+                length: if self.token("wave:units").as_deref() == Some("cycles") {
+                    WaveLength::Cycles(self.f64("wave:cycles", 10.0))
+                } else {
+                    WaveLength::Pixels(self.f64("wave:wavelength", 100.0))
+                },
+                phase: self.f64("wave:phase", 0.0),
+            },
         };
         StrokeStyle {
             width: self.f64("width", 2.0),
@@ -554,6 +630,7 @@ impl Attrs<'_> {
             miter_limit: self.f64("miter_limit", 4.0),
             dashes,
             dash_offset: self.f64("dash_offset", 0.0),
+            profile,
         }
     }
 
@@ -580,6 +657,11 @@ impl Attrs<'_> {
                 color_stops,
                 opacity_stops,
             )),
+            transform: {
+                let [x, y] = self.vec2("gradient_scale", [100.0, 100.0]);
+                Affine::rotate(self.f64("gradient_rotation", 0.0).to_radians())
+                    * Affine::scale_non_uniform(x / 100.0, y / 100.0)
+            },
         }
     }
 }
@@ -628,6 +710,96 @@ mod tests {
         };
         let q = s.matrix() * Point::new(0.0, -10.0);
         assert!((q.x - 10.0).abs() < 1e-9, "{q:?}");
+    }
+
+    /// Where AE 26.2.1 draws the dashes of a line from x 20 to 280 (its
+    /// butt caps, read off its renders): the pattern starts at the path's
+    /// start, a positive Offset moves it back, an odd one repeats.
+    #[test]
+    fn dashes_fall_where_after_effects_draws_them() {
+        let line = {
+            let mut p = BezPath::new();
+            p.move_to((20.0, 50.0));
+            p.line_to((280.0, 50.0));
+            p
+        };
+        let f = Value::Float;
+        for (attrs, want) in [
+            (
+                vec![("dash_1", f(40.0)), ("gap_1", f(20.0))],
+                vec![(20, 60), (80, 120), (140, 180), (200, 240), (260, 280)],
+            ),
+            (
+                vec![
+                    ("dash_1", f(40.0)),
+                    ("gap_1", f(20.0)),
+                    ("dash_offset", f(10.0)),
+                ],
+                vec![(20, 50), (70, 110), (130, 170), (190, 230), (250, 280)],
+            ),
+            (
+                vec![
+                    ("dash_1", f(40.0)),
+                    ("gap_1", f(20.0)),
+                    ("dash_offset", f(-25.0)),
+                ],
+                vec![(20, 25), (45, 85), (105, 145), (165, 205), (225, 265)],
+            ),
+            (
+                vec![("dash_1", f(40.0))],
+                vec![(20, 60), (100, 140), (180, 220), (260, 280)],
+            ),
+            (
+                vec![("dash_1", f(40.0)), ("gap_1", f(10.0)), ("dash_2", f(5.0))],
+                vec![
+                    (20, 60),
+                    (70, 75),
+                    (115, 125),
+                    (130, 170),
+                    (180, 185),
+                    (225, 235),
+                    (240, 280),
+                ],
+            ),
+            // An older project's pattern, kept as one list.
+            (
+                vec![("dashes", Value::FloatList(vec![40.0, 20.0]))],
+                vec![(20, 60), (80, 120), (140, 180), (200, 240), (260, 280)],
+            ),
+        ] {
+            let stroke = prim("/c/l/contents/s", PrimType::STROKE, &attrs);
+            let root = ShapeGroup::from_evaluated(&[stroke], &mut Vec::new());
+            let ShapeItem::Paint(Paint {
+                kind: PaintKind::Stroke(style),
+                ..
+            }) = &root.items[0]
+            else {
+                panic!("expected a stroke")
+            };
+            let mut drawn: Vec<(i32, i32)> = Vec::new();
+            let pattern = style.effective_dashes();
+            for el in kurbo::dash(line.iter(), style.dash_offset, &pattern) {
+                match el {
+                    kurbo::PathEl::MoveTo(p) => drawn.push((p.x.round() as i32, 0)),
+                    kurbo::PathEl::LineTo(p) => {
+                        drawn.last_mut().unwrap().1 = p.x.round() as i32;
+                    }
+                    _ => {}
+                }
+            }
+            drawn.retain(|(a, b)| a != b);
+            drawn.sort();
+            drawn.dedup();
+            // Pieces of one dash drawn end to end.
+            let mut joined: Vec<(i32, i32)> = Vec::new();
+            for (a, b) in drawn {
+                match joined.last_mut() {
+                    Some(last) if last.1 == a => last.1 = b,
+                    _ => joined.push((a, b)),
+                }
+            }
+            assert_eq!(joined, want, "{attrs:?}");
+        }
     }
 
     #[test]

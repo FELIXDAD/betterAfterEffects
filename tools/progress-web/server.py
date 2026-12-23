@@ -348,11 +348,17 @@ def register_milestones(db):
             module, item, name, status, *extra = line.split("\t")
             pr, agent = (extra + ["", ""])[:2]
             prs = [int(n) for n in pr.split(",")] if pr else []
-            rows.append((item, module, name, status, json.dumps(prs), agent, now(), release))
+            rows.append((item, item_kind(item), module, name, status, json.dumps(prs), agent, now(),
+                         release))
         claim = ("do update set module=excluded.module,name=excluded.name,release=excluded.release"
                  if release == BOARD["milestone"] else "do nothing")
         db.executemany(f"""insert into items(id,kind,module,name,status,tag,prs,agent,updated,release)
-            values(?,'milestone',?,?,?,'',?,?,?,?) on conflict(id) {claim}""", rows)
+            values(?,?,?,?,?,'',?,?,?,?) on conflict(id) {claim}""", rows)
+
+
+def item_kind(item):
+    """board- items are the board's own deliveries, shown apart from the milestones."""
+    return "tool" if item.startswith("board-") else "milestone"
 
 
 def new_item_group(item, module):
@@ -434,7 +440,9 @@ def snapshot():
                                      for key in ("done","ready","doing")}
                 # Linked PRs still drive the badge; with none, keep the last
                 # authenticated report (direct pushes to `dev` report done here).
-                if item["prs"]:
+                # So do reported items whose PRs all closed unmerged (pushed instead).
+                live = any(states.get(n) != "closed" for n in item["prs"])
+                if item["prs"] and (live or item["id"] not in reports):
                     item["status"] = milestone_status(item["prs"], states, recent)
                     item["updated"] = max([item["updated"]] + [updated[n] for n in item["prs"] if n in updated])
         agents = [dict(row) for row in db.execute(
@@ -468,8 +476,8 @@ def report(data):
     agent = field(data, "agent", 120, True)
     status = field(data, "status", 8, True)
     note = field(data, "note", 2000)
-    name = field(data, "name", 160) or item
-    module = new_item_group(item, field(data, "module", 80))
+    name = field(data, "name", 160)
+    module = field(data, "module", 80)
     pr = str(data.get("pr", "")).lstrip("#")
     if status not in ("done", "doing", "todo") or (pr and not re.fullmatch("[1-9][0-9]{0,8}", pr)):
         raise ValueError("状态或 PR 编号无效")
@@ -486,17 +494,27 @@ def report(data):
                 (item, agent, stamp)).rowcount)
         if row and re.fullmatch(r"ae-\d+(?:-\d+)?-fix", item):
             status = row["status"]
+        renamed = False
         if not row:
             if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,119}", item):
                 raise ValueError("新增能力 ID 仅支持小写字母、数字、点、下划线和连字符")
-            kind = "tool" if item.startswith("board-") else "milestone"
             db.execute("insert into items(id,name,module,kind,tag,prs,release) values(?,?,?,?,?,?,?)",
-                       (item, name, module, kind, "", "[]", BOARD["milestone"]))
+                       (item, name or item, new_item_group(item, module), item_kind(item), "", "[]",
+                        BOARD["milestone"]))
+        elif row["kind"] == "tool" or (row["kind"] == "milestone"
+                                       and not re.fullmatch(r"ae-\d+-\d+-fix", item)):
+            # A name or group in the report renames or regroups an existing item at once.
+            # Effects keep AE's names and groups; parity repairs (kind repair, and the
+            # milestone slots ae-400-N-fix) take theirs from board.json and GitHub issues.
+            label = (name or row["name"], module or row["module"])
+            renamed = label != (row["name"], row["module"])
+            if renamed:
+                db.execute("update items set name=?,module=? where id=?", (*label, item))
         prs = json.loads(row["prs"]) if row else []
         if pr and int(pr) not in prs:
             prs.append(int(pr))
         elif row and (row["status"], row["agent"], row["note"]) == (status, agent, note):
-            return ping_changed
+            return ping_changed or renamed
         db.execute("update items set status=?,agent=?,note=?,updated=?,prs=? where id=?",
                    (status, agent, note, stamp, json.dumps(prs), item))
         db.execute("insert into activity(item,agent,status,note,updated) values(?,?,?,?,?)",

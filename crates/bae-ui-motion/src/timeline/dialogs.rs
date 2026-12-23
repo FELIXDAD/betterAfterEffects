@@ -3,12 +3,13 @@
 //! actions and the keyframe context menu. OK runs one `key.edit` (one undo step);
 //! Esc or Cancel closes without a command.
 //!
-//! The dialog bodies (`body`, `*_edits`) do not depend on the window around them;
-//! for now the Timeline hosts them in a modal window, and they can move to the
-//! shell's module dialog host (`bae_ui::dialog`, #166) unchanged.
+//! The Timeline draws them ([`show`]) in the dialogs' common window
+//! (`bae_ui::dialog`).
 
 use bae_model::{AttrSpec, Ease};
 use bae_motion::KeyEdit;
+use bae_ui::dialog::{self, Outcome};
+use bae_ui::widgets::HotNumber;
 
 use super::*;
 
@@ -19,13 +20,6 @@ pub enum KeyDialog {
     Velocity(VelocityDialog),
     Marker(Box<super::markers::MarkerDialog>),
     Sequence(SequenceDialog),
-}
-
-/// What closing a dialog body asks for.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Close {
-    Ok,
-    Cancel,
 }
 
 // ---------------------------------------------------------------------------
@@ -215,46 +209,43 @@ fn interpolation_note(choice: &str, roving: bool) -> &'static str {
 
 fn interpolation_body(ui: &mut Ui, stage: &Stage, d: &mut InterpolationDialog) {
     let spatial = any_spatial(stage, &d.keys);
-    let row = |ui: &mut Ui, label: &str, sel: &mut usize, items: &[&str], enabled: bool| {
-        ui.horizontal(|ui| {
-            ui.add_sized(
-                vec2(150.0, 20.0),
-                egui::Label::new(egui::RichText::new(tr(label)).color(color::TEXT)),
-            );
-            let names: Vec<&str> = items.iter().map(|s| tr(s)).collect();
-            ui.add_enabled_ui(enabled, |ui| {
-                widgets::dropdown(ui, label, sel, &names, 180.0).labeled_value(
+    const LABELS: [&str; 3] = [
+        "Temporal Interpolation:",
+        "Spatial Interpolation:",
+        "Roving:",
+    ];
+    let column = dialog::widest(ui, &LABELS.map(tr));
+    let field = column + dialog::LABEL_GAP;
+    ui.set_width(field + 180.0);
+    let rows: [(&mut usize, &[&str], bool); 3] = [
+        (&mut d.temporal, &TEMPORAL, true),
+        (&mut d.spatial, &SPATIAL, spatial),
+        (&mut d.roving, &ROVING, spatial),
+    ];
+    for (label, (selected, items, enabled)) in LABELS.into_iter().zip(rows) {
+        let width = 180.0;
+        dialog::enabled_ui(ui, enabled, |ui| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::label_to(ui, column, tr(label));
+                dialog::at_x(ui, field);
+                let names: Vec<&str> = items.iter().map(|s| tr(s)).collect();
+                widgets::dropdown(ui, label, selected, &names, width).labeled_value(
                     egui::WidgetType::ComboBox,
                     tr(label),
-                    names[*sel],
+                    names[*selected],
                 );
             });
+            let note = interpolation_note(items[*selected], items.len() == ROVING.len());
+            // Under the dropdown, ending with it (AE); room for two lines, so
+            // the box keeps its size.
+            let size = vec2(ui.available_width(), 36.0);
+            let layout = egui::Layout::top_down(egui::Align::Max);
+            ui.allocate_ui_with_layout(size, layout, |ui| {
+                ui.set_min_size(size);
+                ui.add(egui::Label::new(tr(note)).wrap());
+            });
         });
-        let note = interpolation_note(items[*sel], items.len() == ROVING.len());
-        ui.horizontal(|ui| {
-            ui.add_space(154.0);
-            ui.add_enabled(
-                enabled,
-                egui::Label::new(egui::RichText::new(tr(note)).color(color::TEXT_DIM).small()),
-            );
-        });
-        ui.add_space(4.0);
-    };
-    row(
-        ui,
-        "Temporal Interpolation:",
-        &mut d.temporal,
-        &TEMPORAL,
-        true,
-    );
-    row(
-        ui,
-        "Spatial Interpolation:",
-        &mut d.spatial,
-        &SPATIAL,
-        spatial,
-    );
-    row(ui, "Roving:", &mut d.roving, &ROVING, spatial);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -365,9 +356,28 @@ fn speed_unit(attr: &str) -> &'static str {
     }
 }
 
-fn velocity_body(ui: &mut Ui, d: &mut VelocityDialog) {
-    let unit = tr(speed_unit(&d.attr));
+/// "For keyframe #2 at time 0:00:01:00", and the property's name.
+fn velocity_key(stage: &Stage, d: &VelocityDialog) -> Option<(String, String)> {
+    let key = d.keys.first()?;
+    let spec = query::attr_spec(stage, &key.path, &key.attr)?;
+    let number = spec.keyframes.range(..=key.time).count();
+    let info = query::comp_info(stage, &query::owning_comp(stage, &key.path)?)?;
+    let time = common::timecode(&info, query::to_comp_time(stage, &key.path, key.time));
+    let name = crate::props::prop_label(stage, &key.path, &key.attr).unwrap_or_default();
+    let text = tr("For keyframe #{n} at time {time}")
+        .replace("{n}", &number.to_string())
+        .replace("{time}", &time);
+    Some((text, name))
+}
+
+fn velocity_body(ui: &mut Ui, stage: &Stage, d: &mut VelocityDialog) {
+    let unit = format!(" {}", tr(speed_unit(&d.attr)));
     let n = d.ease_in.len();
+    ui.set_width(600.0);
+    let key = velocity_key(stage, d);
+    if let Some((_, name)) = &key {
+        ui.label(tr("Keyframe Type: {name}").replace("{name}", name));
+    }
     if n > 1 {
         widgets::checkbox(ui, &mut d.lock_dims, tr("Lock Dimensions"));
     }
@@ -375,64 +385,50 @@ fn velocity_body(ui: &mut Ui, d: &mut VelocityDialog) {
     // (incoming side, dimension, new speed / influence)
     let mut speed_edit: Option<(bool, usize, f64)> = None;
     let mut influence_edit: Option<(bool, f64)> = None;
-    for (incoming, title) in [(true, "Incoming Velocity"), (false, "Outgoing Velocity")] {
-        let eases = if incoming {
-            &mut d.ease_in
-        } else {
-            &mut d.ease_out
-        };
-        ui.group(|ui| {
-            ui.label(egui::RichText::new(tr(title)).color(color::TEXT_STRONG));
-            for (i, e) in eases.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    let label = if n > 1 {
-                        format!(
-                            "{} {}",
-                            tr("Dimension:"),
-                            ["X", "Y", "Z"].get(i).copied().unwrap_or("")
-                        )
-                    } else {
-                        tr("Speed:").to_owned()
+    let names: Vec<String> = match n {
+        1 => vec![tr("Speed:").to_owned()],
+        _ => ["X", "Y", "Z"]
+            .iter()
+            .take(n)
+            .map(|axis| format!("{} {axis}", tr("Dimension:")))
+            .collect(),
+    };
+    let mut labels: Vec<&str> = names.iter().map(String::as_str).collect();
+    labels.push(tr("Influence:"));
+    let column = dialog::widest(ui, &labels);
+    // AE: incoming at the left, outgoing at the right.
+    let column = column.max(74.0);
+    ui.spacing_mut().item_spacing.x = 12.0;
+    ui.columns(2, |sides| {
+        for (ui, incoming) in sides.iter_mut().zip([true, false]) {
+            let (title, eases) = if incoming {
+                ("Incoming Velocity", &mut d.ease_in)
+            } else {
+                ("Outgoing Velocity", &mut d.ease_out)
+            };
+            dialog::group(ui, tr(title), |ui| {
+                ui.set_width(ui.available_width());
+                let number =
+                    |ui: &mut Ui, label: &str, what: &'static str, value: HotNumber<'_>| {
+                        let name = format!("{} {}", tr(title), tr(what));
+                        dialog::row(ui, column, label, |ui| {
+                            ui.add(value.decimals(2).label(&name)).changed()
+                        })
                     };
-                    ui.add_sized(vec2(90.0, 18.0), egui::Label::new(label));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut e.speed)
-                                .speed(0.1)
-                                .max_decimals(2),
-                        )
-                        .labeled(
-                            egui::WidgetType::DragValue,
-                            &format!("{} {}", tr(title), tr("Speed:")),
-                        )
-                        .changed()
-                    {
+                for (i, e) in eases.iter_mut().enumerate() {
+                    let speed = HotNumber::new(&mut e.speed).suffix(&unit);
+                    if number(ui, &names[i], "Speed:", speed) {
                         speed_edit = Some((incoming, i, e.speed));
                     }
-                    ui.label(unit);
-                });
-                ui.horizontal(|ui| {
-                    ui.add_sized(vec2(90.0, 18.0), egui::Label::new(tr("Influence:")));
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut e.influence)
-                                .range(0.1..=100.0)
-                                .speed(0.1)
-                                .max_decimals(2),
-                        )
-                        .labeled(
-                            egui::WidgetType::DragValue,
-                            &format!("{} {}", tr(title), tr("Influence:")),
-                        )
-                        .changed()
-                    {
+                    let influence = HotNumber::new(&mut e.influence).range(0.1..=100.0);
+                    let influence = influence.speed(0.1).suffix(" %");
+                    if number(ui, tr("Influence:"), "Influence:", influence) {
                         influence_edit = Some((incoming, e.influence));
                     }
-                    ui.label("%");
-                });
-            }
-        });
-    }
+                }
+            });
+        }
+    });
     // Lock Dimensions: one dimension's edit sets them all; Continuous: a speed
     // edit sets the other side too.
     if let Some((incoming, i, v)) = speed_edit {
@@ -464,6 +460,13 @@ fn velocity_body(ui: &mut Ui, d: &mut VelocityDialog) {
         &mut d.continuous,
         tr("Continuous (Lock Outgoing to Incoming)"),
     );
+    let text = match (d.keys.len(), key) {
+        (0 | 1, key) => key.map(|(text, _)| text).unwrap_or_default(),
+        (n, _) => tr("Sets the velocity of {n} keyframes").replace("{n}", &n.to_string()),
+    };
+    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+        ui.label(text)
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -502,7 +505,8 @@ impl SequenceDialog {
 
     fn command(&self) -> (&'static str, serde_json::Value) {
         let overlap = if self.overlap {
-            super::markers::parse_timecode(&self.info, &self.duration)
+            bae_ui::widgets::TimeFormat::timecode(self.info.frame_rate.as_f64())
+                .parse(&self.duration)
                 .map_or(Time::ZERO, |f| self.info.frame_rate.frame_to_time(f.max(0)))
         } else {
             Time::ZERO
@@ -520,30 +524,41 @@ impl SequenceDialog {
 }
 
 fn sequence_body(ui: &mut Ui, d: &mut SequenceDialog) {
-    widgets::checkbox(ui, &mut d.overlap, tr("Overlap"));
-    ui.add_enabled_ui(d.overlap, |ui| {
-        ui.horizontal(|ui| {
-            ui.add_space(20.0);
-            ui.add_sized(vec2(80.0, 18.0), egui::Label::new(tr("Duration:")));
-            ui.add(egui::TextEdit::singleline(&mut d.duration).desired_width(90.0))
-                .labeled(egui::WidgetType::TextEdit, tr("Duration:"));
+    let labels = [tr("Duration:"), tr("Transition:")];
+    let column = dialog::widest(ui, &labels).max(51.0);
+    let names: Vec<&str> = TRANSITIONS.iter().map(|(t, _)| tr(t)).collect();
+    let menu = bae_ui::form::dropdown_width(ui, &names).max(160.0);
+    ui.set_width((column + menu + 28.0).max(385.0));
+    let title = dialog::GroupTitle::Check(tr("Overlap"), &mut d.overlap);
+    let fps = d.info.frame_rate.as_f64();
+    dialog::group_box(ui, title, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 9.0;
+        dialog::row(ui, column, labels[0], |ui| {
+            ui.add(dialog::text_edit(&mut d.duration, 80.0))
+                .labeled(egui::WidgetType::TextEdit, labels[0]);
+            let format = bae_ui::widgets::TimeFormat::timecode(fps);
+            let frames = format.parse(&d.duration).unwrap_or(0).max(0);
+            let base = bae_ui::widgets::timecode_base(fps).to_string();
+            let read = tr("is {time}  Base {base}")
+                .replace("{time}", &format.format(frames))
+                .replace("{base}", &base);
+            let ink = if ui.is_enabled() {
+                color::TEXT
+            } else {
+                dialog::TEXT_DISABLED
+            };
+            ui.label(egui::RichText::new(read).color(ink));
         });
-        ui.horizontal(|ui| {
-            ui.add_space(20.0);
-            ui.add_sized(vec2(80.0, 18.0), egui::Label::new(tr("Transition:")));
-            let names: Vec<&str> = TRANSITIONS.iter().map(|(t, _)| tr(t)).collect();
-            widgets::dropdown(ui, "sequence_transition", &mut d.transition, &names, 240.0)
-                .labeled_value(
-                    egui::WidgetType::ComboBox,
-                    tr("Transition:"),
-                    names[d.transition],
-                );
+        dialog::row(ui, column, labels[1], |ui| {
+            widgets::dropdown(ui, "sequence_transition", &mut d.transition, &names, menu)
+                .labeled_value(egui::WidgetType::ComboBox, labels[1], names[d.transition]);
         });
     });
 }
 
 // ---------------------------------------------------------------------------
-// Host (temporary: a modal window over the Timeline).
+// Host.
 
 impl KeyDialog {
     fn title(&self) -> &'static str {
@@ -567,81 +582,34 @@ impl KeyDialog {
     }
 }
 
-/// OK / Cancel in the platform's order (macOS: Cancel, OK; Windows: OK, Cancel);
-/// Enter is OK and Esc is Cancel.
-fn buttons(ui: &mut Ui) -> Option<Close> {
-    let mut out = None;
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let order: [(&str, Close); 2] = if cfg!(target_os = "macos") {
-            [("OK", Close::Ok), ("Cancel", Close::Cancel)]
-        } else {
-            [("Cancel", Close::Cancel), ("OK", Close::Ok)]
-        };
-        for (label, close) in order {
-            if ui
-                .add_sized(vec2(72.0, 20.0), egui::Button::new(tr(label)))
-                .clicked()
-            {
-                out = Some(close);
-            }
-        }
-    });
-    let (enter, esc) = ui.input_mut(|i| {
-        (
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
-        )
-    });
-    if esc {
-        out = Some(Close::Cancel);
-    } else if enter && out.is_none() {
-        out = Some(Close::Ok);
-    }
-    out
-}
-
 /// Draw the session's keyframe dialog, if any; OK runs its `key.edit`.
 pub(super) fn show(ctx: &egui::Context, cx: &mut PanelContext<'_>, session: &SharedSession) {
     let Some(mut dialog) = session.lock().key_dialog.clone() else {
         return;
     };
     let stage = cx.stage;
-    let mut close = None;
-    egui::Modal::new(Id::new("bae-motion-key-dialog"))
-        .frame(
-            egui::Frame::new()
-                .fill(color::PANEL)
-                .stroke(Stroke::new(1.0, color::SEPARATOR))
-                .inner_margin(12.0)
-                .corner_radius(4.0),
-        )
-        .show(ctx, |ui| {
-            ui.set_min_width(360.0);
-            ui.label(
-                egui::RichText::new(tr(dialog.title()))
-                    .color(color::TEXT_STRONG)
-                    .strong(),
-            );
-            ui.add_space(8.0);
-            match &mut dialog {
-                KeyDialog::Interpolation(d) => interpolation_body(ui, stage, d),
-                KeyDialog::Velocity(d) => velocity_body(ui, d),
-                KeyDialog::Marker(d) => {
-                    super::markers::marker_body(ui, d, &crate::prefs::current(cx.resources))
-                }
-                KeyDialog::Sequence(d) => sequence_body(ui, d),
+    let id = Id::new("bae-motion-key-dialog");
+    let shown = dialog::window(ctx, id, tr(dialog.title()), |ui| {
+        dialog::tall(ui);
+        match &mut dialog {
+            KeyDialog::Interpolation(d) => interpolation_body(ui, stage, d),
+            KeyDialog::Velocity(d) => velocity_body(ui, stage, d),
+            KeyDialog::Marker(d) => {
+                super::markers::marker_body(ui, d, &crate::prefs::current(cx.resources))
             }
-            ui.add_space(10.0);
-            close = buttons(ui);
-        });
-    match close {
-        Some(Close::Ok) => {
+            KeyDialog::Sequence(d) => sequence_body(ui, d),
+        }
+        dialog::buttons(ui, true)
+    });
+    match shown {
+        Some(Outcome::Ok) => {
             if let Some((id, params)) = dialog.command(stage) {
                 cx.invoke_with(id, params);
             }
             session.lock().key_dialog = None;
         }
-        Some(Close::Cancel) => session.lock().key_dialog = None,
-        None => session.lock().key_dialog = Some(dialog),
+        Some(Outcome::Cancel) => session.lock().key_dialog = None,
+        None if dialog::closed_by_title_bar(ctx, id) => session.lock().key_dialog = None,
+        _ => session.lock().key_dialog = Some(dialog),
     }
 }
