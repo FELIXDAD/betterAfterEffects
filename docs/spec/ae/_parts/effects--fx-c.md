@@ -1147,7 +1147,7 @@ Effect > Noise & Grain（杂色和颗粒）. Fractal Noise and Turbulent Noise a
   |---|---|---|---|---|---|---|---|
   | 1 | Amount of Noise (杂色数量) | `ADBE Noise-0001` / `ADBE Noise2-0001` | Float slider | 0.0% | 0-100 | % | |
   | 2 | Noise Type (杂色类型) | `-0002` | Checkbox "Use Color Noise" (使用杂色) | on | — | — | Lottie stores 1 = on. |
-  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | No effect in 32 bpc projects (help). |
+  | 3 | Clipping (剪切) | `-0003` | Checkbox "Clip Result Values" (剪切结果值) | on | — | — | Clips in 32 bpc too. Off: 32 bpc keeps what is past black and white, 8 and 16 bpc look the same as with it; nothing wraps around (AE 26.2.1). |
 
   ```
   // UNVERIFIED reconstruction; values straight (un-premultiplied), normalised 0..1

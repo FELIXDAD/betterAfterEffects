@@ -337,6 +337,9 @@ impl DeclarativeEffect {
                     [clamp(num(v).unwrap_or(s.default[0])), 0.0, 0.0, 0.0]
                 }
                 ParamType::Int => [clamp(num(v).unwrap_or(s.default[0]).round()), 0.0, 0.0, 0.0],
+                // An obsolete effect that is drawn by this one may ask for a
+                // third state, 2 (`bae-effects`, `obsolete`): no checkbox has it.
+                ParamType::Checkbox if matches!(v, Some(Value::Int(2))) => [2.0, 0.0, 0.0, 0.0],
                 ParamType::Checkbox => [
                     f64::from(u8::from(num(v).unwrap_or(s.default[0]) != 0.0)),
                     0.0,

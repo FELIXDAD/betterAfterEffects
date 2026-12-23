@@ -353,6 +353,44 @@ fn noise_variants_share_the_hls_phase_and_legacy_median() {
     }
 }
 
+/// Without Clip Result Values the noise does not wrap around in 8 and 16 bpc
+/// (AE 26.2.1: the picture is the same as with it), that of the old Noise does;
+/// 32 bpc keeps what is past black and white.
+#[test]
+fn noise_ends_at_black_and_white() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(64, 64);
+    let input = Pixels::new(rect, |x, _| {
+        let v = if x < 32 { 0. } else { 1. };
+        [v, v, v, 1.]
+    });
+    let draw = |name: &str, clip: bool, float: bool| {
+        let params = vec![(1, Value::Float(20.)), (3, Value::Bool(clip))];
+        run_depth(&gpu, F16, builtin(name), params, &input, rect, 1., float)
+    };
+    let clipped = draw("ADBE Noise2", true, false);
+    assert_ne!(clipped.data, input.data);
+    let got = draw("ADBE Noise2", false, false);
+    assert_close(&got, &clipped, rect, 1e-3, "no clipping");
+    // The most and the least that is left of black and of white.
+    let ends = |out: &Pixels| {
+        let of = |x: i32| (0..64).map(move |y| (x, y));
+        let red = |(x, y)| out.get(x, y)[0];
+        let most = (0..32).flat_map(of).map(red).fold(f32::MIN, f32::max);
+        let least = (32..64).flat_map(of).map(red).fold(f32::MAX, f32::min);
+        (most, least)
+    };
+    for out in [&clipped, &draw("ADBE Noise", true, false)] {
+        let (most, least) = ends(out);
+        assert!(most < 0.11 && least > 0.89, "{most} {least}");
+    }
+    let (most, least) = ends(&draw("ADBE Noise", false, false));
+    assert!(most > 0.9 && least < 0.1, "{most} {least}");
+    let open = draw("ADBE Noise2", false, true);
+    let past = |at: f32, sign: f32| open.data.iter().any(|c| (c[0] - at) * sign > 0.05);
+    assert!(past(0., -1.) && past(1., 1.));
+}
+
 #[test]
 fn remove_grain_preserves_channels_and_filters_the_blend_mask() {
     let Some(gpu) = context() else { return };
