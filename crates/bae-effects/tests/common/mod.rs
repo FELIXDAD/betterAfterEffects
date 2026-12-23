@@ -328,6 +328,10 @@ pub fn values(fx: &Builtin, rng: &mut Rng, size: [f64; 2]) -> Vec<(u32, Value)> 
                 // As often near the low end as anywhere else.
                 let t = rng.next();
                 let t = if rng.next() < 0.5 { t * t * t } else { t };
+                // Particle Playground's grid: 800 × 800 large particles take a
+                // software adapter half an hour.
+                let grid = fx.info.match_name == "ADBE Playgnd" && matches!(p.id, 132 | 133);
+                let slider_max = if grid { 20. } else { *slider_max };
                 let v = slider_min + (slider_max - slider_min) * t;
                 if *integer {
                     Value::Int(v.round() as i64)
