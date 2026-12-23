@@ -11,8 +11,6 @@ pub(super) static SHADER: Shader = Shader {
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
-        bae_gpu::wgsl!("blend.wgsl"),
         bae_gpu::wgsl!("ink.wgsl"),
         bae_gpu::wgsl!("edge_ink.wgsl"),
         bae_gpu::wgsl!("edge.wgsl"),

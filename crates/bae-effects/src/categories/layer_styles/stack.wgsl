@@ -64,6 +64,7 @@ var<workgroup> seen: atomic<u32>;
 
 fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn has(flag: u32) -> bool { return (u.flags & flag)!=0u; }
+fn extended() -> bool { return u.float_depth!=0u; }
 fn settle(c: vec4f) -> vec4f {
     if u.float_depth!=0u {return c;}
     let alpha=clamp(c.a,0.,1.);
@@ -95,9 +96,9 @@ fn ramp_at(slot: u32, t: f32) -> vec4f {
 }
 
 // Colour, gradient and satin overlays (kinds 5, 6 and 7).
-fn coat_ink(op: Op, p: vec2f, shape: f32) -> Ink {
+fn coat_ink(op: Op, p: vec2f) -> Ink {
     var color=op.color;
-    var coverage=shape;
+    var coverage=1.;
     if op.kind==6u {
         let axis=op.light;
         // AE takes a pixel's corner.
@@ -117,7 +118,7 @@ fn coat_ink(op: Op, p: vec2f, shape: f32) -> Ink {
     if op.kind==7u {
         let d=op.geometry.xy;
         let satin=abs(soft_alpha(op.soft,p+d)-soft_alpha(op.soft,p-d));
-        coverage*=select(satin,1.-satin,op.geometry.z!=0.);
+        coverage=select(satin,1.-satin,op.geometry.z!=0.);
     }
     return Ink(color.rgb,saturate(coverage*op.options.x*color.a),op.mode);
 }
@@ -139,21 +140,30 @@ fn stroke_ink(op: Op, shape: f32, near: vec3f) -> Ink {
 // Noise and a glow's gradient show in full from this much of it on.
 const FULL=0.12;
 
+// Whether a style is of the layer's inside: it covers all of it, and shows as
+// far as the layer does.
+fn interior(op: Op) -> bool {
+    switch op.kind {
+        case 1u, 3u, 5u, 6u, 7u: {return true;}
+        case 4u: {return op.options.y==2.;}
+        default: {return false;}
+    }
+}
+
 // A shadow, glow or bevel (kinds 0 to 4) on a pixel.
 fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
     let options=op.options;
     let paint=op.paint;
     // Where the style shows: nothing is read elsewhere.
-    var support=shape;
+    var support=1.;
     switch op.kind {
         case 0u: {support=select(1.,1.-shape,paint.w!=0.);}
         case 2u: {support=1.-shape;}
         case 4u: {
             switch u32(options.y) {
                 case 1u: {support=1.-shape;}
-                case 2u: {}
                 case 5u: {support=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);}
-                default: {support=1.;}
+                default: {}
             }
         }
         default: {}
@@ -237,9 +247,6 @@ fn finish(styled: vec4f, back: vec4f, source: vec4f, p: vec2f) -> vec4f {
     return settle(vec4f(mix(back.rgb,merged.rgb,u.channels.rgb),select(back.a,merged.a,some)));
 }
 
-// Modes that also change a pixel they lay nothing on.
-fn stencil(mode: u32) -> bool { return mode>=37u && mode<=41u; }
-
 fn stack(p: vec2f, near: vec3f) -> vec4f {
     var back=vec4f(0);
     if has(HAS_BACK) {back=fx_sample(back_tex,u.back,p,false);}
@@ -247,34 +254,48 @@ fn stack(p: vec2f, near: vec3f) -> vec4f {
     let source=fx_sample(input_tex,u.input,p,false);
     let shape=source.a;
     var c=settle(back);
+    // The layer and its interior styles as if it covered the pixel; then as
+    // much of that over what was there as the layer does cover.
     var below=c;
+    var within=false;
     for(var i=0u;i<u.count;i++) {
-        // The layer off its shape, the stroke away from the outline.
-        let kind=u.ops[i].kind;
-        let off=(kind==9u && shape<=0.) || (kind==8u && near.z<=0.5);
-        if off && !stencil(u.ops[i].mode) {continue;}
         let op=u.ops[i];
-        var ink: Ink;
-        var inside=false;
-        switch op.kind {
-            case 5u, 6u, 7u: {ink=coat_ink(op,p,shape);inside=true;}
-            case 8u: {ink=stroke_ink(op,shape,near);}
-            // The layer itself, at its fill opacity.
-            case 9u: {
-                let fill=source*op.options.x;
-                ink=Ink(fx_unpremult(fill).rgb,fill.a,op.mode);
+        var base=c;
+        var ink=Ink(vec3f(0),0.,op.mode);
+        if op.kind==9u || op.kind==10u {
+            if shape>0. {
+                below=c;
+                within=true;
+                let color=fx_unpremult(source).rgb;
+                // Its interior styles blend with the layer alone, then as one.
+                if op.kind==10u {c=vec4f(color,1.);}
+                else {ink=Ink(color,op.options.x,op.mode);}
             }
-            // Its interior styles blend with the layer alone, then as one.
-            case 10u: {below=c;c=settle(source*op.options.x);continue;}
-            case 11u: {ink=Ink(fx_unpremult(c).rgb,c.a,op.mode);c=below;}
-            default: {
-                ink=outline_ink(op,p,shape,near);
-                inside=op.kind==1u || op.kind==3u || (op.kind==4u && op.options.y==2.);
+        } else if op.kind==11u {
+            if within {
+                base=below;
+                ink=Ink(c.rgb,op.options.x,op.mode);
+                c=below;
+            }
+        } else {
+            let inside=interior(op);
+            if within && !inside {
+                c=mix(below,c,shape);
+                base=c;
+                within=false;
+            }
+            // Not off the layer, nor away from the outline.
+            if select(op.kind!=8u || near.z>0.5,within,inside) {
+                switch op.kind {
+                    case 5u, 6u, 7u: {ink=coat_ink(op,p);}
+                    case 8u: {ink=stroke_ink(op,shape,near);}
+                    default: {ink=outline_ink(op,p,shape,near);}
+                }
             }
         }
-        if ink.alpha<=0. && !stencil(ink.mode) {continue;}
-        c=settle(lay(c,ink,inside,p));
+        if ink.alpha>0. {c=settle(style_blend(base,ink.color,ink.alpha,ink.mode,p));}
     }
+    if within {c=mix(below,c,shape);}
     if has(MIX) {return finish(c,back,source,p);}
     return c;
 }
