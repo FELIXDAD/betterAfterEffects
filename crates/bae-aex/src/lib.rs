@@ -102,6 +102,7 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
         register();
         return;
     }
+    pending.publish();
     app.insert_resource(pending);
     if let Err(e) = std::thread::Builder::new()
         .name("bae-aex-scan".into())

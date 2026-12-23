@@ -106,8 +106,7 @@ pub(super) fn kind_of(p: &EffectParamDef) -> Option<u8> {
     })
 }
 
-/// The kind of a value when nothing defines the effect (a plug-in that is
-/// not installed): what the value looks like.
+/// The kind of a value by what it looks like, whatever defines the effect.
 pub(super) fn kind_of_value(mn: &str, a: &AttrSpec) -> Option<u8> {
     let v = a
         .value
@@ -145,6 +144,30 @@ pub(super) enum Problem {
     /// A parameter AE has that the definition lacks, a value of a kind AE
     /// has no parameter for, or a value set on a parameter only BAE has.
     Parameter(u32),
+}
+
+/// A parameter `effect` has a value of that `def` lacks, or has of a kind the
+/// value cannot be of: `def` is another version's of the plug-in.
+pub(super) fn misfit(effect: &PrimTree, mn: &str, def: &EffectDef) -> Option<u32> {
+    let number = |kind| {
+        matches!(
+            kind,
+            SLIDER | FIX_SLIDER | FLOAT_SLIDER | ANGLE | CHECKBOX | POPUP
+        )
+    };
+    let mut values = effect.spec.attrs.iter();
+    values.find_map(|(name, a)| {
+        let id = param_id(name)?;
+        let Some(kind) = def.param(id).and_then(kind_of) else {
+            return Some(id);
+        };
+        let fits = match kind_of_value(mn, a) {
+            Some(value @ (COLOR | POINT | POINT_3D)) => value == kind,
+            Some(value) if number(value) => number(kind),
+            _ => !number(kind) && !matches!(kind, COLOR | POINT | POINT_3D),
+        };
+        (!fits).then_some(id)
+    })
 }
 
 /// The parameters of `effect` (matchName `mn`, definition `def`) to write,
@@ -201,7 +224,14 @@ pub(super) fn plan<'a>(
                 attr: held.remove(&id),
             });
         }
-    } else if let Some(def) = def {
+    } else {
+        // Its values alone do not make the list of parameters AE has of the
+        // plug-in: AE 26.2.1 resets controls then ("effect controls
+        // conversion"), and L3tt3rM4pp3r2 ends it.
+        let def = def.ok_or(Problem::NoDefinition)?;
+        if let Some(id) = misfit(effect, mn, def) {
+            return Err(Problem::Parameter(id));
+        }
         for p in &def.params {
             if let Some(kind) = kind_of(p) {
                 out.push(Param {
@@ -211,16 +241,6 @@ pub(super) fn plan<'a>(
                     attr: held.remove(&p.id),
                 });
             }
-        }
-    } else {
-        for (id, a) in std::mem::take(&mut held) {
-            let kind = kind_of_value(mn, a).ok_or(Problem::Parameter(id))?;
-            out.push(Param {
-                id,
-                kind,
-                def: None,
-                attr: Some(a),
-            });
         }
     }
     for (id, a) in held {
@@ -518,9 +538,11 @@ fn pard(kind: u8, p: Option<&EffectParamDef>, size: [f64; 2]) -> ([u8; 148], Opt
         }
         GROUP_END => d[7] = 8,
         // A button's caption follows it; without it AE reports the
-        // project's data as missing.
+        // project's data as missing. Those of AE's own effects have no name.
         BUTTON => {
-            d[16..48].fill(0);
+            if p.is_none_or(|p| p.flags.ae_type.is_none()) {
+                d[16..48].fill(0);
+            }
             d[58] = 100;
             text = Some(p.map(|p| p.name.clone()).unwrap_or_default());
         }

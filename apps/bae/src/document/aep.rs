@@ -447,6 +447,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
         }
+        Unwritable::NoPlugIn(e) => {
+            tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
+                .replace("{effect}", e)
+        }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
         Unwritable::WorkingSpace(s) => tr("the working space {name}").replace("{name}", s),
         Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
