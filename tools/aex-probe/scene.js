@@ -252,3 +252,20 @@ scene(138, null, function (c, n) {
   var l = solid(c, "path crossing itself"), m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"), s = new Shape();
   s.vertices = [[80, 10], [115, 115], [22, 50], [138, 50], [45, 115]]; s.closed = true; m.property("ADBE Mask Shape").setValue(s); probe(l, n);
 });
+// 150 on: how much of a shape or text a plug-in gets that reaches out of the comp.
+function rect(c, w, h, x, y) {
+  var l = c.layers.addShape(), v = l.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");
+  v.addProperty("ADBE Vector Shape - Rect").property("ADBE Vector Rect Size").setValue([w, h]);
+  v.addProperty("ADBE Vector Graphic - Fill").property("ADBE Vector Fill Color").setValue([0.2, 0.8, 0.4, 1]);
+  return moved(l, x === undefined ? 160 : x, y === undefined ? 90 : y);
+}
+scene(150, null, function (c, n) { probe(rect(c, 120, 70, 290, 150.5), n); });
+scene(151, null, function (c, n) { probe(rect(c, 4000, 3000), n); });
+scene(152, null, function (c, n) { var l = rect(c, 400, 250); l.property("ADBE Transform Group").property("ADBE Scale").setValue([3000, 3000, 100]); probe(l, n); });
+scene(153, null, function (c, n) { probe(rect(c, 120, 70, 500, 90), n); });
+scene(154, null, function (c, n) { var l = rect(c, 120, 70); l.threeDLayer = true; l.property("ADBE Transform Group").property("ADBE Rotate Y").setValue(30); probe(l, n); });
+scene(155, null, function (c, n) {
+  var l = rect(c, 120, 70), p = l.property("ADBE Transform Group").property("ADBE Position");
+  p.setValueAtTime(0, [60, 90]); p.setValueAtTime(1, [260, 90]); c.motionBlur = true; l.motionBlur = true; probe(l, n);
+});
+scene(156, null, function (c, n) { probe(rect(c, 120, 70, 290, 150.5), n); c.resolutionFactor = [2, 2]; });
