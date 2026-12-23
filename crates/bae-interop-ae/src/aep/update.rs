@@ -10,7 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn body(file: &[u8]) -> Result<&[u8]> {
+/// What is in the file's outermost list.
+pub(super) fn body(file: &[u8]) -> Result<&[u8]> {
     if is_aep(file)
         && let Some(len) = Fields(file).u32(4)
         && let Some(data) = file.get(12..8 + len as usize)
@@ -66,21 +67,29 @@ pub(super) fn patch_filled(
     Ok(out)
 }
 
-/// The last id of an item or a layer, AE's own of a comp's views among them.
-pub(super) fn last_id(file: &[u8]) -> u32 {
-    fn last(chunks: &[Chunk<'_>]) -> u32 {
-        let of = |c: &Chunk<'_>| {
-            let id = match &c.id {
+/// The ids of the items and layers of a file, AE's own of each comp's views
+/// among them.
+pub(super) fn ids(file: &[u8]) -> HashSet<u32> {
+    fn collect(chunks: &[Chunk<'_>], out: &mut HashSet<u32>) {
+        for c in chunks {
+            out.extend(match &c.id {
                 b"idta" => Fields(c.data).u32(16),
                 b"ldta" => Fields(c.data).u32(0),
                 _ => None,
-            };
-            id.unwrap_or(0).max(last(&c.children))
-        };
-        chunks.iter().map(of).max().unwrap_or(0)
+            });
+            collect(&c.children, out);
+        }
     }
-    let chunks = body(file).ok().and_then(|b| parse_chunks(b, 0).ok());
-    chunks.map_or(0, |c| last(&c))
+    let mut out = HashSet::new();
+    if let Some(chunks) = body(file).ok().and_then(|b| parse_chunks(b, 0).ok()) {
+        collect(&chunks, &mut out);
+    }
+    out
+}
+
+/// The last of a file's [`ids`].
+pub(super) fn last_id(file: &[u8]) -> u32 {
+    ids(file).into_iter().max().unwrap_or(0)
 }
 
 /// The properties a comp publishes go by random ids in AE's file, which the
