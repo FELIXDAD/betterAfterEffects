@@ -3302,7 +3302,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::OPEN_LAYER | ids::OPEN_LAYER_SOURCE => {
-            let layer = session.lock().selected_layers.first().cloned();
+            // A script says which: a layer, or footage.
+            let given = |key: &str| {
+                let path = inv.params.get(key)?.as_str()?;
+                PrimPath::new(path).ok()
+            };
+            if let Some(item) = given("item") {
+                session.lock().footage_view = Some(item);
+                cx.invoke_with(bae_ui::action::ids::OPEN_PANEL, json!({"id": "footage"}));
+                return true;
+            }
+            let layer = given("layer");
+            let layer = layer.or_else(|| session.lock().selected_layers.first().cloned());
             if let Some(layer) = layer {
                 open_layer(cx, session, &layer, id == ids::OPEN_LAYER_SOURCE);
             }

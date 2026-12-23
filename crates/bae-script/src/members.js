@@ -88,13 +88,12 @@
         "propertyDepth propertyIndex propertyType",
     ],
     Property: [
-      "dimensionsSeparated enabled expression expressionEnabled name propertyParameters selected " +
-        "separationDimension separationLeader valueText",
+      "dimensionsSeparated enabled expression expressionEnabled name selected separationDimension separationLeader",
       "active alternateSource canSetAlternateSource canSetEnabled canSetExpression canVaryOverTime elided " +
         "essentialPropertySource expressionError hasMax hasMin isDropdownEffect isEffect isMask isModified " +
         "isSeparationFollower isSeparationLeader isSpatial isTimeVarying matchName maxValue minValue numKeys " +
         "parentProperty propertyDepth propertyIndex propertyType propertyValueType selectedKeys unitsText " +
-        "value",
+        "propertyParameters value valueText",
     ],
     RenderQueue: [
       "queueNotify",

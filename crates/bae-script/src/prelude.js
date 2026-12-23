@@ -642,12 +642,37 @@
     return guides.length;
   }
 
+  function rateOf(item, field) {
+    if (item._i().isStill)
+      throw new Error("After Effects error: Unable to change property \u201c" + field + "\u201d of the mainSource of item \u201c" + item.name +
+        "\u201d, because the footage source is a still.");
+    throw new Error("After Effects error: Unable to set " + field + " directly on a FootageItem. Instead, set conformFrameRate on the item\u2019s mainSource or proxySource.");
+  }
   function FootageItem(path) { return once(this, path, AVItem); }
   FootageItem.prototype = derive(AVItem.prototype, {
     constructor: { value: FootageItem },
     file: { get: function () { var f = this._i().file; return f ? new g.File(f) : null; } },
     width: { get: function () { return this._i().width; }, set: function (v) { setSolid(this, "width", v); } },
     height: { get: function () { return this._i().height; }, set: function (v) { setSolid(this, "height", v); } },
+    // Footage is as long and as fast as its source says.
+    duration: {
+      get: function () { return this._i().duration; },
+      set: function (v) {
+        if (!(v >= 0 && v <= 10800)) badValue("duration", "Value " + v + " out of range 0 to 10800.");
+        throw new Error("After Effects error: Unable to change the duration of item \u201c" + this.name + "\u201d, because it is not a CompItem.");
+      },
+    },
+    frameRate: {
+      get: function () { return this._i().frameRate; },
+      set: function (v) {
+        if (!(v >= 1 && v <= 999)) badValue("frameRate", "Value " + v + " out of range 1 to 999.");
+        rateOf(this, "frameRate");
+      },
+    },
+    frameDuration: {
+      get: function () { var r = this._i().frameRate; return r > 0 ? 1 / r : 0; },
+      set: function () { rateOf(this, "frameDuration"); },
+    },
     pixelAspect: {
       get: function () { return this._i().pixelAspect; },
       set: function (v) {
@@ -1063,6 +1088,15 @@
       H("setExpression", { path: this._p, attr: this._a, source: this.expression, enabled: !!on });
     },
     get expressionError() { return propInfo(this).expression ? H("expressionError", { path: this._p, attr: this._a }) : ""; },
+    // A menu's items, a Dropdown Menu Control's own ones among them, and the
+    // one chosen.
+    get propertyParameters() {
+      var own = this.isDropdownEffect && fromHost(H("sample", { path: this._p, attr: "menu_items" }));
+      var items = own ? JSON.parse(own) : this._menu;
+      if (!items) throw new Error("After Effects error: This property has no menu options.");
+      return items.slice();
+    },
+    get valueText() { return this.propertyParameters[this.value - 1] || ""; },
     toJSON: function () { return { property: this._n, value: this.value }; },
   };
 
@@ -1395,6 +1429,7 @@
       return effectInfo(e.path).params.map(function (p) {
         var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
         hide(made, "_range", p.range);
+        hide(made, "_menu", p.menu);
         return made;
       });
     }, {
@@ -1920,6 +1955,12 @@
     get containingComp() { return new CompItem(this._i().comp); },
     get parent() { return mkLayer(this._i().parent); },
     set parent(l) { layerSetter("parent").call(this, l ? l : null); },
+    // A layer has groups, and none can be added.
+    canAddProperty: function () { return false; },
+    addProperty: function (name) {
+      if (name === undefined) throw new Error("After Effects error: Unable to call \u201caddProperty\u201d because the call requires 1 parameter.");
+      throw new Error("After Effects error: Can not add a property with name \u201c" + name + "\u201d to this PropertyGroup, because this propertyGroup is neither an INDEXED_GROUP nor a text animator property group.");
+    },
     setParentWithJump: function (l) { layerSetter("parentJump").call(this, l ? l : null); },
     activeAtTime: function (t) { return this._i().enabled && shownAt(this, t); },
     // The part from `time` on is a new layer above this one, and selected.
