@@ -17,7 +17,7 @@ category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Brightness & Contrast 2"]
 keywords = ["brightness", "contrast", "exposure", "lighten", "darken"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/brightness_contrast.wgsl"
 identity_when = "params.brightness == 0 && params.contrast == 0"
 

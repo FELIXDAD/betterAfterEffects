@@ -53,7 +53,12 @@ fn image_px(u: vec2<f32>, rect: vec4<f32>, sampling: vec4<f32>, straight: bool) 
     }
     src.a = whole(src.a);
     out.light = src.rgb;
-    out.src = vec4<f32>(src.rgb * select(1.0, src.a, straight), src.a);
+    // (As `select(1.0, src.a, straight)` the last bit of some 32-bit pixels is
+    // rounded unlike before.)
+    if straight {
+        src = vec4<f32>(src.rgb * src.a, src.a);
+    }
+    out.src = src;
     return out;
 }
 

@@ -17,7 +17,7 @@ category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Exposure2"]
 keywords = ["exposure", "stops", "offset", "gamma", "hdr"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/exposure.wgsl"
 identity_when = "params.channels == 1 && params.master_exposure == 0 && params.master_offset == 0 && params.master_gamma == 1"
 

@@ -24,7 +24,7 @@ use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 pub(super) const UNIFORM_BYTES: usize = 64 + 6 * 32;
 
@@ -310,6 +310,9 @@ impl Effect for HueSaturation {
     }
     fn parameter_ids(&self) -> &'static [u32] {
         &[3]
+    }
+    fn keeps_opaque(&self, _: &RenderEffect) -> bool {
+        true
     }
     fn render(
         &self,
