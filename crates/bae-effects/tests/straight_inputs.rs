@@ -6,7 +6,7 @@ mod common;
 
 use bae_effects::Standalone;
 use bae_render::{EffectParams, IRect, ImageAlpha};
-use common::{F32, Pixels, Rng, context, instance, values};
+use common::{F16, F32, Pixels, Rng, context, instance, values};
 
 // The shaders are the same everywhere, and one platform is enough.
 #[cfg_attr(windows, ignore = "compiles every effect for 25 minutes")]
@@ -73,36 +73,55 @@ fn every_effect_reads_straight_pictures() {
 fn effects_that_keep_a_picture_opaque_do() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(64, 48);
-    let picture = Pixels::new(rect, |x, y| {
+    let smooth = Pixels::new(rect, |x, y| {
         let (u, v) = (x as f32 / 64.0, y as f32 / 48.0);
         [1.2 * u, v, 1.0 - u * v, 1.0]
     });
-    let picture = picture.upload(&gpu, F32);
+    let noise = std::cell::RefCell::new(Rng(7));
+    let noise = smooth.map(|_| {
+        let mut rng = noise.borrow_mut();
+        let mut level = || rng.next() as f32;
+        [level(), level(), level(), 1.0]
+    });
+    // As 8, 16 and 32 bpc keep pictures, and how the result is written there:
+    // (format, float, whole, 16 bpc).
+    let depths = [
+        (F16, false, false, false),
+        (F16, false, true, false),
+        (F16, false, true, true),
+        (F32, true, true, false),
+    ];
+    let pictures = [F16, F32].map(|f| [&smooth, &noise].map(|p| p.upload(&gpu, f)));
     let (mut kept, mut wrong) = (0, Vec::new());
     for fx in bae_effects::builtins() {
         let mut rng = Rng::of(&fx.info.match_name);
-        for _ in 0..4 {
+        for k in 0..2 {
             let inst = instance(&fx.info.match_name, values(fx, &mut rng, [64., 48.]));
             if !fx.effect().keeps_opaque(&inst) {
                 continue;
             }
-            let p = EffectParams {
-                layer_bounds: rect,
-                ..EffectParams::new(&inst)
-            };
-            let mut target = Standalone::new(gpu.clone(), F32);
-            let out = fx.render(&mut target, &p, &picture, rect).unwrap();
-            target.finish().unwrap();
-            kept += 1;
-            if Pixels::download(&gpu, &out)
-                .data
-                .iter()
-                .any(|p| p[3] != 1.0)
-            {
-                wrong.push(fx.info.match_name.clone());
+            for (format, float, whole, sixteen_bpc) in depths {
+                let p = EffectParams {
+                    layer_bounds: rect,
+                    float,
+                    whole,
+                    sixteen_bpc,
+                    ..EffectParams::new(&inst)
+                };
+                let picture = &pictures[(format == F32) as usize][k];
+                let mut target = Standalone::new(gpu.clone(), format);
+                let out = fx.render(&mut target, &p, picture, rect).unwrap();
+                target.finish().unwrap();
+                kept += 1;
+                let out = Pixels::download(&gpu, &out);
+                let least = out.data.iter().fold(1f32, |least, p| least.min(p[3]));
+                if out.data.iter().any(|p| p[3] != 1.0) {
+                    let name = &fx.info.match_name;
+                    wrong.push(format!("{name}, {:?}: {least}", p.store()));
+                }
             }
         }
     }
-    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
     assert!(kept > 80, "{kept}");
 }
