@@ -1731,7 +1731,7 @@ impl AexEffect {
             && bae_aex_host::gpu_enabled();
         self.caps.threaded_rendering
             && !on_gpu
-            && !self.listening.lock().any()
+            && !self.listening.lock().any(&params.effect.path)
             && !params.ahead.is_empty()
             && params.translated_values.is_none()
             && self.layer_inputs(params.effect).next().is_none()
@@ -2229,7 +2229,7 @@ impl AexEffect {
         }
         let mut context = self.context(params);
         context.same = same;
-        let expected = self.listening.lock().at(now);
+        let expected = self.listening.lock().at(&params.effect.path, now);
         if !expected.is_empty() {
             context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
         }
@@ -2284,10 +2284,15 @@ impl AexEffect {
                 if rounds > crate::sound::MOST_ROUNDS {
                     return Err(e);
                 }
-                self.listening.lock().note(asks, now);
+                self.listening.lock().note(&params.effect.path, asks, now);
                 context.sounds.extend(self.listen(params, asks)?);
             }
             self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            let unheard = runner.take_unheard();
+            if !unheard.is_empty() {
+                let mut listening = self.listening.lock();
+                listening.unheard(&params.effect.path, &unheard, now);
+            }
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
@@ -2771,8 +2776,7 @@ impl Effect for AexEffect {
             || self.caps.wide_time_input
             || self.caps.automatic_wide_time_input
             || self.data_moves(params)
-            || self.caps.audio.uses_audio
-            || self.listening.lock().any()
+            || self.listening.lock().any(&params.effect.path)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same

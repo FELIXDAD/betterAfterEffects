@@ -94,7 +94,11 @@ pub(super) unsafe extern "C" fn checkout(
         scale: scale as u32,
         rate: (rate as u32) >> 16,
     };
-    let there = frame.sounds.iter().find(|s| s.ask == ask);
+    let there = frame.sounds.iter().position(|s| s.ask == ask);
+    if let Some(i) = there {
+        frame.heard[i] = true;
+    }
+    let there = there.map(|i| &frame.sounds[i]);
     let (pcm, samples) = there.map_or((&[][..], ask.samples()), |s| (&s.pcm.0, s.samples));
     let handed = Handed {
         data: form(pcm, samples.max(0) as usize, bytes, channels, kind),

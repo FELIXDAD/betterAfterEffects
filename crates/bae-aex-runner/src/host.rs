@@ -918,6 +918,7 @@ impl Call {
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 sounds: Vec::new(),
+                heard: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
@@ -1195,6 +1196,8 @@ pub(crate) struct FrameCall {
     pub(crate) renders_wanted: Vec<LayerRender>,
     /// The sounds BAE sent, and what the plug-in asked for besides.
     pub(crate) sounds: Vec<Sound>,
+    /// Which of them it asked for.
+    pub(crate) heard: Vec<bool>,
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
@@ -5548,6 +5551,7 @@ impl Module {
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 sounds: context.sounds.clone(),
+                heard: vec![false; context.sounds.len()],
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
@@ -5809,7 +5813,7 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            context: context.clone(),
+            context: context.silent(),
             input: world_rect(input),
             request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
@@ -5861,6 +5865,8 @@ impl Module {
         let (read, late, sounds) = unsafe {
             instance.asked_values = (*frame).take_asked_values();
             let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            let sent = (*frame).sounds.iter().zip(&(*frame).heard);
+            instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
             (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
@@ -6675,6 +6681,8 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// [`Self::take_unheard`].
+    unheard: Vec<SoundAsk>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
 }
@@ -6687,6 +6695,11 @@ impl Instance {
     /// [`PreRendered::values_at`] of the last frame rendered.
     pub fn take_asked_values(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked_values)
+    }
+
+    /// The sounds of the last frame rendered that it did not ask for.
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     fn keep_pre_render(&mut self, last: LastPreRender) {

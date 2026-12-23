@@ -9,43 +9,97 @@ use bae_render::effect::EffectParams;
 /// A frame is drawn again this often at most, each time with more sound.
 pub(crate) const MOST_ROUNDS: usize = 8;
 
-/// What a plug-in asked for lately, and at which frame.
+/// What a plug-in's effects asked for lately.
 #[derive(Default)]
-pub(crate) struct Listening(Vec<(SoundAsk, FrameTime)>);
+pub(crate) struct Listening(Vec<Asked>);
+
+struct Asked {
+    effect: PrimPath,
+    ask: SoundAsk,
+    at: FrameTime,
+    /// Another frame asks for the same around its time (`true`), as effects that move
+    /// to the sound do, or for the same of the layer (`false`). `None`: not known yet.
+    moves: Option<bool>,
+}
+
+impl Asked {
+    /// What it asks for at frame `now`, if it moves and if it does not.
+    fn both(&self, now: FrameTime) -> [SoundAsk; 2] {
+        let start = self.ask.start + shift(self.at, now, self.ask.scale);
+        [SoundAsk { start, ..self.ask }, self.ask]
+    }
+}
 
 impl Listening {
-    /// Whether the plug-in listens at all.
-    pub fn any(&self) -> bool {
-        !self.0.is_empty()
+    /// Whether `effect` listens at all.
+    pub fn any(&self, effect: &PrimPath) -> bool {
+        self.0.iter().any(|a| a.effect == *effect)
     }
 
-    /// It asked for `asks`, which nobody expected, at frame `now`.
-    pub fn note(&mut self, asks: &[SoundAsk], now: FrameTime) {
+    /// `effect` asked for `asks`, which nobody expected, at frame `now`.
+    pub fn note(&mut self, effect: &PrimPath, asks: &[SoundAsk], now: FrameTime) {
         let form = |a: &SoundAsk| (a.param, a.duration, a.scale, a.rate);
         // (What was expected of one like it was wrong.)
-        self.0
-            .retain(|(old, at)| *at == now || !asks.iter().any(|a| form(a) == form(old)));
-        self.0.extend(asks.iter().map(|a| (*a, now)));
-        let many = self.0.len().saturating_sub(4);
+        self.0.retain(|old| {
+            old.effect != *effect
+                || old.at == now
+                || !asks.iter().any(|a| form(a) == form(&old.ask))
+        });
+        self.0.extend(asks.iter().map(|ask| Asked {
+            effect: effect.clone(),
+            ask: *ask,
+            at: now,
+            moves: None,
+        }));
+        // Few of each effect, and of effects that are gone.
+        let mut many = self.0.iter().filter(|a| a.effect == *effect).count();
+        self.0.retain(|a| {
+            let old = many > 4 && a.effect == *effect;
+            many -= usize::from(old);
+            !old
+        });
+        let many = self.0.len().saturating_sub(256);
         self.0.drain(..many);
     }
 
-    /// What it likely asks for at frame `now`: the same around that time, as effects
-    /// that move to the sound do, or the same of the layer.
-    pub fn at(&self, now: FrameTime) -> Vec<SoundAsk> {
+    /// What `effect` likely asks for at frame `now`.
+    pub fn at(&self, effect: &PrimPath, now: FrameTime) -> Vec<SoundAsk> {
         let mut out: Vec<SoundAsk> = Vec::new();
-        for (ask, then) in &self.0 {
-            let moved = SoundAsk {
-                start: ask.start + shift(*then, now, ask.scale),
-                ..*ask
+        for asked in self.0.iter().filter(|a| a.effect == *effect) {
+            let [moved, same] = asked.both(now);
+            let expected = match asked.moves {
+                Some(true) => [moved; 2],
+                Some(false) => [same; 2],
+                None => [moved, same],
             };
-            for a in [moved, *ask] {
-                if !out.contains(&a) {
-                    out.push(a);
+            for ask in expected {
+                if !out.contains(&ask) {
+                    out.push(ask);
                 }
             }
         }
         out
+    }
+
+    /// Of what was expected ([`Self::at`]) `effect` did not ask for `these`: not sent
+    /// again.
+    pub fn unheard(&mut self, effect: &PrimPath, these: &[SoundAsk], now: FrameTime) {
+        self.0.retain_mut(|asked| {
+            if asked.effect != *effect {
+                return true;
+            }
+            let [moved, same] = asked.both(now).map(|a| !these.contains(&a));
+            match asked.moves {
+                Some(true) => moved,
+                Some(false) => same,
+                None => {
+                    if moved != same {
+                        asked.moves = Some(moved);
+                    }
+                    moved || same
+                }
+            }
+        });
     }
 }
 
@@ -130,20 +184,31 @@ mod tests {
         }
     }
 
-    /// The next frame's sound is expected around it, or where it was.
+    /// The next frame's sound is expected around it, or where it was, until one of them
+    /// turns out to be right; what is not asked for any more is not sent.
     #[test]
     fn the_next_frame_is_expected_to_ask_alike() {
+        let effect = PrimPath::new("/comp/layers/a/effects/b").unwrap();
+        let other = PrimPath::new("/comp/layers/a/effects/c").unwrap();
         let mut l = Listening::default();
-        assert!(!l.any() && l.at(at(0)).is_empty());
-        l.note(&[ask(-2002)], at(0));
-        assert_eq!(l.at(at(0)), [ask(-2002)]);
-        assert_eq!(l.at(at(3003)), [ask(1001), ask(-2002)]);
+        assert!(!l.any(&effect) && l.at(&effect, at(0)).is_empty());
+        l.note(&effect, &[ask(-2002)], at(0));
+        assert!(l.any(&effect) && !l.any(&other));
+        assert_eq!(l.at(&effect, at(0)), [ask(-2002)]);
+        assert_eq!(l.at(&effect, at(3003)), [ask(1001), ask(-2002)]);
+        l.unheard(&effect, &[ask(-2002)], at(3003));
+        assert_eq!(l.at(&effect, at(4004)), [ask(2002)]);
         // Neither: what it asks now counts.
-        l.note(&[ask(777)], at(3003));
-        assert_eq!(l.at(at(3003)), [ask(777)]);
+        l.note(&effect, &[ask(777)], at(3003));
+        l.unheard(&effect, &[ask(1001)], at(3003));
+        assert_eq!(l.at(&effect, at(3003)), [ask(777)]);
         // Two of one frame are both expected.
-        l.note(&[ask(888)], at(3003));
-        assert_eq!(l.at(at(3003)), [ask(777), ask(888)]);
+        l.note(&effect, &[ask(888)], at(3003));
+        assert_eq!(l.at(&effect, at(3003)), [ask(777), ask(888)]);
+        l.unheard(&effect, &[ask(1778), ask(1889)], at(4004));
+        assert_eq!(l.at(&effect, at(5005)), [ask(777), ask(888)]);
+        l.unheard(&effect, &[ask(777), ask(888)], at(5005));
+        assert!(!l.any(&effect));
         assert_eq!(shift(at(0), at(1001), 24), 1);
     }
 }
