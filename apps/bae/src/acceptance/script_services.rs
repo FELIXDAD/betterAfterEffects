@@ -262,8 +262,8 @@ fn scripts_save_frames_sample_past_the_layer_and_quit() {
 
 /// FMT's shape merge: `executeCommand` Copy and Paste of selected shape
 /// groups inside the run (the result read at once); a shape layer's pixels
-/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` then `app.quit()`
-/// run in that order after the script.
+/// for `sampleImage`; `project.close(DO_NOT_SAVE_CHANGES)` closes at once, so
+/// that the `app.quit()` after it, which runs after the script, asks nothing.
 #[test]
 fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
     let Some(gpu) = gpu() else {
@@ -311,22 +311,19 @@ fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
         if (got.text !== "shape") throw Error("sampled " + got.text);
         if (got.autoKernType !== AutoKernType.METRIC_KERN) throw Error("kerning " + got.autoKernType);
         app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
+        if (app.project.numItems !== 0) throw Error("not closed");
         app.quit();
         "#,
     );
     assert_eq!(
         *posted.lock().unwrap(),
-        vec![
-            (
-                bae_ui::action::ids::CLOSE_PROJECT.to_owned(),
-                json!({"changes": "discard"})
-            ),
-            (
-                bae_ui::action::ids::QUIT.to_owned(),
-                serde_json::Value::Null
-            ),
-        ]
+        vec![(
+            bae_ui::action::ids::QUIT.to_owned(),
+            serde_json::Value::Null
+        )]
     );
+    assert!(query::comps(h.state().doc.stage()).is_empty());
+    assert!(!h.state().doc.is_dirty());
 }
 
 #[test]
@@ -955,4 +952,122 @@ fn windows_script_native_paths_and_uris() {
         check(new Folder(Folder.system + "/tools").parent.fsName, Folder.system.fsName);
         "#,
     );
+}
+
+/// `app.newProject`, `app.open` and `project.close` put another project in the
+/// open one's place, and the script goes on with that (AE 26.2.1).
+#[test]
+fn a_script_goes_on_in_the_project_it_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let told = || std::fs::read_to_string(dir.path().join("told.txt")).unwrap_or_default();
+    let tell = r#"function tell(x) {
+            var f = new File("told.txt"); f.open("a"); f.write(x + "|"); f.close();
+        }
+        function names() {
+            var out = [], i;
+            for (i = 1; i <= app.project.numItems; i++) out.push(app.project.item(i).name);
+            return out.join(",");
+        }
+        "#;
+    run(
+        &mut h,
+        &format!(
+            r#"{tell}
+            app.project.items.addComp("First", 100, 80, 1, 2, 25);
+            app.project.save(new File("first.bae"));
+            tell(app.newProject() === app.project);
+            tell(names() + " " + app.project.file);
+            var c = app.project.items.addComp("Second", 320, 240, 1, 2, 25);
+            c.layers.addSolid([1, 0, 0], "Red", 320, 240, 1);
+            tell(names().indexOf("Second") >= 0);
+            app.project.save(new File("second.bae"));
+            tell(app.open(new File("first.bae")) === app.project);
+            tell(names() + " " + app.project.file.name + " " + app.project.dirty);
+            app.project.item(1).name = "First again";
+            tell(app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES));
+            tell(names() + " " + app.project.file);
+            app.openFast(new File("second.bae"));
+            tell(app.project.file.name + " " + app.project.dirty);
+            app.project.item(1).comment = "kept";
+            tell(app.project.close(CloseOptions.SAVE_CHANGES));
+            app.open(new File("second.bae"));
+            tell(app.project.item(1).comment);
+            try {{ app.open(new File("none.bae")); }} catch (e) {{ tell(e.message.indexOf("not valid") > 0); }}
+            try {{ app.open("second.bae"); }} catch (e) {{ tell(e.message.indexOf("File or Folder") > 0); }}
+            var broken = new File("broken.bae"); broken.open("w"); broken.write("no project"); broken.close();
+            try {{ app.open(broken); tell("opened"); }} catch (e) {{ tell("refused"); }}
+            tell(app.project.file.name);
+            "#
+        ),
+    );
+    assert_eq!(
+        told().split('|').collect::<Vec<_>>(),
+        [
+            "true",
+            " null",
+            "true",
+            "true",
+            "First first.bae false",
+            "true",
+            " null",
+            "second.bae false",
+            "true",
+            "kept",
+            "true",
+            "true",
+            "refused",
+            "second.bae",
+            ""
+        ]
+    );
+    assert!(h.state().dialogs.unexpected.is_empty() && h.state().dialogs.errors.is_empty());
+    assert_eq!(query::comps(h.state().doc.stage()).len(), 1);
+    // After Effects' projects too.
+    ae_pictures::from_ae("eyes", dir.path());
+    run(
+        &mut h,
+        r#"app.open(new File("eyes.aep"));
+        if (!app.project.numItems || app.project.item(1).name === "Second") throw Error("not opened");"#,
+    );
+    // Undo goes back in the project that is open now.
+    run(
+        &mut h,
+        r#"app.newProject(); app.project.items.addComp("Third", 10, 10, 1, 1, 25);"#,
+    );
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui::action::ids::UNDO));
+    settle(&mut h);
+    assert!(query::comps(h.state().doc.stage()).is_empty());
+}
+
+/// Unsaved changes: the user is asked as with the menu's commands, and Cancel
+/// gives the script null and the project it had.
+#[test]
+fn a_script_that_replaces_a_changed_project_asks() {
+    for (key_, told) in [(Key::Escape, "null 1"), (Key::D, "true 0")] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut h = desktop(dir.path());
+        h.state_mut().alerts = true;
+        let source = r#"app.project.items.addComp("Mine", 100, 80, 1, 2, 25);
+            var p = app.newProject();
+            var f = new File("told.txt"); f.open("w");
+            f.write((p === null ? "null" : p === app.project) + " " + app.project.numItems); f.close();"#;
+        let args = json!({"source": source, "interactive": true});
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, args));
+        for _ in 0..20 {
+            frame(&mut h);
+        }
+        assert!(h.state().workspace.current_alert().is_some(), "{key_:?}");
+        assert!(!dir.path().join("told.txt").exists());
+        key(&mut h, Modifiers::NONE, key_);
+        for _ in 0..20 {
+            frame(&mut h);
+        }
+        settle(&mut h);
+        let text = std::fs::read_to_string(dir.path().join("told.txt")).unwrap();
+        assert_eq!(text, told, "{key_:?}");
+        assert!(h.state().workspace.current_alert().is_none());
+    }
 }

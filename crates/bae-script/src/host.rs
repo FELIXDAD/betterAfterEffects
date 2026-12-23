@@ -1626,6 +1626,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "post",
                     &json!({"op": op, "args": args["args"].clone()}),
                 ),
+                // After the run too; the others would leave the script with
+                // the project that goes.
+                "replaceProject" if args["args"]["how"] == "close" => {
+                    desktop.call(&s.scope, s.stage(), "closeProject", &args["args"])
+                }
                 _ => Err(format!("{op} is not available in a script session")),
             }
         }

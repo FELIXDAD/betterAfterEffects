@@ -1447,6 +1447,14 @@ impl Shell {
             } else {
                 self.after_save.take()
             };
+            // Not saved: a script that waits for another project keeps this one.
+            let script = after.as_ref().and_then(|inv| {
+                let window = inv.params.get("script_window")?.as_u64()?;
+                Some(bae_ui_motion::script_services::keep_project(window))
+            });
+            if done.result.is_err() {
+                self.pending.extend(script);
+            }
             match done.result {
                 Ok(()) => {
                     tracing::info!("saved {}", done.target.display());
@@ -3195,11 +3203,14 @@ impl Shell {
                 }
             }
             Err(error) => {
-                self.workspace
-                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                        bae_ui::dialog::AlertKind::Error,
-                        files::open_error(&job.path, &error),
-                    )));
+                let error = files::open_error(&job.path, &error);
+                if !crate::view_state::script_opens_nothing(&self.app, &error) {
+                    self.workspace
+                        .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                            bae_ui::dialog::AlertKind::Error,
+                            error,
+                        )));
+                }
                 self.offer_left_copy(Some(&job.path));
             }
         }
