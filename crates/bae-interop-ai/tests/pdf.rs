@@ -670,3 +670,23 @@ fn real_illustrator_files() {
         }
     }
 }
+
+/// Files that open without a password and forbid printing and changes, not copying, read like
+/// others, their texts too (`copy.pdf` has the encryption that Illustrator writes, `copy3.pdf`
+/// the one before it). The rest says why it is not read.
+#[test]
+fn a_protected_file_opens_without_a_password() {
+    let read = |bytes: &[u8]| read_bytes("protected.ai", bytes).map_err(|e| e.to_string());
+    let copy = include_bytes!("data/protected/copy.pdf");
+    let copy3 = include_bytes!("data/protected/copy3.pdf");
+    for bytes in [&copy[..], copy3] {
+        let doc = read(bytes).unwrap();
+        assert_eq!(doc.artboards[0].layers[0].name, "A layer");
+        assert_eq!(doc.artboards[0].layers[0].items.len(), 1);
+    }
+    let why = |bytes: &[u8]| read(bytes).unwrap_err();
+    let password = why(include_bytes!("data/protected/password.pdf"));
+    assert!(password.contains("need a password"), "{password}");
+    let no_copy = why(include_bytes!("data/protected/no-copy.pdf"));
+    assert!(no_copy.contains("may not be copied"), "{no_copy}");
+}
