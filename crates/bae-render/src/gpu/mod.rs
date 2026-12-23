@@ -696,9 +696,11 @@ impl Shared {
         Some(p)
     }
 
-    /// Only on Metal, the one they were timed on.
+    /// Not where it is drawn in software (Windows' WARP): its compiler crashes
+    /// when threads use it at the same time (`d3d10warp.dll`,
+    /// `JITBaseVariable::OptimizeCopy`), and a picture takes far longer anyway.
     pub(crate) fn uses_modes(gpu: &bae_gpu::GpuContext) -> bool {
-        gpu.adapter_info().backend == wgpu::Backend::Metal
+        gpu.adapter_info().device_type != wgpu::DeviceType::Cpu
     }
 
     /// The pipeline of one blend mode: twice as fast as the one for any. `None`
@@ -1003,6 +1005,12 @@ impl CompositorWarmUp {
         }
         formats
     }
+
+    /// The work of [`Self::Modes`], on any adapter (packaging has none but the
+    /// software one).
+    pub fn prepare_modes(gpu: &Arc<bae_gpu::GpuContext>) {
+        Shared::get(gpu).warm_modes(&Self::formats(gpu));
+    }
 }
 
 impl bae_gpu::WarmUp for CompositorWarmUp {
@@ -1048,7 +1056,7 @@ impl bae_gpu::WarmUp for CompositorWarmUp {
         }
         if *self == CompositorWarmUp::Modes {
             if shared.uses_modes {
-                shared.warm_modes(&Self::formats(gpu));
+                Self::prepare_modes(gpu);
             }
             return Ok(());
         }
