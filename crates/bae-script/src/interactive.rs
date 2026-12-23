@@ -59,6 +59,20 @@ impl RunUndo {
     }
 }
 
+/// Scripts with windows that may be open at once, and as many more that only
+/// wait for their tasks: each has a thread and an engine.
+const MOST: usize = 32;
+
+/// The error of a script that is one too many to wait for its tasks.
+pub const TOO_MANY_TASKS: &str = "The tasks this script scheduled (app.scheduleTask) do not run: 32 scripts already wait for theirs.";
+
+impl Sessions {
+    fn waiting_for_tasks(&self) -> usize {
+        let all = self.pending.values();
+        all.filter(|(_, w, _)| w.tree["type"] == BACKGROUND).count()
+    }
+}
+
 #[derive(Default)]
 struct Sessions {
     next: u64,
@@ -140,12 +154,7 @@ impl ScriptWindows {
     ) -> Reply {
         let (id, source) = {
             let mut s = self.0.lock().unwrap();
-            let windows = s.pending.values();
-            if windows
-                .filter(|(_, w, _)| w.tree["type"] != BACKGROUND)
-                .count()
-                >= 32
-            {
+            if s.pending.len() - s.waiting_for_tasks() >= MOST {
                 return Err("close a script window before opening another".into());
             }
             s.next += 1;
@@ -262,6 +271,12 @@ impl ScriptWindows {
                         .as_object_mut()
                         .and_then(|t| t.remove("error"))
                         .and_then(|e| e.as_str().map(str::to_owned));
+                    if tree["type"] == BACKGROUND
+                        && self.0.lock().unwrap().waiting_for_tasks() >= MOST
+                    {
+                        let told = error.map_or_else(String::new, |e| format!("{e}\n"));
+                        return Err(format!("{told}{TOO_MANY_TASKS}"));
+                    }
                     let images = match tree.as_object_mut().and_then(|t| t.remove("images")) {
                         Some(Value::Object(new)) if !new.is_empty() => {
                             let mut all = (*images).clone();

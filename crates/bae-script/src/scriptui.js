@@ -393,10 +393,11 @@
     var line = typeof e.line === "number" ? [null, e.line] : /script:(\d+)/.exec(e.stack || "");
     return (e.name || "Error") + (line ? " at line " + line[1] : "") + ": " + e.message;
   }
-  function interact(root) {
+  // `error`: one to tell with the window.
+  function interact(root, error) {
     if (typeof __uiWait !== "function") throw new Error("ScriptUI needs an interactive script host");
     root.visible = true;
-    var error = null;
+    if (error === undefined) error = null;
     while (root.visible) {
       var nodes = {}, tree = snapshot(root, nodes, 0);
       tree.images = newImages();
@@ -484,8 +485,7 @@
   };
   // The tasks of app.scheduleTask run where the functions are that they call: a
   // script without windows (any more) waits here for those that are to come.
-  function runTasks() {
-    var error = null;
+  function runTasks(error) {
     while (g.__tasksLeft()) {
       var tree = { type: "background" };
       if (error !== null) { tree.error = error; error = null; }
@@ -495,10 +495,14 @@
     }
     if (error !== null) throw new Error(error);
   }
-  g.__finishUI = function (panel) {
-    if (panel && panel.children.length) interact(panel);
-    else if (palette && palette.visible) interact(palette);
-    runTasks();
+  // The script has ended, with `error` (or null). False: there is no window and no
+  // task, so nobody has told the error.
+  g.__finishUI = function (panel, error) {
+    var root = panel && panel.children.length ? panel : palette && palette.visible ? palette : null;
+    if (!root && !g.__tasksLeft()) return false;
+    if (root) { interact(root, error); error = null; }
+    runTasks(error);
+    return true;
   };
   // confirm/prompt windows; the host translates the default title and the buttons.
   g.__scriptQuestion = function (type, message, initial, title) {
