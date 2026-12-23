@@ -563,6 +563,7 @@ impl<'a> MockPass<'a> {
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
                         .is_some_and(|s| s.starts_with("*.")),
+                    range: bae_model::asset::sequence_range(&src),
                     blend: None,
                     proxy_of: None,
                 }))

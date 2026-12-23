@@ -296,10 +296,16 @@
       Object.defineProperty(this, "_as", {value:v, configurable:true});
     }
   });
-  [["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
-    Object.defineProperty(ImportOptions.prototype, d[0], {
-      get:function () {return d[1];},
-      set:function (v) {if (v !== d[1]) throw new Error("ImportOptions." + d[0] + " = " + v + " is not supported by BAE scripting yet");}
+  // A part of a numbered sequence, by its frame numbers; 0 and 0: all of it.
+  ["rangeStart", "rangeEnd"].forEach(function (name) {
+    Object.defineProperty(ImportOptions.prototype, name, {
+      configurable: true,
+      get:function () {return this["_" + name] || 0;},
+      set:function (v) {
+        if (typeof v !== "number" || v % 1) throw new Error("After Effects error: Unable to set \u201c" + name + "\u201d. " + v + " is not an integer.");
+        if (v < 0) throw new Error("After Effects error: Sequence range " + (name === "rangeStart" ? "start" : "end") + " can not be negative.");
+        Object.defineProperty(this, "_" + name, {value:v, configurable:true});
+      }
     });
   });
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;
@@ -318,7 +324,13 @@
   project.importFile = function (options) {
     var kind = {3812:"retain_size",3814:"composition"}[options.importAs];
     if (kind) return new g.CompItem(host("photoshop",{path:options.file.fsName,kind:kind}));
-    return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence,alphabetical:!!options.forceAlphabetical}));
+    var args = {path:options.file.fsName,sequence:!!options.sequence,alphabetical:!!options.forceAlphabetical};
+    if (options.sequence && (options.rangeStart || options.rangeEnd)) {
+      if (options.rangeEnd < options.rangeStart)
+        throw new Error("After Effects error: The range end can not be less than the range start.");
+      args.range = [options.rangeStart, options.rangeEnd];
+    }
+    return new FootageItem(host("import", args));
   };
   // Footage by its file: what is in the project, and where the file is found.
   function fileArgument(call, file, more) {

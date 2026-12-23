@@ -15,6 +15,8 @@ struct Source {
     file: AssetFile,
     sequence: bool,
     mode: bae_media::SequenceMode,
+    /// The part of the sequence its item is ([`bae_model::asset::sequence_part`]).
+    part: Option<(i64, i64)>,
     /// The size its item has.
     size: Option<[u32; 2]>,
 }
@@ -82,9 +84,13 @@ struct SequenceStamp {
 }
 
 impl SequenceStamp {
-    fn read(path: &Path) -> Option<Self> {
-        let seq = bae_media::sequence::detect_sequence(path).ok()??;
-        let first = seq.path_for(seq.first());
+    /// The files of the sequence `path` is of; of a part of it only those.
+    fn read(path: &Path, part: Option<(i64, i64)>) -> Option<Self> {
+        let mut seq = bae_media::sequence::detect_sequence(path).ok()??;
+        if let Some((first, last)) = part {
+            seq = seq.within(first, last);
+        }
+        let first = seq.path_for(seq.frames[0]);
         let members = seq
             .frames
             .iter()
@@ -97,8 +103,11 @@ impl SequenceStamp {
     }
 }
 
+/// By the file a sequence was imported from and the part of it.
+type Stamps = HashMap<(String, Option<(i64, i64)>), Arc<SequenceStamp>>;
+
 fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
-    let mut sequences: HashMap<String, Arc<SequenceStamp>> = HashMap::new();
+    let mut sequences = Stamps::new();
     for scan in scans {
         let assets = match &scan.project {
             Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
@@ -107,7 +116,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             },
             None => bae_render::AssetFiles::new(None),
         };
-        let mut next = HashMap::new();
+        let mut next = Stamps::new();
         let mut updated = Vec::new();
         for source in scan.sources {
             // The file it was imported from, not a copy of it in the project.
@@ -123,14 +132,14 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             let mut changed = false;
             if source.sequence {
                 let original = &source.file.original;
-                let stamp = match next.entry(original.clone()) {
+                let stamp = match next.entry((original.clone(), source.part)) {
                     std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                     std::collections::hash_map::Entry::Vacant(e) => {
                         let stamp = if !scan.focused
-                            && let Some(prev) = sequences.get(original)
+                            && let Some(prev) = sequences.get(&(original.clone(), source.part))
                         {
                             prev.clone()
-                        } else if let Some(stamp) = SequenceStamp::read(path) {
+                        } else if let Some(stamp) = SequenceStamp::read(path, source.part) {
                             Arc::new(stamp)
                         } else {
                             continue;
@@ -138,7 +147,8 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                         e.insert(stamp)
                     }
                 };
-                changed = sequences.get(original).is_some_and(|old| old != stamp)
+                changed = (sequences.get(&(original.clone(), source.part)))
+                    .is_some_and(|old| old != stamp)
                     || Path::new(&source.file.original).file_name() != stamp.first.file_name();
                 path = &stamp.first;
             }
@@ -160,7 +170,10 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                 path,
                 None,
                 source.mode,
-                &scan.defaults,
+                &ImportDefaults {
+                    sequence_range: source.part,
+                    ..scan.defaults.clone()
+                },
                 &mut HashSet::new(),
                 &mut probed,
             );
@@ -265,6 +278,7 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             file: AssetFile::from_prim(&prim)?,
             mode: super::sequence_mode(&prim),
             sequence: prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence"),
+            part: bae_model::asset::sequence_part(&prim),
             size: pixels("width").zip(pixels("height")).map(|(w, h)| [w, h]),
             item,
         })

@@ -75,6 +75,7 @@ fn comp_at(movies: &[PathBuf], frame: i64) -> RenderComp {
                     file: Some(path.clone()),
                     size: None,
                     alphabetical: false,
+                    range: None,
                     source_time: RATE.frame_to_time((frame - offset).max(0)),
                     sequence: None,
                     blend: None,

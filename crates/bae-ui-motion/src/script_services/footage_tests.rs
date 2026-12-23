@@ -83,6 +83,46 @@ fn swatch_files_are_read() {
     );
 }
 
+/// A part of a numbered sequence (AE 26.2.1): its name, length and first file.
+#[test]
+fn a_part_of_a_sequence_is_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, names) = app(dir.path());
+    let got = app.run(&format!(
+        r#"{names} var o = new ImportOptions(f("f_0003.png")); o.sequence = true;
+           var start = [o.rangeStart, o.rangeEnd]; o.rangeStart = 4; o.rangeEnd = 6;
+           var part = app.project.importFile(o), all = imp("f_0005.png", true);
+           function say(i) {{ return [i.name, Math.round(i.duration * i.frameRate), i.file.name]; }}
+           o.rangeEnd = 2;
+           [start, say(part), say(all), no(function () {{ app.project.importFile(o); }}), no(function () {{ o.rangeStart = -1; }})]"#
+    ));
+    check(
+        &got,
+        &json!([
+            [0, 0],
+            ["f_{0004-0006}.png", 3, "f_0004.png"],
+            ["f_[0003-0007].png", 5, "f_0003.png"],
+            "The range end can not be less than the range start.",
+            "Sequence range start can not be negative."
+        ]),
+    );
+    // Read again with files before and after them.
+    for n in [1, 2, 8] {
+        picture(&dir.path().join(format!("f_000{n}.png")), 4, &[n, n, n]);
+    }
+    let got = app.run(&format!(
+        r#"{names} var part = item("f_{{0004-0006}}.png"), all = item("f_[0003-0007].png"); part.mainSource.reload(); all.mainSource.reload();
+           function say(i) {{ return [i.name, Math.round(i.duration * i.frameRate), i.file.name]; }} [say(part), say(all)]"#
+    ));
+    check(
+        &got,
+        &json!([
+            ["f_{0004-0006}.png", 3, "f_0004.png"],
+            ["f_[0001-0008].png", 8, "f_0001.png"]
+        ]),
+    );
+}
+
 /// A Photoshop file comes in as a composition of its layers, in a folder of
 /// their own: the layers as large as the file, or cropped (AE 26.2.1).
 #[test]
