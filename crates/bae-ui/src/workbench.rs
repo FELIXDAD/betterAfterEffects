@@ -991,6 +991,8 @@ impl Workbench {
         // frame began).
         let popup = egui::Popup::is_any_open(ctx);
         let esc_focus = self.focus_before;
+        let hosts = self.dialog_hosts.snapshot();
+        let esc_taken = || hosts.iter().any(|h| h.item().takes_escape(resources));
         // A panel can be in a narrower scope than its kind (a viewer editing
         // text): its own bindings win even over keys the text field keeps.
         let own_scope = self
@@ -1071,7 +1073,8 @@ impl Workbench {
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
                     if (focus.reserves(&binding.chord, has_text) && !own(binding))
-                        || (esc && (popup || esc_focus.reserves(&binding.chord, false)))
+                        || (esc
+                            && (popup || esc_focus.reserves(&binding.chord, false) || esc_taken()))
                     {
                         return true;
                     }
