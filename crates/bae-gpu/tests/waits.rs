@@ -1,26 +1,65 @@
 //! While one thread waits for the GPU the others go on: presenting a window and
-//! destroying a texture do not wait with it (`vendor/wgpu-core/BAE-PATCH.md`).
+//! deleting a texture do not wait with it. A texture the GPU still reads stays
+//! until it is done (`vendor/wgpu-core/BAE-PATCH.md`).
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use bae_gpu::{testing::shared_context, wgpu};
+use bae_gpu::{GpuContext, testing::shared_context, wgpu};
+
+const SIZE: u32 = 512;
+const ROUNDS: u32 = 30;
+
+/// Reads the texture again and again; counts the texels that are not their own
+/// number, and how often it ran.
+const SHADER: &str = "
+@group(0) @binding(0) var picture: texture_2d<u32>;
+@group(0) @binding(1) var<storage, read_write> counted: array<atomic<u32>, 2>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    var wrong = 0u;
+    for (var i = 0u; i < 64u; i++) {
+        let at = (id.xy + vec2(i * 61u, i * 17u)) % 512u;
+        wrong += u32(textureLoad(picture, at, 0).x != at.y * 512u + at.x);
+    }
+    atomicAdd(&counted[0], wrong);
+    atomicAdd(&counted[1], 1u);
+}";
+
+/// A texture whose texels are what `value` makes of their number.
+fn texture(gpu: &GpuContext, value: impl Fn(u32) -> u32) -> wgpu::Texture {
+    let size = wgpu::Extent3d {
+        width: SIZE,
+        height: SIZE,
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R32Uint,
+        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let texels = (0..SIZE * SIZE).flat_map(|n| value(n).to_le_bytes());
+    let layout = wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(SIZE * 4),
+        rows_per_image: None,
+    };
+    let data = texels.collect::<Vec<u8>>();
+    (gpu.queue()).write_texture(texture.as_image_copy(), &data, layout, size);
+    texture
+}
 
 #[test]
-fn nobody_waits_behind_who_waits_for_the_gpu() {
+fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
     let Some(gpu) = shared_context() else { return };
     let (device, queue) = (gpu.device(), gpu.queue());
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(
-            "@group(0) @binding(0) var<storage, read_write> out: array<u32>;
-             @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-                 var x = id.x;
-                 for (var i = 0u; i < 1024u; i++) { x = x * 1664525u + 1013904223u + i; }
-                 out[id.x % 1024u] = x;
-             }"
-            .into(),
-        ),
+        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: None,
@@ -30,30 +69,44 @@ fn nobody_waits_behind_who_waits_for_the_gpu() {
         compilation_options: Default::default(),
         cache: None,
     });
-    let out = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 4096,
-        usage: wgpu::BufferUsages::STORAGE,
-        mapped_at_creation: false,
-    });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: out.as_entire_binding(),
-        }],
-    });
-    let submit = |dispatches: u32| {
+    let buffer = |usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 8,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    use wgpu::BufferUsages as Usage;
+    let counted = buffer(Usage::STORAGE | Usage::COPY_DST | Usage::COPY_SRC);
+    let read = buffer(Usage::MAP_READ | Usage::COPY_DST);
+    let submit = |texture: &wgpu::Texture, dispatches: u32| {
+        let view = texture.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: counted.as_entire_binding(),
+                },
+            ],
+        });
         let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.clear_buffer(&counted, 0, None);
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &group, &[]);
             for _ in 0..dispatches {
-                pass.dispatch_workgroups(256, 1, 1);
+                pass.dispatch_workgroups(SIZE / 8, SIZE / 8, 1);
             }
         }
+        encoder.copy_buffer_to_buffer(&counted, 0, &read, 0, 8);
         queue.submit([encoder.finish()])
     };
     // Returns how long it waited.
@@ -66,27 +119,36 @@ fn nobody_waits_behind_who_waits_for_the_gpu() {
         device.poll(wait).unwrap();
         start.elapsed()
     };
+    let results = || {
+        read.map_async(wgpu::MapMode::Read, .., |mapped| mapped.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let count = |at| {
+            let bytes = read.get_mapped_range(at..at + 4);
+            u32::from_le_bytes(bytes[..].try_into().unwrap())
+        };
+        let counts = [count(0), count(4)];
+        read.unmap();
+        counts
+    };
     // As much as takes this GPU a quarter of a second.
+    let numbers = texture(&gpu, |n| n);
     let mut dispatches = 1;
-    while wait(submit(dispatches)) < Duration::from_millis(250) && dispatches < 1 << 16 {
+    let took = loop {
+        let took = wait(submit(&numbers, dispatches));
+        if took > Duration::from_millis(60) || dispatches >= 1 << 11 {
+            break took;
+        }
         dispatches *= 2;
-    }
-    // A busy machine can keep any thread waiting: once without is enough.
+    };
+    dispatches = (dispatches * 250 / took.as_millis().max(1) as u32).max(1);
+    let expected = [0, dispatches * SIZE * SIZE];
+
     let mut seen = Vec::new();
-    for _ in 0..10 {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: Default::default(),
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let index = submit(dispatches);
+    for round in 0..ROUNDS {
+        let numbers = texture(&gpu, |n| n);
+        let index = submit(&numbers, dispatches);
         let (sender, begun) = mpsc::channel();
-        let (waited, took) = std::thread::scope(|scope| {
+        let (waited, deleted, written, others) = std::thread::scope(|scope| {
             let waiting = scope.spawn(move || {
                 sender.send(()).unwrap();
                 wait(index)
@@ -94,14 +156,27 @@ fn nobody_waits_behind_who_waits_for_the_gpu() {
             begun.recv().unwrap();
             std::thread::sleep(Duration::from_millis(20));
             let start = Instant::now();
-            texture.destroy();
-            let took = start.elapsed();
-            (waiting.join().unwrap(), took)
+            // Both ways to delete it.
+            if round % 2 == 0 {
+                numbers.destroy();
+            }
+            drop(numbers);
+            let deleted = start.elapsed();
+            // Its memory would now be somebody else's.
+            let others = [(); 4].map(|()| texture(&gpu, |n| !n));
+            queue.submit([]);
+            let written = start.elapsed();
+            (waiting.join().unwrap(), deleted, written, others)
         });
-        seen.push((waited, took));
-        if waited > Duration::from_millis(100) && took * 4 < waited {
-            return;
-        }
+        assert_eq!(results(), expected, "round {round}: {seen:?}");
+        drop(others);
+        seen.push((waited, deleted, written));
     }
-    panic!("each time as long as the GPU took (waited, destroyed): {seen:?}");
+    println!("{dispatches} dispatches; waited, deleted, others written: {seen:?}");
+    // A busy machine can keep any thread waiting: once without is enough.
+    let during = seen.iter().filter(|(waited, deleted, written)| {
+        *waited > Duration::from_millis(100) && *deleted * 4 < *waited && written < waited
+    });
+    let during = during.count();
+    assert!(during > 0, "each time as long as the GPU took: {seen:?}");
 }
