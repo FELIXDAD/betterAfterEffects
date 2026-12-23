@@ -43,6 +43,9 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     Ok(())
 }
 
+/// Settings of `temporal_stats.wgsl`.
+const TEMPORAL_BYTES: usize = 32;
+
 fn kernel(
     rt: &gpu::Runtime,
     format: wgpu::TextureFormat,
@@ -102,9 +105,11 @@ fn kernel(
                 shadow::UNIFORM_BYTES,
                 4,
             ),
-            "scene_compare" | "mix_temporal_stats" => {
-                (vec![bae_gpu::wgsl!("temporal_stats.wgsl")], 16, 3)
-            }
+            "scene_compare" | "mix_temporal_stats" => (
+                vec![bae_gpu::wgsl!("temporal_stats.wgsl")],
+                TEMPORAL_BYTES,
+                3,
+            ),
             _ => unreachable!(),
         };
         let mut bindings = vec![

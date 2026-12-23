@@ -28,6 +28,7 @@ mod context;
 pub mod external;
 mod module;
 pub mod native;
+mod pace;
 pub mod surface;
 pub mod testing;
 pub mod timer;
@@ -46,6 +47,7 @@ pub use context::{
 };
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
+pub use pace::Pace;
 pub use surface::{
     PresentModePreference, SurfaceColorInfo, SurfaceColorPreference, SurfaceFrame, SurfaceOptions,
     WindowSurface,

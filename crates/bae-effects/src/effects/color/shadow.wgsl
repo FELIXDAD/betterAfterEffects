@@ -1,10 +1,12 @@
 // `falls`: how fast shadows and highlights fade with brightness (`fall` in
 // shadow.rs), linear and squared; `wide`: they look at the brightness around.
+// `size`: the texels of `src` for the histogram. The texture can be larger, and
+// what is in the rest of it is of no image.
 struct Params {
     origin:vec2<i32>, shadow_origin:vec2<i32>, highlight_origin:vec2<i32>,
     automatic:u32, histogram:u32, amount:vec2<f32>, wide:vec2<f32>,
     color:f32, contrast:f32, black:f32, white:f32, blend:f32,
-    widths:vec2<f32>, falls:vec4<f32>,
+    widths:vec2<f32>, falls:vec4<f32>, size:vec2<u32>,
 }
 @group(0) @binding(0) var<uniform> u:Params;
 @group(0) @binding(1) var dst:texture_storage_2d<WORKING_FORMAT,write>;
@@ -31,9 +33,8 @@ fn level(v:f32)->u32 { return u32(round(clamp(v,0.,1.)*255.)); }
 fn histogram(@builtin(global_invocation_id) id:vec3<u32>, @builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index) lane:u32) {
     for(var k=0u;k<12u;k++) { atomicStore(&bins[lane*12u+k],0u); }
     workgroupBarrier();
-    let size=textureDimensions(src);
-    for(var y=id.y;y<size.y;y+=128u) {
-        for(var x=id.x;x<size.x;x+=128u) {
+    for(var y=id.y;y<u.size.y;y+=128u) {
+        for(var x=id.x;x<u.size.x;x+=128u) {
             let c=textureLoad(src,vec2<u32>(x,y),0);
             let own=select(0.,highest(c.rgb)/max(c.a,1e-8),c.a>0.);
             atomicAdd(&bins[level(own)],1u);
