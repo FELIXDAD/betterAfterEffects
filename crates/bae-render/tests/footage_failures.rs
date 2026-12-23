@@ -160,6 +160,139 @@ fn an_unreadable_file_is_listed_with_its_layer() {
     assert!(!f.message.is_empty());
 }
 
+/// The render queue's exports stop at footage that is there and cannot be
+/// read, also when the GPU makes them draw the frame again; for a file that
+/// is missing they go on, and list the frames.
+#[cfg(feature = "media")]
+#[test]
+fn an_export_stops_at_footage_that_cannot_be_read() {
+    use bae_render::export::{ExportFormat, ExportJob, ExportSettings, export_frames};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const RATE: bae_model::FrameRate = bae_model::FrameRate::FPS_30;
+    const REASON: &str = "CopyDecodedFrame failed (0x80004005)";
+    /// A movie that has something wrong with frames 2 and 3.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Wrong {
+        Damaged,
+        Missing,
+        /// Only frame 2 is damaged, and only the second time it is drawn.
+        DrawnAgain,
+    }
+    struct Movie(Wrong, AtomicBool);
+    impl LayerSource for Movie {
+        fn size(&self) -> [u32; 2] {
+            [16, 16]
+        }
+        fn content_hash(&self, time: Time) -> u64 {
+            time.0 as u64
+        }
+        fn render(
+            &self,
+            ctx: &mut EncodeContext<'_>,
+            request: &SourceRequest,
+        ) -> Result<GpuImage, RenderError> {
+            let frame = RATE.time_to_frame(request.time);
+            let file = "/Volumes/shoot/A001.mov";
+            match self.0 {
+                _ if !(2..4).contains(&frame) => {}
+                Wrong::Missing => bae_render::footage::footage_missing(file, "missing"),
+                Wrong::DrawnAgain if frame != 2 => {}
+                Wrong::DrawnAgain if !self.1.swap(true, Ordering::Relaxed) => {
+                    bae_gpu::simulate_stopped_submission();
+                }
+                _ => footage_failed(file, REASON),
+            }
+            bae_render::bars::ColorBars::new([16, 16], None).render(ctx, request)
+        }
+    }
+    struct Provider(Arc<Movie>);
+    impl SourceProvider for Provider {
+        fn id(&self) -> &str {
+            "test.movie"
+        }
+        fn source(&self, _: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+            Ok(self.0.clone())
+        }
+    }
+    struct Shot;
+    impl bae_render::CompEvaluator for Shot {
+        fn evaluate(
+            &mut self,
+            _: &bae_model::Stage,
+            _: &PrimPath,
+            time: Time,
+        ) -> Result<RenderComp, RenderError> {
+            let mut c = comp(time.0);
+            c.layers[0].time = time;
+            Ok(c)
+        }
+        fn attribute(
+            &mut self,
+            _: &bae_model::Stage,
+            _: &PrimPath,
+            _: &str,
+            _: Time,
+        ) -> Option<bae_model::Value> {
+            None
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let times: Vec<_> = (0..6).map(|f| (Some(f), RATE.frame_to_time(f))).collect();
+    let export = |wrong, stop| {
+        let mut settings =
+            ExportSettings::new(ExportFormat::Png, dir.path().join("frame_####.png"));
+        settings.stop_at_unreadable = stop;
+        let mut renderer = Renderer::new(gpu.clone());
+        let movie = Movie(wrong, AtomicBool::new(false));
+        (renderer.providers_mut()).register(Arc::new(Provider(Arc::new(movie))));
+        export_frames(
+            &mut renderer,
+            &mut Shot,
+            &ExportJob {
+                stage: &bae_model::Stage::new(),
+                comp: &p("/comps/shot"),
+                times: &times,
+                rate: RATE,
+                request: &RenderRequest::default(),
+                settings: &settings,
+                encoders: None,
+                preview: None,
+            },
+            None,
+            &mut |_| {},
+        )
+    };
+    for wrong in [Wrong::Damaged, Wrong::DrawnAgain] {
+        match export(wrong, true).unwrap_err() {
+            RenderError::UnreadableFootage {
+                file,
+                frame,
+                message,
+            } => assert_eq!(
+                (file.as_str(), frame, message.as_str()),
+                ("/Volumes/shoot/A001.mov", 2, REASON)
+            ),
+            error => panic!("{error}"),
+        }
+    }
+    // Nobody asked to stop, or nothing to stop for: every frame is there.
+    let cases: [(_, _, _, &[i64]); 3] = [
+        (Wrong::Damaged, false, REASON, &[2, 3]),
+        (Wrong::DrawnAgain, false, REASON, &[2]),
+        (Wrong::Missing, true, "missing", &[2, 3]),
+    ];
+    for (wrong, stop, message, frames) in cases {
+        let report = export(wrong, stop).unwrap();
+        assert_eq!(report.failed_footage.len(), 1);
+        let failed = &report.failed_footage[0];
+        assert_eq!(failed.frames, frames);
+        assert_eq!(failed.message, message);
+        assert_eq!(failed.layers, [p("/comps/shot/layers/clip")]);
+    }
+}
+
 /// The export's warning names the file, the layers, the frames (runs as
 /// ranges) and why.
 #[test]
