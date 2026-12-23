@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use bae_model::{BezierPath, PrimPath, Time, Value};
 use bae_render::light::{Falloff, Light, LightKind, ShadowMode};
-use bae_render::testing::{last_frame_plan, with_few_records, with_frame_budget, with_leftovers};
+use bae_render::testing::{
+    last_frame_plan, with_few_records, with_frame_budget, with_frame_budget_that_saves,
+    with_leftovers,
+};
 use bae_render::{
     BlendMode, Camera, CompMotionBlur, LayerContent, LayerSample, MaskMode, RenderComp,
     RenderEffect, RenderLayer, RenderMask, RenderRequest, Renderer, RendererConfig, TrackMatte,
@@ -559,8 +562,46 @@ fn more_layers_do_not_take_more_memory() {
             );
             took.push(stats.most);
         }
-        assert!(took[3] <= budget * 11 / 10, "{what}: {took:?} of {budget}");
+        // Pictures shown by layers of several parts are held besides: a part
+        // may take half as much again as the budget then.
+        let most = match what {
+            "alike" => budget * 11 / 10,
+            _ => budget * 3 / 2,
+        };
+        assert!(took[3] <= most, "{what}: {took:?} of {budget}");
+        assert!(took[3] <= took[2] * 12 / 10, "{what}: {took:?}");
     }
+}
+
+/// Parts cost time: layers that show the same few pictures are drawn in one
+/// go, as those are held to the end anyway. As many of their own are not.
+#[test]
+fn parts_only_where_they_save_memory() {
+    if common::context().is_none() {
+        return;
+    }
+    let image = u64::from(W.next_multiple_of(64)) * u64::from(H.next_multiple_of(64)) * 8;
+    let plan = |comp: &RenderComp| {
+        with_frame_budget_that_saves(image * 10, || frame(&mut renderer().unwrap(), comp));
+        last_frame_plan()
+    };
+    let pictures: Vec<_> = (0..12)
+        .map(|i| {
+            let mut inner = blurred(2);
+            inner.layers[0].opacity = 0.05 * (i + 1) as f32;
+            Arc::new(inner)
+        })
+        .collect();
+    let mut shared = blurred(60);
+    for (i, layer) in shared.layers.iter_mut().enumerate() {
+        layer.effects.clear();
+        layer.content = LayerContent::Comp(pictures[i % 12].clone());
+    }
+    let one_go = plan(&shared);
+    assert!(one_go.expected > image * 10, "{one_go:?}");
+    assert_eq!(one_go.parts, 0, "{one_go:?}");
+    let own = plan(&blurred(60));
+    assert!(own.parts > 5 && own.expected <= image * 11, "{own:?}");
 }
 
 /// Every lit layer copies those casting shadows on it into one picture first:

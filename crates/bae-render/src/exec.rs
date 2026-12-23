@@ -465,18 +465,17 @@ pub(crate) fn execute(
         .map(|(i, needed)| *needed && hits.get(i).is_none_or(Option::is_none))
         .collect();
     let mut uses = steps::uses(graph, &drawn);
-    let budget = steps::budget(gpu);
+    // Only a worker's frames and an export's may wait for the GPU: others are
+    // drawn on the UI thread.
+    let may_wait = paced || pool.is_output();
+    let spare = pool.spare(steps::gpu_limit(), may_wait);
+    let budget = steps::budget(gpu, spare);
     let plan = steps::plan(graph, &needed, &drawn, format, budget, &|c, op| {
         ctx.needs_backdrop(c, &c.ops[op])
     });
     let steps = &plan.steps;
     // Besides what is in use already: caches, masks, vectors.
-    let held = pool.stats().bytes_in_use;
-    // Only a worker's frames and an export's may wait for the GPU: others are
-    // drawn on the UI thread.
-    let may_wait = paced || pool.is_output();
-    let spare = pool.spare(steps::gpu_limit(), may_wait);
-    let most = (plan.parts).then(|| held + plan.most.max(plan.budget) + spare);
+    let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;
