@@ -286,3 +286,15 @@ scene(155, null, function (c, n) {
   p.setValueAtTime(0, [60, 90]); p.setValueAtTime(1, [260, 90]); c.motionBlur = true; l.motionBlur = true; probe(l, n);
 });
 scene(156, null, function (c, n) { probe(rect(c, 120, 70, 290, 150.5), n); c.resolutionFactor = [2, 2]; });
+// 160 on: what is asked for of a layer that shows through a track matte.
+function matted(c, l, n, m, type) { l.moveToEnd(); m.moveToBeginning(); l.moveAfter(m); l.trackMatteType = type || TrackMatteType.ALPHA; probe(l, n); }
+function spot(c, w, h, x, y) { return moved(solid(c, "matte", w, h, [1, 1, 1]), x, y); }
+scene(160, null, function (c, n) { matted(c, solid(c, "all"), n, spot(c, 60, 40, 60, 50)); });
+scene(161, null, function (c, n) { matted(c, rect(c, 200, 120), n, spot(c, 60, 40, 100, 80)); });
+scene(162, null, function (c, n) { matted(c, solid(c, "luma"), n, spot(c, 60, 40, 60, 50), TrackMatteType.LUMA); });
+scene(163, null, function (c, n) { matted(c, solid(c, "inverted"), n, spot(c, 60, 40, 60, 50), TrackMatteType.ALPHA_INVERTED); });
+scene(164, null, function (c, n) { var m = spot(c, 60, 40, 160, 90); m.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30); matted(c, solid(c, "turned matte"), n, m); });
+scene(165, null, function (c, n) { matted(c, solid(c, "half outside"), n, spot(c, 100, 60, 300, 90)); });
+scene(166, null, function (c, n) { var l = solid(c, "turned", 200, 120); l.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30); matted(c, l, n, spot(c, 60, 40, 160, 90)); });
+scene(167, null, function (c, n) { matted(c, solid(c, "through a shape"), n, rect(c, 80, 50, 100, 60)); });
+scene(168, null, function (c, n) { var m = spot(c, 60, 40, 100, 80); m.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1).setValue(10); matted(c, solid(c, "soft matte"), n, m); });
