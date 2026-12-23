@@ -28,21 +28,49 @@ const SHADER: &str = "
 /// The name of the texture the GPU reads.
 const READ: &str = "read by the GPU";
 
-/// Says whether wgpu still keeps the memory of `texture`, whoever deleted it.
+/// `texture` and what says whether wgpu still keeps it, whoever deleted it.
+/// (macOS keeps a texture the GPU reads by itself, whatever wgpu does.)
 #[cfg(target_os = "macos")]
-fn still_there(_: &GpuContext, texture: &wgpu::Texture) -> impl Fn() -> bool + use<> {
-    // SAFETY: only looked at, and let go before anything else.
-    let hal = unsafe { texture.as_hal::<wgpu::hal::api::Metal>() }.unwrap();
-    let texture = objc2::rc::Weak::new(hal.raw_handle());
-    move || texture.load().is_some()
+fn watched(gpu: &GpuContext, texture: wgpu::Texture) -> (wgpu::Texture, impl Fn() -> bool + use<>) {
+    use objc2::Message as _;
+    use std::sync::{Arc, atomic::AtomicBool, atomic::Ordering::SeqCst};
+    use wgpu::hal::{CopyExtent, api::Metal, metal::Device};
+
+    let kept = Arc::new(AtomicBool::new(true));
+    let gone = kept.clone();
+    let desc = wgpu::TextureDescriptor {
+        label: Some(READ),
+        size: texture.size(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: texture.dimension(),
+        format: texture.format(),
+        usage: texture.usage(),
+        view_formats: &[],
+    };
+    let extent = CopyExtent {
+        width: SIZE,
+        height: SIZE,
+        depth: 1,
+    };
+    // SAFETY: the same texture once more, described as it is.
+    let texture = unsafe {
+        let raw = texture.as_hal::<Metal>().unwrap().raw_handle().retain();
+        let let_go = Box::new(move || gone.store(false, SeqCst));
+        let kind = objc2_metal::MTLTextureType::Type2D;
+        let hal = Device::texture_from_raw(raw, desc.format, kind, 1, 1, extent, Some(let_go));
+        (gpu.device()).create_texture_from_hal::<Metal>(hal, &desc, wgpu::TextureUses::RESOURCE)
+    };
+    (texture, move || kept.load(SeqCst))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn still_there<'a>(gpu: &'a GpuContext, _: &wgpu::Texture) -> impl Fn() -> bool + use<'a> {
-    move || {
+fn watched(gpu: &GpuContext, texture: wgpu::Texture) -> (wgpu::Texture, impl Fn() -> bool) {
+    let kept = || {
         let report = gpu.device().generate_allocator_report().unwrap();
         report.allocations.iter().any(|a| a.name == READ)
-    }
+    };
+    (texture, kept)
 }
 
 /// A texture whose texels are what `value` makes of their number.
@@ -164,8 +192,7 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
 
     let mut seen = Vec::new();
     for round in 0..ROUNDS {
-        let numbers = texture(&gpu, READ, |n| n);
-        let still_there = still_there(&gpu, &numbers);
+        let (numbers, still_there) = watched(&gpu, texture(&gpu, READ, |n| n));
         let index = submit(&numbers, dispatches);
         let (sender, begun) = mpsc::channel();
         let (waited, deleted, written, kept, others) = std::thread::scope(|scope| {
