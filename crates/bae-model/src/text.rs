@@ -52,6 +52,70 @@ pub enum AutoKern {
     None,
 }
 
+/// The digits a font shows for 0–9 (AE's `digitSet`); its Hindi digits are
+/// [`TextStyle::hindi_digits`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DigitSet {
+    #[default]
+    Default,
+    Arabic,
+    Farsi,
+    ArabicRtl,
+}
+
+/// Where a text box has its lines when there is more room than they need
+/// (AE's `boxVerticalAlignment`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BoxAlign {
+    #[default]
+    Top,
+    Center,
+    Bottom,
+    /// The first line at the top, the last at the bottom, the others evenly
+    /// between.
+    Justify,
+}
+
+/// How far the first baseline of a text box is from its top (AE's
+/// `boxFirstBaselineAlignment`): the height of this in its largest letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FirstBaseline {
+    /// Nothing: at the top.
+    Minimum,
+    /// The ascender of small letters.
+    #[default]
+    Ascent,
+    CapHeight,
+    Leading,
+    XHeight,
+    /// The em box, around the middle of the capitals.
+    EmBox,
+    /// The top of the font's bounding box.
+    Legacy,
+    /// The em box less an em.
+    MinimumAsian,
+    TypoAscent,
+}
+
+/// The settings of a text box besides its place and size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct TextBox {
+    /// Room left free inside each edge, in pixels.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub inset: f64,
+    #[serde(skip_serializing_if = "is_default")]
+    pub align: BoxAlign,
+    #[serde(skip_serializing_if = "is_default")]
+    pub first_baseline: FirstBaseline,
+    /// The first baseline is at least this far from the top; 0: anywhere.
+    #[serde(skip_serializing_if = "is_zero_f64")]
+    pub first_baseline_min: f64,
+}
+
 /// The order of a text layer's fills and strokes (AE: Text > More Options >
 /// Fill & Stroke, also the last two items of the Character panel's stroke
 /// menu); the layer attribute `text:fill_and_stroke`.
@@ -187,6 +251,15 @@ pub struct TextStyle {
     pub line_join: TextJoin,
     #[serde(default, skip_serializing_if = "is_default")]
     pub auto_kern: AutoKern,
+    /// Kerning set by hand: the space after the character, in 1/1000 em. Its
+    /// automatic kerning is off then.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub kerning: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub digit_set: DigitSet,
+    /// With `all_caps`: All Small Caps, which looks the same (AE).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_small_caps: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -209,6 +282,12 @@ pub struct ParagraphStyle {
     /// `false`: Single-line Composer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub every_line: bool,
+    /// Auto-hyphenate off, as AE has it. BAE hyphenates nothing.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_hyphens: bool,
+    /// Right-to-left paragraph direction. Kept for AE: BAE goes by the text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
 }
 
 impl Default for ParagraphStyle {
@@ -223,6 +302,8 @@ impl Default for ParagraphStyle {
             hanging_punctuation: false,
             top_leading: false,
             every_line: false,
+            no_hyphens: false,
+            right_to_left: false,
         }
     }
 }
@@ -246,6 +327,14 @@ pub struct TextDocument {
     pub box_size: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub box_position: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub text_box: TextBox,
+    /// Kerning set by hand before the first character, in 1/1000 em.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub first_kerning: f64,
+    /// Columns of vertical text go from left to right. Kept for AE.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub columns_left_to_right: bool,
 }
 
 fn white() -> [f64; 4] {
@@ -348,12 +437,18 @@ impl TextDocument {
                 no_break: false,
                 line_join: TextJoin::Miter,
                 auto_kern: AutoKern::Metrics,
+                kerning: 0.,
+                digit_set: DigitSet::Default,
+                all_small_caps: false,
             },
             runs: vec![],
             paragraph: ParagraphStyle::default(),
             paragraphs: vec![],
             box_size: None,
             box_position: None,
+            text_box: TextBox::default(),
+            first_kerning: 0.,
+            columns_left_to_right: false,
         }
     }
 
