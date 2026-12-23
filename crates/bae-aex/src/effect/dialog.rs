@@ -517,6 +517,9 @@ pub fn run(
     params.layer_time_scale = l.time_scale;
     params.layer_kind = layers[index].kind;
     params.layer_adjustment = l.adjustment;
+    params.layer_draft = l.draft();
+    params.layer_pixel_aspect = l.pixel_aspect;
+    params.layer_duration = l.duration;
     params.layer_3d = layers[index].three_d;
     params.layer_bounds = IRect::from_size(w, h);
     params.frame_rate = scene.frame_rate;
