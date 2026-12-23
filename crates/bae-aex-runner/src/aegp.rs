@@ -626,9 +626,10 @@ fn nested_comp(layer: ae::AEGP_LayerH) -> Option<ae::AEGP_CompH> {
 }
 
 /// The working colour space's approximate gamma: what a colour profile
-/// handle points to.
+/// handle points to. (AE 26.2.1's number for its usual space, sRGB: the exponent in
+/// that curve, not 2.2, what it all comes near to.)
 static LINEAR_GAMMA: f32 = 1.0;
-static ENCODED_GAMMA: f32 = 2.2;
+static ENCODED_GAMMA: f32 = 2.399_993_7;
 
 /// AEGP_GetNewWorkingSpaceColorProfile: the comp's working space.
 unsafe extern "C" fn working_space_profile(
