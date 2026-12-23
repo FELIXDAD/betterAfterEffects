@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `aectl free` and `aep_check` leave After Effects alone when someone may be using it, and say what is on the
-# screen; a script that keeps AE busy is not taken for a dialog. Uses aectl's functions with a made-up AE; After
+# screen; a script that keeps AE busy is not taken for a dialog or a hang. Uses aectl's functions with a made-up AE; After
 # Effects itself is not touched.
 set -uo pipefail
 TOOLS=$(cd "$(dirname "$0")/.." && pwd)
@@ -53,6 +53,12 @@ stack="+ 739 -[AEDoScriptFileCommand performDefaultImplementation]  (in AfterFXL
 + 739 FEE_TessellateMeshCallback(FRP_MeshAtom*)  (in AfterFXLib) + 80"
 expect "a busy script" 6 "still runs another script"
 [[ $(doing 123) == script ]] || { echo "FAIL: a busy script counts as $(doing 123)"; failed=1; }
+
+# Three samples: of a script, of nothing (`sample` failed), of a wait in the system.
+says_frozen "$stack
++ 739 ScScript::RealEngine::exec()  (in extendscript)" && { echo "FAIL: a script counts as frozen"; failed=1; }
+says_frozen "" && { echo "FAIL: no sample counts as frozen"; failed=1; }
+says_frozen "+ 739 -[NSXPCConnection _sendInvocation:]  (in Foundation) + 80" || { echo "FAIL: a wait does not count as frozen"; failed=1; }
 
 # aep_check asks before it opens anything, and stops at the first file.
 mkdir "$dir/bin"
