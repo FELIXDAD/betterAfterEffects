@@ -426,6 +426,7 @@ mod tests {
             let keys = Arc::from([place_keys, markers]);
             slot.keys = Some(Arc::new(crate::host::keys::Keyed::new(keys)));
             assert_eq!([place, marks].map(count_of), [(true, 2), (true, 3)]);
+            assert_eq!([place, marks].map(streams::tests::varies), [true; 2]);
             // SAFETY: live streams and out values.
             unsafe {
                 let mut t = ae::A_Time { value: 0, scale: 1 };

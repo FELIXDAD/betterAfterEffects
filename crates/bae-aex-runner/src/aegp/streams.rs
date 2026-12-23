@@ -1018,6 +1018,15 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
         (StreamRef::Param(i), Some(frame)) => i
             .checked_sub(1)
             .is_some_and(|p| frame.animation.params.iter().any(|k| k.param as usize == p)),
+        // (Markers come with the keyframes.)
+        (StreamRef::Layer { which: MARKER, .. }, Some(_)) => {
+            // SAFETY: a stream of the plug-in's, in a command.
+            match unsafe { keyed(h) } {
+                Some(Ok(k)) => k.keys.is_some_and(|k| !k.is_empty()),
+                Some(Err(e)) => return e,
+                None => false,
+            }
+        }
         (StreamRef::Layer { layer, which }, Some(frame)) => layer_streams(frame, layer)
             .and_then(|st| st.iter().find(|x| x.which == which))
             .is_some_and(|x| x.animated),
@@ -1667,6 +1676,13 @@ pub(super) mod tests {
             linear: false,
             asked: None,
         }
+    }
+
+    pub(in crate::aegp) fn varies(h: ae::AEGP_StreamRefH) -> bool {
+        let mut out = 7;
+        // SAFETY: a live stream and an out value, in a command.
+        assert_eq!(unsafe { is_timevarying(h, &mut out) }, ok());
+        out == 1
     }
 
     /// Layer 1's stream `which`, three numbers, at `seconds`.
