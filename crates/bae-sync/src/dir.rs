@@ -1727,8 +1727,12 @@ impl DirTransport {
     /// this one is older) is not ours to touch: it may be all that holds some
     /// ops (since §4.7, those of deleted logs too). It is not read, renamed or
     /// rewritten, and nothing is written for `doc` (see `newer`).
+    ///
+    /// A program that has the log open for a moment is waited for
+    /// ([`transient`]): the next poll, a minute later in the hub, is when it
+    /// would be read otherwise, and until then nobody gets what is in it.
     fn adopt_own(&mut self, doc: &DocKey, path: &Path) -> Result<(), SyncError> {
-        let mut f = File::open(path).map_err(SyncError::io(path))?;
+        let mut f = transient(path, || File::open(path)).map_err(SyncError::io(path))?;
         let header = read_header_kind(&mut f).map_err(SyncError::io(path))?;
         let mut doc = doc.clone();
         let doc = &mut doc;
@@ -1758,7 +1762,7 @@ impl DirTransport {
                 // next write.
                 drop(f);
                 let aside = path.with_extension(format!("corrupt-{}", new_generation()));
-                fs::rename(path, &aside).map_err(SyncError::io(path))?;
+                transient(path, || fs::rename(path, &aside)).map_err(SyncError::io(path))?;
                 return Ok(());
             }
         };
@@ -1776,9 +1780,7 @@ impl DirTransport {
         };
         let good = header_len + consumed as u64;
         if consumed < buf.len() {
-            OpenOptions::new()
-                .write(true)
-                .open(path)
+            transient(path, || OpenOptions::new().write(true).open(path))
                 .and_then(|f| f.set_len(good))
                 .map_err(SyncError::io(path))?;
             self.stats.repairs += 1;
@@ -4940,21 +4942,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_log_another_program_holds_for_a_moment_is_waited_for() {
-        use std::os::windows::fs::OpenOptionsExt;
         const SHARE_READ: u32 = 0x1;
         const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
-        // Open like that program, and close again after a moment.
-        fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
-            let f = std::fs::OpenOptions::new()
-                .read(true)
-                .share_mode(share)
-                .open(path)
-                .unwrap();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(300));
-                drop(f);
-            })
-        }
         let tmp = tempfile::tempdir().unwrap();
         let b = blobs();
         let mut t = transport(tmp.path(), "a", quick());
@@ -4994,6 +4983,48 @@ mod tests {
         let s = summary_of(&path);
         assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
         assert!(t.close().is_ok());
+    }
+
+    /// Open `path` like another program that shares it as `share` says, and
+    /// close it again after a moment.
+    #[cfg(windows)]
+    fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(path)
+            .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(f);
+        })
+    }
+
+    /// The same while the folder is opened again: our log is read then, and
+    /// not at the next poll (a minute later in the hub, which served the
+    /// project without the last edits until then).
+    #[cfg(windows)]
+    #[test]
+    fn a_log_held_for_a_moment_is_read_when_the_folder_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        t.close().unwrap();
+        drop(t);
+
+        let held = hold(&path, 0);
+        let config = DirConfig {
+            poll_interval: Duration::from_secs(60),
+            ..quick()
+        };
+        let got = drain(&mut transport(tmp.path(), "a", config));
+        held.join().unwrap();
+        let ours = |m: &Message| matches!(m, Message::Updates { version, .. } if *version == b.v1);
+        assert!(got.iter().any(ours), "{} messages", got.len());
     }
 
     /// Held for longer than that: the step fails as before, and its error
