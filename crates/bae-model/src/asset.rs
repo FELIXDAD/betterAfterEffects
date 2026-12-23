@@ -160,7 +160,7 @@ impl AssetFile {
 
     /// The time in the file that is heard at footage item time `item_time`: the
     /// same time, or earlier by [`trim_start`](Self::trim_start) for a trimmed
-    /// copy. (Also what is seen, unless a frame rate is assumed:
+    /// copy. (For a footage item with its interpretation: [`sound_time`],
     /// [`picture_time`].)
     pub fn file_time(&self, item_time: Time) -> Time {
         match self.trim_start {
@@ -253,18 +253,170 @@ impl AssumedRate {
     }
 }
 
+/// Interpret Footage's "Loop": the footage item is its file, `count` times over.
+///
+/// As measured in AE 26.2.1: the item is `count` passes long, and the first frame
+/// of a pass follows the last one of the pass before it, at 23.976 and 29.97 fps
+/// too (a pass is whole frames of the item: with an assumed rate, at that rate).
+/// The sound starts again with the picture, sample after sample, even where the
+/// file has more of it than of the picture. Past the last pass its last frame
+/// stays. Layers keep their times when the count changes, as with an
+/// [`AssumedRate`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Passes {
+    count: i64,
+    one: Pass,
+}
+
+/// How long one pass is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pass {
+    /// Whole frames, the seams between them (which not every rate has at a
+    /// whole number of [`Time`] units).
+    Frames(i64, FrameRate),
+    /// Sound alone.
+    Sound(Time),
+}
+
+impl Passes {
+    /// `None`: the footage item `item` plays once.
+    pub fn of(item: &PrimView<'_>) -> Option<Self> {
+        match item.value(LOOP) {
+            Some(Value::Int(count)) if *count > 1 => Self::times(item, *count),
+            _ => None,
+        }
+    }
+
+    fn times(item: &PrimView<'_>, count: i64) -> Option<Self> {
+        let duration = item.value("duration")?.as_time()?;
+        let assumed = AssumedRate::of(item);
+        let duration = assumed.map_or(duration, |rate| rate.to_item(duration));
+        let rate = match (assumed, item.value("frame_rate")) {
+            (Some(assumed), _) => Some(assumed.item),
+            (None, Some(Value::FrameRate(rate))) if rate.num > 0 && rate.den > 0 => Some(*rate),
+            _ => None,
+        };
+        let one = match rate {
+            // (The nearest: what a project says of a file's length can be a
+            // little off.)
+            Some(rate) => {
+                let half = Time(rate.frame_duration().0 / 2);
+                Pass::Frames(rate.time_to_frame(duration + half), rate)
+            }
+            None if item.value("has_audio").and_then(Value::as_bool) == Some(true) => {
+                Pass::Sound(duration)
+            }
+            // A still picture.
+            None => return None,
+        };
+        let passes = Passes {
+            count: count.min(MOST_PASSES),
+            one,
+        };
+        (passes.start(1) > Time::ZERO).then_some(passes)
+    }
+
+    pub fn count(self) -> i64 {
+        self.count
+    }
+
+    /// How many frames one pass has; `None` for sound alone.
+    pub fn frames(self) -> Option<i64> {
+        match self.one {
+            Pass::Frames(frames, _) => Some(frames),
+            Pass::Sound(_) => None,
+        }
+    }
+
+    /// The item time at which pass `pass` starts, from 0. ([`Self::count`]: the
+    /// item's end.)
+    pub fn start(self, pass: i64) -> Time {
+        match self.one {
+            Pass::Frames(frames, rate) => rate.frame_to_time(frames.saturating_mul(pass)),
+            Pass::Sound(length) => Time(length.0.saturating_mul(pass)),
+        }
+    }
+
+    /// The pass that plays at item time `time`, from 0, and the time in it: the
+    /// first and the last one also before and after the item.
+    pub fn at(self, time: Time) -> (i64, Time) {
+        if time >= self.start(self.count) {
+            return (self.count - 1, self.start(1) - Time(1));
+        }
+        match self.one {
+            Pass::Frames(frames, rate) => {
+                let frame = rate.time_to_frame(time);
+                let pass = frame.div_euclid(frames).max(0);
+                let into = time - rate.frame_to_time(frame);
+                let frame = frame - pass * frames;
+                let next = rate.frame_to_time(frame + 1);
+                (pass, (rate.frame_to_time(frame) + into).min(next - Time(1)))
+            }
+            Pass::Sound(length) => {
+                let pass = time.0.div_euclid(length.0).max(0);
+                (pass, time - self.start(pass))
+            }
+        }
+    }
+
+    /// The time in the pass that plays at item time `time`.
+    fn within(item: &PrimView<'_>, time: Time) -> Time {
+        Self::of(item).map_or(time, |passes| passes.at(time).1)
+    }
+}
+
+/// How often a footage item plays (Interpret Footage).
+pub const LOOP: &str = "loop";
+/// AE's limit.
+const MOST_PASSES: i64 = 9999;
+
+/// Whether the footage item `item` can play more than once: a still picture
+/// cannot.
+pub fn can_loop(item: &PrimView<'_>) -> bool {
+    Passes::times(item, 2).is_some()
+}
+
 /// The time in the file of the footage item `item` that is seen at item time
 /// `time`. Everything that shows footage asks here; for what is heard see
-/// [`AssetFile::file_time`].
+/// [`sound_time`].
 pub fn picture_time(item: &PrimView<'_>, time: Time) -> Time {
-    let time = AssetFile::from_prim(item).map_or(time, |file| file.file_time(time));
+    let time = sound_time(item, time);
     AssumedRate::of(item).map_or(time, |rate| rate.to_file(time))
+}
+
+/// The time in the file of the footage item `item` that is heard at item time
+/// `time`: an assumed frame rate changes only the picture.
+pub fn sound_time(item: &PrimView<'_>, time: Time) -> Time {
+    let time = Passes::within(item, time);
+    AssetFile::from_prim(item).map_or(time, |file| file.file_time(time))
+}
+
+/// The time in the proxy `proxy` of the item `item` that is seen at item time
+/// `time`. It stands for the whole file, also where that is trimmed, and plays
+/// as often as its own interpretation says, not the item's (AE 26.2.1): past its
+/// end its last frame stays.
+pub fn proxy_time(item: &PrimView<'_>, proxy: &PrimView<'_>, time: Time) -> Time {
+    let time = AssumedRate::of(item).map_or(time, |rate| rate.to_file(time));
+    Passes::within(proxy, time)
 }
 
 /// How long the footage item `item` is (its `duration` is that of the file).
 pub fn item_duration(item: &PrimView<'_>) -> Option<Time> {
+    if let Some(passes) = Passes::of(item) {
+        return Some(passes.start(passes.count));
+    }
     let duration = item.value("duration")?.as_time()?;
     Some(AssumedRate::of(item).map_or(duration, |rate| rate.to_item(duration)))
+}
+
+/// How long the footage item `item` is, if its interpretation can make it
+/// shorter than what its layers show of it: an [`AssumedRate`], or a number of
+/// [`Passes`] (1 too: it may have been more). They keep that for when it is
+/// longer again.
+pub fn interpreted_end(item: &PrimView<'_>) -> Option<Time> {
+    let interpreted =
+        AssumedRate::of(item).is_some() || item.value(LOOP).is_some() && can_loop(item);
+    interpreted.then(|| item_duration(item))?
 }
 
 /// Replace a path prefix: `from` (as stored, `/`-separated) → `to`.
@@ -816,6 +968,48 @@ mod tests {
                 assert!((ratio - item.as_f64() / file.as_f64()).abs() < 1e-6);
             }
         }
+    }
+
+    /// The frames AE 26.2.1 shows of 8 that play 5 times: each pass starts with
+    /// the first one, whatever the rate, and the last one stays at the end.
+    #[test]
+    fn footage_that_loops_shows_each_pass_whole() {
+        let rates = [10.0, 11.987, 23.976, 24.0, 29.97, 47.5, 59.94, 999.0];
+        for rate in rates.map(FrameRate::from_fps) {
+            let passes = Passes {
+                count: 5,
+                one: Pass::Frames(8, rate),
+            };
+            assert_eq!(passes.start(5), rate.frame_to_time(40), "{rate}");
+            for frame in -3_i64..60 {
+                let (start, next) = (rate.frame_to_time(frame), rate.frame_to_time(frame + 1));
+                let (pass, shown) = match frame {
+                    ..0 => (0, frame),
+                    0..40 => (frame / 8, frame % 8),
+                    _ => (4, 7),
+                };
+                for time in [start, start + Time((next - start).0 / 2), next - Time(1)] {
+                    let (at, within) = passes.at(time);
+                    assert_eq!(
+                        (at, rate.time_to_frame(within)),
+                        (pass, shown),
+                        "{rate} {frame}"
+                    );
+                }
+            }
+        }
+        // A second of sound, three times.
+        let second = Time::from_seconds(1.0);
+        let passes = Passes {
+            count: 3,
+            one: Pass::Sound(second),
+        };
+        let at = |t: f64| passes.at(Time::from_seconds(t));
+        assert_eq!(at(0.5), (0, Time::from_seconds(0.5)));
+        assert_eq!(at(1.0), (1, Time::ZERO));
+        assert_eq!(at(2.75), (2, Time::from_seconds(0.75)));
+        assert_eq!(at(3.0), (2, second - Time(1)));
+        assert_eq!(passes.start(3), Time::from_seconds(3.0));
     }
 
     #[test]

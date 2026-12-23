@@ -894,14 +894,14 @@ pub fn layer_timing(view: &PrimView<'_>, comp_duration: Time) -> LayerTiming {
     }
 }
 
-/// Where the source of `layer` ends, if it is footage with an assumed frame
-/// rate: that may have made it shorter than what its layers show of it, which
-/// they keep for when it is longer again ([`bae_model::asset::AssumedRate`]).
+/// Where the source of `layer` ends, if it is footage whose interpretation (an
+/// assumed frame rate, a loop) may have made it shorter than what its layers
+/// show of it: they keep that for when it is longer again
+/// ([`bae_model::asset::interpreted_end`]).
 pub fn assumed_end(layer: &PrimView<'_>) -> Option<Time> {
     let source = layer.value(l::SOURCE)?.as_prim_ref()?;
     let item = layer.stage().prim(source)?;
-    bae_model::asset::AssumedRate::of(&item)?;
-    bae_model::asset::item_duration(&item)
+    bae_model::asset::interpreted_end(&item)
 }
 
 fn comp_duration(view: &PrimView<'_>) -> Time {

@@ -807,8 +807,13 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   item.duration = loop * D_base
   t_item = t mod D_base          for 0 <= t < loop * D_base
   ```
-  - Not available for stills (error in scripting). Audio loops together with video. UNVERIFIED.
-  - Layers already using the item are not automatically extended; the user trims them out. UNVERIFIED.
+  - All verified in AE 26.2.1 (2026-12-23) with 8 numbered frames at 10, 23.976, 24 and 29.97 fps (image sequence, movie, GIF) and with sound; BAE: `bae_model::asset::Passes`. Not available for stills (scripting: an error).
+  - A pass is `N` whole frames at the item's rate (the assumed one, if there is one): `frame = floor(t * rate) mod N`, no frame twice or missing at a seam. At and past `loop * D_base` (Time Remap) the last frame stays.
+  - Sound starts again with the picture, at the sample nearest to the seam and without a gap; what it has more than the picture is cut in each pass, where it has less the pass ends silent.
+  - Frame Mix mixes across a seam (the last frames with the first ones of the next pass) but not past the item's start and end. Pixel Motion does not cross a seam: the last frame stays until the next pass.
+  - Turning on Time Remap sets the second keyframe at `loop * D_base`.
+  - Layers already using the item are not extended. When the item gets shorter, their out points read as its end; nothing is written, they are back when it is longer again (as with an assumed rate, AE-PRJ-049).
+  - A proxy plays by its own `loop` and holds its last frame; the item stays as long as its main source says.
 - **Priority:** P1
 - **Owner:** bae-media (+ bae-model)
 - **Notes:** Scripting `FootageSource.loop`. Expression `loopOut()` is a different, keyframe-level feature (transform-keyframes-expressions.md). Implementation hint: never duplicate decoded frames; map time only.

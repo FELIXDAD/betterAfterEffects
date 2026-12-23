@@ -3,6 +3,7 @@ use crate::audio::sample_to_time;
 use crate::{AudioSource, FileAudio, MediaError};
 use bae_anim::LayerTiming;
 use bae_model::Time;
+use bae_model::asset::Passes;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use symphonia::core::dsp::{complex::Complex, fft::Fft};
@@ -25,6 +26,7 @@ impl AudioWindows {
     pub fn read(
         &mut self,
         path: &Path,
+        passes: Option<Passes>,
         timing: LayerTiming,
         start: Time,
         count: usize,
@@ -34,18 +36,21 @@ impl AudioWindows {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => e.insert(FileAudio::open(path)?),
         };
-        Self::read_source(source, timing, start, count, channel)
+        Self::read_source(source, passes, timing, start, count, channel)
     }
 
     /// Sample an already prepared source, including its decoder's PCM read-ahead.
+    /// `passes`: of a footage item that loops.
     pub fn read_source(
         source: &mut FileAudio,
+        passes: Option<Passes>,
         timing: LayerTiming,
         start: Time,
         count: usize,
         channel: i64,
     ) -> Result<Vec<f32>, MediaError> {
         let sr = f64::from(source.info().sample_rate);
+        let mut joined = Vec::new();
         let time = |i: usize| start + sample_to_time(i as i64, RATE);
         let pos = |i| timing.layer_time(time(i)).as_seconds() * sr;
         let mut out = vec![0.0; count];
@@ -64,11 +69,9 @@ impl AudioWindows {
                 continue;
             }
             let first = x.min(y).max(0.0).floor() as u64;
-            if source.info().frame_count.is_some_and(|n| first >= n) {
-                continue;
-            }
             let ch = usize::from(source.info().channels);
-            let pcm = source.read_window(first, x.max(y).floor() as u64 - first + 2)?;
+            let count = x.max(y).floor() as u64 - first + 2;
+            let pcm = crate::looped::read(source, passes, &mut joined, first, count)?;
             let frames = pcm.len() / ch;
             for j in a..=b {
                 let p = pos(j) - first as f64;

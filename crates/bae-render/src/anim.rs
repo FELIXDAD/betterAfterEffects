@@ -226,9 +226,13 @@ impl AnimEvaluator {
         proxy: PrimPath,
         file: Option<PathBuf>,
         size: [u32; 2],
-        source_time: Time,
+        item_time: Time,
     ) -> FootageRef {
         let view = stage.prim(&proxy);
+        let source_time = match (stage.prim(item), &view) {
+            (Some(item), Some(view)) => bae_model::asset::proxy_time(&item, view, item_time),
+            _ => item_time,
+        };
         let kind = view
             .as_ref()
             .and_then(|v| v.value("kind").and_then(|k| k.as_str().map(str::to_owned)));
@@ -252,6 +256,9 @@ impl AnimEvaluator {
                 }
             }),
             blend: None,
+            pass: view
+                .as_ref()
+                .and_then(|v| crate::input::InPass::of(v, source_time)),
             proxy_of: Some(item.clone()),
             color: crate::input::FootageColor::of(stage, &proxy),
             asset: proxy,
@@ -875,8 +882,12 @@ impl AnimEvaluator {
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
         let mut timing = bae_anim::layer_timing(&view, comp_duration);
+        let passes = bae_model::asset::Passes::of(&asset);
         // A packaged trimmed clip: layer time `trim_start` is the file's start.
-        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
+        // (One that loops is packed whole.)
+        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start)
+            && passes.is_none()
+        {
             timing.start_time = timing.comp_time(start);
         }
         // AE's waveform reads the whole samples within the duration.
@@ -887,11 +898,14 @@ impl AnimEvaluator {
         }
         .max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
-            match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
-                Ok(Some(source)) => {
-                    visual_audio::AudioWindows::read_source(source, timing, start, count, channel)
-                        .map_err(|e| e.to_string())
-                }
+            let at = passes.map_or(timing.layer_time(ec.time), |p| {
+                p.at(timing.layer_time(ec.time)).1
+            });
+            match preview.source(&asset, at, &mut self.spectrum_plans) {
+                Ok(Some(source)) => visual_audio::AudioWindows::read_source(
+                    source, passes, timing, start, count, channel,
+                )
+                .map_err(|e| e.to_string()),
                 Ok(None) => return,
                 Err(e) => Err(e),
             }
@@ -899,7 +913,7 @@ impl AnimEvaluator {
             match self.assets.file(&asset) {
                 Ok(Some(file)) => self
                     .audio_windows
-                    .read(&file, timing, start, count, channel)
+                    .read(&file, passes, timing, start, count, channel)
                     .map_err(|e| e.to_string()),
                 Ok(None) => return,
                 Err(e) => Err(e),
@@ -1051,7 +1065,7 @@ impl AnimEvaluator {
                         proxy,
                         file,
                         [info.width, info.height],
-                        assumed_rate(stage, asset).map_or(*time, |rate| rate.to_file(*time)),
+                        *time,
                     ))
                 }
                 // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
@@ -1095,6 +1109,9 @@ impl AnimEvaluator {
                                 .map_or(span, |rate| rate.span_in_file(span)),
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
+                    pass: stage
+                        .prim(asset)
+                        .and_then(|v| crate::input::InPass::of(&v, *time)),
                     proxy_of: None,
                     color: crate::input::FootageColor::of(stage, asset),
                 }),

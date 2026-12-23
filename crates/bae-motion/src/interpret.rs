@@ -14,8 +14,14 @@ use crate::util::{ensure_unlocked, fail, set};
 /// The file's own frame rate, kept while an assumed rate is in use.
 pub use bae_model::asset::attrs::FRAME_RATE as FILE_FRAME_RATE;
 
-/// Layers that were made while the item was longer end where the file does.
+/// Layers that were made while the item was longer end where the file does,
+/// where nothing of its interpretation says that they keep their times
+/// ([`bae_model::asset::interpreted_end`]).
 fn end_with_the_file(tx: &mut Transaction<'_>, item: &PrimPath) -> Result<(), CommandError> {
+    let view = tx.stage().prim(item);
+    if view.is_some_and(|v| bae_model::asset::interpreted_end(&v).is_some()) {
+        return Ok(());
+    }
     for layer in crate::layer::layers_showing(tx.stage(), std::slice::from_ref(item)) {
         let Some(end) = query::source_duration(tx.stage(), &layer) else {
             continue;
@@ -127,6 +133,7 @@ impl Command for InterpretFootage {
             if let Some(l) = &p.linear_light {
                 set(tx, item, "linear_light", Value::Enum(l.clone()))?;
             }
+            let mut file_rate_again = false;
             if p.use_file_frame_rate {
                 if let Some(rate) = file_rate {
                     set(tx, item, "frame_rate", rate)?;
@@ -135,7 +142,7 @@ impl Command for InterpretFootage {
                         attr: FILE_FRAME_RATE.into(),
                         value: None,
                     })?;
-                    end_with_the_file(tx, item)?;
+                    file_rate_again = true;
                 }
             } else if let Some(fps) = p.frame_rate {
                 // Keep the file's rate the first time another is assumed.
@@ -154,8 +161,12 @@ impl Command for InterpretFootage {
             if let Some(a) = p.pixel_aspect {
                 set(tx, item, "pixel_aspect", Value::Float(a))?;
             }
+            // Kept when it is once, too: the item may have been longer.
             if let Some(n) = p.loop_count {
-                set(tx, item, "loop", Value::Int(n))?;
+                set(tx, item, bae_model::asset::LOOP, Value::Int(n))?;
+            }
+            if file_rate_again {
+                end_with_the_file(tx, item)?;
             }
         }
         Ok(())
