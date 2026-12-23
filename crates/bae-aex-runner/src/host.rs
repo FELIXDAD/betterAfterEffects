@@ -5227,6 +5227,7 @@ impl Module {
             trace::world(output)
         );
         let outer = now_running(in_data.effect_ref.cast());
+        crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.

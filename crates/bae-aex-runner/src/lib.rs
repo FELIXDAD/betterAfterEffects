@@ -62,6 +62,7 @@ pub mod host;
 #[cfg(test)]
 mod interface;
 mod masking;
+mod opengl;
 mod param_utils;
 mod paths;
 mod sample;
