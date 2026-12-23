@@ -702,8 +702,8 @@ mod tests {
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
     /// A parameter checked out at another time: a static one as it is now,
-    /// an animated one as its keyframes give it; a layer parameter's pixels
-    /// are reported. One with an expression as BAE evaluated it there, or at
+    /// an animated one as its keyframes give it; a layer parameter's is a layer, as in
+    /// AE. One with an expression as BAE evaluated it there, or at
     /// the nearest time it did, and the time is noted for the next frame.
     #[test]
     fn parameters_checked_out_at_other_times() {
@@ -733,8 +733,8 @@ mod tests {
             // SAFETY: a float slider's member.
             let value = unsafe { slider.u.fs_d.value };
             assert_eq!(value, 1.0);
-            // A layer, too: what the frame has when BAE did not send that time.
-            assert_eq!(at(2, 3).0, 0);
+            let (err, layer) = at(2, 3);
+            assert_eq!((err, layer.param_type), (0, ae::PF_Param_LAYER));
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();

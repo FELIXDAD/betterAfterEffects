@@ -751,7 +751,7 @@ impl Call {
                 output: unsafe { std::mem::zeroed() },
                 checkouts: Vec::new(),
                 parts: Vec::new(),
-                blanks: Vec::new(),
+                then: Vec::new(),
                 whole: None,
                 others: Vec::new(),
                 layer_ids: Vec::new(),
@@ -928,8 +928,8 @@ pub(crate) struct FrameCall {
     checkouts: Vec<LayerCheckout>,
     /// The pictures of the checkouts of a part of a layer, by checkout id.
     parts: Vec<(ae::A_long, Part)>,
-    /// Pictures of layers at times there is nothing of them.
-    blanks: Vec<Part>,
+    /// Pictures made of layers at other times ([`Self::layer_then`]).
+    then: Vec<Part>,
     /// The input as large as its layer ([`Self::whole_input`]).
     whole: Option<Part>,
     /// The layer at other times BAE sent.
@@ -1391,6 +1391,13 @@ impl FrameCall {
         match got {
             Checkout::Other(i) => {
                 let mut world = self.others[i].2;
+                let whole = self.whole_of(&world);
+                if own && !same_rect(&whole, &world_rect(&world)) {
+                    // All of its layer, as the frame's.
+                    let all = Part::inside(whole, &world);
+                    world = *all.0;
+                    self.then.push(all);
+                }
                 (world.origin_x, world.origin_y) = (0, 0);
                 world
             }
@@ -1400,10 +1407,16 @@ impl FrameCall {
                 let (mut world, now): (ae::PF_LayerDef, _) =
                     unsafe { (std::mem::zeroed(), self.defs[index].u.ld) };
                 if own || self.layer_id(index).is_some() {
-                    let like = if now.width > 0 { now } else { self.input };
-                    let blank = Part::blank(&like);
+                    let whole = self.whole_rect();
+                    let size = if own || now.width == 0 {
+                        lrect(whole.right - whole.left, whole.bottom - whole.top)
+                    } else {
+                        lrect(now.width, now.height)
+                    };
+                    let mut blank = Part::empty(size, world_format(&self.input));
+                    blank.0.pix_aspect_ratio = self.input.pix_aspect_ratio;
                     world = *blank.0;
-                    self.blanks.push(blank);
+                    self.then.push(blank);
                 }
                 world
             }
@@ -1441,17 +1454,28 @@ type LayerCheckout = (ae::A_long, Checkout, ae::PF_LRect);
 struct Part(Box<ae::PF_EffectWorld>);
 
 impl Part {
-    /// Empty pixels, as many as `like` has.
-    fn blank(like: &ae::PF_EffectWorld) -> Self {
-        let rect = ae::PF_LRect {
-            left: 0,
-            top: 0,
-            right: like.width,
-            bottom: like.height,
+    /// `world`'s pixels (none when it has none yet) at their place in `whole`, which
+    /// is empty around them.
+    fn inside(whole: ae::PF_LRect, world: &ae::PF_EffectWorld) -> Self {
+        let mut all = Part::empty(whole, world_format(world));
+        let (x, y) = (world.origin_x - whole.left, world.origin_y - whole.top);
+        let px = pixel_bytes(world_format(world));
+        let rows = if world.data.is_null() {
+            0
+        } else {
+            world.height
         };
-        let mut part = Self::empty(rect, world_format(like));
-        part.0.pix_aspect_ratio = like.pix_aspect_ratio;
-        part
+        for row in 0..rows {
+            // SAFETY: a row of the world, which is inside the whole.
+            unsafe {
+                let from = world.data.cast::<u8>().add((row * world.rowbytes) as usize);
+                let to = all.0.data.cast::<u8>();
+                let to = to.add(((row + y) * all.0.rowbytes) as usize + x as usize * px);
+                std::ptr::copy_nonoverlapping(from, to, world.width as usize * px);
+            }
+        }
+        all.0.pix_aspect_ratio = world.pix_aspect_ratio;
+        all
     }
 
     /// `rect` with nothing in it.
@@ -1525,7 +1549,12 @@ impl FrameCall {
     /// The layer, of which the input is what masks leave (or more, after effects that
     /// made it larger).
     fn whole_rect(&self) -> ae::PF_LRect {
-        let (input, scale) = (world_rect(&self.input), self.when.scale);
+        self.whole_of(&self.input)
+    }
+
+    /// The same for its layer at another time, `world`.
+    fn whole_of(&self, world: &ae::PF_EffectWorld) -> ae::PF_LRect {
+        let (input, scale) = (world_rect(world), self.when.scale);
         let [x0, y0, x1, y1] = self.when.layer.bounds;
         let side = |v: f64| (v.max(0.0) * scale).ceil() as i32;
         let layer = lrect(side(x1 - x0), side(y1 - y0));
@@ -1544,24 +1573,9 @@ impl FrameCall {
         if !unknown && same_rect(&whole, &world_rect(&self.input)) {
             return None;
         }
-        let part = self.whole.get_or_insert_with(|| {
-            let input = &self.input;
-            let mut all = Part::empty(whole, world_format(input));
-            let (x, y) = (input.origin_x - whole.left, input.origin_y - whole.top);
-            let px = pixel_bytes(world_format(input));
-            let rows = if unknown { 0 } else { input.height };
-            for row in 0..rows {
-                // SAFETY: a row of the input, which is inside the layer.
-                unsafe {
-                    let from = input.data.cast::<u8>().add((row * input.rowbytes) as usize);
-                    let to = all.0.data.cast::<u8>();
-                    let to = to.add(((row + y) * all.0.rowbytes) as usize + x as usize * px);
-                    std::ptr::copy_nonoverlapping(from, to, input.width as usize * px);
-                }
-            }
-            all.0.pix_aspect_ratio = input.pix_aspect_ratio;
-            all
-        });
+        let part = self
+            .whole
+            .get_or_insert_with(|| Part::inside(whole, &self.input));
         Some(*part.0)
     }
 
@@ -5190,7 +5204,7 @@ impl Module {
                 output: output.layer(),
                 checkouts: Vec::new(),
                 parts: Vec::new(),
-                blanks: Vec::new(),
+                then: Vec::new(),
                 whole: None,
                 others: {
                     let mut all: Vec<_> = others
