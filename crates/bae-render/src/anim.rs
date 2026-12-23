@@ -51,7 +51,6 @@ struct NestedSwitches {
     /// Frame blending for a nested comp's footage, set by the comps and
     /// pre-comp layers above; `None`: the comp's own Enable Frame Blending.
     frame_blending: Option<bool>,
-    motion_blur_off: bool,
 }
 
 impl NestedSwitches {
@@ -66,11 +65,6 @@ impl NestedSwitches {
             frame_blending: Some(
                 self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
             ),
-            // Collapsed, the pre-comp layer's own switch does not count
-            // (AE 26.2.1).
-            motion_blur_off: self.motion_blur_off
-                || !comp.motion_blur.enabled
-                || !(layer.switches.motion_blur || layer.switches.collapse_transformation),
         }
     }
 
@@ -403,11 +397,10 @@ impl AnimEvaluator {
                 camera.depth_of_field = false;
             }
         }
-        let (blur, mut mask_motion) = if inherited.motion_blur_off {
-            (None, Vec::new())
-        } else {
-            self.motion_samples(stage, ec, instance)?
-        };
+        // A nested comp's layers blur by their own switches and its Enable
+        // Motion Blur, whatever the pre-comp layer and the comp around it have
+        // (AE 26.2.1, in the viewer and the render queue).
+        let (blur, mut mask_motion) = self.motion_samples(stage, ec, instance)?;
         let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
