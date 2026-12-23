@@ -54,10 +54,13 @@ const ENTRIES: &[&str] = &[
 const SAMPLING: &[&str] = &["directional", "radial", "cc_radial"];
 
 /// `src_inside` read by the hardware's filter, a quarter of the reads. The
-/// texture can be larger than the image in it.
+/// texture can be larger than the image in it, and hold what others left
+/// there: see `GpuContext::loads_edge_texels`.
 const FILTERED: &str = "
+override LOAD_EDGE_TEXELS: bool = false;
 @group(0) @binding(4) var src_filter: sampler;
 fn src_inside(pos: vec2<f32>) -> vec4<f32> {
+    if LOAD_EDGE_TEXELS && any(pos > vec2<f32>(f.src.zw - 1) - 1.0 / 64.0) { return bilinear(src, f.src, pos); }
     return textureSampleLevel(src, src_filter, (pos - vec2<f32>(f.src.xy) + 0.5) * f.texel, 0.0);
 }
 ";
