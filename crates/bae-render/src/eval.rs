@@ -191,6 +191,17 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
         self.evaluator.evaluate(self.stage, comp, time).map(Some)
     }
+
+    fn comp_showing(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        self.evaluator
+            .evaluate_showing(self.stage, comp, time, layer)
+            .map(Some)
+    }
 }
 
 /// Produces evaluated comps. Implemented by [`MockEvaluator`] and by
@@ -212,6 +223,18 @@ pub trait CompEvaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<RenderComp, RenderError>;
+
+    /// The same, where `layer` has its content also when it is not between its in and
+    /// out points then (it stays inactive).
+    fn evaluate_showing(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        _layer: &PrimPath,
+    ) -> Result<RenderComp, RenderError> {
+        self.evaluate(stage, comp, time)
+    }
 
     /// Evaluate a single effect attribute at composition time.
     fn attribute(

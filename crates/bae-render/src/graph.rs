@@ -1210,6 +1210,17 @@ pub trait CompFrames {
     /// `comp` evaluated at comp time `time` (`None`: not available).
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError>;
 
+    /// The same, where `layer` has its content also when it is not between its in and
+    /// out points then ([`crate::eval::CompEvaluator::evaluate_showing`]).
+    fn comp_showing(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        _layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        self.comp_at(comp, time)
+    }
+
     /// Times of the rendered comp that come next, in order (export, RAM
     /// preview): effects of its layers may start on them now
     /// ([`EffectParams::ahead`]).
@@ -5001,10 +5012,20 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> Result<Option<(NodeId, bool)>, RenderError> {
         let other;
+        let any_time = matches!(
+            dep.stage,
+            LayerStage::BeforeEffect {
+                past_its_points: true,
+                ..
+            }
+        );
         let at = if dep.time == comp.time {
             comp
         } else {
             let found = match self.frames.as_mut() {
+                Some(frames) if any_time => {
+                    frames.comp_showing(&comp.path, dep.time, &dep.layer)?
+                }
                 Some(frames) => frames.comp_at(&comp.path, dep.time)?,
                 None => None,
             };
@@ -5049,8 +5070,34 @@ impl Builder<'_, '_> {
             let id = self.composite(nested, roi, scale, depth + 1, true)?;
             return Ok(Some((id, true)));
         }
+        let empty;
         if matches!(dep.stage, LayerStage::BeforeEffect { .. }) && !layer.active {
-            return Ok(None);
+            // (AE has no picture of a collapsed pre-comp then.)
+            let collapsed = layer.continuous && matches!(layer.content, LayerContent::Comp(_));
+            if !any_time || collapsed {
+                return Ok(None);
+            }
+            // Its source as it is then: a solid at any time, and of one that ends an
+            // empty picture as large as it is.
+            if layer.ends && !(Time::ZERO..layer.duration).contains(&layer.time) {
+                let size = match &layer.content {
+                    LayerContent::Comp(nested) => Some([nested.width, nested.height]),
+                    LayerContent::Footage(footage) => footage.size,
+                    _ => None,
+                };
+                let Some([width, height]) = size else {
+                    return Ok(None);
+                };
+                empty = RenderLayer {
+                    content: LayerContent::Solid {
+                        color: [0.0; 4],
+                        width,
+                        height,
+                    },
+                    ..layer.clone()
+                };
+                layer = &empty;
+            }
         }
         let mut stage = dep.stage.clone();
         let whole = matches!(stage, LayerStage::EffectsAndMasks | LayerStage::Rendered);

@@ -1604,6 +1604,7 @@ impl AexEffect {
             Some((effect, _)) => LayerStage::BeforeEffect {
                 effect: effect.clone(),
                 native_motion_blur: true,
+                past_its_points: false,
             },
             None => {
                 let shows_comp = |f: &bae_render::effect::LayerFacts| {
@@ -1636,7 +1637,9 @@ impl AexEffect {
         if param == 0 {
             let layer = params.effect.path.parent()?.parent()?;
             let effect = params.effect.path.clone();
-            return Some(LayerDependency::before_effect(layer, time, effect));
+            return Some(LayerDependency::before_effect_at_any_time(
+                layer, time, effect,
+            ));
         }
         let (_, now) = self
             .param_layers(params)

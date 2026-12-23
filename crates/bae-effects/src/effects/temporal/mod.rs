@@ -728,6 +728,7 @@ fn mixed_dependency(kind: Kind, v: Params<'_>, time: Time) -> Option<LayerDepend
         stage: LayerStage::BeforeEffect {
             effect: v.p.effect.path.clone(),
             native_motion_blur,
+            past_its_points: false,
         },
     })
 }

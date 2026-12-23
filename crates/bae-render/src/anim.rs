@@ -114,6 +114,9 @@ pub struct AnimEvaluator {
     customs: rustc_hash::FxHashMap<PrimPath, (CustomContent, bool)>,
     /// [`font_revision`] when `customs` were made.
     fonts: u64,
+    /// The layer converted with its content though it is not between its in and out
+    /// points ([`CompEvaluator::evaluate_showing`]).
+    shown: Option<PrimPath>,
 }
 
 /// Bumped when the fonts text can use change ([`fonts_changed`]).
@@ -162,6 +165,7 @@ impl AnimEvaluator {
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
             fonts: font_revision(),
+            shown: None,
         }
     }
 
@@ -696,6 +700,12 @@ impl AnimEvaluator {
             } if remapped() != Some(true) => whole_frames(nested),
             _ => whole_frames(ec),
         };
+        out.ends = remapped() != Some(true)
+            && match &l.source {
+                bae_anim::LayerSource::Asset { info, .. } => info.duration.is_some(),
+                bae_anim::LayerSource::Comp { nested, .. } => nested.is_some(),
+                _ => false,
+            };
         out.bicubic = l.switches.bicubic;
         out.continuous = l.switches.collapse_transformation;
         out.time = l.layer_time;
@@ -726,7 +736,8 @@ impl AnimEvaluator {
         out.preserve_transparency = l.switches.preserve_transparency;
         out.track_matte = matte_mode(l.track_matte)
             .and_then(|mode| l.track_matte_layer.map(|layer| TrackMatte { layer, mode }));
-        if out.active {
+        let shown = depth == 0 && self.shown.as_ref() == Some(&l.path);
+        if out.active || shown {
             out.content = self.content(stage, ec, l, depth, inherited)?;
             for read in &l.read_precomps {
                 let Some(r) = ec.layers.iter().find(|r| r.path == read.layer) else {
@@ -1214,6 +1225,19 @@ impl CompEvaluator for AnimEvaluator {
         time: Time,
     ) -> Result<RenderComp, RenderError> {
         self.eval(stage, comp, time, 0)
+    }
+
+    fn evaluate_showing(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<RenderComp, RenderError> {
+        self.shown = Some(layer.clone());
+        let result = self.eval(stage, comp, time, 0);
+        self.shown = None;
+        result
     }
 
     fn attribute(

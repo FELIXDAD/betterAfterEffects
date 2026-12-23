@@ -2606,6 +2606,15 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.comp_at(comp, time)
     }
 
+    fn comp_showing(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<Option<crate::RenderComp>, RenderError> {
+        self.inner.comp_showing(comp, time, layer)
+    }
+
     fn next_times(&self) -> &[Time] {
         &self.next
     }

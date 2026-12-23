@@ -810,6 +810,21 @@ impl LayerDependency {
             stage: LayerStage::BeforeEffect {
                 effect,
                 native_motion_blur: true,
+                past_its_points: false,
+            },
+        }
+    }
+
+    /// The same, also before its in point and after its out point, as AE gives a
+    /// layer to a plug-in: what its source has then.
+    pub fn before_effect_at_any_time(layer: PrimPath, time: Time, effect: PrimPath) -> Self {
+        Self {
+            layer,
+            time,
+            stage: LayerStage::BeforeEffect {
+                effect,
+                native_motion_blur: true,
+                past_its_points: true,
             },
         }
     }
@@ -872,6 +887,8 @@ pub enum LayerStage {
         effect: PrimPath,
         /// Include native motion blur when drawing nested compositions.
         native_motion_blur: bool,
+        /// Also before the layer's in point and after its out point.
+        past_its_points: bool,
     },
 }
 
