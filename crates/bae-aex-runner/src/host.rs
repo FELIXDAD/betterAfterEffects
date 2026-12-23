@@ -4124,7 +4124,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.composite_rect = Some(composite_rect);
     u.blend = Some(blend);
     u.convolve = Some(convolve);
-    u.copy = Some(copy);
+    // As the layer's quality is, in AE; BAE draws every layer at its best.
+    u.copy = Some(copy_hq);
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = Some(premultiply);
