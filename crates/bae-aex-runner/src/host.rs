@@ -919,6 +919,7 @@ impl Call {
                 renders_wanted: Vec::new(),
                 sounds: Vec::new(),
                 heard: Vec::new(),
+                handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
@@ -1198,6 +1199,8 @@ pub(crate) struct FrameCall {
     pub(crate) sounds: Vec<Sound>,
     /// Which of them it asked for.
     pub(crate) heard: Vec<bool>,
+    /// The ones it has and did not give back (BCC+ effects never do).
+    pub(crate) handed: Vec<sound::Given>,
     pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
@@ -5567,6 +5570,7 @@ impl Module {
                 renders_wanted: Vec::new(),
                 sounds: context.sounds.clone(),
                 heard: vec![false; context.sounds.len()],
+                handed: Vec::new(),
                 sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
@@ -5882,6 +5886,8 @@ impl Module {
             let sounds = std::mem::take(&mut (*frame).sounds_wanted);
             let sent = (*frame).sounds.iter().zip(&(*frame).heard);
             instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
+            // (Those of the frame before go now.)
+            instance.handed = std::mem::take(&mut (*frame).handed);
             (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
@@ -6698,6 +6704,8 @@ pub struct Instance {
     asked_values: Vec<f64>,
     /// [`Self::take_unheard`].
     unheard: Vec<SoundAsk>,
+    /// Sounds the last frame did not give back.
+    handed: Vec<sound::Given>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
 }

@@ -10,8 +10,12 @@ use bae_aex_host::ipc::SoundAsk;
 
 use super::{Call, FrameCall};
 
+/// More samples than these AE has no memory for (between 33,075,000, which it gives, and
+/// 39,690,000).
+const MOST: i64 = 1 << 25;
+
 /// A sound handed out: its samples in the plug-in's form.
-struct Handed {
+pub(crate) struct Handed {
     data: Vec<u8>,
     samples: i32,
     rate: ae::PF_UFixed,
@@ -19,6 +23,9 @@ struct Handed {
     channels: ae::A_long,
     kind: ae::A_long,
 }
+
+/// One that the plug-in has: it stays where it is.
+pub(crate) type Given = std::pin::Pin<Box<Handed>>;
 
 /// The forms of a sample (PF_UNSIGNED_PCM, PF_SIGNED_PCM, PF_SIGNED_FLOAT).
 const UNSIGNED: ae::A_long = 0;
@@ -100,6 +107,9 @@ pub(super) unsafe extern "C" fn checkout(
     }
     let there = there.map(|i| &frame.sounds[i]);
     let (pcm, samples) = there.map_or((&[][..], ask.samples()), |s| (&s.pcm.0, s.samples));
+    if samples.abs() > MOST {
+        return refused(ae::PF_Err_OUT_OF_MEMORY as i64);
+    }
     let handed = Handed {
         data: form(pcm, samples.max(0) as usize, bytes, channels, kind),
         samples: samples as i32,
@@ -113,7 +123,9 @@ pub(super) unsafe extern "C" fn checkout(
         // Silence for now: BAE reads it and the frame is drawn again.
         frame.sounds_wanted.push(ask);
     }
-    *out = Box::into_raw(Box::new(handed)).cast();
+    let handed = Box::pin(handed);
+    *out = std::ptr::from_ref(&*handed).cast_mut().cast();
+    frame.handed.push(handed);
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -156,12 +168,19 @@ pub(super) unsafe extern "C" fn data(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-pub(super) unsafe extern "C" fn checkin(_: ae::PF_ProgPtr, audio: ae::PF_LayerAudio) -> ae::PF_Err {
+pub(super) unsafe extern "C" fn checkin(
+    effect_ref: ae::PF_ProgPtr,
+    audio: ae::PF_LayerAudio,
+) -> ae::PF_Err {
     if audio.is_null() {
         return refused(ae::PF_Err_BAD_CALLBACK_PARAM as i64);
     }
-    // SAFETY: a sound `checkout` gave, given back once.
-    drop(unsafe { Box::from_raw(audio.cast::<Handed>()) });
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let call: &mut Call = unsafe { &mut *effect_ref.cast::<Call>() };
+    if let Some(frame) = call.frame.as_mut() {
+        let other = |h: &Given| !std::ptr::eq(&raw const **h, audio.cast());
+        frame.handed.retain(other);
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -201,5 +220,69 @@ mod tests {
             ..ask
         };
         assert_eq!(half.samples(), 1102);
+    }
+
+    /// What a plug-in does not give back is kept until the frame is over, and AE has no
+    /// memory for an hour.
+    #[test]
+    fn sounds_are_given_back() {
+        use crate::host::{When, World};
+        use bae_aex_host::ipc::{Depth, FrameTime, LayerInfo, LayerKind};
+        let mut pixels = [0u8; 64];
+        let mut input = World {
+            width: 4,
+            height: 4,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 10.0,
+                stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 4.0, 4.0],
+                comp_background: [0.0; 3],
+                solid: false,
+                to_world: None,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+            asked: None,
+        };
+        Call::running_frame(when, &mut input, &mut [], &[], true, |call| {
+            // SAFETY: all-zero is a parameter: a layer (type 0).
+            let layer: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            assert_eq!(layer.param_type, ae::PF_Param_LAYER);
+            call.frame.as_mut().unwrap().defs = vec![layer];
+            let me: ae::PF_ProgPtr = std::ptr::from_mut(call).cast();
+            let ask = |seconds| {
+                let (mut out, rate) = (std::ptr::null_mut(), 11_025 << 16);
+                // SAFETY: the running frame's call and an out value.
+                let err = unsafe { checkout(me, 0, 0, seconds, 1, rate, 1, 1, 1, &mut out) };
+                (err as i64, out)
+            };
+            assert_eq!(ask(3600), (4, std::ptr::null_mut()));
+            let ((_, a), (_, b)) = (ask(1), ask(1));
+            assert!(!a.is_null() && !b.is_null() && a != b);
+            let held = || call.frame.as_ref().unwrap().handed.len();
+            assert_eq!(held(), 2);
+            // SAFETY: a sound it was given.
+            assert_eq!(unsafe { checkin(me, a) }, 0);
+            assert_eq!(held(), 1);
+        });
     }
 }
