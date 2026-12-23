@@ -11,16 +11,22 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 - 后台预览的提交线程（`bae-render` 的 `exec/submitter.rs`）不再往前走，预览停在旧画面，继续编辑也不恢复，要重开窗口。三个窗口开同一个 300 层工程、一边开一边有人改位置，114 个窗口里有 5 个出现。
 - 导出、缓存、跟踪的读回，以及 `GpuContext::wait_idle`，也可能一直等。
 
+第二处：`src/device/queue.rs` 的 `Queue::submit`。新建的缓冲区和贴图里没写过的部分，由第一次用到它的提交清零。提交先定好清哪些、排好资源状态，最后才去拿待写入的数据（`write_buffer`、`write_texture`），中间没有锁。另一个线程正好在这个空档里写，写的内容会排在清零前面执行，然后被清掉。BAE 渲一帧时一边录后面的图层、一边由别的线程提交前面的，新进程（或导出）的第一帧几百次里有一次少几个图层。
+
 ## 改了什么
 
-第一个提交是 crates.io 上 30.0.2 的原样拷贝（只去掉了 `Cargo.lock`）。第二个提交是补丁，只有这一个函数：`user_callbacks` 移到块外面声明，出错离开时同样执行 `user_callbacks.fire()`。成功的路径没有变。
+第一个提交是 crates.io 上 30.0.2 的原样拷贝（只去掉了 `Cargo.lock`），后面的提交是补丁：
 
-`git log -p -- vendor/wgpu-core` 能看到原样拷贝和补丁这两个提交。
+- `configure_surface`：`user_callbacks` 移到块外面声明，出错离开时同样执行 `user_callbacks.fire()`。成功的路径没有变。
+- `Queue::submit`：`pending_writes` 的锁提前到处理命令缓冲区之前拿。空档里来的写入等这次提交交出去，排进下一次。
+
+`git log -p -- vendor/wgpu-core` 能看到原样拷贝和每个补丁。
 
 ## 验证
 
-`crates/bae-gpu/tests/surface_callbacks.rs`：两个线程不停提交并登记回调，同时反复配置画面，最后每个回调都要执行过。
+- `crates/bae-gpu/tests/surface_callbacks.rs`：两个线程不停提交并登记回调，同时反复配置画面，最后每个回调都要执行过。
+- `crates/bae-gpu/tests/late_writes.rs`：一个线程第一次提交新缓冲区，同时另一个线程写后面的部分，写的都要在。没有补丁时 300 轮里有 286 轮丢。
 
 ## 升级 wgpu 时
 
-看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface`：出错返回之前如果已经会执行 `user_callbacks`，就删掉这份拷贝；否则把补丁带到新版本的拷贝上。`surface_callbacks` 测试留着。
+看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface` 出错返回之前是不是已经会执行 `user_callbacks`，`device/queue.rs` 的 `submit` 是不是在处理命令缓冲区之前就锁住 `pending_writes`。两处都改好了就删掉这份拷贝；否则把没改的补丁带到新版本的拷贝上。两个测试都留着。
