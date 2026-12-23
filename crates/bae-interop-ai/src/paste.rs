@@ -135,6 +135,90 @@ impl Default for Placing {
     }
 }
 
+/// What becomes a picture of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pictures {
+    /// All of it together.
+    One,
+    /// Each object, a group whole.
+    Objects,
+    /// The artboard most of it is on, all of its area.
+    Board,
+}
+
+impl Copied {
+    /// The artwork in pieces, to be drawn as pictures: each with its place, `from`, on the page.
+    pub fn pictures(&self, what: Pictures) -> Vec<Piece> {
+        let Some(page) = self.doc.artboards.first() else {
+            return Vec::new();
+        };
+        let whole = kurbo::Rect::new(0.0, 0.0, page.size[0], page.size[1]);
+        let pieces: Vec<(Option<String>, kurbo::Rect, Vec<AiLayer>)> = match what {
+            Pictures::One => {
+                let items = page.layers.iter().flat_map(|l| &l.items);
+                let all = items.filter_map(|i| crate::native::extent(i, true));
+                let area = all.reduce(|a, b| a.union(b)).unwrap_or(whole);
+                vec![(None, area, page.layers.clone())]
+            }
+            Pictures::Board => {
+                let area = self.board().unwrap_or(whole);
+                vec![(None, area, page.layers.clone())]
+            }
+            Pictures::Objects => {
+                let layers = page.layers.iter().filter(|l| l.visible);
+                let objects = layers.flat_map(|l| l.items.iter().map(move |i| (l, i)));
+                let one = |(layer, item): (&AiLayer, &AiItem)| {
+                    let area = crate::native::extent(item, true)?;
+                    let mut alone = AiLayer::new(layer.name.clone());
+                    alone.items.push(item.clone());
+                    Some((item.name().map(str::to_owned), area, vec![alone]))
+                };
+                objects.filter_map(one).collect()
+            }
+        };
+        let piece = |(name, area, mut layers): (_, kurbo::Rect, Vec<AiLayer>)| {
+            let by = -area.origin().to_vec2();
+            let items = layers.iter_mut().flat_map(|l| &mut l.items);
+            items.for_each(|i| crate::native::shifted(i, by));
+            let mut board = Artboard::new("", [area.width(), area.height()]);
+            board.layers = layers;
+            Piece {
+                name,
+                area,
+                copied: Copied {
+                    doc: AiDocument {
+                        artboards: vec![board],
+                        ..self.doc.clone()
+                    },
+                    boards: vec![area + by],
+                },
+            }
+        };
+        pieces.into_iter().map(piece).collect()
+    }
+
+    /// The same page with only `images` on it, the topmost first.
+    pub fn with_images(&self, images: Vec<AiImage>) -> Copied {
+        let mut out = self.clone();
+        if let Some(page) = out.doc.artboards.first_mut() {
+            let mut layer = AiLayer::new("Pictures");
+            layer.items = images.into_iter().map(AiItem::Image).collect();
+            page.layers = vec![layer];
+        }
+        out
+    }
+}
+
+/// A piece of artwork that becomes a picture.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub name: Option<String>,
+    /// What it covers on the page it is from.
+    pub area: kurbo::Rect,
+    /// The piece alone: its area is the page and the artboard.
+    pub copied: Copied,
+}
+
 /// The layers `copied` is in a comp of `size`.
 pub fn artwork_layers(
     copied: &Copied,

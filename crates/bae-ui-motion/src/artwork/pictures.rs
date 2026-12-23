@@ -1,15 +1,21 @@
-//! The pictures of pasted artwork: images without a file of their own get one.
+//! The pictures of pasted artwork: images without a file of their own get one, and artwork
+//! that is wanted as pictures is drawn here, not by the program it is from.
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use bae_interop_ai::AiImage;
-use bae_model::Value;
+use bae_interop_ai::{AiImage, Copied, Fit, Pictures, Placing};
+use bae_model::{AuthorId, Command, CommandError, FrameRate, PrimPath, Stage, Time, Value};
 use bae_motion::ImportFile;
+use bae_ui::Invocation;
+use serde_json::Value as Json;
 
-use super::Job;
+use super::placement::{Placement, Target};
+use super::{CANCELLED, Job};
+
 /// Beside the project, where whoever works on it too has them, and where Illustrator's transfer
 /// panel puts them for After Effects; those of a project not saved yet are in BAE's data.
 pub(super) fn folder(project: Option<&Path>) -> PathBuf {
@@ -117,9 +123,172 @@ fn new_file(name: Option<&str>, folder: &Path) -> io::Result<(PathBuf, File)> {
     }
 }
 
+/// Straight RGBA, 8 bits a channel.
+pub struct Drawn {
+    pub size: [u32; 2],
+    pub pixels: Vec<u8>,
+}
+
+/// Draws the first frame of a comp.
+pub type Draw<'d> = &'d dyn Fn(&Stage, &PrimPath) -> Result<Drawn, String>;
+
+impl Job {
+    /// Draws `copied` as pictures, `scale` pixels to a point, and gives back the same artwork
+    /// made of these; on any thread.
+    pub fn draw(
+        &self,
+        copied: &Copied,
+        what: Pictures,
+        scale: f64,
+        target: &Target,
+        draw: Draw<'_>,
+    ) -> Result<Copied, String> {
+        let mut images = Vec::new();
+        for piece in copied.pictures(what) {
+            if self.cancelled() {
+                return Err(CANCELLED.into());
+            }
+            let size = [piece.area.width(), piece.area.height()]
+                .map(|v| (v * scale - 1e-6).ceil().clamp(1.0, 16_384.0));
+            let mut alone = piece.copied;
+            // The comp is a whole number of pixels: the artboard as much larger.
+            let board = kurbo::Rect::new(0.0, 0.0, size[0] / scale, size[1] / scale);
+            alone.boards = vec![board];
+            let (stage, comp) = self.scratch(&alone, size, target)?;
+            let drawn = draw(&stage, &comp)?;
+            // The area leaves room for letters that may be wide.
+            let whole = what == Pictures::Board;
+            let Some((at, drawn)) = trimmed(drawn, whole) else {
+                continue;
+            };
+            images.push(AiImage {
+                name: piece.name,
+                size: drawn.size,
+                pixels: Some(Arc::new(drawn.pixels)),
+                file: None,
+                to_board: kurbo::Affine::translate(piece.area.origin().to_vec2())
+                    * kurbo::Affine::scale(1.0 / scale)
+                    * kurbo::Affine::translate((f64::from(at[0]), f64::from(at[1]))),
+                opacity: 1.0,
+                blend: bae_vector::BlendMode::Normal,
+                hidden: false,
+                clips: Vec::new(),
+            });
+        }
+        self.step("draw");
+        match images.is_empty() {
+            true => Err("there is nothing to see in it".into()),
+            false => Ok(copied.with_images(images)),
+        }
+    }
+
+    /// A project with only `copied` in a comp of `size`.
+    fn scratch(
+        &self,
+        copied: &Copied,
+        size: [f64; 2],
+        target: &Target,
+    ) -> Result<(Stage, PrimPath), String> {
+        let mut stage = Stage::new();
+        let author = AuthorId::system();
+        let new = serde_json::json!({
+            "name": "Picture",
+            "width": size[0] as u32,
+            "height": size[1] as u32,
+        });
+        let made = run(bae_motion::CreateComp, &mut stage, &author, new)?;
+        let comp: PrimPath =
+            serde_json::from_value(made["path"].clone()).map_err(|e| e.to_string())?;
+        let inside = Target {
+            comp: comp.clone(),
+            size,
+            before: Vec::new(),
+            above: None,
+            frame_rate: FrameRate::from_fps(30.0),
+            duration: Time::from_seconds(1.0),
+            pictures: target.pictures.clone(),
+            undo_group: None,
+        };
+        let job = Job::new(Placing {
+            fit: Fit::Whole,
+            ..self.placing
+        });
+        let placement = Placement::new(&job, copied, inside)?;
+        // (The files of its embedded images are only for this.)
+        self.scraps.lock().append(&mut job.written.lock());
+        placement.all(&mut |i: &Invocation| {
+            let params = i.params.clone();
+            match i.id.as_str() {
+                "comp.create" => run(bae_motion::CreateComp, &mut stage, &author, params),
+                "layer.paste_artwork" => run(bae_motion::PasteArtwork, &mut stage, &author, params),
+                "layer.add_artwork" => run(bae_motion::AddArtwork, &mut stage, &author, params),
+                other => Err(format!("{other} is not for this")),
+            }
+        })?;
+        Ok((stage, comp))
+    }
+}
+
+/// Runs `command` on `stage`.
+fn run<C: Command>(
+    command: C,
+    stage: &mut Stage,
+    author: &AuthorId,
+    params: Json,
+) -> Result<Json, String> {
+    let params = serde_json::from_value(params).map_err(|e| e.to_string())?;
+    let done = stage.transact(author, C::TITLE, |tx| command.run(tx, params));
+    let (made, _) = done.map_err(|e: CommandError| e.to_string())?;
+    serde_json::to_value(made).map_err(|e| e.to_string())
+}
+
+/// Without the empty edges, and where that starts; `None` where nothing is drawn. `whole`: as
+/// it is.
+fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
+    let [w, h] = drawn.size.map(|v| v as usize);
+    if whole {
+        return Some(([0, 0], drawn));
+    }
+    let pixels = drawn.pixels.as_chunks::<4>().0;
+    let row = |y: usize| &pixels[y * w..(y + 1) * w];
+    let drawn_on = |p: &[u8; 4]| p[3] > 0;
+    let seen = |y: &usize| row(*y).iter().any(drawn_on);
+    let top = (0..h).find(seen)?;
+    let bottom = (0..h).rfind(seen)? + 1;
+    let (mut left, mut right) = (w, 0);
+    for y in top..bottom {
+        if let Some(first) = row(y).iter().position(drawn_on) {
+            left = left.min(first);
+            right = right.max(row(y).iter().rposition(drawn_on).map_or(w, |last| last + 1));
+        }
+    }
+    let rows = (top..bottom).flat_map(|y| &row(y)[left..right]);
+    let pixels = rows.flatten().copied().collect();
+    let size = [(right - left) as u32, (bottom - top) as u32];
+    Some(([left as u32, top as u32], Drawn { size, pixels }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_edges_are_cut_off() {
+        let mut pixels = vec![0; 5 * 4 * 4];
+        for (x, y) in [(1, 1), (3, 2)] {
+            pixels[(y * 5 + x) * 4 + 3] = 255;
+        }
+        let drawn = |pixels: &[u8]| Drawn {
+            size: [5, 4],
+            pixels: pixels.to_vec(),
+        };
+        let (at, cut) = trimmed(drawn(&pixels), false).unwrap();
+        assert_eq!((at, cut.size), ([1, 1], [3, 2]));
+        let alphas: Vec<_> = cut.pixels.chunks(4).map(|p| p[3]).collect();
+        assert_eq!(alphas, [255, 0, 0, 0, 0, 255]);
+        assert_eq!(trimmed(drawn(&pixels), true).unwrap().1.size, [5, 4]);
+        assert!(trimmed(drawn(&[0; 80]), false).is_none());
+    }
 
     #[test]
     fn pictures_are_beside_the_project() {

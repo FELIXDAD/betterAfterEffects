@@ -19,6 +19,7 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
+pub use pictures::{Draw, Drawn};
 pub use placement::{Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
@@ -154,6 +155,8 @@ pub struct Job {
     started: Instant,
     /// The pictures it wrote; deleted if it comes to nothing.
     written: Mutex<Vec<PathBuf>>,
+    /// Files only its own pictures were made of; deleted in any case.
+    scraps: Mutex<Vec<PathBuf>>,
 }
 
 /// What has become of a [`Job`].
@@ -188,6 +191,7 @@ impl Job {
             changed: Condvar::new(),
             started: Instant::now(),
             written: Mutex::default(),
+            scraps: Mutex::default(),
         })
     }
 
@@ -221,6 +225,9 @@ impl Job {
     }
 
     pub fn finish(&self, result: Result<usize, String>) {
+        for file in self.scraps.lock().drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),

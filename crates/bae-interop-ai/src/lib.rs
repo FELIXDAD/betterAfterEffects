@@ -53,7 +53,8 @@ pub use import::{
 };
 
 pub use paste::{
-    Artwork, Copied, Fit, NestedComp, Placing, artwork_layers, read_clipboard, read_native,
+    Artwork, Copied, Fit, NestedComp, Pictures, Piece, Placing, artwork_layers, read_clipboard,
+    read_native,
 };
 
 /// What a file looks like, from its first bytes.
