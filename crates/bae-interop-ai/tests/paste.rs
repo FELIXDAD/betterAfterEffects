@@ -551,6 +551,15 @@ fn what_only_the_pdf_has_is_said() {
     assert_eq!(why("/AI11Text :|0 /FreeUndo ,|;"), "a text");
     assert_eq!(why("/SymbolInstance :|(Star)  /SymbolRef ,|;"), "a symbol");
     assert_eq!(why("1 2 Xz|0 0 m|5 5 L|f"), "Xz");
+    let masked = |off: u8| {
+        format!(
+            "0 0 m|5 0 L|5 5 L|f|%_/ArtDictionary :|%_/Mask :|%_1 /Bool (Clipping) ,|\
+             %_0 /Bool (Inverted) ,|%_{off} /Bool (Disabled) ,|%_X=|%_0 0 m|%_5 5 L|%_f|%_X+|\
+             %_ (Art) ,|%_; (AI9_Mask) ,|%_;"
+        )
+    };
+    assert_eq!(why(&masked(0)), "an opacity mask");
+    read_native(native("", &masked(1)).as_bytes()).unwrap();
     assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
     // CMYK without the document's profile would be another colour.
     let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");

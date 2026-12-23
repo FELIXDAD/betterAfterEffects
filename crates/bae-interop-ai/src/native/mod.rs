@@ -382,6 +382,14 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     setup.comment(rest);
                     boards.line(rest, &mut out.boards);
                 }
+                // Of the object just ended, or of the layer: only the PDF says what it makes of
+                // the picture.
+                "_/Mask :" => {
+                    let mut settings = lines.by_ref().take(3);
+                    if !settings.any(|l| l == "%_1 /Bool (Disabled) ,") {
+                        out.lack("an opacity mask");
+                    }
+                }
                 // The name of the object just ended; a layer's own is in its `Ln`.
                 _ => {
                     if unnamed
