@@ -147,10 +147,10 @@ fn run(
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("test"),
         });
-    let mut alloc = |rect: IRect,
-                     s: f64,
-                     f: wgpu::TextureFormat|
-     -> Result<GpuImage, RenderError> { create_image(gpu, rect, s, f) };
+    let mut alloc =
+        |rect: IRect, s: f64, f: wgpu::TextureFormat, _| -> Result<GpuImage, RenderError> {
+            create_image(gpu, rect, s, f)
+        };
     let out = effect
         .render_with(
             gpu,
@@ -247,7 +247,7 @@ fn interactive_cold_program_defers_then_renders_the_same_pixels() {
             &gpu,
             &mut encoder,
             format,
-            &mut |rect, scale, f| create_image(&gpu, rect, scale, f),
+            &mut |rect, scale, f, _| create_image(&gpu, rect, scale, f),
             &EffectParams::new(&inst),
             &input,
             rect,
@@ -282,7 +282,7 @@ fn effects_recorded_together_are_written_together() {
                 &gpu,
                 &mut encoder,
                 F32,
-                &mut |rect, scale, f| create_image(&gpu, rect, scale, f),
+                &mut |rect, scale, f, _| create_image(&gpu, rect, scale, f),
                 &EffectParams::new(&inst),
                 &input,
                 rect,
@@ -328,7 +328,7 @@ fn recording_800_effects() {
                 &gpu,
                 &mut encoder,
                 F16,
-                &mut |_, _, _| Ok(output.clone()),
+                &mut |_, _, _, _| Ok(output.clone()),
                 &EffectParams::new(instance),
                 &input,
                 rect,

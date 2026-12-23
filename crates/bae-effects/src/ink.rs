@@ -405,6 +405,75 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     }
 }
 
+/// Effects that do not draw a part of their picture exactly as that part of the whole:
+/// they go through half-size copies, add up along rows, scatter things, or need what only a
+/// frame has (`tests/ink.rs` has the others draw both and compares every bit).
+const NOT_IN_PARTS: &[&str] = &[
+    "ADBE Basic Text2",
+    "ADBE Bilateral",
+    "ADBE Block Dissolve",
+    "ADBE Box Blur",
+    "ADBE Box Blur2",
+    "ADBE Drop Shadow",
+    "ADBE Echo",
+    "ADBE Fast Blur",
+    "ADBE Geometry2",
+    "ADBE IRIS_WIPE",
+    "ADBE KeyCleaner",
+    "ADBE Linear Wipe",
+    "ADBE Matte Choker",
+    "ADBE Motion Blur",
+    "ADBE OFMotionBlur",
+    "ADBE PSL Drop Shadow",
+    "ADBE PSL Inner Shadow",
+    "ADBE Path Text",
+    "ADBE Playgnd",
+    "ADBE ProfileToProfile",
+    "ADBE Radial Wipe",
+    "ADBE RefineMatte",
+    "ADBE RefineMatte2",
+    "ADBE RefineRBMatte",
+    "ADBE Smart Blur",
+    "ADBE Three-Way Color Corrector",
+    "ADBE Tile",
+    "ADBE Time Displacement",
+    "ADBE Timewarp",
+    "ADBE Venetian Blinds",
+    "APC Foam",
+    "APC Radio Waves",
+    "APC Shatter",
+    "CC Ball Action",
+    "CC Bubbles",
+    "CC Drizzle",
+    "CC Glass",
+    "CC Grid Wipe",
+    "CC Hair",
+    "CC Light Burst 2.5",
+    "CC Mr. Mercury",
+    "CC Overbrights",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Particle Systems II",
+    "CC Particle World",
+    "CC Radial Blur",
+    "CC Rain",
+    "CC Ripple Pulse",
+    "CC Simple Wire Removal",
+    "CC Snow",
+    "CC Star Burst",
+    "CC Vector Blur",
+    "CC WarpoMatic",
+    "CS CrossBlur",
+    "CS LineSweep",
+    "CSRainfall",
+    "CSSnowfall",
+    "Keylight 906",
+    "Mettle SkyBox Blur",
+    "Mettle SkyBox Glow",
+    "VISINF Grain Implant",
+    "VISINF Grain Removal",
+];
+
 /// `effect` with what the lists above say of it, where they do. `obsolete`: it
 /// draws for one of AE's obsolete effects, none of which runs on the GPU.
 pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
@@ -421,20 +490,25 @@ pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
     } else {
         range(name)
     };
-    if !ink && range == Range::default() && colors == Some(Colors::Lost) {
+    let parts = !obsolete && !NOT_IN_PARTS.contains(&name);
+    if !ink && !parts && range == Range::default() && colors == Some(Colors::Lost) {
         return effect;
     }
-    Arc::new(Told(effect, ink, colors, range))
+    Arc::new(Told(effect, ink, colors, range, parts))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
-/// under transparent pixels (`None`: its controls tell), and what [`RANGES`]
-/// says.
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range);
+/// under transparent pixels (`None`: its controls tell), what [`RANGES`]
+/// says, and whether it is none of [`NOT_IN_PARTS`].
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range, bool);
 
 impl Effect for Told {
     fn range(&self) -> Range {
         self.3
+    }
+
+    fn same_in_parts(&self) -> bool {
+        self.4
     }
 
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
@@ -476,6 +550,18 @@ impl Effect for Told {
 
     fn resolve_alias(&self, instance: &RenderEffect) -> Option<(Arc<dyn Effect>, RenderEffect)> {
         self.0.resolve_alias(instance)
+    }
+
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.0.resolve_alias_by_keys(instance, keys)
+    }
+
+    fn variant(&self) -> u64 {
+        self.0.variant()
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {

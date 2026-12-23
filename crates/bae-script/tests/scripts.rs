@@ -2295,7 +2295,8 @@ fn settings_take_effect_or_say_so() {
             write(c, "comment", "tag"), write(c, "renderer", "ADBE Calder"), write(c, "preserveNestedFrameRate", true),
             write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
             write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
-            write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+            p.gpuAccelType === app.availableGPUAccelTypes[0], write(p, "gpuAccelType", GpuAccelType.SOFTWARE),
+            write(p, "gpuAccelType", app.availableGPUAccelTypes[0]), write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
@@ -2307,7 +2308,7 @@ fn settings_take_effect_or_say_so() {
     );
     let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
     let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
-    assert_eq!(out[0], json!(vec![true; 24]));
+    assert_eq!(out[0], json!(vec![true; 27]));
     assert_eq!(
         out[1],
         json!([
@@ -2351,7 +2352,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         var set = [
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
                 exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
-            ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
+            ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true,
                 xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213, displayStartFrame: 1 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
             ["queue", function () { return app.project.renderQueue; }, { queueNotify: true }],
@@ -2373,7 +2374,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         .iter()
         .map(|l| l.split(": ").next().unwrap())
         .collect();
-    assert_eq!(said.len(), 18, "once each: {said:?}");
+    assert_eq!(said.len(), 17, "once each: {said:?}");
     assert!(r.log[0].ends_with(
         "BAE has no such setting; the value is only kept for the script to read, the result is the same."
     ));

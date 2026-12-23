@@ -16,6 +16,8 @@ use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
+use crate::drawn::Twin;
+
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Binding {
@@ -45,6 +47,8 @@ pub(crate) struct Kernel {
     pub layout: wgpu::BindGroupLayout,
     pub bindings: Vec<(u32, Binding)>,
     pub workgroup: [u32; 3],
+    /// The same as a draw, where that is faster ([`crate::drawn`]).
+    pub twin: Option<Twin>,
 }
 
 impl Kernel {
@@ -59,6 +63,7 @@ impl Kernel {
 }
 
 /// Everything needed to build a kernel.
+#[derive(Debug)]
 pub(crate) struct KernelSource {
     pub label: &'static str,
     pub wgsl: String,
@@ -111,6 +116,8 @@ pub(crate) struct Runtime {
     load_edge_texels: bool,
     /// [`bae_gpu::GpuCapabilities::r16f_storage`].
     pub writes_r16f: bool,
+    /// [`bae_gpu::draws::pays`].
+    draws: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -177,6 +184,7 @@ impl Runtime {
             later: gpu.later_writes().clone(),
             load_edge_texels: gpu.loads_edge_texels(),
             writes_r16f: gpu.capabilities().r16f_storage,
+            draws: bae_gpu::draws::pays(gpu),
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -252,9 +260,12 @@ impl Runtime {
             return self.compile_in_background(key, source);
         }
         let src = source()?;
-        let kernel = Arc::new(self.build(&src)?);
-        self.kernels.lock().insert(key.clone(), kernel.clone());
-        Ok(kernel)
+        let kernel = Arc::new(self.build(src)?);
+        // One for all, where threads made it at once: what is only drawn into
+        // takes the kernel it was made for.
+        Ok((self.kernels.lock().entry(key.clone()))
+            .or_insert(kernel)
+            .clone())
     }
 
     fn compile_in_background(
@@ -277,9 +288,11 @@ impl Runtime {
         let spawned = std::thread::Builder::new()
             .name("bae-effects-compile".into())
             .spawn(move || {
-                match rt.build(&src) {
+                match rt.build(src) {
                     Ok(kernel) => {
-                        rt.kernels.lock().insert(key.clone(), Arc::new(kernel));
+                        let mut kernels = rt.kernels.lock();
+                        kernels.entry(key.clone()).or_insert(Arc::new(kernel));
+                        drop(kernels);
                         rt.pending.lock().remove(&key);
                     }
                     Err(e) => {
@@ -294,7 +307,7 @@ impl Runtime {
         Err(bae_render::warming_up("an effect pipeline"))
     }
 
-    fn build(&self, src: &KernelSource) -> Result<Kernel, RenderError> {
+    fn build(&self, src: KernelSource) -> Result<Kernel, RenderError> {
         let dev = &self.device;
         let invalid = dev.push_error_scope(wgpu::ErrorFilter::Validation);
         // What Windows' shader compiler does not take is an internal error.
@@ -303,12 +316,62 @@ impl Runtime {
             label: Some(src.label),
             source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
         });
-        let entries: Vec<wgpu::BindGroupLayoutEntry> = src
-            .bindings
+        let layout = self.layout(src.label, &src.bindings, wgpu::ShaderStages::COMPUTE);
+        let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(src.label),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let constants = self.constants(&src.wgsl);
+        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(src.label),
+            layout: Some(&pipeline_layout),
+            module: &module,
+            entry_point: Some(src.entry),
+            // Every kernel writes its workgroup memory before reading it; the
+            // default zero fill costs a serial store loop per workgroup.
+            compilation_options: wgpu::PipelineCompilationOptions {
+                zero_initialize_workgroup_memory: false,
+                constants: &constants,
+            },
+            cache: None,
+        });
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
+            return Err(RenderError::Pipeline(format!(
+                "{} ({}): pipeline creation failed: {err}",
+                src.label, src.entry
+            )));
+        }
+        Ok(Kernel {
+            pipeline,
+            layout,
+            bindings: src.bindings.clone(),
+            workgroup: src.workgroup,
+            twin: (self.draws).then(|| Twin::new(src)).flatten(),
+        })
+    }
+
+    /// The constants `wgsl` leaves to the device.
+    pub fn constants(&self, wgsl: &str) -> Vec<(&'static str, f64)> {
+        let edges = ("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels));
+        (wgsl.contains("override LOAD_EDGE_TEXELS").then_some(edges))
+            .into_iter()
+            .collect()
+    }
+
+    /// The layout of `bindings`.
+    pub fn layout(
+        &self,
+        label: &str,
+        bindings: &[(u32, Binding)],
+        visibility: wgpu::ShaderStages,
+    ) -> wgpu::BindGroupLayout {
+        let entries: Vec<wgpu::BindGroupLayoutEntry> = bindings
             .iter()
             .map(|&(binding, kind)| wgpu::BindGroupLayoutEntry {
                 binding,
-                visibility: wgpu::ShaderStages::COMPUTE,
+                visibility,
                 ty: match kind {
                     Binding::Uniform(size) => wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
@@ -352,52 +415,30 @@ impl Runtime {
                 count: None,
             })
             .collect();
-        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(src.label),
+        (self.device).create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(label),
             entries: &entries,
-        });
-        let pipeline_layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(src.label),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let constants = [("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels))];
-        let reads_edges = src.wgsl.contains("override LOAD_EDGE_TEXELS");
-        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some(src.label),
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: Some(src.entry),
-            // Every kernel writes its workgroup memory before reading it; the
-            // default zero fill costs a serial store loop per workgroup.
-            compilation_options: wgpu::PipelineCompilationOptions {
-                zero_initialize_workgroup_memory: false,
-                constants: if reads_edges { &constants } else { &[] },
-            },
-            cache: None,
-        });
-        let failed = pollster::block_on(failed.pop());
-        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
-            return Err(RenderError::Pipeline(format!(
-                "{} ({}): pipeline creation failed: {err}",
-                src.label, src.entry
-            )));
-        }
-        Ok(Kernel {
-            pipeline,
-            layout,
-            bindings: src.bindings.clone(),
-            workgroup: src.workgroup,
         })
     }
 
     /// A bind group for `kernel` with `resources` in binding order.
     pub fn bind_group(&self, kernel: &Kernel, resources: &[Resource<'_>]) -> wgpu::BindGroup {
-        debug_assert_eq!(kernel.bindings.len(), resources.len());
-        let entries: Vec<wgpu::BindGroupEntry<'_>> = kernel
-            .bindings
+        self.bind(&kernel.layout, &kernel.bindings, resources, |_| true)
+    }
+
+    /// A bind group of `layout` with those of `bindings` it has.
+    pub fn bind(
+        &self,
+        layout: &wgpu::BindGroupLayout,
+        bindings: &[(u32, Binding)],
+        resources: &[Resource<'_>],
+        has: impl Fn(Binding) -> bool,
+    ) -> wgpu::BindGroup {
+        debug_assert_eq!(bindings.len(), resources.len());
+        let entries: Vec<wgpu::BindGroupEntry<'_>> = bindings
             .iter()
             .zip(resources)
+            .filter(|((_, kind), _)| has(*kind))
             .map(|(&(binding, kind), res)| wgpu::BindGroupEntry {
                 binding,
                 resource: match (kind, res) {
@@ -420,7 +461,7 @@ impl Runtime {
             .collect();
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &kernel.layout,
+            layout,
             entries: &entries,
         })
     }

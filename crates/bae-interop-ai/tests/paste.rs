@@ -2,8 +2,16 @@
 //! here as Illustrator 30 writes the clipboard's (several text frames in one text object,
 //! glyphs of a fallback font without Unicode, one page as large as the selection).
 
-use bae_interop_ai::{artwork_layers, read_clipboard};
+use bae_interop_ai::{
+    AiItem, AiPath, Artwork, Copied, Error, Fit, Placing, artwork_layers, read_clipboard,
+    read_native,
+};
 use bae_model::{PrimTree, PrimType, Value};
+use bae_vector::{BlendMode, Brush, FillRule, GradientKind, LineCap, LineJoin, PaintKind};
+
+fn layers_in(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
+    artwork_layers(copied, size, &Placing::default())
+}
 
 /// A page of `size` with one layer, `content`, and the fonts L (Latin) and F (a fallback
 /// font whose glyphs have no Unicode).
@@ -79,7 +87,7 @@ fn text(tree: &PrimTree) -> &str {
 fn every_object_is_a_layer_around_its_middle() {
     let content = "/OC /MC0 BDC 1 0 0 rg 10 20 40 60 re f 0 0 1 rg /Half gs 100 0 100 100 re f EMC";
     let doc = read_clipboard(&pdf([200, 100], content), None, None).unwrap();
-    let art = artwork_layers(&doc, [1920., 1080.]).unwrap();
+    let art = layers_in(&doc, [1920., 1080.]).unwrap();
     let [square, tall] = art.layers.as_slice() else {
         panic!("{:?}", art.layers)
     };
@@ -105,7 +113,7 @@ fn every_object_is_a_layer_around_its_middle() {
 fn a_fill_and_its_stroke_are_one_object() {
     let content = "/OC /MC0 BDC 1 0 0 rg 10 20 80 50 re f 0 0 0 RG 10 70 80 -50 re S EMC";
     let doc = read_clipboard(&pdf([100, 100], content), None, None).unwrap();
-    let art = artwork_layers(&doc, [100., 100.]).unwrap();
+    let art = layers_in(&doc, [100., 100.]).unwrap();
     assert_eq!(art.layers.len(), 1);
     let group = &art.layers[0].children[0].children[0].children[0];
     let kinds: Vec<_> = (group
@@ -124,7 +132,7 @@ fn nested_clips_stay() {
     let group = "q 0 0 60 60 re W n 1 0 0 rg 20 20 70 70 re f \
         q 30 0 60 90 re W n 0 1 0 rg 0 0 95 95 re f Q Q 0 0 1 rg 80 0 10 10 re f";
     let copied = read_clipboard(&pdf_with([100, 100], content, group), None, None).unwrap();
-    let art = artwork_layers(&copied, [100., 100.]).unwrap();
+    let art = layers_in(&copied, [100., 100.]).unwrap();
     let modes: Vec<Vec<_>> = (art.layers.iter())
         .map(|l| {
             let masks = l.children.iter().find(|c| c.name == "masks");
@@ -175,7 +183,7 @@ fn gradients_keep_their_opacity_and_their_shape() {
     );
     let copied = read_clipboard(bytes.as_bytes(), None, None).unwrap();
     assert!(copied.doc.warnings.is_empty(), "{:?}", copied.doc.warnings);
-    let art = artwork_layers(&copied, [100., 100.]).unwrap();
+    let art = layers_in(&copied, [100., 100.]).unwrap();
     let [round, faded] = art.layers.as_slice() else {
         panic!("{:?}", art.layers)
     };
@@ -205,13 +213,13 @@ fn text_frames_stay_apart_and_keep_their_characters() {
     let bytes = pdf([500, 300], content);
     let doc = read_clipboard(&bytes, None, Some(plain)).unwrap();
     assert!(doc.doc.warnings.is_empty(), "{:?}", doc.doc.warnings);
-    let art = artwork_layers(&doc, [500., 300.]).unwrap();
+    let art = layers_in(&doc, [500., 300.]).unwrap();
     let texts: Vec<&str> = art.layers.iter().map(text).collect();
     assert_eq!(texts, ["Area text \rwraps here", "Below", "Hello 你好 0"]);
     assert_eq!(position(&art.layers[2]), [0., 100.]);
     // Another text than the PDF's changes nothing.
     let doc = read_clipboard(&bytes, None, Some("Something else")).unwrap();
-    let art = artwork_layers(&doc, [500., 300.]).unwrap();
+    let art = layers_in(&doc, [500., 300.]).unwrap();
     assert!(text(&art.layers[2]).contains('\u{FFFD}'));
     assert_eq!(doc.doc.warnings.len(), 1);
 }
@@ -223,7 +231,7 @@ fn a_drawing_of_very_many_objects_is_one_layer() {
     let many = |n: usize| format!("/OC /MC0 BDC {} EMC", (0..n).map(one).collect::<String>());
     for (n, layers) in [(100, 100), (101, 1)] {
         let doc = read_clipboard(&pdf([200, 100], &many(n)), None, None).unwrap();
-        let art = artwork_layers(&doc, [200., 100.]).unwrap();
+        let art = layers_in(&doc, [200., 100.]).unwrap();
         assert_eq!(art.layers.len(), layers, "{n} objects");
         let shapes: usize = art
             .layers
@@ -275,7 +283,7 @@ fn groups_names_and_artboards_are_illustrators() {
     let copied = read_clipboard(&pdf, Some(NATIVE.as_bytes()), None).unwrap();
     assert_eq!(copied.boards.len(), 2);
     // A comp of the artboards' shape, twice as large: everything where it was on its own.
-    let art = artwork_layers(&copied, [800., 400.]).unwrap();
+    let art = layers_in(&copied, [800., 400.]).unwrap();
     let names: Vec<_> = art
         .layers
         .iter()
@@ -299,14 +307,371 @@ fn groups_names_and_artboards_are_illustrators() {
         .collect();
     assert_eq!(inside, [name("Group 1"), name("Left_side")]);
     // In a comp of another shape: as large as it is, around the middle.
-    let art = artwork_layers(&copied, [1000., 1000.]).unwrap();
+    let art = layers_in(&copied, [1000., 1000.]).unwrap();
     assert_eq!(position(&art.layers[2]), [230. + 50., 480. + 20.]);
     // Data of another document change nothing.
     let other = NATIVE.replace("40 L", "41 L").replace("-90 m", "-93 m");
     let copied = read_clipboard(&pdf, Some(other.as_bytes()), None).unwrap();
     assert!(copied.boards.is_empty());
-    assert_eq!(
-        artwork_layers(&copied, [800., 400.]).unwrap().layers.len(),
-        3
+    assert_eq!(layers_in(&copied, [800., 400.]).unwrap().layers.len(), 3);
+}
+
+/// A layer of Illustrator's own data that draws `art`; `setup` is before it.
+fn native(setup: &str, art: &str) -> String {
+    format!(
+        "%!PS-Adobe-3.0\r%%BeginSetup\r{setup}\r%%EndSetup\r%AI5_BeginLayer\r\
+         1 1 1 1 0 0 1 0 79 128 255 0 50 0 Lb\r(Art) Ln\r0 A\r0 Xw\r{art}\rLB\r\
+         %AI5_EndLayer--\r%%Trailer\r"
+    )
+    .replace('|', "\r")
+}
+
+const SQUARE: &str = "0 0 m|0 100 L|100 100 L|100 0 L|0 0 L";
+
+fn paths(copied: &Copied) -> Vec<&AiPath> {
+    fn all<'a>(items: &'a [AiItem], out: &mut Vec<&'a AiPath>) {
+        for item in items.iter().rev() {
+            match item {
+                AiItem::Group(g) => all(&g.items, out),
+                AiItem::Path(p) => out.push(p),
+                AiItem::Text(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for layer in &copied.doc.artboards[0].layers {
+        all(&layer.items, &mut out);
+    }
+    out
+}
+
+/// Illustrator's own data alone say how fills, strokes and dashes look; lowest object first.
+#[test]
+fn paths_are_painted_as_illustrator_says() {
+    let art = format!(
+        "0 1 1 0 1 0 0 Xa|1 0.5 0 0 0 Xy|0 J 0 j 1 w 10 M []0 d|0 XR|{SQUARE}|f|\
+         0 0 0 1 0 0 1 XA|0 1 0 0 0 Xy|1 J 1 j 4 w [6 3 ]2 d|1 XR|{SQUARE}|b|\
+         0 0 0 0 0 1 0 (Mine) 0.25 1 Xk|0 0 m|50 0 50 50 100 50 C|100 80 0 80 V|S"
     );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let drawn = paths(&copied);
+    let [red, both, open] = drawn.as_slice() else {
+        panic!("{drawn:?}")
+    };
+    assert_eq!((red.opacity, red.blend), (0.5, BlendMode::Multiply));
+    assert_eq!(red.paints[0].brush, Brush::Solid([1., 0., 0., 1.]));
+    assert_eq!(both.opacity, 1.0);
+    // Its layer has them, to blend with the layers below.
+    let layers = layers_in(&copied, [100.0, 100.0]).unwrap().layers;
+    let lowest = layers.last().unwrap();
+    assert_eq!(value(lowest, "blend_mode"), &Value::Enum("multiply".into()));
+    assert_eq!(value(lowest, "transform:opacity"), &Value::Float(50.0));
+    let PaintKind::Stroke(line) = &both.paints[0].kind else {
+        panic!("{both:?}")
+    };
+    assert_eq!(
+        (line.width, line.cap, line.join),
+        (4.0, LineCap::Round, LineJoin::Round)
+    );
+    assert_eq!(
+        (line.dashes.as_slice(), line.dash_offset),
+        (&[6.0, 3.0][..], 2.0)
+    );
+    assert_eq!(both.paints[0].brush, Brush::Solid([0., 0., 1., 1.]));
+    assert_eq!(both.paints[1].kind, PaintKind::Fill(FillRule::EvenOdd));
+    assert!(both.subpaths[0].closed && both.subpaths[0].vertices.len() == 4);
+    assert_eq!(open.paints.len(), 1);
+    let line = &open.subpaths[0];
+    assert!(!line.closed);
+    // y is down, and the page starts where the artwork does, its stroke included.
+    let first = line.vertices[0];
+    assert_eq!(first, [2.0, 102.0]);
+    assert_eq!(line.out_tangents[0], [50.0, 0.0]);
+    assert_eq!(line.in_tangents[1], [-50.0, 0.0]);
+    assert_eq!(
+        (line.out_tangents[1], line.in_tangents[2]),
+        ([0.0; 2], [100.0, 0.0])
+    );
+}
+
+/// Gradients: of a list in the setup, laid on by a matrix, with opacity and midpoints; on
+/// strokes too.
+#[test]
+fn gradients_are_laid_as_illustrator_says() {
+    let list = "%AI5_BeginGradient: (Fade)|(Fade) 0 2 Bd|[|0 0 0 0 1 0 0 2 1 6 25 0 %_BS|\
+        %_0 0 0 0 1 0 0 2 1 6 25 0 Bs|0 0 0 0 0 0 1 2 0 6 50 100 %_BS|BD|%AI5_EndGradient|\
+        %AI5_BeginGradient: (Ball)|(Ball) 1 2 Bd|[|1 0 1 6 50 0 %_BS|0 0 1 6 50 100 %_BS|BD|\
+        %AI5_EndGradient";
+    // (Each piece between two colours has a place too.)
+    let art = format!(
+        "{SQUARE}|Bb|1 (Fade) 0 0 0 1 1 0 0 1 0 0 1 Bg|100 0 0 -100 0 50 Xm|\
+         9000 0 0 -100 -9000 50 Bc|40 0 0 -100 0 50 Bm|60 0 0 -100 40 50 Bm|\
+         9000 0 0 -100 100 50 Bc|f|0 BB|\
+         8 w|{SQUARE}|1 Bb|1 (Ball) 0 0 0 1 1 0 0 1 0 0 1 Bg|0 0 0 0 Bh|60 0 0 -30 50 50 Bm|s|2 BB|\
+         0 0 0 0 0 1 0 Xa|{SQUARE}|f"
+    );
+    let copied = read_native(native(list, &art).as_bytes()).unwrap();
+    let drawn = paths(&copied);
+    let [faded, ring, plain] = drawn.as_slice() else {
+        panic!("{drawn:?}")
+    };
+    let Brush::Gradient(line) = &faded.paints[0].brush else {
+        panic!("{faded:?}")
+    };
+    assert_eq!(line.kind, GradientKind::Linear);
+    assert_eq!(
+        (line.start, line.end),
+        ((4., 54.).into(), (104., 54.).into())
+    );
+    let (first, last) = (line.stops[0], line.stops[line.stops.len() - 1]);
+    assert_eq!(
+        (first.color, last.color),
+        ([1., 0., 0., 1.], [0., 0., 1., 0.])
+    );
+    // Half and half at a quarter.
+    let quarter = line.stops.iter().find(|s| s.offset == 0.25).unwrap();
+    assert!(
+        quarter
+            .color
+            .iter()
+            .zip([0.5, 0., 0.5, 0.5])
+            .all(|(a, b)| (a - b).abs() < 1e-3)
+    );
+    let (PaintKind::Stroke(_), Brush::Gradient(ball)) =
+        (&ring.paints[0].kind, &ring.paints[0].brush)
+    else {
+        panic!("{ring:?}")
+    };
+    // An ellipse 60 wide and 30 high.
+    let [a, _, _, d, ..] = ball.transform.as_coeffs();
+    assert!((d / a - 0.5).abs() < 1e-9);
+    assert!((ball.end - ball.start).hypot() * a - 60.0 < 1e-9);
+    assert_eq!(plain.paints[0].brush, Brush::Solid([0., 1., 0., 1.]));
+}
+
+/// What comes with groups: opacity after the group, compound paths, clips, hidden objects,
+/// guides; and a group of effects as what they draw.
+#[test]
+fn groups_are_read_without_the_pdf() {
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|u|0 0.5 0 0 0 Xy|{SQUARE}|f|%_/XMLUID : (In) ; (AI10_ArtUID) ,|U|\
+         %_/XMLUID : (Plain) ; (AI10_ArtUID) ,|9 () XW|\
+         u|{SQUARE}|f|U|%_/XMLUID : (Half) ; (AI10_ArtUID) ,|0 0.5 0 2 0 Xy|0 0 Xd|6 () XW|\
+         u|0 1 0 0 0 Xy|{SQUARE}|f|U|%_/XMLUID : (Fx_0) ; (AI10_ArtUID) ,|0 0 Xd|6 () XW|%_{SQUARE}|%_n|\
+         %_/XMLUID : (Fx) ; (AI10_ArtUID) ,|1 (Anon a) XW|\
+         q|{SQUARE}|f|10 10 m|10 20 L|20 20 L|h|W|n|Q|9 () XW|\
+         *u|{SQUARE}|b|20 20 m|20 40 L|40 40 L|b|*U|%_/XMLUID : (Ring) ; (AI10_ArtUID) ,|\
+         1 Xw|{SQUARE}|f|%_/XMLUID : (Gone) ; (AI10_ArtUID) ,|0 Xw|{SQUARE}|n|%_/XMLUID : (None) ; (AI10_ArtUID) ,|\
+         0 500 m|900 500 L|(B) *"
+    );
+    // (A line of the original path of the group of effects is a comment.)
+    let art = art.replace(
+        "%_0 0 m|0 100 L|100 100 L|100 0 L|0 0 L",
+        "%_0 0 m|%_0 100 L",
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let items = &copied.doc.artboards[0].layers[0].items;
+    let named: Vec<_> = (items.iter().rev())
+        .map(|i| match i {
+            AiItem::Group(g) => (g.name.as_deref(), g.opacity, g.clip.is_some()),
+            AiItem::Path(p) => (p.name.as_deref(), p.opacity, false),
+            AiItem::Text(_) => unreachable!(),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (Some("Plain"), 1.0, false),
+            (Some("Half"), 0.5, false),
+            (Some("Fx"), 1.0, false),
+            (None, 1.0, true),
+            (Some("Ring"), 1.0, false),
+            (Some("Gone"), 1.0, false),
+        ]
+    );
+    let drawn = paths(&copied);
+    assert_eq!(
+        (drawn[0].opacity, drawn[0].name.as_deref()),
+        (0.5, Some("In"))
+    );
+    assert_eq!(drawn[4].subpaths.len(), 2);
+    assert!(drawn[5].hidden);
+    // The guide is no part of the page.
+    assert_eq!(
+        copied.doc.artboards[0].size,
+        [100.5, 100.5].map(|v: f64| v.ceil())
+    );
+}
+
+/// With anything in them that only the PDF has, the data alone are not enough; they say what.
+#[test]
+fn what_only_the_pdf_has_is_said() {
+    let why = |art: &str| read_native(native("", art).as_bytes()).unwrap_err();
+    assert_eq!(why("/AI11Text :|0 /FreeUndo ,|;"), "text");
+    assert_eq!(
+        why("%AI5_BeginRaster|() 1 XG|XI|x|%AI5_EndRaster|N"),
+        "an image"
+    );
+    assert_eq!(
+        why("(Dots) 0 0 0 0 0 0 0 0 0 [0 0 0 0 0 0] p|0 0 m|5 5 L|f"),
+        "a pattern or a colour of another kind"
+    );
+    assert_eq!(why("1 2 Xz|0 0 m|5 5 L|f"), "Xz");
+    assert_eq!(read_native(b"%PDF-1.6").unwrap_err(), "another format");
+    // CMYK without the document's profile would be another colour.
+    let cmyk = native("%AI9_ColorModel: 2", "1 0 0 0 k|0 0 m|5 5 L|f");
+    assert_eq!(
+        read_native(cmyk.as_bytes()).unwrap_err(),
+        "the colour profile"
+    );
+}
+
+/// The panel's settings: the artboard as large as goes into the comp, or as it is; groups taken
+/// apart.
+#[test]
+fn artwork_is_placed_as_the_panel_says() {
+    let boards = "%_200 -100 /RealPointRelToROrigin|%_ (PositionPoint2) ,|%_0 0 /RealPointRelToROrigin|\
+        %_ (PositionPoint1) ,|%_(A) /UnicodeString (Name) ,|%_0 /Bool (IsArtboardLocked) ,|%_; ,|\
+        %_; (ArtboardArray) ,";
+    let art = "0 0 0 0 1 0 0 Xa|u|0 -20 m|0 0 L|20 0 L|20 -20 L|f|180 -100 m|180 -80 L|200 -80 L|\
+        200 -100 L|f|U|9 () XW";
+    let copied = read_native(native(boards, art).as_bytes()).unwrap();
+    assert_eq!(copied.board_size(), Some([200.0, 100.0]));
+    let place = |fit, flat| {
+        let placing = Placing {
+            fit,
+            flat,
+            ..Placing::default()
+        };
+        let art = artwork_layers(&copied, [800.0, 800.0], &placing).unwrap();
+        art.layers.iter().map(position).collect::<Vec<_>>()
+    };
+    assert_eq!(place(Fit::Whole, false), [[400.0, 400.0]]);
+    assert_eq!(place(Fit::Whole, true), [[760.0, 560.0], [40.0, 240.0]]);
+    assert_eq!(place(Fit::Middle, true), [[490.0, 440.0], [310.0, 360.0]]);
+}
+
+/// Taken apart, every path is a layer with the clips of the groups it was in.
+#[test]
+fn clips_stay_when_groups_are_taken_apart() {
+    let clip = |x: u32| format!("{x} 0 m|{x} 90 L|90 90 L|90 0 L|h|W|n|Q|9 () XW|");
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|q|{SQUARE}|f|q|{SQUARE}|f|{SQUARE}|f|{}{}q|{SQUARE}|f|{}",
+        clip(10),
+        clip(20),
+        clip(30)
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let flat = Placing {
+        flat: true,
+        ..Placing::default()
+    };
+    let art = artwork_layers(&copied, [100.0, 100.0], &flat).unwrap();
+    let masks: Vec<_> = (art.layers.iter())
+        .map(|l| {
+            let masks = l.children.iter().find(|c| c.name == "masks");
+            masks.map_or(0, |m| m.children.len())
+        })
+        .collect();
+    assert_eq!(masks, [1, 2, 2, 1]);
+}
+
+/// Numbers that only look random: the same for every run.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % sides
+    }
+}
+
+/// Groups, clip groups and compound paths in each other, empty ones and clips of nothing
+/// among them, as deep as 200; and how many paths are drawn in it.
+fn jumble(dice: &mut Dice) -> (String, usize) {
+    let mut art = String::from("0 0 0 0 1 0 0 Xa|");
+    let mut open: Vec<char> = Vec::new();
+    let mut drawn = 0;
+    let deepest = [3, 10, 30, 200][dice.roll(4) as usize];
+    let opens = 1 + dice.roll(6);
+    let square = |dice: &mut Dice| {
+        let (x, y) = (dice.roll(300), dice.roll(300));
+        let (r, b) = (x + 1 + dice.roll(90), y + 1 + dice.roll(90));
+        format!("{x} {y} m|{x} {b} L|{r} {b} L|{r} {y} L|{x} {y} L|")
+    };
+    let end = |kind: char, art: &mut String, dice: &mut Dice| match kind {
+        'q' => {
+            *art += &format!("{}h|W|n|Q|9 () XW|", square(dice));
+        }
+        _ => *art += "U|9 () XW|",
+    };
+    for _ in 0..20 + dice.roll(600) {
+        match dice.roll(10) {
+            0..6 if dice.roll(6) < opens && open.len() < deepest => {
+                let kind = if dice.roll(2) == 0 { 'q' } else { 'u' };
+                open.push(kind);
+                art.push(kind);
+                art.push('|');
+            }
+            0..6 => {
+                art += &format!("{}f|", square(dice));
+                drawn += 1;
+            }
+            6 => {
+                let paths = 1 + dice.roll(3);
+                art += "*u|";
+                (0..paths).for_each(|_| art += &format!("{}f|", square(dice)));
+                art += "*U|";
+                drawn += paths as usize;
+            }
+            _ => {
+                if let Some(kind) = open.pop() {
+                    end(kind, &mut art, dice);
+                }
+            }
+        }
+    }
+    while let Some(kind) = open.pop() {
+        end(kind, &mut art, dice);
+    }
+    (art, drawn)
+}
+
+/// However groups and clips are nested, whichever way they are pasted: every path arrives.
+#[test]
+fn nothing_is_lost_in_nested_groups() {
+    fn count(tree: &PrimTree) -> usize {
+        let own = tree.spec.prim_type == Some(PrimType::PATH);
+        usize::from(own) + tree.children.iter().map(count).sum::<usize>()
+    }
+    let mut dice = Dice(0x5EED);
+    for round in 0..300 {
+        let (art, drawn) = jumble(&mut dice);
+        if drawn == 0 {
+            continue;
+        }
+        let copied = read_native(native("", &art).as_bytes());
+        let copied = copied.unwrap_or_else(|e| panic!("round {round}: {e}"));
+        assert_eq!(
+            paths(&copied)
+                .iter()
+                .map(|p| p.subpaths.len())
+                .sum::<usize>(),
+            drawn
+        );
+        for flat in [false, true] {
+            for fit in [Fit::SameShape, Fit::Whole] {
+                let placing = Placing {
+                    flat,
+                    fit,
+                    ..Placing::default()
+                };
+                let art = artwork_layers(&copied, [640.0, 360.0], &placing).unwrap();
+                let arrived: usize = art.layers.iter().map(count).sum();
+                assert_eq!(arrived, drawn, "round {round}, {placing:?}");
+            }
+        }
+    }
 }

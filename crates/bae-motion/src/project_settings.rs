@@ -41,6 +41,17 @@ pub fn bit_depth(stage: &Stage) -> u8 {
     }
 }
 
+/// Which GPU After Effects is to use, in its own words.
+const GPU: &str = "ae:gpuAccelType";
+
+/// Whether the project is for Mercury Software Only (Video Rendering and
+/// Effects): AE then clamps and rounds after every effect in 8 and 16 bpc.
+pub fn software_only(stage: &Stage) -> bool {
+    let project = PrimPath::new(PROJECT).ok().and_then(|p| stage.prim(&p));
+    let value = project.and_then(|v| crate::query::static_value(&v, GPU));
+    matches!(value, Some(Value::String(s) | Value::Enum(s)) if s == "software")
+}
+
 pub struct SetProjectSettings;
 
 /// Edit a descriptive XMP property of a project or project item.
@@ -102,6 +113,10 @@ pub struct ProjectSettingsParams {
     /// `javascript` or `extendscript`.
     #[serde(default)]
     pub expression_engine: Option<String>,
+    /// Mercury GPU Acceleration; `false` is Mercury Software Only: in 8 and 16
+    /// bpc every effect's result is clamped and rounded, as in After Effects.
+    #[serde(default)]
+    pub gpu_acceleration: Option<bool>,
 }
 
 impl Command for SetProjectSettings {
@@ -109,7 +124,7 @@ impl Command for SetProjectSettings {
     type Output = ();
     const ID: &'static str = "project.set_settings";
     const TITLE: &'static str = "Project Settings";
-    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), working space, linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine.";
+    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), working space, linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine, GPU acceleration or Mercury Software Only.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         let path = PrimPath::new(PROJECT).map_err(|e| fail(e.to_string()))?;
@@ -145,6 +160,12 @@ impl Command for SetProjectSettings {
             if let Some(v) = value {
                 set(tx, &path, attr, v)?;
             }
+        }
+        match p.gpu_acceleration {
+            Some(false) => set(tx, &path, GPU, Value::String("software".into()))?,
+            // Which GPU is for AE to say: the one it said stays.
+            Some(true) if software_only(tx.stage()) => tx.clear_attr(&path, GPU)?,
+            _ => {}
         }
         Ok(())
     }
@@ -185,5 +206,12 @@ mod tests {
             .is_err()
         );
         assert!(stage.can_undo(&author));
+        assert!(!software_only(&stage));
+        for gpu in [false, true, true, false] {
+            let choice = json!({"gpu_acceleration": gpu});
+            reg.execute(&mut stage, &author, "project.set_settings", choice)
+                .unwrap();
+            assert_eq!(software_only(&stage), !gpu);
+        }
     }
 }

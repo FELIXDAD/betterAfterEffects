@@ -125,3 +125,63 @@ fn effects_that_keep_a_picture_opaque_do() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
     assert!(kept > 80, "{kept}");
 }
+
+/// Large images are drawn on Apple's GPUs, not computed: the same bits.
+#[test]
+fn drawn_effects_have_the_bits_of_computed_ones() {
+    let Some(gpu) = context() else { return };
+    if !bae_gpu::draws::pays(&gpu) {
+        return;
+    }
+    let rect = IRect::from_size(200, 120);
+    let picture = Pixels::new(rect, |x, y| {
+        let (u, v) = (x as f32 / 200.0, y as f32 / 120.0);
+        let grain = ((x * 7919 + y * 104_729) % 97) as f32 / 97.0;
+        let a = [1.0, 0.6, 0.0, grain][(x / 25 + y / 30) as usize % 4];
+        [1.3 * u * a, v * a, (0.2 + 0.7 * grain) * a, a]
+    });
+    let (mut drawn, mut wrong) = (0, Vec::new());
+    for format in [bae_gpu::wgpu::TextureFormat::Rgba16Float, F32] {
+        let picture = picture.upload(&gpu, format);
+        for fx in bae_effects::builtins() {
+            if !fx.effect().renders_pixels() {
+                continue;
+            }
+            let mut rng = Rng::of(&fx.info.match_name);
+            for _ in 0..3 {
+                let inst = instance(&fx.info.match_name, values(fx, &mut rng, [200., 120.]));
+                let p = EffectParams {
+                    layer_bounds: rect,
+                    float: format == F32,
+                    ..EffectParams::new(&inst)
+                };
+                let draw = |all| {
+                    bae_gpu::draws::with_draws(all, || {
+                        let mut target = Standalone::new(gpu.clone(), format);
+                        let out = fx.render(&mut target, &p, &picture, rect).ok()?;
+                        target.finish().unwrap();
+                        Some(Pixels::download(&gpu, &out))
+                    })
+                };
+                let ((computed, _), (as_drawn, images)) = (draw(false), draw(true));
+                let (Some(a), Some(b), 1..) = (computed, as_drawn, images) else {
+                    continue;
+                };
+                drawn += images;
+                let bits = |p: &[f32; 4]| p.map(f32::to_bits);
+                let other = (a.data.iter().zip(&b.data)).filter(|(a, b)| bits(a) != bits(b));
+                let most = (other.clone())
+                    .flat_map(|(a, b)| (0..4).map(move |k| (a[k] - b[k]).abs()))
+                    .fold(0f32, f32::max);
+                let count = other.count();
+                if count > 0 {
+                    let name = &fx.info.match_name;
+                    wrong.push(format!("{name} {format:?}: {count} pixels, {most:e}"));
+                }
+            }
+        }
+    }
+    println!("{drawn} images drawn");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(drawn > 500, "{drawn}");
+}

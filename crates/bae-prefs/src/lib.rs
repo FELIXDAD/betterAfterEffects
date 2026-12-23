@@ -424,6 +424,8 @@ pub mod keys {
     /// BAE: the share of the system's GPU memory budget BAE may use (caches
     /// and decoders give memory back beyond it).
     pub const MAX_GPU_MEMORY_PERCENT: &str = "memory_cpu.max_gpu_memory_percent";
+    /// BAE: it draws Deep Glow itself where that is installed.
+    pub const DEEP_GLOW_BY_BAE: &str = "previews.deep_glow_by_bae";
     pub const DISK_LIMIT_GB: &str = "disk.max_disk_cache_size_gb";
     pub const RAM_RESERVED_GB: &str = "memory_cpu.ram_reserved_for_other_apps_gb";
     pub const LEVELS_OF_UNDO: &str = "general.levels_of_undo";

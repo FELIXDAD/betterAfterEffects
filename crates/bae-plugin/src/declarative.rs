@@ -12,8 +12,7 @@ use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
-use bae_gpu::GpuContext;
-use bae_gpu::wgpu;
+use bae_gpu::{GpuContext, draws, wgpu};
 use bae_model::{EffectDef, Value, effect::PointDefaultSpace};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderEffect, RenderError,
@@ -69,6 +68,8 @@ struct Shader {
 struct ProgramSlot {
     device: wgpu::Device,
     format: wgpu::TextureFormat,
+    /// [`draws::pays`].
+    draws: bool,
     result: OnceLock<Result<Arc<GpuProgram>, String>>,
     redraw: Mutex<bool>,
 }
@@ -76,7 +77,7 @@ struct ProgramSlot {
 impl ProgramSlot {
     fn compile(&self, shader: &Shader, name: &str) -> Result<Arc<GpuProgram>, RenderError> {
         let result = self.result.get_or_init(|| {
-            GpuProgram::build(shader, name, &self.device, self.format).map(Arc::new)
+            GpuProgram::build(shader, name, &self.device, self.format, self.draws).map(Arc::new)
         });
         let redraw = std::mem::take(&mut *self.redraw.lock());
         if redraw {
@@ -93,6 +94,11 @@ impl std::fmt::Debug for DeclarativeEffect {
             .finish_non_exhaustive()
     }
 }
+
+/// Makes an image over a rectangle at a pixel scale in a format, one that is
+/// only drawn into if the last argument says so.
+pub type Allocate<'a> =
+    dyn FnMut(IRect, f64, wgpu::TextureFormat, bool) -> Result<GpuImage, RenderError> + 'a;
 
 impl DeclarativeEffect {
     /// Builds the effect from a validated WGSL package entry. Shaders and
@@ -280,6 +286,7 @@ impl DeclarativeEffect {
             let slot = Arc::new(ProgramSlot {
                 device: gpu.device().clone(),
                 format,
+                draws: draws::pays(gpu),
                 result: OnceLock::new(),
                 redraw: Mutex::new(interactive),
             });
@@ -446,7 +453,65 @@ impl DeclarativeEffect {
         }
     }
 
-    /// Records the passes. `targets` are the output image and one image per
+    /// The images the passes write: the output and the intermediate ones.
+    fn targets(
+        &self,
+        program: &Arc<GpuProgram>,
+        running: &[bool],
+        plan: &Plan,
+        grid: f64,
+        format: wgpu::TextureFormat,
+        allocate: &mut Allocate<'_>,
+    ) -> Result<(GpuImage, Vec<GpuImage>), RenderError> {
+        let mut image = |target, rect: IRect, f| {
+            let drawn = f == format && self.draws(program, running, target, rect);
+            allocate(pixel_rect(rect, grid), grid, f, drawn)
+        };
+        let output = image(PassTarget::Output, plan.output, format)?;
+        let textures = self.shader.decl.textures.iter().zip(&plan.textures);
+        let textures = textures.enumerate().map(|(k, (t, rect))| {
+            let f = texture_format(t.format, format);
+            image(PassTarget::Texture(k), *rect, f)
+        });
+        Ok((output, textures.collect::<Result<_, _>>()?))
+    }
+
+    /// Which passes run with these parameters.
+    fn running(&self, program: &GpuProgram, values: &Values) -> Vec<bool> {
+        (0..program.passes.len())
+            .map(|i| {
+                let when = self.when.get(i).and_then(Option::as_ref);
+                when.is_none_or(|e| e.is_true(&self.env(values)))
+            })
+            .collect()
+    }
+
+    /// Whether `target`, over `rect` in render pixels, is drawn by the one
+    /// pass that writes it, instead of computed.
+    fn draws(
+        &self,
+        program: &Arc<GpuProgram>,
+        running: &[bool],
+        target: PassTarget,
+        rect: IRect,
+    ) -> bool {
+        let passes = program.passes.iter().zip(running).enumerate();
+        let mut writers = passes.filter(|(_, (pass, runs))| **runs && pass.target == target);
+        let (Some((i, _)), None) = (writers.next(), writers.next()) else {
+            return false;
+        };
+        let [w, h] = rect.size();
+        // (What has a cost can be computed in parts.)
+        self.cost.is_none()
+            && draws::wanted(
+                program,
+                u64::from(w) * u64::from(h),
+                move |program| Some(&program.passes[i].drawn.as_ref()?.made),
+                move |program| program.passes[i].drawn.as_ref()?.compile(&program.device),
+            )
+    }
+
+    /// Records the passes `running`. `targets` are the output image and one per
     /// intermediate texture (in manifest order), already allocated with the
     /// rects of [`Plan`].
     #[allow(clippy::too_many_arguments)]
@@ -455,6 +520,7 @@ impl DeclarativeEffect {
         gpu: &GpuContext,
         work: &mut dyn Work,
         program: &GpuProgram,
+        running: &[bool],
         values: &Values,
         frame: &FrameInfo,
         input: &GpuImage,
@@ -462,17 +528,16 @@ impl DeclarativeEffect {
         textures: &[GpuImage],
     ) -> Result<(), RenderError> {
         let device = gpu.device();
-        let runs = |index: usize| {
-            let when = self.when.get(index).and_then(Option::as_ref);
-            when.is_none_or(|e| e.is_true(&self.env(values)))
+        let passes = || {
+            let passes = program.passes.iter().enumerate();
+            passes.filter(|(i, _)| running[*i])
         };
-        for (i, pass) in program.passes.iter().enumerate() {
-            if let (Err(why), true) = (&pass.pipeline, runs(i)) {
+        for (_, pass) in passes() {
+            if let Err(why) = &pass.pipeline {
                 return Err(RenderError::Pipeline(why.clone()));
             }
         }
-        let mut passes = program.passes.iter().enumerate();
-        if !passes.any(|(i, pass)| pass.target == PassTarget::Output && runs(i)) {
+        if !passes().any(|(_, pass)| pass.target == PassTarget::Output) {
             return Err(RenderError::Other(
                 "no pass that writes `output` has a true `when`".into(),
             ));
@@ -528,10 +593,7 @@ impl DeclarativeEffect {
         let cost = cost.map(|e| e.eval(&self.env(values)));
         let pace = bae_gpu::Pace::default();
         let mut cpass = None;
-        for (index, pass) in program.passes.iter().enumerate() {
-            if !runs(index) {
-                continue;
-            }
+        for (index, pass) in passes() {
             let target = match pass.target {
                 PassTarget::Output => output,
                 PassTarget::Texture(k) => &textures[k],
@@ -543,21 +605,25 @@ impl DeclarativeEffect {
             if target_rect.is_empty() {
                 continue;
             }
+            let usage = target.texture.usage();
+            let drawn = (pass.drawn.as_ref())
+                .filter(|_| !usage.contains(wgpu::TextureUsages::STORAGE_BINDING))
+                .and_then(|drawn| drawn.made.get());
             // Only the result is rounded, not a step on the way.
             let mut frame = *frame;
             if pass.target != PassTarget::Output {
                 frame.flags &= !wgsl::FRAME_WHOLE;
             }
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: wgsl::BINDING_SOURCES,
-                    resource: uniforms.binding(sources_at, program.sources.buffer_size()),
-                },
-                wgpu::BindGroupEntry {
+            let mut entries = vec![wgpu::BindGroupEntry {
+                binding: wgsl::BINDING_SOURCES,
+                resource: uniforms.binding(sources_at, program.sources.buffer_size()),
+            }];
+            if drawn.is_none() {
+                entries.push(wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_OUT,
                     resource: wgpu::BindingResource::TextureView(&target.view),
-                },
-            ];
+                });
+            }
             if let Some((at, size)) = params_at {
                 entries.push(wgpu::BindGroupEntry {
                     binding: wgsl::BINDING_PARAMS,
@@ -608,9 +674,25 @@ impl DeclarativeEffect {
                 });
                 let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("bae-plugin pass"),
-                    layout: &pass.layout,
+                    layout: drawn.map_or(&pass.layout, |drawn| &drawn.layout),
                     entries: &entries,
                 });
+                let [w, h] = band.size();
+                if let Some(drawn) = drawn {
+                    cpass = None;
+                    let (label, view) = (&self.def.match_name, &target.view);
+                    let encoder = work.encoder();
+                    draws::draw(
+                        encoder,
+                        label,
+                        &drawn.pipeline,
+                        &bind_group,
+                        &[],
+                        view,
+                        [w, h],
+                    );
+                    continue;
+                }
                 let open = cpass.get_or_insert_with(|| {
                     work.encoder()
                         .begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -621,7 +703,6 @@ impl DeclarativeEffect {
                 });
                 open.set_pipeline(pipeline);
                 open.set_bind_group(0, &bind_group, &[]);
-                let [w, h] = band.size();
                 open.dispatch_workgroups(
                     w.div_ceil(pass.workgroup[0]),
                     h.div_ceil(pass.workgroup[1]),
@@ -640,14 +721,15 @@ impl DeclarativeEffect {
     /// (tests, benchmarks and hosts without the render graph). The calling
     /// thread submits `encoder`, after [`GpuContext::flush_writes`]. `allocate`
     /// creates an image covering a full-resolution rectangle at a pixel scale
-    /// in a format. `output_roi` is in render pixels.
+    /// in a format, one that is only drawn into if the last argument says so.
+    /// `output_roi` is in render pixels.
     #[allow(clippy::too_many_arguments)]
     pub fn render_with(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         format: wgpu::TextureFormat,
-        allocate: &mut dyn FnMut(IRect, f64, wgpu::TextureFormat) -> Result<GpuImage, RenderError>,
+        allocate: &mut Allocate<'_>,
         params: &EffectParams<'_>,
         input: &GpuImage,
         output_roi: IRect,
@@ -664,18 +746,14 @@ impl DeclarativeEffect {
         }
         let program = self.program(gpu, format)?;
         let plan = self.plan(&values, output_roi);
-        let output = allocate(pixel_rect(plan.output, grid), grid, format)?;
-        let mut textures = Vec::with_capacity(plan.textures.len());
-        for (t, rect) in self.shader.decl.textures.iter().zip(&plan.textures) {
-            let f = texture_format(t.format, format);
-            textures.push(allocate(pixel_rect(*rect, grid), grid, f)?);
-        }
+        let running = self.running(&program, &values);
+        let (output, textures) = self.targets(&program, &running, &plan, grid, format, allocate)?;
         let mut frame = FrameInfo::new(params, layer, grid, input.alpha);
         if let Some(canvas) = self.canvas(&values, layer) {
             frame.output_rect = canvas;
         }
         self.encode(
-            gpu, encoder, &program, &values, &frame, input, &output, &textures,
+            gpu, encoder, &program, &running, &values, &frame, input, &output, &textures,
         )?;
         Ok(output)
     }
@@ -763,22 +841,24 @@ impl Effect for DeclarativeEffect {
         let gpu = ctx.gpu.clone();
         let program = self.program(&gpu, format)?;
         let plan = self.plan(&values, output_roi);
-        let output = ctx.allocate(pixel_rect(plan.output, grid), grid)?;
-        let mut textures = Vec::with_capacity(plan.textures.len());
-        for (t, rect) in self.shader.decl.textures.iter().zip(&plan.textures) {
-            let f = texture_format(t.format, format);
-            textures.push(if f == format {
-                ctx.allocate(pixel_rect(*rect, grid), grid)?
+        let running = self.running(&program, &values);
+        let mut allocate = |rect, grid, f, drawn| {
+            if drawn {
+                ctx.allocate_drawn(rect, grid, f)
+            } else if f == format {
+                ctx.allocate(rect, grid)
             } else {
-                create_image(&gpu, pixel_rect(*rect, grid), grid, f)?
-            });
-        }
+                create_image(&gpu, rect, grid, f)
+            }
+        };
+        let (output, textures) =
+            self.targets(&program, &running, &plan, grid, format, &mut allocate)?;
         let mut frame = FrameInfo::new(params, layer, grid, input.alpha);
         if let Some(canvas) = self.canvas(&values, layer) {
             frame.output_rect = canvas;
         }
         self.encode(
-            &gpu, ctx, &program, &values, &frame, input, &output, &textures,
+            &gpu, ctx, &program, &running, &values, &frame, input, &output, &textures,
         )?;
         Ok(output)
     }
@@ -1076,10 +1156,39 @@ struct PassProgram {
     layout: wgpu::BindGroupLayout,
     workgroup: [u32; 2],
     target: PassTarget,
+    drawn: Option<Drawn>,
+}
+
+/// A pass as a draw, where that is faster ([`draws`]).
+struct Drawn {
+    label: String,
+    wgsl: String,
+    layout: Vec<wgpu::BindGroupLayoutEntry>,
+    format: wgpu::TextureFormat,
+    made: draws::Later<DrawnPipeline>,
+}
+
+struct DrawnPipeline {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+impl Drawn {
+    fn compile(&self, device: &wgpu::Device) -> Option<DrawnPipeline> {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("bae-plugin drawn pass"),
+            entries: &self.layout,
+        });
+        draws::pipeline(device, &self.label, &self.wgsl, &layout, &[], self.format)
+            .inspect_err(|e| tracing::error!("{}, drawn: {e}", self.label))
+            .ok()
+            .map(|pipeline| DrawnPipeline { pipeline, layout })
+    }
 }
 
 /// Pipelines and layouts of one effect for one working format.
 struct GpuProgram {
+    device: wgpu::Device,
     passes: Vec<PassProgram>,
     frame: UniformLayout,
     params: Option<UniformLayout>,
@@ -1095,6 +1204,7 @@ impl GpuProgram {
         name: &str,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        draws: bool,
     ) -> Result<Self, String> {
         let working = match format {
             wgpu::TextureFormat::Rgba16Float => WorkingFormat::Rgba16Float,
@@ -1240,7 +1350,26 @@ impl GpuProgram {
             if let (Some(error), true) = (&error, always) {
                 return Err(error.clone());
             }
+            let source = &compiled.assembled.source;
+            let drawable = (effect.decl.passes.get(i)).is_none_or(|pass| pass.drawable);
+            let drawn = (draws && drawable)
+                .then(|| wgsl::fragment_shader(source, &effect.files, &entry))
+                .flatten();
+            let drawn = drawn.map(|source| {
+                entries.retain(|e| e.binding != wgsl::BINDING_OUT);
+                for e in &mut entries {
+                    e.visibility = wgpu::ShaderStages::FRAGMENT;
+                }
+                Drawn {
+                    label: format!("{name}: {entry}"),
+                    wgsl: source,
+                    layout: entries,
+                    format: target_format,
+                    made: draws::Later::default(),
+                }
+            });
             passes.push(PassProgram {
+                drawn,
                 pipeline: error.map_or(Ok(pipeline), Err),
                 layout,
                 workgroup,
@@ -1264,6 +1393,7 @@ impl GpuProgram {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
+            device: device.clone(),
             passes,
             frame,
             params,

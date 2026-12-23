@@ -873,7 +873,7 @@ mod script;
 mod streams;
 mod text;
 
-pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
+pub use script::{Script, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 
 /// Function `name` of `suite` at `version`, as a plug-in gets it.
 #[cfg(test)]

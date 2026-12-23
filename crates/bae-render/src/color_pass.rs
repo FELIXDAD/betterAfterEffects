@@ -263,7 +263,7 @@ impl ColorPasses {
         let premul = image.alpha != ImageAlpha::Straight;
         let key = (prepared.snippet.key, ctx.format, premul, prepared.clips);
         let compiled = self.pipeline(ctx.gpu.device(), &prepared.snippet, key)?;
-        let mut out = ctx.allocate(image.rect, image.pixel_scale)?;
+        let mut out = ctx.allocate_drawn(image.rect, image.pixel_scale, ctx.format)?;
         out.alpha = image.alpha;
         out.channels = image.channels.clone();
         draw(

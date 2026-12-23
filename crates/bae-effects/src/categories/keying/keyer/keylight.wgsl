@@ -13,15 +13,14 @@ fn on_axis(rgb:vec3f, key:vec3f) -> vec3f {
     if key.b>key.g {return select(rgb.brg,rgb.bgr,key.r>key.g);}
     return select(rgb.grb,rgb.gbr,key.r>key.b);
 }
-// x: 1 - the screen amount the colour loses (not limited above: a screen
-// brighter than the key loses more than the key colour); y: 1 - the screen
-// amount; z: the knee. Each bias scales the source and the key by
-// mean / bias per channel first: the Alpha Bias for y (the Despill Bias when
-// they are locked), the Despill Bias for x and z. The alpha, max(y, z), is at
-// least each of the other two channels of the source less the despill amount
-// of screen colour, so where they are bright the matte flattens (AE 26.2.1 at
-// 16 bpc: green keys of five colours, balances 0-100 and both biases within
-// 2/255 at gain 100).
+// x: the screen amount the colour loses (not limited above: a screen brighter
+// than the key loses more than the key colour); y: 1 - the screen amount; z: the
+// knee. Each bias scales the source and the key by mean / bias per channel
+// first: the Alpha Bias for y (the Despill Bias when they are locked), the
+// Despill Bias for x and z. The alpha, max(y, z), is at least each of the other
+// two channels of the source less the despill amount of screen colour, so where
+// they are bright the matte flattens (AE 26.2.1 at 16 bpc: green keys of five
+// colours, balances 0-100 and both biases within 2/255 at gain 100).
 fn raw_matte(source:vec3f)->vec3f {
     let balance=value(6)*0.01;
     // Screen Gain acts squared (AE 26.2: 50 % keys a quarter as much).
@@ -30,9 +29,17 @@ fn raw_matte(source:vec3f)->vec3f {
     let alpha_bias=bias_scale(select(u.values[8].rgb,u.values[7].rgb,enabled(9u)));
     let despill_bias=bias_scale(u.values[7].rgb);
     let screen=screen_amount(source*alpha_bias,key*alpha_bias,balance)*gain*gain;
-    let despill=max(screen_amount(source*despill_bias,key*despill_bias,balance)*gain*gain,0.);
-    let rest=on_axis(source-despill*key,key);
-    return vec3f(1.-despill,saturate(1.-screen),saturate(max(rest.y,rest.z)));
+    let despill=max(screen_amount(source*despill_bias,key*despill_bias,balance),0.);
+    let rest=on_axis(source-despill*lost(),key);
+    return vec3f(despill,saturate(1.-screen),saturate(max(rest.y,rest.z)));
+}
+// What a full screen amount takes of a colour: the key, its brightness by Screen
+// Gain squared, what is of its own colour by Screen Gain (AE 26.2.1, gains 80 to 130).
+fn lost()->vec3f {
+    let gain=value(5)*0.01;
+    let key=u.values[4].rgb;
+    let mean=dot(key,vec3f(1./3.));
+    return mean*gain*gain+(key-mean)*gain;
 }
 fn bias_scale(bias:vec3f)->vec3f {
     let weights=max(bias,vec3f(0.001));
@@ -44,38 +51,57 @@ fn screen_amount(rgb:vec3f, key:vec3f, balance:f32)->f32 {
     if denom<=0.0001 {return 0.;}
     return excess(rgb,key,balance)/denom;
 }
+// Clip Black over Clip White turns the matte round, and the same leaves nothing (as
+// AE 26.2.1).
 fn clipped(a:f32)->f32 {
-    return saturate((a-value(12)*0.01)/max((value(13)-value(12))*0.01,1e-6));
+    let range=(value(13)-value(12))*0.01;
+    if range==0. {return 0.;}
+    return saturate((a-value(12)*0.01)/range);
 }
+// Foreground and edge correction have the same controls at different IDs. In this
+// order, nothing below black (AE 26.2.1, 32 bpc, every control and pairs of them,
+// within half a level).
 fn corrected(rgb:vec3f, base:u32)->vec3f {
-    // Foreground and edge correction have the same controls at different IDs.
-    let sat=value(base)*0.01;
+    let brightness=value(base+2u)*0.01;
     let contrast=value(base+1u)*0.01;
-    let luma=dot(rgb,vec3f(0.299,0.587,0.114));
-    var c=(mix(vec3f(luma),rgb,sat)-0.5)*(1.+contrast)/max(1.-contrast,0.01)+0.5+value(base+2u)*0.01;
+    var c=select(rgb*(1.-brightness)+brightness,rgb*(1.+brightness),brightness<0.);
+    c=(c-0.5)*select(1./max(1.-contrast,1e-4),1.+contrast,contrast<0.)+0.5;
+    // What is most of the channel to suppress comes down to the other two.
     let suppress=u32(value(base+4u));
     if suppress>=2u {
         let secondary=suppress>=5u;
         let channel=(suppress-2u)%3u;
         var v=select(c,1.-c,secondary);
-        let limit=mix(v[(channel+1u)%3u],v[(channel+2u)%3u],value(base+5u)*0.01);
-        let drop=max(0.,v[channel]-limit)*value(base+6u)*0.01;
-        v-=select(vec3f(0.),vec3f(drop),vec3u(0,1,2)==vec3u(channel));
+        let others=vec2f(v[(channel+1u)%3u],v[(channel+2u)%3u]);
+        let most=v[channel]>max(others.x,others.y);
+        let over=select(0.,v[channel]-mix(others.x,others.y,value(base+5u)*0.01),most);
+        // (FXC does not write to a component it is told by a variable.)
+        v-=select(vec3f(0.),vec3f(over*value(base+6u)*0.01),vec3u(0,1,2)==vec3u(channel));
         c=select(v,1.-v,secondary);
     }
-    let hue=radians(value(base+9u));
-    let axis=vec3f(0.57735027);
-    let tint=vec3f(cos(hue),cos(hue-2.0944),cos(hue+2.0944))*value(base+10u)*0.01;
-    return c*cos(hue)+cross(axis,c)*sin(hue)+axis*dot(axis,c)*(1.-cos(hue))+tint;
+    let grey=dot(c,vec3f(1./3.));
+    c=grey+(c-grey)*value(base)*0.01;
+    // The wheel's colour, as bright as nothing: 1 in its greatest channel, 0 in sum.
+    let h=fract(value(base+9u)/360.)*6.;
+    let q=saturate(vec3f(abs(h-3.)-1.,2.-abs(h-2.),2.-abs(h-4.)));
+    let middle=q.r+q.g+q.b-1.;
+    let least=q<=vec3f(min(q.r,min(q.g,q.b)));
+    let tint=1.5*q-0.5-1.5*middle*select(vec3f(0.),vec3f(1.),least);
+    return max(c+tint*value(base+10u)*0.01,vec3f(0.));
 }
-fn replace_colour(rgb:vec3f,source:vec3f,weight:f32,id:u32)->vec3f {
-    let mode=u32(value(id));
-    if mode==1u {return rgb;}
-    var replacement=source;
-    if mode==3u {replacement=u.values[id+1u].rgb;}
-    // Soft Colour: the colour times twice the source's RGB mean (AE 26.2.1).
-    if mode==4u {replacement=u.values[id+1u].rgb*dot(source,vec3f(1./3.))*2.;}
-    return mix(rgb,replacement,saturate(weight));
+// `rgb`, premultiplied, whose alpha goes from `was` to `now`: less of it, or more
+// with what Replace Method `id` says, in proportion to what the key took from
+// `source`. (With None the colour stays as it is.)
+fn replaced(rgb:vec3f,source:vec3f,was:f32,now:f32,id:u32)->vec3f {
+    let more=now-was;
+    if value(id)==1. {return rgb;}
+    if more<=0. {return rgb*now/max(was,1e-6);}
+    let colour=u.values[id+1u].rgb;
+    switch u32(value(id)) {
+        case 3u: {return rgb+colour*more;}
+        case 4u: {return rgb+colour*2.*dot(source-rgb,vec3f(1./3.))*more;}
+        default: {return rgb+(source-rgb)*more/max(1.-was,1e-6);}
+    }
 }
 fn crop_axis(x:f32,a:f32,b:f32,mode:u32)->f32 {
     let width=max(b-a,1.);
@@ -203,21 +229,22 @@ fn evaluate(pixel:vec2f)->vec4f {
         if has(0u) { inside = aux_a(pixel).a; if enabled(25u) { inside = 1.-inside; } }
         if has(1u) { outside = aux_b(pixel).a; if enabled(33u) { outside = 1.-outside; } }
         // Raw values consumed independently by the final pass. Only alpha is filtered.
-        return vec4f(raw.x, inside, outside, clipped(max(raw.y, raw.z)));
+        let gain = value(5)*0.01;
+        return vec4f(1.-raw.x*gain*gain, inside, outside, clipped(max(raw.y, raw.z)));
     }
     let size=vec2f(u.layer.zw-u.layer.xy);
     let lo=vec2f(u.layer.xy)+size*vec2f(value(75),value(77))*0.01;
     let hi=vec2f(u.layer.xy)+size*vec2f(value(76),value(78))*0.01;
     var p=pixel;
+    // Outside of the crops the edge colour is the source, keyed and corrected like it.
+    var cropped=false;
     if p.x<lo.x || p.x>=hi.x {
-        if value(71)==1. {return output(u.values[73].rgb,value(74)*0.01);}
-        p.x=crop_axis(p.x,lo.x,hi.x,u32(value(71)));
+        if value(71)==1. {cropped=true;} else {p.x=crop_axis(p.x,lo.x,hi.x,u32(value(71)));}
     }
     if p.y<lo.y || p.y>=hi.y {
-        if value(72)==1. {return output(u.values[73].rgb,value(74)*0.01);}
-        p.y=crop_axis(p.y,lo.y,hi.y,u32(value(72)));
+        if value(72)==1. {cropped=true;} else {p.y=crop_axis(p.y,lo.y,hi.y,u32(value(72)));}
     }
-    let source=src(p);
+    let source=select(src(p),vec4f(u.values[73].rgb,1.),cropped);
     let view=u32(value(2));
     if view==1u {return output(source.rgb,source.a);}
     if view==2u {return gray(source.a);}
@@ -226,15 +253,17 @@ fn evaluate(pixel:vec2f)->vec4f {
     // its own matte before processing: Screen Pre-blur only blurs the alpha
     // (AE 26.2.1: a grey box keeps its grey up to the softened edge).
     let own = raw_matte(source.rgb);
-    let keyed = own.x;
+    let keyed = max(source.rgb-own.x*lost(), vec3f(0.));
     let raw = max(own.y, own.z);
     var inside = matte.g;
     let outside = matte.b;
-    var screen = aux_b(p).a;
-    if has(2u) {
+    var screen = select(aux_b(p).a, clipped(raw), cropped);
+    if has(2u) && !cropped {
         let blurred = aux_c(p).a;
         screen = mix(screen, raw, saturate(4. * blurred * (1. - blurred)));
     }
+    // Not less than the colour that stays.
+    if value(19)==1. {screen=max(screen,max(keyed.r,max(keyed.g,keyed.b)));}
     let coverage=max(screen,inside)*(1.-outside);
     // Source Alpha (AE 26.2.1, semi-transparent input at 16 bpc). Normal: the
     // key runs on the premultiplied source, so the alpha is the matte times
@@ -260,20 +289,17 @@ fn evaluate(pixel:vec2f)->vec4f {
     }
     edge=pow(saturate(edge),exp2((value(53)-50.)/50.));
     if view==4u {return gray(edge);}
-    // The screen amount of colour is taken out and the result divided by the
-    // matte before softness, shrink/grow and despot, without the source alpha
-    // (AE 26.2.1: a softened edge keeps the colour of the unsoftened key, and a
-    // half-transparent input has the same straight colour as an opaque one).
-    var rgb=source.rgb-(1.-keyed)*u.values[4].rgb;
-    rgb/=max(raw,0.0001);
-    // Where softness, grow or despot raise the matte above the key, the
-    // replacement makes up the added alpha (premultiplied, as in AE 26.2.1).
-    rgb=replace_colour(rgb,source.rgb,max(screen-raw,0.)/max(screen,0.0001),19u);
-    rgb=replace_colour(rgb,source.rgb,max(inside-screen,0.),26u);
+    // The screen amount of colour is taken out. Where softness, grow, despot or the
+    // clips raise the matte above the key, the replacement makes up the added alpha,
+    // premultiplied (AE 26.2.1; without the source alpha: a half-transparent input
+    // has the same straight colour as an opaque one).
+    var rgb=replaced(keyed,source.rgb,raw,screen,19u);
+    if inside>screen {rgb=replaced(rgb,source.rgb,screen,inside,26u);}
+    rgb/=max(max(screen,inside),0.0001);
     if enabled(36){rgb=corrected(rgb,37u);}
     if enabled(52){rgb=mix(rgb,corrected(rgb,56u),edge);}
     if held>0. {
-        let over=held*replace_colour(rgb,source.rgb,1.,26u)+(1.-held)*coverage*rgb;
+        let over=replaced(coverage*rgb,source.rgb,coverage,coverage+held*(1.-coverage),26u);
         rgb=over/max(alpha,0.0001);
     }
     // Corrected Source: the result over black, opaque, either way.

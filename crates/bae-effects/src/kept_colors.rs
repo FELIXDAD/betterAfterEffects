@@ -7,6 +7,7 @@ use bae_model::EffectDef;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
 use crate::common::premultiplied;
+use crate::drawn;
 use crate::effects::image_grid;
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::target::{EffectTarget, in_texel_space, texel_aligned};
@@ -93,7 +94,7 @@ fn encode(
             workgroup: [8, 8, 1],
         })
     })?;
-    let out = target.allocate(input.rect, input.pixel_scale)?;
+    let out = drawn::output(target, &kernel, input.rect, input.pixel_scale)?;
     let size = |image: &GpuImage| image.texel_size().map(|v| v as i32);
     let mut w = UniformWriter::with_size(32);
     w.i32s(0, &size(&input))
@@ -106,16 +107,13 @@ fn encode(
         )
         .i32s(16, &size(&colors));
     let offset = gpu::push_uniform(&rt, &w);
-    let group = rt.bind_group(
-        &kernel,
-        &[
-            Resource::Uniform,
-            Resource::View(&input.view),
-            Resource::View(&colors.view),
-            Resource::View(&out.view),
-        ],
-    );
+    let resources = [
+        Resource::Uniform,
+        Resource::View(&input.view),
+        Resource::View(&colors.view),
+        Resource::View(&out.view),
+    ];
     let size = input.texel_size();
-    gpu::dispatch(target.compute_pass(), &kernel, &group, &[offset], size);
+    drawn::run(target, &kernel, &resources, offset, &out, size);
     Ok(out)
 }

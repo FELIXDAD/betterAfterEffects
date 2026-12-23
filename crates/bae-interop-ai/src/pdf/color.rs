@@ -720,6 +720,35 @@ fn run_ps(code: &[PsOp], st: &mut Vec<f64>, depth: usize) {
     }
 }
 
+/// Adds to `out` the places between `ends` where `color` is not on the line between theirs.
+pub(crate) fn bend(
+    color: &dyn Fn(f64) -> [f32; 4],
+    ends: [f64; 2],
+    depth: usize,
+    out: &mut Vec<f64>,
+) {
+    let middle = (ends[0] + ends[1]) / 2.0;
+    let (a, b, c) = (color(ends[0]), color(ends[1]), color(middle));
+    let off = (0..4).map(|i| ((a[i] + b[i]) / 2.0 - c[i]).abs());
+    if depth == 0 || off.fold(0.0, f32::max) < 0.012 {
+        return;
+    }
+    out.push(middle);
+    bend(color, [ends[0], middle], depth - 1, out);
+    bend(color, [middle, ends[1]], depth - 1, out);
+}
+
+/// How much of the second colour Illustrator has at `t` between two stops, with the colours
+/// half and half at `middle`.
+pub(crate) fn midway(t: f64, middle: f64) -> f64 {
+    let middle = middle.clamp(0.01, 0.99);
+    if middle <= 0.5 {
+        1.0 - (1.0 - t).powf(0.5f64.ln() / (1.0 - middle).ln())
+    } else {
+        t.powf(0.5f64.ln() / middle.ln())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

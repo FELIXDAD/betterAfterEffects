@@ -13,6 +13,7 @@
 //!   between its neighbouring keyframes.
 //! * Structural changes (create / remove / move / type / references / resync)
 //!   drop every frame that depends on anything at, above or below the path.
+//! * The project's settings are part of every frame.
 //!
 //! The cache is generic over the stored value so it can be tested without a GPU;
 //! the renderer stores frame textures in it.
@@ -595,6 +596,15 @@ impl<T> FrameCache<T> {
         if event.changes.is_empty() {
             return Vec::new();
         }
+        // The project's settings (color depth, working space, Mercury Software
+        // Only) say how every frame is drawn.
+        if event
+            .changes
+            .iter()
+            .any(|c| c.path().as_str() == "/project")
+        {
+            return self.entries.keys().cloned().collect();
+        }
         let created: Vec<(&PrimPath, PrimPath, TimeRange)> = event
             .changes
             .iter()
@@ -1147,6 +1157,17 @@ mod tests {
             [0, 300, 400].map(Time::from_flicks)
         );
         assert_eq!(cache.stats().bytes, 30);
+    }
+
+    #[test]
+    fn a_project_setting_is_in_every_frame() {
+        let mut cache = filled();
+        let n = cache.invalidate(&event(vec![Change::AttrChanged {
+            path: p("/project"),
+            attr: "bit_depth".into(),
+            range: TimeRange::ALL,
+        }]));
+        assert_eq!((n, cache.stats().entries), (5, 0));
     }
 
     #[test]
