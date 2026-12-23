@@ -619,6 +619,9 @@ pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kPFPathDataSuite && version == ae::kPFPathDataSuiteVersion1 as i32 => {
             Some((&raw const crate::paths::PATH_DATA_SUITE).cast())
         }
+        n if n == ae::kPF_MaskSuite && version == ae::kPF_MaskSuiteVersion1 as i32 => {
+            Some((&raw const crate::masking::MASK_SUITE).cast())
+        }
         n if n == ae::kPFBatchSamplingSuite
             && version == ae::kPFBatchSamplingSuiteVersion1 as i32 =>
         {
@@ -1667,7 +1670,6 @@ impl Drop for Part {
     }
 }
 
-/// Where `w` is in its layer's pixels.
 /// [`world_rect`] in BAE's words.
 fn rect(w: &ae::PF_EffectWorld) -> Rect {
     let r = world_rect(w);
@@ -1679,6 +1681,7 @@ fn rect(w: &ae::PF_EffectWorld) -> Rect {
     }
 }
 
+/// Where `w` is in its layer's pixels.
 fn world_rect(w: &ae::PF_EffectWorld) -> ae::PF_LRect {
     ae::PF_LRect {
         left: w.origin_x,
@@ -6622,6 +6625,8 @@ pub(crate) fn set_value(def: &mut ae::PF_ParamDef, value: &ParamValue) {
                 def.u.point3d_d.z_value = p[2];
             }
             ParamValue::Choice(v) if t == ae::PF_Param_POPUP => def.u.pd.value = *v as _,
+            // The id the PF Path suites know the mask by.
+            ParamValue::Mask(id) if t == ae::PF_Param_PATH => def.u.path_d.path_id = *id as _,
             _ => {}
         }
     }
@@ -7709,6 +7714,111 @@ pub(crate) mod tests {
         // With the slider at 0 it reads none: nor are they made for the next frame.
         assert_eq!(render(&mut instance, 0, false, 2).unwrap(), 1);
         assert_eq!(bounds(&mut instance, 0, 11), []);
+        module.forget(instance);
+    }
+
+    /// Its first pixel's red says how many points the mask has that its path parameter is
+    /// set to; 99: none is chosen. Its alpha is the mask, drawn by the host.
+    unsafe extern "C" fn along(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        output: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command and its suites.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let mut def: ae::PF_ParamDef = std::mem::zeroed();
+            if cmd == ae::PF_Cmd_PARAMS_SETUP as ae::PF_Cmd {
+                def.param_type = ae::PF_Param_PATH;
+                i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                o.num_params = 2;
+            } else if cmd == ae::PF_Cmd_RENDER as ae::PF_Cmd {
+                let (now, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let me = i.effect_ref;
+                i.inter.checkout_param.unwrap()(me, 1, now, step, scale, &mut def);
+                let id = def.u.path_d.path_id;
+                let mut points = 99;
+                if id != 0 {
+                    let query: &ae::PF_PathQuerySuite1 = taken(i, ae::kPFPathQuerySuite, 1);
+                    let data: &ae::PF_PathDataSuite1 = taken(i, ae::kPFPathDataSuite, 1);
+                    let mut path = std::ptr::null_mut();
+                    let out = query.PF_CheckoutPath.unwrap();
+                    assert_eq!(out(me, id, now, step, scale, &mut path), 0);
+                    data.PF_PathNumSegments.unwrap()(me, path, &mut points);
+                    let mask: &ae::PF_MaskSuite1 = taken(i, ae::kPF_MaskSuite, 1);
+                    let draw = mask.PF_MaskWorldWithPath.unwrap();
+                    (*output).data.write_bytes(255, 4);
+                    let (best, none) = (ae::PF_Quality_HI as _, std::ptr::null_mut());
+                    let err = draw(me, &mut path, 0.0, 0.0, 0, 0.5, best, output, none);
+                    assert_eq!(err, 0);
+                    query.PF_CheckinPath.unwrap()(me, id, 0, path);
+                }
+                (*(*output).data).red = points as u8;
+            }
+        }
+        0
+    }
+
+    /// The user chooses a mask in a path parameter (Sapphire's effects have one): the
+    /// plug-in gets the id it asks the PF Path suites for it by.
+    #[test]
+    fn a_chosen_mask_reaches_the_plugin() {
+        let module = super::dialog::tests::set_up("Along", along);
+        let when = still_frame();
+        let mask = |id: u32, points: usize| MaskPath {
+            id,
+            name: format!("Mask {id}"),
+            closed: true,
+            inverted: false,
+            mode: 1,
+            vertices: [[0, 0], [2, 0], [2, 9], [0, 9], [0, 1]][..points]
+                .iter()
+                .map(|[x, y]| [f64::from(*x), f64::from(*y), 0.0, 0.0, 0.0, 0.0])
+                .collect(),
+            opacity: 100.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            feathers: Vec::new(),
+        };
+        let context = FrameContext {
+            masks: vec![mask(70, 3), mask(31, 5)],
+            ..FrameContext::default()
+        };
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
+        for (chosen, points) in [(0, 99), (70, 3), (31, 5)] {
+            let (mut pixels, mut out) = ([255u8; 128], [0u8; 128]);
+            let world = |pixels| World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            };
+            module
+                .render(
+                    &mut instance,
+                    &when,
+                    &[ParamValue::Mask(chosen)],
+                    &mut world(&mut pixels[..]),
+                    &mut [],
+                    &mut [],
+                    &[],
+                    &context,
+                    &mut world(&mut out[..]),
+                )
+                .unwrap();
+            assert_eq!(out[1], points, "mask {chosen}");
+            if chosen == 31 {
+                let alpha = [0, 4, 12].map(|at| out[at]);
+                assert_eq!(alpha, [128, 128, 0], "half as opaque inside it");
+            }
+        }
         module.forget(instance);
     }
 

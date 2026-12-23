@@ -25,7 +25,7 @@ use crate::host::{Call, OtherEffect, When, call, running, unsupported};
 /// Suites AE always has whose functions the runner does not give yet:
 /// plug-ins get them, and every function says which one was called (its
 /// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 37] = [
+const STUBBED_SUITES: [&[u8]; 36] = [
     b"AEGP Stream Suite\0",
     b"AEGP Keyframe Suite\0",
     b"AEGP Dynamic Stream Suite\0",
@@ -62,7 +62,6 @@ const STUBBED_SUITES: [&[u8]; 37] = [
     b"AEGP Item View Suite\0",
     b"AEGP QueryXform Suite\0",
     b"PF AE App Suite\0",
-    b"AEGP Mask Suite\0",
 ];
 
 /// Where the Color Settings suite is in [`STUBBED_SUITES`].

@@ -1,6 +1,7 @@
 //! Per-device GPU state shared by every built-in effect (and by declarative
 //! plugin effects run through [`crate::DeclarativeEffect`]): compute pipelines,
-//! a uniform ring with dynamic offsets and a placeholder texture.
+//! the uniform rings ([`bae_gpu::Uniforms`]) with dynamic offsets and a
+//! placeholder texture.
 //!
 //! Hot-path rules (plugin spec §22.2): no buffer is created per frame (uniforms
 //! go through the rings), pipelines are created once per (kernel, format) and
@@ -8,20 +9,12 @@
 //! compute pass.
 
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
 use bae_gpu::{GpuContext, wgpu};
 use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-
-/// Size of a uniform ring. 4 MiB = 16384 slots of 256 bytes: far more than one
-/// frame uses. A thread submits all of a frame before it draws the next.
-const RING_SIZE: u64 = 4 << 20;
-
-/// Threads with a ring of their own; any more share the last one.
-const RINGS: usize = 32;
 
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,84 +99,13 @@ pub(crate) enum Resource<'a> {
     Buffer(&'a wgpu::Buffer),
 }
 
-/// Uniform ring: one buffer, slots handed out round-robin and written together
-/// before the next submission ([`bae_gpu::LaterWrites`]).
-///
-/// Every thread has its own. A heavy frame's commands wait seconds for the GPU
-/// before they are submitted; what other threads draw meanwhile can be more
-/// than a ring holds, and writes reach the GPU before whatever is submitted
-/// next: in one ring they would replace the waiting frame's parameters.
-struct UniformRing {
-    buffer: wgpu::Buffer,
-    cursor: AtomicU64,
-}
-
-impl UniformRing {
-    fn new(device: &wgpu::Device) -> Self {
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae.effects.uniform_ring"),
-            size: RING_SIZE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            // Created mapped (zeroed) so wgpu considers the whole ring
-            // initialized: otherwise its lazy zero fill of "uninitialized"
-            // bound ranges can race with slots written by other threads.
-            mapped_at_creation: true,
-        });
-        buffer.unmap();
-        Self {
-            buffer,
-            cursor: AtomicU64::new(0),
-        }
-    }
-
-    fn push(&self, bytes: &[u8], align: u64, later: &bae_gpu::LaterWrites) -> u32 {
-        let len = (bytes.len().max(16) as u64).div_ceil(align) * align;
-        loop {
-            let at = self.cursor.fetch_add(len, Ordering::Relaxed) % RING_SIZE;
-            if at + len <= RING_SIZE {
-                // The whole slot, so that the next one follows it.
-                let mut slot = bytes.to_vec();
-                slot.resize(len as usize, 0);
-                later.push(&self.buffer, at, &slot);
-                return at as u32;
-            }
-        }
-    }
-}
-
-/// The calling thread's number: the lowest no other running thread has.
-fn thread_number() -> usize {
-    static TAKEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
-    struct Number(usize);
-    impl Drop for Number {
-        fn drop(&mut self) {
-            TAKEN.lock()[self.0] = false;
-        }
-    }
-    thread_local! {
-        static NUMBER: Number = {
-            let mut taken = TAKEN.lock();
-            let free = taken.iter().position(|t| !t).unwrap_or(taken.len());
-            if free == taken.len() {
-                taken.push(true);
-            } else {
-                taken[free] = true;
-            }
-            Number(free)
-        };
-    }
-    NUMBER.with(|n| n.0)
-}
-
 /// GPU state for one device.
 pub(crate) struct Runtime {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub particles: OnceLock<Result<crate::categories::simulation::Engine, String>>,
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
-    /// By [`thread_number`], made when the thread first draws.
-    rings: [OnceLock<UniformRing>; RINGS],
-    align: u64,
+    uniforms: Arc<bae_gpu::Uniforms>,
     later: Arc<bae_gpu::LaterWrites>,
     /// [`GpuContext::loads_edge_texels`].
     load_edge_texels: bool,
@@ -230,7 +152,6 @@ pub(crate) fn runtime(gpu: &Arc<GpuContext>) -> Arc<Runtime> {
 impl Runtime {
     fn new(gpu: &GpuContext, this: Weak<Runtime>) -> Self {
         let (device, queue) = (gpu.device().clone(), gpu.queue().clone());
-        let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(16);
         let placeholder = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("bae.effects.placeholder"),
@@ -252,8 +173,7 @@ impl Runtime {
             device,
             queue,
             particles: OnceLock::new(),
-            rings: [const { OnceLock::new() }; RINGS],
-            align,
+            uniforms: gpu.uniforms().clone(),
             later: gpu.later_writes().clone(),
             load_edge_texels: gpu.loads_edge_texels(),
             writes_r16f: gpu.capabilities().r16f_storage,
@@ -287,15 +207,10 @@ impl Runtime {
         buffer
     }
 
-    /// The calling thread's ring.
-    fn ring(&self) -> &UniformRing {
-        self.rings[thread_number().min(RINGS - 1)].get_or_init(|| UniformRing::new(&self.device))
-    }
-
     /// Writes `bytes` into a ring slot; returns its dynamic offset, for bind
     /// groups made on the same thread ([`Self::bind_group`]).
     pub fn uniform(&self, bytes: &[u8]) -> u32 {
-        self.ring().push(bytes, self.align, &self.later)
+        self.uniforms.push(bytes) as u32
     }
 
     /// Submits commands recorded outside a frame's encoder, and not in the
@@ -308,11 +223,7 @@ impl Runtime {
     /// Uniform ring binding for a pipeline with a dynamic viewport offset
     /// ([`Self::uniform`] on the same thread).
     pub fn uniform_binding(&self, size: u64) -> wgpu::BindingResource<'_> {
-        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: &self.ring().buffer,
-            offset: 0,
-            size: NonZeroU64::new(size),
-        })
+        self.uniforms.binding(0, size)
     }
 
     /// The kernels compiled so far.
@@ -641,7 +552,7 @@ mod tests {
         encoder.copy_buffer_to_buffer(&out, 0, &read, 0, 4);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                for _ in 0..=RING_SIZE / 16 {
+                for _ in 0..=bae_gpu::RING_SIZE / 16 {
                     parameter(9);
                 }
                 gpu.flush_writes();
