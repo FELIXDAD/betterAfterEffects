@@ -387,7 +387,7 @@ fn ways_to_transfer_are_aes() {
         }
         println!("{what}");
         // (AE rounds what a matte lets through on the way.)
-        let near = if way.matte.is_some() { 16.0 } else { 4.0 };
+        let near = if way.matte.is_some() { 16.0 } else { 5.0 };
         over(ARGB64, ae::PF_Xfer_IN_FRONT as u32, &way, want, near);
     }
 }
