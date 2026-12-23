@@ -5,9 +5,9 @@ struct Cells {
     total: u32,
     noise_type: u32,
     // First cell, cells in a row, and where the grid starts in `values`.
-    grid: array<vec4<i32>, 40>,
+    grid: array<vec4<i32>, 41>,
     // Turbulent Noise: its plane of the lattice, and how far past it (bits).
-    plane: array<vec4<i32>, 40>,
+    plane: array<vec4<i32>, 41>,
 }
 
 @group(0) @binding(0) var<uniform> u: Cells;

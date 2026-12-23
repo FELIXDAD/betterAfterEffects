@@ -46,6 +46,12 @@ struct Fractal {
     finer: vec2<f32>,
     second: vec2<f32>,
     uneven: f32,
+    // The Fractal Type, for those of `layered`.
+    kind: u32,
+    // Where the values of a pixel's one other lookup are, as an octave's.
+    extra: vec2<i32>,
+    // Threads: how bright a slope of 1 is.
+    slope: f32,
     unused: f32,
     table: array<vec4<f32>, 6>,
     octave: array<Octave, 20>,
@@ -63,12 +69,7 @@ struct Fractal {
 // (Max). Sum: ctr + (f0 - ctr + g sum_i w_i (f_i - ctr)) / (1 + k sum_i w_i).
 // Screen and maximum weigh every octave by w_i itself: 0.701, 0.492, 0.345 and
 // 0.243 at Sub Influence 70, read off AE where an octave reaches 1.
-// `mod.rs` has every type's numbers. Cloudy, Terrain, Subscale, Small Bumps,
-// Strings and Threads are matched in
-// statistics only (histogram, mean, contrast per complexity): a measured map
-// of n plus finer noise for the variation that does not follow n. Its scale
-// and Terrain's offset follow AE's correlation over 1–16 px (12-20,
-// fractal_noise_statistics_match_ae): Strings at 1.35x, Cloudy and Terrain coarser.
+// `mod.rs` has every type's numbers. Cloudy to Threads are in `layered`.
 
 // An octave's noise and its value.
 fn octave(q: vec2<f32>, i: u32) -> vec2<f32> {
@@ -104,6 +105,9 @@ fn octave(q: vec2<f32>, i: u32) -> vec2<f32> {
 
 // The noise at a render pixel, before blending.
 fn fractal(pixel: vec2<f32>) -> f32 {
+    if LAYERED && (STORED || (u.kind >= 15u && u.kind <= 20u)) {
+        return leveled(layered(pixel));
+    }
     var drift = vec2<f32>(0.0);
     var sum = 0.0;
     var screen = 1.0;
@@ -125,7 +129,12 @@ fn fractal(pixel: vec2<f32>) -> f32 {
         peak = max(peak, part);
     }
     var v = select(select(peak, 1.0 - screen, u.combine == 1u), sum, PLAIN || u.combine == 0u);
-    v = v * u.level.x + u.level.y;
+    return leveled(v);
+}
+
+// Contrast, Brightness and Overflow.
+fn leveled(x: f32) -> f32 {
+    var v = x * u.level.x + u.level.y;
     switch u.overflow {
         case 1u: { v = saturate(v); }
         case 2u: { let x = 2.0 * (v - 0.5); v = 0.5 + 0.5 * x / (1.0 + abs(x)); }

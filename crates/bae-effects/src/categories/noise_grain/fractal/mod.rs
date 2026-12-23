@@ -48,12 +48,13 @@ struct Fractal {
 }
 
 /// The most octaves Complexity asks for, and lookups they make (the second is
-/// what Smeary and Swirly smear by, and the finer noise of Cloudy to Threads).
+/// what Smeary and Swirly smear by, Subscale's finer noise, and the finer noise
+/// of Turbulent Noise's Cloudy to Threads), and one more for the whole pixel.
 const OCTAVES: usize = 20;
-const GRIDS: usize = 2 * OCTAVES;
+const GRIDS: usize = 2 * OCTAVES + 1;
 
-const TABLE_AT: usize = 192;
-const OCTAVES_AT: usize = 288;
+const TABLE_AT: usize = 208;
+const OCTAVES_AT: usize = 304;
 const OCTAVE_BYTES: usize = 64;
 const UNIFORM: usize = OCTAVES_AT + OCTAVE_BYTES * OCTAVES;
 const PLANES_AT: usize = 32 + 16 * GRIDS;
@@ -94,11 +95,13 @@ impl Grid {
 
 /// How an octave of a fractal type counts: (centre, gain, k) of the sum.
 /// Basic, Subscale and Threads: read off AE renders of one seed at complexity
-/// 1 to 6 (weights 1.00, k 0.49-0.495 at every step); Rocky likewise. The
-/// statistics-only types keep fitted values.
+/// 1 to 6 (weights 1.00, k 0.49-0.495 at every step); Rocky likewise. Turbulent
+/// Noise's statistics-only types keep fitted values.
 fn sum_params(fractal_type: i64, turbulent: bool) -> [f64; 3] {
     match fractal_type {
         1..=9 if turbulent => [0.5, 1.0, 0.5],
+        17 if !turbulent => [0.5, 1.0, 0.5],
+        20 if !turbulent => [0.0, 1.0, 0.5],
         14 => [0.5, 0.965, 0.468],
         15 => [0.178, 1.007, 0.620],
         16 => [3.308, 1.005, 0.575],
@@ -155,40 +158,36 @@ fn shape(fractal_type: i64) -> Shape {
     }
 }
 
-/// The types matched in statistics only: the value at n = 0, 0.05, .. 1, and
-/// what the finer noise adds to it. Measured at Sub Influence 70.
-#[rustfmt::skip]
+/// Fractal Noise's types of layered.wgsl: another lookup for the whole pixel.
+fn layered(fractal_type: i64, turbulent: bool) -> bool {
+    !turbulent && matches!(fractal_type, 15..=20)
+}
+
+/// Turbulent Noise's types matched in statistics only: the value at n = 0,
+/// 0.05, .. 1, and what the finer noise adds to it.
 fn table(fractal_type: i64, turbulent: bool) -> Option<(f32, [f32; 21])> {
-    if turbulent {
-        // Measured pixel by pixel but for Threads and what the finer noise is:
-        // with v how far n is from the middle, Cloudy is 1 - (1 - v) n, Terrain
-        // four times 1 less that, Strings 1 - v.
-        let of = |varies, f: fn(f32, f32) -> f32| {
-            let values = std::array::from_fn(|i| {
-                let n = i as f32 / 20.0;
-                f(n, (2.0 * n - 1.0).abs())
-            });
-            Some((varies, values))
-        };
-        return match fractal_type {
-            15 => of(0.12, |n, v| 1.0 - (1.0 - v) * n),
-            16 => of(-0.48, |n, v| 4.0 * (1.0 - v) * n),
-            17 => of(24.0, |n, _| n),
-            18 => of(0.6, |_, v| 0.3 + 0.55 * v),
-            19 => of(0.001, |_, v| 1.0 - v),
-            20 => of(0.9, |_, _| 0.2),
-            _ => None,
-        };
+    if !turbulent {
+        return None;
     }
-    Some(match fractal_type {
-        15 => (0.642, [1.032, 0.960, 0.907, 0.850, 0.804, 0.754, 0.690, 0.642, 0.588, 0.538, 0.492, 0.535, 0.593, 0.644, 0.700, 0.758, 0.805, 0.857, 0.914, 0.962, 1.011]),
-        16 => (0.85 * 1.658, [0.018, 0.248, 0.458, 0.686, 0.872, 1.069, 1.325, 1.518, 1.735, 1.934, 2.119, 1.947, 1.716, 1.509, 1.287, 1.056, 0.865, 0.656, 0.431, 0.237, 0.044]),
-        17 => (0.556, [0.304, 0.227, 0.223, 0.250, 0.290, 0.323, 0.360, 0.401, 0.436, 0.468, 0.499, 0.533, 0.564, 0.595, 0.625, 0.665, 0.695, 0.725, 0.753, 0.782, 0.810]),
-        18 => (1.0, [0.660, 0.598, 0.590, 0.539, 0.512, 0.490, 0.461, 0.437, 0.408, 0.372, 0.355, 0.387, 0.412, 0.429, 0.459, 0.499, 0.518, 0.549, 0.593, 0.641, 0.689]),
-        19 => (1.518, [0.763, 0.732, 0.635, 0.593, 0.619, 0.632, 0.676, 0.703, 0.712, 0.726, 0.743, 0.716, 0.702, 0.663, 0.651, 0.634, 0.586, 0.588, 0.596, 0.502, 0.408]),
-        20 => (0.83, [0.189, 0.184, 0.202, 0.171, 0.174, 0.173, 0.210, 0.248, 0.234, 0.237, 0.217, 0.210, 0.211, 0.212, 0.211, 0.201, 0.186, 0.174, 0.143, 0.112, 0.080]),
-        _ => return None,
-    })
+    // Measured pixel by pixel but for Threads and what the finer noise is:
+    // with v how far n is from the middle, Cloudy is 1 - (1 - v) n, Terrain
+    // four times 1 less that, Strings 1 - v.
+    let of = |varies, f: fn(f32, f32) -> f32| {
+        let values = std::array::from_fn(|i| {
+            let n = i as f32 / 20.0;
+            f(n, (2.0 * n - 1.0).abs())
+        });
+        Some((varies, values))
+    };
+    match fractal_type {
+        15 => of(0.12, |n, v| 1.0 - (1.0 - v) * n),
+        16 => of(-0.48, |n, v| 4.0 * (1.0 - v) * n),
+        17 => of(24.0, |n, _| n),
+        18 => of(0.6, |_, v| 0.3 + 0.55 * v),
+        19 => of(0.001, |_, v| 1.0 - v),
+        20 => of(0.9, |_, _| 0.2),
+        _ => None,
+    }
 }
 
 /// The second lookup of the types that have one.
@@ -213,6 +212,14 @@ fn second(fractal_type: i64, turbulent: bool) -> Option<Second> {
         shift: DVec2::new(23.1, 7.7),
         smear: [0.0; 2],
     };
+    if layered(fractal_type, turbulent) {
+        // `finer_noise` twice as fine: most of what Subscale mixes in.
+        return (fractal_type == 17).then_some(Second {
+            finer: 2.0,
+            shift: DVec2::splat(FINER_APART - 0.5),
+            smear: [0.0; 2],
+        });
+    }
     Some(match fractal_type {
         // Gradient noise is weaker and has to smear more.
         12 => smears([if turbulent { 1.2 } else { 0.6 }, 0.0]),
@@ -226,6 +233,20 @@ fn second(fractal_type: i64, turbulent: bool) -> Option<Second> {
     })
 }
 
+/// How far apart the lattices of `finer_noise` are.
+const FINER_APART: f64 = 131.0;
+
+/// The one lookup more of `layered`: how much finer than the first octave, and
+/// where. The smooth noise of Cloudy, Terrain and Subscale has the correlation of
+/// a B-spline of points 1.03 times closer than the octave's.
+fn extra(fractal_type: i64, turbulent: bool) -> Option<(f64, DVec2)> {
+    match fractal_type {
+        15..=17 if !turbulent => Some((1.03, DVec2::new(149.17, 83.27))),
+        18 | 19 if !turbulent => Some((1.0, DVec2::new(149.17, 83.27))),
+        _ => None,
+    }
+}
+
 /// AE's rotation of a point about the origin, by minus `degrees`.
 fn turn(degrees: f64) -> DMat2 {
     DMat2::from_angle(-degrees.to_radians())
@@ -234,6 +255,8 @@ fn turn(degrees: f64) -> DMat2 {
 /// The octaves of a frame, with their combined level.
 struct Octaves {
     list: Vec<Octave>,
+    /// The grid of the lookup that is not an octave's.
+    extra: Option<Grid>,
     /// From one octave's lattice to the next's.
     step: DMat2,
     moves: f64,
@@ -340,24 +363,31 @@ impl Fractal {
             }
         }
 
-        // The types that screen or take the maximum use the weights as they are.
+        // The types that screen or take the maximum use the weights as they are,
+        // and so do those that multiply.
         let mut rest = 0.0;
-        if !matches!(kind, 3 | 4 | 5 | 11 | 12 | 13) {
+        let layered = layered(kind, self.turbulent);
+        if layered && matches!(kind, 18 | 19) {
+            for o in &mut list {
+                o.weight *= f(17) * 0.01;
+            }
+        }
+        if !matches!(kind, 3 | 4 | 5 | 11 | 12 | 13)
+            && !(layered && matches!(kind, 15 | 16 | 18 | 19))
+        {
             let [center, gain, k] = sum_params(kind, self.turbulent);
             let total = 1.0 + k * list.iter().skip(1).map(|o| o.weight).sum::<f64>();
             for (i, o) in list.iter_mut().enumerate() {
                 o.weight *= if i == 0 { 1.0 } else { gain } / total;
             }
             rest = center * (1.0 - list.iter().map(|o| o.weight).sum::<f64>());
-            if kind == 16 && !self.turbulent {
-                rest -= 0.095;
-            }
         }
         let (sign, white) = if p.b(3) { (-1.0, 1.0) } else { (1.0, 0.0) };
         let contrast = f(4) * 0.01;
         let pivot = contrast_pivot(kind);
         Octaves {
             list,
+            extra: None,
             step,
             // The types that change on their way.
             moves: if let 7..=9 = kind {
@@ -381,11 +411,36 @@ impl Octaves {
     /// returns how many there are, or `None` to have each pixel work out its
     /// own: too many of them (cells smaller than a pixel), or coordinates past
     /// what the shader's `f32` can place in a cell.
-    fn lay_out(&mut self, second: Option<Second>, roi: IRect) -> Option<u64> {
+    fn lay_out(
+        &mut self,
+        second: Option<Second>,
+        extra: Option<(f64, DVec2)>,
+        roi: IRect,
+    ) -> Option<u64> {
         let most = 2 * roi.area().max(4096);
         let [w, h] = roi.size().map(|n| f64::from(n) * 0.5);
         let center = DVec2::new(f64::from(roi.x0) + w, f64::from(roi.y0) + h);
         let mut total = 0;
+        let mut add = |at: DVec2, reach: DVec2| {
+            // Spline reads from one cell before to two after; the rest is
+            // for rounding.
+            let (lo, hi) = ((at - reach).floor() - 2.0, (at + reach).floor() + 3.0);
+            if lo.abs().max(hi.abs()).max_element() >= f64::from(1 << 21) {
+                return None;
+            }
+            let size = (hi - lo).as_u64vec2() + 1;
+            let grid = Grid {
+                first: lo.as_ivec2().to_array(),
+                row: size.x as i32,
+                start: total as i32,
+            };
+            total += size.x * size.y;
+            (total <= most).then_some(grid)
+        };
+        if let (Some((k, shift)), Some(o)) = (extra, self.list.first()) {
+            let reach = o.matrix.x_axis.abs() * w + o.matrix.y_axis.abs() * h;
+            self.extra = Some(add((o.matrix * center + o.origin) * k + shift, reach * k)?);
+        }
         let mut drift = 0.0;
         for o in &mut self.list {
             let reach = o.matrix.x_axis.abs() * w + o.matrix.y_axis.abs() * h + drift;
@@ -401,23 +456,7 @@ impl Octaves {
                 let Some((k, shift, more)) = lookup else {
                     continue;
                 };
-                let (at, reach) = (at * k + shift, reach * k + more);
-                // Spline reads from one cell before to two after; the rest is
-                // for rounding.
-                let (lo, hi) = ((at - reach).floor() - 2.0, (at + reach).floor() + 3.0);
-                if lo.abs().max(hi.abs()).max_element() >= f64::from(1 << 21) {
-                    return None;
-                }
-                let size = (hi - lo).as_u64vec2() + 1;
-                *grid = Some(Grid {
-                    first: lo.as_ivec2().to_array(),
-                    row: size.x as i32,
-                    start: total as i32,
-                });
-                total += size.x * size.y;
-                if total > most {
-                    return None;
-                }
+                *grid = Some(add(at * k + shift, reach * k + more)?);
             }
             // The noise is within 0.75 of its mean.
             let moved = drift + 0.75 * self.moves;
@@ -463,7 +502,8 @@ impl TargetEffect for Fractal {
         };
         let kind = p.popup(1).clamp(1, 20);
         let mut octaves = self.octaves(p, layer);
-        let stored = octaves.lay_out(second(kind, self.turbulent), roi);
+        let extra = extra(kind, self.turbulent);
+        let stored = octaves.lay_out(second(kind, self.turbulent), extra, roi);
 
         let mut evolution = UniformWriter::with_size(CELLS_UNIFORM);
         self.write_evolution(p, &mut evolution, 0);
@@ -507,6 +547,16 @@ impl TargetEffect for Fractal {
                 .f32(172, second.finer as f32)
                 .f32s(176, &second.shift.to_array().map(|v| v as f32));
         }
+        w.u32(188, kind as u32);
+        if let Some((finer, shift)) = extra {
+            w.f32(172, finer as f32)
+                .f32s(176, &shift.to_array().map(|v| v as f32));
+        }
+        if layered(kind, self.turbulent) {
+            // By Noise Type: Block, Linear, Soft Linear, Spline.
+            let steep = [0.6, 1.2, 0.9, 2.4][(noise.clamp(1, 4) - 1) as usize];
+            w.f32(200, (steep * self.number(p, 17) * 0.01) as f32);
+        }
         if let Some((varies, values)) = table(kind, self.turbulent) {
             // AE 26.2.1: Threads are as bright as Sub Influence is high, down to
             // black at 0, pixel by pixel and with one octave.
@@ -527,6 +577,12 @@ impl TargetEffect for Fractal {
             );
         }
         let mut grids = 0;
+        if let Some(grid) = octaves.extra {
+            w.i32s(192, &[grid.base(), grid.row]);
+            let [x, y] = grid.first;
+            evolution.i32s(32, &[x, y, grid.row, grid.start]);
+            grids = 1;
+        }
         for (i, o) in octaves.list.iter().enumerate() {
             let at = OCTAVES_AT + OCTAVE_BYTES * i;
             w.f32s(at, &o.matrix.to_cols_array().map(|v| v as f32))
@@ -660,6 +716,8 @@ struct Pixels {
     lookup: u32,
     /// Octaves look up a second noise.
     twice: bool,
+    /// The types of layered.wgsl.
+    layered: bool,
     /// Octaves are the noise itself and add up (Basic).
     plain: bool,
     /// The first pass has the lattice values.
@@ -671,18 +729,21 @@ impl Pixels {
     const DIRECT: Self = Self {
         lookup: 0,
         twice: true,
+        layered: true,
         plain: false,
         stored: false,
     };
 
     fn new(noise: i64, turbulent: bool, kind: i64, stored: bool) -> Self {
-        let twice = second(kind, turbulent).is_some();
+        let layered = layered(kind, turbulent);
+        let twice = second(kind, turbulent).is_some() && !layered;
         let plain = kind == 1 && stored;
         if turbulent {
             // One lookup does for every Noise Type.
             return Self {
                 lookup: GRADIENT,
                 twice: twice || !stored,
+                layered,
                 plain,
                 stored,
             };
@@ -698,6 +759,7 @@ impl Pixels {
                 _ => LINEAR,
             },
             twice,
+            layered,
             plain,
             stored,
         }
@@ -709,10 +771,18 @@ impl Pixels {
             [(false, false), (true, false), (false, true)].map(|(twice, plain)| Self {
                 lookup,
                 twice,
+                layered: false,
                 plain,
                 stored: true,
             })
         });
+        let stored = stored.chain([BLOCK, LINEAR, SPLINE].map(|lookup| Self {
+            lookup,
+            twice: false,
+            layered: true,
+            plain: false,
+            stored: true,
+        }));
         stored.chain([Self::DIRECT, Self::new(0, true, 1, false)])
     }
 }
@@ -730,6 +800,7 @@ fn pixel_kernel(
     let Pixels {
         lookup,
         twice,
+        layered,
         plain,
         stored,
     } = pixels;
@@ -738,7 +809,11 @@ fn pixel_kernel(
         entry: "main".into(),
         variant: gpu::format_key(format)
             ^ u64::from(
-                lookup << 3 | u32::from(plain) << 2 | u32::from(twice) << 1 | u32::from(stored),
+                lookup << 4
+                    | u32::from(layered) << 3
+                    | u32::from(plain) << 2
+                    | u32::from(twice) << 1
+                    | u32::from(stored),
             ),
     };
     rt.kernel(&key, || {
@@ -759,8 +834,13 @@ fn pixel_kernel(
                 } else {
                     bae_gpu::wgsl!("values.wgsl")
                 },
+                if layered {
+                    bae_gpu::wgsl!("layered.wgsl")
+                } else {
+                    "fn layered(pixel: vec2<f32>) -> f32 { return 0.0; }\n"
+                },
                 &format!(
-                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst PLAIN = {plain};\nconst STORED = {stored};\n"
+                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst LAYERED = {layered};\nconst PLAIN = {plain};\nconst STORED = {stored};\n"
                 ),
             ]
             .concat()
