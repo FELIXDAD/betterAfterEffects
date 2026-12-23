@@ -54,7 +54,7 @@ const ARRIVES: Duration = Duration::from_secs(3);
 /// For how long Illustrator is asked to copy again where another program got in its way
 /// ([`clipboard::interrupted`]). While a few such programs run it gets through between one time
 /// in fourteen and one in two; a copy takes it 30 to 40 ms, a thousand objects too.
-const TRYING: Duration = Duration::from_secs(4);
+const TRYING: Duration = Duration::from_secs(10);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
