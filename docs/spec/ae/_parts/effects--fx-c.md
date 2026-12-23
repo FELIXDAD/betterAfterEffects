@@ -867,11 +867,14 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | 7 | Invert (反转) | `-0007` (obs.) | Checkbox | Off | — | — | |
 
   ```
-  v = 255 * channel(px)       // Luminance weights UNVERIFIED (Rec.601 assumed); straight (unpremultiplied) values
-  // kept range is [Black, White]; outside becomes transparent; softness tapers inward (UNVERIFIED direction)
-  kL = Black Softness == 0 ? (v >= Black) : clamp((v - Black) / BlackSoftness + 1, 0, 1)    // ramp below Black (UNVERIFIED)
-  kH = White Softness == 0 ? (v <= White) : clamp((White - v) / WhiteSoftness + 1, 0, 1)
-  k = kL * kH ; if Invert: k = 1 - k
+  // AE 26.2.1. M steps: 255 at 8 bpc, 32768 at 16 and 32 bpc; straight values, points and softness are rounded to them
+  x = Luminance ? (9798 R + 19235 G + 3735 B + 16384) >> 15 : channel(px)
+  // softness goes on outside of the points
+  k = x >= White && WhiteSoftness > 0 ? clamp((White + WhiteSoftness - x) / WhiteSoftness, 0, 1)
+    : x > White ? 0
+    : x >= Black ? 1
+    : BlackSoftness > 0 ? clamp((x - Black + BlackSoftness) / BlackSoftness, 0, 1) : 0
+  k = floor(k * M) / M ; if Invert: k = 1 - k
   out.a = in.a * k
   ```
 - **Priority:** P2
@@ -953,6 +956,27 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   EdgeFeather f > 0: along rows, then columns, a pixel at distance d counts exp(-2.4 t²) - exp(-2.4),
              t = d / (f + 1), up to t = 1; divided by the sum over what is on the layer
   out = src * s
+  ```
+
+  Spill Suppressor (AE 26.2.1, 8, 16 and 32 bpc):
+
+  ```
+  channel = strongest of the Color To Suppress: G if G > R and G >= B, else B if B > G and B >= R, else R
+  limit   = B for R, R for G, G for B
+  c -= max(c - limit, 0) * floor(Suppression * 2.56) / 256        // only this channel; rounded down at 8 bpc
+  ```
+
+  Color Difference Key (AE 26.2.1; the same at every depth, 8 bpc rounded in each step):
+
+  ```
+  hue     = that of the Key Color (rounded to 8 bits); for Faster that of its strongest channel (as in Spill Suppressor)
+  c'      = c with its hue turned by 240° - hue (HSV: greatest and least stay), so that the key is blue
+  A       = c'.r ; B = 1 - c'.b
+  levels  = pow(clamp((x - Black) / (White - Black)), 1 / max(Gamma, 0.1)); a step in the middle where Black >= White
+  A, B    = BlackOut + (WhiteOut - BlackOut) * levels
+  matte   = levels(1 - (1 - A) * (1 - B)) ; out.a = in.a * matte
+  View 1 and 9 (the menu's divider): the picture; 2 to 7: A, B and the matte before and after levels, opaque;
+  10: A, B, matte (corrected) and Final Output at half size, in this order
   ```
 - **Priority:** P2
 - **Owner:** bae-effects

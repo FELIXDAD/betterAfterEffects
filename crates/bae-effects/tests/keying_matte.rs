@@ -1,5 +1,6 @@
 //! Keying and generative effects, including nonzero ROI origins and scanline edges.
 mod common;
+use bae_effects::{Standalone, get};
 use bae_gpu::wgpu::TextureFormat::{Rgba16Float, Rgba32Float};
 use bae_model::{ParamKind, Value};
 use bae_render::{EffectParams, IRect};
@@ -447,6 +448,150 @@ fn screen_colour_removes_green_and_preserves_red() {
     );
     assert_eq!(out.get(4, 4), [0.; 4]);
     assert_eq!(out.get(12, 4), [0.5, 0., 0., 0.5]);
+}
+
+/// Extract's alpha at 8 and at 16 bpc, of 255, as AE 26.2.1 has it: softness goes
+/// on outside of the points, and luminance is that of Rec. 601 in whole steps.
+#[test]
+fn extract_softens_outside_of_its_points() {
+    let Some(gpu) = context() else { return };
+    let red = |v: i32| [v, 90, 30];
+    let grey = |v: i32| [v; 3];
+    let soft = [2, 60, 200, 40, 40, 0];
+    let turned = [2, 60, 200, 1, 7, 1];
+    let hard = [1, 60, 200, 0, 0, 0];
+    let crossed = [1, 200, 60, 30, 50, 0];
+    let cases = [
+        (soft, red(20), [0., 0.]),
+        (soft, red(21), [6., 6.39]),
+        (soft, red(40), [127., 127.5]),
+        (soft, red(59), [248., 248.64]),
+        (soft, red(60), [255., 255.]),
+        (soft, red(200), [255., 255.]),
+        (soft, red(210), [191., 191.25]),
+        (soft, red(230), [63., 63.75]),
+        (soft, red(240), [0., 0.]),
+        (turned, red(59), [255., 253.02]),
+        (turned, red(60), [0., 0.]),
+        (turned, red(201), [37., 36.55]),
+        (turned, red(210), [255., 255.]),
+        (hard, [100, 32, 96], [255., 0.]),
+        (hard, [100, 48, 12], [0., 0.]),
+        (hard, [200, 228, 60], [255., 0.]),
+        (crossed, grey(59), [0., 0.]),
+        (crossed, grey(60), [255., 255.]),
+        (crossed, grey(64), [234., 234.6]),
+        (crossed, grey(108), [10., 10.2]),
+        (crossed, grey(190), [0., 0.]),
+    ];
+    for (p, c, want) in cases {
+        let mut params = vec![(2, Value::Int(p[0])), (7, Value::Bool(p[5] == 1))];
+        params.extend((3..7).map(|id| (id, Value::Float(p[id as usize - 2] as f64))));
+        for (deep, want) in [(false, want[0]), (true, want[1])] {
+            let got = keyed(&gpu, "ADBE Extract", &params, c, deep)[3];
+            assert!((got - want).abs() < 0.15, "{c:?} {deep}: {got}, not {want}");
+        }
+    }
+}
+
+/// What an effect makes of one opaque colour at 8 or 16 bpc, premultiplied, all
+/// of it in 255ths.
+fn keyed(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    name: &str,
+    params: &[(u32, Value)],
+    c: [i32; 3],
+    sixteen_bpc: bool,
+) -> [f32; 4] {
+    let rect = IRect::from_size(4, 4);
+    let [r, g, b] = c.map(|v| v as f32 / 255.);
+    let input = Pixels::new(rect, |_, _| [r, g, b, 1.]).upload(gpu, Rgba16Float);
+    let inst = instance(name, params.to_vec());
+    let p = EffectParams {
+        sixteen_bpc,
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), Rgba16Float);
+    let out = get(name).unwrap().render(&mut target, &p, &input, rect);
+    let out = out.unwrap();
+    target.finish().unwrap();
+    Pixels::download(gpu, &out).get(1, 1).map(|v| 255. * v)
+}
+
+/// The old Spill Suppressor brings one channel down to one other (AE 26.2.1).
+#[test]
+fn spill_suppressor_lowers_one_channel() {
+    let Some(gpu) = context() else { return };
+    for (key, amount, c, want) in [
+        ([0., 1., 0.], 100., [127, 231, 174], [127., 127., 174.]),
+        ([0., 1., 0.], 100., [191, 46, 95], [191., 46., 95.]),
+        ([0., 1., 1.], 100., [20, 60, 160], [20., 20., 160.]),
+        ([0., 0., 1.], 60., [20, 60, 160], [20., 60., 100.]),
+        ([0., 0., 1.], 60., [191, 46, 95], [191., 46., 65.]),
+        ([1., 0., 1.], 100., [20, 60, 160], [20., 60., 60.]),
+        ([1., 1., 1.], 100., [200, 90, 40], [40., 90., 40.]),
+        ([0., 1., 0.], 200., [100, 150, 60], [100., 50., 60.]),
+    ] {
+        let params = [
+            (1, color([key[0], key[1], key[2], 1.])),
+            (3, Value::Float(amount)),
+        ];
+        let got = keyed(&gpu, "ADBE Spill Suppressor", &params, c, false);
+        let near = (0..3).all(|k| (got[k] - want[k]).abs() < 0.2);
+        assert!(
+            near && got[3] == 255.,
+            "{key:?} {c:?}: {got:?}, not {want:?}"
+        );
+    }
+}
+
+/// Color Difference Key's views and what stays, at 8 bpc as AE 26.2.1 has them:
+/// the key colour's hue is turned to blue (or, for Faster, its strongest
+/// channel), partial A is then the red, B what blue leaves.
+#[test]
+fn color_difference_turns_the_key_to_blue() {
+    let Some(gpu) = context() else { return };
+    let view = |id: i64, faster: bool, more: &[(u32, f64)], c| {
+        let mut params = vec![
+            (2, Value::Int(id)),
+            (3, color([0.1, 0.3, 0.7, 1.])),
+            (4, Value::Int(if faster { 1 } else { 2 })),
+        ];
+        params.extend(more.iter().map(|(id, v)| (*id, Value::Float(*v))));
+        keyed(&gpu, "ADBE Color Difference Key", &params, c, false)
+    };
+    for (c, accurate, faster) in [
+        ([131, 13, 105], [131., 189., 223.], [131., 150., 204.]),
+        ([196, 0, 209], [209., 103., 228.], [196., 46., 207.]),
+        ([0, 190, 163], [0., 65., 65.], [0., 92., 92.]),
+        ([242, 216, 26], [196., 229., 249.], [242., 229., 254.]),
+    ] {
+        for (i, id) in [2, 4, 6].into_iter().enumerate() {
+            let got = [view(id, false, &[], c)[0], view(id, true, &[], c)[0]];
+            let want = [accurate[i], faster[i]];
+            let near = (0..2).all(|k| (got[k] - want[k]).abs() < 0.2);
+            assert!(near, "{c:?} in view {id}: {got:?}, not {want:?}");
+        }
+        // Final Output; the menu's divider is the picture.
+        let out = view(8, false, &[], c);
+        assert!(
+            (out[3] - accurate[2]).abs() < 0.2
+                && (out[0] - c[0] as f32 * out[3] / 255.).abs() < 0.2
+        );
+        assert!((view(9, false, &[], c)[1] - c[1] as f32).abs() < 0.2);
+    }
+    // Black and white in, gamma, black and white out of A; then crossed points.
+    let levels = [(5, 60.), (6, 180.), (7, 2.), (8, 30.), (9, 220.)];
+    let crossed = [(5, 200.), (6, 100.)];
+    for (c, a, stays, step) in [
+        ([131, 13, 105], 176., 223., 0.),
+        ([0, 190, 163], 30., 112., 0.),
+        ([196, 0, 209], 220., 227., 255.),
+    ] {
+        assert!((view(3, true, &levels, c)[0] - a).abs() < 0.2, "{c:?}");
+        assert!((view(8, true, &levels, c)[3] - stays).abs() < 0.2, "{c:?}");
+        assert!((view(3, true, &crossed, c)[0] - step).abs() < 0.2, "{c:?}");
+    }
 }
 
 #[test]

@@ -492,3 +492,26 @@ key = "clip_hdr_result"
 type = "checkbox"
 name = "Clip HDR Results"
 default = true
+
+[[effect]]
+id = "spill-suppressor-legacy"
+name = "Spill Suppressor"
+category = "Obsolete"
+implementation = "wgsl"
+ae_match_names = ["ADBE Spill Suppressor"]
+shader = "shaders/spill_suppressor.wgsl"
+
+[[effect.param]]
+id = 1
+key = "color_to_suppress"
+type = "color"
+name = "Color To Suppress"
+default = [0, 0, 1, 1]
+
+[[effect.param]]
+id = 3
+key = "suppression"
+type = "float"
+name = "Suppression"
+default = 100
+range = [0, 200]

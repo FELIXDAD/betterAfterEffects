@@ -18,6 +18,7 @@ pub(crate) fn register(registry: &mut Registry) {
                 "shaders/unmult.wgsl",
                 "shaders/linear_color_key.wgsl",
                 "shaders/advanced_spill_suppressor.wgsl",
+                "shaders/spill_suppressor.wgsl",
             ]
         )],
     );
