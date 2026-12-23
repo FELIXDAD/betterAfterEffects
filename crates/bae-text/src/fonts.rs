@@ -228,8 +228,6 @@ fn face_of(family: &str, info: &fontique::FontInfo, postscript_name: String) -> 
     }
 }
 
-/// The faces of `info`, whose file is `data`: the named instances of a
-/// variable font, else the one it is.
 /// Whether every face of the font file `data` has the sizes it is laid out
 /// with: the units of its em, its horizontal metrics.
 fn usable(data: &[u8]) -> bool {
@@ -250,6 +248,8 @@ fn usable(data: &[u8]) -> bool {
         })
 }
 
+/// The faces of `info`, whose file is `data`: the named instances of a
+/// variable font, else the one it is.
 fn faces_of(family: &str, info: &fontique::FontInfo, data: &[u8]) -> Vec<FontFace> {
     let Some(own) = postscript_name(data, info.index()) else {
         return Vec::new();
