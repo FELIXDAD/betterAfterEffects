@@ -320,6 +320,62 @@ fn exceptions() {
     }
 }
 
+/// Long chains of operators, as scripts with much text in them have, and
+/// deep nesting: compiled, copied and freed on a thread with little stack.
+#[test]
+fn long_chains_and_deep_nesting() {
+    let sum = |n: usize| format!("1{}", " + 1".repeat(n - 1));
+    let run = |source: String| {
+        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        let run = move || {
+            let mut engine = Engine::new();
+            let result = engine.run(&source, "long.jsx");
+            result.map(|v| engine.display(&v)).map_err(|e| e.message)
+        };
+        thread.spawn(run).unwrap().join().unwrap()
+    };
+    for (source, value) in [
+        (format!("return {}", sum(20_000)), "20000"),
+        (
+            format!("function f() {{ return {} }} return f()", sum(20_000)),
+            "20000",
+        ),
+        (format!("return eval('{}')", sum(20_000)), "20000"),
+        (
+            format!("return new Function('return {}')()", sum(5000)),
+            "5000",
+        ),
+        (
+            format!("return ('a'{}).length", " + 'bc'".repeat(5000)),
+            "10001",
+        ),
+        (format!("return 1{}", " && 1".repeat(5000)), "1"),
+        (
+            format!("return {}1{}", "(".repeat(400), ")".repeat(400)),
+            "1",
+        ),
+        (
+            format!("var s = 'a'; return s{}", ".toString()".repeat(5000)),
+            "a",
+        ),
+        (format!("{}5", "if (0) 1; else ".repeat(400)), "5"),
+    ] {
+        assert_eq!(
+            run(source.clone()).as_deref(),
+            Ok(value),
+            "{}",
+            &source[..30]
+        );
+    }
+    for source in [
+        format!("return {}", sum(60_000)),
+        format!("return {}1", "(".repeat(5000)),
+    ] {
+        let error = run(source).unwrap_err();
+        assert!(error.contains("Syntax error"), "{error}");
+    }
+}
+
 #[test]
 fn objects_arrays_and_for_in() {
     assert_eq!(

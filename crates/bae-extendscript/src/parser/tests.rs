@@ -1,7 +1,8 @@
 use super::*;
 
 fn script(src: &str) -> Vec<Stmt> {
-    parse(src).unwrap_or_else(|e| panic!("{src}: {e}")).body
+    let mut script = parse(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+    std::mem::take(&mut script.body)
 }
 
 fn expr(src: &str) -> Expr {
