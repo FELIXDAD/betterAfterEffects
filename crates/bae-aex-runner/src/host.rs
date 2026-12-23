@@ -2689,10 +2689,11 @@ impl Compositing {
         known.contains(&(mode.xfer as i32)).then(|| Compositing {
             xfer: mode.xfer as i32,
             blend: blend_fn(mode.xfer).unwrap_or(|s, _| s),
-            opacity: if format == ARGB64 && mode.opacitySu > 0 {
-                f32::from(mode.opacitySu) / 32768.0
-            } else {
-                f32::from(mode.opacity) / 255.0
+            // The finer of the two is for finer worlds, and only between none and
+            // all of it.
+            opacity: match (mode.opacity, mode.opacitySu) {
+                (1..=254, fine @ 1..) if format != ARGB32 => f32::from(fine) / 32768.0,
+                (opacity, _) => f32::from(opacity) / 255.0,
             },
             rgb_only: mode.rgb_only != 0,
             seed: mode.rand_seed as i32,
@@ -2704,15 +2705,15 @@ impl Compositing {
         })
     }
 
-    /// The mask's opacity at destination pixel (`x`, `y`): its alpha or
-    /// luminance, maybe inverted; 0 outside it.
+    /// The mask's opacity at destination pixel (`x`, `y`): its alpha, or as light
+    /// as it is seen, maybe inverted; 0 outside it.
     fn mask_at(mask: &ae::PF_MaskWorld, x: i32, y: i32) -> f32 {
         let (mx, my) = (x - mask.offset.h, y - mask.offset.v);
         let mut v = if (0..mask.mask.width).contains(&mx) && (0..mask.mask.height).contains(&my) {
             // SAFETY: (mx, my) is inside the mask.
             let p = unsafe { load_pixel(&mask.mask, mx, my) };
             if mask.what_is_mask as i32 & ae::PF_MaskFlag_LUMINANCE as i32 != 0 {
-                0.299 * p[1] + 0.587 * p[2] + 0.114 * p[3]
+                p[0] * luma([p[1], p[2], p[3]])
             } else {
                 p[0]
             }
@@ -2736,12 +2737,11 @@ impl Compositing {
         // Where both are.
         let either = a + b - a * b;
         let each = |f: &dyn Fn(f32, f32) -> f32| [f(r, dr), f(g, dg), f(bl, db)];
-        // A colour that was summed times alpha; the second no more than there is.
+        // A colour that was summed times alpha. What is not seen stays what it was.
         let mixed = |alpha: f32, c: [f32; 3]| match alpha > 0.0 {
             true => (alpha, c.map(|v| v / alpha)),
-            false => (0.0, [0.0; 3]),
+            false => (0.0, dc),
         };
-        let within = |alpha: f32, c: [f32; 3]| mixed(alpha, c.map(|v| v.clamp(0.0, alpha)));
         // `f`: the colour where they overlap, from the source's and the other.
         let over = |f: &dyn Fn(f32, f32) -> f32| {
             let c = each(&|s, d| {
@@ -2757,7 +2757,7 @@ impl Compositing {
         // Those of a colour as a whole go from what is behind the source to it.
         let component = |f: &dyn Fn([f32; 3], [f32; 3]) -> [f32; 3]| {
             if either <= 0.0 {
-                return (0.0, [0.0; 3]);
+                return (0.0, dc);
             }
             let base = each(&|s, d| (d * b + s * a * (1.0 - b)) / either);
             let to = f(sc, base);
@@ -2794,16 +2794,16 @@ impl Compositing {
                 mixed((a + b).min(1.0), each(&|s, d| s * a + d * left))
             }
             // The older three work on colours times alpha.
-            xfer::DIFFERENCE => within(either, each(&|s, d| (s * a - d * b).abs())),
-            xfer::COLOR_DODGE => within(
-                either,
-                each(&|s, d| match 1.0 - s * a {
+            xfer::DIFFERENCE => mixed(either, each(&|s, d| (s * a - d * b).abs())),
+            xfer::COLOR_DODGE => {
+                let c = each(&|s, d| match 1.0 - s * a {
                     left if left > 0.0 => d * b / left,
                     _ if d * b > 0.0 => 1.0,
                     _ => 0.0,
-                }),
-            ),
-            xfer::COLOR_BURN => within(
+                });
+                mixed(either, c.map(|v| v.min(either)))
+            }
+            xfer::COLOR_BURN => mixed(
                 either,
                 each(&|s, d| match s * a + 1.0 - a {
                     lit if lit > 0.0 => either - (b - d * b) / lit,
@@ -2825,7 +2825,7 @@ impl Compositing {
 
 /// PF_TRANSFER_RECT / composite_rect: `src_rect` of `src` (all of it when
 /// null) composited onto `dst` with its corner at (`dx`, `dy`) as `mode`
-/// says, times the mask's opacity.
+/// says, times the mask's opacity: every line, or those of one field.
 ///
 /// # Safety
 /// The worlds are valid; the rect and mask null or valid.
@@ -2838,6 +2838,7 @@ unsafe fn transfer(
     mask: *const ae::PF_MaskWorld,
     dx: i32,
     dy: i32,
+    field: ae::PF_Field,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
@@ -2876,7 +2877,11 @@ unsafe fn transfer(
     let rows = |ya: i32, yb: i32| {
         // SAFETY: the worlds outlive the call; each band writes its rows.
         let (src, dst, mask) = unsafe { (&*sp.get(), &*dp.get(), mp.get().as_ref()) };
-        for y in ya..yb {
+        for y in (ya..yb).filter(|y| match field as i32 {
+            f if f == ae::PF_Field_UPPER as i32 => y % 2 == 0,
+            f if f == ae::PF_Field_LOWER as i32 => y % 2 == 1,
+            _ => true,
+        }) {
             for x in x0..x1 {
                 let (sx, sy) = (x - dx + r.left, y - dy + r.top);
                 // SAFETY: (sx, sy) is inside `src` and (x, y) inside `dst`.
@@ -3242,7 +3247,7 @@ unsafe extern "C" fn transfer_rect(
     effect_ref: ae::PF_ProgPtr,
     _quality: ae::PF_Quality,
     m_flags: ae::PF_ModeFlags,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     src_rect: *const ae::PF_Rect,
     src: *const ae::PF_EffectWorld,
     comp_mode: *const ae::PF_CompositeMode,
@@ -3274,6 +3279,7 @@ unsafe extern "C" fn transfer_rect(
             mask,
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -3287,7 +3293,7 @@ unsafe extern "C" fn composite_rect(
     src: *mut ae::PF_EffectWorld,
     dest_x: ae::A_long,
     dest_y: ae::A_long,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     xfer: ae::PF_XferMode,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
@@ -3315,6 +3321,7 @@ unsafe extern "C" fn composite_rect(
             std::ptr::null(),
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -7208,10 +7215,11 @@ pub(crate) mod tests {
             store_pixel(&src, 0, 0, [0.5, 0.0, 0.0, 0.5]);
             let over = mode(ae::PF_Xfer_IN_FRONT as _, 255);
             let (null, no_mask) = (std::ptr::null(), std::ptr::null());
-            transfer(&mut call, null, &src, &over, no_mask, 0, 0, &mut dst);
+            let all = ae::PF_Field_FRAME as ae::PF_Field;
+            transfer(&mut call, null, &src, &over, no_mask, 0, 0, all, &mut dst);
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.25]);
             let half = mode(ae::PF_Xfer_IN_FRONT as _, 128);
-            transfer(&mut call, null, &src, &half, no_mask, 1, 0, &mut dst);
+            transfer(&mut call, null, &src, &half, no_mask, 1, 0, all, &mut dst);
             let [a, _, _, blue] = load_pixel(&dst, 1, 0);
             assert!((a - 0.5 * 128.0 / 255.0).abs() < 1e-6, "{a}");
             // Both worlds hold straight colour.
@@ -7219,7 +7227,7 @@ pub(crate) mod tests {
             store_pixel(&dst, 0, 0, [1.0, 0.25, 0.25, 0.25]);
             store_pixel(&src, 0, 0, [1.0, 0.5, 0.5, 0.5]);
             let add = mode(ae::PF_Xfer_ADD as _, 255);
-            transfer(&mut call, null, &src, &add, no_mask, 0, 0, &mut dst);
+            transfer(&mut call, null, &src, &add, no_mask, 0, 0, all, &mut dst);
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.75, 0.75, 0.75]);
             free_world(&mut dst);
             free_world(&mut src);
@@ -7233,7 +7241,7 @@ pub(crate) mod tests {
             for (xfer, sum) in [(ae::PF_Xfer_ADD, 0.76), (ae::PF_Xfer_LINEAR_DODGE, 0.68)] {
                 store_pixel(&dst, 0, 0, [1.0, 0.6, 0.6, 0.6]);
                 let mode = mode(xfer as _, 255);
-                transfer(&mut call, null, &src, &mode, no_mask, 0, 0, &mut dst);
+                transfer(&mut call, null, &src, &mode, no_mask, 0, 0, all, &mut dst);
                 let [_, red, ..] = load_pixel(&dst, 0, 0);
                 assert!((red - sum).abs() < 0.005, "{red} {sum}");
             }
