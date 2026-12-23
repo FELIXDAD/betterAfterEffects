@@ -2835,6 +2835,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let layer: ae::AEGP_LayerH = (&raw mut when).cast();
         type Ask =
@@ -3135,6 +3136,7 @@ mod tests {
                 id: 42,
             },
             linear: false,
+            asked: None,
         }
     }
 
@@ -3198,6 +3200,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let layer: ae::AEGP_LayerH = (&raw mut when).cast();
         let mut m = ae::A_Matrix4 { mat: [[0.0; 4]; 4] };
@@ -3240,6 +3243,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         // SAFETY: all-zero is a valid PF_ParamDef; each write and read is
         // the union member of the definition's type.

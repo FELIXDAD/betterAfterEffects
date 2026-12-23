@@ -259,6 +259,7 @@ fn default_warm_up(params: usize) -> WarmUp {
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::sized(side, side),
+            asked: None,
             layer: LayerInfo {
                 start: 0.0,
                 in_point: 0.0,
@@ -1470,6 +1471,17 @@ impl AexEffect {
         self.caps.smart_render || self.caps.expands_buffer || self.caps.shrinks_buffer
     }
 
+    /// [`EffectParams::asked`], `s` layer pixels to a texel.
+    fn asked(params: &EffectParams<'_>, s: f64) -> Option<Rect> {
+        let a = roi_at_input_scale(params.asked?, params.scale, s);
+        Some(Rect {
+            left: a.x0,
+            top: a.y0,
+            right: a.x1,
+            bottom: a.y1,
+        })
+    }
+
     fn at(params: &EffectParams<'_>) -> FrameTime {
         let ([scale, step], stretch) = (ae_time_base(params.frame_rate), params.layer_time_scale);
         // A frame is `step`, whatever becomes of 1000/1001.
@@ -1529,6 +1541,7 @@ impl AexEffect {
                 right: r.x1,
                 bottom: r.y1,
             }),
+            asked: Self::asked(params, 1.0 / params.scale),
             layer: Self::layer(params),
             linear: params.linear,
         };
@@ -1723,6 +1736,7 @@ impl AexEffect {
                 depth,
                 scale: params.scale,
                 output: Rect::sized(side, side),
+                asked: None,
                 layer: Self::layer(params),
                 linear: params.linear,
             },
@@ -1838,6 +1852,7 @@ impl AexEffect {
                 },
                 layer: Self::layer(&p),
                 linear: p.linear,
+                asked: Self::asked(&p, s),
             };
             let values = self.values(&p, s);
             let Some((mut runner, mut memory)) = self.plugin.ahead_runner() else {
@@ -1949,6 +1964,7 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
+            asked: f.frame.asked,
             ..*frame
         };
         let why = match &result {
@@ -2089,6 +2105,7 @@ impl AexEffect {
         } else if self.says_size() {
             let at_input = EffectParams {
                 scale: 1.0 / s,
+                asked: params.asked.map(|a| roi_at_input_scale(a, params.scale, s)),
                 ..*params
             };
             let b = self.pre_render(&at_input, input_rect, None)?.bounds;
@@ -2112,6 +2129,7 @@ impl AexEffect {
             },
             layer: Self::layer(params),
             linear: params.linear,
+            asked: Self::asked(params, s),
         };
         let values = self.values(params, s);
         if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
@@ -3869,6 +3887,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let eight = ramp(&frame(Depth::Eight));
         assert_eq!(eight.len(), frame(Depth::Eight).input_len());

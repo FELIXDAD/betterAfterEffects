@@ -1007,9 +1007,24 @@ pub struct When {
     pub layer: LayerInfo,
     /// The working colour space is linear.
     pub linear: bool,
+    /// What of the layer AE would ask for ([`bae_aex_host::ipc::Frame::asked`]).
+    pub asked: Option<Rect>,
 }
 
 impl When {
+    /// What to ask the plug-in for when `needed` is needed.
+    fn request(&self, needed: Option<Rect>) -> Option<Rect> {
+        match (self.asked, needed) {
+            (Some(a), Some(b)) => Some(Rect {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+
     /// The frame's comp time, in seconds.
     pub(crate) fn comp_seconds(&self) -> f64 {
         (self.layer).to_comp(f64::from(self.at.time) / f64::from(self.at.scale))
@@ -1652,6 +1667,17 @@ impl Drop for Part {
         // SAFETY: one with pixels of its own has them of `make_world`; no other has any
         // to free here.
         unsafe { free_world(&raw mut *self.0) };
+    }
+}
+
+/// [`world_rect`] in BAE's words.
+fn rect(w: &ae::PF_EffectWorld) -> Rect {
+    let r = world_rect(w);
+    Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
     }
 }
 
@@ -5485,7 +5511,7 @@ impl Module {
                 values_at: Vec::new(),
             });
         }
-        let r = asked.unwrap_or(input);
+        let r = when.request(asked).unwrap_or(input);
         let key = PreRenderKey {
             when: *when,
             values: values.to_vec(),
@@ -5651,7 +5677,7 @@ impl Module {
             values: values.to_vec(),
             context: context.clone(),
             input: world_rect(input),
-            request: world_rect(output),
+            request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
             comp: comp.to_vec(),
         });
@@ -5943,13 +5969,13 @@ impl Module {
         kept: Option<LastPreRender>,
     ) -> Result<(), Error> {
         // SAFETY: `frame` is the live call's frame.
-        let target = unsafe { (*frame).output };
-        let wanted = ae::PF_LRect {
-            left: target.origin_x,
-            top: target.origin_y,
-            right: target.origin_x + target.width,
-            bottom: target.origin_y + target.height,
-        };
+        let wanted = unsafe { (*frame).when.request(Some(rect(&(*frame).output))) };
+        let wanted = wanted.map_or(lrect(0, 0), |r| ae::PF_LRect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        });
         let pre = match kept {
             Some(LastPreRender {
                 output,
@@ -7028,6 +7054,7 @@ pub(crate) mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         }
     }
 

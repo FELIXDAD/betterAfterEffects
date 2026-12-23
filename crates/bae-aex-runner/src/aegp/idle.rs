@@ -252,6 +252,7 @@ fn read(f: &[Json]) -> Option<IdleLayer> {
                 id: num(0)? as u32,
             },
             linear: false,
+            asked: None,
         },
         comp: num(1)? as u32,
         index: num(2)? as i32 - 1,

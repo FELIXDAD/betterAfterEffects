@@ -596,6 +596,10 @@ pub struct EffectParams<'a> {
     pub layer_out: Time,
     /// The effect's layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// What the effect is asked for: what the comp shows of the layer and some of it
+    /// around ([`Effect::beyond_seen`]), in the layer's pixels at the render scale; the
+    /// layer need not reach that far. `None`: just what is needed of its output.
+    pub asked: Option<IRect>,
     /// The layer's Quality switch is at Draft (or Wireframe).
     pub layer_draft: bool,
     /// How wide the layer's pixels are to their height (its source's; the
@@ -702,6 +706,7 @@ impl<'a> EffectParams<'a> {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
             layer_draft: false,
             layer_pixel_aspect: 1.0,
             layer_duration: Time::ZERO,
