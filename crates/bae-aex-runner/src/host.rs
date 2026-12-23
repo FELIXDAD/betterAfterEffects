@@ -41,6 +41,8 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+pub(crate) mod keys;
+pub use keys::receive_keys;
 mod sound;
 mod times;
 #[cfg(test)]
@@ -1177,8 +1179,8 @@ pub(crate) struct FrameCall {
     /// parameter (0: the effect's own layer) and when.
     wanted: Vec<(u32, LayerTime)>,
     /// The layer times (seconds) it asked for the value of a parameter with an
-    /// expression at, that BAE did not send.
-    asked_values: std::sync::Mutex<Vec<f64>>,
+    /// expression at, in order, and whether BAE did not send one of them.
+    asked_values: std::sync::Mutex<(Vec<f64>, bool)>,
     /// Arbitrary data made for this frame: the parameter, its handle.
     arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
     /// The comp's layers, top first (none for an effect rendered on its
@@ -1223,6 +1225,8 @@ pub(crate) struct CompSlot {
     pub(crate) effects: Vec<String>,
     /// Its layer streams now.
     pub(crate) streams: Vec<bae_aex_host::ipc::LayerStream>,
+    /// The keyframes of its own data, once BAE sent them.
+    pub(crate) keys: Option<std::sync::Arc<keys::Keyed>>,
     /// What BAE said it is besides its pixels.
     pub(crate) facts: Option<bae_aex_host::ipc::LayerFacts>,
     /// Its property tree, flattened (the root first; empty when BAE sent
@@ -1350,6 +1354,7 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
         },
         effects: layer.effects.clone(),
         streams: layer.streams.clone(),
+        keys: layer.keys.as_ref().and_then(keys::keyed),
         facts: layer.facts.clone(),
         tree: layer.tree.as_ref().map(flatten).unwrap_or_default(),
         text_outlines: layer.text_outlines.clone(),
@@ -1425,7 +1430,7 @@ impl FrameCall {
 
     /// `def`, a parameter driven by an expression, at layer seconds `t`: BAE
     /// evaluated it at the times the plug-in asked for before. Another time
-    /// is noted for the next frame and gets the nearest value there is.
+    /// is noted and gets the nearest value there is: BAE renders the frame again.
     fn expression_at(&self, def: ae::PF_ParamDef, k: &ParamKeys, t: f64) -> ae::PF_ParamDef {
         self.ask_values(t);
         let now = self.now();
@@ -1456,7 +1461,7 @@ impl FrameCall {
         f64::from(self.when.at.time) / f64::from(self.when.at.scale.max(1))
     }
 
-    /// Notes that the plug-in asked for a parameter at layer seconds `t`, unless
+    /// Notes that the plug-in asked for a parameter at layer seconds `t`, and whether
     /// BAE sent the values of those with expressions then.
     fn ask_values(&self, t: f64) {
         // Times go through BAE's own unit, some nanoseconds.
@@ -1469,18 +1474,24 @@ impl FrameCall {
         else {
             return;
         };
-        if there(self.now()) || nearest_sample(&k.samples, t).is_some_and(|s| there(s.0)) {
+        if there(self.now()) {
             return;
         }
+        let sent = nearest_sample(&k.samples, t).is_some_and(|s| there(s.0));
         let mut asked = self.asked_values.lock().unwrap_or_else(|e| e.into_inner());
-        if !asked.iter().rev().any(|a| there(*a)) {
-            asked.push(t);
+        let (times, missing) = &mut *asked;
+        *missing |= !sent;
+        let i = times.partition_point(|a| *a < t - 1e-6);
+        if !times.get(i).is_some_and(|a| there(*a)) {
+            times.insert(i, t);
         }
     }
 
-    /// The times [`Self::ask_values`] noted.
+    /// The times [`Self::ask_values`] noted, all of them if BAE did not send one.
     pub(crate) fn take_asked_values(&self) -> Vec<f64> {
-        std::mem::take(&mut self.asked_values.lock().unwrap_or_else(|e| e.into_inner()))
+        let mut asked = self.asked_values.lock().unwrap_or_else(|e| e.into_inner());
+        let (times, missing) = std::mem::take(&mut *asked);
+        if missing { times } else { Vec::new() }
     }
 
     fn curves(&self) -> &[(u32, bae_anim::Curve)] {
@@ -8285,6 +8296,7 @@ pub(crate) mod tests {
             tree: None,
             text_outlines: Vec::new(),
             nested: None,
+            keys: None,
         });
         let context = |document| FrameContext {
             animation: Animation {

@@ -275,6 +275,7 @@ fn comp_layers(match_name: &str) -> Vec<CompLayer> {
         tree: Some(StreamNode::default()),
         text_outlines: Vec::new(),
         nested: None,
+        keys: None,
     };
     vec![of(1, "layer"), of(OTHER, "other")]
 }
