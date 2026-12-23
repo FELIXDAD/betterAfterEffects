@@ -33,6 +33,12 @@ mod mac {
     pub(super) struct Panel;
 
     fn shared() -> Option<Retained<AnyObject>> {
+        // AppKit throws anywhere else, which ends the process (tests run the
+        // interface on a thread of their own).
+        // SAFETY: only asks about the calling thread.
+        if unsafe { libc::pthread_main_np() } == 0 {
+            return None;
+        }
         // SAFETY: a class method returning the shared panel, called on the
         // main thread.
         unsafe { msg_send![class!(NSColorPanel), sharedColorPanel] }

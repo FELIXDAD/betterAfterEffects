@@ -15,6 +15,15 @@
 //! line each seed takes the next. `BAE_MONKEY_KEEP=<folder>`: what it made is
 //! saved there as AE projects, to open in After Effects
 //! (`tools/ae/open_all.jsx`), and what is in each is printed.
+//! `BAE_MONKEY_FRESH=5`: every fifth evaluation is compared with one from
+//! scratch (`STALE`) and pictures with the same drawn after the caches are
+//! emptied (`PICTURE`; both in `BAE_MONKEY_PICTURES=<folder>`), with more of
+//! what changes many layers at once.
+//!
+//! `BAE_MONKEY_SAVE=<folder>`: each project is saved there at the end.
+//!
+//! The run ends when it holds more than `BAE_MONKEY_MEMORY` GiB (6), before
+//! the machine runs out: a leak, or a comp that got out of hand.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -23,6 +32,10 @@ use super::*;
 
 /// A frame that takes this long hangs (debug builds are many times slower).
 const HANGS: Duration = Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 5 });
+
+/// Layers a comp may have here before half of them go: what doubles them
+/// (Select All, Duplicate) would soon be all a run does.
+const MANY: usize = 400;
 
 /// Menu items that leave the window, or the app: nothing to try here.
 const LEAVE_ALONE: &[&str] = &[
@@ -84,6 +97,10 @@ struct Monkey {
     /// Where the interface stood still: a frame's time, the work in it, and
     /// which of the things it did.
     stops: Vec<(Duration, Duration, usize)>,
+    /// `BAE_MONKEY_FRESH`: what is kept is compared with what is worked out
+    /// anew, and how many pictures were.
+    fresh: bool,
+    pictures: usize,
     /// How much of it was done when all was well.
     checked: usize,
 }
@@ -184,6 +201,8 @@ impl Monkey {
             did: Vec::new(),
             slowest: (Duration::ZERO, String::new()),
             stops: Vec::new(),
+            fresh: std::env::var_os("BAE_MONKEY_FRESH").is_some(),
+            pictures: 0,
             checked: 0,
         };
         match project(seed) {
@@ -288,13 +307,32 @@ impl Monkey {
         ])
     }
 
+    /// Half of the layers of a comp with more than [`MANY`] go.
+    fn keep_it_small(&mut self) {
+        let Some(comp) = self.h.state().active_comp() else {
+            return;
+        };
+        let all = bae_motion::query::comp_layers(self.h.state().stage(), &comp);
+        if all.len() > MANY {
+            self.doing(format!("half of {} layers go", all.len()));
+            let half = serde_json::json!({"paths": all[..all.len() / 2]});
+            let doc = &mut self.h.state_mut().doc;
+            doc.run(&Invocation::with_params("item.delete", half));
+            settle(&mut self.h);
+        }
+    }
+
     fn step(&mut self) {
+        self.keep_it_small();
         self.answers();
         SLOW_FRAMES.take();
         let began = Instant::now();
         let what = self.anything();
         let took = began.elapsed();
         let at = self.did.len() - 1;
+        for wrong in bae_anim::fresh::take() {
+            println!("STALE\t{at}\t{}\t{wrong}", self.did[at]);
+        }
         let stops = SLOW_FRAMES.take().into_iter();
         self.stops
             .extend(stops.map(|(took, work)| (took, work, at)));
@@ -305,10 +343,178 @@ impl Monkey {
 
     fn doing(&mut self, what: String) -> String {
         self.did.push(what.clone());
+        *DOING.lock().unwrap() = format!("#{} {what}", self.did.len() - 1);
         what
     }
 
+    /// What the caches of compiled comps and of frames find hardest: many
+    /// layers at once, their order, parents, mattes and the comp's length.
+    fn layers(&mut self) -> String {
+        let Some(comp) = self.h.state().active_comp() else {
+            return self.doing("no comp".into());
+        };
+        let all = bae_motion::query::comp_layers(self.h.state().stage(), &comp);
+        if all.is_empty() {
+            return self.doing("no layers".into());
+        }
+        let some = |rng: &mut Rng| {
+            let from = rng.below(all.len());
+            let n = 1 + rng.below((all.len() - from).min(6));
+            all[from..from + n].to_vec()
+        };
+        let (id, params) = match self.rng.below(12) {
+            0 | 1 => {
+                // Doubled until there are hundreds.
+                let n = if all.len() <= MANY / 2 { all.len() } else { 1 };
+                ("layer.duplicate", serde_json::json!({"layers": all[..n]}))
+            }
+            2 | 3 => {
+                let layers = some(&mut self.rng);
+                let index = self.rng.below(all.len());
+                (
+                    "layer.reorder",
+                    serde_json::json!({"layers": layers, "index": index}),
+                )
+            }
+            4 | 5 => {
+                let layers = some(&mut self.rng);
+                let parent = self.rng.chance(80).then(|| self.rng.of(&all).clone());
+                let keep = self.rng.chance(50);
+                (
+                    "layer.set_parent",
+                    serde_json::json!({
+                    "layers": layers, "parent": parent, "keep_transform": keep}),
+                )
+            }
+            6 | 7 => {
+                let layer = self.rng.of(&all).clone();
+                let source = self.rng.of(&all).clone();
+                let kinds = ["alpha", "luma_inverted", "none", "alpha_inverted"];
+                let kind = *self.rng.of(&kinds);
+                (
+                    "layer.set_track_matte",
+                    serde_json::json!({
+                    "layers": [layer], "matte": kind, "source": source}),
+                )
+            }
+            8 => {
+                let seconds = 0.2 + self.rng.below(80) as f64 / 10.0;
+                let duration = bae_model::Time::from_seconds(seconds);
+                (
+                    "comp.set_settings",
+                    serde_json::json!({"comp": comp, "duration": duration}),
+                )
+            }
+            9 => {
+                let n = (all.len() / 2).max(1);
+                ("layer.delete", serde_json::json!({"layers": all[..n]}))
+            }
+            10 => {
+                let names = ["A", "B", "thing", "é 1"];
+                let name = *self.rng.of(&names);
+                let layer = self.rng.of(&all).clone();
+                (
+                    "layer.rename",
+                    serde_json::json!({"layer": layer, "name": name}),
+                )
+            }
+            _ if all.len() > MANY / 2 => return self.doing("many layers".into()),
+            _ => {
+                for k in [Key::A, Key::D] {
+                    key(&mut self.h, Modifiers::COMMAND, k);
+                }
+                return self.doing("select all, duplicate".into());
+            }
+        };
+        let what = self.doing(format!("{id} of {} layers", all.len()));
+        self.h
+            .state_mut()
+            .invoke(Invocation::with_params(id, params));
+        settle(&mut self.h);
+        what
+    }
+
+    /// The picture of the viewer against the same one drawn with every cache
+    /// emptied.
+    fn compare_picture(&mut self, seed: u64) {
+        let app = &self.h.state().app;
+        let (Some(gpu), Some(registry)) = (
+            app.resource::<Arc<bae_gpu::GpuContext>>().cloned(),
+            app.resource::<Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+                .cloned(),
+        ) else {
+            return;
+        };
+        let pixels = |h: &Ui| {
+            let id = project_playback::picture(h, &registry)?;
+            let shown = registry.snapshot().into_iter();
+            let shown = shown.filter(|v| v.display_handle == Some(id));
+            let texture = shown.filter_map(|v| v.texture).next()?;
+            let read = bae_gpu::transfer::read_texture(&gpu, texture.view.texture());
+            read.ok().map(|i| (i.width, i.height, i.data))
+        };
+        // Until it stays the same for a while.
+        let settled = |h: &mut Ui| {
+            let (mut last, mut same) = (None, 0);
+            for _ in 0..400 {
+                for _ in 0..3 {
+                    frame(h);
+                    std::thread::sleep(Duration::from_millis(8));
+                }
+                let now = pixels(h);
+                same = if now == last { same + 1 } else { 0 };
+                last = now;
+                if same >= 60 {
+                    break;
+                }
+            }
+            last
+        };
+        let kept = settled(&mut self.h);
+        let purge = serde_json::json!({"what": "all_memory"});
+        self.h
+            .state_mut()
+            .invoke(Invocation::with_params("motion.edit.purge", purge));
+        let anew = settled(&mut self.h);
+        let (Some(a), Some(b)) = (kept, anew) else {
+            return;
+        };
+        self.pictures += 1;
+        let most = if (a.0, a.1) != (b.0, b.1) {
+            255
+        } else {
+            let each = a.2.iter().zip(&b.2).map(|(a, b)| a.abs_diff(*b));
+            each.max().unwrap_or(0)
+        };
+        if most > 2 {
+            // To look at (`BAE_MONKEY_PICTURES=<folder>`).
+            if let Some(folder) = std::env::var_os("BAE_MONKEY_PICTURES") {
+                for (which, (w, h, data)) in [("kept", &a), ("anew", &b)] {
+                    let name = format!("{seed}-{}-{which}.ppm", self.did.len());
+                    let mut out = format!("P6 {w} {h} 255\n").into_bytes();
+                    let pixels = data.as_chunks::<4>().0.iter();
+                    out.extend(pixels.flat_map(|p| [p[0], p[1], p[2]]));
+                    std::fs::write(Path::new(&folder).join(name), out).unwrap();
+                }
+            }
+            let n = a.2.iter().zip(&b.2).filter(|(a, b)| a.abs_diff(**b) > 2);
+            println!(
+                "PICTURE\t{seed}\t{} at most {most}, {} values of {}, {}x{} and {}x{}",
+                self.did.len(),
+                n.count(),
+                a.2.len(),
+                a.0,
+                a.1,
+                b.0,
+                b.1
+            );
+        }
+    }
+
     fn anything(&mut self) -> String {
+        if self.fresh && self.rng.chance(35) {
+            return self.layers();
+        }
         match self.rng.below(100) {
             0..26 => {
                 let (p, m) = (self.place(), self.modifiers());
@@ -582,12 +788,22 @@ fn run(seed: u64, steps: usize) {
             }
             if i % 60 == 0 {
                 monkey.check();
+                if monkey.fresh {
+                    monkey.compare_picture(seed);
+                }
                 if let Some(folder) = &kept {
                     monkey.keep(seed, Path::new(folder));
                 }
             }
         }
     }));
+    // The project as it is at the end, or was when it broke.
+    if let Some(folder) = std::env::var_os("BAE_MONKEY_SAVE") {
+        let file = Path::new(&folder).join(format!("{seed}-{}.bae", monkey.did.len()));
+        if let Err(e) = monkey.h.state().doc.save_copy(&file) {
+            println!("seed {seed}: not saved: {e:#}");
+        }
+    }
     let failed: std::collections::BTreeSet<_> = (monkey.h.state().outcomes.iter())
         .filter(|(_, o)| o.starts_with("failed"))
         .map(|(id, o)| format!("{id}: {}", o.lines().next().unwrap_or_default()))
@@ -599,10 +815,12 @@ fn run(seed: u64, steps: usize) {
             r.snapshot().iter().filter(|v| v.texture.is_some()).count()
         });
     println!(
-        "seed {seed}: {} things in {:?}, slowest {:?}, pictures from the GPU: {pictures}; refused: {failed:#?}",
+        "seed {seed}: {} things in {:?}, slowest {:?}, pictures from the GPU: {pictures}, compared: {}, evaluations: {}; refused: {failed:#?}",
         monkey.did.len(),
         began.elapsed(),
         monkey.slowest,
+        monkey.pictures,
+        bae_anim::fresh::CHECKED.load(std::sync::atomic::Ordering::Relaxed),
     );
     for (took, work, at) in &monkey.stops {
         println!(
@@ -623,12 +841,49 @@ fn run(seed: u64, steps: usize) {
     }
 }
 
+/// What it does now, for [`stop_above`].
+static DOING: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Ends the process once it holds more than `most` GiB: nothing else can stop
+/// it in the middle of a step.
+#[cfg(target_os = "macos")]
+fn stop_above(most: f64) {
+    std::thread::spawn(move || {
+        loop {
+            let held = soak::Memory::footprint() as f64 / f64::from(1 << 30);
+            if held > most {
+                let cached = bae_media::memory::preview_ram().bytes() >> 20;
+                let doing = DOING.lock().unwrap().clone();
+                let gpu = bae_media::memory::gpu_memory().map_or(0, |m| m.used) >> 20;
+                eprintln!(
+                    "MEMORY: {held:.1} GiB, {gpu} MiB on the GPU, {cached} MiB pictures in RAM: {doing}"
+                );
+                // What it is, and who asked for it.
+                let me = std::process::id().to_string();
+                for (tool, how) in [("footprint", vec!["-p", &me]), ("sample", vec![&me, "1"])] {
+                    if let Ok(out) = std::process::Command::new(tool).args(how).output() {
+                        eprintln!("{}", String::from_utf8_lossy(&out.stdout));
+                    }
+                }
+                std::process::exit(3);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+}
+
 #[test]
 fn a_monkey_does_not_break_it() {
     let number = |name: &str| std::env::var(name).ok();
+    if let Some(every) = number("BAE_MONKEY_FRESH") {
+        let every = every.parse().unwrap();
+        bae_anim::fresh::EVERY.store(every, std::sync::atomic::Ordering::Relaxed);
+    }
     let steps = number("BAE_MONKEY_STEPS").map_or(180, |s| s.parse().unwrap());
     let seeds = number("BAE_MONKEY_SEEDS").unwrap_or("1..2".into());
     let (from, to) = seeds.split_once("..").expect("from..to");
+    #[cfg(target_os = "macos")]
+    stop_above(number("BAE_MONKEY_MEMORY").map_or(6.0, |s| s.parse().unwrap()));
     let mut broke = Vec::new();
     for seed in from.parse().unwrap()..to.parse().unwrap() {
         if std::panic::catch_unwind(|| run(seed, steps)).is_err() {

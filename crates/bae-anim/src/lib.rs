@@ -28,6 +28,8 @@ mod error;
 mod eval;
 mod evaluated;
 mod expr;
+#[cfg(debug_assertions)]
+pub mod fresh;
 pub mod puppet;
 mod reads;
 mod rename;
