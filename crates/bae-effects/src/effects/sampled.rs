@@ -239,9 +239,10 @@ impl TargetEffect for Sampled {
     }
 }
 
-/// The CC effects with a bumpy surface: the layer in parameter 2 is the bump, and
-/// arrives blurred by Softness (4), for the slopes to be found in one pass.
-pub(crate) struct Bumped(pub Sampled);
+/// The CC effects that read another layer smoothly (a surface's bump, a flow): the
+/// first input arrives blurred by the control with this id, for its slopes to be
+/// found in one pass.
+pub(crate) struct Bumped(pub Sampled, pub u32);
 
 impl Effect for Bumped {
     fn def(&self) -> &EffectDef {
@@ -285,14 +286,15 @@ impl TargetEffect for Bumped {
             return Ok(input.clone());
         }
         let s = &self.0;
-        let bump = layer_input::dependency(p, 2, true).and_then(|dep| {
+        let (layer, own) = s.inputs[0];
+        let bump = layer_input::dependency(p, layer, own).and_then(|dep| {
             target.effect_layer(&dep).cloned().or_else(|| {
-                (p.layer_bounds.is_empty() && p.value(2).is_none()).then(|| input.clone())
+                (p.layer_bounds.is_empty() && p.value(layer).is_none()).then(|| input.clone())
             })
         });
         let v = Params::new(&s.def, p);
         // A Gaussian of 3/8 of Softness, as AE's plug-ins leave of a wave.
-        let radius = v.f(4) * p.scale * 0.75;
+        let radius = v.f(self.1) * p.scale * 0.75;
         let bump = bump
             .map(|b| common::blurred(target, &b, radius))
             .transpose()?;

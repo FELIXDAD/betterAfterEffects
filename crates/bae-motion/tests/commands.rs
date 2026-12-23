@@ -2976,6 +2976,69 @@ fn essential_graphics_list_and_overrides() {
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
 
+/// Pre-compose ▸ Leave All Attributes on a pre-comp layer: the values it gives
+/// the published properties of its comp go inside with the layer showing
+/// that comp, with their keys, and the picture stays.
+#[test]
+fn leaving_attributes_hands_published_values_over() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let inner = f.comp();
+    let card = f.layer(&inner, "solid", json!({}));
+    let main = f.comp();
+    let a = f.layer(&main, "pre_comp", json!({"source": inner}));
+    f.run("layer.shift_time", json!({"layers": [a], "delta": SEC}));
+    let mut attrs = Vec::new();
+    for attr in ["transform:opacity", "transform:rotation"] {
+        f.run("essential.add", json!({"path": card, "attr": attr}));
+        let listed = essential::properties(&f.stage, &inner);
+        let added = listed.iter().find(|p| p.attr == attr).unwrap();
+        attrs.push(added.override_attr());
+    }
+    let [opacity, rotation] = &attrs[..] else {
+        panic!()
+    };
+    let value = |v: f64| json!({"type": "float", "value": v});
+    f.run(
+        "attr.set_animated",
+        json!({"path": a, "attr": opacity, "animated": true, "time": 0}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": opacity, "time": SEC, "value": value(20.0)}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": rotation, "time": 0, "value": value(30.0)}),
+    );
+    // (Keys are in the layer's time.) The card's opacity as the comp shows it.
+    let shown = |f: &Fx, t: i64| {
+        let mut comp = bae_anim::evaluate_comp(&f.stage, &main, Time(t)).unwrap();
+        loop {
+            let layer = comp.layers.swap_remove(0);
+            let LayerSource::Comp { nested, .. } = layer.source else {
+                return layer.opacity;
+            };
+            comp = *nested.unwrap();
+        }
+    };
+    let times = [SEC, 3 * SEC / 2, 2 * SEC];
+    let before = times.map(|t| shown(&f, t));
+    assert!((before[1] - 0.6).abs() < 1e-6, "{before:?}");
+    let out = f.run("layer.precompose", json!({"layers": [a], "mode": "leave"}));
+    let new = p(out["comp"].as_str().unwrap());
+    let inside = query::comp_layers(&f.stage, &new).remove(0);
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&inside, rotation), Some(Value::Float(30.0)));
+    for attr in &attrs {
+        assert!(query::attr_spec(&f.stage, &a, attr).is_none(), "{attr}");
+    }
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&a, rotation), Some(Value::Float(30.0)));
+}
+
 /// Deleting what a comp publishes takes the published properties with it, and
 /// the values pre-comp layers gave them; the others stay (AE 26.2.1).
 #[test]
@@ -3810,6 +3873,39 @@ fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
     assert_eq!(fx.stage.children(&parent).len(), 1);
 }
 
+/// A comp may be called "layers", as what holds the layers of a comp is: what
+/// is copied in it goes where it goes from any other.
+#[test]
+fn content_of_a_comp_called_layers_is_pasted_where_it_belongs() {
+    let mut fx = Fx::new();
+    let out = fx.run(
+        "comp.create",
+        json!({"name": "layers", "width": 100, "height": 100, "fps": 24, "duration": SEC}),
+    );
+    let comp = p(out["path"].as_str().unwrap());
+    assert_eq!(comp.name(), "layers");
+    let [from, to] = [0; 2].map(|_| fx.layer(&comp, "solid", json!({})));
+    let shapes = [0; 2].map(|_| fx.layer(&comp, "shape", json!({})));
+    let into = |layer: &PrimPath, copied: PrimPath| {
+        let into = bae_motion::content::content_container(&fx.stage, layer, &copied);
+        into.map(|p| p.to_string())
+    };
+    for folder in ["masks", "effects"] {
+        let copied = from.child(folder).unwrap().child("one").unwrap();
+        assert_eq!(into(&to, copied), Some(format!("{to}/{folder}")));
+    }
+    let group = shapes[0]
+        .child("contents")
+        .unwrap()
+        .child("layers")
+        .unwrap();
+    let expected = Some(format!("{}/contents", shapes[1]));
+    assert_eq!(into(&shapes[1], group.clone()), expected);
+    // What is in a group called so too.
+    let inside = group.child("layers").unwrap().child("Rect").unwrap();
+    assert_eq!(into(&shapes[1], inside), expected);
+}
+
 /// Moving a layer in time moves its out point with it, also a layer without
 /// an out point of its own (one that ends with its comp), past the comp's end
 /// if need be. AE 26.2.1 (`layer.startTime`, 4 s comp): a solid +1 s spans
@@ -4415,6 +4511,65 @@ fn a_circle_of_parents_can_be_deleted() {
     assert_eq!(fx.value(&child, "parent"), None);
 }
 
+/// Keylight's Screen Balance follows the Screen Colour: 95 for blue, 50 for the
+/// others, whatever it was (AE 26.2.1), in the same undo step.
+#[test]
+fn keylights_balance_follows_its_screen_colour() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    for (id, name) in [("keylight", "Keylight 906"), ("other", "Other")] {
+        let def = bae_model::EffectDef {
+            match_name: name.into(),
+            name: name.into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: false,
+        };
+        let owner = bae_app::Owner::plugin("test");
+        defs.register(owner, id.to_owned(), def).unwrap();
+    }
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let start = json!({"param:0006": Value::Float(33.)});
+    let preset = json!([
+        {"match_name": "Keylight 906", "values": start},
+        {"match_name": "Other", "values": start},
+    ]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [layer], "time": 0, "effects": preset}),
+    );
+    let [keylight, other] = [0, 1].map(|i| p(out["effects"][i].as_str().unwrap()));
+    let edit = |path: &PrimPath, color: [f64; 4]| json!({"path": path, "attr": "param:0004", "time": 0, "value": Value::Color(color)});
+    let balance = |fx: &Fx, path: &PrimPath| fx.value(path, "param:0006");
+    for (color, want) in [
+        ([0.3, 0.1, 0.7, 1.], 95.),
+        ([0., 1., 1., 1.], 50.),
+        ([0., 0., 1., 1.], 95.),
+        ([0.2, 0.8, 0.3, 1.], 50.),
+    ] {
+        fx.run("attr.set_at", edit(&keylight, color));
+        assert_eq!(balance(&fx, &keylight), Some(Value::Float(want)));
+    }
+    fx.run("attr.set_at", edit(&other, [0., 0., 1., 1.]));
+    assert_eq!(balance(&fx, &other), Some(Value::Float(33.)));
+    // As a drag shows it before it ends, and undone at once.
+    let blue = serde_json::from_value(edit(&keylight, [0., 0., 1., 1.])).unwrap();
+    let shown = bae_motion::keys::specs_with_edits(&fx.stage, vec![blue], false);
+    assert_eq!(shown[1].1, "param:0006");
+    assert_eq!(shown[1].2.value, Some(Value::Float(95.)));
+    fx.run(
+        "attr.set_many",
+        json!({"edits": [edit(&keylight, [0., 0., 1., 1.])]}),
+    );
+    assert_eq!(balance(&fx, &keylight), Some(Value::Float(95.)));
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(balance(&fx, &keylight), Some(Value::Float(50.)));
+}
+
 /// What a plug-in keeps besides its parameters (`state`) goes wherever its
 /// effect goes: a copy, another layer, both halves of a split layer, a preset,
 /// a saved project. Undo brings it back.
@@ -4504,4 +4659,72 @@ fn footage_with_sound_only_is_an_audio_layer() {
     };
     assert_eq!(kind("beat.wav", false), Some(Value::Enum("audio".into())));
     assert_eq!(kind("take.mov", true), Some(Value::Enum("footage".into())));
+}
+
+/// An AE preset's points and positions are as wide on the screen in a layer or
+/// comp of other pixels, a point with an expression a fraction of the layer,
+/// and only a 3D layer turns about X (AE 26.2.1).
+#[test]
+fn applying_a_preset_fits_its_points_to_the_layer() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs.clone());
+    let comp = fx.comp();
+    let color = json!([1.0, 0.0, 0.0, 1.0]);
+    let solid = fx.layer(&comp, "solid", json!({"color": color, "size": [400, 220]}));
+    let point = |id| EffectParamDef {
+        id,
+        name: format!("Point {id}"),
+        match_name: None,
+        kind: ParamKind::Point,
+        default: None,
+        flags: Default::default(),
+    };
+    let def = EffectDef {
+        match_name: "Pseudo/points".into(),
+        name: "Points".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![point(1), point(2)],
+        thread_safe: true,
+        gpu: false,
+    };
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid],
+            "effects": [{
+                "match_name": "Pseudo/points",
+                "definition": def,
+                "values": {"param:0001": Value::Vec2([360.0, 121.5]), "param:0002": Value::Vec2([0.5, 0.25])},
+                "expressions": {"param:0002": "value"},
+                "fractions": ["param:0002"],
+                "pixel_aspect": 0.9,
+            }],
+            "properties": [
+                {"attr": "transform:position", "value": Value::Vec3([528.0, 130.0, 0.0]), "pixel_aspect": 0.9},
+                {"attr": "transform:rotation_x", "value": Value::Float(-90.0)},
+                {"attr": "text:per_char_3d", "value": Value::Bool(true)},
+            ],
+        }),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(
+        fx.value(&effect, "param:0001"),
+        Some(Value::Vec2([324.0, 121.5]))
+    );
+    assert_eq!(
+        fx.value(&effect, "param:0002"),
+        Some(Value::Vec2([200.0, 55.0]))
+    );
+    assert_eq!(
+        fx.value(&solid, "transform:position"),
+        Some(Value::Vec3([475.2, 130.0, 0.0]))
+    );
+    assert_eq!(
+        fx.value(&solid, "transform:rotation_x"),
+        Some(Value::Float(0.0))
+    );
+    assert_ne!(fx.value(&solid, "three_d"), Some(Value::Bool(true)));
 }

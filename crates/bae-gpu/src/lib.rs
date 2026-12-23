@@ -29,6 +29,7 @@ pub mod external;
 mod module;
 pub mod native;
 mod pace;
+mod stopped;
 pub mod surface;
 pub mod testing;
 pub mod timer;
@@ -41,13 +42,14 @@ mod writes;
 pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
     ADAPTER_ENV, AdapterSelection, BACKEND_ENV, DX12_COMPILER_ENV, DeviceLostInfo,
-    DeviceLostSubscription, GpuContext, GpuContextDescriptor, GpuError, LimitsPreference,
-    POWER_ENV, VALIDATION_ENV, backend_name, device_type_name, dx12_compiler, out_of_memory_errors,
-    parse_backends, primary_backends,
+    DeviceLostSubscription, EDGES_ENV, GpuContext, GpuContextDescriptor, GpuError,
+    LimitsPreference, POWER_ENV, VALIDATION_ENV, backend_name, device_type_name, dx12_compiler,
+    out_of_memory_errors, parse_backends, primary_backends,
 };
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
 pub use pace::Pace;
+pub use stopped::{DRAWN_AGAIN, drawn_whole, simulate_stopped_submission, stopped_submissions};
 pub use surface::{
     PresentModePreference, SurfaceColorInfo, SurfaceColorPreference, SurfaceFrame, SurfaceOptions,
     WindowSurface,
@@ -57,4 +59,4 @@ pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
 pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
-pub use writes::LaterWrites;
+pub use writes::{LaterWrites, Writes};

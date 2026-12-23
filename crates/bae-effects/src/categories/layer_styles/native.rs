@@ -276,19 +276,24 @@ impl<'a> Style<'a> {
     }
 }
 
-// The shared color blend kernel uses the 4-Color Gradient menu's IDs.
+/// `blend.wgsl`'s number of a style's Blend Mode, Photoshop's list with its
+/// dividers (which AE draws as Normal).
 fn blend(mode: f64) -> u32 {
     const IDS: [u32; 33] = [
-        2, 31, 32, 14, 5, 12, 42, 23, 33, 4, 6, 11, 43, 24, 34, 7, 8, 9, 25, 26, 27, 28, 16, 44,
-        17, 35, 36, 19, 20, 21, 22, 37, 39,
+        2, 31, 2, 14, 5, 101, 102, 33, 2, 15, 6, 103, 104, 34, 2, 7, 8, 9, 105, 106, 27, 107, 2,
+        108, 17, 2, 19, 20, 21, 22, 2, 35, 36,
     ];
     IDS[(mode as usize).clamp(1, IDS.len()) - 1]
 }
 
+/// The same of a layer's own mode ([`bae_model::schema::BLEND_MODES`]). With
+/// styles AE blends the layer as Photoshop does too: its classic modes are the
+/// plain ones, and what Photoshop has not (stencils, silhouettes, Alpha Add,
+/// Luminescent Premul) is Normal.
 fn layer_mode(mode: usize) -> u32 {
     const IDS: [u32; 38] = [
-        2, 31, 32, 14, 5, 12, 42, 23, 33, 4, 15, 6, 11, 43, 24, 34, 7, 8, 9, 25, 26, 27, 28, 16,
-        44, 17, 35, 36, 19, 20, 21, 22, 37, 38, 39, 40, 41, 2,
+        2, 31, 32, 14, 5, 101, 101, 102, 33, 104, 15, 6, 103, 103, 104, 34, 7, 8, 9, 106, 105, 27,
+        107, 108, 108, 17, 35, 36, 19, 20, 21, 22, 2, 2, 2, 2, 2, 2,
     ];
     IDS.get(mode).copied().unwrap_or(2)
 }
@@ -732,7 +737,8 @@ fn distance_field(
         [5, 0],
         |_, _| {},
     )?;
-    let mut step = (reach as u32).next_power_of_two();
+    // Every step half the one before: together they come as far as `reach`.
+    let mut step = (reach as u32 / 2 + 1).next_power_of_two();
     while step > 0 {
         field = SHADER.dispatch_at(
             "raw_values",

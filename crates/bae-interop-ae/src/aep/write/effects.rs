@@ -121,7 +121,7 @@ pub(super) fn kind_of_value(mn: &str, a: &AttrSpec) -> Option<u8> {
         Value::Vec2(_) => POINT,
         Value::Vec3(_) => POINT_3D,
         Value::Float(_) | Value::Int(_) => FLOAT_SLIDER,
-        Value::PrimRef(p) if p.as_str().contains("/masks/") => PATH,
+        Value::PrimRef(p) if p.parent().is_some_and(|q| q.name() == "masks") => PATH,
         Value::PrimRef(_) => LAYER,
         Value::FloatList(_) | Value::Bytes(_) => ARBITRARY,
         _ => return None,

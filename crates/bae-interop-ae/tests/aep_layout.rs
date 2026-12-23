@@ -572,17 +572,314 @@ fn what_old_versions_left_out_is_mended() {
     assert_eq!(mended(&effect(10, &without)), Some(whole));
     // Not one: an angle.
     assert_eq!(mended(&effect(3, &without)), None);
+    // In a damaged file: some bytes after the last chunk, which one more would
+    // be out of step with.
+    let [value] = without;
+    let damaged = effect(10, &[value, vec![0; 4]]);
+    assert_eq!(mended(&damaged), None);
 
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let mut aes = 0;
     for entry in std::fs::read_dir(fixtures).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
         if let Some(name) = name.strip_suffix(".aep.gz") {
-            assert!(mended(&fixture(name)).is_none(), "{name}");
+            let file = fixture(name);
+            // Also `essential_groups`: BAE made its texts, and AE, which saved
+            // it since, kept their numbers.
+            assert!(mended(&file).is_none(), "{name}");
             aes += 1;
         }
     }
     assert!(aes >= 40, "{aes}");
+}
+
+/// Of each layer in `file`: whether it is one of those (its type at byte
+/// 131), and where its switches are.
+fn switches(file: &[u8], nodes: &[Node<'_>], out: &mut Vec<(bool, usize)>) {
+    for n in nodes {
+        switches(file, &n.children, out);
+        if n.kind != Some(*b"Layr") {
+            continue;
+        }
+        let record = n.children.iter().find(|c| &c.id == b"ldta").unwrap();
+        let at = record.data.as_ptr() as usize - file.as_ptr() as usize;
+        out.push((matches!(record.data[131], 3 | 4 | 7), at + 39));
+    }
+}
+
+/// Continuously Rasterize is always on for text, shape and parametric mesh
+/// layers: AE lets no one turn it off, and draws no shape without it. BAE wrote
+/// its own switch, off in all it made, up to 0.2.0; those files have it when
+/// saved again.
+#[test]
+fn shapes_and_texts_are_always_rasterised() {
+    use bae_interop_ae::aep::mended;
+    use bae_model::{PrimTree, PrimType};
+    let layers = |file: &[u8]| {
+        let mut out = vec![];
+        switches(file, &top(file), &mut out);
+        out
+    };
+    fn turn_off(trees: &mut [PrimTree]) {
+        for t in trees {
+            if t.spec.prim_type.as_ref() == Some(&PrimType::LAYER) {
+                t.spec.attrs.remove("collapse_transformation");
+            }
+            turn_off(&mut t.children);
+        }
+    }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let (mut vectors, mut others) = (0, 0);
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let Some(name) = name.strip_suffix(".aep.gz") else {
+            continue;
+        };
+        let theirs = fixture(name);
+        for (vector, at) in layers(&theirs) {
+            assert!(!vector || theirs[at] & 0x80 != 0, "{name}: AE's own");
+        }
+        // The same as BAE makes such layers: without the switch.
+        let file = Path::new("/nonexistent").join(format!("{name}.aep"));
+        let doc = bae_interop_ae::read_project_bytes(&file, &theirs).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+        let mut doc = export::export(&stage, &Default::default());
+        turn_off(&mut doc.prims);
+        let defs = aep::effect_definitions(&theirs).unwrap();
+        // Mesh Warp's data has no place in a new file.
+        let Ok(written) = aep::encode(&doc, &|m: &str| defs.get(m).cloned()) else {
+            continue;
+        };
+        let mut old = written.clone();
+        for (vector, at) in layers(&written) {
+            assert_eq!(written[at] & 0x80 != 0, vector, "{name}");
+            old[at] &= 0x7f;
+            vectors += usize::from(vector);
+            others += usize::from(!vector);
+        }
+        // As 0.2.0 wrote it.
+        if old == written {
+            assert!(mended(&old).is_none(), "{name}");
+        } else {
+            assert!(mended(&old).unwrap() == written, "{name}");
+        }
+    }
+    assert!(vectors > 50 && others > 100, "{vectors} {others}");
+}
+
+/// The paragraphs in `old` that follow one another in the same style as one,
+/// as BAE wrote them until 0.2.0; how many.
+fn merge_paragraphs(old: &mut [u8]) -> usize {
+    // `… /1 22 >> << … /1 6 >>` of the same style as `… /1 28 >>`, as long.
+    let (start, end) = (&b"<< /0 << /0 << /0 (\xfe\xff) /5 << /0 "[..], &b" >> "[..]);
+    let find = |b: &[u8], what: &[u8]| b.windows(what.len()).position(|w| w == what);
+    let mut merged = 0;
+    let mut at = 0;
+    while let Some(found) = find(&old[at..], start) {
+        let from = at + found;
+        // A run: its style, then `/1` and its length.
+        let run = |from: usize| {
+            let close = from + find(&old[from..], b" >> >> /1 ").unwrap() + 10;
+            let len = find(&old[close..], end).unwrap();
+            let n: usize = std::str::from_utf8(&old[close..close + len])
+                .unwrap()
+                .parse()
+                .unwrap();
+            (close, n, close + len + end.len())
+        };
+        let (first, n, next) = run(from);
+        at = next;
+        if old[next..].starts_with(start) {
+            let (second, m, after) = run(next);
+            if old[from..first] == old[next..second] {
+                let mut whole = [&old[from..first], (n + m).to_string().as_bytes(), end].concat();
+                whole.resize(after - from, b' ');
+                old[from..after].copy_from_slice(&whole);
+                merged += 1;
+            }
+        }
+    }
+    merged
+}
+
+/// Until 0.2.0 paragraphs of the same style had one run of it: AE took them
+/// for one and put them on one line. Saved again each has its own.
+#[test]
+fn paragraphs_written_as_one_are_mended() {
+    use bae_interop_ae::aep::{mended, read_aep};
+    let written = written_by_bae("text_settings", &fixture("text_settings"));
+    let mut old = written.clone();
+    let merged = merge_paragraphs(&mut old);
+    assert!(merged > 60, "{merged}");
+    let new = mended(&old).unwrap();
+    assert!(mended(&new).is_none() && mended(&written).is_none());
+    let texts = |file: &[u8]| read_aep(file, "x.aep").unwrap().prims;
+    assert!(texts(&new) == texts(&written), "not as it is written now");
+    // For After Effects to open.
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        for (name, file) in [("old", &old), ("mended", &new), ("written", &written)] {
+            let name = format!("paragraphs_{name}.aep");
+            std::fs::write(std::path::Path::new(&out).join(name), file).unwrap();
+        }
+    }
+}
+
+/// Shapes that do not draw and paragraphs on one line, in one file of 0.2.0:
+/// saved once, it has neither.
+#[test]
+fn shapes_and_paragraphs_are_mended_in_one_go() {
+    use bae_interop_ae::aep::mended;
+    use bae_model::{AuthorId, Value};
+    let theirs = fixture("t41");
+    let file = Path::new("/nonexistent/t41.aep");
+    let doc = bae_interop_ae::read_project_bytes(file, &theirs).unwrap();
+    let mut stage = Stage::new();
+    bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+    let mut lines = 0;
+    for path in stage.traverse() {
+        let source = stage
+            .prim(&path)
+            .and_then(|p| p.value("text:source").cloned());
+        let Some(Value::TextDocument(mut text)) = source else {
+            continue;
+        };
+        text.set_text("one\ntwo\nthree");
+        let author = AuthorId::system();
+        let set = |tx: &mut bae_model::Transaction<'_>| {
+            tx.apply(bae_model::Op::SetValue {
+                path: path.clone(),
+                attr: "text:source".into(),
+                value: Some(Value::TextDocument(text)),
+            })
+        };
+        stage.transact(&author, "Lines", set).unwrap();
+        lines += 1;
+    }
+    let doc = export::export(&stage, &Default::default());
+    let defs = aep::effect_definitions(&theirs).unwrap();
+    let written = aep::encode(&doc, &|m: &str| defs.get(m).cloned()).unwrap();
+    let mut old = written.clone();
+    assert!(merge_paragraphs(&mut old) >= lines && lines > 0, "{lines}");
+    let (mut out, mut shapes) = (vec![], 0);
+    switches(&old, &top(&old), &mut out);
+    for (vector, at) in out {
+        if vector {
+            old[at] &= 0x7f;
+            shapes += usize::from(old[at + 131 - 39] == 4);
+        }
+    }
+    assert!(shapes > 0);
+    let new = mended(&old).unwrap();
+    assert!(mended(&new).is_none());
+    // Both as written now: the switches, and a run for each paragraph.
+    let (mut now, mut then) = (vec![], vec![]);
+    switches(&new, &top(&new), &mut now);
+    switches(&written, &top(&written), &mut then);
+    let on = |file: &[u8], all: &[(bool, usize)]| -> Vec<bool> {
+        all.iter().map(|(_, at)| file[*at] & 0x80 != 0).collect()
+    };
+    assert_eq!(on(&new, &now), on(&written, &then));
+    assert_eq!(
+        merge_paragraphs(&mut new.clone()),
+        merge_paragraphs(&mut written.clone())
+    );
+}
+
+/// Where the first number of each text layer's texts is in `file`.
+fn text_numbers(file: &[u8]) -> Vec<usize> {
+    const START: &[u8] = b"btgupgui\0\0\0\x10";
+    let lists = file.windows(START.len()).enumerate();
+    let lists = lists.filter(|(_, w)| *w == START);
+    lists.map(|(at, _)| at + START.len()).collect()
+}
+
+/// The texts of 0.2.0 get numbers that are of what is in them, when saved again:
+/// AE shows the picture it has of a number, whatever the file says now.
+#[test]
+fn texts_known_by_their_place_get_new_numbers() {
+    use bae_interop_ae::aep::mended;
+    let written = written_by_bae("t6", &fixture("t6"));
+    assert!(mended(&written).is_none());
+    let at = text_numbers(&written);
+    assert!(at.len() > 5);
+    let mut old = written.clone();
+    for &at in &at {
+        assert!(written[at..at + 8] != [0; 8]);
+        old[at..at + 8].fill(0);
+    }
+    let new = mended(&old).unwrap();
+    assert_eq!(text_numbers(&new), at);
+    for &at in &at {
+        assert!(new[at..at + 8] != [0; 8]);
+        assert_eq!(new[at + 8..at + 16], written[at + 8..at + 16]);
+    }
+    assert!(mended(&new).is_none());
+}
+
+/// A text changed in BAE gets another number in the file After Effects saved,
+/// also where that is one of 0.2.0; the other texts keep theirs.
+#[test]
+fn a_changed_text_has_a_new_number_and_only_that() {
+    fn first_text(trees: &mut [bae_model::PrimTree]) -> Option<&mut bae_model::TextDocument> {
+        trees.iter_mut().find_map(|t| {
+            let found = t.spec.attrs.values_mut().find_map(|a| match &mut a.value {
+                Some(bae_model::Value::TextDocument(doc)) => Some(&mut **doc),
+                _ => None,
+            });
+            found.or_else(|| first_text(&mut t.children))
+        })
+    }
+    for (name, copies) in [("t6", 1), ("essential_groups", 2)] {
+        let ae = fixture(name);
+        let file = Path::new("/nonexistent").join(name).with_extension("aep");
+        let doc = bae_interop_ae::read_project_bytes(&file, &ae).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+        let before = export::export(&stage, &Default::default());
+        let mut after = before.clone();
+        first_text(&mut after.prims).unwrap().set_text("Another");
+        let defs = aep::effect_definitions(&ae).unwrap();
+        let lookup = |m: &str| defs.get(m).cloned();
+        let edited = aep::encode_edits(&ae, &before, &after, &lookup).unwrap();
+        let numbers = |file: &[u8]| -> Vec<[u8; 16]> {
+            let at = text_numbers(file).into_iter();
+            at.map(|at| file[at..at + 16].try_into().unwrap()).collect()
+        };
+        let (old, new) = (numbers(&ae), numbers(&edited));
+        assert_eq!(old.len(), new.len(), "{name}");
+        let changed: Vec<_> = (old.iter().zip(&new).filter(|(o, n)| o != n))
+            .map(|(_, number)| &number[..8])
+            .collect();
+        // In `essential_groups` a layer shows the comp whose text it is, with
+        // the text as it is there; another has its own.
+        assert_eq!(changed.len(), copies, "{name}: {changed:?}");
+        assert!(changed.iter().all(|n| *n != [0; 8] && *n == changed[0]));
+        assert!(old.len() > copies, "{name}");
+    }
+}
+
+/// The script and the kind of outlines of BAE's fonts are put into its texts,
+/// where After Effects needs them to find a font; its own records stay.
+#[test]
+fn fonts_have_their_records_in_bae_texts_only() {
+    use bae_interop_ae::aep::with_font_records;
+    let theirs = fixture("t6");
+    let chinese = |name: &str| (name != "Helvetica").then_some([3, 2]);
+    assert!(with_font_records(&theirs, &mut |_| Some([3, 2])).is_none());
+    let plain = written_by_bae("t6", &theirs);
+    assert!(with_font_records(&plain, &mut |_| None).is_none());
+    assert!(with_font_records(&plain, &mut |_| Some([0, 1])).is_none());
+    let found = with_font_records(&plain, &mut |name| chinese(name)).unwrap();
+    let count = |file: &[u8], what: &[u8]| file.windows(what.len()).filter(|w| *w == what).count();
+    let (bare, full) = (b") /2 1 >> >> >>", b") /1 3 /2 2 >> >> >>");
+    assert!(count(&found, full) > 0 && count(&found, bare) < count(&plain, bare));
+    // Only that: read again it is the same project.
+    let read = |bytes: &[u8]| {
+        let file = Path::new("/nonexistent/t6.aep");
+        bae_interop_ae::read_project_bytes(file, bytes).unwrap()
+    };
+    assert!(read(&found).prims == read(&plain).prims);
 }
 
 /// A comp made between two saves was written without the view records AE needs

@@ -184,6 +184,112 @@ fn exr_half_premultiplied_linear() {
     assert_close(frame.pixel_f32(2, 1), [1.0, 2.0, 4.0, 0.5], 1e-3);
 }
 
+/// NaN and infinity in every kind of file (bae-media/src/still/finite.rs has
+/// the pixels measured in AE).
+#[test]
+fn exr_pixels_are_finite_like_ae() {
+    use exr::prelude::{
+        Blocks, Compression, Encoding, Image, Layer, LayerAttributes, LineOrder, SpecificChannels,
+        Vec2, WritableImage as _, f16,
+    };
+
+    const BROKEN: f32 = f32::INFINITY;
+    let dir = tempfile::tempdir().unwrap();
+    // Wide and high enough for the blocks to be read by several threads.
+    let size = (600, 500);
+    let sample = |p: Vec2<usize>| match (p.0 * 7 + p.1) % 5 {
+        0 => (f32::NAN, 0.5, 0.5, 0.75),
+        1 => (0.5, BROKEN, 0.5, 1.0),
+        2 => (BROKEN, BROKEN, BROKEN, 1.0),
+        3 => (0.5, 0.5, 0.5, f32::NAN),
+        _ => (1e10, -1e10, 2.0, 1.0),
+    };
+    let shown = |p: Vec2<usize>| match (p.0 * 7 + p.1) % 5 {
+        0 => [0.0, 0.0, 0.0, 0.75],
+        1 => [0.0, 65504.0, 0.0, 1.0],
+        2 => [0.0, 0.0, 0.0, 1.0],
+        3 => [0.0; 4],
+        _ => [65504.0, -65504.0, 2.0, 1.0],
+    };
+    // Half files hold no 1e10, only infinity.
+    let half = |v: f32| {
+        f16::from_f32(if v.is_finite() {
+            v.clamp(-65504.0, 65504.0)
+        } else {
+            v
+        })
+    };
+    let tiles = Blocks::Tiles(Vec2(64, 48));
+    for (compression, blocks) in [
+        (Compression::ZIP16, Blocks::ScanLines),
+        (Compression::ZIP1, Blocks::ScanLines),
+        (Compression::Uncompressed, Blocks::ScanLines),
+        (Compression::ZIP16, tiles),
+    ] {
+        for halves in [true, false] {
+            let path = dir.path().join("broken.exr");
+            let encoding = Encoding {
+                compression,
+                blocks,
+                line_order: LineOrder::Increasing,
+            };
+            let attributes = LayerAttributes::default();
+            let written = if halves {
+                let pixels = SpecificChannels::rgba(|p| {
+                    let (r, g, b, a) = sample(p);
+                    (half(r), half(g), half(b), half(a))
+                });
+                Image::from_layer(Layer::new(size, attributes, encoding, pixels))
+                    .write()
+                    .to_file(&path)
+            } else {
+                let pixels = SpecificChannels::rgba(sample);
+                Image::from_layer(Layer::new(size, attributes, encoding, pixels))
+                    .write()
+                    .to_file(&path)
+            };
+            written.unwrap();
+            let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let got = frame.pixel_f32(x as u32, y as u32);
+                    let want = shown(Vec2(x, y));
+                    assert_eq!(got, want, "{compression:?} {halves} at {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
+/// A row is searched for them several bytes at a time: one that has a single
+/// NaN, at each place of a row that is no multiple of eight or sixteen wide.
+#[test]
+fn a_single_nan_in_a_row_of_an_exr_is_found() {
+    use exr::prelude::{
+        Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2, WritableImage as _, f16,
+    };
+
+    let (dir, width) = (tempfile::tempdir().unwrap(), 45);
+    let path = dir.path().join("one.exr");
+    let level =
+        |p: Vec2<usize>| [f16::from_f32(p.0 as f32 / 64.0), f16::NAN][usize::from(p.0 == p.1)];
+    let one = f16::ONE;
+    let pixels = SpecificChannels::rgb(|p| (one, level(p), one));
+    let (attributes, encoding) = (LayerAttributes::default(), Encoding::SMALL_LOSSLESS);
+    let layer = Layer::new((width, width), attributes, encoding, pixels);
+    Image::from_layer(layer).write().to_file(&path).unwrap();
+    let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+    for i in 0..width * width {
+        let (x, y) = (i % width, i / width);
+        let want = if x == y {
+            [0.0, 0.0, 0.0, 1.0]
+        } else {
+            [1.0, x as f32 / 64.0, 1.0, 1.0]
+        };
+        assert_eq!(frame.pixel_f32(x as u32, y as u32), want, "{x}, {y}");
+    }
+}
+
 #[test]
 fn exr_image_is_the_root_rgba_like_ae() {
     use exr::prelude::{
@@ -329,6 +435,29 @@ fn set_extra_samples(path: &Path, value: u16) {
     bytes.extend_from_slice(&0_u32.to_le_bytes()); // no next IFD
     bytes[4..8].copy_from_slice(&new_ifd.to_le_bytes());
     std::fs::write(path, bytes).unwrap();
+}
+
+/// The GPU keeps half floats of what is decoded.
+#[test]
+fn float_tiff_pixels_are_finite() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.tif");
+    let pixels = [
+        [f32::NAN, 0.5, 0.5, 0.75],
+        [0.5, f32::INFINITY, 0.5, 1.0],
+        [1e10, -1e10, 0.1, 1.0],
+    ];
+    let bytes = bytemuck::cast_slice(&pixels);
+    save_tiff(&path, bytes, 3, 1, image::ExtendedColorType::Rgba32F);
+    let frame = open(&path).decode_cpu(&FrameRequest::new(0)).unwrap();
+    assert_eq!(
+        [0, 1, 2].map(|x| frame.pixel_f32(x, 0)),
+        [
+            [0.0, 0.0, 0.0, 0.75],
+            [0.0, 65504.0, 0.0, 1.0],
+            [65504.0, -65504.0, 0.1, 1.0],
+        ]
+    );
 }
 
 #[test]

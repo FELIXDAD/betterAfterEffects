@@ -1,5 +1,5 @@
 fn cc_overbrights(c:vec4f,px:BaePixel)->vec4f {
-    let rgb=bae_input_straight(c).rgb;
+    let rgb=bae_unpremultiply(c).rgb;
     let hot=rgb>vec3f(1.0);
     var flagged=any(hot);
     switch params.channel {

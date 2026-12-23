@@ -83,11 +83,21 @@ pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpac
         Some(Value::String(s) | Value::Enum(s)) => s,
         _ => String::new(),
     };
-    bae_color::WorkingSpace::from_ae_project(
+    let mut space = bae_color::WorkingSpace::from_ae_project(
         &name,
         flag("linearize"),
         flag("blend_colors_using_gamma_1"),
-    )
+    );
+    // AE has 2.2 and 2.4 (a new project's) for a project with no working space;
+    // with OCIO color management it takes files' numbers as they are.
+    let ocio = matches!(value("ae:colorManagement"),
+        Some(Value::String(s)) if s.contains(r#""colorManagementSystem":1"#));
+    if ocio {
+        space.unmanaged_gamma = bae_color::UnmanagedGamma::Ocio;
+    } else if value("ae:workingGamma").and_then(|v| v.as_f64()) == Some(2.2) {
+        space.unmanaged_gamma = bae_color::UnmanagedGamma::G22;
+    }
+    space
 }
 
 impl RenderComp {
@@ -855,10 +865,12 @@ pub struct FootageRef {
 /// How footage pixels are converted into the buffers: AE's Interpret Footage
 /// ▸ Color against the project's working space (decoded to linear light
 /// with Linearize Working Space). Unmanaged projects take the numbers as
-/// they are.
+/// they are, but for those of linear light (EXR, float TIFF), which they
+/// encode.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FootageColor {
-    /// The item's interpretation (its `color_space` override).
+    /// The item's interpretation (its `color_space` override and Interpret
+    /// As Linear Light).
     pub interpretation: bae_color::Interpretation,
     /// The project's colour settings.
     pub working: bae_color::WorkingSpace,
@@ -870,6 +882,9 @@ pub struct FootageColor {
     /// Interpret Footage ▸ Premultiplied – Matted With Color: the matte
     /// (16-bit straight RGB) when it is not black.
     pub matte: Option<[u16; 3]>,
+    /// Nothing is clipped in projects of 8 and 16 bits either: the picture of
+    /// an environment light (AE 26.2.1).
+    pub whole: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -890,6 +905,11 @@ impl FootageColor {
                 .and_then(|v| v.value(attr).and_then(Value::as_str).map(str::to_owned))
         };
         let space = text("color_space").unwrap_or_default();
+        let linear_light = match text("linear_light").as_deref() {
+            Some("off") => bae_color::LinearLight::Off,
+            Some("on") => bae_color::LinearLight::On,
+            _ => bae_color::LinearLight::On32Bpc,
+        };
         let alpha = match text("alpha_mode").as_deref() {
             Some("ignore") => Some(FootageAlpha::Ignore),
             Some("straight") => Some(FootageAlpha::Straight),
@@ -908,11 +928,13 @@ impl FootageColor {
             _ => None,
         };
         Arc::new(FootageColor {
-            interpretation: bae_color::Interpretation::from_footage_attr(&space),
+            interpretation: bae_color::Interpretation::from_footage_attr(&space)
+                .with_linear_light(linear_light),
             working: project_working_space(stage),
             alpha,
             invert_alpha,
             matte,
+            whole: false,
         })
     }
 }

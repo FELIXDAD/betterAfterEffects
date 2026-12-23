@@ -24,6 +24,11 @@ use parking_lot::{Condvar, Mutex};
 /// own cost does not count, few enough that a frame has several parts.
 const PART: usize = 48;
 
+/// A part has no more than this and one node's to write: effects take the
+/// places of their parameters from a ring of 4 MiB, and one part must not use
+/// a place twice.
+const MOST_BYTES: usize = 1 << 20;
+
 /// Parts finished at the same time.
 const THREADS: usize = 3;
 
@@ -36,6 +41,9 @@ struct Part {
     /// Parts are submitted in this order.
     number: u64,
     encoder: wgpu::CommandEncoder,
+    /// What its commands read. Written when it is submitted, not before: parts
+    /// that still wait may read other values in the same place.
+    writes: bae_gpu::Writes,
     nodes: usize,
     /// Leave the GPU to the UI in between ([`Paced`]).
     paced: bool,
@@ -93,8 +101,15 @@ impl Submitter {
         })
     }
 
-    /// Whether `nodes` recorded nodes are enough for a part.
-    pub fn enough(&self, nodes: usize, paced: bool) -> bool {
+    /// Whether `nodes` recorded nodes are enough for a part with `left` more
+    /// to come, or the `bytes` they read are ([`MOST_BYTES`]).
+    pub fn enough(&self, nodes: usize, left: usize, bytes: usize, paced: bool) -> bool {
+        if left == 0 || bytes > MOST_BYTES {
+            return left > 0;
+        }
+        if !paced && left < 8 {
+            return false;
+        }
         let slice = match &self.0 {
             Some((_, shared)) if paced => shared.slice.load(Ordering::Relaxed),
             None if paced => 4,
@@ -103,7 +118,8 @@ impl Submitter {
         nodes >= slice.min(PART)
     }
 
-    /// Submits `encoder` (the work of `nodes` nodes) after the parts before it.
+    /// Submits `encoder` (the work of `nodes` nodes) after the parts before
+    /// it, with the buffer writes this thread collected for it.
     pub fn send(
         &mut self,
         gpu: &Arc<GpuContext>,
@@ -120,6 +136,7 @@ impl Submitter {
         let part = Part {
             number,
             encoder,
+            writes: gpu.later_writes().take(),
             nodes,
             paced,
             raised: bae_gpu::warm_up::is_raised(),
@@ -156,6 +173,7 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
         };
         let (mut encoder, mut commands) = (Some(part.encoder), None);
+        let mut writes = part.writes;
         let finished = catch(&mut || {
             commands = encoder.take().map(wgpu::CommandEncoder::finish);
             Ok(())
@@ -175,6 +193,7 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
                 } else {
                     Ok(())
                 };
+                std::mem::take(&mut writes).put(gpu.queue());
                 gpu.queue().submit(commands.take());
                 if part.paced {
                     paced.submitted(gpu);
@@ -339,6 +358,42 @@ mod tests {
                 "paced: {paced}"
             );
             end.unmap();
+        }
+    }
+
+    /// Every part reads what was written for it, though all are written to
+    /// one place and most wait while the next are recorded.
+    #[test]
+    fn parts_carry_their_writes() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let buffer = |size, usage| {
+            gpu.device().create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        const PARTS: u32 = 64;
+        let place = buffer(4, wgpu::BufferUsages::COPY_SRC);
+        for paced in [false, true] {
+            let read = buffer(u64::from(PARTS) * 4, wgpu::BufferUsages::MAP_READ);
+            let mut submitter = Submitter::default();
+            for v in 0..PARTS {
+                gpu.later_writes().push(&place, 0, &v.to_ne_bytes());
+                let mut encoder = gpu.device().create_command_encoder(&Default::default());
+                encoder.copy_buffer_to_buffer(&place, 0, &read, u64::from(v) * 4, 4);
+                submitter.send(&gpu, encoder, 3, paced);
+            }
+            submitter.wait().unwrap();
+            read.slice(..)
+                .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            gpu.wait_idle().unwrap();
+            let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+            let expected: Vec<u8> = (0..PARTS).flat_map(u32::to_ne_bytes).collect();
+            assert_eq!(bytes, expected, "paced: {paced}");
         }
     }
 }

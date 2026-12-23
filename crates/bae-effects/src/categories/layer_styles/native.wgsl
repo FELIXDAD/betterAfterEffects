@@ -25,8 +25,10 @@ fn shade(p:vec2f)->vec4f {
     }
     let shape=alpha_at(p);
     if u.stage==5u {
-        // Seed the contour in texel coordinates relative to each pixel. Small
-        // signed offsets remain exact in half precision even on a large comp.
+        // The contour's nearest point: whole texels to where it was found (`xy`,
+        // with FOUND on `x`; nothing is 0, as outside the image) and from there
+        // (`zw`). Each is exact in half precision. Their sum is not: rounded at
+        // every step it depends on the way there.
         let n=vec4f(alpha_at(p+vec2f(1,0)),alpha_at(p-vec2f(1,0)),
                     alpha_at(p+vec2f(0,1)),alpha_at(p-vec2f(0,1)));
         let gradient=vec2f(n.x-n.y,n.z-n.w)*0.5;
@@ -42,21 +44,22 @@ fn shade(p:vec2f)->vec4f {
                 }
             }
             if best==1e6 {nearest=normalize(gradient+vec2f(1e-8))*clamp(0.5-shape,-0.5,0.5);}
-            return vec4f(nearest,1,1);
+            return vec4f(FOUND,0,nearest);
         }
         return vec4f(0);
     }
     if u.stage==6u {
-        var nearest=vec2f(0);
+        var nearest=vec4f(0);
         var best=1e20;
         for(var y=-1;y<=1;y++) { for(var x=-1;x<=1;x++) {
             let d=vec2f(f32(x),f32(y))*f32(u.index);
-            let seed=field_at(p+d);
-            let delta=d+seed.xy;
-            let distance=steps(delta);
-            if seed.z>0.5 && distance<best {best=distance;nearest=delta;}
+            var seed=field_at(p+d);
+            if seed.x<=0. {continue;}
+            seed=vec4f(seed.xy+d,seed.zw);
+            let distance=steps(found(seed));
+            if distance<best {best=distance;nearest=seed;}
         }}
-        return vec4f(nearest,select(0.0,1.0,best<1e20),1.0);
+        return nearest;
     }
     let half=enabled(HALF);
     if u.stage==7u {

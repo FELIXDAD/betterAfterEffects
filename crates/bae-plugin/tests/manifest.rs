@@ -215,6 +215,12 @@ fn validation_errors() {
         "last pass must write `output`",
     );
     assert_error(
+        &effect_with(
+            "[[effect.texture]]\nname = \"tmp\"\n[[effect.pass]]\nentry = \"a\"\nwrites = \"tmp\"\nwhen = \"true\"\n",
+        ),
+        "only a pass that writes `output` may have `when`",
+    );
+    assert_error(
         &format!(
             "{HEADER}[[effect]]\nid = \"n\"\nname = \"N\"\nimplementation = \"native\"\ndevices = [\"cpu\"]\n"
         ),

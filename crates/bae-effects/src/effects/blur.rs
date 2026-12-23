@@ -268,7 +268,7 @@ impl TargetEffect for GaussianBlur {
         }
         let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
         if !self.legacy {
-            plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);
+            plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA, params.float);
         }
         let mut image = plan.encode(target, &source)?;
         let px = |v: i32| origin[0] + (f64::from(v - x) * texel).round() as i32;
@@ -376,12 +376,11 @@ impl Effect for BoxBlur {
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
-        let (r, n, edge) = self.setup(params);
+        let (r, n, _) = self.setup(params);
         if r == [0.0, 0.0] || output_roi.is_empty() {
             return output_roi;
         }
-        let [x, y] = Self::reach(r, n);
-        let _ = edge;
+        let [x, y] = blur::box_reach(r, n);
         IRect::new(
             output_roi.x0 - x,
             output_roi.y0 - y,

@@ -5,11 +5,23 @@
 //! records of 16 to 500 bytes. Collected, records that follow one another in a
 //! buffer are one write.
 
+use std::collections::HashMap;
+use std::thread::ThreadId;
+
 use parking_lot::Mutex;
 
-/// Writes that reach the queue with [`Self::flush`].
+/// Writes that reach the queue with [`Self::flush`], or with the submission
+/// they were [taken](Self::take) for. Every thread has its own: it submits
+/// what it recorded, and nobody else's writes go before that.
 #[derive(Debug, Default)]
-pub struct LaterWrites(Mutex<Vec<Write>>);
+pub struct LaterWrites(Mutex<HashMap<ThreadId, Writes>>);
+
+/// The writes for one submission.
+#[derive(Debug, Default)]
+pub struct Writes {
+    list: Vec<Write>,
+    bytes: usize,
+}
 
 #[derive(Debug)]
 struct Write {
@@ -23,13 +35,15 @@ impl LaterWrites {
     /// to come before the commands that read `buffer` are submitted. The same
     /// alignment holds for `offset` and the length.
     pub fn push(&self, buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]) {
-        let mut writes = self.0.lock();
+        let mut threads = self.0.lock();
+        let writes = threads.entry(std::thread::current().id()).or_default();
+        writes.bytes += bytes.len();
         // Only the newest of the buffer: writes to one place keep their order.
-        match writes.iter_mut().rev().find(|w| w.buffer == *buffer) {
+        match writes.list.iter_mut().rev().find(|w| w.buffer == *buffer) {
             Some(w) if w.offset + w.bytes.len() as u64 == offset => {
                 w.bytes.extend_from_slice(bytes);
             }
-            _ => writes.push(Write {
+            _ => writes.list.push(Write {
                 buffer: buffer.clone(),
                 offset,
                 bytes: bytes.to_vec(),
@@ -37,13 +51,31 @@ impl LaterWrites {
         }
     }
 
-    /// Writes everything collected so far, of every thread: when it returns,
-    /// all that this thread pushed is on the queue.
+    /// Puts everything this thread pushed on the queue.
     pub fn flush(&self, queue: &wgpu::Queue) {
-        // Held for the writes: another thread that finds nothing left to write
-        // must not submit before they are done.
-        let mut writes = self.0.lock();
-        for w in writes.drain(..) {
+        self.take().put(queue);
+    }
+
+    /// What this thread pushed, for commands submitted later (by any thread).
+    pub fn take(&self) -> Writes {
+        let own = std::thread::current().id();
+        self.0.lock().remove(&own).unwrap_or_default()
+    }
+
+    /// Bytes this thread pushed since the last [`Self::flush`] or
+    /// [`Self::take`].
+    pub fn waiting(&self) -> usize {
+        let own = std::thread::current().id();
+        self.0.lock().get(&own).map_or(0, |w| w.bytes)
+    }
+}
+
+impl Writes {
+    /// Puts them on the queue: right before the commands that read them are
+    /// submitted, and after all the commands before those. A write takes
+    /// effect before whatever is submitted next.
+    pub fn put(self, queue: &wgpu::Queue) {
+        for w in self.list {
             queue.write_buffer(&w.buffer, w.offset, &w.bytes);
         }
     }
@@ -79,9 +111,14 @@ mod tests {
         // Over an earlier one: the later write wins.
         later.push(&a, 4, &[3; 4]);
         later.push(&a, 8, &[5; 4]);
-        assert_eq!(later.0.lock().len(), 4);
-        later.flush(gpu.queue());
-        assert!(later.0.lock().is_empty());
+        assert_eq!(later.waiting(), 24);
+        // Another thread has none of them.
+        std::thread::scope(|scope| {
+            scope.spawn(|| assert!(later.take().list.is_empty()));
+        });
+        let writes = later.take();
+        assert_eq!((writes.list.len(), later.waiting()), (4, 0));
+        writes.put(gpu.queue());
 
         let out = buffer(wgpu::BufferUsages::MAP_READ);
         let mut encoder = device.create_command_encoder(&Default::default());

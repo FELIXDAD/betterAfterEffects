@@ -434,6 +434,8 @@ pub struct Renderer {
     /// `bae_media::memory::epoch` when the caches last followed it.
     #[cfg_attr(not(feature = "media"), allow(dead_code))]
     memory_epoch: u64,
+    /// [`bae_gpu::stopped_submissions`] when what is kept was last whole.
+    stopped: u64,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -488,6 +490,8 @@ enum Plan<'a> {
 
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
+    /// The frame's project has 8 or 16 bits per channel: footage is clipped.
+    clips: bool,
     placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
@@ -544,10 +548,11 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
-            crate::footage::footage_failed(&footage.name, "the file is missing");
+            crate::footage::footage_missing(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(file, footage) {
+        let clips = self.clips && !footage.color.whole;
+        match self.footage.get(file, footage, clips) {
             Ok(Some(source)) => Ok(Some(source)),
             Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
@@ -556,7 +561,12 @@ impl SourceResolver for Resolver<'_> {
                     "{message}; colour bars are drawn for {}",
                     footage.name
                 ));
-                crate::footage::footage_failed(&file.display().to_string(), &message);
+                let note = if file.exists() {
+                    crate::footage::footage_failed
+                } else {
+                    crate::footage::footage_missing
+                };
+                note(&file.display().to_string(), &message);
                 self.placeholder(footage).map(Some)
             }
         }
@@ -593,6 +603,7 @@ impl Renderer {
             pool: TexturePool::new(config.pool_idle_bytes),
             pool_idle_bytes: config.pool_idle_bytes,
             memory_epoch: 0,
+            stopped: bae_gpu::stopped_submissions(),
             draws: DrawBuffer::default(),
             output_uniform: None,
             display_color: None,
@@ -773,7 +784,8 @@ impl Renderer {
         self.footage.library()
     }
 
-    /// Original channel names and picker data for a frame already decoded by this renderer.
+    /// Original channel names and picker data (the file's own numbers) for a
+    /// frame already decoded by this renderer.
     pub fn footage_channels(
         &self,
         footage: &FootageRef,
@@ -787,6 +799,22 @@ impl Renderer {
         self.footage.clear();
         self.frames.clear();
         self.clear_layers();
+    }
+
+    /// Drops what was drawn or uploaded before the system stopped a
+    /// submission: any of it may be missing in part.
+    fn forget_stopped(&mut self) {
+        let stopped = bae_gpu::stopped_submissions();
+        if self.stopped == stopped {
+            return;
+        }
+        self.stopped = stopped;
+        self.reload_footage();
+        self.roots.clear();
+        self.placeholders.clear();
+        self.shadow_maps = Default::default();
+        self.mask_buffers.release();
+        self.output_uniform = None;
     }
 
     /// The layered cache this renderer uses (`None`: off,
@@ -904,6 +932,7 @@ impl Renderer {
     ) -> Result<Option<u64>, RenderError> {
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -990,6 +1019,7 @@ impl Renderer {
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1023,6 +1053,7 @@ impl Renderer {
         let _ = crate::footage::take_footage_failures();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            clips: request.depth.clamps(),
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1164,6 +1195,7 @@ impl Renderer {
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.unfinished = false;
+        self.forget_stopped();
         self.follow_gpu_memory();
         let lookup =
             (!matches!(plan, Plan::Layer(_)) && self.frames.stats().budget > 0).then(|| {
@@ -1392,6 +1424,8 @@ impl Renderer {
         {
             self.cache_frame(comp, key, hash, root, &image);
         }
+        // While this frame was recorded: nothing of it is kept.
+        self.forget_stopped();
         for w in &warnings {
             tracing::debug!(comp = %comp.path, "{w}");
         }
@@ -1442,6 +1476,7 @@ impl Renderer {
         if taken.keys.is_empty() {
             return Ok(());
         }
+        self.forget_stopped();
         let mut groups: Vec<(LayerDependency, PrimPath, Vec<bae_anim::SampleKey>)> = Vec::new();
         for key in std::mem::take(&mut taken.keys) {
             let stage = if key.post_effect {
@@ -1559,6 +1594,7 @@ impl Renderer {
                 Some(at) => {
                     let mut resolver = Resolver {
                         footage: &mut self.footage,
+                        clips: request.depth.clamps(),
                         placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),

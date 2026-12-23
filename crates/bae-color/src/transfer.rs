@@ -20,6 +20,10 @@ use std::hash::{Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
+/// The most a logarithmic curve decodes to: far above any light, and even its
+/// square is within a float.
+pub(crate) const MOST_LINEAR: f64 = 1e18;
+
 /// A transfer function. `#[non_exhaustive]`: more camera curves are added in
 /// later batches.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -222,8 +226,25 @@ impl TransferFunction {
         matches!(self, TransferFunction::Pq | TransferFunction::Hlg)
     }
 
+    /// Whether decoding grows exponentially, past what a float holds for a
+    /// value that was never such a code: a lamp of 40 in a linear picture taken
+    /// for S-Log3 is 10^156. Infinities would then cancel to NaN in the matrix
+    /// that follows, so what these curves decode to ends at [`MOST_LINEAR`].
+    pub(crate) fn decodes_without_end(self) -> bool {
+        self.is_log() || self.is_hdr()
+    }
+
     /// Encoded → linear.
     pub fn decode(self, v: f64) -> f64 {
+        let linear = self.decode_curve(v);
+        if self.decodes_without_end() {
+            linear.clamp(-MOST_LINEAR, MOST_LINEAR)
+        } else {
+            linear
+        }
+    }
+
+    fn decode_curve(self, v: f64) -> f64 {
         use k::*;
         match self {
             TransferFunction::Linear => v,

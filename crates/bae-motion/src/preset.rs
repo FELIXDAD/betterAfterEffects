@@ -61,8 +61,8 @@ pub fn read_preset(
 }
 
 /// An AE preset as BAE's: its effects, values typed by their definitions
-/// (points in pixels of the layer it was saved from, as AE applies them),
-/// and the layer
+/// (points in pixels of the layer it was saved from, as AE applies them; one
+/// with an expression as a fraction of the layer it goes on), and the layer
 /// properties BAE has; keys start at the first one (AE puts it at the
 /// playhead). Effects BAE does not have are left out, by name.
 fn from_ffx(
@@ -83,6 +83,7 @@ fn from_ffx(
             match_name: e.match_name,
             name: Some(e.name),
             definition: e.definition,
+            pixel_aspect: Some(ffx.aspect[0]),
             ..Default::default()
         };
         for (attr, spec) in e.params {
@@ -114,7 +115,9 @@ fn from_ffx(
             let point = matches!(kind, ParamKind::Point | ParamKind::Point3d);
             if spec.keyframes.is_empty() {
                 if let Some(mut v) = spec.value.as_ref().and_then(typed) {
-                    if point {
+                    if point && spec.expression.is_some() {
+                        out.fractions.push(attr.clone());
+                    } else if point {
                         v.scale_points(ffx.size);
                     }
                     out.values.insert(attr.clone(), v);
@@ -144,8 +147,14 @@ fn from_ffx(
         .properties
         .into_iter()
         .map(|p| PresetProperty {
+            pixel_aspect: (p.attr == "transform:position").then_some(ffx.aspect[1]),
             attr: p.attr,
-            value: p.spec.value.filter(|_| p.spec.keyframes.is_empty()),
+            // With an expression and no keys, the layer keeps its own value
+            // (AE 26.2.1).
+            value: p
+                .spec
+                .value
+                .filter(|_| p.spec.keyframes.is_empty() && p.spec.expression.is_none()),
             keys: p.spec.keyframes.into_iter().collect(),
             expression: p.spec.expression.map(|x| x.source),
         })

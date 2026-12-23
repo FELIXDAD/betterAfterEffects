@@ -79,14 +79,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let base = fx_sample(original, u.original, vec2f(p) + 0.5, true);
         if flag(CHOKER) {
             let a = clamp(v.a * u.remap.x + u.remap.y, 0.0, 1.0);
-            var rgb = base.rgb;
-            if base.a == 0.0 && u.original.alpha_mode == 0u {
-                rgb = fx_unpremult(v).rgb;
-            }
             if flag(VIEW_MATTE) {
                 v = vec4f(vec3f(a), 1.0);
             } else {
-                v = fx_output(rgb, a, flag(FLOAT));
+                // What it spreads over keeps its own colour: black where the
+                // layer has none (AE 26.2.1, text, shapes, past the edges).
+                v = fx_output(base.rgb, a, flag(FLOAT));
             }
         } else {
             let selected = (vec4u(u.channels) & vec4u(1u, 2u, 4u, 8u)) != vec4u(0u);

@@ -393,10 +393,11 @@
     var line = typeof e.line === "number" ? [null, e.line] : /script:(\d+)/.exec(e.stack || "");
     return (e.name || "Error") + (line ? " at line " + line[1] : "") + ": " + e.message;
   }
-  function interact(root) {
+  // `error`: one to tell with the window.
+  function interact(root, error) {
     if (typeof __uiWait !== "function") throw new Error("ScriptUI needs an interactive script host");
     root.visible = true;
-    var error = null;
+    if (error === undefined) error = null;
     while (root.visible) {
       var nodes = {}, tree = snapshot(root, nodes, 0);
       tree.images = newImages();
@@ -404,6 +405,13 @@
       if (error !== null) { tree.error = error; error = null; }
       var event = JSON.parse(__uiWait(JSON.stringify(tree)));
       if (event.close) { root.close(2); continue; }
+      if (event.task !== undefined) {
+        try { (0, eval)(event.task); } catch (e) {
+          if (!root.visible) throw e;
+          error = describe(e);
+        }
+        continue;
+      }
       var keys = event.modifiers || {};
       g.ScriptUI.environment.keyboardState = { shiftKey: !!keys.shift, altKey: !!keys.alt,
         ctrlKey: !!keys.ctrl, metaKey: !!keys.meta, keyName: null };
@@ -475,9 +483,26 @@
     environment: { keyboardState: { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, keyName: null } },
     FontStyle: { REGULAR: 0, BOLD: 1, ITALIC: 2, BOLDITALIC: 3 }
   };
-  g.__finishUI = function (panel) {
-    if (panel && panel.children.length) interact(panel);
-    else if (palette && palette.visible) interact(palette);
+  // The tasks of app.scheduleTask run where the functions are that they call: a
+  // script without windows (any more) waits here for those that are to come.
+  function runTasks(error) {
+    while (g.__tasksLeft()) {
+      var tree = { type: "background" };
+      if (error !== null) { tree.error = error; error = null; }
+      var event = JSON.parse(__uiWait(JSON.stringify(tree)));
+      if (event.task === undefined) continue;
+      try { (0, eval)(event.task); } catch (e) { error = describe(e); }
+    }
+    if (error !== null) throw new Error(error);
+  }
+  // The script has ended, with `error` (or null). False: there is no window and no
+  // task, so nobody has told the error.
+  g.__finishUI = function (panel, error) {
+    var root = panel && panel.children.length ? panel : palette && palette.visible ? palette : null;
+    if (!root && !g.__tasksLeft()) return false;
+    if (root) { interact(root, error); error = null; }
+    runTasks(error);
+    return true;
   };
   // confirm/prompt windows; the host translates the default title and the buttons.
   g.__scriptQuestion = function (type, message, initial, title) {

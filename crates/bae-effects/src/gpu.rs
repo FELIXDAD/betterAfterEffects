@@ -3,7 +3,7 @@
 //! a uniform ring with dynamic offsets and a placeholder texture.
 //!
 //! Hot-path rules (plugin spec §22.2): no buffer is created per frame (uniforms
-//! go through the ring), pipelines are created once per (kernel, format) and
+//! go through the rings), pipelines are created once per (kernel, format) and
 //! looked up by key, and every effect encodes all of its dispatches into one
 //! compute pass.
 
@@ -16,11 +16,12 @@ use bae_render::RenderError;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// Size of the uniform ring. 32 MiB = 131072 slots of 256 bytes. A slot must
-/// not come round again before the commands that read it are submitted: a heavy
-/// frame of an export can wait seconds for the GPU while a preview, which uses
-/// the same ring, goes on writing thousands of slots a second.
-const RING_SIZE: u64 = 32 << 20;
+/// Size of a uniform ring. 4 MiB = 16384 slots of 256 bytes: far more than one
+/// frame uses. A thread submits all of a frame before it draws the next.
+const RING_SIZE: u64 = 4 << 20;
+
+/// Threads with a ring of their own; any more share the last one.
+const RINGS: usize = 32;
 
 /// What a binding of a kernel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,27 +108,71 @@ pub(crate) enum Resource<'a> {
 
 /// Uniform ring: one buffer, slots handed out round-robin and written together
 /// before the next submission ([`bae_gpu::LaterWrites`]).
+///
+/// Every thread has its own. A heavy frame's commands wait seconds for the GPU
+/// before they are submitted; what other threads draw meanwhile can be more
+/// than a ring holds, and writes reach the GPU before whatever is submitted
+/// next: in one ring they would replace the waiting frame's parameters.
 struct UniformRing {
     buffer: wgpu::Buffer,
-    align: u64,
     cursor: AtomicU64,
-    later: Arc<bae_gpu::LaterWrites>,
 }
 
 impl UniformRing {
-    fn push(&self, bytes: &[u8]) -> u32 {
-        let len = (bytes.len().max(16) as u64).div_ceil(self.align) * self.align;
+    fn new(device: &wgpu::Device) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bae.effects.uniform_ring"),
+            size: RING_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            // Created mapped (zeroed) so wgpu considers the whole ring
+            // initialized: otherwise its lazy zero fill of "uninitialized"
+            // bound ranges can race with slots written by other threads.
+            mapped_at_creation: true,
+        });
+        buffer.unmap();
+        Self {
+            buffer,
+            cursor: AtomicU64::new(0),
+        }
+    }
+
+    fn push(&self, bytes: &[u8], align: u64, later: &bae_gpu::LaterWrites) -> u32 {
+        let len = (bytes.len().max(16) as u64).div_ceil(align) * align;
         loop {
             let at = self.cursor.fetch_add(len, Ordering::Relaxed) % RING_SIZE;
             if at + len <= RING_SIZE {
                 // The whole slot, so that the next one follows it.
                 let mut slot = bytes.to_vec();
                 slot.resize(len as usize, 0);
-                self.later.push(&self.buffer, at, &slot);
+                later.push(&self.buffer, at, &slot);
                 return at as u32;
             }
         }
     }
+}
+
+/// The calling thread's number: the lowest no other running thread has.
+fn thread_number() -> usize {
+    static TAKEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+    struct Number(usize);
+    impl Drop for Number {
+        fn drop(&mut self) {
+            TAKEN.lock()[self.0] = false;
+        }
+    }
+    thread_local! {
+        static NUMBER: Number = {
+            let mut taken = TAKEN.lock();
+            let free = taken.iter().position(|t| !t).unwrap_or(taken.len());
+            if free == taken.len() {
+                taken.push(true);
+            } else {
+                taken[free] = true;
+            }
+            Number(free)
+        };
+    }
+    NUMBER.with(|n| n.0)
 }
 
 /// GPU state for one device.
@@ -136,7 +181,12 @@ pub(crate) struct Runtime {
     pub queue: wgpu::Queue,
     pub particles: OnceLock<Result<crate::categories::simulation::Engine, String>>,
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
-    ring: UniformRing,
+    /// By [`thread_number`], made when the thread first draws.
+    rings: [OnceLock<UniformRing>; RINGS],
+    align: u64,
+    later: Arc<bae_gpu::LaterWrites>,
+    /// [`GpuContext::loads_edge_texels`].
+    load_edge_texels: bool,
     placeholder: wgpu::TextureView,
     linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -178,16 +228,6 @@ pub(crate) fn runtime(gpu: &Arc<GpuContext>) -> Arc<Runtime> {
 impl Runtime {
     fn new(gpu: &GpuContext, this: Weak<Runtime>) -> Self {
         let (device, queue) = (gpu.device().clone(), gpu.queue().clone());
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bae.effects.uniform_ring"),
-            size: RING_SIZE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            // Created mapped (zeroed) so wgpu considers the whole ring
-            // initialized: otherwise its lazy zero fill of "uninitialized"
-            // bound ranges can race with slots written by other threads.
-            mapped_at_creation: true,
-        });
-        buffer.unmap();
         let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(16);
         let placeholder = device
             .create_texture(&wgpu::TextureDescriptor {
@@ -210,12 +250,10 @@ impl Runtime {
             device,
             queue,
             particles: OnceLock::new(),
-            ring: UniformRing {
-                buffer,
-                align,
-                cursor: AtomicU64::new(0),
-                later: gpu.later_writes().clone(),
-            },
+            rings: [const { OnceLock::new() }; RINGS],
+            align,
+            later: gpu.later_writes().clone(),
+            load_edge_texels: gpu.loads_edge_texels(),
             placeholder,
             linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
@@ -246,21 +284,29 @@ impl Runtime {
         buffer
     }
 
-    /// Writes `bytes` into a ring slot; returns its dynamic offset.
-    pub fn uniform(&self, bytes: &[u8]) -> u32 {
-        self.ring.push(bytes)
+    /// The calling thread's ring.
+    fn ring(&self) -> &UniformRing {
+        self.rings[thread_number().min(RINGS - 1)].get_or_init(|| UniformRing::new(&self.device))
     }
 
-    /// Submits commands recorded outside a frame's encoder.
+    /// Writes `bytes` into a ring slot; returns its dynamic offset, for bind
+    /// groups made on the same thread ([`Self::bind_group`]).
+    pub fn uniform(&self, bytes: &[u8]) -> u32 {
+        self.ring().push(bytes, self.align, &self.later)
+    }
+
+    /// Submits commands recorded outside a frame's encoder, and not in the
+    /// middle of one: this thread's parameters are written now.
     pub fn submit(&self, commands: wgpu::CommandBuffer) {
-        self.ring.later.flush(&self.queue);
+        self.later.flush(&self.queue);
         self.queue.submit([commands]);
     }
 
-    /// Uniform ring binding for a pipeline with a dynamic viewport offset.
+    /// Uniform ring binding for a pipeline with a dynamic viewport offset
+    /// ([`Self::uniform`] on the same thread).
     pub fn uniform_binding(&self, size: u64) -> wgpu::BindingResource<'_> {
         wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: &self.ring.buffer,
+            buffer: &self.ring().buffer,
             offset: 0,
             size: NonZeroU64::new(size),
         })
@@ -294,7 +340,7 @@ impl Runtime {
     ) -> Result<Arc<Kernel>, RenderError> {
         let mut pending = self.pending.lock();
         match pending.get(key) {
-            Some(Some(failed)) => return Err(RenderError::Other(failed.clone())),
+            Some(Some(failed)) => return Err(RenderError::Pipeline(failed.clone())),
             Some(None) => return Err(bae_render::warming_up("an effect pipeline")),
             None => {}
         }
@@ -391,6 +437,8 @@ impl Runtime {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let constants = [("LOAD_EDGE_TEXELS", f64::from(self.load_edge_texels))];
+        let reads_edges = src.wgsl.contains("override LOAD_EDGE_TEXELS");
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(src.label),
             layout: Some(&pipeline_layout),
@@ -400,13 +448,13 @@ impl Runtime {
             // default zero fill costs a serial store loop per workgroup.
             compilation_options: wgpu::PipelineCompilationOptions {
                 zero_initialize_workgroup_memory: false,
-                ..Default::default()
+                constants: if reads_edges { &constants } else { &[] },
             },
             cache: None,
         });
         let failed = pollster::block_on(failed.pop());
         if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
-            return Err(RenderError::Other(format!(
+            return Err(RenderError::Pipeline(format!(
                 "{} ({}): pipeline creation failed: {err}",
                 src.label, src.entry
             )));
@@ -525,4 +573,73 @@ pub(crate) fn dispatch(
     pass.set_pipeline(&kernel.pipeline);
     pass.set_bind_group(0, group, offsets);
     pass.dispatch_workgroups(x, y, z);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Commands wait for the GPU before they are submitted while other threads
+    /// go on drawing (an export's heavy frame, and the preview): what those
+    /// write must not end up in the waiting commands.
+    #[test]
+    fn commands_not_submitted_yet_keep_their_parameters() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let rt = runtime(&gpu);
+        let source = || {
+            Ok(KernelSource {
+                label: "test.parameter",
+                wgsl: "@group(0) @binding(0) var<uniform> value: vec4<u32>;\n\
+                       @group(0) @binding(1) var<storage, read_write> out: array<u32>;\n\
+                       @compute @workgroup_size(1)\n\
+                       fn main() { out[0] = value.x; }"
+                    .into(),
+                entry: "main",
+                bindings: vec![(0, Binding::Uniform(16)), (1, Binding::ReadWriteBuffer)],
+                workgroup: [1; 3],
+            })
+        };
+        let key = KernelKey {
+            owner: "test".into(),
+            entry: "parameter".into(),
+            variant: 0,
+        };
+        let kernel = rt.kernel(&key, source).unwrap();
+        let buffer = |usage| {
+            rt.device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 4,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let out = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let parameter = |value: u32| rt.uniform(&[value; 4].map(u32::to_ne_bytes).concat());
+
+        let mut encoder = rt.device.create_command_encoder(&Default::default());
+        let offset = parameter(7);
+        let group = rt.bind_group(&kernel, &[Resource::Uniform, Resource::Buffer(&out)]);
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        dispatch(&mut pass, &kernel, &group, &[offset], [1, 1]);
+        drop(pass);
+        encoder.copy_buffer_to_buffer(&out, 0, &read, 0, 4);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in 0..=RING_SIZE / 16 {
+                    parameter(9);
+                }
+                gpu.flush_writes();
+            });
+        });
+        rt.submit(encoder.finish());
+
+        read.slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.wait_idle().unwrap();
+        let bytes = read.slice(..).get_mapped_range().unwrap().to_vec();
+        assert_eq!(bytes, 7u32.to_ne_bytes());
+    }
 }

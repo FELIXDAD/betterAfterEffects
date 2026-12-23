@@ -43,6 +43,9 @@ pub struct Ffx {
     /// fractions of it, and AE applies them at that size on any layer
     /// (AE 26.2.1).
     pub size: [f64; 2],
+    /// The pixel aspect ratios of that layer and of its comp: a layer and a
+    /// comp with others get points and positions as wide on the screen.
+    pub aspect: [f64; 2],
     /// The masks' ids and names (a text path names its mask by id).
     mask_ids: Vec<(u32, String)>,
     /// Text paths, by their mask's id, until every mask is read.
@@ -250,18 +253,27 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         quality: 2,
         label: 0,
         light: 0,
+        towards_letters: false,
+        named: false,
     };
     // The layer size the preset was saved from, at bytes 28–31 of `beso`.
     // All 621 presets AE 26.2.1 ships (macOS) have a `beso` of 50 or 56
     // bytes with it (575 saved from 1920 × 1080, the others from 720 × 480,
     // 720 × 486 and a few more), so 1920 × 1080 stands in only for a damaged
     // file with a shorter one.
+    let beso = Fields(besc.child(b"beso").map_or(&[], |b| b.data));
+    // The two pixel aspect ratios after it.
+    let aspect = |at| {
+        beso.f64(at)
+            .filter(|a| a.is_finite() && *a > 0.0)
+            .unwrap_or(1.0)
+    };
     let mut out = Ffx {
-        size: besc
-            .child(b"beso")
-            .map(|b| Fields(b.data))
-            .and_then(|f| Some([f64::from(f.u16(28)?), f64::from(f.u16(30)?)]))
-            .unwrap_or([1920.0, 1080.0]),
+        size: beso
+            .u16(28)
+            .zip(beso.u16(30))
+            .map_or([1920.0, 1080.0], |(w, h)| [f64::from(w), f64::from(h)]),
+        aspect: [aspect(32), aspect(40)],
         ..Ffx::default()
     };
     let mut report = Vec::new();
@@ -336,31 +348,47 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         }
     }
     untab(&mut out);
-    // Saved from a text layer with Per-character 3D: AE turns it on for the
-    // layer the preset goes on (byte 50; the 3D switch is byte 49).
+    // Text saved from a layer with Per-character 3D: AE turns it on, and the
+    // 3D switch with it, for a text layer the preset goes on (byte 50; the
+    // 3D switch is byte 49). A preset without text leaves a layer 2D, as any
+    // preset does a layer without text (AE 26.2.1).
     let per_char_3d = besc
         .child(b"beso")
         .is_some_and(|b| b.data.len() >= 52 && b.data[50] == 1);
-    if per_char_3d {
-        for attr in ["three_d", "text:per_char_3d"] {
-            out.properties.push(FfxProperty {
-                path: Vec::new(),
-                attr: attr.to_owned(),
-                spec: AttrSpec::with_value(Value::Bool(true)),
-            });
-        }
+    let text = targets
+        .iter()
+        .filter_map(|(path, _)| path.first())
+        .any(|m| m.match_name() == TEXT_ANIMATOR[0]);
+    if per_char_3d && text {
+        out.properties.push(FfxProperty {
+            path: Vec::new(),
+            attr: PER_CHAR_3D.to_owned(),
+            spec: AttrSpec::with_value(Value::Bool(true)),
+        });
     }
     Ok(out)
 }
 
 /// A preset marks the names of its own parts with a leading tab, in their
 /// names and in its expressions (`effect("\tFade Master Control")`); AE
-/// drops the marks when it applies the preset (measured in AE 26.2.1: the
-/// effect is "Fade Master Control", the expression reads it so).
+/// drops the marks when it applies the preset. In an expression a mark is a
+/// tab right after `("`, whatever is called; any other tab stays: after a
+/// closing quote, in a string that is no call's argument, after `('` or
+/// `( "` (AE 26.2.1, one crafted preset each; its own 621 presets have all
+/// their 2184 marks after `("`).
 fn untab(ffx: &mut Ffx) {
     let expression = |spec: &mut AttrSpec| {
         if let Some(x) = &mut spec.expression {
-            x.source = x.source.replace("\"\t", "\"").replace("'\t", "'");
+            // A lone tab (`split("\t")`) is no name: AE loses the whole
+            // expression there.
+            const MARK: &str = "(\"\t";
+            let mut parts = x.source.split(MARK);
+            let mut out = parts.next().unwrap_or_default().to_owned();
+            for part in parts {
+                out += if part.starts_with('"') { MARK } else { "(\"" };
+                out += part;
+            }
+            x.source = out;
         }
     };
     for e in &mut ffx.effects {
@@ -395,6 +423,8 @@ fn untabbed(name: &str) -> String {
 /// where the parts went.
 pub const PRESET_LAYER: &str = "/comps/preset/layers/preset";
 const LAYER: &str = PRESET_LAYER;
+/// Per-character 3D, which a preset turns on together with the 3D switch.
+pub const PER_CHAR_3D: &str = "text:per_char_3d";
 
 /// Reads one part of a preset (with the `mkif` before it), at `path` (AE's
 /// matchNames from the layer, `name` its name in the preset), into `out`;
@@ -946,6 +976,81 @@ mod tests {
         let source = p.spec.expression.as_ref().map(|e| e.source.as_str());
         assert_eq!(source, Some("// \u{a9}\rtime * 10"));
         assert_eq!(p.spec.value, Some(Value::Float(50.0)));
+    }
+
+    /// A tab that marks a name goes from an expression, any other stays
+    /// (each line as AE 26.2.1 reads it from a preset; AE also writes the
+    /// names in its own language).
+    #[test]
+    fn only_the_tabs_that_mark_names_go() {
+        let read = |source: &str| {
+            let path: &[&str] = &["ADBE Transform Group", "ADBE Opacity"];
+            let bytes = preset(&[(path, "Opacity")], &[tdbs(0.5, Some(source))]);
+            let ffx = read_ffx(&bytes).unwrap();
+            let expression = ffx.properties[0].spec.expression.clone();
+            expression.unwrap().source
+        };
+        assert_eq!(
+            read("effect(\"\tFade\")(\"\tAmount\") + // effect(\"\tFade\")"),
+            "effect(\"Fade\")(\"Amount\") + // effect(\"Fade\")"
+        );
+        assert_eq!(
+            read("\"x\tfoo\".split(\"\tfoo\")"),
+            "\"x\tfoo\".split(\"foo\")"
+        );
+        for kept in [
+            "a = \"\tA B\"; b = '\tsingle'; [\"\tabc\"]",
+            "a = \"abc\"\t+ 'd'\t+ \"e\"",
+            "effect('\tFade')( \"\tAmount\" )",
+            "f(\"ab\", \"\tdef\")",
+            "// it's\t\"quoted\"\tcomment",
+            // AE drops this expression ("expected localizable name").
+            "\"x\ty\".split(\"\t\")",
+        ] {
+            assert_eq!(read(kept), kept);
+        }
+    }
+
+    /// A preset's Source Text replaces the layer's, unless it has an
+    /// expression: then the layer keeps its own text and style (AE 26.2.1).
+    #[test]
+    fn source_text_with_an_expression_leaves_the_layers_text() {
+        // The text AE wrote in t20.aep ("Hello").
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/aep/t20.aep.gz");
+        let mut aep = Vec::new();
+        let file = std::fs::File::open(path).unwrap();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(file), &mut aep).unwrap();
+        let at = aep.windows(4).position(|w| w == b"btds").unwrap();
+        let size = u32::from_be_bytes(aep[at - 4..at].try_into().unwrap()) as usize;
+        let text = &aep[at + 4..at + size];
+        let read = |expression: Option<&str>| {
+            let mut body = text.to_vec();
+            if let Some(e) = expression {
+                // Its first child holds the property (`tdbs`).
+                let len = u32::from_be_bytes(body[4..8].try_into().unwrap()) as usize;
+                assert_eq!(&body[8..12], b"tdbs");
+                let mut tdbs = vec![body[12..8 + len].to_vec()];
+                tdbs.push(leaf(b"Utf8", e.as_bytes()));
+                let rest = body.split_off(8 + len);
+                body = list(b"tdbs", &tdbs);
+                body.extend(rest);
+            }
+            let target: &[&str] = &["ADBE Text Properties", "ADBE Text Document"];
+            let bytes = preset(&[(target, "Source Text")], &[list(b"btds", &[body])]);
+            let ffx = read_ffx(&bytes).unwrap();
+            let [p] = ffx.properties.as_slice() else {
+                panic!("{ffx:?}")
+            };
+            p.spec.clone()
+        };
+        let plain = read(None);
+        let Some(Value::TextDocument(d)) = &plain.value else {
+            panic!("{plain:?}")
+        };
+        assert_eq!(d.text, "Hello");
+        let driven = read(Some("time"));
+        assert_eq!(driven.value, None);
+        assert_eq!(driven.expression.unwrap().source, "time");
     }
 
     #[test]

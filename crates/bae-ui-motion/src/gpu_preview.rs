@@ -86,6 +86,35 @@ impl ChannelFrame {
     }
 }
 
+/// GPU work the system stopped ([`bae_gpu::stopped_submissions`]), and how
+/// often the preview was drawn again for it.
+#[derive(Default)]
+pub(crate) struct Stopped {
+    count: u64,
+    drawn_again: u32,
+    last: Option<std::time::Instant>,
+}
+
+impl Stopped {
+    /// Whether the preview is to be drawn again now that `count` submissions
+    /// were stopped. Not for ever: a frame the system stops each time would
+    /// keep the GPU, and with it the whole screen, hanging.
+    pub(crate) fn draw_again(&mut self, count: u64, now: std::time::Instant) -> bool {
+        /// Without a stop this long, the next one is a new accident.
+        const CALM: std::time::Duration = std::time::Duration::from_secs(30);
+        if self.count == count {
+            return false;
+        }
+        self.count = count;
+        if self.last.is_none_or(|last| now - last > CALM) {
+            self.drawn_again = 0;
+        }
+        self.last = Some(now);
+        self.drawn_again += 1;
+        self.drawn_again <= bae_gpu::DRAWN_AGAIN
+    }
+}
+
 pub(super) struct PlaybackGraph {
     frame: bae_render::PreparedFrame,
     temporal: bool,
@@ -433,6 +462,8 @@ pub(crate) struct GpuPreview {
     solid_reload: u64,
     /// Edit ▸ Purge generation last applied (`Session::purge`).
     purged: u64,
+    /// GPU work the system stopped, as of the last purge.
+    stopped: Stopped,
     /// The Edit ▸ Purge ▸ Snapshot generation last applied.
     snapshots_purged: u64,
     /// `(content hash, time, resolution)` of the published frame.
@@ -582,6 +613,10 @@ impl GpuPreview {
             effects_synced: None,
             solid_reload: 0,
             purged: 0,
+            stopped: Stopped {
+                count: bae_gpu::stopped_submissions(),
+                ..Default::default()
+            },
             snapshots_purged: 0,
             last: None,
             rect: None,
@@ -748,8 +783,6 @@ impl GpuPreview {
         Some(self.playback.effects_version(stage, effects))
     }
 
-    /// Edit ▸ Purge ▸ Image Cache Memory / All Memory: drop the rendered frames
-    /// (and reopen the footage) once per purge `generation`.
     /// Edit ▸ Purge ▸ Snapshot: every snapshot goes when `generation` changes.
     pub(super) fn purge_snapshots(&mut self, generation: u64) {
         if self.snapshots_purged != generation {
@@ -758,9 +791,20 @@ impl GpuPreview {
         }
     }
 
+    /// Edit ▸ Purge ▸ Image Cache Memory / All Memory: drop the rendered frames
+    /// (and reopen the footage) once per purge `generation`. Also when the
+    /// system stopped some of the GPU's work: any picture may miss a part.
     pub(super) fn purge(&mut self, generation: u64) {
-        if self.purged == generation {
+        let stopped = self
+            .stopped
+            .draw_again(bae_gpu::stopped_submissions(), std::time::Instant::now());
+        if self.purged == generation && !stopped {
             return;
+        }
+        if stopped {
+            tracing::warn!("the system stopped GPU work: drawing the preview again");
+            self.shown = None;
+            self.live_sent = None;
         }
         self.playback.purge();
         self.engine.renderer.reload_footage();

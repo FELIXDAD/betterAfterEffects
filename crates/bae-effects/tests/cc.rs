@@ -406,6 +406,46 @@ fn light_and_vignette_shade_as_in_ae() {
 }
 
 #[test]
+fn flo_motion_reads_where_ae_does() {
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 6.),
+            p(4, 320., 180.),
+            f(5, -4.),
+            b(6, false),
+            f(8, 1.),
+        ],
+        [
+            at(62.5, 59.0),
+            at(279.8, 122.5),
+            at(305.4, 188.4),
+            at(350.4, 76.9),
+            at(334.2, 197.0),
+        ],
+    );
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 20.),
+            p(4, 320., 180.),
+            f(5, 0.),
+            b(6, false),
+            f(8, 1.5),
+        ],
+        [
+            at(72.0, 61.0),
+            at(235.4, 105.5),
+            at(284.8, 187.5),
+            at(378.3, 52.0),
+            at(326.5, 243.4),
+        ],
+    );
+}
+
+#[test]
 fn spheres_and_cylinders_show_what_ae_does() {
     // Only ambient light: the picture as it lies on them.
     let sphere = |more: &[(u32, Value)]| {
@@ -517,6 +557,9 @@ fn extreme_controls_draw_finite_pixels() {
         "CC Cylinder",
         "CC Glass",
         "CC Plastic",
+        "CC Flo Motion",
+        "CC Light Wipe",
+        "CC Mr. Smoothie",
     ] {
         let fx = builtin(name);
         let mut rng = Rng::of(name);
@@ -550,6 +593,61 @@ fn extreme_controls_draw_finite_pixels() {
                     assert!(c.iter().all(|v| v.is_finite()), "{said} at {x}, {y}: {c:?}");
                     assert!((0. ..=1.).contains(&c[3]), "{said} at {x}, {y}: {c:?}");
                 }
+            }
+        }
+    }
+}
+
+/// CC Mr. Smoothie takes its colors from between the samples in 256 steps, by a
+/// flow layer stretched to the layer's size (AE 26.2.1).
+#[test]
+fn smoothie_follows_a_flow_of_any_size() {
+    use bae_effects::Standalone;
+    use bae_model::PrimPath;
+    use bae_render::{EffectParams, effect::LayerDependency};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(256, 200);
+    let input = Pixels::new(rect, |x, y| [x as f32 / 255., y as f32 / 255., 0.5, 1.]);
+    let flow = Pixels::new(IRect::from_size(256, 100), |x, _| {
+        let v = x as f32 / 255.;
+        [v, v, v, 1.]
+    });
+    for (order, phase, at) in [
+        (1, 0., [0.117, 0.5, 0.75]),
+        (2, 0., [0.883, 0.5, 0.25]),
+        (3, 0., [0.234, 0.996, 0.5]),
+        (4, 0., [0.766, 0.004, 0.5]),
+        (1, 90., [0.366, 0.749, 0.03]),
+    ] {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let params = vec![
+            (1, Value::PrimRef(layer.clone())),
+            f(3, 0.),
+            p(4, 20., 40.),
+            p(5, 220., 160.),
+            f(6, phase),
+            i(7, order),
+        ];
+        let inst = instance("CC Mr. Smoothie", params);
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, flow.upload(&gpu, F32))], vec![]);
+        let fx = builtin("CC Mr. Smoothie");
+        let out = fx.render(&mut target, &p, &input.upload(&gpu, F32), rect);
+        let out = out.unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        let last = if phase == 0. { 192 } else { 200 };
+        for (x, t) in [30, 128, last].into_iter().zip(at) {
+            for y in [10, 180] {
+                let c = out.get(x, y).map(|c| c * 255.);
+                let near =
+                    (c[0] - 20. - 200. * t).abs() < 0.8 && (c[1] - 40. - 120. * t).abs() < 0.8;
+                assert!(near, "{order} {phase} at {x}, {y}: {c:?}, AE {t}");
             }
         }
     }

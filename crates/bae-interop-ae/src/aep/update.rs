@@ -89,32 +89,57 @@ pub(super) fn ids(file: &[u8]) -> HashSet<u32> {
 
 /// The last of a file's [`ids`].
 pub(super) fn last_id(file: &[u8]) -> u32 {
-    ids(file).into_iter().max().unwrap_or(0)
+    last_of(ids(file).into_iter())
+}
+
+/// The last of `ids`, after which there are others (0: there are none). AE
+/// counts from 1; a damaged file may have any number for one.
+pub(super) fn last_of(ids: impl Iterator<Item = u32>) -> u32 {
+    ids.filter(|id| *id < 1 << 30).max().unwrap_or(0)
+}
+
+/// The length of a published property's id: a UUID in letters.
+const LEN: usize = 36;
+
+/// The ids in the list of what `comp` publishes, in their order.
+fn uuids(comp: &Chunk<'_>) -> Vec<[u8; LEN]> {
+    let list = comp.list_child(b"CIF3").map_or(&[][..], |l| l.data);
+    let is = |w: &[u8]| {
+        let dash = |i| matches!(i, 8 | 13 | 18 | 23);
+        let hex = |b: &u8| b.is_ascii_hexdigit();
+        w.iter()
+            .enumerate()
+            .all(|(i, b)| if dash(i) { *b == b'-' } else { hex(b) })
+    };
+    let mut found: Vec<[u8; LEN]> = Vec::new();
+    for w in list.windows(LEN).filter(|w| is(w)) {
+        let id = w.try_into().expect("its length");
+        if !found.contains(&id) {
+            found.push(id);
+        }
+    }
+    found
+}
+
+/// A number for the ids of the properties the comps of `file` publish:
+/// another one when there are others.
+pub(super) fn controllers_hash(file: &[u8]) -> u64 {
+    let mut items = HashMap::new();
+    if let Some(chunks) = body(file).ok().and_then(|b| parse_chunks(b, 0).ok()) {
+        by_id(&chunks, &mut items);
+        let mut ids: Vec<_> = items.values().flatten().flat_map(|c| uuids(c)).collect();
+        ids.sort_unstable();
+        return ids.iter().flatten().fold(ids.len() as u64, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    }
+    0
 }
 
 /// The properties a comp publishes go by random ids in AE's file, which the
 /// layers showing the comp give their values by. What BAE wrote anew has
 /// BAE's ids for them.
 fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
-    const LEN: usize = 36;
-    let uuids = |comp: &Chunk<'_>| -> Vec<[u8; LEN]> {
-        let list = comp.list_child(b"CIF3").map_or(&[][..], |l| l.data);
-        let is = |w: &[u8]| {
-            let dash = |i| matches!(i, 8 | 13 | 18 | 23);
-            let hex = |b: &u8| b.is_ascii_hexdigit();
-            w.iter()
-                .enumerate()
-                .all(|(i, b)| if dash(i) { *b == b'-' } else { hex(b) })
-        };
-        let mut found: Vec<[u8; LEN]> = Vec::new();
-        for w in list.windows(LEN).filter(|w| is(w)) {
-            let id = w.try_into().expect("its length");
-            if !found.contains(&id) {
-                found.push(id);
-            }
-        }
-        found
-    };
     let mut theirs: HashMap<Vec<u8>, [u8; LEN]> = HashMap::new();
     for (key, comp) in files.before {
         let source = files.source.get(key).copied().flatten();
@@ -145,6 +170,8 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// without a range: AE takes the file for damaged or incomplete. It leaves some of
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
 /// answering. A comp made between two saves can be without its view records.
+/// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
+/// The paragraphs of a text are one in it ([`crate::aep_text::with_paragraphs`]).
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -154,7 +181,45 @@ pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     }
     finish(&mut out, 4).ok()?;
     out.extend_from_slice(&file[12 + chunks.len()..]);
+    // Never a file that cannot be read in the place of one that can.
+    parse_chunks(body(&out).ok()?, 0).ok()?;
     Some(out)
+}
+
+/// Whether `chunks` end where the last one does: another can follow. (Not in a
+/// damaged file, where a length may be off by some bytes.)
+fn ends_whole(chunks: &[u8]) -> bool {
+    let mut at = 0;
+    while let Some(len) = Fields(chunks).u32(at + 4) {
+        let end = (at + 8).checked_add(len as usize);
+        let Some(end) = end.and_then(|end| end.checked_next_multiple_of(2)) else {
+            return false;
+        };
+        at = end;
+    }
+    at == chunks.len()
+}
+
+/// BAE 0.2.0 numbered the texts of a layer by their place alone, and AE shows
+/// the picture it has of a number: these `numbers` (`pgui`, of the text list
+/// `text`) are of the content too then, as they are written now. Whether any
+/// was such a one. After Effects keeps the number of a text it opened: in a
+/// file it saved since, the text is its own and the number stays.
+fn number_by_content(text: &[u8], numbers: &mut [u8]) -> bool {
+    // An odd length has a byte after it.
+    if !super::font_records::by_bae(text.strip_suffix(&[0]).unwrap_or(text)) {
+        return false;
+    }
+    let content = super::write::fingerprint(text).to_be_bytes();
+    let mut any = false;
+    for number in numbers.as_chunks_mut::<24>().0 {
+        let (head, number) = number.split_at_mut(8);
+        if head == b"pgui\0\0\0\x10" && number[..8] == [0; 8] && number[8..] != [0; 8] {
+            number[..8].copy_from_slice(&content);
+            any = true;
+        }
+    }
+    any
 }
 
 /// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
@@ -162,6 +227,8 @@ pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
 /// are of an effect's definition, not of one on a layer.
 fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines: bool) -> bool {
     let (mut at, mut mended, mut name) = (0, false, &[][..]);
+    // The text last written to `out`: AE knows it by the numbers after it.
+    let mut text = 0..0;
     while depth < 64
         && let Some(len) = Fields(raw).u32(at + 4)
         && let start = at + 8
@@ -171,7 +238,16 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
         let id = &raw[at..at + 4];
         let from = out.len();
         out.extend_from_slice(&raw[at..start]);
-        if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
+        if id == b"LIST"
+            && let Some(text) = data.strip_prefix(b"btdk")
+            && let Some(whole) = crate::aep_text::with_paragraphs(text)
+        {
+            out.extend_from_slice(b"btdk");
+            out.extend_from_slice(&whole);
+            let size = (whole.len() + 4) as u32;
+            out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
+            mended = true;
+        } else if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
             let defines = defines || kind == b"EfDf";
@@ -185,6 +261,7 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             if kind == b"tdbs"
                 && sliders.contains(&name)
+                && ends_whole(inside)
                 && let Some((min, max)) = range_without(inside)
             {
                 for (id, v) in [(b"tdum", min), (b"tduM", max)] {
@@ -196,10 +273,20 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             let size = (out.len() - from - 8) as u32;
             out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
+            if kind == b"btds" {
+                text = from..out.len();
+            } else if kind == b"btgu" {
+                let (written, numbers) = out.split_at_mut(from + 12);
+                mended |= number_by_content(&written[text.clone()], numbers);
+            }
         } else {
             out.extend_from_slice(data);
             if id == b"tdmn" {
                 name = data;
+            }
+            if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
+                out[from + 8 + 39] |= 0x80;
+                mended = true;
             }
             let head = Fields(data);
             if id == b"lhd3"

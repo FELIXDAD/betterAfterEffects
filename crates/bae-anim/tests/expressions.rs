@@ -2462,10 +2462,32 @@ fn let_and_const_match_javascript() {
     }
 }
 
+/// AE's JavaScript reads a number that starts with 0 in eights, unless it has
+/// an 8 or a 9.
+#[test]
+fn numbers_that_start_with_zero() {
+    for (source, value) in [
+        ("2 * 010 * 010", 128.0),
+        ("010 + 1", 9.0),
+        ("09 + 00 + 0.5 + 0", 9.5),
+        ("0 + 10", 10.0),
+    ] {
+        let s = stage(|b| {
+            let layer = b.layer(MAIN, "a", "null");
+            b.expr(&layer, "transform:rotation", 7.0, source);
+        });
+        let comp = eval(&s, 0.0);
+        assert!(comp.errors.is_empty(), "{source}: {:?}", comp.errors);
+        assert_eq!(comp.layers[0].transform.rotation.z, value, "{source}");
+    }
+}
+
 #[test]
 fn compiled_expressions_match_javascript() {
     let exprs: &[&str] = &[
         "var a = 3, b; b = a * 2; if (b > 5) { b += 1 } else b = 0; b",
+        "1 / Math.round(-0.4) < 0 ? 1 : 2",
+        "1 / Math.round(-0.5) < 0 ? 1 : 2",
         "var d = Math.floor(time * 2) % 3; switch (d) { case 0: 10; break; case 1: 20; default: 30 }",
         "switch ('x') { case 'y': 1; break; default: 2; case 'z': 3 }",
         "time > 1 && time < 3 ? value * 2 : -value",
@@ -3946,5 +3968,130 @@ fn settled_calls_replay_transitive_reads_after_an_untraced_warmup() {
             reads.iter().any(|r| r.prim == p("/comps/main/layers/A")),
             "{reads:?}"
         );
+    }
+}
+
+/// Nested deeper than the stack has room for, and long chains as scripts
+/// write them: a value or an error, on a thread with as little stack as
+/// Windows gives the first one.
+#[test]
+fn deep_expressions_are_a_value_or_an_error() {
+    let deep = |open: &str, close: &str, n: usize| {
+        let value = if open.ends_with("{ ") { "" } else { "1" };
+        format!("{}{value}{}", open.repeat(n), close.repeat(n))
+    };
+    let chain = |n: usize| {
+        let cases: String = (1..n)
+            .map(|i| format!("if (time < {i}) {i};\nelse "))
+            .collect();
+        format!("{cases}5")
+    };
+    let sum = |n: usize| format!("1{}", " + 1".repeat(n - 1));
+    let run = |source: &str| {
+        let s = stage(|b| {
+            let layer = b.layer(MAIN, "a", "null");
+            b.expr(&layer, "transform:rotation", 7.0, source);
+        });
+        std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().stack_size(1 << 20);
+            let run = || {
+                bae_anim::expression_syntax_error(source);
+                let comp = eval(&s, 0.0);
+                (comp.layers[0].transform.rotation.z, comp.errors.len())
+            };
+            thread.spawn_scoped(scope, run).unwrap().join().unwrap()
+        })
+    };
+    for n in [40, 400, 1500] {
+        assert_eq!(run(&chain(n)), (1.0, 0));
+        assert_eq!(run(&sum(n)), (n as f64, 0));
+        let cases = "time > 9 ? 1 : ".repeat(n) + "5";
+        assert_eq!(run(&cases), (5.0, 0));
+        // In a chain the operators still count from the left.
+        assert_eq!(run(&format!("{n}{}", " - 1".repeat(n))), (0.0, 0));
+        let all = format!("(1{}) ? 3 : 4", " && 1".repeat(n));
+        assert_eq!(run(&all), (3.0, 0));
+        let any = format!("(1 && 0{} || 6 && 2) + 1", " || 0".repeat(n));
+        assert_eq!(run(&any), (3.0, 0));
+    }
+    for source in [
+        chain(500),
+        chain(20_000),
+        sum(500),
+        sum(100_000),
+        deep("(", ")", 100),
+        deep("(", ")", 100_000),
+        deep("[", "]", 5000),
+        deep("-(", ")", 5000),
+        deep("!", "", 50_000),
+        deep("1 ? 1 : ", "", 500),
+        deep("1 ? 1 : ", "", 50_000),
+        deep("{ ", "}", 5000),
+        deep("a => ", "", 5000),
+        deep("(function () { ", "})", 3000),
+        deep("new ", "", 5000),
+        deep("`${", "}`", 1000),
+        format!("x{}", ".x".repeat(50_000)),
+        format!("x{}", "[1]".repeat(5000)),
+        format!("x{}", "(1)".repeat(20_000)),
+    ] {
+        let (value, errors) = run(&source);
+        assert!(value == 7.0 || errors == 0, "{}", &source[..30]);
+    }
+}
+
+/// What only one type of layer has is undefined on the others (AE 26.2.1,
+/// JavaScript engine). AE's own presets ask `thisLayer.text ||
+/// thisLayer.content` whether a layer's points are the comp's, and moved
+/// pictures by the difference where the answer was always yes.
+#[test]
+fn layers_have_only_the_members_of_their_type() {
+    const ASKS: &str =
+        r#"if (thisLayer.text || thisLayer.content) { toComp(anchorPoint) } else { anchorPoint }"#;
+    let s = stage(|b| {
+        for kind in ["solid", "text", "shape", "null", "camera", "light"] {
+            let l = b.layer(MAIN, kind, kind);
+            b.set(&l, "transform:position", Value::Vec3([200.0, 100.0, 0.0]))
+                .set(&l, "transform:anchor_point", Value::Vec3([30.0, 20.0, 0.0]));
+            if !matches!(kind, "camera" | "light") {
+                b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                    .prim(&format!("{l}/effects/p"), PrimType::EFFECT)
+                    .set(
+                        &format!("{l}/effects/p"),
+                        "match_name",
+                        "ADBE Point Control",
+                    )
+                    .expr(
+                        &format!("{l}/effects/p"),
+                        "param:0001",
+                        Value::Vec2([0.0; 2]),
+                        ASKS,
+                    );
+            }
+        }
+        let t = b.layer(MAIN, "probe", "text");
+        b.expr(
+            &t,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
+            r#"["solid", "text", "shape", "null", "camera", "light"].map((n) => {
+                const l = thisComp.layer(n);
+                return ["text", "content", "cameraOption", "lightOption", "zoom", "intensity"]
+                    .filter((m) => l[m] !== undefined).join(" ");
+            }).join("|") + "|" + typeof content"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[6].text.as_ref().unwrap().text,
+        "|text|content||cameraOption zoom|lightOption intensity|undefined"
+    );
+    let point = |i: usize| ec.layers[i].effects[0].param(1).cloned();
+    for (i, at) in [[30.0, 20.0], [200.0, 100.0], [200.0, 100.0], [30.0, 20.0]]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(point(i), Some(Value::Vec2(at)), "layer {i}");
     }
 }

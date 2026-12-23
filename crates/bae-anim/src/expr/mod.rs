@@ -10,6 +10,7 @@
 //!   Host functions called from JavaScript read it; they never hold a borrow while
 //!   calling back into JavaScript.
 
+mod depth;
 pub(crate) mod fast;
 mod limit;
 pub(crate) mod noise;
@@ -941,6 +942,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             out_point: l.timing.out_point.as_seconds(),
             start_time: l.timing.start_time.as_seconds(),
             size,
+            kind: l.kind,
         })
     }
 
@@ -1398,7 +1400,10 @@ const LOCALS: &[(&str, &str)] = &[
         "sourceRectAtTime",
         "thisLayer.sourceRectAtTime.bind(thisLayer)",
     ),
-    ("content", "thisLayer.content.bind(thisLayer)"),
+    (
+        "content",
+        "thisLayer.content && thisLayer.content.bind(thisLayer)",
+    ),
     ("points", "thisProperty.points.bind(thisProperty)"),
     ("inTangents", "thisProperty.inTangents.bind(thisProperty)"),
     ("outTangents", "thisProperty.outTangents.bind(thisProperty)"),
@@ -2659,7 +2664,10 @@ fn read_prop_settled(
         prop.sample(&cx)
     } {
         Value::Enum(s) => menu_number(layer, prim, attr, &s).map_or(Value::Enum(s), Value::Float),
-        v => v,
+        v => match layer.share(own(prim, layer), attr) {
+            Some(share) => share.shown(v),
+            None => v,
+        },
     };
     let settled = match prop {
         crate::eval::Prop::Static(_) => true,
@@ -3453,10 +3461,14 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         lt: layer.timing.layer_time(ct),
                         js: Some(&ctx),
                     };
-                    components(&if pre {
+                    let v = if pre {
                         prop.sample_pre(&cx)
                     } else {
                         prop.sample(&cx)
+                    };
+                    components(&match layer.share(own(&prim, layer), &attr) {
+                        Some(share) => share.shown(v),
+                        None => v,
                     })
                 };
                 let (a, b) = (at(t0), at(t1));
@@ -3484,16 +3496,24 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 note_read(|| ExprRead::attr(prim_path(&prim, layer), &attr, None));
                 let keys = Array::new(ctx.clone())?;
                 let path = own(&prim, layer);
-                if let Some(curve) = layer.find_prop(path, &attr).and_then(|p| p.curve()) {
+                let prop = layer.find_prop(path, &attr);
+                // With an expression the keys are what it sees already.
+                let share = prop
+                    .filter(|p| !matches!(p, crate::eval::Prop::Expr(_)))
+                    .and_then(|_| layer.share(path, &attr));
+                if let Some(curve) = prop.and_then(|p| p.curve()) {
                     let mut samples: Vec<_> = curve
                         .keys()
-                        .map(|(t, v)| (layer.timing.comp_time(t), v))
+                        .map(|(t, v)| {
+                            let v = share.map_or_else(|| v.clone(), |s| s.shown(v.clone()));
+                            (layer.timing.comp_time(t), v)
+                        })
                         .collect();
                     samples.sort_by_key(|(t, _)| *t);
                     for (i, (t, v)) in samples.into_iter().enumerate() {
                         let key = Object::new(ctx.clone())?;
                         key.set("time", t.as_seconds())?;
-                        let value = property_value(&ctx, layer, path, &attr, v)?;
+                        let value = property_value(&ctx, layer, path, &attr, &v)?;
                         if let Some(a) = value.as_array().filter(|a| a.len() == 1) {
                             key.set("value", a.get::<rquickjs::Value<'_>>(0)?)?;
                         } else {

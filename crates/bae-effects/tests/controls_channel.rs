@@ -5,8 +5,8 @@ mod common;
 use bae_effects::get;
 use bae_model::{PrimPath, Value};
 use bae_render::{
-    IRect, LayerContent, MaskMode, OutputAlpha, RenderComp, RenderLayer, RenderMask, RenderRequest,
-    Renderer, Resolution, fixture::rect_path,
+    EffectParams, IRect, LayerContent, MaskMode, OutputAlpha, RenderComp, RenderLayer, RenderMask,
+    RenderRequest, Renderer, Resolution, fixture::rect_path,
 };
 
 use common::{F16, F32, Pixels, assert_close, context, instance, run, run_depth};
@@ -133,8 +133,8 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
         (4, false, 5),
         (1, true, 100),
     ] {
-        let extrema = |src: &Pixels, minimum: bool| {
-            Pixels::new(r, |x, y| {
+        let extrema = |src: &Pixels, minimum: bool, over: IRect| {
+            Pixels::new(over, |x, y| {
                 let mut a = if minimum { 1.0f32 } else { 0.0f32 };
                 for iy in y - radius..=y + radius {
                     for ix in x - radius..=x + radius {
@@ -149,9 +149,12 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
                 [0.5 * a, 0.25 * a, a, a]
             })
         };
-        let first = extrema(&input, matches!(op, 1 | 3));
+        // A maximum grows past the layer before the minimum after it (AE
+        // 26.2.1): the layer's edges stay where they are.
+        let over = if op == 4 { r.inflate(radius) } else { r };
+        let first = extrema(&input, matches!(op, 1 | 3), over);
         let want = if op >= 3 {
-            extrema(&first, op == 4)
+            extrema(&first, op == 4, r)
         } else {
             first
         };
@@ -177,6 +180,54 @@ fn minimax_matches_a_direct_extremum_and_is_roi_invariant() {
     }
 }
 
+/// Maximum grows a layer's alpha past its edges, by the radius in each
+/// direction it works in, black where only the alpha is asked for (AE 26.2.1,
+/// a 400 × 220 picture at radius 20: AE's preset Chip Foil starts so).
+#[test]
+fn minimax_and_the_choker_grow_past_the_layer() {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(40, 24);
+    let input = Pixels::new(r, |_, _| [0.25, 0.5, 0.75, 1.0]);
+    let around = r.inflate(12);
+    let grown = |name: &str, params: Vec<(u32, Value)>| {
+        let out = run(&gpu, F32, get(name).unwrap(), params, &input, around, 1.0);
+        (out.get(-5, -5), out.get(-5, 10), out.get(-9, 10))
+    };
+    let minimax = |channel, direction| {
+        let params = vec![
+            (1, Value::Int(2)),
+            (2, Value::Float(8.0)),
+            (3, Value::Int(channel)),
+            (4, Value::Int(direction)),
+        ];
+        grown("ADBE Minimax", params)
+    };
+    let (none, black) = ([0.0; 4], [0.0, 0.0, 0.0, 1.0]);
+    let full = [0.25, 0.5, 0.75, 1.0];
+    assert_eq!(minimax(6, 1), (black, black, none));
+    assert_eq!(minimax(6, 2), (none, black, none));
+    assert_eq!(minimax(2, 1), (full, full, none));
+    assert_eq!(minimax(1, 1), (none, none, none));
+    let (_, near, far) = grown("ADBE Simple Choker", vec![(2, Value::Float(-20.0))]);
+    assert!(near[3] > 0.9 && far[3] < 0.5, "{near:?} {far:?}");
+
+    let bounds = |channel| {
+        let effect = get("ADBE Minimax").unwrap().effect();
+        let params = vec![
+            (1, Value::Int(2)),
+            (2, Value::Float(8.0)),
+            (3, Value::Int(channel)),
+        ];
+        let fx = instance("ADBE Minimax", params);
+        let params = EffectParams {
+            layer_bounds: r,
+            ..EffectParams::new(&fx)
+        };
+        effect.output_bounds(&params, r)
+    };
+    assert_eq!((bounds(6), bounds(1)), (r.inflate(8), r));
+}
+
 #[test]
 fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
     let Some(gpu) = context() else { return };
@@ -192,8 +243,8 @@ fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
     let out = run(&gpu, F32, fx, vec![(2, Value::Float(-0.5))], &input, r, 1.0);
     let spread = out.get(2, 2);
     assert!(spread[3] > 0.1 && spread[3] < 0.5);
-    assert!((spread[0] - spread[3]).abs() < 1e-6);
-    assert!((spread[1] - 0.5 * spread[3]).abs() < 1e-6);
+    // Black: nothing is there, as beside a letter (AE 26.2.1).
+    assert_eq!(spread[..3], [0.0; 3]);
     // AE 26.2 at 0.5: about 3 of 255 two pixels out from a hard edge, less
     // from a one-pixel line.
     assert!(out.get(1, 2)[3] < 0.015, "{:?}", out.get(1, 2));
@@ -404,6 +455,115 @@ fn fill_uses_one_mask_or_both_through_the_render_graph() {
         assert_eq!(alpha(14), 1.);
         let green = half::f16::from_le_bytes(raw.pixel(14, 4)[2..4].try_into().unwrap()).to_f32();
         assert_eq!(green, if all { 0. } else { 0.75 });
+    }
+}
+
+/// What a wipe or a key takes away comes back with its colours when a later
+/// effect makes it visible, changed by the colour corrections in between; a blur
+/// loses them (AE 26.2.1: its presets Barn Doors and Clam Shell wipe the whole
+/// picture away and invert the alpha).
+#[test]
+fn revealed_pixels_have_the_colours_they_had() {
+    let Some(gpu) = context() else { return };
+    let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), 32, 16);
+    comp.layers.push(RenderLayer::new(
+        PrimPath::new("/comps/main/layers/a").unwrap(),
+        LayerContent::Solid {
+            color: [0.75, 0.5, 0.25, 1.],
+            width: 32,
+            height: 16,
+        },
+    ));
+    let mut renderer = Renderer::new(gpu.clone());
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    let float = |v: f64| Value::Float(v);
+    let wipe = |amount: f64, angle: f64| {
+        let params = vec![(1, float(amount)), (2, float(angle))];
+        instance("ADBE Linear Wipe", params)
+    };
+    let invert = |channel| instance("ADBE Invert", vec![(1, Value::Int(channel))]);
+    let shown = instance("ADBE Shift Channels", vec![(1, Value::Int(9))]);
+    let mut levels = [0., 1., 1., 0., 1.].repeat(5);
+    (levels[23], levels[24]) = (1., 0.);
+    let levels = vec![
+        (1, Value::Int(5)),
+        (2, Value::FloatList(levels)),
+        (6, float(1.)),
+        (7, float(0.)),
+    ];
+    let levels = instance("ADBE Easy Levels2", levels);
+    let fill = vec![(2, Value::Color([0., 1., 0., 1.]))];
+    let fill = instance("ADBE Fill", fill);
+    let blur = instance("ADBE Gaussian Blur 2", vec![(1, float(4.))]);
+    let red = [0.75, 0.5, 0.25, 1.];
+    let none = [0.; 4];
+    // The left and the right half: the wipe takes the left first.
+    let spread = instance("ADBE Simple Choker", vec![(2, float(-30.))]);
+    let grown = vec![(1, Value::Int(2)), (2, float(20.)), (3, Value::Int(6))];
+    let grown = instance("ADBE Minimax", grown);
+    let cases = [
+        // First with a mask over the left.
+        (vec![invert(16)], none, red),
+        (vec![invert(1), invert(16)], none, [0.25, 0.5, 0.75, 1.]),
+        (vec![spread], red, red),
+        (vec![grown], red, red),
+        (vec![wipe(100., 90.), invert(16)], red, red),
+        (vec![wipe(50., 90.), wipe(50., -90.), invert(16)], red, red),
+        (vec![wipe(50., 90.), invert(16)], red, none),
+        (vec![wipe(50., 90.), levels], red, none),
+        (vec![wipe(50., 90.), shown], red, red),
+        (
+            vec![wipe(50., 90.), invert(1), invert(16)],
+            [0.25, 0.5, 0.75, 1.],
+            none,
+        ),
+        (
+            vec![wipe(50., 90.), fill, invert(16)],
+            [0., 1., 0., 1.],
+            none,
+        ),
+        // Twice inverted: the second reveals the right half.
+        (vec![wipe(50., 90.), invert(16), invert(16)], none, red),
+        (
+            vec![wipe(100., 90.), blur, invert(16)],
+            [0., 0., 0., 1.],
+            [0., 0., 0., 1.],
+        ),
+    ];
+    for (i, (effects, left, right)) in cases.into_iter().enumerate() {
+        let layer = &mut comp.layers[0];
+        layer.masks = match i {
+            0..4 => vec![rectangle_mask(&layer.path, "left", [0., 0., 20., 16.])],
+            _ => Vec::new(),
+        };
+        comp.layers[0].effects = effects;
+        for (k, effect) in comp.layers[0].effects.iter_mut().enumerate() {
+            effect.path = PrimPath::new(&format!("/comps/main/layers/a/effects/e{k}")).unwrap();
+        }
+        for resolution in [Resolution::Full, Resolution::Half] {
+            let request = RenderRequest {
+                resolution,
+                ..RenderRequest::full()
+            };
+            let frame = renderer.render_frame(&comp, &request).unwrap();
+            let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+            for (x, want) in [(4, left), (24, right)] {
+                let factor = resolution.factor();
+                let pixel = raw.pixel(x / factor, 8 / factor);
+                let got: [f32; 4] = std::array::from_fn(|c| {
+                    let at = pixel[2 * c..2 * c + 2].try_into().unwrap();
+                    half::f16::from_le_bytes(at).to_f32()
+                });
+                let close = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.004);
+                assert!(
+                    close,
+                    "case {i} at {x}, {resolution:?}: {got:?}, not {want:?}"
+                );
+            }
+        }
     }
 }
 

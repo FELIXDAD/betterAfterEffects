@@ -21,6 +21,8 @@ use crate::{ScriptEnv, ScriptReport};
 pub(crate) struct RunState<'a, 'e, 't> {
     pub sessions: Option<&'a crate::ScriptSessions>,
     pub engine_name: Option<&'a str>,
+    /// The interactive run ([`crate::ScriptWindows`]) this is a part of.
+    pub window: Option<u64>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
     /// The engine's; that of the window or session the run goes on in.
     pub scope: std::sync::Arc<crate::RunScope>,
@@ -35,6 +37,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub selected_props: Vec<(PrimPath, String)>,
     /// Layer contents selected (`group.selected = …`).
     pub selected_groups: Vec<PrimPath>,
+    /// Items selected in the Project panel.
+    pub selected_items: Vec<PrimPath>,
     pub selected_keys: Vec<bae_motion::keys::KeyRef>,
     /// The run changed the selection: the view gets it when the run ends.
     pub selection_changed: bool,
@@ -235,6 +239,8 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
         "type": ty,
         "name": query::display_name(&v),
         "parent": parent_folder(stage, path),
+        "comment": v.value("comment").and_then(|c| c.as_str().map(str::to_owned)),
+        "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
     });
     match ty {
         "comp" => {
@@ -276,15 +282,15 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "hideShyLayers": on("hide_shy_layers"),
                 "preserveNestedResolution": on("preserve_resolution"),
                 "dropFrame": on("drop_frame"),
+                "preserveNestedFrameRate": on("preserve_frame_rate"),
+                "renderer": at("renderer").and_then(|r| r.as_str().map(str::to_owned)),
             });
             merge(&mut out, o);
         }
         "folder" => {}
         _ => {
             let num = |a: &str| query::static_value(&v, a).and_then(|x| x.as_f64());
-            let duration = query::static_value(&v, "duration")
-                .and_then(|x| x.as_time())
-                .map_or(0.0, secs);
+            let duration = bae_model::asset::item_duration(&v).map_or(0.0, secs);
             let rate = match query::static_value(&v, "frame_rate") {
                 Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
                 _ => 0.0,
@@ -304,6 +310,17 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                     "kind": query::static_value(&v, "kind").and_then(|k| k.as_str().map(str::to_owned)),
                     "color": color,
                     "file": query::static_value(&v, "file").and_then(|f| f.as_str().map(str::to_owned)),
+                    "alphaMode": query::static_value(&v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
+                    "premulColor": match query::static_value(&v, "premultiply_color") {
+                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
+                        _ => json!([0.0, 0.0, 0.0]),
+                    },
+                    "invertAlpha": bool_attr(&v, "invert_alpha", false),
+                    // The file's own rate, once another is assumed.
+                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
+                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
+                        _ => Json::Null,
+                    },
                 }),
             );
         }
@@ -350,6 +367,13 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "blendingMode": enum_attr("blend_mode"),
         "autoOrient": enum_attr("auto_orient"),
         "quality": enum_attr("quality"),
+        "sampling": enum_attr("sampling"),
+        "frameBlending": enum_attr("frame_blending"),
+        "audioEnabled": bool_attr(&v, "audio_enabled", true),
+        "environmentLayer": bool_attr(&v, "environment_layer", false),
+        "threeDPerChar": bae_motion::text_outlines::per_character_3d(stage, path),
+        "timeRemapEnabled": query::is_remapped(stage, path),
+        "canTimeRemap": query::source_duration(stage, path).is_some(),
         "parent": prim_ref(&v, "parent"),
         "source": prim_ref(&v, "source"),
     }))
@@ -943,6 +967,18 @@ impl RunState<'_, '_, '_> {
                 self.invoke("layer.set_attr", switch("preserve_transparency"))
             }
             "guideLayer" => self.invoke("layer.set_attr", switch("guide")),
+            "audioEnabled" => self.invoke("layer.set_attr", switch("audio_enabled")),
+            "environmentLayer" => self.invoke("layer.set_attr", switch("environment_layer")),
+            "quality" | "sampling" | "frame_blending" => self.invoke(
+                "layer.set_attr",
+                json!({ "layers": [&path], "attr": field, "value": {"type": "enum", "value": string(args, "value")?} }),
+            ),
+            "threeDPerChar" => {
+                self.invoke("text.per_character_3d", json!({ "layers": [&path], "enabled": value }))
+            }
+            "timeRemapEnabled" => {
+                self.invoke("layer.time_remap", json!({ "layers": [&path], "enabled": value }))
+            }
             "label" => self.invoke(
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "label", "value": {"type": "int", "value": value.as_f64().unwrap_or(0.0) as i64} }),
@@ -1124,6 +1160,8 @@ impl RunState<'_, '_, '_> {
             "motionBlurAdaptiveSampleLimit" => params["adaptive_sample_limit"] = value.clone(),
             "preserveNestedResolution" => params["preserve_resolution"] = value.clone(),
             "dropFrame" => params["drop_frame"] = value.clone(),
+            "preserveNestedFrameRate" => params["preserve_frame_rate"] = value.clone(),
+            "renderer" => params["renderer"] = value.clone(),
             "workAreaStart" | "workAreaDuration" => {
                 let info = query::comp_info(self.stage(), &comp).ok_or("expected composition")?;
                 let t = flicks(value.as_f64().ok_or("expected seconds")?);
@@ -1435,6 +1473,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             "selected": s.selection(None).iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "selectedProps": s.selected_props.iter().map(|(p, a)| json!([p, a])).collect::<Vec<_>>(),
             "selectedGroups": s.selected_groups.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+            "selectedItems": s.selected_items.iter().filter(|i| s.stage().has_prim(i)).map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
         })),
@@ -1464,12 +1503,23 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "scheduleTask" | "cancelTask" if s.application.is_some() => {
             let sessions = s.sessions.ok_or("script sessions are unavailable")?;
             if method == "scheduleTask" {
-                sessions.schedule(args, s.engine_name.unwrap_or("main"), s.file.as_deref())
+                let place = match (s.window, s.engine_name) {
+                    (Some(id), _) => crate::sessions::TaskPlace::Window(id),
+                    (None, Some(name)) => crate::sessions::TaskPlace::Session(name.to_owned()),
+                    (None, None) => crate::sessions::TaskPlace::Main,
+                };
+                sessions.schedule(args, place, s.file.as_deref(), &s.scope)
             } else {
                 sessions.cancel(args["id"].as_u64().ok_or("invalid task id")?);
                 Ok(Json::Null)
             }
         }
+        // Whether tasks of this interactive run are still to come.
+        "tasksLeft" => Ok(json!(
+            s.window
+                .zip(s.sessions)
+                .is_some_and(|(id, sessions)| sessions.has_tasks(id))
+        )),
         "undoGroup" => {
             let name = string(args, "name").unwrap_or_default();
             if s.report.undo_group.is_none() {
@@ -1515,6 +1565,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     "blend_colors_using_gamma_1": args["linearBlending"].as_bool(),
                     "working_space": space,
                     "linearize": args["linearizeWorkingSpace"].as_bool(),
+                    "time_display": args["timeDisplay"].as_str(),
+                    "expression_engine": args["expressionEngine"].as_str(),
                 }),
             )
         }
@@ -1543,6 +1595,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                     })
             };
             let flag = |attr: &str| value(attr).and_then(|v| v.as_bool()).unwrap_or(false);
+            let word = |attr: &str| value(attr).and_then(|v| v.as_str().map(str::to_owned));
             let space = value("working_space")
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .filter(|v| !v.is_empty());
@@ -1551,7 +1604,25 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "linearBlending": flag("blend_colors_using_gamma_1"),
                 "workingSpace": space.as_deref().unwrap_or("None"),
                 "linearizeWorkingSpace": flag("linearize"),
+                "timeDisplay": word("time_display"),
+                "expressionEngine": word("expression_engine"),
             }))
+        }
+        // What TextDocument.resetCharStyle and resetParagraphStyle bring.
+        "textDefaults" => Ok(crate::convert::text_to_js(&bae_model::TextDocument::new(
+            "",
+            bae_motion::text::DEFAULT_FONT,
+            bae_motion::text::DEFAULT_SIZE,
+        ))),
+        "selectItem" => {
+            let item = path(args, "path")?;
+            s.selected_items.retain(|i| *i != item);
+            if args["value"].as_bool() == Some(true) {
+                s.selected_items.push(item);
+            }
+            s.selection_changed = true;
+            s.generation += 1;
+            Ok(Json::Null)
         }
         // Null once a later edit removed it.
         "nameOf" => Ok(s

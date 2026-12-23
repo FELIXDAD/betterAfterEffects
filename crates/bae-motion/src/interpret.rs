@@ -1,16 +1,41 @@
 //! File ▸ Interpret Footage ▸ Main (AE: Cmd/Ctrl+Alt+G): how footage items are
 //! read — alpha (ignore / straight / premultiplied with a matte color), frame
-//! rate (the file's or an assumed one), pixel aspect ratio and loop count.
+//! rate (the file's or an assumed one), pixel aspect ratio, loop count and
+//! whether the pixels are linear light.
 //! `footage.interpret` changes the selected items in one undo step.
 
 use bae_model::{Command, CommandError, FrameRate, PrimPath, PrimType, Transaction, Value};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::query;
 use crate::util::{ensure_unlocked, fail, set};
 
 /// The file's own frame rate, kept while an assumed rate is in use.
-pub const FILE_FRAME_RATE: &str = "file:frame_rate";
+pub use bae_model::asset::attrs::FRAME_RATE as FILE_FRAME_RATE;
+
+/// Layers that were made while the item was longer end where the file does.
+fn end_with_the_file(tx: &mut Transaction<'_>, item: &PrimPath) -> Result<(), CommandError> {
+    for layer in crate::layer::layers_showing(tx.stage(), std::slice::from_ref(item)) {
+        let Some(end) = query::source_duration(tx.stage(), &layer) else {
+            continue;
+        };
+        if query::is_remapped(tx.stage(), &layer) {
+            continue;
+        }
+        let was = query::layer_timing(tx.stage(), &layer);
+        let now = was.ending_at(end);
+        for (attr, was, now) in [
+            ("in_point", was.in_point, now.in_point),
+            ("out_point", was.out_point, now.out_point),
+        ] {
+            if was != now {
+                set(tx, &layer, attr, Value::Time(now))?;
+            }
+        }
+    }
+    Ok(())
+}
 
 pub struct InterpretFootage;
 
@@ -27,6 +52,10 @@ pub struct InterpretFootageParams {
     /// Invert Alpha (AE).
     #[serde(default)]
     pub invert_alpha: Option<bool>,
+    /// Interpret As Linear Light: `off`, `on` or `on_32bpc` (files of float
+    /// pixels only: EXR, float TIFF).
+    #[serde(default)]
+    pub linear_light: Option<String>,
     /// Assume this frame rate (fps); see `use_file_frame_rate`.
     #[serde(default)]
     pub frame_rate: Option<f64>,
@@ -45,7 +74,7 @@ impl Command for InterpretFootage {
     type Output = ();
     const ID: &'static str = "footage.interpret";
     const TITLE: &'static str = "Interpret Footage";
-    const DESCRIPTION: &'static str = "Change how footage items are interpreted (AE File > Interpret Footage > Main): alpha (ignore, straight, premultiplied with a matte color; invert), frame rate (the file's or an assumed one), pixel aspect ratio, loop count. One undo step.";
+    const DESCRIPTION: &'static str = "Change how footage items are interpreted (AE File > Interpret Footage > Main): alpha (ignore, straight, premultiplied with a matte color; invert), linear light (off, on, on_32bpc), frame rate (the file's or an assumed one), pixel aspect ratio, loop count. One undo step.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         if p.items.is_empty() {
@@ -55,6 +84,11 @@ impl Command for InterpretFootage {
             && !matches!(a.as_str(), "ignore" | "straight" | "premultiplied")
         {
             return Err(fail("alpha_mode must be ignore, straight or premultiplied"));
+        }
+        if let Some(l) = &p.linear_light
+            && !matches!(l.as_str(), "off" | "on" | "on_32bpc")
+        {
+            return Err(fail("linear_light must be off, on or on_32bpc"));
         }
         if p.frame_rate.is_some_and(|f| !(f.is_finite() && f > 0.0)) {
             return Err(fail("frame_rate must be positive"));
@@ -90,6 +124,9 @@ impl Command for InterpretFootage {
             if let Some(invert) = p.invert_alpha {
                 set(tx, item, "invert_alpha", Value::Bool(invert))?;
             }
+            if let Some(l) = &p.linear_light {
+                set(tx, item, "linear_light", Value::Enum(l.clone()))?;
+            }
             if p.use_file_frame_rate {
                 if let Some(rate) = file_rate {
                     set(tx, item, "frame_rate", rate)?;
@@ -98,6 +135,7 @@ impl Command for InterpretFootage {
                         attr: FILE_FRAME_RATE.into(),
                         value: None,
                     })?;
+                    end_with_the_file(tx, item)?;
                 }
             } else if let Some(fps) = p.frame_rate {
                 // Keep the file's rate the first time another is assumed.

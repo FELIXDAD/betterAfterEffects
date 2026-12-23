@@ -106,6 +106,10 @@ impl Shot {
             .collect::<Option<_>>()
             .ok_or(super::LINKS)?;
         let origin = cameras[0];
+        // No camera layer can be made of it.
+        if origin.zoom < crate::camera::MIN_ZOOM {
+            return Err(super::UNSTABLE.into());
+        }
         let inverse = origin.quat().conjugate();
         for c in &mut cameras {
             c.center = (inverse * (c.position() - origin.position())).to_array();

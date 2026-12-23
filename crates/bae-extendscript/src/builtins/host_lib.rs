@@ -762,6 +762,8 @@ fn stringify(
     out: &mut Vec<u16>,
     seen: &mut Vec<Obj>,
 ) -> Result<bool, Value> {
+    vm.goes_on()?;
+    vm.room(size_of_val(&out[..]))?;
     match vm.to_json_value(v)? {
         Some(v) => write_json(vm, &v, out, seen),
         None => write_json(vm, v, out, seen),

@@ -86,6 +86,29 @@
     if (!cache.selected) cache.selected = new Set(H("context").selected);
     return cache.selected;
   }
+  function selectedItems() {
+    var cache = reads();
+    if (!cache.selectedItems) cache.selectedItems = new Set(H("context").selectedItems);
+    return cache.selectedItems;
+  }
+  function setComment(o, v) {
+    H("invoke", { id: "attr.set", params: { path: o._p, attr: "comment", value: { type: "string", value: String(v) } } });
+  }
+  function setLabel(o, v) {
+    if (typeof v !== "number" || v % 1 !== 0) badValue("label", v + " is not an integer.");
+    if (v < 0 || v > 16) badValue("label", "Value " + v + " out of range 0 to 16.");
+    H("setLayer", { path: o._p, field: "label", value: v });
+  }
+  // The values of an enumeration, from `first` on, by BAE's words for them.
+  function enumMember(name, first, words, read, write) {
+    return {
+      get: function () { return first + words.indexOf(read(this)); },
+      set: function (v) {
+        if (words[v - first] === undefined) badValue(name, NOT_AN_ENUM);
+        write(this, words[v - first]);
+      },
+    };
+  }
   // The properties selected in the Timeline, as [path, attr] pairs.
   function selectedProps() {
     var cache = reads();
@@ -156,6 +179,12 @@
   var hide = function (obj, key, value) {
     Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
   };
+  // A class's members, open to members.js; a class on `base` with such.
+  function open(members) {
+    for (var k in members) members[k].configurable = true;
+    return members;
+  }
+  function derive(base, members) { return Object.create(base, open(members)); }
   var unsupported = function (what) {
     throw new Error(what + " is not supported by BAE scripting yet");
   };
@@ -167,18 +196,188 @@
 
   // ---- values ---------------------------------------------------------------
 
+  // AE's words for a value a property does not take.
+  function badValue(name, why) {
+    throw new Error("After Effects error: Unable to set \u201c" + name + "\u201d. " + why);
+  }
+  var NOT_AN_ENUM = "The enum is of the incorrect type.";
+
+  // A TextDocument is the whole text as it was read (`_doc`, with the styles
+  // of every character), what it says of it (`_v`: of the first character)
+  // and the fields written since (`_set`): setValue puts the first back with
+  // only the written ones changed, over the whole text (AE 26.2.1).
   function TextDocument(t) {
     if (!(this instanceof TextDocument)) return new TextDocument(t);
-    this.text = t === undefined ? "" : String(t);
+    hide(this, "_v", {});
+    hide(this, "_set", {});
+    hide(this, "_doc", null);
+    if (t !== undefined) this.text = t;
   }
+  var textField = {
+    flag: function (v) { return !!v; },
+    string: function (v) { return String(v); },
+    number: function (min, max) {
+      return function (v, name) {
+        var n = v === null ? 0 : parseFloat(v);
+        if (!isFinite(n)) badValue(name, v + " is not a valid floating point number.");
+        if (n < min || n > max) badValue(name, "Value " + v + " out of range " + min + " to " + max + ".");
+        return n;
+      };
+    },
+    whole: function (min, max) {
+      return function (v, name) {
+        if (typeof v !== "number" || v % 1 !== 0) badValue(name, v + " is not an integer.");
+        if (v < min || v > max) badValue(name, "Value " + v + " out of range " + min + " to " + max + ".");
+        return v;
+      };
+    },
+    color: function (v, name) {
+      if (!Array.isArray(v)) badValue(name, "Value is not an array.");
+      if (v.length !== 3) badValue(name, "The color array does not have 3 values.");
+      return v.map(function (c, i) {
+        if (!(c >= 0 && c <= 1)) badValue(name, "Value \u201c" + c + "\u201d of element " + i + " of the color array is not between 0 and 1.");
+        return Number(c);
+      });
+    },
+    // The values of an enumeration, then those BAE's text does not have.
+    oneOf: function (values, missing) {
+      return function (v, name) {
+        if (values.indexOf(v) >= 0) return v;
+        if ((missing || []).indexOf(v) >= 0) unsupported("TextDocument." + name + " = " + v);
+        badValue(name, NOT_AN_ENUM);
+      };
+    },
+    // A setting BAE's text does not have: only the value it stands at.
+    only: function (value) {
+      return function (v, name) {
+        if (v !== value) unsupported("TextDocument." + name + " = " + v);
+        return v;
+      };
+    },
+    pair: function (v, name) {
+      if (!Array.isArray(v) || v.length !== 2 || !isFinite(v[0]) || !isFinite(v[1])) badValue(name, "Value is not an array of 2 numbers.");
+      return [Number(v[0]), Number(v[1])];
+    },
+  };
+  var CHARACTER_FIELDS = {
+    font: textField.string, fontSize: textField.number(0.1, 1296),
+    applyFill: textField.flag, fillColor: textField.color,
+    applyStroke: textField.flag, strokeColor: textField.color, strokeWidth: textField.number(0, 1000),
+    strokeOverFill: textField.flag, tracking: textField.whole(-1000, 1000),
+    leading: textField.number(0, 5000), autoLeading: textField.flag,
+    baselineShift: textField.number(-Infinity, Infinity),
+    horizontalScale: textField.number(0, 100), verticalScale: textField.number(0, 100),
+    tsume: textField.number(0, Infinity), fauxBold: textField.flag, fauxItalic: textField.flag,
+    fontCapsOption: textField.oneOf([11012, 11013, 11014], [11015]),
+    fontBaselineOption: textField.oneOf([11212, 11213, 11214]),
+    kerning: textField.only(0), autoKernType: textField.oneOf([11412, 11413, 11414]),
+    ligature: textField.flag, digitSet: textField.oneOf([12012, 12014], [12013, 12015, 12016]),
+    noBreak: textField.flag, lineJoinType: textField.oneOf([11812, 11813, 11814]),
+    baselineDirection: textField.oneOf([11612, 11613, 11614]),
+  };
+  var PARAGRAPH_FIELDS = {
+    justification: function (v, name) {
+      // AE leaves the text as it is for MULTIPLE_JUSTIFICATIONS.
+      return v === 7412 ? undefined : textField.oneOf([7413, 7414, 7415, 7416, 7417, 7418, 7419])(v, name);
+    },
+    startIndent: textField.number(-Infinity, Infinity), endIndent: textField.number(-Infinity, Infinity),
+    firstLineIndent: textField.number(-Infinity, Infinity),
+    spaceBefore: textField.number(-Infinity, Infinity), spaceAfter: textField.number(-Infinity, Infinity),
+    leadingType: textField.oneOf([10812, 10813]), everyLineComposer: textField.flag, hangingRoman: textField.flag,
+    direction: textField.oneOf([10212], [10213]), composerEngine: textField.oneOf([10413], [10412]),
+    autoHyphenate: textField.only(false),
+  };
+  var TEXT_FIELDS = {
+    text: textField.string, lineOrientation: textField.oneOf([13212, 13213], [13214]),
+    boxTextSize: textField.pair, boxTextPos: textField.pair,
+  };
+  // What a field changes of the others.
+  var textEffects = {
+    leading: function (d) {
+      d._v.leading = d._set.leading = Math.max(0.01, d._v.leading);
+      d._v.autoLeading = false;
+      delete d._set.autoLeading;
+    },
+    autoLeading: function (d, was) {
+      if (d._v.autoLeading) {
+        d._v.leading = d._v.fontSize * 1.2;
+        delete d._set.leading;
+      } else if (was) d.leading = 0;
+      else delete d._set.autoLeading;
+    },
+    fontSize: function (d) { if (d._v.autoLeading) d._v.leading = d._v.fontSize * 1.2; },
+    kerning: function (d) { d.autoKernType = 11412; },
+    fontCapsOption: function (d) { d._v.smallCaps = d._v.fontCapsOption === 11013; d._v.allCaps = d._v.fontCapsOption === 11014; },
+    fontBaselineOption: function (d) {
+      d._v.superscript = d._v.fontBaselineOption === 11213;
+      d._v.subscript = d._v.fontBaselineOption === 11214;
+    },
+    boxTextSize: function (d) { if (!d._v.boxText) badValue("boxTextSize", "The text is not box text."); },
+    boxTextPos: function (d) { if (!d._v.boxText) badValue("boxTextPos", "The text is not box text."); },
+  };
+  [TEXT_FIELDS, CHARACTER_FIELDS, PARAGRAPH_FIELDS].forEach(function (fields) {
+    Object.keys(fields).forEach(function (name) {
+      Object.defineProperty(TextDocument.prototype, name, {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          var v = this._v[name];
+          return Array.isArray(v) ? v.slice() : v;
+        },
+        set: function (v) {
+          v = fields[name](v, name);
+          if (v === undefined) return;
+          var was = this._v[name];
+          this._v[name] = this._set[name] = v;
+          if (textEffects[name]) textEffects[name](this, was);
+        },
+      });
+    });
+  });
+  // A text without a stroke has no stroke color to read.
+  var strokeColor = Object.getOwnPropertyDescriptor(TextDocument.prototype, "strokeColor");
+  Object.defineProperty(TextDocument.prototype, "strokeColor", {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (this._v.applyStroke === false) return null;
+      return strokeColor.get.call(this) || (this._v.applyStroke ? [0, 0, 0] : null);
+    },
+    set: strokeColor.set,
+  });
+  ["allCaps", "smallCaps", "superscript", "subscript", "boxText", "pointText", "paragraphCount"].forEach(function (name) {
+    Object.defineProperty(TextDocument.prototype, name, {
+      configurable: true, enumerable: true, get: function () { return this._v[name]; },
+    });
+  });
+  function resetText(doc, fields, flag) {
+    if (!reads().textDefaults) reads().textDefaults = H("textDefaults");
+    for (var name in fields) {
+      delete doc._set[name];
+      doc._v[name] = reads().textDefaults[name];
+    }
+    doc._set[flag] = true;
+  }
+  TextDocument.prototype.resetCharStyle = function () {
+    resetText(this, CHARACTER_FIELDS, "resetCharStyle");
+    this._v.allCaps = this._v.smallCaps = this._v.superscript = this._v.subscript = false;
+  };
+  TextDocument.prototype.resetParagraphStyle = function () { resetText(this, PARAGRAPH_FIELDS, "resetParagraphStyle"); };
   TextDocument.prototype.toString = function () { return this.text; };
-  TextDocument.prototype.resetCharStyle = function () {};
-  TextDocument.prototype.resetParagraphStyle = function () {};
+  TextDocument.prototype.toJSON = function () {
+    var o = {};
+    for (var k in this._v) o[k] = this[k];
+    return o;
+  };
+  // A mask path's feather points, a list for each of what they have.
+  var FEATHER = ["featherSegLocs", "featherRelSegLocs", "featherRadii", "featherInterps", "featherTensions",
+    "featherTypes", "featherRelCornerAngles"];
   function Shape() {
     this.vertices = [];
     this.inTangents = [];
     this.outTangents = [];
     this.closed = false;
+    for (var i = 0; i < FEATHER.length; i++) this[FEATHER[i]] = [];
   }
   function KeyframeEase(speed, influence) {
     if (!Number.isFinite(speed) || !Number.isFinite(influence) || influence < 0.1 || influence > 100)
@@ -207,8 +406,10 @@
   var fromHost = function (v) {
     if (v && Array.isArray(v.vertices)) return Object.assign(new Shape(), v);
     if (v && typeof v === "object" && !Array.isArray(v) && typeof v.text === "string") {
-      var d = new TextDocument(v.text);
-      for (var k in v) if (k !== "text") d[k] = v[k];
+      var d = new TextDocument();
+      d._doc = v._doc;
+      delete v._doc;
+      d._v = v;
       return d;
     }
     return v;
@@ -216,8 +417,8 @@
   var toHost = function (v) {
     if (v instanceof Layer || v instanceof Item) return v._p;
     if (v instanceof TextDocument) {
-      var o = {};
-      for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) o[k] = v[k];
+      var o = { _doc: v._doc };
+      for (var k in v._set) o[k] = v._set[k];
       return o;
     }
     return v === undefined ? null : v;
@@ -314,17 +515,20 @@
       var to = folder && folder._p !== "/" ? folder._p : null;
       repath(this._p, H("invoke", { id: "item.move", params: { items: [this._p], folder: to } }).paths[0]);
     },
-    get selected() { return false; },
-    set selected(v) {},
-    get comment() { return ""; },
-    set comment(v) {},
+    // In the Project panel.
+    get selected() { return selectedItems().has(this._p); },
+    set selected(v) { H("selectItem", { path: this._p, value: !!v }); },
+    get comment() { return this._i().comment || ""; },
+    set comment(v) { setComment(this, v); },
+    get label() { return this._i().label || 0; },
+    set label(v) { setLabel(this, v); },
     remove: function () { H("deleteItem", { path: this._p }); },
     toJSON: function () { return { item: this._p, name: this._p === "/" ? "Root" : H("nameOf", { path: this._p }) }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
 
   function FolderItem(path) { return once(this, path, Item); }
-  FolderItem.prototype = Object.create(Item.prototype, {
+  FolderItem.prototype = derive(Item.prototype, {
     constructor: { value: FolderItem },
     items: {
       get: function () {
@@ -344,7 +548,7 @@
   });
 
   function AVItem(path) { Item.call(this, path); }
-  AVItem.prototype = Object.create(Item.prototype, {
+  AVItem.prototype = derive(Item.prototype, {
     constructor: { value: AVItem },
     width: { get: function () { return this._i().width; } },
     height: { get: function () { return this._i().height; } },
@@ -356,30 +560,69 @@
   });
 
   function FootageItem(path) { return once(this, path, AVItem); }
-  FootageItem.prototype = Object.create(AVItem.prototype, {
+  FootageItem.prototype = derive(AVItem.prototype, {
     constructor: { value: FootageItem },
     file: { get: function () { var f = this._i().file; return f ? new g.File(f) : null; } },
+    pixelAspect: {
+      get: function () { return this._i().pixelAspect; },
+      set: function (v) { interpret(this, { pixel_aspect: Number(v) }); },
+    },
     mainSource: {
       get: function () {
         var i = this._i();
         var s = i.color ? new SolidSource() : i.file ? new FileSource() : new PlaceholderSource();
-        s.isStill = i.duration === 0;
-        if (i.color) s.color = i.color.slice();
-        if (i.file) s.file = this.file;
+        hide(s, "_item", this);
         return s;
       },
     },
   });
+  // Interpret Footage, by the names `footage.interpret` has for its settings.
+  function interpret(item, settings) {
+    settings.items = [item._p];
+    H("invoke", { id: "footage.interpret", params: settings });
+  }
+  var ALPHA_MODES = ["straight", "ignore", "premultiplied"];
   // FootageItem.mainSource's kinds (AE's FootageSource classes).
   function FootageSource() {}
+  FootageSource.prototype = {
+    constructor: FootageSource,
+    get isStill() { return this._item._i().duration === 0; },
+    get alphaMode() { return 5412 + ALPHA_MODES.indexOf(this._item._i().alphaMode || "straight"); },
+    set alphaMode(v) {
+      if (ALPHA_MODES[v - 5412] === undefined) badValue("alphaMode", NOT_AN_ENUM);
+      interpret(this._item, { alpha_mode: ALPHA_MODES[v - 5412] });
+    },
+    get premulColor() { return (this._item._i().premulColor || [0, 0, 0]).slice(); },
+    set premulColor(v) {
+      v = textField.color(v, "premulColor");
+      interpret(this._item, { premultiply_color: [v[0], v[1], v[2], 1] });
+    },
+    get invertAlpha() { return !!this._item._i().invertAlpha; },
+    set invertAlpha(v) { interpret(this._item, { invert_alpha: !!v }); },
+    // 0: the file's own rate.
+    get conformFrameRate() { var i = this._item._i(); return i.fileRate === null || i.fileRate === undefined ? 0 : i.frameRate; },
+    set conformFrameRate(v) {
+      v = Number(v);
+      if (!(v >= 0 && v <= 999)) badValue("conformFrameRate", "Value " + v + " out of range 0 to 999.");
+      interpret(this._item, v ? { frame_rate: v } : { use_file_frame_rate: true });
+    },
+    get nativeFrameRate() { return this._item._i().fileRate || this._item._i().frameRate; },
+    get displayFrameRate() { return this._item._i().frameRate; },
+  };
   function source(base) {
     function S() {}
-    S.prototype = Object.create(base.prototype, { constructor: { value: S } });
+    S.prototype = derive(base.prototype, { constructor: { value: S } });
     return S;
   }
   var SolidSource = source(FootageSource);
   var FileSource = source(FootageSource);
   var PlaceholderSource = source(FootageSource);
+  Object.defineProperty(SolidSource.prototype, "color", {
+    configurable: true, get: function () { return this._item._i().color.slice(); },
+  });
+  Object.defineProperty(FileSource.prototype, "file", {
+    configurable: true, get: function () { return this._item.file; },
+  });
 
   // The Composition viewer a comp opens in (BAE has one per comp tab).
   function Viewer(type) { hide(this, "_type", type); }
@@ -394,14 +637,33 @@
   var compSetter = function (field) {
     return function (v) { H("setComp", { path: this._p, field: field, value: v }); };
   };
-  CompItem.prototype = Object.create(AVItem.prototype, {
+  CompItem.prototype = derive(AVItem.prototype, {
     constructor: { value: CompItem },
     width: { get: function () { return this._i().width; }, set: compSetter("width") },
     height: { get: function () { return this._i().height; }, set: compSetter("height") },
     pixelAspect: { get: function () { return this._i().pixelAspect; }, set: compSetter("pixelAspect") },
     duration: { get: function () { return this._i().duration; }, set: compSetter("duration") },
     frameRate: { get: function () { return this._i().frameRate; }, set: compSetter("frameRate") },
-    frameDuration: { get: function () { return this._i().frameDuration; } },
+    frameDuration: {
+      get: function () { return this._i().frameDuration; },
+      set: function (v) {
+        if (!(v > 0)) badValue("frameDuration", "Value " + v + " is not a duration.");
+        this.frameRate = 1 / v;
+      },
+    },
+    preserveNestedFrameRate: { get: function () { return this._i().preserveNestedFrameRate; }, set: compSetter("preserveNestedFrameRate") },
+    displayStartFrame: {
+      get: function () { return Math.round(this.displayStartTime * this.frameRate); },
+      set: function (v) { this.displayStartTime = Math.round(Number(v)) / this.frameRate; },
+    },
+    renderers: { get: function () { return ["ADBE Advanced 3d", "ADBE Calder", "ADBE Ernst"]; } },
+    // AE takes any name: one it does not know is Classic 3D.
+    renderer: {
+      get: function () { return { advanced_3d: "ADBE Calder", cinema_4d: "ADBE Ernst" }[this._i().renderer] || "ADBE Advanced 3d"; },
+      set: function (v) {
+        H("setComp", { path: this._p, field: "renderer", value: { "ADBE Calder": "advanced_3d", "ADBE Ernst": "cinema_4d" }[v] || "classic_3d" });
+      },
+    },
     bgColor: { get: function () { return this._i().bgColor.slice(); }, set: compSetter("bgColor") },
     workAreaStart: { get: function () { return this._i().workAreaStart; }, set: compSetter("workAreaStart") },
     workAreaDuration: { get: function () { return this._i().workAreaDuration; }, set: compSetter("workAreaDuration") },
@@ -441,7 +703,7 @@
           // The box is centred on the layer's origin (AE).
           addBoxText: function (size, t) {
             var layer = this.addText(t), source = layer.text.sourceText, d = source.value;
-            d.boxText = true;
+            d._v.boxText = d._set.boxText = true;
             d.boxTextSize = [Number(size[0]), Number(size[1])];
             d.boxTextPos = [-d.boxTextSize[0] / 2, -d.boxTextSize[1] / 2];
             source.setValue(d);
@@ -710,13 +972,16 @@
     return type === KeyframeInterpolationType.HOLD || propInfo(this).interpolates;
   };
   Object.defineProperty(Property.prototype, "propertyValueType", {
+    configurable: true,
     get: function () { return g.PropertyValueType[propInfo(this).valueType]; },
   });
   Object.defineProperty(Property.prototype, "isSpatial", {
+    configurable: true,
     get: function () { return propInfo(this).spatial; },
   });
   // `position.dimensionsSeparated` (AE: on the Position property).
   Object.defineProperty(Property.prototype, "dimensionsSeparated", {
+    configurable: true,
     get: function () {
       return this._a === "transform:position" &&
         fromHost(H("sample", { path: this._p, attr: "transform:separate_dimensions" })) === true;
@@ -729,7 +994,7 @@
   // Separate Dimensions (AE 26.2.1): Position is the leader of X, Y and Z
   // Position, its followers, whether or not they are separated now.
   var FOLLOWERS = ["transform:position_x", "transform:position_y", "transform:position_z"];
-  Object.defineProperties(Property.prototype, {
+  Object.defineProperties(Property.prototype, open({
     isSeparationLeader: { get: function () { return this._a === "transform:position"; } },
     isSeparationFollower: { get: function () { return FOLLOWERS.indexOf(this._a) >= 0; } },
     separationDimension: {
@@ -745,7 +1010,7 @@
         return this._parent.property("ADBE Position");
       },
     },
-  });
+  }));
   Property.prototype.getSeparationFollower = function (dimension) {
     if (!this.isSeparationLeader) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d: the property is not a separation leader.");
     if (!FOLLOWERS[dimension]) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d because of parameter 1. Value " + dimension + " out of range 0 to 2.");
@@ -818,7 +1083,12 @@
     hide(f, "_parent", parent || null);
     hide(f, "_children", children);
     if (extra) {
-      for (var k in extra) Object.defineProperty(f, k, Object.getOwnPropertyDescriptor(extra, k));
+      for (var k in extra) {
+        var d = Object.getOwnPropertyDescriptor(extra, k), of = Object.getOwnPropertyDescriptor(PropertyGroup.prototype, k);
+        // Read only: as members.js has it for every group.
+        if (d.get && !d.set && of) d.set = of.set;
+        Object.defineProperty(f, k, d);
+      }
     }
     return f;
   };
@@ -837,10 +1107,12 @@
     // Shape items, masks, effects, text animators and selectors (AE selects
     // them in the Timeline; Copy and Paste work on them).
     get selected() {
-      return this._path !== undefined && H("context").selectedGroups.indexOf(this._path) >= 0;
+      return this._path !== undefined ? H("context").selectedGroups.indexOf(this._path) >= 0
+        : g.__kept.get(this, "PropertyGroup.selected", false);
     },
     set selected(v) {
       if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
+      else g.__kept.set(this, "PropertyGroup.selected", !!v);
     },
     get numProperties() { return this._children().length; },
     property: function (which) {
@@ -936,9 +1208,60 @@
     ["Mask Expansion", "ADBE Mask Offset", "expansion", "maskExpansion"],
   ];
 
+  // A mask's own attributes (they have no Property). Measured in AE 26.2.1,
+  // with what each takes and refuses; a locked mask takes them all.
+  function maskEnum(name, attr, tokens, first) {
+    return {
+      get: function () { return first + tokens.indexOf(H("sample", { path: this._path, attr: attr })); },
+      set: function (v) {
+        if (typeof v !== "number" || v < 0 || v % 1 !== 0) badValue(name, v + " is not an unsigned integer.");
+        var token = tokens[v - first];
+        if (token === undefined) badValue(name, NOT_AN_ENUM);
+        H("set", { path: this._path, attr: attr, value: token });
+      },
+    };
+  }
+  function maskFlag(name, attr) {
+    return {
+      get: function () { return H("sample", { path: this._path, attr: attr }) === true; },
+      set: function (v) {
+        if (v === undefined) badValue(name, "Value is undefined.");
+        H("set", { path: this._path, attr: attr, value: !!v });
+      },
+    };
+  }
+
   function MaskPropertyGroup() {}
-  MaskPropertyGroup.prototype = Object.create(PropertyGroup.prototype, {
+  MaskPropertyGroup.prototype = derive(PropertyGroup.prototype, {
     constructor: { value: MaskPropertyGroup },
+    maskMode: maskEnum("maskMode", "mode",
+      ["none", "add", "subtract", "intersect", "lighten", "darken", "difference"], 6812),
+    maskMotionBlur: maskEnum("maskMotionBlur", "motion_blur", ["same_as_layer", "on", "off"], 7012),
+    maskFeatherFalloff: maskEnum("maskFeatherFalloff", "feather_falloff", ["smooth", "linear"], 7212),
+    inverted: maskFlag("inverted", "inverted"),
+    rotoBezier: maskFlag("rotoBezier", "roto_bezier"),
+    locked: maskFlag("locked", "locked"),
+    color: {
+      get: function () { return H("sample", { path: this._path, attr: "color" }).slice(0, 3); },
+      set: function (v) {
+        if (!Array.isArray(v)) badValue("color", "Value is not an array.");
+        if (v.length !== 3) badValue("color", "The color array does not have 3 values.");
+        // AE keeps 8 bits of each, halves rounded down.
+        H("set", { path: this._path, attr: "color", value: v.map(function (c, i) {
+          if (isNaN(parseFloat(c))) badValue("color", "Value \u201c" + c + "\u201d of element " + i + " of the color array is not a valid floating point number.");
+          return Math.ceil(Math.max(0, Math.min(1, parseFloat(c))) * 255 - 0.5) / 255;
+        }) });
+      },
+    },
+    name: {
+      get: function () { return H("nameOf", { path: this._path }); },
+      // AE keeps the name when it is given an empty one.
+      set: function (v) {
+        if (String(v) === "") return;
+        H("invoke", { id: "attr.set", params: { path: this._path, attr: "name", value: { type: "string", value: String(v) } } });
+      },
+    },
+    remove: { value: function () { H("invoke", { id: "content.delete", params: { prims: [this._path] } }); } },
   });
 
   var masksGroup = function (layer) {
@@ -1343,7 +1666,7 @@
     get locked() { return this._i().locked; },
     set locked(v) { layerSetter("locked").call(this, !!v); },
     get label() { return this._i().label; },
-    set label(v) { layerSetter("label").call(this, v); },
+    set label(v) { setLabel(this, v); },
     get selected() { return selection().has(this._p); },
     set selected(v) { layerSetter("selected").call(this, !!v); },
     get nullLayer() { return this._i().kind === "null"; },
@@ -1376,6 +1699,7 @@
       if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
       out.push(this.marker);
+      if (this._i().timeRemapEnabled) out.push(timeRemap(this));
       return out;
     },
     get numProperties() { return this._groups().length; },
@@ -1422,6 +1746,7 @@
     });
   });
 
+  function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
   function AVLayer(path) { return once(this, path, Layer); }
   var MATTES = { none: 5012, alpha: 5013, alpha_inverted: 5014, luma: 5015, luma_inverted: 5016 };
   var matteName = function (type) {
@@ -1431,7 +1756,7 @@
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
-  AVLayer.prototype = Object.create(Layer.prototype, {
+  AVLayer.prototype = derive(Layer.prototype, {
     constructor: { value: AVLayer },
     trackMatteType: {
       get: function () { return MATTES[H("trackMatte", { path: this._p }).type || "none"]; },
@@ -1449,6 +1774,26 @@
     adjustmentLayer: { get: function () { return this._i().adjustment; }, set: function (v) { layerSetter("adjustment").call(this, !!v); } },
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
     collapseTransformation: { get: function () { return this._i().collapseTransformation; }, set: function (v) { layerSetter("collapseTransformation").call(this, !!v); } },
+    audioEnabled: { get: function () { return this._i().audioEnabled; }, set: function (v) { layerSetter("audioEnabled").call(this, !!v); } },
+    environmentLayer: { get: function () { return this._i().environmentLayer; }, set: function (v) { layerSetter("environmentLayer").call(this, !!v); } },
+    quality: enumMember("quality", 4612, ["wireframe", "draft", "best"],
+      function (l) { return l._i().quality; }, function (l, v) { layerSetter("quality").call(l, v); }),
+    samplingQuality: enumMember("samplingQuality", 4812, ["bilinear", "bicubic"],
+      function (l) { return l._i().sampling; }, function (l, v) { layerSetter("sampling").call(l, v); }),
+    frameBlendingType: enumMember("frameBlendingType", 4012, ["off", "frame_mix", "pixel_motion"],
+      function (l) { return l._i().frameBlending; }, function (l, v) { layerSetter("frame_blending").call(l, v); }),
+    frameBlending: { get: function () { return this._i().frameBlending !== "off"; } },
+    canSetTimeRemapEnabled: { get: function () { return this._i().canTimeRemap; } },
+    timeRemapEnabled: {
+      get: function () { return this._i().timeRemapEnabled; },
+      set: function (v) {
+        if (!this.canSetTimeRemapEnabled)
+          throw new Error("After Effects error: Can not set timeRemapEnabled on layer \u201c" + this.name + "\u201d. Check layer.canSetTimeRemapEnabled before setting.");
+        if (!!v !== this.timeRemapEnabled) layerSetter("timeRemapEnabled").call(this, !!v);
+      },
+    },
+    // AE has the property only while time remapping is on.
+    timeRemap: { get: function () { return this.timeRemapEnabled ? timeRemap(this) : null; } },
     effectsActive: { get: function () { return this._i().effectsActive; }, set: function (v) { layerSetter("effectsActive").call(this, !!v); } },
     preserveTransparency: { get: function () { return this._i().preserveTransparency; }, set: function (v) { layerSetter("preserveTransparency").call(this, !!v); } },
     guideLayer: { get: function () { return this._i().guideLayer; }, set: function (v) { layerSetter("guideLayer").call(this, !!v); } },
@@ -1470,16 +1815,17 @@
   });
 
   function TextLayer(path) { return once(this, path, AVLayer); }
-  TextLayer.prototype = Object.create(AVLayer.prototype, {
+  TextLayer.prototype = derive(AVLayer.prototype, {
     constructor: { value: TextLayer },
     text: { get: function () { return textGroup(this); } },
     sourceText: { get: function () { return textGroup(this).sourceText; } },
+    threeDPerChar: { get: function () { return this._i().threeDPerChar; }, set: function (v) { layerSetter("threeDPerChar").call(this, !!v); } },
   });
 
   function ShapeLayer(path) { return once(this, path, AVLayer); }
-  ShapeLayer.prototype = Object.create(AVLayer.prototype, { constructor: { value: ShapeLayer } });
+  ShapeLayer.prototype = derive(AVLayer.prototype, { constructor: { value: ShapeLayer } });
   function CameraLayer(path) { return once(this, path, Layer); }
-  CameraLayer.prototype = Object.create(Layer.prototype, { constructor: { value: CameraLayer } });
+  CameraLayer.prototype = derive(Layer.prototype, { constructor: { value: CameraLayer } });
   function LightLayer(path) { return once(this, path, Layer); }
   var LIGHT_OPTIONS = [
     ["Source", "ADBE Light Env Atom", "light:source", "source"],
@@ -1497,7 +1843,7 @@
     ["Shadow Darkness", "ADBE Light Shadow Darkness", "light:shadow_darkness", "shadowDarkness"],
     ["Shadow Diffusion", "ADBE Light Shadow Diffusion", "light:shadow_diffusion", "shadowDiffusion"],
   ];
-  LightLayer.prototype = Object.create(Layer.prototype, {
+  LightLayer.prototype = derive(Layer.prototype, {
     constructor: { value: LightLayer },
     lightOption: { get: function () { return namedProperties(this, "Light Options", "ADBE Light Options Group", LIGHT_OPTIONS); } },
     lightType: {
@@ -1561,7 +1907,7 @@
       var c = H("context").activeComp;
       return c ? new CompItem(c) : null;
     },
-    get selection() { return []; },
+    get selection() { return Array.from(selectedItems()).map(function (p) { return mkItem(p); }); },
     get file() { return null; },
     get bitsPerChannel() { return H("projectSettings").bitsPerChannel; },
     set bitsPerChannel(v) {
@@ -1577,6 +1923,16 @@
     set workingSpace(v) { H("setProjectSettings", { workingSpace: String(v) }); },
     get linearizeWorkingSpace() { return H("projectSettings").linearizeWorkingSpace; },
     set linearizeWorkingSpace(v) { H("setProjectSettings", { linearizeWorkingSpace: !!v }); },
+    get timeDisplayType() { return H("projectSettings").timeDisplay === "frames" ? 2013 : 2012; },
+    set timeDisplayType(v) {
+      if (v !== 2012 && v !== 2013) badValue("timeDisplayType", NOT_AN_ENUM);
+      H("setProjectSettings", { timeDisplay: v === 2013 ? "frames" : "timecode" });
+    },
+    get expressionEngine() { return H("projectSettings").expressionEngine === "extendscript" ? "extendscript" : "javascript-1.0"; },
+    set expressionEngine(v) {
+      if (v !== "extendscript" && v !== "javascript-1.0") badValue("expressionEngine", "No engine exists for match name " + v + ".");
+      H("setProjectSettings", { expressionEngine: v === "extendscript" ? v : "javascript" });
+    },
     importFile: function () { unsupported("Project.importFile"); },
     // AE: the project closes after the script (an empty untitled one stays);
     // CloseOptions say what happens to unsaved changes.
@@ -1636,6 +1992,7 @@
   // ---- globals --------------------------------------------------------------
 
   Object.defineProperty(app, "effects", {
+    configurable: true,
     get: function () {
       var cache = reads();
       if (!cache.effectList) cache.effectList = H("effectList");
@@ -1643,11 +2000,14 @@
     },
   });
   Object.defineProperty(app, "activeViewer", {
+    configurable: true,
     get: function () {
       return app.project.activeItem instanceof CompItem ? new Viewer(g.ViewerType.VIEWER_COMPOSITION) : null;
     },
   });
   g.app = app;
+  // Whether this engine still has tasks of app.scheduleTask to run.
+  g.__tasksLeft = function () { return H("tasksLeft", {}) === true; };
   g.Viewer = Viewer;
   g.Application = Application;
   g.Project = Project;

@@ -53,6 +53,107 @@ pub(crate) fn writable_inputs_allowed() -> bool {
 }
 
 thread_local! {
+    static FEW_RECORDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with room for a single draw reserved for each frame of this
+/// thread, as if the others had not been counted.
+pub fn with_few_records<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FEW_RECORDS.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(FEW_RECORDS.with(|b| b.replace(true)));
+    f()
+}
+
+pub(crate) fn few_records() -> bool {
+    FEW_RECORDS.with(std::cell::Cell::get)
+}
+
+static WITHOUT_ROOM: parking_lot::Mutex<std::collections::BTreeSet<&'static str>> =
+    parking_lot::Mutex::new(std::collections::BTreeSet::new());
+
+pub(crate) fn note_without_room(what: &'static str) {
+    WITHOUT_ROOM.lock().insert(what);
+}
+
+/// The kinds of records some frame found no room for in [`with_few_records`].
+pub fn records_without_room() -> Vec<&'static str> {
+    WITHOUT_ROOM.lock().iter().copied().collect()
+}
+
+thread_local! {
+    static FRAME_BUDGET: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    static MUST_SAVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LAST_PLAN: std::cell::Cell<FramePlan> = const { std::cell::Cell::new(FramePlan::NONE) };
+}
+
+/// Runs `f` with frames of this thread drawn in parts as soon as their
+/// textures would take more than `bytes`.
+pub fn with_frame_budget<R>(bytes: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FRAME_BUDGET.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(FRAME_BUDGET.with(|b| b.replace(Some(bytes))));
+    f()
+}
+
+/// [`with_frame_budget`], but in parts only where that takes less memory, as
+/// outside of tests.
+pub fn with_frame_budget_that_saves<R>(bytes: u64, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MUST_SAVE.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(MUST_SAVE.with(|b| b.replace(true)));
+    with_frame_budget(bytes, f)
+}
+
+pub(crate) fn parts_must_save() -> bool {
+    MUST_SAVE.with(std::cell::Cell::get)
+}
+
+pub(crate) fn frame_budget() -> Option<u64> {
+    FRAME_BUDGET.with(std::cell::Cell::get)
+}
+
+/// How the last frame of this thread was drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FramePlan {
+    /// Nodes drawn, composites drawn in parts once per part.
+    pub steps: usize,
+    /// How many of those are parts of a composite with more to come.
+    pub parts: usize,
+    /// Bytes its textures were expected to take at most.
+    pub expected: u64,
+}
+
+impl FramePlan {
+    const NONE: Self = Self {
+        steps: 0,
+        parts: 0,
+        expected: 0,
+    };
+}
+
+/// See [`FramePlan`].
+pub fn last_frame_plan() -> FramePlan {
+    LAST_PLAN.with(std::cell::Cell::get)
+}
+
+pub(crate) fn note_frame_plan(plan: FramePlan) {
+    LAST_PLAN.with(|p| p.set(plan));
+}
+
+thread_local! {
     static DRAWN_ONTO: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 

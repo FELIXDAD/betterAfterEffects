@@ -90,16 +90,25 @@ fn block_load(p:vec2f)->vec4f {
 }
 fn smoothie(p:vec2f)->vec4f {
     if !has(0u) { return fx_sample(input_tex,u.images[0],p,false); }
-    let d=value(3u)*u.scale*0.25;
-    var c=aux_a(p)*0.5;
-    c+=0.125*(aux_a(p+vec2f(d,0))+aux_a(p-vec2f(d,0))+aux_a(p+vec2f(0,d))+aux_a(p-vec2f(0,d)));
-    let v=saturate(channel(c,u32(value(2u))));
+    // The flow arrives blurred by Smoothness, and is stretched to this layer's size.
+    let flow=u.images[1];
+    let share=(p-vec2f(u.layer.xy))/max(vec2f(u.layer.zw-u.layer.xy),vec2f(1.0));
+    let v=saturate(channel(aux_a(flow.origin+share*vec2f(flow.size)/flow.scale),u32(value(2u))));
+    // 255 is one step short of Sample B.
+    var t=v*255.0/256.0;
     let phase=value(6u)/360.0;
-    var t=v;
-    if phase!=0.0 { t=fract(v+phase); }
+    if phase!=0.0 { t=fract(t+phase); }
     if value(7u)>=3.0 { t=1.0-abs(2.0*t-1.0); }
     if value(7u)==2.0 || value(7u)==4.0 { t=1.0-t; }
-    let rgb=src(mix(u.values[4].xy,u.values[5].xy,t)).rgb;
+    // The colors between the samples go through a table of 128.
+    let cell=(u.values[5].xy-u.values[4].xy)/128.0;
+    var rgb=vec3f(0);
+    for(var i=-6;i<=6;i++) {
+        let along=f32(i)*0.25;
+        let near=0.5*(1.5-abs(along))*(1.5-abs(along));
+        let weight=0.25*select(near,0.75-along*along,abs(along)<=0.5);
+        rgb+=weight*src(mix(u.values[4].xy,u.values[5].xy,t)+0.5+cell*along).rgb;
+    }
     return output(rgb,fx_sample(input_tex,u.images[0],p,true).a);
 }
 // As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of

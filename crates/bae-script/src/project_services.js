@@ -270,7 +270,14 @@
   // AE leaves system.osName blank on modern Windows, while $.os names the OS.
   Object.defineProperty(g.system, "osName", {get:function () {return File.fs === "Windows" ? "" : g.$.os;}});
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
+  // A script imports a file as footage; other settings than these are refused.
   function ImportOptions(file) {this.file = file || null; this.sequence = false;}
+  [["importAs", 3813], ["forceAlphabetical", false], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
+    Object.defineProperty(ImportOptions.prototype, d[0], {
+      get:function () {return d[1];},
+      set:function (v) {if (v !== d[1]) throw new Error("ImportOptions." + d[0] + " = " + v + " is not supported by BAE scripting yet");}
+    });
+  });
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;
   // The native engine reads OS paths. A File stringifies as an escaped
   // URI, while relative strings use the engine's script search path.
@@ -347,25 +354,29 @@
     if (!data) throw Error("render queue item was removed");return data;
   }
   function RenderQueue() {}
-  function RenderQueueItem() {}
-  function OutputModule() {}
+  function RenderQueueItem(id) { Object.defineProperty(this, "_id", {value:id}); }
+  RenderQueueItem.prototype = {
+    constructor: RenderQueueItem,
+    get comp() {return new CompItem(row(this._id).comp);},
+    get render() {return row(this._id).render;},
+    set render(v) {host("queueSet",{id:this._id,render:!!v});},
+    get numOutputModules() {return row(this._id).outputs.length;},
+    outputModule:function (i) {
+      if (!Number.isInteger(i) || i < 1 || i > this.numOutputModules) throw RangeError("invalid output module index");
+      return new OutputModule(this._id, i - 1);
+    },
+    remove:function () {host("queueRemove",{id:this._id});}
+  };
+  function OutputModule(id, index) { Object.defineProperties(this, {_id:{value:id}, _index:{value:index}}); }
+  OutputModule.prototype = {
+    constructor: OutputModule,
+    get file() {var p=row(this._id).outputs[this._index];return p ? new File(p) : null;},
+    set file(v) {host("queueSet",{id:this._id,module:this._index,path:v.fsName});}
+  };
   g.RenderQueue = RenderQueue;
   g.RenderQueueItem = RenderQueueItem;
   g.OutputModule = OutputModule;
-  function queueItem(id) {
-    return Object.setPrototypeOf({
-      get comp() {return new CompItem(row(id).comp);},
-      get render() {return row(id).render;},
-      set render(v) {host("queueSet",{id:id,render:!!v});},
-      get numOutputModules() {return row(id).outputs.length;},
-      outputModule:function (i) {
-        if (!Number.isInteger(i) || i < 1 || i > this.numOutputModules) throw RangeError("invalid output module index");
-        return Object.setPrototypeOf({get file() {var p=row(id).outputs[i-1];return p ? new File(p) : null;},
-          set file(v) {host("queueSet",{id:id,module:i-1,path:v.fsName});}}, OutputModule.prototype);
-      },
-      remove:function () {host("queueRemove",{id:id});}
-    }, RenderQueueItem.prototype);
-  }
+  function queueItem(id) { return new RenderQueueItem(id); }
   var queue = {
     get rendering() {return host("queueRunning");},
     render:function () {desktop("render");},

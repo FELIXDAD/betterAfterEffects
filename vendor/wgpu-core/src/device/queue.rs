@@ -1359,6 +1359,10 @@ impl Queue {
         let submit_index = submission.index;
 
         let res = 'error: {
+            // BAE: before the zero fills below are chosen. What another thread
+            // writes after that goes to the next submission; written now it
+            // would run before them, and be gone.
+            let pending_writes = self.pending_writes.lock();
             let mut used_surface_textures = track::TextureUsageScope::default();
 
             {
@@ -1525,8 +1529,6 @@ impl Queue {
                     }
                 }
             }
-
-            let pending_writes = self.pending_writes.lock();
 
             let SubmissionResult { snatch_guard } = match submission.submit(pending_writes) {
                 Ok(result) => result,

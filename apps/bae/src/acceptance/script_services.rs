@@ -413,6 +413,13 @@ fn jsx_render_waits_for_all_output_modules() {
         if (item.numOutputModules !== 2) throw Error("output count");
         item.outputModule(1).file = new File("first_####.png");
         item.outputModule(2).file = new File("second_####.png");
+        // Settings without a result do not stop it, and read back as written.
+        item.comment = "night"; item.logType = LogType.ERRORS_AND_SETTINGS; item.queueItemNotify = true;
+        item.outputModule(2).includeSourceXMP = true;
+        item.outputModule(1).postRenderAction = PostRenderAction.NONE;
+        var again = queue.item(1);
+        if (again.comment !== "night" || again.logType !== LogType.ERRORS_AND_SETTINGS || !again.queueItemNotify ||
+            !again.outputModule(2).includeSourceXMP || again.outputModule(1).includeSourceXMP) throw Error("kept");
         queue.render();
         if (queue.rendering || !new File("second_0000.png").exists) throw Error("render incomplete");
     "#,
@@ -496,6 +503,68 @@ fn a_script_waits_for_the_network_beside_the_ui() {
         .collect();
     assert_eq!(names, ["你好"]);
     assert_eq!(companion.join().unwrap(), "ping\n");
+}
+
+/// `app.scheduleTask` in a script with a palette and in one without: the UI runs
+/// the tasks, which call the scripts' own functions, but none while a dialog
+/// is open.
+#[test]
+fn scheduled_tasks_call_the_functions_of_their_script() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let start = |h: &mut Ui, params| {
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
+    };
+    let names = |h: &Ui| -> Vec<String> {
+        let stage = h.state().doc.stage();
+        let comps = query::comps(stage);
+        let name = |comp| query::display_name_of(stage, comp);
+        comps.iter().map(name).collect()
+    };
+    let until = |h: &mut Ui, wanted: &[&str]| {
+        let begun = Instant::now();
+        while names(h) != wanted {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{:?}", names(h));
+            frame(h);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let task = r#"var n = 0;
+        function make() { app.project.items.addComp(NAME + (++n), 64, 64, 1, 1, 24); }
+        app.scheduleTask("make()", 10, false);"#;
+    let alone = task.replace("NAME", "'Alone '");
+    start(&mut h, json!({"source": alone, "interactive": true}));
+    until(&mut h, &["Alone 1"]);
+    let palette = task.replace("NAME", "'Palette '")
+        + r#"var w = new Window("palette", "T");
+        w.add("button", undefined, "Ask").onClick = function () {
+            app.scheduleTask("make()", 10, false);
+            confirm("Go on?");
+        };
+        w.show();"#;
+    start(&mut h, json!({"source": palette, "interactive": true}));
+    until(&mut h, &["Alone 1", "Palette 1"]);
+
+    let windows = h.state().app.resource::<bae_script::ScriptWindows>();
+    let windows = windows.unwrap().clone();
+    let palette = windows.windows().remove(0);
+    let click = |button: &serde_json::Value| json!({"id": button["id"], "kind": "onClick"});
+    let ask = click(&palette.tree["children"][0]);
+    start(&mut h, json!({"window": palette.id, "event": ask}));
+    let dialog = windows.windows().remove(0);
+    assert_eq!(dialog.tree["type"], "dialog");
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_millis(400) {
+        frame(&mut h);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(names(&h), ["Alone 1", "Palette 1"]);
+    let ok = click(&dialog.tree["children"][1]["children"][0]);
+    start(&mut h, json!({"window": dialog.id, "event": ok}));
+    until(&mut h, &["Alone 1", "Palette 1", "Palette 2"]);
 }
 
 #[test]
@@ -743,6 +812,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         o.setSelectedAtKey(2, false);
         if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
         l.selected = true;
+        c.selected = true;
         var r = l.sourceRectAtTime(0, false);
         if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
     "#,
@@ -753,6 +823,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         let session = h.state().session();
         let s = session.lock();
         assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(s.selected_items, vec![comp.clone()]);
         assert_eq!(
             s.selected_keys,
             vec![bae_motion::keys::KeyRef::new(
@@ -766,6 +837,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         &mut h,
         r#"
         if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        if (app.project.selection.length !== 1 || app.project.selection[0] !== app.project.activeItem) throw Error("project selection");
         var viewer = null;
         for (var i = 1; i <= app.project.numItems; i++)
             if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();

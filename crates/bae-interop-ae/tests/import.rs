@@ -2790,6 +2790,132 @@ fn a_comments_text_changes_and_its_title_stays() {
     assert!(count(&bytes) > 0);
 }
 
+/// Published layer style properties (build_essential_styles.jsx): AE has them
+/// on the layer, BAE on its styles. The values a layer gives them are what the
+/// styles are drawn with there, they come back from a file BAE writes, and a
+/// change goes into AE's own.
+#[test]
+fn published_layer_styles_go_both_ways() {
+    use bae_interop_ae::{aep, export};
+    use bae_model::layer_styles::{GROUPS, PRIM};
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "x.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("x.aep");
+        let report =
+            bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        (r, report)
+    };
+    let id = |mn: &str| {
+        let mut fields = GROUPS.iter().flat_map(|g| g.fields);
+        fields.find(|f| f.match_name == mn).unwrap().id
+    };
+    let styles = PrimPath::new("/Styles").unwrap();
+    let given = [
+        ("Red", "ADBE R Channel Blend", Value::Bool(true)),
+        (
+            "Fill Opacity",
+            "ADBE Layer Fill Opacity2",
+            Value::Float(55.),
+        ),
+        ("Global Angle", "ADBE Global Angle2", Value::Float(77.)),
+        ("Gradient Scale", "gradientFill/scale", Value::Float(120.)),
+        (
+            "Gradient Offset",
+            "gradientFill/offset",
+            Value::Vec2([25., 40.]),
+        ),
+        ("Knocks Out", "dropShadow/layerConceals", Value::Bool(true)),
+        (
+            "Shadow Angle",
+            "dropShadow/localLightingAngle",
+            Value::Float(12.),
+        ),
+        ("Shadow Distance", "dropShadow/distance", Value::Float(16.5)),
+        ("Shadow Opacity", "dropShadow/opacity", Value::Float(33.)),
+        (
+            "Shadow Color",
+            "dropShadow/color",
+            Value::Color([0.9, 0.1, 0.3, 1.]),
+        ),
+        ("Shadow Mode", "dropShadow/mode2", Value::Int(7)),
+    ];
+    let same = |a: &Value, b: &Value| match (a.as_f64(), b.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() < 1e-6,
+        _ => match (a, b) {
+            (Value::Color(a), Value::Color(b)) => {
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)
+            }
+            _ => a == b,
+        },
+    };
+    let check = |what: &str, bytes: &[u8], angle: f64| {
+        let (r, report) = open(bytes);
+        let odd: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(odd.is_empty(), "{what}: {odd:#?}");
+        let listed = bae_model::essential::properties(&r.stage, &styles);
+        assert_eq!(listed.len(), given.len(), "{what}");
+        // As "set" shows the comp half a second in.
+        let main = PrimPath::new("/Main").unwrap();
+        let time = Time(Time::FLICKS_PER_SECOND / 2);
+        let main = bae_anim::evaluate_comp(&r.stage, &main, time).unwrap();
+        let shown = |layer: &str| {
+            let layer = main.layers.iter().find(|l| l.path.name() == layer).unwrap();
+            match &layer.source {
+                bae_anim::LayerSource::Comp { nested, .. } => nested.clone().unwrap(),
+                _ => panic!(),
+            }
+        };
+        let (set, plain) = (shown("set"), shown("plain"));
+        for (p, (name, mn, value)) in listed.iter().zip(&given) {
+            assert_eq!((p.name.as_str(), p.target.name()), (*name, PRIM), "{what}");
+            assert_eq!(p.attr, bae_model::effect::param_attr(id(mn)), "{what}");
+            let layer = p.target.parent().unwrap();
+            let drawn = |comp: &bae_anim::EvaluatedComp| {
+                let layer = comp.layers.iter().find(|l| l.path == layer).unwrap();
+                let params = &layer.layer_styles.as_ref().unwrap().params;
+                params[&format!("{:04}", id(mn))].clone()
+            };
+            let value = match *name {
+                "Shadow Angle" => &Value::Float(angle),
+                _ => value,
+            };
+            assert!(
+                same(&drawn(&set), value),
+                "{what}: {name} {:?}",
+                drawn(&set)
+            );
+            // The comp's own where the layer gives none.
+            assert!(
+                !same(&drawn(&plain), value) || *name == "Knocks Out",
+                "{what}: {name}"
+            );
+        }
+        r
+    };
+    let original = fixture_bytes("essential_styles");
+    let mut r = check("AE's", &original, 12.);
+    let defs = ae_defs(&original);
+    let before = export::export(&r.stage, &Default::default());
+    check("written anew", &aep::encode(&before, &defs).unwrap(), 12.);
+    let listed = bae_model::essential::properties(&r.stage, &styles);
+    let entry = listed.iter().find(|p| p.name == "Shadow Angle").unwrap();
+    let params = serde_json::json!({"path": "/Main/layers/set", "attr": entry.override_attr(),
+        "value": Value::Float(99.)});
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", params)
+        .unwrap();
+    let after = export::export(&r.stage, &Default::default());
+    let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+    check("changed", &edited, 99.);
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        let out = Path::new(&out);
+        std::fs::write(out.join("essential_styles_edited.aep"), &edited).unwrap();
+        let new = aep::encode(&after, &defs).unwrap();
+        std::fs::write(out.join("essential_styles_new.aep"), new).unwrap();
+    }
+}
+
 /// A list with groups and comments as AE saves it: what is in a group is in
 /// it, and the values the layers give it are read (AE nests them by group).
 #[test]
@@ -3046,20 +3172,7 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
         set(&mut run, &path, "locked", Value::Bool(true));
     }
     let doc = bae_interop_ae::export::export(&stage, &Default::default());
-    let mut reported: Vec<&str> = doc
-        .report
-        .unsupported
-        .iter()
-        .filter_map(|u| u.attr.as_deref())
-        .collect();
-    reported.sort_unstable();
-    reported.dedup();
-    assert_eq!(
-        reported,
-        ["environment_layer"],
-        "{:#?}",
-        doc.report.unsupported
-    );
+    assert!(doc.report.unsupported.is_empty(), "{:#?}", doc.report);
 }
 
 /// A `layer_styles` prim (BAE's layer styles) with `params` (`param:<id>`).
@@ -3957,6 +4070,76 @@ fn footage_beside_the_project_is_found() {
             .iter()
             .any(|a| r.value(a.as_str(), "file:original") == Some(Value::String(beside.clone())))
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A project moved with its footage, two files of one name in their own
+/// folders (sequences often start with `0001.png`): the folder tells which is
+/// which. Where it does not, none is taken for the other.
+#[test]
+fn moved_files_of_one_name_are_told_apart_by_their_folders() {
+    let gone = "/nonexistent/disk/film";
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    let (project, film) = (dir.join("film/film.aep"), dir.join("film"));
+    for folder in ["run", "walk"] {
+        std::fs::create_dir_all(film.join(folder)).unwrap();
+        std::fs::write(film.join(folder).join("frame_5.png"), b"png").unwrap();
+    }
+    let at = |folder: &str| bae_model::asset::to_slash(&film.join(folder).join("frame_5.png"));
+    let old = |folder: &str| format!("{gone}/{folder}/frame_5.png");
+    for (recorded, found) in [
+        // Both moved with the project.
+        ([old("run"), old("walk")], [at("run"), at("walk")]),
+        // One was found and saved since; the other is the same file.
+        ([at("run"), old("run")], [at("run"), at("run")]),
+        ([at("walk"), old("run")], [at("walk"), at("run")]),
+        // Two folders of the same name: which of them is here?
+        ([old("a/run"), old("b/run")], [old("a/run"), old("b/run")]),
+        // Beside the project, not in a folder of the recorded name.
+        ([old("run"), old("jump")], [at("run"), old("jump")]),
+    ] {
+        let mut r = Run::new();
+        let report = import_aep(&mut r, "sequences");
+        let sequence = |a: &&PrimPath, is: bool| {
+            let numbered = r.value(a.as_str(), "sequence:pattern").is_some();
+            let listed = r.value(a.as_str(), "ae:footage_source").is_some();
+            numbered == is && !listed
+        };
+        let one = |is| report.assets.iter().find(|a| sequence(a, is)).unwrap();
+        let assets = [one(true).clone(), one(false).clone()];
+        let changes = assets.iter().zip(&recorded);
+        let changes: Vec<_> = changes.map(|(a, f)| (a.clone(), f.clone())).collect();
+        r.stage
+            .transact(&r.author, "Footage", |tx| {
+                changes.into_iter().try_for_each(|(path, file)| {
+                    tx.apply(bae_model::Op::SetValue {
+                        path,
+                        attr: "file:original".into(),
+                        value: Some(Value::String(file)),
+                    })
+                })
+            })
+            .unwrap();
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let bytes = bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap();
+        std::fs::write(&project, bytes).unwrap();
+
+        let mut back = Run::new();
+        let report = back.import(&project);
+        let files: Vec<_> = report
+            .assets
+            .iter()
+            .filter_map(|a| match back.value(a.as_str(), "file:original") {
+                Some(Value::String(f)) if f.ends_with("frame_5.png") => Some(f),
+                _ => None,
+            })
+            .collect();
+        let sorted = |mut l: Vec<String>| {
+            l.sort();
+            l
+        };
+        assert_eq!(sorted(files), sorted(found.to_vec()), "{recorded:?}");
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -6079,8 +6262,8 @@ fn working_spaces_go_out() {
     assert!(aep::encode(&less, &defs).is_ok());
 }
 
-/// Comments of items and layers, Interpret Footage's alpha and loops, and
-/// the time display (build_notes.jsx): read, written, and changed in the
+/// Comments of items and layers, Interpret Footage's alpha, linear light and
+/// loops, and the time display (build_notes.jsx): read, written, and changed in the
 /// file they are from.
 #[test]
 fn comments_and_footage_settings_go_both_ways() {
@@ -6102,6 +6285,7 @@ fn comments_and_footage_settings_go_both_ways() {
                 "alpha_mode",
                 "premultiply_color",
                 "invert_alpha",
+                "linear_light",
                 "loop",
                 "comment",
                 "ae:comment",
@@ -6162,6 +6346,8 @@ fn comments_and_footage_settings_go_both_ways() {
         ("Premultiplied", "premultiply_color", None),
         ("Inverted", "invert_alpha", Some(Value::Bool(false))),
         ("Loop_300", "loop", Some(Value::Int(257))),
+        ("Loop_3", "linear_light", Some(Value::Enum("off".into()))),
+        ("Black", "linear_light", Some(Value::Enum("on".into()))),
         ("Camera", "comment", None),
         ("Plain", "comment", Some(Value::String("新的".into()))),
         ("project", "time_display", None),
@@ -6185,6 +6371,11 @@ fn comments_and_footage_settings_go_both_ways() {
     expected.extend(rows(&[
         ("As_it_is", "alpha_mode ignore"),
         ("Loop_300", "loop 257"),
+        ("Loop_3", "linear_light off, loop 3, ae:comment 三遍"),
+        (
+            "Black",
+            "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00], linear_light on",
+        ),
         ("Plain", "comment 新的"),
     ]));
     let after = export::export(&stage, &Default::default());
@@ -6197,6 +6388,220 @@ fn comments_and_footage_settings_go_both_ways() {
         // For After Effects to open.
         if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
             let name = format!("notes_changed_{kind}.aep");
+            std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+        }
+    }
+}
+
+/// The settings of the project, of footage's interpretation, of comps and of
+/// layers that AE's scripts can set (`build_settings.jsx`, each on an item or
+/// a layer named after it): read, written anew and, changed, into AE's file.
+#[test]
+fn settings_of_ae_go_both_ways() {
+    use bae_interop_ae::{aep, export};
+    let bytes = fixture_bytes("settings");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "p.aep").unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, Path::new("p.aep"), &mut stage, &effects).unwrap();
+        stage
+    };
+    // What each item and layer has of them, by its name.
+    let has = |stage: &Stage| {
+        let mut out = std::collections::BTreeMap::new();
+        for path in stage.traverse() {
+            let prim = stage.prim(&path).unwrap();
+            let show = |a: &str| {
+                let own = [
+                    "guides",
+                    "essential_name",
+                    "environment_layer",
+                    "light:source",
+                    "file:frame_rate",
+                ];
+                // Others' (comments, markers), and what is not a setting.
+                let others = ["ae:parentFolder", "ae:comment", "ae:eventCuePoint"];
+                if !(a.starts_with("ae:") || own.contains(&a))
+                    || others.contains(&a)
+                    || a.starts_with("ae:param:")
+                    || a.starts_with("ae:ADBE")
+                {
+                    return None;
+                }
+                Some(match prim.value(a)? {
+                    Value::FloatList(l) => format!("{a} {l:?}"),
+                    Value::FrameRate(r) => {
+                        let Some(Value::FrameRate(shown)) = prim.value("frame_rate") else {
+                            panic!("{path} has no frame rate");
+                        };
+                        format!("{a} {:.3} of {:.3}", shown.as_f64(), r.as_f64())
+                    }
+                    Value::Time(t) => format!("{a} {}", t.as_seconds()),
+                    Value::Float(f) => format!("{a} {f}"),
+                    Value::Bool(b) => format!("{a} {b}"),
+                    Value::PrimRef(p) => format!("{a} {}", p.name()),
+                    v => format!("{a} {}", v.as_str().unwrap_or("?")),
+                })
+            };
+            let mut shown: Vec<_> = prim.attr_names().into_iter().filter_map(show).collect();
+            if prim.value("light:type").and_then(Value::as_str) == Some("environment") {
+                shown.push("environment light".into());
+            }
+            if !shown.is_empty() {
+                out.insert(path.name().to_owned(), shown.join(", "));
+            }
+        }
+        out
+    };
+    let mut theirs = std::collections::BTreeMap::new();
+    for row in [
+        "comp_guides: guides [0.0, 10.5, 1.0, 30.0, 1.0, 40.0]",
+        "comp_motionGraphicsTemplateName: essential_name a template",
+        "comp_time: ae:time 1.2",
+        "environment: light:source sequence_for_the_light, environment light",
+        "environmentLayer: environment_layer true",
+        "movie_conformFrameRate_12: file:frame_rate 12.000 of 29.970",
+        "movie_fieldSeparationType_lower: ae:fieldSeparationType lower_field_first",
+        "movie_fieldSeparationType_upper: ae:fieldSeparationType upper_field_first",
+        "movie_guides: guides [0.0, 12.0, 1.0, 20.0]",
+        "movie_highQualityFieldSeparation: ae:fieldSeparationType lower_field_first, \
+         ae:highQualityFieldSeparation true",
+        "project: ae:compensateForSceneReferredProfiles false, ae:feetFramesFilmType mm16, \
+         ae:footageTimecodeDisplayStartType start_0, ae:framesCountType start_1, \
+         ae:framesUseFeetFrames true, ae:gpuAccelType software, \
+         ae:transparencyGridThumbnails true, ae:workingGamma 2.2",
+        "sequence_for_the_light: environment_layer true",
+        "text_autoOrient_characters: ae:autoOrient characters_toward_camera",
+    ] {
+        let (name, what) = row.split_once(": ").unwrap();
+        theirs.insert(name.to_owned(), what.to_owned());
+    }
+    for phase in [
+        "SSWWW",
+        "SWWWS",
+        "WSSWW",
+        "WWSSW",
+        "WWWSS",
+        "SWWWW_24P",
+        "WSWWW_24P",
+        "WWSWW_24P",
+        "WWWSW_24P",
+        "WWWWS_24P",
+    ] {
+        let token = phase.to_lowercase().replace("24p", "24p_advance");
+        theirs.insert(
+            format!("movie_removePulldown_{phase}"),
+            format!(
+                "ae:fieldSeparationType lower_field_first, ae:removePulldown {token}, \
+                 file:frame_rate 23.976 of 29.970"
+            ),
+        );
+    }
+    let mut stage = open(&bytes);
+    assert_eq!(has(&stage), theirs);
+    let defs = ae_defs(&bytes);
+    let before = export::export(&stage, &Default::default());
+    assert!(before.report.unsupported.is_empty());
+    let same = aep::encode(&before, &defs).unwrap();
+    assert_eq!(has(&open(&same)), theirs);
+
+    let find = |name: &str| {
+        let mut all = stage.traverse().into_iter();
+        all.rfind(|p| p.name() == name).unwrap()
+    };
+    let rate = |fps| Some(Value::FrameRate(bae_model::FrameRate::from_fps(fps)));
+    let picture = Value::PrimRef(
+        find("ambient")
+            .parent()
+            .unwrap()
+            .child("sequence_for_the_light")
+            .unwrap(),
+    );
+    let changes: Vec<_> = [
+        // As Interpret Footage sets another rate.
+        ("movie_as_it_is", "frame_rate", rate(10.)),
+        ("movie_as_it_is", "file:frame_rate", rate(29.97)),
+        ("movie_conformFrameRate_12", "frame_rate", rate(29.97)),
+        ("movie_conformFrameRate_12", "file:frame_rate", None),
+        // Sound alone has no fields and no pulldown: AE does not open a
+        // file that says so.
+        (
+            "movie_removePulldown_WSSWW",
+            "has_video",
+            Some(Value::Bool(false)),
+        ),
+        // At the file's rate the pulldown is still removed.
+        ("movie_removePulldown_SSWWW", "frame_rate", rate(29.97)),
+        ("movie_removePulldown_SSWWW", "file:frame_rate", None),
+        ("movie_guides", "guides", None),
+        (
+            "comp_guides",
+            "guides",
+            Some(Value::FloatList(vec![1., 8.25])),
+        ),
+        (
+            "comp_label_7",
+            "guides",
+            Some(Value::FloatList(vec![0., 5., 0., 6.])),
+        ),
+        (
+            "environmentLayer",
+            "environment_layer",
+            Some(Value::Bool(false)),
+        ),
+        ("layer_shy", "environment_layer", Some(Value::Bool(true))),
+        ("environment", "light:source", None),
+        (
+            "ambient",
+            "light:type",
+            Some(Value::Enum("environment".into())),
+        ),
+        ("ambient", "light:source", Some(picture)),
+    ]
+    .into_iter()
+    .map(|(name, attr, value)| bae_model::Op::SetValue {
+        path: find(name),
+        attr: attr.into(),
+        value,
+    })
+    .collect();
+    stage
+        .transact(&AuthorId::system(), "Change", |tx| {
+            changes.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let mut expected = theirs;
+    for name in [
+        "movie_conformFrameRate_12",
+        "movie_removePulldown_WSSWW",
+        "movie_guides",
+        "environmentLayer",
+    ] {
+        expected.remove(name);
+    }
+    for (name, what) in [
+        ("movie_as_it_is", "file:frame_rate 10.000 of 29.970"),
+        ("comp_guides", "guides [1.0, 8.25]"),
+        ("comp_label_7", "guides [0.0, 5.0, 0.0, 6.0]"),
+        ("layer_shy", "environment_layer true"),
+        ("environment", "environment light"),
+        (
+            "ambient",
+            "light:source sequence_for_the_light, environment light",
+        ),
+    ] {
+        expected.insert(name.to_owned(), what.to_owned());
+    }
+    let after = export::export(&stage, &Default::default());
+    let new = aep::encode(&after, &defs).unwrap();
+    let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+    for (kind, bytes) in [("same", &same), ("new", &new), ("edited", &edited)] {
+        if kind != "same" {
+            assert_eq!(has(&open(bytes)), expected, "{kind}");
+        }
+        // For After Effects to open.
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            let name = format!("settings_changed_{kind}.aep");
             std::fs::write(Path::new(&out).join(name), bytes).unwrap();
         }
     }

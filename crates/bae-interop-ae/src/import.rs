@@ -700,6 +700,13 @@ impl Importer<'_> {
                 Value::PrimRef(p) => Some(p.as_str().to_owned()),
                 _ => None,
             });
+        // Of a layer style: AE has it on the layer, BAE on the prim of the
+        // layer's styles.
+        let style = attrs.get("target_attr").and_then(|a| a.value.as_ref());
+        let style = style
+            .and_then(Value::as_str)
+            .filter(|_| ty == "EssentialProperty")
+            .and_then(crate::ae_styles::field_of);
         let published_target = (ty == "EssentialProperty")
             .then(|| self.essential_target(&attrs))
             .flatten();
@@ -715,6 +722,13 @@ impl Importer<'_> {
             .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
+            if let Some(f) = style
+                && name == "target_attr"
+            {
+                let attr = Value::String(bae_model::effect::param_attr(f.id));
+                out.insert(name, AttrSpec::with_value(attr));
+                continue;
+            }
             // A published property's attribute: BAE's name for it.
             if name == "target_attr"
                 && let Some((target_ty, target_def)) = &published_target
@@ -734,6 +748,13 @@ impl Importer<'_> {
             }
             // References follow the items.
             self.remap_refs(&mut a);
+            if style.is_some()
+                && name == "target"
+                && let Some(Value::PrimRef(layer)) = &a.value
+                && let Ok(styles) = layer.child(bae_model::layer_styles::PRIM)
+            {
+                a.value = Some(Value::PrimRef(styles));
+            }
             if self.fraction_text_scale {
                 percent_text_scale(&mut a);
             }
@@ -751,6 +772,11 @@ impl Importer<'_> {
                     .as_deref()
                     .and_then(|comp| self.essential_entry(comp, entry))
             {
+                if let Some(f) = crate::ae_styles::field_of(&ae) {
+                    crate::ae_styles::retype(f, &mut a);
+                    out.insert(name, a);
+                    continue;
+                }
                 let target_type = PrimType::new(target_ty.clone());
                 let (_, a) =
                     self.map_attr(ae, a, &target_ty, &target_type, target_def.as_ref(), crumbs);
@@ -1054,6 +1080,15 @@ impl Importer<'_> {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }
             }
+            for (attr, a) in &project.spec.attrs {
+                if let Some(theirs) = a
+                    .value
+                    .clone()
+                    .filter(|_| crate::aep::is_kept_setting(attr))
+                {
+                    self.settings.push((attr.clone(), theirs));
+                }
+            }
             return;
         }
         let here = stage.prim(&PrimPath::new("/project").expect("valid"));
@@ -1267,6 +1302,8 @@ pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
         (ParamKind::Point, Value::Vec3(p)) => Value::Vec2([p[0], p[1]]),
         (ParamKind::Point3d, Value::Vec2(p)) => Value::Vec3([p[0], p[1], 0.0]),
         (ParamKind::Color, Value::Vec3(c)) => Value::Color([c[0], c[1], c[2], 1.0]),
+        // Levels and Hue/Saturation keep their settings as numbers.
+        (ParamKind::ArbitraryData, Value::FloatList(_)) => v.clone(),
         _ => return None,
     })
 }

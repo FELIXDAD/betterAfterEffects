@@ -19,7 +19,7 @@ use bae_render::{
     LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer,
     RendererConfig, graph::CompFrames,
 };
-use glam::{DAffine2, DVec2};
+use glam::{DAffine2, DMat4, DVec2, DVec3};
 
 fn path(s: &str) -> PrimPath {
     PrimPath::new(s).unwrap()
@@ -300,10 +300,12 @@ impl CompFrames for Moving<'_> {
 /// Every built-in effect draws the same whatever its textures held, around
 /// their images and in them, and however much larger they are: with its
 /// defaults, with a layer for its layer controls, with other settings, and
-/// those that compare or average frames.
+/// those that compare or average frames. (Software adapters try the other
+/// settings, which have the layers too, and the last.)
 #[test]
 fn no_effect_shows_what_textures_held() {
     let Some(gpu) = common::context() else { return };
+    let software = common::software(&gpu);
     let mut cases = Vec::new();
     for fx in bae_effects::builtins() {
         if !fx.effect().renders_pixels() {
@@ -323,8 +325,11 @@ fn no_effect_shows_what_textures_held() {
             }
         }
         other.extend(layers.iter().cloned());
-        cases.push((name, "defaults", Vec::new()));
         cases.push((name, "other settings", other));
+        if software {
+            continue;
+        }
+        cases.push((name, "defaults", Vec::new()));
         if !layers.is_empty() {
             cases.push((name, "layers", layers));
         }
@@ -392,4 +397,37 @@ fn no_effect_shows_what_textures_held() {
         cases.len(),
         wrong.join("\n")
     );
+}
+
+/// The corner of a turned 3D layer at the comp's top edge: a pixel whose
+/// centre is just outside the layer shows a sliver of it, a texel further
+/// along than what lies under the comp itself.
+#[test]
+fn a_turned_layers_corner_at_the_comps_edge() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let gpu = common::context().unwrap();
+    let mut comp = RenderComp::new(path("/comps/main"), 200, 130);
+    let mut layer = RenderLayer::new(
+        path("/comps/main/layers/a"),
+        LayerContent::Solid {
+            color: [0.9, 0.4, 0.7, 0.9],
+            width: 212,
+            height: 31,
+        },
+    );
+    layer.effects = vec![effect("tint", "ADBE Tint", vec![])];
+    let at = DVec3::new(104.541_531, -16.795_970, -49.226_448);
+    let turn = DMat4::from_rotation_y(0.923_477_287_f64.acos());
+    layer.matrix_3d = Some(DMat4::from_translation(at) * turn);
+    comp.layers.push(layer);
+    let pixels = bae_render::testing::with_leftovers(&gpu, true, || {
+        let frame = renderer
+            .render_frame(&comp, &RenderRequest::full())
+            .unwrap();
+        bae_render::testing::read_pixels(&gpu, &frame.image).unwrap()
+    });
+    let wrong = pixels.iter().position(|p| p.iter().any(|v| v.is_nan()));
+    assert_eq!(wrong.map(|i| (i % 200, i / 200)), None);
 }

@@ -510,6 +510,50 @@ fn eight_bpc_clamps() {
     );
 }
 
+/// However far Exposure goes and whatever a log curve is given, in 32 bpc, in
+/// 16 bpc (half floats that end at 1), and in 32 bpc on a device that only
+/// blends half floats: infinities make NaN of transparent pixels and of
+/// whatever later subtracts two of them.
+#[test]
+fn bright_pixels_stay_finite() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(4, 1);
+    let bright = [
+        [65504.0, -65504.0, 1.0, 1.0],
+        [65504.0, 1.0, 1.0, 0.0],
+        [40.0, 0.4, 0.0, 0.5],
+        [0.0; 4],
+    ];
+    let input = Pixels::new(rect, |x, _| bright[x as usize]);
+    let exposure = [
+        (20.0, 1.0),
+        (100.0, 1.0),
+        (100.0, 0.1),
+        (-100.0, 0.1),
+        (100.0, 10.0),
+    ]
+    .map(|(exposure, gamma)| {
+        let params = vec![(3, Value::Float(exposure)), (5, Value::Float(gamma))];
+        ("ADBE Exposure2", params)
+    });
+    // HLG, ACEScct, S-Log3 and LogC3 to linear sRGB.
+    let log = [14, 17, 20, 22].map(|from| {
+        let params = vec![(1, Value::Int(from)), (2, Value::Int(2))];
+        ("ADBE OCIO Color Space Transform", params)
+    });
+    for (name, params) in exposure.into_iter().chain(log) {
+        for (format, float) in [(F32, true), (F16, false), (F16, true)] {
+            let fx = builtin(name);
+            let out = run_depth(&gpu, format, fx, params.clone(), &input, rect, 1.0, float);
+            assert!(
+                (out.data.iter().flatten()).all(|v| v.is_finite() && (float || *v <= 1.0)),
+                "{name} {params:?} {format:?} {float}: {:?}",
+                out.data
+            );
+        }
+    }
+}
+
 /// Identity parameters return the input image itself (no pass).
 #[test]
 fn identity_skips_the_pass() {

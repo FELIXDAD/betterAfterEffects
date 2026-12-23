@@ -88,6 +88,7 @@ var<uniform> params: BaeParams;   // 没有数值参数时不存在
 | `bae_to_layer(p)` / `bae_from_layer(p)` | 渲染像素 ↔ 全分辨率图层像素 |
 | `bae_layer_uv(p) -> vec2<f32>` | 在图层范围内的 0–1 坐标 |
 | `bae_premultiply(c)` / `bae_unpremultiply(c)` | 预乘 / 去预乘（alpha 为 0 时去预乘得 0） |
+| `bae_input_straight(c)` | 输入图像的颜色去预乘。没有打开“连续栅格化”的 .ai、.pdf 素材在显存里没有预乘（文字、形状、图片和视频到效果这里已经预乘）：用到这个函数的效果，`bae_load_input` / `bae_sample_input` 返回原样存着的颜色，半透明处不多一次取整；没用到的效果拿到的总是预乘颜色 |
 | `bae_to_linear(c)` / `bae_from_linear(c)` | 工作值 ↔ 线性光（工作空间已线性化时不变，否则用 sRGB 曲线；对负值保号） |
 | `bae_luma(c) -> f32` | Rec.709 亮度 |
 | `bae_hash(seed: u32, p: vec2<i32>) -> f32` | 确定性的 0–1 噪波 |
@@ -137,7 +138,7 @@ fn blur_horizontal(@builtin(global_invocation_id) id: vec3<u32>) {
 
 ## 表达式
 
-`identity_when`、`cost` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
+`identity_when`、`cost`、pass 的 `when` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
 
 ```text
 数字、params.<key>、frame.downsample_x、frame.downsample_y、true、false

@@ -159,6 +159,93 @@ fn gradient_stops_and_precise_glow_use_the_original_shape() {
     assert!(out.get(25, 16)[3] > 0. && out.get(0, 0)[3] == 0.);
 }
 
+/// A part of the picture drawn alone is that part of the whole: far from the
+/// outline the distance to it must not depend on how it was found.
+#[test]
+fn a_part_of_a_wide_stroke_is_that_part() {
+    use bae_model::{PrimPath, Value, layer_styles::RENDER_ID};
+    use bae_render::{
+        LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
+        RendererConfig,
+    };
+    use glam::{DAffine2, DVec2};
+    let Some(gpu) = context() else { return };
+    let config = RendererConfig {
+        frame_cache_bytes: 0,
+        ..Default::default()
+    };
+    let mut renderer = Renderer::with_config(gpu, config);
+    renderer
+        .effects_mut()
+        .register(get(RENDER_ID).unwrap().effect());
+    // The comp, the layer with its scale and place, the stroke, the part.
+    let cases = [
+        (
+            [17, 90],
+            [69, 2],
+            0.876,
+            [9.786, 58.315],
+            250.,
+            [11, 44, 17, 62],
+        ),
+        (
+            [300, 200],
+            [80, 27],
+            1.511,
+            [142.908, 92.066],
+            211.2,
+            [227, 97, 255, 132],
+        ),
+        (
+            [64, 48],
+            [16, 42],
+            1.384,
+            [56.055, 7.554],
+            50.94,
+            [41, 35, 57, 48],
+        ),
+    ];
+    for (size, layer, scale, at, width, [x0, y0, x1, y1]) in cases {
+        let path = PrimPath::new("/comps/C").unwrap();
+        let mut comp = RenderComp::new(path.clone(), size[0], size[1]);
+        let content = LayerContent::Solid {
+            color: [0.6, 0.4, 0.2, 1.],
+            width: layer[0],
+            height: layer[1],
+        };
+        let mut layer = RenderLayer::new(path.child("a").unwrap(), content);
+        layer.transform =
+            DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.4, DVec2::from(at));
+        layer.layer_styles = Some(RenderEffect {
+            path: layer.path.child("layer_styles").unwrap(),
+            effect: RENDER_ID.into(),
+            enabled: true,
+            params: vec![(900, Value::Bool(true)), (903, Value::Float(width))],
+        });
+        comp.layers.push(layer);
+        let mut draw = |roi| {
+            let request = RenderRequest {
+                roi,
+                ..RenderRequest::full()
+            };
+            let frame = renderer.render_frame(&comp, &request).unwrap();
+            bae_render::testing::read_pixels(renderer.gpu(), &frame.image).unwrap()
+        };
+        let whole = draw(None);
+        let part = draw(Some(IRect::new(x0, y0, x1, y1)));
+        let row = (x1 - x0) as usize;
+        for (i, px) in part.iter().enumerate() {
+            let (x, y) = (x0 as usize + i % row, y0 as usize + i / row);
+            let all = whole[y * size[0] as usize + x];
+            let off = px.iter().zip(all).map(|(a, b)| (a - b).abs());
+            assert!(
+                off.fold(0., f32::max) < 0.004,
+                "stroke {width} at {x}, {y}: {px:?} for {all:?}"
+            );
+        }
+    }
+}
+
 /// AE 26.2.1's own values, measured with one style at a time on an 80 × 50
 /// layer in the middle of a 200 × 140 comp: a channel along the row at 78, at
 /// every `step`th pixel from `x`.
@@ -330,4 +417,176 @@ fn channels_switched_off_keep_what_is_below() {
             );
         }
     }
+}
+
+/// Every blend mode of a style as AE 26.2.1 draws it (measured, times alpha):
+/// a Color Overlay on a half transparent layer alone, a style around a layer
+/// on that, the overlay on the layer at 40 % Fill Opacity over dark gray, and
+/// the same with the interior styles blended as a group. The opacity is 70 %.
+#[test]
+fn styles_blend_as_in_ae() {
+    use bae_model::Value;
+    use bae_render::BlendMode;
+    let Some(gpu) = context() else { return };
+    type Row = (i64, [i32; 4], [i32; 4], [i32; 3], [i32; 3]);
+    #[rustfmt::skip]
+    let modes: [Row; 22] = [
+        (1, [69, 37, 84, 128], [131, 64, 133, 217], [73, 39, 71], [38, 25, 44]),
+        (4, [19, 32, 84, 128], [82, 59, 133, 217], [18, 23, 56], [18, 23, 44]),
+        (5, [15, 16, 79, 128], [77, 43, 128, 217], [16, 15, 40], [16, 17, 42]),
+        (6, [0, 0, 109, 128], [63, 27, 157, 217], [6, 6, 20], [10, 10, 54]),
+        (7, [0, 0, 74, 128], [63, 27, 123, 217], [6, 6, 16], [10, 10, 40]),
+        (8, [19, 32, 115, 128], [82, 59, 163, 217], [18, 23, 56], [18, 23, 56]),
+        (10, [69, 37, 115, 128], [131, 64, 163, 217], [73, 39, 71], [38, 25, 56]),
+        (11, [73, 53, 120, 128], [135, 79, 168, 217], [75, 47, 86], [39, 31, 58]),
+        (12, [38, 41, 128, 128], [100, 67, 177, 217], [29, 28, 87], [25, 27, 61]),
+        (13, [82, 59, 128, 128], [145, 86, 177, 217], [81, 50, 105], [43, 34, 61]),
+        (16, [25, 23, 116, 128], [88, 50, 165, 217], [21, 19, 60], [20, 20, 57]),
+        (18, [50, 23, 115, 128], [112, 50, 164, 217], [51, 19, 62], [30, 20, 56]),
+        (19, [27, 0, 123, 128], [89, 27, 172, 217], [23, 6, 60], [21, 10, 59]),
+        (20, [55, 0, 123, 128], [117, 27, 172, 217], [54, 6, 65], [32, 10, 60]),
+        (21, [42, 32, 115, 128], [105, 59, 163, 217], [46, 23, 56], [27, 23, 56]),
+        (22, [0, 0, 128, 128], [63, 27, 177, 217], [6, 6, 38], [10, 10, 61]),
+        (24, [44, 5, 66, 128], [106, 32, 115, 217], [58, 17, 7], [28, 12, 37]),
+        (25, [63, 46, 75, 128], [126, 72, 124, 217], [70, 43, 67], [36, 29, 40]),
+        (27, [74, 11, 77, 128], [137, 38, 126, 217], [40, 15, 41], [40, 15, 41]),
+        (30, [35, 47, 124, 128], [98, 74, 173, 217], [46, 51, 84], [24, 29, 60]),
+        (32, [6, 10, 66, 128], [68, 37, 115, 217], [10, 11, 22], [13, 14, 37]),
+        (33, [25, 84, 124, 128], [88, 111, 173, 217], [22, 50, 85], [20, 44, 60]),
+    ];
+    let half = [0.15, 0.25, 0.9, 0.5];
+    let dark = [0.05, 0.05, 0.05, 1.];
+    // A style (its first parameter), its mode, colour and opacity.
+    let ink = |id: u32, mode, opacity: u32| {
+        vec![
+            (id, Value::Bool(true)),
+            (id + 1, Value::Int(mode)),
+            (id + 2, Value::Color([0.7, 0.3, 0.55, 1.])),
+            (opacity, Value::Float(70.)),
+        ]
+    };
+    let mut wrong = Vec::new();
+    let mut check = |what: String, got: [f32; 4], want: &[i32], most: f32| {
+        let off = |(a, b): (&f32, &i32)| (a * 255. - *b as f32).abs();
+        if got.iter().zip(want).map(off).fold(0., f32::max) > most {
+            let got = got.map(|v| (v * 255.).round());
+            wrong.push(format!("{what}: {got:?} for {want:?}"));
+        }
+    };
+    for (mode, alone, around, over, group) in modes {
+        // AE's eight bits show most where Hard Mix divides.
+        let most = if mode == 22 { 5. } else { 3. };
+        let mut style = ink(700, mode, 703);
+        let px = styled(&gpu, half, None, &style, BlendMode::Normal, 16);
+        check(format!("{mode} alone"), px, &alone, most);
+        style.push((3, Value::Float(40.)));
+        let px = styled(&gpu, half, Some(dark), &style, BlendMode::Normal, 16);
+        check(format!("{mode} over"), px, &over, most);
+        style.push((7, Value::Bool(true)));
+        let px = styled(&gpu, half, Some(dark), &style, BlendMode::Normal, 16);
+        check(format!("{mode} group"), px, &group, most);
+        // A stroke, 8 pixels outside the layer.
+        let mut stroke = ink(900, mode, 904);
+        stroke.push((903, Value::Float(8.)));
+        let px = styled(&gpu, dark, Some(half), &stroke, BlendMode::Normal, 36);
+        check(format!("{mode} around"), px, &around, most);
+    }
+    // The layer's own mode, at 40 % Fill Opacity with a style on it.
+    #[rustfmt::skip]
+    let own: [(BlendMode, [i32; 3]); 17] = [
+        (BlendMode::Normal, [18, 23, 56]),
+        (BlendMode::Multiply, [11, 11, 13]),
+        (BlendMode::ColorBurn, [6, 6, 8]),
+        (BlendMode::LinearBurn, [6, 6, 8]),
+        (BlendMode::Add, [21, 26, 59]),
+        (BlendMode::Screen, [20, 25, 56]),
+        (BlendMode::ColorDodge, [14, 14, 17]),
+        (BlendMode::LinearDodge, [21, 26, 59]),
+        (BlendMode::Overlay, [11, 12, 15]),
+        (BlendMode::LinearLight, [6, 6, 53]),
+        (BlendMode::VividLight, [6, 6, 16]),
+        (BlendMode::HardMix, [6, 6, 9]),
+        (BlendMode::Difference, [7, 13, 46]),
+        (BlendMode::ClassicDifference, [7, 13, 46]),
+        (BlendMode::Subtract, [10, 10, 10]),
+        (BlendMode::Divide, [28, 21, 13]),
+        (BlendMode::StencilAlpha, [18, 23, 56]),
+    ];
+    for (mode, want) in own {
+        let style = [
+            (700, Value::Bool(true)),
+            (703, Value::Float(0.)),
+            (3, Value::Float(40.)),
+        ];
+        let px = styled(&gpu, half, Some(dark), &style, mode, 16);
+        check(format!("{mode:?}"), px, &want, 3.);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// White with a black Color Overlay on black is black, its smooth edges too:
+/// the overlay covers the layer before the layer's edge does.
+#[test]
+fn an_overlay_leaves_no_rim_of_the_layers_own_colour() {
+    use bae_model::Value;
+    use bae_render::BlendMode;
+    let Some(gpu) = context() else { return };
+    let style = [
+        (700, Value::Bool(true)),
+        (702, Value::Color([0., 0., 0., 1.])),
+    ];
+    for alpha in [0.25, 0.5, 1.] {
+        let white = [1., 1., 1., alpha];
+        let back = Some([0., 0., 0., 1.]);
+        let px = styled(&gpu, white, back, &style, BlendMode::Normal, 16);
+        assert_eq!(px, [0., 0., 0., 1.], "{alpha}");
+    }
+}
+
+/// The pixel at `x` in the middle row of a layer 32 pixels wide with styles, in
+/// a comp of 64 over `back`; its colour times its alpha.
+fn styled(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    color: [f32; 4],
+    back: Option<[f32; 4]>,
+    params: &[(u32, bae_model::Value)],
+    mode: bae_render::BlendMode,
+    x: usize,
+) -> [f32; 4] {
+    use bae_model::{PrimPath, layer_styles::RENDER_ID};
+    use bae_render::{
+        LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
+    };
+    let mut renderer = Renderer::new(gpu.clone());
+    renderer
+        .effects_mut()
+        .register(get(RENDER_ID).unwrap().effect());
+    let path = PrimPath::new("/comps/C").unwrap();
+    let mut comp = RenderComp::new(path.clone(), 64, 32);
+    let mut solid = |name: &str, color, width| {
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height: 32,
+        };
+        let layer = RenderLayer::new(path.child(name).unwrap(), content);
+        comp.layers.push(layer);
+    };
+    solid("styled", color, 32);
+    if let Some(back) = back {
+        solid("back", back, 64);
+    }
+    let layer = &mut comp.layers[0];
+    layer.blend_mode = mode;
+    layer.layer_styles = Some(RenderEffect {
+        path: layer.path.child("layer_styles").unwrap(),
+        effect: RENDER_ID.into(),
+        enabled: true,
+        params: params.to_vec(),
+    });
+    let frame = renderer
+        .render_frame(&comp, &RenderRequest::full())
+        .unwrap();
+    let px = bae_render::testing::read_pixels(renderer.gpu(), &frame.image).unwrap();
+    px[16 * 64 + x]
 }

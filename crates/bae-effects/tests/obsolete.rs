@@ -3,7 +3,7 @@ mod common;
 use bae_effects::get;
 use bae_model::{ParamKind, Value};
 use bae_render::IRect;
-use common::{F32, Pixels, assert_close, context, run};
+use common::{F16, F32, Pixels, assert_close, context, run, run_depth};
 use serde_json::Value as Json;
 
 const COLOR: &[&str] = &[
@@ -314,6 +314,126 @@ fn legacy_keys_thin_and_feather_the_modern_matte() {
     assert_eq!(hard.data[edge][3], 1.);
     assert!((0.01..0.5).contains(&soft.data[edge][3]));
     assert_eq!(soft.data[edge][0], soft.data[edge][3]);
+}
+
+/// Color Key takes what is within Color Tolerance of its colour, in red, green
+/// and blue together, and Luma Key goes by 0.3, 0.59 and 0.11: all or nothing,
+/// as AE 26.2.1, limits included. Above 8 bpc a step is 1 of 32768, so that a
+/// colour can end up beside a limit that it is on at 8.
+#[test]
+fn old_keys_take_all_or_nothing() {
+    let Some(gpu) = context() else { return };
+    let color = |c: [i32; 3]| {
+        let [r, g, b] = c.map(|v| v as f32 / 255.);
+        [r * 0.5, g * 0.5, b * 0.5, 0.5]
+    };
+    let keyed = |name: &str, params: Vec<(u32, Value)>, c: [i32; 3], deep: bool| {
+        let rect = IRect::from_size(4, 4);
+        let input = Pixels::new(rect, |_, _| color(c));
+        let fx = get(name).unwrap();
+        let out = run_depth(&gpu, F16, fx, params, &input, rect, 1., deep).get(1, 1);
+        let stays = out[3] > 0.25;
+        // The layer's own alpha counts too.
+        let want = if stays { color(c) } else { [0.; 4] };
+        let same = out.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3);
+        assert!(same, "{out:?} {want:?}");
+        stays
+    };
+    let near = |tolerance: f64, c, deep| {
+        let key = [100., 150., 60., 255.].map(|v| v / 255.);
+        let params = vec![(1, Value::Color(key)), (2, Value::Float(tolerance))];
+        keyed("ADBE Color Key", params, c, deep)
+    };
+    for (tolerance, gone, stays) in [
+        (0., [100, 150, 60], [101, 150, 60]),
+        (5., [103, 154, 60], [103, 154, 61]),
+        (20., [112, 166, 60], [112, 166, 61]),
+        (100., [40, 230, 60], [40, 230, 58]),
+    ] {
+        assert!(!near(tolerance, gone, false), "{tolerance}: {gone:?}");
+        assert!(near(tolerance, stays, false), "{tolerance}: {stays:?}");
+    }
+    for (c, stays) in [([95, 150, 60], false), ([105, 150, 60], true)] {
+        assert!(!near(5., c, false));
+        assert_eq!(near(5., c, true), stays, "{c:?}");
+    }
+    // Types 1 to 4 at threshold 120, tolerance 10: which of these stay.
+    let greys = [100, 110, 111, 119, 120, 121, 129, 130, 140];
+    for (kind, deep, stays) in [
+        (1, false, &[100, 110, 111, 119, 120][..]),
+        (2, false, &[120, 121, 129, 130, 140]),
+        (3, false, &[100, 110, 130, 140]),
+        (4, false, &[110, 111, 119, 120, 121, 129, 130]),
+        (1, true, &[100, 110, 111, 119, 120]),
+        (2, true, &[121, 129, 130, 140]),
+    ] {
+        let params = vec![
+            (1, Value::Int(kind)),
+            (2, Value::Float(120.)),
+            (3, Value::Float(10.)),
+        ];
+        let stay = |g: &i32| keyed("ADBE Luma Key", params.clone(), [*g; 3], deep);
+        let got: Vec<i32> = greys.into_iter().filter(stay).collect();
+        assert_eq!(got, stays, "type {kind}, {deep}");
+    }
+}
+
+/// Edge Thin works in a square, Edge Feather is one curve at every size, and
+/// what is beside the layer does not count (AE 26.2.1, 16 bpc).
+#[test]
+fn old_keys_soften_their_edges_as_ae_does() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(120, 90);
+    let input = Pixels::new(rect, |x, y| {
+        if x >= 60 && y >= 30 {
+            [0., 0., 1., 1.]
+        } else {
+            [1., 0., 0., 1.]
+        }
+    });
+    let keyed = |thin: f64, feather: f64, roi| {
+        let params = vec![(3, Value::Float(thin)), (4, Value::Float(feather))];
+        run(
+            &gpu,
+            F32,
+            get("ADBE Color Key").unwrap(),
+            params,
+            &input,
+            roi,
+            1.,
+        )
+    };
+    let alpha = |out: &Pixels, x, y| 255. * out.get(x, y)[3];
+    // From the last pixel that stays, outwards.
+    for (feather, want) in [
+        (1., &[190.9, 255.][..]),
+        (2., &[169.3, 231.4, 255.]),
+        (3., &[158.7, 211.7, 243.3, 255.]),
+        (5., &[148.2, 186.8, 217.8, 238.8, 250.4, 255.]),
+    ] {
+        let out = keyed(0., feather, rect);
+        for (i, want) in want.iter().enumerate() {
+            let got = alpha(&out, 59 - i as i32, 70);
+            assert!(
+                (got - want).abs() < 0.6,
+                "feather {feather} at {i}: {got}, AE {want}"
+            );
+        }
+        // Not darker or lighter at the layer's edge.
+        assert!((alpha(&out, 59, 89) - want[0]).abs() < 0.6);
+        let part = keyed(0., feather, IRect::new(50, 20, 70, 40));
+        assert!((alpha(&part, 58, 31) - alpha(&out, 58, 31)).abs() < 0.05);
+    }
+    for (thin, edge) in [(3., 57), (-3., 63)] {
+        let out = keyed(thin, 0., rect);
+        assert_eq!(
+            (alpha(&out, edge - 1, 70), alpha(&out, edge, 70)),
+            (255., 0.)
+        );
+        // The corner goes along whole.
+        let y = 30 - (60 - edge);
+        assert_eq!((alpha(&out, edge, y - 1), alpha(&out, edge, y)), (255., 0.));
+    }
 }
 
 #[test]

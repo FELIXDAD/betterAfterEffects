@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::effect::delete_everywhere;
-use crate::util::{child, create, ensure_folder, fail, set};
+use crate::util::{child, create, ensure_folder, fail, set, write_attr};
 
 /// The comp holding `path` (the nearest comp among its ancestors).
 pub fn comp_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
@@ -214,7 +214,7 @@ impl Command for AddProperty {
             )));
         }
         let name = p.name.unwrap_or_else(|| {
-            let layer = layer_of(&p.path);
+            let layer = p.path.layer();
             let label = attr_label(&p.attr);
             match layer {
                 Some(l) if p.attr == essential::MEDIA => crate::query::display_name_of(stage, &l),
@@ -231,18 +231,6 @@ impl Command for AddProperty {
         set(tx, &path, "name", Value::String(name))?;
         Ok(EntryOutput { path })
     }
-}
-
-/// The layer `path` belongs to (itself when it is one).
-fn layer_of(path: &PrimPath) -> Option<PrimPath> {
-    let mut p = Some(path.clone());
-    while let Some(q) = p {
-        if q.parent().is_some_and(|f| f.name() == "layers") {
-            return Some(q);
-        }
-        p = q.parent();
-    }
-    None
 }
 
 pub struct AddGroup;
@@ -528,6 +516,28 @@ pub(crate) fn follow_moved(
     }
     if !gone.is_empty() {
         tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths: gone }))?;
+    }
+    Ok(())
+}
+
+/// The values the pre-comp layer `from` gives the published properties of the
+/// comp it shows, with their keys and expressions, are given by `to`, which
+/// shows that comp from now on.
+pub(crate) fn hand_over(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+) -> Result<(), CommandError> {
+    let names: Vec<String> = tx.stage().prim(from).map_or_else(Vec::new, |v| {
+        let names = v.attr_names().into_iter();
+        let own = names.filter(|n| n.starts_with(essential::OVERRIDE_PREFIX));
+        own.map(|n| n.to_owned()).collect()
+    });
+    for attr in names {
+        if let Some(spec) = crate::query::attr_spec(tx.stage(), from, &attr).cloned() {
+            write_attr(tx, to, &attr, spec)?;
+        }
+        tx.clear_attr(from, &attr)?;
     }
     Ok(())
 }

@@ -616,9 +616,7 @@ pub(crate) const RESTORE_LAYER: &str = "Restore This Layer...";
 /// (`…/layers/<layer>`, not the comp or another item) that existed in the
 /// version (not one added since).
 pub(crate) fn restorable_layer(owner: &PrimPath, changes: &[&PrimDiff]) -> bool {
-    let parts: Vec<&str> = owner.as_str().split('/').collect();
-    let is_layer = parts.len() >= 2 && parts[parts.len() - 2] == "layers";
-    is_layer
+    owner.layer().as_ref() == Some(owner)
         && !changes
             .iter()
             .any(|d| d.path == *owner && d.change == PrimChange::Added)
@@ -638,13 +636,7 @@ fn layer_name_at(cx: &PanelContext<'_>, c: &Checkpoint, layer: &PrimPath) -> Opt
 
 /// The layer a changed prim belongs to (`…/layers/<layer>`), else the prim.
 pub(crate) fn owner(path: &PrimPath) -> PrimPath {
-    let parts: Vec<&str> = path.as_str().split('/').collect();
-    parts
-        .iter()
-        .position(|p| *p == "layers")
-        .filter(|i| i + 1 < parts.len())
-        .and_then(|i| parts[..i + 2].join("/").parse().ok())
-        .unwrap_or_else(|| path.clone())
+    path.layer().unwrap_or_else(|| path.clone())
 }
 
 /// The changes grouped by [`owner`], in the order they first appear.

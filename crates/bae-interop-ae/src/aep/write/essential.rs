@@ -10,6 +10,7 @@ use super::property::{components, is_spatial};
 use super::*;
 use bae_model::effect::{EffectParamDef, ParamKind};
 use bae_model::essential::OVERRIDE_PREFIX;
+use bae_model::layer_styles::{Control, Field};
 
 /// AE's "no place in a list".
 const NO_INDEX: u32 = u32::MAX;
@@ -102,6 +103,18 @@ fn find<'a>(
     let mut on = layer;
     let mut place: Place = Vec::new();
     while let Some(list) = names.next() {
+        // The layer's styles: one prim, not one of a list.
+        if list == bae_model::layer_styles::PRIM && std::ptr::eq(on, layer) {
+            let on = layer_styles::of(layer)?;
+            let (_, path) = layer_styles::place(attr)?;
+            place.extend(path.into_iter().map(|m| (None, m)));
+            return names.next().is_none().then_some(Published {
+                layer,
+                on,
+                place,
+                attr,
+            });
+        }
         let (i, item) = named(children(&on.children, list), names.next()?)?;
         let own = || string(item, "match_name").map(str::to_owned);
         let (groups, mn): (&[&str], _) = match list {
@@ -142,11 +155,11 @@ fn find<'a>(
     })
 }
 
-/// An id for the controller at `path`, always the same one: AE's are random
-/// UUIDs, and only tie a comp's list to the layers showing it.
-fn uuid(path: &str) -> String {
+/// An id for the controller at `path`, always the same one for a `salt`: AE's
+/// are random UUIDs, and only tie a comp's list to the layers showing it.
+fn uuid(salt: u64, path: &str) -> String {
     let hash = |seed: u64| {
-        path.bytes().fold(seed, |h, b| {
+        path.bytes().fold(seed ^ salt, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
         })
     };
@@ -161,22 +174,24 @@ fn uuid(path: &str) -> String {
     )
 }
 
-/// The id of an entry of the list of the comp at `path`.
-fn entry_id(path: &str, entry: &PrimTree) -> String {
-    uuid(&format!("{path}/{}", entry.name))
-}
-
 /// What a controller's stream and its value in the list are laid out as.
 enum Kind {
     Text,
     Media,
     /// An effect parameter: AE's kind and its definition.
     Param(u8, Option<Box<EffectParamDef>>),
+    /// A property of a layer style.
+    Style(&'static Field),
     /// Any other property.
     Plain,
 }
 
 impl<'a> Index<'a> {
+    /// The id of an entry of the list of the comp at `path`.
+    fn entry_id(&self, path: &str, entry: &PrimTree) -> String {
+        uuid(self.salt, &format!("{path}/{}", entry.name))
+    }
+
     /// The controllers of the comp at `path`, in list order.
     pub(super) fn controllers(&self, path: &str) -> Result<Vec<Controller<'a>>> {
         let Some(comp) = self.trees.get(path).copied() else {
@@ -193,7 +208,7 @@ impl<'a> Index<'a> {
             Ok(Controller {
                 name: super::name(entry),
                 override_attr: format!("{OVERRIDE_PREFIX}{}", entry.name),
-                id: entry_id(path, entry),
+                id: self.entry_id(path, entry),
                 published,
             })
         });
@@ -255,7 +270,7 @@ impl<'a> Index<'a> {
             let mut line = Chunks::default();
             let mut formatting = |title: &str, kind: u32| {
                 line.titles(title);
-                line.text(&entry_id(path, t));
+                line.text(&self.entry_id(path, t));
                 line.number(b"CTyp", kind);
             };
             match t.spec.prim_type.as_ref().map(|p| p.as_str()) {
@@ -270,7 +285,7 @@ impl<'a> Index<'a> {
                     let mut members = Chunks::default();
                     members.leaf(b"StVS", &(t.children.len() as u32).to_le_bytes());
                     for m in &t.children {
-                        members.text(&entry_id(path, m));
+                        members.text(&self.entry_id(path, m));
                     }
                     line.list(b"StVc", members);
                     // Open.
@@ -381,7 +396,10 @@ impl<'a> Index<'a> {
                 out.number(b"CSMt", BASE);
                 out.leaf(b"CSMp", &[0, 0, 0, 0, 0, 0, 0, 1]);
                 out.leaf(b"CCEx", &[1]);
-                out.text(&format!("{}.png", uuid(&format!("{} preview", c.id))));
+                out.text(&format!(
+                    "{}.png",
+                    uuid(self.salt, &format!("{} preview", c.id))
+                ));
                 // Filling the frame, what is past it cut off.
                 out.number(b"CSMd", 2);
             }
@@ -399,7 +417,34 @@ impl<'a> Index<'a> {
                     out.list(b"StVc", menu);
                 }
             }
-            (Kind::Param(effects::ANGLE, _), _) => {
+            (Kind::Style(f), _) if matches!(f.kind, Control::Switch(_)) => {
+                let on = own.as_ref().and_then(Value::as_bool);
+                twice(out, 1, &[u8::from(on.unwrap_or(number != 0.))]);
+            }
+            (Kind::Style(f), _) if matches!(f.kind, Control::Menu(..)) => {
+                twice(out, 13, &(number.max(1.) as u32).to_be_bytes());
+                if let Control::Menu(_, options) = f.kind {
+                    let mut menu = Chunks::default();
+                    menu.leaf(b"StVS", &(options.len() as u32).to_le_bytes());
+                    for option in options {
+                        menu.text(option);
+                    }
+                    out.list(b"StVc", menu);
+                }
+            }
+            (Kind::Style(f), _) if matches!(f.kind, Control::Number(..)) => {
+                twice(out, 2, &number.to_be_bytes());
+                let (min, max) = layer_styles::kind(f).1.unwrap_or((0., 100.));
+                range(out, [min, max]);
+            }
+            (
+                Kind::Style(Field {
+                    kind: Control::Angle(_),
+                    ..
+                }),
+                _,
+            )
+            | (Kind::Param(effects::ANGLE, _), _) => {
                 twice(out, 3, &number.to_be_bytes());
             }
             (Kind::Param(_, def), Some(Value::Float(_) | Value::Int(_))) => {
@@ -416,7 +461,7 @@ impl<'a> Index<'a> {
             }
             (_, Some(v @ (Value::Vec2(_) | Value::Vec3(_)))) => {
                 let v = components(v)?;
-                if matches!(kind, Kind::Param(..)) || is_spatial(mn) {
+                if matches!(kind, Kind::Param(..) | Kind::Style(_)) || is_spatial(mn) {
                     twice(out, 5, &doubles(&v[..2]));
                 } else {
                     let at = |i: usize| v.get(i).copied().unwrap_or(0.);
@@ -447,6 +492,11 @@ impl<'a> Index<'a> {
         }
         if matches!(now, Some(Value::TextDocument(_))) {
             return Ok((Kind::Text, now));
+        }
+        if p.on.name == bae_model::layer_styles::PRIM
+            && let Some((f, _)) = layer_styles::place(p.attr)
+        {
+            return Ok((Kind::Style(f), now.or_else(|| Some(f.initial()))));
         }
         let Some(id) = bae_model::effect::param_id(p.attr) else {
             let default = || {
@@ -534,14 +584,14 @@ impl<'a> Index<'a> {
                     out.relabel(start, c.name, own.is_some());
                 }
                 Some("EssentialGroup") => {
-                    ids.push(entry_id(on.path, t));
+                    ids.push(self.entry_id(on.path, t));
                     let mut members = Chunks::group(super::name(t));
                     self.streams(on, &t.children, properties, ids, &mut members)?;
                     out.match_name("ADBE Layer Overrides Group");
                     out.list(b"tdgp", members.end());
                 }
                 Some("EssentialComment") => {
-                    ids.push(entry_id(on.path, t));
+                    ids.push(self.entry_id(on.path, t));
                     out.match_name("ADBE Layer Overrides Comment");
                     out.text(super::name(t));
                     out.list(b"tdgp", Chunks::group(COMMENT).end());
@@ -610,6 +660,10 @@ impl<'a> Index<'a> {
                 let range = effects::slider(def.as_deref()).map(|(r, _, _)| (r[2], r[3]));
                 out.effect_value(mn, &a, timing, kind, range, size)?;
             }
+            Kind::Style(f) => {
+                let aspect = source[0] / source[1].max(1.);
+                out.style_value(mn, a, timing, layer_styles::kind(f), aspect)?;
+            }
             Kind::Media | Kind::Plain => {
                 let units = match mn {
                     "ADBE Anchor Point" => source,
@@ -656,7 +710,10 @@ impl Index<'_> {
         for path in comps {
             for c in self.controllers(path)? {
                 let on = c.published.on;
-                let Some(mn) = string(on, "match_name").filter(|mn| {
+                // (Layer styles are no effect in AE.)
+                let mn = string(on, "match_name");
+                let mn = mn.filter(|_| on.name != bae_model::layer_styles::PRIM);
+                let Some(mn) = mn.filter(|mn| {
                     let param = bae_model::effect::param_id(c.published.attr);
                     param.is_some() && !out.iter().any(|(known, _)| known == mn)
                 }) else {

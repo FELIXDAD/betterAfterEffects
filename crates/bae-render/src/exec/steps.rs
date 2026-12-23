@@ -1,0 +1,687 @@
+//! In which order a frame's nodes are drawn, and how much memory that takes.
+//!
+//! A composite reads the images of all its layers. Drawn in one go it needs
+//! all of them at the same time, each often as large as the frame: 50 layers
+//! with an effect took 7 GB at 4K. A frame that would take more than its
+//! budget is drawn in parts instead: a few layers of a composite, then those
+//! onto its target, whose images are free again for the next few.
+//!
+//! What fits is drawn as ever: every node of one depth after the other, so
+//! that passes of a kind follow one another ([`schedule`]). So are the layers
+//! of one part.
+//!
+//! [`plan`] goes through the frame as the executor and the texture pool will
+//! ([`Memory`]), without drawing.
+
+use std::ops::Range;
+
+use bae_gpu::wgpu;
+use rustc_hash::FxHashMap;
+
+use crate::graph::{CompositeNode, NodeId, NodeKind, OpInput, RenderGraph};
+use crate::pool::bucket;
+
+/// One thing to draw: a node, or some layers of a composite.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Step {
+    pub node: usize,
+    /// The layers of a composite it draws (empty for other nodes).
+    pub ops: Range<usize>,
+    /// Nothing of the node is drawn before it.
+    pub first: bool,
+    /// The node's image is done after it.
+    pub last: bool,
+}
+
+/// What to draw, in order.
+#[derive(Debug, Default)]
+pub(super) struct Plan {
+    pub steps: Vec<Step>,
+    /// The bytes the frame's textures are expected to take at most, without
+    /// what is drawn before the first step (masks, vectors).
+    pub most: u64,
+    /// What they may take.
+    pub budget: u64,
+    /// A composite is drawn in parts.
+    pub parts: bool,
+}
+
+/// The nodes `step` reads.
+pub(super) fn for_each_read(graph: &RenderGraph, step: &Step, mut f: impl FnMut(NodeId)) {
+    match &graph.nodes[step.node].kind {
+        NodeKind::Composite(c) => {
+            for op in &c.ops[step.ops.clone()] {
+                op.for_each_input(&mut f);
+            }
+        }
+        kind => kind.for_each_input(f),
+    }
+}
+
+/// How often each node is read by the nodes that are drawn.
+pub(super) fn uses(graph: &RenderGraph, drawn: &[bool]) -> Vec<u32> {
+    let mut uses = vec![0; graph.nodes.len()];
+    for (node, _) in graph.nodes.iter().zip(drawn).filter(|(_, d)| **d) {
+        node.kind.for_each_input(|id| uses[id.index()] += 1);
+    }
+    uses
+}
+
+/// The order the nodes execute in: by dependency depth (one more than the
+/// deepest node a node reads), then by kind, so independent passes of one kind
+/// follow one another (the fills of every layer, the effects of many layers,
+/// the composites of many precomps) and the GPU does not wait for one to
+/// finish before starting the next, as it must for a pass that reads the one
+/// before. Inputs always come first: graphs are built inputs first.
+fn schedule(graph: &RenderGraph) -> Vec<usize> {
+    let mut level = vec![0u32; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        let mut deepest = None;
+        node.kind.for_each_input(|id| {
+            deepest = deepest.max(Some(level[id.index()]));
+        });
+        level[index] = deepest.map_or(0, |l| l + 1);
+    }
+    let rank = |kind: &NodeKind| match kind {
+        NodeKind::Mask(_) => 0,
+        NodeKind::Fill(_) => 1,
+        NodeKind::Source(_) => 2,
+        NodeKind::Mix(_) => 3,
+        NodeKind::Effect(_) => 4,
+        NodeKind::DepthBlur(_) => 5,
+        NodeKind::ShadowMap(_) => 6,
+        NodeKind::Mesh(_) => 7,
+        NodeKind::Sky(_) => 8,
+        NodeKind::Composite(_) => 9,
+    };
+    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
+    order.sort_by_key(|&i| {
+        let node = &graph.nodes[i];
+        let effect = match &node.kind {
+            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
+            _ => "",
+        };
+        (level[i], rank(&node.kind), effect, i)
+    });
+    order
+}
+
+/// A texture of the pool: whether it has storage access (those without are
+/// kept apart), and its size.
+type Kind = (bool, [u32; 2]);
+
+/// The textures a frame holds.
+#[derive(Clone, Default)]
+struct Memory {
+    /// Reads still to come, by node.
+    uses: Vec<u32>,
+    /// The node whose texture a node's image is in, by node.
+    holder: Vec<usize>,
+    /// Images in a node's texture, by node.
+    images: Vec<u32>,
+    free: FxHashMap<Kind, u32>,
+    /// Bytes of all textures, of those in use, and the most there were.
+    bytes: u64,
+    used: u64,
+    most: u64,
+}
+
+impl Memory {
+    fn forget_free(&mut self) {
+        self.free.clear();
+        self.bytes = self.used;
+        self.most = self.used;
+    }
+}
+
+struct Planner<'a> {
+    graph: &'a RenderGraph,
+    /// Neither left out nor found in a cache, by node.
+    drawn: &'a [bool],
+    needed: &'a [bool],
+    /// Whether a composite's layer needs a copy of what is below it.
+    backdrop: &'a dyn Fn(&CompositeNode, usize) -> bool,
+    texel: u64,
+    budget: u64,
+    /// Position in [`schedule`], by node.
+    place: Vec<usize>,
+    /// By node: in a step already.
+    planned: Vec<bool>,
+    memory: Memory,
+    plan: Plan,
+}
+
+/// The steps of `graph`'s frame. `needed` nodes are drawn or, without
+/// `drawn`, taken from a cache. `texel`: bytes of the working format.
+pub(super) fn plan(
+    graph: &RenderGraph,
+    needed: &[bool],
+    drawn: &[bool],
+    format: wgpu::TextureFormat,
+    budget: Budget,
+    backdrop: &dyn Fn(&CompositeNode, usize) -> bool,
+) -> Plan {
+    let nodes = graph.nodes.len();
+    let texel = u64::from(format.block_copy_size(None).unwrap_or(8));
+    let order = schedule(graph);
+    let mut place = vec![0; nodes];
+    for (at, &node) in order.iter().enumerate() {
+        place[node] = at;
+    }
+    let mut planner = Planner {
+        graph,
+        drawn,
+        needed,
+        backdrop,
+        texel,
+        budget: 0,
+        place,
+        planned: vec![false; nodes],
+        memory: Memory {
+            uses: uses(graph, drawn),
+            holder: (0..nodes).collect(),
+            images: vec![0; nodes],
+            ..Memory::default()
+        },
+        plan: Plan::default(),
+    };
+    let all: Vec<usize> = order.into_iter().filter(|&n| needed[n]).collect();
+    let largest = all.iter().map(|&n| planner.bytes(planner.kind(n))).max();
+    let (whole, part) = budget.for_images(largest.unwrap_or(0));
+    let steps: Vec<Step> = all.iter().map(|&n| planner.whole(n)).collect();
+    let in_one_go = planner.most(&steps);
+    if in_one_go <= whole {
+        return Plan {
+            steps,
+            most: in_one_go,
+            ..Plan::default()
+        };
+    }
+    let start = planner.memory.clone();
+    planner.budget = part;
+    planner.plan.budget = part;
+    // Nodes drawn though nothing here reads them.
+    let mut read = vec![false; nodes];
+    planner.collect(&[graph.output.index()], &mut read);
+    let other: Vec<usize> = all.iter().copied().filter(|&n| !read[n]).collect();
+    for node in other {
+        planner.draw(&[node]);
+    }
+    planner.draw(&[graph.output.index()]);
+    // Parts cost a little time each. They have to give something for it: where
+    // many layers show the same few images, or each part needs textures of
+    // other sizes and the pool keeps them all, they do not.
+    planner.memory = start;
+    let kept = planner.most(&planner.plan.steps);
+    let (part_most, spare) = (planner.plan.most.max(part), budget.spare);
+    let takes = kept.min(part_most.saturating_add(spare));
+    let enough = match in_one_go > budget.too_much {
+        true => in_one_go,
+        false => in_one_go / 4 * 3,
+    };
+    if budget.must_save && takes >= enough {
+        return Plan {
+            steps,
+            most: in_one_go,
+            ..Plan::default()
+        };
+    }
+    planner.plan
+}
+
+impl Planner<'_> {
+    /// The texture `node` draws into.
+    fn kind(&self, node: usize) -> Option<Kind> {
+        if !self.drawn[node] {
+            return None;
+        }
+        let n = &self.graph.nodes[node];
+        let storage = match &n.kind {
+            NodeKind::Composite(_) | NodeKind::Fill(_) => false,
+            NodeKind::Source(s) if !s.source.takes_texture() => return None,
+            NodeKind::Mask(_) | NodeKind::ShadowMap(_) => return None,
+            _ => true,
+        };
+        Some((storage, [bucket(n.rect.width()), bucket(n.rect.height())]))
+    }
+
+    fn bytes(&self, kind: Option<Kind>) -> u64 {
+        kind.map_or(0, |(_, [w, h])| u64::from(w) * u64::from(h) * self.texel)
+    }
+
+    /// The node whose image composite `node` hands on, or draws onto: that of
+    /// its first layer, where it only copies it.
+    fn onto(&self, node: usize, memory: &Memory) -> Option<usize> {
+        let n = &self.graph.nodes[node];
+        let NodeKind::Composite(c) = &n.kind else {
+            return None;
+        };
+        let op = c.ops.first()?;
+        let OpInput::Image(id) = op.input else {
+            return None;
+        };
+        let input = &self.graph.nodes[id.index()];
+        let own = c.ops.len() == 1
+            || memory.uses[id.index()] == 1
+                && matches!(input.kind, NodeKind::Composite(_))
+                && memory.images[memory.holder[id.index()]] == 1;
+        (own && super::copies(n, op) && input.rect == n.rect && input.pixel_scale == n.pixel_scale)
+            .then_some(id.index())
+    }
+
+    fn take(&self, memory: &mut Memory, kind: Kind) {
+        let bytes = self.bytes(Some(kind));
+        match memory.free.get_mut(&kind) {
+            Some(free) if *free > 0 => *free -= 1,
+            _ => memory.bytes += bytes,
+        }
+        memory.used += bytes;
+        memory.most = memory.most.max(memory.bytes);
+    }
+
+    fn give(&self, memory: &mut Memory, kind: Kind) {
+        *memory.free.entry(kind).or_default() += 1;
+        memory.used -= self.bytes(Some(kind));
+    }
+
+    /// What `step` takes and gives back.
+    fn run(&self, memory: &mut Memory, step: &Step) {
+        let node = step.node;
+        if !self.drawn[node] {
+            return;
+        }
+        let kind = self.kind(node);
+        if step.first
+            && let Some(kind) = kind
+        {
+            match self.onto(node, memory) {
+                Some(input) => {
+                    memory.holder[node] = memory.holder[input];
+                    memory.images[memory.holder[node]] += 1;
+                }
+                None => {
+                    self.take(memory, kind);
+                    memory.images[node] = 1;
+                }
+            }
+        }
+        let besides = match (&self.graph.nodes[node].kind, kind) {
+            (NodeKind::Composite(c), Some((_, size))) => (step.ops.clone())
+                .any(|op| (self.backdrop)(c, op))
+                .then_some((true, size)),
+            (NodeKind::Effect(_), Some(kind)) => Some(kind),
+            _ => None,
+        };
+        if let Some(kind) = besides {
+            self.take(memory, kind);
+            self.give(memory, kind);
+        }
+        for_each_read(self.graph, step, |id| {
+            let uses = &mut memory.uses[id.index()];
+            *uses = uses.saturating_sub(1);
+            if *uses > 0 {
+                return;
+            }
+            let holder = memory.holder[id.index()];
+            let images = &mut memory.images[holder];
+            if *images > 0 {
+                *images -= 1;
+                if *images == 0
+                    && let Some(kind) = self.kind(holder)
+                {
+                    self.give(memory, kind);
+                }
+            }
+        });
+    }
+
+    fn whole(&self, node: usize) -> Step {
+        let ops = match &self.graph.nodes[node].kind {
+            NodeKind::Composite(c) => 0..c.ops.len(),
+            _ => 0..0,
+        };
+        Step {
+            node,
+            ops,
+            first: true,
+            last: true,
+        }
+    }
+
+    /// The most `steps` take with every texture kept for the later ones.
+    fn most(&self, steps: &[Step]) -> u64 {
+        let mut memory = self.memory.clone();
+        for step in steps {
+            self.run(&mut memory, step);
+        }
+        memory.most
+    }
+
+    /// What the next part may take, with what is held through it: at least half
+    /// a part's worth of its own, or images that many layers show would leave
+    /// room for one layer at a time.
+    fn room(&self) -> u64 {
+        self.budget.max(self.memory.used + self.budget / 2)
+    }
+
+    /// Memory after `nodes` and then `step`, if they never take more than there
+    /// is [`Self::room`] for. (What earlier parts left free does not count: the
+    /// pool gives it up when it is of no use.)
+    fn fits(&self, before: &Memory, nodes: &[usize], step: Option<&Step>) -> Option<Memory> {
+        let mut memory = before.clone();
+        memory.forget_free();
+        let steps = nodes.iter().map(|&n| self.whole(n));
+        let room = self.room();
+        for step in steps.chain(step.cloned()) {
+            self.run(&mut memory, &step);
+            if memory.most > room {
+                return None;
+            }
+        }
+        Some(memory)
+    }
+
+    /// The nodes still to be drawn before `roots` and those themselves, in the
+    /// usual order.
+    fn collect(&self, roots: &[usize], seen: &mut [bool]) -> Vec<usize> {
+        let mut found = Vec::new();
+        let mut open = roots.to_vec();
+        while let Some(node) = open.pop() {
+            if seen[node] || self.planned[node] || !self.needed[node] {
+                continue;
+            }
+            seen[node] = true;
+            found.push(node);
+            if self.drawn[node] {
+                let kind = &self.graph.nodes[node].kind;
+                kind.for_each_input(|id| open.push(id.index()));
+            }
+        }
+        found.sort_by_key(|&n| self.place[n]);
+        found
+    }
+
+    fn commit(&mut self, step: Step) {
+        let mut memory = std::mem::take(&mut self.memory);
+        memory.forget_free();
+        self.run(&mut memory, &step);
+        self.plan.most = self.plan.most.max(memory.most);
+        self.memory = memory;
+        self.planned[step.node] = true;
+        self.plan.parts |= !step.last;
+        self.plan.steps.push(step);
+    }
+
+    /// Commits what [`Self::fits`] went through.
+    fn commit_all(&mut self, memory: Memory, nodes: &[usize], step: Option<Step>) {
+        self.plan.most = self.plan.most.max(memory.most);
+        self.memory = memory;
+        for &node in nodes {
+            self.planned[node] = true;
+            self.plan.steps.push(self.whole(node));
+        }
+        if let Some(step) = step {
+            self.planned[step.node] = true;
+            self.plan.parts |= !step.last;
+            self.plan.steps.push(step);
+        }
+    }
+
+    /// Plans `roots` and all they are made from.
+    fn draw(&mut self, roots: &[usize]) {
+        let mut seen = vec![false; self.graph.nodes.len()];
+        let nodes = self.collect(roots, &mut seen);
+        if nodes.is_empty() {
+            return;
+        }
+        if let Some(memory) = self.fits(&self.memory, &nodes, None) {
+            return self.commit_all(memory, &nodes, None);
+        }
+        if let [root] = *roots {
+            match &self.graph.nodes[root].kind {
+                NodeKind::Composite(c) if in_parts(c) => return self.parts(root, c.ops.len()),
+                kind => {
+                    let mut inputs = Vec::new();
+                    kind.for_each_input(|id| inputs.push(id.index()));
+                    for input in inputs {
+                        self.draw(&[input]);
+                    }
+                    return self.commit(self.whole(root));
+                }
+            }
+        }
+        for &root in roots {
+            self.draw(&[root]);
+        }
+    }
+
+    /// Composite `node`, as many of its layers at a time as fit.
+    fn parts(&mut self, node: usize, ops: usize) {
+        let (mut from, mut guess, mut step) = (0, 4, 4);
+        while from < ops {
+            let part = |to: usize| Step {
+                node,
+                ops: from..to,
+                first: from == 0,
+                last: to == ops,
+            };
+            let reads = |to: usize| {
+                let mut read = Vec::new();
+                for_each_read(self.graph, &part(to), |id| read.push(id.index()));
+                read
+            };
+            let attempt = |to: usize| {
+                let mut seen = vec![false; self.graph.nodes.len()];
+                let nodes = self.collect(&reads(to), &mut seen);
+                let memory = self.fits(&self.memory, &nodes, Some(&part(to)))?;
+                Some((memory, nodes, to))
+            };
+            // The most that fit: between `best` and `over`.
+            let (mut best, mut over) = (None, ops + 1);
+            let mut to = (from + guess).min(ops);
+            loop {
+                match attempt(to) {
+                    Some(fits) => best = Some(fits),
+                    None => over = to,
+                }
+                let fits = best.as_ref().map_or(from, |b| b.2);
+                if over - fits <= 1 {
+                    break;
+                }
+                to = match over > ops {
+                    true => (fits + step).min(ops),
+                    false => fits + (over - fits) / 2,
+                };
+                step *= 2;
+            }
+            match best {
+                Some((memory, nodes, to)) => {
+                    // Layers reading the same image (a matte, a pre-comp) go
+                    // together, if that makes the part only a little smaller:
+                    // it would be held until the next.
+                    let mut cut = (memory, nodes, to);
+                    let least = self.memory.used.max(self.bytes(self.kind(node)));
+                    let mut back = if to < ops { to } else { 0 };
+                    while cut.0.used > least && back > from + ((to - from) * 3).div_ceil(4) {
+                        back -= 1;
+                        if let Some(other) = attempt(back)
+                            && other.0.used < cut.0.used
+                        {
+                            cut = other;
+                        }
+                    }
+                    let (memory, nodes, to) = cut;
+                    let last = part(to);
+                    // The next is likely to hold as many.
+                    (guess, step) = (to - from, 1);
+                    self.commit_all(memory, &nodes, Some(last));
+                    from = to;
+                }
+                // One layer that takes more by itself.
+                None => {
+                    let (reads, one) = (reads(from + 1), part(from + 1));
+                    self.draw(&reads);
+                    self.commit(one);
+                    (guess, step) = (1, 1);
+                    from += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Whether `c` can be drawn a few layers at a time. Lit layers read the
+/// pictures of all that cast shadows on them, planes the depth of the models
+/// around them.
+fn in_parts(c: &CompositeNode) -> bool {
+    c.ops.len() > 1
+        && c.ops.iter().all(|op| {
+            op.occlusion.is_none()
+                && (op.lighting.as_ref())
+                    .is_none_or(|l| l.shadow_map.is_none() && l.caster_images().next().is_none())
+        })
+}
+
+/// What a frame's textures may take, and a part's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Budget {
+    whole: u64,
+    part: u64,
+    /// Whether they are never less than a few of the frame's largest images.
+    least: bool,
+    /// Parts are drawn only where they save memory.
+    must_save: bool,
+    /// What the pool keeps besides between frames ([`crate::pool::TexturePool::spare`]).
+    spare: u64,
+    /// A frame that takes more in one go is drawn in parts if that saves
+    /// anything.
+    too_much: u64,
+}
+
+impl Budget {
+    fn exactly(bytes: u64) -> Self {
+        Self {
+            whole: bytes,
+            part: bytes,
+            least: false,
+            must_save: false,
+            spare: 0,
+            too_much: u64::MAX,
+        }
+    }
+
+    /// An eighth of the GPU memory BAE may use (`limit`), but 512 MiB at most
+    /// where the GPU shares its memory with everything else. A card with
+    /// memory of its own draws in one go what fits there.
+    fn of(limit: u64, own_memory: bool, spare: u64) -> Self {
+        let whole = match own_memory {
+            true => limit / 8,
+            false => (limit / 8).min(512 << 20),
+        };
+        Self {
+            whole,
+            part: match own_memory {
+                true => whole,
+                // Fewer layers at a time are drawn as fast, and layers that
+                // differ in size, which share no textures, take less.
+                false => whole.min(256 << 20),
+            },
+            least: true,
+            must_save: true,
+            spare,
+            too_much: limit / 4 * 3,
+        }
+    }
+
+    /// For a frame whose largest image has `largest` bytes: a part takes 16 of
+    /// those if it may, and at least four, as every part loads and stores the
+    /// composite's target.
+    fn for_images(self, largest: u64) -> (u64, u64) {
+        if !self.least {
+            return (self.whole, self.part);
+        }
+        let part = self.part.max((16 * largest).min(self.whole));
+        (self.whole.max(4 * largest), part.max(4 * largest))
+    }
+}
+
+/// What a frame on `gpu` may take before it is drawn in parts.
+/// `BAE_FRAME_MEMORY`: MiB instead, or `off` to draw every frame in one go.
+/// `spare`: what the pool keeps of them besides between frames.
+pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
+    static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    let set = SET.get_or_init(|| set_budget(&std::env::var("BAE_FRAME_MEMORY").ok()?));
+    match crate::testing::frame_budget().or(*set) {
+        Some(bytes) => Budget {
+            must_save: crate::testing::parts_must_save(),
+            ..Budget::exactly(bytes)
+        },
+        None => Budget::of(
+            gpu_limit(),
+            gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
+            spare,
+        ),
+    }
+}
+
+fn set_budget(value: &str) -> Option<u64> {
+    match value.trim() {
+        "off" => Some(u64::MAX),
+        mib => mib.parse::<u64>().ok()?.checked_mul(1 << 20),
+    }
+}
+
+/// Bytes of GPU memory BAE may use. Asking the system takes as long as drawing
+/// a few layers, so it is asked once a second.
+pub(super) fn gpu_limit() -> u64 {
+    use std::time::{Duration, Instant};
+    static LAST: parking_lot::Mutex<Option<(Instant, u64)>> = parking_lot::Mutex::new(None);
+    let mut last = LAST.lock();
+    if let Some((at, limit)) = *last
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return limit;
+    }
+    #[cfg(feature = "media")]
+    let limit = bae_media::memory::gpu_memory().map(|memory| memory.limit());
+    #[cfg(not(feature = "media"))]
+    let limit = None;
+    let limit = limit.unwrap_or(4 << 30);
+    *last = Some((Instant::now(), limit));
+    limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn a_card_with_its_own_memory_draws_more_in_one_go() {
+        // A 4K image, a 1080p one.
+        let (large, small) = (64 * MIB, 16 * MIB);
+        let shared = Budget::of(9700 * MIB, false, 0);
+        assert_eq!(shared.for_images(large), (512 * MIB, 512 * MIB));
+        assert_eq!(shared.for_images(small), (512 * MIB, 256 * MIB));
+        let card = Budget::of(28 * 1024 * MIB, true, 0);
+        assert_eq!(card.for_images(large), (3584 * MIB, 3584 * MIB));
+        // Little memory: never less than four images.
+        assert_eq!(
+            Budget::of(1024 * MIB, false, 0).for_images(large).1,
+            256 * MIB
+        );
+        assert_eq!(
+            Budget::of(800 * MIB, true, 0).for_images(large).0,
+            256 * MIB
+        );
+    }
+
+    #[test]
+    fn the_environment_sets_or_lifts_it() {
+        assert_eq!(set_budget("256"), Some(256 * MIB));
+        assert_eq!(set_budget("off"), Some(u64::MAX));
+        assert_eq!(set_budget(""), None);
+        assert_eq!(set_budget("lots"), None);
+    }
+}

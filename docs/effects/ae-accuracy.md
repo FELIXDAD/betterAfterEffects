@@ -25,7 +25,7 @@
 
 | # | 效果 | matchName | 实例（工程） | 现状 | 下一步 |
 |---:|---|---|---:|---|---|
-| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
+| 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组最大差 1（双立方已修）；全部对照见下表 | — |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
 | 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9。线性化工程里 AE 的数值和不线性化时一样（它自己的线性光步骤照样做），BAE 原来在线性化时跳过，差 79，已改。32 bpc 下 AE 的线性光求和在黑处截住，BAE 原来在硬边旁出负值（−0.22），差 56→8 | 重复边缘像素时的边缘亮带；32 bpc 下 AE 对均匀白色模糊后是 1.017–1.022（不是 1） |
@@ -37,7 +37,7 @@
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
 | 11 | Lumetri Color | `ADBE Lumetri` | — | 39 组，平均差最大的原来是 HSL 辅助蒙版的模糊（模糊 30 平均差 4.09）。照 AE 实测改：蒙版模糊是 σ = 1.05 × 模糊值、只到 2.25σ 就截断的高斯（AE 的模糊蒙版在那之外是 0），模糊 10 / 30 最大差 28 / 30 → 21 / 10，平均差 1.57 / 4.09 → 0.88 / 1.26。淡化胶片的表格把满幅通道算成 0.99 左右，AE 在 32 时保持 1（84 时白色降到 212），后面的晕影把满幅通道当作剪切的白色（-1.2 时 255 → 238，0.99 却会降到 143）：现在表格结果离 1 不到 0.02 时保持 1，淡化胶片加晕影 90 → 20，淡化胶片单独 5 → 4。单项都一致；组合里还差的（都量过）：曝光加黑色 12（单独都一致：AE 对中间通道只加大约六成的黑色偏移，几种管线模型都对不上）；羽化 0 时 AE 的边从椭圆起往外 3/4 像素过渡，BAE 原来在椭圆两侧各半像素：改后羽化 0 的晕影 +1.2 / -1.2 / -2.5 最大差 107 / 74 / 105 → 31 / 41 / 39（剩下的在边上一圈像素里），加了两组参考图；负的晕影对少数高饱和色 AE 最低通道留 30–40、BAE 是 0：量下来绝大多数像素两边都是 0，例外只有 32 / 16883 个像素（-1.2），是 AE 的饱和度斜率比上限低 1–2%（线性值差约 0.007，编码后在暗通道放大），不再追；groups 36（晕影对已经去饱和、低于 1 的通道仍按白色处理）；all_six 64 来自 HSL 辅助和其他调整的组合（去掉辅助后 17） | 已知差异，不再追：曝光和黑色的组合、groups、all_six |
 | 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
-| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）一致：按整层绿、蓝哪个多决定压哪个。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
 | 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
 | 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
 | 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
@@ -117,7 +117,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
 | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
 | Channel Blur | `ADBE Channel Blur` | Rust | 有实现，没对照 |
-| Compound Blur | `ADBE Compound Blur` | Rust | 有对照 6 组，最大差 20 / 平均差 4.78（有偏差） |
+| Compound Blur | `ADBE Compound Blur` | Rust | 有对照 155 组（宽 4 到 1000 像素，8 / 16 / 32 位）：16 位最大差 1，8 位最大差 3，最差平均 0.88（一致）。32 位用渐变控制图时最大差 54：AE 把控制图亮度取整到每两级一档，BAE 不取整 |
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
 | Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
 | Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |
@@ -195,7 +195,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | PS Arbitrary Map | `ADBE PS Arbitrary Map` | — | 没有 |
 | Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
 | Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |
-| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照：仓库 16 张参考图和另外 135 组设置。灰阶平均差多在 1 以内；色卡 4.8–10.5，鲜艳的亮色、明暗交界附近最大差 55–70 |
+| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 32 组：算法照 AE 量出来的，平均差多在 1–2，最大差 4–28；修剪开到 12% / 20% 时溢出的颜色差得多；瞬时平滑的规则和 AE 不同 |
 | Tint | `ADBE Tint` | 声明式（逐像素） | 有对照 5 组（含 16/32 bpc、软 alpha），最大差 1（一致） |
 | Tritone | `ADBE Tritone` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
 | Vibrance | `ADBE Vibrance` | 声明式（逐像素） | 有对照 2 组，最大差 8 / 平均差 1.07（有偏差） |
@@ -210,7 +210,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Bend It | `CC Bend It` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.13，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.14，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
 | CC Bender | `CC Bender` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.91，0.2% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.96，0.2%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Blobbylize | `CC Blobbylize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 40.07，56.7% 的像素差超过 16 级；插件平均差 1.75，1.7%。1080p 每帧：插件约 144 毫秒，Rust 21 毫秒 |
-| CC Flo Motion | `CC Flo Motion` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 68.64，81.7% 的像素差超过 16 级；插件平均差 1.16，0.3%。1080p 每帧：插件约 4 毫秒，Rust 1 毫秒 |
+| CC Flo Motion | `CC Flo Motion` | Rust | 7 组参数，平均差 0.3–3，差在边缘的像素上；不再走 AE 的插件 |
 | CC Griddler | `CC Griddler` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.59，1.8% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.75，1.7%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Lens | `CC Lens` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.73，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.76，0.0%。1080p 每帧约 1 毫秒，插件约 28 毫秒 |
 | CC Page Turn | `CC Page Turn` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.03，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 33 毫秒 |
@@ -236,12 +236,12 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Rolling Shutter Repair | `ADBE Rolling Shutter` | Rust | 有实现，没对照 |
 | Smear | `ADBE SCHMEAR` | — | 没有 |
 | Spherize | `ADBE Spherize` | Rust | 有对照 4 组，最大差 2 / 平均差 0.10（一致） |
-| Transform | `ADBE Geometry2` | Rust | 有对照 8 组，最大差 4 / 平均差 0.25（有偏差） |
+| Transform | `ADBE Geometry2` | Rust | 有对照 237 组（8 / 16 / 32 位，含快门模糊、双立方）：平均差的平均 0.12，最大差 18，在双立方加快门模糊的硬边上（基本一致） |
 | Turbulent Displace | `ADBE Turbulent Displace` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
-| Twirl | `ADBE Twirl` | Rust | 有对照 8 组，最大差 3 / 平均差 0.50（有偏差） |
+| Twirl | `ADBE Twirl` | Rust | 有对照 72 组（8 / 16 / 32 位，到 720°）：平均差的平均 0.07，最大差 9，只在 720° 时大于 3（一致） |
 | Warp | `ADBE WRPMESH` | Rust | 有实现，没对照 |
 | Warp Stabilizer | `ADBE SubspaceStabilizer` | Rust | 有实现，没对照 |
-| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 26 组：九种波形（含两种杂色）平均差 ≤ 0.24，其中八种逐像素一致；固定边缘的细网格最大差 120 / 平均差 0.67（有偏差） |
+| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 156 组（九种波形、三档消除锯齿、各种固定，8 / 16 / 32 位）：平均差的平均 0.20，按 AE 的取样点逐个算；零星像素正好压在取样边界，往另一边取整（基本一致） |
 
 ### Expression Controls
 
@@ -308,12 +308,12 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Advanced Spill Suppressor | `ADBE Spill2` | 声明式（逐像素） | 有对照 5 组，最大差 45 / 平均差 4.74（有偏差） |
+| Advanced Spill Suppressor | `ADBE Spill2` | Rust | 标准方法 18 组一致（绿、蓝总量正好相等时除外）；超级有对照 50 组，有偏差，平均差 5 左右 |
 | CC Simple Wire Removal | `CC Simple Wire Removal` | Rust | 两组参数各比一帧：平均差 0.89，0.0% 的像素差超过 16 级 |
-| Color Difference Key | `ADBE Color Difference Key` | 声明式（计算） | 有对照 12 组，最大差 18 / 平均差 1.38（有偏差） |
+| Color Difference Key | `ADBE Color Difference Key` | 声明式（计算） | 有对照 178 组，最大差 2（“更精确”的四格预览除外） |
 | Color Range | `ADBE Color Range` | 声明式（逐像素） | 有对照 6 组，最大差 23 / 平均差 1.32（有偏差） |
-| Difference Matte | `ADBE Difference Matte2` | Rust | 有实现，没对照 |
-| Extract | `ADBE Extract` | 声明式（逐像素） | 有实现，没对照 |
+| Difference Matte | `ADBE Difference Matte2` | Rust | 有对照 36 组，平均差 ≤ 1.8（模糊 30 时） |
+| Extract | `ADBE Extract` | 声明式（逐像素） | 有对照 36 组，一致（最大差 1） |
 | Inner/Outer Key | `ADBE ATG Extract` | — | 没有 |
 | Key Cleaner | `ADBE KeyCleaner` | Rust | 有实现，没对照 |
 | Keylight (1.2) | `Keylight 906` | Rust | 有对照 29 组，最大差 115 / 平均差 4.70（有偏差：收缩/扩展的边缘像素；其余 0–23） |
@@ -333,7 +333,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Add Grain | `VISINF Grain Implant` | 声明式（计算） | 有对照 16 组，最大差 152 / 平均差 28.95（有偏差） |
+| Add Grain | `VISINF Grain Implant` | Rust | 有对照 25 组：颗粒本身是随机的，最大差 152 / 平均差 28.95；蒙版和颜色匹配 9 组，最大差 1 |
 | Dust & Scratches | `ADBE Dust & Scratches` | 声明式（计算） | 有对照 6 组，最大差 2 / 平均差 0.07（一致） |
 | Fractal Noise | `ADBE Fractal Noise` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
 | Match Grain | `VISINF Grain Duplication` | Rust | 有实现，没对照 |
@@ -352,13 +352,13 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Basic 3D | `ADBE Basic 3D` | Rust | 有实现，没对照 |
 | Basic Text | `ADBE Basic Text2` | Rust | 有实现，没对照 |
-| Color Key | `ADBE Color Key` | Rust | 有实现，没对照 |
+| Color Key | `ADBE Color Key` | Rust | 有对照 38 组，一致（最大差 2） |
 | Gaussian Blur (Legacy) | `ADBE Gaussian Blur` | Rust | 有对照 1 组，最大差 5 / 平均差 1.53（有偏差） |
 | Lightning | `ADBE Lightning` | Rust | 有实现，没对照 |
-| Luma Key | `ADBE Luma Key` | Rust | 有实现，没对照 |
+| Luma Key | `ADBE Luma Key` | Rust | 有对照 57 组，一致（最大差 2） |
 | Path Text | `ADBE Path Text` | Rust | 有实现，没对照 |
 | Reduce Interlace Flicker | `ADBE Reduce Interlace Flicker` | Rust | 有实现，没对照 |
-| Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有实现，没对照 |
+| Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有对照 24 组，一致（最大差 1） |
 | mocha shape | `ISL MochaShapeImporter` | — | 没有 |
 
 ### Perspective
@@ -409,7 +409,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Glass | `CC Glass` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 2.52，2.2% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 110 毫秒 |
 | CC HexTile | `CS HexTile` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.87，0.0%。1080p 每帧约 1 毫秒，插件约 131 毫秒 |
 | CC Kaleida | `CC Kaleida` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.88，0.0%。1080p 每帧约 1 毫秒，插件约 74 毫秒 |
-| CC Mr. Smoothie | `CC Mr. Smoothie` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 13.04，22.0% 的像素差超过 16 级；插件平均差 1.16，0.6%。1080p 每帧：插件约 23 毫秒，Rust 10 毫秒 |
+| CC Mr. Smoothie | `CC Mr. Smoothie` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 31 组参数：平滑的画面平均差 ≤ 0.9，“饱和度”6.2；采样点之间有锐利边缘时 0.6–6，“BAB”一组 22 |
 | CC Plastic | `CC Plastic` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 1.52，0.6% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 53 毫秒 |
 | CC RepeTile | `CC RepeTile` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Threshold | `CC Threshold` | 声明式（逐像素） | 两组参数各比一帧：平均差 6.62，2.6% 的像素差超过 16 级 |
@@ -454,19 +454,19 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Block Dissolve | `ADBE Block Dissolve` | Rust | 有对照 11 组，块消失的顺序和 AE 一样：硬边和柔化边缘逐像素一致，羽化最大差 9 / 平均差 1.06 |
-| CC Glass Wipe | `CC Glass Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 6.68，6.7% 的像素差超过 16 级；插件平均差 1.02，0.2%。1080p 每帧：插件约 65 毫秒，Rust 11 毫秒 |
-| CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Glass Wipe | `CC Glass Wipe` | Rust | 44 组参数，平均差 ≤ 1.2，渐变图大小不同时 2.6； 不再走 AE 的插件 |
+| CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 98 组参数，平均差 ≤ 0.4，25 格时 1.9（格线交叉处的边缘像素） |
 | CC Image Wipe | `CC Image Wipe` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Jaws | `CC Jaws` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Light Wipe | `CC Light Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 122.21，69.7% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 59 毫秒，Rust 11 毫秒 |
+| CC Jaws | `CC Jaws` | 声明式（逐像素） | 99 组参数：Spikes 一致，另外三种平均差多在 5 以内（边缘像素），齿只有几个像素宽时到 14 |
+| CC Light Wipe | `CC Light Wipe` | 声明式（计算） | 19 组参数，平均差 ≤ 1；不再走 AE 的插件 |
 | CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
-| CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 32 组参数，平均差 ≤ 0.9 |
 | CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC WarpoMatic | `CC WarpoMatic` | Rust | 两组参数各比一帧：平均差 3.06，4.0% 的像素差超过 16 级 |
+| CC WarpoMatic | `CC WarpoMatic` | Rust | 149 组参数，平均差 ≤ 0.3；两个图层大小不同时按 AE 拉伸 |
 | Card Wipe | `APC CardWipeCam` | Rust | 有实现，没对照 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
-| Iris Wipe | `ADBE IRIS_WIPE` | 声明式（逐像素） | 有实现，没对照 |
+| Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |
 | Linear Wipe | `ADBE Linear Wipe` | Rust | 有对照 4 组，最大差 11 / 平均差 0.67（有偏差）；另有羽化 1–50 的 11 组，最大差 1–11 |
 | Radial Wipe | `ADBE Radial Wipe` | Rust | 有对照 4 组，最大差 9 / 平均差 0.77（有偏差）；另有羽化 0–64 的 11 组 |
 | Venetian Blinds | `ADBE Venetian Blinds` | Rust | 有对照 3 组，最大差 17 / 平均差 1.68（有偏差）；不羽化时 AE 边缘的抗锯齿方式不同（平均差约 1.5） |

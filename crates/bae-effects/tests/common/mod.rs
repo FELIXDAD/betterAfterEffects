@@ -35,6 +35,12 @@ pub fn tolerance_scale(gpu: &GpuContext) -> f32 {
     }
 }
 
+/// Whether a processor does the drawing (WARP on the Windows CI): tests over
+/// every effect, minutes of compiling shaders alone, then try fewer settings.
+pub fn software(gpu: &GpuContext) -> bool {
+    gpu.adapter_info().device_type == wgpu::DeviceType::Cpu
+}
+
 fn create_context() -> Option<Arc<GpuContext>> {
     let ctx = bae_gpu::testing::shared_context()?;
     if tolerance_scale(&ctx) > 1.0 {
@@ -328,6 +334,10 @@ pub fn values(fx: &Builtin, rng: &mut Rng, size: [f64; 2]) -> Vec<(u32, Value)> 
                 // As often near the low end as anywhere else.
                 let t = rng.next();
                 let t = if rng.next() < 0.5 { t * t * t } else { t };
+                // Particle Playground's grid: 800 × 800 large particles take a
+                // software adapter half an hour.
+                let grid = fx.info.match_name == "ADBE Playgnd" && matches!(p.id, 132 | 133);
+                let slider_max = if grid { 20. } else { *slider_max };
                 let v = slider_min + (slider_max - slider_min) * t;
                 if *integer {
                     Value::Int(v.round() as i64)
@@ -349,6 +359,23 @@ pub fn values(fx: &Builtin, rng: &mut Rng, size: [f64; 2]) -> Vec<(u32, Value)> 
             _ => continue,
         };
         out.push((p.id, value));
+    }
+    if fx.info.match_name == "ADBE Playgnd" {
+        // Not millions of dots, each as large as the layer: half an hour on a
+        // software adapter.
+        for (id, value) in &mut out {
+            let most: f64 = match id {
+                103 => 200.0,                        // a second
+                134 | 135 => 30.0,                   // across and down
+                102 | 110 | 136 | 202 | 231 => 12.0, // radii
+                _ => continue,
+            };
+            match value {
+                Value::Float(v) => *v = v.clamp(-most, most),
+                Value::Int(v) => *v = (*v).clamp(-most as i64, most as i64),
+                _ => {}
+            }
+        }
     }
     out
 }

@@ -1,8 +1,9 @@
 //! Keying and generative effects, including nonzero ROI origins and scanline edges.
 mod common;
+use bae_effects::{Standalone, get};
 use bae_gpu::wgpu::TextureFormat::{Rgba16Float, Rgba32Float};
 use bae_model::{ParamKind, Value};
-use bae_render::IRect;
+use bae_render::{EffectParams, IRect};
 use common::*;
 
 #[test]
@@ -88,17 +89,129 @@ fn blue_key_and_standard_spill_preserve_premultiplication() {
         0.001,
         "linear key",
     );
+    // (With more green than blue in all: Standard goes by the whole layer.)
+    let green = Pixels::new(rect, |x, y| {
+        input.get(if x < 8 && y < 13 { 9 } else { x }, y)
+    });
     let suppressed = run(
         &gpu,
         Rgba16Float,
         builtin("ADBE Spill2"),
         vec![],
-        &input,
+        &green,
         rect,
         1.,
     );
     assert!(suppressed.get(10, 8)[1] < 0.5);
     assert_eq!(suppressed.get(10, 8)[3], 0.5);
+}
+
+/// Wide windows keep a histogram; the exact median of the window is the
+/// reference. The legacy effect takes the pixels inside the layer only.
+#[test]
+fn wide_medians_match_sorting_the_window() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-9, 4, 74, 55);
+    let roi = IRect::new(-2, 10, 71, 49);
+    // Levels of 8 bits, or anything; to 3 in 32 bpc.
+    for (levels, float) in [(true, false), (false, false), (false, true)] {
+        let input = Pixels::new(rect, |x, y| {
+            let n = (x * 7919 + y * 104_729 + x * y * 31) as u32;
+            let v = |factor: u32, shift: u32| {
+                let v = (n.wrapping_mul(factor) >> shift) % 256;
+                let v = if x < 20 { v / 9 } else { v };
+                if levels {
+                    v as f32 / 255.0
+                } else {
+                    (v as f32 + 0.37) / 256.3
+                }
+            };
+            let top = if float { 3.0 } else { 1.0 };
+            let a = [1.0, 0.5][(n >> 5) as usize % 2];
+            [
+                v(40_503, 7) * top * a,
+                v(30_011, 9) * a,
+                v(50_021, 11) * a,
+                a,
+            ]
+        });
+        for (name, inside) in [("ADBE PS Median", false), ("ADBE Median", true)] {
+            for r in [4, 6, 11, 60] {
+                let params = vec![(1, Value::Int(r.into())), (2, Value::Bool(true))];
+                let got = run_depth(
+                    &gpu,
+                    Rgba32Float,
+                    builtin(name),
+                    params,
+                    &input,
+                    roi,
+                    1.,
+                    float,
+                );
+                let expected = Pixels::new(roi, |x, y| {
+                    // Sorting is slow: some pixels, at every place in a tile.
+                    if (x + 5 * y).rem_euclid(17) != 0 {
+                        return got.get(x, y);
+                    }
+                    let c: [f32; 4] = std::array::from_fn(|ch| {
+                        let mut v = Vec::new();
+                        for y in y - r..=y + r {
+                            for x in x - r..=x + r {
+                                let in_layer =
+                                    x >= rect.x0 && y >= rect.y0 && x < rect.x1 && y < rect.y1;
+                                if !inside || in_layer {
+                                    v.push(unpremultiply(input.get_clamped(x, y))[ch]);
+                                }
+                            }
+                        }
+                        let middle = v.len() / 2;
+                        *v.select_nth_unstable_by(middle, f32::total_cmp).1
+                    });
+                    premultiply(c)
+                });
+                let tolerance = if levels {
+                    0.00001
+                } else {
+                    // Half a level.
+                    0.002
+                };
+                assert_close(
+                    &got,
+                    &expected,
+                    roi,
+                    tolerance,
+                    &format!("{name} {r} {levels} {float}"),
+                );
+            }
+        }
+    }
+}
+
+/// Tiles start at the first row of a band.
+#[test]
+fn a_wide_median_in_bands_is_the_same() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 400);
+    let input = test_image(rect).upload(&gpu, Rgba16Float);
+    let fx = builtin("ADBE Dust & Scratches");
+    let instance = instance("ADBE Dust & Scratches", vec![(1, Value::Int(255))]);
+    let p = EffectParams {
+        layer_bounds: rect,
+        ..EffectParams::new(&instance)
+    };
+    let effect = fx.effect();
+    let bands =
+        bae_render::testing::render_effect(&gpu, effect.as_ref(), &p, &input, rect).unwrap();
+    let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba16Float);
+    let whole = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    assert_close(
+        &Pixels::download(&gpu, &bands),
+        &Pixels::download(&gpu, &whole),
+        rect,
+        0.,
+        "bands",
+    );
 }
 
 #[test]
@@ -341,6 +454,254 @@ fn screen_colour_removes_green_and_preserves_red() {
     assert_eq!(out.get(12, 4), [0.5, 0., 0., 0.5]);
 }
 
+/// Extract's alpha at 8 and at 16 bpc, of 255, as AE 26.2.1 has it: softness goes
+/// on outside of the points, and luminance is that of Rec. 601 in whole steps.
+#[test]
+fn extract_softens_outside_of_its_points() {
+    let Some(gpu) = context() else { return };
+    let red = |v: i32| [v, 90, 30];
+    let grey = |v: i32| [v; 3];
+    let soft = [2, 60, 200, 40, 40, 0];
+    let turned = [2, 60, 200, 1, 7, 1];
+    let hard = [1, 60, 200, 0, 0, 0];
+    let crossed = [1, 200, 60, 30, 50, 0];
+    let cases = [
+        (soft, red(20), [0., 0.]),
+        (soft, red(21), [6., 6.39]),
+        (soft, red(40), [127., 127.5]),
+        (soft, red(59), [248., 248.64]),
+        (soft, red(60), [255., 255.]),
+        (soft, red(200), [255., 255.]),
+        (soft, red(210), [191., 191.25]),
+        (soft, red(230), [63., 63.75]),
+        (soft, red(240), [0., 0.]),
+        (turned, red(59), [255., 253.02]),
+        (turned, red(60), [0., 0.]),
+        (turned, red(201), [37., 36.55]),
+        (turned, red(210), [255., 255.]),
+        (hard, [100, 32, 96], [255., 0.]),
+        (hard, [100, 48, 12], [0., 0.]),
+        (hard, [200, 228, 60], [255., 0.]),
+        (crossed, grey(59), [0., 0.]),
+        (crossed, grey(60), [255., 255.]),
+        (crossed, grey(64), [234., 234.6]),
+        (crossed, grey(108), [10., 10.2]),
+        (crossed, grey(190), [0., 0.]),
+    ];
+    for (p, c, want) in cases {
+        let mut params = vec![(2, Value::Int(p[0])), (7, Value::Bool(p[5] == 1))];
+        params.extend((3..7).map(|id| (id, Value::Float(p[id as usize - 2] as f64))));
+        for (deep, want) in [(false, want[0]), (true, want[1])] {
+            let got = keyed(&gpu, "ADBE Extract", &params, c, deep)[3];
+            assert!((got - want).abs() < 0.15, "{c:?} {deep}: {got}, not {want}");
+        }
+    }
+}
+
+/// What an effect makes of one opaque colour at 8 or 16 bpc, premultiplied, all
+/// of it in 255ths.
+fn keyed(
+    gpu: &std::sync::Arc<bae_gpu::GpuContext>,
+    name: &str,
+    params: &[(u32, Value)],
+    c: [i32; 3],
+    sixteen_bpc: bool,
+) -> [f32; 4] {
+    let rect = IRect::from_size(4, 4);
+    let [r, g, b] = c.map(|v| v as f32 / 255.);
+    let input = Pixels::new(rect, |_, _| [r, g, b, 1.]).upload(gpu, Rgba16Float);
+    let inst = instance(name, params.to_vec());
+    let p = EffectParams {
+        sixteen_bpc,
+        ..EffectParams::new(&inst)
+    };
+    let mut target = Standalone::new(gpu.clone(), Rgba16Float);
+    let out = get(name).unwrap().render(&mut target, &p, &input, rect);
+    let out = out.unwrap();
+    target.finish().unwrap();
+    Pixels::download(gpu, &out).get(1, 1).map(|v| 255. * v)
+}
+
+/// The old Spill Suppressor brings one channel down to one other (AE 26.2.1).
+#[test]
+fn spill_suppressor_lowers_one_channel() {
+    let Some(gpu) = context() else { return };
+    for (key, amount, c, want) in [
+        ([0., 1., 0.], 100., [127, 231, 174], [127., 127., 174.]),
+        ([0., 1., 0.], 100., [191, 46, 95], [191., 46., 95.]),
+        ([0., 1., 1.], 100., [20, 60, 160], [20., 20., 160.]),
+        ([0., 0., 1.], 60., [20, 60, 160], [20., 60., 100.]),
+        ([0., 0., 1.], 60., [191, 46, 95], [191., 46., 65.]),
+        ([1., 0., 1.], 100., [20, 60, 160], [20., 60., 60.]),
+        ([1., 1., 1.], 100., [200, 90, 40], [40., 90., 40.]),
+        ([0., 1., 0.], 200., [100, 150, 60], [100., 50., 60.]),
+    ] {
+        let params = [
+            (1, color([key[0], key[1], key[2], 1.])),
+            (3, Value::Float(amount)),
+        ];
+        let got = keyed(&gpu, "ADBE Spill Suppressor", &params, c, false);
+        let near = (0..3).all(|k| (got[k] - want[k]).abs() < 0.2);
+        assert!(
+            near && got[3] == 255.,
+            "{key:?} {c:?}: {got:?}, not {want:?}"
+        );
+    }
+}
+
+/// Color Difference Key's views and what stays, at 8 bpc as AE 26.2.1 has them:
+/// the key colour's hue is turned to blue (or, for Faster, its strongest
+/// channel), partial A is then the red, B what blue leaves.
+#[test]
+fn color_difference_turns_the_key_to_blue() {
+    let Some(gpu) = context() else { return };
+    let view = |id: i64, faster: bool, more: &[(u32, f64)], c| {
+        let mut params = vec![
+            (2, Value::Int(id)),
+            (3, color([0.1, 0.3, 0.7, 1.])),
+            (4, Value::Int(if faster { 1 } else { 2 })),
+        ];
+        params.extend(more.iter().map(|(id, v)| (*id, Value::Float(*v))));
+        keyed(&gpu, "ADBE Color Difference Key", &params, c, false)
+    };
+    for (c, accurate, faster) in [
+        ([131, 13, 105], [131., 189., 223.], [131., 150., 204.]),
+        ([196, 0, 209], [209., 103., 228.], [196., 46., 207.]),
+        ([0, 190, 163], [0., 65., 65.], [0., 92., 92.]),
+        ([242, 216, 26], [196., 229., 249.], [242., 229., 254.]),
+    ] {
+        for (i, id) in [2, 4, 6].into_iter().enumerate() {
+            let got = [view(id, false, &[], c)[0], view(id, true, &[], c)[0]];
+            let want = [accurate[i], faster[i]];
+            let near = (0..2).all(|k| (got[k] - want[k]).abs() < 0.2);
+            assert!(near, "{c:?} in view {id}: {got:?}, not {want:?}");
+        }
+        // Final Output; the menu's divider is the picture.
+        let out = view(8, false, &[], c);
+        assert!(
+            (out[3] - accurate[2]).abs() < 0.2
+                && (out[0] - c[0] as f32 * out[3] / 255.).abs() < 0.2
+        );
+        assert!((view(9, false, &[], c)[1] - c[1] as f32).abs() < 0.2);
+    }
+    // Black and white in, gamma, black and white out of A; then crossed points.
+    let levels = [(5, 60.), (6, 180.), (7, 2.), (8, 30.), (9, 220.)];
+    let crossed = [(5, 200.), (6, 100.)];
+    for (c, a, stays, step) in [
+        ([131, 13, 105], 176., 223., 0.),
+        ([0, 190, 163], 30., 112., 0.),
+        ([196, 0, 209], 220., 227., 255.),
+    ] {
+        assert!((view(3, true, &levels, c)[0] - a).abs() < 0.2, "{c:?}");
+        assert!((view(8, true, &levels, c)[3] - stays).abs() < 0.2, "{c:?}");
+        assert!((view(3, true, &crossed, c)[0] - step).abs() < 0.2, "{c:?}");
+    }
+}
+
+/// Advanced Spill Suppressor's Standard takes green where the layer has more of it
+/// than of blue on the whole, else blue, down to the mean of the other two (AE
+/// 26.2.1); transparent pixels do not count.
+#[test]
+fn standard_spill_goes_by_the_whole_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(60, 40);
+    let most = |other: [f32; 4]| {
+        let input = Pixels::new(rect, |x, y| {
+            if x < 20 {
+                [0.4, 0.8, 0.6, 1.]
+            } else if y < 20 {
+                other
+            } else {
+                [0.; 4]
+            }
+        });
+        let fx = builtin("ADBE Spill2");
+        let part = IRect::new(4, 4, 12, 12);
+        let whole = run(&gpu, Rgba32Float, fx, vec![], &input, rect, 1.).get(8, 8);
+        let part = run(&gpu, Rgba32Float, fx, vec![], &input, part, 1.).get(8, 8);
+        assert_eq!(whole, part);
+        whole
+    };
+    for (other, want) in [
+        ([0.2, 0.3, 0.2, 1.], [0.4, 0.5, 0.6, 1.]),
+        ([0.2, 0.2, 0.9, 1.], [0.4, 0.8, 0.6, 1.]),
+        ([0.9, 0.1, 0.4, 1.], [0.4, 0.8, 0.6, 1.]),
+    ] {
+        let got = most(other);
+        let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.002);
+        assert!(near, "{other:?}: {got:?}, not {want:?}");
+    }
+    // Blue, too, to the mean of the others.
+    let input = Pixels::new(rect, |_, _| [0.2, 0.4, 0.9, 1.]);
+    let blue = run(
+        &gpu,
+        Rgba32Float,
+        builtin("ADBE Spill2"),
+        vec![],
+        &input,
+        rect,
+        1.,
+    );
+    assert!((blue.get(8, 8)[2] - 0.3).abs() < 0.002);
+}
+
+/// Difference Matte by the square of the distance to its plate, and under the old
+/// effects' feather, as AE 26.2.1 (what stays, of 255).
+#[test]
+fn difference_matte_goes_by_the_square_of_the_distance() {
+    use bae_model::PrimPath;
+    use bae_render::effect::LayerDependency;
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(40, 30);
+    let of = |c: [i32; 3]| {
+        let [r, g, b] = c.map(|v| v as f32 / 255.);
+        [r, g, b, 1.]
+    };
+    let matte = |input: &Pixels, plate: [i32; 3], params: [f64; 3]| {
+        let layer = PrimPath::new("/comps/main/layers/b").unwrap();
+        let mut all = vec![(1, Value::Int(3)), (2, Value::PrimRef(layer.clone()))];
+        all.extend((4..7).zip(params.map(Value::Float)));
+        let inst = instance("ADBE Difference Matte2", all);
+        let p = EffectParams {
+            layer_bounds: rect,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), Rgba32Float);
+        let plate = Pixels::new(rect, |_, _| of(plate)).upload(&gpu, Rgba32Float);
+        let dependency = LayerDependency::source(layer, p.comp_time);
+        target.set_effect_inputs(vec![(dependency, plate)], vec![]);
+        let input = input.upload(&gpu, Rgba32Float);
+        let fx = builtin("ADBE Difference Matte2");
+        let out = fx.render(&mut target, &p, &input, rect).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out).map(|c| c.map(|v| 255. * v))
+    };
+    for (c, wants) in [
+        ([131, 13, 105], [255., 170., 56., 42., 0.]),
+        ([65, 196, 131], [255., 39., 13., 16., 0.]),
+        ([131, 131, 65], [0., 0., 0., 2., 0.]),
+        ([196, 0, 209], [255., 255., 162., 105., 223.]),
+    ] {
+        let input = Pixels::new(rect, |_, _| of(c));
+        let settings = [[15., 0.], [15., 20.], [15., 60.], [0., 100.], [40., 20.]];
+        for ([tolerance, softness], want) in settings.into_iter().zip(wants) {
+            let out = matte(&input, [100, 150, 60], [tolerance, softness, 0.]);
+            let got = out.get(20, 15)[0];
+            // (AE rounds down.)
+            let near = (-0.5..1.5).contains(&(got - want));
+            assert!(near, "{c:?} {tolerance} {softness}: {got}, AE {want}");
+        }
+    }
+    // Beside an edge, blurred over 3: 0.378 and 0.170 of the white are there.
+    let input = Pixels::new(rect, |x, _| if x < 20 { [1.; 4] } else { [0., 0., 0., 1.] });
+    let out = matte(&input, [0; 3], [0., 100., 3.]);
+    for (x, share) in [(20, 0.3776f32), (21, 0.1698), (22, 0.0459), (23, 0.)] {
+        let want = 255. * 1.5 * share * share;
+        let got = out.get(x, 15)[0];
+        assert!((got - want).abs() < 0.4, "{x}: {got}, not {want}");
+    }
+}
+
 #[test]
 fn keying_gpu_paths_accept_partial_layer_regions() {
     let Some(gpu) = context() else { return };
@@ -356,6 +717,34 @@ fn keying_gpu_paths_accept_partial_layer_regions() {
     ] {
         let out = run(&gpu, Rgba16Float, builtin(name), vec![], &input, roi, 1.);
         assert!(out.get(6, 5).iter().all(|n| n.is_finite()), "{name}");
+    }
+}
+
+/// Screen Balance weighs the greater of the key's two other channels, whichever
+/// it is; of two equal ones the first is the screen (AE 26.2.1 at 16 bpc).
+#[test]
+fn screen_balance_goes_to_the_keys_greater_channel() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(4, 4);
+    for (key, balance, c, want) in [
+        ([0.3, 0.1, 0.7, 1.], 0., [131., 13., 105.], 101.7),
+        ([0.3, 0.1, 0.7, 1.], 100., [131., 13., 105.], 255.),
+        ([0.3, 0.1, 0.7, 1.], 0., [163., 65., 196.], 97.5),
+        ([0.3, 0.1, 0.7, 1.], 100., [163., 65., 196.], 172.5),
+        ([0.3, 0.8, 0.2, 1.], 0., [65., 196., 131.], 146.7),
+        ([0.3, 0.8, 0.2, 1.], 100., [65., 196., 131.], 78.6),
+        ([0.1, 0.5, 0.5, 1.], 0., [65., 196., 131.], 32.3),
+        ([0.1, 0.5, 0.5, 1.], 30., [131., 13., 105.], 255.),
+    ] {
+        let params = vec![(4, color(key)), (6, Value::Float(balance))];
+        let [r, g, b] = c.map(|v: f32| v / 255.);
+        let input = Pixels::new(rect, |_, _| [r, g, b, 1.]);
+        let fx = builtin("Keylight 906");
+        let got = 255. * run(&gpu, Rgba32Float, fx, params, &input, rect, 1.).get(1, 1)[3];
+        assert!(
+            (got - want).abs() < 0.3,
+            "{key:?} {balance} {c:?}: {got}, not {want}"
+        );
     }
 }
 
