@@ -2426,3 +2426,23 @@ fn scripts_edit_locked_layers_as_ae_does() {
     );
     assert!(r.error.is_some_and(|e| e.contains("is locked")));
 }
+
+/// The eye of a shape group or item, a text animator and a selector: off and
+/// on again (AE 26.2.1), but a mask and a property have none.
+#[test]
+fn scripts_turn_shape_items_and_animators_off() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), h = c.layers.addShape(), t = c.layers.addText("Hi");
+        var root = h.property("ADBE Root Vectors Group"), g = root.addProperty("ADBE Vector Group"), f = g.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+        var a = t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator"), s = a.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var r = [], all = [g, f, a, s];
+        for (var i = 0; i < all.length; i++) {
+            var was = [all[i].enabled, all[i].canSetEnabled]; all[i].enabled = false; was.push(all[i].enabled, all[i].active); all[i].enabled = true; was.push(all[i].enabled); r.push(was);
+        }
+        f.enabled = false; [r, root.property(1).property("ADBE Vectors Group").property(1).enabled, root.canSetEnabled, a.property("ADBE Text Animator Properties").canSetEnabled]
+    "#,
+    );
+    let each = json!([true, true, false, false, true]);
+    assert_eq!(out, json!([[each, each, each, each], false, false, false]));
+}

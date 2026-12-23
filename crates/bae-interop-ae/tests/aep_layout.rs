@@ -451,6 +451,35 @@ fn every_shape_item_is_laid_out_as_ae() {
     }
 }
 
+/// eyes (build_eyes.jsx): the eye of every shape group and item, text
+/// animator and selector, off in one comp or the other, is read, and written
+/// where AE has it.
+#[test]
+fn eyes_of_shape_items_and_text_animators_are_kept() {
+    let ae = fixture("eyes");
+    let off = |bytes: &[u8]| {
+        let file = Path::new("/nonexistent/eyes.aep");
+        let doc = bae_interop_ae::read_project_bytes(file, bytes).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+        let mut off: Vec<String> = stage
+            .traverse()
+            .into_iter()
+            .filter(|p| {
+                let view = stage.prim(p).unwrap();
+                view.value("enabled") == Some(&bae_model::Value::Bool(false))
+            })
+            .map(|p| p.to_string())
+            .collect();
+        off.sort_unstable();
+        off
+    };
+    let read = off(&ae);
+    assert_eq!(read.len(), 25, "{read:?}");
+    assert_eq!(off(&written_by_bae("eyes", &ae)), read);
+    compare("eyes");
+}
+
 /// The header, the number of points and the feather points of every path
 /// below, sorted.
 fn path_records<'a>(nodes: &[Node<'a>], out: &mut Vec<[&'a [u8]; 3]>) {
