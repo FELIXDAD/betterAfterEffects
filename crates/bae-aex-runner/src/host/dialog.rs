@@ -278,6 +278,14 @@ impl Module {
         }
         let (when, size) = Self::when_of(&dialog);
         let mut instance = self.instance(1, &when, size, &dialog.context.kept)?;
+        if dialog.action == DialogAction::New {
+            let kept = self.flattened(&mut instance);
+            self.forget(instance);
+            return Ok(DialogResult {
+                kept: kept?.map(bae_aex_host::ipc::KeptData),
+                ..Default::default()
+            });
+        }
         // Which controls to show is no change.
         let watched = dialog.action != DialogAction::Update;
         let before = watched.then(|| self.flattened(&mut instance));
@@ -394,7 +402,7 @@ impl Module {
             {
                 Some(changed(i))
             }
-            DialogAction::Update => None,
+            DialogAction::Update | DialogAction::New => None,
             DialogAction::Options if self.caps().has_dialog => Some((
                 ae::PF_Cmd_DO_DIALOG,
                 "DO_DIALOG",
