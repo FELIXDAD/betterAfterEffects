@@ -750,7 +750,10 @@ pub(crate) fn execute(
                     late: late[index],
                 };
                 let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
-                    Ok(image) => image,
+                    Ok(image) => {
+                        crate::effect::drew(&params.effect.path);
+                        image
+                    }
                     // Pipeline not compiled yet: the layer without this effect
                     // this frame (drawn again when it is ready).
                     Err(e) if e.is_warming_up() => {
