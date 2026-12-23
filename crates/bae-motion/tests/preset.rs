@@ -540,3 +540,52 @@ fn ae_presets_keep_expressions_on_effect_opacity() {
     assert_eq!(second.values.get(&opacity), Some(&Value::Float(100.0)));
     assert_eq!(second.values["param:0001"], Value::Int(2));
 }
+
+/// AE keeps the points of a preset's path themselves, not their places in the
+/// path's box as a project does. "Boxes - stroked NTSC", its first mask, as
+/// AE 26.2.1 ships it.
+#[test]
+fn ae_preset_paths_are_in_pixels() {
+    let floats = |v: &[f32]| v.iter().flat_map(|f| f.to_be_bytes()).collect::<Vec<u8>>();
+    let (left, top, right, bottom) = (-130.5, -133.525, -0.9, 119.6);
+    let mut head = vec![0xb3, 0xde, 2, 0];
+    head.extend(floats(&[left, top, right, bottom]));
+    head.extend([1, 0, 0, 0]);
+    let corners = [[right, top], [left, top], [left, bottom], [right, bottom]];
+    let points: Vec<f32> = (0..4)
+        .flat_map(|i| [corners[i], corners[i], corners[(i + 1) % 4]])
+        .flatten()
+        .collect();
+    let mut header = vec![0u8; 52];
+    header[8..12].copy_from_slice(&12u32.to_be_bytes());
+    header[16..20].copy_from_slice(&8u32.to_be_bytes());
+    let points = list(
+        b"list",
+        &[leaf(b"lhd3", &header), leaf(b"ldat", &floats(&points))],
+    );
+    let shape = list(b"shap", &[leaf(b"shph", &head), points]);
+    let mask = list(
+        b"tdgp",
+        &[
+            cstr(b"tdmn", "ADBE Mask Shape"),
+            list(b"om-s", &[tdbs(0.0), list(b"omks", &[shape])]),
+            cstr(b"tdmn", "ADBE Group End"),
+        ],
+    );
+    let bytes = ffx(
+        &[(&["ADBE Mask Parade", "ADBE Mask Atom"], "Mask 1")],
+        &[mask],
+    );
+    let none = |_: &str| -> Option<Arc<EffectDef>> { None };
+    let preset = read_preset(&bytes, &none).unwrap();
+    let [content] = preset.contents.as_slice() else {
+        panic!("{preset:?}")
+    };
+    let Some(Value::Bezier(path)) = &content.tree.spec.attrs["path"].value else {
+        panic!("{content:?}")
+    };
+    assert!(path.closed);
+    assert_eq!(path.vertices, corners.map(|c| c.map(f64::from)));
+    let straight = [&path.in_tangents, &path.out_tangents];
+    assert!(straight.iter().all(|t| t.iter().all(|h| *h == [0.0; 2])));
+}

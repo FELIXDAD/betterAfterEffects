@@ -65,6 +65,10 @@ pub(super) fn options_zh(id: u32) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Forty minutes at the default spacing. Of a longer stroke every second,
+/// third … dab: each needs the parameters at its time.
+const MAX_SAMPLES: i64 = 1 << 18;
+
 pub(super) fn sample_times(v: Params<'_>) -> Vec<Time> {
     let fixed_time = |seconds: f64| Time::from_seconds((seconds * 65536.).round() / 65536.);
     let duration = fixed_time(v.f(6).clamp(0., 3000.));
@@ -78,7 +82,9 @@ pub(super) fn sample_times(v: Params<'_>) -> Vec<Time> {
         return Vec::new();
     }
     let step = fixed_time(v.f(7).clamp(66. / 65536., 3000.)).flicks();
-    (0..=elapsed.saturating_sub(1).max(0) / step)
+    let last = elapsed.saturating_sub(1).max(0);
+    let step = step * (last / step / MAX_SAMPLES + 1);
+    (0..=last / step)
         .map(|i| first + Time::from_flicks(i * step))
         .collect()
 }

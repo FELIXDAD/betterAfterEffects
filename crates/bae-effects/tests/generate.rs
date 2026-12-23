@@ -506,6 +506,133 @@ fn stroke_reaches_past_the_layers_pixels() {
     assert_eq!(bounds, IRect::new(16, 16, 49, 48));
 }
 
+/// A path or a shape far larger than the layer (a damaged project, a preset
+/// read wrongly) is drawn where it is seen: the same dabs, at once, without
+/// what is not seen taking all the memory.
+#[test]
+fn paths_out_of_all_bounds_are_drawn_where_they_are_seen() {
+    use bae_model::{BezierPath, PrimPath};
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let Some(gpu) = context() else { return };
+    let mask = PrimPath::new("/comps/main/layers/a/masks/m").unwrap();
+    let path = |vertices: &[[f64; 2]], closed| RenderMask {
+        path: mask.clone(),
+        shape: BezierPath {
+            in_tangents: vec![[0.; 2]; vertices.len()],
+            out_tangents: vec![[0.; 2]; vertices.len()],
+            vertices: vertices.to_vec(),
+            closed,
+            ..Default::default()
+        },
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: vec![],
+    };
+    let layer = IRect::from_size(200, 100);
+    let draw = |name: &str, masks: Vec<RenderMask>, params: Vec<(u32, Value)>, roi: IRect| {
+        let fx = builtin(name);
+        let inst = instance(name, params);
+        let p = EffectParams {
+            layer_bounds: layer,
+            mask_paths: &masks,
+            ..EffectParams::new(&inst)
+        };
+        let input = Pixels::new(roi, |_, _| [0.; 4]).upload(&gpu, F32);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let start = std::time::Instant::now();
+        let out = fx.render(&mut target, &p, &input, roi).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "{name}");
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let brush = |radius, spacing| {
+        let of = (1, Value::PrimRef(mask.clone()));
+        vec![of, (3, Value::Float(radius)), (6, Value::Float(spacing))]
+    };
+    // Every 5 pixels from either start.
+    let (far, near) = ([[-1e7, 50.], [1e7, 50.]], [[-100., 50.], [300., 50.]]);
+    let long = draw(
+        "ADBE Stroke",
+        vec![path(&far, false)],
+        brush(5., 50.),
+        layer,
+    );
+    let short = draw(
+        "ADBE Stroke",
+        vec![path(&near, false)],
+        brush(5., 50.),
+        layer,
+    );
+    assert!(short.get(100, 50)[3] > 0.9);
+    assert_close(&long, &short, layer, 1e-4, "a long line");
+    // In and out of what is drawn: as drawn whole.
+    let turns: Vec<[f64; 2]> = (0..60)
+        .map(|i| {
+            let a = f64::from(i) * 2.4;
+            let r = 20. + f64::from(i) * 9.;
+            [100. + a.cos() * r, 50. + a.sin() * r]
+        })
+        .collect();
+    let around = IRect::new(-600, -600, 800, 700);
+    for spacing in [1., 15., 100.] {
+        for radius in [1., 7.5, 60.] {
+            let [part, whole] = [layer, around].map(|roi| {
+                let params = brush(radius, spacing);
+                draw("ADBE Stroke", vec![path(&turns, true)], params, roi)
+            });
+            let what = format!("radius {radius}, spacing {spacing}");
+            assert_close(&part, &whole, layer, 1e-4, &what);
+        }
+    }
+    // Thousands of millions of dabs, and hundreds of millions of rows.
+    let square = [[-1e7, -1e7], [1e7, -9e6], [9e6, 1e7], [-1e7, 1e7]];
+    let square = || vec![path(&square, true)];
+    draw("ADBE Stroke", square(), brush(0.71, 1.), layer);
+    for (spacing, variation) in [(5., 0.), (5., 8.), (0.1, 0.)] {
+        let params = vec![
+            (64, Value::Int(4)),
+            (60, Value::Float(spacing)),
+            (62, Value::Float(variation)),
+        ];
+        let out = draw("ADBE Scribble Fill", square(), params, layer);
+        let lit = out.data.iter().filter(|p| p[3] > 0.5).count();
+        assert!(lit > 100, "{spacing}, {variation}: {lit}");
+    }
+}
+
+/// Write-on over hours takes no more moments than there is memory for, and
+/// all of them until then.
+#[test]
+fn write_on_over_hours_takes_every_so_many_moments() {
+    use bae_render::EffectParams;
+    let inst = instance("ADBE Write-on", vec![]);
+    let times = |seconds: f64| {
+        let p = EffectParams {
+            time: Time::from_seconds(seconds),
+            comp_time: Time::from_seconds(seconds),
+            ..EffectParams::new(&inst)
+        };
+        let effect = builtin("ADBE Write-on").effect();
+        effect.parameter_sample_times(&p)
+    };
+    let minute = times(60.);
+    assert_eq!(minute.len(), 6004);
+    let hours = times(4. * 3600.);
+    assert!(
+        (131_072..=262_144).contains(&hours.len()),
+        "{}",
+        hours.len()
+    );
+    assert_eq!(hours[0], minute[0]);
+    let step = hours[1] - hours[0];
+    assert!(hours.windows(2).all(|w| w[1] - w[0] == step));
+    assert!(hours.last().unwrap().as_seconds() > 4. * 3600. - 1.);
+}
+
 /// Without sound AE draws the waveform as a flat line and each band of the
 /// spectrum as a dot, along the path when there is one (AE 26.2.1).
 #[test]

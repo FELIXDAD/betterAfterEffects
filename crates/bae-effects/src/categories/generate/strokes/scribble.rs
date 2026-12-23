@@ -4,7 +4,7 @@ use bae_render::{blend::MaskMode, input::RenderMask};
 use glam::DVec2;
 use kurbo::{BezPath, Cap, Join, PathEl, Stroke, StrokeOpts};
 
-use super::paint::{Mark, Paint};
+use super::paint::{Mark, Paint, Seen};
 use super::{Generator, Path, color, percent, ranges, slider, style, trim};
 use crate::{Builtin, catalog::DefBuilder, params::Params};
 
@@ -312,7 +312,33 @@ fn inside(regions: &[Region], state: &[[bool; 2]]) -> bool {
     result.unwrap_or(false)
 }
 
-fn hatch(v: Params<'_>, bounds: bae_render::IRect, mut regions: Vec<Region>) -> Vec<Path> {
+/// Rows of lines over a shape: more than an 8K layer has at the least spacing.
+/// A larger one (a damaged project) has them where it is seen only.
+const MAX_ROWS: f64 = 131_072.;
+
+/// The parts of `points` with something between rows `lo` and `hi`.
+fn between(points: &[DVec2], lo: f64, hi: f64) -> Vec<Vec<DVec2>> {
+    let mut parts: Vec<Vec<DVec2>> = Vec::new();
+    let mut joined = false;
+    for pair in points.windows(2) {
+        let (top, bottom) = (pair[0].y.min(pair[1].y), pair[0].y.max(pair[1].y));
+        let there = top <= hi && bottom >= lo;
+        if there && joined {
+            parts.last_mut().unwrap().push(pair[1]);
+        } else if there {
+            parts.push(pair.to_vec());
+        }
+        joined = there;
+    }
+    parts
+}
+
+fn hatch(
+    v: Params<'_>,
+    bounds: bae_render::IRect,
+    seen: &Seen,
+    mut regions: Vec<Region>,
+) -> Vec<Path> {
     if inside(&regions, &vec![[false; 2]; regions.len()]) {
         let corners = bounds.to_rect().corners();
         let mut domain = corners.to_vec();
@@ -341,8 +367,39 @@ fn hatch(v: Params<'_>, bounds: bae_render::IRect, mut regions: Vec<Region>) -> 
         }
     }
     let spacing = v.f(60).max(0.1);
+    let step = |row: u32| (spacing + v.f(62) * variation(v, v.p.time, row, 199)).max(spacing * 0.1);
     let mut y = lo;
     let mut row = 0u32;
+    // Of each region's clip, what is between the rows: of a large one only.
+    let mut clips: Vec<Vec<Vec<DVec2>>> = Vec::new();
+    if (hi - lo) / spacing > MAX_ROWS {
+        let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+        let layer = bounds.to_rect().corners();
+        for corner in layer.into_iter().chain(seen.corners()) {
+            let y = to_hatch(corner).y;
+            top = top.min(y);
+            bottom = bottom.max(y);
+        }
+        // The widest line, and the rows that bend the ones that are seen.
+        let around = 100. + 4. * (spacing + v.f(62).max(0.));
+        (top, hi) = (top - around, hi.min(bottom + around));
+        // The rows before it: as they come while that is quick, then as many
+        // as there are on average.
+        while y < top && row < 1 << 22 {
+            y += step(row);
+            row += 1;
+        }
+        if y < top {
+            let rows = ((top - y) / spacing).floor();
+            y += rows * spacing;
+            row = row.saturating_add(rows as u32);
+        }
+        for r in &mut regions {
+            let outline = std::mem::take(&mut r.outline);
+            r.outline = outline.iter().flat_map(|c| between(c, y, hi)).collect();
+            clips.push(between(&r.clip, y, hi));
+        }
+    }
     let mut lines: Vec<Vec<DVec2>> = Vec::new();
     let mut previous: Vec<([f64; 2], usize)> = Vec::new();
     let mut next = Vec::new();
@@ -355,7 +412,14 @@ fn hatch(v: Params<'_>, bounds: bae_render::IRect, mut regions: Vec<Region>) -> 
             for contour in &r.outline {
                 crossings(contour, y, i, 0, &mut events);
             }
-            crossings(&r.clip, y, i, 1, &mut events);
+            match clips.get(i) {
+                Some(parts) => {
+                    for part in parts {
+                        crossings(part, y, i, 1, &mut events);
+                    }
+                }
+                None => crossings(&r.clip, y, i, 1, &mut events),
+            }
         }
         events.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let mut edges = Vec::new();
@@ -390,7 +454,7 @@ fn hatch(v: Params<'_>, bounds: bae_render::IRect, mut regions: Vec<Region>) -> 
             next.push((span, path_index));
         }
         std::mem::swap(&mut previous, &mut next);
-        y += (spacing + v.f(62) * variation(v, v.p.time, row, 199)).max(spacing * 0.1);
+        y += step(row);
         row += 1;
     }
 
@@ -415,7 +479,7 @@ fn hatch(v: Params<'_>, bounds: bae_render::IRect, mut regions: Vec<Region>) -> 
         .collect()
 }
 
-pub(super) fn paint(v: Params<'_>, input: &bae_render::GpuImage) -> Paint {
+pub(super) fn paint(v: Params<'_>, input: &bae_render::GpuImage, seen: &Seen) -> Paint {
     let mut paint = Paint::new(v.popup(26) as u32, 2, v.f(24).clamp(0., 1.) as f32);
     let bounds = if v.p.layer_bounds.is_empty() {
         input.rect
@@ -431,16 +495,19 @@ pub(super) fn paint(v: Params<'_>, input: &bae_render::GpuImage) -> Paint {
     let regions = ranges(&paths, intervals, sequential)
         .map(|(i, path, from, to)| Region::new(v, &masks[i], path, from, to));
     let scribbles: Vec<_> = if v.popup(64) == 5 {
-        hatch(v, bounds, regions.collect())
+        hatch(v, bounds, seen, regions.collect())
     } else {
         regions
-            .flat_map(|region| hatch(v, bounds, vec![region]))
+            .flat_map(|region| hatch(v, bounds, seen, vec![region]))
             .collect()
     };
     // Each member is a continuous drawing path.
     let result_trim = if trim_mask { [0., 1.] } else { trim_range };
     for (_, path, from, to) in ranges(&scribbles, result_trim, sequential) {
         for (start, end, _, _) in path.segments(from, to) {
+            if !paint.has_room() {
+                return paint;
+            }
             paint.marks.push(Mark {
                 start,
                 end,

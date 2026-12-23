@@ -1885,7 +1885,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(out["effects"].get(0).cloned().unwrap_or(Json::Null))
         }
         // AE: the preset goes onto the selected layers of the layer's comp,
-        // or onto a new solid when none is selected.
+        // or onto a new solid (shape layer for a preset with shapes) when none
+        // is selected.
         "applyPreset" => {
             let layer = path(args, "layer")?;
             let file = string(args, "path")?;
@@ -1901,13 +1902,15 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 .cloned()
                 .collect();
             if layers.is_empty() {
-                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": "solid" }))?;
-                let solid = out["path"]
+                let shapes = preset.contents.iter().any(|c| c.container == query::CONTENTS);
+                let kind = if shapes { "shape" } else { "solid" };
+                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": kind }))?;
+                let new = out["path"]
                     .as_str()
                     .and_then(|p| PrimPath::new(p).ok())
-                    .ok_or("no solid was made")?;
-                s.select_only(solid.clone());
-                layers.push(solid);
+                    .ok_or("no layer was made")?;
+                s.select_only(new.clone());
+                layers.push(new);
             }
             let time = s.comp_time(&comp);
             s.invoke(
