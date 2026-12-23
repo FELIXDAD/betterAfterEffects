@@ -32,6 +32,7 @@
 //!
 //! This crate has no GPU, window or platform dependencies.
 
+mod bring;
 pub mod collect;
 pub mod commands;
 mod companions;
@@ -46,6 +47,7 @@ mod sequence;
 pub mod trim;
 mod usage;
 
+pub use bring::copy_into;
 pub use collect::{AssetEntry, AssetKind, CollectOptions, FontUse, Inventory, SequencePattern};
 pub use container::{EntryReader, PackageReader, PackagedEntry};
 pub use embed::LeftOut;

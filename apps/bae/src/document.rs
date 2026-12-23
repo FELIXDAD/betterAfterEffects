@@ -412,6 +412,11 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    /// Others have the project open now.
+    pub fn others_here(&self) -> bool {
+        self.others_here
+    }
+
     /// The link to the folder, unless working offline.
     pub fn connection(&self) -> Option<&Connection> {
         self.connection.as_ref()

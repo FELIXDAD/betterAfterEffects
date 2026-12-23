@@ -77,6 +77,7 @@ use winit::window::{Window, WindowId};
 
 use crate::document::{Document, Outcome};
 use crate::files::{self, CommitGate, FileDialogs, NoDialogs};
+use crate::private_footage::PrivateFootage;
 use crate::ui::{
     self, PendingAlert, PlaceholderViewer, StatusInfo, UiOutput, UiRenderer, Workspace,
 };
@@ -629,6 +630,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         agent_pointers: crate::collab::AgentPointers::default(),
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
+        private_footage: Default::default(),
+        private_notice_at: None,
         plugin_failures: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
@@ -774,6 +777,11 @@ struct Shell {
     /// When the notice became “… is editing …”: a change right after it
     /// (the drag that started it ending) does not clear it.
     editing_notice_at: Option<Instant>,
+    /// Footage of this computer only, in a project others edit too.
+    private_footage: PrivateFootage,
+    /// When the notice about it was set, if it is still the last one: the next
+    /// edits do not clear it.
+    private_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
     /// This installation's ID in shared folders (read when first sharing).
@@ -1167,6 +1175,7 @@ impl Shell {
             self.request_redraw();
             return;
         };
+        let before = PrivateFootage::before(&self.document);
         match inv.id.as_str() {
             ids::QUIT => {
                 self.quit(event_loop, &inv);
@@ -1232,11 +1241,24 @@ impl Shell {
                     self.set_notice(text.to_owned());
                 }
             }
+            crate::private_footage::COPY => {
+                let items = inv.params.get("items").cloned().unwrap_or_default();
+                let items: Vec<_> = serde_json::from_value(items).unwrap_or_default();
+                let wake = self.repaint_waker();
+                self.private_footage.copy(&self.document, &items, wake);
+                self.say_private_footage();
+            }
+            crate::private_footage::CANCEL => {
+                self.private_footage.cancel();
+                self.set_notice(String::new());
+            }
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
             "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
             _ => match self.run_watched(&mut inv) {
                 Outcome::Changed => {
+                    let (doc, wake) = (&self.document, self.repaint_waker());
+                    self.private_footage.ran(doc, &inv.id, before, wake);
                     let notes = self.document.take_edit_notes();
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
                         taken.record(&notes);
@@ -1247,7 +1269,10 @@ impl Shell {
                     let editing_notice = self
                         .editing_notice_at
                         .is_some_and(|at| at.elapsed() < Duration::from_secs(6));
-                    if !text.is_empty() || !editing_notice {
+                    let private_notice = self
+                        .private_notice_at
+                        .is_some_and(|at| at.elapsed() < Duration::from_secs(12));
+                    if !text.is_empty() || !(editing_notice || private_notice) {
                         self.set_notice(text);
                     }
                     let action = crate::ui::edit_notice_action(
@@ -1255,7 +1280,9 @@ impl Shell {
                         &notes,
                         !self.document.read_only(),
                     );
-                    if let Some(view) = &mut self.view {
+                    if self.private_notice_at.is_none()
+                        && let Some(view) = &mut self.view
+                    {
                         view.status.notice_action = action;
                     }
                 }
@@ -2548,9 +2575,44 @@ impl Shell {
         }
     }
 
+    /// What there is to say about footage that only this computer has, and how
+    /// far its copy is.
+    fn say_private_footage(&mut self) {
+        let Some(said) = self.private_footage.poll(&mut self.document) else {
+            return;
+        };
+        let status = self.view.as_mut().map(|view| &mut view.status);
+        if let Some(status) = status.filter(|s| said.goes_on && s.notice == said.text) {
+            // Stays up as long as the copy goes on.
+            status.notice_at = Some(Instant::now());
+            return;
+        }
+        if let Some(menu) = self.menu.as_mut().filter(|_| !said.goes_on) {
+            // (The project points at the copy.)
+            menu.set_undo_state(self.document.undo_state());
+        }
+        self.set_notice(said.text);
+        self.private_notice_at = said.action.is_some().then(Instant::now);
+        if let Some(view) = &mut self.view {
+            view.status.notice_action = said.action;
+        }
+        self.request_redraw();
+    }
+
+    /// Wakes the event loop from another thread.
+    fn repaint_waker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        Arc::new(move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Repaint {
+                delay: Duration::ZERO,
+            });
+        })
+    }
+
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         self.editing_notice_at = None;
+        self.private_notice_at = None;
         if let Some(view) = &mut self.view {
             view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
@@ -4672,6 +4734,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         self.document.save_new_footage();
+        self.say_private_footage();
         let save_at = self.poll_save();
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());

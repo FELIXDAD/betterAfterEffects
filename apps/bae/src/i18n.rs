@@ -269,6 +269,27 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”已保存，但下面这些没能放进去，在别的电脑上打开可能不一样。",
     ),
     ("and {n} more", "另外还有 {n} 个"),
+    (
+        crate::private_footage::ONE,
+        "这个文件只在你的电脑上，别人看不到。放进项目所在的共享文件夹后重新链接。",
+    ),
+    (
+        crate::private_footage::SEVERAL,
+        "有 {n} 个文件只在你的电脑上，别人看不到。放进项目所在的共享文件夹后重新链接。",
+    ),
+    (crate::private_footage::COPY_LABEL, "复制到项目文件夹"),
+    (
+        crate::private_footage::COPYING,
+        "正在复制到项目文件夹… {percent}%",
+    ),
+    (
+        crate::private_footage::COPIED,
+        "已复制到项目旁边的“{folder}”文件夹，别人现在能看到了。",
+    ),
+    (
+        crate::private_footage::FAILED,
+        "素材没能复制到项目文件夹：{error}",
+    ),
     ("Footage that is missing:", "找不到的素材："),
     (
         "Fonts that are not installed on this computer:",
