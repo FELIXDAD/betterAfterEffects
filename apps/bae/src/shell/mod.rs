@@ -510,11 +510,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 return ExitCode::FAILURE;
             }
             Err(error) => {
-                startup_error = Some(format!(
+                let message = format!(
                     "{}\n\n{}",
                     crate::i18n::tr("Could not open the project."),
                     crate::file_error::describe_open(path, &error)
-                ));
+                );
+                startup_error = Some((path.to_owned(), message));
             }
         }
     }
@@ -797,7 +798,7 @@ struct Shell {
     workbench_file: Option<SettingsFile<WorkbenchSettings>>,
     document: Document,
     /// `bae <project>` failed; reported once the window is up.
-    startup_error: Option<String>,
+    startup_error: Option<(std::path::PathBuf, String)>,
     /// Title last given to the native window.
     window_title: String,
     /// Invocations collected during the last frame, run in `about_to_wait`.
@@ -2443,9 +2444,19 @@ impl Shell {
             Some(Err(error)) => tracing::warn!("auto-save failed: {error:#}"),
             None => {}
         }
-        let told = result
-            .as_ref()
-            .and_then(|r| crate::autosave::tell(r, failed_before, self.autosave.failures()));
+        let told = match &result {
+            Some(Ok(path)) if self.autosave.is_away() => {
+                let text = tr(crate::autosave::ON_THIS_COMPUTER);
+                let text = text.replace("{path}", &path.display().to_string());
+                Some(crate::autosave::Told::Status(text))
+            }
+            Some(r) => crate::autosave::tell(r, failed_before, self.autosave.failures()),
+            None => None,
+        };
+        self.autosave.settle(&self.document);
+        if told.is_some() {
+            self.request_redraw();
+        }
         match told {
             Some(crate::autosave::Told::Alert(text)) => self
                 .workspace
@@ -2454,6 +2465,26 @@ impl Shell {
             None => {}
         }
         self.autosave.deadline(&prefs)
+    }
+
+    /// The project at `location` was opened, or could not be: asks about a
+    /// copy on this computer with changes it never got
+    /// ([`crate::autosave::AutoSave::left_copy`]).
+    fn offer_left_copy(&mut self, location: Option<&std::path::Path>) {
+        let Some(copy) = location.and_then(|at| self.autosave.left_copy(at)) else {
+            return;
+        };
+        let text = tr(crate::autosave::LEFT_COPY).replace("{path}", &copy.display().to_string());
+        let buttons = vec![
+            AlertButton::new(tr("Open Copy")).default(),
+            AlertButton::new(tr("Not Now")).cancel(),
+        ];
+        let mut alert = PendingAlert::new(Alert::new(AlertKind::Warning, text, buttons));
+        alert.then[0] = Some(Invocation::with_params(
+            ids::OPEN_PROJECT,
+            serde_json::json!({ "path": copy }),
+        ));
+        self.workspace.alert(alert);
     }
 
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
@@ -3062,6 +3093,7 @@ impl Shell {
         match read {
             Ok((opened, report)) => {
                 let (source, report) = report.unzip();
+                self.autosave.settle(&self.document);
                 crate::view_state::open_read_project(
                     &mut self.app,
                     &mut self.document,
@@ -3109,6 +3141,9 @@ impl Shell {
                     open_documents::note_recent(&recent);
                 }
                 self.autosave.reset();
+                self.autosave.opened(&job.path);
+                let location = self.document.location().map(std::path::Path::to_owned);
+                self.offer_left_copy(location.as_deref());
                 if let Some(report) = report
                     && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
                 {
@@ -3123,6 +3158,7 @@ impl Shell {
                         bae_ui::dialog::AlertKind::Error,
                         files::open_error(&job.path, &error),
                     )));
+                self.offer_left_copy(Some(&job.path));
             }
         }
         self.request_redraw();
@@ -4236,14 +4272,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                     view.window.set_visible(true);
                     view.window.request_redraw();
                 }
-                if let Some(message) = self.startup_error.take() {
+                if let Some((path, message)) = self.startup_error.take() {
                     tracing::error!("{message}");
                     self.workspace
                         .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                    self.offer_left_copy(Some(&path));
                 }
                 // `bae <project>` on a folder that was shared joins it again.
                 if self.smoke.is_none() && self.document.sharing().is_none() {
                     self.join_team();
+                    let location = self.document.location().map(std::path::Path::to_owned);
+                    self.offer_left_copy(location.as_deref());
                 }
             }
             Err(error) => self.fail(event_loop, &error),
@@ -4684,6 +4723,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.autosave.settle(&self.document);
         if let Some(service) = &self.agents {
             service.shutdown();
         }

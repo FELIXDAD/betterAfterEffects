@@ -167,6 +167,14 @@ impl ProjectContents {
         self
     }
 
+    /// Only what is in memory: writing these asks nothing of the project's own
+    /// place, which may be a share that does not answer.
+    #[must_use]
+    pub fn in_memory(mut self) -> Self {
+        self.origin = None;
+        self.with_files_of(None)
+    }
+
     /// Copy these files in, under their names (`assets/…`, `fonts/…`).
     #[must_use]
     pub fn embed(mut self, assets: Vec<BaezAsset>) -> Self {
