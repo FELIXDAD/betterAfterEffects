@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus,
@@ -257,11 +257,15 @@ impl EncoderFormat for AvWriterFormat {
     }
 
     fn create(&self, settings: &EncodeSettings) -> Result<Box<dyn Encoder>, MediaError> {
-        Ok(Box::new(AvWriterEncoder::new(settings)?))
+        let encoder = autoreleasepool(|_| AvWriterEncoder::new(settings))?;
+        Ok(Box::new(encoder))
     }
 }
 
-/// A movie being written.
+/// A movie being written. AVFoundation leaves the pictures it was given with
+/// the thread until that ends or empties its pool: every call that hands it
+/// something has a pool of its own, or a render queue keeps some of each of
+/// its movies (#1787).
 pub struct AvWriterEncoder {
     settings: EncodeSettings,
     writer: Retained<AVAssetWriter>,
@@ -622,6 +626,49 @@ impl AvWriterEncoder {
         }
         Ok(true)
     }
+
+    fn close(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
+        let mut this = self;
+        if this.given_up {
+            return Err(this.unanswered());
+        }
+        // SAFETY: closing a writing session.
+        unsafe {
+            // The video ends first, so the writer takes the rest of the audio.
+            this.input.markAsFinished();
+            while !this.pending_audio.is_empty() {
+                let input = &this.audio.as_ref().expect("configured audio").input;
+                if !this.wait_ready(input)? {
+                    return Err(this.unanswered());
+                }
+                this.drain_audio()?;
+            }
+            if let Some(audio) = &this.audio
+                && !this.audio_finished
+            {
+                audio.input.markAsFinished();
+            }
+            // Where the last frame and the timecode end: a movie of one frame
+            // would last two without it.
+            let rate = this.settings.frame_rate;
+            let end = this.frames as i64 * i64::from(rate.den);
+            let end = CMTime::new(end, rate.num as i32);
+            let Some(finished) = finish_writing(&this.writer, end, &this.settings.path)? else {
+                return Err(this.unanswered());
+            };
+            if !finished || this.writer.status() != AVAssetWriterStatus::Completed {
+                return Err(writer_error(&this.writer, "cannot finish the movie"));
+            }
+        }
+        Ok(EncodeOutput {
+            files: vec![this.settings.path.clone()],
+            frames: this.frames,
+            stats: crate::export::EncodeStats {
+                threads: 1,
+                ..Default::default()
+            },
+        })
+    }
 }
 
 fn prores_codec(profile: ProResProfile) -> Option<&'static NSString> {
@@ -852,7 +899,8 @@ impl Encoder for AvWriterEncoder {
             )));
         }
         let converted = convert_frame_cow(frame, self.pixel_format, self.frame_alpha);
-        self.append_rows(&converted.data, converted.bytes_per_row() as usize)
+        let stride = converted.bytes_per_row() as usize;
+        autoreleasepool(|_| self.append_rows(&converted.data, stride))
     }
 
     fn push_mapped_rows(
@@ -869,7 +917,7 @@ impl Encoder for AvWriterEncoder {
         {
             return Ok(false);
         }
-        self.append_rows(bytes, stride)?;
+        autoreleasepool(|_| self.append_rows(bytes, stride))?;
         Ok(true)
     }
 
@@ -891,60 +939,21 @@ impl Encoder for AvWriterEncoder {
             .expect("configured audio")
             .validate_input(pcm)?;
         self.pending_audio.push_back(pcm.clone());
-        self.drain_audio().map(|_| ())
+        autoreleasepool(|_| self.drain_audio()).map(|_| ())
     }
 
     fn end_audio(&mut self) -> Result<(), MediaError> {
         self.audio_complete = true;
-        self.drain_audio().map(|_| ())
+        autoreleasepool(|_| self.drain_audio()).map(|_| ())
     }
 
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
-        let mut this = self;
-        if this.given_up {
-            return Err(this.unanswered());
-        }
-        // SAFETY: closing a writing session.
-        unsafe {
-            // The video ends first, so the writer takes the rest of the audio.
-            this.input.markAsFinished();
-            while !this.pending_audio.is_empty() {
-                let input = &this.audio.as_ref().expect("configured audio").input;
-                if !this.wait_ready(input)? {
-                    return Err(this.unanswered());
-                }
-                this.drain_audio()?;
-            }
-            if let Some(audio) = &this.audio
-                && !this.audio_finished
-            {
-                audio.input.markAsFinished();
-            }
-            // Where the last frame and the timecode end: a movie of one frame
-            // would last two without it.
-            let rate = this.settings.frame_rate;
-            let end = this.frames as i64 * i64::from(rate.den);
-            let end = CMTime::new(end, rate.num as i32);
-            let Some(finished) = finish_writing(&this.writer, end, &this.settings.path)? else {
-                return Err(this.unanswered());
-            };
-            if !finished || this.writer.status() != AVAssetWriterStatus::Completed {
-                return Err(writer_error(&this.writer, "cannot finish the movie"));
-            }
-        }
-        Ok(EncodeOutput {
-            files: vec![this.settings.path.clone()],
-            frames: this.frames,
-            stats: crate::export::EncodeStats {
-                threads: 1,
-                ..Default::default()
-            },
-        })
+        autoreleasepool(|_| self.close())
     }
 
     fn abort(self: Box<Self>) {
         // SAFETY: cancelling a writing session.
-        unsafe { self.writer.cancelWriting() };
+        autoreleasepool(|_| unsafe { self.writer.cancelWriting() });
         let _ = std::fs::remove_file(&self.settings.path);
     }
 }

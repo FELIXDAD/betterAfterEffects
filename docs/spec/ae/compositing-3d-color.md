@@ -1991,7 +1991,7 @@
 ### AE-CMP-450 · Working gamma when unmanaged (工作伽玛（译名待核）)
 
 - **What it does:** With Working Color Space = None, chooses whether colour-managed video formats are interpreted for a display gamma of 2.2 or 2.4.
-- **Exact semantics:** `Project.workingGamma` ∈ {2.2, 2.4} (any other value is a scripting error); ignored when a working space is set (scripting guide). UNVERIFIED semantics: media with embedded colour info (QuickTime/H.264/HEVC/ProRes tagged Rec.709) is converted from its tagged space to a pure gamma 2.2 or 2.4 display space with Rec.709 primaries; 2.4 keeps Rec.709 video numbers unchanged, 2.2 brightens shadows slightly. Default UNVERIFIED (2.4 for new projects since AE 22.x).
+- **Exact semantics:** `Project.workingGamma` ∈ {2.2, 2.4} (any other value is a scripting error); ignored when a working space is set (scripting guide). UNVERIFIED semantics: media with embedded colour info (QuickTime/H.264/HEVC/ProRes tagged Rec.709) is converted from its tagged space to a pure gamma 2.2 or 2.4 display space with Rec.709 primaries; 2.4 keeps Rec.709 video numbers unchanged, 2.2 brightens shadows slightly. A new project of AE 26.2.1 has 2.4. Measured there: footage of linear light (AE-CMP-455) is encoded with it, 2.4 as a pure power, "2.2" as the sRGB curve (0.01 → 0.0999, 0.1 → 0.3492); a 32-bpc output file is converted back with the same curve (0.5 → 0.1895 and 0.2140).
 - **Priority:** P2
 - **Owner:** bae-color
 - **Notes:** Related legacy option "Match Legacy After Effects QuickTime Gamma Adjustments" (AE-CMP-462).
@@ -2050,8 +2050,9 @@
   | Media Color Space (媒体色彩空间) | read-only | from file (embedded ICC / CICP / codec metadata) | — | — | shown "None" if untagged |
   | Override Media Color Space (覆盖媒体色彩空间) | profile/enum | (none: use embedded) | any profile / OCIO colour space | — | assigns input profile |
   | Preserve RGB (保留 RGB) | bool | off | — | — | AE-CMP-455 |
-  | Interpret As Linear Light (解释为线性光) | enum | Off UNVERIFIED (On for 32-bpc float files) | Off, On, On for 32 bpc | — | AE-CMP-455 |
-  - Profile precedence: Override > interpretation-rules file (`interpretation rules.txt`) > embedded profile/metadata > assume working space.
+  | Interpret As Linear Light (解释为线性光) | enum | On for 32 bpc (measured: every item, PNG and solids too) | Off, On, On for 32 bpc | — | AE-CMP-455; `.aep`: `Pin ` / `CLRS` / `linl`, first byte 0 off, 1 on, 2 on for 32 bpc |
+  - Profile precedence: Override > interpretation-rules file (`interpretation rules.txt`) > embedded profile/metadata > for images sRGB (measured, AE 26.2.1: a PNG and a 16-bit TIFF without a profile in a Rec.2020 project; not measured for movies, which BAE still assumes to be in the working space).
+  - Projects of 8 and 16 bpc clip footage to 0–1 after this conversion (measured, AE 26.2.1): with a Rec.2020 working space 4, 0.1, 0.1 enters as 1, 0.66, 0.47. 32 bpc never clips, and solids, text and what effects draw are not clipped here. The picture of an environment light is not clipped either: it lights a model alike in 8 and 32 bpc (an EXR of 40 at its brightest, 2026-12-23); inside a precomp it is, in 8 bpc. AE ignores effects on the layer that is the light's source.
   - Embedded profiles are read for PSD, TIFF, PNG, JPEG; CICP (ITU-T H.273) codes for PNG, MOV, and in ICC; colour-managed video formats: QuickTime ProRes, H.264/HEVC, MXF (XAVC/AVC), camera RAW (ARRI, Sony, RED, ProRes RAW, Canon).
   - Non-RGB sources (CMYK, Y'CbCr, camera raw) are converted to RGB by the decoder; no profile assignable before that.
   - Cineon/DPX log: use Cineon Settings or film profiles (see project-comp-layers.md, Interpret Footage).
@@ -2064,7 +2065,24 @@
 - **What it does:** Per-footage escape hatches: skip profile conversion, or treat the data as linear.
 - **Exact semantics:**
   - Preserve RGB: pixel numbers are passed into the working space unchanged (no conversion), appearance not preserved; intended for data images (displacement maps, normal maps, mattes).
-  - Interpret As Linear Light: treats the assigned input profile as gamma 1.0. With CM on: footage converted from linear(profile) to working (or linear working). With CM off: footage values are encoded with gamma 2.2 (or working gamma) before compositing: `v_out = v^(1/2.2)` UNVERIFIED exponent so linear EXRs look correct in an unmanaged 2.2 project. Option "On for 32 bpc" applies it only in 32-bpc projects.
+  - Interpret As Linear Light: treats the assigned input profile as gamma 1.0. With CM on: footage converted from linear(profile) to working (or linear working). With CM off: footage values are encoded with the working gamma (AE-CMP-450) before compositing, `v_out = v^(1/2.4)` by default, of the straight colour, with the sign kept in 32 bpc. Option "On for 32 bpc" goes by the depth of the footage, not the project's: EXR and float TIFF (half and full floats) are converted in 8-bpc projects too. Measured in AE 26.2.1 (2026-12-22, files of 14 patches made by a script; red of each patch in a 16-bpc project):
+
+    | Working space | Setting | File | 0.01 | 0.1 | 0.5 | 2 | 0.8, 0.1, 0.1 |
+    |---|---|---|---|---|---|---|---|
+    | None, 2.4 | On for 32 bpc, On | EXR, float TIFF | 0.1468 | 0.3831 | 0.7491 | 1 | 0.9112 |
+    | None, 2.4 | Off | EXR, float TIFF | 0.01 | 0.1 | 0.5 | 1 | 0.8 |
+    | None, 2.2 | On for 32 bpc | EXR, float TIFF | 0.0999 | 0.3492 | 0.7353 | 1 | 0.9063 |
+    | sRGB, linearized or not | On for 32 bpc | EXR, float TIFF | 0.0999 | 0.3492 | 0.7353 | 1 | 0.9063 |
+    | sRGB | Off | EXR | 0.01 | 0.1 | 0.5 | 1 | 0.8 |
+    | sRGB | Off | float TIFF | 0.0999 | 0.3492 | 0.7353 | 1 | 0.9063 |
+    | Rec.2020 Gamma 2.4 | On for 32 bpc | EXR, float TIFF | 0.1468 | 0.3831 | 0.7491 | 1 | 0.7731 |
+    | Rec.2020 Gamma 2.4 | Off | EXR | 0.0507 | 0.1469 | 0.5261 | 1 | 0.6701 |
+
+    So with CM on an EXR has the sRGB curve unless the setting makes it linear, and a float TIFF is linear anyway.
+    - PSD of 32 bpc and Radiance (`.hdr`) floats: with CM off they keep their numbers with "On for 32 bpc" and "On", and "Off" decodes them with the working gamma (0.5 → 0.1895 at 2.4). With CM on they are like an EXR.
+    - Another layer's input (Set Channels, track matte, Set Matte, Gradient Wipe, Displacement Map) reads the converted values: an EXR's 0.1 is a matte of 0.3831.
+    - OCIO color management (32 bpc only, `pcms` JSON `"colorManagementSystem":1`, no working space chosen): EXR, float TIFF, PSD, Radiance and PNG numbers enter and leave as they are, whatever the setting.
+    - Working space ACEScg: linear values and sRGB footage enter through "Compensate for Scene-referred Profiles" (on by default): sRGB-encoded, then decoded with the inverse of the BT.709 camera curve, then the primaries (0.1 → 0.1362, 0.5 → 0.5422). BAE does not have this step: 0.1 stays 0.1.
   - Both work per footage item; Interpret As Linear Light also works with CM off.
 - **Priority:** P1
 - **Owner:** bae-color

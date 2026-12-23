@@ -43,12 +43,37 @@ impl SourceTags {
 #[serde(rename_all = "snake_case")]
 pub enum LinearLight {
     /// Off.
-    #[default]
     Off,
     /// On.
     On,
-    /// On only in 32 bpc projects.
+    /// On for footage of 32 bits per channel (EXR, float TIFF), whatever the
+    /// project's depth (measured in AE 26.2.1): what AE gives every item.
+    #[default]
     On32Bpc,
+}
+
+/// What the numbers of a footage file are, for [`LinearLight`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Samples {
+    /// Whole numbers.
+    #[default]
+    Whole,
+    /// Floats of linear light: EXR, TIFF.
+    Linear,
+    /// Floats AE's reader decodes with the working gamma (PSD, Radiance): with
+    /// Interpret As Linear Light they are the file's numbers again.
+    Decoded,
+}
+
+impl Samples {
+    /// Of a file in `format` (the reader's id), whose pixels are floats or not.
+    pub fn of(format: &str, float: bool) -> Self {
+        match format {
+            _ if !float => Samples::Whole,
+            "psd" | "hdr" => Samples::Decoded,
+            _ => Samples::Linear,
+        }
+    }
 }
 
 /// Per-footage colour interpretation (stored on the footage prim).
@@ -95,11 +120,11 @@ impl Interpretation {
         }
     }
 
-    fn linear_light_active(&self, bits_per_channel: u8) -> bool {
+    fn linear_light_active(&self, samples: Samples) -> bool {
         match self.linear_light {
             LinearLight::Off => false,
             LinearLight::On => true,
-            LinearLight::On32Bpc => bits_per_channel >= 32,
+            LinearLight::On32Bpc => samples != Samples::Whole,
         }
     }
 }
@@ -167,7 +192,10 @@ pub fn footage_space(
 ///
 /// * Preserve RGB → identity.
 /// * Unmanaged project → identity, except "Interpret As Linear Light", which
-///   encodes the (linear) numbers with the working gamma (AE-CMP-455).
+///   encodes the (linear) numbers with the working gamma (AE-CMP-455): EXR and
+///   float TIFF, in a project of any depth. PSD and Radiance floats
+///   ([`Samples::Decoded`]) keep their numbers with it, and are decoded with
+///   the working gamma without it.
 /// * Managed → media space (override / tags / working space if untagged), made
 ///   linear when "Interpret As Linear Light" is active, converted to the buffer
 ///   space.
@@ -175,20 +203,24 @@ pub fn input_transform(
     tags: &SourceTags,
     interp: &Interpretation,
     working: &WorkingSpace,
-    bits_per_channel: u8,
+    samples: Samples,
     resolve: impl Fn(&str) -> Option<ColorSpace>,
 ) -> Result<ColorTransform, ColorError> {
     if interp.preserve_rgb {
         return Ok(ColorTransform::identity());
     }
-    let linear_light = interp.linear_light_active(bits_per_channel);
+    let linear_light = interp.linear_light_active(samples);
     let Some(buffer) = working.buffer_space() else {
-        return Ok(if linear_light {
-            ColorTransform::from_ops([ColorOp::Encode(TransferFunction::Gamma(
-                working.unmanaged_gamma.exponent(),
-            ))])
-        } else {
-            ColorTransform::identity()
+        let curve = working.unmanaged_gamma.curve();
+        // Linearize Working Space left on from before "None" was chosen: the
+        // numbers are linear light. (AE then decodes whole numbers as well,
+        // which leaves the picture dark: not followed.)
+        let decoded = working.linearize || samples == Samples::Decoded;
+        return Ok(match (samples, linear_light) {
+            (Samples::Whole, false) => ColorTransform::identity(),
+            (_, on) if on == decoded => ColorTransform::identity(),
+            (_, false) => ColorTransform::from_ops([ColorOp::Decode(curve)]),
+            (_, true) => ColorTransform::from_ops([ColorOp::Encode(curve)]),
         });
     };
     let media = match footage_space(tags, interp, resolve)? {
@@ -297,22 +329,34 @@ mod tests {
         let r = builtin::by_id;
         // Untagged in a managed project: assumed to be the working space.
         assert!(
-            input_transform(&SourceTags::default(), &Interpretation::auto(), &ws, 8, r)
-                .unwrap()
-                .is_identity()
+            input_transform(
+                &SourceTags::default(),
+                &Interpretation::auto(),
+                &ws,
+                Samples::Whole,
+                r
+            )
+            .unwrap()
+            .is_identity()
         );
         // Tagged sRGB in sRGB: identity.
         assert!(
-            input_transform(&SourceTags::srgb(), &Interpretation::auto(), &ws, 8, r)
-                .unwrap()
-                .is_identity()
+            input_transform(
+                &SourceTags::srgb(),
+                &Interpretation::auto(),
+                &ws,
+                Samples::Whole,
+                r
+            )
+            .unwrap()
+            .is_identity()
         );
         // Override wins over tags.
         let t = input_transform(
             &SourceTags::srgb(),
             &Interpretation::auto().with_override("display-p3"),
             &ws,
-            8,
+            Samples::Whole,
             r,
         )
         .unwrap();
@@ -322,7 +366,7 @@ mod tests {
             .with_override("display-p3")
             .preserving_rgb();
         assert!(
-            input_transform(&SourceTags::srgb(), &i, &ws, 8, r)
+            input_transform(&SourceTags::srgb(), &i, &ws, Samples::Whole, r)
                 .unwrap()
                 .is_identity()
         );
@@ -332,24 +376,57 @@ mod tests {
                 &SourceTags::srgb(),
                 &Interpretation::auto().with_override("x"),
                 &ws,
-                8,
+                Samples::Whole,
                 r
             )
             .is_err()
         );
-        // Linear light in an unmanaged project encodes with gamma 2.2.
-        let i = Interpretation::auto().with_linear_light(LinearLight::On32Bpc);
+        // Linear light in an unmanaged project is encoded with the working
+        // gamma: EXR and float TIFF unless it is switched off, the rest when
+        // on. PSD and Radiance floats are decoded where it is off.
         let un = WorkingSpace::unmanaged();
-        assert!(
-            input_transform(&SourceTags::default(), &i, &un, 16, r)
-                .unwrap()
-                .is_identity()
-        );
-        let t = input_transform(&SourceTags::default(), &i, &un, 32, r).unwrap();
-        assert_eq!(t.ops(), &[ColorOp::Encode(TransferFunction::Gamma(2.2))]);
+        let curve = TransferFunction::Gamma(2.4);
+        let (encode, decode) = (ColorOp::Encode(curve), ColorOp::Decode(curve));
+        for (mode, samples, ops) in [
+            (LinearLight::On32Bpc, Samples::Linear, &[encode.clone()][..]),
+            (LinearLight::On32Bpc, Samples::Whole, &[]),
+            (LinearLight::On32Bpc, Samples::Decoded, &[]),
+            (LinearLight::On, Samples::Whole, &[encode]),
+            (LinearLight::On, Samples::Decoded, &[]),
+            (LinearLight::Off, Samples::Linear, &[]),
+            (LinearLight::Off, Samples::Decoded, &[decode]),
+        ] {
+            let i = Interpretation::auto().with_linear_light(mode);
+            let t = input_transform(&SourceTags::default(), &i, &un, samples, r).unwrap();
+            assert_eq!(t.ops(), ops, "{mode:?} {samples:?}");
+        }
+        // Linearize Working Space left on: files of linear light stay as they are.
+        let un = un.linearized(true);
+        for (mode, samples, ops) in [
+            (LinearLight::On32Bpc, Samples::Linear, &[][..]),
+            (LinearLight::On32Bpc, Samples::Decoded, &[]),
+            (LinearLight::On, Samples::Whole, &[]),
+            (LinearLight::Off, Samples::Linear, &[ColorOp::Decode(curve)]),
+            (
+                LinearLight::Off,
+                Samples::Decoded,
+                &[ColorOp::Decode(curve)],
+            ),
+        ] {
+            let i = Interpretation::auto().with_linear_light(mode);
+            let t = input_transform(&SourceTags::default(), &i, &un, samples, r).unwrap();
+            assert_eq!(t.ops(), ops, "linearized, {mode:?} {samples:?}");
+        }
         // Linearized sRGB working: sRGB footage gets one decode.
         let lin = WorkingSpace::managed(builtin::SRGB).linearized(true);
-        let t = input_transform(&SourceTags::srgb(), &Interpretation::auto(), &lin, 32, r).unwrap();
+        let t = input_transform(
+            &SourceTags::srgb(),
+            &Interpretation::auto(),
+            &lin,
+            Samples::Whole,
+            r,
+        )
+        .unwrap();
         assert_eq!(t.ops(), &[ColorOp::Decode(TransferFunction::Srgb)]);
     }
 }

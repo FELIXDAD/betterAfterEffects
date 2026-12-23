@@ -12,7 +12,7 @@
 
 use std::path::Path;
 
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetWriter,
@@ -43,35 +43,40 @@ impl Trimmer for AvTrimmer {
     }
 
     fn trim(&self, request: &TrimRequest) -> Result<TrimResult, MediaError> {
-        let mut source = AvSource::open(&request.source)?;
-        // A private trim reader feeds the encoder in coded coordinates on
-        // both native YUV and RGB paths. The output keeps the track matrix.
-        let display = std::mem::take(&mut source.display);
-        let info = source.info().clone();
-        let rate = info
-            .video
-            .as_ref()
-            .and_then(|v| v.frame_rate)
-            .ok_or_else(|| MediaError::Unsupported("movie without a frame rate".into()))?;
-        let sync = source.sync_frames();
-        let plan = plan_trim(&info, sync.as_deref(), request)?;
-        prepare_output(&request.output)?;
-        if plan.passthrough {
-            source.copy_range(&request.output, &plan)?;
-        } else {
-            reencode(&mut source, request, &plan)?;
-        }
-        if display.orientation != crate::Orientation::default() {
-            crate::mp4::preserve_matrix(&request.source, &request.output)?;
-        }
-        Ok(TrimResult {
-            files: vec![request.output.clone()],
-            source_range: plan.source_range(rate),
-            first_frame: plan.first_frame,
-            frame_count: plan.frame_count(),
-            passthrough: plan.passthrough,
-        })
+        // Packing a project trims its clips one after another on one thread.
+        autoreleasepool(|_| trim(request))
     }
+}
+
+fn trim(request: &TrimRequest) -> Result<TrimResult, MediaError> {
+    let mut source = AvSource::open(&request.source)?;
+    // A private trim reader feeds the encoder in coded coordinates on
+    // both native YUV and RGB paths. The output keeps the track matrix.
+    let display = std::mem::take(&mut source.display);
+    let info = source.info().clone();
+    let rate = info
+        .video
+        .as_ref()
+        .and_then(|v| v.frame_rate)
+        .ok_or_else(|| MediaError::Unsupported("movie without a frame rate".into()))?;
+    let sync = source.sync_frames();
+    let plan = plan_trim(&info, sync.as_deref(), request)?;
+    prepare_output(&request.output)?;
+    if plan.passthrough {
+        source.copy_range(&request.output, &plan)?;
+    } else {
+        reencode(&mut source, request, &plan)?;
+    }
+    if display.orientation != crate::Orientation::default() {
+        crate::mp4::preserve_matrix(&request.source, &request.output)?;
+    }
+    Ok(TrimResult {
+        files: vec![request.output.clone()],
+        source_range: plan.source_range(rate),
+        first_frame: plan.first_frame,
+        frame_count: plan.frame_count(),
+        passthrough: plan.passthrough,
+    })
 }
 
 fn prepare_output(output: &Path) -> Result<(), MediaError> {

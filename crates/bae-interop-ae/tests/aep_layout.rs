@@ -584,16 +584,9 @@ fn what_old_versions_left_out_is_mended() {
         let name = entry.unwrap().file_name().into_string().unwrap();
         if let Some(name) = name.strip_suffix(".aep.gz") {
             let file = fixture(name);
-            let mut saved = mended(&file);
-            if name == "essential_groups" {
-                // BAE made its texts, and AE keeps their numbers: only they are new.
-                let mut same = saved.take().unwrap();
-                for at in text_numbers(&same) {
-                    same[at..at + 8].fill(0);
-                }
-                assert!(same == file);
-            }
-            assert!(saved.is_none(), "{name}");
+            // Also `essential_groups`: BAE made its texts, and AE, which saved
+            // it since, kept their numbers.
+            assert!(mended(&file).is_none(), "{name}");
             aes += 1;
         }
     }
@@ -822,6 +815,48 @@ fn texts_known_by_their_place_get_new_numbers() {
         assert_eq!(new[at + 8..at + 16], written[at + 8..at + 16]);
     }
     assert!(mended(&new).is_none());
+}
+
+/// A text changed in BAE gets another number in the file After Effects saved,
+/// also where that is one of 0.2.0; the other texts keep theirs.
+#[test]
+fn a_changed_text_has_a_new_number_and_only_that() {
+    fn first_text(trees: &mut [bae_model::PrimTree]) -> Option<&mut bae_model::TextDocument> {
+        trees.iter_mut().find_map(|t| {
+            let found = t.spec.attrs.values_mut().find_map(|a| match &mut a.value {
+                Some(bae_model::Value::TextDocument(doc)) => Some(&mut **doc),
+                _ => None,
+            });
+            found.or_else(|| first_text(&mut t.children))
+        })
+    }
+    for (name, copies) in [("t6", 1), ("essential_groups", 2)] {
+        let ae = fixture(name);
+        let file = Path::new("/nonexistent").join(name).with_extension("aep");
+        let doc = bae_interop_ae::read_project_bytes(&file, &ae).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+        let before = export::export(&stage, &Default::default());
+        let mut after = before.clone();
+        first_text(&mut after.prims).unwrap().set_text("Another");
+        let defs = aep::effect_definitions(&ae).unwrap();
+        let lookup = |m: &str| defs.get(m).cloned();
+        let edited = aep::encode_edits(&ae, &before, &after, &lookup).unwrap();
+        let numbers = |file: &[u8]| -> Vec<[u8; 16]> {
+            let at = text_numbers(file).into_iter();
+            at.map(|at| file[at..at + 16].try_into().unwrap()).collect()
+        };
+        let (old, new) = (numbers(&ae), numbers(&edited));
+        assert_eq!(old.len(), new.len(), "{name}");
+        let changed: Vec<_> = (old.iter().zip(&new).filter(|(o, n)| o != n))
+            .map(|(_, number)| &number[..8])
+            .collect();
+        // In `essential_groups` a layer shows the comp whose text it is, with
+        // the text as it is there; another has its own.
+        assert_eq!(changed.len(), copies, "{name}: {changed:?}");
+        assert!(changed.iter().all(|n| *n != [0; 8] && *n == changed[0]));
+        assert!(old.len() > copies, "{name}");
+    }
 }
 
 /// The script and the kind of outlines of BAE's fonts are put into its texts,
