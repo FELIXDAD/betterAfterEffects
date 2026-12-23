@@ -188,20 +188,75 @@ fn the_toolbar_notes_follow_the_state() {
 }
 
 /// #1056 (folder P2-2): sharing a folder that is no project folder any more
-/// (the empty mount point an unmounted share leaves) makes nothing there:
-/// a link would take it for a new project.
+/// (the empty mount point an unmounted share leaves) makes nothing there: a
+/// link would take it for a new project. Not with an edit to send either. Once
+/// the project is back, what was done meanwhile arrives.
 #[test]
 fn sharing_an_empty_mount_point_makes_nothing_there() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Film.bae");
+    let away = dir.path().join("Unmounted.bae");
+    let empty = || std::fs::read_dir(&path).unwrap().next().is_none();
     let mut doc = Document::new(None);
     doc.save_as_folder(&path).unwrap();
-    std::fs::remove_dir_all(&path).unwrap();
+    std::fs::rename(&path, &away).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert!(
-        doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
-            .is_err()
-    );
-    assert!(std::fs::read_dir(&path).unwrap().next().is_none());
-    assert!(doc.sharing().is_none());
+    doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+        .unwrap();
+    let refused = |docs: &[&mut Document]| {
+        assert!(!online(docs[0]));
+        let link = docs[0].sharing().unwrap().connection().unwrap();
+        matches!(
+            link.status().state,
+            bae_sync::ConnectionState::Offline { .. }
+        )
+    };
+    pump_until(&mut [&mut doc], refused);
+    assert!(empty());
+    let comp = serde_json::json!({"path": "/Comp", "prim_type": "Comp"});
+    run(&mut doc, "prim.create", comp);
+    doc.pump_sync();
+    pump_until(&mut [&mut doc], refused);
+    assert!(empty());
+    assert!(doc.is_dirty(), "the edit is in no file");
+
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(&away, &path).unwrap();
+    pump_until(&mut [&mut doc], |d| online(d[0]) && !d[0].is_dirty());
+    assert!(path.join("updates").is_dir());
+    stop(&mut doc);
+}
+
+/// A project folder nobody shares yet that may not be written (on a read-only
+/// share): it opens as it is, not as one that may only be read, and what is
+/// edited is an unsaved change.
+#[cfg(unix)]
+#[test]
+fn a_folder_nobody_shares_that_cannot_be_written_is_edited_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let may =
+        |mode| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    let comp = |name: &str| serde_json::json!({"path": name, "prim_type": "Comp"});
+    Document::new(None).save_as_folder(&path).unwrap();
+    may(0o555);
+    let mut doc = Document::new(None);
+    doc.open(&path).unwrap();
+    doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+        .unwrap();
+    pump_until(&mut [&mut doc], |d| d[0].sharing().is_none());
+    assert!(!doc.read_only() && !doc.is_dirty());
+    run(&mut doc, "prim.create", comp("/Comp"));
+    assert!(doc.is_dirty());
+
+    // Edited before the link knew.
+    doc.open(&path).unwrap();
+    doc.share(ClientId::new("alice").unwrap(), Arc::new(|| {}))
+        .unwrap();
+    run(&mut doc, "prim.create", comp("/Comp"));
+    pump_until(&mut [&mut doc], |d| d[0].sharing().is_none());
+    assert!(doc.is_dirty());
+    may(0o755);
+    assert!(!path.join("updates").exists());
 }
