@@ -47,11 +47,13 @@ impl Smoothing {
         target: &mut dyn EffectTarget,
         input: &GpuImage,
         mut stats: GpuImage,
+        by_likeness: bool,
         mut measure: impl FnMut(&mut dyn EffectTarget, &GpuImage) -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
         let width = stats.texel_size()[0];
         let mut u = UniformWriter::with_size(super::TEMPORAL_BYTES);
-        u.u32(0, width);
+        u.u32(0, width).u32(32, u32::from(by_likeness));
+        let own = stats.clone();
         let pace = bae_gpu::Pace::default();
         let mut measured = 0;
         let mut counted = false;
@@ -89,7 +91,7 @@ impl Smoothing {
                     target,
                     "mix_temporal_stats",
                     &u,
-                    &[&stats, &sample, gate.as_ref().unwrap_or(input)],
+                    &[&stats, &sample, gate.as_ref().unwrap_or(input), &own],
                     &combined,
                     [width + 1, 1],
                 )?;

@@ -211,7 +211,7 @@ impl TargetEffect for Auto {
         let mut map = mapping(target, &u, input, snap, endpoints)?;
         if temporal {
             let smoothing = Smoothing::new(p, v.f(1), v.b(2));
-            map = smoothing.blend(target, input, map, |target, frame| {
+            map = smoothing.blend(target, input, map, true, |target, frame| {
                 image_grid::image_coords(&mut u, 0, frame, grid);
                 mapping(target, &u, frame, snap, endpoints)
             })?;

@@ -46,7 +46,7 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
 }
 
 /// Settings of `temporal_stats.wgsl`.
-const TEMPORAL_BYTES: usize = 32;
+const TEMPORAL_BYTES: usize = 48;
 
 fn kernel(
     rt: &gpu::Runtime,
@@ -115,7 +115,7 @@ fn kernel(
             "scene_compare" | "mix_temporal_stats" => (
                 vec![bae_gpu::wgsl!("temporal_stats.wgsl")],
                 TEMPORAL_BYTES,
-                3,
+                if entry == "scene_compare" { 3 } else { 4 },
             ),
             _ => unreachable!(),
         };
