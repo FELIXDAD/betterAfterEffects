@@ -28,3 +28,6 @@ dist/
 
 # Generated packaging output
 /xtask/dist/
+
+# What the tests of .aep files write when they are asked to keep it.
+/crates/*/*.aep
