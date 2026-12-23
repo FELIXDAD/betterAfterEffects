@@ -59,6 +59,14 @@ fn main() {
                 }
             }
         }
+        // On a 3D layer (of a comp without a camera).
+        [command, flag, plugin] if command == "try" && flag == "--3d" => {
+            let deep = Trial {
+                deep: true,
+                ..Trial::default()
+            };
+            try_cli(Path::new(plugin), &deep)
+        }
         [command, flag, plugin] if command == "try" && flag == "--discover" => {
             bae_aex_runner::discover();
             let code = try_cli(Path::new(plugin), &Trial::default());
@@ -72,7 +80,7 @@ fn main() {
         _ => {
             eprintln!(
                 "usage: bae-aex-runner [describe <plugin> | \
-                 try [--discover | --frames <width>x<height>x<n>] <plugin> | scan]"
+                 try [--discover | --3d | --frames <width>x<height>x<n>] <plugin> | scan]"
             );
             1
         }
@@ -198,6 +206,8 @@ fn describe_cli(path: &Path) -> u8 {
 struct Trial {
     size: [u32; 2],
     frames: i32,
+    /// The layer is a 3D one.
+    deep: bool,
 }
 
 impl Default for Trial {
@@ -205,6 +215,7 @@ impl Default for Trial {
         Trial {
             size: [64, 64],
             frames: 1,
+            deep: false,
         }
     }
 }
@@ -215,6 +226,7 @@ impl Trial {
         let trial = Trial {
             size: [n.next()??, n.next()??],
             frames: n.next()??.try_into().ok()?,
+            deep: false,
         };
         n.next().is_none().then_some(trial)
     }
@@ -264,7 +276,7 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             pixel_aspect: 1.0,
             duration: 10.0,
             adjustment: false,
-            three_d: false,
+            three_d: trial.deep,
             bounds: [0.0, 0.0, f64::from(w), f64::from(h)],
             comp_background: [0.0, 0.0, 0.0],
             to_world: Some(IDENTITY),
@@ -475,7 +487,7 @@ fn one_layer(
         out_point: l.out_point,
         stretch: l.stretch,
         adjustment: false,
-        three_d: false,
+        three_d: l.three_d,
         kind: l.kind,
         to_world: l.to_world,
         effects: vec![effect.to_owned()],
