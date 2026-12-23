@@ -49,13 +49,14 @@ struct Fractal {
 
 /// The most octaves Complexity asks for, and lookups they make (the second is
 /// what Smeary and Swirly smear by, Subscale's finer noise, and the finer noise
-/// of Turbulent Noise's Cloudy to Threads), and one more for the whole pixel.
+/// of Turbulent Noise's Cloudy to Threads; Subscale has a third), and one more for
+/// the whole pixel.
 const OCTAVES: usize = 20;
-const GRIDS: usize = 2 * OCTAVES + 1;
+const GRIDS: usize = 3 * OCTAVES + 1;
 
 const TABLE_AT: usize = 208;
 const OCTAVES_AT: usize = 304;
-const OCTAVE_BYTES: usize = 64;
+const OCTAVE_BYTES: usize = 80;
 const UNIFORM: usize = OCTAVES_AT + OCTAVE_BYTES * OCTAVES;
 const PLANES_AT: usize = 32 + 16 * GRIDS;
 const CELLS_UNIFORM: usize = PLANES_AT + 16 * GRIDS;
@@ -71,8 +72,9 @@ struct Octave {
     weight: f64,
     /// Turbulent Noise: where in its lattice's third dimension.
     depth: f64,
-    /// Its two lookups' grids.
-    grids: [Option<Grid>; 2],
+    /// Its lookups' grids. The third is Subscale's four times as fine, where that is
+    /// few values for the pixels that read them.
+    grids: [Option<Grid>; 3],
 }
 
 /// The lattice values around one lookup of an octave.
@@ -417,6 +419,7 @@ impl Octaves {
         extra: Option<(f64, DVec2)>,
         roi: IRect,
     ) -> Option<u64> {
+        let subscale = second.is_some() && extra.is_some();
         let most = 2 * roi.area().max(4096);
         let [w, h] = roi.size().map(|n| f64::from(n) * 0.5);
         let center = DVec2::new(f64::from(roi.x0) + w, f64::from(roi.y0) + h);
@@ -461,6 +464,17 @@ impl Octaves {
             // The noise is within 0.75 of its mean.
             let moved = drift + 0.75 * self.moves;
             drift = moved * (self.step.x_axis.abs() + self.step.y_axis.abs()).max_element();
+        }
+        if subscale {
+            for o in &mut self.list {
+                let reach = 4.0 * (o.matrix.x_axis.abs() * w + o.matrix.y_axis.abs() * h);
+                // One pixel in eleven reads them, and works out up to eight values
+                // if they are not there.
+                if (2.0 * reach + 7.0).element_product() < roi.area() as f64 / 8.0 {
+                    let at = 4.0 * (o.matrix * center + o.origin) + 2.0 * FINER_APART - 1.5;
+                    o.grids[2] = Some(add(at, reach)?);
+                }
+            }
         }
         Some(total)
     }
@@ -594,7 +608,7 @@ impl TargetEffect for Fractal {
             w.i32(at + 52, plane).f32(at + 56, depth);
             for (k, grid) in o.grids.iter().enumerate() {
                 if let Some(grid) = grid {
-                    w.i32s(at + 32 + 8 * k, &[grid.base(), grid.row]);
+                    w.i32s(at + [32, 40, 64][k], &[grid.base(), grid.row]);
                     let [x, y] = grid.first;
                     evolution.i32s(32 + 16 * grids, &[x, y, grid.row, grid.start]);
                     evolution.i32(PLANES_AT + 16 * grids, plane);

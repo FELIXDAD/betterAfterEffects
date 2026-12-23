@@ -14,6 +14,8 @@ struct Octave {
     // Turbulent Noise: the plane of its lattice before it, how far past that.
     plane: i32,
     depth: f32,
+    // Subscale: a third lookup, as in `grids`; no rows where there is none.
+    finest: vec2<i32>,
 }
 
 struct Fractal {
