@@ -4,8 +4,9 @@
 //! bae-extendscript. JSXBIN runs from its syntax tree and never becomes
 //! text.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use bae_extendscript::heap::{JsString, Key, Kind};
@@ -14,7 +15,7 @@ use serde_json::Value as Json;
 
 use crate::engine::{Current, host_js, with_state};
 use crate::host::{self, RunState};
-use crate::interactive::{Endpoint, Request};
+use crate::interactive::{Endpoint, Event, Request, STOPPED};
 use crate::panel_program::InteractiveSource;
 
 /// Whether scripts run on the native engine.
@@ -35,8 +36,9 @@ enum Bridge {
         /// events (the host code's caches start over when it changes).
         generation: u64,
         /// ScriptUI events (interactive runs only).
-        events: Option<Receiver<Json>>,
-        limit: Duration,
+        events: Option<Receiver<Event>>,
+        /// How long this run, or this event of it, may take.
+        limit: Option<Duration>,
     },
 }
 
@@ -68,16 +70,25 @@ fn send(vm: &mut Vm, method: &str, args: Json) -> Result<Json, String> {
             ..
         } => {
             let (reply, receive) = sync_channel(0);
-            if requests
-                .send(Request::Host(method.to_owned(), args, reply))
-                .is_err()
-            {
+            let request = Request::Host(method.to_owned(), args, reply);
+            let answer = requests.send(request).ok().and(receive.recv().ok());
+            let Some((result, n)) = answer else {
+                // Nobody will answer it any more: the script ends.
+                vm.interrupt.store(true, Ordering::Relaxed);
                 return Err("script closed".into());
-            }
-            let (result, n) = receive.recv().map_err(|_| "script closed".to_owned())?;
+            };
             *generation = (*generation & !0xffff_ffff) | u64::from(n);
             result
         }
+    }
+}
+
+/// `result` of a host call for the script.
+fn answer(vm: &mut Vm, result: Result<Value, String>) -> Result<Value, Value> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(_) if vm.interrupt.load(Ordering::Relaxed) => vm.halt(),
+        Err(e) => vm.throw(ErrorKind::Error, &e),
     }
 }
 
@@ -94,23 +105,25 @@ fn flush_output(vm: &mut Vm) -> Result<(), String> {
 }
 
 fn host_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
+    if vm.stops() {
+        return vm.halt();
+    }
     let method = vm.to_str(&c.arg(0))?.to_rust();
     let args = vm.to_str(&c.arg(1))?.to_rust();
     let args = serde_json::from_str(&args).unwrap_or(Json::Null);
-    match call_host(vm, &method, args) {
-        Ok(out) => Ok(text(&out.to_string())),
-        Err(e) => vm.throw(ErrorKind::Error, &e),
-    }
+    let out = call_host(vm, &method, args);
+    answer(vm, out.map(|out| text(&out.to_string())))
 }
 
 /// `__hostValue(method, args)`: the same call with values, no JSON text.
 fn host_value_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
+    if vm.stops() {
+        return vm.halt();
+    }
     let method = vm.to_str(&c.arg(0))?.to_rust();
     let args = to_json(vm, &c.arg(1))?;
-    match call_host(vm, &method, args) {
-        Ok(out) => Ok(from_json(vm, &out)),
-        Err(e) => vm.throw(ErrorKind::Error, &e),
-    }
+    let out = call_host(vm, &method, args).map(|out| from_json(vm, &out));
+    answer(vm, out)
 }
 
 /// A value as JSON (as `JSON.stringify` would write it).
@@ -209,12 +222,22 @@ fn generation(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
 /// Shows a ScriptUI tree and waits for its next event (interactive runs).
 fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     let tree = vm.to_str(&c.arg(0))?.to_rust();
-    let tree: Json = match serde_json::from_str(&tree) {
+    let mut tree: Json = match serde_json::from_str(&tree) {
         Ok(t) => t,
         Err(e) => return vm.throw(ErrorKind::Error, &e.to_string()),
     };
     if let Err(e) = flush_output(vm) {
         return vm.throw(ErrorKind::Error, &e);
+    }
+    // The user stopped the script: before it asks for something more, or in
+    // what it did for a window, which stays open.
+    let stopped = vm.interrupt.load(Ordering::Relaxed);
+    if stopped && tree["type"] == "application" {
+        return vm.halt();
+    }
+    vm.interrupt.store(false, Ordering::Relaxed);
+    if stopped && let Some(tree) = tree.as_object_mut() {
+        tree.remove("error");
     }
     let Bridge::Channel {
         requests,
@@ -251,16 +274,21 @@ fn ui_wait(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
         None
     };
     *generation = (*generation & !0xffff_ffff) + (1 << 32);
-    let limit = *limit;
     let Some(event) = event else {
-        return vm.throw(ErrorKind::Error, "script closed");
+        vm.interrupt.store(true, Ordering::Relaxed);
+        return vm.halt();
     };
     // The time limit counts from each event.
-    vm.deadline = Some(Instant::now() + limit);
+    *limit = event.limit;
+    vm.begin(event.limit.map(|limit| Instant::now() + limit));
+    // (Stopped while it waited.)
+    if vm.stops() {
+        return vm.halt();
+    }
     if let Err(error) = refresh_locale(vm) {
         return vm.throw(ErrorKind::Error, &error);
     }
-    Ok(text(&event.to_string()))
+    Ok(text(&event.value.to_string()))
 }
 
 // Native $.locale and localize() read the VM directly. A persistent
@@ -280,7 +308,7 @@ fn refresh_locale(vm: &mut Vm) -> Result<(), String> {
 pub static COLLECT_ALWAYS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-fn new_engine(bridge: Bridge) -> Result<Engine, String> {
+fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, String> {
     let interactive = matches!(
         &bridge,
         Bridge::Channel {
@@ -290,6 +318,7 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     );
     let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
+    e.vm.interrupt = interrupt;
     e.vm.heap.always = COLLECT_ALWAYS.load(std::sync::atomic::Ordering::Relaxed);
     e.vm.host = Some(Box::new(bridge));
     e.define_function("__host", 2, host_function);
@@ -336,15 +365,18 @@ fn describe(err: &ScriptError, stopped_after: Option<Duration>) -> String {
 fn finish(
     e: &mut Engine,
     r: Result<Value, ScriptError>,
-    limit: Duration,
+    limit: Option<Duration>,
     objects: bool,
 ) -> Result<Json, String> {
     flush_output(&mut e.vm)?;
     let v = match r {
         Ok(v) => v,
+        Err(_) if e.vm.is_halted() && e.vm.interrupt.load(Ordering::Relaxed) => {
+            return Err(STOPPED.into());
+        }
         Err(err) => {
-            let stopped = is_stopped(e, &err);
-            return Err(describe(&err, stopped.then_some(limit)));
+            let stopped = limit.filter(|_| e.vm.is_halted());
+            return Err(describe(&err, stopped));
         }
     };
     if !objects && matches!(v, Value::Object(_)) {
@@ -370,15 +402,15 @@ pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<
     let _current = Current::set(state);
     let mut e = match MAIN.with(|m| m.borrow_mut().take()) {
         Some(e) => e,
-        None => new_engine(Bridge::Direct { runs: 0 })?,
+        None => new_engine(Bridge::Direct { runs: 0 }, Arc::default())?,
     };
     if let Bridge::Direct { runs } = bridge(&mut e.vm) {
         *runs += 1;
     }
-    e.vm.deadline = Some(Instant::now() + limit);
+    e.vm.begin(Some(Instant::now() + limit));
     refresh_locale(&mut e.vm)?;
     let r = e.run(source, &file);
-    let result = finish(&mut e, r, limit, true);
+    let result = finish(&mut e, r, Some(limit), true);
     // What filled the memory may be in a global variable: that goes.
     if !matches!(&result, Err(error) if error.contains("Out of memory")) {
         MAIN.with(|m| *m.borrow_mut() = Some(e));
@@ -390,16 +422,21 @@ pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<
 pub(crate) fn interactive(
     source: InteractiveSource,
     endpoint: Endpoint,
-    limit: Duration,
+    limit: Option<Duration>,
 ) -> Result<Json, String> {
-    let Endpoint { requests, events } = endpoint;
-    let mut e = new_engine(Bridge::Channel {
+    let Endpoint {
+        requests,
+        events,
+        stop,
+    } = endpoint;
+    let bridge = Bridge::Channel {
         requests,
         generation: 0,
         events: Some(events),
         limit,
-    })?;
-    e.vm.deadline = Some(Instant::now() + limit);
+    };
+    let mut e = new_engine(bridge, stop)?;
+    e.vm.begin(limit.map(|limit| Instant::now() + limit));
     refresh_locale(&mut e.vm)?;
     let (r, dock) = match source {
         InteractiveSource::Panel(program) => {
@@ -419,7 +456,7 @@ pub(crate) fn interactive(
             .run_host(&format!("__finishUI({dock}, null)"), "bae-host.js")
             .map(|_| v),
         // Stopped, or out of memory: the engine ends.
-        Err(err) if is_stopped(&e, &err) || err.message.contains("Out of memory") => Err(err),
+        Err(err) if e.vm.is_halted() || err.message.contains("Out of memory") => Err(err),
         // As in AE: an error ends the script, but its windows and tasks stay.
         Err(err) => {
             let told = Json::from(describe(&err, None));
@@ -429,24 +466,25 @@ pub(crate) fn interactive(
             }
         }
     };
+    // That of the event it ended with.
+    let limit = match self::bridge(&mut e.vm) {
+        Bridge::Channel { limit, .. } => *limit,
+        Bridge::Direct { .. } => limit,
+    };
     finish(&mut e, r, limit, false)
-}
-
-/// The run took too long.
-fn is_stopped(e: &Engine, err: &ScriptError) -> bool {
-    e.vm.deadline.is_some_and(|d| Instant::now() >= d) && err.message.contains("Execution halted")
 }
 
 /// A persistent session ([`crate::ScriptSessions`]): each source runs in
 /// the same engine, one after another; each ends with
 /// [`Request::Done`].
 pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, limit: Duration) {
-    let mut e = match new_engine(Bridge::Channel {
+    let bridge = Bridge::Channel {
         requests: requests.clone(),
         generation: 0,
         events: None,
-        limit,
-    }) {
+        limit: Some(limit),
+    };
+    let mut e = match new_engine(bridge, Arc::default()) {
         Ok(e) => e,
         Err(err) => {
             let _ = requests.send(Request::Done(Err(err)));
@@ -454,14 +492,14 @@ pub(crate) fn session(code: Receiver<String>, requests: SyncSender<Request>, lim
         }
     };
     for source in code {
-        e.vm.deadline = Some(Instant::now() + limit);
+        e.vm.begin(Some(Instant::now() + limit));
         // A new run: the host code's caches start over.
-        if let Bridge::Channel { generation, .. } = bridge(&mut e.vm) {
+        if let Bridge::Channel { generation, .. } = self::bridge(&mut e.vm) {
             *generation = (*generation & !0xffff_ffff) + (1 << 32);
         }
         let result = refresh_locale(&mut e.vm).and_then(|()| {
             let r = e.run(&source, "script");
-            finish(&mut e, r, limit, false)
+            finish(&mut e, r, Some(limit), false)
         });
         if requests.send(Request::Done(result)).is_err() {
             return;

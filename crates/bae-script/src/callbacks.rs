@@ -431,3 +431,154 @@ fn functions_of_an_earlier_run_are_called() {
     }
     COLLECT_ALWAYS.store(false, Ordering::Relaxed);
 }
+
+impl Desk {
+    fn undo(&mut self) -> bool {
+        let author = AuthorId::new("user:test").unwrap();
+        self.stage.undo(&author).is_some()
+    }
+
+    fn comps(&self) -> usize {
+        bae_motion::query::comps(&self.stage).len()
+    }
+
+    /// Lets the script that runs go on until it waits or ends, as the UI does
+    /// after each frame. What it told, and how often the UI drew.
+    fn go_on(&mut self) -> (ScriptReport, usize) {
+        let (from, mut frames) = (Instant::now(), 0);
+        loop {
+            let window = self.windows.windows().remove(0);
+            assert!(window.is_running(), "{}", window.tree);
+            let report = self.run(json!({"window": window.id, "event": go_on(), "name": "Long"}));
+            frames += 1;
+            let mut windows = self.windows.windows().into_iter();
+            if !windows.any(|w| w.is_running()) {
+                return (report, frames);
+            }
+            assert_eq!(report.alerts, Vec::<String>::new(), "told too early");
+            assert!(from.elapsed().as_secs() < 60, "it does not end");
+        }
+    }
+}
+
+/// A script the user started is not stopped for taking long, and lets the window
+/// draw meanwhile. All of it is one undo step, and it tells what it has to at
+/// its end.
+#[test]
+fn a_script_of_the_user_takes_as_long_as_it_takes() {
+    let source = r#"
+        function work(ms) { var t = new Date().getTime(); while (new Date().getTime() - t < ms) {} }
+        alert("first");
+        for (var i = 0; i < 8; i++) { app.project.items.addComp("C" + i, 64, 64, 1, 1, 24); work(250); }
+        alert("comps: " + app.project.numItems);"#;
+    let mut desk = Desk::new(false);
+    let run = json!({"source": source, "interactive": true, "name": "Long"});
+    // The time limit is there for all others.
+    let mut limited = run.clone();
+    limited["time_limit"] = json!(0.3);
+    let error = desk.run(limited).error.unwrap();
+    assert_eq!(error, "the script was stopped after 0.3 seconds");
+    assert!(desk.comps() < 8 && desk.undo());
+
+    let mut by_user = run;
+    by_user["by_user"] = json!(true);
+    let from = Instant::now();
+    let begun = desk.run(by_user);
+    let alone = from.elapsed();
+    assert!(
+        alone > Duration::from_millis(900) && alone < Duration::from_millis(1900),
+        "{alone:?}"
+    );
+    assert_eq!((begun.error, begun.alerts), (None, vec![]));
+    let window = desk.windows.windows().remove(0);
+    assert_eq!((window.is_running(), &*window.script), (true, "Long"));
+    let (report, frames) = desk.go_on();
+    assert_eq!((report.error, report.name.as_str()), (None, "Long"));
+    assert_eq!(report.alerts, ["first", "comps: 8"]);
+    assert!(frames >= 3, "{frames}");
+    assert!(desk.windows.windows().is_empty());
+    assert_eq!(desk.comps(), 8);
+    assert!(desk.undo());
+    assert_eq!(desk.comps(), 0);
+}
+
+/// Stopping ends a script whatever it does to go on. What it did stays, as one
+/// undo step.
+#[test]
+fn the_user_stops_a_script() {
+    let begin = "app.project.items.addComp('A', 64, 64, 1, 1, 24); ";
+    for endless in [
+        "while (true) {}",
+        "while (true) { try { while (true) {} } catch (e) {} finally { continue; } }",
+        "while (true) { try { app.project.numItems; } catch (e) {} }",
+        "while (true) { try { $.sleep(1e9); } catch (e) {} }",
+        "function again() { try { again(); } finally { again(); } } again();",
+    ] {
+        let mut desk = Desk::new(false);
+        let source = format!("{begin}{endless}");
+        let begun = desk.run(json!({"source": source, "interactive": true, "by_user": true}));
+        assert_eq!(begun.error, None, "{endless}");
+        let id = desk.windows.windows().remove(0).id;
+        desk.windows.stop(id);
+        let from = Instant::now();
+        let (report, _) = desk.go_on();
+        assert!(from.elapsed().as_secs() < 5, "{endless}");
+        assert_eq!((report.error, report.alerts), (None, vec![]), "{endless}");
+        assert!(desk.windows.windows().is_empty(), "{endless}");
+        assert_eq!(desk.comps(), 1, "{endless}");
+        assert!(desk.undo());
+        assert_eq!(desk.comps(), 0, "{endless}");
+    }
+}
+
+/// What a button does is stopped, and its window stays: also the button that was
+/// clicked at the same moment as the field lost the focus.
+#[test]
+fn a_window_outlives_what_was_stopped() {
+    let source = r#"
+        var w = new Window("palette", "T"), out = w.add("statictext", undefined, "0"), n = 0;
+        var field = w.add("edittext", undefined, "");
+        field.onChange = function () { try { while (true) {} } catch (e) { out.text = "caught"; } };
+        w.add("button", undefined, "Go").onClick = function () { out.text = String(++n); };
+        w.show();"#;
+    let mut desk = Desk::new(false);
+    let opened = desk.run(json!({"source": source, "interactive": true, "by_user": true}));
+    assert_eq!(opened.error, None);
+    let id = desk.windows.windows().remove(0).id;
+    let field = desk.control("edittext")["id"].clone();
+    let button = desk.control("button")["id"].clone();
+    let mut tell = |kind: &str, control: &Json| {
+        let event = json!({"id": control, "kind": kind, "value": "x"});
+        let report = desk.run(json!({"window": id, "event": event, "by_user": true}));
+        assert_eq!(report.error, None);
+    };
+    tell("onChanging", &field);
+    tell("onChange", &field);
+    tell("onClick", &button);
+    let window = desk.windows.windows().remove(0);
+    assert!(window.is_running());
+    assert_eq!(window.behind.unwrap()["type"], "palette");
+    assert_eq!(desk.windows.postponed(), Vec::<Json>::new());
+    desk.windows.stop(id);
+    let (report, _) = desk.go_on();
+    assert_eq!(report.error, None);
+    assert_eq!(desk.control("statictext")["text"], "0");
+    let later = desk.windows.postponed();
+    assert_eq!(later.len(), 1);
+    assert_eq!(desk.run(later[0].clone()).error, None);
+    assert_eq!(desk.control("statictext")["text"], "1");
+    desk.event(&button, "onClick", Json::Null);
+    assert_eq!(desk.control("statictext")["text"], "2");
+}
+
+/// After Effects lets scripts use hundreds of megabytes.
+#[test]
+fn a_script_may_use_much_memory() {
+    let source = r#"
+        var s = "0123456789abcdef", all = [];
+        while (s.length < 1 << 20) s += s;
+        for (var i = 0; i < 160; i++) all.push(s + i);
+        all.length + "|" + all[159].length"#;
+    let report = Desk::new(false).run(json!({"source": source, "interactive": true}));
+    assert_eq!((report.error, report.result), (None, json!("160|1048579")));
+}
