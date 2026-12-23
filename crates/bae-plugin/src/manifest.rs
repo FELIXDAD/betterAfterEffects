@@ -252,6 +252,8 @@ pub enum EffectImplementation {
 pub enum EffectFlag {
     /// Output pixel depends only on the same input pixel.
     PixelIndependent,
+    /// The alpha stays as it is, whatever the parameters.
+    KeepsAlpha,
     /// Result may exceed the input extent.
     ExpandsBuffer,
     /// Result may be smaller than the input.

@@ -353,6 +353,21 @@ impl Demand {
         Some(self.rate.frame_to_time(frame))
     }
 
+    /// The times to look at for what playback shows within a second of
+    /// `time` ([`landmarks`]).
+    fn soon(&self, time: Time) -> Vec<Time> {
+        if self.stands_still() {
+            return Vec::new();
+        }
+        let frame = |t| self.rate.time_to_frame(t);
+        let half = (self.preview_fps / 2.).round().max(1.) as i64;
+        let range = frame(self.range.start)..frame(self.range.end);
+        landmarks(frame(time), range, half, self.reverse, self.looping)
+            .into_iter()
+            .map(|frame| self.rate.frame_to_time(frame))
+            .collect()
+    }
+
     /// How many frames the playhead has to go to the one at `time`; negative
     /// when it has passed it and does not come back.
     fn until(&self, time: Time) -> i64 {
@@ -365,6 +380,40 @@ impl Demand {
             ahead
         }
     }
+}
+
+/// The frames to look at for what shows within a second of the one at `at`,
+/// playing `range` with `half` frames in half a second; nearest first. They
+/// are half a second apart at most and always the same ones, with the last
+/// frame: each is looked at once, however many frames come before it.
+fn landmarks(
+    at: i64,
+    range: std::ops::Range<i64>,
+    half: i64,
+    reverse: bool,
+    looping: bool,
+) -> Vec<i64> {
+    let (first, last) = (range.start, range.end - 1);
+    let (mut at, mut far) = (at, 0);
+    let mut marks = Vec::new();
+    loop {
+        let past = if reverse { at <= first } else { at >= last };
+        let next = match (past, reverse) {
+            (true, _) if !looping => break,
+            (true, true) => last,
+            (true, false) => first,
+            (false, true) => first + (at - 1 - first).div_euclid(half) * half,
+            (false, false) => first + ((at - first).div_euclid(half) + 1) * half,
+        }
+        .clamp(first, last);
+        far += if past { 1 } else { (next - at).abs() };
+        if far > 2 * half || marks.contains(&next) {
+            break;
+        }
+        marks.push(next);
+        at = next;
+    }
+    marks
 }
 
 struct DisplayCache {
@@ -633,6 +682,11 @@ enum Work {
 }
 
 impl Mailbox {
+    /// [`Demand::soon`] of what is asked for now.
+    fn soon(&self, time: Time) -> Vec<Time> {
+        self.demand.as_ref().map_or_else(Vec::new, |d| d.soon(time))
+    }
+
     /// The frames drawn after the one at `at`, in the order of
     /// [`Mailbox::next_frame`]: jobs already queued, the pictures the viewer
     /// asked for, then every frame from the playhead on that is missing. The
@@ -2169,6 +2223,7 @@ fn render_worker(
         engine.ahead = (1..=8)
             .map(|k| Time::from_flicks(job.time.flicks() + step.flicks() * k * stride))
             .collect();
+        engine.soon = shared.state.lock().unwrap().soon(job.time);
         // The parameters, the time or the comp changed, or playback
         // stopped (a new epoch): this frame is no longer wanted, and an AE
         // plug-in stuck on it is given up.
@@ -2952,6 +3007,26 @@ const RAM_FLOOR: u64 = 512 << 20;
 mod tests {
     /// Free memory going up and down by a gigabyte or two (an AE plug-in's
     /// runners starting and stopping) leaves the budget where it is.
+    #[test]
+    fn playback_is_looked_ahead_a_second_the_way_it_goes() {
+        let marks = |at, reverse, looping| landmarks(at, 0..100, 12, reverse, looping);
+        assert_eq!(marks(0, false, false), [12, 24]);
+        assert_eq!(marks(11, false, false), [12, 24]);
+        assert_eq!(marks(12, false, false), [24, 36]);
+        // To the last frame, and on from the first when it loops.
+        assert_eq!(marks(90, false, false), [96, 99]);
+        assert_eq!(marks(90, false, true), [96, 99, 0, 12]);
+        assert!(marks(99, false, false).is_empty());
+        // Backward.
+        assert_eq!(marks(50, true, false), [48, 36]);
+        assert_eq!(marks(48, true, false), [36, 24]);
+        assert_eq!(marks(5, true, false), [0]);
+        assert_eq!(marks(5, true, true), [0, 99, 96, 84]);
+        // From outside, and in a loop shorter than a second.
+        assert!(landmarks(-30, 0..100, 12, false, false).is_empty());
+        assert_eq!(landmarks(3, 0..5, 12, false, true), [4, 0]);
+    }
+
     #[test]
     fn the_ram_budget_stays_while_free_memory_swings() {
         use std::time::{Duration, Instant};

@@ -433,6 +433,12 @@ pub(crate) fn execute(
             src.source.batch(&mut batches, &src.request);
         }
     }
+    // Last: what is drawn comes first.
+    for id in graph.ready.iter().filter(|id| !needed[id.index()]) {
+        if let NodeKind::Source(src) = &graph.nodes[id.index()].kind {
+            src.source.keep_ready(&mut batches, &src.request);
+        }
+    }
     batches.flush(pool);
     let tainted = feedback_taint(graph);
     // Composites an effect may overwrite (`writable_effect_layer`): drawn now

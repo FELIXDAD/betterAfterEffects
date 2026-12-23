@@ -15,7 +15,7 @@ name = "Photo Filter"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE PhotoFilterPS"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/photo_filter.wgsl"
 identity_when = "params.density == 0"
 
