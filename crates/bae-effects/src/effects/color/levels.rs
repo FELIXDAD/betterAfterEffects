@@ -196,7 +196,7 @@ impl Levels {
             return Ok(input.clone());
         }
         let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
+        let out = super::output(target, "levels", roi, input.pixel_scale)?;
         // Clip popups: 1 On, 2 Off, 3 Off for 32 bpc Color.
         let clips = |id| u32::from(p.popup(id) == 1 || (p.popup(id) == 3 && !float));
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
