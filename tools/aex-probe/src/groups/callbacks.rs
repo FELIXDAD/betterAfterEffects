@@ -714,12 +714,12 @@ unsafe fn addresses(cx: &Moment<'_>) {
         "iterate_origin16": u.iterate_origin16,
         "iterate_origin_non_clip_src16": u.iterate_origin_non_clip_src16,
     ];
-    for (name, f) in known {
+    for (name, f) in &known {
         cx.note(
             &format!("utils.{name}"),
             "slot",
             0,
-            if f == 0 { "null" } else { "given" },
+            if *f == 0 { "null" } else { "given" },
         );
     }
     for (name, null) in [
@@ -736,8 +736,29 @@ unsafe fn addresses(cx: &Moment<'_>) {
             if null { "null" } else { "given" },
         );
     }
+    // Those of the suites, for the numbers the callbacks have no name for.
+    let mut known: Vec<(String, usize)> = known.map(|(n, f)| (n.to_owned(), f)).into();
+    for (name, version, functions) in [
+        (&ae::kPFSampling8Suite[..], 1, 6),
+        (ae::kPFSampling16Suite, 1, 6),
+        (ae::kPFSamplingFloatSuite, 1, 6),
+        (ae::kPFIterate8Suite, 1, 5),
+        (ae::kPFIterate16Suite, 1, 5),
+        (ae::kPFIterateFloatSuite, 1, 5),
+        (ae::kPFWorldTransformSuite, 1, 7),
+        (ae::kPFFillMatteSuite, 2, 6),
+    ] {
+        if let Ok(table) = cx.suite::<usize>(name, version) {
+            let suite = String::from_utf8_lossy(&name[..name.len() - 1]).into_owned();
+            for slot in 0..functions {
+                let f = *std::ptr::from_ref(table).add(slot);
+                known.push((format!("{suite} #{slot}"), f));
+            }
+        }
+    }
     for quality in [ae::PF_Quality_LO as i32, ae::PF_Quality_HI as i32] {
-        for which in 0..64 {
+        // (CC Cross Blur asks for -2.)
+        for which in -8..64 {
             let mut f: ae::PF_CallbackFunc = std::mem::transmute(1usize);
             let err = get(me, quality as _, 0, which, &mut f);
             let f = std::mem::transmute::<ae::PF_CallbackFunc, usize>(f);
@@ -747,7 +768,7 @@ unsafe fn addresses(cx: &Moment<'_>) {
                 f => known
                     .iter()
                     .find(|(_, k)| *k == f)
-                    .map_or("another", |(n, _)| n),
+                    .map_or("another", |(n, _)| n.as_str()),
             };
             let case = format!("{which} quality {quality}");
             cx.note("utils.get_callback_addr", &case, err, is);
