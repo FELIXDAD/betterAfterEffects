@@ -1256,8 +1256,8 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
-    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
-    /// these times ([`PreRendered::values_at`]): it got the nearest ones. Or it did not
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, and got the
+    /// nearest ones: all times it asked at ([`PreRendered::values_at`]). Or it did not
     /// ask for these of the sounds it was sent ([`FrameContext::sounds`]).
     RenderedAsking(Vec<f64>, Vec<SoundAsk>),
     /// [`Request::Bounds`].
@@ -2114,7 +2114,7 @@ impl Runner {
         }
     }
 
-    /// The times the last frame asked for values at that it did not get
+    /// The times the last frame asked for values at, if it did not get one of them
     /// ([`Reply::RenderedAsking`]).
     pub fn take_asked(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked)
