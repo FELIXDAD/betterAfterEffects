@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes docs/spec/aex-interface.tsv: everything AE's interface has for a
-plug-in, and for each whether BAE's runner has it and whether it was compared
-with AE.
+"""Writes docs/spec/aex-interface.tsv: the names of everything AE's interface has
+for a plug-in (only a newer SDK changes it). And target/aex-interface-bae.tsv: the
+same, and for each whether BAE's runner has it and whether it was compared with AE.
 
     cargo test -p bae-aex-runner --lib interface::list -- --ignored --nocapture > suites.txt
     python3 gen/interface.py <after-effects-sys dir> suites.txt
@@ -154,8 +154,11 @@ for group, owner, version, name, has in rows:
     out.append("\t".join([group, owner, version, name, has, where]))
 stale = [m for m in measured if m not in used]
 assert not stale, f"in measured.tsv, but not there: {stale}"
-target = crate.parent.parent / "docs" / "spec" / "aex-interface.tsv"
-target.write_text("\n".join(out) + "\n")
+root = crate.parent.parent
+names = dict.fromkeys("\t".join(line.split("\t")[:4]) for line in out)
+(root / "docs" / "spec" / "aex-interface.tsv").write_text("\n".join(names) + "\n")
+(root / "target").mkdir(exist_ok=True)
+(root / "target" / "aex-interface-bae.tsv").write_text("\n".join(out) + "\n")
 # The counts for docs/spec/aex-compat.md 3.16: of each suite its newest version only.
 newest = {}
 for group, owner, version, *_ in rows:

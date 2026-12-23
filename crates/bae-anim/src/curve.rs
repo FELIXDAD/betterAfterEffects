@@ -446,6 +446,21 @@ fn spatial_handle(eases: &[Ease], interp: Interpolation, length: f64, dt: f64) -
     }
 }
 
+/// How far it is from keyframe `a` to `b`, 0 to 1, `x` of the `dt` seconds between
+/// them: for values that only have a way from one to the other, as a path does and
+/// what a plug-in keeps in bytes of its own.
+pub fn progress(a: &Keyframe, b: &Keyframe, dt: f64, x: f64) -> f64 {
+    if a.interp_out == Interpolation::Hold {
+        return 0.0;
+    }
+    if b.interp_in == Interpolation::Hold {
+        return 1.0;
+    }
+    let ho = path_handle(&a.ease_out, a.interp_out, dt);
+    let hi = path_handle(&b.ease_in, b.interp_in, dt);
+    ease_1d(dt, x, 0.0, 1.0, ho, hi)
+}
+
 /// Temporal ease handle of a path, as progress per second. AE's speed of a path is of
 /// the segment, however long: 1 is linear (AE 26.2.1, segments of 0.5, 1 and 4 s).
 fn path_handle(eases: &[Ease], interp: Interpolation, dt: f64) -> Handle {
@@ -683,6 +698,39 @@ mod tests {
         }
     }
 
+    /// How far AE 26.2.1 tells a plug-in its data is from one keyframe to the next
+    /// (`PF_Arbitrary_INTERP_FUNC`): linear, eased, and with speeds over half a
+    /// second and over two.
+    #[test]
+    fn a_plugins_data_goes_as_ae_says() {
+        let key = |(speed_in, influence_in): (f64, f64), (speed, influence): (f64, f64)| {
+            let mut k = Keyframe::linear(Value::Bytes(Vec::new()));
+            let ease = |speed, influence| vec![Ease { speed, influence }];
+            (k.interp_in, k.ease_in) = (Interpolation::Bezier, ease(speed_in, influence_in));
+            (k.interp_out, k.ease_out) = (Interpolation::Bezier, ease(speed, influence));
+            k
+        };
+        let linear = Keyframe::linear(Value::Bytes(Vec::new()));
+        let easy = key((0.0, 33.3333), (0.0, 33.3333));
+        let fast = key((1.0, 50.0), (2.0, 25.0));
+        for (k, long, at, want) in [
+            (&linear, 1.0, 0.4, 0.4),
+            (&easy, 1.0, 0.25, 0.1563),
+            (&easy, 1.0, 0.5, 0.5),
+            (&easy, 1.0, 0.75, 0.8437),
+            (&fast, 0.5, 0.1, 0.3069),
+            (&fast, 0.5, 0.25, 0.5729),
+            (&fast, 2.0, 0.5, 0.3610),
+            (&fast, 2.0, 1.5, 0.7704),
+        ] {
+            let way = progress(k, k, long, at);
+            assert!(
+                (way - want).abs() < 1e-4,
+                "{way}, not {want}, at {at} of {long}"
+            );
+        }
+    }
+
     /// A path between two keys in AE 26.2.1, at each eighth of the way: the same for
     /// segments of 0.5, 1 and 4 seconds.
     #[test]
@@ -734,7 +782,12 @@ mod tests {
                 let keys = [(0., key(0., out)), (long, key(100., inn))];
                 let keys = keys.map(|(t, k)| (Time::from_seconds(t), k)).into();
                 let curve = Curve::new(&keys, CurveKind::PerDimension).unwrap();
+                let pair: Vec<&Keyframe> = keys.values().collect();
                 for (i, want) in want.into_iter().enumerate() {
+                    // What a plug-in is told of its own data's way is the same.
+                    let x = long * (i + 1) as f64 / 8.;
+                    let way = 100. * progress(pair[0], pair[1], long, x);
+                    assert!((way - want).abs() < 0.06, "{way}, not {want}");
                     let at = Time::from_seconds(long * (i + 1) as f64 / 8.);
                     let Value::Bezier(p) = curve.sample(at) else {
                         panic!();

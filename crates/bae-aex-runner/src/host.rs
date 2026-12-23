@@ -32,9 +32,13 @@ use bae_aex_host::scan::ARCH;
 
 use crate::trace::{self, trace};
 
+#[cfg(test)]
+mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+#[cfg(test)]
+mod transfer_test;
 
 pub use dialog::{Asks, Frames, Pick};
 pub use events::Editors;
@@ -239,14 +243,43 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
     }
 }
 
+/// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
+/// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
+/// them with vector instructions that need it, and the system's allocator
+/// gives 16 bytes on Windows.
+struct Pixels {
+    data: std::ptr::NonNull<u8>,
+    layout: std::alloc::Layout,
+}
+
+impl Pixels {
+    fn new(len: usize) -> Pixels {
+        let align = if len >= 4096 { 4096 } else { 128 };
+        let layout = std::alloc::Layout::from_size_align(len.max(1), align)
+            .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
+        // SAFETY: the layout is not empty.
+        let data = unsafe { std::alloc::alloc_zeroed(layout) };
+        let data =
+            std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
+        Pixels { data, layout }
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `new` with this layout.
+        unsafe { std::alloc::dealloc(self.data.as_ptr(), self.layout) };
+    }
+}
+
 /// Fills `world` with new (zeroed) pixels; its memory hangs off `reserved0`.
 pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWorld) {
     let (w, h) = (width.max(0) as usize, height.max(0) as usize);
     let rowbytes = w * pixel_bytes(format);
-    let mut pixels = vec![0u8; rowbytes * h].into_boxed_slice();
+    let pixels = Pixels::new(rowbytes * h);
     // SAFETY: all-zero is a valid PF_EffectWorld.
     *world = unsafe { std::mem::zeroed() };
-    world.data = pixels.as_mut_ptr().cast();
+    world.data = pixels.data.as_ptr().cast();
     world.reserved0 = Box::into_raw(Box::new(pixels)).cast();
     world.reserved_long1 = format as _;
     world.world_flags = if format == ARGB64 {
@@ -275,7 +308,7 @@ pub(crate) unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
     };
     if !w.reserved0.is_null() {
         // SAFETY: `reserved0` holds the world's boxed pixels.
-        drop(unsafe { Box::from_raw(w.reserved0.cast::<Box<[u8]>>()) });
+        drop(unsafe { Box::from_raw(w.reserved0.cast::<Pixels>()) });
         w.reserved0 = std::ptr::null_mut();
         w.data = std::ptr::null_mut();
     }
@@ -574,9 +607,11 @@ unsafe extern "C" fn acquire_suite(
 /// The table of suite `name` at `version`, as a plug-in gets it.
 #[cfg(test)]
 pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
+    let _alone = crate::gaps::alone();
     let mut suite = std::ptr::null();
     // SAFETY: a NUL-terminated name and an out pointer.
     let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
+    crate::gaps::take_missed();
     (err == ae::kSPNoError as ae::SPErr).then_some(suite)
 }
 
@@ -698,6 +733,7 @@ impl Call {
         let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let mut call = Call {
             frame: Some(FrameCall {
+                module: std::ptr::null(),
                 when,
                 instance: 0,
                 animation: Animation::default(),
@@ -861,6 +897,8 @@ impl When {
 
 /// A frame being rendered: what the checkout callbacks hand out.
 pub(crate) struct FrameCall {
+    /// Whose frame it is.
+    module: *const Module,
     pub(crate) when: When,
     /// BAE's id for the instance (`Instance::id`).
     pub(crate) instance: u64,
@@ -1067,6 +1105,15 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
     }
 }
 
+/// How far `t` is from keyframe `i` to the next, 0 to 1, eased as they say.
+fn between(keys: &ParamKeys, i: usize, t: f64) -> f64 {
+    let (a, b) = (keys.keys[i].time, keys.keys[i + 1].time);
+    match keys.curve.as_ref().and_then(|c| c.keys.get(i..i + 2)) {
+        Some([(_, left), (_, right)]) => bae_anim::progress(left, right, b - a, t - a),
+        _ => ((t - a) / (b - a)).clamp(0.0, 1.0),
+    }
+}
+
 impl FrameCall {
     /// The project's revision the frame is of.
     pub(crate) fn document(&self) -> u64 {
@@ -1131,6 +1178,18 @@ impl FrameCall {
             }
             _ => def,
         }
+    }
+
+    /// Arbitrary data `index` at layer seconds `t`, if it is animated.
+    fn data_at(&self, index: usize, t: f64) -> Option<ae::PF_ArbitraryH> {
+        let mut keys = self.animation.params.iter();
+        let keys = keys.find(|k| k.param as usize + 1 == index)?;
+        let Some(ParamValue::Arbitrary(now)) = self.values.get(index - 1) else {
+            return None;
+        };
+        // SAFETY: null, or the module that made this and outlives it.
+        let module = unsafe { self.module.as_ref() }?;
+        module.data_at(index, Some(keys), t, now).ok()
     }
 
     /// The frame's layer seconds.
@@ -1627,6 +1686,20 @@ pub(crate) unsafe extern "C" fn checkout_param(
             return unsupported(call, "a layer parameter at another time");
         }
         let scale = f64::from(time_scale.max(1));
+        if now.param_type == ae::PF_Param_ARBITRARY_DATA {
+            let made = frame.data_at(index, f64::from(what_time) / scale);
+            let mut def = now;
+            if let (Some(handle), Some(frame)) = (made, call.frame.as_mut()) {
+                def.u.arb_d.value = handle;
+                frame.arbitrary.push((index, handle));
+            }
+            // SAFETY: `param` is the plug-in's out definition.
+            let Some(out) = (unsafe { param.as_mut() }) else {
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+            };
+            *out = def;
+            return ae::PF_Err_NONE as ae::PF_Err;
+        }
         match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
             Some(def) => Some(def),
             None => return unsupported(call, "a parameter's value at another time"),
@@ -2296,8 +2369,106 @@ fn whole(world: &ae::PF_EffectWorld) -> ae::PF_Rect {
     }
 }
 
-/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds
-/// when null), scaled to fit (nearest pixel, or bilinear when `smooth`).
+/// The channels of pixel (`x`, `y`) of `world`, ARGB, as the numbers they are
+/// kept as.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn channels(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f64; 4] {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        match format {
+            ARGB128 => std::array::from_fn(|k| p.cast::<f32>().add(k).read_unaligned().into()),
+            ARGB64 => std::array::from_fn(|k| p.cast::<u16>().add(k).read_unaligned().into()),
+            _ => std::array::from_fn(|k| (*p.add(k)).into()),
+        }
+    }
+}
+
+/// What a full channel of `world` is kept as.
+fn full(world: &ae::PF_EffectWorld) -> f64 {
+    match world_format(world) {
+        ARGB128 => 1.0,
+        ARGB64 => 32768.0,
+        _ => 255.0,
+    }
+}
+
+/// Sets pixel (`x`, `y`) of `world` to the ARGB numbers `v`, rounded for whole
+/// ones.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn set_channels(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f64; 4]) {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        for (k, v) in v.into_iter().enumerate() {
+            match format {
+                ARGB128 => p.cast::<f32>().add(k).write_unaligned(v as f32),
+                ARGB64 => {
+                    let v = v.clamp(0.0, 32768.0).round() as u16;
+                    p.cast::<u16>().add(k).write_unaligned(v);
+                }
+                _ => *p.add(k) = v.clamp(0.0, 255.0).round() as u8,
+            }
+        }
+    }
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixels under it and how much of it each covers, of a source `of` long
+/// where `from` is stretched over `to`. A pixel that is smaller than the source's
+/// counts as one of those, so that a larger picture is a soft one. In 1/65536 as
+/// AE has it, which is not quite the ratio.
+fn shares(from: [i32; 2], of: i32, to: [i32; 2], size: i32) -> Vec<Vec<(i32, f64)>> {
+    const ONE: i64 = 1 << 16;
+    let ratio = i64::from(from[1] - from[0]) * ONE / i64::from(to[1] - to[0]);
+    let wide = ratio.max(ONE);
+    (to[0].max(0)..to[1].min(size))
+        .map(|at| {
+            let middle = i64::from(from[0]) * ONE + i64::from(at - to[0]) * ratio + ratio / 2;
+            // Twice as fine: the half of an odd width is a whole number.
+            let (first, last) = (2 * middle - wide, 2 * middle + wide);
+            let pixels = first.div_euclid(2 * ONE)..=(last - 1).div_euclid(2 * ONE);
+            pixels
+                .filter(|p| (0..i64::from(of)).contains(p))
+                .map(|p| {
+                    let covered = last.min(2 * ONE * (p + 1)) - first.max(2 * ONE * p);
+                    (p as i32, covered as f64 / (2 * wide) as f64)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixel it takes of `from`. AE cuts `to` off at the world's edges first,
+/// and `from` with it, then each takes the last one it reaches into.
+fn nearest(from: [i32; 2], to: [i32; 2], size: i32) -> Vec<i32> {
+    let (long, over) = (from[1] - from[0], to[1] - to[0]);
+    let (first, last) = (to[0].max(0), to[1].min(size));
+    if first >= last {
+        return Vec::new();
+    }
+    let start = from[0] + (first - to[0]) * long / over;
+    let end = from[1] - (to[1] - last) * long / over;
+    let (long, over) = (end - start, last - first);
+    (1..=over)
+        .map(|i| start + (i * long + over - 1) / over - 1)
+        .collect()
+}
+
+/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds when
+/// null), scaled to fit. One of the same size goes pixel by pixel, and nothing is
+/// written where the source has none. Another takes the nearest pixel, or when
+/// `smooth` the average of what is under each, weighed by alpha: also what lies
+/// outside `src_r`, and past the source's edges nothing, as in AE.
 ///
 /// # Safety
 /// The worlds are valid; the rects null or rects.
@@ -2319,12 +2490,6 @@ unsafe fn copy_world(
             dst_r.as_ref().copied().unwrap_or(whole(dst)),
         )
     };
-    let s = ae::PF_Rect {
-        left: s.left.max(0),
-        top: s.top.max(0),
-        right: s.right.min(src.width),
-        bottom: s.bottom.min(src.height),
-    };
     let (sw, sh, dw, dh) = (
         s.right - s.left,
         s.bottom - s.top,
@@ -2334,20 +2499,23 @@ unsafe fn copy_world(
     if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (x0, x1) = (d.left.max(0), d.right.min(dst.width));
-    let (y0, y1) = (d.top.max(0), d.bottom.min(dst.height));
-    let format = world_format(src);
-    if (sw, sh) == (dw, dh) && format == world_format(dst) {
-        let px = pixel_bytes(format);
+    let (x0, y0) = (d.left.max(0), d.top.max(0));
+    let same_format = world_format(src) == world_format(dst);
+    if (sw, sh) == (dw, dh) && same_format {
+        let px = pixel_bytes(world_format(src));
+        let (by_x, by_y) = (s.left - d.left, s.top - d.top);
+        let (x0, y0) = (x0.max(-by_x), y0.max(-by_y));
+        let (x1, y1) = (
+            d.right.min(dst.width).min(src.width - by_x),
+            d.bottom.min(dst.height).min(src.height - by_y),
+        );
         for y in y0..y1 {
-            let sy = s.top + y - d.top;
-            let sx = s.left + x0 - d.left;
             // SAFETY: both spans are inside their worlds; `copy` allows overlap.
             unsafe {
                 std::ptr::copy(
-                    src.data
-                        .cast::<u8>()
-                        .add(sy as usize * src.rowbytes as usize + sx as usize * px),
+                    src.data.cast::<u8>().add(
+                        (y + by_y) as usize * src.rowbytes as usize + (x0 + by_x) as usize * px,
+                    ),
                     dst.data
                         .cast::<u8>()
                         .add(y as usize * dst.rowbytes as usize + x0 as usize * px),
@@ -2357,34 +2525,65 @@ unsafe fn copy_world(
         }
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
-    for y in y0..y1 {
-        let v = s.top as f32 + (y - d.top) as f32 * fy + 0.5 * fy - 0.5;
-        for x in x0..x1 {
-            let u = s.left as f32 + (x - d.left) as f32 * fx + 0.5 * fx - 0.5;
-            let clamp_x = |x: f32| (x as i32).clamp(s.left, s.right - 1);
-            let clamp_y = |y: f32| (y as i32).clamp(s.top, s.bottom - 1);
-            // SAFETY: every sampled pixel is clamped into `s`, inside `src`;
-            // (x, y) is inside `dst`.
-            unsafe {
-                let p = if smooth {
-                    let (u0, v0) = (u.floor(), v.floor());
-                    let (tx, ty) = (u - u0, v - v0);
-                    let c = |du: f32, dv: f32| load_pixel(src, clamp_x(u0 + du), clamp_y(v0 + dv));
-                    let (a, b, c0, c1) = (c(0.0, 0.0), c(1.0, 0.0), c(0.0, 1.0), c(1.0, 1.0));
-                    std::array::from_fn(|k| {
-                        let top = a[k] + (b[k] - a[k]) * tx;
-                        let bottom = c0[k] + (c1[k] - c0[k]) * tx;
-                        top + (bottom - top) * ty
-                    })
-                } else {
-                    load_pixel(src, clamp_x(u.round()), clamp_y(v.round()))
-                };
-                store_pixel(dst, x, y, p);
+    let scale = full(dst) / full(src);
+    let (sp, dp) = (
+        Shared(std::ptr::from_ref(src)),
+        Shared(std::ptr::from_ref(dst)),
+    );
+    if (sw, sh) == (dw, dh) || !smooth {
+        let columns = nearest([s.left, s.right], [d.left, d.right], dst.width);
+        let lines = nearest([s.top, s.bottom], [d.top, d.bottom], dst.height);
+        let rows = |ya: i32, yb: i32| {
+            // SAFETY: the worlds outlive the call; each band writes its rows.
+            let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+            for y in ya..yb {
+                let v = lines[(y - y0) as usize];
+                for (x, &u) in (x0..).zip(&columns) {
+                    if (0..src.width).contains(&u) && (0..src.height).contains(&v) {
+                        // SAFETY: (u, v) is inside `src`, (x, y) inside `dst`.
+                        unsafe {
+                            set_channels(dst, x, y, channels(src, u, v).map(|c| c * scale));
+                        }
+                    }
+                }
+            }
+        };
+        in_bands(y0, y0 + lines.len() as i32, &rows);
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let columns = shares([s.left, s.right], src.width, [d.left, d.right], dst.width);
+    let lines = shares([s.top, s.bottom], src.height, [d.top, d.bottom], dst.height);
+    let rows = |ya: i32, yb: i32| {
+        // SAFETY: the worlds outlive the call; each band writes its rows.
+        let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+        for y in ya..yb {
+            for (x, across) in (x0..).zip(&columns) {
+                let mut sum = [0.0; 4];
+                for &(v, down) in &lines[(y - y0) as usize] {
+                    for &(u, part) in across {
+                        // SAFETY: `shares` keeps (u, v) inside `src`.
+                        let [a, r, g, b] = unsafe { channels(src, u, v) };
+                        let a = a * part * down;
+                        for (sum, c) in sum.iter_mut().zip([1.0, r, g, b]) {
+                            *sum += c * a;
+                        }
+                    }
+                }
+                // SAFETY: (x, y) is inside `dst`; bands do not overlap.
+                unsafe { set_channels(dst, x, y, over_alpha(sum).map(|c| c * scale)) };
             }
         }
-    }
+    };
+    in_bands(y0, y0 + lines.len() as i32, &rows);
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Alpha, and the colours that were summed times theirs; black where there is none.
+fn over_alpha([a, r, g, b]: [f64; 4]) -> [f64; 4] {
+    match a {
+        0.0 => [0.0; 4],
+        _ => [a, r / a, g / a, b / a],
+    }
 }
 
 unsafe extern "C" fn copy(
@@ -2423,7 +2622,8 @@ unsafe extern "C" fn copy_hq(
     unsafe { copy_world(src, dst, src_r, dst_r, true) }
 }
 
-/// Fills `rect` of `world` (all of it when null) with ARGB `color`.
+/// Fills `rect` of `world` (all of it when null) with ARGB `color`. One whose
+/// sides are the wrong way round is the same rect, as in AE.
 ///
 /// # Safety
 /// `world` is valid, `rect` null or a rect.
@@ -2438,8 +2638,10 @@ unsafe fn fill_world(
     };
     // SAFETY: as above.
     let r = unsafe { rect.as_ref() }.copied().unwrap_or(whole(world));
-    for y in r.top.max(0)..r.bottom.min(world.height) {
-        for x in r.left.max(0)..r.right.min(world.width) {
+    let (left, right) = (r.left.min(r.right), r.left.max(r.right));
+    let (top, bottom) = (r.top.min(r.bottom), r.top.max(r.bottom));
+    for y in top.max(0)..bottom.min(world.height) {
+        for x in left.max(0)..right.min(world.width) {
             // SAFETY: (x, y) is inside the world.
             unsafe { store_pixel(world, x, y, color) };
         }
@@ -2523,30 +2725,81 @@ unsafe extern "C" fn fill_float(
     }
 }
 
-/// A transfer mode's blend of straight colour `s` over `d` (AE's layer
-/// modes, separable); `None` for modes not given yet.
+/// The transfer modes' numbers.
+mod xfer {
+    use after_effects_sys as ae;
+
+    pub const ADD: i32 = ae::PF_Xfer_ADD as i32;
+    pub const ADDITIVE_PREMUL: i32 = ae::PF_Xfer_ADDITIVE_PREMUL as i32;
+    pub const ALPHA_ADD: i32 = ae::PF_Xfer_ALPHA_ADD as i32;
+    pub const BEHIND: i32 = ae::PF_Xfer_BEHIND as i32;
+    pub const COLOR: i32 = ae::PF_Xfer_COLOR as i32;
+    pub const COLOR_BURN: i32 = ae::PF_Xfer_COLOR_BURN as i32;
+    pub const COLOR_BURN2: i32 = ae::PF_Xfer_COLOR_BURN2 as i32;
+    pub const COLOR_DODGE: i32 = ae::PF_Xfer_COLOR_DODGE as i32;
+    pub const COLOR_DODGE2: i32 = ae::PF_Xfer_COLOR_DODGE2 as i32;
+    pub const COPY: i32 = ae::PF_Xfer_COPY as i32;
+    pub const DARKEN: i32 = ae::PF_Xfer_DARKEN as i32;
+    pub const DARKER_COLOR: i32 = ae::PF_Xfer_DARKER_COLOR as i32;
+    pub const DIFFERENCE: i32 = ae::PF_Xfer_DIFFERENCE as i32;
+    pub const DIFFERENCE2: i32 = ae::PF_Xfer_DIFFERENCE2 as i32;
+    pub const DISSOLVE: i32 = ae::PF_Xfer_DISSOLVE as i32;
+    pub const DIVIDE: i32 = ae::PF_Xfer_DIVIDE as i32;
+    pub const EXCLUSION: i32 = ae::PF_Xfer_EXCLUSION as i32;
+    pub const HARD_LIGHT: i32 = ae::PF_Xfer_HARD_LIGHT as i32;
+    pub const HARD_MIX: i32 = ae::PF_Xfer_HARD_MIX as i32;
+    pub const HUE: i32 = ae::PF_Xfer_HUE as i32;
+    pub const IN_FRONT: i32 = ae::PF_Xfer_IN_FRONT as i32;
+    pub const LIGHTEN: i32 = ae::PF_Xfer_LIGHTEN as i32;
+    pub const LIGHTER_COLOR: i32 = ae::PF_Xfer_LIGHTER_COLOR as i32;
+    pub const LINEAR_BURN: i32 = ae::PF_Xfer_LINEAR_BURN as i32;
+    pub const LINEAR_DODGE: i32 = ae::PF_Xfer_LINEAR_DODGE as i32;
+    pub const LINEAR_LIGHT: i32 = ae::PF_Xfer_LINEAR_LIGHT as i32;
+    pub const LUMINOSITY: i32 = ae::PF_Xfer_LUMINOSITY as i32;
+    pub const MULTIPLY: i32 = ae::PF_Xfer_MULTIPLY as i32;
+    pub const MULTIPLY_ALPHA: i32 = ae::PF_Xfer_MULTIPLY_ALPHA as i32;
+    pub const MULTIPLY_ALPHA_LUMA: i32 = ae::PF_Xfer_MULTIPLY_ALPHA_LUMA as i32;
+    pub const MULTIPLY_NOT_ALPHA: i32 = ae::PF_Xfer_MULTIPLY_NOT_ALPHA as i32;
+    pub const MULTIPLY_NOT_ALPHA_LUMA: i32 = ae::PF_Xfer_MULTIPLY_NOT_ALPHA_LUMA as i32;
+    pub const OVERLAY: i32 = ae::PF_Xfer_OVERLAY as i32;
+    pub const PIN_LIGHT: i32 = ae::PF_Xfer_PIN_LIGHT as i32;
+    pub const SATURATION: i32 = ae::PF_Xfer_SATURATION as i32;
+    pub const SCREEN: i32 = ae::PF_Xfer_SCREEN as i32;
+    pub const SOFT_LIGHT: i32 = ae::PF_Xfer_SOFT_LIGHT as i32;
+    pub const SUBTRACT: i32 = ae::PF_Xfer_SUBTRACT as i32;
+    pub const VIVID_LIGHT: i32 = ae::PF_Xfer_VIVID_LIGHT as i32;
+}
+
+/// The colour where source `s` and destination `d` overlap in a transfer mode
+/// that takes each channel on its own; `None` for the others ([`Compositing`]).
 fn blend_fn(mode: ae::PF_TransferMode) -> Option<fn(f32, f32) -> f32> {
-    let m = mode as i32;
-    let f: fn(f32, f32) -> f32 = match m {
-        x if x == ae::PF_Xfer_IN_FRONT as i32 || x == ae::PF_Xfer_COPY as i32 => |s, _| s,
-        x if x == ae::PF_Xfer_ADD as i32 || x == ae::PF_Xfer_LINEAR_DODGE as i32 => |s, d| s + d,
-        x if x == ae::PF_Xfer_MULTIPLY as i32 => |s, d| s * d,
-        x if x == ae::PF_Xfer_SCREEN as i32 => |s, d| s + d - s * d,
-        x if x == ae::PF_Xfer_OVERLAY as i32 => |s, d| {
-            if d <= 0.5 {
-                2.0 * s * d
-            } else {
-                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-            }
-        },
-        x if x == ae::PF_Xfer_HARD_LIGHT as i32 => |s, d| {
-            if s <= 0.5 {
-                2.0 * s * d
-            } else {
-                1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-            }
-        },
-        x if x == ae::PF_Xfer_SOFT_LIGHT as i32 => |s, d| {
+    fn burn(s: f32, d: f32) -> f32 {
+        if d >= 1.0 {
+            1.0
+        } else if s <= 0.0 {
+            0.0
+        } else {
+            1.0 - ((1.0 - d) / s).min(1.0)
+        }
+    }
+    fn dodge(s: f32, d: f32) -> f32 {
+        1.0 - burn(1.0 - s, 1.0 - d)
+    }
+    fn hard_light(s: f32, d: f32) -> f32 {
+        if s <= 0.5 {
+            2.0 * s * d
+        } else {
+            1.0 - 2.0 * (1.0 - s) * (1.0 - d)
+        }
+    }
+    Some(match mode as i32 {
+        xfer::IN_FRONT => |s, _| s,
+        xfer::ADD | xfer::LINEAR_DODGE => |s, d| s + d,
+        xfer::MULTIPLY => |s, d| s * d,
+        xfer::SCREEN => |s, d| s + d - s * d,
+        xfer::OVERLAY => |s, d| hard_light(d, s),
+        xfer::HARD_LIGHT => hard_light,
+        xfer::SOFT_LIGHT => |s, d| {
             if s <= 0.5 {
                 d - (1.0 - 2.0 * s) * d * (1.0 - d)
             } else {
@@ -2558,102 +2811,126 @@ fn blend_fn(mode: ae::PF_TransferMode) -> Option<fn(f32, f32) -> f32> {
                 d + (2.0 * s - 1.0) * (g - d)
             }
         },
-        x if x == ae::PF_Xfer_DARKEN as i32 => f32::min,
-        x if x == ae::PF_Xfer_LIGHTEN as i32 => f32::max,
-        x if x == ae::PF_Xfer_DIFFERENCE as i32 || x == ae::PF_Xfer_DIFFERENCE2 as i32 => {
-            |s, d| (s - d).abs()
-        }
-        x if x == ae::PF_Xfer_EXCLUSION as i32 => |s, d| s + d - 2.0 * s * d,
-        x if x == ae::PF_Xfer_COLOR_DODGE as i32 || x == ae::PF_Xfer_COLOR_DODGE2 as i32 => {
-            |s, d| {
-                if d <= 0.0 {
-                    0.0
-                } else if s >= 1.0 {
-                    1.0
-                } else {
-                    (d / (1.0 - s)).min(1.0)
-                }
-            }
-        }
-        x if x == ae::PF_Xfer_COLOR_BURN as i32 || x == ae::PF_Xfer_COLOR_BURN2 as i32 => |s, d| {
-            if d >= 1.0 {
-                1.0
-            } else if s <= 0.0 {
-                0.0
+        xfer::DARKEN => f32::min,
+        xfer::LIGHTEN => f32::max,
+        xfer::DIFFERENCE2 => |s, d| (s - d).abs(),
+        xfer::EXCLUSION => |s, d| s + d - 2.0 * s * d,
+        xfer::COLOR_DODGE2 => dodge,
+        xfer::COLOR_BURN2 => burn,
+        xfer::LINEAR_BURN => |s, d| (s + d - 1.0).max(0.0),
+        xfer::LINEAR_LIGHT => |s, d| d + 2.0 * s - 1.0,
+        xfer::VIVID_LIGHT => |s, d| {
+            if s <= 0.5 {
+                burn(2.0 * s, d)
             } else {
-                1.0 - ((1.0 - d) / s).min(1.0)
+                dodge(2.0 * s - 1.0, d)
             }
         },
-        x if x == ae::PF_Xfer_LINEAR_BURN as i32 => |s, d| (s + d - 1.0).max(0.0),
-        x if x == ae::PF_Xfer_LINEAR_LIGHT as i32 => |s, d| d + 2.0 * s - 1.0,
-        x if x == ae::PF_Xfer_PIN_LIGHT as i32 => |s, d| {
+        xfer::PIN_LIGHT => |s, d| {
             if s <= 0.5 {
                 d.min(2.0 * s)
             } else {
                 d.max(2.0 * s - 1.0)
             }
         },
-        x if x == ae::PF_Xfer_SUBTRACT as i32 => |s, d| d - s,
-        x if x == ae::PF_Xfer_DIVIDE as i32 => |s, d| if s <= 0.0 { 1.0 } else { d / s },
+        xfer::HARD_MIX => |s, d| if s + d >= 1.0 { 1.0 } else { 0.0 },
+        xfer::SUBTRACT => |s, d| d - s,
+        xfer::DIVIDE => |s, d| if s <= 0.0 { 1.0 } else { d / s },
         _ => return None,
+    })
+}
+
+fn luma([r, g, b]: [f32; 3]) -> f32 {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+/// The least and the most of a colour's channels.
+fn ends(c: [f32; 3]) -> [f32; 2] {
+    [c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2])]
+}
+
+/// `c` with how far its channels are apart those of `like`.
+fn with_saturation(c: [f32; 3], like: [f32; 3]) -> [f32; 3] {
+    let ([low, high], [a, b]) = (ends(c), ends(like));
+    match high - low {
+        0.0 => [0.0; 3],
+        apart => c.map(|v| (v - low) * (b - a) / apart),
+    }
+}
+
+/// `c` as light as `like`, drawn towards grey as far as it takes to stay a colour.
+fn with_light(c: [f32; 3], like: [f32; 3]) -> [f32; 3] {
+    let light = luma(like);
+    let more = light - luma(c);
+    let c = c.map(|v| v + more);
+    let [low, high] = ends(c);
+    let c = match low < 0.0 && light > low {
+        true => c.map(|v| light + (v - light) * light / (light - low)),
+        false => c,
     };
-    Some(f)
+    let c = match high > 1.0 && high > light {
+        true => c.map(|v| light + (v - light) * (1.0 - light) / (high - light)),
+        false => c,
+    };
+    c.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// 0 to 1, a different one for each pixel.
+fn noise(x: i32, y: i32, seed: i32) -> f32 {
+    let mut h =
+        seed as u32 ^ (x as u32).wrapping_mul(0x9e37_79b9) ^ (y as u32).wrapping_mul(0x85eb_ca6b);
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+    ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
 }
 
 /// How a source pixel lands on a destination pixel (PF_CompositeMode): the
-/// transfer mode, the opacity, straight or premultiplied sources, and
-/// whether only RGB changes.
+/// transfer mode, the opacity, and whether only RGB changes. Worlds hold straight
+/// colour, and so AE takes them, whatever the call's PF_ModeFlags say.
 #[derive(Clone, Copy)]
 struct Compositing {
-    blend: Option<fn(f32, f32) -> f32>,
-    behind: bool,
-    copy: bool,
-    premul_add: bool,
-    /// Sums past white count until the pixel is done: Add, not Linear Dodge.
-    past_white: bool,
+    xfer: i32,
+    blend: fn(f32, f32) -> f32,
     opacity: f32,
-    straight: bool,
     rgb_only: bool,
-    float: bool,
+    seed: i32,
+    /// What a full channel counts, 0 in float.
+    levels: f32,
 }
 
 impl Compositing {
-    /// `mode` onto `dst`; `None` for transfer modes not given yet.
-    fn new(mode: &ae::PF_CompositeMode, straight: bool, dst: &ae::PF_EffectWorld) -> Option<Self> {
-        let xfer = mode.xfer as i32;
-        let blend = blend_fn(mode.xfer);
-        let behind = xfer == ae::PF_Xfer_BEHIND as i32;
-        let premul_add = xfer == ae::PF_Xfer_ADDITIVE_PREMUL as i32;
-        if blend.is_none() && !behind && !premul_add {
-            return None;
-        }
-        let deep = world_format(dst) == ARGB64;
-        Some(Compositing {
-            blend,
-            behind,
-            copy: xfer == ae::PF_Xfer_COPY as i32,
-            premul_add,
-            past_white: xfer == ae::PF_Xfer_ADD as i32,
-            opacity: if deep && mode.opacitySu > 0 {
-                f32::from(mode.opacitySu) / 32768.0
-            } else {
-                f32::from(mode.opacity) / 255.0
+    /// `mode` onto `dst`; `None` for a number that is no transfer mode.
+    fn new(mode: &ae::PF_CompositeMode, dst: &ae::PF_EffectWorld) -> Option<Self> {
+        let known = xfer::COPY..=xfer::DIVIDE;
+        let format = world_format(dst);
+        known.contains(&(mode.xfer as i32)).then(|| Compositing {
+            xfer: mode.xfer as i32,
+            blend: blend_fn(mode.xfer).unwrap_or(|s, _| s),
+            // The finer of the two is for finer worlds, and only between none and
+            // all of it.
+            opacity: match (mode.opacity, mode.opacitySu) {
+                (1..=254, fine @ 1..) if format != ARGB32 => f32::from(fine) / 32768.0,
+                (opacity, _) => f32::from(opacity) / 255.0,
             },
-            straight,
             rgb_only: mode.rgb_only != 0,
-            float: world_format(dst) == ARGB128,
+            seed: mode.rand_seed as i32,
+            levels: match format {
+                ARGB128 => 0.0,
+                ARGB64 => 32768.0,
+                _ => 255.0,
+            },
         })
     }
 
-    /// The mask's opacity at destination pixel (`x`, `y`): its alpha or
-    /// luminance, maybe inverted; 0 outside it.
+    /// The mask's opacity at destination pixel (`x`, `y`): its alpha, or as light
+    /// as it is seen, maybe inverted; 0 outside it.
     fn mask_at(mask: &ae::PF_MaskWorld, x: i32, y: i32) -> f32 {
         let (mx, my) = (x - mask.offset.h, y - mask.offset.v);
         let mut v = if (0..mask.mask.width).contains(&mx) && (0..mask.mask.height).contains(&my) {
             // SAFETY: (mx, my) is inside the mask.
             let p = unsafe { load_pixel(&mask.mask, mx, my) };
             if mask.what_is_mask as i32 & ae::PF_MaskFlag_LUMINANCE as i32 != 0 {
-                0.299 * p[1] + 0.587 * p[2] + 0.114 * p[3]
+                p[0] * luma([p[1], p[2], p[3]])
             } else {
                 p[0]
             }
@@ -2666,71 +2943,119 @@ impl Compositing {
         v
     }
 
-    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`,
-    /// which holds straight colour as AE's worlds do; so does the result.
-    fn apply(&self, s: [f32; 4], o: f32, d: [f32; 4]) -> [f32; 4] {
+    /// Source pixel `s` (ARGB) at extra opacity `o` over destination `d`, at
+    /// (`x`, `y`) of it: all straight colour. The formulas are what AE 26.2.1
+    /// answers (transfer_test.rs).
+    fn apply(&self, s: [f32; 4], o: f32, d: [f32; 4], x: i32, y: i32) -> [f32; 4] {
         let o = o * self.opacity;
-        let sa = s[0] * o;
-        // Premultiplied source colour at this opacity.
-        let sc: [f32; 3] = std::array::from_fn(|k| {
-            if self.straight {
-                s[k + 1] * s[0] * o
-            } else {
-                s[k + 1] * o
-            }
-        });
-        let [da, dr, dg, db] = premultiplied(d);
-        let dc = [dr, dg, db];
-        let out: [f32; 4] = if self.copy {
-            [sa, sc[0], sc[1], sc[2]]
-        } else if self.behind {
-            let k = 1.0 - da;
-            [
-                da + sa * k,
-                dc[0] + sc[0] * k,
-                dc[1] + sc[1] * k,
-                dc[2] + sc[2] * k,
-            ]
-        } else if self.premul_add {
-            [da + sa, dc[0] + sc[0], dc[1] + sc[1], dc[2] + sc[2]]
-        } else {
-            let b = self.blend.unwrap_or(|s, _| s);
-            let a = sa + da - sa * da;
-            let c = |k: usize| {
-                let cs = if sa > 0.0 { sc[k] / sa } else { 0.0 };
-                let mut v = b(cs, d[k + 1]);
-                if !self.float && !self.past_white {
+        let (a, b) = (s[0] * o, d[0]);
+        let ([_, r, g, bl], [_, dr, dg, db]) = (s, d);
+        let (sc, dc) = ([r, g, bl], [dr, dg, db]);
+        // Where both are.
+        let either = a + b - a * b;
+        let each = |f: &dyn Fn(f32, f32) -> f32| [f(r, dr), f(g, dg), f(bl, db)];
+        // A colour that was summed times alpha. What is not seen stays what it was.
+        let mixed = |alpha: f32, c: [f32; 3]| match alpha > 0.0 {
+            true => (alpha, c.map(|v| v / alpha)),
+            false => (0.0, dc),
+        };
+        // `f`: the colour where they overlap, from the source's and the other.
+        let over = |f: &dyn Fn(f32, f32) -> f32| {
+            let c = each(&|s, d| {
+                let mut v = f(s, d);
+                // (Add goes on past white until the pixel is done.)
+                if self.levels > 0.0 && self.xfer != xfer::ADD {
                     v = v.clamp(0.0, 1.0);
                 }
-                sc[k] * (1.0 - da) + dc[k] * (1.0 - sa) + sa * da * v
-            };
-            [a, c(0), c(1), c(2)]
+                s * a * (1.0 - b) + d * b * (1.0 - a) + a * b * v
+            });
+            mixed(either, c)
         };
-        let out = straight(out);
-        if self.rgb_only {
-            [d[0], out[1], out[2], out[3]]
-        } else {
-            out
-        }
+        // Those of a colour as a whole go from what is behind the source to it.
+        let component = |f: &dyn Fn([f32; 3], [f32; 3]) -> [f32; 3]| {
+            if either <= 0.0 {
+                return (0.0, dc);
+            }
+            let base = each(&|s, d| (d * b + s * a * (1.0 - b)) / either);
+            let to = f(sc, base);
+            let c = std::array::from_fn(|k| base[k] + (to[k] - base[k]) * a);
+            (either, c)
+        };
+        // How light AE finds a colour: a whole number where channels are.
+        let tone = |c: [f32; 3]| match self.levels {
+            0.0 => luma(c),
+            levels => (luma(c) * levels).round(),
+        };
+        let (alpha, c) = match self.xfer {
+            xfer::COPY => (a, sc),
+            xfer::BEHIND => {
+                let c = each(&|s, d| d * b + s * a * (1.0 - b));
+                mixed(either, c)
+            }
+            xfer::DISSOLVE => match noise(x, y, self.seed) < a {
+                true => (1.0, sc),
+                false => (b, dc),
+            },
+            // The destination, as much of it as the source leaves: its alpha
+            // changes with only RGB too.
+            xfer::MULTIPLY_ALPHA => return [b * a, dr, dg, db],
+            xfer::MULTIPLY_ALPHA_LUMA => return [b * a * luma(sc), dr, dg, db],
+            xfer::MULTIPLY_NOT_ALPHA => return [b * (1.0 - a), dr, dg, db],
+            xfer::MULTIPLY_NOT_ALPHA_LUMA => {
+                return [b * (1.0 - a * luma(sc)), dr, dg, db];
+            }
+            // Its source is light, as much as there is whatever the alpha.
+            xfer::ADDITIVE_PREMUL => mixed(either, each(&|s, d| d * b * (1.0 - a) + s * o)),
+            xfer::ALPHA_ADD => {
+                let left = b.min(1.0 - a);
+                mixed((a + b).min(1.0), each(&|s, d| s * a + d * left))
+            }
+            // The older three work on colours times alpha.
+            xfer::DIFFERENCE => mixed(either, each(&|s, d| (s * a - d * b).abs())),
+            xfer::COLOR_DODGE => {
+                let c = each(&|s, d| match 1.0 - s * a {
+                    left if left > 0.0 => d * b / left,
+                    _ if d * b > 0.0 => 1.0,
+                    _ => 0.0,
+                });
+                mixed(either, c.map(|v| v.min(either)))
+            }
+            xfer::COLOR_BURN => mixed(
+                either,
+                each(&|s, d| match s * a + 1.0 - a {
+                    lit if lit > 0.0 => either - (b - d * b) / lit,
+                    _ => 0.0,
+                }),
+            ),
+            xfer::HUE => component(&|s, d| with_light(with_saturation(s, d), d)),
+            xfer::SATURATION => component(&|s, d| with_light(with_saturation(d, s), d)),
+            xfer::COLOR => component(&|s, d| with_light(s, d)),
+            xfer::LUMINOSITY => component(&|s, d| with_light(d, s)),
+            xfer::LIGHTER_COLOR if tone(sc) > tone(dc) => over(&|s, _| s),
+            xfer::DARKER_COLOR if tone(sc) < tone(dc) => over(&|s, _| s),
+            xfer::LIGHTER_COLOR | xfer::DARKER_COLOR => over(&|_, d| d),
+            _ => over(&self.blend),
+        };
+        [if self.rgb_only { b } else { alpha }, c[0], c[1], c[2]]
     }
 }
 
 /// PF_TRANSFER_RECT / composite_rect: `src_rect` of `src` (all of it when
 /// null) composited onto `dst` with its corner at (`dx`, `dy`) as `mode`
-/// says, times the mask's opacity.
+/// says, times the mask's opacity: every line, or those of one field.
 ///
 /// # Safety
 /// The worlds are valid; the rect and mask null or valid.
 #[allow(clippy::too_many_arguments)]
 unsafe fn transfer(
     call: &mut Call,
-    straight: bool,
     src_rect: *const ae::PF_Rect,
     src: *const ae::PF_EffectWorld,
     mode: &ae::PF_CompositeMode,
     mask: *const ae::PF_MaskWorld,
     dx: i32,
     dy: i32,
+    field: ae::PF_Field,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
@@ -2744,7 +3069,7 @@ unsafe fn transfer(
             mask.as_ref(),
         )
     };
-    let Some(how) = Compositing::new(mode, straight, dst) else {
+    let Some(how) = Compositing::new(mode, dst) else {
         return unsupported(call, &format!("transfer mode {}", mode.xfer));
     };
     // Where the source's pixels land in the destination, clipped to both.
@@ -2769,14 +3094,18 @@ unsafe fn transfer(
     let rows = |ya: i32, yb: i32| {
         // SAFETY: the worlds outlive the call; each band writes its rows.
         let (src, dst, mask) = unsafe { (&*sp.get(), &*dp.get(), mp.get().as_ref()) };
-        for y in ya..yb {
+        for y in (ya..yb).filter(|y| match field as i32 {
+            f if f == ae::PF_Field_UPPER as i32 => y % 2 == 0,
+            f if f == ae::PF_Field_LOWER as i32 => y % 2 == 1,
+            _ => true,
+        }) {
             for x in x0..x1 {
                 let (sx, sy) = (x - dx + r.left, y - dy + r.top);
                 // SAFETY: (sx, sy) is inside `src` and (x, y) inside `dst`.
                 let (s, d) = unsafe { (load_pixel(src, sx, sy), load_pixel(dst, x, y)) };
                 let o = mask.map_or(1.0, |m| Compositing::mask_at(m, x, y));
                 // SAFETY: (x, y) is inside `dst`; bands do not overlap.
-                unsafe { store_pixel(dst, x, y, how.apply(s, o, d)) };
+                unsafe { store_pixel(dst, x, y, how.apply(s, o, d, x, y)) };
             }
         }
     };
@@ -2870,9 +3199,8 @@ unsafe extern "C" fn transform_world(
         // A matrix that flattens the source: nothing lands.
         return ae::PF_Err_NONE as ae::PF_Err;
     };
-    let straight_src = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
     // The source is sampled into premultiplied colour.
-    let Some(how) = Compositing::new(mode, false, dst) else {
+    let Some(how) = Compositing::new(mode, dst) else {
         return unsupported(call, &format!("transfer mode {}", mode.xfer));
     };
     let smooth = quality as i32 != ae::PF_Quality_LO as i32;
@@ -2898,7 +3226,7 @@ unsafe extern "C" fn transform_world(
                 let mut s = [0.0f32; 4];
                 for m in &to_src {
                     let [u, v] = through(m, f64::from(x) + 0.5, f64::from(y) + 0.5);
-                    let p = sample_world(src, u - 0.5, v - 0.5, smooth, !straight_src);
+                    let p = sample_world(src, u - 0.5, v - 0.5, smooth);
                     for k in 0..4 {
                         s[k] += p[k] / n;
                     }
@@ -2907,7 +3235,7 @@ unsafe extern "C" fn transform_world(
                 let d = unsafe { load_pixel(dst, x, y) };
                 let o = mask.map_or(1.0, |m| Compositing::mask_at(m, x, y));
                 // SAFETY: (x, y) is inside `dst`; bands do not overlap.
-                unsafe { store_pixel(dst, x, y, how.apply(s, o, d)) };
+                unsafe { store_pixel(dst, x, y, how.apply(straight(s), o, d, x, y)) };
             }
         }
     };
@@ -2915,7 +3243,8 @@ unsafe extern "C" fn transform_world(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second.
+/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second, each
+/// colour as much as it is seen. Two of different sizes are an error, as in AE.
 ///
 /// # Safety
 /// The worlds are valid.
@@ -2940,9 +3269,12 @@ unsafe extern "C" fn blend(
     else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let t = (f64::from(ratio) / 65536.0) as f32;
-    let w = dst.width.min(a.width).min(b.width);
-    let h = dst.height.min(a.height).min(b.height);
+    if (a.width, a.height) != (b.width, b.height) {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+    }
+    let t = (f64::from(ratio) / 65536.0).clamp(0.0, 1.0);
+    let (w, h) = (dst.width.min(a.width), dst.height.min(a.height));
+    let (from_a, from_b) = (full(dst) / full(a), full(dst) / full(b));
     let (ap, bp, dp) = (
         Shared(std::ptr::from_ref(a)),
         Shared(std::ptr::from_ref(b)),
@@ -2955,8 +3287,21 @@ unsafe extern "C" fn blend(
             for x in 0..w {
                 // SAFETY: (x, y) is inside all three worlds.
                 unsafe {
-                    let (p, q) = (load_pixel(a, x, y), load_pixel(b, x, y));
-                    store_pixel(dst, x, y, std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t));
+                    let p = channels(a, x, y).map(|c| c * from_a);
+                    let q = channels(b, x, y).map(|c| c * from_b);
+                    let (pa, qa) = (p[0] * (1.0 - t), q[0] * t);
+                    let sum: [f64; 4] = std::array::from_fn(|k| match k {
+                        0 => pa + qa,
+                        _ => p[k] * pa + q[k] * qa,
+                    });
+                    // (What is not seen has a colour too: the second's, or the
+                    // first's when that is all there is.)
+                    let mixed = match sum[0] {
+                        _ if t == 0.0 => p,
+                        0.0 => q,
+                        _ => over_alpha(sum),
+                    };
+                    set_channels(dst, x, y, mixed);
                 }
             }
         }
@@ -3119,7 +3464,7 @@ unsafe extern "C" fn transfer_rect(
     effect_ref: ae::PF_ProgPtr,
     _quality: ae::PF_Quality,
     m_flags: ae::PF_ModeFlags,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     src_rect: *const ae::PF_Rect,
     src: *const ae::PF_EffectWorld,
     comp_mode: *const ae::PF_CompositeMode,
@@ -3143,16 +3488,15 @@ unsafe extern "C" fn transfer_rect(
         let Some(mode) = comp_mode.as_ref() else {
             return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
         };
-        let straight = m_flags as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
         transfer(
             call(effect_ref),
-            straight,
             src_rect,
             src,
             mode,
             mask,
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -3166,7 +3510,7 @@ unsafe extern "C" fn composite_rect(
     src: *mut ae::PF_EffectWorld,
     dest_x: ae::A_long,
     dest_y: ae::A_long,
-    _field: ae::PF_Field,
+    field: ae::PF_Field,
     xfer: ae::PF_XferMode,
     dst: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
@@ -3188,13 +3532,13 @@ unsafe extern "C" fn composite_rect(
     unsafe {
         transfer(
             call(effect_ref),
-            false,
             src_rect,
             src,
             &mode,
             std::ptr::null(),
             dest_x,
             dest_y,
+            field,
             dst,
         )
     }
@@ -3424,26 +3768,14 @@ unsafe extern "C" fn iterate_generic(
 
 /// `world` at (`x`, `y`), pixel centres on whole numbers: the nearest
 /// pixel, or the four around it blended by their alpha; outside is
-/// transparent. Premultiplied colour, from a world of straight colour
-/// unless `premultiplied`.
-fn sample_world(
-    world: &ae::PF_EffectWorld,
-    x: f64,
-    y: f64,
-    smooth: bool,
-    premultiplied_world: bool,
-) -> [f32; 4] {
+/// transparent. Premultiplied colour, from a world of straight colour.
+fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f32; 4] {
     let at = |px: i32, py: i32| {
         if px < 0 || py < 0 || px >= world.width || py >= world.height {
             [0.0; 4]
         } else {
             // SAFETY: (px, py) is inside the world.
-            let p = unsafe { load_pixel(world, px, py) };
-            if premultiplied_world {
-                p
-            } else {
-                premultiplied(p)
-            }
+            premultiplied(unsafe { load_pixel(world, px, py) })
         }
     };
     if !smooth {
@@ -3472,12 +3804,12 @@ fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [
     let (x0, x1) = ((x - rx).ceil() as i32, (x + rx).floor() as i32);
     let (y0, y1) = ((y - ry).ceil() as i32, (y + ry).floor() as i32);
     if x1 < x0 || y1 < y0 {
-        return sample_world(world, x, y, false, false);
+        return sample_world(world, x, y, false);
     }
     let mut sum = [0.0f32; 4];
     for py in y0..=y1 {
         for px in x0..=x1 {
-            let p = sample_world(world, f64::from(px), f64::from(py), false, false);
+            let p = sample_world(world, f64::from(px), f64::from(py), false);
             for k in 0..4 {
                 sum[k] += p[k];
             }
@@ -3517,8 +3849,8 @@ unsafe fn sample_into<P>(
     };
     let (x, y) = (unfixed(x), unfixed(y));
     let v = match how {
-        Sampling::Nearest => sample_world(world, x, y, false, false),
-        Sampling::Bilinear => sample_world(world, x, y, true, false),
+        Sampling::Nearest => sample_world(world, x, y, false),
+        Sampling::Bilinear => sample_world(world, x, y, true),
         Sampling::Area => area_world(world, x, y, unfixed(p.x_radius), unfixed(p.y_radius)),
     };
     *out = pixel(straight(v));
@@ -4065,7 +4397,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.composite_rect = Some(composite_rect);
     u.blend = Some(blend);
     u.convolve = Some(convolve);
-    u.copy = Some(copy);
+    // As the layer's quality is, in AE; BAE draws every layer at its best.
+    u.copy = Some(copy_hq);
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = Some(premultiply);
@@ -4488,6 +4821,55 @@ impl Module {
         Ok(handle)
     }
 
+    /// Parameter `index`'s data at layer seconds `t`, in a new handle: between
+    /// two keyframes what the plug-in makes of them, as in AE, which knows
+    /// nothing of what is in it; else theirs, or `now` where it has none.
+    fn data_at(
+        &self,
+        index: usize,
+        keys: Option<&ParamKeys>,
+        t: f64,
+        now: &[u8],
+    ) -> Result<ae::PF_ArbitraryH, Error> {
+        let Some(keys) = keys.filter(|k| k.expression.is_none() && !k.keys.is_empty()) else {
+            return self.unflatten(index, now);
+        };
+        let next = keys.keys.partition_point(|k| k.time <= t);
+        let flat = |i: usize| match &keys.keys.get(i)?.value {
+            ParamValue::Arbitrary(flat) => Some(flat.as_slice()),
+            _ => None,
+        };
+        let before = flat(next.saturating_sub(1)).unwrap_or(now);
+        let cannot = self.params[index].flags & ae::PF_ParamFlag_CANNOT_INTERP as i32 != 0;
+        let after = flat(next).filter(|_| next > 0 && !cannot && !keys.keys[next - 1].hold);
+        let Some(after) = after else {
+            return self.unflatten(index, before);
+        };
+        let left = self.unflatten(index, before)?;
+        let right = match self.unflatten(index, after) {
+            Ok(right) => right,
+            Err(e) => {
+                self.dispose_arbitrary(vec![(index, left)]);
+                return Err(e);
+            }
+        };
+        let mut made: ae::PF_ArbitraryH = std::ptr::null_mut();
+        let done = self.arbitrary(index, ae::PF_Arbitrary_INTERP_FUNC as u32, |e, refcon| {
+            e.u.interp_func_params.refconPV = refcon;
+            e.u.interp_func_params.left_arbH = left;
+            e.u.interp_func_params.right_arbH = right;
+            e.u.interp_func_params.tF = between(keys, next - 1, t);
+            e.u.interp_func_params.interpPH = &mut made;
+        });
+        // One that cannot has the first until the second.
+        let (kept, over) = match done.is_ok() && !made.is_null() {
+            true => (made, vec![(index, left), (index, right)]),
+            false => (left, vec![(index, right)]),
+        };
+        self.dispose_arbitrary(over);
+        Ok(kept)
+    }
+
     /// Lets the plug-in dispose the data the frame made.
     fn dispose_arbitrary(&self, made: Vec<(usize, ae::PF_ArbitraryH)>) {
         for (index, handle) in made {
@@ -4666,7 +5048,10 @@ impl Module {
                     }
                 }
                 ParamValue::Arbitrary(flat) if def.param_type == ae::PF_Param_ARBITRARY_DATA => {
-                    match self.unflatten(i, flat) {
+                    let mut keys = context.animation.params.iter();
+                    let keys = keys.find(|k| k.param as usize + 1 == i);
+                    let t = f64::from(when.at.time) / f64::from(when.at.scale.max(1));
+                    match self.data_at(i, keys, t, flat) {
                         Ok(handle) => {
                             def.u.arb_d.value = handle;
                             arbitrary.push((i, handle));
@@ -4712,6 +5097,7 @@ impl Module {
         Ok(Call {
             sequence: instance.sequence,
             frame: Some(FrameCall {
+                module: self,
                 when,
                 instance: instance.id,
                 animation: context.animation.clone(),
@@ -6285,6 +6671,7 @@ pub(crate) mod tests {
     /// it did not get.
     #[test]
     fn an_effect_that_did_not_start_is_not_set_down() {
+        let _alone = crate::gaps::alone();
         let dir = std::env::temp_dir().join(format!("bae-aex-setup-{}", std::process::id()));
         let path = dir.join("Movie.plugin");
         bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
@@ -6384,6 +6771,161 @@ pub(crate) mod tests {
         assert_eq!(told(None), [0, 0]);
         assert_eq!(told(Some([180.0, -90.0])), [32768, -16384]);
         assert_eq!(told(Some([720.0, 360.0])), [131072, 65536]);
+        module.forget(instance);
+    }
+
+    /// What [`own_data`] saw: its data now and a second later; then how many
+    /// handles it made and gave back.
+    static DATA: std::sync::Mutex<([f64; 2], [i32; 2])> = std::sync::Mutex::new(([0.0; 2], [0; 2]));
+
+    /// An effect with one number of its own that only it can read: arbitrary
+    /// data, a handle at the number, kept as its bytes.
+    unsafe extern "C" fn own_data(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        fn made(value: f64) -> ae::PF_ArbitraryH {
+            DATA.lock().unwrap().1[0] += 1;
+            Box::into_raw(Box::new(value)).cast()
+        }
+        // SAFETY: the host's structs of each command, and this effect's data.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let of = |h: ae::PF_ArbitraryH| *h.cast::<f64>();
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    def.param_type = ae::PF_Param_ARBITRARY_DATA;
+                    def.u.arb_d.dephault = made(1.0);
+                    i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    o.num_params = 2;
+                }
+                c if c == ae::PF_Cmd_ARBITRARY_CALLBACK as u32 => {
+                    let e = &mut *extra.cast::<ae::PF_ArbParamsExtra>();
+                    match e.which_function as u32 {
+                        f if f == ae::PF_Arbitrary_FLAT_SIZE_FUNC as u32 => {
+                            *e.u.flat_size_func_params.flat_data_sizePLu = 8;
+                        }
+                        f if f == ae::PF_Arbitrary_FLATTEN_FUNC as u32 => {
+                            let to = &e.u.flatten_func_params;
+                            to.flat_dataPV.cast::<f64>().write_unaligned(of(to.arbH));
+                        }
+                        f if f == ae::PF_Arbitrary_UNFLATTEN_FUNC as u32 => {
+                            let from = &e.u.unflatten_func_params;
+                            *from.arbPH = made(from.flat_dataPV.cast::<f64>().read_unaligned());
+                        }
+                        f if f == ae::PF_Arbitrary_INTERP_FUNC as u32 => {
+                            let p = &e.u.interp_func_params;
+                            let (a, b) = (of(p.left_arbH), of(p.right_arbH));
+                            *p.interpPH = made(a + (b - a) * p.tF);
+                        }
+                        f if f == ae::PF_Arbitrary_DISPOSE_FUNC as u32 => {
+                            drop(Box::from_raw(e.u.dispose_func_params.arbH.cast::<f64>()));
+                            DATA.lock().unwrap().1[1] += 1;
+                        }
+                        _ => return ae::PF_Err_BAD_CALLBACK_PARAM as _,
+                    }
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let checkout = i.inter.checkout_param.unwrap();
+                    let seen = [0, 30].map(|later| {
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        let time = i.current_time + later;
+                        checkout(i.effect_ref, 1, time, 1, i.time_scale, &mut def);
+                        let value = of(def.u.arb_d.value);
+                        i.inter.checkin_param.unwrap()(i.effect_ref, &mut def);
+                        value
+                    });
+                    DATA.lock().unwrap().0 = seen;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// Between two keyframes of data BAE cannot read, the plug-in says what it
+    /// is, eased as the keyframes are; at them, before, after and on hold it is
+    /// theirs. The same for a time it asks for. It gets back all it made.
+    #[test]
+    fn a_plugin_says_what_its_data_is_between_keyframes() {
+        use bae_model::{Interpolation, Keyframe, Time, Value};
+        let module = super::dialog::tests::set_up("OwnData", own_data);
+        let flat = |v: f64| v.to_ne_bytes().to_vec();
+        let key = |time: i64, v: f64, hold: bool| {
+            let mut key = Keyframe::linear(Value::Bytes(flat(v)));
+            if hold {
+                key.interp_out = Interpolation::Hold;
+            }
+            let of = ParamKey {
+                time: time as f64,
+                value: ParamValue::Arbitrary(flat(v)),
+                hold,
+            };
+            (of, (Time::from_seconds(time as f64), key))
+        };
+        let (keys, curve): (Vec<_>, Vec<_>) =
+            [key(1, 10.0, false), key(3, 20.0, true), key(5, 90.0, false)]
+                .into_iter()
+                .unzip();
+        let context = FrameContext {
+            animation: Animation {
+                document: 1,
+                params: vec![ParamKeys {
+                    param: 0,
+                    keys,
+                    expression: None,
+                    samples: Vec::new(),
+                    curve: Some(bae_aex_host::ipc::ParamCurve {
+                        keys: curve,
+                        spatial: false,
+                        s: 1.0,
+                    }),
+                }],
+            },
+            ..FrameContext::default()
+        };
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &still_frame(), [4, 2], &kept).unwrap();
+        let mut told = |time: i32| {
+            let mut when = still_frame();
+            when.at.time = time;
+            // BAE's own value: the last keyframe's, held.
+            let values = [ParamValue::Arbitrary(flat(10.0))];
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(
+                &mut instance,
+                &when,
+                &values,
+                all,
+                None,
+                eight,
+                &[],
+                &context,
+            );
+            asked.unwrap();
+            DATA.lock().unwrap().0
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        for (time, want) in [
+            (0, [10.0, 10.0]),
+            (30, [10.0, 15.0]),
+            (45, [12.5, 17.5]),
+            (90, [20.0, 20.0]),
+            (150, [90.0, 90.0]),
+        ] {
+            let got = told(time);
+            assert!(near(got, want), "at frame {time}: {got:?}, not {want:?}");
+        }
+        let [made, back] = DATA.lock().unwrap().1;
+        assert_eq!(made - back, 1, "all but the default, of {made}");
         module.forget(instance);
     }
 
@@ -7578,19 +8120,19 @@ pub(crate) mod tests {
             store_pixel(&src, 0, 0, [0.5, 0.0, 0.0, 0.5]);
             let over = mode(ae::PF_Xfer_IN_FRONT as _, 255);
             let (null, no_mask) = (std::ptr::null(), std::ptr::null());
-            transfer(&mut call, false, null, &src, &over, no_mask, 0, 0, &mut dst);
-            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.5]);
+            let all = ae::PF_Field_FRAME as ae::PF_Field;
+            transfer(&mut call, null, &src, &over, no_mask, 0, 0, all, &mut dst);
+            assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.5, 0.0, 0.25]);
             let half = mode(ae::PF_Xfer_IN_FRONT as _, 128);
-            transfer(&mut call, false, null, &src, &half, no_mask, 1, 0, &mut dst);
+            transfer(&mut call, null, &src, &half, no_mask, 1, 0, all, &mut dst);
             let [a, _, _, blue] = load_pixel(&dst, 1, 0);
             assert!((a - 0.5 * 128.0 / 255.0).abs() < 1e-6, "{a}");
-            // The world holds straight colour: the premultiplied source's
-            // blue at full strength.
-            assert!((blue - 1.0).abs() < 1e-6, "{blue}");
+            // Both worlds hold straight colour.
+            assert!((blue - 0.5).abs() < 1e-6, "{blue}");
             store_pixel(&dst, 0, 0, [1.0, 0.25, 0.25, 0.25]);
             store_pixel(&src, 0, 0, [1.0, 0.5, 0.5, 0.5]);
             let add = mode(ae::PF_Xfer_ADD as _, 255);
-            transfer(&mut call, false, null, &src, &add, no_mask, 0, 0, &mut dst);
+            transfer(&mut call, null, &src, &add, no_mask, 0, 0, all, &mut dst);
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.75, 0.75, 0.75]);
             free_world(&mut dst);
             free_world(&mut src);
@@ -7604,7 +8146,7 @@ pub(crate) mod tests {
             for (xfer, sum) in [(ae::PF_Xfer_ADD, 0.76), (ae::PF_Xfer_LINEAR_DODGE, 0.68)] {
                 store_pixel(&dst, 0, 0, [1.0, 0.6, 0.6, 0.6]);
                 let mode = mode(xfer as _, 255);
-                transfer(&mut call, true, null, &src, &mode, no_mask, 0, 0, &mut dst);
+                transfer(&mut call, null, &src, &mode, no_mask, 0, 0, all, &mut dst);
                 let [_, red, ..] = load_pixel(&dst, 0, 0);
                 assert!((red - sum).abs() < 0.005, "{red} {sum}");
             }
@@ -7698,6 +8240,33 @@ pub(crate) mod tests {
             for world in [&mut a, &mut b, &mut d] {
                 free_world(world);
             }
+        }
+    }
+
+    /// Worlds' pixels are as aligned as AE's (vector loads need it, and
+    /// Windows' allocator gives 16 bytes): a page for a page or more, else
+    /// 128 bytes; zeroed, and freed with the world.
+    #[test]
+    fn world_pixels_are_aligned_as_in_after_effects() {
+        for (w, h, format, align) in [
+            (1, 1, ARGB32, 128),
+            (17, 9, ARGB64, 128),
+            (16, 64, ARGB32, 4096),
+            (194, 120, ARGB128, 4096),
+            (0, 0, ARGB32, 128),
+        ] {
+            // SAFETY: all-zero is a valid world; `make_world` fills it.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            let at = world.data as usize;
+            assert_eq!(at % align, 0, "{w}x{h}: {at:#x}");
+            let len = world.rowbytes as usize * h as usize;
+            // SAFETY: the world's pixels hold `len` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(world.data.cast::<u8>(), len) };
+            assert!(bytes.iter().all(|b| *b == 0));
+            // SAFETY: a world `make_world` filled.
+            assert_eq!(unsafe { free_world(&mut world) }, 0);
+            assert!(world.data.is_null());
         }
     }
 
