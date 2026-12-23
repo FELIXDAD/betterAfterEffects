@@ -1244,7 +1244,11 @@ impl GpuProgram {
                 layout: Some(&pipeline_layout),
                 module: &shader,
                 entry_point: Some(entry.as_str()),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: (effect.decl.passes.get(i))
+                        .is_none_or(|pass| pass.zero_workgroup_memory),
+                    ..Default::default()
+                },
                 cache: None,
             });
             passes.push(PassProgram {

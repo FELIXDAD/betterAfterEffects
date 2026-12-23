@@ -825,6 +825,10 @@ pub enum TextureRect {
     Input,
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// `[[effect.pass]]`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -840,6 +844,11 @@ pub struct PassDecl {
     /// the same output in different ways.
     #[serde(default)]
     pub when: Option<String>,
+    /// `var<workgroup>` is zero when a workgroup starts, as WGSL has it. A
+    /// pass that writes it all before reading it can do without: Windows'
+    /// shader compiler takes a minute to clear some thousand words.
+    #[serde(default = "yes")]
+    pub zero_workgroup_memory: bool,
 }
 
 /// `[[effect.migration]]` (spec §6.5).
