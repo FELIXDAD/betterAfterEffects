@@ -114,6 +114,8 @@ pub struct Stage {
     previewing: bool,
     /// [`Stage::set_names_apart`].
     names_apart: bool,
+    /// [`Stage::locks_lifted`].
+    locks_lifted: bool,
 }
 
 impl std::fmt::Debug for Stage {
@@ -248,6 +250,7 @@ impl Stage {
             next_subscription: 0,
             previewing: false,
             names_apart: false,
+            locks_lifted: false,
             externals: FxHashMap::default(),
             ref_index: None,
             structure: 0,
@@ -492,6 +495,11 @@ impl Stage {
             == Some(true)
     }
 
+    /// Inside [`Transaction::lift_locks`]: commands do not ask for locks.
+    pub fn locks_lifted(&self) -> bool {
+        self.locks_lifted
+    }
+
     // ---- editing ----
 
     /// Run `f` as one undoable step by `author`. Edits go to the edit target unless
@@ -651,8 +659,11 @@ impl Stage {
             transfers: Default::default(),
         };
         let done = f(&mut tx).and_then(|r| {
-            std::mem::take(&mut tx.transfers).finish(&mut tx)?;
-            tx.number_new()?;
+            // The step's own work, also on a locked layer it made.
+            tx.allow_locked(|tx| {
+                std::mem::take(&mut tx.transfers).finish(tx)?;
+                tx.number_new()
+            })?;
             Ok(r)
         });
         match done {
@@ -1509,6 +1520,21 @@ impl Transaction<'_> {
         let r = f(self);
         self.allow_locked = before;
         r
+    }
+
+    /// Run `f` as a user's script edits: a locked layer takes the edits of
+    /// it too, also those a command refuses by itself ([`Stage::locks_lifted`]).
+    /// After Effects' scripts change locked layers (AE 26.2.1).
+    pub fn lift_locks<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = std::mem::replace(&mut self.stage.locks_lifted, true);
+        let r = self.allow_locked(f);
+        self.stage.locks_lifted = before;
+        r
+    }
+
+    /// The edits are a user's, not an assistant's.
+    pub fn by_user(&self) -> bool {
+        self.takes_over
     }
 
     /// Run `f` to bring back content as it was at an earlier version: the

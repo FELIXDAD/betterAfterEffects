@@ -508,8 +508,14 @@ impl RunState<'_, '_, '_> {
         self.tx.stage()
     }
 
-    /// Runs a registered command inside the script's transaction.
+    /// Runs a registered command inside the script's transaction. A user's
+    /// script changes locked layers, as in AE; what AE refuses on them is
+    /// refused by `prelude.js`. An assistant's script does not.
     pub fn invoke(&mut self, id: &str, params: Json) -> R {
+        self.invoke_with(id, params, self.tx.by_user())
+    }
+
+    fn invoke_with(&mut self, id: &str, params: Json, lift_locks: bool) -> R {
         if self.access != crate::ProjectAccess::Write {
             return Err("this plugin requires project write permission".into());
         }
@@ -532,7 +538,12 @@ impl RunState<'_, '_, '_> {
             ));
         }
         self.generation += 1;
-        cmd.run_json(self.tx, params).map_err(|e| e.to_string())
+        let out = if lift_locks {
+            self.tx.lift_locks(|tx| cmd.run_json(tx, params))
+        } else {
+            cmd.run_json(self.tx, params)
+        };
+        out.map_err(|e| e.to_string())
     }
 
     fn key_time(&self, path: &PrimPath, comp_seconds: f64) -> Time {
@@ -2190,7 +2201,9 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "invoke" => {
             let id = string(args, "id")?;
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            let out = s.invoke(&id, params)?;
+            // `bae.commands.invoke`, BAE's own: as from a menu.
+            let lift = s.tx.by_user() && args["own"] != true;
+            let out = s.invoke_with(&id, params, lift)?;
             if id == "layer.precompose"
                 && let Some(layer) = out["layer"].as_str().and_then(|p| PrimPath::new(p).ok())
             {
