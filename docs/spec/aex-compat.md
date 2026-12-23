@@ -443,7 +443,7 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 
 ### 3.16 全表：AE 给插件的每一样，BAE 有没有、和 AE 量过没有
 
-[`aex-interface.tsv`](aex-interface.tsv) 列出接口里的每一样：每个 suite 每个版本的每个函数、每个回调、命令、参数类型和标志、`out_flags`、事件、传来传去的结构里的每个字段。最后两列是“BAE 有没有”（`yes`、`no`；`no suite` 是整个 suite 都不给）和“和 AE 26.2.1 比过，结果写在哪”。2026-12-23 的条数（suite 只算最新版本）：
+[`aex-interface.tsv`](aex-interface.tsv) 列出接口里的每一样：每个 suite 每个版本的每个函数、每个回调、命令、参数类型和标志、`out_flags`、事件、传来传去的结构里的每个字段。表里只有 AE 的名字，SDK 不换就不变；BAE 有没有、比过没有，用下面的脚本现算。2026-12-23 上午的条数（suite 只算最新版本）：
 
 | | 和 AE 量过一样 | 有，没量过 | 没有 |
 |---|---|---|---|
@@ -457,8 +457,8 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 | 其余 | 1 | 56 | 13 |
 | 合计 | 60 | 890 | 686 |
 
-- 表由 `crates/bae-aex-runner/gen/interface.py` 生成，用法写在文件头上。加了函数、测试 `the_list_is_of_this_runner` 就会要求重新生成。
-- 量过的手工记在 `gen/measured.tsv`：量一条记一条，写明 AE 的规则在哪里。
+- `crates/bae-aex-runner/gen/interface.py` 生成这张表，另写一份带“BAE 有没有”（`yes`、`no`；`no suite` 是整个 suite 都不给）和“结果写在哪”两列的到 `target/aex-interface-bae.tsv`，用法写在文件头上。加函数、改函数都不用动表。
+- 量过的手工记在 `gen/measured.tsv`：量一条记一条，按字母顺序放，写明 AE 的规则在哪里。测试 `what_was_compared_is_there` 会查名字对不对、BAE 是不是真有。
 - 字段、标志、命令的“有”只看代码里用没用到这个名字，偏宽；以探针插件量的为准。
 - AE（26.2.1）只给它有的 suite 和版本：用自己的探针插件问遍接口里的每个名字和第 1 到 40 版，AE 给的写在 `crates/bae-aex-runner/src/ae_suites.rs`，BAE 照这张表给，多一个少一个都不行（测试 `suites_are_given_as_ae_gives_them`）。不给时的错误码是 `S!Fd`。表里有而 BAE 还没有函数的 suite 也给：插件拿得到，只有真的调用那个函数时才得到“没有这个回调”，日志里有函数名。Premiere 才有的几个（`PF Utility Suite`、`PF Source Settings Suite`、`PF Transition Suite`、`PF Background Frame Suite`）和 `PF Pixel Format Suite`、`PF Cache On Load Suite` 在 AE 里不给，BAE 也不给。
 

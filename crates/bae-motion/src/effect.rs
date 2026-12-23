@@ -623,8 +623,9 @@ pub fn instance_default(
     match (&param.default, layer_size(stage, layer)) {
         (Some(Value::Vec2(xy)), Some(s)) => Some(Value::Vec2(space.layer_pixels(*xy, s))),
         (Some(Value::Vec3([x, y, z])), Some(s)) if space == PointDefaultSpace::LayerFraction => {
+            // (AE: z of the height.)
             let [x, y] = space.layer_pixels([*x, *y], s);
-            Some(Value::Vec3([x, y, *z]))
+            Some(Value::Vec3([x, y, z * s[1]]))
         }
         _ => param.default.clone(),
     }
