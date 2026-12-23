@@ -292,6 +292,10 @@ const READ_AHEAD_FRAMES: u64 = 8;
 /// read-ahead job.
 pub(crate) const READ_AHEAD_SKIP: i64 = 8;
 
+/// How often a frame is asked of the shared decoders that gave it up
+/// ([`MediaLibrary::whoever_interrupts`]).
+const SHARED_TRIES: usize = 3;
+
 /// How far after a decoder's last frame a request still continues in it
 /// (reading on through the frames between is cheaper than a seek, which
 /// decodes from the preceding keyframe): a second of video, as far as the
@@ -437,7 +441,14 @@ impl FrameJob {
 struct DecodeQueue {
     state: Mutex<QueueState>,
     changed: parking_lot::Condvar,
+    /// Tests: called on the thread that reads, before (`false`) and after a
+    /// read whose end the queue does not know of yet.
+    #[cfg(test)]
+    around_read: Mutex<Option<AroundRead>>,
 }
+
+#[cfg(test)]
+type AroundRead = Arc<dyn Fn(FrameKey, bool) + Send + Sync>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -785,7 +796,9 @@ impl QueueState {
     fn finish(&mut self, key: FrameKey, bytes: u64, result: Result<(), MediaError>) {
         self.working_bytes -= bytes;
         self.running.remove(&key);
+        // (Given up says nothing about the file: who waits reads it.)
         if let Err(error) = result
+            && !matches!(error, MediaError::Canceled)
             && self.wanted.contains(&key)
         {
             self.failures.insert(key, error);
@@ -898,6 +911,12 @@ impl DecodeQueue {
                 } else {
                     0
                 };
+                #[cfg(test)]
+                let around_read = self.around_read.lock().clone();
+                #[cfg(test)]
+                if let Some(call) = around_read.as_ref().filter(|_| stage == Stage::Read) {
+                    call(key, false);
+                }
                 let began = Instant::now();
                 let result = guarded_decode(&path, || {
                     let library = library.upgrade().ok_or(MediaError::Canceled)?;
@@ -923,6 +942,10 @@ impl DecodeQueue {
                         Stage::Decode => job.decode(&library, input).map(|()| None),
                     }
                 });
+                #[cfg(test)]
+                if let Some(call) = around_read.as_ref().filter(|_| stage == Stage::Read) {
+                    call(key, true);
+                }
                 state = self.state.lock();
                 state.reading.remove(&key);
                 // One nobody waits for any more took its share of the link too.
@@ -938,6 +961,17 @@ impl DecodeQueue {
                 match result {
                     Ok(Some(input)) if state.wanted.contains(&key) => {
                         state.ready.push_back((job, input))
+                    }
+                    // Given up, and wanted again before this got here: it was
+                    // still running then, so nothing else reads it.
+                    Err(MediaError::Canceled)
+                        if stage == Stage::Read
+                            && state.wanted.contains(&key)
+                            && library.strong_count() > 0 =>
+                    {
+                        state.buffered -= compressed;
+                        state.running.remove(&key);
+                        state.pending.push_front(job);
                     }
                     other => {
                         state.buffered -= compressed;
@@ -1546,9 +1580,48 @@ impl MediaLibrary {
         None
     }
 
+    /// What `read` gets from the decoders everybody shares. They give a frame
+    /// up ([`MediaError::Canceled`]) when somebody else needs them or the file
+    /// is opened anew, which says nothing about the file: then it is read
+    /// again, and at last `alone`, from a decoder nobody else has.
+    fn whoever_interrupts<T>(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        mut read: impl FnMut() -> Result<T, MediaError>,
+        alone: impl FnOnce(&mut dyn MediaSource) -> Result<T, MediaError>,
+    ) -> Result<T, MediaError> {
+        for _ in 0..SHARED_TRIES {
+            match read() {
+                Err(MediaError::Canceled) => {
+                    tracing::debug!("{}: interrupted, read again", path.display());
+                }
+                result => return result,
+            }
+        }
+        let (mut source, _) = self.formats.open_for_library(path, options)?;
+        alone(source.as_mut())
+    }
+
     /// The GPU frame shown at footage time `time` (see [`Self::frame_index`]),
     /// from the cache or decoded. `request.index` is ignored.
     pub fn frame_at(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
+        self.whoever_interrupts(
+            path,
+            options,
+            || self.shared_frame_at(path, options, request, time, gpu),
+            |source| shown_at(source, request, time, gpu),
+        )
+    }
+
+    fn shared_frame_at(
         &self,
         path: &Path,
         options: &OpenOptions,
@@ -1614,6 +1687,22 @@ impl MediaLibrary {
     /// so playback finds them ready instead of waiting for the decoder.
     /// Every playhead of a movie gets its own decoder and job.
     pub fn frame_at_ahead(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+        time: Time,
+        gpu: &Arc<MediaGpu>,
+    ) -> Result<GpuFrame, MediaError> {
+        self.whoever_interrupts(
+            path,
+            options,
+            || self.shared_frame_at_ahead(path, options, request, time, gpu),
+            |source| shown_at(source, request, time, gpu),
+        )
+    }
+
+    fn shared_frame_at_ahead(
         &self,
         path: &Path,
         options: &OpenOptions,
@@ -1787,6 +1876,20 @@ impl MediaLibrary {
         options: &OpenOptions,
         request: &FrameRequest,
     ) -> Result<CpuFrame, MediaError> {
+        self.whoever_interrupts(
+            path,
+            options,
+            || self.shared_frame_cpu(path, options, request),
+            |source| source.decode_cpu(request),
+        )
+    }
+
+    fn shared_frame_cpu(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        request: &FrameRequest,
+    ) -> Result<CpuFrame, MediaError> {
         let file = self.file(path, options)?;
         let (session, _) = self
             .session(&file, path, options, request.index, Pick::Any)?
@@ -1934,6 +2037,17 @@ fn same_sequence(key: &SourceKey, path: &Path) -> bool {
         (Some(a), Some(b)) => a.prefix == b.prefix && a.suffix.eq_ignore_ascii_case(&b.suffix),
         _ => false,
     }
+}
+
+/// The frame `source` shows at `time`.
+fn shown_at(
+    source: &mut dyn MediaSource,
+    request: &FrameRequest,
+    time: Time,
+    gpu: &MediaGpu,
+) -> Result<GpuFrame, MediaError> {
+    let index = clamp_index(source.info(), frame_at(source.info(), time));
+    source.decode_gpu(&FrameRequest { index, ..*request }, gpu)
 }
 
 fn clamp_index(info: &MediaInfo, index: i64) -> i64 {
@@ -2460,6 +2574,217 @@ mod tests {
                     assert!((pixels.pixel_f32(0, 0)[0] - index as f32 * 100. / 255.).abs() < 0.02);
                 }
             }
+        }
+    }
+
+    /// The read-ahead gives a frame up, and the frame is wanted again before
+    /// the queue knows of that. An export drew colour bars for it, with
+    /// "cancelled" for a reason.
+    #[test]
+    fn a_frame_given_up_and_wanted_again_is_read() {
+        use exr::prelude::{SpecificChannels, Vec2, WritableImage as _, f16};
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = Arc::new(MediaGpu::new(ctx));
+        let rate = crate::FrameRate::FPS_30;
+        let open = OpenOptions::sequence(rate);
+        // Farther away than reading on goes.
+        const AWAY: i64 = 2 * READ_AHEAD_SKIP;
+        // Not so small that a JPEG's header is more than its pixels: files
+        // like that are not read in parts, and never given up.
+        const SIZE: u32 = 64;
+        for ext in ["jpg", "exr"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |i| dir.path().join(format!("frame_{i:04}.{ext}"));
+            for i in 0..=AWAY {
+                if ext == "jpg" {
+                    let grey = vec![if i == 0 { 200 } else { 0 }; (SIZE * SIZE * 3) as usize];
+                    let rgb = image::ExtendedColorType::Rgb8;
+                    let format = image::ImageFormat::Jpeg;
+                    image::save_buffer_with_format(path(i), &grey, SIZE, SIZE, rgb, format)
+                        .unwrap();
+                } else {
+                    let grey = f16::from_f32(if i == 0 { 200. / 255. } else { 0. });
+                    let channels =
+                        SpecificChannels::rgba(move |_: Vec2<usize>| (grey, grey, grey, f16::ONE));
+                    exr::prelude::Image::from_channels((SIZE as usize, SIZE as usize), channels)
+                        .write()
+                        .to_file(path(i))
+                        .unwrap();
+                }
+            }
+            let first = path(0);
+            let library = Arc::new(MediaLibrary::new(
+                MediaFormats::builtin(),
+                Arc::new(FrameCache::new(1 << 24)),
+            ));
+            library.info(&first, &open).unwrap();
+            let want = {
+                let (library, gpu, first) = (Arc::downgrade(&library), gpu.clone(), first.clone());
+                move |index| {
+                    let request = FrameRequest::new(index);
+                    let batch = [(first.clone(), open, request, rate.frame_to_time(index))];
+                    library.upgrade().unwrap().prepare_frame(&gpu, batch, None);
+                }
+            };
+            let (tell, told) = std::sync::mpsc::channel();
+            let calls = Arc::new(AtomicU64::new(0));
+            let (again, count) = (want.clone(), calls.clone());
+            *library.queue.around_read.lock() = Some(Arc::new(move |key, read| {
+                if key.index != 0 || count.fetch_add(1, Ordering::Relaxed) > 1 {
+                    return;
+                }
+                again(if read { 0 } else { AWAY });
+                if read {
+                    tell.send(()).unwrap();
+                }
+            }));
+            want(0);
+            told.recv().unwrap();
+            let request = FrameRequest::new(0);
+            let frame = library
+                .frame_at_ahead(&first, &open, &request, Time::ZERO, &gpu)
+                .unwrap_or_else(|error| panic!("{ext}: {error}"));
+            let grey = gpu.read_back(&frame).unwrap().pixel_f32(0, 0)[0];
+            assert!((grey - 200. / 255.).abs() < 0.02, "{ext}: {grey}");
+            assert!(calls.load(Ordering::Relaxed) > 2, "{ext}: never given up");
+            assert_eq!(library.open_error(&first), None);
+            let state = library.queue.state.lock();
+            assert!(state.failures.is_empty(), "{ext}: {:?}", state.failures);
+        }
+    }
+
+    /// A decoder that is interrupted, whoever by, is asked again; one that
+    /// cannot read the file is not.
+    #[test]
+    fn an_interrupted_decoder_is_not_a_damaged_file() {
+        /// Interrupted so many more times, by any of its decoders.
+        struct Interrupted(Arc<AtomicU64>, Arc<AtomicU64>, bool);
+        struct Source(MediaInfo, Arc<AtomicU64>, Arc<AtomicU64>, bool);
+        impl MediaSource for Source {
+            fn info(&self) -> &MediaInfo {
+                &self.0
+            }
+            fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
+                self.2.fetch_add(1, Ordering::Relaxed);
+                if self.3 {
+                    return Err(MediaError::decode(&self.0.path, "damaged"));
+                }
+                let less = |n: u64| n.checked_sub(1);
+                if (self.1)
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, less)
+                    .is_ok()
+                {
+                    return Err(MediaError::Canceled);
+                }
+                Ok(CpuFrame {
+                    width: 1,
+                    height: 1,
+                    format: crate::PixelFormat::Rgba8,
+                    data: vec![255; 4],
+                    pixel_aspect: crate::PixelAspect::SQUARE,
+                    alpha: crate::AlphaMode::Opaque,
+                    color: crate::ColorInfo::srgb(),
+                })
+            }
+        }
+        impl crate::source::MediaFormat for Interrupted {
+            fn id(&self) -> &str {
+                "interrupted"
+            }
+            fn extensions(&self) -> &[&str] {
+                &["clip"]
+            }
+            fn sniff(&self, _: &[u8]) -> bool {
+                true
+            }
+            fn is_image(&self) -> bool {
+                false
+            }
+            fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+                let info = MediaInfo {
+                    path: path.into(),
+                    kind: MediaKind::Movie,
+                    format: "interrupted".into(),
+                    video: Some(crate::VideoInfo {
+                        width: 1,
+                        height: 1,
+                        pixel_aspect: crate::PixelAspect::SQUARE,
+                        frame_rate: Some(crate::FrameRate::FPS_30),
+                        frame_count: Some(1),
+                        bit_depth: 8,
+                        sample_type: crate::SampleType::UInt,
+                        color: crate::ColorInfo::srgb(),
+                        alpha: crate::AlphaMode::Opaque,
+                        alpha_unlabeled: false,
+                        matte: [0; 3],
+                        codec: "none".into(),
+                    }),
+                    audio: Vec::new(),
+                    timecode: None,
+                    sequence: None,
+                };
+                Ok(Box::new(Source(
+                    info,
+                    self.0.clone(),
+                    self.1.clone(),
+                    self.2,
+                )))
+            }
+        }
+        let gpu = bae_gpu::testing::shared_context().map(|ctx| Arc::new(MediaGpu::new(ctx)));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.clip");
+        std::fs::write(&path, b"clip").unwrap();
+        let (open, request) = (OpenOptions::default(), FrameRequest::new(0));
+        type Read = fn(
+            &Arc<MediaLibrary>,
+            &Path,
+            &OpenOptions,
+            &FrameRequest,
+            &Option<Arc<MediaGpu>>,
+        ) -> Option<Result<(), MediaError>>;
+        let ways: [(&str, Read); 3] = [
+            ("cpu", |l, p, o, r, _| Some(l.frame_cpu(p, o, r).map(drop))),
+            ("at", |l, p, o, r, gpu| {
+                Some(l.frame_at(p, o, r, Time::ZERO, gpu.as_ref()?).map(drop))
+            }),
+            ("ahead", |l, p, o, r, gpu| {
+                Some(
+                    l.frame_at_ahead(p, o, r, Time::ZERO, gpu.as_ref()?)
+                        .map(drop),
+                )
+            }),
+        ];
+        for (name, read) in ways {
+            let library = |interrupts, damaged| {
+                let (left, calls) = (
+                    Arc::new(AtomicU64::new(interrupts)),
+                    Arc::new(AtomicU64::new(0)),
+                );
+                let format = Interrupted(left, calls.clone(), damaged);
+                let formats = MediaFormats::from_formats([
+                    Arc::new(format) as Arc<dyn crate::source::MediaFormat>
+                ]);
+                let cache = Arc::new(FrameCache::new(1 << 20));
+                (Arc::new(MediaLibrary::new(formats, cache)), calls)
+            };
+            for interrupts in 0..=SHARED_TRIES as u64 {
+                let (library, calls) = library(interrupts, false);
+                let Some(result) = read(&library, &path, &open, &request, &gpu) else {
+                    continue;
+                };
+                result.unwrap_or_else(|e| panic!("{name}, {interrupts} interrupts: {e}"));
+                assert_eq!(calls.load(Ordering::Relaxed), interrupts + 1, "{name}");
+                assert_eq!(library.open_error(&path), None);
+            }
+            let (library, calls) = library(0, true);
+            let Some(result) = read(&library, &path, &open, &request, &gpu) else {
+                continue;
+            };
+            assert!(matches!(result, Err(MediaError::Decode { .. })), "{name}");
+            assert_eq!(calls.load(Ordering::Relaxed), 1, "{name}");
         }
     }
 

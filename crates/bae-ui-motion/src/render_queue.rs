@@ -1527,6 +1527,8 @@ fn export_settings(
     audio_block: Option<Time>,
 ) -> ExportSettings {
     let mut settings = ExportSettings::new(job.format, output);
+    // Colour bars nobody asked for do not belong in the movie.
+    settings.stop_at_unreadable = true;
     if let Some(duration) = audio_block {
         settings.audio_block = duration;
     }
@@ -1655,6 +1657,14 @@ pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'sta
         })
         .replace("{codec}", codec)
         .replace("{size}", &format!("{} × {}", size[0], size[1])),
+        RenderError::UnreadableFootage {
+            file,
+            frame,
+            message,
+        } => tr(UNREADABLE)
+            .replace("{frame}", &frame.to_string())
+            .replace("{file}", file)
+            .replace("{reason}", message),
         RenderError::Gpu(bae_gpu::GpuError::Stopped) => tr(GPU_STOPPED).to_owned(),
         error => error.to_string(),
     }
@@ -1865,7 +1875,14 @@ pub(crate) fn render_job(
                             }
                         }
                     },
-                )?;
+                );
+                let report = match report {
+                    // Footage cannot be read without a GPU either.
+                    Err(RenderError::UnreadableFootage { .. }) if !gpu_runs_work(&gpu) => {
+                        return Err(gpu_stopped());
+                    }
+                    report => report?,
+                };
                 if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
                     return Err(gpu_stopped());
                 }
@@ -1980,6 +1997,8 @@ fn gpu_runs_work(gpu: &GpuContext) -> bool {
 fn gpu_stopped() -> RenderError {
     RenderError::Other(tr(GPU_STOPPED).to_owned())
 }
+
+const UNREADABLE: &str = "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.";
 
 const GPU_STOPPED: &str = "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.";
 
@@ -3723,6 +3742,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.",
         "GPU 已停止绘制，渲染出来的帧会是全黑的。请保存项目、重新启动 BAE 后再渲染。",
     ),
+    (
+        "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.",
+        "渲染停在了第 {frame} 帧：素材“{file}”读不出来（{reason}）。请检查这个文件，或者重新导入，然后再渲染。",
+    ),
     // A render that failed (#302): writing the output, preparing the project.
     (
         "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
@@ -4276,6 +4299,23 @@ mod tests {
         assert_eq!(
             failure_message(&error, zh),
             "无法用 H.264 编码 9000 × 9000 的画面。请改用 HEVC 或 ProRes，或者在输出模块里把尺寸改小。"
+        );
+        let error = RenderError::UnreadableFootage {
+            file: file.clone(),
+            frame: 12,
+            message: "damaged".into(),
+        };
+        assert_eq!(
+            failure_message(&error, |s| s),
+            format!(
+                "The render stopped at frame 12: the footage “{file}” could not be read (damaged). Check the file, or import it again, then render again."
+            )
+        );
+        assert_eq!(
+            failure_message(&error, zh),
+            format!(
+                "渲染停在了第 12 帧：素材“{file}”读不出来（damaged）。请检查这个文件，或者重新导入，然后再渲染。"
+            )
         );
         // Other errors keep their message (the queue's own are translated).
         let own = RenderError::Other("Output modules must use different files.".into());
@@ -6097,6 +6137,95 @@ mod tests {
             b.status
         );
         assert!(matches!(c.status, ItemStatus::Done { files: 2, .. }));
+    }
+
+    /// A sequence with a frame that cannot be read stops the render there
+    /// and says which; one with a frame that is not there renders colour bars
+    /// for it and is done with a warning (AE).
+    #[test]
+    fn unreadable_footage_stops_a_render_and_a_gap_does_not() {
+        use bae_model::{AuthorId, CommandRegistry};
+        use serde_json::json;
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        for damaged in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = |i| dir.path().join(format!("in_{i:04}.png"));
+            for i in 0..6 {
+                bae_render::fixture::write_label_png(&file(i), 40, 24, 0.1 * f64::from(i)).unwrap();
+            }
+            let third = file(3);
+            if damaged {
+                let png = std::fs::read(&third).unwrap();
+                std::fs::write(&third, &png[..png.len() / 2]).unwrap();
+            } else {
+                std::fs::remove_file(&third).unwrap();
+            }
+            let (mut stage, comp) = project();
+            let mut registry = CommandRegistry::with_builtins();
+            bae_motion::register_commands(&mut registry);
+            let author = AuthorId::new("test:sequence").unwrap();
+            let probed = crate::import::probe(
+                std::slice::from_ref(&file(0)),
+                &crate::import::ImportDefaults::default(),
+            );
+            let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+            let before = stage.children(&assets);
+            registry
+                .execute(
+                    &mut stage,
+                    &author,
+                    "item.import",
+                    json!({"files": probed.files}),
+                )
+                .unwrap();
+            let asset = stage
+                .children(&assets)
+                .into_iter()
+                .find(|p| !before.contains(p))
+                .unwrap();
+            registry
+                .execute(
+                    &mut stage,
+                    &author,
+                    "layer.create",
+                    json!({"comp": comp, "source": asset, "kind": "footage"}),
+                )
+                .unwrap();
+            let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+            let queue = SharedRenderQueue::default();
+            {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = (0, 5);
+                item.outputs[0].output = dir.path().join("out_[####].png").to_string_lossy().into();
+                assert!(q.begin());
+            }
+            let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+            let evaluator = AnimEvaluator::new(None);
+            run_worker(&queue, &snapshot, gpu.clone(), &[], None, evaluator, None);
+            let q = queue.lock();
+            let third = third.display().to_string();
+            match &q.items()[0].status {
+                ItemStatus::Failed(message) if damaged => {
+                    assert!(message.contains("frame 3:"), "{message}");
+                    assert!(message.contains(&third), "{message}");
+                    assert!(!dir.path().join("out_0003.png").exists());
+                }
+                ItemStatus::Done {
+                    files: 6, warnings, ..
+                } if !damaged => {
+                    let [warning] = &warnings[..] else {
+                        panic!("{warnings:?}");
+                    };
+                    assert!(warning.contains("on frame 3 "), "{warning}");
+                    assert!(warning.contains(&third), "{warning}");
+                }
+                status => panic!("damaged: {damaged}: {status:?}"),
+            }
+        }
     }
 
     #[test]
