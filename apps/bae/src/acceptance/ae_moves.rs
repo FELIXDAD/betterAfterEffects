@@ -42,6 +42,7 @@ fn ids_in(file: &Path) -> Vec<String> {
 /// Saves `h`'s project as `file` and opens that: what is not as it was.
 /// `theirs`: AE's own ids ([`ids_in`]), which stay; what was made since has
 /// another one in the file when AE has that for one of a comp's views.
+/// A layer is the one with its id, whatever its path ([`with_paths_of`]).
 fn lost(h: &mut Ui, theirs: &[String], file: &Path) -> Vec<String> {
     let doc = &mut h.state_mut().doc;
     if let Err(e) = doc.save_a_copy(file) {
@@ -67,7 +68,8 @@ fn lost(h: &mut Ui, theirs: &[String], file: &Path) -> Vec<String> {
 
 /// What `sent` says and `back` does not, and what is new there.
 fn differs(sent: &Stage, back: &Stage) -> Vec<String> {
-    let (sent, back) = (everything(sent), everything(back));
+    let sent = everything(sent);
+    let back = with_paths_of(&sent, everything(back));
     let mut out = Vec::new();
     for (path, attrs) in &sent {
         match back.get(path) {
@@ -81,6 +83,70 @@ fn differs(sent: &Stage, back: &Stage) -> Vec<String> {
     let new = back.keys().filter(|p| !sent.contains_key(*p));
     out.extend(new.map(|p| format!("{p} is new")));
     out
+}
+
+/// `back` with the layers' paths of `sent`. A path has a number after the name
+/// when another layer of the comp has the same one. That is not in the file, so
+/// it is gone once the other layer is in another comp: `s_2` comes back as `s`.
+/// AE's id says which layer it is.
+fn with_paths_of(
+    sent: &BTreeMap<String, Vec<String>>,
+    back: BTreeMap<String, Vec<String>>,
+) -> BTreeMap<String, Vec<String>> {
+    let id = |attrs: &[String]| attrs.iter().find(|a| a.starts_with("ae_id: ")).cloned();
+    let folder = |path: &str| path.rfind('/').map(|at| path[..at].to_owned());
+    let mut renamed = Vec::new();
+    for (path, attrs) in &back {
+        let (Some(layers), Some(this)) = (folder(path), id(attrs)) else {
+            continue;
+        };
+        if !layers.ends_with("/layers")
+            || sent.get(path).and_then(|a| id(a)).as_ref() == Some(&this)
+        {
+            continue;
+        }
+        let was = sent.iter().find(|(p, attrs)| {
+            folder(p).as_ref() == Some(&layers) && id(attrs).as_ref() == Some(&this)
+        });
+        if let Some((was, _)) = was {
+            renamed.push((path.clone(), was.clone()));
+        }
+    }
+    if renamed.is_empty() {
+        return back;
+    }
+    // All at once: one may have the path another one had.
+    let as_sent = |text: &str| {
+        let mut text = text.to_owned();
+        for (i, (is, _)) in renamed.iter().enumerate() {
+            text = with_path(&text, is, &format!("\0{i}\0"));
+        }
+        for (i, (_, was)) in renamed.iter().enumerate() {
+            text = text.replace(&format!("\0{i}\0"), was);
+        }
+        text
+    };
+    back.iter()
+        .map(|(path, attrs)| {
+            let attrs = attrs.iter().map(|a| as_sent(a)).collect();
+            (as_sent(path), attrs)
+        })
+        .collect()
+}
+
+/// `text` with `to` for the path `from`, also where that is the beginning of
+/// the path of something in it.
+fn with_path(text: &str, from: &str, to: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(from) {
+        let (before, after) = (&rest[..at], &rest[at + from.len()..]);
+        let longer = after.starts_with(|c: char| c.is_alphanumeric() || c == '_');
+        out.push_str(before);
+        out.push_str(if longer { from } else { to });
+        rest = after;
+    }
+    out + rest
 }
 
 fn projects(dir: &Path) -> Vec<PathBuf> {
@@ -185,6 +251,91 @@ fn pre_composed_layers_keep_what_ae_wrote() {
     }
     assert!(moved > 100, "{moved}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The first of two layers of one name goes into another comp. In the file the
+/// second one is the only one of that name, so its path is another one when it
+/// is opened. Its child, the layer it is the matte of and the expressions that
+/// read it still mean this layer.
+#[test]
+fn what_refers_to_a_layer_finds_it_under_another_path() {
+    use serde_json::{Value as Json, json};
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = gui();
+    let mut run = |id: &str, params: Json| {
+        let doc = &mut h.state_mut().doc;
+        let (done, output) = doc.run_with_output(&Invocation::with_params(id, params));
+        assert!(matches!(done, Outcome::Changed), "{id}: {done:?}");
+        output["path"].clone()
+    };
+    let comp = run(
+        "comp.create",
+        json!({"name": "Comp", "width": 240, "height": 160, "fps": 25, "duration": 705_600_000}),
+    );
+    let mut solid = |name: &str, turned: f64| {
+        let layer = run(
+            "layer.create",
+            json!({"comp": comp, "kind": "solid", "name": name, "color": [0.9, 0.3, 0.1, 1.0], "size": [120, 90]}),
+        );
+        run(
+            "attr.set",
+            json!({"path": layer, "attr": "transform:rotation", "value": {"type": "float", "value": turned}}),
+        );
+        layer
+    };
+    let first = solid("Same", 10.0);
+    let second = solid("Same", 25.0);
+    let child = solid("Child", 0.0);
+    let masked = solid("Masked", 0.0);
+    // (From the top: these two, the masked one, the child, the second.)
+    let by_number = solid("By number", 0.0);
+    let by_name = solid("By name", 0.0);
+    run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": second}),
+    );
+    run(
+        "layer.set_track_matte",
+        json!({"layers": [masked], "matte": "alpha", "source": second}),
+    );
+    for (layer, source) in [
+        (&by_name, "thisComp.layer(\"Same\").transform.rotation"),
+        (&by_number, "thisComp.layer(5).transform.rotation + 1"),
+    ] {
+        run(
+            "attr.set_expression",
+            json!({"path": layer, "attr": "transform:rotation", "source": source}),
+        );
+    }
+    run(
+        "layer.precompose",
+        json!({"layers": [first], "mode": "move"}),
+    );
+
+    // The path of the second one, when all of them mean it.
+    let meant = |stage: &Stage| {
+        let comps = bae_motion::query::comps(stage);
+        let named = |c: &&PrimPath| bae_motion::query::display_name_of(stage, c) == "Comp";
+        let comp = comps.iter().find(named).unwrap();
+        let mut eval = bae_anim::Evaluator::new();
+        let done = eval.evaluate_comp(stage, comp, bae_model::Time(0)).unwrap();
+        let layer = |name: &str| done.layers.iter().find(|l| &*l.name == name).unwrap();
+        let same = layer("Same");
+        assert_eq!(same.transform.rotation.z, 25.0);
+        let path = |at: Option<usize>| done.layers[at.unwrap()].path.clone();
+        assert_eq!(path(layer("Child").parent), same.path);
+        assert_eq!(path(layer("Masked").track_matte_layer), same.path);
+        assert_eq!(layer("By name").transform.rotation.z, 25.0);
+        assert_eq!(layer("By number").transform.rotation.z, 26.0);
+        same.path.clone()
+    };
+    let was = meant(h.state().stage());
+    let file = dir.path().join("same.aep");
+    h.state_mut().doc.save_a_copy(&file).unwrap();
+    let back = open(&file);
+    let is = meant(back.state().stage());
+    assert_ne!(was, is, "the same path: nothing was tried here");
+    assert!(looks_different(h.state().stage(), back.state().stage()).is_empty());
 }
 
 /// Each comp goes in turn: the file is whole without it, whichever one was
