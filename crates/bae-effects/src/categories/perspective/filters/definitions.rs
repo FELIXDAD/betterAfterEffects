@@ -141,7 +141,7 @@ fn cc_sphere() -> Builtin {
                 shader: &CC_SPHERE,
                 read: source_bounds,
                 inputs: &[(22, true)],
-                bounds: unchanged,
+                bounds: sphere_bounds,
             }),
             labels,
         ),

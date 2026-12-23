@@ -2843,6 +2843,10 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         which,
         value,
         animated: p.animated,
+        expression: (p.expression.as_ref()).map(|e| bae_aex_host::ipc::StreamExpression {
+            source: e.source.to_string(),
+            value: (e.value.as_ref()).and_then(bae_aex_host::ipc::stream_numbers),
+        }),
     })
 }
 
@@ -2905,17 +2909,10 @@ fn layer_stream_of(attr: &str) -> Option<i32> {
 }
 
 /// The keyframes of a layer's own data as a runner has them, made once in a state of the
-/// document.
+/// document and gone with it.
 fn key_set(curves: &bae_render::effect::LayerCurves) -> bae_aex_host::keys::KeySet {
     use bae_aex_host::keys::{KeySet, StreamKeys};
-    type Made = std::collections::HashMap<u64, Arc<[StreamKeys]>>;
-    static MADE: Mutex<Option<Made>> = Mutex::new(None);
-    let mut made = MADE.lock();
-    let made = made.get_or_insert_default();
-    if made.len() >= 1024 && !made.contains_key(&curves.hash()) {
-        made.clear();
-    }
-    let streams = made.entry(curves.hash()).or_insert_with(|| {
+    let make = || -> Arc<[StreamKeys]> {
         let marker = |at: &Time| (*at, bae_model::Keyframe::linear(Value::Float(0.0)));
         let own = curves.curves.iter().filter_map(|c| {
             Some(StreamKeys {
@@ -2930,10 +2927,11 @@ fn key_set(curves: &bae_render::effect::LayerCurves) -> bae_aex_host::keys::KeyS
             spatial: false,
         };
         own.chain([markers]).collect()
-    });
+    };
+    let streams = curves.made(make).map_or_else(make, |made| (*made).clone());
     KeySet {
         id: curves.hash(),
-        streams: Some(streams.clone()),
+        streams: Some(streams),
     }
 }
 
@@ -3497,6 +3495,21 @@ mod tests {
         }));
         assert!(!asked_more(&trees, &layers));
         assert!(!asked_more(&trees, &[]));
+    }
+
+    /// A layer's keyframes are made ready for runners once, and go with the state of the
+    /// document they are of: dragging a layer does not pile them up.
+    #[test]
+    fn keyframes_go_with_their_state() {
+        let curves = Arc::new(bae_render::effect::LayerCurves::default());
+        let (first, again) = (key_set(&curves), key_set(&curves));
+        let streams = first.streams.as_ref().unwrap();
+        assert!(Arc::ptr_eq(streams, again.streams.as_ref().unwrap()));
+        let held = Arc::downgrade(streams);
+        drop((first, again));
+        assert!(held.upgrade().is_some());
+        drop(curves);
+        assert!(held.upgrade().is_none());
     }
 
     /// The requested region follows the input when the renderer hands it at

@@ -49,7 +49,6 @@ const ENTRIES: &[&str] = &[
     "radial_shadow_over",
     "wipe_matte",
     "wipe_apply",
-    "radial_fast",
 ];
 
 /// The entries that read `src` between its pixels many times over.

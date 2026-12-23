@@ -166,10 +166,10 @@ fn wide_time_averages_frames_and_time_difference_compares_them() {
             comp
         }
     };
-    // One frame back (red), now and one frame on (blue), a third each.
+    // One frame back (red) counts half as much as now, and so does one on (blue).
     let wide = pixels(&mut r, scene("CC Wide Time", Vec::new()), 1.);
     let near = |a: &[u8], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 2);
-    assert!(near(&wide[..4], [85, 0, 170, 255]), "{:?}", &wide[..4]);
+    assert!(near(&wide[..4], [64, 0, 191, 255]), "{:?}", &wide[..4]);
     // Blue now against red one frame earlier: 50 % grey ± the difference.
     let difference = pixels(
         &mut r,
@@ -539,10 +539,24 @@ fn footage_pixel_motion_uses_the_app_interpolator() {
     assert_eq!(bae_render::png_out::read_rgba8(&file).unwrap().2, motion);
 }
 
+/// What AE 26.2.1 draws, frame by frame and through the render queue: no frame has any of
+/// the one before it. (BAE mixed them in before.)
 #[test]
-fn time_blend_uses_the_previous_surface_and_fx_pastes_the_downstream_copy() {
+fn time_blend_starts_every_frame_afresh() {
     let Some(mut r) = renderer() else { return };
-    for paired in [false, true] {
+    // Transfer, Accumulation, Clear To and what half red gets to, premultiplied.
+    let cases = [
+        (1, 0.6, 1, [29, 0, 0, 29]),
+        (1, 0.2, 1, [71, 0, 0, 71]),
+        (1, 0.6, 2, [128, 0, 0, 128]),
+        (16, 0.6, 1, [20, 0, 0, 51]),
+        (16, 0.6, 2, [128, 0, 0, 128]),
+        (2, 0.6, 1, [128, 0, 0, 128]),
+        (4, 0.6, 1, [128, 0, 0, 128]),
+    ];
+    for ((transfer, accumulation, clear, want), paired) in
+        cases.into_iter().flat_map(|c| [(c, false), (c, true)])
+    {
         let scene = |time: Time| {
             let mut comp = RenderComp::new(path("/comps/main"), 16, 8);
             comp.time = time;
@@ -550,57 +564,38 @@ fn time_blend_uses_the_previous_surface_and_fx_pastes_the_downstream_copy() {
                 CLIP,
                 16,
                 if time == Time::ZERO {
-                    [1., 0., 0., 1.]
-                } else {
                     [0., 0., 1., 1.]
+                } else {
+                    [1., 0., 0., 128. / 255.]
                 },
             );
             layer.time = time;
-            layer.effects = if paired {
-                let mut tint = effect(
-                    "paint",
-                    "ADBE Fill",
-                    vec![(2, Value::Color([0., 1., 0., 1.]))],
-                );
-                tint.enabled = time == Time::ZERO;
-                vec![
-                    effect(
-                        "paste",
-                        "CC Time Blend FX",
-                        vec![
-                            (1, Value::Int(2)),
-                            (3, Value::Float(0.5)),
-                            (4, Value::Int(2)),
-                        ],
-                    ),
-                    tint,
-                    effect("copy", "CC Time Blend FX", vec![]),
-                ]
+            let shift = u32::from(paired);
+            let mut values = vec![
+                (1 + shift, Value::Int(transfer)),
+                (2 + shift, Value::Float(accumulation)),
+                (3 + shift, Value::Int(clear)),
+            ];
+            let name = if paired {
+                values.push((1, Value::Int(2)));
+                "CC Time Blend FX"
             } else {
-                vec![effect(
-                    "blend",
-                    "CC Time Blend",
-                    vec![(2, Value::Float(0.5)), (3, Value::Int(2))],
-                )]
+                "CC Time Blend"
             };
+            layer.effects = vec![effect("blend", name, values)];
+            if paired {
+                layer.effects.push(effect("copy", name, vec![]));
+            }
             comp.layers.push(layer);
             comp
         };
         let _first = pixels(&mut r, scene, 0.);
         let second = pixels(&mut r, scene, 1. / 30.);
-        let expected = if paired {
-            [0, 128, 128, 255]
-        } else {
-            [128, 0, 128, 255]
-        };
-        for (channel, value) in second[..4].iter().zip(expected) {
-            assert!(
-                channel.abs_diff(value) <= 1,
-                "second frame {:?}",
-                &second[..4]
-            );
-        }
-
-        assert_eq!(&pixels(&mut r, scene, 4. / 30.)[..4], &[0, 0, 255, 255]);
+        let near = |(got, want): (&u8, &u8)| got.abs_diff(*want) <= 1;
+        assert!(
+            second[..4].iter().zip(&want).all(near),
+            "{transfer}, {accumulation}, {clear}, {paired}: {:?}, AE {want:?}",
+            &second[..4]
+        );
     }
 }

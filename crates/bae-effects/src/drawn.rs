@@ -18,7 +18,6 @@ const OWN_PIXEL: &[(&str, &[&str])] = &[
         &[
             "directional",
             "radial",
-            "radial_fast",
             "cc_radial",
             "mosaic_output",
             "matte_choke",

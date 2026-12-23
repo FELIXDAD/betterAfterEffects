@@ -471,7 +471,14 @@ pub(super) fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
                 blueF: v[3],
             },
         },
-        _ => ae::AEGP_StreamVal2 { one_d: v[0] },
+        // (Nothing else in the rest of it, as in AE.)
+        _ => ae::AEGP_StreamVal2 {
+            three_d: ae::AEGP_ThreeDVal {
+                x: v[0],
+                y: 0.0,
+                z: 0.0,
+            },
+        },
     }
 }
 
@@ -487,6 +494,7 @@ fn value_at(
     s: StreamRef,
     mode: ae::AEGP_LTimeMode,
     t: &ae::A_Time,
+    pre_expression: bool,
 ) -> Result<ae::AEGP_StreamVal2, Cow<'static, str>> {
     let now = is_now(&frame.when, mode, t);
     match s {
@@ -517,7 +525,7 @@ fn value_at(
             let Some(st) = streams.iter().find(|x| x.which == which) else {
                 // A layer whose time is not remapped has a value all the same.
                 if which == TIME_REMAP && !streams.is_empty() {
-                    return Ok(ae::AEGP_StreamVal2 { one_d: 0.0 });
+                    return Ok(layer_value(which, &[0.0; 4]));
                 }
                 return Err(missing(layer, which));
             };
@@ -527,6 +535,28 @@ fn value_at(
             let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
             let current = slot_seconds(frame, layer, comp, frame.when.comp_seconds());
             let now = (asked - current).abs() <= 0.5 / f64::from(t.scale.max(1));
+            let sent = frame.slot(layer).is_some_and(|s| s.keys.is_some());
+            if let Some(e) = st.expression.as_ref().filter(|_| !pre_expression) {
+                // (Before BAE says it, and when it fails: what it starts from.)
+                let mut value = e.value.unwrap_or(st.value);
+                if !now {
+                    // It is known for the frame's time only: as far from what it starts
+                    // from at another time as now.
+                    let keys = frame.slot(layer).and_then(|s| s.keys.as_ref());
+                    if let Some(then) = keys.and_then(|k| k.at(which, asked)) {
+                        for (v, (then, now)) in value.iter_mut().zip(then.iter().zip(&st.value)) {
+                            *v += then - now;
+                        }
+                    }
+                }
+                if !sent {
+                    // The frame is drawn again with what it gives.
+                    frame.want_layers(LayerDetail::Keys);
+                } else if !now {
+                    crate::gaps::as_now("an expression of a layer's");
+                }
+                return Ok(layer_value(which, &value));
+            }
             if !now
                 && let Some(keys) = &frame.slot(layer).and_then(|s| s.keys.clone())
                 && let Some(value) = keys.at(which, asked)
@@ -535,11 +565,9 @@ fn value_at(
             }
             let value = layer_value(which, &st.value);
             if !now && st.animated {
-                if frame.slot(layer).is_some_and(|s| s.keys.is_some()) {
-                    // (An expression's.)
-                    crate::gaps::as_now("an animated layer stream");
-                } else {
-                    // The frame is drawn again with its keyframes.
+                // The frame is drawn again with its keyframes. (With an expression on what
+                // does not move they say nothing.)
+                if !sent {
                     frame.want_layers(LayerDetail::Keys);
                 }
             }
@@ -1132,7 +1160,7 @@ unsafe extern "C" fn new_value(
         };
         return ok();
     }
-    match value_at(frame, s, mode, t) {
+    match value_at(frame, s, mode, t, pre_expression != 0) {
         Ok(val) => {
             *out = ae::AEGP_StreamValue2 { streamH: h, val };
             ok()
@@ -1233,7 +1261,9 @@ unsafe extern "C" fn layer_stream_value(
         }
     }
     let value = match frame {
-        Some(frame) => value_at(frame, s, mode, t).map_err(|what| not_given(&what)),
+        Some(frame) => {
+            value_at(frame, s, mode, t, pre_expression != 0).map_err(|what| not_given(&what))
+        }
         None if super::idle::layer(layer).is_some() => {
             idle_value(id, which as i32, mode, t, pre_expression)
         }
@@ -1280,8 +1310,14 @@ unsafe extern "C" fn expression_state(
     ok()
 }
 
-/// A parameter stream's expression (layer and mask streams' are not sent).
+/// A parameter or layer stream's expression (masks' are not sent).
 fn expression(frame: &FrameCall, s: StreamRef) -> Option<&str> {
+    if let StreamRef::Layer { layer, which } = s {
+        let stream = layer_streams(frame, layer)?
+            .iter()
+            .find(|x| x.which == which);
+        return Some(stream?.expression.as_ref()?.source.as_str());
+    }
     let StreamRef::Param(i) = s else {
         return None;
     };
@@ -1723,11 +1759,13 @@ pub(super) mod tests {
                     which: 1,
                     value: [10.0, 20.0, 0.0, 0.0],
                     animated: true,
+                    expression: None,
                 },
                 LayerStream {
                     which: 4,
                     value: [50.0, 0.0, 0.0, 0.0],
                     animated: false,
+                    expression: None,
                 },
             ],
             facts: None,
