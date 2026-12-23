@@ -206,6 +206,17 @@ fn values_above_white_pass_between_the_effects_they_do_in_after_effects() {
             );
         }
     }
+    // Posterize counts its steps on above white and, toward black, below it.
+    const STEPS: Applied<'_> = ("ADBE Posterize", &[(1, 32.)]);
+    const LESS: Applied<'_> = ("ADBE Exposure2", &[(4, -0.25)]);
+    const MORE: Applied<'_> = ("ADBE Exposure2", &[(4, 0.25)]);
+    for (level, effects, want) in [
+        (203., &[UP, STEPS, DOWN], 210.),
+        (20., &[LESS, STEPS, MORE], 42.),
+    ] {
+        let got = shown(&mut renderer, BitDepth::Bpc8, &comp(gray(level), effects));
+        assert!((got - want).abs() <= most, "{effects:?}: {got}, not {want}");
+    }
     let got = comp(gray(220.), &[DOUBLE, HALF]);
     let got = shown(&mut renderer, BitDepth::Float32, &got);
     assert!((got - 220.).abs() <= most, "32 bpc: {got}");
