@@ -114,7 +114,7 @@ mod tests {
 
     fn layers(ids: &[u64]) -> Vec<CompLayer> {
         let one = |id: &u64| {
-            let mut layer = crate::ipc::tests::layer_of(*id as u32);
+            let mut layer = crate::ipc::layer_of(*id as u32);
             layer.keys = Some(KeySet {
                 id: *id,
                 streams: Some(Arc::default()),

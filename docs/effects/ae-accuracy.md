@@ -443,9 +443,9 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | CC Force Motion Blur | `CC Force Motion Blur` | Rust | 20 组参数和 AE 的插件比：取哪些帧、各占多少完全一样；32 位平均差 0，8 位 0.8 级以内（插件往下取整）。默认参数每帧 4K 4.6 毫秒（插件 68），1080p 1.3 毫秒（插件 22）（M6）。以前两组随机参数差 0、8.6 级 |
-| CC Time Blend | `CC Time Blend` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 19.7，两组随机参数 0、30；插件都在 1 以内。1080p 每帧：插件约 9、10、9 毫秒（M6，三组参数） |
-| CC Time Blend FX | `CC Time Blend FX` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、128.7；插件都在 0.1 以内。1080p 每帧：插件约 3、2、9 毫秒（M6，三组参数） |
 | CC Wide Time | `CC Wide Time` | Rust | 12 组参数和 AE 的插件比：取哪些帧、各占多少完全一样；32 位平均差 0，8 位 1.7 级以内（插件往下取整）。默认参数每帧 4K 1.8 毫秒（插件 33），1080p 0.5 毫秒（插件 13）（M6）。以前差 3、21 级 |
+| CC Time Blend | `CC Time Blend` | Rust | AE 26.2.1 里它不混前面的帧（逐帧存图和渲染队列各 8 帧，8 种设置）：“混合”“混合 - 经典”从透明开始时图层变淡，其余不变。39 组参数和 AE 的插件比平均差 1 级以内 |
+| CC Time Blend FX | `CC Time Blend FX` | Rust | 同 CC Time Blend；“Paste”和“Copy”之间也不传画面 |
 | Echo | `ADBE Echo` | Rust | 有对照 14 组，最大差 2 / 平均差 1.15（一致） |
 | Pixel Motion Blur | `ADBE OFMotionBlur` | Rust | 有实现，没对照 |
 | Posterize Time | `ADBE Posterize Time` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |

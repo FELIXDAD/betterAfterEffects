@@ -642,8 +642,6 @@ const PLUGIN_FIRST: &[&str] = &[
     "CC Scatterize",
     "CC Snow",
     "CC Star Burst",
-    "CC Time Blend",
-    "CC Time Blend FX",
     "CC Vector Blur",
     "CS BlockLoad",
     "CS Color Neutralizer",
