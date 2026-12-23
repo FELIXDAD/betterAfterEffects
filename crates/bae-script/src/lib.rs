@@ -37,6 +37,7 @@ pub mod jsxbin;
 mod native;
 mod panel_program;
 mod sessions;
+mod text_ranges;
 pub use interactive::{ScriptWindow, ScriptWindows, TOO_MANY_TASKS};
 #[doc(hidden)]
 pub use native::COLLECT_ALWAYS;

@@ -1936,7 +1936,7 @@ fn value_control(
         // AE angles: revolutions + degrees (0x+30.0°), like Rotation.
         ParamKind::Angle => {
             let v = value.cloned().unwrap_or(Value::Float(0.0));
-            common::value_editor(ui, id, "rotation", &v, 1, label, expression)
+            common::value_editor(ui, id, "rotation", &v, 1, label, expression, None)
         }
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
@@ -2016,7 +2016,7 @@ fn value_control(
             if matches!(param.kind, ParamKind::Point | ParamKind::Point3d) {
                 point_button(ui, cx, effect, param.id, label);
             }
-            common::value_editor(ui, id, "param", &v, dims, label, expression)
+            common::value_editor(ui, id, "param", &v, dims, label, expression, None)
         }
         ParamKind::Layer => {
             let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);

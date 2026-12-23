@@ -315,3 +315,96 @@ fn locate_in_the_ae_control_project() {
         }
     }
 }
+
+/// A project next to its footage, saved on another computer (this one does not
+/// know where the footage was), with four pictures of different sizes.
+fn from_another_computer(dir: &std::path::Path) -> PathBuf {
+    let footage = dir.join("工程/素材");
+    std::fs::create_dir_all(footage.join("子")).unwrap();
+    let names = ["一.png", "二.png", "子/三.png", "子/四.png"];
+    for (i, name) in names.iter().enumerate() {
+        let mut picture = PNG.to_vec();
+        picture.resize(PNG.len() + i, 0);
+        std::fs::write(footage.join(name), picture).unwrap();
+    }
+    bae_model::asset::keep_in(&dir.join("another-computer"));
+    let mut h = gui();
+    let files: Vec<_> = names.iter().map(|name| footage.join(name)).collect();
+    let probed = bae_ui_motion::import::probe(&files, &Default::default());
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": probed.files}),
+    ));
+    let project = dir.join("工程/片子.bae");
+    h.state_mut().doc.save_as(&project).unwrap();
+    bae_model::asset::keep_in(&dir.join("this-computer"));
+    project
+}
+
+/// Which footage the app does not find, by name.
+fn missing(h: &Ui) -> Vec<String> {
+    let files = bae_render::AssetFiles::open(h.state().doc.location());
+    let stage = h.state().stage();
+    let items = stage.prims_of(&bae_model::PrimType::ASSET);
+    let gone = |item: &&PrimPath| files.file(&stage.prim(item).unwrap()).unwrap().is_none();
+    let gone = items.iter().filter(gone);
+    gone.map(|item| h.state().name(item)).collect()
+}
+
+/// On a computer that never had the footage, one file chosen by hand brings
+/// back the rest: under its old name, renamed, or exported again since.
+#[test]
+fn one_file_brings_the_others_back_on_another_computer() {
+    let test = "acceptance::import_preferences::locate_footage::one_file_brings_the_others_back_on_another_computer";
+    // (Where footage is on this computer is one list for the process.)
+    if !in_child(test, &[]) {
+        return;
+    }
+    for (chosen, exported_again) in [("一.png", false), ("一 最终.png", false), ("一.png", true)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = from_another_computer(&root);
+        let moved = root.join("硬盘/镜头");
+        std::fs::create_dir(root.join("硬盘")).unwrap();
+        std::fs::rename(root.join("工程/素材"), &moved).unwrap();
+        std::fs::rename(moved.join("一.png"), moved.join(chosen)).unwrap();
+        if exported_again {
+            std::fs::write(moved.join(chosen), [PNG, &[0; 100]].concat()).unwrap();
+        }
+        let mut h = gui();
+        h.state_mut().dispatch(Invocation::with_params(
+            bae_ui::action::ids::OPEN_PROJECT,
+            serde_json::json!({"path": project}),
+        ));
+        // File ▸ Dependencies ▸ Find Missing Footage lists them once the first
+        // look for the footage is done.
+        h.state_mut()
+            .invoke(Invocation::new("motion.file.find_missing_footage"));
+        settle(&mut h);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while find_text(&h, "四.png").is_none() {
+            assert!(std::time::Instant::now() < deadline, "not listed");
+            frame(&mut h);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut h);
+        if dialog_open(&h) {
+            // What is missing.
+            key(&mut h, Modifiers::NONE, Key::Enter);
+        }
+        let before = missing(&h);
+        assert_eq!(before, ["一.png", "二.png", "三.png", "四.png"]);
+        let items = h.state().stage().prims_of(&bae_model::PrimType::ASSET);
+        locate_from_project(&mut h, &items[0], moved.join(chosen));
+        settle(&mut h);
+        assert_eq!(missing(&h), [""; 0], "{chosen} {exported_again}");
+        let found = format!("{} 3", bae_ui::tr("Additional footage items found:"));
+        assert!(!find_texts(&h, |text| text.contains(&found)).is_empty());
+        // One step, whichever way.
+        h.state_mut()
+            .doc
+            .run(&Invocation::new(bae_ui::action::ids::UNDO));
+        assert_eq!(missing(&h), before);
+    }
+}
