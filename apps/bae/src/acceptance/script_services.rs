@@ -67,8 +67,13 @@ fn desktop_with(dir: &Path, write_files: bool) -> Ui {
     ui
 }
 
+/// (A computer that runs all the tests at once, and draws without a GPU, takes
+/// longer for a picture than a script may.)
 fn run(h: &mut Ui, source: &str) {
-    run_with(h, json!({"source":source,"interactive":true}));
+    run_with(
+        h,
+        json!({"source": source, "interactive": true, "time_limit": 600.0}),
+    );
 }
 
 fn run_with(h: &mut Ui, params: serde_json::Value) {
@@ -1060,7 +1065,11 @@ fn a_script_goes_on_in_the_project_it_opens() {
     );
     assert!(h.state().dialogs.unexpected.is_empty() && h.state().dialogs.errors.is_empty());
     assert_eq!(query::comps(h.state().doc.stage()).len(), 1);
-    // After Effects' projects too.
+    // After Effects' projects too. (This one has a font of the Mac's: elsewhere
+    // the warning opens, as soon as the computer's fonts are listed.)
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("type.do_not_warn_missing_fonts", true);
+    h.state().prefs.set(prefs).unwrap();
     ae_pictures::from_ae("eyes", dir.path());
     run(
         &mut h,
