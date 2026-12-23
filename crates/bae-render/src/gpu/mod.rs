@@ -351,6 +351,8 @@ pub(crate) struct Pipelines {
     module: wgpu::ShaderModule,
     /// `module` for [`BlendKind::InPlace`], where the GPU can.
     in_place: Option<wgpu::ShaderModule>,
+    /// [`bae_gpu::GpuContext::loads_edge_texels`].
+    load_edge_texels: bool,
     layout: wgpu::PipelineLayout,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
@@ -506,6 +508,7 @@ impl Shared {
         Pipelines {
             module: b.module.clone(),
             in_place: b.in_place.clone(),
+            load_edge_texels: b.load_edge_texels,
             layout: b.layout.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
@@ -558,7 +561,14 @@ impl Shared {
             Some(module) if key.1 == BlendKind::InPlace => module,
             _ => &self.base.module,
         };
-        composite_pipeline(&self.device, module, &self.base.layout, key)
+        let base = &self.base;
+        composite_pipeline(
+            &self.device,
+            module,
+            &base.layout,
+            key,
+            base.load_edge_texels,
+        )
     }
 
     /// Compiles the composite pipeline `key` unless it exists.
@@ -988,6 +998,7 @@ impl Pipelines {
         Self {
             module,
             in_place,
+            load_edge_texels: gpu.loads_edge_texels(),
             layout,
             draws_layout,
             textures_layout,
@@ -1119,7 +1130,13 @@ impl Pipelines {
         if !self.composite.contains_key(&key) {
             let pipeline = match &self.shared {
                 Some(shared) => shared.composite(key)?,
-                None => composite_pipeline(device, &self.module, &self.layout, key),
+                None => composite_pipeline(
+                    device,
+                    &self.module,
+                    &self.layout,
+                    key,
+                    self.load_edge_texels,
+                ),
             };
             self.composite.insert(key, pipeline);
         }
@@ -1559,6 +1576,7 @@ fn composite_pipeline(
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     (format, kind, variant): CompositeKey,
+    load_edge_texels: bool,
 ) -> wgpu::RenderPipeline {
     let (vertex, fragment) = match variant {
         Variant::Plain => ("vs_main", "fs_main"),
@@ -1586,7 +1604,10 @@ fn composite_pipeline(
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some(fragment),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("LOAD_EDGE_TEXELS", f64::from(load_edge_texels))],
+                ..Default::default()
+            },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: kind.state(),

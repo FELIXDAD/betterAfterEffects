@@ -19,6 +19,9 @@ pub const POWER_ENV: &str = "BAE_GPU_POWER";
 /// Environment variable enabling (`1`) or disabling (`0`) backend API validation
 /// (Metal validation layer / D3D12 debug layer). Defaults to on in debug builds.
 pub const VALIDATION_ENV: &str = "BAE_GPU_VALIDATION";
+/// Environment variable: how shaders read the texels at an image's edge, whatever
+/// the adapter: `load` or `filter` ([`GpuContext::loads_edge_texels`]).
+pub const EDGES_ENV: &str = "BAE_GPU_EDGES";
 
 /// How the adapter (physical GPU) is chosen.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -75,6 +78,8 @@ pub struct GpuContextDescriptor {
     /// Panic on uncaptured wgpu errors instead of logging them. Defaults to on in
     /// debug builds so bugs surface in tests; release builds log and continue.
     pub panic_on_uncaptured_error: bool,
+    /// [`GpuContext::loads_edge_texels`] whatever the adapter.
+    pub load_edge_texels: Option<bool>,
 }
 
 impl Default for GpuContextDescriptor {
@@ -90,6 +95,7 @@ impl Default for GpuContextDescriptor {
             memory_hints: wgpu::MemoryHints::Performance,
             validation: cfg!(debug_assertions),
             panic_on_uncaptured_error: cfg!(debug_assertions),
+            load_edge_texels: None,
         }
     }
 }
@@ -129,6 +135,13 @@ impl GpuContextDescriptor {
         }
         if let Some(value) = env_value(VALIDATION_ENV) {
             self.validation = matches!(value.as_str(), "1" | "true" | "on" | "yes");
+        }
+        if let Some(value) = env_value(EDGES_ENV) {
+            match value.to_ascii_lowercase().as_str() {
+                "load" => self.load_edge_texels = Some(true),
+                "filter" => self.load_edge_texels = Some(false),
+                _ => tracing::warn!("{EDGES_ENV}={value:?} is not `load` or `filter`"),
+            }
         }
         self
     }
@@ -647,6 +660,21 @@ impl GpuContext {
     /// Capability flags derived from features, limits and format support.
     pub fn capabilities(&self) -> &GpuCapabilities {
         &self.capabilities
+    }
+
+    /// Whether shaders load the texels at an image's edge one by one. A filtered
+    /// lookup on the centre of a texel reads the next one as well, with weight
+    /// 0. Direct3D leaves it open whether a NaN or an infinity in it shows
+    /// (7.18.16.2 in its functional specification), and textures of the pool
+    /// are larger than their images and hold there what others left. In
+    /// Windows' software adapter it shows, in Apple's GPUs it does not; those
+    /// of others filter too, which is faster, until one is seen to need it.
+    pub fn loads_edge_texels(&self) -> bool {
+        self.descriptor.load_edge_texels.unwrap_or_else(|| {
+            self.info.device_type == wgpu::DeviceType::Cpu
+                || self.info.name.contains("Microsoft Basic Render Driver")
+                || self.info.name.contains("WARP")
+        })
     }
 
     /// The descriptor the context was created with.

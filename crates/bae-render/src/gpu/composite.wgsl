@@ -487,6 +487,30 @@ fn large_area(a: vec2<f32>, b: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
     return sum;
 }
 
+// `GpuContext::loads_edge_texels`.
+override LOAD_EDGE_TEXELS: bool = false;
+
+// Bilinear interpolation of the layer's image at `q`, in texels, at most half
+// a texel within `end`, where its content ends. With `LOAD_EDGE_TEXELS` a
+// lookup that reached the texel beyond, if with weight 0, loads its texels,
+// weighted in the 1/256 steps of the filter.
+fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>) -> vec4<f32> {
+    let last = ceil(end) - 1.0;
+    // (The coordinates of 16384 texels are good to 1/200.)
+    if !LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0)) {
+        return textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
+    }
+    let first = floor(q - 0.5);
+    let f = round((q - 0.5 - first) * 256.0) / 256.0;
+    let a = vec2<i32>(first);
+    let b = vec2<i32>(min(first + 1.0, last));
+    return mix(
+        mix(textureLoad(t_src, a, 0), textureLoad(t_src, vec2<i32>(b.x, a.y), 0), f.x),
+        mix(textureLoad(t_src, vec2<i32>(a.x, b.y), 0), textureLoad(t_src, b, 0), f.x),
+        f.y,
+    );
+}
+
 // AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
 // rotated, anisotropic, off the pixel grid): every source texel under a box
 // `widths` texels wide along the source axes, centred on the pixel, weighted
@@ -520,7 +544,7 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
             let wx0 = min(b.x, x + 1.0) - max(a.x, x);
             let wx1 = select(0.0, min(b.x, x + 2.0) - (x + 1.0), gx + 1 < count.x);
             let px = x + 0.5 + wx1 / (wx0 + wx1);
-            acc += textureSampleLevel(t_src, s_linear, vec2<f32>(px, py) * inv_size, 0.0) * ((wx0 + wx1) * (wy0 + wy1));
+            acc += src_linear(vec2<f32>(px, py), rect.zw, inv_size) * ((wx0 + wx1) * (wy0 + wy1));
         }
     }
     return area_value(acc, w, a, b, straight);
@@ -599,7 +623,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         } else if !minified && (flags & FLAG_BICUBIC) != 0u {
             src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
         } else if !minified {
-            src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
+            src = src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy);
         } else {
             src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u, (flags & FLAG_AREA) != 0u);
             // The box already weighs the layer's edge.

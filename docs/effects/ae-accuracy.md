@@ -37,7 +37,7 @@
 | 10 | Unmult（Universe） | `Universe_Utilities_Unmult_Premi` | 230 (9) | 别名（参数 Unmult、反转、容差），用 BAE 的 Unmult 渲染 | 插件本身的算法没法对照，按文档的含义对应 |
 | 11 | Lumetri Color | `ADBE Lumetri` | — | 39 组，平均差最大的原来是 HSL 辅助蒙版的模糊（模糊 30 平均差 4.09）。照 AE 实测改：蒙版模糊是 σ = 1.05 × 模糊值、只到 2.25σ 就截断的高斯（AE 的模糊蒙版在那之外是 0），模糊 10 / 30 最大差 28 / 30 → 21 / 10，平均差 1.57 / 4.09 → 0.88 / 1.26。淡化胶片的表格把满幅通道算成 0.99 左右，AE 在 32 时保持 1（84 时白色降到 212），后面的晕影把满幅通道当作剪切的白色（-1.2 时 255 → 238，0.99 却会降到 143）：现在表格结果离 1 不到 0.02 时保持 1，淡化胶片加晕影 90 → 20，淡化胶片单独 5 → 4。单项都一致；组合里还差的（都量过）：曝光加黑色 12（单独都一致：AE 对中间通道只加大约六成的黑色偏移，几种管线模型都对不上）；羽化 0 时 AE 的边从椭圆起往外 3/4 像素过渡，BAE 原来在椭圆两侧各半像素：改后羽化 0 的晕影 +1.2 / -1.2 / -2.5 最大差 107 / 74 / 105 → 31 / 41 / 39（剩下的在边上一圈像素里），加了两组参考图；负的晕影对少数高饱和色 AE 最低通道留 30–40、BAE 是 0：量下来绝大多数像素两边都是 0，例外只有 32 / 16883 个像素（-1.2），是 AE 的饱和度斜率比上限低 1–2%（线性值差约 0.007，编码后在暗通道放大），不再追；groups 36（晕影对已经去饱和、低于 1 的通道仍按白色处理）；all_six 64 来自 HSL 辅助和其他调整的组合（去掉辅助后 17） | 已知差异，不再追：曝光和黑色的组合、groups、all_six |
 | 12 | Cryptomatte | `Cryptomatte` | 207 (10) | 一致（见文末） | — |
-| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）3 组一致，最大差 1。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
+| 13 | Advanced Spill Suppressor | `ADBE Spill2` | 192 (6) | 标准（默认）一致：按整层绿、蓝哪个多决定压哪个。差 45 全在超级：它是 Premiere Ultra Key 的去溢色，保持 Rec.709 亮度，接近键色的颜色按去饱和处理（0 时纯绿不动，50 以上变灰），部分溢色按范围和溢色校正处理，依赖 Ultra Key 生成的遮罩（容差）。实测数据：色立方扫参数 | 超级先放（NAS 统计没记方法参数） |
 | 14 | Change Color | `ADBE Change Color` | 174 (6) | 实际输出（校正的图层）12 组最大差 1–4。255 只出现在“颜色校正遮罩”视图的 Alpha：遮罩 > 0 时不透明，柔和度边缘上遮罩约 0.0003 的像素 AE 和 BAE 各有翻转（每组 7–83 个，色相/色度模式方向相反），是 AE 整数度量的精度，不是公式错 | 不追（遮罩视图是预览用） |
 | 15 | Directional Blur | `ADBE Motion Blur` | 138 (6) | 10 组一致 | — |
 | 16 | EXtractoR | `EXtractoR` | 121 (10) | 8 组一致 | — |
@@ -308,12 +308,12 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Advanced Spill Suppressor | `ADBE Spill2` | 声明式（逐像素） | 有对照 5 组，最大差 45 / 平均差 4.74（有偏差） |
+| Advanced Spill Suppressor | `ADBE Spill2` | Rust | 标准方法 18 组一致（绿、蓝总量正好相等时除外）；超级有对照 50 组，有偏差，平均差 5 左右 |
 | CC Simple Wire Removal | `CC Simple Wire Removal` | Rust | 两组参数各比一帧：平均差 0.89，0.0% 的像素差超过 16 级 |
-| Color Difference Key | `ADBE Color Difference Key` | 声明式（计算） | 有对照 12 组，最大差 18 / 平均差 1.38（有偏差） |
+| Color Difference Key | `ADBE Color Difference Key` | 声明式（计算） | 有对照 178 组，最大差 2（“更精确”的四格预览除外） |
 | Color Range | `ADBE Color Range` | 声明式（逐像素） | 有对照 6 组，最大差 23 / 平均差 1.32（有偏差） |
-| Difference Matte | `ADBE Difference Matte2` | Rust | 有实现，没对照 |
-| Extract | `ADBE Extract` | 声明式（逐像素） | 有实现，没对照 |
+| Difference Matte | `ADBE Difference Matte2` | Rust | 有对照 36 组，平均差 ≤ 1.8（模糊 30 时） |
+| Extract | `ADBE Extract` | 声明式（逐像素） | 有对照 36 组，一致（最大差 1） |
 | Inner/Outer Key | `ADBE ATG Extract` | — | 没有 |
 | Key Cleaner | `ADBE KeyCleaner` | Rust | 有实现，没对照 |
 | Keylight (1.2) | `Keylight 906` | Rust | 有对照 29 组，最大差 115 / 平均差 4.70（有偏差：收缩/扩展的边缘像素；其余 0–23） |
@@ -352,13 +352,13 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Basic 3D | `ADBE Basic 3D` | Rust | 有实现，没对照 |
 | Basic Text | `ADBE Basic Text2` | Rust | 有实现，没对照 |
-| Color Key | `ADBE Color Key` | Rust | 有实现，没对照 |
+| Color Key | `ADBE Color Key` | Rust | 有对照 38 组，一致（最大差 2） |
 | Gaussian Blur (Legacy) | `ADBE Gaussian Blur` | Rust | 有对照 1 组，最大差 5 / 平均差 1.53（有偏差） |
 | Lightning | `ADBE Lightning` | Rust | 有实现，没对照 |
-| Luma Key | `ADBE Luma Key` | Rust | 有实现，没对照 |
+| Luma Key | `ADBE Luma Key` | Rust | 有对照 57 组，一致（最大差 2） |
 | Path Text | `ADBE Path Text` | Rust | 有实现，没对照 |
 | Reduce Interlace Flicker | `ADBE Reduce Interlace Flicker` | Rust | 有实现，没对照 |
-| Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有实现，没对照 |
+| Spill Suppressor | `ADBE Spill Suppressor` | 声明式（逐像素） | 有对照 24 组，一致（最大差 1） |
 | mocha shape | `ISL MochaShapeImporter` | — | 没有 |
 
 ### Perspective
@@ -466,7 +466,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC WarpoMatic | `CC WarpoMatic` | Rust | 两组参数各比一帧：平均差 3.06，4.0% 的像素差超过 16 级 |
 | Card Wipe | `APC CardWipeCam` | Rust | 有实现，没对照 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
-| Iris Wipe | `ADBE IRIS_WIPE` | 声明式（逐像素） | 有实现，没对照 |
+| Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |
 | Linear Wipe | `ADBE Linear Wipe` | Rust | 有对照 4 组，最大差 11 / 平均差 0.67（有偏差）；另有羽化 1–50 的 11 组，最大差 1–11 |
 | Radial Wipe | `ADBE Radial Wipe` | Rust | 有对照 4 组，最大差 9 / 平均差 0.77（有偏差）；另有羽化 0–64 的 11 组 |
 | Venetian Blinds | `ADBE Venetian Blinds` | Rust | 有对照 3 组，最大差 17 / 平均差 1.68（有偏差）；不羽化时 AE 边缘的抗锯齿方式不同（平均差约 1.5） |

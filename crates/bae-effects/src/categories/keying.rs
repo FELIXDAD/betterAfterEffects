@@ -2,11 +2,13 @@ pub(crate) mod keyer;
 use super::packages;
 use crate::Registry;
 mod cleanup;
+mod spill;
 
 pub(crate) fn register(registry: &mut Registry) {
     registry.native(keyer::prewarm, [keyer::builtin(keyer::Kind::Keylight)]);
     registry.native(keyer::prewarm, [keyer::builtin(keyer::Kind::Cleaner)]);
     registry.native(cleanup::prewarm, cleanup::builtins());
+    registry.native(spill::prewarm, [spill::builtin()]);
     packages(
         registry,
         &[embedded!(
@@ -17,7 +19,6 @@ pub(crate) fn register(registry: &mut Registry) {
                 "shaders/extract.wgsl",
                 "shaders/unmult.wgsl",
                 "shaders/linear_color_key.wgsl",
-                "shaders/advanced_spill_suppressor.wgsl",
                 "shaders/spill_suppressor.wgsl",
             ]
         )],

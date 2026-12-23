@@ -138,6 +138,7 @@ impl super::ExecCtx<'_> {
                 None,
             ));
         }
+        self.reserve(draws.len(), 0, 0);
         let first = self.write_draws(&draws);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bae-render.shadow-atlas"),
@@ -169,7 +170,7 @@ impl super::ExecCtx<'_> {
             return;
         };
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, self.draws_group, &[]);
+        pass.set_bind_group(0, &self.buffers.group, &[]);
         for (i, group) in groups.iter().enumerate() {
             pass.set_bind_group(1, group, &[]);
             let n = first + i as u32;
