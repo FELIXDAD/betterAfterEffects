@@ -31,7 +31,7 @@ impl Module {
         kept: &Kept,
     ) -> Result<Instance, Error> {
         let mut instance = self.instance_for(id, when, input, kept, true)?;
-        if kept.data.is_some() {
+        if kept.data.is_some() || std::env::var_os("BAE_AEX_NO_PACK").is_some() {
             return Ok(instance);
         }
         match self.pack(when, input, instance.sequence) {

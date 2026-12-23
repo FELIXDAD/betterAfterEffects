@@ -2070,6 +2070,20 @@ fn drawn_at(
 }
 
 /// Lets the plug-in delete its pre-render data.
+/// Lab: pre-render data used, deleted after the next SMART_PRE_RENDER.
+struct Late(ae::PF_PreRenderOutput);
+// SAFETY: only the runner's command thread uses it.
+unsafe impl Send for Late {}
+static LATE: std::sync::Mutex<Vec<Late>> = std::sync::Mutex::new(Vec::new());
+
+fn delete_late() {
+    let late = std::mem::take(&mut *LATE.lock().unwrap_or_else(|e| e.into_inner()));
+    for l in late {
+        eprintln!("bae-aex-runner: deleting pre-render data late");
+        delete_pre_render(&l.0);
+    }
+}
+
 fn delete_pre_render(pre: &ae::PF_PreRenderOutput) {
     if let (Some(delete), false) = (
         pre.delete_pre_render_data_func,
@@ -5927,6 +5941,7 @@ impl Module {
             std::ptr::null_mut(),
             (&raw mut extra).cast(),
         );
+        delete_late();
         if let Err(e) = ran {
             delete_pre_render(&output);
             return Err(e);
@@ -5997,7 +6012,15 @@ impl Module {
         let rendered = drawn_at(frame, result, || {
             self.run_smart_render(in_data, frame, &pre, wanted, depth, gpu)
         });
-        delete_pre_render(&pre);
+        if std::env::var_os("BAE_AEX_NO_DELETE").is_some() {
+            eprintln!("bae-aex-runner: pre-render data left (lab)");
+        } else if std::env::var_os("BAE_AEX_LATE_DELETE").is_some() {
+            LATE.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(Late(pre));
+        } else {
+            delete_pre_render(&pre);
+        }
         rendered
     }
 
