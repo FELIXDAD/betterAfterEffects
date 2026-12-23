@@ -232,8 +232,8 @@ callback	in_data->utils		gaussian_kernel	no
 callback	in_data->utils		iterate	yes	
 callback	in_data->utils		premultiply	yes	
 callback	in_data->utils		premultiply_color	yes	
-callback	in_data->utils		new_world	yes	
-callback	in_data->utils		dispose_world	yes	
+callback	in_data->utils		new_world	yes	20-aex-compat: a frame's clock, resolution and rows
+callback	in_data->utils		dispose_world	yes	20-aex-compat: a frame's clock, resolution and rows
 callback	in_data->utils		iterate_origin	yes	
 callback	in_data->utils		iterate_lut	yes	
 callback	in_data->utils		transfer_rect	yes	
@@ -308,28 +308,28 @@ callback	AEGP Compute Cache		delete_compute_value	yes
 field	PF_InData		inter	yes	
 field	PF_InData		utils	yes	
 field	PF_InData		effect_ref	yes	
-field	PF_InData		quality	yes	
+field	PF_InData		quality	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_InData		version	yes	
 field	PF_InData		serial_num	no	
 field	PF_InData		appl_id	yes	
 field	PF_InData		num_params	yes	
 field	PF_InData		what_cpu	no	
 field	PF_InData		what_fpu	no	
-field	PF_InData		current_time	yes	
-field	PF_InData		time_step	yes	
-field	PF_InData		total_time	yes	
-field	PF_InData		local_time_step	yes	
-field	PF_InData		time_scale	yes	
+field	PF_InData		current_time	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		time_step	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		total_time	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		local_time_step	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		time_scale	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_InData		field	yes	
 field	PF_InData		shutter_angle	no	
-field	PF_InData		width	yes	
-field	PF_InData		height	yes	
-field	PF_InData		extent_hint	yes	
+field	PF_InData		width	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		height	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		extent_hint	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_InData		output_origin_x	no	
 field	PF_InData		output_origin_y	no	
-field	PF_InData		downsample_x	yes	
-field	PF_InData		downsample_y	yes	
-field	PF_InData		pixel_aspect_ratio	yes	
+field	PF_InData		downsample_x	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		downsample_y	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData		pixel_aspect_ratio	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_InData		in_flags	yes	
 field	PF_InData		global_data	yes	
 field	PF_InData		sequence_data	yes	
@@ -358,14 +358,14 @@ field	PF_OutData		start_sampL	no
 field	PF_OutData		dur_sampL	no	
 field	PF_OutData		dest_snd	no	
 field	PF_OutData		out_flags2	yes	
-field	PF_LayerDef		world_flags	yes	
-field	PF_LayerDef		data	yes	
-field	PF_LayerDef		rowbytes	yes	
-field	PF_LayerDef		width	yes	
-field	PF_LayerDef		height	yes	
-field	PF_LayerDef		extent_hint	yes	
+field	PF_LayerDef		world_flags	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef		data	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef		rowbytes	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef		width	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef		height	yes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef		extent_hint	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_LayerDef		platform_ref	no	
-field	PF_LayerDef		pix_aspect_ratio	yes	
+field	PF_LayerDef		pix_aspect_ratio	yes	20-aex-compat: a frame's clock, resolution and rows
 field	PF_LayerDef		origin_x	yes	20-aex-compat: the part asked for
 field	PF_LayerDef		origin_y	yes	20-aex-compat: the part asked for
 field	PF_LayerDef		dephault	yes	
@@ -3734,11 +3734,11 @@ suite	PF Utility Suite	9	IsSourceTrackMediaTrimmed	no suite
 suite	PF Utility Suite	9	IsMediaTrimmed	no suite	
 suite	PF Utility Suite	9	IsTrackEmpty	no suite	
 suite	PF Utility Suite	9	IsTrackItemEffectAppliedToSynthetic	no suite	
-suite	PF World Suite	1	new_world	yes	
-suite	PF World Suite	1	dispose_world	yes	
-suite	PF World Suite	2	PF_NewWorld	yes	
-suite	PF World Suite	2	PF_DisposeWorld	yes	
-suite	PF World Suite	2	PF_GetPixelFormat	yes	
+suite	PF World Suite	1	new_world	yes	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	1	dispose_world	yes	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	2	PF_NewWorld	yes	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	2	PF_DisposeWorld	yes	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	2	PF_GetPixelFormat	yes	20-aex-compat: a frame's clock, resolution and rows
 suite	PF World Transform Suite	1	composite_rect	yes	
 suite	PF World Transform Suite	1	blend	yes	
 suite	PF World Transform Suite	1	convolve	yes	

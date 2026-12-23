@@ -31,3 +31,29 @@ callback	in_data->utils->colorCB	*	aex-runner color.rs: AE's answers
 suite	PF Color Suite	*	aex-runner color.rs: AE's answers
 suite	PF Color16 Suite	*	aex-runner color.rs: AE's answers
 suite	PF ColorFloat Suite	*	aex-runner color.rs: AE's answers
+field	PF_InData	quality	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	current_time	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	time_step	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	total_time	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	local_time_step	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	time_scale	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	width	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	height	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	extent_hint	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	downsample_x	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	downsample_y	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	pixel_aspect_ratio	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	world_flags	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	data	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	rowbytes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	width	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	height	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	extent_hint	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	pix_aspect_ratio	20-aex-compat: a frame's clock, resolution and rows
+callback	in_data->utils	new_world	20-aex-compat: a frame's clock, resolution and rows
+callback	in_data->utils	dispose_world	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	PF_NewWorld	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	PF_DisposeWorld	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	PF_GetPixelFormat	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	new_world	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	dispose_world	20-aex-compat: a frame's clock, resolution and rows

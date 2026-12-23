@@ -34,7 +34,7 @@ impl Module {
         if kept.data.is_some() {
             return Ok(instance);
         }
-        match self.pack(instance.sequence) {
+        match self.pack(&instance) {
             Ok(flat) => {
                 let made = instance.sequence;
                 instance.sequence = std::ptr::null_mut();
@@ -69,13 +69,17 @@ impl Module {
         })
     }
 
-    /// Has the plug-in pack up `sequence`, as a copy or else in place.
-    fn pack(&self, sequence: ae::PF_Handle) -> Result<ae::PF_Handle, Error> {
+    /// Has the plug-in pack up `instance`'s sequence data, as a copy or else in
+    /// place.
+    fn pack(&self, instance: &Instance) -> Result<ae::PF_Handle, Error> {
+        let sequence = instance.sequence;
         let mut call = Call {
             sequence,
             ..Call::default()
         };
         let mut in_data = self.in_data(&mut call);
+        let (when, input) = &instance.made_on;
+        layer_in_data(&mut in_data, when, self.smart(), *input);
         in_data.sequence_data = sequence;
         let (cmd, name) = if self.flattens_in_place() {
             (ae::PF_Cmd_SEQUENCE_FLATTEN as u32, "SEQUENCE_FLATTEN")
@@ -147,7 +151,7 @@ impl Module {
                 unsafe { std::slice::from_raw_parts(b.data.cast::<u8>(), b.size) }.to_vec()
             })
         };
-        let flat = self.pack(instance.sequence)?;
+        let flat = self.pack(instance)?;
         let bytes = bytes(flat);
         if !self.flattens_in_place() {
             if flat == instance.sequence {
