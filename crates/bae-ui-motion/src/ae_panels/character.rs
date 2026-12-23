@@ -230,7 +230,18 @@ impl Panel for CharacterPanel {
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
             .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
-        let range = session.lock().text_range(layers.first());
+        let (range, caret) = {
+            let s = session.lock();
+            (s.text_range(layers.first()), s.caret(layers.first()))
+        };
+        let mut about = super::text_menu::Selection {
+            layers: layers.clone(),
+            time,
+            range: range.clone(),
+            caret,
+            doc: doc.clone(),
+        };
+        let mut kern = None;
         let selected = common::SelectedStyles {
             doc: &doc,
             range: range.clone().unwrap_or(0..usize::MAX),
@@ -401,7 +412,9 @@ impl Panel for CharacterPanel {
                 tr("Set the kerning between two characters"),
             );
             at_x(ui, VALUE_A);
-            disabled_value(ui, tr("Metrics"));
+            kern = super::kerning::field(ui, cx, &mut gesture, id.with("kerning"), &about, |ui| {
+                at_x(ui, ARROW_A);
+            });
             at_x(ui, ICON_B);
             field_icon(
                 ui,
@@ -649,13 +662,11 @@ impl Panel for CharacterPanel {
             }
         });
 
-        super::text_menu::Selection {
-            layers,
-            time,
-            range,
-            doc,
+        if let Some((edit, range)) = kern {
+            merge(&mut change, edit);
+            about.range = range.or(about.range);
         }
-        .send(cx, change, gesture);
+        about.send(cx, change, gesture);
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -930,12 +941,37 @@ pub(crate) fn number(
     decimals: usize,
     label: &str,
 ) -> Option<f64> {
+    number_shown(ui, gesture, id, model, suffix, range, decimals, label, None)
+}
+
+/// [`number`], whose value `model` shows as `word`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn number_shown(
+    ui: &mut Ui,
+    gesture: &mut Gesture,
+    id: Id,
+    model: Option<f64>,
+    suffix: &str,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    label: &str,
+    word: Option<&str>,
+) -> Option<f64> {
     let key = id.with("scrub");
     let pending = ui.data(|d| d.get_temp::<f64>(key));
     let mut v = pending.or(model).unwrap_or_default();
     // AE: “72 px”, “86.4 px”: no trailing zeros, a space before the unit.
-    let display = move |x: f64| trimmed(x, decimals);
-    let parse = |t: &str| bae_ui::widgets::eval(t);
+    let word = word.map(str::to_owned);
+    let shows_word = word.is_some();
+    let display = move |x: f64| match &word {
+        Some(word) if Some(x) == model => word.clone(),
+        _ => trimmed(x, decimals),
+    };
+    let typed = std::cell::Cell::new(None);
+    let parse = |t: &str| {
+        typed.set(bae_ui::widgets::eval(t));
+        typed.get()
+    };
     let unit = if suffix.is_empty() {
         String::new()
     } else {
@@ -950,7 +986,7 @@ pub(crate) fn number(
                     .text(&display, &parse)
                     .speed(0.5)
                     .suffix(&unit)
-                    .range(range)
+                    .range(range.clone())
                     .label(label),
             )
         })
@@ -967,6 +1003,10 @@ pub(crate) fn number(
             return Some(v);
         }
         return None;
+    }
+    // The number the word stands for, typed, is not the word.
+    if let Some(typed) = typed.get().filter(|_| shows_word) {
+        return Some(typed.clamp(*range.start(), *range.end()));
     }
     (resp.changed() && Some(v) != model).then_some(v)
 }

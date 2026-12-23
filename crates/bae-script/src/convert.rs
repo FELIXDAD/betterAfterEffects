@@ -3,8 +3,9 @@
 //! times, layer/item paths for references, `{text, fontSize, …}` for a
 //! `TextDocument` and `{vertices, inTangents, outTangents, closed}` for a Shape.
 
-use bae_model::{AutoKern, BaselineDirection, BaselineOption, LineOrientation, TextJoin};
+use bae_model::{AutoKern, BaselineDirection, BaselineOption, BoxAlign, FirstBaseline};
 use bae_model::{BezierPath, FeatherPoint, PrimPath, TextDocument, Time, Value, ValueType};
+use bae_model::{LineOrientation, TextJoin};
 use bae_motion::text::TextStyleChange;
 use serde_json::{Value as Json, json};
 
@@ -73,8 +74,11 @@ pub fn text_to_js(d: &TextDocument) -> Json {
         "subscript": s.baseline_option == BaselineOption::Subscript,
         "fontCapsOption": if s.all_caps { ALL_CAPS } else if s.small_caps { SMALL_CAPS } else { 11012 },
         "fontBaselineOption": ae_number(&BASELINE_OPTIONS, s.baseline_option),
-        "kerning": 0,
-        "autoKernType": ae_number(&AUTO_KERNS, s.auto_kern),
+        "kerning": s.kerning,
+        "autoKernType": match s.kerning {
+            0.0 => ae_number(&AUTO_KERNS, s.auto_kern),
+            _ => ae_number(&AUTO_KERNS, AutoKern::None),
+        },
         "ligature": s.ligatures,
         "digitSet": if s.hindi_digits { HINDI_DIGITS } else { 12012 },
         "noBreak": s.no_break,
@@ -101,8 +105,22 @@ pub fn text_to_js(d: &TextDocument) -> Json {
         "boxTextSize": d.box_size,
         "boxTextPos": d.box_size.map(|_| d.box_position.unwrap_or_default()),
     });
-    if let (Json::Object(o), Json::Object(more)) = (&mut o, more) {
-        o.extend(more);
+    // Only a text with a box has them (AE).
+    let b = &d.text_box;
+    let of_box = json!({
+        "boxInsetSpacing": b.inset,
+        "boxVerticalAlignment": ae_number(&BOX_ALIGNS, b.align),
+        "boxFirstBaselineAlignment": ae_number(&FIRST_BASELINES, b.first_baseline),
+        "boxFirstBaselineAlignmentMinimum": b.first_baseline_min,
+        "boxAutoFitPolicy": 13412,
+    });
+    for more in [Some(more), d.box_size.map(|_| of_box)]
+        .into_iter()
+        .flatten()
+    {
+        if let (Json::Object(o), Json::Object(more)) = (&mut o, more) {
+            o.extend(more);
+        }
     }
     o
 }
@@ -181,6 +199,13 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
         justification: number("justification")
             .and_then(|n| of_ae_number(&JUSTIFICATIONS, n))
             .map(str::to_owned),
+        auto_kern: number("autoKernType").and_then(|n| of_ae_number(&AUTO_KERNS, n)),
+        kerning: number("kerning"),
+        box_inset: number("boxInsetSpacing"),
+        box_align: number("boxVerticalAlignment").and_then(|n| of_ae_number(&BOX_ALIGNS, n)),
+        first_baseline: number("boxFirstBaselineAlignment")
+            .and_then(|n| of_ae_number(&FIRST_BASELINES, n)),
+        first_baseline_min: number("boxFirstBaselineAlignmentMinimum"),
         ..TextStyleChange::default()
     }
     .apply(&mut doc, 0..usize::MAX);
@@ -189,7 +214,6 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
         _ => None,
     };
     let (fill, stroke) = (color("fillColor"), color("strokeColor"));
-    let kern = number("autoKernType").and_then(|n| of_ae_number(&AUTO_KERNS, n));
     doc.edit_styles(0..usize::MAX, |style| {
         if let Some([r, g, b]) = fill {
             style.fill_color = [r, g, b, style.fill_color[3]];
@@ -202,9 +226,6 @@ fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDo
             } else {
                 style.stroke_off_color = c;
             }
-        }
-        if let Some(kern) = kern {
-            style.auto_kern = kern;
         }
     });
     doc
@@ -250,6 +271,23 @@ const JUSTIFICATIONS: [(&str, u32); 7] = [
     ("justify_last_right", 7417),
     ("justify_last_center", 7418),
     ("justify_all", 7419),
+];
+const BOX_ALIGNS: [(BoxAlign, u32); 4] = [
+    (BoxAlign::Top, 12812),
+    (BoxAlign::Center, 12813),
+    (BoxAlign::Bottom, 12814),
+    (BoxAlign::Justify, 12815),
+];
+const FIRST_BASELINES: [(FirstBaseline, u32); 9] = [
+    (FirstBaseline::Minimum, 13012),
+    (FirstBaseline::Ascent, 13013),
+    (FirstBaseline::CapHeight, 13014),
+    (FirstBaseline::Leading, 13015),
+    (FirstBaseline::XHeight, 13016),
+    (FirstBaseline::EmBox, 13017),
+    (FirstBaseline::Legacy, 13018),
+    (FirstBaseline::MinimumAsian, 13019),
+    (FirstBaseline::TypoAscent, 13020),
 ];
 const AUTO_KERNS: [(AutoKern, u32); 3] = [
     (AutoKern::None, 11412),

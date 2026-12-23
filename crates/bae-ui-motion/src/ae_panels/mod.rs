@@ -5,6 +5,7 @@
 pub mod align;
 pub mod character;
 pub mod info;
+pub(crate) mod kerning;
 pub mod paragraph;
 pub(crate) mod text_menu;
 
@@ -115,6 +116,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "设置所选字符的比例间距",
     ),
     ("Metrics", "度量标准"),
+    ("Optical", "视觉"),
+    ("Kerning", "字偶间距"),
+    (
+        "Kerning on extended selections can only be set to Metrics or 0. To modify spacing between multiple characters, use the Tracking option.",
+        "扩展所选字符的字偶间距只能设置为“度量标准”或“0”。要修改多个字符间的间距，请使用“字符间距”选项。",
+    ),
     ("Auto", "自动"),
     ("px", "像素"),
     ("Fill Over Stroke", "在描边上填充"),
@@ -170,5 +177,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Adobe Single-line Composer", "Adobe 单行书写器"),
     ("Adobe Every-line Composer", "Adobe 逐行书写器"),
     ("Reset Paragraph", "重置段落"),
+    // A text box's settings, which AE has in scripts only.
+    ("Inset Spacing", "内边距"),
+    ("Vertical Alignment", "垂直对齐"),
+    ("First Baseline", "首行基线"),
+    ("First Baseline Minimum", "首行基线最小值"),
     ("Change Text Style", "更改文本样式"),
 ];

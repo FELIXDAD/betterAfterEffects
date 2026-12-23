@@ -271,7 +271,7 @@
     tsume: textField.number(0, Infinity), fauxBold: textField.flag, fauxItalic: textField.flag,
     fontCapsOption: textField.oneOf([11012, 11013, 11014], [11015]),
     fontBaselineOption: textField.oneOf([11212, 11213, 11214]),
-    kerning: textField.only(0), autoKernType: textField.oneOf([11412, 11413, 11414]),
+    kerning: textField.whole(-1000, 1000), autoKernType: textField.oneOf([11412, 11413, 11414]),
     ligature: textField.flag, digitSet: textField.oneOf([12012, 12014], [12013, 12015, 12016]),
     noBreak: textField.flag, lineJoinType: textField.oneOf([11812, 11813, 11814]),
     baselineDirection: textField.oneOf([11612, 11613, 11614]),
@@ -291,7 +291,15 @@
   var TEXT_FIELDS = {
     text: textField.string, lineOrientation: textField.oneOf([13212, 13213], [13214]),
     boxTextSize: textField.pair, boxTextPos: textField.pair,
+    boxInsetSpacing: textField.number(-Infinity, Infinity),
+    boxVerticalAlignment: textField.oneOf([12812, 12813, 12814, 12815]),
+    boxFirstBaselineAlignment: textField.oneOf([13012, 13013, 13014, 13015, 13016, 13017, 13018, 13019, 13020]),
+    boxFirstBaselineAlignmentMinimum: textField.number(-Infinity, Infinity),
+    boxAutoFitPolicy: textField.oneOf([13412], [13413, 13414, 13415]),
   };
+  // Those a text without a box has not (AE: not to be read either).
+  var BOX_FIELDS = ["boxInsetSpacing", "boxVerticalAlignment", "boxFirstBaselineAlignment",
+    "boxFirstBaselineAlignmentMinimum", "boxAutoFitPolicy"];
   // What a field changes of the others.
   var textEffects = {
     leading: function (d) {
@@ -307,7 +315,12 @@
       else delete d._set.autoLeading;
     },
     fontSize: function (d) { if (d._v.autoLeading) d._v.leading = d._v.fontSize * 1.2; },
-    kerning: function (d) { d.autoKernType = 11412; },
+    // By hand and automatic: the last one written counts.
+    kerning: function (d) { d._v.autoKernType = d._set.autoKernType = 11412; },
+    autoKernType: function (d) {
+      d._v.kerning = 0;
+      delete d._set.kerning;
+    },
     fontCapsOption: function (d) { d._v.smallCaps = d._v.fontCapsOption === 11013; d._v.allCaps = d._v.fontCapsOption === 11014; },
     fontBaselineOption: function (d) {
       d._v.superscript = d._v.fontBaselineOption === 11213;
@@ -333,6 +346,18 @@
           if (textEffects[name]) textEffects[name](this, was);
         },
       });
+    });
+  });
+  BOX_FIELDS.forEach(function (name) {
+    var field = Object.getOwnPropertyDescriptor(TextDocument.prototype, name);
+    var boxed = function (f) {
+      return function (v) {
+        if (!this._v.boxText) throw new Error("After Effects error: text document not of box type.");
+        return f.call(this, v);
+      };
+    };
+    Object.defineProperty(TextDocument.prototype, name, {
+      configurable: true, enumerable: false, get: boxed(field.get), set: boxed(field.set),
     });
   });
   // A text without a stroke has no stroke color to read.
@@ -2340,6 +2365,7 @@
   g.FontCapsOption = Object.freeze({ FONT_NORMAL_CAPS: 11012, FONT_SMALL_CAPS: 11013, FONT_ALL_CAPS: 11014, FONT_ALL_SMALL_CAPS: 11015 });
   g.LineOrientation = Object.freeze({ HORIZONTAL: 13212, VERTICAL_RIGHT_TO_LEFT: 13213, VERTICAL_LEFT_TO_RIGHT: 13214 });
   g.BoxAutoFitPolicy = Object.freeze({ NONE: 13412, HEIGHT_CURSOR: 13413, HEIGHT_PRECISE_BOUNDS: 13414, HEIGHT_BASELINE: 13415 });
+  g.BoxVerticalAlignment = Object.freeze({ TOP: 12812, CENTER: 12813, BOTTOM: 12814, JUSTIFY: 12815 });
   g.BoxFirstBaselineAlignment = Object.freeze({ MINIMUM_VALUE_ROMAN: 13012, ASCENT: 13013, CAP_HEIGHT: 13014, LEADING: 13015, X_HEIGHT: 13016, EM_BOX: 13017, LEGACY_METRIC: 13018, MINIMUM_VALUE_ASIAN: 13019, TYPO_ASCENT: 13020 });
   g.LeadingType = Object.freeze({ ROMAN_LEADING_TYPE: 10812, JAPANESE_LEADING_TYPE: 10813 });
   g.ComposerEngine = Object.freeze({ LATIN_CJK_ENGINE: 10412, UNIVERSAL_TYPE_ENGINE: 10413 });

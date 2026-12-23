@@ -1166,9 +1166,26 @@ fn spacing(style: &TextStyle) -> f64 {
     tracking(style) + kerning(style) + size(style) * h_scale(style) * bold
 }
 
-/// The box `b` without the room its text leaves at each edge.
+/// The font's own kerning between character `at` of `doc` and the next, in 1/1000
+/// em: what is there while it is not set by hand.
+pub fn pair_kerning(fonts: &mut FontSystem, doc: &TextDocument, at: usize) -> f64 {
+    let pair: String = doc.text.chars().skip(at).take(2).collect();
+    if pair.chars().count() < 2 || pair.contains(['\n', '\r']) {
+        return 0.;
+    }
+    let mut of_pair = TextDocument::new(pair, doc.style_at(at).font.clone(), 1000.);
+    let mut advance = |kern| {
+        of_pair.style.auto_kern = kern;
+        let layout = layout_text(fonts, &of_pair);
+        layout.chars.first().map_or(0., |c| c.advance)
+    };
+    (advance(bae_model::AutoKern::Metrics) - advance(bae_model::AutoKern::None)).round()
+}
+
+/// The box `b` without the room its text leaves at each edge; less than none
+/// lets the text out of it (AE).
 fn within(b: Rect, settings: &bae_model::TextBox) -> Rect {
-    let inset = |length: f64| settings.inset.clamp(0., (length - 1.).max(0.) / 2.);
+    let inset = |length: f64| settings.inset.min((length - 1.).max(0.) / 2.);
     let (x, y) = (inset(b.width()), inset(b.height()));
     Rect::new(b.x0 + x, b.y0 + y, b.x1 - x, b.y1 - y)
 }
