@@ -1866,3 +1866,214 @@ fn masks_have_their_ae_attributes() {
     );
     assert_eq!(left, json!(0.0));
 }
+
+/// A text's settings: what each write changes, what else follows it, what is
+/// kept of a text in several styles, and what is refused (all measured in AE
+/// 26.2.1).
+#[test]
+fn text_documents_take_every_setting() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 24), s = c.layers.addText("Hello").sourceText;
+        function write(name, value) {
+            var d = s.value; d[name] = value; s.setValue(d); return s.value[name];
+        }
+        function refused(name, value) {
+            try { var d = s.value; d[name] = value; return "taken"; } catch (e) { return e.message; }
+        }
+        write("fontSize", 40);
+        var fresh = s.value, was = [fresh.tracking, fresh.autoLeading, fresh.leading, fresh.horizontalScale, fresh.applyFill, fresh.strokeColor];
+        var took = [write("tracking", 50), write("leading", 30), s.value.autoLeading, write("autoLeading", true), s.value.leading,
+            write("baselineShift", 12.5), write("horizontalScale", 1.5), write("verticalScale", 0.5), write("tsume", 0.25),
+            write("fauxBold", 1), write("fauxItalic", true), write("noBreak", true), write("ligature", true)];
+        var numbers = [["fontCapsOption", 11014], ["fontCapsOption", 11013], ["fontBaselineOption", 11214], ["digitSet", 12014],
+            ["leadingType", 10813], ["lineOrientation", 13213], ["autoKernType", 11412], ["lineJoinType", 11813],
+            ["baselineDirection", 11614], ["justification", 7415], ["startIndent", 7], ["endIndent", 8], ["firstLineIndent", -9],
+            ["spaceBefore", 4], ["spaceAfter", 5]], other = [];
+        for (var i = 0; i < numbers.length; i++) if (write(numbers[i][0], numbers[i][1]) !== numbers[i][1]) other.push(numbers[i][0]);
+        write("everyLineComposer", true); write("hangingRoman", true);
+        var d = s.value, flags = [d.smallCaps, d.allCaps, d.subscript, d.everyLineComposer, d.hangingRoman];
+        write("strokeColor", [1, 0, 0]);
+        var stroke = [s.value.applyStroke, write("applyStroke", true), s.value.strokeColor, write("applyFill", false)];
+        d = s.value; d.resetCharStyle(); d.resetParagraphStyle(); d.fontSize = 20; s.setValue(d); d = s.value;
+        var reset = [d.text, d.tracking, d.fontSize, d.applyFill, d.applyStroke, d.justification === ParagraphJustification.LEFT_JUSTIFY, d.spaceAfter];
+        var no = [refused("tracking", 50.5), refused("tracking", -2000), refused("fontSize", 0), refused("leading", 6000),
+            refused("horizontalScale", 150), refused("fillColor", [2, 0, 0]), refused("fontCapsOption", 5), refused("fontCapsOption", 11015),
+            refused("kerning", 100), refused("kerning", 0), refused("direction", 10213), refused("boxTextSize", [9, 9]), refused("allCaps", true),
+            refused("fontObject", 1)];
+        [was, took, other, flags, stroke, reset, no]
+    "#,
+    );
+    let no = [
+        "After Effects error: Unable to set “tracking”. 50.5 is not an integer.",
+        "After Effects error: Unable to set “tracking”. Value -2000 out of range -1000 to 1000.",
+        "After Effects error: Unable to set “fontSize”. Value 0 out of range 0.1 to 1296.",
+        "After Effects error: Unable to set “leading”. Value 6000 out of range 0 to 5000.",
+        "After Effects error: Unable to set “horizontalScale”. Value 150 out of range 0 to 100.",
+        "After Effects error: Unable to set “fillColor”. Value “2” of element 0 of the color array is not between 0 and 1.",
+        "After Effects error: Unable to set “fontCapsOption”. The enum is of the incorrect type.",
+        "TextDocument.fontCapsOption = 11015 is not supported by BAE scripting yet",
+        "TextDocument.kerning = 100 is not supported by BAE scripting yet",
+        "taken",
+        "TextDocument.direction = 10213 is not supported by BAE scripting yet",
+        "After Effects error: Unable to set “boxTextSize”. The text is not box text.",
+        "After Effects error: Unable to set “allCaps”. It is a readOnly attribute.",
+        "Setting TextDocument.fontObject is not supported by BAE scripting yet",
+    ];
+    assert_eq!(
+        out,
+        json!([
+            [0.0, true, 48.0, 1.0, true, null],
+            [
+                50.0, 30.0, false, true, 48.0, 12.5, 1.5, 0.5, 0.25, true, true, true, true
+            ],
+            [],
+            [true, false, true, true, true],
+            [false, true, [1.0, 0.0, 0.0], false],
+            ["Hello", 0.0, 20.0, true, false, true, 0.0],
+            no
+        ])
+    );
+
+    // One setting changes that alone, over a text in several styles; the same
+    // value written again makes it the whole text's; new text takes the first
+    // character's style; and a document read from one text is all of it.
+    let layer = query::comp_layers(&fx.stage, &fx.comps()[0])[0].clone();
+    let doc = |fx: &Fx, l: &PrimPath| {
+        let Some(Value::TextDocument(d)) =
+            query::sample_attr(&fx.stage, l, "text:source", Time::ZERO)
+        else {
+            panic!("no text");
+        };
+        d
+    };
+    let sizes = |d: &bae_model::TextDocument| [0, 4].map(|i| d.style_at(i).font_size);
+    let mut mixed = doc(&fx, &layer);
+    mixed.edit_styles(3..5, |s| s.font_size = 70.0);
+    fx.reg
+        .execute(
+            &mut fx.stage,
+            &fx.author,
+            "attr.set",
+            json!({ "path": layer, "attr": "text:source", "value": Value::TextDocument(mixed) }),
+        )
+        .unwrap();
+    let start = "var s = app.project.item(1).layer('Hello').sourceText, d = s.value;";
+    fx.ok(&format!("{start} d.tracking = 9; s.setValue(d); 0"));
+    assert_eq!(sizes(&doc(&fx, &layer)), [20.0, 70.0]);
+    assert_eq!(doc(&fx, &layer).style_at(4).tracking, 9.0);
+    fx.ok(&format!(
+        "{start} app.project.item(1).layers.addText('Other').sourceText.setValue(d); 0"
+    ));
+    let copy = query::comp_layers(&fx.stage, &fx.comps()[0])[0].clone();
+    assert_eq!(doc(&fx, &copy), doc(&fx, &layer));
+    fx.ok(&format!(
+        "{start} d.fontSize = d.fontSize; s.setValue(d); 0"
+    ));
+    assert_eq!(sizes(&doc(&fx, &layer)), [20.0, 20.0]);
+    fx.ok("var s = app.project.item(1).layer(1).sourceText, d = s.value; d.text = 'World'; s.setValue(d); 0");
+    assert_eq!(sizes(&doc(&fx, &copy)), [20.0, 20.0]);
+}
+
+/// Nothing a script writes goes nowhere: what AE's objects have either takes
+/// effect or says that it does not; AE's read-only members say so.
+#[test]
+fn settings_take_effect_or_say_so() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var p = app.project, inner = p.items.addComp("In", 50, 50, 1, 2, 24), c = p.items.addComp("C", 100, 100, 1, 4, 24);
+        var solid = c.layers.addSolid([0, 1, 0], "S", 100, 100, 1), pre = c.layers.add(inner), text = c.layers.addText("Hi");
+        function write(o, name, value) { o[name] = value; return o[name] === value; }
+        function refused(o, name, value) {
+            try { o[name] = value; return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); }
+        }
+        var worked = [write(solid, "quality", LayerQuality.DRAFT), write(solid, "samplingQuality", LayerSamplingQuality.BICUBIC),
+            write(solid, "frameBlendingType", FrameBlendingType.PIXEL_MOTION), solid.frameBlending, write(solid, "audioEnabled", false),
+            write(text, "threeDPerChar", true), text.threeDLayer, write(pre, "timeRemapEnabled", true),
+            pre.property("ADBE Time Remapping").numKeys === 2, pre.timeRemap.keyTime(2) === 2,
+            write(c, "label", 3), write(solid.source, "label", 5), write(p.items.addFolder("F"), "label", 0),
+            write(c, "comment", "tag"), write(c, "renderer", "ADBE Calder"), write(c, "preserveNestedFrameRate", true),
+            write(c, "displayStartFrame", 48), c.displayStartTime === 2, write(c, "frameDuration", 0.1), c.frameRate === 10,
+            write(p, "timeDisplayType", TimeDisplayType.FRAMES), write(p, "expressionEngine", "extendscript"),
+            write(c, "selected", true), p.selection.length === 1 && p.selection[0] === c];
+        var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
+            refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
+            refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
+            refused(solid.source, "width", 7), refused(solid.source, "width", 100), refused(solid.source.mainSource, "color", [0, 0, 1]),
+            refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 1),
+            refused(app, "version", "1"), refused(new MarkerValue("m"), "eventCuePoint", true)];
+        [worked, no]
+    "#,
+    );
+    let yet = |m: &str| format!("Setting {m} is not supported by BAE scripting yet");
+    let fixed = |m: &str| format!("Unable to set “{m}”. It is a readOnly attribute.");
+    assert_eq!(out[0], json!(vec![true; 24]));
+    assert_eq!(
+        out[1],
+        json!([
+            "Unable to set “label”. Value 17 out of range 0 to 16.",
+            "Unable to set “quality”. The enum is of the incorrect type.",
+            "Can not set timeRemapEnabled on layer “S”. Check layer.canSetTimeRemapEnabled before setting.",
+            fixed("index"),
+            fixed("id"),
+            fixed("value"),
+            fixed("matchName"),
+            yet("PropertyGroup.name"),
+            "taken",
+            yet("PropertyGroup.enabled"),
+            yet("FootageItem.width"),
+            "taken",
+            yet("SolidSource.color"),
+            yet("SolidSource.removePulldown"),
+            yet("CompItem.useProxy"),
+            yet("Project.displayStartFrame"),
+            fixed("version"),
+            yet("MarkerValue.eventCuePoint"),
+        ])
+    );
+}
+
+/// A mask path read and written back keeps its feather points; a new Shape
+/// has none.
+#[test]
+fn mask_paths_keep_their_feather_points() {
+    let out = Fx::new().ok(
+        r#"
+        var s = app.project.items.addComp("C", 100, 100, 1, 4, 24).layers.addSolid([0, 1, 0], "S", 100, 100, 1);
+        var p = s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").maskPath;
+        function square() { var h = new Shape(); h.vertices = [[10, 10], [90, 10], [90, 90], [10, 90]]; return h; }
+        function feather() {
+            var h = p.value;
+            return [h.featherSegLocs, h.featherRelSegLocs, h.featherRadii, h.featherInterps, h.featherTensions, h.featherTypes, h.featherRelCornerAngles];
+        }
+        var h = square();
+        h.featherSegLocs = [0, 2]; h.featherRelSegLocs = [0.25]; h.featherRadii = [10, -5]; h.featherInterps = [0, 1];
+        h.featherTensions = [0, 0.5]; h.featherTypes = [0, 1];
+        p.setValue(h);
+        h = p.value; h.vertices[0] = [5, 5]; p.setValue(h);
+        var kept = feather(), moved = p.value.vertices[0], error = "";
+        try { h = square(); h.featherSegLocs = [1]; h.featherRadii = [7]; h.featherTypes = [1]; p.setValue(h); } catch (e) { error = e.message; }
+        p.setValue(square());
+        [kept, moved, error, feather()[0]]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                [0.0, 2.0],
+                [0.25, 0.5],
+                [10.0, -5.0],
+                [0.0, 1.0],
+                [0.0, 0.5],
+                [0.0, 1.0],
+                [0.0, 0.0]
+            ],
+            [5.0, 5.0],
+            "featherRadii: 7 is not the radius of an inner feather point",
+            []
+        ])
+    );
+}
