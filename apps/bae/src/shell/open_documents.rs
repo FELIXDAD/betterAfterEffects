@@ -71,6 +71,7 @@ pub fn pointer_in_view(window: &winit::window::Window) -> Option<egui::Pos2> {
 }
 
 /// A project for the system recent-documents list (Dock): [`recent`].
+#[derive(Debug)]
 pub struct Recent(Retained<NSURL>);
 
 // SAFETY: a URL does not change, and Foundation lets any thread use one.
