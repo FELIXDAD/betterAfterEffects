@@ -32,6 +32,7 @@ mod command;
 mod doc;
 mod error;
 mod import;
+mod native;
 mod paste;
 mod pdf;
 #[cfg(feature = "render")]
@@ -49,7 +50,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 
-pub use paste::{Artwork, artwork_layers, read_clipboard};
+pub use paste::{Artwork, Copied, artwork_layers, read_clipboard};
 
 /// What a file looks like, from its first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

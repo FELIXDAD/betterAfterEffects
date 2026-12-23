@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::actions::ids;
 use crate::artwork::Source;
+use bae_platform::clipboard::Artwork;
 
 /// What another program copied: its number and, for artwork, the PDF.
 #[derive(Default)]
@@ -24,8 +25,9 @@ impl Source for Fake {
     fn has_artwork(&self) -> bool {
         self.0.lock().unwrap().1.is_some()
     }
-    fn read(&self) -> Option<(Vec<u8>, Option<String>)> {
-        Some((self.0.lock().unwrap().1.clone()?, None))
+    fn read(&self) -> Option<(Artwork, Option<String>)> {
+        let pdf = self.0.lock().unwrap().1.clone()?;
+        Some((Artwork { pdf, native: None }, None))
     }
 }
 

@@ -4387,11 +4387,7 @@ mod tests {
             matches!(state, bae_sync::ConnectionState::Offline { .. })
         };
         sync_until(&mut doc, &mut other, refused);
-        let edit = Invocation::with_params(
-            "comp.create",
-            serde_json::json!({"name": "Comp", "width": 240, "height": 160, "fps": 25, "duration": 705_600_000}),
-        );
-        assert!(matches!(doc.run(&edit), Outcome::Changed));
+        create(&mut doc, "/Comp");
         doc.pump_sync();
         sync_until(&mut doc, &mut other, refused);
         assert!(doc.is_dirty(), "the edit is in no file");

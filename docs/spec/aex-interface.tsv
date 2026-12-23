@@ -279,14 +279,14 @@ callback	in_data->utils->ansi		sprintf	yes
 callback	in_data->utils->ansi		strcpy	yes	
 callback	in_data->utils->ansi		asin	yes	
 callback	in_data->utils->ansi		acos	yes	
-callback	in_data->utils->colorCB		RGBtoHLS	yes	
-callback	in_data->utils->colorCB		HLStoRGB	yes	
-callback	in_data->utils->colorCB		RGBtoYIQ	yes	
-callback	in_data->utils->colorCB		YIQtoRGB	yes	
-callback	in_data->utils->colorCB		Luminance	yes	
-callback	in_data->utils->colorCB		Hue	yes	
-callback	in_data->utils->colorCB		Lightness	yes	
-callback	in_data->utils->colorCB		Saturation	yes	
+callback	in_data->utils->colorCB		RGBtoHLS	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		HLStoRGB	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		RGBtoYIQ	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		YIQtoRGB	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		Luminance	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		Hue	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		Lightness	yes	aex-runner color.rs: AE's answers
+callback	in_data->utils->colorCB		Saturation	yes	aex-runner color.rs: AE's answers
 callback	PF_PreRenderExtra->cb		checkout_layer	yes	20-aex-compat: the part asked for; a layer parameter at none
 callback	PF_PreRenderExtra->cb		GuidMixInPtr	yes	
 callback	PF_SmartRenderExtra->cb		checkout_layer_pixels	yes	20-aex-compat: the part asked for; a layer parameter at none
@@ -3562,22 +3562,22 @@ suite	PF Color Settings Suite	7	AEGPD_IsColorSpaceAwareEffectsEnabled	no
 suite	PF Color Settings Suite	7	AEGPD_GetLUTInterpolationMethod	no	
 suite	PF Color Settings Suite	7	AEGPD_GetGraphicsWhiteLuminance	no	
 suite	PF Color Settings Suite	7	AEGPD_GetWorkingColorSpaceId	no	
-suite	PF Color Suite	1	RGBtoHLS	yes	
-suite	PF Color Suite	1	HLStoRGB	yes	
-suite	PF Color Suite	1	RGBtoYIQ	yes	
-suite	PF Color Suite	1	YIQtoRGB	yes	
-suite	PF Color Suite	1	Luminance	yes	
-suite	PF Color Suite	1	Hue	yes	
-suite	PF Color Suite	1	Lightness	yes	
-suite	PF Color Suite	1	Saturation	yes	
-suite	PF ColorFloat Suite	1	RGBtoHLS	yes	
-suite	PF ColorFloat Suite	1	HLStoRGB	yes	
-suite	PF ColorFloat Suite	1	RGBtoYIQ	yes	
-suite	PF ColorFloat Suite	1	YIQtoRGB	yes	
-suite	PF ColorFloat Suite	1	Luminance	yes	
-suite	PF ColorFloat Suite	1	Hue	yes	
-suite	PF ColorFloat Suite	1	Lightness	yes	
-suite	PF ColorFloat Suite	1	Saturation	yes	
+suite	PF Color Suite	1	RGBtoHLS	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	HLStoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	RGBtoYIQ	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	YIQtoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	Luminance	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	Hue	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	Lightness	yes	aex-runner color.rs: AE's answers
+suite	PF Color Suite	1	Saturation	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	RGBtoHLS	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	HLStoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	RGBtoYIQ	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	YIQtoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	Luminance	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	Hue	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	Lightness	yes	aex-runner color.rs: AE's answers
+suite	PF ColorFloat Suite	1	Saturation	yes	aex-runner color.rs: AE's answers
 suite	PF ColorParamSuite	1	PF_GetFloatingPointColorFromColorDef	yes	
 suite	PF Effect Custom UI Overlay Theme Suite	1	*	yes	
 suite	PF Effect Custom UI Suite	1	PF_GetDrawingReference	yes	
@@ -3777,14 +3777,14 @@ suite	PF ANSI Suite	1	sprintf	yes
 suite	PF ANSI Suite	1	strcpy	yes	
 suite	PF ANSI Suite	1	asin	yes	
 suite	PF ANSI Suite	1	acos	yes	
-suite	PF Color16 Suite	1	RGBtoHLS	yes	
-suite	PF Color16 Suite	1	HLStoRGB	yes	
-suite	PF Color16 Suite	1	RGBtoYIQ	yes	
-suite	PF Color16 Suite	1	YIQtoRGB	yes	
-suite	PF Color16 Suite	1	Luminance	yes	
-suite	PF Color16 Suite	1	Hue	yes	
-suite	PF Color16 Suite	1	Lightness	yes	
-suite	PF Color16 Suite	1	Saturation	yes	
+suite	PF Color16 Suite	1	RGBtoHLS	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	HLStoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	RGBtoYIQ	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	YIQtoRGB	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	Luminance	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	Hue	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	Lightness	yes	aex-runner color.rs: AE's answers
+suite	PF Color16 Suite	1	Saturation	yes	aex-runner color.rs: AE's answers
 suite	PF Sampling8 Suite	1	nn_sample	yes	
 suite	PF Sampling8 Suite	1	subpixel_sample	yes	
 suite	PF Sampling8 Suite	1	area_sample	yes	
