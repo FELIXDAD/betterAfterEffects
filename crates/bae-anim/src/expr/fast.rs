@@ -495,6 +495,8 @@ enum Member {
     PixelAspect,
     /// A layer's `text` group, its `sourceText`.
     Text,
+    /// `content` itself, not called.
+    Content,
     SourceText,
     /// A string's or array's `length`.
     Length,
@@ -925,6 +927,7 @@ pub(crate) struct LayerFacts {
     pub out_point: f64,
     pub start_time: f64,
     pub size: Option<[f64; 2]>,
+    pub kind: bae_model::LayerKind,
 }
 
 /// A value while evaluating.
@@ -1332,6 +1335,10 @@ fn lex(src: &str) -> Option<Vec<Token>> {
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
                 }
+            }
+            // `010` is eight, `09` nine: JavaScript's rules for old scripts.
+            if c == b'0' && b.get(start + 1).is_some_and(u8::is_ascii_digit) {
+                return None;
             }
             // `0x10`, `5px` …
             if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'$') {
@@ -3468,6 +3475,7 @@ fn member(name: &str) -> Option<Member> {
         "time" => Member::Time,
         "pixelAspect" => Member::PixelAspect,
         "text" => Member::Text,
+        "content" => Member::Content,
         "sourceText" => Member::SourceText,
         "length" => Member::Length,
         "property" => Member::Property,
@@ -5069,7 +5077,15 @@ impl Run<'_> {
                 V::ShapeTransform(c, l, item.path.clone())
             }
             (V::Shape(_, _, item), Member::Name) => V::S(item.name.clone()),
-            (V::Layer(c, l), Member::Text) => V::TextGroup(c, l),
+            // Undefined on the layers that have none, as in AE.
+            (V::Layer(c, l), Member::Text) => match env.layer_facts(c, l)?.kind {
+                bae_model::LayerKind::Text => V::TextGroup(c, l),
+                _ => V::Undef,
+            },
+            (V::Layer(c, l), Member::Content) => match env.layer_facts(c, l)?.kind {
+                bae_model::LayerKind::Shape => return None,
+                _ => V::Undef,
+            },
             (V::Animator(c, l, a), Member::Property) => V::AnimatorProps(c, l, a),
             (V::Animator(_, _, a) | V::Selector(_, _, a), Member::Name) => V::S(a.name.clone()),
             (V::Animator(_, _, a) | V::Selector(_, _, a), Member::PropertyIndex) => {
@@ -5897,7 +5913,12 @@ fn num(v: &V) -> Option<f64> {
 /// JavaScript's Math.round (halves round up).
 fn js_round(x: f64) -> f64 {
     let r = x.floor();
-    if x - r >= 0.5 { r + 1.0 } else { r }
+    // (-0.4 is -0.)
+    if x - r >= 0.5 {
+        (r + 1.0).copysign(x)
+    } else {
+        r
+    }
 }
 
 fn math(f: MathFn, args: &[f64]) -> Option<f64> {

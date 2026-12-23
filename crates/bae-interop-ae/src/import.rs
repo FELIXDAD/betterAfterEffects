@@ -1267,6 +1267,8 @@ pub fn param_value(kind: &ParamKind, v: &Value) -> Option<Value> {
         (ParamKind::Point, Value::Vec3(p)) => Value::Vec2([p[0], p[1]]),
         (ParamKind::Point3d, Value::Vec2(p)) => Value::Vec3([p[0], p[1], 0.0]),
         (ParamKind::Color, Value::Vec3(c)) => Value::Color([c[0], c[1], c[2], 1.0]),
+        // Levels and Hue/Saturation keep their settings as numbers.
+        (ParamKind::ArbitraryData, Value::FloatList(_)) => v.clone(),
         _ => return None,
     })
 }

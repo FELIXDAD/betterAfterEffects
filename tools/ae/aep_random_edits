@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Change projects at random, save them back, open each file in After Effects.
+
+    tools/ae/aep_random_edits                       # a new seed, about a minute
+    tools/ae/aep_random_edits --seeds 7..9          # the same changes again
+    tools/ae/aep_random_edits --only t32 --each 1   # one project, a check after each change
+    tools/ae/aep_random_edits --projects <folder>   # .aep files that are not in the repository
+
+1. The test `any_change_goes_into_the_file_it_was_opened_from`
+   (crates/bae-interop-ae/tests/edit_aep.rs) opens each project in `tests/aep`, changes it
+   at random and saves it into its file again and again; it checks what BAE reads of it. The files of
+   the last save stay: `<project>_edited.aep` (the changes put into AE's file) and
+   `<project>_new.aep` (the same project as a new file).
+2. After Effects opens all of them, one right after the other, and reads back all that scripts can see.
+3. Both files of a project have to be the same to After Effects. What differs is listed once for each kind, with
+   where it was found first.
+
+Prints what is wrong and how to get it again; exit code 1 if anything is. See tools/ae/README.md.
+"""
+import argparse
+import concurrent.futures
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+TEST = "any_change_goes_into_the_file_it_was_opened_from"
+# A folder this script made: it may empty it.
+MARK = ".aep_random_edits"
+# How long After Effects is held at a time, so that others get their turn.
+HOLD = 240
+
+
+def arguments():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--seeds", help="one seed (7) or from..to, the last left out (7..9); default: a new one")
+    p.add_argument("--steps", type=int, default=240, help="changes made to each project (240); 0: AE's own file against the same project written anew")
+    p.add_argument("--each", type=int, default=10, help="changes between two saves (10)")
+    p.add_argument("--only", default="", help="one project of tests/aep (t32)")
+    p.add_argument("--projects", help="a folder of .aep files instead of tests/aep")
+    p.add_argument("--out", default=os.path.join(REPO, "target", "aep-random-edits"), help="where the files go")
+    p.add_argument("--jobs", type=int, default=min(4, max(1, (os.cpu_count() or 2) // 2)), help="tests at a time (4)")
+    p.add_argument("--no-ae", action="store_true", help="only the changes and BAE's own checks")
+    p.add_argument("--read-again", action="store_true", help="only After Effects, on the files of the last run")
+    p.add_argument("--cargo", default=os.environ.get("BAE_CARGO", "cargo"), help="cargo or a wrapper (BAE_CARGO)")
+    a = p.parse_args()
+    if a.seeds is None:
+        first = int(time.time()) % 1_000_000
+        a.seeds = str(first)
+    first, _, last = a.seeds.partition("..")
+    a.seeds = range(int(first), int(last) if last else int(first) + 1)
+    return a
+
+
+def fresh_folder(path):
+    if os.path.isdir(path) and os.listdir(path):
+        if not os.path.exists(os.path.join(path, MARK)):
+            sys.exit(f"{path} has other files in it: name an empty folder")
+        shutil.rmtree(path)
+    os.makedirs(path, exist_ok=True)
+    open(os.path.join(path, MARK), "w").close()
+
+
+def test_binary(cargo):
+    args = [os.path.expanduser(cargo), "test", "-p", "bae-interop-ae", "--test", "edit_aep", "--no-run"]
+    built = subprocess.run(args + ["--message-format=json"], cwd=REPO, stdout=subprocess.PIPE, text=True)
+    if built.returncode != 0:
+        sys.exit("the test does not compile")
+    for line in built.stdout.splitlines():
+        message = json.loads(line) if line.startswith("{") else {}
+        if message.get("executable") and message["target"]["name"] == "edit_aep":
+            return message["executable"]
+    sys.exit("cargo named no test binary")
+
+
+def change(binary, a, seed, part):
+    """The changes of one seed to one of `jobs` parts of the projects: how many saves were checked, how many projects
+    came to have something no AE file has a place for (left there), and what is wrong."""
+    folder = os.path.join(a.out, f"seed{seed}")
+    os.makedirs(folder, exist_ok=True)
+    env = dict(os.environ, BAE_EDIT_SEEDS=f"{seed}..{seed + 1}", BAE_EDIT_STEPS=str(a.steps),
+               BAE_EDIT_EACH=str(a.each), BAE_NEW_AEP_OUT=folder)
+    if a.only:
+        env["BAE_EDIT_ONLY"] = a.only
+    else:
+        env["BAE_EDIT_PART"] = f"{part}/{a.jobs}"
+    if a.projects:
+        env["BAE_EDIT_DIR"] = os.path.realpath(a.projects)
+    # Where cargo runs its tests.
+    ran = subprocess.run([binary, "--exact", TEST, "--nocapture"], env=env, text=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, cwd=os.path.join(REPO, "crates", "bae-interop-ae"))
+    log = os.path.join(a.out, f"seed{seed}_{part}.txt")
+    with open(log, "w", encoding="utf-8") as f:
+        f.write(ran.stdout)
+    checked = re.search(r"^(\d+) checks, (\d+)", ran.stdout, re.M)
+    checked, unwritable = (int(checked.group(1)), int(checked.group(2))) if checked else (0, 0)
+    wrong = []
+    if ran.returncode != 0:
+        said = ran.stdout.split(" of them:\n", 1)
+        wrong = [f"{log}\n{said[-1].split('note: run with')[0].strip()[:4000]}"]
+    return checked, unwritable, wrong
+
+
+def read_in_ae(files, a):
+    """What After Effects says of each file: "ok" or why it does not open it."""
+    listed = os.path.join(a.out, "files.txt")
+    with open(listed, "w", encoding="utf-8") as f:
+        f.write("\n".join(files) + "\n")
+    out = listed + ".out"
+    if os.path.exists(out):
+        os.remove(out)
+    script = os.path.join(a.out, "read.jsx")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write("var LIST = %s, READBACK = %s, UNTIL = %d, BAE_AEP_CHECK_FILE;\n$.evalFile(new File(%s));\n" % (
+            json.dumps(listed), json.dumps(os.path.join(HERE, "aep_readback.jsx")), HOLD,
+            json.dumps(os.path.join(HERE, "aep_read_each.jsx"))))
+    # Under one lock: an After Effects someone may be using is left alone, and so is the project in it.
+    aectl = shlex.quote(os.path.join(HERE, "aectl"))
+    run = f"{aectl} free && {aectl} run --timeout {HOLD + 120} {shlex.quote(script)}"
+    said = {}
+    while len(said) < len(files):
+        ran = subprocess.run([os.path.join(HERE, "aectl"), "lock", "--", "bash", "-c", run], stdout=subprocess.PIPE,
+                             text=True)
+        before = len(said)
+        if os.path.exists(out):
+            with open(out, encoding="utf-8") as f:
+                for line in f:
+                    number, _, what = line.rstrip("\n").partition("\t")
+                    said[int(number)] = what
+        print(f"  After Effects: {len(said)} of {len(files)} files", flush=True)
+        # A dialog (3) or no answer (4): aectl has started After Effects again, the next file goes on. Anything else
+        # is for someone to look at; the script may still run, and another one must not be sent into it.
+        again = ran.returncode in (0, 3, 4) and len(said) > before
+        if not again or sum(s == "STARTED" for s in said.values()) > 5:
+            print(f"  stopped: {ran.stdout.strip()[-600:]}" if ran.returncode else "  stopped")
+            break
+    names = {"STARTED": "After Effects did not come back from it"}
+    return {file: names.get(said.get(i), said.get(i, "not read")) for i, file in enumerate(files)}
+
+
+def compare(folder, name):
+    """How the two files of a project differ to After Effects."""
+    spec = importlib.util.spec_from_file_location("readback_diff", os.path.join(HERE, "aep_readback_diff.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    read = []
+    for which in ("new", "edited"):
+        with open(os.path.join(folder, f"{name}_{which}.aep.json"), encoding="utf-8") as f:
+            read.append(json.load(f))
+    return module.diff(*read)
+
+
+def main():
+    a = arguments()
+    begun, wrong, checks = time.time(), [], 0
+    a.out = os.path.realpath(a.out)
+    if not a.read_again:
+        binary = test_binary(a.cargo)
+        fresh_folder(a.out)
+        print(f"seeds {a.seeds.start}..{a.seeds.stop}, {a.steps} changes to each project, a save after each {a.each}")
+        parts = [(seed, part) for seed in a.seeds for part in range(1, (1 if a.only else a.jobs) + 1)]
+        ended = 0
+        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
+            for checked, unwritable, failures in pool.map(lambda p: change(binary, a, *p), parts):
+                checks += checked
+                ended += unwritable
+                wrong += failures
+        print(f"  BAE: {checks} saves checked, {len(wrong)} parts with failures; {ended} projects ended early, with "
+              f"something no AE file has a place for; {time.time() - begun:.0f} s", flush=True)
+    opened = pairs = 0
+    # Each kind of difference: how many, the first of them.
+    kinds = {}
+    if not a.no_ae:
+        folders = [os.path.join(a.out, d) for d in sorted(os.listdir(a.out)) if re.fullmatch(r"seed\d+", d)]
+        files = [os.path.join(d, f) for d in folders for f in sorted(os.listdir(d)) if f.endswith(".aep")]
+        said = read_in_ae(files, a)
+        opened = sum(s == "ok" for s in said.values())
+        wrong += [f"{file}: {s}" for file, s in said.items() if s != "ok"]
+        for file in files:
+            folder, name = os.path.dirname(file), os.path.basename(file)[:-len("_new.aep")]
+            other = os.path.join(folder, f"{name}_edited.aep")
+            if not file.endswith("_new.aep") or said[file] != "ok" or said.get(other) != "ok":
+                continue
+            pairs += 1
+            for at, what, values in compare(folder, name):
+                # AE looks for a sequence beside the project first, and does not find the file by its path then: that is
+                # of where the files are.
+                if what in ("file", "missing", "settings footageMissing"):
+                    continue
+                # `ADBE Effect Parade[2 Glow]`: whichever effect it is.
+                kind = kinds.setdefault(re.sub(r"\[\d+ [^/]*\]", "[]", what), [0, f"{folder}/{name}: {at}: {what} {values}"])
+                kind[0] += 1
+    for what, (count, first) in sorted(kinds.items(), key=lambda k: -k[1][0]):
+        wrong.append(f"the new file (left) and the edited one differ in After Effects, {count} times: {what}\n  {first}")
+    for line in wrong:
+        print(f"\nWRONG {line}")
+    print(f"\n{checks} saves checked by BAE; After Effects opened {opened} files, {pairs} projects compared; "
+          f"{len(wrong)} wrong; {time.time() - begun:.0f} s")
+    if wrong and not a.read_again:
+        print(f"the same again: tools/ae/aep_random_edits --seeds {a.seeds.start}..{a.seeds.stop} --steps {a.steps} --each {a.each}"
+              + (f" --only {a.only}" if a.only else "") + (f" --projects {a.projects}" if a.projects else ""))
+    sys.exit(1 if wrong else 0)
+
+
+if __name__ == "__main__":
+    main()

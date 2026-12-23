@@ -236,6 +236,7 @@ fn bytes_numbers_and_strings_round_trip() {
             symbols: HashMap::new(),
             v1: false,
             depth: 0,
+            deepest: 0,
         };
         assert_eq!(r.byte().unwrap(), b);
     }
@@ -247,6 +248,7 @@ fn bytes_numbers_and_strings_round_trip() {
             symbols: HashMap::new(),
             v1: false,
             depth: 0,
+            deepest: 0,
         };
         assert_eq!(r.number().unwrap(), v);
     }
@@ -258,6 +260,7 @@ fn bytes_numbers_and_strings_round_trip() {
         symbols: HashMap::new(),
         v1: false,
         depth: 0,
+        deepest: 0,
     };
     assert_eq!(r.number().unwrap(), 0x2000_0000);
 }

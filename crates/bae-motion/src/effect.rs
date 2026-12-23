@@ -19,8 +19,8 @@ use std::sync::Arc;
 use bae_app::Registry;
 use bae_model::effect::{PointDefaultSpace, param_attr};
 use bae_model::{
-    AttrSpec, CommandError, CommandRegistry, DynCommand, EffectDef, Keyframe, Op, Place, PrimPath,
-    PrimType, Stage, Time, Transaction, Value,
+    AttrSpec, CommandError, CommandRegistry, DynCommand, EffectDef, Keyframe, Op, ParamKind, Place,
+    PrimPath, PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,25 @@ pub struct PresetEffect {
     /// `param:<id>` → expression.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub expressions: std::collections::BTreeMap<String, String>,
+    /// The pixel aspect ratio of the layer the points are pixels of (AE
+    /// presets): a layer with another gets them as wide on the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_aspect: Option<f64>,
+    /// The points of `values` that are fractions of the layer's size (AE
+    /// presets: those with an expression).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fractions: Vec<String>,
+}
+
+impl PresetEffect {
+    /// What makes `attr`'s point one of `layer`: a factor for x and one for y.
+    fn point_scale(&self, stage: &Stage, layer: &PrimPath, attr: &str) -> Option<[f64; 2]> {
+        if self.fractions.iter().any(|f| f == attr) {
+            return layer_size(stage, layer);
+        }
+        let own = layer_aspect(stage, layer);
+        self.pixel_aspect.map(|from| [from / own, 1.0])
+    }
 }
 
 /// A layer property an animation preset sets (AE presets: Transform, …).
@@ -186,6 +205,10 @@ pub struct PresetProperty {
     pub keys: Vec<(Time, Keyframe)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<String>,
+    /// The pixel aspect ratio of the comp a position is in (AE presets): a
+    /// comp with another gets it as wide on the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_aspect: Option<f64>,
 }
 
 /// A Photoshop layer style an animation preset turns on (AE presets: Layer
@@ -352,26 +375,45 @@ impl bae_model::Command for ApplyPreset {
                     bae_model::effect::param_id(attr).is_some()
                         || bae_interop_ae::aep::is_compositing_attr(attr)
                 };
+                let is_point = |attr: &str| {
+                    bae_model::effect::param_id(attr)
+                        .and_then(|id| def.param(id))
+                        .is_some_and(|p| matches!(p.kind, ParamKind::Point | ParamKind::Point3d))
+                };
+                let scale = |tx: &Transaction<'_>, attr: &str| {
+                    is_point(attr)
+                        .then(|| e.point_scale(tx.stage(), layer, attr))
+                        .flatten()
+                };
                 for (attr, value) in &e.values {
                     if attr.starts_with("param:")
                         || bae_interop_ae::aep::is_compositing_attr(attr)
                         || attr == bae_model::effect::STATE_ATTR
                     {
-                        set(tx, &effect, attr, value.clone())?;
+                        let mut value = value.clone();
+                        if let Some(by) = scale(tx, attr) {
+                            value.scale_points(by);
+                        }
+                        set(tx, &effect, attr, value)?;
                     }
                 }
                 for (attr, keys) in &e.keys {
                     if !settable(attr) {
                         return Err(fail("expected an effect parameter for the preset keys"));
                     }
+                    let by = scale(tx, attr);
                     for (offset, keyframe) in keys {
                         let time =
                             query::to_key_time(tx.stage(), &effect, p.time.saturating_add(*offset));
+                        let mut keyframe = keyframe.clone();
+                        if let Some(by) = by {
+                            keyframe.scale_points(by);
+                        }
                         tx.apply(Op::SetKeyframe {
                             path: effect.clone(),
                             attr: attr.clone(),
                             time,
-                            keyframe: keyframe.clone(),
+                            keyframe,
                         })?;
                     }
                 }
@@ -451,11 +493,35 @@ impl bae_model::Command for ApplyPreset {
                     d.kinds.is_empty() || kind.as_deref().is_some_and(|k| d.kinds.contains(&k))
                 })
             };
+            let per_char = |p: &PresetProperty| p.attr == bae_interop_ae::aep::PER_CHAR_3D;
+            if p.properties.iter().any(|p| per_char(p) && has(&p.attr)) {
+                set(tx, layer, "three_d", Value::Bool(true))?;
+            }
+            // A 2D layer does not get what only a 3D one has (AE 26.2.1).
+            let three_d = tx.stage().prim(layer).is_some_and(|v| {
+                query::static_value(&v, "three_d").and_then(|v| v.as_bool()) == Some(true)
+            });
+            let has = |attr: &str| {
+                has(attr)
+                    && (three_d
+                        || !matches!(
+                            attr,
+                            "transform:rotation_x"
+                                | "transform:rotation_y"
+                                | "transform:orientation"
+                        ))
+            };
             for property in p.properties.iter().filter(|p| has(&p.attr)) {
+                let by = property
+                    .pixel_aspect
+                    .map(|from| [from / comp_aspect(tx.stage(), layer), 1.0]);
                 if let Some(value) = &property.value {
-                    let Some(value) = follow(value) else {
+                    let Some(mut value) = follow(value) else {
                         continue;
                     };
+                    if let Some(by) = by {
+                        value.scale_points(by);
+                    }
                     set(tx, layer, &property.attr, value)?;
                 }
                 if !property.keys.is_empty() {
@@ -464,11 +530,15 @@ impl bae_model::Command for ApplyPreset {
                 for (offset, keyframe) in &property.keys {
                     let time =
                         query::to_key_time(tx.stage(), layer, p.time.saturating_add(*offset));
+                    let mut keyframe = keyframe.clone();
+                    if let Some(by) = by {
+                        keyframe.scale_points(by);
+                    }
                     tx.apply(Op::SetKeyframe {
                         path: layer.clone(),
                         attr: property.attr.clone(),
                         time,
-                        keyframe: keyframe.clone(),
+                        keyframe,
                     })?;
                 }
                 if let Some(source) = &property.expression {
@@ -571,6 +641,34 @@ fn layer_size(stage: &Stage, layer: &PrimPath) -> Option<[f64; 2]> {
         let comp = query::comp_info(stage, &query::owning_comp(stage, layer)?)?;
         Some([f64::from(comp.width), f64::from(comp.height)])
     })
+}
+
+/// The pixel aspect ratio of `layer`'s comp.
+fn comp_aspect(stage: &Stage, layer: &PrimPath) -> f64 {
+    query::owning_comp(stage, layer)
+        .and_then(|c| query::comp_info(stage, &c))
+        .map_or(1.0, |c| c.pixel_aspect)
+}
+
+/// The pixel aspect ratio of the pixels `layer`'s effects work on, as AE
+/// counts it for a preset's points: a text or shape layer's is 1 in any comp
+/// (AE 26.2.1).
+fn layer_aspect(stage: &Stage, layer: &PrimPath) -> f64 {
+    let source = stage
+        .prim(layer)
+        .filter(|_| !effects_in_comp_space(stage, layer))
+        .and_then(|v| v.value("source")?.as_prim_ref().cloned());
+    let Some(source) = source else {
+        return 1.0;
+    };
+    match query::comp_info(stage, &source) {
+        Some(comp) => comp.pixel_aspect,
+        None => stage
+            .prim(&source)
+            .and_then(|v| query::static_value(&v, "pixel_aspect")?.as_f64())
+            .filter(|a| *a > 0.0)
+            .unwrap_or(1.0),
+    }
 }
 
 pub(crate) fn add_instance(

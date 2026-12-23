@@ -2462,10 +2462,32 @@ fn let_and_const_match_javascript() {
     }
 }
 
+/// AE's JavaScript reads a number that starts with 0 in eights, unless it has
+/// an 8 or a 9.
+#[test]
+fn numbers_that_start_with_zero() {
+    for (source, value) in [
+        ("2 * 010 * 010", 128.0),
+        ("010 + 1", 9.0),
+        ("09 + 00 + 0.5 + 0", 9.5),
+        ("0 + 10", 10.0),
+    ] {
+        let s = stage(|b| {
+            let layer = b.layer(MAIN, "a", "null");
+            b.expr(&layer, "transform:rotation", 7.0, source);
+        });
+        let comp = eval(&s, 0.0);
+        assert!(comp.errors.is_empty(), "{source}: {:?}", comp.errors);
+        assert_eq!(comp.layers[0].transform.rotation.z, value, "{source}");
+    }
+}
+
 #[test]
 fn compiled_expressions_match_javascript() {
     let exprs: &[&str] = &[
         "var a = 3, b; b = a * 2; if (b > 5) { b += 1 } else b = 0; b",
+        "1 / Math.round(-0.4) < 0 ? 1 : 2",
+        "1 / Math.round(-0.5) < 0 ? 1 : 2",
         "var d = Math.floor(time * 2) % 3; switch (d) { case 0: 10; break; case 1: 20; default: 30 }",
         "switch ('x') { case 'y': 1; break; default: 2; case 'z': 3 }",
         "time > 1 && time < 3 ? value * 2 : -value",
@@ -4010,8 +4032,66 @@ fn deep_expressions_are_a_value_or_an_error() {
         deep("new ", "", 5000),
         deep("`${", "}`", 1000),
         format!("x{}", ".x".repeat(50_000)),
+        format!("x{}", "[1]".repeat(5000)),
+        format!("x{}", "(1)".repeat(20_000)),
     ] {
         let (value, errors) = run(&source);
         assert!(value == 7.0 || errors == 0, "{}", &source[..30]);
+    }
+}
+
+/// What only one type of layer has is undefined on the others (AE 26.2.1,
+/// JavaScript engine). AE's own presets ask `thisLayer.text ||
+/// thisLayer.content` whether a layer's points are the comp's, and moved
+/// pictures by the difference where the answer was always yes.
+#[test]
+fn layers_have_only_the_members_of_their_type() {
+    const ASKS: &str =
+        r#"if (thisLayer.text || thisLayer.content) { toComp(anchorPoint) } else { anchorPoint }"#;
+    let s = stage(|b| {
+        for kind in ["solid", "text", "shape", "null", "camera", "light"] {
+            let l = b.layer(MAIN, kind, kind);
+            b.set(&l, "transform:position", Value::Vec3([200.0, 100.0, 0.0]))
+                .set(&l, "transform:anchor_point", Value::Vec3([30.0, 20.0, 0.0]));
+            if !matches!(kind, "camera" | "light") {
+                b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                    .prim(&format!("{l}/effects/p"), PrimType::EFFECT)
+                    .set(
+                        &format!("{l}/effects/p"),
+                        "match_name",
+                        "ADBE Point Control",
+                    )
+                    .expr(
+                        &format!("{l}/effects/p"),
+                        "param:0001",
+                        Value::Vec2([0.0; 2]),
+                        ASKS,
+                    );
+            }
+        }
+        let t = b.layer(MAIN, "probe", "text");
+        b.expr(
+            &t,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
+            r#"["solid", "text", "shape", "null", "camera", "light"].map((n) => {
+                const l = thisComp.layer(n);
+                return ["text", "content", "cameraOption", "lightOption", "zoom", "intensity"]
+                    .filter((m) => l[m] !== undefined).join(" ");
+            }).join("|") + "|" + typeof content"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[6].text.as_ref().unwrap().text,
+        "|text|content||cameraOption zoom|lightOption intensity|undefined"
+    );
+    let point = |i: usize| ec.layers[i].effects[0].param(1).cloned();
+    for (i, at) in [[30.0, 20.0], [200.0, 100.0], [200.0, 100.0], [30.0, 20.0]]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(point(i), Some(Value::Vec2(at)), "layer {i}");
     }
 }

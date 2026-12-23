@@ -177,6 +177,27 @@ impl bae_anim::EffectParams for ParamNames {
         matches!(kind, Some(ParamKind::Slider { integer: true, .. }))
     }
 
+    fn shares(&self, match_name: &str) -> Vec<(u32, [f64; 2])> {
+        let Some(def) = self.0.def(match_name) else {
+            return Vec::new();
+        };
+        let range = |p: &EffectParamDef| match &p.kind {
+            ParamKind::Slider {
+                valid_min,
+                valid_max,
+                display,
+                ..
+            } if display == "fraction" => Some([*valid_min, *valid_max]),
+            _ => None,
+        };
+        // Those of 0 to 100 are percentages as they are.
+        def.params
+            .iter()
+            .filter_map(|p| Some((p.id, range(p)?)))
+            .filter(|(_, r)| r[1] > r[0] && *r != [0.0, 100.0])
+            .collect()
+    }
+
     fn is_plugin(&self, match_name: &str) -> bool {
         let def = self.0.def(match_name);
         def.is_some_and(|def| def.plugin.is_some())

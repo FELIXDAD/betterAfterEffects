@@ -43,6 +43,9 @@ pub struct Ffx {
     /// fractions of it, and AE applies them at that size on any layer
     /// (AE 26.2.1).
     pub size: [f64; 2],
+    /// The pixel aspect ratios of that layer and of its comp: a layer and a
+    /// comp with others get points and positions as wide on the screen.
+    pub aspect: [f64; 2],
     /// The masks' ids and names (a text path names its mask by id).
     mask_ids: Vec<(u32, String)>,
     /// Text paths, by their mask's id, until every mask is read.
@@ -256,12 +259,19 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     // bytes with it (575 saved from 1920 × 1080, the others from 720 × 480,
     // 720 × 486 and a few more), so 1920 × 1080 stands in only for a damaged
     // file with a shorter one.
+    let beso = Fields(besc.child(b"beso").map_or(&[], |b| b.data));
+    // The two pixel aspect ratios after it.
+    let aspect = |at| {
+        beso.f64(at)
+            .filter(|a| a.is_finite() && *a > 0.0)
+            .unwrap_or(1.0)
+    };
     let mut out = Ffx {
-        size: besc
-            .child(b"beso")
-            .map(|b| Fields(b.data))
-            .and_then(|f| Some([f64::from(f.u16(28)?), f64::from(f.u16(30)?)]))
-            .unwrap_or([1920.0, 1080.0]),
+        size: beso
+            .u16(28)
+            .zip(beso.u16(30))
+            .map_or([1920.0, 1080.0], |(w, h)| [f64::from(w), f64::from(h)]),
+        aspect: [aspect(32), aspect(40)],
         ..Ffx::default()
     };
     let mut report = Vec::new();
@@ -336,19 +346,23 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         }
     }
     untab(&mut out);
-    // Saved from a text layer with Per-character 3D: AE turns it on for the
-    // layer the preset goes on (byte 50; the 3D switch is byte 49).
+    // Text saved from a layer with Per-character 3D: AE turns it on, and the
+    // 3D switch with it, for a text layer the preset goes on (byte 50; the
+    // 3D switch is byte 49). A preset without text leaves a layer 2D, as any
+    // preset does a layer without text (AE 26.2.1).
     let per_char_3d = besc
         .child(b"beso")
         .is_some_and(|b| b.data.len() >= 52 && b.data[50] == 1);
-    if per_char_3d {
-        for attr in ["three_d", "text:per_char_3d"] {
-            out.properties.push(FfxProperty {
-                path: Vec::new(),
-                attr: attr.to_owned(),
-                spec: AttrSpec::with_value(Value::Bool(true)),
-            });
-        }
+    let text = targets
+        .iter()
+        .filter_map(|(path, _)| path.first())
+        .any(|m| m.match_name() == TEXT_ANIMATOR[0]);
+    if per_char_3d && text {
+        out.properties.push(FfxProperty {
+            path: Vec::new(),
+            attr: PER_CHAR_3D.to_owned(),
+            spec: AttrSpec::with_value(Value::Bool(true)),
+        });
     }
     Ok(out)
 }
@@ -395,6 +409,8 @@ fn untabbed(name: &str) -> String {
 /// where the parts went.
 pub const PRESET_LAYER: &str = "/comps/preset/layers/preset";
 const LAYER: &str = PRESET_LAYER;
+/// Per-character 3D, which a preset turns on together with the 3D switch.
+pub const PER_CHAR_3D: &str = "text:per_char_3d";
 
 /// Reads one part of a preset (with the `mkif` before it), at `path` (AE's
 /// matchNames from the layer, `name` its name in the preset), into `out`;

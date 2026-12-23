@@ -364,6 +364,9 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
             if d<best {best=d;near=vec3f(delta,1.);}
         }}
     }
-    if has(HAS_FIELD) {near=fx_sample(field_tex,u.field,p,false).xyz;}
+    if has(HAS_FIELD) {
+        let v=fx_sample(field_tex,u.field,p,false);
+        near=vec3f(found(v),select(0.,1.,v.x>0.));
+    }
     textureStore(out_tex,xy-u.roi.xy,stack(p,near));
 }

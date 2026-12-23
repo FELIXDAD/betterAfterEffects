@@ -39,7 +39,26 @@ struct Tasks {
     pending: Vec<Task>,
 }
 
+impl Tasks {
+    fn next(&self, now: Instant) -> Option<Duration> {
+        let waits = |task: &Task| task.when.saturating_duration_since(now);
+        self.pending.iter().map(waits).min()
+    }
+}
+
+/// The engine a task is run in: the one it was scheduled in, where the
+/// functions are that it calls.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum TaskPlace {
+    /// The engine scripts run in by default.
+    Main,
+    Session(String),
+    /// An interactive run, with its windows.
+    Window(u64),
+}
+
 struct Task {
+    place: TaskPlace,
     id: u64,
     when: Instant,
     repeat: Option<Duration>,
@@ -54,26 +73,78 @@ impl ScriptSessions {
             .lock()
             .unwrap()
             .pending
-            .retain(|t| t.params["session"] != name);
+            .retain(|t| !matches!(&t.place, TaskPlace::Session(s) if s == name));
     }
 
     pub(crate) fn schedule(
         &self,
         args: &Value,
-        session: &str,
+        place: TaskPlace,
         file: Option<&str>,
+        scope: &crate::RunScope,
     ) -> Result<Value, String> {
         let delay = Duration::from_millis(args["delay"].as_u64().ok_or("invalid delay")?);
         let when = Instant::now().checked_add(delay).ok_or("invalid delay")?;
+        let source = &args["source"];
+        let mut params = serde_json::json!({"name": "app.scheduleTask", "file": file});
+        match &place {
+            TaskPlace::Main => params["source"] = source.clone(),
+            TaskPlace::Session(name) => {
+                params["source"] = source.clone();
+                params["session"] = name.as_str().into();
+            }
+            TaskPlace::Window(id) => {
+                params["window"] = (*id).into();
+                // Its engine goes with it.
+                let (tasks, id) = (Arc::downgrade(&self.tasks), *id);
+                scope.on_end(move || {
+                    if let Some(tasks) = tasks.upgrade() {
+                        let mut tasks = tasks.lock().unwrap();
+                        tasks.pending.retain(|t| t.place != TaskPlace::Window(id));
+                    }
+                });
+            }
+        }
         let mut tasks = self.tasks.lock().unwrap();
         tasks.next += 1;
         let id = tasks.next;
+        let repeats = args["repeat"] == true;
+        if matches!(place, TaskPlace::Window(_)) {
+            params["event"] = serde_json::json!({"task": source, "id": id, "repeats": repeats});
+        }
         tasks.pending.push(Task {
-            id, when,
-            repeat: (args["repeat"] == true).then_some(delay.max(Duration::from_millis(1))),
-            params: serde_json::json!({"name":"app.scheduleTask","source":args["source"],"session":session,"file":file}),
+            place,
+            id,
+            when,
+            repeat: repeats.then_some(delay.max(Duration::from_millis(1))),
+            params,
         });
         Ok(id.into())
+    }
+
+    /// The interactive run `window` was busy when its task `event` was due: it
+    /// is due again soon. (One that repeats is, anyway.)
+    pub(crate) fn postpone(&self, window: u64, event: Value, file: Option<&str>) {
+        const SOON: Duration = Duration::from_millis(50);
+        let Some(id) = event["id"].as_u64().filter(|_| event["repeats"] != true) else {
+            return;
+        };
+        self.tasks.lock().unwrap().pending.push(Task {
+            place: TaskPlace::Window(window),
+            id,
+            when: Instant::now() + SOON,
+            repeat: None,
+            params: serde_json::json!({
+                "name": "app.scheduleTask", "file": file, "window": window, "event": event,
+            }),
+        });
+    }
+
+    /// Whether tasks of the interactive run `id` are still to come.
+    pub(crate) fn has_tasks(&self, id: u64) -> bool {
+        let tasks = self.tasks.lock().unwrap();
+        let place = TaskPlace::Window(id);
+        tasks.pending.iter().any(|t| t.place == place)
     }
 
     pub(crate) fn cancel(&self, id: u64) {
@@ -95,12 +166,13 @@ impl ScriptSessions {
             }
             true
         });
-        let next = tasks
-            .pending
-            .iter()
-            .map(|task| task.when.saturating_duration_since(now))
-            .min();
+        let next = tasks.next(now);
         (due, next)
+    }
+
+    /// How long until the next task is due, if there is one.
+    pub fn next_task(&self, now: Instant) -> Option<Duration> {
+        self.tasks.lock().unwrap().next(now)
     }
 
     pub(crate) fn run(

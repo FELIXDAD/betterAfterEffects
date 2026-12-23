@@ -163,6 +163,18 @@ impl Curve {
         self
     }
 
+    /// The keys as an expression sees them on a slider of percentages.
+    pub(crate) fn shown(mut self, share: crate::effect_params::Share) -> Self {
+        for k in &mut self.keys {
+            k.value = share.shown(std::mem::replace(&mut k.value, Value::Bool(false)));
+            k.comps = decompose(&k.value);
+            for ease in k.ease_in.iter_mut().chain(&mut k.ease_out) {
+                ease.speed = share.speed(ease.speed);
+            }
+        }
+        self
+    }
+
     /// Each key's value until the next key.
     pub(crate) fn held(mut self) -> Self {
         for k in &mut self.keys {

@@ -26,6 +26,10 @@ struct Worker {
     scope: Arc<crate::RunScope>,
 }
 
+/// The type of the tree of a script that has no window (any more), whose engine
+/// stays for its tasks (`app.scheduleTask`).
+const BACKGROUND: &str = "background";
+
 #[derive(Clone, Debug)]
 pub struct ScriptWindow {
     pub id: u64,
@@ -78,14 +82,50 @@ impl ScriptWindows {
         }
     }
 
+    /// The windows there are, and what scripts wait for from the application.
     pub fn windows(&self) -> Vec<ScriptWindow> {
-        self.0
-            .lock()
-            .unwrap()
-            .pending
-            .values()
-            .map(|(_, window, _)| window.clone())
+        let sessions = self.0.lock().unwrap();
+        let all = sessions.pending.values().map(|(_, window, _)| window);
+        all.filter(|w| w.tree["type"] != BACKGROUND)
+            .cloned()
             .collect()
+    }
+
+    /// The panel was closed. Its script ends; with tasks that are to come
+    /// (`app.scheduleTask`) it goes on without a panel, as in AE: these are
+    /// the `script.run`s that tell it.
+    pub fn close_panel(&self, panel: &str, tasks: &crate::ScriptSessions) -> Vec<Value> {
+        let mut sessions = self.0.lock().unwrap();
+        let is_its =
+            |w: &ScriptWindow| w.panel.as_deref() == Some(panel) && w.tree["type"] != BACKGROUND;
+        let mut told = Vec::new();
+        let ended: Vec<_> = sessions
+            .pending
+            .extract_if(.., |id, (_, window, _)| {
+                if !is_its(window) {
+                    return false;
+                }
+                let stays = window.tree["type"] == "panel" && tasks.has_tasks(*id);
+                if stays {
+                    told.push(json!({"window": id, "event": {"close": true}}));
+                }
+                !stays
+            })
+            .collect();
+        // (What ends with them takes other locks.)
+        drop(sessions);
+        drop(ended);
+        told
+    }
+
+    /// Whether the run waits for an answer: in a modal dialog, or for the
+    /// application (a save, a render). No task runs then, as in AE. `None`: it
+    /// has ended.
+    fn is_busy(&self, id: u64) -> Option<bool> {
+        let sessions = self.0.lock().unwrap();
+        let (_, window, _) = sessions.pending.get(&id)?;
+        let kind = window.tree["type"].as_str();
+        Some(matches!(kind, Some("application" | "dialog")))
     }
 
     pub fn dismiss(&self, id: u64) {
@@ -100,7 +140,12 @@ impl ScriptWindows {
     ) -> Reply {
         let (id, source) = {
             let mut s = self.0.lock().unwrap();
-            if s.pending.len() >= 32 {
+            let windows = s.pending.values();
+            if windows
+                .filter(|(_, w, _)| w.tree["type"] != BACKGROUND)
+                .count()
+                >= 32
+            {
                 return Err("close a script window before opening another".into());
             }
             s.next += 1;
@@ -144,6 +189,19 @@ impl ScriptWindows {
     }
 
     pub(crate) fn resume(&self, state: &mut RunState<'_, '_, '_>, id: u64, event: Value) -> Reply {
+        if event.get("task").is_some() {
+            match self.is_busy(id) {
+                // (Closed just now: its tasks went with it.)
+                None => return Ok(Value::Null),
+                Some(true) => {
+                    if let Some(sessions) = state.sessions {
+                        sessions.postpone(id, event, state.file.as_deref());
+                    }
+                    return Ok(Value::Null);
+                }
+                Some(false) => {}
+            }
+        }
         let Some((worker, window, undo)) = self.0.lock().unwrap().pending.remove(&id) else {
             return Err("script window is closed".into());
         };
@@ -182,6 +240,7 @@ impl ScriptWindows {
         images: Arc<BTreeMap<u64, Value>>,
     ) -> Reply {
         state.scope = worker.scope.clone();
+        state.window = Some(id);
         state.tx.join_undo_group(undo.group);
         state.undo = undo.state;
         let start = Instant::now();

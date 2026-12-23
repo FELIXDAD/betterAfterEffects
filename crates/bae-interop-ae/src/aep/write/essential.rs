@@ -142,11 +142,11 @@ fn find<'a>(
     })
 }
 
-/// An id for the controller at `path`, always the same one: AE's are random
-/// UUIDs, and only tie a comp's list to the layers showing it.
-fn uuid(path: &str) -> String {
+/// An id for the controller at `path`, always the same one for a `salt`: AE's
+/// are random UUIDs, and only tie a comp's list to the layers showing it.
+fn uuid(salt: u64, path: &str) -> String {
     let hash = |seed: u64| {
-        path.bytes().fold(seed, |h, b| {
+        path.bytes().fold(seed ^ salt, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
         })
     };
@@ -161,11 +161,6 @@ fn uuid(path: &str) -> String {
     )
 }
 
-/// The id of an entry of the list of the comp at `path`.
-fn entry_id(path: &str, entry: &PrimTree) -> String {
-    uuid(&format!("{path}/{}", entry.name))
-}
-
 /// What a controller's stream and its value in the list are laid out as.
 enum Kind {
     Text,
@@ -177,6 +172,11 @@ enum Kind {
 }
 
 impl<'a> Index<'a> {
+    /// The id of an entry of the list of the comp at `path`.
+    fn entry_id(&self, path: &str, entry: &PrimTree) -> String {
+        uuid(self.salt, &format!("{path}/{}", entry.name))
+    }
+
     /// The controllers of the comp at `path`, in list order.
     pub(super) fn controllers(&self, path: &str) -> Result<Vec<Controller<'a>>> {
         let Some(comp) = self.trees.get(path).copied() else {
@@ -193,7 +193,7 @@ impl<'a> Index<'a> {
             Ok(Controller {
                 name: super::name(entry),
                 override_attr: format!("{OVERRIDE_PREFIX}{}", entry.name),
-                id: entry_id(path, entry),
+                id: self.entry_id(path, entry),
                 published,
             })
         });
@@ -255,7 +255,7 @@ impl<'a> Index<'a> {
             let mut line = Chunks::default();
             let mut formatting = |title: &str, kind: u32| {
                 line.titles(title);
-                line.text(&entry_id(path, t));
+                line.text(&self.entry_id(path, t));
                 line.number(b"CTyp", kind);
             };
             match t.spec.prim_type.as_ref().map(|p| p.as_str()) {
@@ -270,7 +270,7 @@ impl<'a> Index<'a> {
                     let mut members = Chunks::default();
                     members.leaf(b"StVS", &(t.children.len() as u32).to_le_bytes());
                     for m in &t.children {
-                        members.text(&entry_id(path, m));
+                        members.text(&self.entry_id(path, m));
                     }
                     line.list(b"StVc", members);
                     // Open.
@@ -381,7 +381,10 @@ impl<'a> Index<'a> {
                 out.number(b"CSMt", BASE);
                 out.leaf(b"CSMp", &[0, 0, 0, 0, 0, 0, 0, 1]);
                 out.leaf(b"CCEx", &[1]);
-                out.text(&format!("{}.png", uuid(&format!("{} preview", c.id))));
+                out.text(&format!(
+                    "{}.png",
+                    uuid(self.salt, &format!("{} preview", c.id))
+                ));
                 // Filling the frame, what is past it cut off.
                 out.number(b"CSMd", 2);
             }
@@ -534,14 +537,14 @@ impl<'a> Index<'a> {
                     out.relabel(start, c.name, own.is_some());
                 }
                 Some("EssentialGroup") => {
-                    ids.push(entry_id(on.path, t));
+                    ids.push(self.entry_id(on.path, t));
                     let mut members = Chunks::group(super::name(t));
                     self.streams(on, &t.children, properties, ids, &mut members)?;
                     out.match_name("ADBE Layer Overrides Group");
                     out.list(b"tdgp", members.end());
                 }
                 Some("EssentialComment") => {
-                    ids.push(entry_id(on.path, t));
+                    ids.push(self.entry_id(on.path, t));
                     out.match_name("ADBE Layer Overrides Comment");
                     out.text(super::name(t));
                     out.list(b"tdgp", Chunks::group(COMMENT).end());
