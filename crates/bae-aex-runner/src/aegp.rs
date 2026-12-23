@@ -181,6 +181,13 @@ pub(crate) fn is_stubbed(name: &[u8]) -> bool {
     STUBBED_SUITES.contains(&name)
 }
 
+/// Where the functions are that say they are missing.
+#[cfg(test)]
+pub(crate) fn stubs() -> std::collections::HashSet<usize> {
+    let all = STUB_TABLES.iter().flatten();
+    all.map(|f| *f as *const () as usize).collect()
+}
+
 /// A suite's name without its NUL.
 fn printable(name: &[u8]) -> String {
     String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()

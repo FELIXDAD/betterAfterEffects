@@ -566,6 +566,15 @@ unsafe extern "C" fn acquire_suite(
     }
 }
 
+/// The table of suite `name` at `version`, as a plug-in gets it.
+#[cfg(test)]
+pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
+    let mut suite = std::ptr::null();
+    // SAFETY: a NUL-terminated name and an out pointer.
+    let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
+    (err == ae::kSPNoError as ae::SPErr).then_some(suite)
+}
+
 unsafe extern "C" fn release_suite(_: *const c_char, _: i32) -> ae::SPErr {
     ae::kSPNoError as ae::SPErr
 }
