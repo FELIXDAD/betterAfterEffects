@@ -2,7 +2,8 @@
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
 //! try <plugin>` checks that BAE registers each effect and renders a test
-//! frame with it (`--frames 3840x2160x20`: how long each of 20 takes); `bae-aex-runner
+//! frame with it (`--frames 3840x2160x20`: how long each of 20 takes); `bae-aex-runner use`
+//! (development builds) uses plug-ins as a person does (`bae_aex_runner::using`); `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -79,10 +80,20 @@ fn main() {
             code
         }
         [command] if command == "scan" => scan_cli(),
+        #[cfg(debug_assertions)]
+        [command, flag, plugin, effect, from, only @ ..] if command == "use" && flag == "--one" => {
+            use bae_aex_runner::using::{Only, one};
+            let number = |text: &str| text.parse().unwrap_or(0);
+            let only = only.first().and_then(|only| Only::read(only));
+            one(Path::new(plugin), number(effect), number(from), only)
+        }
+        #[cfg(debug_assertions)]
+        [command, args @ ..] if command == "use" => bae_aex_runner::using::every(args),
         _ => {
             eprintln!(
                 "usage: bae-aex-runner [describe <plugin> | \
-                 try [--discover | --3d | --frames <width>x<height>x<n>] <plugin> | scan]"
+                 try [--discover | --3d | --frames <width>x<height>x<n>] <plugin> | \
+                 use [--jobs <n>] [--out <folder>] [--only <text>] [--narrow] [<plugin>...] | scan]"
             );
             1
         }

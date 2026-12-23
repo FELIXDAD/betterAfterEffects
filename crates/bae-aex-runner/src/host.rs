@@ -5264,6 +5264,15 @@ impl Module {
         Ok(kept)
     }
 
+    /// Parameter `index`'s data `flat`, unpacked by the plug-in and packed up again.
+    #[cfg(debug_assertions)]
+    pub(crate) fn packed_again(&self, index: usize, flat: &[u8]) -> Result<Vec<u8>, Error> {
+        let handle = self.unflatten(index, flat)?;
+        let again = self.flatten(index, handle);
+        self.dispose_arbitrary(vec![(index, handle)]);
+        again
+    }
+
     /// Lets the plug-in dispose the data the frame made.
     fn dispose_arbitrary(&self, made: Vec<(usize, ae::PF_ArbitraryH)>) {
         for (index, handle) in made {
@@ -7134,6 +7143,8 @@ pub(crate) mod tests {
 
     /// A suite of `name` at `version`, as a plug-in acquires it.
     fn acquired(name: &[u8], version: u32) -> Option<*const c_void> {
+        // (One it does not get is missed by whoever looks at the list.)
+        let _alone = crate::gaps::alone();
         let mut suite = std::ptr::null();
         // SAFETY: a NUL-terminated name and an out pointer.
         let err = unsafe { acquire_suite(name.as_ptr().cast(), version as i32, &mut suite) };
