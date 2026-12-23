@@ -406,7 +406,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [137, 134, 131],
                 [156, 153, 150],
             ],
-            5,
+            4,
         ),
         (
             (0.5, 1., 1.),
@@ -418,7 +418,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [203, 199, 195],
                 [231, 226, 222],
             ],
-            10,
+            5,
         ),
         (
             (0.5, 1., 0.6),
@@ -430,7 +430,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [155, 152, 149],
                 [199, 196, 194],
             ],
-            10,
+            8,
         ),
         (
             (0., 0., 0.4),
@@ -442,7 +442,7 @@ fn a_model_without_lights_is_lit_as_in_after_effects() {
                 [27, 26, 26],
                 [39, 39, 38],
             ],
-            14,
+            11,
         ),
     ] {
         let file = ball(dir.path(), base, metal, rough);

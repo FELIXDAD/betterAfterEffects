@@ -49,6 +49,9 @@ struct Frame {
 // Light-view depth of the models that cast shadows (one layer per light).
 @group(2) @binding(3) var t_shadow: texture_depth_2d_array;
 @group(2) @binding(4) var s_shadow: sampler_comparison;
+// The hidden light of a comp without lights (exec/studio.rs): what a surface
+// mirrors by direction and roughness, and last what a matt one gets.
+@group(2) @binding(5) var t_studio: texture_3d<f32>;
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
@@ -157,43 +160,16 @@ fn lamp(x: vec3<f32>) -> vec3<f32> {
     return x * (x * (x * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
-// What After Effects 26.2.1 lights models with in a comp without lights: a
-// hidden environment light, fixed in the comp. Fitted to its pictures of
-// spheres of 12 materials from seven sides: six soft lights (spherical
-// Gaussians) and light from everywhere. The mean difference is one 8-bit level
-// on matt surfaces, two to four on glossy ones; mirrors show soft lights
-// instead of its picture. In threes, a light to a column: `dir` is where they
-// are (comp space: right, down, away), `sharp` how narrow, `strength` how
-// strong; the rest is what a Lambertian surface makes of them (Hill's fit).
-struct Studio {
-    dir: mat3x3<f32>,
-    sharp: vec3<f32>,
-    strength: vec3<f32>,
-    round: vec3<f32>,
-    round_scale: vec3<f32>,
-    matte: vec3<f32>,
-}
-const STUDIO_FRONT = Studio(
-    mat3x3<f32>(0.41733, -0.61886, -0.66547, 0.3684, -0.61609, -0.69621, -0.30306, -0.18328, 0.93518),
-    vec3<f32>(80.0, 7.7756, 42.516), vec3<f32>(54.529, 1.0526, 1.418), vec3<f32>(0.077641, 0.24904, 0.1065),
-    vec3<f32>(8.9443, 2.7885, 6.5204), vec3<f32>(1.3462, 0.23593, 0.065134));
-const STUDIO_BACK = Studio(
-    mat3x3<f32>(-0.77475, -0.57284, -0.26761, 0.5182, -0.1549, 0.84112, 0.45898, 0.58207, -0.67122),
-    vec3<f32>(80.0, 9.8014, 11.074), vec3<f32>(1.1893, 0.51465, 0.14698), vec3<f32>(0.077641, 0.22182, 0.20868),
-    vec3<f32>(8.9443, 3.1307, 3.3278), vec3<f32>(0.02936, 0.094302, 0.024148));
 const STUDIO_EVERYWHERE: f32 = 0.02501;
 const STUDIO_COLOR: vec3<f32> = vec3<f32>(1.048, 1.0, 0.956);
 
-// Three of them on a matt surface facing `n`, and around the mirrored
-// direction `r` seen through a lobe as sharp as `sharp`.
-fn studio(l: Studio, n: vec3<f32>, r: vec3<f32>, sharp: f32) -> vec2<f32> {
-    let facing = n * l.dir;
-    let near = 0.36 * facing + l.round;
-    let shade = select(saturate(facing), near * near * l.round_scale, abs(0.36 * facing) <= l.round);
-    // Both lobes' product, much as sharp as the softer one.
-    let part = sharp / (l.sharp + sharp);
-    let seen = l.strength * part * exp(l.sharp * part * (r * l.dir - 1.0));
-    return vec2<f32>(dot(shade, l.matte), dot(seen, vec3<f32>(1.0)));
+// Where `t_studio` has direction `d`: an octahedron folded out, with the outer
+// texels on its edge. 96 texels a side, 24 slices and the matt one.
+fn studio(d: vec3<f32>, slice: f32) -> f32 {
+    let p = d.xy / (abs(d.x) + abs(d.y) + abs(d.z));
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let at = select(p, folded, d.z < 0.0) * (0.5 * 95.0 / 96.0) + 0.5;
+    return textureSampleLevel(t_studio, s_env, vec3<f32>(at, (slice + 0.5) / 25.0), 0.0).r;
 }
 
 // The squared GGX width of a light's highlight, widened by how much the surface
@@ -268,11 +244,9 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     if f.layer.x < 0.0 {
         color += base.rgb;
     } else if count == 0u && levels == 0.0 {
-        let sharp = 0.3623 / a2 + 2.517;
-        let r = reflect(-v, n);
-        let light = studio(STUDIO_FRONT, n, r, sharp) + studio(STUDIO_BACK, n, r, sharp);
-        let matte = light.x * STUDIO_COLOR + STUDIO_EVERYWHERE;
-        let mirrored = mix(light.y * STUDIO_COLOR + STUDIO_EVERYWHERE, matte, rough2);
+        let matte = studio(n, 24.0) * STUDIO_COLOR + STUDIO_EVERYWHERE;
+        let seen = studio(reflect(-v, n), sqrt(sqrt(a2)) * 23.0) * STUDIO_COLOR + STUDIO_EVERYWHERE;
+        let mirrored = mix(seen, matte, rough2);
         color += ((1.0 - mirror) * (1.0 - metallic) * base.rgb * matte * f.layer.y + mirror * mirrored * f.layer.z) * ao * f.layer.x;
     }
     if levels > 0.0 && f.layer.x >= 0.0 {

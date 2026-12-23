@@ -47,6 +47,7 @@ mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
 

@@ -166,6 +166,10 @@ pub(crate) struct MeshPipelines {
     env: EnvPipelines,
     /// Bound when no environment light has a picture.
     no_env: wgpu::TextureView,
+    /// The hidden light of comps without lights, made when one has models, and
+    /// what is bound elsewhere.
+    studio: Option<wgpu::TextureView>,
+    no_studio: wgpu::TextureView,
     /// Model shadows in receivers' shadow maps.
     shadow: Option<(wgpu::BindGroupLayout, wgpu::RenderPipeline)>,
     /// Light-view depth of the models casting shadows on models.
@@ -491,6 +495,7 @@ fn plane_caster_pipeline(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu:
 
 impl MeshPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
+        super::studio::texels();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh"),
             source: wgpu::ShaderSource::Wgsl(
@@ -574,6 +579,16 @@ impl MeshPipelines {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -651,6 +666,8 @@ impl MeshPipelines {
             attachments: None,
             env: EnvPipelines::new(device),
             no_env,
+            studio: None,
+            no_studio: super::studio::none(device),
             shadow: None,
             caster: None,
             plane_caster: None,
@@ -1320,6 +1337,13 @@ pub(crate) fn encode(
             }
             _ => None,
         };
+        // As the shader has it: no lamp, and no light with a picture.
+        let studio = match (map.is_some(), model.lights.is_empty()) {
+            (false, true) => &*p
+                .studio
+                .get_or_insert_with(|| super::studio::upload(device, queue)),
+            _ => &p.no_studio,
+        };
         let env_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bae-render.mesh.env"),
             layout: &p.env_layout,
@@ -1347,6 +1371,10 @@ pub(crate) fn encode(
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&p.compare),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(studio),
                 },
             ],
         });
