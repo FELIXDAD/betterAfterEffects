@@ -35,6 +35,12 @@ pub fn tolerance_scale(gpu: &GpuContext) -> f32 {
     }
 }
 
+/// Whether a processor does the drawing (WARP on the Windows CI): tests over
+/// every effect, minutes of compiling shaders alone, then try fewer settings.
+pub fn software(gpu: &GpuContext) -> bool {
+    gpu.adapter_info().device_type == wgpu::DeviceType::Cpu
+}
+
 fn create_context() -> Option<Arc<GpuContext>> {
     let ctx = bae_gpu::testing::shared_context()?;
     if tolerance_scale(&ctx) > 1.0 {

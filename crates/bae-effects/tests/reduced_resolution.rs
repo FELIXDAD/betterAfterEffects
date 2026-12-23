@@ -28,6 +28,7 @@ fn every_effect_covers_the_layer_at_half_resolution() {
     let effects: Vec<_> = (bae_effects::builtins().iter())
         .filter(|fx| fx.effect().renders_pixels())
         .collect();
+    let settings = if common::software(&gpu) { 1 } else { 3 };
     let next = AtomicUsize::new(0);
     let wrong = Mutex::new(Vec::new());
     // Most of the time goes into compiling shaders, one per thread.
@@ -37,7 +38,7 @@ fn every_effect_covers_the_layer_at_half_resolution() {
                 while let Some(fx) = effects.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let effect = fx.effect();
                     let mut rng = Rng::of(&fx.info.match_name);
-                    for _ in 0..3 {
+                    for _ in 0..settings {
                         let inst =
                             instance(&fx.info.match_name, values(fx, &mut rng, [200., 148.]));
                         let p = EffectParams {

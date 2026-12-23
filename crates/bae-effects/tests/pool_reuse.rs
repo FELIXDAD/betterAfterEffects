@@ -300,10 +300,12 @@ impl CompFrames for Moving<'_> {
 /// Every built-in effect draws the same whatever its textures held, around
 /// their images and in them, and however much larger they are: with its
 /// defaults, with a layer for its layer controls, with other settings, and
-/// those that compare or average frames.
+/// those that compare or average frames. (Software adapters try the other
+/// settings, which have the layers too, and the last.)
 #[test]
 fn no_effect_shows_what_textures_held() {
     let Some(gpu) = common::context() else { return };
+    let software = common::software(&gpu);
     let mut cases = Vec::new();
     for fx in bae_effects::builtins() {
         if !fx.effect().renders_pixels() {
@@ -323,8 +325,11 @@ fn no_effect_shows_what_textures_held() {
             }
         }
         other.extend(layers.iter().cloned());
-        cases.push((name, "defaults", Vec::new()));
         cases.push((name, "other settings", other));
+        if software {
+            continue;
+        }
+        cases.push((name, "defaults", Vec::new()));
         if !layers.is_empty() {
             cases.push((name, "layers", layers));
         }
