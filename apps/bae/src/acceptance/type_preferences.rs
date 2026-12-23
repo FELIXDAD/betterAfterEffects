@@ -1,11 +1,22 @@
 use super::*;
 use egui_kittest::kittest::Queryable as _;
 
+/// The tests of this program share one list of fonts, to which an opened package
+/// adds its own: rows of an open font menu move. So the test that opens one and
+/// the one that clicks in the menu take turns.
+static FONT_LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn font_list() -> std::sync::MutexGuard<'static, ()> {
+    let list = FONT_LIST.lock();
+    list.unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn character_menu_uses_preview_size_and_recent_font_count() {
+    let _list = font_list();
     let mut fonts = bae_text::FontSystem::new();
     let families = fonts.families();
-    let [_, second, third, fourth, ..] = families.as_slice() else {
+    let [first, second, third, fourth, ..] = families.as_slice() else {
         return;
     };
     let mut h = gui();
@@ -23,10 +34,15 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
         h.get_by_role_and_label(egui::accesskit::Role::Button, name)
             .rect()
     };
-    while h
-        .query_all_by_role_and_label(egui::accesskit::Role::Button, second)
-        .next()
-        .is_none()
+    // All of them: until the list has the fonts of the last package, too, it
+    // changes once more.
+    let listed = |h: &Ui, name: &str| {
+        let mut rows = h.query_all_by_role_and_label(egui::accesskit::Role::Button, name);
+        rows.next().is_some()
+    };
+    while ![first, second, third, fourth]
+        .into_iter()
+        .all(|name| listed(&h, name))
     {
         assert!(
             std::time::Instant::now() < deadline,
@@ -48,14 +64,19 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
             _ => false,
         })
     };
-    while !preview(&h, 20.0) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "font samples did not appear"
-        );
-        settle(&mut h);
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    }
+    // They are drawn in the background, and once more when the list is new.
+    let wait_for_preview = |h: &mut Ui, height: f32| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        while !preview(h, height) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "font samples did not appear"
+            );
+            settle(h);
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    };
+    wait_for_preview(&mut h, 20.0);
     let small = gap(&h);
     h.get_by_role_and_label(egui::accesskit::Role::Button, second)
         .click();
@@ -77,7 +98,7 @@ fn character_menu_uses_preview_size_and_recent_font_count() {
     open(&mut h);
     assert!(find_text(&h, "Recent Fonts").is_none());
     assert!(gap(&h) > small + 10.0);
-    assert!(preview(&h, 42.0));
+    wait_for_preview(&mut h, 42.0);
 }
 
 #[test]
@@ -122,6 +143,7 @@ fn opening_a_project_reports_missing_fonts_only_when_enabled() {
 /// ones that are nowhere are reported.
 #[test]
 fn a_packages_own_fonts_are_not_missing() {
+    let _list = font_list();
     const ABSENT: &str = "BAE-Acceptance-Absent-Font";
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/bae-text/tests/fonts/mixed.ttc");
