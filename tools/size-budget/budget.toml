@@ -25,6 +25,8 @@
 # 后三批（WGSL 去注释、apps/bae 用 opt-level = "s"、嵌入 JS 压缩）合入后，dev 92e6b809c：macOS 34.12 MiB，
 # Windows 40.22 MiB（清理开始时 37.36 / 43.76 MiB）。上限不变；以后每个 PR 照旧按第 11 节的规则看体积。
 # 2026-12-22 macOS 38 → 40 MiB：0.2 的功能合完后 37.73 MiB，只剩 0.27 MiB；Windows 不变（44.45 / 50 MiB）。
+# 2026-12-23 macOS 40 → 42 MiB：整个程序的最后一步改按速度优化（根 Cargo.toml 的 profile.release.package.bae），
+# 约多 1.4 MiB，处理器用时少一到两成。Windows 不变。
 # 详见 docs/ARCHITECTURE.md 第 11 节、docs/spec/dependencies.md 第 9 节。
 # 检查方：cargo xtask size
 [app]
@@ -33,14 +35,15 @@ max_mib = 50.0
 enforced = true
 
 [app.targets."aarch64-apple-darwin"]
-max_mib = 40.0
+max_mib = 42.0
 
 [app.targets."x86_64-pc-windows-msvc"]
 max_mib = 50.0
 
 # 解压后的应用包：macOS 的 BAE.app，Windows 的程序及依赖目录。
 # Windows 从 40 调到 52 MiB（2026-11-23）：要装得下 50 MiB 的 bae.exe，另留 2 MiB 给其他文件
-# （0.0.1 时只多 0.02 MiB）。macOS 从 40 调到 42 MiB（2026-12-22）：装得下 40 MiB 的程序，另留 2 MiB。
+# （0.0.1 时只多 0.02 MiB）。macOS 从 40 调到 42 MiB（2026-12-22）：装得下 40 MiB 的程序，另留 2 MiB；
+# 2026-12-23 随程序调到 44 MiB。
 # 检查方：cargo xtask dist（目前只报告）
 [app-bundle]
 description = "unpacked application (BAE.app / Windows folder)"
@@ -48,7 +51,7 @@ max_mib = 52.0
 enforced = false
 
 [app-bundle.targets."aarch64-apple-darwin"]
-max_mib = 42.0
+max_mib = 44.0
 
 [app-bundle.targets."x86_64-pc-windows-msvc"]
 max_mib = 52.0
