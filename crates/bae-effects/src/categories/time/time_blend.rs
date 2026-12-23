@@ -3,15 +3,14 @@ use crate::{
     gpu, params::Params, rust_builtin,
 };
 use bae_gpu::wgpu;
-use bae_model::{EffectDef, PrimPath};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
+use bae_model::EffectDef;
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 use std::sync::Arc;
 
 static BLEND: Shader = Shader {
     label: "bae.effects.cc_time_blend",
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
         bae_gpu::wgsl!("time_blend.wgsl"),
     ],
 };
@@ -43,6 +42,9 @@ const TRANSFER: [&str; 18] = [
     "Composite Under - Classic",
 ];
 
+/// CC Time Blend. In AE 26.2.1 no frame has any of the ones before it, saved one by one
+/// or through the render queue: each starts from what Clear To says. So only Blend on
+/// nothing changes the layer.
 struct TimeBlend {
     def: EffectDef,
     paired: bool,
@@ -89,24 +91,6 @@ impl Effect for TimeBlend {
     fn def(&self) -> &EffectDef {
         &self.def
     }
-    fn full_surface(&self) -> bool {
-        true
-    }
-    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
-        let own = &p.effect.path;
-        if self.paired
-            && Params::new(&self.def, p).popup(1) == 2
-            && let Some(i) = stack.iter().position(|fx| fx.path == *own)
-            && let Some(next) = stack[i + 1..].iter().find(|fx| {
-                fx.enabled
-                    && fx.effect == self.def.match_name
-                    && EffectParams::new(fx).popup(1).unwrap_or(1) == 1
-            })
-        {
-            return Some(next.path.clone());
-        }
-        Some(own.clone())
-    }
     fn render(
         &self,
         t: &mut EncodeContext<'_>,
@@ -126,16 +110,13 @@ impl TargetEffect for TimeBlend {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let v = Params::new(&self.def, p);
-        if roi.is_empty() || (self.paired && v.popup(1) == 1) {
+        let shift = u32::from(self.paired);
+        let copy = self.paired && v.popup(1) == 1;
+        // Blend and Blend - Classic.
+        let blends = matches!(v.popup(1 + shift), 1 | 16);
+        if roi.is_empty() || copy || !blends || v.popup(3 + shift) == 2 {
             return Ok(input.clone());
         }
-        BLEND.dispatch_last(
-            t,
-            v,
-            roi,
-            input,
-            [p.previous_frame],
-            [u32::from(self.paired), 0],
-        )
+        BLEND.dispatch_last(t, v, roi, input, [], [shift, 0])
     }
 }
