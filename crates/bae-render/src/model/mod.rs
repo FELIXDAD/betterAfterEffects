@@ -156,6 +156,34 @@ pub struct Part {
     pub material: usize,
 }
 
+impl Part {
+    /// How much of the way out the front of triangle `t` looks: below zero
+    /// when it runs around the wrong side.
+    fn outward(&self, t: &[u32; 3]) -> f32 {
+        let at = |i: u32| glam::Vec3::from(self.positions[i as usize]);
+        let normal = |i: u32| glam::Vec3::from(self.normals[i as usize]);
+        let [a, b, c] = t.map(at);
+        (b - a).cross(c - a).dot(t.iter().map(|&i| normal(i)).sum())
+    }
+
+    /// Turns the triangles that look inwards by the vertices' normals: the
+    /// shader takes a face's side from the way its corners run, as in glTF.
+    pub(crate) fn face_outwards(&mut self) {
+        for k in 0..self.indices.len() / 3 {
+            let t = [0, 1, 2].map(|i| self.indices[3 * k + i]);
+            if self.outward(&t) < 0.0 {
+                self.indices.swap(3 * k + 1, 3 * k + 2);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inside_out(&self) -> usize {
+        let triangles = self.indices.as_chunks::<3>().0;
+        triangles.iter().filter(|t| self.outward(t) < 0.0).count()
+    }
+}
+
 /// A glTF texture *use*. One image can supply several slots with different
 /// UV sets, transforms, and transfer functions.
 #[derive(Clone, Copy, Debug)]

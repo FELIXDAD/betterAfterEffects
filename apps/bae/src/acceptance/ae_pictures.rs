@@ -217,6 +217,17 @@ impl Maker {
         self.layer(&c, "camera", json!({}));
         let c = self.comp("mesh");
         self.run("layer.create_mesh", json!({"comp": c, "shape": "cube"}));
+        // Its lit faces are the ones towards the light.
+        let c = self.comp("mesh and light");
+        let l = self.run("layer.create_mesh", json!({"comp": c, "shape": "cube"}));
+        let l = l["path"].as_str().unwrap().to_owned();
+        self.set(&l, "transform:rotation_x", "float", json!(25.0));
+        self.set(&l, "transform:rotation_y", "float", json!(35.0));
+        self.layer(
+            &c,
+            "light",
+            json!({"light": {"light_type": "point", "intensity": 80.0}}),
+        );
         let c = self.comp("light");
         for l in [self.solid(&c), self.rect(&c)] {
             self.switch(&l, "three_d");
