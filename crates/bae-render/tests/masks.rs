@@ -621,10 +621,15 @@ fn masks_live_in_layer_space_and_follow_resolution() {
         * DAffine2::from_scale(DVec2::splat(3.0));
     comp.layers.push(l);
     let img = render(&mut r, &comp, &RenderRequest::default());
-    assert_alpha(&img, 51, 80, 1.0, 0, "left edge inside (sharp at 300 %)");
-    assert_alpha(&img, 49, 80, 0.0, 0, "left edge outside");
-    assert_alpha(&img, 109, 80, 1.0, 0, "right edge inside");
-    assert_alpha(&img, 110, 80, 0.0, 0, "right edge outside");
+    // Drawn on the layer's pixels, three of the comp's each, which are blended
+    // as the layer's own are (AE 26.2.1).
+    let third = 1.0 / 3.0;
+    for (x, want) in [(48, 0.0), (49, third), (50, 2.0 * third), (51, 1.0)] {
+        assert_alpha(&img, x, 80, want, 1, "left edge at 300 %");
+    }
+    for (x, want) in [(108, 1.0), (109, 2.0 * third), (110, third), (111, 0.0)] {
+        assert_alpha(&img, x, 80, want, 1, "right edge at 300 %");
+    }
     // Rotated 30° and scaled 150 %: the masked area is the mask's area × 2.25.
     let mut rotated = comp.clone();
     rotated.layers[0].transform = DAffine2::from_translation(DVec2::new(100.0, 100.0))
@@ -637,17 +642,19 @@ fn masks_live_in_layer_space_and_follow_resolution() {
         .map(|(x, y)| img.alpha_f(x, y))
         .sum();
     assert!((sum - 400.0 * 2.25).abs() < 4.0, "rotated area {sum}");
-    // Half resolution: the mask edges land on half-resolution pixels.
+    // Half resolution: the same on the layer's half-resolution pixels.
     let req = RenderRequest {
         resolution: Resolution::Half,
         ..RenderRequest::default()
     };
     let img = render(&mut r, &comp, &req);
     assert_eq!(img.w, 100);
-    assert_alpha(&img, 25, 40, 1.0, 0, "half res inside");
-    assert_alpha(&img, 24, 40, 0.0, 0, "half res outside");
-    assert_alpha(&img, 54, 40, 1.0, 0, "half res right inside");
-    assert_alpha(&img, 55, 40, 0.0, 0, "half res right outside");
+    for (x, want) in [(23, 0.0), (24, third), (25, 2.0 * third), (26, 1.0)] {
+        assert_alpha(&img, x, 40, want, 1, "half res left edge");
+    }
+    for (x, want) in [(53, 1.0), (54, 2.0 * third), (55, third), (56, 0.0)] {
+        assert_alpha(&img, x, 40, want, 1, "half res right edge");
+    }
 }
 
 #[test]
