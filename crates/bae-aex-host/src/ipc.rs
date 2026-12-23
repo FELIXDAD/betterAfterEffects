@@ -221,6 +221,40 @@ pub struct LayerInfo {
     pub id: u32,
 }
 
+/// A layer played backwards is asked for this much before (AE 26.2.1), in
+/// layer seconds: at an edge, the frame that ends there.
+pub const BACKWARDS: f64 = 1.0 / 3000.0;
+
+impl LayerInfo {
+    fn back(&self) -> f64 {
+        if self.stretch < 0.0 { BACKWARDS } else { 0.0 }
+    }
+
+    /// The comp time of layer time `t`, seconds.
+    pub fn to_comp(&self, t: f64) -> f64 {
+        self.start + (t + self.back()) * self.stretch
+    }
+
+    /// The layer time at comp time `t`, seconds.
+    pub fn to_layer(&self, t: f64) -> f64 {
+        (t - self.start) / self.stretch - self.back()
+    }
+
+    /// The layer time it begins at and how long it lasts, layer seconds: one
+    /// played backwards begins at its comp out point.
+    pub fn span(&self) -> [f64; 2] {
+        let first = if self.stretch < 0.0 {
+            self.out_point
+        } else {
+            self.in_point
+        };
+        [
+            (first - self.start) / self.stretch,
+            (self.out_point - self.in_point) / self.stretch.abs(),
+        ]
+    }
+}
+
 /// What a layer holds (AE's layer object types).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LayerKind {
@@ -439,6 +473,8 @@ pub struct CompInfo {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
 }
