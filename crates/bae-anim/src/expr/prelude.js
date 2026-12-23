@@ -1491,6 +1491,7 @@ function __puppetGroup(c, l, effect, info) {
     ["mesh", "Mesh", "\u7f51\u683c", "ADBE FreePin3 Mesh Group", function () { return __puppetList("Mesh", meshes, mesh); }],
   ]);
 }
+function __layerContent(which) { return __content(this.__c, this.__l, "", which); }
 // A callable layer (`thisLayer("Effects")`), made without `new` (the object
 // `new` would make is not the layer) from an arrow (cheaper to create).
 function Layer(c, l) {
@@ -1571,17 +1572,21 @@ Layer.prototype = {
     return __prop(this.__c, this.__l, "", "time_remap");
   },
   get marker() { return new MarkerProperty(this.__c, this.__l); },
-  get text() { return new __TextGroup(this.__c, this.__l); },
+  // What only some types of layers have is undefined on the others (AE: its
+  // presets ask `thisLayer.text || thisLayer.content` where a layer's points
+  // are the comp's).
+  __is: function (kind) { return this.__info.kind === kind; },
+  get text() { return this.__is("text") ? new __TextGroup(this.__c, this.__l) : undefined; },
   sourceRectAtTime: function (t, includeExtents) {
     var r = __h.sourceRect(this.__c, this.__l, t === undefined ? __now : t, !!includeExtents);
     return { top: r[1], left: r[0], width: r[2], height: r[3] };
   },
-  content: function (which) { return __content(this.__c, this.__l, "", which); },
+  get content() { return this.__is("shape") ? __layerContent : undefined; },
   get rotationX() { return this.transform.xRotation; },
   get rotationY() { return this.transform.yRotation; },
   get rotationZ() { return this.transform.rotation; },
-  get cameraOption() { return __optionGroup(this, "Camera Options", __CAMERA_OPTIONS); },
-  get lightOption() { return __optionGroup(this, "Light Options", __LIGHT_OPTIONS); },
+  get cameraOption() { return this.__is("camera") ? __optionGroup(this, "Camera Options", __CAMERA_OPTIONS) : undefined; },
+  get lightOption() { return this.__is("light") ? __optionGroup(this, "Light Options", __LIGHT_OPTIONS) : undefined; },
   get materialOption() { return __optionGroup(this, "Material Options", __MATERIAL_OPTIONS); },
   // A layer without audio has Audio Levels too, at [0, 0] (AE).
   get audioLevels() {
@@ -1727,13 +1732,15 @@ function __optionGroup(layer, name, options) {
   function define(name, get) {
     if (!(name in Layer.prototype)) Object.defineProperty(Layer.prototype, name, { get: get });
   }
-  function attrGetter(attr) { return function () { return __prop(this.__c, this.__l, "", attr); }; }
+  function attrGetter(kind, attr) {
+    return function () { return this.__is(kind) ? __prop(this.__c, this.__l, "", attr) : undefined; };
+  }
   // Material Options exist on 3D layers only (AE names the property in the error).
   function materialGetter(name, attr) {
     return function () { this.__only3d(name); return __prop(this.__c, this.__l, "", attr); };
   }
-  [__CAMERA_OPTIONS, __LIGHT_OPTIONS].forEach(function (options) {
-    for (var k in options) if (k !== "castsShadows") define(k, attrGetter(options[k]));
+  [["camera", __CAMERA_OPTIONS], ["light", __LIGHT_OPTIONS]].forEach(function (o) {
+    for (var k in o[1]) if (k !== "castsShadows") define(k, attrGetter(o[0], o[1][k]));
   });
   for (var k in __MATERIAL_OPTIONS) if (k !== "castsShadows") define(k, materialGetter(k, __MATERIAL_OPTIONS[k]));
   // A light's own Casts Shadows; any other layer's Material Option.
