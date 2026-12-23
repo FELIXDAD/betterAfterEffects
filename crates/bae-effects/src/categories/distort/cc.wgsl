@@ -52,7 +52,7 @@ fn blob(p: vec2f) -> vec4f {
     seen = select(seen, -own - 1.2 * moved, seen < vec2f(0.0));
     seen = select(seen, 2.0 * last - own - 1.75 * moved, seen > last);
     let c = warped(clamp(seen, vec2f(0.0), last) + 0.5 + vec2f(u.layer.xy)) * coverage;
-    if value(22u) == 2.0 {
+    if lit_by_scene(22u) {
         return output(surface_lights(p, normal, fx_unpremult(c).rgb, value(16u) * 0.01, value(17u) * 0.01, value(18u) * 0.01, value(19u), value(20u) * 0.01), c.a);
     }
     let up = value(11u) * 0.01;

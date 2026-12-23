@@ -39,15 +39,31 @@ fn channel(c:vec4f, index:u32)->f32 {
     let channels=array<u32,8>(2,3,4,1,5,7,6,8);
     return fx_channel(c,channels[clamp(index,1u,8u)-1u]);
 }
-// As AE's plug-in: how steep the bump is for how bright it is, so its logarithm.
+// As AE's plug-in: how steep the bump is for how far it is over Cut Min, so its
+// logarithm. (The two cuts may come the other way round.)
 fn relief(p:vec2f)->f32 {
-    let low=value(6u)*0.01;
-    let h=min(cc_height(p),value(7u)*0.01)-low;
-    return log(max(h,max(0.004,0.25*low)));
+    let low=min(value(6u),value(7u))*0.01;
+    let high=max(value(6u),value(7u))*0.01;
+    return log(max(min(cc_height(p),high)-low,0.004));
+}
+// What is between Cut Min and Cut Max stays, its edges smooth.
+fn uncut(p:vec2f)->f32 {
+    let low=min(value(6u),value(7u))*0.01;
+    let high=max(value(6u),value(7u))*0.01;
+    if low<=0.0 && high>=1.0 { return 1.0; }
+    let right=vec2f(1,0);
+    let down=right.yx;
+    let grade=max(0.5*length(vec2f(cc_height(p+right)-cc_height(p-right),cc_height(p+down)-cc_height(p-down))),1e-4);
+    let corner=0.25*(cc_height(p)+cc_height(p-right)+cc_height(p-down)+cc_height(p-right-down));
+    let over=select(saturate(0.5+(corner-low)/grade),1.0,low<=0.0);
+    let under=select(saturate(0.5+(high-corner)/grade),1.0,high>=1.0);
+    return over*under;
 }
 fn plastic(p:vec2f)->vec4f {
-    let c=fx_sample(input_tex,u.images[0],p,true);
+    var c=fx_sample(input_tex,u.images[0],p,true);
     if !has(0u) { return output(c.rgb,c.a); }
+    c.a*=uncut(p);
+    if c.a==0.0 { return vec4f(0); }
     // The bump arrives blurred by Softness; Height is how many pixels high white is.
     let normal=normalize(vec3f(vec2f(relief(p-vec2f(1,0))-relief(p+vec2f(1,0)),
         relief(p-vec2f(0,1))-relief(p+vec2f(0,1)))*value(5u)*u.scale*0.5,1.0));
@@ -59,7 +75,7 @@ fn plastic(p:vec2f)->vec4f {
         toward=vec3f(u.values[14].xy-(p-0.5),0.5*(size.x+size.y)*up);
     }
     let light=normalize(toward+vec3f(0,0,0.00001));
-    if value(26u)==2.0 {
+    if lit_by_scene(26u) {
         return output(surface_lights(p,normal,c.rgb,value(19u)*0.01,value(20u)*0.01,value(22u)*0.01,value(23u),value(24u)*0.01),c.a);
     }
     let lambert=max(0.0,dot(normal,light));
