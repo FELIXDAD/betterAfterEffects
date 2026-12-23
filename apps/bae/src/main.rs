@@ -110,6 +110,7 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_render::CompositorWarmUp::Full
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
+        bae_render::CompositorWarmUp::prepare_modes(&gpu);
         bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
         let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
