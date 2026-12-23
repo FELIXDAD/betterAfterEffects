@@ -20,6 +20,9 @@ pub(crate) fn ensure_unlocked<'a>(
     stage: &Stage,
     paths: impl IntoIterator<Item = &'a PrimPath>,
 ) -> Result<(), CommandError> {
+    if stage.locks_lifted() {
+        return Ok(());
+    }
     for path in paths {
         if let Some(layer) = crate::query::locked_layer_of(stage, path) {
             let name = crate::query::display_name_of(stage, &layer);
