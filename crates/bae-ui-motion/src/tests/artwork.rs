@@ -21,8 +21,9 @@ impl Source for Fake {
     fn sequence(&self) -> Option<u64> {
         Some(self.0.lock().unwrap().0)
     }
-    fn has_artwork(&self) -> bool {
-        self.0.lock().unwrap().1.is_some()
+    fn glance(&self) -> (Option<u64>, bool) {
+        let copied = self.0.lock().unwrap();
+        (Some(copied.0), copied.1.is_some())
     }
     fn native(&self) -> Option<Vec<u8>> {
         None
