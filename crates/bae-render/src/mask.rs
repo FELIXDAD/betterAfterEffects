@@ -49,10 +49,11 @@ use crate::input::RenderMask;
 pub fn feather_sigma(feather: f64) -> f64 {
     const FEW: [f64; 4] = [0.0, 0.764, 1.149, 1.641];
     let f = feather.max(0.0);
-    let i = f as usize;
-    match (FEW.get(i), FEW.get(i + 1)) {
-        (Some(a), Some(b)) => a + (b - a) * f.fract(),
-        _ => 0.3694 * f + 0.533,
+    if f < 3.0 {
+        let i = f as usize;
+        FEW[i] + (FEW[i + 1] - FEW[i]) * f.fract()
+    } else {
+        0.3694 * f + 0.533
     }
 }
 
