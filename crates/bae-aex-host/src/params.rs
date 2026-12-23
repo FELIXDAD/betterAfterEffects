@@ -270,6 +270,10 @@ pub struct ParamDescriptor {
     pub index: ParamIndex,
     /// Stable id (falls back to the index when the plug-in leaves it 0).
     pub disk_id: DiskId,
+    /// The id BAE gave it up to 0.2.1, when that was another one: old
+    /// projects have its value there.
+    #[serde(default)]
+    pub former_id: Option<DiskId>,
     /// Display name.
     pub name: ParamName,
     /// Type and type data.
@@ -596,6 +600,7 @@ mod tests {
         ParamDescriptor {
             index,
             disk_id: DiskId(index),
+            former_id: None,
             name: ParamName::new(format!("p{index}")).unwrap(),
             kind,
             flags: ParamFlags::default(),
