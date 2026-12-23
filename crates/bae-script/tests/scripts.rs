@@ -2035,6 +2035,66 @@ fn settings_take_effect_or_say_so() {
     );
 }
 
+/// What only After Effects' own windows, logs and dialogs have does not stop a
+/// script: the value reads back as written, and the report says once that it
+/// changes nothing.
+#[test]
+fn settings_without_a_result_do_not_stop_a_script() {
+    let mut fx = Fx::new();
+    let r = fx.script(
+        r#"
+        var p = app.project, c = p.items.addComp("C", 100, 100, 1, 4, 24), s = c.layers.addSolid([0, 1, 0], "S", 10, 10, 1);
+        var v = c.openInViewer(), q = p.renderQueue, bad = [];
+        function write(name, get, member, value) {
+            var before = get()[member];
+            for (var i = 0; i < 2; i++) get()[member] = value;
+            if (get()[member] !== value || before === value) bad.push(name);
+        }
+        var set = [
+            ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
+                exitAfterLaunchAndEval: true, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
+            ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
+                xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213 }],
+            ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
+            ["queue", function () { return app.project.renderQueue; }, { queueNotify: true }],
+            ["group", function () { return app.project.item(1).layer(1).transform; }, { selected: true }],
+        ];
+        for (var i = 0; i < set.length; i++) for (var k in set[i][2]) write(set[i][0] + "." + k, set[i][1], k, set[i][2][k]);
+        if (s.property("ADBE Effect Parade").selected) bad.push("another group");
+        c.draft3d = true;
+        if (!c.draft3d) bad.push("draft3d");
+        p.framesCountType = FramesCountType.FC_START_0; p.displayStartFrame = 0;
+        bad
+    "#,
+        json!({}),
+    );
+    assert_eq!(r.error, None);
+    assert_eq!(r.result, json!([]));
+    let said: Vec<&str> = r
+        .log
+        .iter()
+        .map(|l| l.split(": ").next().unwrap())
+        .collect();
+    assert_eq!(said.len(), 17, "once each: {said:?}");
+    assert!(r.log[0].ends_with(
+        "BAE has no such setting; the value is only kept for the script to read, the result is the same."
+    ));
+    // What would come out different stops it.
+    for (member, value) in [
+        ("app.project.framesCountType", "FramesCountType.FC_START_1"),
+        ("app.project.item(1).useProxy", "true"),
+        ("app.project.lutInterpolationMethod", "1"),
+    ] {
+        let error = fx
+            .script(&format!("{member} = {value}; 1"), json!({}))
+            .error;
+        assert!(
+            error.is_some_and(|e| e.contains("is not supported by BAE scripting yet")),
+            "{member}"
+        );
+    }
+}
+
 /// Interpret Footage from a script: an assumed frame rate (0 gives the file's
 /// back), alpha and pixel aspect ratio.
 #[test]

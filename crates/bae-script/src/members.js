@@ -1,6 +1,8 @@
 // What After Effects' objects have that BAE's do not, or cannot set (AE
-// 26.2.1's own lists, `reflect.properties`): a script that sets such a member
-// is told so, where the value used to go nowhere without a word.
+// 26.2.1's own lists, `reflect.properties`). Setting such a member stops the
+// script with an error when the picture, the sound or the project would come
+// out different without it; one that changes none of these is kept for the
+// script to read (KEPT), with a line in its report.
 (function (g) {
   "use strict";
   // For each class the members a script may set, then those it may only read.
@@ -120,8 +122,26 @@
     ],
   };
   // What a member says that BAE has no setting for; setting that is fine.
-  var STANDS = { "PropertyGroup.enabled": true, "MarkerValue.eventCuePoint": false, "FileSource.loop": 1,
-    "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613 };
+  var STANDS = {
+    "PropertyGroup.enabled": true, "MarkerValue.eventCuePoint": false,
+    "FileSource.loop": 1, "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
+    "Project.displayStartFrame": 0, "Project.framesCountType": 2612,
+    "RenderQueueItem.skipFrames": 0, "OutputModule.postRenderAction": 3612,
+  };
+  // Settings of After Effects' own windows, dialogs, logs and files: what
+  // they say until a script sets them.
+  var KEPT = {
+    "Application.disableRendering": false, "Application.disableScriptingProgressDialog": false,
+    "Application.exitAfterLaunchAndEval": false, "Application.exitCode": 0,
+    "Application.reportErrorOnMissingFrame": false, "Application.saveProjectOnCrash": true,
+    "Project.feetFramesFilmType": 2413, "Project.footageTimecodeDisplayStartType": 2212,
+    "Project.framesUseFeetFrames": false, "Project.gpuAccelType": undefined, "Project.toolType": 9012,
+    "Project.transparencyGridThumbnails": false, "Project.xmpPacket": undefined,
+    "CompItem.counters": false,
+    "RenderQueue.queueNotify": false, "RenderQueueItem.comment": "", "RenderQueueItem.logType": 3212,
+    "RenderQueueItem.queueItemNotify": false, "OutputModule.includeSourceXMP": false,
+    "Viewer.activeViewIndex": 0, "Viewer.maximized": false,
+  };
 
   function find(o, name) {
     for (; o; o = Object.getPrototypeOf(o)) {
@@ -139,15 +159,43 @@
       if (!name) return;
       var d = find(owner, name), stands = STANDS[cls + "." + name];
       if (d && (d.set || !d.get)) return;
-      var get = d ? d.get : function () { return stands; };
+      var get = d ? d.get : function () { return stands; }, member = cls + "." + name;
+      var only = member in KEPT;
+      if (only) get = function () { return kept.get(this, member, KEPT[member]); };
       Object.defineProperty(owner, name, {
         configurable: true,
         enumerable: d ? d.enumerable : false,
         get: get,
-        set: function (v) { refuse(cls + "." + name, name, v, this, get); },
+        set: function (v) {
+          if (only) kept.set(this, member, v);
+          else refuse(member, name, v, this, get);
+        },
       });
     });
   }
+  // The values kept, by member and the object they were written on: many of
+  // these are a new JavaScript object each time a script asks for them.
+  var values = {}, told = {}, log = g.console.log;
+  function keyOf(o, member) {
+    var key = member + "|" + (o._id || "") + "|" + (o._index || 0);
+    for (; o; o = o._parent) key += "|" + (o._p || o._path || o._m || "");
+    return key;
+  }
+  var kept = g.__kept = {
+    get: function (o, member, or) {
+      var key = keyOf(o, member);
+      return key in values ? values[key] : or;
+    },
+    set: function (o, member, v) {
+      values[keyOf(o, member)] = v;
+      // Once for each member.
+      if (told[member]) return;
+      told[member] = true;
+      log(member + (g.app.isoLanguage === "zh_CN"
+        ? "：BAE 没有这项设置，写入的值只留给脚本自己读，不影响结果。"
+        : ": BAE has no such setting; the value is only kept for the script to read, the result is the same."));
+    },
+  };
   function readOnly(member, name) {
     throw new Error("After Effects error: Unable to set \u201c" + name + "\u201d. It is a readOnly attribute.");
   }

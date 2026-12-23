@@ -1107,11 +1107,12 @@
     // Shape items, masks, effects, text animators and selectors (AE selects
     // them in the Timeline; Copy and Paste work on them).
     get selected() {
-      return this._path !== undefined && H("context").selectedGroups.indexOf(this._path) >= 0;
+      return this._path !== undefined ? H("context").selectedGroups.indexOf(this._path) >= 0
+        : g.__kept.get(this, "PropertyGroup.selected", false);
     },
     set selected(v) {
       if (this._path !== undefined) H("selectGroup", { path: this._path, value: !!v });
-      else if (v) unsupported("Selecting " + this._n);
+      else g.__kept.set(this, "PropertyGroup.selected", !!v);
     },
     get numProperties() { return this._children().length; },
     property: function (which) {

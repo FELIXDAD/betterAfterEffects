@@ -413,6 +413,13 @@ fn jsx_render_waits_for_all_output_modules() {
         if (item.numOutputModules !== 2) throw Error("output count");
         item.outputModule(1).file = new File("first_####.png");
         item.outputModule(2).file = new File("second_####.png");
+        // Settings without a result do not stop it, and read back as written.
+        item.comment = "night"; item.logType = LogType.ERRORS_AND_SETTINGS; item.queueItemNotify = true;
+        item.outputModule(2).includeSourceXMP = true;
+        item.outputModule(1).postRenderAction = PostRenderAction.NONE;
+        var again = queue.item(1);
+        if (again.comment !== "night" || again.logType !== LogType.ERRORS_AND_SETTINGS || !again.queueItemNotify ||
+            !again.outputModule(2).includeSourceXMP || again.outputModule(1).includeSourceXMP) throw Error("kept");
         queue.render();
         if (queue.rendering || !new File("second_0000.png").exists) throw Error("render incomplete");
     "#,
