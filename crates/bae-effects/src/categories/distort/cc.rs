@@ -407,15 +407,18 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Bumped(Sampled {
-                lights: Some(22),
-                def,
-                shader: &SHADER,
-                mode: 1,
-                inputs: &[(2, true)],
-                read: layer,
-                bounds: unchanged,
-            })),
+            Arc::new(Bumped(
+                Sampled {
+                    lights: Some(22),
+                    def,
+                    shader: &SHADER,
+                    mode: 1,
+                    inputs: &[(2, true)],
+                    read: layer,
+                    bounds: unchanged,
+                },
+                4,
+            )),
             labels,
         ),
         "cc-blobbylize",

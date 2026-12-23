@@ -1,19 +1,41 @@
-fn cc_light_wipe(input_color:vec4f,px:BaePixel)->vec4f{
-    let src=bae_premultiply(bae_input_straight(input_color));
-    let t=params.completion*0.01;
-    if t<=0.0 {return src;}if t>=1.0{return vec4f(0);}
-    let size=vec2f(frame.layer_bounds.max-frame.layer_bounds.min);
-    let pos=vec2f(px.pos)+0.5-params.center;
-    let ext=max(abs(params.center-vec2f(frame.layer_bounds.min)),abs(vec2f(frame.layer_bounds.max)-params.center));
-    let a=radians(params.direction);let axis=vec2f(cos(a),sin(a));
-    let xy=abs(vec2f(dot(pos,axis),dot(pos,vec2f(-axis.y,axis.x))));
-    let norm=max(vec2f(1),vec2f(dot(ext,abs(axis)),dot(ext,abs(axis.yx))));
-    var d=length(pos)/max(length(ext),1.0);
-    if params.shape==1u {d=xy.x/norm.x;}
-    if params.shape==3u {d=max(xy.x/norm.x,xy.y/norm.y);}
-    if params.reverse_transition!=0u{d=1.0-d;}
-    let aa=2.0/max(1.0,min(size.x,size.y));let mask=smoothstep(t-aa,t+aa,d);
-    let glow=exp(-abs(d-t)*45.0)*params.intensity*0.01*sin(t*3.14159);
-    let rgb=select(params.color.rgb,bae_unpremultiply(src).rgb,params.color_from_source!=0u);
-    return vec4f((src.rgb+rgb*src.a*glow)*mask,src.a*mask);
+// As AE's plug-in: Completion opens a ring, a square or a pair of doors as far as
+// the layer's farthest corner. Past its edge every ray has one color, the light's
+// or the layer's at the edge, and fades with the distance from there.
+@compute @workgroup_size(8, 8)
+fn cc_light_wipe(@builtin(global_invocation_id) id: vec3u) {
+    let p = bae_target_pixel(id);
+    if !bae_in_target(p) { return; }
+    let src = bae_premultiply(bae_input_straight(bae_load_input(p)));
+    let t = clamp(params.completion * 0.01, 0.0, 1.0);
+    let reverse = params.reverse_transition != 0u;
+    if t <= 0.0 { bae_store(p, src); return; }
+    if t >= 1.0 { bae_store(p, vec4f(0.0)); return; }
+    let extent = max(abs(params.center - vec2f(frame.layer_bounds.min)),
+        abs(vec2f(frame.layer_bounds.max) - params.center));
+    let d = vec2f(p) - params.center;
+    let a = radians(params.direction);
+    let c = cos(a);
+    let s = sin(a);
+    let local = abs(vec2f(c * d.x + s * d.y, c * d.y - s * d.x));
+    var dist = length(d);
+    var farthest = length(extent);
+    if params.shape == 1u {
+        dist = local.y;
+        farthest = extent.x * abs(s) + extent.y * abs(c);
+    }
+    if params.shape == 3u { dist = max(local.x, local.y); }
+    let edge = farthest * select(t, 1.0 - t, reverse);
+    let inward = edge / max(dist, 0.0001);
+    let gain = inward * params.intensity * 0.01;
+    let at = params.center + d * inward + 0.5;
+    let seen = bae_premultiply(bae_input_straight(bae_sample_input(at)));
+    let strength = min(seen.a * gain, 1.0);
+    // (No brighter than itself, however intense.)
+    var color = params.color.rgb;
+    if params.color_from_source != 0u { color = bae_unpremultiply(seen).rgb; }
+    let light = vec4f(color * strength, strength);
+    let past = (dist - edge) * 0.70710678;
+    var out = (src + light * vec4f(1.0, 1.0, 1.0, 1.0 - src.a)) * clamp(1.0 + past, 0.0, 1.0);
+    if reverse { out = mix(light, src, clamp(1.0 - past, 0.0, 1.0)); }
+    bae_store(p, bae_depth_clamp(out));
 }
