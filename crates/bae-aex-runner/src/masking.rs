@@ -58,8 +58,8 @@ fn bell(sigma: f32) -> Vec<f32> {
 
 /// The outline of `path`, `scale` as large, moved by `by`: AE makes 2, 4, 8, … lines
 /// of a curve, each about four pixels long.
-fn lines(path: &MaskPath, scale: f64, by: [f64; 2]) -> Vec<[f64; 2]> {
-    let placed = |p: [f64; 2]| [p[0] * scale + by[0], p[1] * scale + by[1]];
+fn lines(path: &MaskPath, scale: [f64; 2], by: [f64; 2]) -> Vec<[f64; 2]> {
+    let placed = |p: [f64; 2]| [p[0] * scale[0] + by[0], p[1] * scale[1] + by[1]];
     let mut out = Vec::new();
     for i in 0..segments(path) {
         let Some(p) = bezier(path, i as ae::A_long).map(|p| p.map(placed)) else {
@@ -198,18 +198,49 @@ fn turned(from: &[f32], width: usize) -> Vec<f32> {
         .collect()
 }
 
+/// The widest bell that is made in full size. (What it brings in beside the picture,
+/// and the time, grow with it: AE's feather goes up to 32000 pixels.)
+const WIDEST: f32 = 32.0;
+
+/// `from`, rows of `width`, each `times` as long and cut to `to`: between the middles
+/// of two of its pixels, some of both.
+fn stretched(from: &[f32], width: usize, times: usize, to: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(from.len() / width.max(1) * to);
+    for row in from.chunks_exact(width) {
+        out.extend((0..to).map(|x| {
+            let at = ((x as f32 + 0.5) / times as f32 - 0.5).max(0.0);
+            let left = at as usize;
+            let right = (left + 1).min(width - 1);
+            row[left] + (row[right] - row[left]) * at.fract()
+        }));
+    }
+    out
+}
+
 /// How much of each pixel of a picture `size` large is inside `path`, `scale` as large.
 fn coverage(path: &MaskPath, scale: f64, size: [usize; 2], feather: [f64; 2]) -> Vec<f32> {
-    let bells = feather.map(|f| bell(sigma(f)));
+    let sigma = feather.map(sigma);
+    // A wide feather leaves nothing small: it is made of a smaller picture.
+    let less = sigma.map(|s| ((s / WIDEST).ceil().max(1.0) as usize).next_power_of_two());
+    let bells = [0, 1].map(|k| bell(sigma[k] / less[k] as f32));
+    let small = [0, 1].map(|k| size[k] / less[k] + usize::from(less[k] > 1));
     // The feather brings in what is beside the picture.
     let [rx, ry] = [bells[0].len() - 1, bells[1].len() - 1];
-    let [w, h] = [size[0] + 2 * rx, size[1] + 2 * ry];
+    let [w, h] = [small[0] + 2 * rx, small[1] + 2 * ry];
+    let scale = less.map(|l| scale / l as f64);
     let mut cover = covered(&lines(path, scale, [rx as f64, ry as f64]), [w, h]);
     if rx > 0 {
         cover = blurred(&cover, w, &bells[0]);
     }
+    if less[0] > 1 {
+        cover = stretched(&cover, small[0], less[0], size[0]);
+    }
     if ry > 0 {
-        cover = turned(&blurred(&turned(&cover, size[0]), h, &bells[1]), size[1]);
+        let mut down = blurred(&turned(&cover, size[0]), h, &bells[1]);
+        if less[1] > 1 {
+            down = stretched(&down, small[1], less[1], size[1]);
+        }
+        cover = turned(&down, size[1]);
     }
     cover
 }
@@ -361,6 +392,34 @@ mod tests {
             254, 252, 251, 247, 243, 237, 229, 219, 206, 191, 175, 157, 138, 119, 100, 82, 65, 50,
         ];
         same(&cover, true, [70, 106], &ae, 3);
+    }
+
+    /// A wide feather made of a smaller picture is the same to a level or two, and the
+    /// widest there is takes no more than the picture.
+    #[test]
+    fn a_wide_feather_is_made_of_a_smaller_picture() {
+        let path = corners(&[[20.0, 20.0], [120.0, 20.0], [70.0, 120.0]]);
+        // The first that is: twice as small.
+        let feather = f64::from(WIDEST) / 0.3694 + 5.0;
+        let cover = coverage(&path, 1.0, SIZE, [feather; 2]);
+        let bell = bell(sigma(feather));
+        let r = bell.len() - 1;
+        let [w, h] = [SIZE[0] + 2 * r, SIZE[1] + 2 * r];
+        let whole = covered(&lines(&path, [1.0; 2], [r as f64; 2]), [w, h]);
+        let whole = blurred(&whole, w, &bell);
+        let whole = turned(&blurred(&turned(&whole, SIZE[0]), h, &bell), SIZE[1]);
+        let far = |(a, b): (&f32, &f32)| (a - b).abs() * 255.0;
+        let off = cover.iter().zip(&whole).map(far).fold(0.0, f32::max);
+        assert!(off < 1.0, "{off} of 255");
+        assert!(whole.iter().any(|c| *c > 0.2));
+
+        let began = std::time::Instant::now();
+        let picture = [1920, 1080];
+        let cover = coverage(&path, 1.0, picture, [32_000.0, 5_000.0]);
+        assert_eq!(cover.len(), picture[0] * picture[1]);
+        assert!(cover.iter().all(|c| *c < 0.01), "spread very thin");
+        let took = began.elapsed();
+        assert!(took.as_secs() < 10, "{took:?}");
     }
 
     /// Of any size and nowhere: no more than there is a picture for.
