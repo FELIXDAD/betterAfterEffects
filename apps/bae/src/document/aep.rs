@@ -150,6 +150,16 @@ impl Document {
         if let Some(mended) = aep::mended(&bytes) {
             bytes = mended;
         }
+        // The fonts of BAE's texts as AE finds them.
+        let found = {
+            let fonts = bae_text::system_fonts();
+            let mut fonts = fonts.lock();
+            let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
+            aep::with_font_records(&bytes, &mut |name| fonts.cool_type(name))
+        };
+        if let Some(found) = found {
+            bytes = found;
+        }
         let expected = source
             .filter(|s| same_path(&s.path, path))
             .map(|s| s.bytes.as_slice());

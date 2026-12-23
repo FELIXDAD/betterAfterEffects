@@ -199,6 +199,29 @@ pub fn postscript_name(data: &[u8], index: u32) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Whether the glyphs of the `CFF ` table `cff` are listed by character ID: its
+/// top dictionary begins with the collection they are of (operator 12 30).
+fn by_character_id(cff: &[u8]) -> Option<bool> {
+    /// Where the list at `at` ends, and its first entry.
+    fn list(cff: &[u8], at: usize) -> Option<(usize, &[u8])> {
+        let count = usize::from(u16::from_be_bytes(cff.get(at..at + 2)?.try_into().ok()?));
+        if count == 0 {
+            return Some((at + 2, &[]));
+        }
+        let size = usize::from(*cff.get(at + 2)?);
+        let offset = |i: usize| -> Option<usize> {
+            let bytes = cff.get(at + 3 + i * size..at + 3 + (i + 1) * size)?;
+            Some(bytes.iter().fold(0, |n, b| n << 8 | usize::from(*b)))
+        };
+        let data = at + 2 + (count + 1) * size;
+        let first = cff.get(data + offset(0)?..data + offset(1)?)?;
+        Some((data + offset(count)?, first))
+    }
+    let (after_names, _) = list(cff, usize::from(*cff.get(2)?))?;
+    let (_, top) = list(cff, after_names)?;
+    Some(top.windows(2).any(|w| w == [12, 30]))
+}
+
 /// Whether a name-table language (BCP 47, as skrifa reports it) is Chinese:
 /// 2 for Simplified (`zh-Hans`, `zh-CN`, `zh-SG`), 1 for other Chinese.
 fn chinese_rank(language: &str) -> u8 {
@@ -639,19 +662,60 @@ impl FontSystem {
         OwnGlyphs::default()
     }
 
+    /// The script and the kind of outlines After Effects keeps with the name
+    /// of the installed font `name` in a text; it finds the font only by all
+    /// three. Measured in 26.2.1 with 330 fonts of macOS and Adobe. Scripts: 0
+    /// Latin and all not told apart here, 1 Japanese, 2 traditional and 3
+    /// simplified Chinese, 4 Korean, 37 emoji. Outlines: 0 `CFF`, 1 TrueType, 2
+    /// `CFF` by character ID, and what else there is.
+    pub fn cool_type(&mut self, name: &str) -> Option<[u8; 2]> {
+        use skrifa::raw::TableProvider;
+        if name == crate::named::EMOJI {
+            return Some([37, 0]);
+        }
+        let font = self.font(name)?;
+        let map = font.charmap();
+        let has = |ch: char| map.map(ch).is_some_and(|g| g.to_u32() != 0);
+        let samples = ['の', '的', '한', '的', '한'];
+        let pages = match font.os2() {
+            Ok(os2) => os2.ul_code_page_range_1().unwrap_or_default() >> 17,
+            // As old Macintosh fonts are.
+            Err(_) => 0b110,
+        };
+        let [ja, zh, ko, zh_hant, johab] =
+            std::array::from_fn(|i| pages >> i & 1 == 1 && has(samples[i]));
+        let named = |parts: &[&str]| parts.iter().any(|p| name.contains(p));
+        let script = if !(ja || zh || ko || zh_hant || johab) {
+            0
+        } else if named(&["TC", "HK", "MO-"]) {
+            2
+        } else if named(&["SC", "GB"]) {
+            3
+        } else if ko || johab {
+            4
+        } else if zh_hant {
+            2
+        } else if zh {
+            3
+        } else {
+            1
+        };
+        let cff = font.table_data(skrifa::Tag::new(b"CFF "));
+        let kind = if font.table_data(skrifa::Tag::new(b"glyf")).is_some() {
+            1
+        } else if cff.is_some_and(|t| !by_character_id(t.as_bytes()).unwrap_or(true)) {
+            0
+        } else {
+            2
+        };
+        Some([script, kind])
+    }
+
     /// The indices in `chars` of the characters the installed font `name` has
     /// no glyph for (none when it is not installed), but for those that draw
     /// nothing in any font.
     pub(crate) fn without_glyph(&mut self, name: &str, chars: &[char]) -> Vec<usize> {
-        self.sync_fonts();
-        if !self.files.contains_key(name) {
-            let file = self.reads_file(name);
-            self.files.insert(name.to_owned(), file);
-        }
-        let file = self.files[name].as_ref();
-        let Some(font) =
-            file.and_then(|(data, i)| skrifa::FontRef::from_index(data.as_ref(), *i).ok())
-        else {
+        let Some(font) = self.font(name) else {
             return Vec::new();
         };
         let map = font.charmap();
@@ -660,6 +724,17 @@ impl FontSystem {
             .filter(|(_, ch)| !crate::named::draws_nothing(**ch) && lacks(**ch))
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// The installed font `name`.
+    fn font(&mut self, name: &str) -> Option<skrifa::FontRef<'_>> {
+        self.sync_fonts();
+        if !self.files.contains_key(name) {
+            let file = self.reads_file(name);
+            self.files.insert(name.to_owned(), file);
+        }
+        let (data, index) = self.files[name].as_ref()?;
+        skrifa::FontRef::from_index(data.as_ref(), *index).ok()
     }
 
     fn reads_file(&mut self, name: &str) -> Option<(Blob<u8>, u32)> {
@@ -832,6 +907,39 @@ mod tests {
             for face in &faces {
                 let name = &face.postscript_name;
                 assert_eq!(fs.postscript_name(name).as_ref(), Some(name), "{family}");
+            }
+        }
+    }
+
+    /// As After Effects 26.2.1 has them in its files.
+    #[test]
+    fn fonts_have_after_effects_script_and_outlines() {
+        let mut fs = FontSystem::new();
+        assert_eq!(fs.cool_type("No Such Font 26"), None);
+        for (name, record) in [
+            ("ArialMT", [0, 1]),
+            ("BrushScriptMT", [0, 1]),
+            ("KohinoorBangla-Light", [0, 0]),
+            ("HiraginoSans-W3", [1, 2]),
+            ("HiraginoSansGB-W3", [3, 2]),
+            ("PingFangTC-Regular", [2, 2]),
+            ("PingFangSC-Regular", [3, 2]),
+            ("PingFangSC-Medium", [3, 2]),
+            ("STHeitiTC-Light", [2, 1]),
+            ("STHeitiSC-Light", [3, 1]),
+            ("STSong", [3, 1]),
+            ("AppleGothic", [4, 1]),
+            ("AppleSDGothicNeo-Regular", [4, 2]),
+            ("ArialUnicodeMS", [4, 1]),
+            ("EmojiOneColor", [37, 0]),
+            // By the same rule; not measured on Windows.
+            ("MicrosoftYaHei", [3, 1]),
+            ("MicrosoftJhengHeiRegular", [2, 1]),
+            ("MalgunGothic", [4, 1]),
+            ("MS-Gothic", [1, 1]),
+        ] {
+            if let Some(got) = fs.cool_type(name) {
+                assert_eq!(got, record, "{name}");
             }
         }
     }

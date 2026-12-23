@@ -783,6 +783,29 @@ fn shapes_and_paragraphs_are_mended_in_one_go() {
     );
 }
 
+/// The script and the kind of outlines of BAE's fonts are put into its texts,
+/// where After Effects needs them to find a font; its own records stay.
+#[test]
+fn fonts_have_their_records_in_bae_texts_only() {
+    use bae_interop_ae::aep::with_font_records;
+    let theirs = fixture("t6");
+    let chinese = |name: &str| (name != "Helvetica").then_some([3, 2]);
+    assert!(with_font_records(&theirs, &mut |_| Some([3, 2])).is_none());
+    let plain = written_by_bae("t6", &theirs);
+    assert!(with_font_records(&plain, &mut |_| None).is_none());
+    assert!(with_font_records(&plain, &mut |_| Some([0, 1])).is_none());
+    let found = with_font_records(&plain, &mut |name| chinese(name)).unwrap();
+    let count = |file: &[u8], what: &[u8]| file.windows(what.len()).filter(|w| *w == what).count();
+    let (bare, full) = (b") /2 1 >> >> >>", b") /1 3 /2 2 >> >> >>");
+    assert!(count(&found, full) > 0 && count(&found, bare) < count(&plain, bare));
+    // Only that: read again it is the same project.
+    let read = |bytes: &[u8]| {
+        let file = Path::new("/nonexistent/t6.aep");
+        bae_interop_ae::read_project_bytes(file, bytes).unwrap()
+    };
+    assert!(read(&found).prims == read(&plain).prims);
+}
+
 /// A comp made between two saves was written without the view records AE needs
 /// after each comp and footage item. Saved again it has them.
 #[test]
