@@ -38,7 +38,7 @@ BAE 打开窗口后，在自己的状态目录写 `illustrator-link.json`（只�
 - `pictures`：不要可编辑的图层，要图片。`one` 全部画成一张，`objects` 每个对象一张（编组算一个），`board` 整块画板一张。由 BAE 自己画，不让 Illustrator 导出。
 - `scale`：图片每个点几个像素，默认 2；图层会缩回原来的大小。
 
-`error` 是 `cancelled` 表示被取消，别的是给用户看的原因（跟界面语言走）。`steps` 是每一步的毫秒数。
+`error` 是 `cancelled` 表示被取消，别的是给用户看的原因（跟界面语言走）。`steps` 是每一步的毫秒数。`missing_fonts` 是这台电脑没有的字体：文字照样进来，字体名保留，先用别的字体显示。
 
 ## 为什么同时发
 

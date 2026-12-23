@@ -116,10 +116,11 @@ fn a_large_drawing_arrives_whole() {
 }
 
 /// A text on a path still runs along it when it is in the comp: along the mask of its own layer.
+/// And its font is said to be missing.
 #[test]
 fn a_text_keeps_its_path() {
     use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, AiTextPath, Artboard, Copied};
-    let mut text = AiText::new("Along", "ArialMT", 24.0);
+    let mut text = AiText::new("Along", "NoSuchFont-Regular", 24.0);
     let path = kurbo::BezPath::from_svg("M0 0C10 40 60 40 90 0").unwrap();
     text.path = Some(Box::new(AiTextPath {
         path: bae_vector::path::from_bez_path(&path).remove(0),
@@ -141,8 +142,10 @@ fn a_text_keeps_its_path() {
     let (comp, ..) = h.comp_with_layers();
     let target = Target::of(&h.stage, &h.session()).unwrap();
     let mut placement = None;
-    Job::new(Default::default()).place(Ok(copied), target, |p| placement = Some(p));
+    let job = Job::new(Default::default());
+    job.place(Ok(copied), target, |p| placement = Some(p));
     place(&mut h, placement.unwrap());
+    assert_eq!(job.progress().missing_fonts, ["NoSuchFont-Regular"]);
     let layer = &query::comp_layers(&h.stage, &comp)[0];
     let on = query::attr_spec(&h.stage, layer, "text:path").and_then(|s| s.value.clone());
     let mask = on.as_ref().and_then(|v| v.as_prim_ref()).unwrap();

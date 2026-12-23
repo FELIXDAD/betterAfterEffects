@@ -320,7 +320,13 @@ fn said(progress: &Progress) -> Json {
         .collect();
     let error = progress.failed.as_deref().map(bae_ui::tr);
     let longest = progress.longest_frame.map(|ms| (ms * 10.0).round() / 10.0);
-    json!({"layers": progress.layers, "error": error, "steps": steps, "longest_frame": longest})
+    json!({
+        "layers": progress.layers,
+        "error": error,
+        "steps": steps,
+        "longest_frame": longest,
+        "missing_fonts": progress.missing_fonts,
+    })
 }
 
 /// Takes down what is on the clipboard, unless it is known.

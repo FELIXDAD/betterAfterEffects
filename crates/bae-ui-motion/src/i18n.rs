@@ -22,6 +22,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Illustrator copied nothing", "Illustrator 没有复制出内容"),
     ("another program", "别的程序"),
     (
+        "Fonts not installed: {fonts}. Others are shown in their place.",
+        "缺少字体：{fonts}。先用别的字体显示。",
+    ),
+    (
         "Another program interrupted Illustrator's copy. Copy once more in Illustrator.",
         "Illustrator 的复制被别的程序打断了，请在 Illustrator 里再复制一次。",
     ),

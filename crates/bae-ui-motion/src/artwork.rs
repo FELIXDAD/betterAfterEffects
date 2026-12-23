@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use bae_interop_ai::{Copied, Placing, read_clipboard, read_native};
 use bae_model::{PrimPath, Stage};
+use bae_text::{FontMatch, FontSystem};
 use bae_ui::action::ids::NOTICE;
 use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
@@ -169,6 +170,8 @@ pub struct Progress {
     pub layers: Option<usize>,
     /// Why there are none.
     pub failed: Option<String>,
+    /// Fonts of its texts that this computer does not have: others are drawn in their place.
+    pub missing_fonts: Vec<String>,
     /// The longest time from one frame of the window to the next while the layers were made, up
     /// to the frame that shows them, in milliseconds.
     pub longest_frame: Option<f64>,
@@ -281,8 +284,19 @@ impl Job {
         target: Target,
         paste: impl FnOnce(Placement),
     ) {
+        let fonts = copied.as_ref().map(Copied::fonts).unwrap_or_default();
         match copied.and_then(|c| Placement::new(self, &c, target)) {
-            Ok(placement) => paste(placement),
+            Ok(placement) => {
+                let mut missing: Vec<String> = fonts.into_iter().collect();
+                if !missing.is_empty() {
+                    let system = bae_text::system_fonts();
+                    let mut system = system.lock();
+                    let system = system.get_or_insert_with(FontSystem::new);
+                    missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                }
+                self.progress.lock().missing_fonts = missing;
+                paste(placement);
+            }
             Err(why) => self.finish(Err(why)),
         }
     }
@@ -344,10 +358,16 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         let copied = job.read(&*source);
         let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
         job.place(copied, target, |p| paster.paste(p));
-        if job.progress().failed.is_some() {
-            let text = bae_ui::i18n::tr("What was copied could not be read as artwork");
-            actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
-        }
+        let progress = job.progress();
+        let text = match progress.missing_fonts.as_slice() {
+            _ if progress.failed.is_some() => {
+                bae_ui::tr("What was copied could not be read as artwork").to_owned()
+            }
+            [] => return,
+            missing => bae_ui::tr("Fonts not installed: {fonts}. Others are shown in their place.")
+                .replace("{fonts}", &missing.join(", ")),
+        };
+        actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));
     };
     let thread = std::thread::Builder::new()
         .name("paste artwork".into())
