@@ -1203,7 +1203,9 @@ unsafe fn application(m: &mut Moment<'_>, extra: &mut ae::PF_EventExtra, on: &st
             "",
         );
     }
-    if kind == "DRAW" {
+    // (Only what the pointer does is an event for it, in AE; and in DRAW it would
+    // draw for ever.)
+    if !matches!(kind.as_str(), "DO_CLICK" | "DRAG" | "ADJUST_CURSOR") {
         return;
     }
     if let Some(f) = t.PF_InvalidateRect {

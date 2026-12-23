@@ -53,7 +53,7 @@ unsafe fn run(cx: &Moment<'_>) {
 unsafe fn always(cx: &Moment<'_>) {
     type Part = (&'static str, unsafe fn(&Moment<'_>));
     // Last what a host might stop at.
-    const PARTS: [Part; 15] = [
+    const PARTS: [Part; 16] = [
         ("ansi", ansi),
         ("color", color),
         ("handles", handles),
@@ -67,8 +67,9 @@ unsafe fn always(cx: &Moment<'_>) {
         ("iterates", iterates),
         ("worlds", worlds),
         ("transfers", transfers),
-        ("kernels", kernels),
         ("wrong", wrong),
+        ("transforms", transforms),
+        ("kernels", kernels),
     ];
     for (name, part) in PARTS {
         crate::log::at(&format!("callbacks {name}: {}", cx.condition()));
@@ -1139,6 +1140,29 @@ unsafe fn premultiplies(cx: &Moment<'_>) {
     }
 }
 
+unsafe fn mode(xfer: i32, opacity: u8, rgb_only: bool) -> ae::PF_CompositeMode {
+    let mut m: ae::PF_CompositeMode = std::mem::zeroed();
+    m.xfer = xfer as _;
+    m.rand_seed = 7;
+    m.opacity = opacity;
+    m.opacitySu = ((u32::from(opacity) * 32768 + 127) / 255) as _;
+    m.rgb_only = u8::from(rgb_only) as _;
+    m
+}
+
+unsafe fn backdrop(b: &mut Picture) {
+    for y in 0..b.world.height {
+        for x in 0..b.world.width {
+            let pixel = if y % 2 == 0 {
+                [255, 180, 90, 20]
+            } else {
+                [120, 60, 100, 5]
+            };
+            b.set(x, y, pixel);
+        }
+    }
+}
+
 unsafe fn transfers(cx: &Moment<'_>) {
     let u = utils(cx);
     let me = cx.i.effect_ref;
@@ -1149,7 +1173,6 @@ unsafe fn transfers(cx: &Moment<'_>) {
                 (ae::PF_Xfer_COPY as i32, "copy"),
                 (ae::PF_Xfer_BEHIND as i32, "behind"),
                 (ae::PF_Xfer_IN_FRONT as i32, "in front"),
-                (99, "mode 99"),
             ] {
                 for opacity in [0, 100, 255, 256, 300] {
                     for (field, x, y) in [
@@ -1167,6 +1190,7 @@ unsafe fn transfers(cx: &Moment<'_>) {
                         for i in 0..8 {
                             b.set(i, i % 6, [200, 90, 60, 30]);
                         }
+                        crate::log::at("utils.composite_rect");
                         let mut r = rect(0, 0, 8, 6);
                         let err = f(
                             me,
@@ -1190,32 +1214,9 @@ unsafe fn transfers(cx: &Moment<'_>) {
             }
         }
     }
-    let mode = |xfer: i32, opacity: u8, rgb_only: bool| {
-        let mut m: ae::PF_CompositeMode = std::mem::zeroed();
-        m.xfer = xfer as _;
-        m.rand_seed = 7;
-        m.opacity = opacity;
-        m.opacitySu = ((u32::from(opacity) * 32768 + 127) / 255) as _;
-        m.rgb_only = u8::from(rgb_only) as _;
-        m
-    };
-    let backdrop = |b: &mut Picture| {
-        for y in 0..b.world.height {
-            for x in 0..b.world.width {
-                b.set(
-                    x,
-                    y,
-                    if y % 2 == 0 {
-                        [255, 180, 90, 20]
-                    } else {
-                        [120, 60, 100, 5]
-                    },
-                );
-            }
-        }
-    };
     for deep in [false, true] {
-        for xfer in -1..42 {
+        // (AE goes down at a mode there is none of.)
+        for xfer in ae::PF_Xfer_COPY as i32..=ae::PF_Xfer_DIVIDE as i32 {
             for (opacity, only, straight) in [
                 (255, false, false),
                 (128, false, false),
@@ -1239,6 +1240,7 @@ unsafe fn transfers(cx: &Moment<'_>) {
                     "mode {xfer} opacity {opacity} rgb only {only} straight {straight} deep {deep}"
                 );
                 if let Some(f) = u.transfer_rect {
+                    crate::log::at(&format!("utils.transfer_rect {case}"));
                     let r = rect(0, 0, 4, 4);
                     let err = f(
                         me,
@@ -1260,6 +1262,15 @@ unsafe fn transfers(cx: &Moment<'_>) {
                 b.free(cx);
             }
         }
+    }
+}
+
+/// (AE is not asked for a matrix that has no inverse, nor for none.)
+unsafe fn transforms(cx: &Moment<'_>) {
+    let u = utils(cx);
+    let me = cx.i.effect_ref;
+    let frame = ae::PF_Field_FRAME as i32;
+    for deep in [false, true] {
         let turn = |a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64| ae::PF_FloatMatrix {
             mat: [[a, b, 0.0], [c, d, 0.0], [tx, ty, 1.0]],
         };
@@ -1272,7 +1283,6 @@ unsafe fn transfers(cx: &Moment<'_>) {
             ("twice", turn(2.0, 0.0, 0.0, 2.0, 0.0, 0.0)),
             ("half", turn(0.5, 0.0, 0.0, 0.5, 0.0, 0.0)),
             ("turned", turn(0.0, 1.0, -1.0, 0.0, 6.0, 0.0)),
-            ("flat", turn(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
         ] {
             for (quality, comp, forward, count) in [
                 (ae::PF_Quality_HI as i32, &copy, 1, 1),
@@ -1280,7 +1290,6 @@ unsafe fn transfers(cx: &Moment<'_>) {
                 (ae::PF_Quality_HI as i32, &front, 1, 1),
                 (ae::PF_Quality_HI as i32, &copy, 0, 1),
                 (ae::PF_Quality_HI as i32, &copy, 1, 2),
-                (ae::PF_Quality_HI as i32, &copy, 1, 0),
             ] {
                 let (Some(a), Some(mut b), Some(f)) = (
                     Picture::new(cx, 8, 6, deep, true),
@@ -1290,6 +1299,11 @@ unsafe fn transfers(cx: &Moment<'_>) {
                     continue;
                 };
                 backdrop(&mut b);
+                let xfer = comp.xfer;
+                let case = format!(
+                    "{name} quality {quality} mode {xfer} forward {forward} matrices {count} deep {deep}"
+                );
+                crate::log::at(&format!("utils.transform_world {case}"));
                 let r = rect(0, 0, 8, 6);
                 let two = [m, turn(1.0, 0.0, 0.0, 1.0, 1.0, 0.0)];
                 let err = f(
@@ -1306,10 +1320,6 @@ unsafe fn transfers(cx: &Moment<'_>) {
                     &r,
                     &mut b.world,
                 );
-                let xfer = comp.xfer;
-                let case = format!(
-                    "{name} quality {quality} mode {xfer} forward {forward} matrices {count} deep {deep}"
-                );
                 cx.note("utils.transform_world", &case, err, b.text());
                 a.free(cx);
                 b.free(cx);
@@ -1325,6 +1335,9 @@ unsafe fn kernels(cx: &Moment<'_>) {
         for radius in [0.0, 0.3, 1.0, 2.5, 5.0] {
             for flags in [0, 1, 2, 4, 8, 16, 32, 64] {
                 for multiplier in [1.0, 2.0] {
+                    crate::log::at(&format!(
+                        "utils.gaussian_kernel {radius} {flags} {multiplier}"
+                    ));
                     let (mut diameter, mut kernel) = (JUNK, vec![0u32; 4096]);
                     let err = f(
                         me,
@@ -1371,6 +1384,7 @@ unsafe fn kernels(cx: &Moment<'_>) {
                         continue;
                     };
                     let r = r.as_ref().map_or(null(), |r| r as *const _);
+                    crate::log::at(&format!("utils.convolve {name} {flags} {area} {deep}"));
                     let k = kernel.cast();
                     let err = convolve(
                         me,
@@ -1706,7 +1720,8 @@ unsafe fn inter(cx: &Moment<'_>) {
             if null { "null" } else { "given" },
         );
     }
-    checkouts(cx, &(0..data.num_params).collect::<Vec<_>>());
+    // (AE says there are 0 parameters in a render.)
+    checkouts(cx, &(0..count()).collect::<Vec<_>>());
     let checkin = have!(cx, "inter.checkin_param", data.inter.checkin_param);
     let mut empty: ae::PF_ParamDef = std::mem::zeroed();
     let err = checkin(me, &mut empty);
@@ -1741,6 +1756,11 @@ unsafe fn inter(cx: &Moment<'_>) {
 }
 
 /// Parameters checked out at the frame's time and at others.
+/// How many parameters there are (AE says 0 of them in a render).
+fn count() -> i32 {
+    crate::params::COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 unsafe fn checkouts(cx: &Moment<'_>, indices: &[i32]) {
     let data = *cx.i;
     let me = data.effect_ref;
@@ -1788,7 +1808,7 @@ unsafe fn checkouts(cx: &Moment<'_>, indices: &[i32]) {
 unsafe fn wrong(cx: &Moment<'_>) {
     let data = *cx.i;
     let me = data.effect_ref;
-    let n = data.num_params;
+    let n = count();
     checkouts(cx, &[-1, n, n + 1, 1000]);
     if let Some(f) = data.inter.add_param {
         let mut p: ae::PF_ParamDef = std::mem::zeroed();
