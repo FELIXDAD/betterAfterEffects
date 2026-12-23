@@ -82,6 +82,14 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
 }
 
 var<workgroup> density: array<vec4f, 256>;
+// What Temporal Smoothing compares frames by: the share of the pixels at each
+// level, of the brightness alone for Auto Contrast.
+fn store_histogram(lane: u32, at: u32, total: vec4f) {
+    for (var k = lane * 4u; k < lane * 4u + 4u; k++) {
+        let part = density[k] / max(total, vec4f(1e-8));
+        textureStore(dst, vec2u(at + k, 0u), vec4f(select(part.rgb, part.www, u.mode == 1u), 1.0));
+    }
+}
 @compute @workgroup_size(8, 8)
 fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
     for (var k = lane; k < 256u; k += 64u) {
@@ -160,8 +168,10 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
             textureStore(dst, vec2u(0, 0), select(vec4f(0.0), lo / 255.0, valid));
             textureStore(dst, vec2u(1, 0), select(vec4f(1.0), hi / 255.0, valid));
         }
+        store_histogram(lane, 2u, total);
         return;
     }
+    if (u.neutral & 2u) != 0u { store_histogram(lane, 258u, total); }
     if u.neutral != 0u && lane == 0u {
         textureStore(dst, vec2u(256, 0), lo / 255.);
         textureStore(dst, vec2u(257, 0), hi / 255.);

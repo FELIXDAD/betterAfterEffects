@@ -277,16 +277,10 @@ impl ShadowHighlight {
             input.clone()
         };
         let stats = if v.b(1) && v.f(4) > 0. {
-            Smoothing::new(p, v.f(4), v.b(5)).blend(
-                target,
-                &input,
-                stats,
-                false,
-                |target, frame| {
-                    let frame = crate::common::premultiplied(target, frame)?;
-                    statistics(target, &u, &frame)
-                },
-            )?
+            Smoothing::new(p, v.f(4), v.b(5)).blend(target, &input, stats, |target, frame| {
+                let frame = crate::common::premultiplied(target, frame)?;
+                statistics(target, &u, &frame)
+            })?
         } else {
             stats
         };
