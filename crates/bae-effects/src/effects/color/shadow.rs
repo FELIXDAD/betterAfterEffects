@@ -9,23 +9,50 @@ use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
 
-pub(super) const UNIFORM_BYTES: usize = 112;
+pub(super) const UNIFORM_BYTES: usize = 96;
 
-/// Blur of the brightness around a pixel for each pixel of radius.
-const SIGMA: f64 = 0.6;
+/// The brightness around a pixel is looked up in a picture this many times
+/// smaller.
+const STRIDE: f64 = 4.;
 
-/// How fast an adjustment fades with brightness (linear and squared, in
-/// `e^-(a x + b x²)`) by its Tonal Width in percent; AE 26.2.1's ramps.
-fn fall(width: f64) -> [f32; 2] {
-    const WIDTHS: [f64; 6] = [0., 10., 25., 50., 75., 100.];
-    const LINEAR: [f64; 6] = [2.208, 2.493, 2.117, 1.01, 0.35, 0.202];
-    const SQUARED: [f64; 6] = [69.242, 36.547, 15.883, 5.959, 3.47, 2.988];
-    let i = WIDTHS.iter().rposition(|w| *w <= width).unwrap_or(0).min(4);
-    let t = ((width - WIDTHS[i]) / (WIDTHS[i + 1] - WIDTHS[i])).clamp(0., 1.);
-    let linear = LINEAR[i] + (LINEAR[i + 1] - LINEAR[i]) * t;
-    let spread = |i: usize| SQUARED[i].sqrt().recip();
-    let spread = spread(i) + (spread(i + 1) - spread(i)) * t;
-    [linear as f32, (spread * spread).recip() as f32]
+/// The powers of `share` in shadow.wgsl for a Tonal Width in percent (AE
+/// 26.2.1, within two levels of its table).
+fn shape(width: f64) -> [f32; 2] {
+    const WIDTHS: [f64; 13] = [
+        0., 10., 20., 25., 30., 40., 50., 60., 70., 75., 80., 90., 100.,
+    ];
+    const INNER: [f64; 13] = [
+        18.43, 12.68, 8.73, 7.24, 6.02, 4.16, 2.88, 2.04, 1.49, 1.31, 1.17, 1.03, 1.,
+    ];
+    const OUTER: [f64; 13] = [
+        2.11, 1.73, 1.48, 1.38, 1.31, 1.2, 1.12, 1.07, 1.03, 1.02, 1.01, 1., 1.,
+    ];
+    let inner = interpolate(&WIDTHS, &INNER.map(f64::ln), width).exp();
+    [inner as f32, interpolate(&WIDTHS, &OUTER, width) as f32]
+}
+
+/// How much the colour follows the change in brightness for a Color Correction
+/// from -100 to 100 (AE 26.2.1; from 0 up it starts steeply).
+fn colour(correction: f64) -> f32 {
+    const AT: [f64; 23] = [
+        -100., -90., -75., -50., -40., -30., -20., -10., -5., -2., 0., 2., 5., 10., 15., 20., 30.,
+        40., 50., 60., 75., 90., 100.,
+    ];
+    const GAIN: [f64; 23] = [
+        -0.763, -0.726, -0.658, -0.509, -0.433, -0.346, -0.246, -0.132, -0.068, -0.028, 0., 0.221,
+        0.37, 0.56, 0.724, 0.875, 1.158, 1.429, 1.7, 1.961, 2.363, 2.772, 3.07,
+    ];
+    interpolate(&AT, &GAIN, correction) as f32
+}
+
+fn interpolate(at: &[f64], values: &[f64], x: f64) -> f64 {
+    let i = at
+        .iter()
+        .rposition(|a| *a <= x)
+        .unwrap_or(0)
+        .min(at.len() - 2);
+    let t = ((x - at[i]) / (at[i + 1] - at[i])).clamp(0., 1.);
+    values[i] + (values[i + 1] - values[i]) * t
 }
 
 #[derive(Debug)]
@@ -131,13 +158,9 @@ impl Effect for ShadowHighlight {
         if roi.is_empty() || v.f(16) >= 100. {
             return roi;
         }
-        if v.b(1) || v.f(13) > 0. || v.f(14) > 0. {
-            // Histogram percentiles depend on the whole upstream image,
-            // including any growth by earlier effects. Graph clips to its bounds.
-            return IRect::new(i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2);
-        }
-        let sigma = v.f(8).max(v.f(10)) * SIGMA * p.scale;
-        blur::plan_gaussian(IRect::EMPTY, [sigma; 2], Edge::Repeat, roi).read
+        // The histogram and the small picture are of the whole upstream image,
+        // including any growth by earlier effects. Graph clips to its bounds.
+        IRect::new(i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2)
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         let v = Params::new(&self.0, p);
@@ -188,57 +211,60 @@ impl ShadowHighlight {
         }
         let input = crate::common::premultiplied(target, input)?;
         let out = target.allocate(roi, input.pixel_scale)?;
-        let local = |target: &mut dyn EffectTarget, id| {
-            let sigma = v.f(id) * SIGMA * p.scale;
-            if blur::radius(sigma) == 0 {
-                return Ok(input.clone());
-            }
-            blur::plan_gaussian(input.rect, [sigma; 2], Edge::Repeat, roi).encode(target, &input)
-        };
-        let shadows = local(target, 8)?;
-        let highlights = if v.f(8) == v.f(10) {
-            shadows.clone()
-        } else {
-            local(target, 10)?
-        };
+        let size = input.texel_size();
+        let stride = (STRIDE * p.scale).round().max(1.);
+        let small = size.map(|n| n.div_ceil(stride as u32));
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
-        u.i32s(
-            0,
-            &[
-                roi.x0 - input.rect.x0,
-                roi.y0 - input.rect.y0,
-                roi.x0 - shadows.rect.x0,
-                roi.y0 - shadows.rect.y0,
-                roi.x0 - highlights.rect.x0,
-                roi.y0 - highlights.rect.y0,
-            ],
-        )
-        .u32(24, u32::from(v.b(1)));
-        let histogram = v.b(1) || v.f(13) > 0. || v.f(14) > 0.;
-        u.u32(28, u32::from(histogram));
+        u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0]);
+        u.u32(8, size[0]).u32(12, size[1]);
+        u.u32(16, small[0]).u32(20, small[1]).u32(24, stride as u32);
+        u.u32(28, u32::from(v.b(1)));
         let share = |id| (v.f(id) / 100.) as f32;
         u.f32s(32, &[share(2), share(3)]);
         u.f32s(40, &[8, 10].map(|id| f32::from(v.f(id) > 0.)));
-        u.f32s(48, &[11, 12, 13, 14, 16].map(share));
-        u.f32s(72, &[share(7), share(9)]);
-        u.f32s(80, &fall(v.f(7))).f32s(88, &fall(v.f(9)));
-        let stats = if histogram {
-            let stats = statistics(target, &u, &input)?;
-            if v.b(1) && v.f(4) > 0. {
-                Smoothing::new(p, v.f(4), v.b(5)).blend(
-                    target,
-                    &input,
-                    stats,
-                    |target, frame| {
-                        let frame = crate::common::premultiplied(target, frame)?;
-                        statistics(target, &u, &frame)
-                    },
-                )?
-            } else {
-                stats
+        u.f32s(48, &shape(v.f(7))).f32s(56, &shape(v.f(9)));
+        let power = 3.5f64.powf(v.f(12) / 100.) as f32;
+        u.f32s(64, &[colour(v.f(11)), power]);
+        u.f32s(72, &[13, 14, 16].map(share));
+
+        let mut terms = None;
+        let mut around = |target: &mut dyn EffectTarget, id| -> Result<GpuImage, RenderError> {
+            let sigma = v.f(id) * p.scale / stride;
+            if sigma <= 0. {
+                return Ok(input.clone());
             }
+            let rect = IRect::from_size(small[0], small[1]);
+            let terms = match &terms {
+                Some(terms) => terms,
+                None => {
+                    let out = target.allocate(rect, 1.)?;
+                    super::dispatch(target, "around_terms", &u, &[&input], &out, small)?;
+                    terms.insert(out)
+                }
+            };
+            let blurred = if blur::radius(sigma) == 0 {
+                terms.clone()
+            } else {
+                blur::plan_gaussian(rect, [sigma; 2], Edge::Repeat, rect).encode(target, terms)?
+            };
+            let out = target.allocate(rect, 1.)?;
+            super::dispatch(target, "around_sum", &u, &[&input, &blurred], &out, small)?;
+            Ok(out)
+        };
+        let shadows = around(target, 8)?;
+        let highlights = if v.f(8) == v.f(10) {
+            shadows.clone()
         } else {
-            input.clone()
+            around(target, 10)?
+        };
+        let stats = statistics(target, &u, &input)?;
+        let stats = if v.b(1) && v.f(4) > 0. {
+            Smoothing::new(p, v.f(4), v.b(5)).blend(target, &input, stats, |target, frame| {
+                let frame = crate::common::premultiplied(target, frame)?;
+                statistics(target, &u, &frame)
+            })?
+        } else {
+            stats
         };
         super::dispatch(
             target,
@@ -252,17 +278,18 @@ impl ShadowHighlight {
     }
 }
 
+/// The levels the clips cut at and the automatic amounts (`percentiles`).
 fn statistics(
     target: &mut dyn EffectTarget,
     u: &UniformWriter,
     input: &GpuImage,
 ) -> Result<GpuImage, RenderError> {
-    // Three histograms side by side (`shadow.wgsl`).
-    let bins = target.allocate(IRect::from_size(192, 256), 1.)?;
+    // Four histograms side by side (`shadow.wgsl`).
+    let bins = target.allocate(IRect::from_size(256, 256), 1.)?;
     let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
     let [width, height] = input.texel_size();
     let mut u = u.clone();
-    u.u32(96, width).u32(100, height);
+    u.u32(8, width).u32(12, height);
     super::dispatch(target, "histogram", &u, &[input], &bins, [128, 128])?;
     super::dispatch(target, "percentiles", &u, &[&bins], &stats, [8, 8])?;
     Ok(stats)

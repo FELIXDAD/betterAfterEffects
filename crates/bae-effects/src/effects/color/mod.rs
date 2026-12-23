@@ -34,6 +34,8 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
         "levels",
         "histogram",
         "percentiles",
+        "around_terms",
+        "around_sum",
         "shadow_highlight",
         "scene_compare",
         "mix_temporal_stats",
@@ -95,10 +97,15 @@ fn kernel(
                 hue_saturation::UNIFORM_BYTES,
                 1,
             ),
-            "histogram" | "percentiles" => (
+            "histogram" | "percentiles" | "around_terms" => (
                 vec![bae_gpu::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 1,
+            ),
+            "around_sum" => (
+                vec![bae_gpu::wgsl!("shadow.wgsl")],
+                shadow::UNIFORM_BYTES,
+                2,
             ),
             "shadow_highlight" => (
                 vec![bae_gpu::wgsl!("shadow.wgsl")],
