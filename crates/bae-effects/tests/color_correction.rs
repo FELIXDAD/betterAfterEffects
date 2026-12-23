@@ -93,6 +93,41 @@ fn shadow_histogram_and_blur_are_tile_independent() {
     assert_close(&original, &input, roi, 0.00001, "blend with original");
 }
 
+/// AE cuts 32 bpc off at white in this effect; here what is brighter stays as
+/// it is when nothing asks for a change, and finite whatever does.
+#[test]
+fn shadow_highlight_keeps_what_is_above_white() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(4, 1);
+    let effect = builtin("ADBE ShadowHighlight");
+    let pixels = [
+        [4., 1., 1., 1.],
+        [0.3, 0.1, 0.05, 0.5],
+        [2., 2., 2., 1.],
+        [0.; 4],
+    ];
+    let input = Pixels::new(rect, |x, _| pixels[x as usize]);
+    let none = [2, 3, 13, 14].map(|id| (id, Value::Float(0.)));
+    let params = [vec![(1, Value::Bool(false))], none.to_vec()].concat();
+    let same = run(&gpu, Rgba32Float, effect, params, &input, rect, 1.);
+    assert_close(&same, &input, rect, 1e-4, "no change");
+
+    // The clips stretch the few dark pixels, and the bright one with them.
+    let dark = Pixels::new(IRect::from_size(64, 64), |x, y| match (x, y) {
+        (0, 0) => [65504., 1., -65504., 1.],
+        (1, 0) => [65504., 65504., 1., 0.01],
+        _ => [0.1, 0.05, 0.02, 1.],
+    });
+    let clips = [13, 14].map(|id| (id, Value::Float(20.)));
+    let full = vec![(1, Value::Bool(false)), (11, Value::Float(100.))];
+    for params in [vec![], [full, clips.to_vec()].concat()] {
+        for format in [Rgba16Float, Rgba32Float] {
+            let out = run(&gpu, format, effect, params.clone(), &dark, dark.rect, 1.);
+            assert!(out.data.iter().flatten().all(|v| v.is_finite()));
+        }
+    }
+}
+
 #[test]
 fn channel_mixer_preserves_hdr_and_clips_integer_channels_before_premultiplying() {
     let Some(gpu) = context() else { return };
