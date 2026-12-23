@@ -702,8 +702,8 @@ mod tests {
     /// change with what each set covers: a static value, the document for
     /// layers, and the instance.
     /// A parameter checked out at another time: a static one as it is now,
-    /// an animated one as its keyframes give it; a layer parameter's pixels
-    /// are reported. One with an expression as BAE evaluated it there, or at
+    /// an animated one as its keyframes give it; a layer parameter's is a layer, as in
+    /// AE. One with an expression as BAE evaluated it there, or at
     /// the nearest time it did, and the time is noted for the next frame.
     #[test]
     fn parameters_checked_out_at_other_times() {
@@ -723,7 +723,6 @@ mod tests {
                     unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
                 (err, out)
             };
-            let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
@@ -734,7 +733,8 @@ mod tests {
             // SAFETY: a float slider's member.
             let value = unsafe { slider.u.fs_d.value };
             assert_eq!(value, 1.0);
-            assert_eq!(at(2, 3).0, bad);
+            let (err, layer) = at(2, 3);
+            assert_eq!((err, layer.param_type), (0, ae::PF_Param_LAYER));
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
