@@ -567,6 +567,43 @@ fn scheduled_tasks_call_the_functions_of_their_script() {
     until(&mut h, &["Alone 1", "Palette 1", "Palette 2"]);
 }
 
+/// `app.setTimeout` runs a function once, with what it closes over;
+/// `app.cancelTimeout` stops it.
+#[test]
+fn timeouts_run_functions_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"(function () {
+            var made = [];
+            function make(name) { made.push(app.project.items.addComp(name, 64, 64, 1, 1, 24).name); }
+            var late = app.setTimeout(function () { make("Cancelled"); }, 30);
+            if (typeof late !== "number") throw Error("no id");
+            app.setTimeout(function () {
+                make("First");
+                app.setTimeout(function () { make("Second after " + made.join()); });
+            }, 10);
+            app.cancelTimeout(late);
+        })();"#,
+    );
+    // The script has ended; its functions run as the time comes.
+    let begun = std::time::Instant::now();
+    while query::comps(h.state().doc.stage()).len() < 2 {
+        assert!(begun.elapsed() < std::time::Duration::from_secs(20));
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for _ in 0..20 {
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let stage = h.state().doc.stage();
+    let comps = query::comps(stage);
+    let names = comps.iter().map(|c| query::display_name_of(stage, c));
+    assert_eq!(names.collect::<Vec<_>>(), ["First", "Second after First"]);
+}
+
 #[test]
 fn jsx_import_and_save_use_the_active_document() {
     // A generated 2-by-1 opaque white RGBA PNG.

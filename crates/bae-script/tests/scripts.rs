@@ -2940,3 +2940,37 @@ fn scripts_find_and_fix_broken_expressions() {
         ])
     );
 }
+
+/// Where three points put a layer's corners: what After Effects 26.2.1 gives
+/// for a solid 200 × 100 (rotations, then the scale).
+#[test]
+fn a_transform_comes_from_three_points() {
+    let report = Fx::new().script(
+        r#"var s = app.project.items.addComp("C", 400, 300, 1, 2, 25)
+            .layers.addSolid([1, 0, 0], "S", 200, 100, 1), wrong = [], i, k;
+        var cases = [
+            [[[0,0,0],[60,80,0],[-80,60,0]], [0, 0, 53.1301, 50, 100, 100]],
+            [[[0,0,0],[60,0,80],[0,100,0]], [0, -53.1301, 0, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[50,100,0]], [0, 0, 0, 50, 100, 89.4427]],
+            [[[0,0,0],[100,0,0],[0,100,50]], [26.5651, 0, 0, 50, 111.8034, 100]],
+            [[[5,5,5],[105,55,5],[-45,105,5]], [0, 0, -153.4349, -55.9017, -111.8034, -400]],
+            [[[0,0,0],[-100,0,0],[0,100,0]], [-180, 0, -180, 50, 100, 100]],
+            [[[0,0,0],[100,0,0],[200,0,0]], [0, 0, 0, 50, 0, 0]],
+            [[[1,2,3],[31,42,53],[71,-18,13]], [-136.7357, 16.6912, -63.7093, 35.3553, 68.9348, 143.0449]]
+        ];
+        for (i = 0; i < cases.length; i++) {
+            var p = cases[i][0], t = s.calculateTransformFromPoints(p[0], p[1], p[2]);
+            var got = [t.xRotation, t.yRotation, t.zRotation].concat(t.scale);
+            for (k = 0; k < 6; k++) if (Math.abs(got[k] - cases[i][1][k]) > 1e-3) wrong.push(i + ": " + got.join(", "));
+            if (t.position.join() !== p[0].join() || t.anchorPoint.join() !== "0,0,0") wrong.push(i + " position");
+        }
+        function refused(f) { try { f(); return ""; } catch (e) { return e.message; } }
+        if (refused(function () { s.calculateTransformFromPoints(); }).indexOf("requires 3 parameters") < 0) wrong.push("none");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0], [1, 0], [0, 1]); }).indexOf("3 elements") < 0) wrong.push("2-D");
+        if (refused(function () { s.calculateTransformFromPoints([0, 0, 0], [0, 0, 0], [0, 0, 0]); }).indexOf("zero vector") < 0) wrong.push("zero");
+        wrong.join("; ")"#,
+        json!({}),
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(report.result, json!(""));
+}

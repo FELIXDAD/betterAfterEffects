@@ -14,6 +14,7 @@
 ### 新增
 
 - 在 Illustrator 里复制，直接粘贴到合成里：每个对象变成一个可编辑的图层，路径、描边、填充、渐变、文字都能继续改。不用存文件，不用装插件。别的矢量软件复制的内容也可以。
+- 脚本的 `app.setTimeout` / `cancelTimeout`（过一会儿跑一次函数）、图层的 `calculateTransformFromPoints`（按三个角点算位置、旋转、缩放）和合成的 `saveDraftFrameToPng` 能用了。
 
 ### 修复
 

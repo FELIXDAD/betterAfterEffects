@@ -537,6 +537,63 @@
   g.CompItem.prototype.saveFrameToPng = function (time, file) {
     host("saveFrameToPng", {comp:this._p, time:Number(time), path:file.fsName || String(file)});
   };
+  g.CompItem.prototype.saveDraftFrameToPng = g.CompItem.prototype.saveFrameToPng;
+  // The transform that puts a layer's upper left, upper right and lower left
+  // corners at three points (AE 26.2.1).
+  g.AVLayer.prototype.calculateTransformFromPoints = function () {
+    var refused = "After Effects error: Unable to call \u201ccalculateTransformFromPoints\u201d because ", points = arguments, i;
+    if (points.length !== 3) throw new Error(refused + "the call requires 3 parameters.");
+    for (i = 0; i < 3; i++) {
+      if (!Array.isArray(points[i])) throw new Error(refused + "of parameter " + (i + 1) + ". Value is not an array.");
+      if (points[i].length !== 3) throw new Error(refused + "of parameter " + (i + 1) + ". Value array does not have 3 elements.");
+    }
+    function minus(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+    function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+    function times(a, k) { return [a[0] * k, a[1] * k, a[2] * k]; }
+    var at = points[0], x = minus(points[1], at), y = minus(points[2], at), wide = Math.sqrt(dot(x, x)), high = Math.sqrt(dot(y, y));
+    if (!wide || !high) throw new Error("After Effects error: Unable to normalize a zero vector.");
+    x = times(x, 1 / wide);
+    // What of the third point stands on the first side.
+    var up = minus(y, times(x, dot(x, y))), tall = Math.sqrt(dot(up, up)), deep = tall / high;
+    var scale = [100 * wide / this.width, 100 * tall / this.height, 100 * deep];
+    if (tall < 1e-9 * high) return {anchorPoint:[0, 0, 0], position:at.slice(), xRotation:0, yRotation:0, zRotation:0, scale:[scale[0], 0, 0]};
+    y = times(up, 1 / tall);
+    var z = cross(x, y);
+    // AE takes the first point off the third axis too, which only shows in the
+    // depth of a flat layer, and turns the layer over where that is negative.
+    scale[2] -= 100 * dot(z, at);
+    if (scale[2] < 0) { scale = [-scale[0], -scale[1], scale[2]]; x = times(x, -1); y = times(y, -1); }
+    var deg = 180 / Math.PI;
+    return {
+      anchorPoint:[0, 0, 0], position:at.slice(),
+      xRotation:Math.atan2(-z[1], z[2]) * deg, yRotation:Math.asin(Math.max(-1, Math.min(1, z[0]))) * deg, zRotation:Math.atan2(-y[0], x[0]) * deg,
+      scale:scale
+    };
+  };
+  // app.setTimeout: a function once, after so many milliseconds. It runs as
+  // app.scheduleTask's code does; in an engine that is another by then, from
+  // its source.
+  var timeouts = {}, timeout = 0;
+  g.__timeout = function (n, source) {
+    var f = timeouts[n] || source;
+    delete timeouts[n];
+    f();
+  };
+  g.app.setTimeout = function (f, delay) {
+    if (!arguments.length || arguments.length > 2)
+      throw new Error("After Effects error: Unable to call \u201csetTimeout\u201d because the call requires between 1 and 2 parameters.");
+    var wait = Number(delay) || 0, n;
+    if (typeof f !== "function") return g.app.scheduleTask(String(f), wait, false);
+    n = ++timeout;
+    timeouts[n] = f;
+    return g.app.scheduleTask("__timeout(" + n + ", " + f + ")", wait, false);
+  };
+  g.app.cancelTimeout = function (id) {
+    if (arguments.length !== 1)
+      throw new Error("After Effects error: Unable to call \u201ccancelTimeout\u201d because the call requires 1 parameter.");
+    g.app.cancelTask(id);
+  };
   // As the Quit command: the app asks about unsaved changes (AE 26.2 too).
   g.app.quit = function () { host("quit"); };
   function row(id) {
