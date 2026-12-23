@@ -98,6 +98,7 @@ pub fn add(m: &mut Moment<'_>) {
             p.u.sd.valid_max = 9;
             p.u.sd.slider_max = 9;
             p.ui_flags = ae::PF_PUI_INVISIBLE as _;
+        });
         let [drawn, data] = crate::groups::events::definitions(m.i);
         add("Drawn", drawn.param_type as i64, &|p| {
             (p.ui_flags, p.ui_width, p.ui_height) =
