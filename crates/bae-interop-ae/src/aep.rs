@@ -433,6 +433,8 @@ struct FootageFile {
     /// there ([`beside_project`]).
     relative: Option<String>,
     sequence: Option<(u32, String)>,
+    /// The sequence's last frame number.
+    last: u32,
     /// Only a part of the sequence was imported (AE's `ImportOptions`).
     part: bool,
     /// A sequence in alphabetical order; `path` is its first frame.
@@ -474,6 +476,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: path.to_owned(),
             relative,
             sequence: None,
+            last: 0,
             part: false,
             alphabetical: false,
             modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
@@ -496,6 +499,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: format!("{folder}{separator}{name}"),
             relative: relative.map(|folder| format!("{folder}/{name}")),
             sequence: None,
+            last: 0,
             part: false,
             alphabetical: true,
             modified: None,
@@ -520,6 +524,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         path: format!("{folder}{separator}{name}"),
         relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        last: sspc.u32(176).unwrap_or(first).max(first),
         part: sspc.u8(185) == Some(1),
         alphabetical: false,
         modified: None,
@@ -651,6 +656,16 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         if f.placeholder {
             return o.cstr(10, 256);
         }
+    }
+    if let Some(FootageFile {
+        sequence: Some((first, pattern)),
+        last,
+        part,
+        ..
+    }) = &f.file
+    {
+        let range = (i64::from(*first), i64::from(*last));
+        return bae_model::asset::sequence_name(pattern, range, *part);
     }
     // A project saved on Windows has `\` paths (`\\server\share\…` too).
     let file = f

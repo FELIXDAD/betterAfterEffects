@@ -8370,19 +8370,40 @@ fn a_render_with_failed_footage_is_done_with_warnings() {
     let mut h = Harness::new();
     let queue = crate::render_queue::SharedRenderQueue::default();
     h.resources.insert(queue.clone());
-    let (comp, _, _) = h.comp_with_layers();
+    let (comp, layer, _) = h.comp_with_layers();
     let info = query::comp_info(&h.stage, &comp).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let id = queue
         .lock()
         .add_proxy(&info, &dir.path().join("p.png"), None);
-    let warning = "footage “/Volumes/shoot/A001.mov” (layer /comps/c/layers/clip) could not be \
-                   read on frames 0–2 and colour bars were drawn: CopyDecodedFrame failed";
+    // By the names the user knows, not the project's paths.
+    let name = query::display_name_of(&h.stage, &layer);
+    let mut failed = bae_render::FailedFootage {
+        file: "/Volumes/shoot/A001.mov".into(),
+        layers: vec![layer],
+        message: "CopyDecodedFrame failed".into(),
+        frames: vec![0, 1, 2],
+    };
+    let warning = crate::render_queue::failed_footage(&h.stage, &failed);
+    assert_eq!(
+        warning,
+        format!(
+            "“A001.mov” could not be read: colour bars were rendered (layer {name}, frames 0–2): \
+             CopyDecodedFrame failed"
+        )
+    );
+    failed.message = bae_render::FILE_IS_MISSING.into();
+    assert_eq!(
+        crate::render_queue::failed_footage(&h.stage, &failed),
+        format!(
+            "The file of “A001.mov” is missing: colour bars were rendered (layer {name}, frames 0–2)"
+        )
+    );
     queue.lock().item_mut(id).unwrap().status = crate::render_queue::ItemStatus::Done {
         files: 3,
         first: dir.path().join("p_0000.png"),
         seconds: 0.1,
-        warnings: vec![warning.to_owned()],
+        warnings: vec![warning.clone()],
     };
     let mut panel = crate::RenderQueuePanel::default();
     h.ctx.enable_accesskit();
@@ -8420,5 +8441,5 @@ fn a_render_with_failed_footage_is_done_with_warnings() {
         texts.iter().any(|l| l == "Done (with Warnings)"),
         "{texts:?}"
     );
-    assert!(texts.iter().any(|l| l == warning), "{texts:?}");
+    assert!(texts.contains(&warning), "{texts:?}");
 }

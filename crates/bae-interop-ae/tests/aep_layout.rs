@@ -2281,17 +2281,23 @@ fn sequences_keep_their_frames() {
             .filter_map(|p| {
                 let view = stage.prim(p)?;
                 let range = bae_model::asset::sequence_range(&view)?;
-                Some((range, bae_model::asset::sequence_part(&view).is_some()))
+                let name = view.value("name")?.as_str()?.to_owned();
+                Some((
+                    range,
+                    bae_model::asset::sequence_part(&view).is_some(),
+                    name,
+                ))
             })
             .collect();
         out.sort_unstable();
         out
     };
+    // (As AE's Project panel and expressions name them.)
     let want = [
-        ((1, 8), false),
-        ((1, 8), false),
-        ((3, 6), true),
-        ((5, 8), true),
+        ((1, 8), false, "s_[0001-0008].png".to_owned()),
+        ((1, 8), false, "s_[0001-0008].png".to_owned()),
+        ((3, 6), true, "s_{0003-0006}.png".to_owned()),
+        ((5, 8), true, "s_{0005-0008}.png".to_owned()),
     ];
     assert_eq!(ranges(&ae), want);
     assert_eq!(ranges(&written_by_bae("sequence_range", &ae)), want);
