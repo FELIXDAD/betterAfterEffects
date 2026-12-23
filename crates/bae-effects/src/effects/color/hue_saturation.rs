@@ -349,7 +349,7 @@ impl HueSaturation {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
-        let float = p.float;
+        let how = p.store();
         let p = Params::new(&self.0, p);
         let colorize = p.b(7);
         let c = Self::channels(&p);
@@ -362,7 +362,7 @@ impl HueSaturation {
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         let [h, s, l] = c.values[0];
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, u32::from(float))
+            .u32(8, how as u32)
             .u32(12, u32::from(colorize))
             .f32s(
                 16,

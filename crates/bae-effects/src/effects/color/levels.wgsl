@@ -9,9 +9,10 @@ struct Channel {
 struct Levels {
     origin: vec2<i32>,
     clip_black: u32,
-    clip_white: u32, // 2: 8 and 16 bpc, which hold nothing above white.
+    clip_white: u32,
     // RGB, Red, Green, Blue, Alpha.
     channels: array<Channel, 5>,
+    store: u32,
 }
 @group(0) @binding(0) var<uniform> u: Levels;
 @group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT,write>;
@@ -40,7 +41,7 @@ fn levels_map(x: f32, ch: Channel) -> f32 {
     if u.clip_black != 0u {
         y = max(y, min(ob, ow));
     }
-    if (u.clip_white & 1u) != 0u {
+    if u.clip_white != 0u {
         y = min(y, max(ob, ow));
     }
     return y;
@@ -56,11 +57,10 @@ fn levels(@builtin(global_invocation_id) id: vec3<u32>) {
         levels_map(levels_map(s.g, u.channels[2]), u.channels[0]),
         levels_map(levels_map(s.b, u.channels[3]), u.channels[0]),
     );
-    if (u.clip_white & 2u) != 0u { s = saturate(s); }
     // Alpha: transparent pixels can become visible, with the colour levels
     // of black.
     let a = clamp(levels_map(c.a, u.channels[4]), 0.0, 1.0);
     // (Without clipping a low gamma makes black infinite, and times 0 NaN.)
     let rgb = select(vec3<f32>(0.0), s * a, a > 0.0);
-    textureStore(dst, vec2<i32>(id.xy), vec4<f32>(rgb, a));
+    textureStore(dst, vec2<i32>(id.xy), fx_stored(vec4<f32>(rgb, a), u.store));
 }

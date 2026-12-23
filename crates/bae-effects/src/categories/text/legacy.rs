@@ -1,7 +1,10 @@
 use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
     catalog::DefBuilder,
-    effects::{image_grid, sampled::Shader},
+    effects::{
+        image_grid,
+        sampled::{STORE, Shader},
+    },
     gpu,
     params::Params,
     rust_builtin,
@@ -423,6 +426,7 @@ impl TargetEffect for TextFx {
             [0, 0],
             |w, header| {
                 w.f32s(header + 231 * 16, &offset.map(|x| (x * p.scale) as f32));
+                w.u32(STORE, p.store() as u32);
             },
         )
     }

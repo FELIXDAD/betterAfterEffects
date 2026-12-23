@@ -5,8 +5,32 @@
 
 use std::collections::BTreeSet;
 
-use crate::aegp::OTHER_SUITES;
+use after_effects_sys as ae;
+
+use crate::ae_suites;
 use crate::suite_table::{FUNS, SUITES};
+
+/// Suites `suite_table.rs` has no functions of.
+const OTHER_SUITES: [&[u8]; 18] = [
+    ae::kPFChannelSuite1,
+    ae::kPFANSISuite,
+    ae::kPFColorCallbacks16Suite,
+    ae::kPFSampling8Suite,
+    ae::kPFSampling16Suite,
+    ae::kPFIterate8Suite,
+    ae::kPFIterate16Suite,
+    ae::kPFIterateFloatSuite,
+    ae::kPFHelperSuite2,
+    ae::kPF_MaskSuite,
+    ae::kAEGPSoundDataSuite,
+    ae::kDRAWBOT_DrawSuite,
+    ae::kDRAWBOT_SupplierSuite,
+    ae::kDRAWBOT_SurfaceSuite,
+    ae::kDRAWBOT_PathSuite,
+    ae::kDRAWBOT_PenSuite,
+    ae::kDRAWBOT_ImageSuite,
+    ae::kPFEffectCustomUIOverlayThemeSuite,
+];
 
 /// The newest version of a suite to ask for: none has come as far.
 const MOST_VERSIONS: i32 = 40;
@@ -26,13 +50,13 @@ enum Has {
 fn rows() -> Vec<(String, i32, Option<&'static str>, Has)> {
     let stubs = crate::aegp::stubs();
     let known: BTreeSet<&[u8]> = (SUITES.iter().map(|s| s.name))
-        .chain(OTHER_SUITES.iter().map(|s| s.0))
+        .chain(OTHER_SUITES.iter().copied())
         .collect();
     let mut rows = Vec::new();
     for name in known {
         let printable = String::from_utf8_lossy(&name[..name.len() - 1]).into_owned();
         for version in 1..=MOST_VERSIONS {
-            let table = crate::host::acquired(name, version);
+            let table = crate::host::given(name, version);
             let sdk = SUITES
                 .iter()
                 .find(|s| s.name == name && s.version == version);
@@ -134,19 +158,15 @@ fn what_was_compared_is_there() {
     }
 }
 
-/// AE 26.2.1 has "AEGP Mask Suite" 1 and not 2, "AEGP Layer Mask Suite" 2 to 7
-/// and not 1. No suite is given at a version there never was.
+/// Every suite is there at the versions AE 26.2.1 has it, and at no other.
 #[test]
-fn a_version_ae_does_not_have_is_refused() {
-    let has = |name: &[u8], version| crate::host::acquired(name, version).is_some();
-    assert_eq!([1, 2].map(|v| has(b"AEGP Mask Suite\0", v)), [true, false]);
-    let masks = [1, 2, 7, 8].map(|v| has(b"AEGP Layer Mask Suite\0", v));
-    assert_eq!(masks, [false, true, true, false]);
-    let known = (SUITES.iter().map(|s| s.name)).chain(OTHER_SUITES.iter().map(|s| s.0));
-    for name in known {
-        for version in [-1, 0, MOST_VERSIONS] {
-            let name = String::from_utf8_lossy(name);
-            assert!(!has(name.as_bytes(), version), "{name} {version}");
-        }
+fn suites_are_given_as_ae_gives_them() {
+    let known = (SUITES.iter().map(|s| s.name)).chain(OTHER_SUITES.iter().copied());
+    for name in known.chain([&b"No Such Suite\0"[..]]) {
+        let ae = ae_suites::SUITES.iter().find(|s| s.0 == name);
+        let ae = ae.map_or(&[][..], |s| s.1);
+        let has = |&v: &i32| crate::host::given(name, v).is_some();
+        let ours: Vec<i32> = (-1..=MOST_VERSIONS).filter(has).collect();
+        assert_eq!(ours, ae, "{}", String::from_utf8_lossy(name));
     }
 }

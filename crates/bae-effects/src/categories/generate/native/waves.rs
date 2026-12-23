@@ -500,7 +500,8 @@ impl TargetEffect for RadioWaves {
             ],
         );
         let ordered = ordered && kind != 2 && count > 0 && !v.b(62);
-        u.f32s(160, &[f32::from(ordered), widest as f32]);
+        let flags = u32::from(ordered) | (p.store() as u32) << 1;
+        u.f32s(160, &[flags as f32, widest as f32]);
         let points = |u: &mut UniformWriter| {
             for (i, point) in outline.points.iter().enumerate() {
                 u.f32s(POINTS_AT + i * 8, &[point.x as f32, point.y as f32]);

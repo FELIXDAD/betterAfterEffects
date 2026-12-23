@@ -35,9 +35,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
     let pos=vec2f(p)+0.5;
     let base=fx_sample(src,u.src,pos,false);
     if u.ray.z<=2 {
-        var c=rays(pos,base);
-        if u.flags.w==0 {c=vec4f(clamp(c.rgb,vec3f(0),vec3f(c.a)),c.a);}
-        textureStore(out,vec2i(id.xy),c);
+        textureStore(out,vec2i(id.xy),fx_stored(rays(pos,base),u32(u.flags.w)));
         return;
     }
     let offset=pos-u.light.xy;
@@ -62,6 +60,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
     }
     var alpha=select(base.a,max(base.a,saturate(light.a)),u.flags.y!=0);
     if u.ray.w==1 {alpha=saturate(light.a);}
-    if u.flags.w==0 {rgb=clamp(rgb,vec3f(0),vec3f(alpha));}
-    textureStore(out,vec2i(id.xy),vec4f(rgb,alpha));
+    textureStore(out,vec2i(id.xy),fx_stored(vec4f(rgb,alpha),u32(u.flags.w)));
 }

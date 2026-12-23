@@ -8,6 +8,7 @@ struct Iris {
     // Closer to the centre than x a pixel is all inside, beyond y all outside.
     sure: vec2<f32>,
     count: u32,
+    store: u32,
     // Around the polygon, from the centre: two corners each.
     corners: array<vec4<f32>, 16>,
 }
@@ -74,7 +75,7 @@ fn put(p: vec2<i32>, v: vec4<f32>) {
 @compute @workgroup_size(8, 8)
 fn hard(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = at(id);
-    put(p, wiped(p, inside(p)));
+    put(p, fx_stored(wiped(p, inside(p)), u.store));
 }
 
 @compute @workgroup_size(8, 8)
@@ -90,5 +91,5 @@ fn wipe(@builtin(global_invocation_id) id: vec3<u32>) {
     let on = all(p >= u.mask.xy) && all(p < u.mask.zw);
     var gone = 0.0;
     if on { gone = textureLoad(mask, p - u.mask.xy, 0).a; }
-    put(p, wiped(p, gone));
+    put(p, fx_stored(wiped(p, gone), u.store));
 }

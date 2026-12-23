@@ -404,6 +404,7 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            software: crate::input::project_software(stage),
             placed: false,
             merged: Vec::new(),
         };

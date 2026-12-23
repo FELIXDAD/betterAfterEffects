@@ -170,7 +170,7 @@ impl TargetEffect for Counter {
             .u32(128, count as u32)
             .u32(132, if tc { 1 } else { v.popup(7) as u32 })
             .u32(136, u32::from(v.b(if tc { 15 } else { 14 })))
-            .u32(140, u32::from(p.float));
+            .u32(140, p.store() as u32);
         let rt = gpu::runtime(target.gpu());
         let pipeline = kernel(&rt, target.format())?;
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;

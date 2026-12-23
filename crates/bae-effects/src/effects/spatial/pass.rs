@@ -112,6 +112,7 @@ fn pipeline(
             wgsl: [
                 SOURCE,
                 PIXEL,
+                common::STORED,
                 crate::categories::noise_grain::LATTICE,
                 bae_gpu::wgsl!("stylize/stylize.wgsl"),
                 if filtered { FILTERED } else { UNFILTERED },
@@ -175,10 +176,10 @@ pub(crate) fn dispatch(
     aux: &GpuImage,
     out: IRect,
     coefficients: &[[f32; 4]],
-    float: bool,
+    how: Store,
 ) -> Result<GpuImage, RenderError> {
     let image = target.allocate(out, input.pixel_scale)?;
-    dispatch_to(target, entry, input, aux, &image, coefficients, float)?;
+    dispatch_to(target, entry, input, aux, &image, coefficients, how)?;
     Ok(image)
 }
 
@@ -189,7 +190,7 @@ pub(super) fn dispatch_to(
     aux: &GpuImage,
     image: &GpuImage,
     coefficients: &[[f32; 4]],
-    float: bool,
+    how: Store,
 ) -> Result<(), RenderError> {
     let out = image.rect;
     let rt = gpu::runtime(target.gpu());
@@ -204,7 +205,7 @@ pub(super) fn dispatch_to(
         w.i32s(index * 16, &[r.x0, r.y0, r.x1, r.y1]);
     }
     let size = input.texture.size();
-    w.u32(48, u32::from(float))
+    w.u32(48, how as u32)
         .f32(56, 1.0 / size.width as f32)
         .f32(60, 1.0 / size.height as f32);
     for (i, row) in coefficients.iter().enumerate() {

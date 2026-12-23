@@ -70,9 +70,9 @@ const COLOR_SETTINGS_STUBS: usize = 5;
 
 /// Function slots of a stubbed suite (more than any of them has).
 pub(crate) const STUB_SLOTS: usize = 64;
-/// Tables for suites AE has that the runner does not, used for discovery
-/// and for specific versions that plug-ins acquire without calling.
-const SPARE_TABLES: usize = 12;
+/// Tables for suites AE has that the runner does not: a plug-in gets them as
+/// in AE, and is told when it calls one of their functions.
+const SPARE_TABLES: usize = 14;
 
 /// A suite function slot. Stubs read the first eight integer arguments
 /// (registers or stack slots of the call; those a caller did not pass are
@@ -155,64 +155,11 @@ fn slot_names(suite: &[u8], slot: usize) -> String {
     }
 }
 
-/// The suites `suite_table.rs` does not have, with their newest version.
-pub(crate) const OTHER_SUITES: [(&[u8], u32); 18] = [
-    (ae::kPFChannelSuite1, ae::kPFChannelSuiteVersion1),
-    (ae::kPFANSISuite, ae::kPFANSISuiteVersion1),
-    (
-        ae::kPFColorCallbacks16Suite,
-        ae::kPFColorCallbacks16SuiteVersion1,
-    ),
-    (ae::kPFSampling8Suite, ae::kPFSampling8SuiteVersion1),
-    (ae::kPFSampling16Suite, ae::kPFSampling16SuiteVersion1),
-    (ae::kPFIterate8Suite, ae::kPFIterate8SuiteVersion2),
-    (ae::kPFIterate16Suite, ae::kPFIterate16SuiteVersion2),
-    (ae::kPFIterateFloatSuite, ae::kPFIterateFloatSuiteVersion2),
-    (ae::kPFHelperSuite2, ae::kPFHelperSuite2Version),
-    (ae::kPF_MaskSuite, 1),
-    (ae::kAEGPSoundDataSuite, 1),
-    (
-        ae::kDRAWBOT_DrawSuite,
-        ae::kDRAWBOT_DrawSuite_VersionCurrent,
-    ),
-    (
-        ae::kDRAWBOT_SupplierSuite,
-        ae::kDRAWBOT_SupplierSuite_VersionCurrent,
-    ),
-    (
-        ae::kDRAWBOT_SurfaceSuite,
-        ae::kDRAWBOT_SurfaceSuite_VersionCurrent,
-    ),
-    (
-        ae::kDRAWBOT_PathSuite,
-        ae::kDRAWBOT_PathSuite_VersionCurrent,
-    ),
-    (ae::kDRAWBOT_PenSuite, ae::kDRAWBOT_PenSuite_VersionCurrent),
-    (
-        ae::kDRAWBOT_ImageSuite,
-        ae::kDRAWBOT_ImageSuite_VersionCurrent,
-    ),
-    (
-        ae::kPFEffectCustomUIOverlayThemeSuite,
-        ae::kPFEffectCustomUIOverlayThemeSuiteVersion1,
-    ),
-];
-
-/// Whether there can be a suite `name` at `version`. AE (26.2.1) refuses a
-/// version it does not have though it has the suite; a plug-in that tries them
-/// from the newest down would get another version's functions.
+/// Whether AE has suite `name` at `version`. A plug-in that tries the versions
+/// from the newest down must be refused where AE refuses it.
 pub(crate) fn there_is(name: &[u8], version: i32) -> bool {
-    let newest = (crate::suite_table::SUITES.iter())
-        .filter(|s| s.name == name)
-        .map(|s| s.version)
-        .chain(
-            OTHER_SUITES
-                .iter()
-                .filter(|s| s.0 == name)
-                .map(|s| s.1 as i32),
-        )
-        .max();
-    newest.is_none_or(|newest| (1..=newest).contains(&version))
+    let has = |(suite, versions): &(&[u8], &[i32])| *suite == name && versions.contains(&version);
+    crate::ae_suites::SUITES.iter().any(has)
 }
 
 /// What BAE knows of suite `name` at `version` (the SDK structs in
@@ -301,15 +248,6 @@ pub fn discover() {
 fn discovering() -> bool {
     DISCOVER.load(Ordering::Relaxed)
 }
-
-/// Suites only Premiere Pro gives AE plug-ins: discover mode gives them no
-/// table, as AE gives none (a plug-in that gets one takes Premiere's path).
-const PREMIERE_ONLY: [&[u8]; 4] = [
-    b"PF Utility Suite\0",
-    b"PF Source Settings Suite\0",
-    b"PF Transition Suite\0",
-    b"PF Background Frame Suite\0",
-];
 
 /// Suites given spare tables, in order.
 static SPARES: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
@@ -488,6 +426,8 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 37 + SPARE_TABLES] = [
     stub_table!(46; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(47; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
     stub_table!(48; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(49; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
+    stub_table!(50; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
@@ -626,9 +566,10 @@ fn nested_comp(layer: ae::AEGP_LayerH) -> Option<ae::AEGP_CompH> {
 }
 
 /// The working colour space's approximate gamma: what a colour profile
-/// handle points to.
+/// handle points to. (AE 26.2.1's number for its usual space, sRGB: the exponent in
+/// that curve, not 2.2, what it all comes near to.)
 static LINEAR_GAMMA: f32 = 1.0;
-static ENCODED_GAMMA: f32 = 2.2;
+static ENCODED_GAMMA: f32 = 2.399_993_7;
 
 /// AEGP_GetNewWorkingSpaceColorProfile: the comp's working space.
 unsafe extern "C" fn working_space_profile(
@@ -945,6 +886,24 @@ fn stubs_of(name: &[u8]) -> usize {
 /// plug-in asks for. Each suite and version is logged once, so a stub's
 /// slot in the log can be read against the right struct.
 pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
+    let found = own(name, version).or_else(|| {
+        // AE has it: its functions say that they are missing, when called.
+        let stubs = STUBBED_SUITES.iter().position(|s| *s == name);
+        stubs.map_or_else(|| spare(name), |i| Some((&raw const STUB_TABLES[i]).cast()))
+    })?;
+    if name == ae::kAEGPLayerRenderOptionsSuite {
+        render::options_taken();
+    }
+    let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.iter().any(|(n, v)| n == name && *v == version) {
+        seen.push((name.to_vec(), version));
+        eprintln!("bae-aex-runner: suite {} v{version}", printable(name));
+    }
+    Some(found)
+}
+
+/// Suite `name` at `version`, where the runner has functions of it.
+fn own(name: &[u8], version: i32) -> Option<*const c_void> {
     let v = |n: u32| version == n as i32;
     let found: *const c_void = match name {
         n if n == ae::kAEGPPFInterfaceSuite => (&raw const *PF_INTERFACE_SUITE).cast(),
@@ -1013,25 +972,8 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPCameraSuite => camera::suite(version)?,
         n if n == ae::kAEGPDynamicStreamSuite => dynamic::suite(version)?,
-        n => match STUBBED_SUITES.iter().position(|s| *s == n) {
-            Some(i) => (&raw const STUB_TABLES[i]).cast(),
-            None if discovering()
-                && !PREMIERE_ONLY.contains(&n)
-                && crate::suite_table::SUITES.iter().any(|s| s.name == n) =>
-            {
-                spare(n)?
-            }
-            None => return None,
-        },
+        _ => return None,
     };
-    if name == ae::kAEGPLayerRenderOptionsSuite {
-        render::options_taken();
-    }
-    let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
-    if !seen.iter().any(|(n, v)| n == name && *v == version) {
-        seen.push((name.to_vec(), version));
-        eprintln!("bae-aex-runner: suite {} v{version}", printable(name));
-    }
     Some(found)
 }
 
@@ -2366,9 +2308,31 @@ fn sixteen([red, green, blue]: [u8; 3]) -> ae::PF_App_Color {
     ae::PF_App_Color { red, green, blue }
 }
 
-/// The interface's colour of kind `kind`.
+/// What AE 26.2.1's dark interface answers for kinds 0 to 80 (red, green, blue).
+#[rustfmt::skip]
+const DARK: [u32; 81] = [
+    0x1d_1d_1d, 0x1d_1d_1d, 0xb0_b0_b0, 0x1d_1d_1d, 0x1d_1d_1d, 0xb0_b0_b0, 0xff_ff_ff, 0x1d_1d_1d,
+    0x6a_6a_6a, 0xd0_d0_d0, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x1d_1d_1d, 0x30_30_30,
+    0xff_ff_ff, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x6a_6a_6a, 0x1d_1d_1d, 0x30_30_30, 0x6a_6a_6a, 0x1d_1d_1d,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x30_30_30, 0x6a_6a_6a, 0x1d_1d_1d, 0x1d_1d_1d,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x00_00_00, 0x4c_4c_4c, 0x24_24_24, 0x3d_00_0f, 0xff_ff_00, 0x00_38_00,
+    0x4d_4d_4d, 0x40_96_f3, 0xfc_00_00, 0x10_c0_20, 0x10_20_c0, 0xf1_c2_0a, 0x8e_8e_8e, 0x40_96_f3,
+    0x6a_6a_6a, 0x66_66_66, 0xb5_38_38, 0xe4_d8_4c, 0xa9_cb_c7, 0xe5_bc_c9, 0xa9_a9_ca, 0xe7_c1_9e,
+    0xb3_c7_b3, 0x67_7d_e0, 0x4a_a4_4c, 0x8e_2c_9a, 0xe8_92_0d, 0x7f_45_2a, 0xf4_6d_d6, 0x3d_a2_a5,
+    0xa8_96_77, 0x1e_40_1e, 0x7c_b5_81, 0x1d_1d_1d, 0x1d_1d_1d, 0x5e_aa_f7, 0xcc_29_29, 0x00_00_00,
+    0xff_ff_ff,
+];
+
+/// The interface's colour of kind `kind`: AE's own while BAE looks like it, else (a
+/// skin) what is nearest to it in BAE.
 fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
     let ui = *INTERFACE.lock().unwrap_or_else(|e| e.into_inner());
+    let dark = usize::try_from(kind).ok().and_then(|kind| DARK.get(kind));
+    if let Some(color) = dark.filter(|_| ui == Interface::DARK) {
+        let [_, red, green, blue] = color.to_be_bytes();
+        return sixteen([red, green, blue]);
+    }
     let is = |kinds: &[u32]| kinds.iter().any(|k| *k as ae::PF_App_ColorType == kind);
     let rgb = if is(&[
         ae::PF_App_Color_TEXT as u32,

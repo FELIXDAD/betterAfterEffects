@@ -5,7 +5,7 @@ struct Sampled {
     presence: u32,
     stage: u32,
     index: u32,
-    float_depth: u32,
+    store: u32,
     scale: f32,
     time: f32,
     fps: f32,
@@ -32,9 +32,12 @@ fn cc_height(p: vec2f) -> f32 {
     return fx_sample(map_a, u.images[1], q, false).r;
 }
 fn gray(x:f32) -> vec4f { return vec4f(vec3f(x),1.0); }
-fn output(rgb:vec3f, alpha:f32) -> vec4f { return fx_output(rgb,alpha,u.float_depth!=0u); }
+// Cut off as the depth asks; `main` rounds.
+fn output(rgb:vec3f, alpha:f32) -> vec4f { return fx_output(rgb,alpha,u32(u.store == 1u)); }
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) id:vec3u) {
     let xy = u.roi.xy + vec2i(id.xy);
-    if all(xy < u.roi.zw) { textureStore(out_tex, vec2i(id.xy), evaluate(vec2f(xy)+0.5)); }
+    if any(xy >= u.roi.zw) { return; }
+    let c = evaluate(vec2f(xy)+0.5);
+    textureStore(out_tex, vec2i(id.xy), fx_stored(c, max(u.store, 1u)));
 }

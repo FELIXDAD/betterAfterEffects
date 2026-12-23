@@ -392,7 +392,8 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: color,
-            wgsl: bae_gpu::wgsl!("warp.wgsl")
+            wgsl: [crate::common::STORED, bae_gpu::wgsl!("warp.wgsl")]
+                .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace("SAMPLE_COLOR", color),
             entry: "warp",
@@ -454,7 +455,7 @@ impl Distortion {
         }
         w.f32(52, params.scale as f32)
             .f32(56, params.time.as_seconds() as f32)
-            .u32(60, u32::from(params.float));
+            .u32(60, params.store() as u32);
         if self.kind == Kind::Bulge {
             let rx = p.f(1) * params.scale;
             let ry = p.f(2) * params.scale;
