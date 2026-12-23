@@ -1355,6 +1355,11 @@ impl AexEffect {
             }
             // Set to None: no layer (0), not the parameter's default.
             (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
+            (ParamKind::Path { .. }, Some(Value::PrimRef(mask))) => {
+                let there = params.mask_paths.iter().any(|m| m.path == *mask);
+                ParamValue::Mask(if there { layer_id(mask) } else { 0 })
+            }
+            (ParamKind::Path { .. }, _) => ParamValue::Mask(0),
             (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
             // A point without a stored value (an instance from before its
             // default was stored): its default on the layer, as AE places it.
@@ -3510,6 +3515,59 @@ mod tests {
         assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
         assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
         assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
+    }
+
+    /// A path parameter is the mask the user chose, by the id the plug-in finds it by
+    /// among the layer's masks; none chosen, or one that is gone, is none.
+    #[test]
+    fn a_path_parameter_is_the_chosen_mask() {
+        let path = |name: &str| {
+            let mask = format!("/comp/layers/solid/masks/{name}");
+            PrimPath::new(&mask).unwrap()
+        };
+        let mask = |name: &str| bae_render::RenderMask {
+            path: path(name),
+            shape: Default::default(),
+            mode: bae_render::MaskMode::Add,
+            inverted: false,
+            opacity: 1.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            motion: Vec::new(),
+        };
+        let masks = [mask("a"), mask("b")];
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/along").unwrap(),
+            effect: "TEST Along".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams {
+            mask_paths: &masks,
+            ..EffectParams::new(&instance)
+        };
+        let param = bae_aex_host::params::ParamDescriptor {
+            index: 1,
+            disk_id: bae_aex_host::params::DiskId(5),
+            former_id: None,
+            name: bae_aex_host::params::ParamName::new("Path".to_owned()).unwrap(),
+            kind: ParamKind::Path { default_mask: 0 },
+            flags: Default::default(),
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let told = |value: Option<Value>| AexEffect::value(&params, &param, value.as_ref(), 1.0);
+        let known = |name: &str| ParamValue::Mask(mask_path(&mask(name)).id);
+        assert_eq!(told(Some(Value::PrimRef(path("b")))), known("b"));
+        assert_ne!(known("a"), known("b"));
+        for none in [
+            None,
+            Some(Value::String(String::new())),
+            Some(Value::PrimRef(path("gone"))),
+        ] {
+            assert_eq!(told(none), ParamValue::Mask(0));
+        }
     }
 
     /// Data only the plug-in can read changes between its keyframes: a frame
