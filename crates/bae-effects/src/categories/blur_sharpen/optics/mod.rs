@@ -39,20 +39,17 @@ macro_rules! shader {
 mod aperture;
 mod channels;
 mod radial_fast;
+mod vector;
 
 pub(crate) fn prewarm(
     rt: &crate::gpu::Runtime,
     format: bae_gpu::wgpu::TextureFormat,
 ) -> Result<(), RenderError> {
-    for shader in [
-        shader!("lens"),
-        shader!("bilateral"),
-        shader!("vector"),
-        shader!("cross"),
-    ] {
+    for shader in [shader!("lens"), shader!("bilateral"), shader!("cross")] {
         shader.kernel(rt, format)?;
     }
     radial_fast::prewarm(rt, format)?;
+    vector::prewarm(rt, format)?;
     channels::prewarm(rt, format)
 }
 
@@ -153,7 +150,7 @@ impl Optics {
             Mode::Channel => {
                 (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 7. + 4.
             }
-            Mode::Vector => v.f(2).abs() + v.f(4) + v.f(7) * 2. + 2.,
+            Mode::Vector => v.f(2).abs() + 4.,
             _ => v.f(1),
         }) * v.p.scale
     }
@@ -218,6 +215,10 @@ impl Effect for Optics {
             return roi.inflate((dx.hypot(dy) * travel).ceil() as i32 + 1);
         }
         let v = Params::new(&self.def, p);
+        if self.mode == Mode::Vector && !p.layer_bounds.is_empty() {
+            // It is its own map, by default: all of the layer.
+            return roi.union(&image_grid::layer_rect(p));
+        }
         // A half-resolution neighborhood also reads the downsample and reconstruction footprints.
         let padding = if matches!(self.mode, Mode::Lens | Mode::Bilateral | Mode::Smart)
             && v.f(1) * p.scale >= aperture::HALF_RADIUS
@@ -299,19 +300,7 @@ impl Optics {
                 if v.f(2) == 0. {
                     return Ok(input);
                 }
-                let map = map.as_ref().unwrap_or(&input);
-                let sigma = v.f(7) * p.scale * 0.4;
-                let smooth =
-                    blur::plan_gaussian(map.rect, [sigma; 2], blur::Edge::Repeat, map.rect)
-                        .encode(target, map)?;
-                shader!("vector").dispatch_last(
-                    target,
-                    v,
-                    roi,
-                    &input,
-                    [Some(&smooth), None, None],
-                    [0, 0],
-                )
+                vector::render(target, v, &input, map.as_ref().unwrap_or(&input), roi)
             }
             Mode::Channel => channels::render(target, v, &input, roi),
             Mode::Cross => {
