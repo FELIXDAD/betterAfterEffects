@@ -1060,7 +1060,11 @@ fn a_script_goes_on_in_the_project_it_opens() {
     );
     assert!(h.state().dialogs.unexpected.is_empty() && h.state().dialogs.errors.is_empty());
     assert_eq!(query::comps(h.state().doc.stage()).len(), 1);
-    // After Effects' projects too.
+    // After Effects' projects too. (This one has a font of the Mac's: elsewhere
+    // the warning opens, as soon as the computer's fonts are listed.)
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("type.do_not_warn_missing_fonts", true);
+    h.state().prefs.set(prefs).unwrap();
     ae_pictures::from_ae("eyes", dir.path());
     run(
         &mut h,
