@@ -151,7 +151,9 @@ fn wide_characters_are_kerned_as_after_effects_does() {
     let (mut wrong, mut compared) = (vec![], 0);
     for case in &cases {
         let font = case["font"].as_str().unwrap();
-        if !matches!(fonts.resolve(font), FontMatch::Found(_)) {
+        // (Windows has other versions of the fonts of these names: Times New Roman
+        // 7.05, which kerns otherwise than 5.01.)
+        if cfg!(windows) || !matches!(fonts.resolve(font), FontMatch::Found(_)) {
             continue;
         }
         compared += 1;
