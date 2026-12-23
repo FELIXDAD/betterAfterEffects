@@ -5,10 +5,15 @@
 // picture, one texel of `stride` × `stride` of the input's. `wide`: shadows and
 // highlights look at the brightness around. `shapes`: the powers of `share`
 // for each. `colour`: how much the colour follows, `power`: of the midtones.
+// `lifts`: how often shadows and highlights double their power (`lifted`).
+// `alike`: both look at the same distance around.
+// `step`: how many pixels lie between those the histograms count, both ways;
+// `counted`: whether there are any histograms.
 struct Params {
     origin:vec2<i32>, size:vec2<u32>, small:vec2<u32>, stride:u32, automatic:u32,
-    amount:vec2<f32>, wide:vec2<f32>, shapes:vec4<f32>,
+    lifts:vec2<f32>, wide:vec2<f32>, shapes:vec4<f32>,
     colour:f32, power:f32, black:f32, white:f32, blend:f32,
+    step:u32, counted:u32, alike:u32,
 }
 @group(0) @binding(0) var<uniform> u:Params;
 @group(0) @binding(1) var dst:texture_storage_2d<WORKING_FORMAT,write>;
@@ -31,8 +36,8 @@ fn level(v:f32)->u32 { return u32(round(clamp(v,0.,1.)*255.)); }
 fn histogram(@builtin(global_invocation_id) id:vec3<u32>, @builtin(workgroup_id) group:vec3<u32>, @builtin(local_invocation_index) lane:u32) {
     for(var k=0u;k<16u;k++) { atomicStore(&bins[lane*16u+k],0u); }
     workgroupBarrier();
-    for(var y=id.y;y<u.size.y;y+=128u) {
-        for(var x=id.x;x<u.size.x;x+=128u) {
+    for(var y=id.y*u.step;y<u.size.y;y+=128u*u.step) {
+        for(var x=id.x*u.step;x<u.size.x;x+=128u*u.step) {
             let c=textureLoad(src,vec2<u32>(x,y),0);
             atomicAdd(&bins[level(c.r)],1u);
             atomicAdd(&bins[256u+level(c.g)],1u);
@@ -69,6 +74,15 @@ fn amounts(asked:vec2<f32>)->vec2<f32> {
     var i=0u;
     for(var n=1u;n<10u;n++) { if asked.y>=to[n].x { i=n; } }
     return vec2<f32>(shadow,line(asked.y,to[i],to[i+1u]));
+}
+// How often an amount doubles the power (`lifted`): `doublings` in shadow.rs.
+fn doublings(amount:f32)->f32 {
+    let n=array<vec2<f32>,13>(vec2(0.,0.),vec2(0.01,0.1918),vec2(0.02,0.294),vec2(0.05,0.5176),vec2(0.1,0.7962),
+        vec2(0.15,1.0215),vec2(0.2,1.1936),vec2(0.25,1.3499),vec2(0.3,1.4948),vec2(0.4,1.7595),vec2(0.5,2.),
+        vec2(0.75,2.5322),vec2(1.,3.));
+    var i=0u;
+    for(var k=1u;k<12u;k++) { if amount>=n[k].x { i=k; } }
+    return line(amount,n[i],n[i+1u]);
 }
 var<workgroup> sums:array<vec4<f32>,256>;
 @compute @workgroup_size(8,8)
@@ -110,7 +124,8 @@ fn percentiles(@builtin(local_invocation_index) lane:u32) {
             asked+=sums[192u+i/4u][i%4u]*asks(max(f32(i)-least,0.)*255./(255.-least));
         }
         asked/=max(all,1e-8);
-        textureStore(dst,vec2<i32>(0),vec4<f32>(lo,hi,amounts(asked)));
+        let amount=amounts(asked);
+        textureStore(dst,vec2<i32>(0),vec4<f32>(lo,hi,doublings(amount.x),doublings(amount.y)));
     }
 }
 
@@ -150,15 +165,6 @@ fn around(t:texture_2d<f32>,xy:vec2<i32>)->f32 {
         mix(textureLoad(t,vec2<i32>(i.x,j.y),0).r,textureLoad(t,j,0).r,f.x),f.y);
 }
 
-// How often an amount doubles the power (`lifted`).
-fn doublings(amount:f32)->f32 {
-    let n=array<vec2<f32>,13>(vec2(0.,0.),vec2(0.01,0.1918),vec2(0.02,0.294),vec2(0.05,0.5176),vec2(0.1,0.7962),
-        vec2(0.15,1.0215),vec2(0.2,1.1936),vec2(0.25,1.3499),vec2(0.3,1.4948),vec2(0.4,1.7595),vec2(0.5,2.),
-        vec2(0.75,2.5322),vec2(1.,3.));
-    var i=0u;
-    for(var k=1u;k<12u;k++) { if amount>=n[k].x { i=k; } }
-    return line(amount,n[i],n[i+1u]);
-}
 // What an amount adds to each channel at its fullest: q is its distance to
 // white (to black for highlights), and becomes q, q², q⁴ or q⁸, or a mix.
 fn lifted(q:vec3<f32>,n:f32)->vec3<f32> {
@@ -184,7 +190,7 @@ fn shadow_highlight(@builtin(global_invocation_id) id:vec3<u32>) {
     if any(id.xy>=textureDimensions(dst)) { return; }
     let xy=vec2<i32>(id.xy)+u.origin;
     let c=textureLoad(src,xy,0);
-    let measured=textureLoad(stats,vec2<i32>(0),0);
+    let measured=select(vec4<f32>(0.,1.,0.,0.),textureLoad(stats,vec2<i32>(0),0),u.counted!=0u);
     let plain=straight(c);
     // The clips come first, but what is shadow is judged before them. Values
     // above white stay (32 bpc), and those the clips put out of range keep
@@ -192,14 +198,19 @@ fn shadow_highlight(@builtin(global_invocation_id) id:vec3<u32>) {
     let rgb=(plain-measured.x)/max(measured.y-measured.x,1e-6);
     let l=luma(rgb);
     let own=brightness(plain);
-    var m=vec2<f32>(own);
-    if u.wide.x>0. { m.x=around(shadows,xy); }
-    if u.wide.y>0. { m.y=around(highlights,xy); }
-    let amount=select(u.amount,measured.zw,u.automatic!=0u);
+    let lifts=select(u.lifts,measured.zw,u.automatic!=0u);
     let inside=clamp(rgb,vec3<f32>(0),vec3<f32>(1));
     var v=inside;
-    if amount.x>0. { v+=share(m.x,u.shapes.xy)*lifted(1.-inside,doublings(amount.x)); }
-    if amount.y>0. { v-=share(1.-m.y,u.shapes.zw)*lifted(inside,doublings(amount.y)); }
+    var m=own;
+    if u.wide.x>0. && (lifts.x>0. || u.alike!=0u) { m=around(shadows,xy); }
+    if lifts.x>0. { v+=share(m,u.shapes.xy)*lifted(1.-inside,lifts.x); }
+    if lifts.y>0. {
+        if u.alike==0u {
+            m=own;
+            if u.wide.y>0. { m=around(highlights,xy); }
+        }
+        v-=share(1.-m,u.shapes.zw)*lifted(inside,lifts.y);
+    }
     if u.power!=1. {
         let t=luma(v); let bell=4.*t*(1.-t);
         v+=bell*bell*(contrasted(v)-v);

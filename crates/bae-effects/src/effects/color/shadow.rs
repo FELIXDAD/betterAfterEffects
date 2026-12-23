@@ -31,6 +31,17 @@ fn shape(width: f64) -> [f32; 2] {
     [inner as f32, interpolate(&WIDTHS, &OUTER, width) as f32]
 }
 
+/// How often a Shadow or Highlight Amount in percent doubles the power that a
+/// channel's distance to white (to black) is raised to: at 50, twice (the
+/// fourth power), at 100, three times (AE 26.2.1).
+fn doublings(amount: f64) -> f32 {
+    const AT: [f64; 13] = [0., 1., 2., 5., 10., 15., 20., 25., 30., 40., 50., 75., 100.];
+    const TIMES: [f64; 13] = [
+        0., 0.1918, 0.294, 0.5176, 0.7962, 1.0215, 1.1936, 1.3499, 1.4948, 1.7595, 2., 2.5322, 3.,
+    ];
+    interpolate(&AT, &TIMES, amount) as f32
+}
+
 /// How much the colour follows the change in brightness for a Color Correction
 /// from -100 to 100 (AE 26.2.1; from 0 up it starts steeply).
 fn colour(correction: f64) -> f32 {
@@ -220,7 +231,7 @@ impl ShadowHighlight {
         u.u32(16, small[0]).u32(20, small[1]).u32(24, stride as u32);
         u.u32(28, u32::from(v.b(1)));
         let share = |id| (v.f(id) / 100.) as f32;
-        u.f32s(32, &[share(2), share(3)]);
+        u.f32s(32, &[2, 3].map(|id| doublings(v.f(id))));
         u.f32s(40, &[8, 10].map(|id| f32::from(v.f(id) > 0.)));
         u.f32s(48, &shape(v.f(7))).f32s(56, &shape(v.f(9)));
         let power = 3.5f64.powf(v.f(12) / 100.) as f32;
@@ -257,7 +268,14 @@ impl ShadowHighlight {
         } else {
             around(target, 10)?
         };
-        let stats = statistics(target, &u, &input)?;
+        let counted = v.b(1) || v.f(13) > 0. || v.f(14) > 0.;
+        u.u32(88, u32::from(counted));
+        u.u32(92, u32::from(v.f(8) == v.f(10)));
+        let stats = if counted {
+            statistics(target, &u, &input)?
+        } else {
+            input.clone()
+        };
         let stats = if v.b(1) && v.f(4) > 0. {
             Smoothing::new(p, v.f(4), v.b(5)).blend(target, &input, stats, |target, frame| {
                 let frame = crate::common::premultiplied(target, frame)?;
@@ -290,6 +308,9 @@ fn statistics(
     let [width, height] = input.texel_size();
     let mut u = u.clone();
     u.u32(8, width).u32(12, height);
+    // Some 500,000 pixels tell the clips and the amounts as well as all do.
+    let step = (f64::from(width) * f64::from(height) / 400_000.).sqrt();
+    u.u32(84, step.max(1.) as u32);
     super::dispatch(target, "histogram", &u, &[input], &bins, [128, 128])?;
     super::dispatch(target, "percentiles", &u, &[&bins], &stats, [8, 8])?;
     Ok(stats)
