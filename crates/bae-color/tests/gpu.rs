@@ -530,6 +530,37 @@ fn snippets_match_cpu_reference() {
     }
 }
 
+/// A linear picture taken for a log one, for instance: its lamps are no codes
+/// of the curve, and a matrix makes NaN of infinities.
+#[test]
+fn log_codes_far_out_of_range_stay_finite() {
+    let Some(ctx) = context() else { return };
+    let input: Vec<_> = [40.0, 2000.0, 65504.0, -40.0, -65504.0]
+        .map(|v: f32| [v, 0.4, 0.9 * v, 1.0])
+        .to_vec();
+    let to_srgb = builtin::ACESCG.transform_to(&builtin::SRGB_LINEAR).unwrap();
+    let mut decodes: Vec<_> = TransferFunction::ALL
+        .into_iter()
+        .filter(|tf| tf.is_log() || tf.is_hdr())
+        .map(|tf| (format!("{tf:?}"), ColorOp::Decode(tf)))
+        .collect();
+    // An OCIO config's own curve.
+    let log = bae_color::LogOp {
+        log_slope: [0.25; 3],
+        log_offset: [0.4; 3],
+        ..bae_color::LogOp::log(10.0)
+    };
+    decodes.push(("LogOp".into(), ColorOp::Log(log.inverse())));
+    for (name, decode) in decodes {
+        let t = ColorTransform::from_ops([decode]).then(&to_srgb);
+        for (px, out) in input.iter().zip(run(&ctx, &t.to_wgsl("far"), &input, true)) {
+            let cpu = t.apply_f64([px[0], px[1], px[2]].map(f64::from));
+            assert!(out.iter().all(|v| v.is_finite()), "{name} {px:?}: {out:?}");
+            assert!(cpu.iter().all(|v| v.is_finite()), "{name} {px:?}: {cpu:?}");
+        }
+    }
+}
+
 #[test]
 fn premultiplied_entry_point() {
     let Some(ctx) = context() else { return };

@@ -13,14 +13,19 @@
 # script runs past the timeout, AE is killed together with any AdobeCrashReport
 # attached to it, and started again before the next file.
 #
-# One JSON line per file on stdout: {"file", "status": ok|error|timeout|memory,
+# Opening a file closes the project that is open. An AE that aectl did not
+# start, one with a dialog on it and one with unsaved changes are left alone:
+# aep_check says what is on the screen and stops, for someone to decide
+# (`aectl free`; there is no --force).
+#
+# One JSON line per file on stdout: {"file", "status": ok|error|timeout|memory|not free,
 # "seconds", "peak_rss_mb" (growth over the start), "result"} where result is aectl's output (the
 # readback in result.value). With --out, each readback is also written to
 # <dir>/<file name>.json (compare two with tools/ae/aep_readback_diff.py).
 # With --save-copy, AE saves the project it opened as <dir>/<file name>: what
 # AE makes of data scripts cannot read (Levels' and Curves' settings), to
 # compare with the file it opened.
-# Exit code: 0 when every file opened, 1 otherwise.
+# Exit code: 0 when every file opened, 6 when After Effects was not free, else 1.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -38,12 +43,12 @@ while (( $# )); do
     --out) out="$2"; shift ;;
     --save-copy) save_copy="$2"; shift ;;
     --one) one=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0"; exit 0 ;;
     *) files+=("$1") ;;
   esac
   shift
 done
-(( ${#files[@]} )) || { sed -n '2,20p' "$0"; exit 2; }
+(( ${#files[@]} )) || { awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0"; exit 2; }
 
 log() { echo "aep_check: $*" >&2; }
 
@@ -97,6 +102,12 @@ watchdog() {
 
 check_one() {
   local file="$1" tmp pid t0 rc result status why peak
+  if ! why=$("$AECTL" free 2>&1); then
+    echo "$why" >&2
+    log "not opened: $file"
+    python3 -c 'import json, sys; print(json.dumps({"file": sys.argv[1], "status": "not free", "result": sys.argv[2]}, ensure_ascii=False))' "$file" "$why"
+    return 6
+  fi
   tmp=$(mktemp -d /private/tmp/aep_check.XXXXXX)
   [[ -n "$(ae_pid)" ]] || "$AECTL" start >/dev/null || { log "After Effects did not start"; return 1; }
   pid=$(ae_pid)
@@ -114,7 +125,7 @@ PY
   watchdog "$pid" "$tmp/stop" "$tmp/why" "$tmp/peak" "${base:-0}" &
   local dog=$!
   t0=$SECONDS
-  result=$("$AECTL" run --force --timeout "$timeout" "$tmp/check.jsx")
+  result=$("$AECTL" run --timeout "$timeout" "$tmp/check.jsx")
   rc=$?
   touch "$tmp/stop"
   wait "$dog"
@@ -170,6 +181,7 @@ for f in "${files[@]}"; do
   args=(--one --timeout "$timeout" --rss-limit-mb "$rss_limit_mb")
   [[ -n "$out" ]] && args+=(--out "$out")
   [[ -n "$save_copy" ]] && args+=(--save-copy "$save_copy")
-  "$AECTL" lock --lock-timeout 1800 -- "$0" "${args[@]}" "$f" || failed=1
+  "$AECTL" lock --lock-timeout 1800 -- "$0" "${args[@]}" "$f"
+  case $? in 0) ;; 6) exit 6 ;; *) failed=1 ;; esac
 done
 exit "$failed"

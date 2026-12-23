@@ -5,6 +5,8 @@
 
 use std::hash::{Hash, Hasher};
 
+use crate::transfer::MOST_LINEAR;
+
 /// How a power curve treats negative inputs (OCIO `style` / `negative_style`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NegativeStyle {
@@ -182,8 +184,10 @@ impl LogOp {
     }
 
     fn affine_inv(&self, c: usize, y: f64) -> f64 {
-        (self.base.powf((y - self.log_offset[c]) / self.log_slope[c]) - self.lin_offset[c])
-            / self.lin_slope[c]
+        // (See `TransferFunction::decodes_without_end`.)
+        ((self.base.powf((y - self.log_offset[c]) / self.log_slope[c]) - self.lin_offset[c])
+            / self.lin_slope[c])
+            .clamp(-MOST_LINEAR, MOST_LINEAR)
     }
 
     /// The camera toe for channel `c`: (linear-side break, log-side break,

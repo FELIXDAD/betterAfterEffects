@@ -1,8 +1,18 @@
 //! AE's preset controls: the parameter-only effects AE's animation presets
 //! bring (Fade Master Control, Mask Fade Controls, Wiggle - position …).
 //! AE defines them itself, so a preset names them by matchName only; no
-//! menu lists them. Names, Chinese names (AE 26 zh_CN), parameters, ranges
-//! and defaults as AE 26 has them.
+//! menu lists them.
+//!
+//! These are the 46 AE's own presets use (the presets that use a
+//! `Pseudo/ADBE …` one bring its definition along). English names, parameter
+//! order and kinds, valid and slider ranges, decimals and defaults are those
+//! of the plain-text `PresetEffects.xml` AE 26.2.1 has them from (the file
+//! users add their own pseudo effects to). Chinese names, valid ranges and
+//! defaults are what AE 26.2.1 zh_CN tells a script about each control on a
+//! layer (`name`, `minValue`, `maxValue`, `value`); AE cuts names to 31
+//! bytes, as [`ae_name`] does, which costs six "Wiggle Speed (wiggles/sec)"
+//! their closing bracket. Both were compared with this table on 2026-12-23:
+//! 109 parameters, no other difference.
 
 use std::sync::Arc;
 

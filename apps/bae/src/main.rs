@@ -101,7 +101,11 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
     });
     let build = || -> anyhow::Result<()> {
         bae_gpu::bake_fxc_into(directory.to_owned());
-        let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
+        // The packaging machine draws in software; users' do not.
+        let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor {
+            load_edge_texels: Some(false),
+            ..Default::default()
+        })?;
         bae_render::CompositorWarmUp::Full
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;

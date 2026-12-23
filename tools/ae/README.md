@@ -7,11 +7,12 @@ tools/ae/aectl start                      # 启动并等待脚本可用（一般
 tools/ae/aectl eval 'app.version'         # 执行一段脚本，stdout 输出 JSON
 tools/ae/aectl run path/to/script.jsx     # 执行脚本文件
 tools/ae/aectl status | diagnose          # 状态 / 诊断（主线程调用栈、最近报错框原文、崩溃标记）
+tools/ae/aectl free                       # AE 现在能不能拿来开文件；不能时说明原因、弹窗内容和开着的工程
 tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 ```
 
 输出：`{"ok": true|false, "value": "<脚本最后一个表达式的字符串>", "error": {"message", "line", "file"}, "ms": …}`。
-退出码：0 成功；1 脚本抛异常；3 出现模态框并已自动恢复（`error.evidence` 是现场文件）；4 超时（按墙钟计；AE 会被重启。osascript 报 `AppleEvent timed out (-1712)` 也按超时处理，因为这时 AE 要么还在跑脚本、要么根本不处理 Apple 事件）；5 osascript 在脚本运行之前就失败了（Apple 事件没送到或被拒绝，`error.message` 带 osascript 的原始报错，立刻返回，不等超时）。测试时可以用环境变量 `BAE_AE_OSASCRIPT` 换掉 osascript。
+退出码：0 成功；1 脚本抛异常；3 出现模态框并已自动恢复（`error.evidence` 是现场文件）；4 超时（按墙钟计；AE 会被重启。osascript 报 `AppleEvent timed out (-1712)` 也按超时处理，因为这时 AE 要么还在跑脚本、要么根本不处理 Apple 事件）；5 osascript 在脚本运行之前就失败了（Apple 事件没送到或被拒绝，`error.message` 带 osascript 的原始报错，立刻返回，不等超时）；6 只有 `free` 用：要人先看一下 AE。测试时可以用环境变量 `BAE_AE_OSASCRIPT` 换掉 osascript。
 选项：`--timeout <秒>`（默认 300）；`--force`：允许处理不是 aectl 启动的 AE（可能丢掉别人没保存的工作，慎用）。
 
 ## 写给 AE 的脚本要遵守
@@ -31,9 +32,10 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 | 启动弹出 "Your disk cache folder … does not have enough available space"（中文版：“磁盘缓存文件夹所在的驱动器没有足够的可用空间……”） | 磁盘剩余空间小于设置的缓存上限 | 有辅助功能权限时，按 PID 确认警告文字和已选中的 `Once Per Session`，只点 `OK`；中文版认“每次会话”和“确定”。同一启动弹框重启一次后再次出现就报错，保留 AE 供手动处理 |
 | 弹 "A copy of your project was saved at …/After Effects Crash_N.aep" | 用 `SIGTERM` 结束、甚至正常 `app.quit()`，AE 都会走崩溃流程 | 结束 AE 一律用 `SIGKILL`；`stop` 先不保存关闭工程再结束进程 |
 | 脚本里调用了 `alert()` 等 | 原生模态框 | 主线程连续 3 次（约 9 秒）处在阻塞式模态循环里（`OS_Dialog::ModalLoop`、`runModalForWindow`、`_doModalLoop`），就判定卡住：保存现场 → 结束 → 清理 → 下次自动重启 |
-| 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复 |
+| 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复。采样什么都没返回时不算（机器忙时 `sample` 会连续失败，2026-12-23 因此误重启过一次） |
 | 调用方的脚本超时后，下一个调用方也跟着超时 | osascript 放弃等待之后，AE 仍在执行那段脚本，后来的脚本只能排在它后面 | 超时就保存现场、结束 AE、清理，然后才放锁，下一个调用方会拿到一个干净的 AE。`--timeout` 要按脚本的实际耗时留足余量 |
-| 长脚本运行时主线程出现 `runModalSession` | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| 长脚本运行时主线程出现 `runModalSession`（里面会调 `_doModalLoop`） | AE 在跑长操作时一边处理一边刷新界面，并没有在等人点 | 不算卡住 |
+| 弹出“脚本正在运行”一类的报错框，而那时没有脚本出错（2026-12-23） | 上一段脚本还在跑，又发来一段。调用方提前退出后就会这样 | 发脚本之前先看 AE 是不是还在跑别人发的脚本：等它最多 60 秒，还没完就报错，什么都不发 |
 | AE 被结束后一直不消失，`ps` 里状态是 `UE`；`aectl status` 仍说在运行，脚本全部超时，新的 AE 也起不来（2026-12-19） | AE 被杀时，Adobe 的崩溃报告程序（`AdobeCrashReport -p <AE 的 pid>`）已经挂在它上面等人点窗口，被杀的 AE 只能停在退出状态 | 状态带 `E`（正在退出）的 AE 不算在运行，`status` 在 `exiting` 里列出它；结束 AE 之后，把挂在它上面的崩溃报告程序也结束（先 TERM，一秒后 KILL），再等 AE 真正消失；`start` 先这样清掉正在退出的 AE。最多等 20 秒（`BAE_AE_EXIT_WAIT`），等不到就报错，写明 AE 的状态，不会无限等 |
 | 需要"允许脚本写入文件和访问网络" | 偏好 `Pref_SCRIPTING_FILE_NETWORK_SECURITY` | AE 关着的时候由 `aectl install` 打开（会先备份） |
 
@@ -70,7 +72,19 @@ tools/ae/aectl lock --lock-timeout 600 -- bash path/to/golden.sh
 
 单次 `start` / `eval` / `run` / `stop` / `clean` / `install` 也会通过原子创建 `/private/tmp/bae-locks/ae.lock` 排队，避免插入其他 worker 的多步会话。用 `aectl lock` 启动的子命令会识别继承的持锁标记，直接进入原有的单次调用锁 `/private/tmp/bae-ae-automation/lock.d`。原来手动创建共享锁的脚本需要改用 `aectl lock` 包裹。
 
-默认最多等 30 分钟，等待超时返回 1。`aectl lock` 返回所执行命令的退出码，命令结束时释放锁。若持锁进程被 SIGKILL，确认持有者和它启动的任务都已退出后，再清理遗留的锁。
+### 脚本留下的工程会自动关掉
+
+脚本建了工程、没存也没关，`aectl free` 就会说“有没保存的修改”，别人一直用不了 AE（2026-12-23 发生过）。所以锁结束时，aectl 会把这个工程不保存关掉，并在 stderr 说一句。`aectl lock` 是整组命令结束时关；单独的 `eval` / `run` 是那一次调用结束时关，出错也关。
+
+只关符合全部条件的工程，有一条不符合就原样留着：
+
+- 锁开始后第一段脚本运行之前，AE 里是空的（没有文件、没有条目、没有修改）；
+- 之后的改动都来自这把锁里的脚本。每段脚本结束时记下 `app.project.revision`，它每改一次就加一，所以有人在 AE 里手动动过就看得出来；
+- 有没保存的修改。脚本自己存过盘的工程不挡别人，不关。
+
+几次调用要接着用同一个没存盘的工程，就放进 `aectl lock -- …`，锁没结束之前不会关。`saveFrameToPng` 刚发出去就关工程不影响写图（实测 4K）。
+
+默认最多等 30 分钟，等待超时返回 1。`aectl lock` 返回所执行命令的退出码，命令结束时释放锁。若持锁进程被 SIGKILL，锁会留下来；等锁的 aectl 发现持有者已经不在，会说出它的 pid 和清理命令，但不自己清：它启动的任务可能还在用 AE。确认那些任务也退出后，再清理遗留的锁。
 
 ## 在 AE 里打开 BAE 写的 .aep（aep_check）
 
@@ -81,12 +95,53 @@ tools/ae/aep_check --out /private/tmp/rb original.aep written.aep   # 一个文�
 tools/ae/aep_readback_diff.py /private/tmp/rb/original.aep.json /private/tmp/rb/written.aep.json
 ```
 
+- **不动别人在用的 AE。** 开文件会把 AE 里开着的工程不保存就关掉，所以每个文件打开之前先问 `aectl free`。下面几种情况直接停下，后面的文件也不开，打印弹窗的文字和 AE 里开着的工程名（标题末尾有 `*` 是有没保存的修改），由人决定，退出码 6，`status` 是 `not free`：AE 不是 `aectl` 启动的；有弹窗在等人点；还有别的脚本在跑；开着的工程有没保存的修改。没有 `--force`：那台 AE 确实可以不要时，由人自己保存或关掉工程、点掉弹窗，或者 `aectl stop --force`。自己的脚本用完 AE 后要关掉工程（`app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)`），否则下一个 `aep_check` 会停下来。弹窗文字和工程名靠辅助功能权限读取，没有权限时只说原因，不会弹出申请权限的窗口。
 - 一次只开一个文件，每个文件单独拿一次 AE 锁（正常几秒，最长是超时加上结束、重启 AE 的时间），不会连续占着锁。
 - 每个文件有脚本超时（`--timeout`，默认 40 秒）和一个看门狗：每秒看一次 AE 的内存（`ps -o rss`），比打开前多出 `--rss-limit-mb`（默认 4096）就结束 AE。按增量算，是因为渲染过的 AE 本来就可能占好几 GB。超时也结束 AE。结束时一并结束挂在它上面的 `AdobeCrashReport -p <AE 的 pid>`（不结束它，被杀的 AE 会一直停在退出状态，新的 AE 起不来），然后启动一个干净的 AE 再开下一个文件。
 - 输出的 `status`：`ok` 打开了；`error` AE 报错（`result.error.message` 是 AE 的原话，例如“文件已损坏”）；`timeout`、`memory` 是被看门狗结束的。全部 `ok` 时退出码为 0。
-- 读回的内容（`aep_readback.jsx`）：每个素材项的文件、尺寸、时长、帧率、是否静帧、是否缺失、改写的帧率和有无 Alpha；每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式（路径给出顶点和切线，文字给出字符串，图层和蒙版引用给出序号）；图层样式加了哪些、每个开没开、整组开没开（`layerStyles`，脚本只能这样看到全用默认值的样式）；每个 AV 图层的品质、采样、保留基础透明度和帧混合方式。
-- `aep_readback_diff.py` 按素材名、合成名、图层序号和属性路径比较两份读回，数字容差 0.001，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
+- 读回的内容（`aep_readback.jsx`）：工程、文件夹、素材、合成、图层、蒙版各自的 `settings`，是脚本能读到的全部设置（工程设置、解释素材、合成设置、图层的开关和各列），名字就是 AE 脚本里的名字；合成和图层的标记；每个素材项的文件、尺寸、时长、帧率、是否静帧、是否缺失、改写的帧率和有无 Alpha；每个合成的尺寸、时长、帧率和图层；每个图层上有关键帧、有表达式或者值不是默认值的属性，按 matchName 路径列出值、表达式和每个关键帧的时间、值、插值方式、缓动、空间切线和标签颜色（路径给出顶点和切线，文字给出整段文字的全部设置，图层和蒙版引用给出序号）；图层样式加了哪些、每个开没开、整组开没开（`layerStyles`，脚本只能这样看到全用默认值的样式）；每个 AV 图层的品质、采样、保留基础透明度和帧混合方式。
+- `aep_readback_diff.py` 按素材和合成的编号加名字（对不上就只按名字）、图层序号和属性路径比较两份读回，小数容差 0.001，整数要相等（AE 的选项是相邻的整数）。只有一边算作“改过”的属性，拿另一边没改时的值（读回里的 `unset`）来比，有差异时逐条列出并返回 1。BAE 新写的工程会把合成放进一个以文件命名的文件夹，所以不比较项目里的条目数。
 - 先拿一个已知没问题的文件（例如 AE 自己存的工程）跑一次，确认 AE 能正常打开和读回，再开可疑的文件。
+
+### 随机改、存、让 AE 逐个打开（aep_random_edits）
+
+```sh
+tools/ae/aep_random_edits                      # 一个新种子，约一分钟
+tools/ae/aep_random_edits --seeds 7..9         # 指定种子（不含 9），改动和上次完全一样
+tools/ae/aep_random_edits --only t32 --each 1  # 只跑一个工程，每改一步就存一次、查一次
+tools/ae/aep_random_edits --projects <目录>    # 换成目录里的 .aep（不在仓库里的工程）
+tools/ae/aep_random_edits --no-ae              # 只跑 BAE 自己的检查，不用 AE
+tools/ae/aep_random_edits --no-pictures        # 不做最后一步“让 AE 画出来”（要编译整个应用）
+tools/ae/aep_random_edits --read-again         # 不重新改，只让 AE 再读一遍上次的文件
+```
+
+改了 `.aep` 的读写之后跑它。它做四件事：
+
+1. 编译并运行 `crates/bae-interop-ae/tests/edit_aep.rs` 里的随机修改测试：打开 `tests/aep` 里的每个工程，随机改 240 步（`--steps`），每 10 步（`--each`）存一次。存的时候查：内容齐不齐、编号重不重、读回来是不是一样。每个工程留下最后一次存的两个文件：`<工程>_edited.aep` 是把改动写进 AE 原来的文件，`<工程>_new.aep` 是同一个工程整个重新写一份。
+2. AE 一个接一个打开所有文件（有些错误只有接着上一个工程打开时才出现），读回脚本能看到的全部内容。
+3. 比较两个文件在 AE 里是不是一样。原来的文件里有、BAE 不认识的内容，重新写时会丢，就是在这里查出来的。
+4. 运行下面的 `aep_pictures`。`--only`、`--projects`、`--read-again` 不做这一步。
+
+每种差异只列一次，写明出现了几次、第一次在哪里。有问题时退出码是 1，最后一行是重现用的命令。文件和日志在 `target/aep-random-edits`（`--out` 换地方），下次运行会清掉。编译用环境变量 `BAE_CARGO` 指定的命令，没有就用 `cargo`。每次最多占 AE 约 4 分钟，文件多时分几次，中间让出锁。AE 有人在用时停下，规则和 `aep_check` 一样。
+
+AE 停在某个文件上时，报告里写的是那个文件；先单独跑一次它再下结论（2026-12-23 有一次是 `aectl` 误判，不是文件的问题）。
+
+### 让 AE 画出来，和 BAE 比（aep_pictures）
+
+```sh
+tools/ae/aep_pictures            # 每种图层画一帧，编译完约一分钟
+tools/ae/aep_pictures --all      # 同时列出每个合成差多少
+tools/ae/aep_pictures --again    # 不重新做工程，只让 AE 再画一遍上次的文件
+tools/ae/aep_pictures --compare  # 不用 AE，只比较上次的两组图
+```
+
+读回的数值全对，不等于画得出来：0.2.0 的形状图层在 AE 里读回来样样都对，画面是空的（#1761）。改了 `.aep` 的写法、加了新的图层类型或者新建图层的做法之后跑它。它做三件事：
+
+1. 编译并运行 `apps/bae/src/acceptance/ae_pictures.rs` 里的测试：用 BAE 的命令给每种图层各建一个合成（纯色、形状、文字、素材、预合成，各带蒙版、图层样式、效果、3D、缩放、关键帧；空对象、调整、摄像机、灯光、3D 网格、遮罩、折叠的预合成），每种得到形状图层的做法也各一个（钢笔、菜单、复制、拆分、从文字、从矢量图层、脚本、预合成）。新工程做一遍，从 AE 来的工程里再做一遍，都存成 `.aep`，并留下 BAE 画的图。最后把新工程里几种图层的内容换掉再存一份（`z_changed.aep`）：AE 刚画过这些图层，要画出新内容，不能拿缓存里的旧画面。这个测试平时也跑：不用 AE，只查存了再打开画面变没变。
+2. AE 打开这两个文件，把这些合成一个一个画成 PNG（`saveFrameToPng`）。
+3. 逐个比较。AE 一个像素都没画、画的是空图，或者和 BAE 明显不一样，就算错，退出码 1。比的是每 4×4 像素的平均值，边缘抗锯齿的细小差别不算。已经知道为什么不一样的，列在脚本的 `KNOWN` 里，写明原因，只要求 AE 画得出东西。现在有两个：合成里没有灯光时，3D 网格在 AE 里由一盏看不见的环境光照亮，BAE 从摄像机方向打光；表情符号 AE 用自带的字体，图案和系统的不一样。
+
+加新图层类型时，在那个测试的 `make` 里加一个合成就行。文件和图在 `target/aep-pictures`（`--out` 换地方）。AE 有人在用时停下，规则和 `aep_check` 一样。
 
 ### AE 能不能另存（`--save-copy`）
 
@@ -133,6 +188,8 @@ BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test aep_
 ## 测试
 
 - `bash tools/ae/tests/shared_lock.sh` 检查单次调用等待会话锁、子调用继承会话锁、超时、退出码及释放行为。它在临时目录中运行，无需启动 AE。
+- `bash tools/ae/tests/leftover_project.sh` 检查脚本留下的工程在锁结束时关掉，而原来就开着的、别人手动动过的都不关。它用 `fake_ae.js` 代替 AE，十一种情况同时跑，约 3 秒，不碰真的 AE。
+- `bash tools/ae/tests/free.sh` 检查 `aectl free` 和 `aep_check` 在上面几种情况下停手、说清弹窗和工程，以及忙着跑脚本的 AE 不会被当成有弹窗。它用编出来的调用栈和窗口，不碰真的 AE。
 - `bash tools/ae/tests/exiting_ae.sh` 检查正在退出的 AE 不算在运行、结束 AE 时一并结束挂在它上面的崩溃报告程序、以及别的原因让 AE 不消失时按时报错。它用假的 `ps`（`BAE_AE_PS`）和 `sleep` 进程代替 AE 和崩溃报告程序，不碰真的 AE；要单独调用 aectl 里的函数时设 `BAE_AE_SOURCE_ONLY=1` 再 `source tools/ae/aectl status`。
 - `tools/ae/aectl lock -- bash tools/ae/tests/osascript_exit.sh` 检查 osascript 提前失败和 -1712 超时处理（退出码分别是 5 和 4）。需要本机装有 AE，会结束一次 AE，下一条正常 eval 会重新启动它。
 

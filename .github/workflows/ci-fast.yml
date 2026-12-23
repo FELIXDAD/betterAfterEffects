@@ -74,6 +74,8 @@ jobs:
       run:
         shell: bash
     env:
+      # Test programs run once more after the software GPU's known crash.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: python ${{ github.workspace }}/tools/ci/rerun_warp_crash.py
       MODE: ${{ needs.changes.outputs.mode }}
       PACKAGES: ${{ needs.changes.outputs.packages }}
 

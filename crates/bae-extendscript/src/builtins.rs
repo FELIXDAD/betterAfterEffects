@@ -243,6 +243,7 @@ pub fn list(vm: &mut Vm, o: Obj) -> Result<Vec<Value>, Value> {
             .collect());
     }
     let n = length_of(vm, o)?;
+    vm.room(n as usize * size_of::<Value>())?;
     (0..n).map(|i| vm.get(o, Key::Index(i))).collect()
 }
 
@@ -274,7 +275,9 @@ fn array(vm: &mut Vm) {
         {
             elems.extend(c.args.iter().cloned());
             *length = elems.len() as u32;
-            return Ok(Value::Number(f64::from(*length)));
+            let length = f64::from(*length);
+            vm.heap.grew(c.args.len());
+            return Ok(Value::Number(length));
         }
         let mut n = length_of(vm, o)?;
         for a in &c.args {
@@ -330,7 +333,9 @@ fn array(vm: &mut Vm) {
         for v in std::iter::once(c.this.clone()).chain(c.args.iter().cloned()) {
             match v {
                 Value::Object(o) if vm.heap.get(o).class == Class::Array => {
-                    out.extend(list(vm, o)?)
+                    let items = list(vm, o)?;
+                    vm.room((out.len() + items.len()) * size_of::<Value>())?;
+                    out.extend(items);
                 }
                 other => out.push(other),
             }
@@ -415,6 +420,9 @@ fn join(vm: &mut Vm, this: &Value, sep: &Value) -> R {
     let items = list(vm, o)?;
     let mut out: Vec<u16> = Vec::new();
     for (i, v) in items.iter().enumerate() {
+        // (Lists of the same list are gone through again and again.)
+        vm.goes_on()?;
+        vm.room(size_of_val(&out[..]) + size_of_val(&sep[..]))?;
         if i > 0 {
             out.extend_from_slice(&sep);
         }
@@ -538,7 +546,9 @@ fn string(vm: &mut Vm) {
     method(vm, proto, "concat", 1, |vm, c| {
         let mut out = vm.to_str(&c.this)?.units.to_vec();
         for a in &c.args {
-            out.extend_from_slice(&vm.to_str(a)?.units);
+            let s = vm.to_str(a)?;
+            vm.room(2 * (out.len() + s.units.len()))?;
+            out.extend_from_slice(&s.units);
         }
         Ok(Value::String(JsString::new(out)))
     });

@@ -28,6 +28,7 @@ use bae_gpu::{GpuContext, GpuError, wgpu};
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use parking_lot::Mutex;
 
+use crate::RenderComp;
 use crate::error::RenderError;
 use crate::eval::CompEvaluator;
 use crate::renderer::{
@@ -311,20 +312,16 @@ struct Target {
 /// Convert To Linear Light "On for 32 bpc"): files with integer channels get
 /// the working space's curve (a linearized project's linear 0.5 is written
 /// as 188 of 255 in sRGB), `float` ones (EXR, 32-bit TIFF) its linear form
-/// (sRGB 0.5 is written as 0.2140). `None` when unmanaged or the buffers
-/// already hold the output's values.
+/// (sRGB 0.5 is written as 0.2140; with no working space 0.5 to the working
+/// gamma, 0.1895). `None` when the buffers already hold the output's values.
 pub fn output_color(stage: &Stage, float: bool) -> Option<bae_color::ColorTransform> {
     let context = bae_color::ColorContext::new(crate::input::project_working_space(stage));
-    let space = context.default_output_space()?;
-    let output = if float {
-        space.linearized().unwrap_or(space)
+    let transform = if float {
+        context.linear_output_transform()
     } else {
-        space
+        context.output_transform(&context.default_output_space()?)
     };
-    context
-        .output_transform(&output)
-        .ok()
-        .filter(|t| !t.is_identity())
+    transform.ok().filter(|t| !t.is_identity())
 }
 
 /// Asynchronous readback of rendered frames for export, with reused output
@@ -357,14 +354,21 @@ struct OutputColor {
 }
 
 impl OutputColor {
+    /// `image` in the output's colour space, for a file of `output` pixels.
     fn convert(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         image: &GpuImage,
+        output: wgpu::TextureFormat,
     ) -> GpuImage {
+        use wgpu::TextureFormat::{Rgba8Unorm, Rgba16Float, Rgba32Float};
         let [w, h] = image.texel_size();
-        let format = image.texture.format();
+        // Linear light in whole numbers would lose the dark colours.
+        let format = match image.texture.format() {
+            Rgba8Unorm if matches!(output, Rgba16Float | Rgba32Float) => Rgba16Float,
+            format => format,
+        };
         if !self
             .target
             .as_ref()
@@ -568,7 +572,7 @@ impl ExportReadback {
             None => frame.image.clone(),
         };
         let image = match &mut self.color {
-            Some(color) => color.convert(device, &mut encoder, &image),
+            Some(color) => color.convert(device, &mut encoder, &image, format.texture_format()),
             None => image,
         };
         let target = self.target.as_ref().expect("just ensured");
@@ -1333,6 +1337,11 @@ pub struct ExportSettings {
     /// (AE's names: `name.mov`, `name (2).mov`, `name (3).mov` …). Movies
     /// with sound are not split (AE).
     pub segment_bytes: Option<u64>,
+    /// Stop with an error at a frame whose footage is there but cannot be
+    /// read ([`RenderError::UnreadableFootage`]). Off, its colour bars are
+    /// written and [`ExportReport::failed_footage`] says so, as it always
+    /// does for footage that is missing.
+    pub stop_at_unreadable: bool,
 }
 
 impl ExportSettings {
@@ -1362,6 +1371,7 @@ impl ExportSettings {
             audio_block: Time::ONE_SECOND,
             hardware_prores: false,
             segment_bytes: None,
+            stop_at_unreadable: false,
         }
     }
 
@@ -2295,6 +2305,9 @@ impl FailedFootage {
 
 /// A frame submitted for readback, not yet handed to the sink.
 struct Pending {
+    comp: RenderComp,
+    /// [`bae_gpu::stopped_submissions`] before it was drawn.
+    stopped: u64,
     index: usize,
     frame: Option<i64>,
     time: Time,
@@ -2304,18 +2317,61 @@ struct Pending {
     draw_calls: usize,
 }
 
+/// Footage drawn as colour bars: by file and reason, the layers and the
+/// frames.
+type Bars = std::collections::BTreeMap<(String, String), (Vec<PrimPath>, Vec<i64>)>;
+
 struct Run<'f> {
     /// [`ExportSettings::start_number`].
     start_number: Option<i64>,
     readback: ExportReadback,
     sink: Option<Sink>,
     pending: VecDeque<Pending>,
+    /// The system stopped some of the GPU's work since the oldest pending
+    /// frame was drawn: [`redraw`] them.
+    stopped: bool,
+    /// How often in a row that was.
+    stops: u32,
+    bars: Bars,
     stats: ExportStats,
     frames: Vec<ExportedFrame>,
     on_frame: &'f mut dyn FnMut(&ExportedFrame),
 }
 
 impl Run<'_> {
+    /// Notes the footage of `rendered`, frame `number`, that is colour bars;
+    /// an error where the export is to stop at it.
+    fn note_bars(
+        &mut self,
+        rendered: &RenderedFrame,
+        number: i64,
+        settings: &ExportSettings,
+    ) -> Result<(), RenderError> {
+        for f in &rendered.footage_failures {
+            if settings.stop_at_unreadable && !f.missing {
+                return Err(RenderError::UnreadableFootage {
+                    file: f.file.clone(),
+                    frame: number,
+                    message: f.message.clone(),
+                });
+            }
+            let (layers, frames) = self
+                .bars
+                .entry((f.file.clone(), f.message.clone()))
+                .or_default();
+            if let Some(layer) = &f.layer
+                && !layers.contains(layer)
+            {
+                layers.push(layer.clone());
+            }
+            // A frame drawn again comes after later ones.
+            if let Err(at) = frames.binary_search(&number) {
+                frames.insert(at, number);
+            }
+        }
+        Ok(())
+    }
+
     /// Hands a read-back frame to the sink.
     fn collect(&mut self, done: MappedFrame) -> Result<(), RenderError> {
         let pending = self
@@ -2323,6 +2379,12 @@ impl Run<'_> {
             .pop_front()
             .ok_or_else(|| RenderError::Other("readback returned an unexpected frame".into()))?;
         self.stats.readback_wait += done.wait;
+        if pending.stopped != bae_gpu::stopped_submissions() {
+            self.stopped = true;
+            self.pending.push_front(pending);
+            return Ok(());
+        }
+        self.stops = 0;
         let sink = self.sink.as_mut().expect("created with the first frame");
         // A set Starting # counts the written frames up from it.
         let number = match self.start_number {
@@ -2351,24 +2413,103 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Collects the oldest frame, waiting for it. `false` when none is left.
-    fn wait_one(&mut self) -> Result<bool, RenderError> {
-        match self.readback.wait_next_mapped() {
-            Some(done) => {
-                self.collect(done?)?;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
+    /// Collects the oldest frame, waiting for it.
+    fn wait_one(&mut self) -> Result<(), RenderError> {
+        let done = (self.readback.wait_next_mapped())
+            .ok_or_else(|| RenderError::Other("a frame was not read back".into()))?;
+        self.collect(done?)
     }
 
     /// Collects the frames that are ready, without waiting.
     fn collect_ready(&mut self) -> Result<(), RenderError> {
-        while let Some(done) = self.readback.try_next_mapped() {
+        while !self.stopped
+            && let Some(done) = self.readback.try_next_mapped()
+        {
             self.collect(done?)?;
         }
         Ok(())
     }
+
+    /// Starts reading `rendered` back, `pending`'s picture.
+    fn submit(&mut self, renderer: &mut Renderer, rendered: &RenderedFrame, pending: Pending) {
+        let sink = self.sink.as_ref().expect("created with the first frame");
+        let alpha = sink.alpha().output(pending.comp.background);
+        let format = sink.readback_format();
+        self.readback
+            .submit(renderer, rendered, alpha, format, pending.index as u64);
+        self.pending.push_back(pending);
+    }
+}
+
+/// Renders frame `index` of `job`. Effects reading other frames evaluate them
+/// with the same evaluator; effects that render ahead see the frames to come.
+fn render_frame(
+    renderer: &mut Renderer,
+    evaluator: &mut dyn CompEvaluator,
+    job: &ExportJob<'_>,
+    comp: &RenderComp,
+    index: usize,
+) -> Result<RenderedFrame, RenderError> {
+    let mut frames = Ahead {
+        inner: crate::eval::EvaluatorFrames {
+            stage: job.stage,
+            evaluator,
+        },
+        next: job.times[index + 1..]
+            .iter()
+            .take(MAX_AHEAD)
+            .map(|(_, t)| *t)
+            .collect(),
+    };
+    complete_frame(|| renderer.render_frame_with(comp, job.request, Some(&mut frames)))
+}
+
+/// Hands frames to the sink until at most `left` are pending; the ones the
+/// system stopped the GPU on are drawn again first.
+fn collect(
+    run: &mut Run<'_>,
+    renderer: &mut Renderer,
+    evaluator: &mut dyn CompEvaluator,
+    job: &ExportJob<'_>,
+    left: usize,
+) -> Result<(), RenderError> {
+    loop {
+        run.collect_ready()?;
+        if run.stopped {
+            redraw(run, renderer, evaluator, job)?;
+        } else if run.pending.len() <= left {
+            return Ok(());
+        } else {
+            run.wait_one()?;
+        }
+    }
+}
+
+/// Draws the pending frames again: some of what the GPU had for them is
+/// missing.
+fn redraw(
+    run: &mut Run<'_>,
+    renderer: &mut Renderer,
+    evaluator: &mut dyn CompEvaluator,
+    job: &ExportJob<'_>,
+) -> Result<(), RenderError> {
+    run.stops += 1;
+    if run.stops > bae_gpu::DRAWN_AGAIN {
+        return Err(GpuError::Stopped.into());
+    }
+    let first = run.pending.front().and_then(|p| p.frame);
+    tracing::warn!("the system stopped GPU work: drawing again from frame {first:?}");
+    while run.readback.wait_next_mapped().is_some() {}
+    run.readback.params = None;
+    run.stopped = false;
+    for mut pending in std::mem::take(&mut run.pending) {
+        pending.stopped = bae_gpu::stopped_submissions();
+        let rendered = render_frame(renderer, evaluator, job, &pending.comp, pending.index)?;
+        let number = pending.frame.unwrap_or(pending.index as i64);
+        run.note_bars(&rendered, number, job.settings)?;
+        run.submit(renderer, &rendered, pending);
+    }
+    Ok(())
 }
 
 /// How long an export waits for what a frame lacks.
@@ -2479,7 +2620,13 @@ pub fn export_frames(
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     renderer.set_continuous(true);
-    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    let mut export = || export_continuous(renderer, evaluator, job, cancel, on_frame);
+    // What macOS' decoders and encoders leave with this thread goes with the
+    // export: a render queue makes all of its movies on one (#1787).
+    #[cfg(all(target_vendor = "apple", feature = "media"))]
+    let report = bae_media::apple::autoreleasepool(|_| export());
+    #[cfg(not(all(target_vendor = "apple", feature = "media")))]
+    let report = export();
     renderer.set_continuous(false);
     report
 }
@@ -2515,6 +2662,9 @@ fn export_continuous(
         readback,
         sink: None,
         pending: VecDeque::with_capacity(depth + 1),
+        stopped: false,
+        stops: 0,
+        bars: Bars::new(),
         stats: ExportStats::default(),
         frames: Vec::with_capacity(job.times.len()),
         on_frame,
@@ -2523,11 +2673,6 @@ fn export_continuous(
     let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
         std::collections::BTreeMap::new();
     let mut short_effects: Vec<ShortEffect> = Vec::new();
-    // By file and reason: the layers and the frames.
-    let mut footage_failures: std::collections::BTreeMap<
-        (String, String),
-        (Vec<PrimPath>, Vec<i64>),
-    > = std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
     let mut samples = Arc::new(bae_anim::ImageSamples::new());
@@ -2565,43 +2710,41 @@ fn export_continuous(
             };
             // Layers sampled by expressions: drawn, read back, evaluated again (a
             // few rounds for samples of layers whose own pixels use samples).
-            for _ in 0..bae_anim::SAMPLE_ROUNDS {
-                if !samples.has_requests() {
+            for tries in 0.. {
+                let stopped = bae_gpu::stopped_submissions();
+                let mut read = false;
+                for _ in 0..bae_anim::SAMPLE_ROUNDS {
+                    if !samples.has_requests() {
+                        break;
+                    }
+                    read = true;
+                    let mut frames = crate::eval::EvaluatorFrames {
+                        stage: job.stage,
+                        evaluator: &mut *evaluator,
+                    };
+                    renderer
+                        .read_samples(&samples, &rc, job.request, Some(&mut frames))
+                        .map_err(at)?;
+                    renderer.wait_samples(&samples).map_err(at)?;
+                    rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
+                }
+                if !read || stopped == bae_gpu::stopped_submissions() {
                     break;
                 }
-                let mut frames = crate::eval::EvaluatorFrames {
-                    stage: job.stage,
-                    evaluator: &mut *evaluator,
-                };
-                renderer
-                    .read_samples(&samples, &rc, job.request, Some(&mut frames))
-                    .map_err(at)?;
-                renderer.wait_samples(&samples).map_err(at)?;
+                // What was read may be missing.
+                if tries == bae_gpu::DRAWN_AGAIN {
+                    return Err(GpuError::Stopped.into());
+                }
+                samples.clear();
                 rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
             }
             let eval = t0.elapsed();
             // Back-pressure belongs before submitting the next frame. A full
             // staging ring already represents the requested in-flight limit.
-            if run.readback.is_full() {
-                run.wait_one()?;
-            }
+            collect(&mut run, renderer, evaluator, job, depth - 1)?;
             let t1 = Instant::now();
-            // Effects reading other frames evaluate them with the same
-            // evaluator; effects that render ahead see the frames to come.
-            let mut frames = Ahead {
-                inner: crate::eval::EvaluatorFrames {
-                    stage: job.stage,
-                    evaluator: &mut *evaluator,
-                },
-                next: job.times[index + 1..]
-                    .iter()
-                    .take(MAX_AHEAD)
-                    .map(|(_, t)| *t)
-                    .collect(),
-            };
-            let rendered =
-                complete_frame(|| renderer.render_frame_with(&rc, job.request, Some(&mut frames)))
-                    .map_err(at)?;
+            let stopped = bae_gpu::stopped_submissions();
+            let rendered = render_frame(renderer, evaluator, job, &rc, index).map_err(at)?;
             for f in &rendered.effect_failures {
                 failures
                     .entry(f.clone())
@@ -2625,19 +2768,7 @@ fn export_continuous(
                     }),
                 }
             }
-            for f in &rendered.footage_failures {
-                let (layers, frames) = footage_failures
-                    .entry((f.file.clone(), f.message.clone()))
-                    .or_default();
-                if let Some(layer) = &f.layer
-                    && !layers.contains(layer)
-                {
-                    layers.push(layer.clone());
-                }
-                if frames.last() != Some(&number) {
-                    frames.push(number);
-                }
-            }
+            run.note_bars(&rendered, number, job.settings)?;
             let render = t1.elapsed();
             run.stats.eval += eval;
             run.stats.render += render;
@@ -2680,11 +2811,9 @@ fn export_continuous(
                     float_work,
                 )?);
             }
-            let sink = run.sink.as_ref().expect("created");
-            let (format, alpha) = (sink.readback_format(), sink.alpha().output(rc.background));
-            run.readback
-                .submit(renderer, &rendered, alpha, format, index as u64);
-            run.pending.push_back(Pending {
+            let pending = Pending {
+                comp: rc,
+                stopped,
                 index,
                 frame: *frame,
                 time: *time,
@@ -2692,17 +2821,14 @@ fn export_continuous(
                 render,
                 draws: rendered.stats.draws,
                 draw_calls: rendered.stats.draw_calls,
-            });
+            };
+            run.submit(renderer, &rendered, pending);
             drop(rendered);
-            if depth == 1 {
-                run.wait_one()?;
-            } else {
-                run.collect_ready()?;
-            }
+            let left = if depth == 1 { 0 } else { depth };
+            collect(&mut run, renderer, evaluator, job, left)?;
         }
         // Frames already rendered (in flight on the GPU) are written too.
-        while run.wait_one()? {}
-        Ok(())
+        collect(&mut run, renderer, evaluator, job, 0)
     });
     if let Err(error) = result {
         if let Some(sink) = run.sink.take() {
@@ -2735,7 +2861,8 @@ fn export_continuous(
         .collect();
     warnings.extend(failed_effects.iter().map(FailedEffect::warning));
     warnings.extend(short_effects.iter().map(ShortEffect::warning));
-    let failed_footage: Vec<FailedFootage> = footage_failures
+    let failed_footage: Vec<FailedFootage> = run
+        .bars
         .into_iter()
         .map(|((file, message), (layers, frames))| FailedFootage {
             file,

@@ -46,6 +46,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Show GPU Capable Effects Only", "仅显示 GPU 能够实现的效果"),
     ("Categories", "类别"),
+    ("Uncategorized", "未分类"),
     ("Alphabetical", "按字母顺序"),
     ("Explorer Folders", "资源管理器文件夹"),
     ("Finder Folders", "查找程序文件夹"),
@@ -73,6 +74,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "This effect works in 8 bits per channel",
         "此效果仅支持每通道 8 位",
+    ),
+    (
+        "This graphics driver cannot draw this effect: the layer is shown without it",
+        "这台电脑的显卡驱动画不了这个效果，画面里没有它",
     ),
     (
         "GPU memory has no room for the pictures these settings ask for: only {used} are used",

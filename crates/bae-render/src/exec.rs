@@ -46,6 +46,7 @@ mod mips;
 mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
+mod steps;
 pub(crate) mod submitter;
 use submitter::Submitter;
 
@@ -64,6 +65,7 @@ pub(crate) struct DrawBuffer {
     dof: Option<(wgpu::Buffer, u64)>,
 }
 
+#[derive(Clone)]
 struct DrawBuffers {
     draws: wgpu::Buffer,
     samples: wgpu::Buffer,
@@ -93,29 +95,21 @@ fn filled(
     buffer
 }
 
-impl DrawBuffer {
-    fn ensure(
-        &mut self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        draws: u64,
-        samples: u64,
-        lighting: u64,
-    ) {
-        let needed = [
-            draws.max(64) * std::mem::size_of::<DrawData>() as u64,
-            samples.max(16) * std::mem::size_of::<SampleData>() as u64,
-            lighting.max(16) * 16,
-        ];
-        if self
-            .buffer
-            .as_ref()
-            .is_some_and(|b| b.capacity.iter().zip(&needed).all(|(c, n)| c >= n))
-        {
-            return;
-        }
+impl DrawBuffers {
+    /// Bytes of so many draws, samples and lighting records.
+    fn sizes([draws, samples, lighting]: [usize; 3]) -> [u64; 3] {
+        [
+            draws * std::mem::size_of::<DrawData>(),
+            samples * std::mem::size_of::<SampleData>(),
+            lighting * 16,
+        ]
+        .map(|v| v as u64)
+    }
+
+    /// Buffers of at least `sizes` bytes.
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sizes: [u64; 3]) -> Self {
         let create = |label, size| filled(device, label, size, wgpu::BufferUsages::STORAGE);
-        let capacity = needed.map(u64::next_power_of_two);
+        let capacity = sizes.map(u64::next_power_of_two);
         let draws = create("bae-render.draws", capacity[0]);
         let samples = create("bae-render.samples", capacity[1]);
         let lighting = create("bae-render.lighting", capacity[2]);
@@ -137,29 +131,67 @@ impl DrawBuffer {
                 },
             ],
         });
-        self.buffer = Some(DrawBuffers {
+        Self {
             draws,
             samples,
             lighting,
             group,
             capacity,
-        });
+        }
+    }
+}
+
+/// A frame needs more of its records than were counted for it: larger buffers
+/// take the place of the full ones, and the frame is drawn as ever. Someone
+/// forgot to count something, which a test must not hide.
+fn uncounted(what: &'static str, needed: u64, capacity: u64) {
+    if crate::testing::few_records() {
+        return crate::testing::note_without_room(what);
+    }
+    tracing::warn!("{what}: {needed} bytes, only {capacity} were counted; more are made");
+    debug_assert!(
+        false,
+        "{what}: {needed} bytes, only {capacity} were counted"
+    );
+}
+
+impl DrawBuffer {
+    fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        draws: u64,
+        samples: u64,
+        lighting: u64,
+    ) {
+        let mut needed = [
+            draws.max(64) * std::mem::size_of::<DrawData>() as u64,
+            samples.max(16) * std::mem::size_of::<SampleData>() as u64,
+            lighting.max(16) * 16,
+        ];
+        if crate::testing::few_records() {
+            needed = DrawBuffers::sizes([1; 3]);
+        }
+        if self
+            .buffer
+            .as_ref()
+            .is_some_and(|b| b.capacity.iter().zip(&needed).all(|(c, n)| c >= n))
+        {
+            return;
+        }
+        self.buffer = Some(DrawBuffers::new(device, layout, needed));
     }
 
     /// Grows the depth-of-field uniform buffer to at least `bytes`.
     fn ensure_dof(&mut self, device: &wgpu::Device, bytes: u64) {
-        let needed = bytes.max(1024);
+        let needed = match crate::testing::few_records() {
+            true => 256,
+            false => bytes.max(1024),
+        };
         if self.dof.as_ref().is_some_and(|(_, c)| *c >= needed) {
             return;
         }
-        let capacity = needed.next_power_of_two();
-        let buffer = filled(
-            device,
-            "bae-render.dof",
-            capacity,
-            wgpu::BufferUsages::UNIFORM,
-        );
-        self.dof = Some((buffer, capacity));
+        self.dof = Some(dof::buffer(device, needed));
     }
 }
 
@@ -294,10 +326,8 @@ pub(crate) fn execute(
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
     let paced = timing.paced;
-    let gpu_timed = gpu_timer
-        .as_deref_mut()
-        .is_some_and(|t| t.begin(graph.nodes.len()));
-    let mut surfaces = Vec::new();
+    let mut surfaces: Vec<(crate::cache::FrameKey, u64, GpuImage, bool)> = Vec::new();
+    let mut surface_bytes = 0;
     let mut intermediates =
         crate::FrameCache::new(tiles.as_ref().map_or(0, |c| c.frames.stats().budget));
     let device = gpu.device();
@@ -305,8 +335,10 @@ pub(crate) fn execute(
         .nodes
         .iter()
         .map(|n| match &n.kind {
-            // Layer draws plus the shadow atlas copies.
-            NodeKind::Composite(c) => c.ops.len() + shadow::casters(c, |_| false).len(),
+            // Layer draws plus the shadow atlas copies: those of layers whose
+            // map is not drawn this time, too.
+            NodeKind::Composite(c) => c.ops.len() + shadow::casters(c, |_| true).len(),
+            NodeKind::ShadowMap(map) => map.lighting.caster_images().count(),
             NodeKind::Fill(_) => 1,
             _ => 0,
         })
@@ -352,8 +384,8 @@ pub(crate) fn execute(
         .filter(|n| matches!(n.kind, NodeKind::DepthBlur(_)))
         .count() as u64;
     draw_buffer.ensure_dof(device, dof_nodes * 3 * dof_slot);
-    let buffers = draw_buffer.buffer.as_ref().expect("ensured");
-    let dof_uniforms = &draw_buffer.dof.as_ref().expect("ensured").0;
+    let buffers = draw_buffer.buffer.clone().expect("ensured");
+    let (dof_buffer, dof_capacity) = draw_buffer.dof.clone().expect("ensured");
     let blendable = format != wgpu::TextureFormat::Rgba32Float
         || gpu.features().contains(wgpu::Features::FLOAT32_BLENDABLE);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -387,7 +419,6 @@ pub(crate) fn execute(
     }
     batches.flush(pool);
     let tainted = feedback_taint(graph);
-    let mut uses = graph.use_counts();
     // Composites an effect may overwrite (`writable_effect_layer`): drawn now
     // into a texture of their own, read by nothing but one effect (as a layer
     // it looks at), no cache keeping them. `overwritable` are their content
@@ -401,16 +432,12 @@ pub(crate) fn execute(
     let mut ctx = ExecCtx {
         gpu,
         pipelines,
-        buffer: &buffers.draws,
-        samples_buffer: &buffers.samples,
-        lighting_buffer: &buffers.lighting,
-        draws_group: &buffers.group,
+        buffers,
         next_draw: 0,
         next_sample: 0,
         next_lighting: 0,
         pending: Pending::default(),
-        dof_uniforms,
-        dof_slot,
+        dof_records: dof::Records::new(dof_buffer, dof_capacity, dof_slot),
         dof_batch: dof::Batch::default(),
         dof_waiting: vec![false; graph.nodes.len()],
         dof_compute: dof::batches(device, format),
@@ -434,21 +461,51 @@ pub(crate) fn execute(
     let mut late = vec![graph.incomplete || ctx.incomplete; graph.nodes.len()];
     let mut histogram = None;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
-    let order = schedule(graph);
+    let drawn: Vec<bool> = (needed.iter().enumerate())
+        .map(|(i, needed)| *needed && hits.get(i).is_none_or(Option::is_none))
+        .collect();
+    let mut uses = steps::uses(graph, &drawn);
+    // Only a worker's frames and an export's may wait for the GPU: others are
+    // drawn on the UI thread.
+    let may_wait = paced || pool.is_output();
+    let spare = pool.spare(steps::gpu_limit(), may_wait);
+    let budget = steps::budget(gpu, spare);
+    let plan = steps::plan(graph, &needed, &drawn, format, budget, &|c, op| {
+        ctx.needs_backdrop(c, &c.ops[op])
+    });
+    let steps = &plan.steps;
+    // Besides what is in use already: caches, masks, vectors.
+    let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
+    pool.set_most(None);
+    pool.take_dropped();
+    let mut dropped = 0;
+    crate::testing::note_frame_plan(crate::testing::FramePlan {
+        steps: steps.len(),
+        parts: steps.iter().filter(|s| !s.last).count(),
+        expected: plan.most,
+    });
+    // Composites some layers of which are drawn, and whether anything of them
+    // was; the content keys of what is already given back.
+    let mut begun: FxHashMap<usize, (GpuImage, bool)> = FxHashMap::default();
+    let mut content = vec![None; graph.nodes.len()];
+    let gpu_timed = gpu_timer
+        .as_deref_mut()
+        .is_some_and(|t| t.begin(steps.len()));
     let parts = part_readers(graph);
     let effect_parts = effect_part_readers(graph);
     let (mut recorded, mut in_parts) = (0, false);
-    for (position, &index) in order.iter().enumerate() {
+    for (position, step) in steps.iter().enumerate() {
+        let index = step.node;
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
             t.write(&mut encoder, position);
         }
-        if !needed[index] {
-            if let Some(started) = started {
-                node_times[index] = started.elapsed();
-            }
-            continue;
+        // What the caches get stays besides.
+        if let Some(most) = most {
+            pool.set_most(Some(
+                most + fresh_bytes + surface_bytes + intermediates.stats().bytes,
+            ));
         }
         // Whether anything before this node was incomplete.
         let earlier = std::mem::take(&mut incomplete) | std::mem::take(&mut ctx.incomplete);
@@ -457,8 +514,7 @@ pub(crate) fn execute(
         // Depth of field waiting for its batch: encoded before its readers.
         if !ctx.dof_batch.is_empty() {
             let mut reads = false;
-            node.kind
-                .for_each_input(|id| reads |= ctx.dof_waiting[id.index()]);
+            steps::for_each_read(graph, step, |id| reads |= ctx.dof_waiting[id.index()]);
             if reads {
                 ctx.flush_dof(&mut encoder, format);
             }
@@ -504,7 +560,7 @@ pub(crate) fn execute(
         let mut effect_owned = false;
         // Only what was complete is kept.
         late[index] &= cached.is_none();
-        let mut image = match (&node.kind, cached) {
+        let image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
                 image
@@ -513,28 +569,35 @@ pub(crate) fn execute(
                 Some(image) => image,
                 None => {
                     let px = node_pixels(node);
+                    let ops = &c.ops[step.ops.clone()];
+                    let before = begun.remove(&index);
                     // Drawn onto the image its first op only copies, when
                     // that image is this composite's to overwrite.
                     let onto = match c.ops.first().map(|op| &op.input) {
                         Some(&OpInput::Image(id))
-                            if own[id.index()] && onto_reader[id.index()] == Some(index) =>
+                            if step.first
+                                && own[id.index()]
+                                && onto_reader[id.index()] == Some(index) =>
                         {
                             outputs[id.index()].clone()
                         }
                         _ => None,
                     };
-                    let (target, onto) = match onto {
-                        Some(mut image) => {
+                    let (target, below, ops) = match (before, onto) {
+                        (Some((target, true)), _) => (target, Below::Layers, ops),
+                        (Some((target, false)), _) => (target, Below::Nothing, ops),
+                        (None, Some(mut image)) => {
                             image.content_key = None;
                             crate::testing::count_drawn_onto();
-                            (image, true)
+                            (image, Below::Layers, &ops[1..])
                         }
-                        None => (
+                        (None, None) => (
                             pool.acquire_target(device, format, px, node.pixel_scale)?,
-                            false,
+                            Below::Unset,
+                            ops,
                         ),
                     };
-                    let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
+                    let scratch_needed = ops.iter().any(|op| ctx.needs_backdrop(c, op));
                     let scratch = if scratch_needed {
                         Some(pool.acquire(device, format, px, node.pixel_scale)?)
                     } else {
@@ -550,16 +613,20 @@ pub(crate) fn execute(
                         ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                         Some((atlas, slots))
                     };
-                    ctx.composite(
+                    let any = ctx.composite(
                         &mut encoder,
                         node,
                         c,
+                        ops,
                         &target,
                         scratch.as_ref(),
                         &outputs,
                         atlas.as_ref(),
-                        onto,
+                        below,
                     )?;
+                    if !step.last {
+                        begun.insert(index, (target.clone(), any));
+                    }
                     fresh_composite = true;
                     target
                 }
@@ -689,6 +756,11 @@ pub(crate) fn execute(
                     Err(e) if e.is_warming_up() => {
                         incomplete = true;
                         unfinished |= matches!(e, RenderError::Unfinished(_));
+                        input
+                    }
+                    Err(RenderError::Pipeline(why)) => {
+                        let name = &fx.effect.def().name;
+                        crate::effect::no_pipeline(&params.effect.path, name, &why);
                         input
                     }
                     Err(e) => return Err(e),
@@ -942,9 +1014,9 @@ pub(crate) fn execute(
                         &mut dof.lock(),
                         device,
                         dof::Uniforms {
-                            buffer: ctx.dof_uniforms,
-                            slot: ctx.dof_slot,
-                            data: &mut ctx.pending.dof,
+                            device,
+                            later: gpu.later_writes(),
+                            records: &mut ctx.dof_records,
                         },
                         &mut encoder,
                         pool,
@@ -961,35 +1033,47 @@ pub(crate) fn execute(
                 .map(|m| m.image.clone())
                 .ok_or_else(|| RenderError::Other("mask not encoded".into()))?,
         };
-        // A part of a shared texture (a raster of the frame's vector atlas)
-        // is only drawn by composites; anything else, and the caches below
-        // (which would keep the whole shared texture), gets an image of its own.
-        // Read only by effects, it stays where it is: each effect node
-        // copies it out unless its effect premultiplies its input first.
-        if image.is_part()
-            && (!parts[index] || surface_key.is_some())
-            && (!effect_parts[index] || surface_key.is_some())
-        {
-            image = whole(&mut encoder, pool, device, &image)?;
-        }
-        // Read by one effect as a layer it may overwrite, or as the first
-        // op of one composite that then draws onto it.
-        let candidate = writable_inputs
-            && !image.is_part()
-            && index != graph.output.index()
-            && ((candidates[index] && fresh_composite)
-                || ((fresh_composite || effect_owned)
-                    && onto_reader[index].is_some_and(|c| {
-                        let reader = &graph.nodes[c];
-                        matches!(&reader.kind, NodeKind::Composite(rc)
+        // The rest of its layers come later.
+        let image = if step.last { Some(image) } else { None };
+        late[index] |= image.is_none() && (incomplete | ctx.incomplete);
+        if let Some(mut image) = image {
+            // A part of a shared texture (a raster of the frame's vector atlas)
+            // is only drawn by composites; anything else, and the caches below
+            // (which would keep the whole shared texture), gets an image of its own.
+            // Read only by effects, it stays where it is: each effect node
+            // copies it out unless its effect premultiplies its input first.
+            if image.is_part()
+                && (!parts[index] || surface_key.is_some())
+                && (!effect_parts[index] || surface_key.is_some())
+            {
+                image = whole(&mut encoder, pool, device, &image)?;
+            }
+            // Read by one effect as a layer it may overwrite, or as the first
+            // op of one composite that then draws onto it.
+            let candidate = writable_inputs
+                && !image.is_part()
+                && index != graph.output.index()
+                && ((candidates[index] && fresh_composite)
+                    || ((fresh_composite || effect_owned)
+                        && onto_reader[index].is_some_and(|c| {
+                            let reader = &graph.nodes[c];
+                            matches!(&reader.kind, NodeKind::Composite(rc)
                             if ctx.copies_whole(reader, rc, &rc.ops[0], &image))
-                    })));
-        let mut kept = surface_key.is_some();
-        if let Some(key) = surface_key {
-            let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
-            surfaces.push((key, node.key, image.clone(), history));
-        }
-        if !from_layers
+                        })));
+            let mut kept = surface_key.is_some();
+            if let Some(key) = surface_key {
+                let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
+                surfaces.push((key, node.key, image.clone(), history));
+                surface_bytes += image.byte_size();
+                // The cache would drop the oldest first anyway.
+                let room = tiles.as_ref().map_or(0, |c| c.frames.stats().budget);
+                while surface_bytes > room
+                    && let Some(oldest) = surfaces.iter().position(|(.., history)| !history)
+                {
+                    surface_bytes -= surfaces.remove(oldest).2.byte_size();
+                }
+            }
+            if !from_layers
             && !image.is_part()
             && let Some(l) = &layers
             && let Some(key) = l.keys[index]
@@ -1002,44 +1086,52 @@ pub(crate) fn execute(
             && !(candidate && !l.overwritten_before.contains(&key) && {
                 overwritable.push(key);
                 true
-            })
-        {
-            kept = true;
-            fresh_bytes += image.byte_size();
-            fresh.push_back((key, image.clone()));
-            // The cache would drop the oldest first anyway.
-            while fresh_bytes > fresh_capacity
-                && let Some((_, old)) = fresh.pop_front()
-            {
-                fresh_bytes -= old.byte_size();
+            }) {
+                kept = true;
+                fresh_bytes += image.byte_size();
+                fresh.push_back((key, image.clone()));
+                // The cache would drop the oldest first anyway.
+                while fresh_bytes > fresh_capacity
+                    && let Some((_, old)) = fresh.pop_front()
+                {
+                    fresh_bytes -= old.byte_size();
+                }
+                l.cache.make_room(fresh_bytes);
             }
-            l.cache.make_room(fresh_bytes);
+            late[index] |= incomplete | ctx.incomplete;
+            incomplete |= earlier;
+            // A tainted image has no identity: its key does not cover the history.
+            // Nor has one still to change.
+            if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
+                && !tainted[index]
+                && !late[index]
+            {
+                use std::hash::{Hash, Hasher};
+                let mut identity = rustc_hash::FxHasher::default();
+                node.key.hash(&mut identity);
+                node.kind
+                    .for_each_input(|id| content[id.index()].hash(&mut identity));
+                image.content_key = Some(identity.finish());
+            }
+            own[index] = candidate && !kept;
+            content[index] = image.content_key;
+            outputs[index] = Some(image);
+        } else {
+            incomplete |= earlier;
         }
-        late[index] |= incomplete | ctx.incomplete;
-        incomplete |= earlier;
-        // A tainted image has no identity: its key does not cover the history.
-        // Nor has one still to change.
-        if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
-            && !tainted[index]
-            && !late[index]
-        {
-            use std::hash::{Hash, Hasher};
-            let mut identity = rustc_hash::FxHasher::default();
-            node.key.hash(&mut identity);
-            node.kind.for_each_input(|id| {
-                outputs[id.index()]
-                    .as_ref()
-                    .and_then(GpuImage::content_key)
-                    .hash(&mut identity);
-            });
-            image.content_key = Some(identity.finish());
-        }
-        own[index] = candidate && !kept;
-        outputs[index] = Some(image);
         // Enough for the GPU to start on while the rest is recorded.
         recorded += 1;
-        let left = order.len() - position - 1;
-        if left >= if paced { 1 } else { 8 } && submitter.enough(recorded, paced) {
+        let left = steps.len() - position - 1;
+        let bytes = gpu.later_writes().waiting();
+        // Textures given up for others are there until nothing refers to them
+        // and the GPU has drawn with them.
+        let gone = pool.take_dropped();
+        if gone > 0 {
+            ctx.pipelines.forget_textures();
+            dropped += gone;
+        }
+        let wait = may_wait && plan.parts && dropped > plan.budget && left > 0;
+        if wait || submitter.enough(recorded, left, bytes, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1047,15 +1139,24 @@ pub(crate) fn execute(
                 }),
             );
             ctx.flush_writes();
-            gpu.flush_writes();
             submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
             in_parts = true;
         }
+        if wait {
+            submitter.wait()?;
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(bae_gpu::GpuError::from)?;
+            dropped = 0;
+        }
         if let Some(started) = started {
-            node_times[index] = started.elapsed();
+            node_times[index] += started.elapsed();
         }
         // Free inputs whose last consumer this was.
-        node.kind.for_each_input(|id| {
+        if !drawn[index] {
+            continue;
+        }
+        steps::for_each_read(graph, step, |id| {
             let u = &mut uses[id.index()];
             *u = u.saturating_sub(1);
             if *u == 0 {
@@ -1071,9 +1172,11 @@ pub(crate) fn execute(
     let passes = ctx.passes;
     let incomplete = incomplete || ctx.incomplete;
     if gpu_timed && let Some(t) = gpu_timer.as_deref_mut() {
-        t.write(&mut encoder, graph.nodes.len());
-        let owners: Vec<_> = order.iter().map(|&i| graph.owners[i].clone()).collect();
-        t.finish(&mut encoder, graph.nodes.len() + 1, &owners);
+        t.write(&mut encoder, steps.len());
+        let owners: Vec<_> = (steps.iter())
+            .map(|step| graph.owners[step.node].clone())
+            .collect();
+        t.finish(&mut encoder, steps.len() + 1, &owners);
     }
     let image = outputs[graph.output.index()]
         .take()
@@ -1083,16 +1186,31 @@ pub(crate) fn execute(
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
     ctx.flush_writes();
-    gpu.flush_writes();
     if in_parts {
         submitter.send(gpu, encoder, recorded, paced);
         submitter.wait()?;
     } else {
         // Parts of a frame that failed.
         submitter.wait()?;
+        gpu.flush_writes();
         gpu.queue().submit([encoder.finish()]);
     }
     ctx.pipelines.end_frame();
+    // Buffers are larger than asked for: a test shall not miss what would not
+    // fit in a larger frame.
+    if cfg!(debug_assertions) && !crate::testing::few_records() {
+        let used = [ctx.next_draw, ctx.next_sample, ctx.next_lighting].map(|n| n as usize);
+        let counted = [total_draws, total_samples, total_lighting];
+        assert!(
+            used.iter()
+                .zip(&counted)
+                .all(|(used, counted)| used <= counted),
+            "draws, samples, lighting: {used:?} used, {counted:?} counted"
+        );
+    }
+    // For the next frame, if they were not enough.
+    draw_buffer.buffer = Some(ctx.buffers);
+    draw_buffer.dof = Some(ctx.dof_records.into_buffer());
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
     }
@@ -1310,45 +1428,6 @@ fn whole(
     Ok(own)
 }
 
-/// The order the nodes execute in: by dependency depth (one more than the
-/// deepest node a node reads), then by kind, so independent passes of one kind
-/// follow one another (the fills of every layer, the effects of many layers,
-/// the composites of many precomps) and the GPU does not wait for one to
-/// finish before starting the next, as it must for a pass that reads the one
-/// before. Inputs always come first: graphs are built inputs first.
-fn schedule(graph: &RenderGraph) -> Vec<usize> {
-    let mut level = vec![0u32; graph.nodes.len()];
-    for (index, node) in graph.nodes.iter().enumerate() {
-        let mut deepest = None;
-        node.kind.for_each_input(|id| {
-            deepest = deepest.max(Some(level[id.index()]));
-        });
-        level[index] = deepest.map_or(0, |l| l + 1);
-    }
-    let rank = |kind: &NodeKind| match kind {
-        NodeKind::Mask(_) => 0,
-        NodeKind::Fill(_) => 1,
-        NodeKind::Source(_) => 2,
-        NodeKind::Mix(_) => 3,
-        NodeKind::Effect(_) => 4,
-        NodeKind::DepthBlur(_) => 5,
-        NodeKind::ShadowMap(_) => 6,
-        NodeKind::Mesh(_) => 7,
-        NodeKind::Sky(_) => 8,
-        NodeKind::Composite(_) => 9,
-    };
-    let mut order: Vec<usize> = (0..graph.nodes.len()).collect();
-    order.sort_by_key(|&i| {
-        let node = &graph.nodes[i];
-        let effect = match &node.kind {
-            NodeKind::Effect(fx) => fx.instance.effect.as_str(),
-            _ => "",
-        };
-        (level[i], rank(&node.kind), effect, i)
-    });
-    order
-}
-
 fn needed_nodes(
     graph: &RenderGraph,
     mesh: &parking_lot::Mutex<Option<mesh::MeshPipelines>>,
@@ -1417,20 +1496,16 @@ fn needed_nodes(
 struct ExecCtx<'a> {
     gpu: &'a Arc<GpuContext>,
     pipelines: &'a mut Pipelines,
-    buffer: &'a wgpu::Buffer,
-    samples_buffer: &'a wgpu::Buffer,
-    lighting_buffer: &'a wgpu::Buffer,
-    draws_group: &'a wgpu::BindGroup,
+    /// Those the next records go to; passes recorded before may read others.
+    buffers: DrawBuffers,
     next_draw: u32,
     next_sample: u32,
     next_lighting: u32,
     /// Records written since the last submission, uploaded in one write per
     /// buffer just before it ([`ExecCtx::flush_writes`]).
     pending: Pending,
-    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]),
-    /// filled in `pending.dof`.
-    dof_uniforms: &'a wgpu::Buffer,
-    dof_slot: u64,
+    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]).
+    dof_records: dof::Records,
     /// Depth-of-field nodes not encoded yet (by node index), run together
     /// before the first node reading one of them ([`dof::Batch`]).
     dof_batch: dof::Batch,
@@ -1462,15 +1537,26 @@ struct Pending {
     draws: Vec<DrawData>,
     samples: Vec<SampleData>,
     lighting: Vec<[f32; 4]>,
-    /// Depth-of-field uniform slots from the start of the buffer, and how
-    /// many bytes of them are uploaded.
-    dof: Vec<u8>,
-    dof_flushed: usize,
+}
+
+/// What a composite's target holds before some of its layers are drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Below {
+    /// Whatever its texture held.
+    Unset,
+    /// Transparency: none of the layers before drew anything.
+    Nothing,
+    /// The layers before (or the image the first only copies,
+    /// [`ExecCtx::copies_whole`]).
+    Layers,
 }
 
 /// A planned draw of one op.
 struct Planned {
     data: DrawData,
+    /// It reads motion blur samples, lighting records: `data` has where they
+    /// start among the composite's until those have their place.
+    records: [bool; 2],
     kind: BlendKind,
     /// `None`: the shared empty texture group (batchable).
     textures: Option<wgpu::BindGroup>,
@@ -1565,35 +1651,16 @@ impl ExecCtx<'_> {
     /// Whether `op` of composite `node` draws `image` (its input) texel for
     /// texel onto transparency ([`Self::pass_through`]).
     fn copies_whole(&self, node: &Node, c: &CompositeNode, op: &LayerOp, image: &GpuImage) -> bool {
-        let plain = op.blend == BlendMode::Normal
-            && self.blend_kind(c, op) == BlendKind::Normal
-            && op.opacity == 1.0
-            && op.transform == DAffine2::IDENTITY
-            && op.quality == bae_anim::LayerQuality::Best
-            && !op.bicubic
-            && !op.preserve_transparency
-            && op.matte.is_none()
-            && op.mask.is_none()
-            && op.projection.is_none()
-            && op.motion.is_none()
-            && op.clips.is_empty()
-            && op.lighting.is_none()
-            && op.occlusion.is_none();
-        if !plain || !op.bounds.contains(&node.rect) {
+        if self.blend_kind(c, op) != BlendKind::Normal || !copies(node, op) {
             return false;
         }
-        let px = node_pixels(node);
-        let covered = op.content.x0 <= f64::from(px.x0)
-            && op.content.y0 <= f64::from(px.y0)
-            && op.content.x1 >= f64::from(px.x1)
-            && op.content.y1 >= f64::from(px.y1);
-        let same = image.rect == px
+        let same = image.rect == node_pixels(node)
             && image.pixel_scale == node.pixel_scale
             && image.alpha == ImageAlpha::Premultiplied
             && !image.is_part()
             && image.origin == [0, 0]
             && image.texture.format() == self.format;
-        covered && same && shadow::casters(c, |_| false).is_empty()
+        same && shadow::casters(c, |_| false).is_empty()
     }
 
     /// Whether `op` reads a copy of what is below it.
@@ -1613,6 +1680,33 @@ impl ExecCtx<'_> {
         }
     }
 
+    /// Makes room for so many more draws, samples and lighting records, which
+    /// one pass reads together: what does not fit beside those before goes to
+    /// new buffers, from their start.
+    fn reserve(&mut self, draws: usize, samples: usize, lighting: usize) {
+        let counts = [
+            (self.next_draw, draws),
+            (self.next_sample, samples),
+            (self.next_lighting, lighting),
+        ];
+        let needed = DrawBuffers::sizes(counts.map(|(next, more)| next as usize + more));
+        let capacity = self.buffers.capacity;
+        let over = |i: &usize| needed[*i] > capacity[*i];
+        if !(0..3).any(|i| over(&i)) {
+            return;
+        }
+        for i in (0..3).filter(over) {
+            let what = ["draws", "motion blur samples", "lighting"][i];
+            uncounted(what, needed[i], capacity[i]);
+        }
+        self.flush_draws();
+        // As much again, or a frame far off would do this for every pass.
+        let sizes = [0, 1, 2].map(|i| needed[i].max(2 * capacity[i]));
+        self.buffers = DrawBuffers::new(self.gpu.device(), &self.pipelines.draws_layout, sizes);
+        (self.next_draw, self.next_sample, self.next_lighting) = (0, 0, 0);
+    }
+
+    /// Records `draws` ([`Self::reserve`]d); the number of the first.
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
         let first = self.next_draw;
         self.pending.draws.extend_from_slice(draws);
@@ -1628,9 +1722,9 @@ impl ExecCtx<'_> {
             &mut dof.lock(),
             &device,
             dof::Uniforms {
-                buffer: self.dof_uniforms,
-                slot: self.dof_slot,
-                data: &mut self.pending.dof,
+                device: &device,
+                later: self.gpu.later_writes(),
+                records: &mut self.dof_records,
             },
             encoder,
             format,
@@ -1642,19 +1736,24 @@ impl ExecCtx<'_> {
     /// buffer instead of one per composite and per depth-of-field pass (each
     /// write stages its own buffer).
     fn flush_writes(&mut self) {
+        self.flush_draws();
+        self.dof_records.flush(self.gpu.later_writes());
+    }
+
+    fn flush_draws(&mut self) {
         let later = self.gpu.later_writes();
         let p = &mut self.pending;
         if !p.draws.is_empty() {
             let first = u64::from(self.next_draw) - p.draws.len() as u64;
             let offset = first * std::mem::size_of::<DrawData>() as u64;
-            later.push(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            later.push(&self.buffers.draws, offset, bytemuck::cast_slice(&p.draws));
             p.draws.clear();
         }
         if !p.samples.is_empty() {
             let first = u64::from(self.next_sample) - p.samples.len() as u64;
             let offset = first * std::mem::size_of::<SampleData>() as u64;
             later.push(
-                self.samples_buffer,
+                &self.buffers.samples,
                 offset,
                 bytemuck::cast_slice(&p.samples),
             );
@@ -1663,19 +1762,11 @@ impl ExecCtx<'_> {
         if !p.lighting.is_empty() {
             let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
             later.push(
-                self.lighting_buffer,
+                &self.buffers.lighting,
                 first * 16,
                 bytemuck::cast_slice(&p.lighting),
             );
             p.lighting.clear();
-        }
-        if p.dof.len() > p.dof_flushed {
-            later.push(
-                self.dof_uniforms,
-                p.dof_flushed as u64,
-                &p.dof[p.dof_flushed..],
-            );
-            p.dof_flushed = p.dof.len();
         }
     }
 
@@ -1685,21 +1776,20 @@ impl ExecCtx<'_> {
         encoder: &mut wgpu::CommandEncoder,
         node: &Node,
         c: &CompositeNode,
+        ops: &[LayerOp],
         target: &GpuImage,
         scratch: Option<&GpuImage>,
         outputs: &[Option<GpuImage>],
         atlas: Option<&ShadowAtlas>,
-        onto: bool,
-    ) -> Result<(), RenderError> {
+        below: Below,
+    ) -> Result<bool, RenderError> {
         let device = self.gpu.device();
         let tsize = target.texture_size();
-        let mut planned: Vec<Planned> = Vec::with_capacity(c.ops.len());
+        let mut planned: Vec<Planned> = Vec::with_capacity(ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
-        // `onto`: the target already holds what the first op draws (it only
-        // copies its image, [`Self::copies_whole`]).
-        let mut drawn_any = onto;
-        for op in &c.ops[usize::from(onto)..] {
+        let mut drawn_any = below == Below::Layers;
+        for op in ops {
             let mut kind = self.blend_kind(c, op);
             let mut reads = matches!(kind, BlendKind::Replace | BlendKind::InPlace);
             if reads && !drawn_any && self.blendable && op.blend.source_over_empty() {
@@ -1726,12 +1816,6 @@ impl ExecCtx<'_> {
             else {
                 continue;
             };
-            if op.motion.is_some() {
-                data.extra[1] += self.next_sample;
-            }
-            if op.lighting.is_some() {
-                data.extra[3] += self.next_lighting;
-            }
             let mut fl = data.mode[1];
             if reads {
                 fl |= flags::DST;
@@ -1910,6 +1994,7 @@ impl ExecCtx<'_> {
                 variant
             };
             planned.push(Planned {
+                records: [op.motion.is_some(), op.lighting.is_some()],
                 data,
                 kind,
                 textures,
@@ -1918,6 +2003,14 @@ impl ExecCtx<'_> {
                 variant,
             });
             drawn_any = true;
+        }
+        if planned.is_empty() && below != Below::Unset {
+            return Ok(drawn_any);
+        }
+        self.reserve(planned.len(), samples.len(), lighting.len());
+        for Planned { data, records, .. } in &mut planned {
+            data.extra[1] += if records[0] { self.next_sample } else { 0 };
+            data.extra[3] += if records[1] { self.next_lighting } else { 0 };
         }
         let datas: Vec<DrawData> = planned.iter().map(|p| p.data).collect();
         let first = self.write_draws(&datas);
@@ -1928,10 +2021,9 @@ impl ExecCtx<'_> {
 
         let format = self.format;
         let mut i = 0;
-        let mut load = if onto {
-            wgpu::LoadOp::Load
-        } else {
-            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        let mut load = match below {
+            Below::Unset => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            Below::Nothing | Below::Layers => wgpu::LoadOp::Load,
         };
         let batch = backdrops() != Backdrops::Split;
         loop {
@@ -2022,7 +2114,7 @@ impl ExecCtx<'_> {
             });
             self.passes += 1;
             load = wgpu::LoadOp::Load;
-            pass.set_bind_group(0, self.draws_group, &[]);
+            pass.set_bind_group(0, &self.buffers.group, &[]);
             let mut current = None;
             while i < planned.len() {
                 let p = &planned[i];
@@ -2089,7 +2181,7 @@ impl ExecCtx<'_> {
                 break;
             }
         }
-        Ok(())
+        Ok(drawn_any)
     }
 
     fn fill(
@@ -2110,6 +2202,7 @@ impl ExecCtx<'_> {
             .ok_or_else(|| RenderError::Other("degenerate fill".into()))?;
         data.color = color;
         data.mode = [BlendMode::Normal.index(), 0, 0, 0];
+        self.reserve(1, 0, 0);
         let first = self.write_draws(&[data]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bae-render.fill"),
@@ -2141,7 +2234,7 @@ impl ExecCtx<'_> {
             return Ok(());
         };
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, self.draws_group, &[]);
+        pass.set_bind_group(0, &self.buffers.group, &[]);
         pass.set_bind_group(1, &self.pipelines.empty_textures, &[]);
         pass.draw(0..6, first..first + 1);
         self.draw_calls += 1;
@@ -2198,6 +2291,30 @@ fn shrink_quad(data: &mut DrawData, rect: [f64; 4], clips: &[[f64; 4]]) {
         (hi.x + margin[2]).min(q[2]) as f32,
         (hi.y + margin[3]).min(q[3]) as f32,
     ];
+}
+
+/// Whether `op` puts an image over all of composite `node` as it is.
+fn copies(node: &Node, op: &LayerOp) -> bool {
+    let plain = op.blend == BlendMode::Normal
+        && op.opacity == 1.0
+        && op.transform == DAffine2::IDENTITY
+        && op.quality == bae_anim::LayerQuality::Best
+        && !op.bicubic
+        && !op.preserve_transparency
+        && op.matte.is_none()
+        && op.mask.is_none()
+        && op.projection.is_none()
+        && op.motion.is_none()
+        && op.clips.is_empty()
+        && op.lighting.is_none()
+        && op.occlusion.is_none();
+    let px = node_pixels(node);
+    plain
+        && op.bounds.contains(&node.rect)
+        && op.content.x0 <= f64::from(px.x0)
+        && op.content.y0 <= f64::from(px.y0)
+        && op.content.x1 >= f64::from(px.x1)
+        && op.content.y1 >= f64::from(px.y1)
 }
 
 /// A composite or fill node's region in space pixels (its `rect` is in texels

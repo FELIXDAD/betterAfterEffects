@@ -22,12 +22,16 @@ pub(super) fn sound(file: Vec<u8>) -> Result<Vec<u8>, Error> {
 
 /// What [`sound`] finds wrong with `file`.
 pub(super) fn unsound(file: &[u8]) -> Result<Option<String>, Error> {
-    /// The layers a layer has to do with: its parent, its matte (`ldta`) and
+    /// The layers a layer has to do with: its parent, its matte, a light's
+    /// picture (`ldta`) and
     /// those of its effects' parameters (`tdpi`).
     fn named(chunks: &[Chunk<'_>], out: &mut Vec<u32>) {
         for c in chunks {
             if c.is(b"ldta") {
                 out.extend([132, 160].iter().filter_map(|at| Fields(c.data).u32(*at)));
+                // An environment light's picture.
+                let light = Fields(c.data).u8(131) == Some(1);
+                out.extend(Fields(c.data).u32(40).filter(|_| light));
             } else if c.is(b"tdpi") {
                 out.extend(Fields(c.data).u32(0));
             }

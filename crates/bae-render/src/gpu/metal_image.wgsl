@@ -54,7 +54,7 @@ fn image_px(in: ImageVertex) -> ImagePixel {
     var src: vec4<f32>;
     var k = coverage.x * coverage.y;
     if all(in.widths <= vec2<f32>(1.0)) {
-        src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * in.sampling.xy, 0.0);
+        src = src_linear(clamp(u, lo, hi), in.rect.zw, in.sampling.xy);
     } else {
         // The box already weighs the layer's edge.
         src = area_sample(u, in.widths, in.rect, in.sampling.xy, in.straight != 0u, false);
@@ -101,7 +101,7 @@ fn fs_motion_image(in: VsOut) -> @location(0) vec4<f32> {
         let cov = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
         let k = cov.x * cov.y;
         if k > 0.0 {
-            acc += textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0) * k;
+            acc += src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy) * k;
         }
     }
     return (acc / f32(d.extra.z)) * d.tgt.z;

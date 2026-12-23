@@ -122,10 +122,14 @@ fn shutter_times(v: Params<'_>) -> Vec<Time> {
 }
 
 const BLUR_SAMPLES: usize = 16;
+/// Source pixels a side the shader averages itself (`AVERAGED` there); more
+/// come from a coarse copy.
+const AVERAGED: f64 = 16.;
 
 impl Distortion {
     /// Transform's placements over the shutter, when they differ: the
-    /// parameters at each sample time and their matrix.
+    /// parameters at each sample time and their matrix. (Opacity is not
+    /// blurred: AE 26.2.1 keeps the frame's.)
     fn blur<'a>(&self, p: Params<'a>, origin: DVec2, size: DVec2) -> Vec<(Params<'a>, DMat3)> {
         if self.kind != Kind::Transform || p.p.parameter_samples.is_empty() {
             return Vec::new();
@@ -137,12 +141,26 @@ impl Distortion {
                 (v, self.matrix(v, origin, size))
             })
             .collect();
-        let look = |v: &Params<'_>| [v.f(8), v.f(3), v.f(4), v.f(11)];
+        let look = |v: &Params<'_>| [v.f(3), v.f(4), v.f(11)];
         let first = samples.first().map(|(v, m)| (look(v), *m));
         if samples.iter().all(|(v, m)| Some((look(v), *m)) == first) {
             return Vec::new();
         }
         samples
+    }
+
+    /// The most source pixels a side that Twirl and Transform average for one.
+    fn widest_average(&self, p: Params<'_>, blur: &[(Params<'_>, DMat3)]) -> f64 {
+        let shrunk = |p: Params<'_>| {
+            let width = if p.b(11) { p.f(3) } else { p.f(4) };
+            100. / p.f(3).abs().min(width.abs()).max(0.1)
+        };
+        match self.kind {
+            Kind::Twirl => 1. + p.f(1).to_radians().abs(),
+            Kind::Transform if blur.is_empty() => shrunk(p),
+            Kind::Transform => blur.iter().map(|(p, _)| shrunk(*p)).fold(0., f64::max),
+            _ => 0.,
+        }
     }
 
     fn matrix(&self, p: Params<'_>, origin: DVec2, size: DVec2) -> DMat3 {
@@ -338,7 +356,9 @@ impl Effect for Distortion {
 }
 
 const NOISE_AT: usize = 368 + 64 * BLUR_SAMPLES;
-const UNIFORM_SIZE: usize = NOISE_AT + 4 * 256;
+const WAVE_AT: usize = NOISE_AT + 4 * 256;
+const COARSE_AT: usize = WAVE_AT + 16;
+const UNIFORM_SIZE: usize = COARSE_AT + 32;
 // Indexed by Kind. Each entry compiles only the sampling functions it uses.
 const COLORS: [&str; 13] = [
     "transform_color",
@@ -376,6 +396,7 @@ fn pipeline(
                 (0, Binding::Uniform(UNIFORM_SIZE as u32)),
                 (1, Binding::Texture),
                 (2, Binding::Storage(format)),
+                (3, Binding::Texture),
             ],
             workgroup: [8, 8, 1],
         })
@@ -454,9 +475,15 @@ impl Distortion {
             }
         }
         if self.kind == Kind::WaveWarp {
-            let cycle = 2. * p.f(3).max(1.) * params.scale;
-            let step = (2048. / cycle * 65536.).round() / 65536.;
-            w.f32(64 + 16 * 3 + 4, step as f32);
+            // 2048 steps to a cycle of twice the width, rounded for each axis;
+            // a degree of Phase is one.
+            let samples = p.popup(8) + 1;
+            let width = p.f(3).max(1.) * params.scale * samples as f64;
+            let (sin, cos) = p.f(4).to_radians().sin_cos();
+            let start = p.f(7) - (p.f(5) * params.time.as_seconds()).fract() * 2048.;
+            let step = [1024. / width * sin, -1024. / width * cos, start]
+                .map(|steps| (steps * 65536.).round() as i64 as i32);
+            w.i32s(WAVE_AT, &[step[0], step[1], step[2], samples as i32]);
             let table = wave_noise::table(p.popup(1) == 9);
             for (i, v) in table.iter().enumerate() {
                 w.f32(NOISE_AT + 4 * i, *v);
@@ -485,6 +512,16 @@ impl Distortion {
             }
         }
         let blur = self.blur(p, origin, size);
+        let mut coarse = input.clone();
+        let widest = self.widest_average(p, &blur);
+        if widest > AVERAGED {
+            let block = (widest / AVERAGED).log2().ceil().min(6.).exp2();
+            coarse.pixel_scale = 1.;
+            coarse = crate::blur::reduce_level(target, &coarse, [block as i32; 2], false)?;
+            let r = coarse.rect;
+            w.i32s(COARSE_AT, &[r.x0, r.y0, r.x1, r.y1])
+                .f32(COARSE_AT + 16, block as f32);
+        }
         w.u32(352, blur.len() as u32);
         for (k, (v, m)) in blur.into_iter().enumerate() {
             let at = 368 + 64 * k;
@@ -498,7 +535,7 @@ impl Distortion {
                     w.f32(at + 16 * j + 4 * i, c as f32);
                 }
             }
-            for (i, f) in [v.f(8), v.f(3), v.f(4), v.f(11)].into_iter().enumerate() {
+            for (i, f) in [p.f(8), v.f(3), v.f(4), v.f(11)].into_iter().enumerate() {
                 w.f32(at + 48 + 4 * i, f as f32);
             }
         }
@@ -509,6 +546,7 @@ impl Distortion {
                 Resource::Uniform,
                 Resource::View(&input.view),
                 Resource::View(&out.view),
+                Resource::View(&coarse.view),
             ],
         );
         let pass = target.compute_pass();

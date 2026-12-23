@@ -695,6 +695,46 @@ fn three_way_preserves_alpha_and_limits_saturation_to_the_selected_range() {
     );
 }
 
+/// The smallest Gamma takes light past every number a pixel can hold: what
+/// comes out is still one, on clear pixels too, and black is the black point.
+#[test]
+fn cineon_stays_a_number_at_the_smallest_gamma() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(6, 1);
+    let image = Pixels::new(rect, |x, _| match x {
+        0 => [0., 0., 0., 1.],
+        1 => [1., 1., 1., 1.],
+        2 => [0.5, 0.25, 0.9, 1.],
+        3 => [0.3, 0.1, 0.2, 0.5],
+        4 => [4., 2., 0.001, 1.],
+        _ => [0.; 4],
+    });
+    let fx = builtin("ADBE Cineon Converter2");
+    for kind in 1..=3 {
+        for (black, white) in [(95., 685.), (95., 193.), (0., 1023.), (900., 100.)] {
+            for rolloff in [0., 20., 150.] {
+                let params = vec![
+                    (1, Value::Int(kind)),
+                    (2, Value::Float(black)),
+                    (4, Value::Float(white)),
+                    (6, Value::Float(0.01)),
+                    (7, Value::Float(rolloff)),
+                ];
+                for format in [F32, bae_gpu::wgpu::TextureFormat::Rgba16Float] {
+                    let out = run(&gpu, format, fx, params.clone(), &image, rect, 1.);
+                    let ok = out.data.iter().flatten().all(|v| v.is_finite());
+                    let at = format!("{kind} {black}..{white} {rolloff} {format:?}");
+                    assert!(ok, "{at}: {:?}", out.data);
+                    if kind == 1 && black < white {
+                        let got = out.get(0, 0)[0] * 1023.;
+                        assert!((got - black as f32).abs() < 0.5, "{at}: {got}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// AE 26.2.1's own values on a gray ramp (255ths, cut off to whole ones).
 #[test]
 fn cineon_converts_as_ae() {

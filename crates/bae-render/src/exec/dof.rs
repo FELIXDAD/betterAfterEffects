@@ -33,12 +33,54 @@ pub(crate) fn slot_size(device: &wgpu::Device) -> u64 {
     PARAMS_BYTES.div_ceil(align) * align
 }
 
-/// The frame's uniform buffer for depth-of-field passes: each pass binds its
-/// own slot, filled in `data` (uploaded with the frame's other records).
+/// A uniform buffer for at least `bytes` of the passes' slots, and its size.
+pub(crate) fn buffer(device: &wgpu::Device, bytes: u64) -> (wgpu::Buffer, u64) {
+    let size = bytes.next_power_of_two();
+    let usage = wgpu::BufferUsages::UNIFORM;
+    (super::filled(device, "bae-render.dof", size, usage), size)
+}
+
+/// The frame's uniforms of depth-of-field passes: each binds its own slot
+/// (uploaded with the frame's other records).
+pub(crate) struct Records {
+    buffer: wgpu::Buffer,
+    capacity: u64,
+    slot: u64,
+    /// The slots from the start of the buffer, and how many bytes of them are
+    /// uploaded.
+    data: Vec<u8>,
+    flushed: usize,
+}
+
+impl Records {
+    pub fn new(buffer: wgpu::Buffer, capacity: u64, slot: u64) -> Self {
+        Self {
+            buffer,
+            capacity,
+            slot,
+            data: Vec::new(),
+            flushed: 0,
+        }
+    }
+
+    pub fn flush(&mut self, later: &bae_gpu::LaterWrites) {
+        if self.data.len() > self.flushed {
+            let new = &self.data[self.flushed..];
+            later.push(&self.buffer, self.flushed as u64, new);
+            self.flushed = self.data.len();
+        }
+    }
+
+    pub fn into_buffer(self) -> (wgpu::Buffer, u64) {
+        (self.buffer, self.capacity)
+    }
+}
+
+/// Where a depth-of-field pass puts its uniforms.
 pub(crate) struct Uniforms<'a> {
-    pub buffer: &'a wgpu::Buffer,
-    pub slot: u64,
-    pub data: &'a mut Vec<u8>,
+    pub device: &'a wgpu::Device,
+    pub later: &'a bae_gpu::LaterWrites,
+    pub records: &'a mut Records,
 }
 
 /// The passes of `dof.wgsl`.
@@ -360,18 +402,26 @@ fn params(
 }
 
 impl Uniforms<'_> {
-    /// Appends a pass's uniforms in a slot of its own; returns its offset.
+    /// Appends a pass's uniforms in a slot of its own; returns its offset in
+    /// the buffer [`Self::binding`] binds until the next is appended.
     fn push(&mut self, params: &[f32]) -> u64 {
-        let data = &mut *self.data;
-        let offset = (data.len() as u64).div_ceil(self.slot) * self.slot;
-        data.resize(offset as usize, 0);
-        data.extend(params.iter().flat_map(|v| v.to_le_bytes()));
+        let r = &mut *self.records;
+        let mut offset = (r.data.len() as u64).div_ceil(r.slot) * r.slot;
+        if offset + PARAMS_BYTES > r.capacity {
+            super::uncounted("depth of field", offset + PARAMS_BYTES, r.capacity);
+            r.flush(self.later);
+            (r.buffer, r.capacity) = buffer(self.device, 2 * r.capacity.max(PARAMS_BYTES));
+            r.data.clear();
+            (r.flushed, offset) = (0, 0);
+        }
+        r.data.resize(offset as usize, 0);
+        r.data.extend(params.iter().flat_map(|v| v.to_le_bytes()));
         offset
     }
 
     fn binding(&self, offset: u64) -> wgpu::BindingResource<'_> {
         wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer: self.buffer,
+            buffer: &self.records.buffer,
             offset,
             size: std::num::NonZeroU64::new(PARAMS_BYTES),
         })

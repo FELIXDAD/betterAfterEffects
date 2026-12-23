@@ -938,3 +938,48 @@ fn enormous_layers_cast_shadows() {
         assert!(img.px(160, 100)[0] < 4, "{what}: {:?}", img.px(160, 100));
     }
 }
+
+/// Pre-comps (layers with pixels) casting shadows on each other: each one's
+/// shadow map copies those of all the others into one picture first. There
+/// was no room for these draws beside the layers', and the GPU got none of
+/// the frame's.
+#[test]
+fn many_layers_with_pixels_cast_shadows_on_each_other() {
+    let Some(gpu) = gpu() else { return };
+    // Every frame is drawn.
+    let mut r = Renderer::with_config(
+        gpu,
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..Default::default()
+        },
+    );
+    let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
+    let centre = DVec3::new(100.0, 100.0, 0.0);
+    let mut lamp = light(LightKind::Point, DVec3::new(60.0, 40.0, -300.0), centre);
+    lamp.casts_shadows = true;
+    comp.lights = vec![lamp];
+    for i in 0..24 {
+        let mut layer = plane(5.0);
+        layer.path = p(&format!("/comps/main/layers/l{i}"));
+        // A picture of its own.
+        let mut inner = RenderComp::new(p(&format!("/comps/inner{i}")), 200, 200);
+        let mut solid = plane(0.0);
+        solid.matrix_3d = None;
+        solid.opacity = 1.0 - i as f32 * 0.01;
+        inner.layers = vec![solid];
+        layer.content = LayerContent::Comp(Arc::new(inner));
+        let [x, y] = [i % 6, i / 6].map(f64::from);
+        let m = DMat4::from_translation(DVec3::new(x * 30.0, y * 45.0, 6.0 * f64::from(i)))
+            * DMat4::from_scale(DVec3::splat(0.2));
+        layer.matrix_3d = Some(m);
+        layer.material.casts_shadows = bae_render::light::ShadowMode::On;
+        comp.layers.push(layer);
+    }
+    // The first frame tests the casters, the next ones draw maps.
+    for frame in 0..3 {
+        let img = render(&mut r, &comp);
+        assert_eq!(img.px(20, 20)[3], 255, "frame {frame}: a layer is there");
+    }
+}

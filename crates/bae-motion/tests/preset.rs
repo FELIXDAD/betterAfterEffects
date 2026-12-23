@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use bae_model::effect::{EffectParamDef, ParamKind};
 use bae_model::{EffectDef, Value};
 use bae_motion::preset::read_preset;
 
@@ -104,6 +105,10 @@ fn effect(match_name: &str, value: f64) -> Vec<u8> {
 
 /// A pseudo effect whose parameter 1 is a point at `value`.
 fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
+    point_effect_with(match_name, value, None)
+}
+
+fn point_effect_with(match_name: &str, value: [f64; 2], expression: Option<&str>) -> Vec<u8> {
     let mut pard = vec![0u8; 160];
     pard[15] = 6;
     let param = format!("{match_name}-0001");
@@ -113,6 +118,10 @@ fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
         .iter()
         .flat_map(|v| v.to_be_bytes())
         .collect();
+    let mut property = vec![leaf(b"tdb4", &tdb4), leaf(b"cdat", &cdat)];
+    if let Some(expression) = expression {
+        property.push(leaf(b"Utf8", expression.as_bytes()));
+    }
     list(
         b"sspc",
         &[
@@ -122,7 +131,7 @@ fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
                 b"tdgp",
                 &[
                     cstr(b"tdmn", &param),
-                    list(b"tdbs", &[leaf(b"tdb4", &tdb4), leaf(b"cdat", &cdat)]),
+                    list(b"tdbs", &property),
                     cstr(b"tdmn", "ADBE Group End"),
                 ],
             ),
@@ -136,6 +145,17 @@ fn ffx(targets: &[(&[&str], &str)], parts: &[Vec<u8>]) -> Vec<u8> {
 
 /// A preset saved from a layer of `size`.
 fn ffx_saved_at(targets: &[(&[&str], &str)], parts: &[Vec<u8>], size: [u16; 2]) -> Vec<u8> {
+    ffx_saved_in(targets, parts, size, [1.0; 2])
+}
+
+/// A preset saved from a layer of `size`, with the pixel aspect ratios of the
+/// layer and its comp.
+fn ffx_saved_in(
+    targets: &[(&[&str], &str)],
+    parts: &[Vec<u8>],
+    size: [u16; 2],
+    aspect: [f64; 2],
+) -> Vec<u8> {
     let tdsp = |path: &[&str]| {
         let items: Vec<_> = path
             .iter()
@@ -146,6 +166,8 @@ fn ffx_saved_at(targets: &[(&[&str], &str)], parts: &[Vec<u8>], size: [u16; 2]) 
     let mut beso = vec![0u8; 56];
     beso[28..30].copy_from_slice(&size[0].to_be_bytes());
     beso[30..32].copy_from_slice(&size[1].to_be_bytes());
+    beso[32..40].copy_from_slice(&aspect[0].to_be_bytes());
+    beso[40..48].copy_from_slice(&aspect[1].to_be_bytes());
     let mut body = vec![leaf(b"beso", &beso)];
     for (path, name) in targets {
         body.push(tdsp(path));
@@ -250,6 +272,98 @@ fn ae_preset_points_are_pixels_of_the_layer_they_were_saved_from() {
         preset.effects[0].values["param:0001"],
         Value::Vec2([360.0, 121.5])
     );
+}
+
+/// Levels and Hue/Saturation keep their settings in custom data, which a
+/// preset has too: AE's own Invert Alpha, Magma and 24 others did nothing.
+#[test]
+fn ae_presets_bring_the_settings_of_levels() {
+    const LEVELS: &str = "ADBE Easy Levels2";
+    let id = |n: u32| format!("{LEVELS}-{n:04}");
+    let pard = |kind: u8| {
+        let mut pard = vec![0u8; 160];
+        pard[15] = kind;
+        leaf(b"pard", &pard)
+    };
+    // Alpha's output black and white swapped.
+    let mut settings = [[0.0f32, 1.0, 1.0, 0.0, 1.0]; 5];
+    settings[4] = [0.0, 1.0, 1.0, 1.0, 0.0];
+    let mut data = vec![0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1];
+    data.extend(settings.iter().flatten().flat_map(|v| v.to_be_bytes()));
+    let effect = list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Levels"),
+            list(
+                b"parT",
+                &[
+                    cstr(b"tdmn", &id(1)),
+                    pard(7),
+                    cstr(b"tdmn", &id(2)),
+                    pard(11),
+                    cstr(b"tdmn", &id(6)),
+                    pard(10),
+                ],
+            ),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", &id(1)),
+                    tdbs(5.0),
+                    cstr(b"tdmn", &id(2)),
+                    tdbs(0.0),
+                    list(b"aRbs", &[leaf(b"aRbp", &data)]),
+                    cstr(b"tdmn", &id(6)),
+                    tdbs(0.0),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+        ],
+    );
+    let bytes = ffx(
+        &[(&["ADBE Effect Parade", LEVELS], "Invert Alpha")],
+        &[effect],
+    );
+    let slider = || ParamKind::Slider {
+        valid_min: 0.0,
+        valid_max: 1.0,
+        slider_min: 0.0,
+        slider_max: 1.0,
+        precision: 0,
+        integer: false,
+        display: "none".into(),
+    };
+    let channel = ParamKind::Popup {
+        options: ["RGB", "Red", "Green", "Blue", "Alpha"]
+            .map(Into::into)
+            .into(),
+    };
+    let mut kinds = vec![channel, ParamKind::ArbitraryData];
+    kinds.extend(std::iter::repeat_with(slider).take(5));
+    let params = kinds.into_iter().zip(1..).map(|(kind, id)| EffectParamDef {
+        id,
+        name: format!("Setting {id}"),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    });
+    let levels = Arc::new(EffectDef {
+        match_name: LEVELS.into(),
+        name: "Levels".into(),
+        category: String::new(),
+        plugin: None,
+        params: params.collect(),
+        thread_safe: true,
+        gpu: false,
+    });
+    let preset = read_preset(&bytes, &|_| Some(levels.clone())).unwrap();
+    let values = &preset.effects[0].values;
+    let want = settings.iter().flatten().map(|v| f64::from(*v)).collect();
+    assert_eq!(values["param:0002"], Value::FloatList(want));
+    // The controls show the channel selected.
+    assert_eq!(values["param:0006"], Value::Float(1.0));
+    assert_eq!(values["param:0007"], Value::Float(0.0));
 }
 
 #[test]
@@ -588,4 +702,42 @@ fn ae_preset_paths_are_in_pixels() {
     assert_eq!(path.vertices, corners.map(|c| c.map(f64::from)));
     let straight = [&path.in_tangents, &path.out_tangents];
     assert!(straight.iter().all(|t| t.iter().all(|h| *h == [0.0; 2])));
+}
+
+/// A property a preset only has an expression for keeps the layer's own value,
+/// and a point with one is a fraction of the layer it goes on, which `value`
+/// reads (AE 26.2.1: Separate XYZ Position, Chip Foil).
+#[test]
+fn ae_presets_leave_the_value_under_an_expression_to_the_layer() {
+    let bytes = ffx_saved_in(
+        &[
+            (&["ADBE Transform Group", "ADBE Rotate Z"], "Rotation"),
+            (&["ADBE Transform Group", "ADBE Opacity"], "Opacity"),
+            (&["ADBE Effect Parade", "Pseudo/where"], "Where"),
+            (&["ADBE Effect Parade", "Pseudo/where"], "Where 2"),
+        ],
+        &[
+            tdbs_with(15.0, 1, "value + 1"),
+            tdbs(0.5),
+            point_effect_with("Pseudo/where", [0.5, 0.25], Some("value")),
+            point_effect("Pseudo/where", [0.5, 0.25]),
+        ],
+        [720, 486],
+        [0.9, 0.9],
+    );
+    let preset = read_preset(&bytes, &|_| None).unwrap();
+    let [rotation, opacity] = preset.properties.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert_eq!(rotation.value, None);
+    assert_eq!(rotation.expression.as_deref(), Some("value + 1"));
+    assert_eq!(opacity.value, Some(Value::Float(50.0)));
+    let [with, without] = preset.effects.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert_eq!(with.values["param:0001"], Value::Vec2([0.5, 0.25]));
+    assert_eq!(with.fractions, ["param:0001"]);
+    assert_eq!(without.values["param:0001"], Value::Vec2([360.0, 121.5]));
+    assert_eq!(without.pixel_aspect, Some(0.9));
+    assert!(without.fractions.is_empty());
 }

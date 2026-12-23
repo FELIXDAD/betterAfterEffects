@@ -1,66 +1,44 @@
+struct Level {
+    rect: vec4i,
+    // Its cells per pixel of the layer.
+    scale: vec2f,
+    at: i32,
+    padding: i32,
+}
+
 struct CompoundBlur {
     map_image: FxImage,
-    levels: array<FxImage, 7>,
+    source: FxImage,
     roi: vec4i,
     layer: vec4i,
-    radii_0: vec4f,
-    radii_1: vec4f,
-    grid: f32,
+    radius: f32,
+    deepest: u32,
     placement: u32,
     invert: u32,
     is_float: u32,
+    levels: array<Level, 12>,
 }
 
 @group(0) @binding(0) var<uniform> u: CompoundBlur;
 @group(0) @binding(1) var map_tex: texture_2d<f32>;
-@group(0) @binding(2) var level_0: texture_2d<f32>;
-@group(0) @binding(3) var level_1: texture_2d<f32>;
-@group(0) @binding(4) var level_2: texture_2d<f32>;
-@group(0) @binding(5) var level_3: texture_2d<f32>;
-@group(0) @binding(6) var level_4: texture_2d<f32>;
-@group(0) @binding(7) var level_5: texture_2d<f32>;
-@group(0) @binding(8) var level_6: texture_2d<f32>;
-@group(0) @binding(9) var output_tex: texture_storage_2d<WORKING_FORMAT, write>;
+@group(0) @binding(2) var source_tex: texture_2d<f32>;
+@group(0) @binding(3) var odd_levels: texture_2d<f32>;
+@group(0) @binding(4) var even_levels: texture_2d<f32>;
+@group(0) @binding(5) var output_tex: texture_storage_2d<WORKING_FORMAT, write>;
 
-fn level(index: u32, p: vec2f) -> vec4f {
-    switch index {
-        case 0u: { return fx_sample(level_0, u.levels[0], p, false); }
-        case 1u: { return fx_bilinear(level_1, u.levels[1], p, false); }
-        case 2u: { return fx_bilinear(level_2, u.levels[2], p, false); }
-        case 3u: { return fx_bilinear(level_3, u.levels[3], p, false); }
-        case 4u: { return fx_bilinear(level_4, u.levels[4], p, false); }
-        case 5u: { return fx_bilinear(level_5, u.levels[5], p, false); }
-        default: { return fx_bilinear(level_6, u.levels[6], p, false); }
-    }
+fn cell(tex: texture_2d<f32>, level: Level, c: vec2i) -> vec4f {
+    if any(c < level.rect.xy) || any(c >= level.rect.zw) { return vec4f(0.0); }
+    return textureLoad(tex, c - level.rect.xy + vec2i(0, level.at), 0);
 }
 
-fn gaussian_cdf(x: vec2f) -> vec2f {
-    let q = clamp(x, vec2f(-6.0), vec2f(6.0));
-    return 1.0 / (1.0 + exp(-1.59577 * (q + 0.044715 * q * q * q)));
-}
-
-// The measured edge response has a narrower transition and a longer tail
-// than a single Gaussian.
-fn compound_cdf(distance: vec2f, radius: f32) -> vec2f {
-    let x = (distance + 0.19) / (radius + 0.84) - 0.27;
-    return mix(1.0 / (1.0 + exp(-1.85 * x)), 1.0 / (1.0 + exp(-10.2 * x)), 0.10);
-}
-
-fn gaussian_coverage(near: vec2f, far: vec2f, radius: f32) -> f32 {
-    if radius == 0.0 { return 1.0; }
-    let sigma = 1.05 * radius + 0.6;
-    let a = gaussian_cdf(near / sigma) + gaussian_cdf(far / sigma) - 1.0;
-    return a.x * a.y;
-}
-
-fn edge_gain(px: vec2f, radius: f32, lo: f32, hi: f32, blend: f32) -> f32 {
-    let near = (px - vec2f(u.layer.xy)) * u.grid;
-    let far = (vec2f(u.layer.zw) - px) * u.grid;
-    let r = max(radius, 1.0);
-    let a = max(compound_cdf(near, r) + compound_cdf(far, r) - 1.0, vec2f(0.0));
-    let desired = mix(1.0, a.x * a.y, saturate(radius));
-    let model = mix(gaussian_coverage(near, far, lo), gaussian_coverage(near, far, hi), blend);
-    return clamp(desired / max(model, 0.01), 0.0, 1.2);
+fn between(tex: texture_2d<f32>, level: Level, px: vec2f) -> vec4f {
+    let c = (px - vec2f(u.layer.xy)) * level.scale - 0.5;
+    let q = vec2i(floor(c));
+    let f = fract(c);
+    return mix(
+        mix(cell(tex, level, q), cell(tex, level, q + vec2i(1, 0)), f.x),
+        mix(cell(tex, level, q + vec2i(0, 1)), cell(tex, level, q + 1), f.x),
+        f.y);
 }
 
 fn map_luma(px: vec2f) -> f32 {
@@ -79,26 +57,23 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if any(p >= u.roi.zw) { return; }
     let px = vec2f(p) + 0.5;
     let luma = map_luma(px);
-    let radius = min(select(luma, 1.0 - luma, u.invert != 0u) * u.radii_1.w, 31.0);
-    if radius == 0.0 {
-        textureStore(output_tex, id.xy, level(0u, px));
-        return;
+    let radius = select(luma, 1.0 - luma, u.invert != 0u) * u.radius;
+    // Radius 1 is the first half, 3 the second, 7 the third.
+    let depth = min(select(log2(1.0 + radius), radius, radius <= 1.0), f32(u.deepest));
+    let upper = min(u32(depth), u.deepest - 1u);
+    let weight = depth - f32(upper);
+    let upper_is_odd = (upper & 1u) == 1u;
+    let odd = select(upper + 1u, upper, upper_is_odd);
+    let even = select(upper, upper + 1u, upper_is_odd);
+    let share = select(1.0 - weight, weight, upper_is_odd);
+    var c = vec4f(0.0);
+    if share < 1.0 { c = (1.0 - share) * between(odd_levels, u.levels[odd], px); }
+    if share > 0.0 {
+        if even == 0u {
+            c += share * fx_sample(source_tex, u.source, px, false);
+        } else {
+            c += share * between(even_levels, u.levels[even], px);
+        }
     }
-
-    let radii = array<f32, 7>(
-        u.radii_0.x, u.radii_0.y, u.radii_0.z, u.radii_0.w,
-        u.radii_1.x, u.radii_1.y, u.radii_1.z);
-    var upper = 1u;
-    for (var i = 1u; i < 6u; i++) {
-        if radii[i] < radius { upper += 1u; }
-    }
-    let a = radii[upper - 1u];
-    let b = radii[upper];
-    let weight = saturate((radius - a) / (b - a));
-    var c = level(upper, px);
-    if weight < 1.0 {
-        c = mix(level(upper - 1u, px), c, weight);
-    }
-    let rgba = c * edge_gain(px, radius, a, b, weight);
-    textureStore(output_tex, id.xy, select(saturate(rgba), rgba, u.is_float != 0u));
+    textureStore(output_tex, id.xy, select(saturate(c), c, u.is_float != 0u));
 }

@@ -271,22 +271,28 @@ impl Effect for Morphology {
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let p = Params::new(&self.def, params);
-        let grows = if self.choker {
-            p.f(2) < 0.0 || p.popup(1) == 2
-        } else {
-            matches!(p.popup(3), 2 | 6) && matches!(p.popup(1), 2..=4)
-        };
-        let domain = image_grid::layer_rect(params);
-        if grows && !domain.is_empty() {
-            if self.choker && p.popup(1) == 2 {
-                return input.union(&domain);
-            }
-            return input
-                .inflate(self.radius(params))
-                .intersect(&domain)
-                .union(&input);
+        if self.choker && p.popup(1) == 2 {
+            return input.union(&image_grid::layer_rect(params));
         }
-        input
+        // Maximum lets the alpha grow, past the layer's edges too, black where
+        // only the alpha is asked for; the two that go back end where they
+        // began (AE 26.2.1).
+        let grows = if self.choker {
+            p.f(2) < 0.0
+        } else {
+            matches!(p.popup(3), 2 | 6) && p.popup(1) == 2
+        };
+        if !grows {
+            return input;
+        }
+        let r = self.radius(params);
+        let reach = |on: bool| if on { r } else { 0 };
+        Step {
+            x: reach(self.choker || p.popup(4) != 3),
+            y: reach(self.choker || p.popup(4) != 2),
+            minimum: false,
+        }
+        .read(input)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
@@ -389,11 +395,21 @@ impl Setup {
         let grid = image_grid::grid_scale(params, input);
         let domain =
             image_grid::layer_rect(params).union(&image_grid::pixel_rect(input.rect, 1.0 / grid));
+        // What each step has to read: a maximum or a blur reaches past what it
+        // was given, for the steps after it too.
+        let mut domains = vec![domain; steps.len()];
+        for (i, step) in steps[..steps.len() - 1].iter().enumerate() {
+            domains[i + 1] = if step.minimum {
+                domains[i]
+            } else {
+                step.read(domains[i])
+            };
+        }
         let mut rects = vec![roi; steps.len() + 1];
         for (i, &step) in steps.iter().enumerate().rev() {
-            rects[i] = step.read(rects[i + 1]).intersect(&domain);
+            rects[i] = step.read(rects[i + 1]).intersect(&domains[i]);
         }
-        let work_roi = rects[1].union(&roi);
+        let work_roi = rects[1..].iter().fold(roi, |all, r| all.union(r));
         let work_rect = image_grid::pixel_rect(work_roi, grid);
         let work: Vec<_> = (0..(steps.len() - 1).min(2))
             .map(|_| target.allocate(work_rect, grid))
@@ -413,7 +429,7 @@ impl Setup {
             let origin = if last { roi } else { work_roi };
             w.i32s(64, &image_grid::rect4(rects[i]))
                 .i32s(80, &image_grid::rect4(rects[i + 1]))
-                .i32s(96, &image_grid::rect4(domain))
+                .i32s(96, &image_grid::rect4(domains[i]))
                 .i32s(112, &[step.x, step.y, origin.x0, origin.y0])
                 .f32(128, sigma)
                 .u32(132, mask)

@@ -46,6 +46,21 @@ impl LayerTiming {
         if s.abs() < 1.0 { s.signum() } else { s }
     }
 
+    /// The layer of a source that ends at layer time `end`: it shows nothing
+    /// past that.
+    pub fn ending_at(self, end: Time) -> Self {
+        let end = self.comp_time(end);
+        let cut = |t: Time| match self.stretch_percent() > 0.0 {
+            true => t.min(end),
+            false => t.max(end),
+        };
+        LayerTiming {
+            in_point: cut(self.in_point),
+            out_point: cut(self.out_point),
+            ..self
+        }
+    }
+
     /// `layerTime = (compTime - startTime) * 100 / stretch`.
     pub fn layer_time(&self, comp_time: Time) -> Time {
         let s = self.stretch_percent();

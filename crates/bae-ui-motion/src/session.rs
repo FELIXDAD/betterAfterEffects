@@ -74,9 +74,7 @@ pub fn group_id(prim: &PrimPath) -> Option<String> {
     if parent.parent().is_some_and(|p| p.name() == "animators") {
         return Some(format!("{prim}#selector"));
     }
-    let layer = prim
-        .ancestors()
-        .find(|a| a.parent().is_some_and(|p| p.name() == "layers"))?;
+    let layer = prim.layer()?;
     Some(format!("{layer}#{prim}"))
 }
 
@@ -435,22 +433,18 @@ impl Scrub {
     }
 
     /// What the evaluators show while the drag lasts: each target's attribute
-    /// as the commit will leave it ([`bae_motion::keys::spec_with_value_at`]).
+    /// as the commit will leave it ([`bae_motion::keys::specs_with_edits`]).
     pub fn overrides(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
-        self.targets()
-            .filter(|(p, _)| stage.has_prim(p))
-            .map(|(p, v)| bae_anim::AttrOverride {
-                prim: p.clone(),
-                attr: self.attr.clone(),
-                spec: bae_motion::keys::spec_with_value_at(
-                    stage,
-                    p,
-                    &self.attr,
-                    query::to_key_time(stage, p, self.time),
-                    v.clone(),
-                    self.auto_key,
-                ),
-            })
+        let edits = self.targets().filter(|(p, _)| stage.has_prim(p));
+        let edits = edits.map(|(p, v)| bae_motion::keys::ValueEdit {
+            path: p.clone(),
+            attr: self.attr.clone(),
+            time: query::to_key_time(stage, p, self.time),
+            value: v.clone(),
+        });
+        bae_motion::keys::specs_with_edits(stage, edits.collect(), self.auto_key)
+            .into_iter()
+            .map(|(prim, attr, spec)| bae_anim::AttrOverride { prim, attr, spec })
             .collect()
     }
 

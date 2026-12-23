@@ -1626,13 +1626,23 @@ mod tests {
                         ..FrameRequest::new(0)
                     })
                     .unwrap();
+                // EXR holds linear light: the project's numbers without its
+                // gamma (2.4 with no working space).
+                let gamma = if format == "exr" { 1.0 / 2.4 } else { 1.0 };
                 let frame = bae_media::export::convert_frame(
                     &frame,
-                    PixelFormat::Rgba8,
+                    PixelFormat::Rgba32Float,
                     AlphaMode::Straight,
                 );
-                let worst = frame
-                    .data
+                let data: Vec<u8> = (0..frame.height)
+                    .flat_map(|y| (0..frame.width).map(move |x| (x, y)))
+                    .flat_map(|(x, y)| {
+                        let [r, g, b, a] = frame.pixel_f32(x, y);
+                        let [r, g, b] = [r, g, b].map(|v| v.max(0.0).powf(gamma));
+                        [r, g, b, a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+                    })
+                    .collect();
+                let worst = data
                     .iter()
                     .zip(want)
                     .enumerate()

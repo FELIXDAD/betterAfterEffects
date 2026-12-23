@@ -274,6 +274,12 @@ fn refresh_locale(vm: &mut Vm) -> Result<(), String> {
 }
 
 /// An engine with the host code loaded.
+/// Tests: engines made from now on collect objects wherever they may, not
+/// only when there are many.
+#[doc(hidden)]
+pub static COLLECT_ALWAYS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     let interactive = matches!(
         &bridge,
@@ -284,6 +290,7 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     );
     let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
+    e.vm.heap.always = COLLECT_ALWAYS.load(std::sync::atomic::Ordering::Relaxed);
     e.vm.host = Some(Box::new(bridge));
     e.define_function("__host", 2, host_function);
     e.define_function("__hostValue", 2, host_value_function);
@@ -336,8 +343,7 @@ fn finish(
     let v = match r {
         Ok(v) => v,
         Err(err) => {
-            let stopped = e.vm.deadline.is_some_and(|d| Instant::now() >= d)
-                && err.message.contains("Execution halted");
+            let stopped = is_stopped(e, &err);
             return Err(describe(&err, stopped.then_some(limit)));
         }
     };
@@ -373,7 +379,10 @@ pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<
     refresh_locale(&mut e.vm)?;
     let r = e.run(source, &file);
     let result = finish(&mut e, r, limit, true);
-    MAIN.with(|m| *m.borrow_mut() = Some(e));
+    // What filled the memory may be in a global variable: that goes.
+    if !matches!(&result, Err(error) if error.contains("Out of memory")) {
+        MAIN.with(|m| *m.borrow_mut() = Some(e));
+    }
     result
 }
 
@@ -404,15 +413,28 @@ pub(crate) fn interactive(
             (e.run(&source, file.as_deref().unwrap_or("script")), false)
         }
     };
-    let r = r.and_then(|v| {
-        let finish_ui = if dock {
-            "__finishUI(__dock)"
-        } else {
-            "__finishUI(null)"
-        };
-        e.run_host(finish_ui, "bae-host.js").map(|_| v)
-    });
+    let dock = if dock { "__dock" } else { "null" };
+    let r = match r {
+        Ok(v) => e
+            .run_host(&format!("__finishUI({dock}, null)"), "bae-host.js")
+            .map(|_| v),
+        // Stopped, or out of memory: the engine ends.
+        Err(err) if is_stopped(&e, &err) || err.message.contains("Out of memory") => Err(err),
+        // As in AE: an error ends the script, but its windows and tasks stay.
+        Err(err) => {
+            let told = Json::from(describe(&err, None));
+            match e.run_host(&format!("__finishUI({dock}, {told})"), "bae-host.js") {
+                Ok(Value::Bool(false)) => Err(err),
+                went_on => went_on,
+            }
+        }
+    };
     finish(&mut e, r, limit, false)
+}
+
+/// The run took too long.
+fn is_stopped(e: &Engine, err: &ScriptError) -> bool {
+    e.vm.deadline.is_some_and(|d| Instant::now() >= d) && err.message.contains("Execution halted")
 }
 
 /// A persistent session ([`crate::ScriptSessions`]): each source runs in

@@ -94,13 +94,26 @@ impl bae_ui::DialogHost for Host {
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         if let Some(sessions) = cx.resources.get::<bae_script::ScriptSessions>() {
-            let (tasks, next) = sessions.due_tasks(std::time::Instant::now());
-            for task in tasks {
-                cx.invoke_with(RUN_SCRIPT, task);
-                cx.invoke(super::scripts::REPORT);
-            }
-            if let Some(delay) = next {
-                ctx.request_repaint_after(delay);
+            let now = std::time::Instant::now();
+            // As in AE 26.2: no task runs while a dialog is open or the render
+            // queue renders; one that was due meanwhile runs once after that.
+            let rendering = cx
+                .resources
+                .get::<crate::SharedRenderQueue>()
+                .is_some_and(|queue| queue.lock().is_running());
+            if rendering || bae_ui::modal_open(ctx) {
+                if sessions.next_task(now).is_some() {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                }
+            } else {
+                let (tasks, next) = sessions.due_tasks(now);
+                for task in tasks {
+                    cx.invoke_with(RUN_SCRIPT, task);
+                    cx.invoke(super::scripts::REPORT);
+                }
+                if let Some(delay) = next {
+                    ctx.request_repaint_after(delay);
+                }
             }
         }
         for window in self.0.windows() {
@@ -173,11 +186,12 @@ impl Panel for Dock {
             }
         }
     }
-    fn on_close(&mut self, _: &mut PanelContext<'_>) {
-        for w in self.windows.windows() {
-            if w.panel.as_ref() == Some(&self.panel) {
-                self.windows.dismiss(w.id);
-            }
+    fn on_close(&mut self, cx: &mut PanelContext<'_>) {
+        let sessions = cx.resources.get::<bae_script::ScriptSessions>();
+        let sessions = sessions.cloned().unwrap_or_default();
+        for told in self.windows.close_panel(&self.panel, &sessions) {
+            cx.invoke_with(RUN_SCRIPT, told);
+            cx.invoke(super::scripts::REPORT);
         }
     }
 }

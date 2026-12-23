@@ -42,6 +42,17 @@ pub enum RenderError {
         /// What went wrong.
         message: String,
     },
+    /// A frame of an export needs footage that is there but cannot be read
+    /// ([`crate::export::ExportSettings::stop_at_unreadable`]).
+    #[error("footage “{file}” could not be read on frame {frame}: {message}")]
+    UnreadableFootage {
+        /// The file.
+        file: String,
+        /// The frame number, or its position in the export.
+        frame: i64,
+        /// What went wrong (the decoder's reason).
+        message: String,
+    },
     /// The texture would exceed the device limits.
     #[error("image of {width}×{height} exceeds the GPU texture limit {limit}")]
     TooLarge {
@@ -96,6 +107,10 @@ pub enum RenderError {
         /// Frame width and height.
         size: [u32; 2],
     },
+    /// The graphics driver made no pipeline of an effect's shader: the layer is
+    /// drawn without the effect ([`crate::effect::effect_failed`]).
+    #[error("{0}")]
+    Pipeline(String),
     /// Something else (effect or source specific).
     #[error("{0}")]
     Other(String),

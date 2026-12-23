@@ -369,7 +369,7 @@ pub(crate) fn interactive_file(
                     Program::File(&source).eval(&ctx, host)?
                 }
             };
-            ctx.eval::<(), _>(if dock { "__finishUI(__dock)" } else { "__finishUI(null)" })?;
+            ctx.eval::<(), _>(if dock { "__finishUI(__dock, null)" } else { "__finishUI(null, null)" })?;
             if result.is_object() { return Ok(Json::Null); }
             let text = ctx.json_stringify(result)?.map(|s| s.to_string()).transpose()?;
             Ok(serde_json::from_str(text.as_deref().unwrap_or("null")).unwrap_or(Json::Null))

@@ -40,17 +40,22 @@ pub use write::{
 };
 mod color;
 mod ffx;
+mod font_records;
 mod legacy;
 mod paint;
 mod pard;
 mod puppet;
+mod settings;
 mod trackers;
 mod update;
 mod verify;
 use crate::import::{sanitize, unique_name};
 use crate::mapping::mesh;
 use crate::names;
-pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
+pub use ffx::{
+    Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
+};
+pub use font_records::{FontRecord, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, missing};
@@ -98,6 +103,10 @@ const BLEND_MODES: &[(u8, &str)] = &[
 
 const TRACK_MATTES: &[&str] = &["none", "alpha", "alpha_inverted", "luma", "luma_inverted"];
 const QUALITIES: &[&str] = &["wireframe", "draft", "best"];
+/// Light types by their number in a light layer's `ldta` (byte 139).
+const LIGHT_TYPES: &[&str] = &["parallel", "spot", "point", "ambient", "environment"];
+/// Auto-Orient ▸ Orient Each Character Independently.
+const LETTERS_ORIENT: &str = "characters_toward_camera";
 
 /// Properties AE stores as a fraction of what it shows (100 % = 1.0).
 const PERCENT_AS_FRACTION: &[&str] = &["ADBE Scale", "ADBE Opacity"];
@@ -386,7 +395,14 @@ struct Footage {
     /// for ([`alpha_mode`]), whether it is inverted, and the times it loops.
     alpha: Option<(&'static str, [f64; 3])>,
     inverted: bool,
+    /// Interpret As Linear Light, where it is not "On for 32 bpc", as AE
+    /// gives every item.
+    linear_light: Option<&'static str>,
     loops: u32,
+    /// The file's rate, where it is shown at another.
+    file_fps: Option<f64>,
+    /// Its fields and pulldown (`settings`).
+    settings: Vec<(&'static str, Value)>,
 }
 
 /// `sspc` 73 (0 straight, 1 premultiplied, 2 ignored, 3 a file without
@@ -534,7 +550,10 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             kept: None,
             alpha: None,
             inverted: false,
+            linear_light: None,
             loops: 1,
+            file_fps: None,
+            settings: Vec::new(),
         });
     }
     let file = footage_file(pin, &sspc);
@@ -561,19 +580,34 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         .u32(58)
         .map(|f| f64::from(f) / 65536.0)
         .filter(|f| *f > 0.0 && duration.is_some());
+    let sequence = file.as_ref().is_some_and(|f| f.sequence.is_some());
+    let shown = fps
+        .filter(|_| !sequence && !placeholder)
+        .and_then(|native| settings::assumed_rate(&sspc, native));
     let alpha = file.as_ref().and_then(|f| alpha_mode(&sspc, &f.path));
     Some(Footage {
         alpha,
         inverted: sspc.bit(69, 1),
+        linear_light: match pin.list_child(b"CLRS").and_then(|c| c.child(b"linl")) {
+            Some(l) if l.data.first() == Some(&0) => Some("off"),
+            Some(l) if l.data.first() == Some(&1) => Some("on"),
+            _ => None,
+        },
         loops: sspc.u32(126).unwrap_or(1),
         solid: None,
         placeholder,
         width,
         height,
         pixel_aspect,
+        settings: if placeholder {
+            Vec::new()
+        } else {
+            settings::footage(&sspc)
+        },
         file,
         duration,
-        fps,
+        fps: shown.or(fps),
+        file_fps: fps.filter(|_| shown.is_some()),
         audio: sspc.f64(160).is_some_and(|rate| rate > 0.0),
         psd_layer,
         kept,
@@ -771,6 +805,12 @@ pub(crate) fn is_kept(attr: &str) -> bool {
     pard::is_kept(attr) || color::is_kept(attr)
 }
 
+/// Whether `attr` of `/project` is a setting of AE's that BAE only keeps: a
+/// project opened has it, one that is imported into another does not.
+pub(crate) fn is_kept_setting(attr: &str) -> bool {
+    settings::is_kept(attr)
+}
+
 /// The definitions of every effect an AE project uses, as AE wrote them into
 /// it (`EfdG`): what AE's own effects are, for tests and tools without the
 /// app's registry (`encode` takes such a lookup).
@@ -839,6 +879,9 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         .chain(color::profile(&root))
     {
         set(&mut spec, &name, kept);
+    }
+    for (name, setting) in settings::project(&root) {
+        set(&mut spec, name, setting);
     }
     if !spec.attrs.is_empty() {
         doc.prims.push(PrimTree {
@@ -923,6 +966,9 @@ impl<'a> Reader<'a> {
                     set(&mut t.spec, "width", Value::Int(i64::from(f.width)));
                     set(&mut t.spec, "height", Value::Int(i64::from(f.height)));
                     set(&mut t.spec, "pixel_aspect", Value::Float(f.pixel_aspect));
+                    if let Some(guides) = settings::guides(it.chunk, (f.width, f.height)) {
+                        set(&mut t.spec, "guides", guides);
+                    }
                     if let Some(c) = f.solid {
                         set(&mut t.spec, "kind", Value::Enum("solid".into()));
                         set(&mut t.spec, "solid_color", Value::Color(c));
@@ -997,6 +1043,9 @@ impl<'a> Reader<'a> {
                         if f.inverted {
                             set(&mut t.spec, "ae:invertAlpha", Value::Bool(true));
                         }
+                        if let Some(mode) = f.linear_light {
+                            set(&mut t.spec, "linear_light", Value::Enum(mode.into()));
+                        }
                         if f.loops > 1 {
                             set(&mut t.spec, "loop", Value::Int(i64::from(f.loops)));
                         }
@@ -1009,6 +1058,13 @@ impl<'a> Reader<'a> {
                                 "frame_rate",
                                 Value::FrameRate(FrameRate::from_fps(fps)),
                             );
+                        }
+                        if let Some(fps) = f.file_fps {
+                            let rate = Value::FrameRate(FrameRate::from_fps(fps));
+                            set(&mut t.spec, settings::FILE_RATE, rate);
+                        }
+                        for (name, setting) in &f.settings {
+                            set(&mut t.spec, name, setting.clone());
                         }
                     }
                 }
@@ -1065,6 +1121,13 @@ impl<'a> Reader<'a> {
         set(s, "frame_rate", Value::FrameRate(rate));
         let duration = ticks(44).unwrap_or(0.0);
         set(s, "duration", time(duration));
+        // Where the time indicator is.
+        if let Some(now) = ticks(20).filter(|t| *t != 0.0) {
+            set(s, "ae:time", time(now));
+        }
+        if let Some(guides) = settings::guides(chunk, it.size.unwrap_or((0, 0))) {
+            set(s, "guides", guides);
+        }
         let start = ticks(28).unwrap_or(0.0);
         set(s, "work_area_start", time(start));
         let end = if cd.i32(36) == Some(-1) {
@@ -1212,10 +1275,13 @@ impl<'a> Reader<'a> {
                 }
             };
             let entries = essential_tree(&listed, &mut property);
-            if let Some(name) = template_name(chunk) {
-                set(&mut t.spec, "essential_name", Value::String(name));
-            }
             t.children.push(container("essential", entries));
+        }
+        // What AE names it at first ("Untitled") is no name.
+        let name = template_name(chunk)
+            .filter(|n| !listed.is_empty() || !["", "Untitled", "未命名"].contains(&n.as_str()));
+        if let Some(name) = name {
+            set(&mut t.spec, "essential_name", Value::String(name));
         }
         self.report = report;
         if !layers.is_empty() {
@@ -1344,10 +1410,35 @@ impl<'a> Reader<'a> {
             "off"
         };
         set(s, "auto_orient", Value::Enum(orient.into()));
+        if info.towards_letters {
+            set(s, "ae:autoOrient", Value::Enum(LETTERS_ORIENT.into()));
+            unsupported(
+                report,
+                layer_path,
+                Some("Auto-Orient"),
+                "characters that turn towards the camera, each by itself: kept, not drawn so",
+            );
+        }
         if info.kind == "light"
-            && let Some(t) = ["parallel", "spot", "point", "ambient"].get(usize::from(info.light))
+            && let Some(t) = LIGHT_TYPES.get(usize::from(info.light))
         {
             set(s, "light:type", Value::Enum((*t).into()));
+            // An environment light's picture.
+            if let Some(picture) = info.source.and_then(layer_ref) {
+                set(s, "light:source", Value::PrimRef(picture));
+            }
+        }
+        if info.flags.environment {
+            set(s, "environment_layer", Value::Bool(true));
+        }
+        if info.named {
+            set(s, "ae:isNameSet", Value::Bool(true));
+        }
+        let size =
+            source.and_then(|s| Some((s.footage.as_ref()?.width, s.footage.as_ref()?.height)));
+        let size = source.and_then(|s| s.size).or(size).unwrap_or(comp_size);
+        if let Some(guides) = settings::guides(list, size) {
+            set(s, "ae:guides", guides);
         }
         let shape = (info.kind == "mesh").then(|| usize::from(info.light));
         if let Some(shape) = shape.and_then(|s| mesh::SHAPES.get(s)) {
@@ -2217,9 +2308,6 @@ fn essential_tree(
 /// The template's name, when the comp publishes anything.
 fn template_name(comp: &Chunk<'_>) -> Option<String> {
     let list = essential_list(comp)?;
-    if !list.children.iter().any(|c| c.is_list(b"CCtl")) {
-        return None;
-    }
     list.list_child(b"CpS2").and_then(|n| n.utf8())
 }
 
@@ -3982,6 +4070,7 @@ struct LayerFlags {
     /// Frame blending on; by Pixel Motion (else Frame Mix).
     frame_blend: bool,
     pixel_motion: bool,
+    environment: bool,
     null: bool,
     guide: bool,
 }
@@ -4013,6 +4102,10 @@ struct LayerInfo {
     /// Lights: parallel, spot, point, ambient; a mesh layer's shape
     /// (`mesh::SHAPES`).
     light: u8,
+    /// Auto-Orient ▸ Orient Each Character Independently.
+    towards_letters: bool,
+    /// It has a name of its own, which is its source's.
+    named: bool,
 }
 
 impl LayerInfo {
@@ -4038,6 +4131,7 @@ impl LayerInfo {
             bicubic: f.bit(37, 6),
             frame_blend: f.bit(39, 4),
             pixel_motion: f.bit(37, 2),
+            environment: f.bit(37, 5),
         };
         let source = f.u32(40).filter(|s| *s != 0 && *s != u32::MAX);
         let src = source.and_then(|s| reader.item(s));
@@ -4064,6 +4158,7 @@ impl LayerInfo {
             },
         };
         let mut name = list.utf8().unwrap_or_default();
+        let named = !name.is_empty() && src.is_some_and(|s| s.name == name);
         if name.is_empty() {
             name = src
                 .map(|s| s.name.clone())
@@ -4090,6 +4185,8 @@ impl LayerInfo {
             quality: f.u16(4).unwrap_or(2),
             label: f.u8(61).unwrap_or(0),
             light: f.u8(139).unwrap_or(0),
+            towards_letters: f.bit(37, 4),
+            named,
         }
     }
 }

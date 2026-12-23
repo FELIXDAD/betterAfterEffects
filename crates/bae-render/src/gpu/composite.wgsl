@@ -259,20 +259,27 @@ fn set_lum(c: vec3<f32>, light: f32) -> vec3<f32> {
     return saturate(v);
 }
 
+// How light Darker and Lighter Color find a colour: AE rounds it to the
+// project's `levels` (AE-CMP-017).
+fn tone(c: vec3<f32>, levels: f32) -> f32 {
+    return select(luma(c), floor(luma(c) * levels + 0.5), levels > 0.0);
+}
+
 // Straight-colour overlap functions in AE menu order (AE-CMP-015 through 026).
-fn blend(mode: u32, b: vec3<f32>, s: vec3<f32>, bounded: bool) -> vec3<f32> {
+// `levels`: the values of an integer project's channel, 0 in float.
+fn blend(mode: u32, b: vec3<f32>, s: vec3<f32>, levels: f32) -> vec3<f32> {
     switch mode {
         case MODE_DARKEN: { return min(b, s); }
         case MODE_MULTIPLY: { return b * s; }
         case MODE_COLOR_BURN: { return burn(b, s); }
         case MODE_LINEAR_BURN: { return b + s - 1.0; }
-        case MODE_DARKER_COLOR: { return select(b, s, dot(s, vec3<f32>(1)) < dot(b, vec3<f32>(1))); }
+        case MODE_DARKER_COLOR: { return select(b, s, tone(s, levels) < tone(b, levels)); }
         case MODE_ADD: { return b + s; }
         case MODE_LIGHTEN: { return max(b, s); }
         case MODE_SCREEN: { return b + s - b * s; }
         case MODE_COLOR_DODGE: { return dodge(b, s); }
         case MODE_LINEAR_DODGE: { return min(b + s, vec3<f32>(1)); }
-        case MODE_LIGHTER_COLOR: { return select(b, s, dot(s, vec3<f32>(1)) > dot(b, vec3<f32>(1))); }
+        case MODE_LIGHTER_COLOR: { return select(b, s, tone(s, levels) > tone(b, levels)); }
         case MODE_OVERLAY: { return hard_light(s, b); }
         case MODE_SOFT_LIGHT: {
             let d = select(sqrt(max(b, vec3<f32>(0))), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3<f32>(0.25));
@@ -287,7 +294,7 @@ fn blend(mode: u32, b: vec3<f32>, s: vec3<f32>, bounded: bool) -> vec3<f32> {
         case MODE_EXCLUSION: { return b + s - 2.0 * b * s; }
         case MODE_SUBTRACT: { return b - s; }
         case MODE_DIVIDE: {
-            if bounded { return select(select(vec3<f32>(0), vec3<f32>(1), b > vec3<f32>(0)), b / s, s > vec3<f32>(0)); }
+            if levels > 0.0 { return select(select(vec3<f32>(0), vec3<f32>(1), b > vec3<f32>(0)), b / s, s > vec3<f32>(0)); }
             return clamp(b / max(s, vec3<f32>(1e-6)), vec3<f32>(-65504), vec3<f32>(65504));
         }
         case MODE_HUE: { return set_lum(set_sat(s, sat(b)), lum(b)); }
@@ -314,7 +321,7 @@ fn component_mix(mode: u32, src: vec3<f32>, back: vec3<f32>, a: f32, ab: f32, le
     if union_alpha <= 0.0 { return vec4<f32>(0); }
     var base = (bp + src * opacity * (1.0 - base_alpha)) / union_alpha;
     if levels > 0.0 { base = floor(base * levels + 0.5) / levels; }
-    let transferred = blend(mode, base, src, levels > 0.0);
+    let transferred = blend(mode, base, src, levels);
     return vec4<f32>(union_alpha * mix(base, transferred, opacity), union_alpha);
 }
 
@@ -480,6 +487,30 @@ fn large_area(a: vec2<f32>, b: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
     return sum;
 }
 
+// `GpuContext::loads_edge_texels`.
+override LOAD_EDGE_TEXELS: bool = false;
+
+// Bilinear interpolation of the layer's image at `q`, in texels, at most half
+// a texel within `end`, where its content ends. With `LOAD_EDGE_TEXELS` a
+// lookup that reached the texel beyond, if with weight 0, loads its texels,
+// weighted in the 1/256 steps of the filter.
+fn src_linear(q: vec2<f32>, end: vec2<f32>, inv_size: vec2<f32>) -> vec4<f32> {
+    let last = ceil(end) - 1.0;
+    // (The coordinates of 16384 texels are good to 1/200.)
+    if !LOAD_EDGE_TEXELS || all(q < last + (0.5 - 1.0 / 64.0)) {
+        return textureSampleLevel(t_src, s_linear, q * inv_size, 0.0);
+    }
+    let first = floor(q - 0.5);
+    let f = round((q - 0.5 - first) * 256.0) / 256.0;
+    let a = vec2<i32>(first);
+    let b = vec2<i32>(min(first + 1.0, last));
+    return mix(
+        mix(textureLoad(t_src, a, 0), textureLoad(t_src, vec2<i32>(b.x, a.y), 0), f.x),
+        mix(textureLoad(t_src, vec2<i32>(a.x, b.y), 0), textureLoad(t_src, b, 0), f.x),
+        f.y,
+    );
+}
+
 // AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
 // rotated, anisotropic, off the pixel grid): every source texel under a box
 // `widths` texels wide along the source axes, centred on the pixel, weighted
@@ -513,7 +544,7 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
             let wx0 = min(b.x, x + 1.0) - max(a.x, x);
             let wx1 = select(0.0, min(b.x, x + 2.0) - (x + 1.0), gx + 1 < count.x);
             let px = x + 0.5 + wx1 / (wx0 + wx1);
-            acc += textureSampleLevel(t_src, s_linear, vec2<f32>(px, py) * inv_size, 0.0) * ((wx0 + wx1) * (wy0 + wy1));
+            acc += src_linear(vec2<f32>(px, py), rect.zw, inv_size) * ((wx0 + wx1) * (wy0 + wy1));
         }
     }
     return area_value(acc, w, a, b, straight);
@@ -592,7 +623,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         } else if !minified && (flags & FLAG_BICUBIC) != 0u {
             src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
         } else if !minified {
-            src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
+            src = src_linear(clamp(u, lo, hi), d.rect.zw, d.src.xy);
         } else {
             src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u, (flags & FLAG_AREA) != 0u);
             // The box already weighs the layer's edge.
@@ -795,7 +826,7 @@ fn blend_px(d: Draw, p: vec2<f32>, src_in: vec4<f32>, b: vec4<f32>, light: vec3<
     if mode >= MODE_HUE && mode <= MODE_LUMINOSITY && (flags & FLAG_PRESERVE) == 0u {
         return component_mix(mode, cs, cb, a_s, a_b, d.tgt.w);
     }
-    var bl = blend(mode, cb, cs, clamped);
+    var bl = blend(mode, cb, cs, d.tgt.w);
     if clamped {
         bl = clamp(bl, vec3<f32>(0.0), vec3<f32>(1.0));
     }

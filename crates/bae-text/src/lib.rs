@@ -26,6 +26,7 @@ pub mod animator;
 pub mod blur;
 pub mod fonts;
 pub mod layout;
+mod named;
 pub mod outline;
 pub mod path;
 #[cfg(feature = "render")]
@@ -39,6 +40,7 @@ pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text,
 };
+pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};
 
 /// [`bae_render::SourceProvider`] ID for text layers. `CustomContent::data` holds

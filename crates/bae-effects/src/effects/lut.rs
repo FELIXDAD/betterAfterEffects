@@ -115,6 +115,13 @@ impl Pass {
             entry: "main".into(),
             variant: gpu::format_key(format),
         };
+        // What the target holds: a log curve decodes to much more than a half
+        // float does (a 32 bpc project on a device that cannot blend floats).
+        let most = if format == wgpu::TextureFormat::Rgba16Float {
+            "65504.0"
+        } else {
+            "3.4e38"
+        };
         let kernel = gpu::runtime(gpu).kernel(&key, || {
             let mut bindings = vec![
                 (0, Binding::Uniform((64 + values.len()) as u32)),
@@ -141,6 +148,7 @@ impl Pass {
             let names: Vec<_> = names.iter().map(String::as_str).collect();
             source += &bae_gpu::wgsl!("lut.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
+                .replace("MOST", most)
                 .replace(
                     "APPLY_LUT",
                     &snippet.call("c.rgb", "u.color", &names, false),

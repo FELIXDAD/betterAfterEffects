@@ -43,6 +43,28 @@ impl Settings {
             detailed: get(36) == Some(Value::Bool(true)),
         }
     }
+    /// The zoom of the specified angle of view in a picture `width` pixels
+    /// wide, or `None` when it is to be found.
+    pub fn zoom(self, width: u32) -> Result<Option<f64>, &'static str> {
+        if self.shot != 4 {
+            return Ok(None);
+        }
+        if self.angle <= 0. {
+            return Err(ANGLE);
+        }
+        let zoom = crate::camera::lens::zoom_from_angle(self.angle, f64::from(width));
+        if zoom >= crate::camera::MIN_ZOOM {
+            Ok(Some(zoom))
+        } else {
+            Err(WIDE)
+        }
+    }
+}
+/// The widest angle of view, in hundredths of a degree, of a camera whose
+/// picture is `width` pixels wide.
+pub fn widest_angle(width: u32) -> f64 {
+    let half = f64::from(width) / 2. / crate::camera::MIN_ZOOM;
+    (2. * half.atan().to_degrees() * 100.).floor() / 100.
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Sample {
@@ -167,6 +189,10 @@ pub const DEPTH: &str =
     "Insufficient parallax. Try Tripod Pan for rotation or Mostly Flat Scene for a plane.";
 pub const UNSTABLE: &str =
     "No consistent camera motion. Mask moving objects or split the shot and analyze again.";
+// Short enough for the column the analysis' progress is in.
+pub const ANGLE: &str = "Enter an angle of view";
+/// `@0` is the [`widest_angle`].
+pub const WIDE: &str = "Maximum angle: @0°";
 pub struct Measurements {
     pub time: Time,
     pub samples: Vec<Sample>,
@@ -185,17 +211,7 @@ pub fn solve(
     if frames.len() < 2 || size.contains(&0) {
         return Err(SHORT.into());
     }
-    let zoom = if settings.shot == 4 {
-        if !(0. < settings.angle && settings.angle < 180.) {
-            return Err("Specify a horizontal angle of view between 0 and 180 degrees".into());
-        }
-        Some(crate::camera::lens::zoom_from_angle(
-            settings.angle,
-            f64::from(size[0]),
-        ))
-    } else {
-        None
-    };
+    let zoom = settings.zoom(size[0])?;
     if cancelled() {
         return Err(STOPPED.into());
     }

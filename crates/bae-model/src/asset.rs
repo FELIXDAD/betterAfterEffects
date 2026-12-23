@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::compose::PrimView;
 use crate::op::Op;
 use crate::path::PrimPath;
-use crate::time::Time;
+use crate::time::{FrameRate, Time};
 use crate::value::Value;
 
 mod places;
@@ -35,6 +35,8 @@ pub mod attrs {
     pub const HASH: &str = "file:hash";
     /// Packaged trimmed clip: time of the footage item at the file's first frame.
     pub const TRIM_START: &str = "file:trim_start";
+    /// The movie's own frame rate, where another is assumed ([`AssumedRate`]).
+    pub const FRAME_RATE: &str = "file:frame_rate";
 }
 
 /// Incremented by Replace Footage, including a reload of the same path.
@@ -156,8 +158,10 @@ impl AssetFile {
         ]
     }
 
-    /// The time in the file that shows footage item time `item_time`: the same
-    /// time, or earlier by [`trim_start`](Self::trim_start) for a trimmed copy.
+    /// The time in the file that is heard at footage item time `item_time`: the
+    /// same time, or earlier by [`trim_start`](Self::trim_start) for a trimmed
+    /// copy. (Also what is seen, unless a frame rate is assumed:
+    /// [`picture_time`].)
     pub fn file_time(&self, item_time: Time) -> Time {
         match self.trim_start {
             Some(start) => item_time - start,
@@ -168,6 +172,99 @@ impl AssetFile {
     pub fn file_name(&self) -> &str {
         self.original.rsplit('/').next().unwrap_or(&self.original)
     }
+}
+
+/// Interpret Footage's "Assume this frame rate": the footage item shows the
+/// frames one after the other at this rate, slower or faster than the file has
+/// them.
+///
+/// As measured in AE 26.2.1 (24 fps assumed to be 12, 23.976, 48 and 60): at item
+/// time `t` the frame `floor(t × rate)` is seen, and the item is as long as its
+/// frames take. The sound stays as it is in the file, speed and pitch. Layers
+/// keep their times and keyframes; what goes past the end of an item that got
+/// shorter (an out point, where a time remap goes) counts as its end, until it is
+/// longer again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AssumedRate {
+    file: FrameRate,
+    item: FrameRate,
+    /// The frames are files: they have no time but the item's.
+    sequence: bool,
+}
+
+impl AssumedRate {
+    /// `None`: the footage item `prim` plays as its file does.
+    pub fn of(prim: &PrimView<'_>) -> Option<Self> {
+        let rate = |attr| match prim.value(attr) {
+            Some(Value::FrameRate(rate)) => Some(*rate),
+            _ => None,
+        };
+        let file = rate(attrs::FRAME_RATE)?;
+        let mut item = rate("frame_rate")?;
+        // AE's Remove Pulldown: four frames in the time of the file's five, all
+        // of which BAE shows.
+        if prim.value("ae:removePulldown").is_some() {
+            item = FrameRate::from_fps(item.as_f64() * 1.25);
+        }
+        let sequence = prim.value("kind").and_then(Value::as_str) == Some("sequence");
+        (file != item).then_some(AssumedRate {
+            file,
+            item,
+            sequence,
+        })
+    }
+
+    /// The time in the file that is seen at item time `time`: of the same frame,
+    /// as far into it.
+    pub fn to_file(self, time: Time) -> Time {
+        if self.sequence {
+            return time;
+        }
+        Self::same_frame(time, self.item, self.file)
+    }
+
+    /// The item time at which the frame at `time` of the file is seen.
+    pub fn to_item(self, time: Time) -> Time {
+        Self::same_frame(time, self.file, self.item)
+    }
+
+    /// How much of the file `span` of the item shows.
+    pub fn span_in_file(self, span: Time) -> Time {
+        if self.sequence {
+            return span;
+        }
+        let of = |rate: FrameRate| (i128::from(rate.num), i128::from(rate.den));
+        let ((item, item_den), (file, file_den)) = (of(self.item), of(self.file));
+        let (n, d) = (item * file_den, item_den * file);
+        Time((i128::from(span.0) * n).div_euclid(d.max(1)) as i64)
+    }
+
+    fn same_frame(time: Time, from: FrameRate, to: FrameRate) -> Time {
+        let frame = from.time_to_frame(time);
+        let of = |rate: FrameRate| {
+            let start = i128::from(rate.frame_to_time(frame).0);
+            let end = i128::from(rate.frame_to_time(frame.saturating_add(1)).0);
+            (start, (end - start).max(1))
+        };
+        let ((start, length), (into, room)) = (of(from), of(to));
+        // (Never into the next frame.)
+        let part = (i128::from(time.0) - start) * room / length;
+        Time((into + part.clamp(0, room - 1)) as i64)
+    }
+}
+
+/// The time in the file of the footage item `item` that is seen at item time
+/// `time`. Everything that shows footage asks here; for what is heard see
+/// [`AssetFile::file_time`].
+pub fn picture_time(item: &PrimView<'_>, time: Time) -> Time {
+    let time = AssetFile::from_prim(item).map_or(time, |file| file.file_time(time));
+    AssumedRate::of(item).map_or(time, |rate| rate.to_file(time))
+}
+
+/// How long the footage item `item` is (its `duration` is that of the file).
+pub fn item_duration(item: &PrimView<'_>) -> Option<Time> {
+    let duration = item.value("duration")?.as_time()?;
+    Some(AssumedRate::of(item).map_or(duration, |rate| rate.to_item(duration)))
 }
 
 /// Replace a path prefix: `from` (as stored, `/`-separated) → `to`.
@@ -605,6 +702,62 @@ mod tests {
             assert_eq!(legacy, PathBuf::from(r"\\nas\footage\red.png"));
         } else {
             assert_eq!(legacy, PathBuf::from("UNC/nas/footage/red.png"));
+        }
+    }
+
+    /// The frames and lengths AE 26.2.1 gave a movie of 24 fps and 96 frames in
+    /// a comp of 48 fps.
+    #[test]
+    fn an_assumed_frame_rate_shows_the_frames_ae_does() {
+        let rate = |fps| AssumedRate {
+            file: FrameRate::FPS_24,
+            item: FrameRate::from_fps(fps),
+            sequence: false,
+        };
+        let four = FrameRate::FPS_24.frame_to_time(96);
+        for (fps, frames, length) in [
+            (12.0, [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3], 8.0),
+            (23.976, [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5], 4.004),
+            (48.0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 2.0),
+            (60.0, [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 15], 1.6),
+        ] {
+            let rate = rate(fps);
+            let at = |n: usize| rate.to_file(FrameRate::new(48, 1).frame_to_time(n as i64));
+            let shown: Vec<i64> = (0..13)
+                .map(|n| FrameRate::FPS_24.time_to_frame(at(n)))
+                .collect();
+            assert_eq!(shown, frames, "{fps}");
+            assert_eq!(rate.to_item(four), Time::from_seconds(length), "{fps}");
+        }
+    }
+
+    /// Each frame of the item is one of the file, whatever the rates: also where
+    /// neither has whole flicks.
+    #[test]
+    fn an_assumed_frame_rate_goes_there_and_back() {
+        let rates = [
+            11.987, 12.0, 23.976, 24.0, 25.0, 29.97, 47.5, 59.94, 60.0, 119.88, 999.0,
+        ];
+        for file in rates.map(FrameRate::from_fps) {
+            for item in rates.map(FrameRate::from_fps) {
+                let rate = AssumedRate {
+                    file,
+                    item,
+                    sequence: false,
+                };
+                for n in (-3..50).chain([999, 86_400, 1_234_567]) {
+                    let (start, next) = (item.frame_to_time(n), item.frame_to_time(n + 1));
+                    let into = start + Time((next - start).0 * 3 / 4);
+                    for t in [start, into, next - Time(1)] {
+                        let there = rate.to_file(t);
+                        assert_eq!(file.time_to_frame(there), n, "{file} {item} {t:?}");
+                        assert_eq!(item.time_to_frame(rate.to_item(there)), n);
+                    }
+                }
+                let second = Time(Time::FLICKS_PER_SECOND);
+                let ratio = rate.span_in_file(second).as_seconds();
+                assert!((ratio - item.as_f64() / file.as_f64()).abs() < 1e-6);
+            }
         }
     }
 

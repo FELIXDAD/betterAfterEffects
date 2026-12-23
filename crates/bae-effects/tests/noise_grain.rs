@@ -222,17 +222,94 @@ fn turbulent_noise_is_gradient_noise() {
     }
 }
 
+/// Contrast, then Invert, then Brightness, and Threads as bright as Sub
+/// Influence says (AE 26.2.1, pixel by pixel on renders of one seed).
 #[test]
-fn unsupported_sample_controls_are_disabled() {
-    for id in [60, 61, 62, 63] {
-        assert!(
-            builtin("VISINF Grain Implant")
-                .def()
-                .param(id)
-                .unwrap()
-                .flags
-                .disabled
-        );
+fn invert_comes_after_contrast_and_before_brightness() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(200, 120);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let render = |name: &str, fractal_type, invert, contrast, brightness, influence| {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (3, Value::Bool(invert)),
+            (4, Value::Float(contrast)),
+            (5, Value::Float(brightness)),
+            (10, Value::Float(60.)),
+            (15, Value::Float(1.)),
+            (17, Value::Float(influence)),
+        ];
+        run(&gpu, F32, builtin(name), params, &src, rect, 1.)
+    };
+    let same = |a: &Pixels, b: &Pixels, of: &dyn Fn(f32) -> f32, what: &str| {
+        for (a, b) in a.data.iter().zip(&b.data) {
+            assert!((of(a[0]) - b[0]).abs() < 1e-3, "{what}: {} {}", a[0], b[0]);
+        }
+    };
+    for name in ["ADBE Fractal Noise", "ADBE AIF Perlin Noise 3D"] {
+        // Contrast is about 0.5, 0, 1 and 0.
+        for (fractal_type, pivot) in [(1, 0.5), (3, 0.), (12, 1.), (20, 0.)] {
+            let what = format!("{name}, type {fractal_type}");
+            let render = |i, c, b| render(name, fractal_type, i, c, b, 70.);
+            let plain = render(false, 100., 0.);
+            let strong = render(false, 250., 0.);
+            let inverted = render(true, 250., 0.);
+            same(&plain, &strong, &|v| (v - pivot) * 2.5 + pivot, &what);
+            same(&strong, &inverted, &|v| 1. - v, &what);
+            same(&inverted, &render(true, 250., 30.), &|v| v + 0.3, &what);
+        }
+        let threads = |influence| render(name, 20, false, 100., 0., influence);
+        same(&threads(70.), &threads(35.), &|v| v * 0.5, name);
+    }
+}
+
+/// Add Grain with a mask layer: the grain fades by Amount times the mask, and
+/// Amount does nothing without a mask or a colour to match (AE 26.2.1).
+#[test]
+fn add_grain_fades_by_its_mask_layer() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(48, 24);
+    let gray = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let bands = Pixels::new(rect, |x, _| {
+        let v = [0., 0.5, 1.][(x / 16) as usize];
+        [v, v, v, 1.]
+    });
+    let fx = builtin("VISINF Grain Implant");
+    let render = |mask: bool, amount: f64| {
+        let layer = bae_model::PrimPath::new("/Comp/Mask").unwrap();
+        let mut values = vec![
+            (21, Value::Int(3)),
+            (8, Value::Float(4.)),
+            (53, Value::Float(amount)),
+            (57, Value::Int(1)),
+        ];
+        if mask {
+            values.push((60, Value::PrimRef(layer)));
+        }
+        let inst = instance(&fx.info.match_name, values);
+        let p = bae_render::EffectParams::new(&inst);
+        let deps = fx.effect().layer_dependencies(&p);
+        // Without an Amount the mask is not even rendered.
+        assert_eq!(deps.len(), usize::from(mask && amount > 0.));
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+        let images = deps.into_iter().map(|d| (d, bands.upload(&gpu, F16)));
+        target.set_effect_inputs(images.collect(), vec![]);
+        let result = fx.render(&mut target, &p, &gray.upload(&gpu, F16), rect);
+        let result = result.unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &result)
+    };
+    let full = render(false, 0.);
+    assert!(max_diff(&full, &gray, rect).0 > 0.05);
+    assert_eq!(full.data, render(false, 100.).data);
+    assert_eq!(full.data, render(true, 0.).data);
+    for amount in [100., 40.] {
+        let masked = render(true, amount);
+        for (x, y) in (0..24).flat_map(|y| (0..48).map(move |x| (x, y))) {
+            let keep = 1. - amount as f32 * 0.01 * [0., 0.5, 1.][(x / 16) as usize];
+            let expected = 0.5 + keep * (full.get(x, y)[0] - 0.5);
+            assert!((masked.get(x, y)[0] - expected).abs() < 1e-3, "{x} {y}");
+        }
     }
 }
 

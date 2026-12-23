@@ -19,12 +19,14 @@ pub(crate) fn is_kept(attr: &str) -> bool {
     attr == KEPT
 }
 
-/// The JSON of a project's working space, and the space's name.
-fn stated<'a>(root: &'a [Chunk<'_>]) -> Option<(String, &'a [u8])> {
+/// The JSON of a project's working space.
+fn stated<'a>(root: &'a [Chunk<'_>]) -> Option<&'a [u8]> {
     let mut at = root.iter().skip_while(|c| !c.is(b"PwCs"));
-    let json = at.nth(1).filter(|c| c.is(b"Utf8"))?.data;
-    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
-    Some((space_of(&value)?.to_owned(), json))
+    Some(at.nth(1).filter(|c| c.is(b"Utf8"))?.data)
+}
+
+fn json(text: &[u8]) -> serde_json::Value {
+    serde_json::from_slice(text).unwrap_or_default()
 }
 
 fn space_of(json: &serde_json::Value) -> Option<&str> {
@@ -33,12 +35,13 @@ fn space_of(json: &serde_json::Value) -> Option<&str> {
 
 /// The name of a project's working space; `None`: it has none.
 pub(super) fn working_space(root: &[Chunk<'_>]) -> Option<String> {
-    stated(root).map(|(name, _)| name)
+    space_of(&json(stated(root)?)).map(str::to_owned)
 }
 
-/// AE's profile of the working space: the attribute that keeps it.
+/// AE's profile of the working space, or what it says of one of OCIO: the
+/// attribute that keeps it.
 pub(super) fn profile(root: &[Chunk<'_>]) -> Option<(String, Value)> {
-    let (_, json) = stated(root)?;
+    let json = stated(root).filter(|json| *json != NONE.1)?;
     Some((KEPT.to_owned(), Value::Bytes(pard::deflate(json)?)))
 }
 
@@ -48,18 +51,21 @@ pub(super) fn written(project: Option<&PrimTree>) -> Option<([u8; 16], Vec<u8>)>
     let name = project
         .and_then(|p| super::write::string(p, "working_space"))
         .filter(|n| !n.is_empty());
+    // AE's own, for the space it is of.
+    let kept = match project.and_then(|p| super::write::value(p, KEPT)) {
+        Some(Value::Bytes(kept)) => pard::inflate(kept),
+        _ => None,
+    };
+    if let Some(text) = kept
+        && let value = json(&text)
+        && space_of(&value) == name
+    {
+        let data = value["baseColorProfile"]["colorProfileData"].as_str();
+        return Some((data.and_then(profile_id).unwrap_or(NONE.0), text));
+    }
     let Some(name) = name else {
         return Some((NONE.0, NONE.1.to_vec()));
     };
-    let kept = project.and_then(|p| super::write::value(p, KEPT));
-    if let Some(Value::Bytes(kept)) = kept
-        && let Some(json) = pard::inflate(kept)
-        && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&json)
-        && space_of(&value) == Some(name)
-    {
-        let data = value["baseColorProfile"]["colorProfileData"].as_str();
-        return Some((data.and_then(profile_id).unwrap_or(NONE.0), json));
-    }
     let json = serde_json::json!({
         "baseColorProfile": {"colorProfileData": base64(&made(name)?), "colorProfileName": name},
         "baseProfileType": 2,

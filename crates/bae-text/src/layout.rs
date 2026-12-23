@@ -31,7 +31,7 @@ use rustc_hash::FxHasher;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontMatch, FontSystem};
+use crate::fonts::{FontMatch, FontSystem, OwnGlyphs};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
@@ -340,6 +340,10 @@ pub struct TextLine {
     /// The part of its growth that goes towards its start: 0 for lines aligned
     /// left (top), 0.5 centred and in justified paragraphs, 1 right (bottom).
     pub anchor: f64,
+    /// Its leading, and how far the em boxes of its letters go above its
+    /// baseline (Top-to-Top Leading).
+    pub(crate) leading: f64,
+    pub(crate) em_top: f64,
 }
 
 /// The result of laying out a text document: everything needed to draw it, to
@@ -945,13 +949,13 @@ struct DisplayText {
 
 impl DisplayText {
     /// Normalises breaks (CR, LF, CRLF → paragraph break `\n`; ETX → line
-    /// separator) and applies All Caps, and Small Caps where the font (`own_small_caps`)
+    /// separator) and applies All Caps, and Small Caps where the font (`own`)
     /// has none of its own.
     fn new(
         doc: &TextDocument,
         source: &str,
         start: usize,
-        mut own_small_caps: impl FnMut(&str) -> bool,
+        mut own: impl FnMut(&str) -> OwnGlyphs,
     ) -> Self {
         let mut text = String::with_capacity(source.len());
         let mut map = Vec::with_capacity(source.len());
@@ -972,11 +976,22 @@ impl DisplayText {
                 }
                 '\r' | '\n' => push('\n', &mut text),
                 '\u{3}' => push('\u{2028}', &mut text),
-                // Hindi Digits: Arabic-Indic digits for 0-9.
-                '0'..='9' if doc.style_at(start + i).hindi_digits => push(
-                    char::from_u32(0x0660 + c as u32 - '0' as u32).unwrap_or(c),
-                    &mut text,
-                ),
+                // Hindi Digits: Arabic-Indic digits for 0-9, in a font that has
+                // them (AE leaves those of Helvetica).
+                '0'..='9'
+                    if doc.style_at(start + i).hindi_digits
+                        && own(&doc.style_at(start + i).font).hindi_digits =>
+                {
+                    let digit = char::from_u32(0x0660 + c as u32 - '0' as u32);
+                    push(digit.unwrap_or(c), &mut text);
+                }
+                '0'..='9'
+                    if doc.style_at(start + i).digit_set == bae_model::DigitSet::Farsi
+                        && own(&doc.style_at(start + i).font).farsi_digits =>
+                {
+                    let digit = char::from_u32(0x06f0 + c as u32 - '0' as u32);
+                    push(digit.unwrap_or(c), &mut text);
+                }
                 _ if doc.style_at(start + i).all_caps => {
                     for u in c.to_uppercase() {
                         push(u, &mut text);
@@ -984,7 +999,7 @@ impl DisplayText {
                 }
                 _ if c.is_lowercase()
                     && doc.style_at(start + i).small_caps
-                    && !own_small_caps(&doc.style_at(start + i).font) =>
+                    && !own(&doc.style_at(start + i).font).small_caps =>
                 {
                     let from = text.len();
                     for u in c.to_uppercase() {
@@ -1089,7 +1104,7 @@ pub(crate) fn shape_text_varied(
         .chain(std::iter::once(doc.text.len()))
     {
         let source = &doc.text[from..end];
-        let display = DisplayText::new(doc, source, start, |font| fonts.has_small_caps(font));
+        let display = DisplayText::new(doc, source, start, |font| fonts.own_glyphs(font));
         let count = source.chars().count();
         shape_paragraph(
             fonts,
@@ -1108,6 +1123,8 @@ pub(crate) fn shape_text_varied(
     }
     if out.vertical() {
         vertical::compose(&mut out, doc);
+    } else {
+        align_in_box(&mut out, &doc.text_box);
     }
     out
 }
@@ -1138,19 +1155,91 @@ fn tracking(style: &TextStyle) -> f64 {
     size(style) * style.tracking / 1000. * h_scale(style)
 }
 
-/// [`tracking`] and what faux bold adds to the character itself.
-fn spacing(style: &TextStyle) -> f64 {
-    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
-    tracking(style) + size(style) * h_scale(style) * bold
+/// Kerning set by hand, which comes after a character as tracking does.
+fn kerning(style: &TextStyle) -> f64 {
+    size(style) * style.kerning / 1000. * h_scale(style)
 }
 
-/// AE's default box baseline (Ascent) measures the lowercase ascender at the
-/// character's nominal size. Glyph scaling changes the ink around that baseline.
-fn box_ascender(
+/// [`tracking`], [`kerning`] and what faux bold adds to the character itself.
+fn spacing(style: &TextStyle) -> f64 {
+    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
+    tracking(style) + kerning(style) + size(style) * h_scale(style) * bold
+}
+
+/// The box `b` without the room its text leaves at each edge.
+fn within(b: Rect, settings: &bae_model::TextBox) -> Rect {
+    let inset = |length: f64| settings.inset.clamp(0., (length - 1.).max(0.) / 2.);
+    let (x, y) = (inset(b.width()), inset(b.height()));
+    Rect::new(b.x0 + x, b.y0 + y, b.x1 - x, b.y1 - y)
+}
+
+/// How far below the top of its box the letters of `run`, `nominal_size` high
+/// (glyph scaling changes only the ink around the baseline), have the first
+/// baseline, on a line with this leading. As AE 26.2.1 has it
+/// (`tests/ae/layouts.json`).
+fn first_baseline(
+    first: bae_model::FirstBaseline,
     run: &parley::layout::Run<'_, impl parley::Brush>,
     nominal_size: f64,
+    leading: f64,
 ) -> Option<f64> {
-    letter_height(run, 'd', nominal_size)
+    use bae_model::FirstBaseline as First;
+    use skrifa::raw::TableProvider;
+    let em_box = || Some((nominal_size + letter_height(run, 'H', nominal_size)?) / 2.);
+    // A height in the font's tables, in its units.
+    let table = |height: fn(&skrifa::FontRef<'_>) -> Option<i16>| {
+        let data = run.font();
+        let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
+        let units = f64::from(font.head().ok()?.units_per_em());
+        Some(f64::from(height(&font)?) / units * nominal_size)
+    };
+    match first {
+        First::Minimum => Some(0.),
+        First::Ascent => letter_height(run, 'd', nominal_size),
+        First::CapHeight => letter_height(run, 'H', nominal_size),
+        First::XHeight => letter_height(run, 'x', nominal_size),
+        First::Leading => Some(leading),
+        First::EmBox => em_box(),
+        First::MinimumAsian => Some(em_box()? - nominal_size),
+        First::Legacy => table(|f| Some(f.head().ok()?.y_max())),
+        First::TypoAscent => table(|f| Some(f.os2().ok()?.s_typo_ascender())),
+    }
+}
+
+/// Puts the lines of a box, laid out from its top, where it has them when
+/// there is room left (AE leaves them when some do not fit).
+fn align_in_box(out: &mut TextLayout, settings: &bae_model::TextBox) {
+    use bae_model::BoxAlign;
+    /// What AE leaves below the last baseline.
+    const LEFT: f64 = 0.05;
+    let Some(b) = out.box_rect.filter(|_| !out.overset) else {
+        return;
+    };
+    let count = out.lines.len();
+    let Some(last) = out.lines.last() else {
+        return;
+    };
+    let room = within(b, settings).y1 - last.baseline;
+    if room <= 0. || settings.align == BoxAlign::Top {
+        return;
+    }
+    let shift = |line: usize| match settings.align {
+        BoxAlign::Center => room / 2.,
+        BoxAlign::Bottom => room - LEFT,
+        BoxAlign::Justify if count > 1 => (room - LEFT) * line as f64 / (count - 1) as f64,
+        BoxAlign::Top | BoxAlign::Justify => 0.,
+    };
+    for run in &mut out.runs {
+        for g in &mut run.glyphs {
+            g.y += shift(out.chars[g.char_index].line) as f32;
+        }
+    }
+    for c in &mut out.chars {
+        c.origin.y += shift(c.line);
+    }
+    for (i, line) in out.lines.iter_mut().enumerate() {
+        line.baseline += shift(i);
+    }
 }
 
 /// The height of `letter` in the font of `run` at `nominal_size`; the font's
@@ -1258,7 +1347,16 @@ fn shape_paragraph(
 ) {
     let doc_len = source.end;
     let p = doc.paragraph_at(source.start);
-    let paragraph = out.box_rect.filter(|_| !out.vertical());
+    let paragraph = out
+        .box_rect
+        .filter(|_| !out.vertical())
+        .map(|b| within(b, &doc.text_box));
+    // Kerning before the first character of all: more room there.
+    let before = if source.start == 0 && !out.vertical() {
+        size(&doc.style) * doc.first_kerning / 1000.
+    } else {
+        0.
+    };
     let justification = match Justification::from_token(&p.justification) {
         // Without a box there is nothing to fill (AE).
         j if j.is_justify() && out.box_rect.is_none() => Justification::Left,
@@ -1387,7 +1485,7 @@ fn shape_paragraph(
                 tags.push(r#""smcp" 1"#);
             }
             // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
-            if style.auto_kern == bae_model::AutoKern::None {
+            if style.auto_kern == bae_model::AutoKern::None || style.kerning != 0. {
                 tags.push(r#""kern" 0"#);
             }
             let features = (!tags.is_empty()).then(|| tags.join(", "));
@@ -1414,7 +1512,14 @@ fn shape_paragraph(
                     }
                 }
             } else if let Some(f) = &features {
-                builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
+                builder.push(
+                    StyleProperty::FontFeatures(f.as_str().into()),
+                    range.clone(),
+                );
+            }
+            if style.no_break {
+                let whole = StyleProperty::TextWrapMode(parley::TextWrapMode::NoWrap);
+                builder.push(whole, range);
             }
         }
         // Variable font axes animated per character (Animate Text > Variable
@@ -1452,7 +1557,8 @@ fn shape_paragraph(
         tight = tightened(&layout, doc, display, out.vertical());
         layout = shape(&tight);
     }
-    layout.set_text_indent(p.first_line_indent as f32, Default::default());
+    let first_line_indent = p.first_line_indent + before;
+    layout.set_text_indent(first_line_indent as f32, Default::default());
     let box_width = paragraph.map(|r| (r.width() - p.left_indent - p.right_indent).max(1.) as f32);
     if let (Some(_), true) = (box_width, justification.is_justify()) {
         let last = match justification.simple() {
@@ -1471,16 +1577,12 @@ fn shape_paragraph(
     } else {
         layout.set_alignment(Alignment::Left, AlignmentOptions::default());
     }
-    if base.no_break {
-        layout.break_all_lines(None);
-    } else {
-        layout.break_all_lines(box_width);
-        if p.every_line
-            && let Some(width) = box_width
-            && layout.len() > 1
-        {
-            balance_lines(&mut layout, width);
-        }
+    layout.break_all_lines(box_width);
+    if p.every_line
+        && let Some(width) = box_width
+        && layout.len() > 1
+    {
+        compose_lines(&mut layout, &display.text, width, first_line_indent as f32);
     }
 
     let mut word = out.chars.last().map_or(0, |c| c.word);
@@ -1507,13 +1609,24 @@ fn shape_paragraph(
         if leading == 0. {
             leading = base.leading.unwrap_or(AUTO_LEADING * base.font_size);
         }
+        // The em box around the middle of the capitals, of the largest letters.
+        let em_top = line
+            .runs()
+            .filter_map(|run| {
+                let clusters = run.clusters();
+                let sizes = clusters.map(|c| line_style(c.text_range().start).font_size);
+                let size = sizes.reduce(f64::max)?;
+                Some((size + letter_height(&run, 'H', size)?) / 2.)
+            })
+            .reduce(f64::max)
+            .unwrap_or(base.font_size);
         let letter_spacing = display.text[bytes.clone()]
             .trim_end()
             .char_indices()
             .next_back()
             .map_or(0., |(i, _)| {
                 let at = bytes.start + i;
-                tracking(line_style(at)) * display.size_at(at)
+                (tracking(line_style(at)) + kerning(line_style(at))) * display.size_at(at)
             });
         let m = line.metrics();
         // Metrics of fonts shaped at the horizontal scale, back to the
@@ -1523,6 +1636,7 @@ fn shape_paragraph(
         let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
             (0, Some(b)) => {
+                let first = doc.text_box.first_baseline;
                 let height = line
                     .runs()
                     .filter_map(|run| {
@@ -1534,18 +1648,28 @@ fn shape_paragraph(
                         // Faux bold letters stand half of what they grow lower (AE).
                         let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
                         let grown = bold.fold(0., f64::max) * FAUX_BOLD_OFFSET_EM / 2.;
-                        Some(box_ascender(&run, nominal_size)? + grown)
+                        Some(first_baseline(first, &run, nominal_size, leading)? + grown)
                     })
-                    .reduce(f64::max)
+                    // The largest letters': the lowest, or of what is above the
+                    // box the highest.
+                    .reduce(|a, b| if a < 0. { a.min(b) } else { a.max(b) })
                     .unwrap_or(ascent);
-                b.y0 + height
+                let least = doc.text_box.first_baseline_min;
+                b.y0 + if least > 0. {
+                    height.max(least)
+                } else {
+                    height
+                }
             }
             (0, None) => 0.0,
-            // Top-to-Top: the leading runs from the previous line's top.
+            // Top-to-Top: the previous line's leading, from the top of its em
+            // boxes to that of this one's.
             _ if p.top_leading => {
-                let prev = &out.lines[line_index - 1];
-                prev.baseline + leading + ascent - prev.ascent
+                let above = &out.lines[line_index - 1];
+                above.baseline + above.leading + em_top - above.em_top
             }
+            // What is above the box is so of the first line only.
+            (1, Some(b)) => out.lines[0].baseline.max(b.y0) + leading,
             _ => out.lines[line_index - 1].baseline + leading,
         } + if local_line == 0 {
             // The first paragraph starts at the top all the same (AE).
@@ -1566,6 +1690,17 @@ fn shape_paragraph(
         }
         // Width for alignment: trailing spaces hang, trailing tracking is excluded.
         let visible = f64::from(m.advance - m.hanging_advance);
+        // What does not break and is longer than the box does not show, nor
+        // what comes after it (AE).
+        if let Some(room) = box_width
+            && visible - letter_spacing > f64::from(room) + 0.01
+            && bytes
+                .clone()
+                .any(|i| display.text.is_char_boundary(i) && line_style(i).no_break)
+        {
+            out.overset = true;
+            break;
+        }
         let has_glyphs = line.runs().any(|r| !r.is_empty());
         // Roman Hanging Punctuation: punctuation at either end sits outside
         // the margin, so the rest of the line aligns to it.
@@ -1590,10 +1725,10 @@ fn shape_paragraph(
             0.0
         };
         let justified_line = paragraph.is_some() && justification.is_justify();
-        let indent = if local_line == 0 {
-            p.first_line_indent
-        } else {
-            0.
+        let (indent, before) = match local_line {
+            0 if paragraph.is_some() => (first_line_indent, 0.),
+            0 => (p.first_line_indent, before),
+            _ => (0., 0.),
         };
         let x = if justified_line {
             paragraph.map_or(0.0, |b| b.x0) + p.left_indent + f64::from(m.offset)
@@ -1613,9 +1748,9 @@ fn shape_paragraph(
             match (justification.simple(), paragraph.is_some()) {
                 (Justification::Center, true) => start + (avail - width) / 2.0,
                 (Justification::Right, true) => start + avail - width,
-                (Justification::Center, false) => start - width / 2.0,
+                (Justification::Center, false) => start - (width - before) / 2.0,
                 (Justification::Right, false) => start - width,
-                _ => start,
+                _ => start + before,
             }
         };
         // parley positions are relative to its own line origin (offset included
@@ -1664,7 +1799,7 @@ fn shape_paragraph(
                 let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
                 let rise =
                     (nominal + capitals) / 2.0 * (style.vertical_scale / 100.).clamp(0.01, 100.);
-                let tracking = nominal * style.tracking / 1000. * h_scale(style);
+                let tracking = nominal * (style.tracking + style.kerning) / 1000. * h_scale(style);
                 while let Some(cluster) = clusters.next_if(|c| {
                     let at = c.text_range().start;
                     std::ptr::eq(style, line_style(at)) && display.size_at(at) == part
@@ -1730,6 +1865,8 @@ fn shape_paragraph(
             width,
             ascent,
             descent,
+            leading,
+            em_top,
             chars: line_chars_start..out.chars.len(),
             anchor: justification.growth(),
         });
@@ -1772,27 +1909,97 @@ fn hanging_advance<B: parley::Brush>(
     }
 }
 
-/// Adobe Every-line Composer: the narrowest width that keeps the line count,
-/// so words spread evenly over the paragraph's lines.
-fn balance_lines<B: parley::Brush>(layout: &mut parley::Layout<B>, width: f32) {
-    let lines = layout.len();
-    let (mut low, mut high) = (0.0, width);
-    for _ in 0..8 {
-        let middle = (low + high) * 0.5;
-        layout.break_all_lines(Some(middle));
-        if layout.len() > lines {
-            low = middle;
-        } else {
-            high = middle;
-        }
+/// Adobe Every-line Composer: of all ways to break the text into lines, the
+/// one that leaves the least room at their ends, each to the power of three;
+/// the last line does not count. `layout` is broken at `width` one line after
+/// the other (Single-line Composer), its first line indented.
+///
+/// Of 317 paragraphs that AE 26.2.1 broke, 301 break the same way (254 as
+/// with the Single-line Composer); of the others AE leaves most as that one
+/// has them.
+fn compose_lines<B: parley::Brush>(
+    layout: &mut parley::Layout<B>,
+    text: &str,
+    width: f32,
+    indent: f32,
+) {
+    /// What no line can end in: its advance, that without the spaces after
+    /// it, its characters, and whether a line has to end there.
+    struct Piece {
+        advance: f64,
+        ink: f64,
+        chars: usize,
+        ends: bool,
     }
-    // Break at that width but keep the box as the layout width, so justified
-    // lines still fill the box.
+    layout.break_all_lines(Some(0.));
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut within = false;
+    for line in layout.lines() {
+        let m = line.metrics();
+        let advance = f64::from(m.advance);
+        let ink = f64::from(m.advance - m.hanging_advance);
+        let chars = text[line.text_range()].chars().count();
+        let ends = line.break_reason() == parley::BreakReason::Explicit;
+        match pieces.last_mut().filter(|_| within) {
+            Some(last) => {
+                last.ink = last.advance + ink;
+                last.advance += advance;
+                last.chars += chars;
+                last.ends = ends;
+            }
+            None => pieces.push(Piece {
+                advance,
+                ink,
+                chars,
+                ends,
+            }),
+        }
+        // A word longer than the line, broken anywhere.
+        within = line.break_reason() == parley::BreakReason::Emergency;
+    }
+    let (room, indent) = (f64::from(width), f64::from(indent));
+    let fits = |ink: f64| ink <= room + 1e-3;
+    if pieces.iter().any(|p| !fits(p.ink)) {
+        layout.break_all_lines(Some(width));
+        return;
+    }
+    // From the last piece back: the least that is left from each on, and
+    // where its line ends.
+    let mut best = vec![(0.0_f64, 0_usize); pieces.len() + 1];
+    for from in (0..pieces.len()).rev() {
+        let mut found = (f64::INFINITY, from + 1);
+        let mut length = if from == 0 { indent } else { 0. };
+        for (to, piece) in pieces.iter().enumerate().skip(from) {
+            let ink = length + piece.ink;
+            if to > from && !fits(ink) {
+                break;
+            }
+            length += piece.advance;
+            let last = to + 1 == pieces.len() || piece.ends;
+            let left = if last { 0. } else { (room - ink).max(0.) };
+            let cost = left.powi(3) + best[to + 1].0;
+            // As much in the first lines as there can be.
+            if cost <= found.0 {
+                found = (cost, to + 1);
+            }
+            if last {
+                break;
+            }
+        }
+        best[from] = found;
+    }
     let mut breaker = layout.break_lines();
     breaker.state_mut().set_layout_max_advance(width);
-    breaker.state_mut().set_line_max_advance(high);
-    while breaker.break_next().is_some() {
-        breaker.state_mut().set_line_max_advance(high);
+    let mut from = 0;
+    while from < pieces.len() {
+        let to = best[from].1;
+        let chars: usize = pieces[from..to].iter().map(|p| p.chars).sum();
+        // The whole width, which justified lines fill.
+        breaker.state_mut().set_line_max_advance(width);
+        if breaker.break_next_with_length(chars as u32).is_none() {
+            break;
+        }
+        from = to;
     }
     breaker.finish();
 }
@@ -1911,7 +2118,7 @@ mod tests {
     fn display_text_normalises_breaks_and_caps() {
         let mut d = doc("ab\r\ncd\u{3}eß");
         d.style.all_caps = true;
-        let t = DisplayText::new(&d, &d.text, 0, |_| false);
+        let t = DisplayText::new(&d, &d.text, 0, |_| OwnGlyphs::default());
         assert_eq!(t.text, "AB\nCD\u{2028}ESS");
         // "SS" both map back to "ß" (char 8).
         assert_eq!(t.source_at(t.text.len() - 1), 8);
@@ -1928,7 +2135,15 @@ mod tests {
         d.style.line_join = TextJoin::Round;
         d.style.stroke_color = Some([1.; 4]);
         d.style.stroke_width = 2.;
-        let t = DisplayText::new(&d, &d.text, 0, |_| false);
+        let has = |hindi_digits| {
+            move |_: &str| OwnGlyphs {
+                hindi_digits,
+                ..OwnGlyphs::default()
+            }
+        };
+        let t = DisplayText::new(&d, &d.text, 0, has(false));
+        assert_eq!(t.text, "A19");
+        let t = DisplayText::new(&d, &d.text, 0, has(true));
         assert_eq!(t.text, "A\u{661}\u{669}");
         assert_eq!(t.source_at(3), 2);
         assert_eq!(

@@ -1906,10 +1906,22 @@ mod tests {
         aep_fixture("t2", &source);
         doc.open(&source).unwrap();
         let comps = bae_motion::query::comps(doc.stage());
-        let layer = bae_motion::query::comp_layers(doc.stage(), &comps[0])[0].clone();
+        // What BAE knows of a 3D model besides its file: AE's own files have
+        // no place for it.
+        let layer = bae_motion::query::comp_layers(doc.stage(), &comps[0])
+            .into_iter()
+            .find_map(|l| {
+                doc.stage()
+                    .prim(&l)?
+                    .value("source")?
+                    .as_prim_ref()
+                    .cloned()
+            });
+        let item = layer.expect("a layer with a source");
+        let anchor = bae_model::Value::Vec3([1.0, 2.0, 3.0]);
         let set = Invocation::with_params(
             "attr.set",
-            serde_json::json!({"path": layer, "attr": "environment_layer", "value": {"type": "bool", "value": true}}),
+            serde_json::json!({"path": item, "attr": "model:anchor", "value": anchor}),
         );
         let done = doc.run(&set);
         assert!(
@@ -1929,7 +1941,7 @@ mod tests {
             panic!("one alert: {alerts:?}")
         };
         let message = &question.alert.message;
-        assert!(message.contains("environment_layer"), "{message}");
+        assert!(message.contains("model:anchor"), "{message}");
         let buttons = &question.alert.buttons;
         assert!(buttons[1].default && buttons[1].cancel && !buttons[0].default);
         assert!(question.then[1].is_none());
@@ -1940,8 +1952,8 @@ mod tests {
         assert!(alerts.is_empty() && d.save.is_empty() && !doc.is_dirty());
         // The open project keeps it; the file does not have it.
         let is_set = |doc: &Document| {
-            let layer = doc.stage().prim(&layer).unwrap();
-            layer.value("environment_layer") == Some(&bae_model::Value::Bool(true))
+            let item = doc.stage().prim(&item).unwrap();
+            item.value("model:anchor") == Some(&anchor)
         };
         assert!(is_set(&doc));
         let mut back = Document::new(None);

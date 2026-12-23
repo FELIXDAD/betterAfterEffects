@@ -15,8 +15,8 @@
 use std::borrow::Cow;
 
 use bae_model::{
-    BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
-    TextJoin, TextStyle,
+    AutoKern, BaselineDirection, BaselineOption, BoxAlign, DigitSet, FirstBaseline,
+    LineOrientation, ParagraphStyle, StyleRun, TextBox, TextDocument, TextJoin, TextStyle,
 };
 
 /// One engine data value. Keys and names borrow from the data.
@@ -226,6 +226,100 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// `btdk` with a run of paragraph style for each paragraph, as AE has them:
+/// it takes a longer one, as BAE wrote until 0.2.0, for a single paragraph,
+/// whose text is on one line. `None`: they are so.
+pub(crate) fn with_paragraphs(btdk: &[u8]) -> Option<Vec<u8>> {
+    let parser = |at| Parser {
+        data: btdk,
+        at,
+        entries: Vec::new(),
+        items: Vec::new(),
+    };
+    // Where the value of `key` of the dictionary at `at` starts; 0: all of it.
+    let entry = |at: usize, key: &str| {
+        let mut p = parser(at);
+        if p.peek(b"<<") {
+            p.at += 2;
+        }
+        loop {
+            p.space();
+            let found = p.key()? == key;
+            p.space();
+            if found {
+                return Some(p.at);
+            }
+            p.value(0)?;
+        }
+    };
+    // Where each value of the array at `at` is.
+    let values = |at: usize| {
+        let mut p = parser(at);
+        let mut out = Vec::new();
+        p.at += p.peek(b"[").then_some(1)?;
+        loop {
+            p.space();
+            if p.peek(b"]") {
+                return Some(out);
+            }
+            let from = p.at;
+            p.value(0)?;
+            out.push(from..p.at);
+        }
+    };
+    let path = |at: usize, keys: &[&str]| keys.iter().try_fold(at, |at, key| entry(at, key));
+    let mut out = Vec::with_capacity(btdk.len());
+    let mut done = 0;
+    for doc in values(path(0, &["1", "1"])?)? {
+        let text = parser(path(doc.start, &["0", "0"])?).value(0)?;
+        let mut paragraphs = text
+            .text()?
+            .split_inclusive('\r')
+            .map(|p| p.encode_utf16().count())
+            .collect::<std::collections::VecDeque<_>>();
+        for run in values(path(doc.start, &["0", "5", "0"])?)? {
+            let length = entry(run.start, "1")?;
+            let mut p = parser(length);
+            let Some(Cos::Number(n)) = p.value(0) else {
+                return None;
+            };
+            let (mut n, length) = (n as usize, length..p.at);
+            let mut lengths = Vec::new();
+            while n > 0 {
+                let left = paragraphs.front_mut()?;
+                let part = n.min(*left);
+                lengths.push(part);
+                n -= part;
+                *left -= part;
+                if *left == 0 {
+                    paragraphs.pop_front();
+                }
+            }
+            if lengths.len() > 1 {
+                out.extend_from_slice(&btdk[done..run.start]);
+                for (i, n) in lengths.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(b' ');
+                    }
+                    out.extend_from_slice(&btdk[run.start..length.start]);
+                    out.extend_from_slice(n.to_string().as_bytes());
+                    out.extend_from_slice(&btdk[length.end..run.end]);
+                }
+                done = run.end;
+            }
+        }
+    }
+    if done == 0 {
+        return None;
+    }
+    out.extend_from_slice(&btdk[done..]);
+    // An even length stays one: what follows starts at one.
+    if out.len() % 2 != btdk.len() % 2 {
+        out.push(b' ');
+    }
+    Some(out)
+}
+
 const JUSTIFICATIONS: &[&str] = &[
     "left",
     "right",
@@ -283,6 +377,7 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         d.paragraph = first_para.style.clone();
         d.runs = changes(&char_runs);
         d.paragraphs = changes(&para_runs);
+        kerning(doc, &mut d);
         let frame = doc
             .at(&["1", "0", "[0]", "0"])
             .and_then(Cos::number)
@@ -291,7 +386,18 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
             match f.at(&["0", "2", "1"]).and_then(Cos::number) {
                 None | Some(0.0) => {}
                 Some(2.0) => d.line_orientation = LineOrientation::Vertical,
+                Some(1.0) => {
+                    d.line_orientation = LineOrientation::Vertical;
+                    d.columns_left_to_right = true;
+                }
                 Some(_) => notes.push("line orientation"),
+            }
+            d.text_box = text_box(f);
+            // A height that follows the text stays with a text that is not
+            // changed: AE 26.2.1 quits where it has to fit the box to a text
+            // as it reads it.
+            if f.at(&["0", "2", "14"]).and_then(Cos::number).unwrap_or(0.0) != 0.0 {
+                notes.push("text box height that fits the text");
             }
             if f.at(&["0", "2", "0"]).and_then(Cos::number) == Some(1.0) {
                 let points: Vec<f64> = f
@@ -309,6 +415,97 @@ fn current_documents(btdk: &[u8]) -> Result<(Vec<TextDocument>, Vec<&'static str
         return Err("no text document");
     }
     Ok((out, notes))
+}
+
+/// The settings of a frame's box, by the engine's numbers.
+const BOX_ALIGNS: [BoxAlign; 4] = [
+    BoxAlign::Top,
+    BoxAlign::Center,
+    BoxAlign::Bottom,
+    BoxAlign::Justify,
+];
+const FIRST_BASELINES: [FirstBaseline; 9] = [
+    FirstBaseline::Minimum,
+    FirstBaseline::Ascent,
+    FirstBaseline::CapHeight,
+    FirstBaseline::Leading,
+    FirstBaseline::XHeight,
+    FirstBaseline::EmBox,
+    FirstBaseline::Legacy,
+    FirstBaseline::MinimumAsian,
+    FirstBaseline::TypoAscent,
+];
+/// The digits by the engine's numbers; 2 are the Hindi ones.
+const DIGIT_SETS: [DigitSet; 5] = [
+    DigitSet::Default,
+    DigitSet::Arabic,
+    DigitSet::Default,
+    DigitSet::Farsi,
+    DigitSet::ArabicRtl,
+];
+
+fn numbered<T: Copy + Default>(all: &[T], number: Option<f64>) -> T {
+    let at = number.map(|n| n as usize);
+    at.and_then(|i| all.get(i)).copied().unwrap_or_default()
+}
+
+/// The number of `v` in `all`.
+fn number_of<T: PartialEq>(all: &[T], v: &T) -> usize {
+    all.iter().position(|x| x == v).unwrap_or(0)
+}
+
+/// The engine's numbers of a box's vertical alignment and first baseline.
+pub(crate) fn box_numbers(b: &TextBox) -> [usize; 2] {
+    [
+        number_of(&BOX_ALIGNS, &b.align),
+        number_of(&FIRST_BASELINES, &b.first_baseline),
+    ]
+}
+
+/// The engine's number of a character's digits.
+pub(crate) fn digits_number(s: &TextStyle) -> usize {
+    match s.hindi_digits {
+        true => 2,
+        false => number_of(&DIGIT_SETS, &s.digit_set),
+    }
+}
+
+fn text_box(frame: &Cos<'_>) -> TextBox {
+    let number = |path: &[&str]| {
+        frame
+            .at(&[&["0", "2"], path].concat())
+            .and_then(Cos::number)
+    };
+    TextBox {
+        inset: number(&["9"]).unwrap_or(0.0),
+        align: numbered(&BOX_ALIGNS, number(&["13"])),
+        // None: the ascender, AE's own.
+        first_baseline: match number(&["10", "0"]) {
+            None => FirstBaseline::default(),
+            n => numbered(&FIRST_BASELINES, n),
+        },
+        first_baseline_min: number(&["10", "1"]).unwrap_or(0.0),
+    }
+}
+
+/// Kerning set by hand: before the first character (`7`) and, by runs of
+/// characters, after each (`8`).
+fn kerning(doc: &Cos<'_>, d: &mut TextDocument) {
+    d.first_kerning = doc.at(&["0", "7"]).and_then(Cos::number).unwrap_or(0.0);
+    let array = doc.at(&["0", "8", "0"]).map_or(&[][..], Cos::array);
+    let runs = array.iter().map(|run| {
+        let by = run.at(&["0", "0"]).and_then(Cos::number).unwrap_or(0.0);
+        let length = run.at(&["1"]).and_then(Cos::number).unwrap_or(0.0);
+        (length as usize, by)
+    });
+    let runs = placed(runs, &d.text);
+    let count = d.text.chars().count();
+    for (i, run) in runs.iter().enumerate() {
+        let end = runs.get(i + 1).map_or(count, |next| next.start);
+        if run.style != 0.0 && run.start < end {
+            d.edit_styles(run.start..end, |s| s.kerning = run.style);
+        }
+    }
 }
 
 /// Paragraph text in the box around `points` (x, y, x, y …).
@@ -434,12 +631,24 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.vertical_scale = num("7").map_or(100.0, |v| v * 100.0);
     s.tracking = num("8").unwrap_or(0.0);
     s.baseline_shift = num("9").unwrap_or(0.0);
+    s.auto_kern = match num("11") {
+        Some(0.0) => AutoKern::None,
+        Some(2.0) => AutoKern::Optical,
+        _ => AutoKern::Metrics,
+    };
+    s.ligatures = flag("18");
+    s.no_break = flag("52");
+    s.hindi_digits = num("70") == Some(2.0);
+    s.digit_set = numbered(&DIGIT_SETS, num("70"));
     s.tsume = num("36").map_or(0.0, |v| v * 100.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
         // All Small Caps (3) look like All Caps: AE makes only lower case
         // letters smaller.
-        Some(2.0 | 3.0) => s.all_caps = true,
+        Some(2.0 | 3.0) => {
+            s.all_caps = true;
+            s.all_small_caps = num("12") == Some(3.0);
+        }
         _ => {}
     }
     s.baseline_option = match num("13") {
@@ -493,7 +702,11 @@ fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
         right_indent: num("3"),
         space_before: num("4"),
         space_after: num("5"),
-        ..ParagraphStyle::default()
+        top_leading: num("8") == 1.0,
+        hanging_punctuation: l.flag("21") == Some(true),
+        every_line: l.flag("29") == Some(true),
+        no_hyphens: l.flag("9") == Some(false),
+        right_to_left: num("33") == 1.0,
     }
 }
 

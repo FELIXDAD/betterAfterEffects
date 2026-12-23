@@ -43,6 +43,11 @@ pub struct FootageFailure {
     pub layer: Option<bae_model::PrimPath>,
     /// What went wrong (the decoder's reason).
     pub message: String,
+    /// There is nothing to read: the file is missing, or a sequence skips the
+    /// number. After Effects renders colour bars for those; a file that is
+    /// there and cannot be read stops its render
+    /// ([`crate::export::ExportSettings::stop_at_unreadable`]).
+    pub missing: bool,
 }
 
 /// More failures than this in one frame are dropped.
@@ -77,6 +82,15 @@ impl Drop for LayerGuard {
 /// ([`crate::RenderedFrame::footage_failures`]), so an export says which
 /// frames show bars instead of passing them as rendered.
 pub fn footage_failed(file: &str, message: &str) {
+    note_failure(file, message, false);
+}
+
+/// [`footage_failed`] for what is not there ([`FootageFailure::missing`]).
+pub fn footage_missing(file: &str, message: &str) {
+    note_failure(file, message, true);
+}
+
+fn note_failure(file: &str, message: &str, missing: bool) {
     let layer = LAYER.with(|l| l.borrow().clone());
     FAILURES.with(|f| {
         let mut f = f.borrow_mut();
@@ -84,6 +98,7 @@ pub fn footage_failed(file: &str, message: &str) {
             file: file.to_owned(),
             layer,
             message: message.to_owned(),
+            missing,
         };
         if f.len() < MAX_FAILURES && !f.contains(&failure) {
             f.push(failure);
@@ -119,6 +134,7 @@ mod imp {
             &self,
             path: &Path,
             _footage: &crate::input::FootageRef,
+            _clips: bool,
         ) -> Result<Option<Arc<dyn LayerSource>>, String> {
             Err(format!(
                 "footage {}: bae-render was built without the `media` feature",
@@ -146,8 +162,8 @@ mod imp {
     use std::hash::BuildHasher;
 
     use bae_media::{
-        AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaFormats, MediaGpu, MediaLibrary,
-        OpenOptions, SequenceMode,
+        AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaError, MediaFormats, MediaGpu,
+        MediaLibrary, OpenOptions, SequenceMode,
     };
     use bae_model::{FrameRate, Time};
     use rustc_hash::FxHashMap;
@@ -184,6 +200,14 @@ mod imp {
         /// How frames enter the buffers, and its hash (part of the content).
         color: Arc<FootageColor>,
         color_hash: u64,
+        /// Its pixels are floats, which may be linear light and pass 1.
+        float: bool,
+        /// An image or a sequence of them, and the id of its format.
+        image: bool,
+        format: String,
+        /// Clipped to 0–1 once converted (AE: projects of 8 and 16 bits per
+        /// channel).
+        clips: bool,
         /// The conversion for the last frame tags seen (`None`: identity).
         prepared: Mutex<Option<(ColorInfo, Option<Arc<Prepared>>)>>,
     }
@@ -199,7 +223,8 @@ mod imp {
 
     impl FootageSource {
         /// Opens `path` through `library`: alone, or (`sequence`) as the image
-        /// sequence it starts at that frame rate.
+        /// sequence it starts at that frame rate. Its pixels are the file's
+        /// numbers, whatever a project would make of them.
         pub fn open(
             library: Arc<MediaLibrary>,
             gpu: Arc<MediaGpu>,
@@ -214,7 +239,11 @@ mod imp {
                     path: path.to_owned(),
                     message: e.to_string(),
                 })?;
-            Self::from_info(library, gpu, path, open, Arc::default(), info)
+            let color = FootageColor {
+                interpretation: bae_color::Interpretation::auto().preserving_rgb(),
+                ..Default::default()
+            };
+            Self::from_info(library, gpu, path, open, (Arc::new(color), false), info)
         }
 
         fn from_info(
@@ -222,7 +251,7 @@ mod imp {
             gpu: Arc<MediaGpu>,
             path: &Path,
             open: OpenOptions,
-            color: Arc<FootageColor>,
+            (color, clips): (Arc<FootageColor>, bool),
             source: bae_media::SourceInfo,
         ) -> Result<Self, RenderError> {
             let info = &source.info;
@@ -232,6 +261,10 @@ mod imp {
             })?;
             Ok(Self {
                 size: [video.width, video.height],
+                float: video.sample_type != bae_media::SampleType::UInt,
+                image: info.kind != bae_media::MediaKind::Movie,
+                format: info.format.clone(),
+                clips,
                 rate: video
                     .frame_rate
                     .filter(|_| info.kind != bae_media::MediaKind::Still),
@@ -255,14 +288,30 @@ mod imp {
                     ..FrameRequest::new(0)
                 },
                 bars: std::sync::OnceLock::new(),
-                color_hash: rustc_hash::FxBuildHasher.hash_one(&color),
+                color_hash: rustc_hash::FxBuildHasher.hash_one((&color, clips)),
                 color,
                 prepared: Mutex::new(None),
             })
         }
 
+        /// What AE takes a frame with colour tags `tags` for (measured in AE
+        /// 26.2.1). Only Interpret As Linear Light makes an EXR, a Radiance
+        /// file or a PSD of floats linear (without it their curve is sRGB's);
+        /// a float TIFF is linear anyway. An image without tags is sRGB.
+        fn source_tags(&self, tags: &ColorInfo) -> bae_color::SourceTags {
+            let mut source = bae_color::SourceTags::from(tags);
+            if self.float && matches!(self.format.as_str(), "exr" | "hdr" | "psd") {
+                source.transfer = None;
+            }
+            if self.image && source.is_untagged() {
+                source = bae_color::SourceTags::srgb();
+            }
+            source
+        }
+
         /// `image` (a frame with colour tags `tags`) in the buffers' colour
-        /// space.
+        /// space, and within 0–1 in a project of 8 or 16 bits per channel (AE
+        /// clips footage after the conversion, not what is drawn later).
         fn converted(
             &self,
             ctx: &mut EncodeContext<'_>,
@@ -274,17 +323,21 @@ mod imp {
                 match &*cell {
                     Some((seen, prepared)) if seen == tags => prepared.clone(),
                     _ => {
-                        let prepared = bae_color::interpret::input_transform(
-                            &bae_color::SourceTags::from(tags),
+                        let transform = bae_color::interpret::input_transform(
+                            &self.source_tags(tags),
                             &self.color.interpretation,
                             &self.color.working,
-                            16,
+                            bae_color::interpret::Samples::of(&self.format, self.float),
                             bae_color::ae_working_space,
                         )
                         .map_err(|e| tracing::warn!("{}: {e}", self.path.display()))
-                        .ok()
-                        .filter(|t| !t.is_identity())
-                        .map(|t| Arc::new(Prepared::new(ctx.gpu.device(), ctx.gpu.queue(), &t)));
+                        .unwrap_or_default();
+                        // Whole numbers are within 0–1 as they are.
+                        let clips = self.clips && (self.float || !transform.is_identity());
+                        let prepared = (clips || !transform.is_identity()).then(|| {
+                            let (device, queue) = (ctx.gpu.device(), ctx.gpu.queue());
+                            Arc::new(Prepared::new(device, queue, &transform).clipped(clips))
+                        });
                         *cell = Some((tags.clone(), prepared.clone()));
                         prepared
                     }
@@ -333,6 +386,11 @@ mod imp {
             self.rate
         }
 
+        /// Its frames' colours are converted (known after the first).
+        fn takes_texture(&self) -> bool {
+            matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
+        }
+
         fn batch(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
             let groups = &mut batches.get::<FootageBatch>().0;
             let index = groups
@@ -373,7 +431,14 @@ mod imp {
                     if self.bars.get().is_none() {
                         tracing::warn!("{}: {error}; colour bars are drawn", self.path.display());
                     }
-                    super::footage_failed(&self.path.display().to_string(), &error.to_string());
+                    // A sequence's error names the frame's own file.
+                    let (file, reason) = match &error {
+                        MediaError::Decode { path, message } => (path, message.clone()),
+                        MediaError::Io { path, source } => (path, source.to_string()),
+                        error => (&self.path, error.to_string()),
+                    };
+                    let missing = matches!(error, MediaError::MissingFrame { .. });
+                    super::note_failure(&file.display().to_string(), &reason, missing);
                     return self
                         .bars
                         .get_or_init(|| crate::bars::ColorBars::new(self.size, None))
@@ -450,8 +515,9 @@ mod imp {
         options
     }
 
-    /// A footage file opened with options, and how its frames enter the buffers.
-    type SourceKey = (PathBuf, OpenOptions, Arc<FootageColor>);
+    /// A footage file opened with options, how its frames enter the buffers and
+    /// whether they are clipped to 0–1.
+    type SourceKey = (PathBuf, OpenOptions, Arc<FootageColor>, bool);
 
     /// Footage sources by path, over one [`MediaLibrary`].
     pub(crate) struct FootageCache {
@@ -541,11 +607,13 @@ mod imp {
         }
 
         /// The source for `path` (opened once; failures are remembered and
-        /// reported as warnings by the caller).
+        /// reported as warnings by the caller). `clips`: the project has 8 or
+        /// 16 bits per channel.
         pub fn get(
             &mut self,
             path: &Path,
             footage: &crate::input::FootageRef,
+            clips: bool,
         ) -> Result<Option<Arc<dyn LayerSource>>, String> {
             let revision = footage.file_revision;
             if self
@@ -558,7 +626,7 @@ mod imp {
                 self.library.invalidate(path);
             }
             let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
-            let key = (path.to_path_buf(), options, footage.color.clone());
+            let key = (path.to_path_buf(), options, footage.color.clone(), clips);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| Some(s as Arc<dyn LayerSource>));
             }
@@ -583,7 +651,7 @@ mod imp {
                 self.gpu.clone(),
                 path,
                 options,
-                footage.color.clone(),
+                (footage.color.clone(), clips),
                 source,
             )
             .map(Arc::new)
@@ -597,13 +665,13 @@ mod imp {
             footage: &crate::input::FootageRef,
         ) -> Option<Arc<bae_gpu::channels::ChannelInfo>> {
             let path = footage.file.as_ref()?;
-            let source = self
-                .sources
-                .get(&(
-                    path.clone(),
-                    open_options(footage.sequence, footage.alphabetical, footage.psd_layer),
-                    footage.color.clone(),
-                ))?
+            let open = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
+            let source = [false, true]
+                .into_iter()
+                .find_map(|clips| {
+                    self.sources
+                        .get(&(path.clone(), open, footage.color.clone(), clips))
+                })?
                 .as_ref()
                 .ok()?;
             source

@@ -1,4 +1,3 @@
-fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn soft_alpha(p: vec2f) -> f32 { return fx_bilinear(map_a, u.images[1], p, false).a; }
 
 fn shade(p: vec2f) -> vec4f {
@@ -8,5 +7,7 @@ fn shade(p: vec2f) -> vec4f {
                 u.values[202], u.values[203], u.values[204], u.values[205]);
     let ink = edge_ink(op, p, base.a);
     if op.kind==0u || op.kind==2u {return base+vec4f(ink.color*ink.alpha,ink.alpha)*(1.-base.a);}
-    return lay(base, ink, true, p);
+    // Within the layer it colours what is there.
+    let alpha=max(base.a,ink.alpha);
+    return vec4f(mix(base.rgb,ink.color*alpha,ink.alpha/max(alpha,.00001)),alpha);
 }

@@ -569,9 +569,13 @@ fn save_frame(
     let image = match image {
         SaveImage::Pixels(pixels) => pixels,
         SaveImage::Texture { texture, _hold } => {
+            let stopped = bae_gpu::stopped_submissions();
             let Ok(pixels) = transfer::read_texture(gpu, &texture) else {
                 return;
             };
+            if stopped != bae_gpu::stopped_submissions() {
+                return;
+            }
             Arc::new(pixels)
         }
     };

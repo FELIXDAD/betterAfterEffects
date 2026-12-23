@@ -244,7 +244,9 @@ fn selected_points(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec
     for (prim, attr) in &s.selected_props {
         let below_effect = attr.starts_with("param:") || attr == "position";
         if below_effect
-            && prim.as_str().contains("/effects/")
+            && prim
+                .layer_and_rest()
+                .is_some_and(|(_, rest)| rest.starts_with("effects/"))
             && let Some(p) = point(prim.clone(), attr.clone(), 1)
             && !out.contains(&p)
         {

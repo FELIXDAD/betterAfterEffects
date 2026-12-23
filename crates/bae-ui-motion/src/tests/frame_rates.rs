@@ -556,3 +556,144 @@ fn sound_follows_the_speed_of_its_layer() {
         check(&h, &what("remapped backwards"), 2.3, 1.0);
     }
 }
+
+/// Interpret Footage's "Assume this frame rate", as measured in AE 26.2.1 with a
+/// movie of 24 fps: the frame at `t` is `floor(t × rate)`, and layers keep their
+/// times but for what is past the end of the item.
+#[test]
+fn a_movie_plays_at_the_frame_rate_it_is_assumed_to_have() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("movie.mp4");
+    movie(&file, FrameRate::FPS_24);
+    let mut s = Scene::new(gpu, &file, FrameRate::FPS_24);
+    s.learn_greys(FrameRate::FPS_24);
+    let asset = s.asset.clone();
+    let rate = FrameRate::new(48, 1);
+    let comp = s.comp("Comp", rate);
+    let seconds = Time::from_seconds;
+    let whole = s.layer(&comp, "footage", &asset);
+    let (cut, slow, mapped) = (
+        s.comp("Cut", rate),
+        s.comp("Slow", rate),
+        s.comp("Mapped", rate),
+    );
+    let cut_layer = s.layer(&cut, "footage", &asset);
+    let slow_layer = s.layer(&slow, "footage", &asset);
+    let mapped_layer = s.layer(&mapped, "footage", &asset);
+    for (layer, attr, value) in [
+        (
+            &cut_layer,
+            "start_time",
+            json!({"type": "time", "value": seconds(0.125)}),
+        ),
+        (
+            &cut_layer,
+            "in_point",
+            json!({"type": "time", "value": seconds(0.25)}),
+        ),
+        (
+            &cut_layer,
+            "out_point",
+            json!({"type": "time", "value": seconds(0.75)}),
+        ),
+        (
+            &slow_layer,
+            "stretch",
+            json!({"type": "float", "value": 200.0}),
+        ),
+        (
+            &slow_layer,
+            "out_point",
+            json!({"type": "time", "value": seconds(2.0)}),
+        ),
+    ] {
+        s.h.run(
+            "attr.set",
+            json!({"path": layer, "attr": attr, "value": value}),
+        );
+    }
+    s.h.run(
+        "layer.time_remap",
+        json!({"layers": [mapped_layer], "enabled": true}),
+    );
+    let as_the_file = |s: &mut Scene| -> Vec<i64> {
+        let shown = [0, 1, 2, 7, 20, 47].map(|frame| s.shown(&comp, rate, frame));
+        shown.to_vec()
+    };
+    assert_eq!(as_the_file(&mut s), [0, 0, 1, 3, 10, 23]);
+    let spans = |s: &Scene| {
+        [&whole, &cut_layer, &slow_layer].map(|layer| {
+            let t = bae_motion::query::layer_timing(&s.h.stage, layer);
+            [t.start_time, t.in_point, t.out_point].map(|t| (t.as_seconds() * 1e4).round() / 1e4)
+        })
+    };
+    let file_spans = [[0.0, 0.0, 1.0], [0.125, 0.25, 0.75], [0.0, 0.0, 2.0]];
+    assert_eq!(spans(&s), file_spans);
+
+    for (fps, length, ends) in [
+        (12.0, 2.0, [1.0, 0.75, 2.0]),
+        (23.976, 1.001, [1.0, 0.75, 2.0]),
+        (48.0, 0.5, [0.5, 0.625, 1.0]),
+        (60.0, 0.4, [0.4, 0.525, 0.8]),
+    ] {
+        s.h.run(
+            "footage.interpret",
+            json!({"items": [asset], "frame_rate": fps}),
+        );
+        let item = s.h.stage.prim(&asset).unwrap();
+        let now = bae_model::asset::item_duration(&item).unwrap().as_seconds();
+        assert!((now - length).abs() < 1e-6, "{fps}: {now}");
+        let mut want = file_spans;
+        for (span, end) in want.iter_mut().zip(ends) {
+            span[2] = end;
+        }
+        assert_eq!(spans(&s), want, "{fps}");
+        let assumed = FrameRate::from_fps(fps);
+        let mut check = |comp: &PrimPath, frame: i64, item_seconds: f64| {
+            let due = (item_seconds * assumed.as_f64() + 1e-6).floor() as i64;
+            let shown = s.shown(comp, rate, frame);
+            assert_eq!(shown, due, "{fps}: {comp} at {frame}");
+        };
+        let at = |frame: i64| frame as f64 / 48.0;
+        for frame in [0, 1, 2, 3, 5, 9, 14, 18] {
+            check(&comp, frame, at(frame));
+            check(&slow, frame, at(frame) / 2.0);
+            check(&mapped, frame, at(frame));
+        }
+        for frame in [12, 13, 17, 24] {
+            check(&cut, frame, at(frame) - 0.125);
+        }
+        // Past the end of the item its last frame stays.
+        let end = (length * 48.0).ceil() as i64;
+        for frame in (end..48).step_by(9) {
+            assert_eq!(s.shown(&mapped, rate, frame), FRAMES - 1, "{fps}: {frame}");
+        }
+        // A layer made now is as long as the item.
+        let fresh = s.comp(&format!("Fresh {fps}"), rate);
+        let layer = s.layer(&fresh, "footage", &asset);
+        let out = bae_motion::query::layer_timing(&s.h.stage, &layer).out_point;
+        assert!((out.as_seconds() - length).abs() < 1e-6, "{fps}: {out:?}");
+        let last = (length * 48.0 - 1e-6).floor() as i64;
+        let due = (at(last) * assumed.as_f64() + 1e-6).floor() as i64;
+        assert_eq!(s.shown(&fresh, rate, last), due, "{fps}");
+    }
+
+    // Everything is as it was, but for what the file does not reach.
+    s.h.run(
+        "footage.interpret",
+        json!({"items": [asset], "frame_rate": 12.0}),
+    );
+    let long = s.comp("Long", rate);
+    let layer = s.layer(&long, "footage", &asset);
+    s.h.run(
+        "footage.interpret",
+        json!({"items": [asset], "use_file_frame_rate": true}),
+    );
+    assert_eq!(as_the_file(&mut s), [0, 0, 1, 3, 10, 23]);
+    assert_eq!(spans(&s), file_spans);
+    let out = bae_motion::query::layer_timing(&s.h.stage, &layer).out_point;
+    assert_eq!(out, seconds(1.0));
+}
