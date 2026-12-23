@@ -529,10 +529,10 @@ mod imp {
     struct Open;
 
     impl Open {
-        fn new() -> Option<Open> {
-            // Another program can hold it for a moment, and several one after the other. (What
-            // the user had copied would be lost for giving up here.)
-            let open = (0..200).any(|i| {
+        /// Another program can have it open for a moment, and several one after the other:
+        /// `tries` times, 5 ms apart.
+        fn new(tries: u32) -> Option<Open> {
+            let open = (0..tries).any(|i| {
                 if i > 0 {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
@@ -575,7 +575,7 @@ mod imp {
     }
 
     pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
-        let Some(open) = Open::new() else {
+        let Some(open) = Open::new(400) else {
             return Vec::new();
         };
         // A kind of Windows itself has a number, a program's a name.
@@ -594,7 +594,7 @@ mod imp {
     }
 
     pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
-        let Some(_open) = Open::new() else {
+        let Some(_open) = Open::new(20) else {
             return false;
         };
         // SAFETY: opened above.
@@ -632,7 +632,8 @@ mod imp {
         // Illustrator makes a kind when it is asked for it, and refuses for a moment after it
         // has copied (one time in twelve, where it is asked at once).
         for _ in 0..100 {
-            let open = Open::new()?;
+            // (Seconds where a program has Illustrator make every kind for it.)
+            let open = Open::new(2000)?;
             let format = match kind {
                 Kind::Pdf => pdf(),
                 // `CF_UNICODETEXT`.
