@@ -8,6 +8,7 @@
 - [播放和预览](preview.md)：为什么第一遍慢、第二遍顺，内存不够时怎么办，哪些参数不要输得太大
 - [AE 工程互通](ae-interop.md)：打开、存回 `.aep`，还写不了哪些内容
 - [AE 插件、脚本和扩展面板](ae-plugins.md)：哪些能用，没起作用时怎么办
+- [从 Illustrator 粘贴和传输](illustrator.md)：复制粘贴成可编辑的图层，传输面板（FMT），导入 `.ai` 和 PDF
 - [崩溃修复与安全模式](crash-recovery.md)
 - [代理](proxies.md)
 - [无损 MOV（QuickTime Animation）](lossless-mov.md)
