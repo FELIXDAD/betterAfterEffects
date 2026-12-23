@@ -1667,7 +1667,6 @@ impl Drop for Part {
     }
 }
 
-/// Where `w` is in its layer's pixels.
 /// [`world_rect`] in BAE's words.
 fn rect(w: &ae::PF_EffectWorld) -> Rect {
     let r = world_rect(w);
@@ -1679,6 +1678,7 @@ fn rect(w: &ae::PF_EffectWorld) -> Rect {
     }
 }
 
+/// Where `w` is in its layer's pixels.
 fn world_rect(w: &ae::PF_EffectWorld) -> ae::PF_LRect {
     ae::PF_LRect {
         left: w.origin_x,
