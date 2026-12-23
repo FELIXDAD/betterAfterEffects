@@ -38,7 +38,7 @@ fn input(gpu: &GpuContext, size: [u32; 2]) -> GpuImage {
             let c: [f32; 4] = if on {
                 [0.9, 0.5, 0.2, 1.0]
             } else {
-                [0.1, 0.2, 0.4, 0.6]
+                [0.1, 0.2, 0.4, if opaque() { 1.0 } else { 0.6 }]
             };
             for v in c {
                 bytes.extend_from_slice(&half::f16::from_f32(v).to_le_bytes());
@@ -66,7 +66,19 @@ fn input(gpu: &GpuContext, size: [u32; 2]) -> GpuImage {
         &bytes,
     )
     .unwrap();
-    Standalone::image(texture, IRect::from_size(w, h), ImageAlpha::Premultiplied)
+    Standalone::image(
+        texture,
+        IRect::from_size(w, h),
+        if opaque() {
+            ImageAlpha::Opaque
+        } else {
+            ImageAlpha::Premultiplied
+        },
+    )
+}
+
+fn opaque() -> bool {
+    std::env::var_os("BENCH_OPAQUE").is_some()
 }
 
 fn main() {

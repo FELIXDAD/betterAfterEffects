@@ -48,9 +48,17 @@ pub(super) fn spatial(out: &mut Vec<Case>) {
             "ADBE Unsharp Mask2",
             vec![(1, Value::Float(100.0)), (2, Value::Float(50.0))],
         ),
+        (
+            "ADBE Unsharp Mask2",
+            vec![(1, Value::Float(100.0)), (2, Value::Float(3.0))],
+        ),
+        (
+            "ADBE Unsharp Mask2",
+            vec![(1, Value::Float(100.0)), (2, Value::Float(1.0))],
+        ),
     ] {
         out.push(Case {
-            name: format!("1080p {effect}"),
+            name: format!("1080p {effect} {:?}", params.last().unwrap().1),
             match_name: effect,
             params,
             size: HD,
