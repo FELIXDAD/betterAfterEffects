@@ -156,7 +156,7 @@ fn shape(fractal_type: i64) -> Shape {
 }
 
 /// The types matched in statistics only: the value at n = 0, 0.05, .. 1, and
-/// what the finer noise adds to it.
+/// what the finer noise adds to it. Measured at Sub Influence 70.
 #[rustfmt::skip]
 fn table(fractal_type: i64, turbulent: bool) -> Option<(f32, [f32; 21])> {
     if turbulent {
@@ -365,9 +365,12 @@ impl Fractal {
             } else {
                 0.0
             },
+            // Contrast first, then Invert, then Brightness: for the types whose
+            // contrast is not about 0.5 the order counts (AE 26.2.1, measured
+            // pixel by pixel at 100 and 250 %, inverted and brighter).
             level: [
                 sign * contrast,
-                (sign * rest + white - pivot) * contrast + pivot + f(5) * 0.01,
+                sign * ((rest - pivot) * contrast + pivot) + white + f(5) * 0.01,
             ],
         }
     }
@@ -505,7 +508,15 @@ impl TargetEffect for Fractal {
                 .f32s(176, &second.shift.to_array().map(|v| v as f32));
         }
         if let Some((varies, values)) = table(kind, self.turbulent) {
-            w.f32(168, varies).f32s(TABLE_AT, &values);
+            // AE 26.2.1: Threads are as bright as Sub Influence is high, down to
+            // black at 0, pixel by pixel and with one octave.
+            let bright = if kind == 20 {
+                self.number(p, 17) as f32 / 70.0
+            } else {
+                1.0
+            };
+            w.f32(168, varies * bright)
+                .f32s(TABLE_AT, &values.map(|v| v * bright));
             w.f32(
                 184,
                 if self.turbulent && kind == 17 {

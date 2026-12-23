@@ -126,10 +126,8 @@ pub(super) fn register(app: &mut AppBuilder) {
             "Analysis stopped because the project changed",
             "工程已更改，分析已停止。请重新分析。",
         ),
-        (
-            "Specify a horizontal angle of view between 0 and 180 degrees",
-            "请指定大于 0° 且小于 180° 的水平视角",
-        ),
+        (camera_track::ANGLE, "请填写水平视角"),
+        (camera_track::WIDE, "水平视角最大 @0°"),
         (
             "Track points changed size during analysis",
             "分析期间素材尺寸发生变化",
@@ -154,6 +152,9 @@ fn start(
         return Ok(None);
     };
     let comp = query::owning_comp(cx.stage, effect).ok_or("Missing composition")?;
+    let info = query::comp_info(cx.stage, &comp).ok_or("Missing composition")?;
+    // Known to fail before the frames are analyzed.
+    settings.zoom(info.width)?;
     let source = query::owning_layer(cx.stage, effect).ok_or("Missing motion source")?;
     let effect_path = effect.clone();
     let read = cx.stage.snapshot_reader();
@@ -444,7 +445,13 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
                     let failed = state.finished.get(effect);
                     let failed = failed.filter(|(s, m)| *s == settings && m != SOLVED);
                     match (failed, analyzed(cx.stage, effect)) {
-                        (Some((_, message)), _) => tr(message).to_owned(),
+                        (Some((_, message)), _) => {
+                            let width = query::owning_comp(cx.stage, effect)
+                                .and_then(|c| query::comp_info(cx.stage, &c))
+                                .map_or(0, |c| c.width);
+                            let widest = camera_track::widest_angle(width);
+                            tr(message).replace("@0", &widest.to_string())
+                        }
                         (None, Some((text, current))) if solved => {
                             let again = tr("New frames need analysis; click Analyze.");
                             let text = if current { text } else { again.to_owned() };
@@ -801,5 +808,13 @@ mod tests {
             shown(&stage)[0],
             "New frames need analysis; click Analyze. [Analyze]"
         );
+        let failed = (Settings::read(&stage, &effect), camera_track::WIDE.into());
+        let state = shared(&resources);
+        state
+            .lock()
+            .unwrap()
+            .finished
+            .insert(effect.clone(), failed);
+        assert_eq!(shown(&stage)[0], "Maximum angle: 176.42° [Analyze]");
     }
 }

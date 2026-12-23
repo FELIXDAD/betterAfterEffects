@@ -2,13 +2,19 @@
 
 use bae_extendscript::Engine;
 
-/// The script's completion (its `return`) as text.
+/// The script's completion (its `return`) as text. It is the same with objects
+/// collected wherever they may be.
 fn run(src: &str) -> String {
-    let mut e = Engine::new();
-    match e.run(src, "test.jsx") {
-        Ok(v) => e.display(&v),
-        Err(err) => panic!("{src}\n=> {err}"),
-    }
+    let [value, collected] = [false, true].map(|always| {
+        let mut e = Engine::new();
+        e.vm.heap.always = always;
+        match e.run(src, "test.jsx") {
+            Ok(v) => e.display(&v),
+            Err(err) => panic!("{src}\n=> {err}"),
+        }
+    });
+    assert_eq!(value, collected, "{src}");
+    value
 }
 
 fn error(src: &str) -> bae_extendscript::ScriptError {
@@ -317,6 +323,62 @@ fn exceptions() {
             message,
             "{src}"
         );
+    }
+}
+
+/// Long chains of operators, as scripts with much text in them have, and
+/// deep nesting: compiled, copied and freed on a thread with little stack.
+#[test]
+fn long_chains_and_deep_nesting() {
+    let sum = |n: usize| format!("1{}", " + 1".repeat(n - 1));
+    let run = |source: String| {
+        let thread = std::thread::Builder::new().stack_size(1 << 20);
+        let run = move || {
+            let mut engine = Engine::new();
+            let result = engine.run(&source, "long.jsx");
+            result.map(|v| engine.display(&v)).map_err(|e| e.message)
+        };
+        thread.spawn(run).unwrap().join().unwrap()
+    };
+    for (source, value) in [
+        (format!("return {}", sum(20_000)), "20000"),
+        (
+            format!("function f() {{ return {} }} return f()", sum(20_000)),
+            "20000",
+        ),
+        (format!("return eval('{}')", sum(20_000)), "20000"),
+        (
+            format!("return new Function('return {}')()", sum(5000)),
+            "5000",
+        ),
+        (
+            format!("return ('a'{}).length", " + 'bc'".repeat(5000)),
+            "10001",
+        ),
+        (format!("return 1{}", " && 1".repeat(5000)), "1"),
+        (
+            format!("return {}1{}", "(".repeat(400), ")".repeat(400)),
+            "1",
+        ),
+        (
+            format!("var s = 'a'; return s{}", ".toString()".repeat(5000)),
+            "a",
+        ),
+        (format!("{}5", "if (0) 1; else ".repeat(400)), "5"),
+    ] {
+        assert_eq!(
+            run(source.clone()).as_deref(),
+            Ok(value),
+            "{}",
+            &source[..30]
+        );
+    }
+    for source in [
+        format!("return {}", sum(60_000)),
+        format!("return {}1", "(".repeat(5000)),
+    ] {
+        let error = run(source).unwrap_err();
+        assert!(error.contains("Syntax error"), "{error}");
     }
 }
 
@@ -1037,6 +1099,76 @@ fn garbage_is_collected() {
     assert!(e.vm.heap.live < 20_000, "{} live objects", e.vm.heap.live);
     let v = e.run("return keep[199].next.v", "gc.jsx").unwrap();
     assert_eq!(e.display(&v), "199000");
+}
+
+/// Without being asked, and what is not garbage stays.
+#[test]
+fn garbage_is_collected_while_a_script_runs() {
+    let mut e = Engine::new();
+    e.run(
+        "var keep = {v: 1}; for (var i = 0; i < 300000; i++) { var o = {i: i, a: [i]} }",
+        "gc.jsx",
+    )
+    .unwrap();
+    assert!(e.vm.heap.allocated < 100_000, "{}", e.vm.heap.allocated);
+    let v = e.run("return keep.v + o.a[0]", "gc.jsx").unwrap();
+    assert_eq!(e.display(&v), "300000");
+}
+
+/// A script that fills the memory ends in an error, and the engine goes on.
+#[test]
+fn memory_is_limited() {
+    let long = "var s = 'ab'; for (var i = 0; i < 70; i++) ";
+    for source in [
+        "var a = []; for (;;) a.push({x: 1})".to_owned(),
+        "var a = []; for (;;) a[a.length] = 1".to_owned(),
+        "var a = []; for (;;) a.push('x' + a.length)".to_owned(),
+        "var o = {}, i = 0; for (;;) o['k' + i++] = i".to_owned(),
+        "var a = [1]; for (;;) a = a.concat(a)".to_owned(),
+        "var f = null; for (;;) f = (function (g) { return function () { return g } })(f)"
+            .to_owned(),
+        "[1, 2].sort(function () { var a = []; for (;;) a.push([1]); })".to_owned(),
+        format!("{long}s += s"),
+        format!("{long}s = s + s"),
+        format!("{long}s = s.concat(s)"),
+        format!("{long}s = [s, s].join('')"),
+        format!("{long}s = s.replace(/a|b/g, s)"),
+        format!("(function () {{ {long}s += s }})()"),
+        "new Array(4294967295).join('x')".to_owned(),
+        "new Array(4294967295).sort()".to_owned(),
+    ] {
+        let mut e = Engine::new();
+        e.vm.heap.most = 64 << 20;
+        let from = std::time::Instant::now();
+        e.vm.deadline = Some(from + std::time::Duration::from_secs(60));
+        let error = e.run(&source, "full.jsx").map(|_| ()).unwrap_err();
+        assert!(error.message.contains("Out of memory"), "{source}: {error}");
+        assert!(e.run("a = s = o = f = null; 1", "after.jsx").is_ok());
+    }
+}
+
+/// What a script does in one step ends with its time, too.
+#[test]
+fn native_code_is_stopped() {
+    let nested = "var a = [1]; for (var i = 0; i < 60; i++) a = [a, a]; ";
+    for source in [
+        format!("{nested}a.join()"),
+        format!("{nested}String(a)"),
+        format!("{nested}a.toSource()"),
+        "$.sleep(1e30)".to_owned(),
+        "$.sleep(Infinity)".to_owned(),
+    ] {
+        let mut e = Engine::new();
+        let from = std::time::Instant::now();
+        e.vm.deadline = Some(from + std::time::Duration::from_millis(200));
+        let error = e.run(&source, "long.jsx").map(|_| ()).unwrap_err();
+        let stopped = error.message.contains("Execution halted");
+        assert!(
+            stopped || error.message.contains("Out of memory"),
+            "{source}: {error}"
+        );
+        assert!(from.elapsed().as_secs() < 20, "{source}");
+    }
 }
 
 /// The speed items of the design (§2.3), against AE 26.2's times there:

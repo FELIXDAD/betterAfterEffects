@@ -54,22 +54,24 @@ fn trim(source: &str) -> &str {
 /// A JSXBIN script as a syntax tree.
 pub fn read(source: &str) -> Result<ast::Script, String> {
     crate::with_stack(|| {
-        let root = read_here(source)?;
+        let (root, deepest) = read_here(source)?;
         Ok(ast::Script {
             body: lower_root(&root),
             directives: Vec::new(),
             source: None,
             host: false,
+            deep: deepest > crate::parser::DEEP as usize,
         })
     })
 }
 
 /// The format's own tree of a JSXBIN script (for `bae-script`'s printer).
 pub fn read_nodes(source: &str) -> Result<Node, String> {
-    crate::with_stack(|| read_here(source))
+    crate::with_stack(|| read_here(source).map(|(root, _)| root))
 }
 
-fn read_here(source: &str) -> Result<Node, String> {
+/// The tree, and how many levels it has.
+fn read_here(source: &str) -> Result<(Node, usize), String> {
     let rest = trim(source)
         .strip_prefix(HEADER)
         .ok_or("this is not a JSXBIN script")?;
@@ -89,9 +91,10 @@ fn read_here(source: &str) -> Result<Node, String> {
         symbols: HashMap::new(),
         v1,
         depth: 0,
+        deepest: 0,
     };
-    r.node()?
-        .ok_or_else(|| "the JSXBIN script is empty".to_owned())
+    let root = r.node()?.ok_or("the JSXBIN script is empty")?;
+    Ok((root, r.deepest))
 }
 
 #[derive(Clone)]
@@ -260,6 +263,7 @@ struct Reader {
     symbols: HashMap<u32, String>,
     v1: bool,
     depth: usize,
+    deepest: usize,
 }
 
 type R<T> = Result<T, String>;
@@ -514,6 +518,7 @@ impl Reader {
             return Err("the JSXBIN script is nested too deeply".into());
         }
         self.depth += 1;
+        self.deepest = self.deepest.max(self.depth);
         let node = self.node_inner();
         self.depth -= 1;
         node
