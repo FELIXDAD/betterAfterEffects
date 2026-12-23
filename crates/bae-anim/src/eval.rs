@@ -49,8 +49,9 @@ pub(crate) struct ExprProp {
     pub source: Arc<str>,
     pub prim: PrimPath,
     pub attr: Arc<str>,
-    /// Range the result is clamped to (Opacity), as after interpolation.
-    pub clamp: Option<(f64, f64)>,
+    /// What the result is brought into: Opacity's range, as after
+    /// interpolation, or the effect parameter's ([`Prop::within`]).
+    pub range: Option<(f64, f64)>,
     /// A slider of percentages: `base` and the result are those.
     pub share: Option<Share>,
     /// The source compiled for the Rust fast path, when it is one of its shapes.
@@ -186,7 +187,7 @@ impl Prop {
                     source: e.source.as_str().into(),
                     prim: prim.clone(),
                     attr: attr.into(),
-                    clamp: schema::clamp_range(prim_type, attr),
+                    range: schema::clamp_range(prim_type, attr),
                     share: None,
                     fast: crate::expr::fast::Fast::compile(&e.source),
                     seed: crate::expr::seed_prefix(prim.as_str(), attr),
@@ -221,11 +222,35 @@ impl Prop {
                     Prop::Curve(curve) => Prop::Curve(Box::new(curve.shown(share))),
                     base => base,
                 };
-                e.clamp = Some((0.0, 100.0));
+                e.range = Some((0.0, 100.0));
                 e.share = Some(share);
                 Prop::Expr(e)
             }
             (prop, _) => prop,
+        }
+    }
+
+    /// With what an effect's keyframes and expression give brought into the
+    /// parameter's range (AE 26.2.1).
+    fn within(self, view: &PrimView<'_>, attr: &str) -> Prop {
+        if matches!(self, Prop::Static(_)) {
+            return self;
+        }
+        match crate::effect_params::range(view, attr) {
+            Some(range) => self.clamped(range),
+            None => self,
+        }
+    }
+
+    fn clamped(self, (min, max): (f64, f64)) -> Prop {
+        match self {
+            Prop::Curve(curve) => Prop::Curve(Box::new(curve.with_clamp(min, max))),
+            Prop::Expr(mut e) => {
+                e.base = e.base.clamped((min, max));
+                e.range = Some((min, max));
+                Prop::Expr(e)
+            }
+            prop => prop,
         }
     }
 
@@ -1435,7 +1460,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
                 let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
-                Some((id.to_owned(), prop.counting(&ev, name).shared(share(name))))
+                let prop = prop.counting(&ev, name).within(&ev, name);
+                Some((id.to_owned(), prop.shared(share(name))))
             })
             .collect();
         // A parameter left at its default is not stored: it reads as the
@@ -3465,6 +3491,7 @@ impl Evaluator {
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
             Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| {
                 prop.counting(&view, attr)
+                    .within(&view, attr)
                     .shared(crate::effect_params::share(&view, attr))
             }),
             None => None,
@@ -3514,6 +3541,7 @@ impl Evaluator {
         let (layer, comp) = enclosing_layer(stage, prim)?;
         let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?
             .counting(&view, attr)
+            .within(&view, attr)
             .shared(crate::effect_params::share(&view, attr));
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);

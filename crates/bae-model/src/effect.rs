@@ -132,6 +132,24 @@ fn none_str() -> String {
 }
 
 impl ParamKind {
+    /// The least and the greatest number a value has, as AE says them
+    /// (`minValue`, `maxValue`): what an expression's result is brought into.
+    /// Angles and points have no range.
+    pub fn range(&self) -> Option<[f64; 2]> {
+        const COLOR: f64 = 3_921_568.627_450_98;
+        match self {
+            ParamKind::Slider {
+                valid_min,
+                valid_max,
+                ..
+            } => Some([*valid_min, *valid_max]),
+            ParamKind::Checkbox => Some([0.0, 1.0]),
+            ParamKind::Popup { options } => Some([1.0, options.len() as f64]),
+            ParamKind::Color => Some([-COLOR, COLOR]),
+            _ => None,
+        }
+    }
+
     /// Value type stored in the `param:NNNN` attribute, if this control owns one.
     pub fn value_type(&self) -> Option<ValueType> {
         Some(match self {

@@ -49,6 +49,13 @@ pub trait EffectParams: Send + Sync {
         let _ = match_name;
         Vec::new()
     }
+    /// The least and the greatest value of a parameter that has them
+    /// ([`bae_model::ParamKind::range`]): what lies between its keyframes and
+    /// what an expression gives are brought into this range.
+    fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
+        let _ = (match_name, id);
+        None
+    }
     /// Whether a plug-in renders the effect: it gets what it keeps besides the
     /// parameters ([`bae_model::effect::STATE_ATTR`]) with them.
     fn is_plugin(&self, match_name: &str) -> bool {
@@ -103,34 +110,50 @@ impl Share {
     }
 }
 
+/// The effect `view`'s match name, and which of its parameters `attr` is.
+fn parameter<'a>(view: &PrimView<'a>, attr: &str) -> Option<(&'a str, u32)> {
+    let id = attr.strip_prefix(crate::schema::effect::PARAM_PREFIX)?;
+    let name = view.value(crate::schema::effect::MATCH_NAME)?.as_str()?;
+    Some((name, id.parse().ok()?))
+}
+
+/// [`EffectParams::range`] of parameter `attr` of the effect `view`.
+pub(crate) fn range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
+    let (name, id) = parameter(view, attr)?;
+    let [min, max] = effect_params()?.range(name, id)?;
+    (min <= max).then_some((min, max))
+}
+
+/// The range AE keeps the values of `attr` of `view` in, wherever they come
+/// from between keyframes or from an expression (`None`: any number).
+pub fn value_range(view: &PrimView<'_>, attr: &str) -> Option<(f64, f64)> {
+    range(view, attr).or_else(|| crate::schema::clamp_range(view.prim_type(), attr))
+}
+
 /// How expressions see parameter `attr` of the effect `view`, if as a share.
 pub(crate) fn share(view: &PrimView<'_>, attr: &str) -> Option<Share> {
-    let id = attr.strip_prefix(crate::schema::effect::PARAM_PREFIX)?;
-    let id: u32 = id.parse().ok()?;
-    let name = view.value(crate::schema::effect::MATCH_NAME)?.as_str()?;
+    let (name, id) = parameter(view, attr)?;
     let shares = effect_params()?.shares(name);
     let (_, range) = shares.into_iter().find(|(i, _)| *i == id)?;
     Some(Share::new(range))
 }
 
-/// The keyframes of `attr` of `view` as a curve (`None`: there are none), with
-/// what only the effect's definition tells ([`EffectParams::counts`]).
+/// The keyframes of `attr` of `view` as a curve (`None`: there are none), in
+/// its [`value_range`] and with what only the effect's definition tells
+/// ([`EffectParams::counts`]).
 pub fn curve_of(view: &PrimView<'_>, attr: &str, spec: &AttrSpec) -> Option<Curve> {
-    let curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
-    Some(if counts(view, attr) {
-        curve.counting()
-    } else {
-        curve
+    let mut curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
+    if counts(view, attr) {
+        curve = curve.counting();
+    }
+    Some(match value_range(view, attr) {
+        Some((min, max)) => curve.with_clamp(min, max),
+        None => curve,
     })
 }
 
 /// Whether `attr` is a slider of whole numbers of the effect `view`.
 pub(crate) fn counts(view: &PrimView<'_>, attr: &str) -> bool {
-    let id = attr.strip_prefix(crate::schema::effect::PARAM_PREFIX);
-    let Some(id) = id.and_then(|id| id.parse().ok()) else {
-        return false;
-    };
-    let name = view.value(crate::schema::effect::MATCH_NAME);
-    name.and_then(|name| name.as_str())
-        .is_some_and(|name| effect_params().is_some_and(|params| params.counts(name, id)))
+    parameter(view, attr)
+        .is_some_and(|(name, id)| effect_params().is_some_and(|params| params.counts(name, id)))
 }

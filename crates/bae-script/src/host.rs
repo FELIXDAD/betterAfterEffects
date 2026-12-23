@@ -1321,27 +1321,24 @@ impl RunState<'_, '_, '_> {
 /// (`property_data.js` has the other properties').
 fn param_range(kind: &bae_model::ParamKind) -> Json {
     use bae_model::ParamKind;
-    const COLOR: f64 = 3_921_568.627_450_98;
-    let range = |min: f64, max: f64, unit: &str| json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true});
     let plain = |unit: &str, expression: bool| json!({"unit": unit, "varies": expression, "expression": expression});
+    let range = |unit: &str| match kind.range() {
+        Some([min, max]) => {
+            json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true})
+        }
+        None => plain(unit, true),
+    };
     match kind {
-        ParamKind::Slider {
-            valid_min,
-            valid_max,
-            display,
-            ..
-        } => {
+        ParamKind::Slider { display, .. } => {
             let unit = match display.as_str() {
                 "percent" | "fraction" => "%",
                 "pixels" => "px",
                 "degrees" => "deg",
                 _ => "",
             };
-            range(*valid_min, *valid_max, unit)
+            range(unit)
         }
-        ParamKind::Checkbox => range(0.0, 1.0, ""),
-        ParamKind::Popup { options } => range(1.0, options.len() as f64, ""),
-        ParamKind::Color => range(-COLOR, COLOR, ""),
+        ParamKind::Checkbox | ParamKind::Popup { .. } | ParamKind::Color => range(""),
         ParamKind::Angle => plain("deg", true),
         ParamKind::Point | ParamKind::Point3d => plain("px", true),
         ParamKind::Layer | ParamKind::Path => plain("", false),

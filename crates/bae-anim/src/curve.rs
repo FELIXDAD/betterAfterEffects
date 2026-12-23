@@ -163,8 +163,10 @@ impl Curve {
         self
     }
 
-    /// The keys as an expression sees them on a slider of percentages.
+    /// The keys as an expression sees them on a slider of percentages (of its
+    /// range).
     pub(crate) fn shown(mut self, share: crate::effect_params::Share) -> Self {
+        self.clamp = self.clamp.map(|_| (0.0, 100.0));
         for k in &mut self.keys {
             k.value = share.shown(std::mem::replace(&mut k.value, Value::Bool(false)));
             k.comps = decompose(&k.value);
@@ -387,6 +389,7 @@ impl Curve {
     fn finish(&self, v: Value) -> Value {
         match (self.clamp, v) {
             (Some((lo, hi)), Value::Float(x)) => Value::Float(x.clamp(lo, hi)),
+            (Some((lo, hi)), Value::Int(n)) => Value::Int((n as f64).clamp(lo, hi) as i64),
             (Some((lo, hi)), Value::Vec2(x)) => Value::Vec2(x.map(|c| c.clamp(lo, hi))),
             (Some((lo, hi)), Value::Vec3(x)) => Value::Vec3(x.map(|c| c.clamp(lo, hi))),
             (_, v) => v,

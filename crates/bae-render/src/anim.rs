@@ -1213,7 +1213,8 @@ impl CompEvaluator for AnimEvaluator {
         attr: &bae_model::AttrSpec,
     ) -> Option<Arc<crate::effect::ScalarTrack>> {
         let slot = self.scalar_tracks.get(stage, path, name, attr, frame);
-        crate::parameter_track::prepare(slot, attr, frame, |t| {
+        let curve = || bae_anim::curve_of(&stage.prim(path)?, name, attr);
+        crate::parameter_track::prepare(slot, attr, curve, frame, |t| {
             let (value, reads) = self
                 .inner
                 .evaluate_attribute_traced(stage, path, name, t)

@@ -180,6 +180,7 @@ fn property_local(source: &str) -> bool {
 pub(crate) fn prepare(
     cached: &mut CachedTrack,
     attr: &AttrSpec,
+    curve: impl FnOnce() -> Option<bae_anim::Curve>,
     frame: &EffectFrame,
     mut expression: impl FnMut(Time) -> Option<(f64, Vec<ExprRead>)>,
 ) -> Option<Arc<ScalarTrack>> {
@@ -202,7 +203,7 @@ pub(crate) fn prepare(
     if track.len() != 0 {
         return Some(track.clone());
     }
-    let curve = bae_anim::Curve::new(&attr.keyframes, bae_anim::CurveKind::PerDimension)?;
+    let curve = curve()?;
     let mut times = vec![(Time::ZERO, false)];
     let mut previous = None;
     for (&end, key) in &attr.keyframes {
@@ -318,7 +319,8 @@ mod tests {
             let attr = stage.prim(&layer).unwrap().attr(name).unwrap();
             let slot = cache.get(stage, &layer, name, attr, frame);
             let mut calls = 0;
-            let track = prepare(slot, attr, frame, |time| {
+            let curve = || bae_anim::curve_of(&stage.prim(&layer)?, name, attr);
+            let track = prepare(slot, attr, curve, frame, |time| {
                 calls += 1;
                 let (value, reads) = eval
                     .evaluate_attribute_traced(stage, &layer, name, time)
