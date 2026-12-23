@@ -654,6 +654,7 @@ mod tests {
                 def(ae::PF_Param_LAYER),
                 def(ae::PF_Param_POPUP),
             ];
+            frame.defs[1].u.fs_d.valid_max = 10.0;
             frame.values = vec![
                 ParamValue::Float(1.5),
                 ParamValue::Layer(7),
@@ -750,6 +751,16 @@ mod tests {
             // SAFETY: a float slider's member.
             let value = unsafe { slider.u.fs_d.value };
             assert!((value - 1.4).abs() < 1e-9);
+            // No more than the slider goes to (AE 26.2.1).
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                frame.defs[1].u.fs_d.valid_max = 1.3;
+                frame.curves = std::sync::OnceLock::new();
+            }
+            // SAFETY: a float slider's member.
+            let value = unsafe { at(1, 12).1.u.fs_d.value };
+            assert!((value - 1.3).abs() < 1e-6);
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();

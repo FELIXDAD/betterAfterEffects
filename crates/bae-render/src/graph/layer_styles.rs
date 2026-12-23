@@ -56,6 +56,7 @@ impl Builder<'_, '_> {
             linear: self.linear,
             purpose: self.purpose,
             float: !self.clamp,
+            open_input: false,
             sixteen_bpc: self.sixteen_bpc,
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),

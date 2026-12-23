@@ -188,6 +188,117 @@ pub fn plan_trim(
     })
 }
 
+/// The sound of a part of a movie, for the encoder that writes its frames again.
+#[cfg(any(windows, target_vendor = "apple"))]
+pub(crate) struct PartSound {
+    mix: crate::mix::AudioMix,
+    settings: crate::export::AudioEncodeSettings,
+    rate: FrameRate,
+    first_frame: i64,
+    /// The next sample frame and the one after the last.
+    at: i64,
+    end: i64,
+}
+
+#[cfg(any(windows, target_vendor = "apple"))]
+impl PartSound {
+    /// How far the sound goes ahead of the picture: a writer that interleaves
+    /// them takes no more frames before it has it.
+    const AHEAD: Time = Time(2 * Time::FLICKS_PER_SECOND);
+
+    /// That of the frames of `plan`; `None`: a movie without sound. In a
+    /// QuickTime file as it is, else as AAC.
+    pub fn of(info: &MediaInfo, plan: &TrimPlan, rate: FrameRate, output: &Path) -> Option<Self> {
+        let sound = info.audio.first()?;
+        let quicktime = output
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mov"));
+        let mut settings = crate::export::AudioEncodeSettings::aac_stereo();
+        if quicktime {
+            settings.codec = crate::pcm::Pcm::Int24.codec().into();
+            settings.sample_rate = sound.sample_rate;
+        } else if crate::export::AAC_SAMPLE_RATES.contains(&sound.sample_rate) {
+            settings.sample_rate = sound.sample_rate;
+        }
+        let sample = |frame: i64| {
+            let at = rate.frame_to_time(frame);
+            crate::item_sound::sample_at(at, settings.sample_rate) as i64
+        };
+        Some(PartSound {
+            mix: crate::mix::AudioMix::of_file(info.path.clone()),
+            rate,
+            first_frame: plan.first_frame,
+            at: sample(plan.first_frame),
+            end: sample(plan.last_frame + 1),
+            settings,
+        })
+    }
+
+    /// An error when the copied sound of `clip`, those frames, is not where it
+    /// was: containers say in different ways where a track starts.
+    pub fn check(
+        info: &MediaInfo,
+        plan: &TrimPlan,
+        rate: FrameRate,
+        clip: &Path,
+    ) -> Result<(), MediaError> {
+        const LENGTH: usize = 2048;
+        let Some(sound) = info.audio.first() else {
+            return Ok(());
+        };
+        let hz = sound.sample_rate;
+        let at = |frame: i64| {
+            let at = rate.frame_to_time(frame);
+            crate::item_sound::sample_at(at, hz) as i64
+        };
+        let (start, end) = (at(plan.first_frame), at(plan.last_frame + 1));
+        let mut whole = crate::mix::AudioMix::of_file(info.path.clone());
+        let mut part = crate::mix::AudioMix::of_file(clip.to_owned());
+        let length = end - start;
+        let (mut was, mut is) = ([[0.0; 2]; LENGTH], [[0.0; 2]; LENGTH]);
+        for from in [length / 10, length / 2, length * 9 / 10 - LENGTH as i64] {
+            // (What cannot be read is not heard of the whole file either.)
+            if from < 0 || whole.render(start + from, hz, &mut was).is_err() {
+                continue;
+            }
+            part.render(from, hz, &mut is)?;
+            let off = was.iter().zip(&is).map(|(a, b)| (a[0] - b[0]).abs());
+            if off.fold(0.0, f32::max) > 0.01 {
+                return Err(MediaError::Unsupported(
+                    "the clip's sound would not be where it was".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn settings(&self) -> &crate::export::AudioEncodeSettings {
+        &self.settings
+    }
+
+    /// Sends what goes with the picture up to frame `frame` of the source, and
+    /// some more.
+    pub fn send(&mut self, encoder: &mut dyn crate::Encoder, frame: i64) -> Result<(), MediaError> {
+        let hz = self.settings.sample_rate;
+        let until = self.rate.frame_to_time(frame.max(self.first_frame)) + Self::AHEAD;
+        let until = (crate::item_sound::sample_at(until, hz) as i64).min(self.end);
+        while self.at < until {
+            let mut block = vec![[0.0; 2]; (until - self.at).min(i64::from(hz) / 4) as usize];
+            self.mix.render(self.at, hz, &mut block)?;
+            encoder.push_audio(&crate::AudioBuffer {
+                sample_rate: hz,
+                channels: 2,
+                samples: block.concat(),
+            })?;
+            self.at += block.len() as i64;
+            if self.at == self.end {
+                encoder.end_audio()?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Trims image sequences by copying the used frame files (names kept, so the
 /// sequence's numbering — and the project reference — stays valid). Missing
 /// frames in the range are skipped.
@@ -299,6 +410,7 @@ mod tests {
                 suffix: String::new(),
                 padding: 0,
                 frames: vec![0, frames as i64 - 1],
+                range: None,
             },
             FrameRate::FPS_25,
         );

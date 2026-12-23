@@ -80,8 +80,14 @@ pub fn frame_file_name(stage: &Stage, layer: &PrimPath, comp_time: Time) -> Opti
         Some(bae_model::Value::FrameRate(r)) => *r,
         _ => bae_model::FrameRate::FPS_30,
     };
-    let count = bae_model::asset::item_duration(&item).map_or(1, |d| rate.time_to_frame(d).max(1));
-    let index = rate.time_to_frame(source_time).clamp(0, count - 1);
+    let index = match bae_model::asset::Passes::of(&item) {
+        Some(passes) => rate.time_to_frame(passes.at(source_time).1).max(0),
+        None => {
+            let duration = bae_model::asset::item_duration(&item);
+            let count = duration.map_or(1, |d| rate.time_to_frame(d).max(1));
+            rate.time_to_frame(source_time).clamp(0, count - 1)
+        }
+    };
     let first = item
         .value("sequence:first_frame")
         .and_then(|v| v.as_f64())

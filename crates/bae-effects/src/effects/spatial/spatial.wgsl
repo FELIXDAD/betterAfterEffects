@@ -75,22 +75,16 @@ fn turned(v:vec2f, by:vec2f) -> vec2f {
     return vec2f(v.x*by.x-v.y*by.y, v.x*by.y+v.y*by.x);
 }
 
-// Radial Blur (kind 0) and CC Radial Blur's Types: 1 and 2 zoom to one side, 5 and
-// 7 turn to one side (half a turn at 100), 3 and 6 do so to both; 2 and 7 fade.
-// Those find nothing past the edges.
+// CC Radial Blur's Types: 1 and 2 zoom to one side, 5 and 7 turn to one side
+// (half a turn at 100), 3 and 6 do so to both; 2 and 7 fade. They find nothing
+// past the edges.
 fn swept(p:vec2i, kind:u32) -> vec4f {
     let center=f.arg[0].xy-0.5;
     let v=vec2<f32>(p)-center;
     let spin=f.arg[0].w==1.0;
-    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z)*select(1.8,1.0,kind==0u),spin);
-    // AE's Spin (26.2 impulse responses) takes a sample per pixel of arc in
-    // both qualities; Low at most 20, at positions jittered per pixel.
-    let ae_spin=kind==0u && spin;
-    let density=select(select(select(0.5,1.0,f.arg[1].x==2.0),1.0,ae_spin),f.arg[1].z,kind!=0u);
-    var n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
-    let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
-    if capped {n=20;}
-    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || capped);
+    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z)*1.8,spin);
+    let n=clamp(i32(ceil(length(v)*abs(span)*f.arg[1].z)),1,256);
+    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0);
     // Each sample's place from the one before: turned about the centre, or
     // moved along the ray.
     let trails=kind==1u || kind==2u || kind==5u || kind==7u;
@@ -109,18 +103,61 @@ fn swept(p:vec2i, kind:u32) -> vec4f {
     var norm=0.0;
     for(var i=0;i<n;i++){
         let weight=select(1.0,1.0-(f32(i)+phase)/f32(n),fades);
-        sum+=weight*src_at(center+ray,kind==0u);
+        sum+=weight*src_at(center+ray,false);
         norm+=weight;
         ray=turned(ray,turn)+slide;
     }
     return sum/max(norm,1e-6);
 }
 
+// Any of 2^32, unlike the next pixel's and the next seed's.
+fn scattered(p: vec2i, seed: u32) -> u32 {
+    var h = u32(p.x) * 0x9e3779b9u ^ u32(p.y) * 0x85ebca6bu ^ seed * 0xc2b2ae35u;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    return h ^ (h >> 15u);
+}
+
+// Radial Blur (AE 26.2.1, read off ramps and points): 1024 places on the way
+// around the centre, or to and from it, half of them to each side. A pixel
+// takes n of them, every 1024/n-th from a random one on, starting over past the
+// last. arg[0] = (centre, the whole way: radians, or a share of the distance;
+// 1 = around), arg[1] = (samples per pixel from the centre, samples at most,
+// seed).
 @compute @workgroup_size(8,8)
 fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
     let p=f.out.xy+vec2<i32>(id.xy);
     if any(p>=f.out.zw){return;}
-    store(p,swept(p,0u));
+    let center=f.arg[0].xy-0.5;
+    let v=vec2f(p)-center;
+    let n=clamp(i32(f.arg[1].x*(length(v)+1.8)),4,i32(f.arg[1].y));
+    let every=1024/n;
+    let start=i32(scattered(p,u32(f.arg[1].z))>>22u);
+    let before_end=(1023-start)/every+1;
+    // The first place, the one after the last, and the way between two.
+    let way=vec3f(vec2f(f32(start),f32(start+before_end*every-1024))-512.0,f32(every))/1024.0*f.arg[0].z;
+    var ray=v*(1.0+way.x);
+    var over=v*(1.0+way.y);
+    var turn=vec2f(1.0,0.0);
+    var slide=v*way.z;
+    if f.arg[0].w==1.0 {
+        ray=turned(v,vec2f(cos(way.x),sin(way.x)));
+        over=turned(v,vec2f(cos(way.y),sin(way.y)));
+        turn=vec2f(cos(way.z),sin(way.z));
+        slide=vec2f(0.0);
+    }
+    // Those past the last come first: the pixels next to each other then read
+    // next to each other all the way.
+    let started_over=max(n-before_end,0);
+    var at=over;
+    var sum=vec4f(0.0);
+    for(var i=0;i<n;i++){
+        if i==started_over {at=ray;}
+        // AE reads at sixteenths of a pixel.
+        sum+=src_at(floor((center+at)*16.0)/16.0,true);
+        at=turned(at,turn)+slide;
+    }
+    store(p,sum/f32(n));
 }
 
 @compute @workgroup_size(8,8)
@@ -202,39 +239,69 @@ fn mosaic_output(@builtin(global_invocation_id) id:vec3<u32>) {
     store(p,mix(mix(a,b,frac.x),mix(c,d,frac.x),frac.y));
 }
 
+// Matte Choker (choker.rs), of the alpha only. arg[0] = (reach of the softness or 0,
+// 1 down or 0 across, 1 for the levels too); arg[1], arg[2]: what a pixel gets from
+// each distance when both blurs are on the layer; arg[3]: the levels' ends, whether
+// aux is straight.
+fn matte_alpha(p: vec2<i32>) -> f32 {
+    return load(src, f.src, p).a;
+}
+
+// One blur along `axis`: of what is on the layer.
+fn matte_soft(p: vec2<i32>, axis: vec2<i32>, n: i32) -> f32 {
+    var sum = 0.0;
+    var norm = 0.0;
+    for (var i = -n; i <= n; i++) {
+        let q = p + axis * i;
+        if any(q < f.src.xy) || any(q >= f.src.zw) { continue; }
+        let t = f32(i) / f.arg[0].x;
+        let w = max(exp(-2.4 * t * t) - 0.0907180, 0.0);
+        sum += w * matte_alpha(q);
+        norm += w;
+    }
+    return sum / norm;
+}
+
 @compute @workgroup_size(8,8)
 fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw) { return; }
-    let args=f.arg[0];
-    let vertical=args.w>0.0;
-    let axis=select(vec2<i32>(1,0),vec2<i32>(0,1),vertical);
-    let r=select(0,i32(ceil(args.x+2.0)),args.x>0.0);
-    let sigma=max(0.45,select(0.35*args.x+0.2,0.25*args.x+0.98,args.x>8.0));
-    var sum=load(src,f.src,p);
-    var norm=1.0;
-    for(var i=1;i<=r;i++) {
-        var w=exp(-0.5*f32(i*i)/(sigma*sigma));
-        let a=p-axis*i;
-        let b=p+axis*i;
-        // Measured impulse weights at the default radius.
-        if args.x==4.0 {
-            let weights=array<f32,7>(63.0,52.0,31.0,11.0,2.0,0.0,0.0);
-            w=weights[u32(i)]/weights[0];
+    let p = f.out.xy + vec2<i32>(id.xy);
+    if any(p >= f.out.zw) { return; }
+    let args = f.arg[0];
+    let axis = select(vec2<i32>(1, 0), vec2<i32>(0, 1), args.y > 0.0);
+    var alpha = 0.0;
+    if args.x <= 0.0 {
+        alpha = matte_alpha(p);
+    } else {
+        let n = i32(ceil(args.x)) - 1;
+        let far = axis * (2 * n);
+        if all(p - far >= f.src.xy) && all(p + far < f.src.zw) {
+            for (var d = -2 * n; d <= 2 * n; d++) {
+                let k = u32(abs(d));
+                alpha += f.arg[1u + k / 4u][k % 4u] * matte_alpha(p + axis * d);
+            }
+        } else {
+            var norm = 0.0;
+            for (var i = -n; i <= n; i++) {
+                let q = p + axis * i;
+                if any(q < f.src.xy) || any(q >= f.src.zw) { continue; }
+                let t = f32(i) / args.x;
+                let w = max(exp(-2.4 * t * t) - 0.0907180, 0.0);
+                alpha += w * matte_soft(q, axis, n);
+                norm += w;
+            }
+            alpha /= norm;
         }
-        sum+=w*(load(src,f.src,a)+load(src,f.src,b));
-        norm+=w*(f32(all(a>=f.src.xy))+f32(all(b<f.src.zw)));
-
     }
-    let b=sum/norm;
-    if !vertical {store(p,b); return;}
-    let width=clamp(2.0*floor(255.0*args.z),1.0,255.0);
-    // The full-width ramp passes continuous alpha through. Narrow ramps use
-    // the integer threshold center of the matte levels control.
-    let threshold=(b.a*255.0-127.0-255.0*args.y)/width+0.5;
-    let alpha=saturate(select(threshold,b.a-args.y,width==255.0));
-    let original=load(aux,f.aux,p);
-    store(p,vec4<f32>(select(straight(b),straight(original),original.a>0.0)*alpha,alpha));
+    if args.z == 0.0 {
+        store(p, vec4<f32>(0.0, 0.0, 0.0, alpha));
+        return;
+    }
+    let ends = f.arg[3].xy;
+    alpha = saturate((alpha - ends.x) / (ends.y - ends.x));
+    // A straight picture's own colours; of the others, black where it had nothing.
+    let original = load(aux, f.aux, p);
+    let rgb = select(straight(original), original.rgb, f.arg[3].z > 0.0);
+    store(p, vec4<f32>(rgb * alpha, alpha));
 }
 
 // Linear Wipe (arg[0].x = 0), Venetian Blinds (1) and Radial Wipe (2): the

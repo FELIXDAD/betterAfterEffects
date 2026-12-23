@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use super::*;
-use bae_media::{Waveform, conform::ConformedAudio, source_id_for};
+use bae_media::{ItemSound, Waveform, conform::ConformedAudio, source_id_for};
 use std::sync::Arc;
 
 const CHECK_INTERVAL: Duration = Duration::from_secs(2);
@@ -125,13 +125,14 @@ impl Waveforms {
         rectified: bool,
     ) {
         let files = crate::footage_status::FootageStatus::shared(ui.ctx()).latest();
-        let file = bae_media::audio::layer_footage(stage, layer).and_then(|asset| {
-            let file = files.file(&asset);
-            file.or_else(|| bae_media::audio::imported_from(&asset))
-        });
-        let Some(file) = file else {
+        let Some(asset) = bae_media::audio::layer_footage(stage, layer) else {
             return;
         };
+        let file = files.file(&asset);
+        let Some(file) = file.or_else(|| bae_media::audio::imported_from(&asset)) else {
+            return;
+        };
+        let sound = ItemSound::of(&asset);
         let levels = self.levels(ui.ctx(), file, Instant::now());
         let Some(fine) = levels.first() else { return };
         let timing = query::layer_timing(stage, layer);
@@ -162,10 +163,12 @@ impl Waveforms {
         for x in start..end {
             let a = at(x as f32);
             let b = at(x as f32 + 1.0);
-            let range = wave.bucket_range(a.min(b), a.max(b));
+            let ranges = sound
+                .times(a.min(b), a.max(b))
+                .map(|(a, b)| wave.bucket_range(a, b));
             for ch in 0..channels {
                 let (mut lo, mut hi) = (0.0_f32, 0.0_f32);
-                for i in range.clone() {
+                for i in ranges.iter().flat_map(Clone::clone) {
                     let peak = wave.peaks[i * channels + ch];
                     lo = lo.min(peak[0]);
                     hi = hi.max(peak[1]);

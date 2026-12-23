@@ -25,43 +25,46 @@ fn bend(p: vec2f) -> vec2f {
     return p - perpendicular(dir) * value(1u) * unit * shape;
 }
 
-fn blob_height(p: vec2f) -> f32 {
-    let c = aux_a(p);
-    if value(3u) == 5.0 { return dot(c.rgb, vec3f(70.0,135.0,50.0)/255.0); }
-    if value(3u) == 6.0 { return dot(c.rgb, vec3f(1.0/3.0)); }
-    let channels = array<u32,6>(2,3,4,1,5,7);
-    return fx_channel(c,channels[clamp(u32(value(3u)),1u,6u)-1u]);
-}
+// CC Blobbylize as AE 26.2.1. What is over Cut Away stays, its edge smooth. The surface
+// is the logarithm of how much it is over; it shows what lies downhill, by up to a
+// tenth of the layer's diagonal (a quarter more to the right and down, a quarter less
+// to the left and up), and is lit like CC Glass.
+fn blob_relief(p: vec2f) -> f32 { return log(max(cc_height(p) - value(5u) * 0.01, 1e-4)); }
 fn blob(p: vec2f) -> vec4f {
     if !has(0u) { return warped(p); }
-    // The blob layer arrives blurred by Softness: 1 px central differences,
-    // with the slopes scaled to the softness radius for the relief.
-    let radius = max(1.0, value(4u) * u.scale * 0.25);
-    let dx = vec2f(1.0,0.0); let dy = dx.yx;
-    let l = blob_height(p-dx); let r = blob_height(p+dx);
-    let t = blob_height(p-dy); let b = blob_height(p+dy);
-    let h = blob_height(p);
-    let cutoff = value(5u)*0.01;
-    let edge = max(0.002, 0.25*(abs(l-r)+abs(t-b)));
-    let coverage = smoothstep(cutoff-edge,cutoff+edge,h);
-    let normal = normalize(vec3f((l-r)*radius,(t-b)*radius,0.35));
-    let angle = radians(value(13u));
-    var light_xy = vec2f(sin(angle),-cos(angle));
-    if value(10u)==2.0 { light_xy = (point(12u)-p)/max(1.0,0.25*length(vec2f(u.layer.zw-u.layer.xy))); }
-    let light = normalize(vec3f(light_xy*(1.0-abs(value(11u)*0.01)), value(11u)*0.01 + 0.00001));
-    // Coverage keeps the blob layer's own alpha in place: sampling alpha at the
-    // refracted point read transparency inside every edge and eroded the layer.
-    // Refraction moves only the colour, and by at most 2 px.
-    let base = src(p);
-    let refracted = src(p+normal.xy*min(radius,2.0));
-    let c = vec4f(mix(base.rgb,refracted.rgb,saturate(refracted.a)),base.a);
-    if value(22u)==2.0 {
-        return output(surface_lights(p,normal,c.rgb,value(16u)*0.01,value(17u)*0.01,value(18u)*0.01,value(19u),value(20u)*0.01),c.a*coverage);
+    let right = vec2f(1.0, 0.0);
+    let down = right.yx;
+    let here = cc_height(p);
+    let grade = 0.5 * vec2f(cc_height(p + right) - cc_height(p - right), cc_height(p + down) - cc_height(p - down));
+    let corner = 0.25 * (here + cc_height(p - right) + cc_height(p - down) + cc_height(p - right - down));
+    let over = corner - value(5u) * 0.01;
+    // (Flat at Cut Away is not over it.)
+    let coverage = select(saturate(0.5 + over / max(length(grade), 1e-4)), 0.0, max(over, length(grade)) < 1e-5);
+    if coverage <= 0.0 { return vec4f(0.0); }
+    let slope = 2.0 * u.scale * vec2f(blob_relief(p + right) - blob_relief(p - right), blob_relief(p + down) - blob_relief(p - down));
+    let normal = normalize(vec3f(-slope, 1.0));
+    let size = vec2f(u.layer.zw - u.layer.xy);
+    let moved = normal.xy * 0.1 * length(size);
+    let own = p - 0.5 - vec2f(u.layer.xy);
+    let last = size - 1.0;
+    var seen = own + moved * select(vec2f(0.75), vec2f(1.25), moved > vec2f(0.0));
+    // Past an edge it turns back.
+    seen = select(seen, -own - 1.2 * moved, seen < vec2f(0.0));
+    seen = select(seen, 2.0 * last - own - 1.75 * moved, seen > last);
+    let c = warped(clamp(seen, vec2f(0.0), last) + 0.5 + vec2f(u.layer.xy)) * coverage;
+    if value(22u) == 2.0 {
+        return output(surface_lights(p, normal, fx_unpremult(c).rgb, value(16u) * 0.01, value(17u) * 0.01, value(18u) * 0.01, value(19u), value(20u) * 0.01), c.a);
     }
-    let diffuse = max(0.0,dot(normal,light))*value(17u)*0.01;
-    let shine = pow(max(0.0,dot(reflect(-light,normal),vec3f(0,0,1))),1.0/max(0.001,value(19u)))*value(18u)*0.01;
-    let lit = u.values[9].rgb * (value(8u)*0.01);
-    return output(c.rgb*(value(16u)*0.01+lit*diffuse)+lit*shine*mix(vec3f(1),c.rgb,value(20u)*0.01),c.a*coverage);
+    let up = value(11u) * 0.01;
+    let angle = radians(value(13u));
+    var light = vec3f(vec2f(sin(angle), -cos(angle)) * (1.0 - abs(up)), up);
+    if value(10u) == 2.0 { light = vec3f(point(12u) - (p - 0.5), 0.5 * (size.x + size.y) * up); }
+    let l = normalize(light + vec3f(0.0, 0.0, 1e-5));
+    let facing = dot(normal, l);
+    let rgb = u.values[9].rgb * value(8u) * 0.01;
+    let shine = pow(max(0.0, 2.0 * facing * normal.z - l.z), 1.0 / max(0.001, value(19u))) * value(18u) * 0.01;
+    let lit = c.rgb * (value(16u) * 0.01 + max(0.0, facing) * value(17u) * 0.01 * rgb) + rgb * mix(vec3f(c.a), c.rgb, value(20u) * 0.01) * shine;
+    return output(fx_unpremult(vec4f(lit, c.a)).rgb, c.a);
 }
 
 // As AE's plug-in: toward a knot, or away from it, by Amount (a twentieth of it with

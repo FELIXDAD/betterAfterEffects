@@ -340,6 +340,246 @@ fn imported_material_chart() {
 
 /// Shading once per pixel stays close to the average of 8 × 8 pixels each
 /// shaded: outlines, minified textures and highlights finer than a pixel.
+/// A smooth ball of 0.3 units (153.6 px) of one material.
+fn ball(dir: &Path, base: f32, metal: f32, rough: f32) -> std::path::PathBuf {
+    let (w, h) = (128u32, 64u32);
+    let (mut data, mut normals) = (Vec::<f32>::new(), Vec::new());
+    let mut indices = Vec::<u32>::new();
+    for j in 0..=h {
+        for i in 0..=w {
+            let (s, c) = (std::f32::consts::TAU * i as f32 / w as f32).sin_cos();
+            let (sy, cy) = (std::f32::consts::PI * (j as f32 / h as f32 - 0.5)).sin_cos();
+            let n = [s * cy, sy, c * cy];
+            data.extend(n.map(|v| v * 0.3));
+            normals.extend(n);
+            if i < w && j < h {
+                let (a, b) = (j * (w + 1) + i, (j + 1) * (w + 1) + i);
+                indices.extend([a, a + 1, b, b, a + 1, b + 1]);
+            }
+        }
+    }
+    let count = normals.len() / 3;
+    data.extend(normals);
+    let mut bytes = bytemuck::cast_slice::<f32, u8>(&data).to_vec();
+    bytes.extend_from_slice(bytemuck::cast_slice(&indices));
+    let part = count * 12;
+    let doc = json!({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0}]}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[base,base,base,1],"metallicFactor":metal,"roughnessFactor":rough}}],
+        "buffers":[{"uri":"ball.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":part},{"buffer":0,"byteOffset":part,"byteLength":part},
+            {"buffer":0,"byteOffset":2*part,"byteLength":4*indices.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":count,"min":[-0.3,-0.3,-0.3],"max":[0.3,0.3,0.3]},
+            {"bufferView":1,"componentType":5126,"type":"VEC3","count":count},
+            {"bufferView":2,"componentType":5125,"type":"SCALAR","count":indices.len()}]});
+    std::fs::write(dir.join("ball.bin"), bytes).unwrap();
+    let file = dir.join(format!("ball-{base}-{metal}-{rough}.gltf"));
+    std::fs::write(&file, doc.to_string()).unwrap();
+    file
+}
+
+/// A comp without lights: After Effects 26.2.1 lights a model with a hidden
+/// environment light. Its levels on a ball seen by the default camera.
+#[test]
+fn a_model_without_lights_is_lit_as_in_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = Renderer::new(gpu);
+    let at = [
+        (300, 300),
+        (240, 240),
+        (350, 230),
+        (250, 380),
+        (385, 330),
+        (300, 190),
+    ];
+    for ((base, metal, rough), want, most) in [
+        (
+            (0.2, 0., 1.),
+            [
+                [137, 134, 131],
+                [136, 133, 131],
+                [158, 155, 152],
+                [81, 79, 77],
+                [137, 134, 131],
+                [156, 153, 150],
+            ],
+            4,
+        ),
+        (
+            (0.5, 1., 1.),
+            [
+                [203, 199, 195],
+                [202, 198, 195],
+                [234, 229, 225],
+                [122, 120, 118],
+                [203, 199, 195],
+                [231, 226, 222],
+            ],
+            5,
+        ),
+        (
+            (0.5, 1., 0.6),
+            [
+                [183, 180, 176],
+                [158, 155, 153],
+                [255, 255, 255],
+                [81, 79, 78],
+                [155, 152, 149],
+                [199, 196, 194],
+            ],
+            8,
+        ),
+        (
+            (0., 0., 0.4),
+            [
+                [37, 36, 36],
+                [29, 29, 29],
+                [125, 123, 121],
+                [11, 10, 10],
+                [27, 26, 26],
+                [39, 39, 38],
+            ],
+            11,
+        ),
+    ] {
+        let file = ball(dir.path(), base, metal, rough);
+        let mut comp = scene(&file, 600, 600);
+        comp.layers[0].matrix_3d = Some(DMat4::from_translation(DVec3::new(300., 300., 0.)));
+        let image = pixels(&mut r, &comp, &RenderRequest::full());
+        let got = at.map(|(x, y)| <[u8; 3]>::try_from(&image.get_pixel(x, y).0[..3]).unwrap());
+        let off = (got.iter().flatten().zip(want.iter().flatten()))
+            .map(|(a, b): (&u8, &u8)| a.abs_diff(*b))
+            .max();
+        println!("{base} {metal} {rough}: {got:?}, off {off:?}");
+        assert!(
+            off <= Some(most),
+            "{base} {metal} {rough}: {got:?}, not {want:?}"
+        );
+    }
+}
+
+/// A lamp's strength, falloff, cone and angle multiply as display values, and its
+/// highlight is as bright as its strength says. After Effects 26.2.1's levels on a ball.
+#[test]
+fn a_model_under_lamps_is_lit_as_in_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut r = Renderer::new(gpu);
+    let at = [
+        (300, 300),
+        (240, 240),
+        (350, 230),
+        (250, 380),
+        (385, 330),
+        (300, 190),
+    ];
+    let lamp = |kind, place: [f64; 3], intensity| Light {
+        world: DMat4::from_translation(place.into()),
+        point_of_interest: DVec3::new(300., 300., 0.),
+        intensity,
+        ..light(kind)
+    };
+    let (above, below) = ([300., -100., -600.], [-200., 500., -500.]);
+    let point = |place, intensity| lamp(LightKind::Point, place, intensity);
+    let near = Light {
+        falloff: Falloff::Smooth,
+        falloff_distance: 400.,
+        ..point(above, 100.)
+    };
+    let cone = Light {
+        cone_angle: 24.,
+        ..lamp(LightKind::Spot, [300., 300., -600.], 100.)
+    };
+    let ambient = lamp(LightKind::Ambient, [0.; 3], 50.);
+    let (matt, metal, mixed) = ((0.8, 0., 1.), (0.5, 1., 0.4), (0.6, 0.3, 0.3));
+    for (what, material, lights, want) in [
+        (
+            "matt",
+            matt,
+            vec![point(above, 100.)],
+            [171, 202, 211, 63, 109, 231],
+        ),
+        (
+            "matt, two lamps",
+            matt,
+            vec![point(above, 100.), point(below, 100.)],
+            [205, 239, 212, 198, 112, 233],
+        ),
+        (
+            "matt, and a lamp below 0",
+            matt,
+            vec![point(above, 100.), point(above, -50.)],
+            [171, 202, 211, 63, 109, 231],
+        ),
+        (
+            "matt, a cone",
+            matt,
+            vec![cone],
+            [231, 132, 123, 80, 99, 11],
+        ),
+        (
+            "matt, ambient",
+            matt,
+            vec![ambient],
+            [115, 115, 115, 115, 115, 115],
+        ),
+        (
+            "metal",
+            metal,
+            vec![point(above, 100.)],
+            [108, 106, 122, 20, 39, 113],
+        ),
+        (
+            "metal, half as strong",
+            metal,
+            vec![point(above, 50.)],
+            [72, 67, 79, 7, 19, 69],
+        ),
+        (
+            "metal, falling off",
+            metal,
+            vec![near],
+            [98, 98, 114, 11, 28, 107],
+        ),
+        (
+            "metal, ambient",
+            metal,
+            vec![ambient],
+            [92, 92, 92, 92, 92, 92],
+        ),
+        (
+            "mixed",
+            mixed,
+            vec![point(above, 100.)],
+            [124, 144, 152, 41, 74, 164],
+        ),
+        (
+            "mixed, 80 %",
+            mixed,
+            vec![point(above, 80.)],
+            [99, 115, 122, 32, 59, 131],
+        ),
+    ] {
+        let (base, metal, rough) = material;
+        let file = ball(dir.path(), base, metal, rough);
+        let mut comp = scene(&file, 600, 600);
+        comp.layers[0].matrix_3d = Some(DMat4::from_translation(DVec3::new(300., 300., 0.)));
+        comp.lights = lights;
+        let image = pixels(&mut r, &comp, &RenderRequest::full());
+        let got = at.map(|(x, y)| image.get_pixel(x, y).0[1]);
+        println!("{what}: {got:?}");
+        assert!(
+            got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2),
+            "{what}: {got:?}, not {want:?}"
+        );
+    }
+}
+
 #[test]
 fn small_models_are_close_to_supersampled_ones() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
@@ -444,6 +684,44 @@ fn pixels(r: &mut Renderer, comp: &RenderComp, request: &RenderRequest) -> image
     );
     let img = r.read_rgba8(&frame, OutputAlpha::Premultiplied).unwrap();
     image::RgbaImage::from_raw(img.width, img.height, img.data).unwrap()
+}
+
+/// In a 32-bit project the models of a frame are drawn four times, each time with a
+/// picture of their depth for the planes around them. On an NVIDIA card (D3D12) a
+/// plane behind now and then covered a few pixels of a model in one frame of many.
+#[test]
+fn a_plane_behind_a_model_stays_behind_it_in_every_frame() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu);
+    // Each frame is drawn anew.
+    r.set_frame_cache_budget(0);
+    let dir = tempfile::tempdir().unwrap();
+    let mut comp = scene(&chart(dir.path()), 700, 300);
+    let mut backdrop = RenderLayer::new(
+        path("/comps/main/layers/backdrop"),
+        LayerContent::Solid {
+            width: 1000,
+            height: 600,
+            color: [1., 0., 0., 1.],
+        },
+    );
+    backdrop.matrix_3d = Some(DMat4::from_translation(DVec3::new(-150., -150., 100.)));
+    comp.layers.push(backdrop);
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        depth: bae_render::BitDepth::Float32,
+        ..RenderRequest::full()
+    };
+    let first = pixels(&mut r, &comp, &request);
+    for frame in 1..12 {
+        let now = pixels(&mut r, &comp, &request);
+        let off = (now.pixels().zip(first.pixels()))
+            .filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 2))
+            .count();
+        assert_eq!(off, 0, "pixels of frame {frame}");
+    }
 }
 
 #[test]

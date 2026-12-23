@@ -339,6 +339,16 @@ impl BoxBlur {
         ([r * dx, r * dy], iterations, edge)
     }
 
+    /// What of `input` it blurs: with Repeat Edge Pixels only what is on the layer, also
+    /// after an effect that goes past its edges (AE 26.2.1; Gaussian Blur takes it all).
+    fn source(params: &EffectParams<'_>, input: IRect, edge: Edge) -> IRect {
+        let layer = crate::effects::image_grid::layer_rect(params);
+        if edge == Edge::Transparent || layer.is_empty() || layer.contains(&input) {
+            return input;
+        }
+        input.intersect(&layer)
+    }
+
     fn reach(r: [f64; 2], iterations: u32) -> [i32; 2] {
         let n = iterations as i32;
         r.map(|x| n * x.ceil() as i32)
@@ -372,7 +382,10 @@ impl Effect for BoxBlur {
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let (r, n, edge) = self.setup(params);
-        grown(input, Self::reach(r, n), edge)
+        if r == [0.0, 0.0] {
+            return input;
+        }
+        grown(Self::source(params, input, edge), Self::reach(r, n), edge)
     }
 
     fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
@@ -413,6 +426,16 @@ impl TargetEffect for BoxBlur {
             return Ok(input.clone());
         }
         crate::target::in_texel_space(target, params, input, output_roi, |target, input, roi| {
+            let source = Self::source(params, input.rect, edge);
+            let on_layer;
+            let input = if source == input.rect || source.is_empty() {
+                input
+            } else {
+                let [x, y] = input.origin;
+                let (dx, dy) = (source.x0 - input.rect.x0, source.y0 - input.rect.y0);
+                on_layer = input.part([x + dx as u32, y + dy as u32], source, 1.0);
+                &on_layer
+            };
             let out = roi.intersect(&grown(input.rect, Self::reach(r, n), edge));
             if out.is_empty() {
                 return Ok(input.clone());

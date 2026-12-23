@@ -357,4 +357,123 @@ mod tests {
         assert_eq!(baez_path("a.BAEZ".into()), PathBuf::from("a.baez"));
         assert_eq!(baez_path("a.zip".into()), PathBuf::from("a.zip.baez"));
     }
+
+    /// Two seconds of a six-second movie, from its middle, packed as the
+    /// Package Project dialog does by default: what the package plays is what
+    /// the project played, sample for sample, or close to it where the sound was
+    /// encoded again.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_package_with_trimmed_movies_sounds_as_the_project_did() {
+        use bae_media::audio::time_to_sample;
+        use bae_model::{PrimPath, Time};
+        use serde_json::json;
+
+        const HZ: u32 = 48_000;
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("clip.mp4");
+        let rate = bae_model::FrameRate::FPS_25;
+        let mut settings = bae_media::EncodeSettings::new(&movie, VideoCodec::H264, 160, 96, rate);
+        settings.keyframe_interval = Some(25);
+        settings.audio = Some(bae_media::export::AudioEncodeSettings::aac_stereo());
+        let mut writer = bae_media::MediaEncoders::builtin()
+            .create(&settings)
+            .unwrap();
+        let end = time_to_sample(rate.frame_to_time(150), HZ);
+        let tone = |i: i64| {
+            let t = i as f64 / f64::from(HZ);
+            ((200.0 + 60.0 * t) * t * std::f64::consts::TAU).sin() as f32 * 0.5
+        };
+        writer
+            .push_audio(&bae_media::AudioBuffer {
+                sample_rate: HZ,
+                channels: 2,
+                samples: (0..end).flat_map(|i| [tone(i); 2]).collect(),
+            })
+            .unwrap();
+        writer.end_audio().unwrap();
+        for n in 0..150_u8 {
+            writer
+                .push_frame(&bae_media::CpuFrame {
+                    width: 160,
+                    height: 96,
+                    format: bae_media::PixelFormat::Bgra8,
+                    data: [n, n, n, 255].repeat(160 * 96),
+                    pixel_aspect: settings.pixel_aspect,
+                    alpha: bae_media::AlphaMode::Opaque,
+                    color: bae_media::ColorInfo::default(),
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
+
+        let mut project = bae_model::Project::new();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let user = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params| {
+            let done = reg.execute(&mut project.stage, &user, id, params);
+            done.unwrap().output
+        };
+        let probed =
+            bae_ui_motion::import::probe(std::slice::from_ref(&movie), &Default::default());
+        let made = run("item.import", json!({"files": probed.files}));
+        let comp = run(
+            "comp.create",
+            json!({"name": "Film", "width": 160, "height": 96, "fps": 25,
+                   "duration": Time::from_seconds(2.0)}),
+        );
+        let comp = comp["path"].as_str().unwrap().to_owned();
+        let layer = run(
+            "layer.create",
+            json!({"comp": comp, "kind": "footage", "source": made["items"][0]}),
+        );
+        for (attr, seconds) in [("start_time", -2.5), ("out_point", 2.0)] {
+            let value = json!({"type": "time", "value": Time::from_seconds(seconds)});
+            run(
+                "attr.set",
+                json!({"path": layer["path"], "attr": attr, "value": value}),
+            );
+        }
+        let bae = dir.path().join("Film.bae");
+        project.save_as(&bae).unwrap();
+
+        let comp = PrimPath::new(&comp).unwrap();
+        let heard = |file: &Path| {
+            let opened = Document::load_with_logs(file).unwrap();
+            let files = bae_render::AssetFiles::open(Some(file));
+            let mut mix =
+                bae_media::mix::AudioMix::with_files(&opened.project.stage, &comp, &|asset| {
+                    files.file(asset).ok().flatten()
+                });
+            let mut out = vec![[0.0; 2]; 2 * HZ as usize];
+            mix.render(0, HZ, &mut out).unwrap();
+            out
+        };
+        let before = heard(&bae);
+        let loudest = before.iter().map(|s| s[0].abs()).fold(0.0, f32::max);
+        assert!(loudest > 0.4, "the project is heard: {loudest}");
+        bae_package::install_clip_trimmer(std::sync::Arc::new(MediaClipTrimmer));
+        for (mode, most) in [
+            (bae_package::TrimMode::PreferPassthrough, 1e-5),
+            (bae_package::TrimMode::Reencode, 0.05),
+        ] {
+            let baez = dir.path().join(format!("{mode:?}.baez"));
+            let options = PackOptions {
+                trim: Some(TrimOptions {
+                    handle_frames: 5,
+                    mode,
+                    codec: Some("h264".into()),
+                    ..TrimOptions::default()
+                }),
+                ..PackOptions::default()
+            };
+            let report = pack(&bae, &baez, &options, WriteOptions::default()).unwrap();
+            assert_eq!(report.stats.trimmed, 1, "{mode:?}: {:?}", report.warnings);
+            let after = heard(&baez);
+            let off = before.iter().zip(&after).map(|(a, b)| (a[0] - b[0]).abs());
+            let off = off.fold(0.0, f32::max);
+            assert!(off <= most, "{mode:?}: off by {off}");
+        }
+    }
 }

@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use crate::common::StageChanges;
+use crate::comp_effects::{self, CompEffects};
 use bae_anim::EvaluatedComp;
 use bae_app::{Registry, Resources};
 use bae_gpu::GpuContext;
@@ -412,6 +413,16 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn ae_id(&self, layer: &bae_model::PrimPath) -> Option<u32> {
         self.inner.ae_id(layer)
     }
+    fn layer_facts(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerFacts> {
+        self.inner.layer_facts(layer)
+    }
+    fn layer_tree(
+        &self,
+        layer: &bae_model::PrimPath,
+        time: Time,
+    ) -> Option<bae_render::effect::TreeNode> {
+        self.inner.layer_tree(layer, time)
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,
@@ -515,9 +526,11 @@ pub(crate) struct GpuPreview {
     /// When the effects of the comp shown were last asked to get ready
     /// ([`GpuPreview::prepare_effects`]).
     effects_prepared: PrepareKey,
+    /// The effects of the comp shown, layer by layer.
+    comp_effects: CompEffects,
     /// Whether the comp shown has effects that may wait on another process
-    /// ([`comp_may_wait`]), for which comp, project version and effect
-    /// table.
+    /// ([`comp_effects::may_wait`]), for which comp, project version and
+    /// effect table.
     may_wait: Option<(CompKey, bool)>,
     /// The comp whose frames take longer than [`HEAVY`] of this thread's work:
     /// they come from the live thread.
@@ -640,6 +653,7 @@ impl GpuPreview {
             live_warmed: None,
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
+            comp_effects: CompEffects::default(),
             may_wait: None,
             heavy: None,
             #[cfg(test)]
@@ -1404,7 +1418,7 @@ impl GpuPreview {
         self.live_warm_frame = frame;
     }
 
-    /// Asks the effects that render in `comp` ([`comp_effects`]) to get
+    /// Asks the effects that render in `comp` ([`CompEffects::of`]) to get
     /// ready in the background ([`bae_render::Effect::prepare`]: an AE
     /// plug-in starts and warms up its runner, one plug-in after another)
     /// when the comp, the project or the effect table changed (plug-ins
@@ -1444,14 +1458,14 @@ impl GpuPreview {
         // reads (a layer moved, a value changed): no walk over every layer.
         let _ = stage.changes_since(stage.revision());
         self.effects_prepared
-            .carry_over(&key, |since| !effects_may_differ(stage, since));
+            .carry_over(&key, |since| !comp_effects::may_differ(stage, since));
         if !self.effects_prepared.due(key, busy) {
             return;
         }
         let Some(effects) = effects else {
             return;
         };
-        let names = comp_effects(stage, comp);
+        let names = self.comp_effects.of(stage, comp);
         tracing::debug!(
             target: "bae_ui_motion::viewer",
             "the effects of {comp} get ready ({} kinds)",
@@ -1479,8 +1493,8 @@ impl GpuPreview {
         work > HEAVY
     }
 
-    /// [`comp_may_wait`] for `comp`, again only when it, the project or
-    /// the effect table changed.
+    /// [`comp_effects::may_wait`] for `comp`, again only when it, the
+    /// project or the effect table changed.
     fn comp_may_wait(
         &mut self,
         resources: &Resources,
@@ -1494,12 +1508,12 @@ impl GpuPreview {
         let key = (comp.clone(), stage.revision(), version);
         if let Some((k, wait)) = &mut self.may_wait
             && (&k.0, k.2) == (&key.0, key.2)
-            && !effects_may_differ(stage, k.1)
+            && !comp_effects::may_differ(stage, k.1)
         {
             *k = key;
             return *wait;
         }
-        let wait = comp_may_wait(stage, comp, &effects.0);
+        let wait = comp_effects::may_wait(&self.comp_effects.of(stage, comp), &effects.0);
         self.may_wait = Some((key, wait));
         wait
     }
@@ -2004,111 +2018,6 @@ impl Presence {
     }
 }
 
-/// Whether an effect that renders in `comp` ([`comp_effects`]) may wait on
-/// another process ([`bae_render::Effect::may_wait`]).
-pub(crate) fn comp_may_wait(
-    stage: &Stage,
-    comp: &bae_model::PrimPath,
-    effects: &Registry<dyn bae_render::Effect>,
-) -> bool {
-    comp_effects(stage, comp).iter().any(|name| {
-        effects
-            .get(&bae_render::effect::registry_id(name))
-            .is_some_and(|e| e.may_wait())
-    })
-}
-
-/// Whether the edits since `revision` may change what [`comp_effects`]
-/// finds: anything but changes of attributes it does not read (and a history
-/// that no longer reaches back that far).
-pub(crate) fn effects_may_differ(stage: &Stage, revision: u64) -> bool {
-    const READ: [&str; 8] = [
-        "enabled",
-        "solo",
-        "guide",
-        "track_matte_layer",
-        "effects_enabled",
-        "kind",
-        "source",
-        "match_name",
-    ];
-    !stage.holds_since(revision, |change| match change {
-        bae_model::Change::AttrChanged { attr, .. } => {
-            READ.contains(&attr.as_str()) || attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
-        }
-        _ => true,
-    })
-}
-
-/// The match names of the effects that render in `comp` and the comps
-/// nested in it, each once: switched-on effects, on layers with their
-/// effects switched on whose video is on (only the soloed ones when a
-/// layer is soloed; guide layers only in `comp` itself), and on the track
-/// mattes those use. Nested comps count only through such layers.
-pub(crate) fn comp_effects(stage: &Stage, comp: &bae_model::PrimPath) -> Vec<String> {
-    use bae_motion::query;
-    let on = |view: &bae_model::PrimView<'_>, attr: &str, default: bool| {
-        query::static_value(view, attr)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(default)
-    };
-    let mut names = Vec::new();
-    let mut comps = vec![(comp.clone(), true)];
-    let mut seen = std::collections::HashSet::new();
-    while let Some((comp, top)) = comps.pop() {
-        if !seen.insert(comp.clone()) {
-            continue;
-        }
-        let views: Vec<_> = query::comp_layers(stage, &comp)
-            .into_iter()
-            .filter_map(|l| stage.prim(&l))
-            .collect();
-        let any_solo = views.iter().any(|v| on(v, "solo", false));
-        let shown: Vec<_> = views
-            .iter()
-            .filter(|v| {
-                on(v, "enabled", true)
-                    && (!any_solo || on(v, "solo", false))
-                    && (top || !on(v, "guide", false))
-            })
-            .collect();
-        let mut rendered: Vec<bae_model::PrimPath> =
-            shown.iter().map(|v| v.path().clone()).collect();
-        for v in &shown {
-            if let Some(bae_model::Value::PrimRef(matte)) = v.value("track_matte_layer")
-                && !rendered.contains(matte)
-            {
-                rendered.push(matte.clone());
-            }
-        }
-        for layer in &rendered {
-            let Some(view) = stage.prim(layer) else {
-                continue;
-            };
-            if let Some(nested) = query::precomp_source(stage, layer) {
-                comps.push((nested, false));
-                // Other media it shows there (a footage item has no layers).
-                let shown = bae_model::essential::replaced_media(stage, layer);
-                comps.extend(shown.into_iter().map(|(_, item)| (item, false)));
-            }
-            if !on(&view, "effects_enabled", true) {
-                continue;
-            }
-            for effect in bae_motion::effect::effects_of(stage, layer) {
-                let Some(e) = stage.prim(&effect).filter(|e| on(e, "enabled", true)) else {
-                    continue;
-                };
-                if let Some(name) = e.value("match_name").and_then(|v| v.as_str())
-                    && !names.iter().any(|n| n == name)
-                {
-                    names.push(name.to_owned());
-                }
-            }
-        }
-    }
-    names
-}
-
 #[cfg(test)]
 mod hdr_tests {
     use super::*;
@@ -2243,5 +2152,48 @@ mod hdr_tests {
         let white = display_rgba8(&image([2.0, 2.0, 2.0, 1.0]), true);
         assert!(grey[0].abs_diff(188) <= 1, "{grey:?}");
         assert_eq!(white, [255; 4]);
+    }
+}
+
+#[cfg(test)]
+mod frames_tests {
+    use super::*;
+
+    /// An effect that looks at the comp's layers (an AE plug-in) is told the
+    /// same of them in the viewer as in a frame on its own.
+    #[test]
+    fn the_viewer_says_all_of_the_layers() {
+        let mut scene = bae_render::fixture::SceneBuilder::new();
+        let rate = bae_model::FrameRate::FPS_30;
+        let comp = scene.comp("main", 40, 24, rate, Time::ONE_SECOND).unwrap();
+        let red = [1.0, 0.0, 0.0, 1.0];
+        scene
+            .solid_layer(&comp, "red", red, [40, 24], [0.0; 2])
+            .unwrap();
+        let stage = scene.into_stage();
+        let mut evaluator = bae_render::AnimEvaluator::new(None);
+        let rc = bae_render::CompEvaluator::evaluate(&mut evaluator, &stage, &comp, Time::ZERO);
+        let rc = rc.unwrap();
+        let frames = SampledFrames {
+            inner: bae_render::eval::EvaluatorFrames {
+                stage: &stage,
+                evaluator: &mut evaluator,
+            },
+            sampled: false,
+            ahead: &[],
+        };
+        let told = bae_render::graph::scene_layers(
+            &rc,
+            Some(&frames),
+            bae_render::effect::LayerDetail::Trees,
+        );
+        assert!(told[0].facts.as_ref().unwrap().source.is_some());
+        assert!(told[0].tree.is_some());
+        let own = bae_render::graph::scene_layers(
+            &rc,
+            Some(&frames.inner),
+            bae_render::effect::LayerDetail::Trees,
+        );
+        assert_eq!(told, own);
     }
 }

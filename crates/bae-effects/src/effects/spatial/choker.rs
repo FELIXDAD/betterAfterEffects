@@ -1,10 +1,11 @@
 //! AE Matte Choker applies two blur/levels stages per iteration.
 use super::pass::dispatch_to;
 use crate::{
-    Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, common, params::Params, rust_builtin,
+    Builtin, EffectTarget, TargetEffect, blur, catalog::DefBuilder, common, params::Params,
+    rust_builtin,
 };
 use bae_model::EffectDef;
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -59,25 +60,79 @@ pub(crate) fn builtin() -> Builtin {
     )
 }
 
-impl MatteChoker {
-    fn stages(&self, p: &EffectParams<'_>) -> ([[f32; 3]; 2], i32) {
-        let v = Params::new(&self.0, p);
-        let stages = [1, 4].map(|id| {
-            [
-                (v.f(id) * p.scale) as f32,
-                v.f(id + 1) as f32 / 255.,
-                v.f(id + 2) as f32,
-            ]
-        });
-        (stages, v.f(7).round().clamp(1., 100.) as i32)
+/// One of its two steps: soften the alpha, then its levels.
+#[derive(Clone, Copy, PartialEq)]
+struct Stage {
+    /// Geometric Softness in render pixels.
+    soft: f64,
+    /// What becomes 0 and what 1.
+    ends: [f64; 2],
+}
+
+impl Stage {
+    const NONE: Stage = Stage {
+        soft: 0.,
+        ends: [0., 1.],
+    };
+
+    /// As AE 26.2.1: the levels' ramp is 2 × Gray Level Softness wide around 127 +
+    /// Choke, and cut to what an alpha can be, so that at 100 % Choke does nothing.
+    fn new(soft: f64, choke: f64, gray: f64) -> Self {
+        let center = 127. + choke;
+        let half = (255. * gray + 1e-6).floor().max(0.5);
+        Stage {
+            soft,
+            ends: [
+                (center - half).max(0.) / 255.,
+                (center + half).min(255.) / 255.,
+            ],
+        }
+    }
+
+    /// Softness is the feather of AE's oldest effects, twice: small it is one curve,
+    /// from here on three boxes.
+    fn boxes(self) -> bool {
+        self.soft >= 5.5
+    }
+
+    fn curve_reach(self) -> f64 {
+        self.soft / 2. + 1.
+    }
+
+    fn reach(self) -> i32 {
+        match self {
+            s if s.soft <= 0. => 0,
+            s if s.boxes() => 6 * (BOX * s.soft + 1.).ceil() as i32,
+            s => 2 * (s.curve_reach().ceil() as i32 - 1),
+        }
+    }
+
+    /// What a pixel gets from each distance when the curve goes over it twice.
+    fn weights(self) -> [f32; 8] {
+        let reach = self.curve_reach();
+        let n = reach.ceil() as i32 - 1;
+        let w = |k: i32| {
+            let t = f64::from(k) / reach;
+            ((-2.4 * t * t).exp() - (-2.4f64).exp()).max(0.)
+        };
+        let sum: f64 = (-n..=n).map(w).sum();
+        std::array::from_fn(|d| {
+            let twice =
+                (-n..=n).map(|k| w(k) * w(d as i32 - k) * f64::from((d as i32 - k).abs() <= n));
+            (twice.sum::<f64>() / (sum * sum)) as f32
+        })
     }
 }
 
-fn reach(radius: f32) -> i32 {
-    if radius == 0. {
-        0
-    } else {
-        (radius + 2.).ceil() as i32
+/// Half a box, without the pixel in its middle, per pixel of softness.
+const BOX: f64 = 0.185;
+
+impl MatteChoker {
+    fn stages(&self, p: &EffectParams<'_>) -> ([Stage; 2], i32) {
+        let v = Params::new(&self.0, p);
+        let stages =
+            [1, 4].map(|id| Stage::new(v.f(id).max(0.) * p.scale, v.f(id + 1), v.f(id + 2)));
+        (stages, v.f(7).round().clamp(1., 100.) as i32)
     }
 }
 
@@ -87,7 +142,7 @@ impl Effect for MatteChoker {
     }
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         let (stages, iterations) = self.stages(p);
-        let reach: i32 = stages.iter().map(|s| reach(s[0])).sum();
+        let reach: i32 = stages.iter().map(|s| s.reach()).sum();
         if roi.is_empty() {
             return roi;
         }
@@ -128,39 +183,64 @@ impl MatteChoker {
     ) -> Result<GpuImage, RenderError> {
         let (stages, iterations) = self.stages(p);
         let read = self.input_roi(p, roi).intersect(&input.rect);
-        if read.is_empty() || stages == [[0., 0., 1.]; 2] {
+        if read.is_empty() || stages == [Stage::NONE; 2] {
             return Ok(input.clone());
         }
-        let input = common::premultiplied(target, input)?;
-        // Alternate two textures, including at 100 iterations. Each pass only
-        // overwrites a surface after the previous pass has finished reading it.
-        let horizontal = target.allocate(read, input.pixel_scale)?;
-        let vertical = target.allocate(read, input.pixel_scale)?;
-        let mut current = &input;
+        // A straight picture has the colours of its transparent pixels: spreading
+        // shows them.
+        let straight = input.alpha == ImageAlpha::Straight && input.origin == [0; 2];
+        let input = if straight {
+            input.clone()
+        } else {
+            common::premultiplied(target, input)?
+        };
+        // `vertical` has what the steps so far came to.
+        let mut horizontal = target.allocate(read, input.pixel_scale)?;
+        let mut vertical = target.allocate(read, input.pixel_scale)?;
+        let mut started = false;
         for _ in 0..iterations {
-            for [radius, choke, softness] in stages {
-                if [radius, choke, softness] == [0., 0., 1.] {
+            for stage in stages {
+                if stage == Stage::NONE {
                     continue;
                 }
+                let mut current = if started { &vertical } else { &input };
+                let in_place = started && stage.soft <= 0.;
+                started = true;
+                let soft;
+                let mut args = [[0.; 4]; 4];
+                args[3][..2].copy_from_slice(&stage.ends.map(|e| e as f32));
+                args[3][2] = f32::from(straight);
+                if stage.boxes() {
+                    let plan = |around| {
+                        let r = [BOX * stage.soft; 2];
+                        blur::plan_box(around, r, 3, blur::Edge::Repeat, read)
+                    };
+                    let once = plan(current.rect).encode(target, current)?;
+                    soft = plan(read).encode(target, &once)?;
+                    current = &soft;
+                } else if stage.soft > 0. {
+                    let w = stage.weights();
+                    args[0][0] = stage.curve_reach() as f32;
+                    args[1].copy_from_slice(&w[..4]);
+                    args[2].copy_from_slice(&w[4..]);
+                    let entry = "matte_choke";
+                    dispatch_to(target, entry, current, &input, &horizontal, &args, p.float)?;
+                    current = &horizontal;
+                }
+                args[0][1] = 1.;
+                args[0][2] = 1.;
                 dispatch_to(
                     target,
                     "matte_choke",
                     current,
                     &input,
-                    &horizontal,
-                    &[[radius, choke, softness, 0.]],
+                    if in_place { &horizontal } else { &vertical },
+                    &args,
                     p.float,
                 )?;
-                dispatch_to(
-                    target,
-                    "matte_choke",
-                    &horizontal,
-                    &input,
-                    &vertical,
-                    &[[radius, choke, softness, 1.]],
-                    p.float,
-                )?;
-                current = &vertical;
+                if in_place {
+                    std::mem::swap(&mut horizontal, &mut vertical);
+                }
             }
         }
         Ok(vertical)

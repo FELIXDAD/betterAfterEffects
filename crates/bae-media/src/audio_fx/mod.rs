@@ -1,5 +1,5 @@
 //! Per-layer stereo processors, in the effect stack's order.
-use bae_anim::{Curve, CurveKind};
+use bae_anim::Curve;
 use bae_model::effect::param_attr;
 use bae_model::{PrimPath, Stage, Time, Value};
 
@@ -184,7 +184,7 @@ impl Rack {
                 }
                 if let Some(c) = view
                     .attr(&attr)
-                    .and_then(|s| Curve::new(&s.keyframes, CurveKind::PerDimension))
+                    .and_then(|s| bae_anim::curve_of(&view, &attr, s))
                 {
                     animated.push((index, c));
                 }
@@ -282,7 +282,10 @@ fn automated_level_ticks_every_32_samples_across_producer_buffers() {
             def,
             state: (def.create)(),
             values: vec![4., 1., 0., 0., 0., 0., 0.],
-            animated: vec![(6, Curve::new(&keys, CurveKind::PerDimension).unwrap())],
+            animated: vec![(
+                6,
+                Curve::new(&keys, bae_anim::CurveKind::PerDimension).unwrap(),
+            )],
         }],
         generates: true,
         ..Default::default()

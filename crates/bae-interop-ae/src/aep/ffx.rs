@@ -68,14 +68,19 @@ pub struct FfxEffect {
     pub match_name: String,
     /// The instance's name (the effect's, or what it was renamed to).
     pub name: String,
+    /// Whether it is on.
+    pub enabled: bool,
     /// A pseudo effect's own definition.
     pub definition: Option<EffectDef>,
     /// Parameter values, keys and expressions (`param:NNNN`), as AE keeps
     /// them: points are fractions of [`Ffx::size`], checkboxes and popups
     /// numbers; key times from the preset's start. Also the Compositing
     /// Options ([`super::compositing_attr`]), whose Effect Opacity can have
-    /// an expression too, and [`bae_model::effect::STATE_ATTR`].
+    /// an expression too, [`bae_model::effect::STATE_ATTR`] and, where the
+    /// preset has the mask the effect is limited to, a reference to it.
     pub params: BTreeMap<String, AttrSpec>,
+    /// The mask it is limited to, by its id or its place among the preset's.
+    mask: Option<u32>,
 }
 
 /// A layer property of a preset, as the BAE attribute it maps to.
@@ -334,6 +339,17 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
                 attr: "text:path".into(),
                 spec: AttrSpec::with_value(Value::PrimRef(target)),
             });
+        }
+    }
+    for e in &mut out.effects {
+        // (Magnify & Preserve Alpha says 0 for the one mask it brings.)
+        let Some(id) = e.mask.take() else { continue };
+        let named = out.mask_ids.iter().find(|(i, _)| *i == id);
+        if let Some((_, mask)) = named.or_else(|| out.mask_ids.get(id as usize)) {
+            let target = bae_model::PrimPath::new(&format!("{LAYER}/masks/{mask}"))
+                .map_err(|e| error(&e.to_string()))?;
+            let target = AttrSpec::with_value(Value::PrimRef(target));
+            e.params.insert(bae_model::effect::MASK_ATTR.into(), target);
         }
     }
     for i in 1..out.effects.len() {
@@ -677,6 +693,19 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
     tree
 }
 
+/// The mask an effect (`sspc`) is limited to in its Compositing Options.
+fn mask_of(sspc: &Chunk<'_>) -> Option<u32> {
+    let masks = sspc
+        .list_child(b"tdgp")?
+        .group_item("ADBE Effect Built In Params")?
+        .group_item("ADBE Effect Mask Parade")?;
+    let mask = masks
+        .group_item("ADBE Effect Mask")?
+        .group_item("ADBE Effect Path Stream Ref")?
+        .child(b"tdli")?;
+    Fields(mask.data).u32(0)
+}
+
 /// An effect (`sspc`) of a preset; `name` its name in the preset, if any.
 fn effect(
     mn: &str,
@@ -712,6 +741,9 @@ fn effect(
         .and_then(|a| a.value.as_ref())
         .and_then(|v| v.as_str())
         .map(str::to_owned);
+    let enabled = (tree.spec.attrs.get("enabled"))
+        .and_then(|a| a.value.as_ref()?.as_bool())
+        .unwrap_or(true);
     let params = tree
         .spec
         .attrs
@@ -729,8 +761,10 @@ fn effect(
         } else {
             name.to_owned()
         },
+        enabled,
         definition,
         params,
+        mask: mask_of(part),
     }
 }
 

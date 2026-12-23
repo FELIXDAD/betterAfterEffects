@@ -245,7 +245,7 @@ impl crate::source::ImageAllocator for Allocator {
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
         self.pool
-            .acquire(self.gpu.device(), format, rect, pixel_scale)
+            .acquire_written(self.gpu.device(), format, rect, pixel_scale)
     }
 }
 

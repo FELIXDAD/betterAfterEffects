@@ -64,6 +64,7 @@ fn trim(request: &TrimRequest) -> Result<TrimResult, MediaError> {
     prepare_output(&request.output)?;
     if plan.passthrough {
         source.copy_range(&request.output, &plan)?;
+        crate::trim::PartSound::check(&info, &plan, rate, &request.output)?;
     } else {
         reencode(&mut source, request, &plan)?;
     }
@@ -123,9 +124,15 @@ fn reencode(
     // the source is untagged (BT.601 for SD): its Y'CbCr goes over as it is.
     settings.color.matrix = video.color.matrix.resolved(video.width, video.height);
     settings.pixel_aspect = video.pixel_aspect;
+    let rate = settings.frame_rate;
+    let mut sound = crate::trim::PartSound::of(source.info(), plan, rate, &request.output);
+    settings.audio = sound.as_ref().map(|s| s.settings().clone());
     let mut encoder = Box::new(super::AvWriterEncoder::new(&settings)?);
     for index in plan.first_frame..=plan.last_frame {
-        if let Err(error) = write_frame(source, &mut encoder, index) {
+        let sent = sound
+            .as_mut()
+            .map_or(Ok(()), |s| s.send(&mut *encoder, index));
+        if let Err(error) = sent.and_then(|()| write_frame(source, &mut encoder, index)) {
             encoder.abort();
             return Err(error);
         }

@@ -8,6 +8,7 @@ use std::hash::BuildHasher;
 use std::sync::Arc;
 
 use crate::effect::LayerDependency;
+use crate::input::InPass;
 use crate::{
     Effect, EffectParams, EncodeContext, GpuImage, LayerSource, RenderEffect, RenderError,
     SourceRequest,
@@ -131,9 +132,14 @@ fn tent_cdf(x: f64, h: f64) -> f64 {
 
 /// The source frames (by start time) and weights to mix at source time `time`
 /// when one comp frame spans `span` of a source at `rate`. Frames before the
-/// first count as the first (the decoder clamps past the last). The weights sum
-/// to 1.
-pub(crate) fn weights(time: Time, span: Time, rate: FrameRate) -> Vec<(Time, f32)> {
+/// first count as the first (the decoder clamps past the last); in footage that
+/// loops, as AE does, those past a seam as the next pass's. The weights sum to 1.
+pub(crate) fn weights(
+    time: Time,
+    span: Time,
+    rate: FrameRate,
+    pass: Option<InPass>,
+) -> Vec<(Time, f32)> {
     let fps = rate.as_f64();
     let s = time.as_seconds() * fps;
     let v = span.as_seconds() * fps;
@@ -144,7 +150,7 @@ pub(crate) fn weights(time: Time, span: Time, rate: FrameRate) -> Vec<(Time, f32
         if w < MIN_WEIGHT {
             continue;
         }
-        let k = k.max(0);
+        let k = pass.map_or(k.max(0), |pass| pass.frame(k));
         match out.last_mut() {
             Some((last, acc)) if *last == k => *acc += w,
             _ => out.push((k, w)),
@@ -167,6 +173,7 @@ mod tests {
             Time::from_seconds(time / 30.0),
             Time::from_seconds(span_frames / 30.0),
             FPS,
+            None,
         )
         .into_iter()
         .map(|(t, w)| (FPS.time_to_frame(t), w))
@@ -187,6 +194,30 @@ mod tests {
         let w = frames(10.5, 0.5);
         assert_eq!(w.iter().map(|f| f.0).collect::<Vec<_>>(), [10, 11]);
         assert!((w[0].1 - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn footage_that_loops_mixes_over_its_seams() {
+        let second = Time::from_seconds(1.0 / 30.0);
+        let mixed = |frame: i64, first: bool, last: bool| -> Vec<(i64, f32)> {
+            let pass = InPass {
+                frames: 8,
+                first,
+                last,
+            };
+            weights(FPS.frame_to_time(frame), second, FPS, Some(pass))
+                .into_iter()
+                .map(|(time, w)| (FPS.time_to_frame(time), w))
+                .collect()
+        };
+        let shown = |w: &[(i64, f32)]| w.iter().map(|w| w.0).collect::<Vec<_>>();
+        assert_eq!(shown(&mixed(7, true, false)), [6, 7, 0]);
+        assert_eq!(shown(&mixed(0, false, false)), [7, 0, 1]);
+        // Not past its start and its end.
+        assert_eq!(shown(&mixed(0, true, false)), [0, 1]);
+        assert_eq!(shown(&mixed(7, false, true)), [6, 7]);
+        let all = mixed(0, false, true).iter().map(|w| w.1).sum::<f32>();
+        assert!((all - 1.0).abs() < 1e-5);
     }
 
     #[test]

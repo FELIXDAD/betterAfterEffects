@@ -1,13 +1,9 @@
-fn height_at(p:vec2f)->f32 {
-    let c=fx_unpremult(sample_layer(map_a,u.images[1],p,true));
-    switch i32(value(3)){case 1:{return c.r;}case 2:{return c.g;}case 3:{return c.b;}case 4:{return c.a;}case 5:{return dot(c.rgb,vec3f(70.,135.,50.)/255.);}default:{return dot(c.rgb,vec3f(1./3.));}}
-}
 // As AE's plug-in: Height is how many pixels high white is, Displacement how much of
 // that the surface moves what is under it uphill (a quarter more to the right and
 // down, a quarter less to the left and up).
 fn shade(p:vec2f)->vec4f {
     let step=vec2f(1,0);let rise=0.5*value(5)*u.scale;
-    let slope=rise*vec2f(height_at(p+step)-height_at(p-step),height_at(p+step.yx)-height_at(p-step.yx));
+    let slope=rise*vec2f(cc_height(p+step)-cc_height(p-step),cc_height(p+step.yx)-cc_height(p-step.yx));
     let normal=normalize(vec3f(-slope,1.));
     let moved=-normal.xy*value(5)*value(6)*0.01*u.scale;
     let c=sample_source(p+moved*select(vec2f(0.75),vec2f(1.25),moved>vec2f(0.)));

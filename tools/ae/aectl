@@ -366,6 +366,8 @@ wait_ready() {
   local pid="$1" t0="$2" limit="${3:-180}" i=0 hits=0 ready=0 dismissed=0
   while (( i < limit * 2 )); do
     nap 0.5; i=$((i + 1))
+    # It crashed, and Adobe's crash reporter keeps it from ending.
+    if [[ "$(ae_state "$pid")" == *E* ]]; then wait_gone "$pid"; return 4; fi
     kill -0 "$pid" 2>/dev/null || return 2
     # The startup script can write ready.json before AE shows its warning on idle.
     if [[ -f "$STATE/ready.json" ]] && [[ "$(stat -f %m "$STATE/ready.json")" -ge "$t0" ]]; then ready=1; fi
@@ -418,6 +420,8 @@ start() {
       0) log "After Effects $VERSION ready (pid $pid, $(( $(date +%s) - t0 ))s)"; return 0 ;;
       2) log "After Effects exited during startup (attempt $attempt)"; clean_flags ;;
       3) restart_after_startup_modal "$pid" 1 ;;
+      4) rm -f "$STATE/aectl.pid"; clean_flags
+        die "After Effects crashed while starting (pid $pid), perhaps in a plug-in it loads; see ~/Library/Logs/DiagnosticReports" ;;
       *) recover "$pid" 1 "startup timeout (attempt $attempt)" ;;
     esac
   done

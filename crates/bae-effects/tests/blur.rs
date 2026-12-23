@@ -79,14 +79,18 @@ fn gauss_reference(
                 acc[k] += w * f64::from(c[k]);
             }
         }
-        // In linear light the sum stops at black, but in 32 bpc (AE 26.2.1).
+        // In linear light the sum stops at black and the result at white, but
+        // in 32 bpc (AE 26.2.1).
         let mut c = acc.map(|v| v as f32);
-        if gamma != 1.0 && !float {
-            for v in &mut c[..3] {
-                *v = v.max(0.0);
-            }
+        if gamma == 1.0 || float {
+            return regamma(c, 1.0 / gamma);
         }
-        regamma(c, 1.0 / gamma)
+        for v in &mut c[..3] {
+            *v = v.max(0.0);
+        }
+        let [r, g, b, a] = regamma(c, 1.0 / gamma);
+        let a = a.clamp(0.0, 1.0);
+        [r.min(a), g.min(a), b.min(a), a]
     })
 }
 
@@ -148,6 +152,12 @@ fn gauss_case(blurriness: f64, dims: i64, repeat: bool, scale: f64, tol: f32) {
     let soft = tolerance_scale(&gpu);
     for (format, tol) in [(F32, tol * soft), (F16, tol.max(4e-3) * soft)] {
         let float = format == F32;
+        // Nothing above white comes in below 32 bpc.
+        let input = if float {
+            input.clone()
+        } else {
+            input.map(|[r, g, b, a]| [r.min(a), g.min(a), b.min(a), a])
+        };
         let want = gauss_reference(&input, sigma, repeat, bounds, LINEAR_LIGHT_GAMMA, float);
         let params = params.clone();
         let got = run_depth(&gpu, format, fx, params, &input, bounds, scale, float);
@@ -362,6 +372,47 @@ fn fast_box_blur() {
             &format!("box r={radius} n={iterations} dims={dims} repeat={repeat}"),
         );
     }
+}
+
+/// With Repeat Edge Pixels only what is on the layer is blurred, also where an effect before
+/// it went past the layer's edges (AE 26.2.1).
+#[test]
+fn fast_box_blur_that_repeats_the_edges_leaves_out_what_is_beside_the_layer() {
+    let Some(gpu) = context() else { return };
+    let layer = IRect::from_size(60, 40);
+    let inside = test_image(layer);
+    let glow = Pixels::new(IRect::new(-20, -20, 80, 60), |x, y| {
+        if (0..60).contains(&x) && (0..40).contains(&y) {
+            inside.get(x, y)
+        } else {
+            [1.; 4]
+        }
+    });
+    let inst = instance(
+        "ADBE Box Blur2",
+        vec![(1, Value::Float(6.)), (4, Value::Bool(true))],
+    );
+    let params = EffectParams {
+        layer_bounds: layer,
+        float: true,
+        ..EffectParams::new(&inst)
+    };
+    let fx = builtin("ADBE Box Blur2");
+    assert_eq!(fx.effect().output_bounds(&params, glow.rect), layer);
+    let draw = |image: &Pixels| {
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let image = image.upload(&gpu, F32);
+        let out = fx.render(&mut target, &params, &image, layer).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    assert_close(
+        &draw(&glow),
+        &draw(&inside),
+        layer,
+        1e-5,
+        "beside the layer",
+    );
 }
 
 #[test]

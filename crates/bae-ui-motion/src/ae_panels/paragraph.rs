@@ -187,6 +187,7 @@ impl Panel for ParagraphPanel {
             layers,
             time,
             range,
+            caret: None,
             doc,
         }
         .send(cx, change, gesture);

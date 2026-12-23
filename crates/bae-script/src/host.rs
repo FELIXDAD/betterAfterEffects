@@ -74,7 +74,7 @@ pub(crate) struct UndoRun {
 
 type R = Result<Json, String>;
 
-const MARKER_FIELDS: [(&str, &str); 8] = [
+const MARKER_FIELDS: [(&str, &str); 9] = [
     ("comment", "comment"),
     ("chapter", "chapter"),
     ("url", "url"),
@@ -83,7 +83,19 @@ const MARKER_FIELDS: [(&str, &str); 8] = [
     ("duration", "duration"),
     ("label", "label"),
     ("protectedRegion", "protected_region"),
+    ("eventCuePoint", bae_motion::markers::EVENT_CUE_POINT),
 ];
+
+/// A marker's cue point parameters by name.
+fn marker_parameters(marker: &PrimView<'_>) -> Json {
+    let named = marker.attr_names().into_iter().filter_map(|attr| {
+        let name = attr.strip_prefix(bae_motion::markers::PARAMETER)?;
+        let name = bae_interop_ae::names::decode_segment(name)?.match_name;
+        let value = marker.value(attr)?.as_str()?;
+        Some((name, json!(value)))
+    });
+    Json::Object(named.collect())
+}
 
 fn arg<'j>(args: &'j Json, key: &str) -> Result<&'j Json, String> {
     args.get(key)
@@ -240,6 +252,10 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
         "name": query::display_name(&v),
         "parent": parent_folder(stage, path),
         "comment": v.value("comment").and_then(|c| c.as_str().map(str::to_owned)),
+        "guides": match v.value("guides") {
+            Some(Value::FloatList(list)) => json!(list),
+            _ => Json::Null,
+        },
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
     });
     match ty {
@@ -284,48 +300,67 @@ fn item(stage: &Stage, path: &PrimPath) -> R {
                 "dropFrame": on("drop_frame"),
                 "preserveNestedFrameRate": on("preserve_frame_rate"),
                 "renderer": at("renderer").and_then(|r| r.as_str().map(str::to_owned)),
+                "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
             });
             merge(&mut out, o);
         }
         "folder" => {}
         _ => {
-            let num = |a: &str| query::static_value(&v, a).and_then(|x| x.as_f64());
-            let duration = bae_model::asset::item_duration(&v).map_or(0.0, secs);
-            let rate = match query::static_value(&v, "frame_rate") {
-                Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
-                _ => 0.0,
-            };
-            let color = match query::static_value(&v, "solid_color") {
-                Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                _ => Json::Null,
-            };
+            merge(&mut out, asset(&v));
             merge(
                 &mut out,
                 json!({
-                    "width": num("width").unwrap_or(0.0),
-                    "height": num("height").unwrap_or(0.0),
-                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
-                    "duration": duration,
-                    "frameRate": rate,
-                    "kind": query::static_value(&v, "kind").and_then(|k| k.as_str().map(str::to_owned)),
-                    "color": color,
-                    "file": query::static_value(&v, "file").and_then(|f| f.as_str().map(str::to_owned)),
-                    "alphaMode": query::static_value(&v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
-                    "premulColor": match query::static_value(&v, "premultiply_color") {
-                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
-                        _ => json!([0.0, 0.0, 0.0]),
-                    },
-                    "invertAlpha": bool_attr(&v, "invert_alpha", false),
-                    // The file's own rate, once another is assumed.
-                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
-                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
-                        _ => Json::Null,
-                    },
+                    "useProxy": bae_motion::proxy::proxy_enabled(stage, path),
+                    "proxied": bae_model::asset::proxy_of(stage, path).is_some(),
                 }),
             );
         }
     }
     Ok(out)
+}
+
+/// What scripts read of an asset: footage, a solid, a placeholder or a proxy.
+fn asset(v: &PrimView<'_>) -> Json {
+    let num = |a: &str| query::static_value(v, a).and_then(|x| x.as_f64());
+    let duration = bae_model::asset::item_duration(v).map_or(0.0, secs);
+    let rate = match query::static_value(v, "frame_rate") {
+        Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r.as_f64(),
+        _ => 0.0,
+    };
+    let kind = query::static_value(v, "kind").and_then(|k| k.as_str().map(str::to_owned));
+    let color = match query::static_value(v, "solid_color") {
+        Some(Value::Color(c)) if kind.as_deref() == Some("solid") => json!([c[0], c[1], c[2]]),
+        _ => Json::Null,
+    };
+    json!({
+                    "width": num("width").unwrap_or(0.0),
+                    "height": num("height").unwrap_or(0.0),
+                    "pixelAspect": num("pixel_aspect").unwrap_or(1.0),
+                    "duration": duration,
+                    "frameRate": rate,
+                    "kind": kind,
+                    "color": color,
+                    // Where the project says it is; the app finds it
+                    // (`assetFile`).
+                    "file": bae_model::asset::AssetFile::from_prim(v).map(|f| f.original),
+                    "alphaMode": query::static_value(v, "alpha_mode").and_then(|a| a.as_str().map(str::to_owned)),
+                    "premulColor": match query::static_value(v, "premultiply_color") {
+                        Some(Value::Color(c)) => json!([c[0], c[1], c[2]]),
+                        _ => json!([0.0, 0.0, 0.0]),
+                    },
+                    "invertAlpha": bool_attr(v, "invert_alpha", false),
+                    // Set for a file with alpha.
+                    "hasAlpha": v.value("alpha_mode").is_some(),
+                    "hasVideo": bool_attr(v, "has_video", true),
+                    "hasAudio": bool_attr(v, "has_audio", false),
+                    "loop": v.value(bae_model::asset::LOOP).and_then(Value::as_f64).unwrap_or(1.0),
+                    // The file's own rate, once another is assumed.
+                    "fileRate": match v.value(bae_motion::interpret::FILE_FRAME_RATE) {
+                        Some(Value::FrameRate(r)) => json!(r.as_f64()),
+                        _ => Json::Null,
+                    },
+    })
 }
 
 fn merge(out: &mut Json, more: Json) {
@@ -415,19 +450,34 @@ fn ae_conv(stage: &Stage, path: &PrimPath, attr: &str) -> Option<bae_interop_ae:
     matches!(conv, Conv::Menu(_) | Conv::Bool | Conv::Int).then_some(conv)
 }
 
+/// AE's LAYER_INDEX of `layer`: its place in its comp, from 1.
+fn layer_index(stage: &Stage, layer: &PrimPath) -> usize {
+    let place = |c| {
+        query::comp_layers(stage, &c)
+            .iter()
+            .position(|l| l == layer)
+    };
+    let comp = query::owning_comp(stage, layer);
+    comp.and_then(place).map_or(0, |i| i + 1)
+}
+
+/// AE's MASK_INDEX of `mask`: its place on its layer, from 1.
+fn mask_index(stage: &Stage, mask: &PrimPath) -> usize {
+    let masks = mask.parent().map(|m| stage.children(&m));
+    let place = masks.and_then(|m| m.iter().position(|m| m == mask));
+    place.map_or(0, |i| i + 1)
+}
+
 /// A stored value as the script sees it.
 fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
-    if let Value::PrimRef(layer) = v
-        && query::is_layer(stage, layer)
-    {
-        // AE's LAYER_INDEX.
-        return json!(
-            query::owning_comp(stage, layer)
-                .and_then(|c| query::comp_layers(stage, &c)
-                    .iter()
-                    .position(|l| l == layer))
-                .map_or(0, |i| i + 1)
-        );
+    if let Value::PrimRef(on) = v {
+        if query::is_layer(stage, on) {
+            return json!(layer_index(stage, on));
+        }
+        let mask = stage.prim(on).is_some_and(|m| m.is_a(&PrimType::MASK));
+        if mask {
+            return json!(mask_index(stage, on));
+        }
     }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
@@ -482,12 +532,18 @@ fn children_of_type(stage: &Stage, parent: &PrimPath, folder: &str, ty: &PrimTyp
 }
 
 impl RunState<'_, '_, '_> {
-    fn stage(&self) -> &Stage {
+    pub(crate) fn stage(&self) -> &Stage {
         self.tx.stage()
     }
 
-    /// Runs a registered command inside the script's transaction.
+    /// Runs a registered command inside the script's transaction. A user's
+    /// script changes locked layers, as in AE; what AE refuses on them is
+    /// refused by `prelude.js`. An assistant's script does not.
     pub fn invoke(&mut self, id: &str, params: Json) -> R {
+        self.invoke_with(id, params, self.tx.by_user())
+    }
+
+    fn invoke_with(&mut self, id: &str, params: Json, lift_locks: bool) -> R {
         if self.access != crate::ProjectAccess::Write {
             return Err("this plugin requires project write permission".into());
         }
@@ -510,7 +566,12 @@ impl RunState<'_, '_, '_> {
             ));
         }
         self.generation += 1;
-        cmd.run_json(self.tx, params).map_err(|e| e.to_string())
+        let out = if lift_locks {
+            self.tx.lift_locks(|tx| cmd.run_json(tx, params))
+        } else {
+            cmd.run_json(self.tx, params)
+        };
+        out.map_err(|e| e.to_string())
     }
 
     fn key_time(&self, path: &PrimPath, comp_seconds: f64) -> Time {
@@ -545,6 +606,33 @@ impl RunState<'_, '_, '_> {
         .flatten()
     }
 
+    /// The value a new layer, effect or mask has: a layer is in the middle
+    /// of its comp and turns around the middle of its source.
+    fn starting_value(&self, path: &PrimPath, attr: &str) -> Option<Value> {
+        let stage = self.stage();
+        let middle = |[w, h]: [f64; 2]| Some(Value::Vec3([w / 2.0, h / 2.0, 0.0]));
+        match attr {
+            "transform:position" => {
+                let comp = query::comp_info(stage, &query::owning_comp(stage, path)?)?;
+                return middle([f64::from(comp.width), f64::from(comp.height)]);
+            }
+            "transform:anchor_point" => {
+                let layer = stage.prim(path)?;
+                let source = layer.value("source").and_then(Value::as_prim_ref);
+                if let Some(source) = source {
+                    let source = stage.prim(source)?;
+                    let side = |a: &str| query::static_value(&source, a).and_then(|v| v.as_f64());
+                    return middle([side("width")?, side("height")?]);
+                }
+            }
+            _ => {}
+        }
+        let kind = stage.prim(path)?.prim_type().cloned()?;
+        bae_model::schema::attr_def(&kind, attr)
+            .and_then(|d| d.default.to_value())
+            .or_else(|| self.effect_default(path, attr))
+    }
+
     fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
         if attr == "light:source" {
             return query::layer_kind(self.stage(), path).as_deref() == Some("light");
@@ -553,6 +641,33 @@ impl RunState<'_, '_, '_> {
             matches!(p.kind, bae_model::ParamKind::Layer)
         })
         .unwrap_or(false)
+    }
+
+    /// What layer or path parameter `attr` of effect `path` is on, by its
+    /// index as AE says it, 0 for none; `None` for others. Unset, a layer
+    /// parameter may be on the effect's own layer.
+    fn reference(&self, path: &PrimPath, attr: &str, value: Option<&Value>) -> Option<Json> {
+        use bae_model::ParamKind;
+        let own = self.effect_param(path, attr, |p| match p.kind {
+            ParamKind::Layer => Some(p.flags.default_ref == bae_model::effect::OWN_LAYER),
+            ParamKind::Path => Some(false),
+            _ => None,
+        })??;
+        Some(match value {
+            Some(v @ Value::PrimRef(_)) => to_script(self.stage(), path, attr, v),
+            // "None", chosen.
+            Some(_) => json!(0),
+            None if own => {
+                let layer = path.parent().and_then(|effects| effects.parent());
+                json!(layer.map_or(0, |l| layer_index(self.stage(), &l)))
+            }
+            None => json!(0),
+        })
+    }
+
+    fn is_path_param(&self, path: &PrimPath, attr: &str) -> bool {
+        self.effect_param(path, attr, |p| matches!(p.kind, bae_model::ParamKind::Path))
+            .unwrap_or(false)
     }
 
     /// `f` of the definition of `attr` when `path` is an effect.
@@ -807,7 +922,8 @@ impl RunState<'_, '_, '_> {
                 .flatten()
         });
         let (value_type, interpolates) = match sampled {
-            None if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
+            _ if self.is_layer_param(path, attr) => ("LAYER_INDEX", false),
+            _ if self.is_path_param(path, attr) => ("MASK_INDEX", false),
             None => ("NO_VALUE", false),
             Some(Value::Float(_) | Value::FloatList(_)) => ("OneD", true),
             Some(Value::Int(_) | Value::Bool(_) | Value::Enum(_)) => ("OneD", false),
@@ -853,8 +969,15 @@ impl RunState<'_, '_, '_> {
         } else if self.is_layer_param(&path, &attr) {
             // AE's LAYER_INDEX: a layer of the comp by its index, 0 for none.
             let index = value.as_u64().ok_or("expected a layer index")?;
-            if index == 0 {
+            let unset = self.reference(&path, &attr, None);
+            if index == 0 && unset.is_none_or(|on| on == json!(0)) {
                 self.invoke("attr.clear", json!({ "path": path, "attr": attr }))?;
+            } else if index == 0 {
+                // Unset is the effect's own layer: "None" as its menu says it.
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": Value::String(String::new()) }),
+                )?;
             } else {
                 let stage = self.stage();
                 let layer = query::owning_comp(stage, &path)
@@ -869,6 +992,26 @@ impl RunState<'_, '_, '_> {
                     json!({ "path": path, "attr": attr, "time": kt, "value": Value::PrimRef(layer) }),
                 )?;
             }
+        } else if self.is_path_param(&path, &attr) {
+            // AE's MASK_INDEX: a mask of the layer by its index, 0 for none.
+            let index = value.as_u64().ok_or("expected a mask index")?;
+            let stage = self.stage();
+            let layer = path.parent().and_then(|effects| effects.parent());
+            let masks = layer.and_then(|l| l.child("masks").ok());
+            let masks = masks.map(|m| stage.children(&m)).unwrap_or_default();
+            let v = match index {
+                0 => Value::String(String::new()),
+                n => Value::PrimRef(
+                    masks
+                        .get(n as usize - 1)
+                        .cloned()
+                        .ok_or_else(|| format!("{n} is not a mask of the layer"))?,
+                ),
+            };
+            self.invoke(
+                "attr.set_at",
+                json!({ "path": path, "attr": attr, "time": kt, "value": v }),
+            )?;
         } else {
             let template = self.sample(&path, &attr, t);
             let v = match ae_conv(self.stage(), &path, &attr) {
@@ -1214,6 +1357,11 @@ impl RunState<'_, '_, '_> {
                         "name": p.name,
                         "matchName": p.match_name,
                         "attr": bae_model::effect::param_attr(p.id),
+                        "range": param_range(&p.kind),
+                        "menu": match &p.kind {
+                            bae_model::ParamKind::Popup { options } => json!(options),
+                            _ => Json::Null,
+                        },
                     })
                 })
                 .collect(),
@@ -1237,6 +1385,35 @@ impl RunState<'_, '_, '_> {
             "params": params,
             "pointSpace": bae_model::effect::point_space(stage, path),
         }))
+    }
+}
+
+/// What AE says of an effect parameter's least and greatest value and unit
+/// (`property_data.js` has the other properties').
+fn param_range(kind: &bae_model::ParamKind) -> Json {
+    use bae_model::ParamKind;
+    let plain = |unit: &str, expression: bool| json!({"unit": unit, "varies": expression, "expression": expression});
+    let range = |unit: &str| match kind.range() {
+        Some([min, max]) => {
+            json!({"min": min, "max": max, "unit": unit, "varies": true, "expression": true})
+        }
+        None => plain(unit, true),
+    };
+    match kind {
+        ParamKind::Slider { display, .. } => {
+            let unit = match display.as_str() {
+                "percent" | "fraction" => "%",
+                "pixels" => "px",
+                "degrees" => "deg",
+                _ => "",
+            };
+            range(unit)
+        }
+        ParamKind::Checkbox | ParamKind::Popup { .. } | ParamKind::Color => range(""),
+        ParamKind::Angle => plain("deg", true),
+        ParamKind::Point | ParamKind::Point3d => plain("px", true),
+        ParamKind::Layer | ParamKind::Path => plain("", false),
+        _ => plain("", true),
     }
 }
 
@@ -1451,13 +1628,37 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
-            if op != "import" {
-                return Ok(value);
+            let given = &args["args"];
+            if op == "photoshop" {
+                let params = desktop.call(&s.scope, s.stage(), &op, given)?;
+                let id = "item.import_photoshop";
+                let cmd = (s.env.commands)(id).ok_or_else(|| format!("{id} unavailable"))?;
+                s.generation += 1;
+                return cmd.run_json(s.tx, params).map_err(|e| e.to_string());
             }
-            // Only the host can produce this scoped, probed import descriptor.
-            let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
-            let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
+            if !matches!(op.as_str(), "import" | "replaceFile" | "setProxy") {
+                return desktop.call(&s.scope, s.stage(), &op, given);
+            }
+            // Only the host can produce a file's scoped, probed import
+            // descriptor, so the commands that take one run from here.
+            let file = if given["path"].is_null() {
+                Json::Null
+            } else {
+                desktop.call(&s.scope, s.stage(), "import", given)?
+            };
+            let item = &given["item"];
+            let (id, params) = match op.as_str() {
+                "import" => ("item.import", json!({ "files": [file] })),
+                "replaceFile" => {
+                    let keep = given["keep"] == true;
+                    let params = json!({ "item": item, "file": file, "keep_name": keep,
+                        "keep_interpretation": keep });
+                    ("item.replace_file", params)
+                }
+                _ => ("item.set_proxy", json!({ "items": [item], "file": file })),
+            };
+            let cmd = (s.env.commands)(id).ok_or_else(|| format!("{id} unavailable"))?;
+            let out = cmd.run_json(s.tx, params).map_err(|e| e.to_string())?;
             s.generation += 1;
             Ok(out["items"][0].clone())
         }
@@ -1476,6 +1677,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             "selectedItems": s.selected_items.iter().filter(|i| s.stage().has_prim(i)).map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
             "file": s.file,
+            "changed": !s.tx.changes().is_empty(),
+            "revision": s.stage().revision() + s.tx.changes().len() as u64,
         })),
         // `$.evalFile` / `#include`: a script file's text as JavaScript
         // (JSXBIN decoded in memory).
@@ -1608,12 +1811,68 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 "expressionEngine": word("expression_engine"),
             }))
         }
+        // AE's words for what is wrong with the expression; empty: nothing.
+        "expressionError" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.catch_up();
+            let at = flicks(s.now(&prim));
+            let error = s.evaluator.expression_error(s.tx.stage(), &prim, &attr, at);
+            Ok(json!(error.unwrap_or_default()))
+        }
+        "fixExpressions" => {
+            if s.access != crate::ProjectAccess::Write {
+                return Err("this plugin requires project write permission".into());
+            }
+            let (old, new) = (string(args, "old")?, string(args, "new")?);
+            let fixed = if s.tx.by_user() {
+                s.tx.lift_locks(|tx| bae_anim::fix_expressions(tx, &old, &new))
+            } else {
+                bae_anim::fix_expressions(s.tx, &old, &new)
+            };
+            s.generation += 1;
+            Ok(json!(fixed.len()))
+        }
+        "essentials" => Ok(crate::essential::list(s.stage(), &path(args, "comp")?)),
+        "canPublish" => {
+            let (comp, prim) = (path(args, "comp")?, path(args, "path")?);
+            let attr = string(args, "attr")?;
+            Ok(json!(crate::essential::can_publish(s.stage(), &comp, &prim, &attr)))
+        }
+        "alternateSource" => {
+            let layer = path(args, "layer")?;
+            Ok(crate::essential::alternate(s.stage(), &layer, &string(args, "attr")?))
+        }
+        "workingSpaces" => {
+            let offered = bae_motion::project_settings::WORKING_SPACES;
+            Ok(offered.iter().filter(|n| !n.is_empty()).copied().collect())
+        }
+        "fonts" => crate::fonts::installed(args),
+        "usedFonts" => Ok(crate::fonts::used(s.stage())),
+        "replaceFont" => crate::fonts::replace(s, &string(args, "from")?, &string(args, "to")?),
         // What TextDocument.resetCharStyle and resetParagraphStyle bring.
         "textDefaults" => Ok(crate::convert::text_to_js(&bae_model::TextDocument::new(
             "",
             bae_motion::text::DEFAULT_FONT,
             bae_motion::text::DEFAULT_SIZE,
         ))),
+        // `Property.isModified`: animated, or not at the value it starts
+        // with. One whose start is not known counts as changed.
+        "isModified" => {
+            let (prim, attr) = (path(args, "path")?, string(args, "attr")?);
+            let spec = query::attr_spec(s.stage(), &prim, &attr);
+            if spec.is_some_and(|a| a.is_animated() || a.expression.is_some()) {
+                return Ok(json!(true));
+            }
+            let start = s.starting_value(&prim, &attr);
+            let now = s.sample(&prim, &attr, s.now(&prim));
+            Ok(json!(start.is_none() || now != start))
+        }
+        // `AVItem.proxySource`: the proxy's own footage.
+        "proxy" => {
+            let item = path(args, "path")?;
+            let proxy = bae_model::asset::proxy_of(s.stage(), &item).ok_or("no proxy")?;
+            Ok(asset(&view(s.stage(), &proxy)?))
+        }
         "selectItem" => {
             let item = path(args, "path")?;
             s.selected_items.retain(|i| *i != item);
@@ -1764,9 +2023,12 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             } else {
                 s.evaluate(&p, &attr, t)?
             };
+            if let Some(on) = s.reference(&p, &attr, value.as_ref()) {
+                return Ok(on);
+            }
             Ok(match value {
                 Some(v) => to_script(s.stage(), &p, &attr, &v),
-                // No layer chosen.
+                // No layer chosen (a light's).
                 None if s.is_layer_param(&p, &attr) => json!(0),
                 None => Json::Null,
             })
@@ -1837,6 +2099,9 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                         value[js] = to_js(&field);
                     }
                 }
+                let event = v.value(bae_motion::markers::EVENT_CUE_POINT);
+                value["eventCuePoint"] = json!(event.and_then(Value::as_bool) == Some(true));
+                value["parameters"] = marker_parameters(&v);
                 Ok(json!({"path": p, "time": secs(query::to_comp_time(s.stage(), &owner, t)), "value": value}))
             }).collect::<Result<Vec<_>, String>>()?;
             Ok(json!(rows))
@@ -1852,6 +2117,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                         json!(flicks(field.as_f64().ok_or("expected marker duration")?))
                     } else { field.clone() };
                 }
+            }
+            if let Some(event) = params.as_object_mut().and_then(|p| p.remove(bae_motion::markers::EVENT_CUE_POINT)) {
+                params["event_cue_point"] = event;
+            }
+            if let Some(named) = value["parameters"].as_object() {
+                let encoded = named.iter().map(|(name, v)| (bae_interop_ae::names::encode_segment(name), v.clone()));
+                params["parameters"] = Json::Object(encoded.collect());
             }
             if let Some((p, _)) = bae_motion::markers::markers_of(s.stage(), &owner).into_iter().find(|(_, time)| *time == t) {
                 params["path"] = json!(p);
@@ -1959,13 +2231,18 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         // or onto a new solid (shape layer for a preset with shapes) when none
         // is selected.
         "applyPreset" => {
-            let layer = path(args, "layer")?;
             let file = string(args, "path")?;
             let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
             let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
                 .map_err(|e| format!("{file}: {e}"))?;
-            let comp = query::owning_comp(s.stage(), &layer)
-                .ok_or_else(|| format!("{layer} is not in a composition"))?;
+            let comp = match args.get("layer") {
+                None => path(args, "comp")?,
+                Some(_) => {
+                    let layer = path(args, "layer")?;
+                    query::owning_comp(s.stage(), &layer)
+                        .ok_or_else(|| format!("{layer} is not in a composition"))?
+                }
+            };
             let mut layers: Vec<PrimPath> = s
                 .selected
                 .iter()
@@ -2073,7 +2350,9 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "invoke" => {
             let id = string(args, "id")?;
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
-            let out = s.invoke(&id, params)?;
+            // `bae.commands.invoke`, BAE's own: as from a menu.
+            let lift = s.tx.by_user() && args["own"] != true;
+            let out = s.invoke_with(&id, params, lift)?;
             if id == "layer.precompose"
                 && let Some(layer) = out["layer"].as_str().and_then(|p| PrimPath::new(p).ok())
             {

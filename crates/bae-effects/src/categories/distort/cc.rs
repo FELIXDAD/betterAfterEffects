@@ -113,6 +113,11 @@ fn layer(p: Params<'_>, roi: IRect) -> IRect {
     roi.union(&image_grid::layer_rect(p.p))
 }
 
+/// The output bounds of those that AE 26.2.1 draws past the layer's edges.
+fn moved(v: Params<'_>, input: IRect) -> IRect {
+    reach(v, input).unwrap_or(input)
+}
+
 /// Where the effects that only move a picture put one covering `ink`, from the
 /// maps in `cc.wgsl` (`None`: not one of these).
 pub(crate) fn reach(v: Params<'_>, ink: IRect) -> Option<IRect> {
@@ -259,7 +264,7 @@ fn cc_bender() -> Builtin {
                 mode: 0,
                 inputs: &[],
                 read: layer,
-                bounds: unchanged,
+                bounds: moved,
             }),
             labels,
         ),
@@ -407,18 +412,15 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Bumped(
-                Sampled {
-                    lights: Some(22),
-                    def,
-                    shader: &SHADER,
-                    mode: 1,
-                    inputs: &[(2, true)],
-                    read: layer,
-                    bounds: unchanged,
-                },
-                4,
-            )),
+            Arc::new(Bumped(Sampled {
+                lights: Some(22),
+                def,
+                shader: &SHADER,
+                mode: 1,
+                inputs: &[(2, true)],
+                read: layer,
+                bounds: unchanged,
+            })),
             labels,
         ),
         "cc-blobbylize",
@@ -610,7 +612,7 @@ fn cc_slant() -> Builtin {
                 mode: 4,
                 inputs: &[],
                 read: layer,
-                bounds: unchanged,
+                bounds: moved,
             }),
             labels,
         ),
@@ -673,7 +675,7 @@ fn cc_smear() -> Builtin {
                 mode: 5,
                 inputs: &[],
                 read: layer,
-                bounds: unchanged,
+                bounds: moved,
             }),
             labels,
         ),

@@ -36,17 +36,18 @@ pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
         "percentiles",
         "around_terms",
         "around_sum",
+        "smoothed",
         "shadow_highlight",
-        "scene_compare",
-        "mix_temporal_stats",
+        "follow_levels",
+        "join_levels",
     ] {
         kernel(rt, format, entry)?;
     }
     Ok(())
 }
 
-/// Settings of `temporal_stats.wgsl`.
-const TEMPORAL_BYTES: usize = 32;
+/// Settings of `smooth_levels.wgsl`.
+const LEVELS_BYTES: usize = 16;
 
 fn kernel(
     rt: &gpu::Runtime,
@@ -102,7 +103,7 @@ fn kernel(
                 shadow::UNIFORM_BYTES,
                 1,
             ),
-            "around_sum" => (
+            "around_sum" | "smoothed" => (
                 vec![bae_gpu::wgsl!("shadow.wgsl")],
                 shadow::UNIFORM_BYTES,
                 2,
@@ -112,11 +113,9 @@ fn kernel(
                 shadow::UNIFORM_BYTES,
                 4,
             ),
-            "scene_compare" | "mix_temporal_stats" => (
-                vec![bae_gpu::wgsl!("temporal_stats.wgsl")],
-                TEMPORAL_BYTES,
-                3,
-            ),
+            "follow_levels" | "join_levels" => {
+                (vec![bae_gpu::wgsl!("smooth_levels.wgsl")], LEVELS_BYTES, 4)
+            }
             _ => unreachable!(),
         };
         let mut bindings = vec![

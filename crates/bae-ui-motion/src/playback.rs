@@ -1890,9 +1890,8 @@ fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> 
                         }
                         let n =
                             bae_media::sequence::parse_numbered_name(path.file_name()?.to_str()?)?;
-                        let index = n
-                            .number
-                            .checked_add(rate.time_to_frame(f.source_time).max(0))?;
+                        let first = f.range.map_or(n.number, |(first, _)| first);
+                        let index = first.checked_add(rate.time_to_frame(f.source_time).max(0))?;
                         path.set_file_name(format!(
                             "{}{:0width$}{}",
                             n.prefix,

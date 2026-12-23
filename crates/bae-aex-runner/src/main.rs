@@ -17,6 +17,7 @@ use bae_aex_host::ipc::{
     KeptData, LayerInfo, LayerKind, Rect, Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
+use bae_aex_runner::eprintln;
 use bae_aex_runner::host::{
     Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
     read_plugin,
@@ -24,11 +25,13 @@ use bae_aex_runner::host::{
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
-/// The reply for a frame's failure: BAE renders again with the layers'
-/// trees when the plug-in walked properties it had not sent.
+/// The reply for a frame's failure: BAE renders again with more about the
+/// layers when the plug-in asked for what it had not sent, and tells nobody
+/// when the plug-in only cancelled it.
 fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
-        bae_aex_runner::host::Error::NeedsLayerTrees => Reply::NeedsLayerTrees,
+        bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
+        e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }
 }
@@ -257,7 +260,7 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.instance(0, &when, [64, 64], &Kept::default()) {
+        let mut instance = match module.render_instance(0, &when, [64, 64], &Kept::default()) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -471,7 +474,7 @@ impl State {
             module.forget(old);
         }
         let instance = module
-            .instance(id, when, input, kept)
+            .render_instance(id, when, input, kept)
             .map_err(|e| e.to_string())?;
         let instance = self.instances.entry(id).or_insert(instance);
         Ok((module, instance))

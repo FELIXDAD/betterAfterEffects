@@ -129,6 +129,19 @@ impl Maker {
         }
     }
 
+    /// Footage in a project with a working space: its colours are converted.
+    fn make_managed(&mut self) {
+        self.run(
+            "project.set_settings",
+            json!({"working_space": "Rec.2020 Gamma 2.4"}),
+        );
+        let files = [self.footage.clone(), self.exr.clone(), self.vector.clone()];
+        for (name, source) in ["PNG", "EXR", "PDF"].iter().zip(files) {
+            let c = self.comp(&format!("{name} in a space"));
+            self.layer(&c, "footage", json!({"source": source}));
+        }
+    }
+
     fn make(&mut self) {
         let inside = self.comp("inside");
         self.solid(&inside);
@@ -217,6 +230,17 @@ impl Maker {
         self.layer(&c, "camera", json!({}));
         let c = self.comp("mesh");
         self.run("layer.create_mesh", json!({"comp": c, "shape": "cube"}));
+        // Its lit faces are the ones towards the light.
+        let c = self.comp("mesh and light");
+        let l = self.run("layer.create_mesh", json!({"comp": c, "shape": "cube"}));
+        let l = l["path"].as_str().unwrap().to_owned();
+        self.set(&l, "transform:rotation_x", "float", json!(25.0));
+        self.set(&l, "transform:rotation_y", "float", json!(35.0));
+        self.layer(
+            &c,
+            "light",
+            json!({"light": {"light_type": "point", "intensity": 80.0}}),
+        );
         let c = self.comp("light");
         for l in [self.solid(&c), self.rect(&c)] {
             self.switch(&l, "three_d");
@@ -269,7 +293,7 @@ impl Maker {
         let c = self.comp("text in many scripts");
         let made = self.run(
             "text.create",
-            json!({"comp": c, "text": "中Ab文かな\n한국 ไทย é，\n粗体 Bold", "position": [10, 40], "font_size": 34,
+            json!({"comp": c, "text": "中Ab文かな\n한국 ไทย é，\n粗体 Bold斜", "position": [10, 40], "font_size": 34,
                 "fill_color": [1.0, 1.0, 1.0, 1.0]}),
         );
         let l = made["path"].as_str().unwrap().to_owned();
@@ -285,6 +309,7 @@ impl Maker {
                 json!({"stroke_color": [0.1, 0.5, 1.0, 1.0], "stroke_width": 3, "stroke": true}),
             ),
             (18, 24, json!({"font": "Arial-BoldMT", "baseline_shift": 6})),
+            (24, 25, json!({"font": "Arial-BoldItalicMT"})),
         ] {
             self.run(
                 "text.set_style",
@@ -581,11 +606,23 @@ fn open(h: &mut Ui, file: &Path) {
     assert_eq!(h.state().dialogs.errors, [""; 0]);
 }
 
-/// The largest difference of two pictures of the same comp.
+/// The project with a working space.
+const MANAGED: &str = "managed";
+
+/// The largest difference of two pictures of the same comp, premultiplied: a
+/// pixel nobody sees may be of any colour.
 fn apart(a: &Path, b: &Path) -> u8 {
     let [a, b] = [a, b].map(|p| bae_render::png_out::read_rgba8(p).unwrap());
     assert_eq!((a.0, a.1), (b.0, b.1));
-    let off = a.2.iter().zip(&b.2).map(|(x, y)| x.abs_diff(*y));
+    let seen = |p: &[u8; 4]| {
+        let [r, g, b, a] = p.map(u32::from);
+        [r * a / 255, g * a / 255, b * a / 255, a]
+    };
+    let pixels = a.2.as_chunks().0.iter().zip(b.2.as_chunks().0);
+    let off = pixels.flat_map(|(a, b)| {
+        let (a, b) = (seen(a), seen(b));
+        (0..4).map(move |i| a[i].abs_diff(b[i]) as u8)
+    });
     off.max().unwrap()
 }
 
@@ -622,10 +659,12 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
     std::fs::write(&exr, open_exr()).unwrap();
     std::fs::write(&vector, pdf()).unwrap();
 
-    let projects = [("into_ae", Some("paths")), ("new", None)];
+    let mut projects = vec![("into_ae", Some("paths")), (MANAGED, None)];
     // One of them is enough where no one but BAE draws it.
-    let projects = &projects[..if kept.is_some() { 2 } else { 1 }];
-    for &(project, from) in projects {
+    if kept.is_some() {
+        projects.push(("new", None));
+    }
+    for (project, from) in projects {
         let mut app = Gui::new();
         assert!(app.with_gpu());
         let mut h = gui_with(app);
@@ -655,7 +694,11 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
         let made = maker.run("item.import", json!({"files": probed.files}));
         let item = |i: usize| made["items"][i].as_str().unwrap().to_owned();
         (maker.footage, maker.exr, maker.vector) = (item(0), item(1), item(2));
-        maker.make();
+        if project == MANAGED {
+            maker.make_managed();
+        } else {
+            maker.make();
+        }
         let file = root.join(format!("{project}.aep"));
         let ours = root.join(project).join("bae");
         maker.save(&file, &ours);
@@ -671,8 +714,9 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
             seen += 1;
         }
         // And what was precomposed.
-        assert_eq!(seen, maker.comps.len() + 1, "{project}");
-        if from.is_none() {
+        let precomposed = usize::from(project != MANAGED);
+        assert_eq!(seen, maker.comps.len() + precomposed, "{project}");
+        if project == "new" {
             maker.h = h;
             maker.change(&other);
             let ours = root.join("z_changed").join("bae");

@@ -232,7 +232,7 @@ mod imp {
             sequence: Option<FrameRate>,
             psd_layer: Option<bae_model::psd::LayerImage>,
         ) -> Result<Self, RenderError> {
-            let open = open_options(sequence, false, psd_layer);
+            let open = open_options(sequence, false, None, psd_layer);
             let info = library
                 .source_info(path, &open)
                 .map_err(|e| RenderError::Footage {
@@ -502,12 +502,23 @@ mod imp {
         }
     }
 
+    fn options_of(footage: &crate::input::FootageRef) -> OpenOptions {
+        open_options(
+            footage.sequence,
+            footage.alphabetical,
+            footage.range,
+            footage.psd_layer,
+        )
+    }
+
     fn open_options(
         sequence: Option<FrameRate>,
         alphabetical: bool,
+        range: Option<(i64, i64)>,
         psd_layer: Option<bae_model::psd::LayerImage>,
     ) -> OpenOptions {
         let mut options = sequence.map(OpenOptions::sequence).unwrap_or_default();
+        options.sequence_range = range;
         options.psd_layer = psd_layer;
         if alphabetical && sequence.is_some() {
             options.sequence = SequenceMode::Alphabetical;
@@ -625,7 +636,10 @@ mod imp {
                 self.sources.retain(|(file, ..), _| file != path);
                 self.library.invalidate(path);
             }
-            let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
+            let options = options_of(footage);
+            if footage.pass.is_some() {
+                self.library.looped(path, &options);
+            }
             let key = (path.to_path_buf(), options, footage.color.clone(), clips);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| Some(s as Arc<dyn LayerSource>));
@@ -665,7 +679,7 @@ mod imp {
             footage: &crate::input::FootageRef,
         ) -> Option<Arc<bae_gpu::channels::ChannelInfo>> {
             let path = footage.file.as_ref()?;
-            let open = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
+            let open = options_of(footage);
             let source = [false, true]
                 .into_iter()
                 .find_map(|clips| {

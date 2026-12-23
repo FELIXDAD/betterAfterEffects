@@ -99,6 +99,8 @@ pub struct GpuCapabilities {
     pub float32_blendable: bool,
     /// RGBA16F supports read-write storage access (compute effects in place).
     pub rgba16f_storage: bool,
+    /// R16F can be written by compute shaders.
+    pub r16f_storage: bool,
     /// RGBA32F supports read-write storage access.
     pub rgba32f_storage: bool,
     /// BGRA8 supports storage writes.
@@ -160,6 +162,8 @@ impl GpuCapabilities {
             float32_filterable: features.contains(wgpu::Features::FLOAT32_FILTERABLE),
             float32_blendable: features.contains(wgpu::Features::FLOAT32_BLENDABLE),
             rgba16f_storage: format_flags(wgpu::TextureFormat::Rgba16Float).contains(read_write),
+            r16f_storage: format_flags(wgpu::TextureFormat::R16Float)
+                .contains(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY),
             rgba32f_storage: format_flags(wgpu::TextureFormat::Rgba32Float).contains(read_write),
             bgra8_storage: features.contains(wgpu::Features::BGRA8UNORM_STORAGE),
             norm16_formats: features.contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),

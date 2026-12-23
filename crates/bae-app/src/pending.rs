@@ -48,7 +48,21 @@ pub struct Registering {
     pending: PendingRegistrations,
 }
 
+/// The app's own ([`PendingRegistrations::publish`]).
+static APP: Mutex<Option<PendingRegistrations>> = Mutex::new(None);
+
 impl PendingRegistrations {
+    /// These are the app's, for code without its resources at hand (writing
+    /// an AE project).
+    pub fn publish(&self) {
+        *APP.lock().unwrap_or_else(PoisonError::into_inner) = Some(self.clone());
+    }
+
+    /// The app's, once there are any.
+    pub fn published() -> Option<Self> {
+        APP.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Create the reader and scanner before spawning the worker.
     pub fn start() -> (Self, Registering) {
         let pending = Self(Arc::default());
@@ -172,6 +186,32 @@ mod tests {
         mpsc,
     };
     use std::time::Duration;
+
+    /// The app's are found without its resources, in time to read a plug-in
+    /// the scan has not come to.
+    #[test]
+    fn the_apps_are_found_without_its_resources() {
+        assert!(PendingRegistrations::published().is_none());
+        let (pending, scanner) = PendingRegistrations::start();
+        pending.publish();
+        let read = Arc::new(AtomicUsize::new(0));
+        let count = read.clone();
+        let (go, wait) = mpsc::channel::<()>();
+        let first: Box<dyn FnOnce() + Send> = Box::new(move || wait.recv().unwrap());
+        let second = move || {
+            count.fetch_add(1, Ordering::Relaxed);
+        };
+        let scan = std::thread::spawn(move || {
+            scanner.run([
+                (vec!["first".into()], first),
+                (vec!["second".into()], Box::new(second)),
+            ]);
+        });
+        PendingRegistrations::published().unwrap().resolve("second");
+        assert_eq!(read.load(Ordering::Relaxed), 1);
+        go.send(()).unwrap();
+        scan.join().unwrap();
+    }
 
     #[test]
     fn requested_names_share_one_job_and_skip_unrelated_work() {

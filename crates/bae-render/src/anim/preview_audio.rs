@@ -99,7 +99,7 @@ impl PreviewAudio {
                         && view.value("has_audio").and_then(Value::as_bool) == Some(true)
                         && let Some(file) = AssetFile::from_prim(&view)
                     {
-                        let at = file.file_time(*time);
+                        let at = bae_model::asset::sound_time(&view, *time);
                         self.prepare(asset, file, at);
                     }
                 }

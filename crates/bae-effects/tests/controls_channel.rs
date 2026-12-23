@@ -502,6 +502,8 @@ fn revealed_pixels_have_the_colours_they_had() {
     let none = [0.; 4];
     // The left and the right half: the wipe takes the left first.
     let spread = instance("ADBE Simple Choker", vec![(2, float(-30.))]);
+    let choker = vec![(1, float(40.)), (2, float(-120.)), (3, float(0.))];
+    let choker = instance("ADBE Matte Choker", choker);
     let grown = vec![(1, Value::Int(2)), (2, float(20.)), (3, Value::Int(6))];
     let grown = instance("ADBE Minimax", grown);
     let cases = [
@@ -509,6 +511,7 @@ fn revealed_pixels_have_the_colours_they_had() {
         (vec![invert(16)], none, red),
         (vec![invert(1), invert(16)], none, [0.25, 0.5, 0.75, 1.]),
         (vec![spread], red, red),
+        (vec![choker], red, red),
         (vec![grown], red, red),
         (vec![wipe(100., 90.), invert(16)], red, red),
         (vec![wipe(50., 90.), wipe(50., -90.), invert(16)], red, red),
@@ -536,7 +539,7 @@ fn revealed_pixels_have_the_colours_they_had() {
     for (i, (effects, left, right)) in cases.into_iter().enumerate() {
         let layer = &mut comp.layers[0];
         layer.masks = match i {
-            0..4 => vec![rectangle_mask(&layer.path, "left", [0., 0., 20., 16.])],
+            0..5 => vec![rectangle_mask(&layer.path, "left", [0., 0., 20., 16.])],
             _ => Vec::new(),
         };
         comp.layers[0].effects = effects;

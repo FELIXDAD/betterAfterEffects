@@ -160,7 +160,7 @@ impl Document {
             let fonts = bae_text::system_fonts();
             let mut fonts = fonts.lock();
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
-            aep::with_font_records(&bytes, &mut |name| fonts.cool_type(name))
+            aep::with_font_records(&bytes, &mut |name| font_record(fonts, name))
         };
         if let Some(found) = found {
             bytes = found;
@@ -236,6 +236,14 @@ fn name_fonts_for_ae(
         });
     }
     unknown.into_iter().collect()
+}
+
+/// What AE's records say of the installed font `name`.
+fn font_record(fonts: &mut bae_text::FontSystem, name: &str) -> Option<aep::FontRecord> {
+    Some(aep::FontRecord {
+        kind: fonts.cool_type(name)?,
+        axes: fonts.design_vector(name),
+    })
 }
 
 /// Every text in `trees`, keyframes and published ones too.
@@ -438,6 +446,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         }
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
+        Unwritable::NoPlugIn(e) => {
+            tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
+                .replace("{effect}", e)
         }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
         Unwritable::WorkingSpace(s) => tr("the working space {name}").replace("{name}", s),
@@ -709,7 +721,7 @@ mod tests {
                 assert!(name_fonts_for_ae(&mut model, Some(&source), fonts).is_empty());
                 assert!(model.prims == source.model.prims, "{name}");
                 assert!(
-                    aep::with_font_records(&source.bytes, &mut |f| fonts.cool_type(f)).is_none()
+                    aep::with_font_records(&source.bytes, &mut |f| font_record(fonts, f)).is_none()
                 );
             }
             each_text(&mut source.model.prims.clone(), &mut |_| texts += 1);

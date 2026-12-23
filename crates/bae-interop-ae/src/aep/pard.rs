@@ -489,6 +489,7 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
             // Written back as AE wrote it.
             ae_type: f.u8(15),
             default_ref,
+            former_id: None,
         },
     })
 }

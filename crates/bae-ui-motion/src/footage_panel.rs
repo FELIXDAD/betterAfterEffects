@@ -173,9 +173,11 @@ impl Gpu {
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
                         .is_some_and(|s| s.starts_with("*.")),
+                    range: bae_model::asset::sequence_range(&view),
                     sequence: (footage.kind == "sequence").then(|| footage.rate()),
                     // The footage panel shows source frames as they are.
                     blend: None,
+                    pass: bae_render::input::InPass::of(&view, time),
                     proxy_of: None,
                     color: bae_render::input::FootageColor::of(stage, &footage.asset),
                 }),

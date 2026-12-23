@@ -618,3 +618,17 @@ fn smartfx_effects_say_what_input_an_output_needs() {
     assert_eq!(part.input, Some(asked));
     module.forget(instance);
 }
+
+/// The runner says things to a log nobody reads any more (BAE has ended)
+/// without falling over: it ends as it would have.
+#[test]
+fn a_closed_log_does_not_stop_the_runner() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_bae-aex-runner"))
+        .arg("no such command")
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1), "{status}");
+}

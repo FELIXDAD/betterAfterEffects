@@ -129,6 +129,10 @@ fn check(first: usize) {
         // Its half-size copies start at the picture's corner.
         let tolerance = match name.as_str() {
             "ADBE Gaussian Blur 2" => tolerance.max(2.0 / 255.0),
+            // Transparent pixels lend it colours from inside the picture: past
+            // the edge of a cropped one, those of the edge. At the amounts a
+            // layer is sharpened by less than half a level; at 250 % up to 3.
+            "ADBE Unsharp Mask2" => tolerance.max(1.0 / 255.0),
             _ => tolerance,
         };
         let mut rng = Rng::of(name);

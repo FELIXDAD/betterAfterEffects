@@ -9,9 +9,10 @@
 // do not overlap: 1 for a tile wholly within the distance, else per texel from
 // the distance to the tile's path segments (src/mask.rs, Outline).
 //
-// vs_full/fs_pass: resolve (fill rule, expansion, layer-frame clip), separable
-// Gaussian feather, and the combine pass (bilinear upsample, inversion and
-// opacity, mode via fixed-function blending).
+// vs_full/fs_pass: resolve (fill rule, expansion), separable
+// feather, and the combine pass (bilinear upsample, inversion and
+// opacity, mode via fixed-function blending; a difference reads what it is
+// from).
 //
 // Every mask of a frame shares atlas pages: each raster is a region with a zero
 // gutter, draws are scissored to it, and reads stay inside it (src_rect).
@@ -51,12 +52,11 @@ struct Pass {
     window: vec4<f32>,
     // Blur direction (x, y), sigma (source texels), radius (taps each side).
     blur: vec4<f32>,
-    // Layer frame in source texels (x0, y0, x1, y1).
-    clip: vec4<f32>,
     // Output = a + b * coverage (x, y); kernel normalisation (z).
     value: vec4<f32>,
-    // Source kind (0 winding, 1 coverage texels, 2 coverage bilinear), fill rule
-    // (0 nonzero, 1 even-odd), expansion (0 none, 1 grow, 2 shrink), clip on.
+    // Source kind (0 winding, 1 coverage texels, 2 coverage bilinear, 3 the
+    // same, its difference from t_under), fill rule (0 nonzero, 1 even-odd),
+    // expansion (0 none, 1 grow, 2 shrink).
     mode: vec4<u32>,
     // The source region in its atlas page: origin (x, y), size (w, h) in texels.
     src_rect: vec4<f32>,
@@ -66,6 +66,8 @@ struct Pass {
 @group(0) @binding(1) var<storage, read> passes: array<Pass>;
 @group(0) @binding(2) var t_in: texture_2d<f32>;
 @group(0) @binding(3) var s_linear: sampler;
+// The masks merged before a difference: a copy, in the target's texels.
+@group(0) @binding(4) var t_under: texture_2d<f32>;
 
 struct EdgeOut {
     @builtin(position) pos: vec4<f32>,
@@ -107,10 +109,12 @@ fn area_g(t: f32) -> f32 {
 }
 
 // Coverage of texel `cell` by the outline tile `e`: the texels within the
-// distance of the path, ramping over one texel across it.
+// distance of the path, ramping over one texel across it, counted in the 16 x
+// 16 cells of it the mask touches (src/mask.rs, `touched`): the grown mask's
+// (a positive distance), or what is left of a shrunk one's.
 fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
-    let n = u32(e.pad);
-    if n == 0u {
+    let count = u32(e.pad);
+    if count == 0u {
         return 1.0;
     }
     let first = u32(e.weight);
@@ -118,7 +122,7 @@ fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
     let q = (cell + 0.5) * ps;
     var best = 3.0e38;
     var dir = vec2<f32>(0.0);
-    for (var i = 0u; i < n; i++) {
+    for (var i = 0u; i < count; i++) {
         let s = edges[first + i];
         let ab = s.p1 - s.p0;
         let t = clamp(dot(q - s.p0, ab) / max(dot(ab, ab), 1e-20), 0.0, 1.0);
@@ -132,10 +136,21 @@ fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
     let d = sqrt(best);
     // Layer px per texel across the boundary.
     var step = max(ps.x, ps.y);
+    var n = vec2<f32>(0.0);
     if d > 1e-6 {
         step = length(ps * dir) / d;
+        n = abs(dir) / d;
     }
-    return clamp((e.xmax - d) / step + 0.5, 0.0, 1.0);
+    let grown = e.xmax > 0.0;
+    var c = clamp((abs(e.xmax) - d) / step + 0.5, 0.0, 1.0);
+    if min(n.x, n.y) < 1e-4 {
+        // Along the texels: on a line between cells.
+        return select(floor(c * 16.0 + 1e-3), ceil(c * 16.0 - 1e-3), grown) / 16.0;
+    }
+    if c > 0.0 && c < 1.0 {
+        c += select(-1.0, 1.0, grown) * (n.x + n.y) / 32.0;
+    }
+    return clamp(c, 0.0, 1.0);
 }
 
 @fragment
@@ -188,13 +203,6 @@ fn fill(w: f32, even_odd: bool) -> f32 {
     return min(abs(w), 1.0);
 }
 
-// Overlap of texel `cell` with the clip rectangle.
-fn clip_cov(c: vec4<f32>, cell: vec2<f32>) -> f32 {
-    let x = clamp(min(cell.x + 1.0, c.z) - max(cell.x, c.x), 0.0, 1.0);
-    let y = clamp(min(cell.y + 1.0, c.w) - max(cell.y, c.y), 0.0, 1.0);
-    return x * y;
-}
-
 // Coverage of texel `cell` of the whole source raster (0 outside its window).
 fn load_cov(pd: Pass, cell: vec2<i32>) -> f32 {
     let local = cell - vec2<i32>(pd.window.zw);
@@ -211,9 +219,6 @@ fn load_cov(pd: Pass, cell: vec2<i32>) -> f32 {
     } else if pd.mode.z == 2u {
         c = c * (1.0 - min(abs(t.y), 1.0));
     }
-    if pd.mode.w != 0u {
-        c = c * clip_cov(pd.clip, vec2<f32>(cell));
-    }
     return c;
 }
 
@@ -225,6 +230,13 @@ fn load_region(pd: Pass, cell: vec2<i32>) -> f32 {
     return textureLoad(t_in, cell + vec2<i32>(pd.src_rect.xy), 0).x;
 }
 
+// Three boxes in a row (src/mask.rs, `bell`).
+fn bell(x: f32) -> f32 {
+    let t = abs(x);
+    let s = max(1.5 - t, 0.0);
+    return select(0.5 * s * s, 0.75 - t * t, t < 0.5);
+}
+
 @fragment
 fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
     let pd = passes[in.pass_index];
@@ -232,7 +244,7 @@ fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
     let t = (in.pos.xy - pd.origin.xy) + pd.window.xy;
     let s = t * pd.map.xy + pd.map.zw;
     var c: f32;
-    if pd.mode.x == 2u {
+    if pd.mode.x >= 2u {
         // Bilinear, half a texel into the region's zero gutter, no further.
         let p = clamp(s - pd.window.zw, vec2<f32>(-0.5), pd.src_rect.zw + 0.5) - 0.5;
         let i = floor(p);
@@ -252,14 +264,17 @@ fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
             c = load_cov(pd, base);
         } else {
             let dir = vec2<i32>(pd.blur.xy);
-            let k = -0.5 / (pd.blur.z * pd.blur.z);
+            let k = 0.5 / pd.blur.z;
             var acc = 0.0;
             for (var i = -r; i <= r; i++) {
-                acc += exp(f32(i * i) * k) * load_cov(pd, base + dir * i);
+                acc += bell(f32(i) * k) * load_cov(pd, base + dir * i);
             }
             c = acc * pd.value.z;
         }
     }
-    let v = clamp(pd.value.x + pd.value.y * c, 0.0, 1.0);
+    var v = clamp(pd.value.x + pd.value.y * c, 0.0, 1.0);
+    if pd.mode.x == 3u {
+        v = abs(textureLoad(t_under, vec2<i32>(floor(in.pos.xy)), 0).x - v);
+    }
     return vec4<f32>(v, 0.0, 0.0, 1.0);
 }

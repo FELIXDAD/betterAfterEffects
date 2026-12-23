@@ -704,6 +704,65 @@ fn ae_preset_paths_are_in_pixels() {
     assert!(straight.iter().all(|t| t.iter().all(|h| *h == [0.0; 2])));
 }
 
+/// An effect a preset has switched off comes switched off (Keylight + Key Cleaner +
+/// Advanced Spill Suppressor), and one limited to a mask of the preset is limited to
+/// that mask (Magnify & Preserve Alpha, whose reference is 0).
+#[test]
+fn ae_presets_bring_an_effects_switch_and_its_mask() {
+    let mut group = list(b"tdbs", &[leaf(b"tdli", &[0; 4])]);
+    for mn in [
+        "ADBE Effect Path Stream Ref",
+        "ADBE Effect Mask",
+        "ADBE Effect Mask Parade",
+        "ADBE Effect Built In Params",
+    ] {
+        group = list(b"tdgp", &[cstr(b"tdmn", mn), group]);
+    }
+    let limited = list(
+        b"sspc",
+        &[utf8_in(b"fnam", "Magnify"), list(b"parT", &[]), group],
+    );
+    let off = list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Tint"),
+            list(b"parT", &[]),
+            list(b"tdgp", &[leaf(b"tdsb", &[0; 4])]),
+        ],
+    );
+    let mut settings = vec![0u8; 48];
+    settings[8..12].copy_from_slice(&[0x7f, 0xff, 0xff, 0xff]);
+    let bytes = ffx(
+        &[
+            (&["ADBE Mask Parade", "ADBE Mask Atom"], "Mask 1"),
+            (&["ADBE Effect Parade", "ADBE Magnify"], "Magnify"),
+            (&["ADBE Effect Parade", "ADBE Tint"], "Tint"),
+        ],
+        &[leaf(b"mkif", &settings), list(b"tdgp", &[]), limited, off],
+    );
+    let def = |mn: &str| {
+        Some(Arc::new(EffectDef {
+            match_name: mn.into(),
+            name: mn.into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: false,
+        }))
+    };
+    let preset = read_preset(&bytes, &def).unwrap();
+    let [magnify, tint] = preset.effects.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert!(!magnify.disabled && tint.disabled);
+    let mask = magnify.values[bae_model::effect::MASK_ATTR].clone();
+    let Value::PrimRef(mask) = mask else {
+        panic!("{mask:?}")
+    };
+    assert_eq!(mask.name(), preset.contents[0].tree.name);
+}
+
 /// A property a preset only has an expression for keeps the layer's own value,
 /// and a point with one is a fraction of the layer it goes on, which `value`
 /// reads (AE 26.2.1: Separate XYZ Position, Chip Foil).

@@ -346,6 +346,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "file:frame_rate",
         "sequence:first_frame",
         "sequence:pattern",
+        "sequence:part",
         "file:original",
         "file:relative",
         "file:size",

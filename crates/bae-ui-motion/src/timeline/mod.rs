@@ -225,8 +225,49 @@ type GroupKeys = HashMap<(PrimPath, String), Arc<[Time]>>;
 struct TimelineLayers {
     comp: PrimPath,
     paths: Vec<PrimPath>,
+    /// Each layer's display name and the prim its `parent` names.
+    read: Vec<(Arc<str>, Option<PrimPath>)>,
     parent_numbers: Vec<usize>,
     parent_labels: Vec<String>,
+}
+
+impl TimelineLayers {
+    /// The layers of `comp`, of which `before` are as they were unless they
+    /// are, or are below, one of `changed`: they are not read again.
+    fn new(stage: &Stage, comp: &PrimPath, before: Option<(&Self, &HashSet<PrimPath>)>) -> Self {
+        let paths = query::comp_layers(stage, comp);
+        let known: HashMap<&PrimPath, usize> = match before {
+            Some((before, changed)) => {
+                let all = before.paths.iter().zip(0..);
+                all.filter(|(path, _)| !changed.contains(*path)).collect()
+            }
+            None => HashMap::new(),
+        };
+        let read = |path: &PrimPath| {
+            if let (Some(i), Some((before, _))) = (known.get(path), before) {
+                return before.read[*i].clone();
+            }
+            let prim = stage.prim(path);
+            let parent = prim.and_then(|p| p.value("parent")?.as_prim_ref().cloned());
+            (query::display_name_of(stage, path).into(), parent)
+        };
+        let read: Vec<(Arc<str>, Option<PrimPath>)> = paths.iter().map(read).collect();
+        let numbers: HashMap<_, _> = match read.iter().any(|(_, parent)| parent.is_some()) {
+            true => paths.iter().zip(1..).collect(),
+            false => HashMap::new(),
+        };
+        let number = |parent: &PrimPath| numbers.get(parent).copied();
+        let parents = read.iter().map(|(_, parent)| parent.as_ref());
+        Self {
+            comp: comp.clone(),
+            parent_numbers: parents.map(|p| p.and_then(number).unwrap_or(0)).collect(),
+            parent_labels: (read.iter().zip(1..))
+                .map(|((name, _), n)| format!("{n}. {name}"))
+                .collect(),
+            paths,
+            read,
+        }
+    }
 }
 
 /// How a marquee changes the selection it started from (AE): replace it,
@@ -710,21 +751,6 @@ fn push_prop(
     }
 }
 
-/// Whether the edits since `revision` may change a comp's
-/// [`TimelineLayers`]: anything but changes of other attributes than layers'
-/// names and parents (and a history that no longer reaches back that far).
-fn layer_list_may_differ(stage: &Stage, revision: u64) -> bool {
-    let Some(mut events) = stage.changes_since(revision) else {
-        return true;
-    };
-    events.any(|event| {
-        event.changes.iter().any(|change| match change {
-            bae_model::Change::AttrChanged { attr, .. } => attr == "name" || attr == "parent",
-            _ => true,
-        })
-    })
-}
-
 fn bool_attr(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
     stage
         .prim(path)
@@ -945,39 +971,20 @@ impl TimelinePanel {
         // Edits that change no layer's name or parent nor the layer list
         // (a layer moved, a value changed) keep it: no walk over every layer.
         let _ = stage.changes_since(stage.revision());
-        if let Some((revision, layers)) = &mut self.layers
-            && &layers.comp == comp
-            && (*revision == stage.revision() || !layer_list_may_differ(stage, *revision))
-        {
-            *revision = stage.revision();
-            return layers.clone();
-        }
-        let paths = query::comp_layers(stage, comp);
-        let numbers: HashMap<_, _> = paths.iter().enumerate().map(|(i, p)| (p, i + 1)).collect();
-        let parent_numbers = paths
-            .iter()
-            .map(|path| {
-                stage
-                    .prim(path)
-                    .and_then(|prim| {
-                        prim.value("parent")
-                            .and_then(|v| v.as_prim_ref())
-                            .and_then(|p| numbers.get(p).copied())
-                    })
-                    .unwrap_or(0)
-            })
-            .collect();
-        let parent_labels = paths
-            .iter()
-            .enumerate()
-            .map(|(i, p)| format!("{}. {}", i + 1, query::display_name_of(stage, p)))
-            .collect();
-        let layers = Arc::new(TimelineLayers {
-            comp: comp.clone(),
-            paths,
-            parent_numbers,
-            parent_labels,
-        });
+        let read = |attr: &str| matches!(attr, "name" | "parent");
+        let before = match &mut self.layers {
+            Some((revision, layers)) if &layers.comp == comp => {
+                let changed = common::changed_layers(stage, comp, *revision, read);
+                if changed.as_ref().is_some_and(HashSet::is_empty) {
+                    *revision = stage.revision();
+                    return layers.clone();
+                }
+                changed.map(|changed| (layers.clone(), changed))
+            }
+            _ => None,
+        };
+        let before = before.as_ref().map(|(layers, c)| (&**layers, c));
+        let layers = Arc::new(TimelineLayers::new(stage, comp, before));
         self.layers = Some((stage.revision(), layers.clone()));
         layers
     }
@@ -1028,8 +1035,8 @@ impl TimelinePanel {
             // Searching: matching layers, and the matching properties opened.
             // With layers selected only they are searched; the others stay
             // as they are (AE).
-            let searched = s.selected_layers.is_empty() || s.selected_layers.contains(layer);
-            let found = (!needle.is_empty() && searched).then(|| {
+            let searched = || s.selected_layers.is_empty() || s.selected_layers.contains(layer);
+            let found = (!needle.is_empty() && searched()).then(|| {
                 let name = query::display_name_of(stage, layer).to_lowercase();
                 let props = search::matching(&props::layer_tree(stage, layer), &needle);
                 (name.contains(&needle), props)

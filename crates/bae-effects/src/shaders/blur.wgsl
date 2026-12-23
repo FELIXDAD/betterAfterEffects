@@ -19,7 +19,7 @@
 // full-resolution pass is bound by memory bandwidth, whatever it computes.
 // `first` takes the premultiplied source texel, `last` the blurred one at `p`
 // and may read the unblurred source there (`original_at`). The code that comes
-// after this file defines both.
+// after this file defines both, and `source`: the premultiplied source texel.
 
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -58,6 +58,8 @@ struct Params {
     // axis, in texels, and the round from which on they are what is repeated.
     ends: vec2<f32>,
     ends_from: u32,
+    // Alpha lost for every pixel between one and its giver (`Givers` in blur.rs).
+    giver_step: f32,
     args: array<vec4<f32>, 5>,
 }
 
@@ -82,8 +84,7 @@ fn regamma(c: vec4<f32>, g: f32) -> vec4<f32> {
 
 // Source texel `q` (texture coordinates), in the working light.
 fn texel(q: vec2<i32>) -> vec4<f32> {
-    let c = premultiplied(textureLoad(src, q, 0), u.source_alpha);
-    return regamma(first(c), u.load_gamma);
+    return regamma(first(source(q)), u.load_gamma);
 }
 
 fn load_src(p: vec2<i32>) -> vec4<f32> {
@@ -124,11 +125,19 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     // In linear light the kernel's negative lobe stops at black in 8 and 16
     // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
+    // Next to hard edges the lobe overshoots too: no colour above white there,
+    // and no alpha outside 0 to 1.
     var v = c;
-    if (u.store_gamma > 0.0 && u.store_gamma != 1.0) {
+    let limited = u.store_gamma > 0.0 && u.store_gamma != 1.0;
+    if (limited) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    textureStore(dst, p - u.dst_origin, last(p, regamma(v, abs(u.store_gamma))));
+    v = regamma(v, abs(u.store_gamma));
+    if (limited) {
+        let a = saturate(v.a);
+        v = vec4<f32>(min(v.rgb, vec3<f32>(a)), a);
+    }
+    textureStore(dst, p - u.dst_origin, last(p, v));
 }
 
 fn axis_step() -> vec2<i32> {
@@ -154,6 +163,9 @@ const WPAD: i32 = 52;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
 
 var<workgroup> line_cache: array<Cached, LINES * LINE>;
 var<workgroup> line_weights: array<f32, 108>;   // 2 * WPAD + 1, rounded up
+// EVEN: whether all of a tile's texels are alike, from their least and most.
+var<workgroup> line_least: atomic<u32>;
+var<workgroup> line_most: atomic<u32>;
 
 fn emit(p: vec2<i32>, c: vec4<f32>, r: i32) {
     if (any(p >= u.dst_rect.zw)) {
@@ -186,8 +198,26 @@ fn conv_line(
         step = vec2<i32>(0, 1);
     }
     let row = lc * LINE;
+    if (EVEN) {
+        if (la + lc == 0) {
+            atomicStore(&line_least, 0xffffffffu);
+            atomicStore(&line_most, 0u);
+        }
+        workgroupBarrier();
+    }
+    var least = 0xffffffffu;
+    var most = 0u;
     for (var k = la; k < TA + 2 * r; k = k + ALONG) {
-        line_cache[row + k] = cached(load_src(origin + step * (k - r)));
+        let c = cached(load_src(origin + step * (k - r)));
+        line_cache[row + k] = c;
+        if (EVEN) {
+            least = min(least, even_bits(c));
+            most = max(most, even_bits(c));
+        }
+    }
+    if (EVEN) {
+        atomicMin(&line_least, least);
+        atomicMax(&line_most, most);
     }
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
@@ -197,6 +227,19 @@ fn conv_line(
     workgroupBarrier();
     let a0 = la * OUT;
     let p = origin + step * a0;
+    // Where all texels are alike all outputs are: summed up once, as below (the
+    // weights' sum is not quite 1).
+    if (EVEN && atomicLoad(&line_least) == atomicLoad(&line_most)) {
+        let v = uncached(line_cache[row]);
+        var alike = vec4<f32>(0.0);
+        for (var t = 0; t <= 2 * r; t = t + 1) {
+            alike = alike + v * line_weights[WPAD + t - r];
+        }
+        for (var j = 0; j < OUT; j = j + 1) {
+            emit(p + step * j, alike, r);
+        }
+        return;
+    }
     // Outputs a0 .. a0 + OUT - 1; output j reads cache entries base + j .. base + j + 2r.
     let base = row + a0;
     var acc0 = vec4<f32>(0.0);

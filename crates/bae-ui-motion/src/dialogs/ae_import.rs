@@ -107,13 +107,15 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
 }
 
 /// BAE's effect definitions by AE matchName, for reading an AE project off
-/// the UI thread. Resolve a missing name from the installed AE plug-ins
-/// before deciding whether to keep a placeholder.
+/// the UI thread, and for writing one. Resolve a missing name from the
+/// installed AE plug-ins before deciding whether to keep a placeholder, or
+/// that its parameters cannot be written: they may not have been read yet.
 pub fn ae_effect_lookup(
     resources: &bae_app::Resources,
 ) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
     let effects = crate::effects::registries(resources);
     let pending = resources.get::<bae_app::PendingRegistrations>().cloned();
+    let pending = pending.or_else(bae_app::PendingRegistrations::published);
     move |name| {
         let effects = effects.as_ref()?;
         let def = effects.def(name).or_else(|| {

@@ -132,6 +132,24 @@ fn none_str() -> String {
 }
 
 impl ParamKind {
+    /// The least and the greatest number a value has, as AE says them
+    /// (`minValue`, `maxValue`): what an expression's result is brought into.
+    /// Angles and points have no range.
+    pub fn range(&self) -> Option<[f64; 2]> {
+        const COLOR: f64 = 3_921_568.627_450_98;
+        match self {
+            ParamKind::Slider {
+                valid_min,
+                valid_max,
+                ..
+            } => Some([*valid_min, *valid_max]),
+            ParamKind::Checkbox => Some([0.0, 1.0]),
+            ParamKind::Popup { options } => Some([1.0, options.len() as f64]),
+            ParamKind::Color => Some([-COLOR, COLOR]),
+            _ => None,
+        }
+    }
+
     /// Value type stored in the `param:NNNN` attribute, if this control owns one.
     pub fn value_type(&self) -> Option<ValueType> {
         Some(match self {
@@ -198,6 +216,11 @@ pub struct ParamFlags {
     /// n-th mask (n from 1: Stroke's Path on the first). 0: on nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub default_ref: i32,
+    /// The id BAE knew the parameter by before it had the one AE gives it:
+    /// an old project's effect has its value there until
+    /// `effect.renumber_params` has moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub former_id: Option<u32>,
 }
 
 /// [`ParamFlags::default_ref`] of a layer parameter that starts on the
