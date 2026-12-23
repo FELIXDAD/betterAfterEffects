@@ -916,7 +916,7 @@ impl RunState<'_, '_, '_> {
             query::attr_spec(self.stage(), &path, &attr).is_some_and(|s| s.is_animated());
         if !key && animated {
             return Err(
-                "setValue cannot be used on a property that has keyframes; use setValueAtTime"
+                "After Effects error: Can not call setValue() on a property with keyframes. Use setValueAtTime() or setValueAtKey() instead."
                     .into(),
             );
         }
