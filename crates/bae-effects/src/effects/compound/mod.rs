@@ -90,9 +90,8 @@ impl Effect for Compound {
     fn ink_output(&self, p: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
         let v = Params::new(&self.def, p);
         match self.mode {
-            // Wrapped pixels come from the far side, and a map of more than
-            // white (32 bpc) displaces further than the controls say.
-            Mode::Displacement if !v.b(7) && !p.float => {
+            // Wrapped pixels come from the far side.
+            Mode::Displacement if !v.b(7) => {
                 Some(bounds_padding(ink, [v.f(3) * p.scale, v.f(5) * p.scale]).inflate(1))
             }
             Mode::Fill if self.filters_transformed_vectors(p.effect) => {

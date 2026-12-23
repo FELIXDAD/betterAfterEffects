@@ -1080,14 +1080,16 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
 impl Plan {
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
+    /// `float`: the kernel's negative lobe stays below black (32 bpc, measured
+    /// in AE 26.2.1) instead of stopping there.
     #[must_use]
-    pub fn in_linear_light(mut self, gamma: f64) -> Self {
+    pub fn in_linear_light(mut self, gamma: f64, float: bool) -> Self {
         for s in &mut self.steps {
             if s.src == 0 {
                 s.load_gamma = gamma as f32;
             }
             if s.dst.is_none() {
-                s.store_gamma = (1.0 / gamma) as f32;
+                s.store_gamma = (1.0 / gamma) as f32 * if float { -1.0 } else { 1.0 };
             }
         }
         self

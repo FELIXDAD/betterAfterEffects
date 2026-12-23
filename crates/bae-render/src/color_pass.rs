@@ -2,12 +2,13 @@
 //! space (AE Interpret Footage ▸ Color with the project's working space,
 //! decoded to linear light with Linearize Working Space) before a frame is
 //! drawn, blended or mixed, and exported frames into the output's space. A
-//! `bae-color` transform applied in one full-image pass.
+//! `bae-color` transform applied in one full-image pass, which also clips
+//! footage to 0–1 in a project of 8 or 16 bits per channel.
 //!
-//! Pipelines depend on the transform's structure, the target format and
-//! whether colour is premultiplied. The warm-up compiles the usual ones; one
-//! the UI thread meets first is compiled in the background and the frame is
-//! drawn without the footage until it is ready.
+//! Pipelines depend on the transform's structure, the target format, whether
+//! colour is premultiplied and whether it is clipped. The warm-up compiles the
+//! usual ones; one the UI thread meets first is compiled in the background and
+//! the frame is drawn without the footage until it is ready.
 
 use std::sync::Arc;
 
@@ -21,8 +22,8 @@ use crate::source::{GpuImage, ImageAlpha};
 
 const PREFIX: &str = "ic";
 
-/// Transform structure, target format, premultiplied colour.
-type Key = (u64, wgpu::TextureFormat, bool);
+/// Transform structure, target format, premultiplied colour, clipped to 0–1.
+type Key = (u64, wgpu::TextureFormat, bool, bool);
 
 struct Compiled {
     layout: wgpu::BindGroupLayout,
@@ -34,6 +35,7 @@ pub(crate) struct Prepared {
     snippet: GpuSnippet,
     uniform: wgpu::Buffer,
     luts: Vec<wgpu::TextureView>,
+    clips: bool,
 }
 
 impl Prepared {
@@ -47,7 +49,15 @@ impl Prepared {
             }),
             luts: crate::display_color::lut_views(device, queue, &snippet),
             snippet,
+            clips: false,
         }
+    }
+
+    /// Clips the converted straight colour, and the alpha, to 0–1.
+    #[cfg(any(feature = "media", test))]
+    pub(crate) fn clipped(mut self, clips: bool) -> Self {
+        self.clips = clips;
+        self
     }
 }
 
@@ -57,7 +67,7 @@ pub(crate) struct ColorPasses {
     compiled: Mutex<FxHashMap<Key, Option<Arc<Compiled>>>>,
 }
 
-fn source(snippet: &GpuSnippet, format: wgpu::TextureFormat, premul: bool) -> String {
+fn source(snippet: &GpuSnippet, (_, format, premul, clips): Key) -> String {
     let mut s = String::from(
         "@group(0) @binding(0) var t_in: texture_2d<f32>;\n\
          @vertex\n\
@@ -84,20 +94,28 @@ fn source(snippet: &GpuSnippet, format: wgpu::TextureFormat, premul: bool) -> St
     };
     // The brightest pixels of an EXR are the largest half floats: a matrix that
     // makes them brighter would make them infinite.
-    let apply = if format == wgpu::TextureFormat::Rgba16Float {
-        format!("clamp({apply}, vec4<f32>(-65504.0), vec4<f32>(65504.0))")
+    let end = if clips && premul {
+        // Straight colour within 0–1: at most the alpha it is multiplied with.
+        "vec4<f32>(clamp(o.rgb, vec3<f32>(0.0), vec3<f32>(max(o.a, 0.0))) / max(o.a, 1.0), \
+         clamp(o.a, 0.0, 1.0))"
+    } else if clips {
+        "clamp(o, vec4<f32>(0.0), vec4<f32>(1.0))"
+    } else if format == wgpu::TextureFormat::Rgba16Float {
+        "clamp(o, vec4<f32>(-65504.0), vec4<f32>(65504.0))"
     } else {
-        apply
+        "o"
     };
     s.push_str(&format!(
         "@fragment\nfn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{\n\
          \x20   let c = textureLoad(t_in, vec2<i32>(floor(pos.xy)), 0);\n\
-         \x20   return {apply};\n}}\n"
+         \x20   let o = {apply};\n\
+         \x20   return {end};\n}}\n"
     ));
     s
 }
 
-fn compile(device: &wgpu::Device, snippet: &GpuSnippet, (_, format, premul): Key) -> Compiled {
+fn compile(device: &wgpu::Device, snippet: &GpuSnippet, key: Key) -> Compiled {
+    let format = key.1;
     let mut entries = vec![
         wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -127,7 +145,7 @@ fn compile(device: &wgpu::Device, snippet: &GpuSnippet, (_, format, premul): Key
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bae-render.input-color"),
-        source: wgpu::ShaderSource::Wgsl(source(snippet, format, premul).into()),
+        source: wgpu::ShaderSource::Wgsl(source(snippet, key).into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("bae-render.input-color"),
@@ -173,8 +191,13 @@ impl ColorPasses {
     ) {
         let snippet = transform.to_wgsl(PREFIX);
         for &format in formats {
+            // Projects of 32 bits per channel are not clipped.
+            let clips = format != wgpu::TextureFormat::Rgba32Float;
+            if transform.is_identity() && !clips {
+                continue;
+            }
             for premul in [true, false] {
-                let key = (snippet.key, format, premul);
+                let key = (snippet.key, format, premul, clips);
                 if matches!(self.compiled.lock().get(&key), Some(Some(_))) {
                     continue;
                 }
@@ -238,7 +261,7 @@ impl ColorPasses {
         prepared: &Prepared,
     ) -> Result<GpuImage, crate::error::RenderError> {
         let premul = image.alpha != ImageAlpha::Straight;
-        let key = (prepared.snippet.key, ctx.format, premul);
+        let key = (prepared.snippet.key, ctx.format, premul, prepared.clips);
         let compiled = self.pipeline(ctx.gpu.device(), &prepared.snippet, key)?;
         let mut out = ctx.allocate(image.rect, image.pixel_scale)?;
         out.alpha = image.alpha;
@@ -265,7 +288,8 @@ impl ColorPasses {
         prepared: &Prepared,
     ) {
         let premul = image.alpha != ImageAlpha::Straight;
-        let key = (prepared.snippet.key, out.texture.format(), premul);
+        let format = out.texture.format();
+        let key = (prepared.snippet.key, format, premul, prepared.clips);
         let compiled = self.compiled_now(device, &prepared.snippet, key);
         draw(device, encoder, &compiled, prepared, &image.view, out);
     }
@@ -324,10 +348,23 @@ fn draw(
     pass.draw(0..3, 0..1);
 }
 
-/// The input transforms the warm-up compiles: sRGB and Rec. 709 (BT.1886)
-/// footage into linearized sRGB and Rec. 709 working spaces.
+/// The input transforms the warm-up compiles: EXR and float TIFF into a
+/// project without a working space and into sRGB, the ones that are only
+/// clipped, sRGB and Rec. 709 (BT.1886) footage into linearized sRGB and
+/// Rec. 709 working spaces.
 pub(crate) fn common_transforms() -> Vec<ColorTransform> {
-    use bae_color::{Interpretation, SourceTags, WorkingSpace, builtin, interpret};
+    use bae_color::interpret::{self, Samples};
+    use bae_color::{Interpretation, SourceTags, WorkingSpace, builtin};
+    let input = |tags: &SourceTags, working: &WorkingSpace, samples| {
+        let auto = Interpretation::auto();
+        interpret::input_transform(tags, &auto, working, samples, bae_color::ae_working_space).ok()
+    };
+    let floats = [
+        WorkingSpace::unmanaged(),
+        WorkingSpace::managed(builtin::SRGB),
+    ];
+    // An image without colour tags is sRGB.
+    let floats = floats.map(|working| input(&SourceTags::srgb(), &working, Samples::Linear));
     let tags = [
         SourceTags::srgb(),
         SourceTags {
@@ -335,24 +372,18 @@ pub(crate) fn common_transforms() -> Vec<ColorTransform> {
             transfer: Some(bae_color::TransferFunction::Gamma(2.4)),
         },
     ];
-    [builtin::SRGB, builtin::REC709]
+    let managed = [builtin::SRGB, builtin::REC709]
         .into_iter()
         .flat_map(|space| {
             let working = WorkingSpace::managed(space).linearized(true);
-            tags.iter()
-                .filter_map(|t| {
-                    interpret::input_transform(
-                        t,
-                        &Interpretation::auto(),
-                        &working,
-                        16,
-                        bae_color::ae_working_space,
-                    )
-                    .ok()
-                })
-                .collect::<Vec<_>>()
-        })
+            tags.each_ref().map(|t| input(t, &working, Samples::Whole))
+        });
+    floats
+        .into_iter()
+        .chain(managed)
+        .flatten()
         .filter(|t| !t.is_identity())
+        .chain([ColorTransform::identity()])
         .collect()
 }
 
@@ -380,5 +411,45 @@ mod tests {
             testing::read_pixels(&gpu, &out.unwrap()).unwrap(),
             [[65504.0, -65504.0, 1.5, 1.0], [0.75, 0.75, 0.75, 0.5]]
         );
+    }
+
+    /// The UI thread draws a frame without the footage whose conversion is not
+    /// compiled yet: none of the usual ones for an EXR file may be.
+    #[test]
+    fn an_exr_is_in_the_first_frame_of_a_project() {
+        use bae_color::interpret::{Samples, input_transform};
+        use bae_color::{Interpretation, LinearLight, SourceTags, WorkingSpace, builtin};
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let (device, queue) = (gpu.device(), gpu.queue());
+        let passes = Arc::new(ColorPasses::default());
+        for t in common_transforms() {
+            passes.warm(device, &t, &[wgpu::TextureFormat::Rgba16Float]);
+        }
+        let srgb = WorkingSpace::managed(builtin::SRGB);
+        let image = testing::upload(&gpu, IRect::from_size(1, 1), 1.0, &[[4.0; 4]]).unwrap();
+        for working in [
+            WorkingSpace::unmanaged(),
+            srgb.clone(),
+            srgb.linearized(true),
+        ] {
+            for light in [LinearLight::On32Bpc, LinearLight::Off] {
+                let how = Interpretation::auto().with_linear_light(light);
+                let (tags, of) = (SourceTags::srgb(), bae_color::ae_working_space);
+                let t = input_transform(&tags, &how, &working, Samples::Linear, of).unwrap();
+                let prepared = Prepared::new(device, queue, &t).clipped(true);
+                let out = testing::with_encode_context(&gpu, |ctx| {
+                    crate::set_interactive_thread(true);
+                    let out = passes.convert(ctx, &image, &prepared);
+                    crate::set_interactive_thread(false);
+                    out
+                });
+                let out = out.unwrap_or_else(|e| panic!("{working:?}, {light:?}: {e}"));
+                // 1 but for the curve's rounding.
+                let px = testing::read_pixels(&gpu, &out).unwrap()[0];
+                assert!(px.iter().all(|v| (0.99..=1.0).contains(v)), "{px:?}");
+            }
+        }
     }
 }
