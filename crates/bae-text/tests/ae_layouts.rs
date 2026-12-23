@@ -81,6 +81,11 @@ fn lines_are_where_after_effects_puts_them() {
     let cases: Vec<Value> = serde_json::from_str(include_str!("ae/layouts.json")).unwrap();
     let mut wrong = vec![];
     for case in &cases {
+        // The top of the font's bounding box: Windows' Arial has a lower one
+        // than macOS', whose AE this is.
+        if !cfg!(target_os = "macos") && case["settings"]["first_baseline"] == "legacy" {
+            continue;
+        }
         let doc = document(case);
         let layout = layout_text(&mut fonts, &doc);
         // Where each line's first letter starts, its baseline, where its last

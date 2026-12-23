@@ -107,6 +107,10 @@ pub enum RenderError {
         /// Frame width and height.
         size: [u32; 2],
     },
+    /// The graphics driver made no pipeline of an effect's shader: the layer is
+    /// drawn without the effect ([`crate::effect::effect_failed`]).
+    #[error("{0}")]
+    Pipeline(String),
     /// Something else (effect or source specific).
     #[error("{0}")]
     Other(String),

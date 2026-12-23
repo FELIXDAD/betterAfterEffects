@@ -80,7 +80,7 @@ impl ProgramSlot {
         if redraw {
             bae_gpu::warm_up::request_redraw();
         }
-        result.clone().map_err(RenderError::Other)
+        result.clone().map_err(RenderError::Pipeline)
     }
 }
 
@@ -261,14 +261,14 @@ impl DeclarativeEffect {
         });
         let slot = if let Some(slot) = programs.iter().find(|s| s.format == format) {
             if let Some(result) = slot.result.get() {
-                return result.clone().map_err(RenderError::Other);
+                return result.clone().map_err(RenderError::Pipeline);
             }
             if interactive {
                 // An export or a project warm-up can own the build. Subscribe
                 // before checking again so completion cannot race the redraw.
                 let mut redraw = slot.redraw.lock();
                 if let Some(result) = slot.result.get() {
-                    return result.clone().map_err(RenderError::Other);
+                    return result.clone().map_err(RenderError::Pipeline);
                 }
                 *redraw = true;
                 return Err(bae_render::warming_up("a declarative effect pipeline"));
@@ -307,7 +307,7 @@ impl DeclarativeEffect {
                 .result
                 .get_or_init(|| Err(error.to_string()))
                 .clone()
-                .map_err(RenderError::Other);
+                .map_err(RenderError::Pipeline);
         }
         Err(bae_render::warming_up("a declarative effect pipeline"))
     }
@@ -461,6 +461,11 @@ impl DeclarativeEffect {
             let when = self.when.get(index).and_then(Option::as_ref);
             when.is_none_or(|e| e.is_true(&self.env(values)))
         };
+        for (i, pass) in program.passes.iter().enumerate() {
+            if let (Err(why), true) = (&pass.pipeline, runs(i)) {
+                return Err(RenderError::Pipeline(why.clone()));
+            }
+        }
         let mut passes = program.passes.iter().enumerate();
         if !passes.any(|(i, pass)| pass.target == PassTarget::Output && runs(i)) {
             return Err(RenderError::Other(
@@ -611,7 +616,10 @@ impl DeclarativeEffect {
                         })
                         .forget_lifetime()
                 });
-                open.set_pipeline(&pass.pipeline);
+                let Ok(pipeline) = &pass.pipeline else {
+                    continue;
+                };
+                open.set_pipeline(pipeline);
                 open.set_bind_group(0, &bind_group, &[]);
                 let [w, h] = band.size();
                 open.dispatch_workgroups(
@@ -1058,7 +1066,8 @@ enum PassTarget {
 }
 
 struct PassProgram {
-    pipeline: wgpu::ComputePipeline,
+    /// Or why the driver made none.
+    pipeline: Result<wgpu::ComputePipeline, String>,
     layout: wgpu::BindGroupLayout,
     workgroup: [u32; 2],
     target: PassTarget,
@@ -1187,6 +1196,10 @@ impl GpuProgram {
                 .expect("checked at load")
                 .workgroup_size;
             let workgroup = [size[0], size[1]];
+            // A pipeline the driver does not take would make every frame it is used in
+            // empty: the effect then fails, and the layer is shown without it.
+            let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(name),
                 source: wgpu::ShaderSource::Wgsl(Cow::Owned(compiled.assembled.source.clone())),
@@ -1251,8 +1264,16 @@ impl GpuProgram {
                 },
                 cache: None,
             });
+            let failed = pollster::block_on(failed.pop());
+            let error = pollster::block_on(invalid.pop()).or(failed);
+            let error = error.map(|e| format!("{name}: {entry}: {e}"));
+            // (Only some settings may need this pass.)
+            let always = (effect.decl.passes.get(i)).is_none_or(|pass| pass.when.is_none());
+            if let (Some(error), true) = (&error, always) {
+                return Err(error.clone());
+            }
             passes.push(PassProgram {
-                pipeline,
+                pipeline: error.map_or(Ok(pipeline), Err),
                 layout,
                 workgroup,
                 target,
@@ -1359,4 +1380,28 @@ fn failed_build_can_retry_the_same_format() {
     bae_render::set_interactive_thread(false);
     assert!(Arc::ptr_eq(&program, &cached));
     assert_eq!(effect.compiled_formats(), 1);
+}
+
+/// A constant without a value: that is only found out when the pipeline is made, as a
+/// shader the driver runs out of memory over.
+#[test]
+fn a_shader_the_driver_does_not_take_fails_its_effect() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut effect = vignette();
+    let shader = Arc::get_mut(&mut effect.shader).unwrap();
+    let text = &mut shader.files[0].text;
+    let begins = ") -> vec4<f32> {";
+    *text = text.replacen(
+        begins,
+        &format!("{begins}\n    if missing > 1.0 {{ return c; }}"),
+        1,
+    );
+    text.push_str("\noverride missing: f32;\n");
+    let format = wgpu::TextureFormat::Rgba16Float;
+    for _ in 0..2 {
+        let error = effect.prewarm(&gpu, format).unwrap_err();
+        assert!(matches!(error, RenderError::Pipeline(_)), "{error}");
+    }
 }
