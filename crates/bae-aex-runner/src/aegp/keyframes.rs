@@ -424,6 +424,7 @@ mod tests {
                     keys: vec![at(0.3, [0.0; 3]), at(0.8, [0.0; 3]), at(1.3, [0.0; 3])],
                     spatial: false,
                 }),
+                expression: None,
             });
             assert_eq!([place, marks].map(count_of), [(true, 2), (true, 3)]);
             // SAFETY: live streams and out values.
@@ -451,6 +452,37 @@ mod tests {
             // Halfway between them, in comp time.
             let halfway = streams::tests::value_of(1, comp, 2.5);
             assert_eq!([halfway.x, halfway.y].map(f64::round), [30.0, 10.0]);
+        });
+    }
+
+    /// A layer's own data with an expression: what that gives, once BAE says it, unless
+    /// the plug-in asks for what it starts from.
+    #[test]
+    fn a_layers_expression_is_told() {
+        use bae_aex_host::ipc::{LayerDetail, StreamExpression};
+        with_frame(|frame| {
+            let comp = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+            let now = frame.when.comp_seconds();
+            let source = String::from("value + [5, 7]");
+            frame.comp[0].streams[0].expression = Some(StreamExpression {
+                source,
+                value: None,
+            });
+            let before = streams::tests::value_of(1, comp, now);
+            assert_eq!((before.x, before.y), (10.0, 20.0));
+            assert_eq!(frame.layers_wanted.take(), Some(LayerDetail::Keys));
+            let slot = &mut frame.comp[0];
+            slot.streams[0].expression.as_mut().unwrap().value = Some([15.0, 27.0, 0.0, 0.0]);
+            slot.streams.push(bae_aex_host::ipc::LayerStream {
+                which: 6,
+                value: [0.0; 4],
+                animated: false,
+                keys: Some(Default::default()),
+                expression: None,
+            });
+            let after = streams::tests::value_of(1, comp, now);
+            assert_eq!((after.x, after.y), (15.0, 27.0));
+            assert_eq!(frame.layers_wanted, None);
         });
     }
 }

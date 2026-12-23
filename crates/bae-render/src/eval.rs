@@ -119,6 +119,10 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
         layer_curves(self.stage, layer)
     }
 
+    fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<Value> {
+        self.evaluator.attribute(self.stage, layer, attr, time)
+    }
+
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
         layer_tree(self.stage, layer, time)
     }
@@ -887,13 +891,18 @@ pub fn layer_properties(
     own_properties(&kind)
         .filter_map(|attr| {
             let value = sample(&view, attr, local)?;
-            let animated = view
-                .attr(attr)
-                .is_some_and(|a| a.is_animated() || a.expression.is_some());
+            let spec = view.attr(attr);
+            let expression = (spec.and_then(|a| a.expression.as_ref()))
+                .filter(|e| e.enabled && !e.source.trim().is_empty())
+                .map(|e| crate::effect::LayerExpression {
+                    source: e.source.as_str().into(),
+                    value: None,
+                });
             Some(crate::effect::LayerProperty {
                 attr,
                 value,
-                animated,
+                animated: spec.is_some_and(|a| a.is_animated()) || expression.is_some(),
+                expression,
             })
         })
         .collect()

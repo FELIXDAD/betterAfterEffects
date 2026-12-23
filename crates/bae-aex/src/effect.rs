@@ -2771,6 +2771,10 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
         value,
         animated: p.animated,
         keys: None,
+        expression: (p.expression.as_ref()).map(|e| bae_aex_host::ipc::StreamExpression {
+            source: e.source.to_string(),
+            value: (e.value.as_ref()).and_then(bae_aex_host::ipc::stream_numbers),
+        }),
     })
 }
 
@@ -2799,6 +2803,7 @@ fn layer_streams(l: &bae_render::effect::SceneLayer) -> Vec<bae_aex_host::ipc::L
             keys: curves.markers.iter().map(marker).collect(),
             spatial: false,
         }),
+        expression: None,
     };
     streams.chain([markers]).collect()
 }

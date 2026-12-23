@@ -2575,6 +2575,10 @@ impl crate::graph::CompFrames for Ahead<'_> {
         self.inner.layer_curves(layer)
     }
 
+    fn expressed(&mut self, layer: &PrimPath, attr: &str, time: Time) -> Option<bae_model::Value> {
+        self.inner.expressed(layer, attr, time)
+    }
+
     fn layer_tree(&self, layer: &PrimPath, time: Time) -> Option<crate::effect::TreeNode> {
         self.inner.layer_tree(layer, time)
     }

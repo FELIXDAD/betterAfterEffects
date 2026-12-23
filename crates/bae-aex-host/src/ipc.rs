@@ -831,6 +831,18 @@ pub struct LayerStream {
     /// Its keyframes, for a plug-in that asks for them ([`LayerDetail::Keys`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<LayerKeys>,
+    /// It has an expression that is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<StreamExpression>,
+}
+
+/// A layer stream's expression.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StreamExpression {
+    /// As it was written.
+    pub source: String,
+    /// What it gives now, for a plug-in that asks ([`LayerDetail::Keys`]).
+    pub value: Option<[f64; 4]>,
 }
 
 /// A layer stream's keyframes, by layer time, in BAE's values ([`stream_numbers`] of
@@ -1300,8 +1312,8 @@ pub enum Reply {
 pub enum LayerDetail {
     /// Their names, switches and sources ([`CompLayer::facts`]).
     Facts,
-    /// The keyframes of their own properties, and their markers
-    /// ([`LayerStream::keys`]).
+    /// The keyframes of their own properties, what their expressions give, and their
+    /// markers ([`LayerStream::keys`]).
     Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,

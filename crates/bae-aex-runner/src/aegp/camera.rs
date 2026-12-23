@@ -124,6 +124,7 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
                 value,
                 animated: false,
                 keys: None,
+                expression: None,
             })
             .collect(),
         facts: Some(LayerFacts {
@@ -389,6 +390,7 @@ mod tests {
             value: [500.0, 0.0, 0.0, 0.0],
             animated: false,
             keys: None,
+            expression: None,
         };
         [
             layer(5, LayerKind::Camera, placed, camera_on, vec![zoom]),

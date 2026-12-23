@@ -305,6 +305,17 @@ pub struct LayerProperty {
     pub value: Value,
     /// It is keyframed or has an expression.
     pub animated: bool,
+    /// It has an expression that is on.
+    pub expression: Option<LayerExpression>,
+}
+
+/// The expression of a [`LayerProperty`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerExpression {
+    pub source: Arc<str>,
+    /// What it gives at the frame's time, for effects that ask ([`LayerDetail::Keys`]);
+    /// nothing when it fails.
+    pub value: Option<Value>,
 }
 
 /// Composition projection and lighting for effects with an internal 3D scene.
