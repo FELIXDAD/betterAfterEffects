@@ -9,7 +9,7 @@ use bae_model::{EffectDef, PrimPath};
 use glam::{DAffine2, DVec2};
 
 use super::Backdrops;
-use crate::gpu::{MODE_PIPELINES, ModePipelines, Shared};
+use crate::gpu::{MODE_PIPELINES, MODE_PIPELINES_LATE, ModePipelines, Shared};
 use crate::{
     BitDepth, BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent,
     RenderComp, RenderEffect, RenderError, RenderLayer, RenderPurpose, RenderRequest, Renderer,
@@ -263,6 +263,51 @@ fn a_final_render_waits_for_the_pipelines_of_its_modes() {
     let again = bits(ModePipelines::Compiled, RenderPurpose::Final);
     assert!(first == again);
     assert!(first == bits(ModePipelines::Always, RenderPurpose::Preview));
+}
+
+/// A preview has the pipelines of its modes once they are compiled: when that is
+/// in the middle of a frame, this one goes on without them, whichever of its
+/// parts it draws. Else those after it would differ in the last bit.
+#[test]
+fn a_frame_in_parts_keeps_to_the_pipelines_it_began_with() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    if !Shared::uses_modes(&gpu) {
+        return;
+    }
+    let layers = (0..24u32).map(|i| {
+        let at = [f64::from(i * 13 % 90), f64::from(i * 7 % 60)];
+        let color = [(i % 7) as f32 / 7.0, (i % 5) as f32 / 5.0, 0.4, 0.6];
+        let name = format!("l{i}");
+        if i % 4 < 3 {
+            return solid(&name, color, [60, 50], at, BlendMode::LinearLight);
+        }
+        // An image: what makes a part.
+        let mut l = solid(&name, color, [60, 50], at, BlendMode::Normal);
+        l.content = LayerContent::Comp(inner());
+        l
+    });
+    let comp = comp(layers.collect());
+    let bits = |pipelines, late| {
+        FLOAT.with(|f| f.set(true));
+        MODE_PIPELINES.with(|c| c.set(pipelines));
+        MODE_PIPELINES_LATE.set(late);
+        let (pixels, _) =
+            crate::testing::with_frame_budget(0, || render(&gpu, &comp, Backdrops::InPlace));
+        MODE_PIPELINES_LATE.set(0);
+        MODE_PIPELINES.with(|c| c.set(ModePipelines::Compiled));
+        FLOAT.with(|f| f.set(false));
+        let bits = pixels.iter().map(|p| p.map(f32::to_bits));
+        bits.collect::<Vec<_>>()
+    };
+    let without = bits(ModePipelines::Never, 0);
+    let parts = crate::testing::last_frame_plan().parts;
+    assert!(parts > 3, "{parts} parts");
+    for late in [1, 2, 9] {
+        assert!(bits(ModePipelines::Always, late) == without, "{late}");
+    }
+    assert!(bits(ModePipelines::Always, 0) != without);
 }
 
 /// Pre-comps, which have a shader of their own where they read the backdrop as
