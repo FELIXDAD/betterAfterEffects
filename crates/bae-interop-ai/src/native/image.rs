@@ -167,8 +167,10 @@ pub(super) fn linked<'t>(lines: impl Iterator<Item = &'t str>) -> Option<AiImage
     for line in lines {
         if line.starts_with('[') {
             place = matrix(line);
-        } else if let Some(path) = line.strip_prefix('(') {
-            file = path.rfind(')').map(|end| PathBuf::from(&path[..end]));
+        } else if line.starts_with('(') {
+            // (`\\` for each of Windows's.)
+            let path = line.rfind(')').and_then(|end| super::quoted(&line[..=end]));
+            file = path.map(PathBuf::from);
         }
     }
     let ([a, b, c, d, x, y], rest) = place?;
