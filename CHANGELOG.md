@@ -40,6 +40,7 @@
 - 脚本能只改一段文字里的几个字了：`characterRange`、`paragraphRange`、`composedLineRange`（AE 24.3 起的接口），规则和 AE 26.2.1 一样。各段不一样的段落属性，`TextDocument` 自己读到 `undefined`，和 AE 一样，以前读到第一段的（#1868）。
 - 脚本能换工程了：`app.newProject`、`app.open`、`app.openFast` 和 `app.project.close`，换完接着在新工程里运行，和 AE 一样；有没保存的修改时先问。以前前三个报错，`close` 要等脚本跑完才关。
 - 脚本的 `app.setTimeout` / `cancelTimeout`（过一会儿跑一次函数）、图层的 `calculateTransformFromPoints`（按三个角点算位置、旋转、缩放）和合成的 `saveDraftFrameToPng` 能用了。
+- 合成里没有摄像机时，三维图层上的第三方插件也能拿到默认摄像机，和 AE 一样；以前拿到空的，按没有三维处理（#1933）。
 
 ### 修复
 

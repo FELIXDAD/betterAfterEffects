@@ -185,9 +185,14 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 /// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
+    if let Some(call) = unsafe { running() } {
+        // While the user works at an effect's controls they are at its layer (AE
+        // 26.2.1 gives it then); while frames render nobody is at one.
+        let at_controls = call.dialog.is_some();
+        let own = call.frame.as_mut().filter(|_| at_controls);
+        let own = own.map_or(std::ptr::null_mut(), |f| (&raw mut f.when).cast());
         // SAFETY: the plug-in's out value.
-        return unsafe { give(Ok(std::ptr::null_mut()), out) };
+        return unsafe { give(Ok(own), out) };
     }
     let expr = "(function (c) { if (!(c instanceof CompItem)) return null; \
                 var s = c.selectedLayers; return s.length === 1 ? s[0] : null; })\
