@@ -745,6 +745,12 @@ pub struct EffectFrame {
     pub layer_out: Time,
     /// The layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// See [`crate::EffectParams::layer_draft`].
+    pub layer_draft: bool,
+    /// See [`crate::EffectParams::layer_pixel_aspect`].
+    pub layer_pixel_aspect: f64,
+    /// See [`crate::EffectParams::layer_duration`].
+    pub layer_duration: Time,
     /// The layer is 3D.
     pub layer_3d: bool,
     /// What the layer holds.
@@ -995,6 +1001,9 @@ impl EffectFrame {
         (self.layer_start_time, self.layer_in, self.layer_out).hash(h);
         (
             self.layer_adjustment,
+            self.layer_draft,
+            self.layer_pixel_aspect.to_bits(),
+            self.layer_duration,
             self.layer_3d,
             self.layer_kind,
             self.comp_background.map(f32::to_bits),
@@ -1062,6 +1071,9 @@ impl EffectFrame {
             layer_in: self.layer_in,
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
+            layer_draft: self.layer_draft,
+            layer_pixel_aspect: self.layer_pixel_aspect,
+            layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
@@ -3472,6 +3484,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4348,6 +4363,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4658,10 +4676,15 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
-        frame.hash_into(effect.varies_with_time(&frame.params(&instance)), &mut h);
+        let varies = effect.varies_with_time(&EffectParams {
+            parameter_keys: &parameter_keys,
+            ..frame.params(&instance)
+        });
+        frame.hash_into(varies, &mut h);
         instance.path.hash(&mut h);
         crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
         for (id, value) in &instance.params {
@@ -4676,7 +4699,6 @@ impl Builder<'_, '_> {
             Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
             _ => Vec::new(),
         };
-        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         for keys in parameter_keys.iter() {
             keys.hash_into(&mut h);
         }
@@ -5196,6 +5218,9 @@ impl Builder<'_, '_> {
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
+                layer_draft: layer.draft(),
+                layer_pixel_aspect: layer.pixel_aspect,
+                layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,

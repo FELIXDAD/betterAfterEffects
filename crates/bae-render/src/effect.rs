@@ -169,6 +169,8 @@ pub struct LayerFacts {
     pub parent: Option<PrimPath>,
     /// Label colour, 0 none.
     pub label: i64,
+    /// The video switch (the eye).
+    pub enabled: bool,
     pub audio: bool,
     /// The effects switch (fx).
     pub effects: bool,
@@ -202,6 +204,7 @@ impl LayerFacts {
         use std::hash::Hash;
         (&self.name, &self.kind, &self.parent, self.label).hash(h);
         (
+            self.enabled,
             self.audio,
             self.effects,
             self.solo,
@@ -506,6 +509,8 @@ pub struct CompFacts {
     pub hide_shy_layers: bool,
     /// Preserve resolution when nested.
     pub preserve_resolution: bool,
+    /// Preserve frame rate when nested or in the render queue.
+    pub preserve_frame_rate: bool,
 }
 
 impl NestedScene {
@@ -591,6 +596,13 @@ pub struct EffectParams<'a> {
     pub layer_out: Time,
     /// The effect's layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// The layer's Quality switch is at Draft (or Wireframe).
+    pub layer_draft: bool,
+    /// How wide the layer's pixels are to their height (its source's; the
+    /// comp's without one).
+    pub layer_pixel_aspect: f64,
+    /// How long the layer's source is, in layer time; zero: not known.
+    pub layer_duration: Time,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
     /// What the effect's layer holds.
@@ -690,6 +702,9 @@ impl<'a> EffectParams<'a> {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            layer_draft: false,
+            layer_pixel_aspect: 1.0,
+            layer_duration: Time::ZERO,
             layer_3d: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],

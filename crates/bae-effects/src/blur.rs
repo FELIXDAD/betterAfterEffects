@@ -707,14 +707,26 @@ fn plan_levels(
     let r = lsigma.map(|s| shape.radius(s));
     let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    let level_tmp = inflate_xy(level_out, 0, r[1]);
-    let level_down = inflate_xy(level_out, r[0], r[1]);
+    let [rx, ry] = r;
+    let all = inflate_xy(level_out, rx, ry);
     let read = IRect::new(
-        base[0] + level_down.x0 * fx,
-        base[1] + level_down.y0 * fy,
-        base[0] + level_down.x1 * fx,
-        base[1] + level_down.y1 * fy,
+        base[0] + all.x0 * fx,
+        base[1] + all.y0 * fy,
+        base[0] + all.x1 * fx,
+        base[1] + all.y1 * fy,
     );
+    // Each blur reads its source along its own axis, beyond which it goes on by
+    // itself: with nothing, or with the outermost texel. The upsample does not,
+    // so what is not blurred along an axis covers all it reads.
+    let held = held_at_level(input, base, factor, clamp);
+    let source = |from: i32, to: i32, r: i32, held: [i32; 2]| match r {
+        0 => [from, to],
+        _ => shared([from - r, to + r], held),
+    };
+    let [x0, x1] = source(level_out.x0, level_out.x1, rx, [held.x0, held.x1]);
+    let [y0, y1] = source(level_out.y0, level_out.y1, ry, [held.y0, held.y1]);
+    let level_down = IRect::new(x0, y0, x1, y1);
+    let level_tmp = IRect::new(level_out.x0, y0, level_out.x1, y1);
     let mut images: Vec<IRect> = Vec::new();
     let mut steps = Vec::new();
     for (stage, region) in downsamples(factor, level_down) {
@@ -738,18 +750,18 @@ fn plan_levels(
     if r[0] > 0 {
         images.push(level_tmp);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_tmp;
     }
     if r[1] > 0 {
         images.push(level_out);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_out;
     }
@@ -782,6 +794,25 @@ fn level_grid(factor: [i32; 2], output: IRect) -> ([i32; 2], IRect) {
         lo(output.y1 - 1, base[1], fy) + 2,
     );
     (base, read)
+}
+
+/// The texels of a level with something of `input` in them. With repeated edges
+/// one more around: that has the edge pixels' values, also where a block lies
+/// across the edge.
+fn held_at_level(input: IRect, base: [i32; 2], factor: [i32; 2], repeat: bool) -> IRect {
+    let held = IRect::new(
+        floor_div(input.x0 - base[0], factor[0]),
+        floor_div(input.y0 - base[1], factor[1]),
+        -floor_div(base[0] - input.x1, factor[0]),
+        -floor_div(base[1] - input.y1, factor[1]),
+    );
+    if repeat { held.inflate(1) } else { held }
+}
+
+/// What two spans share, or all of the first when that is nothing.
+fn shared(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
+    let both = [a[0].max(b[0]), a[1].min(b[1])];
+    if both[0] < both[1] { both } else { a }
 }
 
 /// The stages of a downsample by `factor` to `region` of the level, at most 8×
@@ -974,19 +1005,8 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
     let clamp = edge == Edge::Repeat;
     let level = r.map(|r| box_level(r, iterations));
     let factor = level.map(|(factor, _)| factor);
-    let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    // The source at the level. With repeated edges a texel more around it:
-    // that has the edge pixels' values, also where a block lies across.
-    let mut held = IRect::new(
-        floor_div(input.x0 - base[0], fx),
-        floor_div(input.y0 - base[1], fy),
-        -floor_div(base[0] - input.x1, fx),
-        -floor_div(base[1] - input.y1, fy),
-    );
-    if clamp {
-        held = held.inflate(1);
-    }
+    let mut held = held_at_level(input, base, factor, clamp);
     let ends = |a: usize| {
         let (from, to) = if a == 0 {
             (input.x0, input.x1)
@@ -1565,6 +1585,25 @@ mod tests {
             let f = level_factor(s);
             let ls = Shape::Gaussian.level_sigma(s, f);
             assert!((2.5..6.5).contains(&ls), "sigma {s}: level sigma {ls}");
+        }
+    }
+
+    #[test]
+    fn levels_hold_no_more_than_the_picture() {
+        let input = IRect::new(-7, 5, 1913, 1085);
+        let shapes = [Shape::AeGaussianBlur, Shape::Gaussian];
+        for (shape, sigma) in shapes.into_iter().flat_map(|s| [(s, 40.0), (s, 8640.0)]) {
+            for edge in [Edge::Repeat, Edge::Transparent] {
+                let plan = plan_shape(shape, input, [sigma; 2], edge, input);
+                let [w, h] = plan.images[0].size().map(|n| n as i32);
+                // Blocks of the level: what the picture lies across, and one around.
+                let f = level_factor(sigma);
+                let most = |n: i32| (n / f + 4) * f / 8;
+                assert!(
+                    w <= most(1920) && h <= most(1080),
+                    "{shape:?} {sigma}: {w} x {h}"
+                );
+            }
         }
     }
 
