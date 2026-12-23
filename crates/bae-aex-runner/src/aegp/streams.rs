@@ -329,7 +329,7 @@ pub(super) fn param_value(
 
 /// Parameter `index`'s value at layer seconds `t` (`None`: not known).
 fn param_value_at(frame: &FrameCall, index: usize, t: f64) -> Option<ae::AEGP_StreamVal2> {
-    let eps = 0.5 * f64::from(frame.when.at.step) / f64::from(frame.when.at.scale.max(1));
+    let eps = 0.5 * f64::from(frame.when.at.step.abs()) / f64::from(frame.when.at.scale.max(1));
     let def = frame.def_at(index, t, eps)?;
     param_value(&def, &frame.when, frame.layer_id(index))
 }
@@ -1454,6 +1454,9 @@ mod tests {
                 in_point: 0.0,
                 out_point: 10.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 10.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],

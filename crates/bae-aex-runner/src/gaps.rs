@@ -39,6 +39,14 @@ pub(crate) fn take_missed() -> Vec<String> {
     std::mem::take(&mut MISSED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// For tests: the suites that are missed are one list for all, so one at a time
+/// asks for some there are not.
+#[cfg(test)]
+pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// The plug-in asked for `what` at another time than the frame's, where it may be
 /// something else (it is animated): BAE has only the frame's and gives that. A
 /// frame of a plug-in that is refused it would show without the effect.
