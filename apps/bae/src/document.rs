@@ -201,6 +201,7 @@ pub struct Document {
     edit_notes: Vec<bae_model::EditNote>,
     /// [`Document::took_to_show`].
     showing: std::time::Duration,
+    refresh: std::time::Duration,
 }
 
 /// A prim and one of its attributes (`None`: the prim itself).
@@ -445,16 +446,31 @@ impl Default for FolderCleanup {
 /// How long a frame takes in others' edits. While the user plays or does
 /// something: half of one at 240 a second. Nobody notices a late one otherwise,
 /// and hundreds of pasted layers are there sooner. What was taken in before
-/// took `showing` to show: both fit in one frame at 60 a second, with some
-/// room, as another program may have the core for a while. Unless showing
-/// takes all of one: then more steps are only more late frames.
-fn import_budget(busy: bool, showing: std::time::Duration) -> std::time::Duration {
+/// took `showing` to show: both fit between two pictures of a screen that shows
+/// one every `refresh`, with an eighth of the time to spare, as another program
+/// may have the core for a while. A fast screen shows a picture more than once
+/// if they do not, but 60 a second. When showing takes longer than that, more
+/// steps are only more late frames.
+fn import_budget(
+    busy: bool,
+    showing: std::time::Duration,
+    refresh: std::time::Duration,
+) -> std::time::Duration {
     let ms = std::time::Duration::from_millis;
-    let most = ms(if busy { 2 } else { 8 });
-    if showing > ms(14) {
-        return most;
+    let (least, most) = (ms(2), ms(8));
+    if busy {
+        return least;
     }
-    ms(12).saturating_sub(showing).clamp(ms(2), most)
+    // (A little over a 60th of a second: 119.88 Hz are two pictures in it.)
+    let times = (ms(17).as_nanos() / refresh.as_nanos().max(1)).clamp(1, 17) as u32;
+    (1..=times)
+        .map(|n| (refresh * n * 7 / 8).saturating_sub(showing).min(most))
+        .find(|room| *room >= least)
+        .unwrap_or(if showing + least > refresh * times {
+            most
+        } else {
+            least
+        })
 }
 
 /// The link to a shared folder or hub; others see `author` online.
@@ -663,6 +679,7 @@ impl Document {
             notices: Vec::new(),
             edit_notes: Vec::new(),
             showing: std::time::Duration::ZERO,
+            refresh: std::time::Duration::from_secs(1) / 60,
         };
         doc.watch_history();
         doc
@@ -2676,10 +2693,12 @@ impl Document {
     }
 
     /// Everything after the pump that last took in others' edits, up to the
-    /// frame that shows them, took this thread `time`: the next pump leaves
-    /// room for it.
-    pub fn took_to_show(&mut self, time: std::time::Duration) {
+    /// frame that shows them, took this thread `time` (without waiting for the
+    /// screen or the GPU): the next pump leaves room for it. The screen shows a
+    /// new picture every `refresh`.
+    pub fn took_to_show(&mut self, time: std::time::Duration, refresh: std::time::Duration) {
         self.showing = time;
+        self.refresh = refresh;
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
@@ -2740,7 +2759,7 @@ impl Document {
         );
         // Hundreds of layers somebody pasted come in over several frames.
         let busy = bae_gpu::warm_up::user_is_busy();
-        connection.set_import_budget(Some(import_budget(busy, self.showing)));
+        connection.set_import_budget(Some(import_budget(busy, self.showing, self.refresh)));
         let mut outcome = connection.pump(&mut docs);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
@@ -3693,22 +3712,40 @@ mod tests {
         bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
     }
 
-    /// What somebody pasted comes in in steps that leave room in a frame for
-    /// showing them; when showing takes a whole one there are fewer.
+    /// What somebody pasted comes in in steps that leave room in a frame of the
+    /// screen for showing them; when showing takes a whole one there are fewer.
     #[test]
     fn a_step_of_others_edits_leaves_room_to_show_it() {
-        let ms = std::time::Duration::from_millis;
-        for (busy, showing, step) in [
-            (false, 0, 8),
-            (false, 6, 6),
-            (false, 9, 3),
-            (false, 13, 2),
-            (false, 40, 8),
-            (true, 6, 2),
-            (true, 13, 2),
+        let ms = |ms: f64| std::time::Duration::from_secs_f64(ms / 1000.0);
+        for (hz, showing, step) in [
+            (60.0, 0.0, 8.0),
+            (60.0, 6.0, 8.0),
+            (60.0, 9.0, 5.6),
+            (59.94, 9.0, 5.6),
+            (60.0, 13.0, 2.0),
+            (60.0, 40.0, 8.0),
+            // Every picture of the screen, or every second one.
+            (120.0, 3.0, 4.3),
+            (120.0, 7.0, 7.6),
+            (119.88, 7.0, 7.6),
+            (120.0, 13.0, 2.0),
+            (144.0, 3.0, 3.1),
+            (144.0, 6.0, 6.2),
+            (240.0, 1.0, 2.6),
+            (240.0, 7.0, 3.9),
+            (30.0, 20.0, 8.0),
         ] {
-            let budget = import_budget(busy, ms(showing));
-            assert_eq!(budget, ms(step), "{busy} {showing}");
+            let of = |busy| import_budget(busy, ms(showing), ms(1000.0 / hz)).as_secs_f64() * 1e3;
+            assert!(
+                (of(false) - step).abs() < 0.1,
+                "{hz} Hz {showing}: {}",
+                of(false)
+            );
+            assert_eq!(of(true), 2.0, "{hz} Hz {showing}");
+        }
+        // (A screen that says nothing sensible.)
+        for refresh in [0.0, 1e-6, 1e4] {
+            assert!(import_budget(false, ms(6.0), ms(refresh)) >= ms(2.0));
         }
     }
 
