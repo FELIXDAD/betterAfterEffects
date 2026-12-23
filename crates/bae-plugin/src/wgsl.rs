@@ -230,6 +230,7 @@ const BAE_FRAME_HIGH_QUALITY: u32 = 4u;
         .params
         .iter()
         .filter_map(|p| p.ty.wgsl_type().map(|t| (p.key.as_str(), t)))
+        .chain((effect.own_params.iter()).map(|(key, ty)| (key.as_str(), ty.as_str())))
         .collect();
     if !fields.is_empty() {
         s.push_str("\nstruct BaeParams {\n");
@@ -471,7 +472,8 @@ struct BaePixel {
 }
 
 /// The generated pixel-style kernel calling the author's pixel function.
-pub fn pixel_kernel(entry: &str) -> String {
+pub fn pixel_kernel(entry: &str, stores_as_is: bool) -> String {
+    let clamp = if stores_as_is { "" } else { "bae_depth_clamp" };
     format!(
         "
 @compute @workgroup_size({wx}, {wy})
@@ -482,7 +484,7 @@ fn {PIXEL_KERNEL_ENTRY}(@builtin(global_invocation_id) id: vec3<u32>) {{
     }}
     let center = vec2<f32>(p) + vec2<f32>(0.5);
     let px = BaePixel(p, bae_to_layer(center), bae_layer_uv(center));
-    bae_store(p, bae_depth_clamp({entry}(bae_load_input(p), px)));
+    bae_store(p, {clamp}({entry}(bae_load_input(p), px)));
 }}
 ",
         wx = PIXEL_WORKGROUP[0],
@@ -659,7 +661,7 @@ pub fn compile_effect(
     let mut modules: Vec<CompiledModule> = Vec::with_capacity(formats.len());
     match style {
         ShaderStyle::Pixel => {
-            let kernel = pixel_kernel(&effect.pixel_entry());
+            let kernel = pixel_kernel(&effect.pixel_entry(), effect.stores_as_is);
             let m = compile(
                 Assembled::new(prelude(effect, files, formats[0]), files, Some(kernel)),
                 f16,

@@ -882,6 +882,26 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// With these parameters all it does is change each pixel by itself. What
+    /// [`Effect::render_chain`] of a later effect has to know of it to draw
+    /// both in one pass.
+    fn per_pixel(&self, _params: &EffectParams<'_>) -> Option<&dyn std::any::Any> {
+        None
+    }
+
+    /// Draws a chain of [`Effect::per_pixel`] effects, of which this is the
+    /// last, in one pass. `None`: one after another this time (they do not go
+    /// together, or their shader is still being compiled).
+    fn render_chain(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _chain: &[(&dyn std::any::Any, EffectParams<'_>)],
+        _input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        Ok(None)
+    }
+
     /// Reads the comp's layer list ([`EffectParams::comp_layers`]): AE
     /// plug-ins that look other layers up through AEGP.
     fn uses_comp_layers(&self) -> bool {

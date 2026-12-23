@@ -19,14 +19,21 @@
 //! Saturation scales the chroma about its mid-point: Master's gain 1 + s for
 //! s ≤ 0 and 1 / (1 − s) above, times 1 + Σ weight × (range gain − 1), one
 //! scaling limited to the channels' 0–1 range (not in 32 bpc).
+use super::PixelCode;
 use crate::catalog::DefBuilder;
 use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
+use bae_plugin::declarative::{PixelFunction, render_chain};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
-pub(super) const UNIFORM_BYTES: usize = 64 + 6 * 32;
+pub(super) static CODE: PixelCode = PixelCode {
+    source: bae_gpu::wgsl!("hue_saturation.wgsl"),
+    uniform: "HueSat",
+    function: "hue_saturation",
+    bytes: 64 + 6 * 32,
+};
 
 /// AE's default range points (Reds, Yellows, Greens, Cyans, Blues, Magentas).
 const RANGES: [[i32; 4]; 6] = [
@@ -198,7 +205,10 @@ fn gain(s: f64) -> f64 {
 }
 
 #[derive(Debug)]
-pub(crate) struct HueSaturation(pub EffectDef);
+pub(crate) struct HueSaturation {
+    pub def: EffectDef,
+    in_chain: PixelFunction,
+}
 
 impl HueSaturation {
     pub fn new() -> (Self, Vec<(u32, String)>) {
@@ -285,7 +295,12 @@ impl HueSaturation {
                 p.flags.cannot_time_vary = true;
             }
         }
-        (Self(def), zh)
+        let of_chain = def.clone();
+        let effect = Self {
+            in_chain: CODE.in_chain(move |p| uniform(&of_chain, p)),
+            def,
+        };
+        (effect, zh)
     }
 
     /// Master and the ranges for these parameters: the Channel Range data,
@@ -301,7 +316,19 @@ impl HueSaturation {
 
 impl Effect for HueSaturation {
     fn def(&self) -> &EffectDef {
-        &self.0
+        &self.def
+    }
+    fn per_pixel(&self, _p: &EffectParams<'_>) -> Option<&dyn std::any::Any> {
+        Some(&self.in_chain)
+    }
+    fn render_chain(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        chain: &[(&dyn std::any::Any, EffectParams<'_>)],
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        render_chain(ctx, chain, input, roi)
     }
     // Whether the Channel Range data is keyframed decides where the shown
     // slot's values come from.
@@ -332,54 +359,46 @@ impl TargetEffect for HueSaturation {
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
         crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
-            self.encode_texels(target, p, input, roi)
+            let roi = roi.intersect(&input.rect);
+            match uniform(&self.def, p) {
+                Some(u) if !roi.is_empty() => CODE.draw(target, u, input, roi),
+                _ => Ok(input.clone()),
+            }
         })
     }
 }
 
-impl HueSaturation {
-    fn encode_texels(
-        &self,
-        target: &mut dyn EffectTarget,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        let roi = roi.intersect(&input.rect);
-        let float = p.float;
-        let p = Params::new(&self.0, p);
-        let colorize = p.b(7);
-        let c = Self::channels(&p);
-        if roi.is_empty() || (!colorize && c.values.iter().flatten().all(|v| *v == 0.0)) {
-            return Ok(input.clone());
-        }
-        let input = crate::common::premultiplied(target, input)?;
-        let out = target.allocate(roi, input.pixel_scale)?;
-        let f = |id| p.f(id) as f32;
-        let mut u = UniformWriter::with_size(UNIFORM_BYTES);
-        let [h, s, l] = c.values[0];
-        u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
-            .u32(8, u32::from(float))
-            .u32(12, u32::from(colorize))
-            .f32s(
-                16,
-                &[
-                    (h / 360.0) as f32,
-                    (1.0 + gain(s)) as f32,
-                    (l / 100.0) as f32,
-                    0.0,
-                ],
-            )
-            .f32s(32, &[f(8) / 360.0, f(9) / 100.0, f(10) / 100.0, 0.0]);
-        for (r, (range, [h, s, l])) in c.ranges.iter().zip(&c.values[1..]).enumerate() {
-            u.f32s(64 + r * 32, &range.map(|d| d as f32)).f32s(
-                80 + r * 32,
-                &[(h / 360.0) as f32, gain(*s) as f32, (l / 100.0) as f32, 0.0],
-            );
-        }
-        super::dispatch(target, "hue_saturation", &u, &[&input], &out, roi.size())?;
-        Ok(out)
+/// What the shader needs but the origin. `None`: nothing changes.
+fn uniform(def: &EffectDef, p: &EffectParams<'_>) -> Option<UniformWriter> {
+    let float = p.float;
+    let p = Params::new(def, p);
+    let colorize = p.b(7);
+    let c = HueSaturation::channels(&p);
+    if !colorize && c.values.iter().flatten().all(|v| *v == 0.0) {
+        return None;
     }
+    let f = |id| p.f(id) as f32;
+    let mut u = UniformWriter::with_size(CODE.bytes);
+    let [h, s, l] = c.values[0];
+    u.u32(8, u32::from(float))
+        .u32(12, u32::from(colorize))
+        .f32s(
+            16,
+            &[
+                (h / 360.0) as f32,
+                (1.0 + gain(s)) as f32,
+                (l / 100.0) as f32,
+                0.0,
+            ],
+        )
+        .f32s(32, &[f(8) / 360.0, f(9) / 100.0, f(10) / 100.0, 0.0]);
+    for (r, (range, [h, s, l])) in c.ranges.iter().zip(&c.values[1..]).enumerate() {
+        u.f32s(64 + r * 32, &range.map(|d| d as f32)).f32s(
+            80 + r * 32,
+            &[(h / 360.0) as f32, gain(*s) as f32, (l / 100.0) as f32, 0.0],
+        );
+    }
+    Some(u)
 }
 
 #[cfg(test)]
