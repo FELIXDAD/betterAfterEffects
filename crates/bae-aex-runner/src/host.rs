@@ -578,9 +578,11 @@ unsafe extern "C" fn acquire_suite(
 /// The table of suite `name` at `version`, as a plug-in gets it.
 #[cfg(test)]
 pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
+    let _alone = crate::gaps::alone();
     let mut suite = std::ptr::null();
     // SAFETY: a NUL-terminated name and an out pointer.
     let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
+    crate::gaps::take_missed();
     (err == ae::kSPNoError as ae::SPErr).then_some(suite)
 }
 
@@ -6464,6 +6466,7 @@ pub(crate) mod tests {
     /// it did not get.
     #[test]
     fn an_effect_that_did_not_start_is_not_set_down() {
+        let _alone = crate::gaps::alone();
         let dir = std::env::temp_dir().join(format!("bae-aex-setup-{}", std::process::id()));
         let path = dir.join("Movie.plugin");
         bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
