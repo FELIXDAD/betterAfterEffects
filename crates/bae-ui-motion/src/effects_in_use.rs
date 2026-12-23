@@ -46,7 +46,7 @@ impl EffectsInUse {
             used: None,
         });
         if seen.revision != revision {
-            if crate::gpu_preview::effects_may_differ(stage, seen.revision) {
+            if crate::comp_effects::may_differ(stage, seen.revision) {
                 // It may use one now that was found since.
                 seen.used = None;
                 seen.table = registry.snapshot();

@@ -66,7 +66,7 @@ impl Command for ReplaceSource {
     type Output = LayersOutput;
     const ID: &'static str = "layer.replace_source";
     const TITLE: &'static str = "Replace Layer Source";
-    const DESCRIPTION: &'static str = "AE's Alt/Option-drag of a project item onto a layer (Replace Selected Layers with Selected Project Item): each layer shows `source` (a comp, footage or a solid) instead, keeping its timing, switches, transform, masks and effects; a layer still named after its old source takes the new source's name. Returns the layers changed.";
+    const DESCRIPTION: &'static str = "AE's Alt/Option-drag of a project item onto a layer (Replace Selected Layers with Selected Project Item): each layer shows `source` (a comp, footage or a solid) instead, keeping its timing (one longer than the new source ends with it), switches, transform, masks and effects; a layer still named after its old source takes the new source's name. Returns the layers changed.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         if p.layers.is_empty() {
@@ -122,6 +122,7 @@ fn replace_sources(
             set(tx, layer, "name", Value::String(name))?;
         }
         crate::data::add_streams(tx, layer, source)?;
+        end_at_source(tx, layer)?;
         changed.push(layer.clone());
     }
     Ok(changed)
@@ -221,11 +222,7 @@ impl Command for ImportReplaceUsage {
         let kind = source_kind(tx.stage(), &item)?;
         // AE replaces the usage on locked layers as well.
         let layers = tx.allow_locked(|tx| -> Result<_, CommandError> {
-            let layers = replace_sources(tx, &users, &item, kind)?;
-            for layer in &layers {
-                end_at_source(tx, layer)?;
-            }
-            Ok(layers)
+            replace_sources(tx, &users, &item, kind)
         })?;
         Ok(ImportReplaceUsageOutput { item, layers })
     }

@@ -271,8 +271,18 @@
   Object.defineProperty(g.system, "osName", {get:function () {return File.fs === "Windows" ? "" : g.$.os;}});
   g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   // A script imports a file as footage; other settings than these are refused.
-  function ImportOptions(file) {this.file = file || null; this.sequence = false;}
-  [["importAs", 3813], ["forceAlphabetical", false], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
+  function ImportOptions(file) {this.file = file || null; this.sequence = false; this.forceAlphabetical = false;}
+  ImportOptions.prototype.canImportAs = function (type) {
+    if ([3812,3813,3814,3815].indexOf(type) < 0)
+      throw new Error("After Effects error: Unable to call \u201ccanImportAs\u201d because of parameter 1. The enum is of the incorrect type.");
+    return type === 3813;
+  };
+  // The first number in a file's name; a File object has none (AE).
+  ImportOptions.prototype.isFileNameNumbered = function (name) {
+    var n = typeof name === "string" ? /\d+/.exec(name.split(/[\\/]/).pop()) : null;
+    return {isNumbered:!!n, num:n ? parseInt(n[0], 10) : 0};
+  };
+  [["importAs", 3813], ["rangeStart", 0], ["rangeEnd", 0]].forEach(function (d) {
     Object.defineProperty(ImportOptions.prototype, d[0], {
       get:function () {return d[1];},
       set:function (v) {if (v !== d[1]) throw new Error("ImportOptions." + d[0] + " = " + v + " is not supported by BAE scripting yet");}
@@ -292,8 +302,59 @@
   var project = g.app.project;
   Object.defineProperty(g.app,"activeItem",{get:function () {return project.activeItem;}});
   project.importFile = function (options) {
-    return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence}));
+    return new FootageItem(host("import",{path:options.file.fsName,sequence:!!options.sequence,alphabetical:!!options.forceAlphabetical}));
   };
+  // Footage by its file: what is in the project, and where the file is found.
+  function fileArgument(call, file, more) {
+    if (!(file instanceof File || file instanceof Folder))
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter 1. " + file + " is not a file or folder object.");
+    if (!file.exists)
+      throw new Error("After Effects error: Unable to call \u201c" + call + "\u201d because of parameter 1. The path is invalid. Path: \u201c" + file.fsName + "\u201d");
+    more.path = file.fsName;
+    return more;
+  }
+  function assetFile(item) {return host("assetFile",{item:item._p});}
+  Object.defineProperties(g.FootageItem.prototype, {
+    file: {configurable:true, get:function () {var f = assetFile(this).file; return f ? new File(f) : null;}},
+    footageMissing: {configurable:true, get:function () {return assetFile(this).missing;}},
+    replace: {value:function (file) {host("replaceFile",fileArgument("replace",file,{item:this._p}));}},
+    replaceWithSequence: {value:function (file, alphabetical) {
+      host("replaceFile",fileArgument("replaceWithSequence",file,{item:this._p,sequence:true,alphabetical:!!alphabetical}));
+    }}
+  });
+  Object.defineProperties(g.FileSource.prototype, {
+    missingFootagePath: {configurable:true, get:function () {var a = assetFile(this._item); return a.missing && a.file ? a.file : "";}},
+    reload: {value:function () {
+      var a = assetFile(this._item);
+      if (!a.missing) host("replaceFile",{item:this._item._p,path:a.file,sequence:a.sequence,keep:true});
+    }},
+    guessAlphaMode: {value:function () {
+      var found = this.hasAlpha ? host("guessAlpha",{item:this._item._p}) : null;
+      if (found) this.alphaMode = found === "premultiplied" ? 5414 : 5412;
+    }}
+  });
+  g.SolidSource.prototype.guessAlphaMode = g.PlaceholderSource.prototype.guessAlphaMode = function () {};
+  // Proxies, of footage and compositions.
+  [g.FootageItem, g.CompItem].forEach(function (AVItem) {
+    Object.defineProperties(AVItem.prototype, {
+      useProxy: {
+        configurable:true,
+        get:function () {return this._i().useProxy === true;},
+        set:function (v) {
+          if (!this._i().proxied) throw new Error("After Effects error: Unable to set the item to use a proxy, because it has no proxy.");
+          g.bae.commands.invoke("item.set_proxy_enabled",{items:[this._p],enabled:!!v});
+        }
+      },
+      proxySource: {configurable:true, get:function () {return this._i().proxied ? g.__proxySource(this) : null;}},
+      setProxy: {value:function (file) {host("setProxy",fileArgument("setProxy",file,{item:this._p}));}},
+      setProxyWithSequence: {value:function (file, alphabetical) {
+        host("setProxy",fileArgument("setProxyWithSequence",file,{item:this._p,sequence:true,alphabetical:!!alphabetical}));
+      }},
+      setProxyToNone: {value:function () {if (this._i().proxied) host("setProxy",{item:this._p});}},
+      setProxyWithPlaceholder: {value:function () {throw new Error("setProxyWithPlaceholder is not supported by BAE scripting yet");}},
+      setProxyWithSolid: {value:function () {throw new Error("setProxyWithSolid is not supported by BAE scripting yet");}}
+    });
+  });
   Object.defineProperty(project,"file",{get:function () {
     var path = host("projectFile");return path ? new File(path) : null;
   }});
@@ -354,25 +415,233 @@
     if (!data) throw Error("render queue item was removed");return data;
   }
   function RenderQueue() {}
+
+  // Render Settings and Output Module Settings by AE's names: an
+  // enumeration's words and numbers, or what else a value is (AE 26.2.1's
+  // GetSettingsFormat.SPEC). `readOnly` ones a script cannot set.
+  var SWITCH = {"Off for All Layers":0,"On for Checked Layers":1,"Current Settings":2};
+  var RENDER_SETTINGS = {
+    "3:2 Pulldown": {Off:0,WSSWW:1,SSWWW:2,SWWWS:3,WWWSS:4,WWSSW:5},
+    "Color Depth": {"Current Settings":-1,"8 bits per channel":0,"16 bits per channel":1,"32 bits per channel":2},
+    "Disk Cache": {"Read Only":0,"Current Settings":2},
+    Effects: {"All Off":0,"All On":1,"Current Settings":2},
+    "Field Render": {Off:0,"Upper Field First":1,"Lower Field First":2},
+    "Frame Blending": SWITCH,
+    "Frame Rate": {"Use comp's frame rate":0,"Use this frame rate":1},
+    "Guide Layers": {"All Off":0,"Current Settings":2},
+    "Motion Blur": SWITCH,
+    "Proxy Use": {"Use No Proxies":0,"Use All Proxies":1,"Current Settings":2,"Use Comp Proxies Only":3},
+    Quality: {"Current Settings":-1,Wireframe:0,Draft:1,Best:2},
+    Resolution: "size",
+    "Skip Existing Files": "bool",
+    "Solo Switches": {"All Off":0,"Current Settings":2},
+    "Time Span": {"Length of Comp":0,"Work Area Only":1,Custom:2},
+    "Time Span Duration": "double", "Time Span End": "double", "Time Span Start": "double",
+    "Use comp's frame rate": "double", "Use this frame rate": "double"
+  };
+  var OUTPUT_SETTINGS = {
+    "Audio Bit Depth": {"8 Bit":1,"16 Bit":2,"32 Bit":4},
+    "Audio Channels": {Mono:1,Stereo:2},
+    "Audio Sample Rate": {"8,000 kHz":8000,"11,025 kHz":11025,"16,000 kHz":16000,"22,050 kHz":22050,"24,000 kHz":24000,
+      "32,000 kHz":32000,"44,100 kHz":44100,"48,000 kHz":48000,"88,200 kHz":88200,"96,000 kHz":96000},
+    Channels: {RGB:0,"RGB + Alpha":1,Alpha:2},
+    Color: {"Straight (Unmatted)":0,"Premultiplied (Matted)":1},
+    Crop: "bool", "Crop Bottom": "int", "Crop Left": "int", "Crop Right": "int", "Crop Top": "int",
+    Depth: {"Floating Point Gray":-32,"256 Colors":8,"Millions of Colors":24,"Millions of Colors+":32,"256 Grays":40,
+      "Trillions of Colors":48,"Trillions of Colors+":64,"Floating Point":96,"Floating Point+":128},
+    Format: {AIFF:0,"DPX/Cineon Sequence":1,"H.264":2,"IFF Sequence":3,"JPEG Sequence":4,MP3:5,"OpenEXR Sequence":6,
+      "PNG Sequence":7,"Photoshop Sequence":8,QuickTime:9,"Radiance Sequence":10,"SGI Sequence":11,"TIFF Sequence":12,
+      "Targa Sequence":13,WAV:14},
+    "Include Project Link": "bool", "Include Source XMP Metadata": "bool", "Lock Aspect Ratio": "bool",
+    "Output Audio": {Off:1,On:2,Auto:3},
+    "Output File Info": "file",
+    "Post-Render Action": {None:0,Import:1,"Import & Replace Usage":2,"Set Proxy":3},
+    Resize: "bool", "Resize Quality": {Low:0,High:1}, "Resize to": "size",
+    "Starting #": "int", "Use Comp Frame Number": "bool", "Use Region of Interest": "bool", "Video Output": "bool"
+  };
+  var READ_ONLY = {"Use comp's frame rate":1, Channels:1, Color:1, Depth:1, Format:1};
+  var RESOLUTIONS = {"0,0":"Current Settings","1,1":"Full","2,2":"Half","3,3":"Third","4,4":"Quarter"};
+  // What a movie file or a picture does not have, or what is off, is not
+  // among the _SETTABLE ones.
+  var ONLY_WITH = {"Crop Bottom":"Crop","Crop Left":"Crop","Crop Right":"Crop","Crop Top":"Crop","Use Region of Interest":"Crop",
+    "Lock Aspect Ratio":"Resize","Resize Quality":"Resize","Resize to":"Resize"};
+  // Settings with nothing of the result in them, by the member that keeps them.
+  var KEPT = {"Disk Cache":"RenderQueueItem Disk Cache","Include Project Link":"OutputModule Include Project Link",
+    "Include Source XMP Metadata":"OutputModule.includeSourceXMP"};
+
+  function fail(why) { throw new Error("After Effects error: " + why); }
+  function wordOf(kind, n) { for (var w in kind) if (kind[w] === n) return w; return String(n); }
+  // 4 → "4.0", 0.50999348958 → "0.50999349".
+  function decimal(n) { var t = String(parseFloat(n.toPrecision(8))); return /[.e]/.test(t) ? t : t + ".0"; }
+  function written(name, kind, v) {
+    if (typeof kind === "object") return wordOf(kind, v);
+    if (kind === "double") return decimal(v);
+    if (name === "Resolution" && RESOLUTIONS[v.x + "," + v.y]) return RESOLUTIONS[v.x + "," + v.y];
+    return typeof v === "object" ? v : String(v);
+  }
+  function spec(kind) {
+    var types = {bool:"bool",int:"int",double:"double",size:'{"x": <int>, "y": <int>}',
+      file:{"Full Flat Path":"string","Base Path":"string","Subfolder Path":"string","File Name":"string","File Template":"string"}};
+    if (typeof kind !== "object") return {type:types[kind]};
+    var enums = {}, back = {}, all = [];
+    for (var w in kind) { enums[w] = kind[w]; back[kind[w]] = w; all.push(kind[w]); }
+    return {type:"int", enums:enums, "enums-reverse":back, range:[Math.min.apply(null, all), Math.max.apply(null, all)]};
+  }
+  function settable(name, now, table) {
+    if (READ_ONLY[name] || name === "3:2 Pulldown") return false;
+    if (table === RENDER_SETTINGS) return !(name === "Time Span" && now[name] === 2);
+    if (ONLY_WITH[name]) return now[ONLY_WITH[name]];
+    var picture = [4,6,7,12].indexOf(now.Format) >= 0;
+    if (name === "Use Comp Frame Number") return picture;
+    return name !== "Starting #" || picture && !now["Use Comp Frame Number"];
+  }
+  function current(o) {
+    var now = o._row().settings;
+    for (var name in KEPT) if (name in now) now[name] = g.__kept.get(o, KEPT[name], now[name]);
+    return now;
+  }
+  function getSettings(o, table, format) {
+    var F = g.GetSettingsFormat, now = current(o), out = {};
+    if (format === undefined) format = F.STRING;
+    if ([F.SPEC, F.NUMBER, F.NUMBER_SETTABLE, F.STRING, F.STRING_SETTABLE].indexOf(format) < 0)
+      fail("Unable to call \u201cgetSettings\u201d because of parameter 1. The enum is of the incorrect type.");
+    Object.keys(table).forEach(function (name) {
+      if ((format === F.NUMBER_SETTABLE || format === F.STRING_SETTABLE) && !settable(name, now, table)) return;
+      out[name] = format === F.SPEC ? spec(table[name]) :
+        format === F.NUMBER || format === F.NUMBER_SETTABLE ? now[name] : written(name, table[name], now[name]);
+    });
+    return out;
+  }
+  function getSetting(o, table, name) {
+    if (!(name in table)) fail("Invalid Key: <" + name + ">");
+    var v = current(o)[name];
+    if (typeof v !== "object") return table[name] === "double" ? decimal(v) : String(v);
+    return "({" + Object.keys(v).map(function (k) {return JSON.stringify(k) + ":" + JSON.stringify(v[k]);}).join(",") + "})";
+  }
+  // A value as the number, truth or size `setSettings` means by it.
+  function meant(name, kind, v) {
+    var bad = function () { fail("Invalid Value: <" + v + "> for key: <" + name + ">"); };
+    if (READ_ONLY[name]) fail("Invalid Value for key: <" + name + ">.  Property is read-only");
+    if (kind === "bool") {
+      if (typeof v === "string") { if (!/^(true|false)$/i.test(v)) bad(); return v.toLowerCase() === "true"; }
+      return !!v;
+    }
+    if (kind === "file") {
+      if (v === null || typeof v !== "object") bad();
+      return v;
+    }
+    if (kind === "size") {
+      if (typeof v === "string") {
+        for (var r in RESOLUTIONS) if (name === "Resolution" && RESOLUTIONS[r] === v) v = r;
+        v = v.split(",");
+      }
+      var x = Array.isArray(v) ? v[0] : v && v.x, y = Array.isArray(v) ? v[1] : v && v.y;
+      if (!(Number(x) >= 0 && Number(y) >= 0)) bad();
+      return {x:Math.floor(Number(x)), y:Math.floor(Number(y))};
+    }
+    if (typeof kind === "object" && typeof v === "string" && v in kind) v = kind[v];
+    var n = typeof v === "boolean" ? NaN : parseFloat(v);
+    if (!isFinite(n)) bad();
+    if (typeof kind === "object" && wordOf(kind, n) === String(n) || name === "Time Span" && n === 2) bad();
+    if (kind === "int" && (n % 1 !== 0 || /^Crop/.test(name) && n < 0)) bad();
+    return n;
+  }
+  function setSettings(o, table, values) {
+    if (values === null || typeof values !== "object") return;
+    var set = {}, any = false;
+    Object.keys(values).sort().forEach(function (name) {
+      if (!(name in table)) fail("Invalid Key: <" + name + "> (Ignored Value: <" + values[name] + ">)");
+      var v = meant(name, table[name], values[name]);
+      if (KEPT[name]) { g.__kept.set(o, KEPT[name], v); return; }
+      set[name] = v;
+      any = true;
+    });
+    if (any) o._set(set);
+  }
+  // The members a queue item and an output module both have.
+  function shared(proto, table, templates) {
+    proto.getSettings = function (format) {return getSettings(this, table, format);};
+    proto.getSetting = function (name) {return getSetting(this, table, name);};
+    proto.setSettings = function (values) {setSettings(this, table, values);};
+    proto.setSetting = function (name, value) {var o = {}; o[name] = value; setSettings(this, table, o);};
+    proto.applyTemplate = function (name) {this._set({template:String(name)});};
+    Object.defineProperty(proto, "templates", {configurable:true, get:function () {return host("queueTemplates")[templates];}});
+  }
+  function enumValue(name, first, count, v) {
+    if (typeof v !== "number" || !(v >= first && v < first + count) || v % 1 !== 0)
+      fail("Unable to set \u201c" + name + "\u201d. The enum is of the incorrect type.");
+    return v - first;
+  }
+  function seconds(name, v) {
+    var n = parseFloat(v);
+    if (!isFinite(n)) fail("Unable to set \u201c" + name + "\u201d. " + v + " is not a number.");
+    var set = {}; set[name] = n;
+    return set;
+  }
+
   function RenderQueueItem(id) { Object.defineProperty(this, "_id", {value:id}); }
   RenderQueueItem.prototype = {
     constructor: RenderQueueItem,
-    get comp() {return new CompItem(row(this._id).comp);},
-    get render() {return row(this._id).render;},
-    set render(v) {host("queueSet",{id:this._id,render:!!v});},
-    get numOutputModules() {return row(this._id).outputs.length;},
+    _row:function () {return row(this._id);},
+    _set:function (values) {host("queueSet",{id:this._id,set:values});},
+    get comp() {return new CompItem(this._row().comp);},
+    get render() {return this._row().render;},
+    set render(v) {this._set({render:!!v});},
+    get status() {return this._row().status;},
+    get startTime() {var t = this._row().started; return t === null ? null : new Date(t);},
+    get elapsedSeconds() {return this._row().elapsed;},
+    get comment() {return this._row().comment;},
+    set comment(v) {this._set({comment:String(v)});},
+    get logType() {return 3212 + this._row().log;},
+    set logType(v) {this._set({log:enumValue("logType",3212,3,v)});},
+    get queueItemNotify() {return this._row().notify;},
+    set queueItemNotify(v) {this._set({notify:!!v});},
+    get skipFrames() {return this._row().skip;},
+    set skipFrames(v) {
+      if (typeof v !== "number" || !(v >= 0) || v % 1 !== 0) fail("Unable to set \u201cskipFrames\u201d. " + v + " is not an unsigned integer.");
+      if (v > 99) fail("Unable to set \u201cskipFrames\u201d. Value " + v + " out of range 0 to 99.");
+      this._set({skip:v});
+    },
+    get timeSpanStart() {return this._row().settings["Time Span Start"];},
+    set timeSpanStart(v) {this._set(seconds("timeSpanStart",v));},
+    get timeSpanDuration() {return this._row().settings["Time Span Duration"];},
+    set timeSpanDuration(v) {this._set(seconds("timeSpanDuration",v));},
+    get numOutputModules() {return this._row().outputs.length;},
     outputModule:function (i) {
-      if (!Number.isInteger(i) || i < 1 || i > this.numOutputModules) throw RangeError("invalid output module index");
+      var count = this.numOutputModules;
+      if (!Number.isInteger(i) || i < 1 || i > count)
+        fail("Unable to call \u201coutputModule\u201d because of parameter 1. Value " + i + " out of range 1 to " + count + ".");
       return new OutputModule(this._id, i - 1);
     },
+    get outputModules() {
+      var item = this;
+      return __lib.indexed({add:function () {return item.outputModule(host("queueAddOutput",{id:item._id}));},
+        get length() {return item.numOutputModules;}}, function (i) {return item.outputModule(i);});
+    },
+    duplicate:function () {return queueItem(host("queueDuplicate",{id:this._id}));},
     remove:function () {host("queueRemove",{id:this._id});}
   };
+  shared(RenderQueueItem.prototype, RENDER_SETTINGS, "render");
   function OutputModule(id, index) { Object.defineProperties(this, {_id:{value:id}, _index:{value:index}}); }
   OutputModule.prototype = {
     constructor: OutputModule,
-    get file() {var p=row(this._id).outputs[this._index];return p ? new File(p) : null;},
-    set file(v) {host("queueSet",{id:this._id,module:this._index,path:v.fsName});}
+    _row:function () {
+      var out = row(this._id).outputs[this._index];
+      if (!out) throw Error("output module was removed");
+      return out;
+    },
+    _set:function (values) {host("queueSet",{id:this._id,module:this._index,set:values});},
+    get name() {return this._row().name;},
+    get file() {var p=this._row().file;return p ? new File(p) : null;},
+    set file(v) {
+      if (!(v instanceof File || v instanceof Folder)) fail("Unable to set \u201cfile\u201d. " + v + " is not a file or folder object.");
+      this._set({path:v.fsName});
+    },
+    get postRenderAction() {return 3612 + this._row().settings["Post-Render Action"];},
+    set postRenderAction(v) {this._set({"Post-Render Action":enumValue("postRenderAction",3612,4,v)});},
+    remove:function () {this._set({remove:true});}
   };
+  shared(OutputModule.prototype, OUTPUT_SETTINGS, "output");
   g.RenderQueue = RenderQueue;
   g.RenderQueueItem = RenderQueueItem;
   g.OutputModule = OutputModule;

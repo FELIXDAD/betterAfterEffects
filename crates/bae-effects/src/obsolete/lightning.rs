@@ -19,7 +19,10 @@ fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn evaluate(p: vec2f) -> vec4f {
     let background = fx_sample(input_tex, u.images[0], p, false);
     let bolt = aux_a(p);
-    return generated_blend(background, bolt.rgb, bolt.a, u.stage);
+    let c = generated_blend(background, bolt.rgb, bolt.a, u.stage);
+    if u.float_depth != 0u { return c; }
+    let a = saturate(c.a);
+    return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(a)), a);
 }",
     ],
 };

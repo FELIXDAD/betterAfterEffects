@@ -2001,7 +2001,7 @@ fn settings_take_effect_or_say_so() {
         var no = [refused(c, "label", 17), refused(solid, "quality", 1), refused(solid, "timeRemapEnabled", true),
             refused(solid, "index", 2), refused(c, "id", 2), refused(solid.opacity, "value", 5), refused(solid.transform, "matchName", "x"),
             refused(solid.transform, "name", "x"), refused(solid.transform, "name", "Transform"), refused(solid.transform, "enabled", false),
-            refused(solid.source, "width", 7), refused(solid.source, "width", 100), refused(solid.source.mainSource, "color", [0, 0, 1]),
+            refused(solid.source, "duration", 7), refused(solid.source, "duration", 0), refused(solid.source.mainSource, "loop", 2),
             refused(solid.source.mainSource, "removePulldown", 5), refused(c, "useProxy", true), refused(p, "displayStartFrame", 1),
             refused(app, "version", "1"), refused(new MarkerValue("m"), "eventCuePoint", true)];
         [worked, no]
@@ -2020,14 +2020,14 @@ fn settings_take_effect_or_say_so() {
             fixed("id"),
             fixed("value"),
             fixed("matchName"),
-            yet("PropertyGroup.name"),
+            "Can not “set name” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP).",
             "taken",
-            yet("PropertyGroup.enabled"),
-            yet("FootageItem.width"),
+            "Can not set enabled on this property, because canSetEnabled is false.",
+            yet("FootageItem.duration"),
             "taken",
-            yet("SolidSource.color"),
+            yet("SolidSource.loop"),
             yet("SolidSource.removePulldown"),
-            yet("CompItem.useProxy"),
+            "Unable to set the item to use a proxy, because it has no proxy.",
             yet("Project.displayStartFrame"),
             fixed("version"),
             yet("MarkerValue.eventCuePoint"),
@@ -2052,7 +2052,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
         }
         var set = [
             ["app", function () { return app; }, { disableRendering: true, disableScriptingProgressDialog: true,
-                exitAfterLaunchAndEval: true, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
+                exitAfterLaunchAndEval: false, exitCode: 2, reportErrorOnMissingFrame: true, saveProjectOnCrash: false }],
             ["project", function () { return app.project; }, { toolType: 9013, transparencyGridThumbnails: true, gpuAccelType: 1814,
                 xmpPacket: "<x/>", feetFramesFilmType: 2412, framesUseFeetFrames: true, footageTimecodeDisplayStartType: 2213 }],
             ["viewer", function () { return app.activeViewer; }, { activeViewIndex: 1, maximized: true }],
@@ -2082,7 +2082,7 @@ fn settings_without_a_result_do_not_stop_a_script() {
     // What would come out different stops it.
     for (member, value) in [
         ("app.project.framesCountType", "FramesCountType.FC_START_1"),
-        ("app.project.item(1).useProxy", "true"),
+        ("app.project.item(1).motionGraphicsTemplateName", "'x'"),
         ("app.project.lutInterpolationMethod", "1"),
     ] {
         let error = fx
@@ -2104,6 +2104,8 @@ fn footage_is_interpreted_from_scripts() {
         r#"
         bae.commands.invoke("prim.create", { path: "/clip", prim_type: "Asset" });
         bae.commands.invoke("attr.set", { path: "/clip", attr: "frame_rate", value: { type: "frame_rate", value: { num: 24, den: 1 } } });
+        bae.commands.invoke("attr.set", { path: "/clip", attr: "duration", value: { type: "time", value: 2822400000 } });
+        bae.commands.invoke("attr.set", { path: "/clip", attr: "alpha_mode", value: { type: "enum", value: "straight" } });
         0
     "#,
     );
@@ -2167,6 +2169,207 @@ fn mask_paths_keep_their_feather_points() {
             [5.0, 5.0],
             "featherRadii: 7 is not the radius of an inner feather point",
             []
+        ])
+    );
+}
+
+/// Members of lists (effects, masks, shape items, text animators) are copied,
+/// moved, renamed and removed; a property that stays where it is says so.
+/// The orders are AE 26.2.1's.
+#[test]
+fn list_members_are_copied_moved_and_removed() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 24);
+        var s = c.layers.addSolid([1, 0, 0], "S", 100, 100, 1), t = c.layers.addText("Hi"), h = c.layers.addShape();
+        function names(g) { var r = []; for (var i = 1; i <= g.numProperties; i++) r.push(g.property(i).name); return r; }
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        function list(g) {
+            var first = g().property(1), copy = first.duplicate(), r = [names(g()), copy.propertyIndex];
+            g().property(1).moveTo(g().numProperties); r.push(names(g()));
+            r.push(no(function () { g().property(1).moveTo(0); }));
+            g().property(1).name = "Renamed"; g().property(1).name = ""; r.push(g().property(1).name);
+            g().property(1).remove(); r.push(names(g()));
+            return r;
+        }
+        var fx = function () { return s.property("ADBE Effect Parade"); }, masks = function () { return s.property("ADBE Mask Parade"); };
+        var contents = function () { return h.property("ADBE Root Vectors Group"); };
+        var animators = function () { return t.property("ADBE Text Properties").property("ADBE Text Animators"); };
+        fx().addProperty("ADBE Gaussian Blur 2"); fx().addProperty("ADBE Layer Control");
+        masks().addProperty("ADBE Mask Atom"); masks().addProperty("ADBE Mask Atom");
+        contents().addProperty("ADBE Vector Group"); contents().addProperty("ADBE Vector Graphic - Fill");
+        animators().addProperty("ADBE Text Animator"); animators().property(1).property("ADBE Text Animator Properties").addProperty("ADBE Text Opacity");
+        var lists = [list(fx), list(masks), list(contents)], fill = contents().property("Fill 1").duplicate();
+        lists.push([names(contents()), fill.name, fill.propertyIndex]);
+        var props = animators().property(1).duplicate().property("ADBE Text Animator Properties"), had = names(props);
+        props.property(1).remove();
+        [lists, [animators().numProperties, had, names(props)],
+         [no(function () { s.transform.remove(); }), no(function () { s.opacity.duplicate(); }), no(function () { s.transform.moveTo(1); }),
+          no(function () { s.moveTo(1); }), no(function () { s.transform.name = "x"; }), no(function () { s.opacity.enabled = false; }),
+          no(function () { masks().property(1).enabled = false; })]]
+    "#,
+    );
+    let fixed = |what: &str| {
+        format!(
+            "Can not “{what}” with this property, because the parent is not an INDEXED_GROUP (e.g. parentProperty.propertyType != PropertyType.INDEXED_GROUP)."
+        )
+    };
+    let moved = |n: u32| {
+        format!(
+            "Can not move this property to index 0, because the parent property has only {n} child properties."
+        )
+    };
+    let disabled = "Can not set enabled on this property, because canSetEnabled is false.";
+    assert_eq!(
+        out,
+        json!([
+            [
+                [
+                    ["Gaussian Blur", "Gaussian Blur 2", "Layer Control"],
+                    2.0,
+                    ["Gaussian Blur 2", "Layer Control", "Gaussian Blur"],
+                    moved(3),
+                    "Renamed",
+                    ["Layer Control", "Gaussian Blur"]
+                ],
+                [
+                    ["Mask 1", "Mask 3", "Mask 2"],
+                    2.0,
+                    ["Mask 3", "Mask 2", "Mask 1"],
+                    moved(3),
+                    "Renamed",
+                    ["Mask 2", "Mask 1"]
+                ],
+                [
+                    ["Group 2", "Group 1", "Fill 1"],
+                    1.0,
+                    ["Group 1", "Fill 1", "Group 2"],
+                    moved(3),
+                    "Renamed",
+                    ["Fill 1", "Group 2"]
+                ],
+                [["Fill 1", "Fill 2", "Group 2"], "Fill 2", 2.0]
+            ],
+            [2.0, ["Opacity"], []],
+            [
+                fixed("remove"),
+                fixed("duplicate"),
+                fixed("moveTo"),
+                fixed("moveTo"),
+                fixed("set name"),
+                disabled,
+                disabled
+            ]
+        ])
+    );
+}
+
+/// What a property says of itself: its range and unit, whether it was
+/// changed, and what kind of member it is (AE 26.2.1).
+#[test]
+fn properties_know_their_range_and_state() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1);
+        var blur = s.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2"), mask = s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        function range(p) {
+            function end(name) { try { return p[name]; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+            return [p.hasMin, p.hasMax, end("minValue"), end("maxValue"), p.unitsText];
+        }
+        var ranges = [range(s.opacity), range(s.position), range(mask.maskExpansion), range(blur.property(1))];
+        var changed = [s.opacity.isModified, s.position.isModified, s.anchorPoint.isModified, blur.isModified];
+        s.opacity.setValue(50); changed.push(s.opacity.isModified); s.opacity.setValue(100); changed.push(s.opacity.isModified);
+        s.opacity.setValueAtTime(0, 100); s.rotation.expression = "0"; blur.property(1).setValue(3);
+        changed.push(s.opacity.isModified, s.rotation.isModified, s.transform.isModified, blur.isModified, s.property("ADBE Mask Parade").isModified);
+        blur.enabled = false;
+        [ranges, changed, [blur.isEffect, blur.isMask, mask.isMask, blur.canSetEnabled, mask.canSetEnabled, s.canSetEnabled],
+         [blur.active, blur.property(1).active, s.transform.active, s.opacity.elided, s.parentProperty, s.propertyType === PropertyType.NAMED_GROUP]]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                [true, true, 0.0, 100.0, "percent"],
+                [
+                    false,
+                    false,
+                    "The property has no minimum value.",
+                    "The property has no maximum value.",
+                    "pixels"
+                ],
+                [true, true, -32000.0, 32000.0, "pixels"],
+                [true, true, 0.0, 1000.0, ""]
+            ],
+            [
+                false, false, false, false, true, false, true, true, true, true, true
+            ],
+            [true, false, true, true, false, true],
+            [false, true, true, false, null, true]
+        ])
+    );
+}
+
+/// What is on now: `active` follows the time, the eye and the solo switches,
+/// and the top camera there is; a layer splits in two (AE 26.2.1).
+#[test]
+fn layers_and_comps_know_what_is_active() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), d = app.project.items.addComp("D", 50, 50, 1, 2, 24);
+        var s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1), t = c.layers.addText("Hi"), n = c.layers.addNull(), p = c.layers.add(d);
+        function cam() { var a = c.activeCamera; return a && a.name; }
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        var cams = [cam()], k = c.layers.addCamera("K", [1, 1]); cams.push(cam());
+        var k2 = c.layers.addCamera("K2", [1, 1]); cams.push(cam()); k2.enabled = false; cams.push(cam());
+        k2.enabled = true; k2.inPoint = 2; c.time = 1; cams.push(cam()); c.time = 3; cams.push(cam());
+        k.solo = true; cams.push(cam()); k.solo = false; c.time = 0;
+        var active = [s.active, n.active, n.hasVideo, s.time]; s.enabled = false; active.push(s.active, s.opacity.active); s.enabled = true;
+        t.solo = true; active.push(s.active, t.active); t.solo = false;
+        p.startTime = 1; c.time = 1; active.push(p.active, p.activeAtTime(3), p.activeAtTime(2.9)); c.time = 3; active.push(p.active, p.time);
+        var kinds = [s.isNameFromSource, t.isNameFromSource, s.canSetCollapseTransformation, t.canSetCollapseTransformation, p.canSetCollapseTransformation];
+        s.name = "Other"; kinds.push(s.isNameSet, s.hasAudio, s.audioActive, c.hasAudio);
+        d.layers.add(app.project.items.addComp("E", 9, 9, 1, 1, 24));
+        var used = [d.usedIn.length, d.usedIn[0] === c, s.source.usedIn[0] === c, c.usedIn.length];
+        var x = c.layers.addSolid([0, 0, 1], "X", 10, 10, 1), y = x.splitLayer(1.5);
+        var split = [x.name, x.index, x.outPoint, y.name, y.index, y.inPoint, y.outPoint, x.selected, y.selected, no(function () { y.splitLayer(1.5); })];
+        var g = [c.guides.length, c.addGuide(0, 50.5), c.addGuide(1, 30)]; c.setGuide(60, 0); c.removeGuide(1);
+        g.push(c.guides, no(function () { c.addGuide(0, "x"); }) !== "taken", no(function () { c.removeGuide(9); }) !== "taken");
+        c.frameTime = 36; g.push(c.time, c.frameTime);
+        [cams, active, kinds, used, split, g]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [null, "K", "K2", "K", "K", "K2", "K"],
+            [
+                true, true, true, 0.0, false, true, false, true, true, false, true, false, 3.0
+            ],
+            [true, false, true, false, true, true, false, false, false],
+            [1.0, true, true, 0.0],
+            [
+                "X",
+                2.0,
+                1.5,
+                "X",
+                1.0,
+                1.5,
+                4.0,
+                false,
+                true,
+                "Unable to call “splitLayer” because of parameter 1. The layer is not active at 1.5. The value should be between 1.5 and 4."
+            ],
+            [
+                0.0,
+                0.0,
+                1.0,
+                [{"orientationType": 0.0, "positionType": 0.0, "position": 60.0}],
+                true,
+                true,
+                1.5,
+                36.0
+            ]
         ])
     );
 }

@@ -28,6 +28,7 @@ mod assist;
 mod audio_analysis;
 pub mod catalog;
 mod common;
+mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
 mod data_layers;
