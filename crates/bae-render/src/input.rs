@@ -65,12 +65,24 @@ pub struct RenderComp {
     /// decoded into them, effects get [`crate::EffectParams::linear`]); with
     /// Blend Colors Using 1.0 Gamma only layer blending is linear.
     pub working_space: bae_color::WorkingSpace,
+    /// The project uses Mercury Software Only (Project Settings ▸ Video
+    /// Rendering and Effects): effects hand whole numbers from black to white
+    /// on in 8 and 16 bpc, whatever they are ([`crate::effect::Range`]).
+    pub software: bool,
     /// Its layers are placed in the comp around it: a collapsed pre-comp drawn
     /// on its own (`collapse`). `path` is still the pre-comp's.
     pub placed: bool,
     /// The collapsed pre-comp layers whose layers are among `layers` instead of
     /// them, and their comps.
     pub merged: Vec<Dependency>,
+}
+
+/// Whether the project was set to do without GPU acceleration in After
+/// Effects ([`RenderComp::software`]).
+pub fn project_software(stage: &bae_model::Stage) -> bool {
+    let project = PrimPath::new("/project").ok().and_then(|p| stage.prim(&p));
+    let value = project.as_ref().and_then(|v| v.value("ae:gpuAccelType"));
+    matches!(value, Some(Value::String(s) | Value::Enum(s)) if s == "software")
 }
 
 /// The project's colour settings (AE Project Settings ▸ Color: Working Space,
@@ -117,6 +129,7 @@ impl RenderComp {
             lights: Vec::new(),
             motion_blur: None,
             working_space: bae_color::WorkingSpace::unmanaged(),
+            software: false,
             placed: false,
             merged: Vec::new(),
         }
@@ -181,6 +194,7 @@ impl RenderComp {
         self.height.hash(h);
         self.pixel_aspect.to_bits().hash(h);
         self.working_space.hash(h);
+        self.software.hash(h);
         self.layers.len().hash(h);
         let mut scene_used = false;
         let has_scene = self.camera.is_some() || !self.lights.is_empty();

@@ -79,7 +79,8 @@ fn draw_kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.audio_visual",
-            wgsl: bae_gpu::wgsl!("display.wgsl")
+            wgsl: [crate::common::STORED, bae_gpu::wgsl!("display.wgsl")]
+                .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),
             entry: "draw",
             bindings: vec![
@@ -177,7 +178,8 @@ impl Display {
             .f32(68, softness)
             .u32(72, u32::from(p.b(if spec { 23 } else { 16 })))
             .u32(76, u32::from(spec && p.b(16)))
-            .u32(80, nodes.len() as u32);
+            .u32(80, nodes.len() as u32)
+            .u32(84, p.p.store() as u32);
         let offset = gpu::push_uniform(&rt, &w);
         let idle = idle_buffers(target.gpu());
         let data = geometry_buffer(target.gpu(), &idle, &nodes);

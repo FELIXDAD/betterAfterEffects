@@ -30,6 +30,7 @@ use bae_aex_host::params::{
 use bae_aex_host::pipl::PluginDescriptor;
 use bae_aex_host::scan::ARCH;
 
+use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
 #[cfg(test)]
@@ -334,6 +335,11 @@ fn give_world(
         // SAFETY: all-zero is a valid PF_EffectWorld.
         *world = unsafe { std::mem::zeroed() };
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
+    if ![ARGB32, ARGB64, ARGB128].contains(&format) {
+        // SAFETY: as above.
+        *world = unsafe { std::mem::zeroed() };
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
     }
     make_world(width, height, format, world);
     ae::PF_Err_NONE as ae::PF_Err
@@ -824,6 +830,9 @@ fn layer_in_data(in_data: &mut ae::PF_InData, when: &When, smart: bool, input: [
         true => ae::PF_Quality_LO as _,
         false => ae::PF_Quality_HI as _,
     };
+    if when.layer.draft && !crate::spy::on() {
+        in_data.utils = draft_callbacks();
+    }
     in_data.pixel_aspect_ratio = aspect_ratio(when.layer.pixel_aspect);
     in_data.time_step = at.step;
     in_data.local_time_step = at.step;
@@ -3960,121 +3969,59 @@ fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f3
     })
 }
 
-/// The nearest pixel of `world` as it is, a transparent one's colour too, half
-/// ways the later one; outside nothing (AE 26.2.1).
-fn nearest_pixel(world: &ae::PF_EffectWorld, x: ae::PF_Fixed, y: ae::PF_Fixed) -> [f32; 4] {
-    let [x, y] = [x, y].map(|v| ((i64::from(v) + 0x8000) >> 16) as i32);
-    if x < 0 || y < 0 || x >= world.width || y >= world.height {
-        return [0.0; 4];
-    }
-    // SAFETY: (x, y) is inside the world.
-    unsafe { load_pixel(world, x, y) }
-}
-
-/// The box of `world` (straight colour) from `rx`, `ry` before (`x`, `y`) to as
-/// much after it, each pixel by how much of it is inside and by its alpha; at least
-/// a pixel large, and nothing with a radius of 0 (AE 26.2.1). Outside counts as
-/// transparent. Premultiplied colour.
-fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
-    if rx <= 0.0 || ry <= 0.0 {
-        return [0.0; 4];
-    }
-    let (rx, ry) = (rx.max(0.5), ry.max(0.5));
-    // The pixels an interval touches, inside `size`, and how much of pixel `i` it has.
-    let touched = |at: f64, r: f64, size: i32| {
-        let (from, to) = ((at - r + 0.5).floor(), (at + r + 0.5).ceil());
-        (from.max(0.0) as i32)..(to.min(f64::from(size)) as i32)
-    };
-    let part = |at: f64, r: f64, i: i32| {
-        let i = f64::from(i);
-        ((at + r).min(i + 0.5) - (at - r).max(i - 0.5)).max(0.0)
-    };
-    let mut sum = [0.0f64; 4];
-    for py in touched(y, ry, world.height) {
-        let row = part(y, ry, py);
-        for px in touched(x, rx, world.width) {
-            // SAFETY: (px, py) is inside the world.
-            let p = premultiplied(unsafe { load_pixel(world, px, py) });
-            let share = row * part(x, rx, px);
-            for k in 0..4 {
-                sum[k] += share * f64::from(p[k]);
-            }
-        }
-    }
-    sum.map(|v| (v / (4.0 * rx * ry)) as f32)
-}
-
 #[derive(Clone, Copy)]
 enum Sampling {
     Nearest,
     Bilinear,
     Area,
+    /// The same of premultiplied colour.
+    BilinearPremul,
+    AreaPremul,
 }
+
+type Sampler<P> = unsafe extern "C" fn(
+    ae::PF_ProgPtr,
+    ae::PF_Fixed,
+    ae::PF_Fixed,
+    *const ae::PF_SampPB,
+    *mut P,
+) -> ae::PF_Err;
+type Sample8 = Sampler<ae::PF_Pixel>;
+type Sample16 = Sampler<ae::PF_Pixel16>;
 
 /// A sample of `params.src` at fixed-point (`x`, `y`) into `out`.
 ///
 /// # Safety
 /// `params` points to sampling parameters with a valid source world, `out`
 /// to a pixel.
-unsafe fn sample_into<P>(
+#[inline(always)]
+unsafe fn sample_into<P: Pixel>(
     x: ae::PF_Fixed,
     y: ae::PF_Fixed,
     params: *const ae::PF_SampPB,
     out: *mut P,
     how: Sampling,
-    pixel: fn([f32; 4]) -> P,
 ) -> ae::PF_Err {
     // SAFETY: the caller guarantees the pointers.
     let (Some(p), Some(out)) = (unsafe { params.as_ref() }, unsafe { out.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
     // SAFETY: as above.
-    let Some(world) = (unsafe { p.src.as_ref() }) else {
+    let Some(source) = (unsafe { p.src.as_ref() }).and_then(Source::<P>::of) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let (fx, fy) = (unfixed(x), unfixed(y));
-    *out = pixel(match how {
-        Sampling::Nearest => nearest_pixel(world, x, y),
-        Sampling::Bilinear => straight(sample_world(world, fx, fy, true)),
-        Sampling::Area => {
-            let (rx, ry) = (unfixed(p.x_radius), unfixed(p.y_radius));
-            straight(area_world(world, fx, fy, rx, ry))
-        }
-    });
+    *out = match how {
+        Sampling::Nearest => source.nearest(x, y),
+        Sampling::Bilinear => source.between(x, y),
+        Sampling::Area => source.within(x, y, [p.x_radius, p.y_radius]),
+        Sampling::BilinearPremul => source.between_premul(x, y),
+        Sampling::AreaPremul => source.within_premul(x, y, [p.x_radius, p.y_radius], p.area),
+    };
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-fn pixel8(v: [f32; 4]) -> ae::PF_Pixel {
-    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-    ae::PF_Pixel {
-        alpha: c(v[0]),
-        red: c(v[1]),
-        green: c(v[2]),
-        blue: c(v[3]),
-    }
-}
-
-fn pixel16(v: [f32; 4]) -> ae::PF_Pixel16 {
-    let c = |x: f32| (x.clamp(0.0, 1.0) * 32768.0).round() as u16;
-    ae::PF_Pixel16 {
-        alpha: c(v[0]),
-        red: c(v[1]),
-        green: c(v[2]),
-        blue: c(v[3]),
-    }
-}
-
-fn pixel_float(v: [f32; 4]) -> ae::PF_PixelFloat {
-    ae::PF_PixelFloat {
-        alpha: v[0],
-        red: v[1],
-        green: v[2],
-        blue: v[3],
-    }
-}
-
 macro_rules! sampler {
-    ($name:ident, $pixel:ty, $how:expr, $convert:expr) => {
+    ($name:ident, $pixel:ty, $how:expr) => {
         unsafe extern "C" fn $name(
             _: ae::PF_ProgPtr,
             x: ae::PF_Fixed,
@@ -4083,40 +4030,33 @@ macro_rules! sampler {
             out: *mut $pixel,
         ) -> ae::PF_Err {
             // SAFETY: the plug-in passes its sampling parameters and pixel.
-            unsafe { sample_into(x, y, params, out, $how, $convert) }
+            unsafe { sample_into(x, y, params, out, $how) }
         }
     };
 }
 
-sampler!(nn_sample8, ae::PF_Pixel, Sampling::Nearest, pixel8);
-sampler!(subpixel_sample8, ae::PF_Pixel, Sampling::Bilinear, pixel8);
-sampler!(area_sample8, ae::PF_Pixel, Sampling::Area, pixel8);
-sampler!(nn_sample16, ae::PF_Pixel16, Sampling::Nearest, pixel16);
+sampler!(nn_sample8, ae::PF_Pixel, Sampling::Nearest);
+sampler!(subpixel_sample8, ae::PF_Pixel, Sampling::Bilinear);
+sampler!(area_sample8, ae::PF_Pixel, Sampling::Area);
+sampler!(nn_sample16, ae::PF_Pixel16, Sampling::Nearest);
+sampler!(subpixel_sample16, ae::PF_Pixel16, Sampling::Bilinear);
+sampler!(area_sample16, ae::PF_Pixel16, Sampling::Area);
+sampler!(nn_sample_float, ae::PF_PixelFloat, Sampling::Nearest);
+sampler!(subpixel_sample_float, ae::PF_PixelFloat, Sampling::Bilinear);
+sampler!(area_sample_float, ae::PF_PixelFloat, Sampling::Area);
+
 sampler!(
-    subpixel_sample16,
+    subpixel_sample_premul8,
+    ae::PF_Pixel,
+    Sampling::BilinearPremul
+);
+sampler!(area_sample_premul8, ae::PF_Pixel, Sampling::AreaPremul);
+sampler!(
+    subpixel_sample_premul16,
     ae::PF_Pixel16,
-    Sampling::Bilinear,
-    pixel16
+    Sampling::BilinearPremul
 );
-sampler!(area_sample16, ae::PF_Pixel16, Sampling::Area, pixel16);
-sampler!(
-    nn_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Nearest,
-    pixel_float
-);
-sampler!(
-    subpixel_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Bilinear,
-    pixel_float
-);
-sampler!(
-    area_sample_float,
-    ae::PF_PixelFloat,
-    Sampling::Area,
-    pixel_float
-);
+sampler!(area_sample_premul16, ae::PF_Pixel16, Sampling::AreaPremul);
 
 /// PF_BEGIN_SAMPLING / PF_END_SAMPLING: nothing to set up.
 unsafe extern "C" fn sampling_bracket(
@@ -4573,6 +4513,25 @@ static ANSI_SUITE: ae::PF_ANSICallbacksSuite1 = ae::PF_ANSICallbacksSuite1 {
     acos: Some(acos),
 };
 
+/// The utility callbacks on a draft layer: they take the nearest pixel (AE 26.2.1).
+fn draft_callbacks() -> *mut ae::_PF_UtilCallbacks {
+    struct Table(ae::_PF_UtilCallbacks);
+    // SAFETY: functions, and nothing that changes.
+    unsafe impl Send for Table {}
+    // SAFETY: as above.
+    unsafe impl Sync for Table {}
+    static DRAFT: std::sync::LazyLock<Table> = std::sync::LazyLock::new(|| {
+        let mut u = util_callbacks();
+        u.subpixel_sample = Some(nn_sample8);
+        u.area_sample = Some(nn_sample8);
+        u.subpixel_sample16 = Some(nn_sample16);
+        u.area_sample16 = Some(nn_sample16);
+        u.copy = Some(copy);
+        Table(u)
+    });
+    (&raw const DRAFT.0).cast_mut()
+}
+
 fn util_callbacks() -> ae::_PF_UtilCallbacks {
     // SAFETY: an all-null callback table is a valid value; every slot is
     // filled in below.
@@ -4646,8 +4605,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
 /// do not change with it either).
 unsafe extern "C" fn get_callback_addr(
     _: ae::PF_ProgPtr,
-    _: ae::PF_Quality,
-    _: ae::PF_ModeFlags,
+    quality: ae::PF_Quality,
+    mode: ae::PF_ModeFlags,
     which: ae::PF_CallbackID,
     out: *mut ae::PF_CallbackFunc,
 ) -> ae::PF_Err {
@@ -4657,11 +4616,37 @@ unsafe extern "C" fn get_callback_addr(
             $f.map(|f| f as ae::PF_CallbackFunc)
         };
     }
+    // The samplers go by the quality, and by whether the plug-in's colour is
+    // premultiplied (AE 26.2.1).
+    let draft = quality as i32 == ae::PF_Quality_LO as i32;
+    let straight = mode as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
+    let (subpixel, area) = match (draft, straight) {
+        (true, _) => (
+            at!(Some(nn_sample8 as Sample8)),
+            at!(Some(nn_sample8 as Sample8)),
+        ),
+        (_, true) => (at!(u.subpixel_sample), at!(u.area_sample)),
+        _ => (
+            at!(Some(subpixel_sample_premul8 as Sample8)),
+            at!(Some(area_sample_premul8 as Sample8)),
+        ),
+    };
+    let (subpixel16, area16) = match (draft, straight) {
+        (true, _) => (
+            at!(Some(nn_sample16 as Sample16)),
+            at!(Some(nn_sample16 as Sample16)),
+        ),
+        (_, true) => (at!(u.subpixel_sample16), at!(u.area_sample16)),
+        _ => (
+            at!(Some(subpixel_sample_premul16 as Sample16)),
+            at!(Some(area_sample_premul16 as Sample16)),
+        ),
+    };
     let c = &u.colorCB;
     let table = [
         (ae::PF_Callback_BEGIN_SAMPLING, at!(u.begin_sampling)),
-        (ae::PF_Callback_SUBPIXEL_SAMPLE, at!(u.subpixel_sample)),
-        (ae::PF_Callback_AREA_SAMPLE, at!(u.area_sample)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE, subpixel),
+        (ae::PF_Callback_AREA_SAMPLE, area),
         (ae::PF_Callback_END_SAMPLING, at!(u.end_sampling)),
         (ae::PF_Callback_COMPOSITE_RECT, at!(u.composite_rect)),
         (ae::PF_Callback_BLEND, at!(u.blend)),
@@ -4691,8 +4676,8 @@ unsafe extern "C" fn get_callback_addr(
             at!(u.iterate_origin_non_clip_src),
         ),
         (ae::PF_Callback_ITERATE_GENERIC, at!(u.iterate_generic)),
-        (ae::PF_Callback_SUBPIXEL_SAMPLE16, at!(u.subpixel_sample16)),
-        (ae::PF_Callback_AREA_SAMPLE16, at!(u.area_sample16)),
+        (ae::PF_Callback_SUBPIXEL_SAMPLE16, subpixel16),
+        (ae::PF_Callback_AREA_SAMPLE16, area16),
         (ae::PF_Callback_FILL16, at!(u.fill16)),
         (ae::PF_Callback_PREMUL_COLOR16, at!(u.premultiply_color16)),
         (ae::PF_Callback_ITERATE16, at!(u.iterate16)),
@@ -6512,7 +6497,8 @@ fn fixed(v: f64) -> ae::PF_Fixed {
     (v * 65536.0).round() as ae::PF_Fixed
 }
 
-fn unfixed(v: ae::PF_Fixed) -> f64 {
+#[inline]
+pub(crate) fn unfixed(v: ae::PF_Fixed) -> f64 {
     f64::from(v) / 65536.0
 }
 
@@ -8392,6 +8378,14 @@ pub(crate) mod tests {
         // SAFETY: all-zero is a valid PF_EffectWorld; the suite's functions
         // with a world of our own.
         unsafe {
+            // A kind of pixels it does not make.
+            let mut w: ae::PF_EffectWorld = std::mem::zeroed();
+            let bgra = ae::PF_PixelFormat_BGRA32 as _;
+            assert_eq!(
+                suite_new_world(std::ptr::null_mut(), 5, 3, 1, bgra, &mut w),
+                3
+            );
+            assert!(w.data.is_null());
             for (format, flags, rows) in [
                 (
                     ARGB32,
@@ -8776,6 +8770,82 @@ pub(crate) mod tests {
                 let mut out = std::mem::zeroed();
                 area_sample16(std::ptr::null_mut(), fixed(x), fixed(y), &params, &mut out);
                 assert_eq!(took(out), ae, "{rx},{ry} around {x},{y}");
+            }
+            free_world(&mut w);
+        }
+    }
+
+    /// What get_callback_addr gives for a quality and a kind of alpha, and what a draft
+    /// layer's own callbacks do: AE 26.2.1's samples at three places.
+    #[test]
+    fn samplers_by_number_go_by_quality_and_alpha() {
+        let mut w = asked_picture(5, 4, ARGB32);
+        // SAFETY: all-zero is valid sampling parameters; the source is set.
+        let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
+        params.src = &raw mut w;
+        (params.x_radius, params.y_radius) = (fixed(1.0), fixed(1.0));
+        let took = |f: Sample8, params: &ae::PF_SampPB| {
+            [(0.5, 0.5), (1.25, 2.75), (0.0, 0.0)].map(|(x, y)| {
+                // SAFETY: all-zero is a pixel; the parameters have a valid world.
+                let out = unsafe {
+                    let mut out = std::mem::zeroed();
+                    f(std::ptr::null_mut(), fixed(x), fixed(y), params, &mut out);
+                    out
+                };
+                [out.alpha, out.red, out.green, out.blue]
+            })
+        };
+        let given = |quality: i32, mode: u32, which: i32| {
+            let mut f: ae::PF_CallbackFunc = std::ptr::null_mut();
+            let (null, mode) = (std::ptr::null_mut(), mode as ae::PF_ModeFlags);
+            // SAFETY: the out value is a local; the number is a sampler's.
+            unsafe {
+                let e = get_callback_addr(null, quality as _, mode, which as _, &mut f);
+                assert_eq!(e, 0);
+                std::mem::transmute::<ae::PF_CallbackFunc, Sample8>(f)
+            }
+        };
+        let (low, high) = (ae::PF_Quality_LO as i32, ae::PF_Quality_HI as i32);
+        let premul = ae::PF_MF_Alpha_PREMUL as u32;
+        let straight = ae::PF_MF_Alpha_STRAIGHT as u32;
+        let subpixel = ae::PF_Callback_SUBPIXEL_SAMPLE as i32;
+        let area = ae::PF_Callback_AREA_SAMPLE as i32;
+        let nearest = [[0, 81, 150, 152], [255, 81, 0, 118], [255, 20, 90, 200]];
+        for (which, mode) in [(subpixel, premul), (subpixel, straight), (area, straight)] {
+            assert_eq!(took(given(low, mode, which), &params), nearest);
+        }
+        assert_eq!(
+            took(given(high, straight, subpixel), &params),
+            [[153, 30, 113, 188], [198, 83, 56, 122], [255, 20, 90, 200]]
+        );
+        assert_eq!(
+            took(given(high, premul, subpixel), &params),
+            [[153, 51, 120, 176], [198, 96, 53, 115], [255, 20, 90, 200]]
+        );
+        assert_eq!(
+            took(given(high, straight, area), &params),
+            [
+                [153, 30, 113, 188],
+                [142, 80, 114, 127],
+                [108, 27, 106, 191]
+            ]
+        );
+        // The premultiplied one divides by the area it is told.
+        assert_eq!(took(given(high, premul, area), &params), [[0; 4]; 3]);
+        params.area = fixed(4.0);
+        assert_eq!(
+            took(given(high, premul, area), &params),
+            [[153, 51, 120, 176], [142, 84, 94, 103], [108, 23, 62, 104]]
+        );
+        // SAFETY: all-zero is a valid PF_InData; the table given is one of functions.
+        unsafe {
+            let mut in_data: ae::PF_InData = std::mem::zeroed();
+            let mut when = still_frame();
+            when.layer.draft = true;
+            layer_in_data(&mut in_data, &when, true, [5, 4]);
+            let utils = &*in_data.utils;
+            for f in [utils.subpixel_sample, utils.area_sample] {
+                assert_eq!(took(f.unwrap(), &params), nearest);
             }
             free_world(&mut w);
         }

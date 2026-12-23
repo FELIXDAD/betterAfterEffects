@@ -1190,10 +1190,10 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 ### AE-PRJ-085 · Video Rendering and Effects setting (视频渲染和效果)
 
 - **What it does:** Chooses the GPU or CPU backend AE uses for GPU-capable effects and the renderer.
-- **Exact semantics:** Use (使用): Mercury GPU Acceleration (Metal) (macOS) / Mercury GPU Acceleration (CUDA) (NVIDIA, Windows) / Mercury GPU Acceleration (OpenCL) (deprecated) / Mercury Software Only (仅 Mercury 软件). Default: the best GPU type available on the machine; Software Only if no supported GPU. Results are intended to be identical across backends (small floating-point differences exist). Scripting `Project.gpuAccelType` (`GpuAccelType.CUDA | METAL | OPENCL | SOFTWARE`, AE 13.8) and `app.availableGPUAccelTypes`. Opening a project saved with an unavailable backend falls back silently. UNVERIFIED: whether OpenCL is still listed on Windows in AE 26.
+- **Exact semantics:** Use (使用): Mercury GPU Acceleration (Metal) (macOS) / Mercury GPU Acceleration (CUDA) (NVIDIA, Windows) / Mercury GPU Acceleration (OpenCL) (deprecated) / Mercury Software Only (仅 Mercury 软件). Default: the best GPU type available on the machine; Software Only if no supported GPU. A project without the id of a GPU is for Mercury Software Only (26.2.1). In 8 and 16 bpc the choice shows: with a GPU nothing is rounded, and often nothing clamped, between two effects that run on it (AE-CMP-005). Scripting `Project.gpuAccelType` (`GpuAccelType.CUDA | METAL | OPENCL | SOFTWARE`, AE 13.8) and `app.availableGPUAccelTypes`. Opening a project saved with an unavailable backend falls back silently. UNVERIFIED: whether OpenCL is still listed on Windows in AE 26.
 - **Priority:** P2 — BAE is GPU-only via wgpu.
 - **Owner:** bae-model (+ bae-render)
-- **Notes:** BAE decision: store the AE value for round-trip only; BAE always renders through wgpu (Metal/Vulkan/DX12) and a CPU fallback is not an M1 goal. Effect GPU/CPU parity is a per-effect concern (effects.md).
+- **Notes:** BAE decision: BAE always renders through wgpu (Metal/Vulkan/DX12); of the AE value it uses only what it means for rounding and clamping between effects (`RenderComp::software`). A CPU fallback is not an M1 goal. Effect GPU/CPU parity is a per-effect concern (effects.md).
 
 ### AE-PRJ-086 · Time Display Style (时间显示样式)
 

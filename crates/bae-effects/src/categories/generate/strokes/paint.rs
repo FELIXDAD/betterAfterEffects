@@ -216,7 +216,7 @@ impl Paint {
         u.i32s(32, &image_grid::rect4(roi))
             .u32(48, width)
             .u32(52, self.style)
-            .u32(56, self.profile | (u32::from(p.float) << 31))
+            .u32(56, self.profile | (p.store() as u32) << 30)
             .f32(60, self.opacity)
             .f32s(64, &self.gradient);
         let offset = gpu::push_uniform(&rt, &u);
@@ -256,6 +256,7 @@ pub(super) fn kernel(
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("dash.wgsl"),
                     bae_gpu::wgsl!("paint.wgsl"),

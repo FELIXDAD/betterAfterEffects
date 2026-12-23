@@ -1,6 +1,10 @@
 pub(crate) mod definitions;
 use crate::catalog::DefBuilder;
-use crate::effects::{image_grid, layer_input, sampled::Shader, temporal};
+use crate::effects::{
+    image_grid, layer_input,
+    sampled::{STORE, Shader},
+    temporal,
+};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{
@@ -369,7 +373,7 @@ impl TargetEffect for Grain {
         let eight = eight_bits(p);
         if self.kind == Kind::Add {
             let aux = [None, None, None, matte.as_ref()];
-            return ADD.dispatch(target, v, roi, input, aux, [0, eight]);
+            return ADD.dispatch_last(target, v, roi, input, aux, [0, eight]);
         }
         let (shader, entry) = if matching {
             (&MATCH, "main")
@@ -396,6 +400,8 @@ impl TargetEffect for Grain {
         )?;
         let other = if matching { reference } else { previous };
         let aux = [Some(&stats), None, other.as_ref(), matte.as_ref()];
-        shader.dispatch_at(entry, target, v, roi, input, aux, [0, eight], |_, _| {})
+        shader.dispatch_at(entry, target, v, roi, input, aux, [0, eight], |u, _| {
+            u.u32(STORE, p.store() as u32);
+        })
     }
 }

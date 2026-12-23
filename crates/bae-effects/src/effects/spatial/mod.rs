@@ -15,7 +15,7 @@ use crate::{
     params::Params,
 };
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -283,13 +283,15 @@ impl Spatial {
             Kind::Glow | Kind::Shadow | Kind::Unsharp => input.clone(),
             _ => common::premultiplied(target, input)?,
         };
-        let float = params.float;
+        let how = params.store();
         let sigma = self.sigma(p);
         match self.kind {
             Kind::Directional => {
                 let (axis, sd) = directional(p);
                 if axis.contains(&0.) && sd >= 6. {
-                    return blurred(target, &input, sigma, Edge::Transparent, out);
+                    return blur::plan_gaussian(input.rect, sigma, Edge::Transparent, out)
+                        .stored(how)
+                        .encode(target, &input);
                 }
                 dispatch(
                     target,
@@ -298,7 +300,7 @@ impl Spatial {
                     &input,
                     out,
                     &[[axis[0] as f32, axis[1] as f32, sd as f32, 0.]],
-                    float,
+                    how,
                 )
             }
             Kind::Radial => {
@@ -341,7 +343,7 @@ impl Spatial {
                             0.,
                         ],
                     ],
-                    float,
+                    how,
                 )
             }
             Kind::Mosaic => {
@@ -349,7 +351,7 @@ impl Spatial {
                 let n = [(p.f(1) as u32).clamp(1, w), (p.f(2) as u32).clamp(1, h)];
                 let grid = [[n[0] as f32, n[1] as f32, p.b(3) as u8 as f32, 0.]];
                 if p.b(3) {
-                    return dispatch(target, "mosaic_output", &input, &input, out, &grid, float);
+                    return dispatch(target, "mosaic_output", &input, &input, out, &grid, how);
                 }
                 let rows = dispatch(
                     target,
@@ -358,7 +360,7 @@ impl Spatial {
                     &input,
                     IRect::from_size(n[0], h),
                     &grid,
-                    true,
+                    Store::All,
                 )?;
                 let cells = dispatch(
                     target,
@@ -367,23 +369,25 @@ impl Spatial {
                     &rows,
                     IRect::from_size(n[0], n[1]),
                     &grid,
-                    true,
+                    Store::All,
                 )?;
-                dispatch(target, "mosaic_output", &input, &cells, out, &grid, float)
+                dispatch(target, "mosaic_output", &input, &cells, out, &grid, how)
             }
             Kind::Unsharp => {
                 let givers = spread::encode(target, params, &input)?;
-                unsharp_plan(p, input.rect, Edge::Repeat, out).encode_given(
-                    target,
-                    &input,
-                    givers.as_ref(),
-                    &pass::UNSHARP,
-                    &[
-                        [p.f(1) as f32 / 100., unsharp_threshold(p) as f32, 0., 0.],
-                        [0.; 4],
-                        [f32::from(u8::from(float)), 0., 0., 0.],
-                    ],
-                )
+                unsharp_plan(p, input.rect, Edge::Repeat, out)
+                    .stored(how)
+                    .encode_given(
+                        target,
+                        &input,
+                        givers.as_ref(),
+                        &pass::UNSHARP,
+                        &[
+                            [p.f(1) as f32 / 100., unsharp_threshold(p) as f32, 0., 0.],
+                            [0.; 4],
+                            [f32::from(u8::from(params.float)), 0., 0., 0.],
+                        ],
+                    )
             }
             Kind::LinearWipe | Kind::VenetianBlinds | Kind::RadialWipe => {
                 let blinds = self.kind == Kind::VenetianBlinds;
@@ -437,15 +441,7 @@ impl Spatial {
                     ]
                 };
                 if r <= 0. {
-                    return dispatch(
-                        target,
-                        "wipe_apply",
-                        &input,
-                        &input,
-                        out,
-                        &args(true),
-                        float,
-                    );
+                    return dispatch(target, "wipe_apply", &input, &input, out, &args(true), how);
                 }
                 let plan = blur::plan_box(layer, [r; 2], 3, Edge::Repeat, out);
                 let matte_rect = plan.read.intersect(&layer);
@@ -456,18 +452,10 @@ impl Spatial {
                     &input,
                     matte_rect,
                     &args(false),
-                    float,
+                    Store::All,
                 )?;
                 let soft = plan.encode(target, &matte)?;
-                dispatch(
-                    target,
-                    "wipe_apply",
-                    &input,
-                    &soft,
-                    out,
-                    &args(false),
-                    float,
-                )
+                dispatch(target, "wipe_apply", &input, &soft, out, &args(false), how)
             }
             Kind::Shadow => {
                 // Whole pixels: the shadow's texels lie on the layer's.
@@ -480,6 +468,7 @@ impl Spatial {
                     Edge::Transparent,
                     region,
                 )
+                .stored(how)
                 .encode_between(
                     target,
                     &input,
@@ -492,7 +481,6 @@ impl Spatial {
                             p.b(6) as u8 as f32,
                         ],
                         color(p, 1),
-                        [f32::from(u8::from(float)), 0., 0., 0.],
                     ],
                 )?;
                 image.rect = out;
@@ -535,7 +523,8 @@ impl Spatial {
         if plan.read.intersect(&input.rect).is_empty() {
             return Ok(input.clone());
         }
-        plan.encode_between(target, input, &pass::GLOW, &settings)
+        plan.stored(p.p.store())
+            .encode_between(target, input, &pass::GLOW, &settings)
     }
 }
 

@@ -18,7 +18,8 @@ struct Waves {
     // middle, in radii.
     layer:vec4f,
     // Whether all waves have one place and shrink from the first to the last
-    // (1), and their widest stroke; where this band of the output starts.
+    // (1) and how the result is written (2, 4: `fx_stored`), and their widest
+    // stroke; where this band of the output starts.
     order:vec4f,
     points:array<vec4f,128>,
     waves:array<Wave,512>,
@@ -255,7 +256,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
     // The waves from the last, on top, to the first: none under a full one.
     var top=u32(u.shape.x);
     var bottom=0u;
-    if u.order.x!=0. {
+    if (u32(u.order.x)&1u)!=0u {
         // Those as large as the pixel is far, and not too large.
         let far=length(corner+0.5-u.waves[0].geom.xy);
         top=smaller_than((far-1.)/u.threshold.y,top);
@@ -270,5 +271,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
             result+=vec4f(w.color.rgb*alpha,alpha)*(1.-result.a);
         }
     }
-    textureStore(out,vec2i(id.xy)+vec2i(u.order.zw),result);
+    textureStore(out,vec2i(id.xy)+vec2i(u.order.zw),fx_stored(result,u32(u.order.x)>>1u));
 }
