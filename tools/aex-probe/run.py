@@ -5,6 +5,8 @@
     python3 tools/aex-probe/run.py ae      # AE's (macOS, through tools/ae/aectl)
     python3 tools/aex-probe/run.py diff [name ...]
 
+`bae` and `ae` ask only the groups named after them, if any: `ae callbacks events`.
+
 Answers and pictures go to target/aex-probe/. `ae` puts one plug-in into AE's
 MediaCore folder, restarts the AE that aectl started, and takes it out again.
 """
@@ -66,8 +68,8 @@ def resources(pipls):
     return head + bytes(240) + data + table
 
 
-def build():
-    subprocess.run([CARGO, "build", "-p", "bae", "-p", "bae-aex-runner", "-p", "bae-aex-probe"], check=True, cwd=root)
+def build(crates=("bae", "bae-aex-runner", "bae-aex-probe")):
+    subprocess.run([CARGO, "build", *(a for c in crates for a in ("-p", c))], check=True, cwd=root)
     bundle = work / "plug-ins" / "BAE Probe" / "BAE Probe.plugin"
     shutil.rmtree(bundle, ignore_errors=True)
     inside = bundle / "Contents"
@@ -157,8 +159,7 @@ def bae():
 def ae():
     """Only what this needs of AE: aectl's own lock, start and stop."""
     bundle = work / "plug-ins" / "BAE Probe"
-    if not bundle.exists():
-        build()
+    build(["bae-aex-probe"])
     pictures = fresh("ae")
     scene = (here / "scene.js").read_text()
     draw = """
@@ -175,6 +176,18 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
         body += f"(function () {{ app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.project.bitsPerChannel = {depth}; var DEPTH = {depth}, OUT = {json.dumps(str(pictures) + '/')};\n{scene}\n{draw}\nall.push(DEPTH + ': ' + scenes.length + ' scenes ' + bad.join('; ')); }}());\n"
     body += "app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return all.join(' | '); }())"
     jsx.write_text(body)
+    # Events come while AE draws its panels: a comp stays open, its effect
+    # selected, between two scripts. Then what the data is made into by a copy.
+    (work / "ae-open.jsx").write_text(
+        "(function () { app.beginSuppressDialogs(); app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject();\n"
+        f"{scene}\n"
+        "var i, c, l, fx; for (i = 1; i <= app.project.numItems; i += 1) if (app.project.item(i).name === 'c18') c = app.project.item(i);\n"
+        "c.openInViewer(); l = c.layer(1); l.selected = true; fx = l.property('ADBE Effect Parade').property(1); fx.selected = true;\n"
+        "i = app.findMenuCommandId('Effect Controls') || app.findMenuCommandId('效果控件'); if (i) app.executeCommand(i); c.time = 0.4; return 'open'; }())"
+    )
+    (work / "ae-close.jsx").write_text(
+        "(function () { var c = app.project.activeItem, l = c.layer(1); l.duplicate(); c.time = 1.2; app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return 'closed'; }())"
+    )
     aectl = str(root / "tools/ae/aectl")
     there = MEDIACORE / "BAE Probe"
     # Folders that are only made for this go again.
@@ -197,6 +210,10 @@ while kill -0 $R 2>/dev/null; do
     echo "AE does not come back from: $(cat '{work}/ae.at')"; kill $R; exit 9
   fi
 done
+wait $R
+'{aectl}' run '{work}/ae-open.jsx' --timeout 120
+sleep 6
+'{aectl}' run '{work}/ae-close.jsx' --timeout 60
 """
     q = subprocess.run([aectl, "lock", "--lock-timeout", "1500", "--", "/bin/bash", "-c", steps], cwd=root, capture_output=True, text=True)
     print(q.stdout[-1500:], q.stderr[-1500:])
@@ -241,4 +258,6 @@ def diff(only):
 if __name__ == "__main__":
     work.mkdir(parents=True, exist_ok=True)
     mode, *rest = sys.argv[1:] or ["help"]
+    if mode in ("bae", "ae"):
+        (work / "only.txt").write_text(" ".join(rest))
     {"bae": bae, "ae": ae, "diff": lambda: diff(rest), "build": build}.get(mode, lambda: print(__doc__))()

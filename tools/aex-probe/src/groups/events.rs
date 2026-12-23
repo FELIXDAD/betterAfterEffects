@@ -131,6 +131,8 @@ fn told(data: Option<Data>) -> String {
 
 // ------------------------------------------------------- arbitrary data
 
+/// (AE's places for an answer are not aligned: a keyframe's is in the middle of
+/// its stream's bytes.)
 unsafe fn arbitrary(m: &mut Moment<'_>) {
     let extra = &mut *m.extra.cast::<ae::PF_ArbParamsExtra>();
     let i = *m.i;
@@ -160,7 +162,7 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
     let (function, case, value) = match which {
         w if w == ae::PF_Arbitrary_NEW_FUNC as i32 => {
             let p = &mut u.new_func_params;
-            *p.arbPH = make(&i, 1, 20.0);
+            p.arbPH.write_unaligned(make(&i, 1, 20.0));
             ("NEW_FUNC", String::new(), refcon(p.refconPV).to_owned())
         }
         w if w == ae::PF_Arbitrary_DISPOSE_FUNC as i32 => {
@@ -176,8 +178,9 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
         w if w == ae::PF_Arbitrary_COPY_FUNC as i32 => {
             let p = &mut u.copy_func_params;
             let from = read(&i, p.src_arbH);
-            let to = has((*p.dst_arbPH).is_null());
-            *p.dst_arbPH = make(&i, 2, from.map_or(-1.0, |d| d.value));
+            let to = has(p.dst_arbPH.read_unaligned().is_null());
+            p.dst_arbPH
+                .write_unaligned(make(&i, 2, from.map_or(-1.0, |d| d.value)));
             (
                 "COPY_FUNC",
                 told(from),
@@ -186,7 +189,7 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
         }
         w if w == ae::PF_Arbitrary_FLAT_SIZE_FUNC as i32 => {
             let p = &mut u.flat_size_func_params;
-            *p.flat_data_sizePLu = size_of::<Data>() as _;
+            p.flat_data_sizePLu.write_unaligned(size_of::<Data>() as _);
             (
                 "FLAT_SIZE_FUNC",
                 told(read(&i, p.arbH)),
@@ -214,7 +217,8 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
             let data = fits
                 .then(|| flat.read_unaligned())
                 .filter(|d| d.mark == MARK);
-            *p.arbPH = make(&i, 4, data.map_or(-1.0, |d| d.value));
+            p.arbPH
+                .write_unaligned(make(&i, 4, data.map_or(-1.0, |d| d.value)));
             (
                 "UNFLATTEN_FUNC",
                 told(data),
@@ -224,9 +228,9 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
         w if w == ae::PF_Arbitrary_INTERP_FUNC as i32 => {
             let p = &mut u.interp_func_params;
             let (a, b) = (read(&i, p.left_arbH), read(&i, p.right_arbH));
-            let to = has((*p.interpPH).is_null());
+            let to = has(p.interpPH.read_unaligned().is_null());
             let (x, y) = (a.map_or(-1.0, |d| d.value), b.map_or(-1.0, |d| d.value));
-            *p.interpPH = make(&i, 3, x + (y - x) * p.tF);
+            p.interpPH.write_unaligned(make(&i, 3, x + (y - x) * p.tF));
             let case = format!("{} and {} at {:.4}", told(a), told(b), p.tF);
             (
                 "INTERP_FUNC",
@@ -238,12 +242,13 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
             let p = &mut u.compare_func_params;
             let (a, b) = (read(&i, p.a_arbH), read(&i, p.b_arbH));
             let (x, y) = (a.map(|d| d.value), b.map(|d| d.value));
-            *p.compareP = match x.partial_cmp(&y) {
+            let compared = match x.partial_cmp(&y) {
                 Some(std::cmp::Ordering::Equal) => ae::PF_ArbCompare_EQUAL,
                 Some(std::cmp::Ordering::Less) => ae::PF_ArbCompare_LESS,
                 Some(std::cmp::Ordering::Greater) => ae::PF_ArbCompare_MORE,
                 None => ae::PF_ArbCompare_NOT_EQUAL,
             } as _;
+            p.compareP.write_unaligned(compared);
             (
                 "COMPARE_FUNC",
                 format!("{} and {}", told(a), told(b)),
@@ -252,7 +257,7 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
         }
         w if w == ae::PF_Arbitrary_PRINT_SIZE_FUNC as i32 => {
             let p = &mut u.print_size_func_params;
-            *p.print_sizePLu = 32;
+            p.print_sizePLu.write_unaligned(32);
             (
                 "PRINT_SIZE_FUNC",
                 told(read(&i, p.arbH)),
@@ -275,7 +280,7 @@ unsafe fn arbitrary(m: &mut Moment<'_>) {
             let n = (p.bytes_to_scanLu as usize).min(64);
             let text = std::slice::from_raw_parts(p.bufPC.cast::<u8>(), n);
             let text = String::from_utf8_lossy(text).into_owned();
-            *p.arbPH = make(&i, 5, 50.0);
+            p.arbPH.write_unaligned(make(&i, 5, 50.0));
             ("SCAN_FUNC", text, refcon(p.refconPV).to_owned())
         }
         _ => ("unknown", format!("{which}"), String::new()),

@@ -64,6 +64,17 @@ pub fn note(name: &str, condition: &str, err: &str, value: &str) {
     }
 }
 
+/// Whether group `name` is to be asked: all are, unless `only.txt` in the folder
+/// names some (`run.py ae callbacks events`).
+pub fn asked(name: &str) -> bool {
+    static ONLY: OnceLock<Vec<String>> = OnceLock::new();
+    let only = ONLY.get_or_init(|| {
+        let text = std::fs::read_to_string(folder().join("only.txt")).unwrap_or_default();
+        text.split_whitespace().map(str::to_owned).collect()
+    });
+    only.is_empty() || only.iter().any(|o| o == name)
+}
+
 /// Notes what is asked now.
 pub fn at(what: &str) {
     let _ = std::fs::write(path("at"), what);

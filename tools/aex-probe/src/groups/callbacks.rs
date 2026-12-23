@@ -41,27 +41,37 @@ pub fn ask(m: &mut Moment<'_>) {
 }
 
 unsafe fn run(cx: &Moment<'_>) {
+    crate::log::at(&format!("callbacks inter: {}", cx.condition()));
+    inter(cx);
     // What does not depend on the frame is asked in the first scene only.
     if cx.case == Some(1) || cx.kind == crate::Kind::Legacy {
         always(cx);
     }
-    inter(cx);
 }
 
 unsafe fn always(cx: &Moment<'_>) {
-    ansi(cx);
-    color(cx);
-    handles(cx);
-    worlds(cx);
-    addresses(cx);
-    platform(cx);
-    sampling(cx);
-    fills(cx);
-    copies(cx);
-    premultiplies(cx);
-    transfers(cx);
-    kernels(cx);
-    iterates(cx);
+    type Part = (&'static str, unsafe fn(&Moment<'_>));
+    // Last what a host might stop at.
+    const PARTS: [Part; 14] = [
+        ("ansi", ansi),
+        ("color", color),
+        ("handles", handles),
+        ("addresses", addresses),
+        ("platform", platform),
+        ("fills", fills),
+        ("copies", copies),
+        ("premultiplies", premultiplies),
+        ("sampling", sampling),
+        ("iterates", iterates),
+        ("worlds", worlds),
+        ("transfers", transfers),
+        ("kernels", kernels),
+        ("wrong", wrong),
+    ];
+    for (name, part) in PARTS {
+        crate::log::at(&format!("callbacks {name}: {}", cx.condition()));
+        part(cx);
+    }
 }
 
 unsafe fn utils(cx: &Moment<'_>) -> &'static ae::_PF_UtilCallbacks {
@@ -1509,11 +1519,48 @@ unsafe fn inter(cx: &Moment<'_>) {
             if null { "null" } else { "given" },
         );
     }
+    checkouts(cx, &(0..data.num_params).collect::<Vec<_>>());
+    let checkin = have!(cx, "inter.checkin_param", data.inter.checkin_param);
+    let mut empty: ae::PF_ParamDef = std::mem::zeroed();
+    let err = checkin(me, &mut empty);
+    cx.note("inter.checkin_param", "never checked out", err, "");
+    if let Some(f) = data.inter.abort {
+        cx.note("inter.abort", "in a render", f(me), "");
+    }
+    if let Some(f) = data.inter.progress {
+        for (a, b) in [(0, 10), (5, 10), (10, 10), (20, 10), (3, 0), (-1, 10)] {
+            cx.note("inter.progress", &format!("{a} of {b}"), f(me, a, b), "");
+        }
+    }
+    if let Some(f) = data.inter.checkout_layer_audio {
+        let mut audio: ae::PF_LayerAudio = null_mut();
+        for index in [0, 1, 1000] {
+            let err = f(me, index, 0, 1000, 1000, 48000 << 16, 2, 2, 1, &mut audio);
+            let has = if audio.is_null() { "null" } else { "given" };
+            cx.note("inter.checkout_layer_audio", &format!("{index}"), err, has);
+            if err == 0
+                && !audio.is_null()
+                && let Some(f) = data.inter.checkin_layer_audio
+            {
+                cx.note(
+                    "inter.checkin_layer_audio",
+                    &format!("{index}"),
+                    f(me, audio),
+                    "",
+                );
+            }
+        }
+    }
+}
+
+/// Parameters checked out at the frame's time and at others.
+unsafe fn checkouts(cx: &Moment<'_>, indices: &[i32]) {
+    let data = *cx.i;
+    let me = data.effect_ref;
     let checkout = have!(cx, "inter.checkout_param", data.inter.checkout_param);
     let checkin = have!(cx, "inter.checkin_param", data.inter.checkin_param);
     let (now, step, scale) = (data.current_time, data.time_step, data.time_scale);
-    let n = data.num_params;
-    for index in (-1..n + 2).chain([1000]) {
+    for &index in indices {
         for (when, t, st, sc) in [
             ("now", now, step, scale),
             ("a frame later", now + step, step, scale),
@@ -1548,36 +1595,14 @@ unsafe fn inter(cx: &Moment<'_>) {
             }
         }
     }
-    let mut empty: ae::PF_ParamDef = std::mem::zeroed();
-    let err = checkin(me, &mut empty);
-    cx.note("inter.checkin_param", "never checked out", err, "");
-    if let Some(f) = data.inter.abort {
-        cx.note("inter.abort", "in a render", f(me), "");
-    }
-    if let Some(f) = data.inter.progress {
-        for (a, b) in [(0, 10), (5, 10), (10, 10), (20, 10), (3, 0), (-1, 10)] {
-            cx.note("inter.progress", &format!("{a} of {b}"), f(me, a, b), "");
-        }
-    }
-    if let Some(f) = data.inter.checkout_layer_audio {
-        let mut audio: ae::PF_LayerAudio = null_mut();
-        for index in [0, 1, 1000] {
-            let err = f(me, index, 0, 1000, 1000, 48000 << 16, 2, 2, 1, &mut audio);
-            let has = if audio.is_null() { "null" } else { "given" };
-            cx.note("inter.checkout_layer_audio", &format!("{index}"), err, has);
-            if err == 0
-                && !audio.is_null()
-                && let Some(f) = data.inter.checkin_layer_audio
-            {
-                cx.note(
-                    "inter.checkin_layer_audio",
-                    &format!("{index}"),
-                    f(me, audio),
-                    "",
-                );
-            }
-        }
-    }
+}
+
+/// What a plug-in should not do.
+unsafe fn wrong(cx: &Moment<'_>) {
+    let data = *cx.i;
+    let me = data.effect_ref;
+    let n = data.num_params;
+    checkouts(cx, &[-1, n, n + 1, 1000]);
     if let Some(f) = data.inter.add_param {
         let mut p: ae::PF_ParamDef = std::mem::zeroed();
         p.param_type = ae::PF_Param_SLIDER as _;

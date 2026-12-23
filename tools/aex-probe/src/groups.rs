@@ -28,6 +28,9 @@ pub fn ask(m: &mut Moment<'_>) {
     let condition = m.condition();
     must(m);
     for (name, group) in GROUPS {
+        if !log::asked(name) {
+            continue;
+        }
         log::at(&format!("{name}: {condition}"));
         group(m);
     }
