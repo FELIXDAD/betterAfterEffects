@@ -194,6 +194,82 @@ fn ellipse_mask_coverage_matches_its_area() {
     assert_alpha(&img, 10, 20, 0.0, 0, "bounding box corner");
 }
 
+/// A mask is merged where it is and nowhere else: small ones with feathers of
+/// their own (and rasters of their own scale), at the layer's edges and beyond,
+/// give what each of them alone gives, put together.
+#[test]
+fn small_masks_merge_as_each_of_them_is_alone() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let req = RenderRequest::default();
+    let (w, h) = (200, 140);
+    let parts = [
+        (MaskMode::Add, [20.0, 20.0, 90.0, 80.0], 0.0, 0.8, false),
+        (
+            MaskMode::Difference,
+            [60.5, 40.25, 130.0, 100.0],
+            30.0,
+            0.7,
+            false,
+        ),
+        (
+            MaskMode::Subtract,
+            [-40.0, 60.0, 40.0, 180.0],
+            9.0,
+            0.6,
+            false,
+        ),
+        (
+            MaskMode::Lighten,
+            [150.0, -20.0, 260.0, 30.0],
+            50.0,
+            0.9,
+            false,
+        ),
+        (
+            MaskMode::Difference,
+            [300.0, 10.0, 340.0, 50.0],
+            4.0,
+            1.0,
+            false,
+        ),
+        (MaskMode::Add, [100.0, 90.0, 104.0, 94.0], 2.0, 1.0, false),
+        (
+            MaskMode::Subtract,
+            [10.0, 10.0, 190.0, 130.0],
+            16.0,
+            0.4,
+            true,
+        ),
+        (MaskMode::Add, [120.0, 110.0, 180.0, 135.0], 1.0, 0.5, false),
+    ];
+    let masks: Vec<RenderMask> = parts
+        .iter()
+        .map(|&(mode, [x0, y0, x1, y1], feather, opacity, inverted)| {
+            let mut m = mask(mode, ellipse_path(x0, y0, x1, y1));
+            m.feather = [feather, feather];
+            m.opacity = opacity;
+            m.inverted = inverted;
+            m
+        })
+        .collect();
+    let alone: Vec<Image> = masks
+        .iter()
+        .map(|m| {
+            let mut m = m.clone();
+            m.mode = MaskMode::Add;
+            render(&mut r, &masked_comp(w, h, vec![m]), &req)
+        })
+        .collect();
+    let modes: Vec<MaskMode> = masks.iter().map(|m| m.mode).collect();
+    let img = render(&mut r, &masked_comp(w, h, masks), &req);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+        let m: Vec<f64> = alone.iter().map(|i| i.alpha_f(x, y)).collect();
+        // (Each of them is rounded.)
+        assert_alpha(&img, x, y, combine(&modes, &m), 2, "together");
+    }
+}
+
 /// Differences among other masks, twice in one layer and in only one of two
 /// layers that share the atlas page: each is from what is merged before it.
 #[test]

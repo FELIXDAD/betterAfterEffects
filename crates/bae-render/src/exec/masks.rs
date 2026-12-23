@@ -124,6 +124,30 @@ struct Round {
     draws: Vec<Draw>,
 }
 
+/// The texels of `node`'s accumulator at `place` that the raster `r` reaches:
+/// its window and the texel around it that a bilinear sample blends into.
+fn part_of(node: &MaskNode, r: &MaskRaster, place: &Place) -> Option<Place> {
+    let corner = [node.rect.x0, node.rect.y0].map(f64::from);
+    let own = [r.rect.x0, r.rect.y0].map(f64::from);
+    let mut part = *place;
+    for i in 0..2 {
+        // Raster texels → layer pixels → accumulator texels → its window's.
+        let at = |texel: f64| {
+            (own[i] + texel * r.pixel_scale[i] - corner[i]) / node.pixel_scale
+                - f64::from(node.window[i])
+        };
+        let size = f64::from(place.size[i]);
+        let lo = at(f64::from(r.window[i]) - 1.0).floor().clamp(0.0, size) as u32;
+        let hi = at(f64::from(r.window[i + 2]) + 1.0).ceil().clamp(0.0, size) as u32;
+        if hi <= lo {
+            return None;
+        }
+        part.origin[i] += lo;
+        part.size[i] = hi - lo;
+    }
+    Some(part)
+}
+
 /// Encodes every mask node of `graph`; returns their outputs by node index.
 pub(super) fn encode(
     ctx: &mut ExecCtx<'_>,
@@ -414,6 +438,16 @@ pub(super) fn encode(
         for (k, r) in m.rasters.iter().enumerate() {
             let rp = &places[first_raster + k];
             let [sx, sy] = r.pixel_scale;
+            // Where it is 0 most modes leave what is there: only its own part
+            // is drawn, a small one of the layer as a rule.
+            let own = match r.mode {
+                MaskMode::Intersect | MaskMode::Darken => *place,
+                _ if r.value[0] != 0.0 => *place,
+                _ => match part_of(m, r, place) {
+                    Some(part) => part,
+                    None => continue,
+                },
+            };
             // (From nothing, the first is what it is.)
             let differs = r.mode == MaskMode::Difference && k > 0;
             let rounds = &mut acc_rounds[place.page];
@@ -422,10 +456,10 @@ pub(super) fn encode(
                 if rounds.len() == round {
                     rounds.push(Round::default());
                 }
-                rounds[round].copied.push(*place);
+                rounds[round].copied.push(own);
             }
             rounds[round].draws.push(Draw {
-                scissor: *place,
+                scissor: own,
                 first: records.len() as u32,
                 count: 1,
                 blend: match r.mode {
