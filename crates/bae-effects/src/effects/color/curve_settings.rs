@@ -131,6 +131,22 @@ impl CurveSettings {
         }
     }
 
+    /// The channel as the effect draws it: [`Self::samples`], and in 32 bpc
+    /// (`float`) with what lies past black and white.
+    pub(super) fn sampled(&self, channel: usize, float: bool) -> super::curves::Sampled {
+        match self {
+            Self::Points(p) => super::curves::spline(&mut p[channel].clone(), float),
+            Self::Map(_) => {
+                let values = self.samples(channel);
+                let step = |i: usize| (values[i + 1] - values[i]) * 1023.0;
+                super::curves::Sampled {
+                    values,
+                    ends: [step(0), step(1022)],
+                }
+            }
+        }
+    }
+
     /// The channel as AE's 256-entry table (whole steps): a curve's spline
     /// sampled at each input level, or the map.
     pub fn table(&self, channel: usize) -> [f64; MAP_LEN] {

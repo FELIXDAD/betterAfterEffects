@@ -5,7 +5,9 @@ use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
-pub(super) const UNIFORM_BYTES: usize = 16 + 5 * 2048;
+pub(super) const UNIFORM_BYTES: usize = SAMPLES + 5 * 2048;
+/// Where the curves' samples start.
+const SAMPLES: usize = 16 + 5 * 16;
 
 #[derive(Debug)]
 pub(crate) struct Curves(pub EffectDef);
@@ -31,9 +33,22 @@ impl Curves {
     }
 }
 
-// Natural cubic through ordered knots. The tridiagonal system has zero
-// second derivatives at both endpoints. Outside the knots the curve is flat.
+/// A curve over the input range and how fast it goes on below 0 and above 1.
+pub(super) struct Sampled {
+    pub values: [f64; 1024],
+    pub ends: [f64; 2],
+}
+
+/// The curve through `points` in 8 and 16 bpc: flat outside them.
 pub(super) fn samples(points: &mut Vec<[f64; 2]>) -> [f64; 1024] {
+    spline(points, false).values
+}
+
+// Natural cubic through ordered knots. The tridiagonal system has zero
+// second derivatives at both endpoints. Outside the knots the curve is flat;
+// `open` (32 bpc, AE 26.2.1) it goes straight on below a first knot at input 0
+// and above a last one at input or output 1.
+pub(super) fn spline(points: &mut Vec<[f64; 2]>, open: bool) -> Sampled {
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     points.dedup_by(|a, b| a[0] == b[0]);
     let n = points.len();
@@ -52,14 +67,31 @@ pub(super) fn samples(points: &mut Vec<[f64; 2]>) -> [f64; 1024] {
     for i in (0..n - 1).rev() {
         second[i] = second[i] * second[i + 1] + rhs[i];
     }
+    let slope = |i: usize| {
+        let ([x0, y0], [x1, y1]) = (points[i], points[i + 1]);
+        ((y1 - y0) / (x1 - x0), (x1 - x0) / 6.)
+    };
+    let ([first, _], [last, end]) = (points[0], points[n - 1]);
+    let mut ends = [0.; 2];
+    if open && n > 1 && first <= 0. {
+        let (straight, sixth) = slope(0);
+        ends[0] = straight - sixth * (2. * second[0] + second[1]);
+    }
+    if open && n > 1 && (last >= 1. || end >= 1.) {
+        let (straight, sixth) = slope(n - 2);
+        ends[1] = straight + sixth * (second[n - 2] + 2. * second[n - 1]);
+    }
     let mut i = 0;
-    std::array::from_fn(|k| {
+    let values = std::array::from_fn(|k| {
         let x = k as f64 / 1023.;
         while i + 1 < n && x >= points[i + 1][0] {
             i += 1;
         }
         let [x0, y0] = points[i];
-        if i + 1 == n || x <= x0 {
+        if i + 1 == n {
+            return y0 + ends[1] * (x - x0);
+        }
+        if x <= x0 {
             return y0;
         }
         let [x1, y1] = points[i + 1];
@@ -69,7 +101,8 @@ pub(super) fn samples(points: &mut Vec<[f64; 2]>) -> [f64; 1024] {
         a * y0
             + b * y1
             + ((a * a * a - a) * second[i] + (b * b * b - b) * second[i + 1]) * dx * dx / 6.
-    })
+    });
+    Sampled { values, ends }
 }
 
 impl Effect for Curves {
@@ -128,9 +161,26 @@ impl Curves {
         let mut active = 0;
         for ch in changed {
             active |= 1 << ch;
-            for (i, pair) in settings.samples(ch).as_chunks::<2>().0.iter().enumerate() {
-                let pack = |x: f64| (x.clamp(0., 1.) * 65535.).round() as u32;
-                u.u32(16 + ch * 2048 + i * 4, pack(pair[0]) | pack(pair[1]) << 16);
+            let curve = settings.sampled(ch, p.float);
+            // In 32 bpc a curve can go past black and white between its points.
+            let (least, most) = if p.float {
+                let of = |f: fn(f64, f64) -> f64| curve.values.into_iter().fold(curve.values[0], f);
+                (of(f64::min), of(f64::max))
+            } else {
+                (0., 1.)
+            };
+            let span = most - least;
+            let [below, above] = curve.ends;
+            u.f32s(16 + ch * 16, &[least, span, below, above].map(|v| v as f32));
+            for (i, pair) in curve.values.as_chunks::<2>().0.iter().enumerate() {
+                let pack = |x: f64| {
+                    let part = (x - least) / span.max(1e-12);
+                    (part.clamp(0., 1.) * 65535.).round() as u32
+                };
+                u.u32(
+                    SAMPLES + ch * 2048 + i * 4,
+                    pack(pair[0]) | pack(pair[1]) << 16,
+                );
             }
         }
         u.u32(12, active);
@@ -147,5 +197,32 @@ mod tests {
         let y = samples(&mut vec![[1., 1.], [1. / 3., 0.75], [0., 0.]]);
         assert_eq!([y[0], y[341], y[1023]], [0., 0.75, 1.]);
         assert!(y[170] > 0.375);
+    }
+
+    /// Read off After Effects 26.2.1 in 32 bpc, a ramp from -0.4 to 2.
+    #[test]
+    fn in_32_bpc_a_curve_goes_on_past_its_ends() {
+        let level = |p: &[[u8; 2]]| p.iter().map(|p| p.map(|v| f64::from(v) / 255.)).collect();
+        for (points, ends) in [
+            (&[[0, 0], [90, 120], [255, 240]][..], [1.441, 0.531]),
+            (&[[0, 0], [128, 240], [255, 255]], [2.316, -0.319]),
+            (&[[0, 0], [100, 200], [180, 255]], [2.365, 0.396]),
+            (&[[0, 0], [200, 254]], [1.27, 0.]),
+            (&[[30, 0], [200, 255]], [0., 1.5]),
+            (&[[60, 80], [130, 60], [190, 200]], [0., 0.]),
+        ] {
+            let mut points: Vec<[f64; 2]> = level(points);
+            let got = spline(&mut points, true);
+            let off = |i: usize| (got.ends[i] - ends[i]).abs();
+            assert!(
+                off(0) < 0.002 && off(1) < 0.002,
+                "{points:?}: {:?}",
+                got.ends
+            );
+            assert_eq!(spline(&mut points, false).ends, [0.; 2]);
+        }
+        let over = spline(&mut level(&[[0, 0], [128, 240], [255, 255]]), true);
+        let most = over.values.into_iter().fold(0., f64::max);
+        assert!((most - 1.05).abs() < 0.01, "{most}");
     }
 }
