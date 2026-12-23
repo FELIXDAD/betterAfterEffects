@@ -24,9 +24,10 @@ pub struct FolderLook {
     /// The files with the names sought (in lower case), in the order they
     /// were come across.
     named: HashMap<String, Vec<PathBuf>>,
-    /// One of the folders was changing: they are read once more. (A disk may
-    /// tell the time to two seconds only.)
-    changing: bool,
+    /// The folders are read once more: what came in just after they were read
+    /// may have left the time as it was. (Windows' clock moves every 16 ms, a
+    /// disk may tell the time to two seconds only.)
+    once_more: bool,
     looked: Option<Instant>,
     /// How often the folders were read.
     #[cfg(test)]
@@ -52,9 +53,9 @@ impl FolderLook {
         if others || self.looked.is_none_or(|at| at.elapsed() >= pause) {
             let changed =
                 !others && (self.folders.iter()).any(|(folder, time)| changed_at(folder) != *time);
-            if others || changed || self.changing {
+            if others || changed || self.once_more {
                 (self.files, self.roots) = (files, roots);
-                self.changing = changed;
+                self.once_more = others || changed;
                 self.read(resolver.search_depth);
             }
             self.looked = Some(Instant::now());
@@ -135,6 +136,18 @@ fn changed_at(folder: &Path) -> Option<SystemTime> {
 mod tests {
     use super::*;
 
+    fn file(name: &str) -> (PrimPath, AssetFile) {
+        let file = AssetFile {
+            relative: None,
+            original: format!("local:1/{name}"),
+            size: 4,
+            mtime_ms: None,
+            hash: None,
+            trim_start: None,
+        };
+        (PrimPath::new(&format!("/{}", &name[..1])).unwrap(), file)
+    }
+
     #[test]
     fn folders_are_read_again_only_when_they_changed() {
         let dir = tempfile::tempdir().unwrap();
@@ -143,17 +156,6 @@ mod tests {
         fs::create_dir_all(&deep).unwrap();
         fs::create_dir_all(&team).unwrap();
         let resolver = AssetResolver::new(Some(root.to_owned()), Vec::new());
-        let file = |name: &str| {
-            let file = AssetFile {
-                relative: None,
-                original: format!("local:1/{name}"),
-                size: 4,
-                mtime_ms: None,
-                hash: None,
-                trim_start: None,
-            };
-            (PrimPath::new(&format!("/{}", &name[..1])).unwrap(), file)
-        };
         let files = || vec![file("A.png"), file("b.png")];
         let mut look = FolderLook::default();
         let mut find = |files, pause| {
@@ -162,32 +164,58 @@ mod tests {
             found.sort();
             (found, look.reads)
         };
+        // A change just after the last may have the same time.
+        let later = || std::thread::sleep(Duration::from_millis(50));
         let now = Duration::ZERO;
+        // Read, and once more: something may have come in meanwhile.
         assert_eq!(find(files(), now), (vec![], 1));
+        assert_eq!(find(files(), now), (vec![], 2));
         // Nothing new; nor what the team's edits write.
+        later();
         fs::write(team.join("1.edits"), b"edit").unwrap();
-        assert_eq!(find(files(), now), (vec![], 1));
+        assert_eq!(find(files(), now), (vec![], 2));
         // A copy that is not whole yet, deep down: the folders are read, and
         // once more; then only the file is looked at.
         let (a, b) = (deep.join("a.PNG"), root.join("b.png"));
         fs::write(&a, b"aa").unwrap();
-        assert_eq!(find(files(), now), (vec![], 2));
         assert_eq!(find(files(), now), (vec![], 3));
+        assert_eq!(find(files(), now), (vec![], 4));
         fs::write(&a, b"aaaa").unwrap();
-        assert_eq!(find(files(), now), (vec![a.clone()], 3));
+        assert_eq!(find(files(), now), (vec![a.clone()], 4));
         // Not asked before the pause is over.
+        later();
         fs::write(&b, b"bbbb").unwrap();
         let hour = Duration::from_secs(3600);
-        assert_eq!(find(files(), hour), (vec![a.clone()], 3));
-        assert_eq!(find(files(), now), (vec![a.clone(), b.clone()], 4));
-        assert_eq!(find(files(), now).1, 5);
+        assert_eq!(find(files(), hour), (vec![a.clone()], 4));
+        assert_eq!(find(files(), now), (vec![a.clone(), b.clone()], 5));
+        assert_eq!(find(files(), now).1, 6);
         // Gone again.
+        later();
         fs::remove_file(&a).unwrap();
-        assert_eq!(find(files(), hour), (vec![b.clone()], 5));
-        assert_eq!(find(files(), now), (vec![b.clone()], 6));
+        assert_eq!(find(files(), hour), (vec![b.clone()], 6));
+        assert_eq!(find(files(), now), (vec![b.clone()], 7));
         // Another file is sought: at once.
-        assert_eq!(find(vec![file("b.png")], hour), (vec![b], 7));
+        assert_eq!(find(vec![file("b.png")], hour), (vec![b], 8));
         assert_eq!(find(vec![], now).0, Vec::<PathBuf>::new());
+    }
+
+    /// What came in just after a folder was read may leave its time as it was.
+    #[test]
+    fn a_file_that_came_in_without_a_new_time_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let resolver = AssetResolver::new(Some(dir.path().to_owned()), Vec::new());
+        let mut look = FolderLook::default();
+        let mut find = || look.find(&resolver, vec![file("a.png")], Duration::ZERO);
+        let time = changed_at(dir.path()).unwrap();
+        assert!(find().is_empty());
+        let path = dir.path().join("a.png");
+        fs::write(&path, b"1234").unwrap();
+        // (Windows does not open a folder like this, but its clock is slow.)
+        if cfg!(unix) {
+            let folder = fs::File::open(dir.path()).unwrap();
+            folder.set_modified(time).unwrap();
+        }
+        assert_eq!(find().into_values().collect::<Vec<_>>(), [path]);
     }
 
     /// The same file as [`AssetResolver::resolve`] finds.
