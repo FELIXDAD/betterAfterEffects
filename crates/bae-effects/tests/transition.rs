@@ -169,47 +169,84 @@ fn cc_wipes_have_exact_source_and_reveal_endpoints() {
     }
 }
 
+/// CC Glass Wipe as AE 26.2.1: what is bright in the gradient goes first, the border
+/// is soft, both layers are seen through it displaced, and it shines where it
+/// faces the upper left.
 #[test]
 fn glass_refracts_between_two_distinct_layers() {
     use bae_effects::Standalone;
     use bae_model::PrimPath;
     use bae_render::{EffectParams, effect::LayerDependency};
     let Some(gpu) = context() else { return };
-    let r = IRect::from_size(8, 8);
-    let first = Pixels::new(r, |_, _| [1., 0., 0., 1.]).upload(&gpu, F32);
-    let second = Pixels::new(r, |_, _| [0., 1., 0., 1.]).upload(&gpu, F32);
-    let gradient = Pixels::new(r, |_, _| [0.5, 0.5, 0.5, 1.]).upload(&gpu, F32);
-    let reveal = PrimPath::new("/comps/main/layers/b").unwrap();
-    let control = PrimPath::new("/comps/main/layers/c").unwrap();
-    let inst = instance(
-        "CC Glass Wipe",
-        vec![
-            (1, Value::Float(50.)),
-            (2, Value::PrimRef(reveal.clone())),
-            (3, Value::PrimRef(control.clone())),
-        ],
-    );
-    let p = EffectParams {
-        layer_bounds: r,
-        ..EffectParams::new(&inst)
+    let r = IRect::from_size(256, 200);
+    let glass = |first: &Pixels, second: &Pixels, gradient: &Pixels, amount: f64| {
+        let [reveal, control] =
+            ["b", "c"].map(|l| PrimPath::new(&format!("/comps/main/layers/{l}")).unwrap());
+        let inst = instance(
+            "CC Glass Wipe",
+            vec![
+                (1, Value::Float(50.)),
+                (2, Value::PrimRef(reveal.clone())),
+                (3, Value::PrimRef(control.clone())),
+                (5, Value::Float(amount)),
+            ],
+        );
+        let p = EffectParams {
+            layer_bounds: r,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = Standalone::new(gpu.clone(), F32);
+        target.set_effect_inputs(
+            [(reveal, second), (control, gradient)]
+                .map(|(layer, image)| {
+                    let dependency = LayerDependency::source(layer, p.comp_time);
+                    (dependency, image.upload(&gpu, F32))
+                })
+                .to_vec(),
+            vec![],
+        );
+        let fx = builtin("CC Glass Wipe");
+        let out = fx.render(&mut target, &p, &first.upload(&gpu, F32), r);
+        let out = out.unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
     };
-    let mut target = Standalone::new(gpu.clone(), F32);
-    target.set_effect_inputs(
-        vec![
-            (LayerDependency::source(reveal, p.comp_time), second),
-            (LayerDependency::source(control, p.comp_time), gradient),
-        ],
-        vec![],
-    );
-    let out = builtin("CC Glass Wipe")
-        .render(&mut target, &p, &first, r)
-        .unwrap();
-    target.finish().unwrap();
-    let pixel = Pixels::download(&gpu, &out).get(4, 4);
-    assert!(
-        (pixel[0] - 0.5).abs() < 0.01 && (pixel[1] - 0.5).abs() < 0.01,
-        "{pixel:?}"
-    );
+    let red = Pixels::new(r, |_, _| [1., 0., 0., 1.]);
+    let green = Pixels::new(r, |_, _| [0., 1., 0., 1.]);
+    let ramp = Pixels::new(r, |x, _| {
+        [x as f32 / 255., x as f32 / 255., x as f32 / 255., 1.]
+    });
+    let out = glass(&red, &green, &ramp, 0.);
+    for (x, want) in [
+        (100, 1.),
+        (118, 0.881),
+        (128, 0.476),
+        (140, 0.053),
+        (150, 0.),
+    ] {
+        let c = out.get(x, 100);
+        assert!(
+            (c[0] - want).abs() < 0.01 && (c[0] + c[1] - 1.).abs() < 0.001,
+            "{x}: {c:?}, AE {want}"
+        );
+    }
+    let coordinates = Pixels::new(r, |x, y| [x as f32 / 255., y as f32 / 255., 0.5, 1.]);
+    let out = glass(&coordinates, &coordinates, &ramp, 25.);
+    for (x, dx) in [(60, 0.), (120, -7.8), (128, -10.5), (200, 0.)] {
+        let c = out.get(x, 100).map(|c| c * 255.);
+        assert!(
+            (c[0] - x as f32 - dx).abs() < 0.8 && (c[1] - 100.).abs() < 0.5,
+            "{x}: {c:?}, AE {dx}"
+        );
+    }
+    let grey = Pixels::new(r, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let bump = Pixels::new(r, |x, y| {
+        let d = ((x - 128).pow(2) + (y - 100).pow(2)) as f32;
+        let v = (60. + 130. * (-d / 4050.).exp()).floor() / 255.;
+        [v, v, v, 1.]
+    });
+    let out = glass(&grey, &grey, &bump, 25.);
+    assert!(out.get(101, 72)[0] > 0.85 && out.get(155, 128)[0] < 0.51);
 }
 
 #[test]
@@ -362,5 +399,227 @@ fn an_iris_is_feathered_as_ae_does() {
                 "at {x}"
             );
         }
+    }
+}
+
+/// What stays of a white 300 x 200 layer, at these pixels.
+fn stays(name: &str, params: &[(u32, Value)], want: &[(i32, i32, f32)]) {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(300, 200);
+    let white = Pixels::new(r, |_, _| [1.; 4]);
+    let out = run(&gpu, F32, builtin(name), params.to_vec(), &white, r, 1.);
+    for &(x, y, want) in want {
+        let c = out.get(x, y);
+        assert!(
+            (c[3] - want).abs() < 0.03 && c[0] == c[3],
+            "{name} {params:?} at {x}, {y}: {c:?}, AE {want}"
+        );
+    }
+}
+
+/// CC Grid Wipe as AE 26.2.1 draws it: a front goes out from the center, and the
+/// grid's lines grow behind it. (Where they cross it is a little off at the edge.)
+#[test]
+fn grid_wipe_grows_the_lines_of_its_grid() {
+    let grid = |completion: f64, shape: i64, more: &[(u32, Value)]| {
+        let mut params = vec![(1, Value::Float(completion)), (6, Value::Int(shape))];
+        params.extend_from_slice(more);
+        params
+    };
+    let name = "CC Grid Wipe";
+    stays(
+        name,
+        &grid(0.4, 1, &[]),
+        &[
+            (185, 82, 0.48),
+            (130, 107, 0.82),
+            (201, 120, 0.17),
+            (223, 153, 0.),
+            (184, 189, 0.),
+            (279, 42, 1.),
+            (287, 23, 1.),
+        ],
+    );
+    stays(
+        name,
+        &grid(0.5, 2, &[]),
+        &[
+            (132, 17, 0.43),
+            (42, 5, 0.36),
+            (87, 146, 0.57),
+            (190, 140, 0.),
+            (133, 76, 0.),
+            (291, 12, 1.),
+            (19, 41, 1.),
+        ],
+    );
+    stays(
+        name,
+        &grid(
+            0.4,
+            3,
+            &[(2, Value::Vec2([60., 130.])), (3, Value::Float(20.))],
+        ),
+        &[
+            (228, 197, 0.69),
+            (228, 125, 0.5),
+            (219, 88, 0.7),
+            (66, 176, 0.),
+            (189, 51, 0.),
+            (257, 19, 1.),
+            (195, 58, 1.),
+        ],
+    );
+    stays(
+        name,
+        &grid(0.4, 2, &[(7, Value::Bool(true))]),
+        &[
+            (195, 37, 0.59),
+            (5, 137, 0.48),
+            (234, 168, 0.56),
+            (299, 60, 0.),
+            (22, 74, 0.),
+            (101, 47, 1.),
+            (267, 40, 1.),
+        ],
+    );
+}
+
+/// CC Jaws as AE 26.2.1 draws it: Height and Width are of the layer's width.
+#[test]
+fn jaws_open_along_their_teeth() {
+    let jaws = |shape: i64, more: &[(u32, Value)]| {
+        let mut params = vec![(1, Value::Float(0.3)), (6, Value::Int(shape))];
+        params.extend_from_slice(more);
+        params
+    };
+    let name = "CC Jaws";
+    stays(
+        name,
+        &jaws(1, &[]),
+        &[
+            (88, 122, 0.7),
+            (60, 80, 0.7),
+            (202, 128, 0.7),
+            (255, 74, 0.),
+            (297, 136, 0.),
+            (260, 143, 1.),
+            (223, 155, 1.),
+        ],
+    );
+    let high = (4, Value::Float(0.3));
+    stays(
+        name,
+        &jaws(1, &[high.clone(), (3, Value::Float(30.))]),
+        &[
+            (242, 103, 0.33),
+            (35, 57, 0.35),
+            (252, 40, 0.66),
+            (231, 94, 0.),
+            (198, 168, 0.),
+            (299, 65, 1.),
+            (146, 16, 1.),
+        ],
+    );
+    // The other shapes' edges are a little off AE's: inside and outside only.
+    stays(
+        name,
+        &jaws(2, std::slice::from_ref(&high)),
+        &[(196, 83, 0.), (85, 15, 0.), (181, 193, 1.), (193, 47, 1.)],
+    );
+    stays(
+        name,
+        &jaws(3, &[]),
+        &[(36, 85, 0.), (292, 92, 0.), (88, 125, 1.), (276, 63, 1.)],
+    );
+    stays(
+        name,
+        &jaws(4, &[high, (2, Value::Vec2([60., 130.]))]),
+        &[(16, 93, 0.), (134, 125, 0.), (176, 49, 1.), (232, 83, 1.)],
+    );
+}
+
+/// Where the wipes that warp read, on a picture of its own coordinates.
+fn reads(name: &str, params: &[(u32, Value)], want: &[(i32, i32, Option<[f32; 2]>)]) {
+    let Some(gpu) = context() else { return };
+    let r = IRect::from_size(256, 200);
+    let input = Pixels::new(r, |x, y| [x as f32 / 255., y as f32 / 255., 0.5, 1.]);
+    let out = run(&gpu, F32, builtin(name), params.to_vec(), &input, r, 1.);
+    for &(x, y, want) in want {
+        let c = out.get(x, y);
+        let Some([u, v]) = want else {
+            assert_eq!(c, [0.; 4], "{name} {params:?} at {x}, {y}");
+            continue;
+        };
+        assert!(
+            (c[0] * 255. - u).abs() < 0.6 && (c[1] * 255. - v).abs() < 0.6 && c[3] > 0.99,
+            "{name} {params:?} at {x}, {y}: {:?}, not {u}, {v}",
+            c.map(|c| c * 255.)
+        );
+    }
+}
+
+/// CC Radial ScaleWipe as AE 26.2.1: the layer comes out of the hole's edge and is
+/// in place a third of its radius on; in reverse it goes back in there.
+#[test]
+fn radial_scalewipe_pulls_the_layer_through_its_edge() {
+    let wipe = |reverse| [(1, Value::Float(0.5)), (3, Value::Bool(reverse))];
+    let name = "CC Radial ScaleWipe";
+    reads(
+        name,
+        &wipe(false),
+        &[
+            (220, 100, Some([186.9, 100.])),
+            (60, 40, Some([88.8, 65.4])),
+            (200, 160, Some([179.7, 143.1])),
+            (30, 150, Some([30., 150.])),
+            (245, 100, Some([245., 100.])),
+            (128, 185, Some([128., 121.4])),
+            (128, 20, None),
+            (150, 120, None),
+        ],
+    );
+    reads(
+        name,
+        &wipe(true),
+        &[
+            (220, 100, Some([205.2, 100.])),
+            (60, 40, Some([68.3, 47.4])),
+            (200, 160, Some([184.1, 146.8])),
+            (150, 120, Some([150., 120.])),
+            (128, 20, Some([128., 20.])),
+            (30, 150, None),
+            (245, 100, None),
+        ],
+    );
+}
+
+/// CC WarpoMatic moves both layers along the slope of their brightness, a hundred
+/// times Warp Amount and more as it goes on (AE 26.2.1). Here both are the same,
+/// and only the first is seen yet.
+#[test]
+fn warpomatic_flows_along_the_slope_of_brightness() {
+    // 0.352 is how far a smooth step is at 40 %.
+    let far = 0.352 * 100. * 25. * 2. / 765.;
+    for (reactor, direction, [dx, dy]) in [
+        (1, 1, [far, far]),
+        (1, 2, [-far, -far]),
+        (1, 3, [-far, far]),
+        (3, 1, [0., 0.]),
+        (4, 1, [0., 0.]),
+    ] {
+        let params = [
+            (1, Value::Float(40.)),
+            (3, Value::Int(reactor)),
+            (4, Value::Float(5.)),
+            (6, Value::Int(direction)),
+            (7, Value::Float(1.)),
+        ];
+        let at = |x: i32, y: i32| (x, y, Some([x as f32 + dx, y as f32 + dy]));
+        reads(
+            "CC WarpoMatic",
+            &params,
+            &[at(128, 100), at(60, 40), at(200, 160)],
+        );
     }
 }

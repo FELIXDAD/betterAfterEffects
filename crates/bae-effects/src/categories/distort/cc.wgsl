@@ -64,20 +64,23 @@ fn blob(p: vec2f) -> vec4f {
     return output(c.rgb*(value(16u)*0.01+lit*diffuse)+lit*shine*mix(vec3f(1),c.rgb,value(20u)*0.01),c.a*coverage);
 }
 
-fn vortex(p:vec2f, center:vec2f, amount:f32, size:f32) -> vec2f {
-    let v = p-center;
-    let d = length(v)/size;
-    let gain = amount * select(0.025,0.00125,enabled(1u));
-    return v * gain / pow(max(d,0.01), 2.0/(1.0+value(8u)));
+// As AE's plug-in: toward a knot, or away from it, by Amount (a twentieth of it with
+// Finer Controls) of the layer's diagonal; Falloff widens the calm around the knot.
+fn vortex(p:vec2f, knot:vec2f, amount:f32) -> vec2f {
+    let d = (p-0.5-knot)/u.scale;
+    let falloff = value(8u);
+    let reach = amount*select(1.0,0.05,enabled(1u))*(0.4+0.8*falloff)*length(vec2f(u.layer.zw-u.layer.xy));
+    return d*reach/(dot(d,d)+pow(32.0,2.0*falloff));
 }
 fn flow_position(p:vec2f) -> vec2f {
     let size = vec2f(u.layer.zw-u.layer.xy);
-    let radius = max(1.0,min(size.x,size.y)*0.5);
-    var q = p + vortex(p,point(2u),value(3u),radius) + vortex(p,point(4u),value(5u),radius);
+    var q = p + vortex(p,point(2u),value(3u)) + vortex(p,point(4u),value(5u));
     if enabled(6u) {
+        // Mirrored at the first pixel and at the last but one.
         let origin=vec2f(u.layer.xy);
-        let tile=1.0-abs(fract((q-origin)/(2.0*size))*2.0-1.0);
-        q=origin+clamp(tile*size,vec2f(0.5),size-0.5);
+        let last=max(size-2.0,vec2f(1.0));
+        let at=abs(q-0.5-origin)%(2.0*last);
+        q=origin+last-abs(last-at)+0.5;
     }
     return q;
 }

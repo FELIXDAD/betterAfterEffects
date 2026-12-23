@@ -714,6 +714,28 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | CC Scale Wipe (CC Scale Wipe) | `CC Scale Wipe` | 32 | — | Directional pixel-stretch wipe. |
   | CC Twister (CC Twister) | `CC Twister` | 16 | — | Twists the layer around an axis to a Back Layer. |
   | CC WarpoMatic (CC WarpoMatic) | `CC WarpoMatic` | 16 | — | Warp-and-blend transition driven by layer brightness/contrast. |
+
+  CC Grid Wipe, Jaws, Radial ScaleWipe and WarpoMatic (AE 26.2.1). W is the layer's width; distances are from Center to the pixel's corner; `far` is how far the layer's farthest corner is (across the band, for Doors and Jaws); t is Completion.
+
+  ```
+  Grid Wipe: border = Border% * W ; front = t * (far + border) ; reverse: 1 - what stays at 1 - t
+             at = |across| (Doors), distance (Radial), greater of the two (Rectangular)
+             grown = (front - at) / border ; Radial by squares: (front² - at²) / (front² - b|b|), b = front - border
+             gone within grown * half a cell of a grid line; cells are W / Tiles, lines go through Center
+  Jaws:      gone where |across - high * tooth(along)| < t * (far + high), high = Height * W / 2
+             the period is 2 * Width% * W; tooth: Spikes a triangle, -1 at Center; RoboJaw that three times as steep, cut at ±1;
+             Block +1 for the first half period, -1 for the other; Waves cosine
+  Radial ScaleWipe: r0 = t * far (reverse: (1 - t) * far). Gone within r0 (reverse: beyond 1.3 r0); up to 1.3 r0 a point is read
+             nearer to Center, by a curve of r / r0 only (tabled in the shader), beyond (reverse: within r0) in place
+  WarpoMatic: B(layer) = mean of R, G, B under a Gaussian of 3/8 Smoothness
+             reactor = B1 + B2 ; Contrast Differences 2 |B1 - B2| ; Brightness Differences B1 - B2 ; Local Differences 2 (B1 - B2)²
+             flow = 100 * Warp Amount * slope of the reactor (per pixel); Twisting turns it by 90°
+             the layer is read at + smoothstep(t) * flow (Opposing: -), the other at - (1 - smoothstep(t)) * flow, mirrored at the edges; it is stretched to the size of the first
+             mixed by smoothstep over Blend Span around the middle
+  Glass Wipe: gone where the mean of R, G, B of the Gradient Layer > 1 - t; this edge under two boxes, Softness and 3/4 of it to
+             each side; both layers are read at + 0.63 * Displacement Amount * (stays 8 px on - stays 8 px back), and white is
+             laid over where the slope is 0.14 / Softness up and to the left; all layers are stretched to the first one's size
+  ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-plugin)
 - **Notes:** Loaded as pass-through placeholders that keep parameters until implemented (see AE-FX-616 Notes).
