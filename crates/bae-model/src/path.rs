@@ -151,9 +151,9 @@ impl PrimPath {
             .map(|s| (s.as_ptr() as usize - self.0.as_ptr() as usize, s))
             .collect();
         // `layers` with a comp before it and a layer after.
-        let places = (1..names.len().saturating_sub(1)).filter(|i| names[*i].1 == "layers");
+        let mut places = (1..names.len().saturating_sub(1)).filter(|i| names[*i].1 == "layers");
         let holds = |i: &usize| names.get(i + 2).is_none_or(|(_, n)| PARTS.contains(n));
-        let at = places.clone().find(holds).or(places.last())?;
+        let at = places.clone().find(holds).or(places.next_back())?;
         let end = names[at + 1].0 + names[at + 1].1.len();
         let rest = self.0[end..].trim_start_matches('/');
         Some((Self::from_ancestor(&self.0[..end]), rest))
