@@ -11,9 +11,11 @@
 
 mod image;
 mod look;
+pub(crate) mod pattern;
 mod text;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bae_model::{BezierPath, LineOrientation};
 use bae_vector::kurbo::{Affine, Rect, Shape, Vec2};
@@ -21,6 +23,7 @@ use bae_vector::{BlendMode, Brush, PaintKind};
 
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiPath, AiText, Artboard};
 use look::{Look, Setup, numbers};
+use pattern::{Pattern, Tiling};
 use text::Texts;
 
 /// Coordinates here are y down, as everywhere in this crate.
@@ -31,8 +34,8 @@ pub(crate) struct Native {
     layers: Vec<Node>,
     /// The first thing whose look the data do not say (or this module does not read).
     lacks: Option<String>,
-    /// A pattern is shown as a plain grey.
-    pattern: bool,
+    /// Why a pattern is shown as a plain grey.
+    pattern: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,10 +61,14 @@ struct Node {
     bounds: Option<Rect>,
     /// A path with its look.
     path: Option<AiPath>,
+    /// The path's stroke and fill, where these are patterns.
+    tilings: [Option<Tiling>; 2],
     text: Option<AiText>,
     image: Option<AiImage>,
     /// A clip group's path.
     clip: Vec<BezierPath>,
+    /// Of the even-odd rule.
+    even_odd: bool,
     opacity: f64,
     blend: BlendMode,
     hidden: bool,
@@ -164,9 +171,11 @@ impl Default for Node {
             name: None,
             bounds: None,
             path: None,
+            tilings: [None, None],
             text: None,
             image: None,
             clip: Vec::new(),
+            even_odd: false,
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,
@@ -218,6 +227,9 @@ impl Node {
             t.rotation = b.atan2(a).to_degrees();
             t.scale = [a.hypot(b), c.hypot(d).copysign(a * d - b * c)].map(|v| v * 100.0);
         }
+        for tiling in self.tilings.iter_mut().flatten() {
+            tiling.to_page = by * tiling.to_page;
+        }
         self.children.iter_mut().for_each(|c| c.place(by));
     }
 }
@@ -235,6 +247,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut texts = Texts::default();
     let mut symbols: HashMap<String, Node> = HashMap::new();
     let mut symbol = None;
+    let mut patterns: HashMap<String, Arc<Pattern>> = HashMap::new();
+    // Why not.
+    let mut unread: HashMap<String, String> = HashMap::new();
+    // The one being read, and what was lacking before it.
+    let mut reading: Option<(String, Rect, Option<String>)> = None;
+    // Every document has a few that nothing in it is filled with.
+    let art = ["%AI14_BeginSymbol", "%AI5_BeginLayer"];
+    let art = art.iter().filter_map(|mark| text.find(mark)).min();
+    let is_used = |name: &str| {
+        let art = art.map_or("", |at| &text[at..]);
+        art.contains(&format!("({name}) "))
+    };
     // What is open, the outermost first; [0] holds the layers.
     let mut open = vec![Node::default()];
     let mut pen = Pen::default();
@@ -243,7 +267,23 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
     let mut deeper = 0;
     // The object that ended last: may have its name still to come, and, a group, its opacity.
     let (mut unnamed, mut unpainted) = (false, false);
-    while let Some(line) = lines.next() {
+    while let Some(mut line) = lines.next() {
+        if reading.is_some() {
+            // Its drawing is in comments; so are the dictionaries of what is in it.
+            line = line.strip_prefix("%_").unwrap_or(line);
+            if line == "E" {
+                continue;
+            }
+            if line.starts_with('/') && line.ends_with(" :") && line != "/AI11Text :" {
+                let mut depth = 1;
+                while depth > 0
+                    && let Some(line) = lines.next()
+                {
+                    depth += i32::from(line.ends_with(" :")) - i32::from(line == "%_;");
+                }
+                continue;
+            }
+        }
         if let Some(rest) = line.strip_prefix('%') {
             match rest {
                 "AI5_BeginLayer" => {
@@ -266,6 +306,43 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     }
                     if let (Some(name), Some(drawing)) = (symbol.take(), open[0].children.pop()) {
                         symbols.insert(name, drawing);
+                    }
+                }
+                // (`E`, the end of its drawing, comes before it.)
+                "AI3_EndPattern" => {
+                    while open.len() > 1 {
+                        close(&mut open);
+                    }
+                    if let (Some((name, area, before)), Some(drawing)) =
+                        (reading.take(), open[0].children.pop())
+                    {
+                        match std::mem::replace(&mut out.lacks, before) {
+                            None => {
+                                let read = Pattern {
+                                    name: name.clone(),
+                                    area,
+                                    drawing,
+                                };
+                                patterns.insert(name, Arc::new(read));
+                            }
+                            Some(why) => _ = unread.insert(name, why),
+                        }
+                    }
+                }
+                _ if open.len() == 1 && rest.starts_with("AI3_BeginPattern: ") => {
+                    let name = rest.split_once(' ').and_then(|(_, name)| quoted(name));
+                    let area = (lines.next())
+                        .and_then(|l| look::list(l.rsplit_once(") ")?.1))
+                        .map(|[x0, y0, x1, y1]| Rect::new(x0, -y1, x1, -y0))
+                        .filter(|a| a.width() > 0.0 && a.height() > 0.0);
+                    match name.zip(area).filter(|(name, _)| is_used(name)) {
+                        Some((name, area)) => {
+                            setup.read_profile(&text);
+                            look = Look::default();
+                            reading = Some((name, area, out.lacks.take()));
+                            open.push(Node::default());
+                        }
+                        None => _ = lines.find(|l| *l == "%AI3_EndPattern"),
                     }
                 }
                 "AI5_EndLayer--" => {
@@ -420,6 +497,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     if let Some(clip) = above.find(|n| n.kind == Kind::Clip) {
                         clip.bounds = union(clip.bounds, bounds);
                         clip.clip.push(path);
+                        clip.even_odd |= look.even_odd;
                     }
                     continue;
                 }
@@ -427,23 +505,38 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     continue;
                 }
                 let drawn = look.paint(vec![path], op, &setup);
-                match &drawn {
-                    None => out.lack("a gradient or a colour of another kind"),
-                    Some(_) if look.has_pattern(op) => out.pattern = true,
-                    Some(_) => {}
+                if drawn.is_none() {
+                    out.lack("a gradient or a colour of another kind");
                 }
+                let tilings = look.patterns(op).map(|named| {
+                    let named = named?;
+                    let known = named.and_then(|named| {
+                        let (pattern, to_page) = (patterns.get(&named.name)?, named.to_page);
+                        Some(Tiling {
+                            pattern: pattern.clone(),
+                            to_page,
+                        })
+                    });
+                    if known.is_none() {
+                        let why = named.and_then(|n| unread.get(&n.name)).cloned();
+                        out.pattern =
+                            Some(why.unwrap_or_else(|| "its drawing is not there".into()));
+                    }
+                    known
+                });
                 let compound = open.last_mut().filter(|n| n.kind == Kind::Compound);
                 let Some(top) = compound else {
                     add(&mut open, Kind::Path);
                     let new = open.last_mut().and_then(|n| n.children.last_mut());
                     let new = new.expect("just added");
-                    (new.bounds, new.path) = (bounds, drawn);
+                    (new.bounds, new.path, new.tilings) = (bounds, drawn, tilings);
                     unnamed = true;
                     continue;
                 };
                 // All its paths look like the last one.
                 let before = top.path.take().map_or(Vec::new(), |p| p.subpaths);
                 top.bounds = union(top.bounds, bounds);
+                top.tilings = tilings;
                 top.path = drawn.map(|mut drawn| {
                     drawn.subpaths.splice(0..0, before);
                     drawn
@@ -575,9 +668,9 @@ impl Native {
             artboards: vec![board],
             ..AiDocument::default()
         };
-        if self.pattern {
-            let text = "pattern fills are not imported yet (shown grey)";
-            doc.warnings.push(text.into());
+        if let Some(why) = &self.pattern {
+            let text = format!("a pattern is shown grey: {why}");
+            doc.warnings.push(text);
         }
         let boards = self.boards.iter().map(|b| Board {
             name: b.name.clone(),
@@ -596,6 +689,9 @@ fn items(node: &Node) -> Vec<AiItem> {
             group.blend = n.blend;
             group.hidden = n.hidden;
             group.clip = (n.kind == Kind::Clip).then(|| n.clip.clone());
+            if let Some(clip) = group.clip.as_mut().filter(|_| n.even_odd) {
+                crate::clip::nonzero(clip);
+            }
             group.items = items(n);
             (!group.items.is_empty()).then_some(AiItem::Group(group))
         }
@@ -616,7 +712,10 @@ fn items(node: &Node) -> Vec<AiItem> {
         _ => {
             let mut path = n.path.clone()?;
             path.name.clone_from(&n.name);
-            Some(AiItem::Path(path))
+            Some(match &n.tilings {
+                [None, None] => AiItem::Path(path),
+                _ => pattern::filled(path, &n.tilings),
+            })
         }
     };
     node.children.iter().rev().filter_map(item).collect()
@@ -685,6 +784,9 @@ fn text_area(t: &AiText, whole: bool) -> Rect {
             .flat_map(|d| d.runs.iter().map(|r| &r.style))
     };
     let size = styles().map(|s| s.font_size).fold(t.size, f64::max);
+    if let Some(area) = t.path.as_ref().and_then(|on| curve_bounds(&on.path)) {
+        return area.inflate(size, size);
+    }
     if let Some([w, h]) = document.and_then(|d| d.box_size) {
         let more = if whole { size * 0.5 } else { 0.0 };
         return Rect::new(-w / 2.0, -h / 2.0, w / 2.0, h / 2.0).inflate(more, more);

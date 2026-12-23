@@ -1,10 +1,12 @@
 //! The texts of Illustrator's own data. All are in one piece, in the text engine's format that
 //! After Effects uses too; an object says which of them it shows.
 
-use bae_interop_ae::illustrator_texts;
+use bae_interop_ae::{TextOnPath, illustrator_texts};
+use bae_vector::path::from_bez_path;
+use kurbo::{BezPath, ParamCurve as _, ParamCurveArclen as _, PathSeg, Point};
 
 use super::look::{Setup, numbers};
-use crate::doc::AiText;
+use crate::doc::{AiText, AiTextPath};
 
 #[derive(Default)]
 pub(super) struct Texts(Vec<Result<AiText, &'static str>>);
@@ -42,20 +44,64 @@ fn find(text: &str, setup: &Setup) -> Option<Vec<Result<AiText, &'static str>>> 
     let ruler = [ruler.next()?, ruler.next()?];
     let place = |t: bae_interop_ae::IllustratorText| {
         let [[a, b], [c, d]] = t.axes;
-        let (wide, high) = (a.hypot(b), c.hypot(d));
-        if !(wide > 0.0 && high > 0.0) || (a * c + b * d).abs() > 1e-3 * wide * high {
-            return Err("a slanted text");
+        // Its first axis is where it runs; what the second leans is left to its letters.
+        let wide = a.hypot(b);
+        let high = (a * d - b * c) / wide;
+        if !(wide > 0.0 && high.abs() > 0.0) {
+            return Err("a text without a size");
         }
-        let high = high.copysign(a * d - b * c);
+        let slant = -((a * c + b * d) / wide / wide).atan().to_degrees();
+        if slant.abs() > 70.0 {
+            return Err("a text that leans too much");
+        }
+        let path = t.on_path.map(|p| along(&p));
         let style = &t.document.style;
         let mut out = AiText::new(&*t.document.text, &*style.font, style.font_size);
         out.position = [t.position[0] - ruler[0], t.position[1] - ruler[1]];
         let round = |v: f64| (v * 1e3).round() / 1e3;
         out.rotation = round(b.atan2(a).to_degrees());
         out.scale = [round(wide * 100.0), round(high * 100.0)];
+        out.slant = round(slant);
+        out.path = path.map(Box::new);
         out.document = Some(Box::new(t.document));
         Ok(out)
     };
     let all = illustrator_texts(&data, &|inks| setup.cmyk(inks))?;
     Some(all.into_iter().map(|t| t.and_then(place)).collect())
+}
+
+/// The path of a text, from its first point on: where the text's own space begins.
+fn along(on: &TextOnPath) -> AiTextPath {
+    let first = Point::new(on.curves[0][0], on.curves[0][1]);
+    let mut line = BezPath::new();
+    line.move_to((0.0, 0.0));
+    for [_, _, ax, ay, bx, by, x, y] in &on.curves {
+        let at = |x: &f64, y: &f64| (Point::new(*x, *y) - first).to_point();
+        line.curve_to(at(ax, ay), at(bx, by), at(x, y));
+    }
+    let curves: Vec<PathSeg> = line.segments().collect();
+    let length = |c: &PathSeg| c.arclen(1e-3);
+    let until = |t: f64| {
+        let whole = (t.max(0.0) as usize).min(curves.len());
+        let rest = curves.get(whole).map(|c| c.subsegment(0.0..t.fract()));
+        curves[..whole].iter().map(length).sum::<f64>() + rest.as_ref().map_or(0.0, length)
+    };
+    let all: f64 = curves.iter().map(length).sum();
+    let [begin, end] = on.range.map(until);
+    let last = on.curves[on.curves.len() - 1];
+    if Point::new(last[6], last[7]).distance(first) < 1e-6 {
+        line.close_path();
+    }
+    let path = from_bez_path(&line).pop().unwrap_or_default();
+    let round = |v: f64| (v * 1e3).round() / 1e3;
+    // Another way round, the text begins at the path's other end.
+    let margins = match on.flipped {
+        true => [all - end, -begin],
+        false => [begin, end - all],
+    };
+    AiTextPath {
+        path,
+        margins: margins.map(round),
+        reversed: on.flipped,
+    }
 }

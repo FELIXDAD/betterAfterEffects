@@ -439,6 +439,19 @@ pub struct IllustratorText {
     pub position: [f64; 2],
     /// The axes of the text's own space.
     pub axes: [[f64; 2]; 2],
+    /// Text on a path; its start is then no matter.
+    pub on_path: Option<TextOnPath>,
+}
+
+/// The path a text of Illustrator runs along, in the engine's coordinates.
+#[derive(Clone, Debug)]
+pub struct TextOnPath {
+    /// Its cubic curves: start, both handles, end.
+    pub curves: Vec<[f64; 8]>,
+    /// Where the text begins and ends: the number of the curve, and how far along it.
+    pub range: [f64; 2],
+    /// It runs the other way, on the other side.
+    pub flipped: bool,
 }
 
 /// The texts in `data`, by the number an object of the document has for its text; `cmyk`
@@ -485,7 +498,26 @@ fn read_story<'a>(
     }
     let at = story.at(&["1", "0", "[0]", "0"]).and_then(Cos::number);
     let frame = at.and_then(|i| frames.get(i as usize)).ok_or("a text")?;
-    if frame.at(&["0", "2", "0"]).and_then(Cos::number) == Some(2.0) {
+    let numbers = |path: &[&str]| -> Vec<f64> {
+        let all = frame.at(path).map_or(&[][..], Cos::array);
+        all.iter().filter_map(Cos::number).collect()
+    };
+    let on_path = match frame.at(&["0", "2", "0"]).and_then(Cos::number) {
+        Some(2.0) => {
+            let points = numbers(&["0", "1", "0"]);
+            let curves = points.as_chunks::<8>().0.to_vec();
+            let end = curves.len() as f64;
+            Some(TextOnPath {
+                curves,
+                range: numbers(&["0", "2", "6"])[..]
+                    .try_into()
+                    .unwrap_or([0.0, end]),
+                flipped: matches!(frame.at(&["0", "2", "11", "6"]), Some(Cos::Bool(true))),
+            })
+        }
+        _ => None,
+    };
+    if on_path.as_ref().is_some_and(|p| p.curves.is_empty()) {
         return Err("text on a path");
     }
     if !known_paint(&story) {
@@ -495,15 +527,12 @@ fn read_story<'a>(
     put_story(root, story);
     let (mut documents, _) = current_documents(root, cmyk).map_err(|_| "a text")?;
     let mut document = documents.pop().ok_or("a text")?;
-    let numbers = |path: &[&str]| -> Vec<f64> {
-        let all = frame.at(path).map_or(&[][..], Cos::array);
-        all.iter().filter_map(Cos::number).collect()
-    };
     let start = match (document.box_position, document.box_size) {
         (Some([x, y]), Some([w, h])) => {
             document.box_position = Some([-w / 2.0, -h / 2.0]);
             [x + w / 2.0, y + h / 2.0]
         }
+        _ if let Some(path) = &on_path => [path.curves[0][0], path.curves[0][1]],
         _ => match numbers(&["0", "0"])[..] {
             [x, y] => [x, y],
             _ => return Err("a text"),
@@ -518,6 +547,7 @@ fn read_story<'a>(
             b * start[0] + d * start[1] + y,
         ],
         axes: [[a, b], [c, d]],
+        on_path,
     })
 }
 

@@ -57,7 +57,7 @@ pub(crate) struct Drawn {
 #[derive(Debug)]
 pub(crate) enum DrawnKind {
     Path(AiPath),
-    Text(AiText),
+    Text(Box<AiText>),
     /// A transparency group (Illustrator group with opacity or blend mode).
     Group {
         opacity: f64,
@@ -1192,7 +1192,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             let bounds = Rect::from_points(p, item.pen).inflate(at.size, at.size);
             out.push(Drawn {
                 clips: self.effective_clips(&item.clips, bounds),
-                kind: DrawnKind::Text(at),
+                kind: DrawnKind::Text(Box::new(at)),
                 layer: item.layer,
                 bounds,
             });

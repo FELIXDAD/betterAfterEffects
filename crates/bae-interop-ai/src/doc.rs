@@ -226,6 +226,21 @@ pub struct AiImage {
     pub hidden: bool,
     /// Clipping paths that cut it, on the artboard.
     pub clips: Vec<Vec<BezierPath>>,
+    /// Its pixels are still to be drawn: this again and again.
+    pub tile: Option<Arc<AiTile>>,
+}
+
+/// The piece a pattern repeats.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiTile {
+    /// Its pixels, 1 pt each.
+    pub size: [u32; 2],
+    /// Topmost first.
+    pub items: Vec<AiItem>,
+    /// From its pixels to those of the image.
+    pub to_image: Affine,
+    /// Only where these are drawn, in the image's pixels; empty: everywhere.
+    pub within: Vec<AiItem>,
 }
 
 impl fmt::Debug for AiImage {
@@ -272,6 +287,19 @@ pub struct AiText {
     pub document: Option<Box<TextDocument>>,
     /// Clipping paths that cut it, on the artboard.
     pub clips: Vec<Vec<BezierPath>>,
+    /// Degrees that its letters lean to the right, before it is scaled and turned.
+    pub slant: f64,
+    pub path: Option<Box<AiTextPath>>,
+}
+
+/// What a text runs along.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiTextPath {
+    /// From the text's position.
+    pub path: BezierPath,
+    /// Along it before the text begins, and, less than none, back from where it ends.
+    pub margins: [f64; 2],
+    pub reversed: bool,
 }
 
 impl AiText {
@@ -289,6 +317,8 @@ impl AiText {
             stroke: None,
             justification: "left".to_owned(),
             document: None,
+            slant: 0.0,
+            path: None,
             clips: Vec::new(),
             opacity: 1.0,
             blend: BlendMode::Normal,

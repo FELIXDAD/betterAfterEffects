@@ -511,6 +511,10 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         Some("board") => Some(Pictures::Board),
         _ => None,
     };
+    let copied = match (copied, &target) {
+        (Ok(copied), Some(target)) => Ok(job.with_patterns(copied, target, &shared.draw)),
+        (copied, _) => copied,
+    };
     let copied = match (copied, pictures, &target) {
         (Ok(copied), Some(what), Some(target)) => {
             let scale = asked.scale.unwrap_or(2.0).clamp(0.1, 8.0);

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_interop_ai::{Copied, Placing, read_clipboard, read_native};
+use bae_model::{PrimPath, Stage};
 use bae_ui::action::ids::NOTICE;
 use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
@@ -334,8 +335,15 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
     let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
         return false;
     };
+    let desktop = resources.get::<crate::script_services::Desktop>().cloned();
     let work = move || {
-        job.place(job.read(&*source), target, |p| paster.paste(p));
+        let draw = |stage: &Stage, comp: &PrimPath| {
+            let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
+            desktop.draw(stage, comp)
+        };
+        let copied = job.read(&*source);
+        let copied = copied.map(|c| job.with_patterns(c, &target, &draw));
+        job.place(copied, target, |p| paster.paste(p));
         if job.progress().failed.is_some() {
             let text = bae_ui::i18n::tr("What was copied could not be read as artwork");
             actions.send(Invocation::with_params(NOTICE, json!({ "text": text })));

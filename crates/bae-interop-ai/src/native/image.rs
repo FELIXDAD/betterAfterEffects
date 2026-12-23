@@ -155,6 +155,7 @@ pub(super) fn embedded<'t>(
         blend: BlendMode::Normal,
         hidden: false,
         clips: Vec::new(),
+        tile: None,
     })
 }
 
@@ -188,6 +189,7 @@ pub(super) fn linked<'t>(lines: impl Iterator<Item = &'t str>) -> Option<AiImage
         blend: BlendMode::Normal,
         hidden: false,
         clips: Vec::new(),
+        tile: None,
     })
 }
 
