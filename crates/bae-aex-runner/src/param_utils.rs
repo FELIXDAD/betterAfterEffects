@@ -723,7 +723,6 @@ mod tests {
                     unsafe { crate::host::checkout_param(effect, index, time, 1, 30, &mut out) };
                 (err, out)
             };
-            let bad = crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
