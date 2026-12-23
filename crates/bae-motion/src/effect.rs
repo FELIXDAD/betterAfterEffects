@@ -54,9 +54,10 @@ pub fn layer_of_effect(effect: &PrimPath) -> Option<PrimPath> {
 
 /// The definition of `match_name` in `defs`.
 pub(crate) fn find_def(defs: &Registry<EffectDef>, match_name: &str) -> Option<Arc<EffectDef>> {
+    let name = bae_model::effect::registered_name(match_name);
     defs.snapshot()
         .iter()
-        .find(|e| e.item().match_name == match_name)
+        .find(|e| e.item().match_name == name)
         .map(|e| e.item().clone())
 }
 

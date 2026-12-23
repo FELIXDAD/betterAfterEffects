@@ -119,7 +119,8 @@ pub fn ae_effect_lookup(
     move |name| {
         let effects = effects.as_ref()?;
         let def = effects.def(name).or_else(|| {
-            pending.as_ref()?.resolve(name);
+            let known = bae_model::effect::registered_name(name);
+            pending.as_ref()?.resolve(known);
             effects.def(name)
         })?;
         Some((*def).clone())

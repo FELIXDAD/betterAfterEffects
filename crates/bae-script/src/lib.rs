@@ -380,8 +380,9 @@ pub fn standard_commands(defs: Arc<Registry<EffectDef>>) -> CommandRegistry {
 pub fn find_effect(defs: &Registry<EffectDef>, name: &str) -> Option<Arc<EffectDef>> {
     let snapshot = defs.snapshot();
     let all = || snapshot.iter().map(|e| e.item());
+    let known = bae_model::effect::registered_name(name);
     all()
-        .find(|d| d.match_name == name)
+        .find(|d| d.match_name == known)
         .or_else(|| all().find(|d| d.name.eq_ignore_ascii_case(name)))
         .cloned()
 }

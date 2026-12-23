@@ -1434,8 +1434,10 @@ fn pictures_room() -> u64 {
 /// (`Registry<bae_model::EffectDef>`, `Registry<dyn Effect>`): registry ids
 /// have no whitespace, AE matchNames do (`ADBE Gaussian Blur 2`), so
 /// whitespace becomes `%20` and `%` becomes `%25`. Names without either
-/// (plugin effects, `<plugin-id>/<effect>`) are their own id.
+/// (plugin effects, `<plugin-id>/<effect>`) are their own id. A longer name than AE
+/// has room for is found by what AE knows it by ([`bae_model::effect::registered_name`]).
 pub fn registry_id(match_name: &str) -> std::borrow::Cow<'_, str> {
+    let match_name = bae_model::effect::registered_name(match_name);
     if !match_name.contains(|c: char| c == '%' || c.is_whitespace()) {
         return std::borrow::Cow::Borrowed(match_name);
     }
@@ -1478,12 +1480,14 @@ impl EffectLibrary {
 
     /// Registers (or replaces) an implementation; returns the previous one.
     pub fn register(&mut self, effect: Arc<dyn Effect>) -> Option<Arc<dyn Effect>> {
-        self.effects.insert(effect.def().match_name.clone(), effect)
+        let name = bae_model::effect::registered_name(&effect.def().match_name).to_owned();
+        self.effects.insert(name, effect)
     }
 
     /// Removes an implementation.
     pub fn unregister(&mut self, match_name: &str) -> Option<Arc<dyn Effect>> {
-        self.effects.remove(match_name)
+        self.effects
+            .remove(bae_model::effect::registered_name(match_name))
     }
 
     /// Sets the frame interpolator for a manually built library.
@@ -1498,7 +1502,8 @@ impl EffectLibrary {
 
     /// The implementation of `match_name`.
     pub fn get(&self, match_name: &str) -> Option<&Arc<dyn Effect>> {
-        self.effects.get(match_name)
+        self.effects
+            .get(bae_model::effect::registered_name(match_name))
     }
 
     /// Number of registered effects.
@@ -1529,7 +1534,7 @@ impl EffectLibrary {
             if entry.id().as_ref() == FRAME_INTERPOLATOR_ID {
                 self.interpolator = Some(effect);
             } else {
-                self.effects.insert(effect.def().match_name.clone(), effect);
+                self.register(effect);
             }
         }
         true
@@ -1595,5 +1600,10 @@ mod tests {
         );
         assert_eq!(registry_id("a%b c"), "a%25b%20c");
         assert_ne!(registry_id("a b"), registry_id("a%20b"));
+        // AE's room for a name; `<plug-in>/<effect>` is nobody's match name.
+        let long = "Universe_Transitions_Inside_Cube";
+        assert_eq!(registry_id(long), &long[..31]);
+        let ours = "com.example.a-rather-long-plugin/effect";
+        assert_eq!(registry_id(ours), ours);
     }
 }
