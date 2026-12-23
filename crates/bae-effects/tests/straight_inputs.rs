@@ -91,11 +91,11 @@ fn effects_that_keep_a_picture_opaque_do() {
         (F16, false, true, true),
         (F32, true, true, false),
     ];
-    let pictures = [F16, F32].map(|f| [&smooth, &noise].map(|p| p.upload(&gpu, f)));
+    let pictures = [&smooth, &noise].map(|p| [F16, F32].map(|f| p.upload(&gpu, f)));
     let (mut kept, mut wrong) = (0, Vec::new());
     for fx in bae_effects::builtins() {
         let mut rng = Rng::of(&fx.info.match_name);
-        for k in 0..2 {
+        for [half, full] in &pictures {
             let inst = instance(&fx.info.match_name, values(fx, &mut rng, [64., 48.]));
             if !fx.effect().keeps_opaque(&inst) {
                 continue;
@@ -108,7 +108,7 @@ fn effects_that_keep_a_picture_opaque_do() {
                     sixteen_bpc,
                     ..EffectParams::new(&inst)
                 };
-                let picture = &pictures[(format == F32) as usize][k];
+                let picture = if format == F32 { full } else { half };
                 let mut target = Standalone::new(gpu.clone(), format);
                 let out = fx.render(&mut target, &p, picture, rect).unwrap();
                 target.finish().unwrap();
