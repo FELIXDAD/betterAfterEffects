@@ -3,7 +3,9 @@
 
 use after_effects_sys as ae;
 
-use super::{ARGB32, ARGB64, blend, channels, copy, copy_hq, fill8, make_world, set_channels};
+use super::{
+    ARGB32, ARGB64, blend, channels, copy, copy_hq, fill8, make_world, set_channels, util_callbacks,
+};
 
 type Rect = Option<[i32; 4]>;
 
@@ -124,6 +126,14 @@ fn copies_are_aes() {
         let err = unsafe { f(std::ptr::null_mut(), &mut src, &mut dst, a, b) };
         assert_eq!(err, 0);
         assert_eq!(said(&dst, bits), want, "{bits} hq {hq} {from:?} to {to:?}");
+        if hq {
+            // What `in_data->utils` has does the same.
+            let mut dst = world(bits, 6, 5, |_, _| [0.2; 4]);
+            let f = util_callbacks().copy.unwrap();
+            // SAFETY: as above.
+            let err = unsafe { f(std::ptr::null_mut(), &mut src, &mut dst, a, b) };
+            assert_eq!((err, said(&dst, bits)), (0, want.to_owned()), "utils");
+        }
     }
 }
 
