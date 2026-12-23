@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
     CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
-    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, Rect, Reply, Request, SourceItem,
+    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Rect, Reply, Request,
+    SourceItem,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
@@ -472,6 +473,32 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
     if failed { 1 } else { 0 }
 }
 
+/// What BAE says of an untouched solid of that size (its AEGP layer streams).
+fn solid_streams(size: [u32; 2]) -> Vec<LayerStream> {
+    let [x, y] = size.map(|n| f64::from(n) / 2.0);
+    let one = |v: f64| [v, 0.0, 0.0, 0.0];
+    let transform = [
+        (0, [x, y, 0.0, 0.0]),
+        (1, [x, y, 0.0, 0.0]),
+        (2, [100.0, 100.0, 100.0, 0.0]),
+        (3, one(0.0)),
+        (4, one(100.0)),
+        (8, one(0.0)),
+        (9, one(0.0)),
+        (10, one(0.0)),
+    ];
+    // Accepts shadows, accepts lights, ambient … metal.
+    let material = [1.0, 1.0, 100.0, 50.0, 50.0, 5.0, 0.0, 0.0, 100.0];
+    let material = (22..).zip(material.map(one));
+    (transform.into_iter().chain(material))
+        .map(|(which, value)| LayerStream {
+            which,
+            value,
+            animated: false,
+        })
+        .collect()
+}
+
 /// The comp of `try`: one solid of the size of the picture with the effect, as
 /// BAE says it, so that a plug-in that asks about its comp gets as far as in BAE.
 fn one_layer(
@@ -491,7 +518,7 @@ fn one_layer(
         kind: l.kind,
         to_world: l.to_world,
         effects: vec![effect.to_owned()],
-        streams: Vec::new(),
+        streams: solid_streams([width, height]),
         facts: Some(LayerFacts {
             name: "solid".into(),
             blend: "normal".into(),

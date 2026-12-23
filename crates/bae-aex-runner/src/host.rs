@@ -1528,11 +1528,16 @@ impl FrameCall {
         self.slot(id).map(|s| (&raw const s.when).cast_mut().cast())
     }
 
+    /// Whether `id` is AE's hidden default camera, which the comp does not have.
+    pub(crate) fn is_default_camera(&self, id: u32) -> bool {
+        let hidden = self.default_camera.as_deref();
+        hidden.is_some_and(|c| c.when.layer.id == id)
+    }
+
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
-        let hidden = self.default_camera.as_deref();
-        if let Some(camera) = hidden.filter(|c| c.when.layer.id == id) {
-            return Some(camera);
+        if self.is_default_camera(id) {
+            return self.default_camera.as_deref();
         }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
