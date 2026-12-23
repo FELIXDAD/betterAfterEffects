@@ -1,7 +1,8 @@
 //! The emergency save of a crash: the panic hook (`bae_platform::crash`)
 //! writes a recovery copy of the open project before the process ends
 //! (release builds abort on a panic). The copy goes to the project's auto-save
-//! folder as `<name> crash recovery.bae` (untitled projects: the application's
+//! folder as `<name> crash recovery.bae` (untitled projects, and those whose
+//! folder cannot be written, on a share that is away: the application's
 //! "Crash Recovery" folder); the crash report names it. The new copy is
 //! written next to it first and then put in its place, so a complete copy
 //! (the new one or the previous one) is there at every moment. A process
@@ -22,10 +23,14 @@ use bae_platform::crash;
 use bae_prefs::Preferences;
 
 use crate::autosave::CopyName;
-use crate::document::{CrashSnapshot, Document};
+use crate::document::{CopyJob, CrashSnapshot, Document};
 
 /// How long the panic hook waits for the recovery copy.
 const WAIT: Duration = Duration::from_secs(10);
+
+/// How long it waits after that for one on this computer, when there is none
+/// in the project's folder.
+const WAIT_LOCAL: Duration = Duration::from_secs(5);
 
 /// The last session crashed: the next launch shows AE's Crash Repair Options,
 /// offering the recovery copy the crash wrote when it is still on disk. An App
@@ -59,6 +64,9 @@ struct Pending {
     /// Resolved by the hook: asking the disk after every edit would hold the
     /// UI thread.
     name: CopyName,
+    /// Where else it can go, and the project's path; `None`: untitled, it
+    /// goes there already.
+    local: Option<(PathBuf, PathBuf)>,
 }
 
 /// The open project's emergency save (one per process).
@@ -103,6 +111,7 @@ impl Emergency {
             snapshot: doc.crash_snapshot(),
             dir: dir.unwrap_or_else(|| self.untitled_dir.clone()),
             name: crate::autosave::copy_name(doc.location(), &doc.display_name(), prefs),
+            local: (doc.location()).map(|at| (self.untitled_dir.clone(), at.to_owned())),
         };
         if let Ok(mut slot) = self.slot.lock() {
             *slot = Some(pending);
@@ -114,25 +123,52 @@ impl Emergency {
 }
 
 fn save_off_thread(pending: Pending) -> Result<String, String> {
+    let Pending {
+        snapshot,
+        dir,
+        name,
+        local,
+    } = pending;
+    let (tx, rx) = mpsc::channel();
+    let there = on_thread(WAIT, move || {
+        let job = Arc::new(snapshot.job()?);
+        let _ = tx.send(job.clone());
+        write(&job, &dir, &name)
+    });
+    let error = match there {
+        Ok(path) => return Ok(path),
+        Err(error) => error,
+    };
+    let (Some((dir, project)), Ok(job)) = (local, rx.try_recv()) else {
+        return Err(error);
+    };
+    on_thread(WAIT_LOCAL, move || {
+        write(&job, &dir, &crate::autosave::local_name(&project))
+    })
+    .map_err(|own| format!("{error}; {own}"))
+}
+
+fn write(job: &CopyJob, dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
+    let target = dir.join(format!("{name} crash recovery.bae"));
+    job.write(&target)?;
+    Ok(target)
+}
+
+fn on_thread(
+    wait: Duration,
+    save: impl FnOnce() -> anyhow::Result<PathBuf> + Send + 'static,
+) -> Result<String, String> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("bae-emergency-save".into())
         .spawn(move || {
-            let target = pending
-                .dir
-                .join(format!("{} crash recovery.bae", *pending.name));
-            let result = pending
-                .snapshot
-                .save(&target)
-                .map(|()| target)
-                .map_err(|e| format!("{e:#}"));
-            let _ = tx.send(result);
+            let _ = tx.send(save().map_err(|e| format!("{e:#}")));
         })
         .map_err(|e| e.to_string())?;
-    match rx.recv_timeout(WAIT) {
+    match rx.recv_timeout(wait) {
         Ok(Ok(path)) => Ok(path.display().to_string()),
         Ok(Err(error)) => Err(error),
-        Err(_) => Err(format!("no copy after {} s", WAIT.as_secs())),
+        Err(_) => Err(format!("no copy after {} s", wait.as_secs())),
     }
 }
 
@@ -216,6 +252,51 @@ mod tests {
         assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(recovery_copy(&report), None);
+    }
+
+    /// The recovery copy is next to the project; while that folder cannot be
+    /// written, on this computer.
+    #[test]
+    fn the_recovery_copy_is_on_this_computer_while_the_folder_is_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let (share, app) = (dir.path().join("share"), dir.path().join("app"));
+        std::fs::create_dir(&share).unwrap();
+        let mut doc = Document::new(None);
+        doc.save_as(&share.join("Spot.baez")).unwrap();
+        doc.run(&bae_ui::Invocation::with_params(
+            "prim.create",
+            serde_json::json!({"path": "/Kept", "prim_type": "Comp"}),
+        ));
+        let save = || {
+            let prefs = Preferences::default();
+            save_off_thread(Pending {
+                snapshot: doc.crash_snapshot(),
+                dir: crate::autosave::folder(doc.location(), &prefs).unwrap(),
+                name: crate::autosave::copy_name(doc.location(), "", &prefs),
+                local: Some((app.clone(), doc.location().unwrap().to_owned())),
+            })
+        };
+        let there = PathBuf::from(save().unwrap());
+        let folder = share.join(crate::autosave::FOLDER);
+        assert!(there.starts_with(&folder) && !app.exists());
+
+        // A file in the folder's place: nothing can be written there.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, b"").unwrap();
+        let here = PathBuf::from(save().unwrap());
+        assert!(here.starts_with(&app), "{}", here.display());
+        let kept = bae_model::PrimPath::new("/Kept").unwrap();
+        assert!(
+            bae_model::Project::open(&here)
+                .unwrap()
+                .stage
+                .has_prim(&kept)
+        );
+
+        // Nor there: why the first did not work comes first.
+        std::fs::remove_dir_all(&app).unwrap();
+        std::fs::write(&app, b"").unwrap();
+        assert!(save().is_err());
     }
 
     /// A second recovery copy is written before the first goes: at every
