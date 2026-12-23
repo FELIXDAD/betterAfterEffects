@@ -1781,6 +1781,8 @@ mod tests {
             assert!(acks(&mut t).iter().all(|ack| *ack == Some(0)));
         }
         assert!(pumps > 10, "{pumps}");
+        // However fast these were: what comes next may be slower to take in.
+        assert!(s.import_rate <= START_RATE, "{}", s.import_rate);
         assert_eq!(s.stats().imports, 1);
         let snapshots = t.sent.iter().filter_map(|m| match m {
             Message::Snapshot { version, .. } => Some(version),
