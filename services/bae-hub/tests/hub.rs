@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use bae_hub::{Access, Anonymous, HubConfig};
 use bae_model::loro::VersionVector;
 use bae_model::{Op, SublayerId, Value};
-use bae_sync::{DocKey, DocSet, PresenceState};
+use bae_sync::{DocKey, DocSet, PresenceState, Transport};
 use common::*;
 
 const PROJECT: &str = "film";
@@ -554,11 +554,14 @@ fn presence_goes_through_the_hub() {
     });
 }
 
-#[test]
-fn idle_projects_are_unloaded_and_reloaded() {
+/// Alice edits and leaves, and once the hub unloaded the project and `then`
+/// returned, bob joins and gets everything.
+fn reloaded_whole(then: impl FnOnce(&std::path::Path)) {
     let data = tempfile::tempdir().unwrap();
     let mut cfg = config(data.path());
-    cfg.idle_unload = Some(Duration::from_millis(200));
+    // Longer than a handshake takes on a busy runner: a project unloaded
+    // during one drops it (the app connects again, a `Client` does not).
+    cfg.idle_unload = Some(Duration::from_secs(1));
     let hub = start(cfg);
     let addr = hub.local_addr();
     let base = base_snapshots();
@@ -573,6 +576,10 @@ fn idle_projects_are_unloaded_and_reloaded() {
         c[0].session.unsynced(&c[0].stage).is_empty()
     });
     let expected = clients[0].fingerprint();
+    // Sent is not received: a link that is only dropped can lose what the hub
+    // did not read yet (Windows throws it away if one of the hub's messages is
+    // still unread here). Closing waits for the hub, as the app does.
+    clients[0].link.close().unwrap();
     drop(clients);
 
     let start = Instant::now();
@@ -584,6 +591,7 @@ fn idle_projects_are_unloaded_and_reloaded() {
         assert!(start.elapsed() < Duration::from_secs(10), "{}", list.body);
         std::thread::sleep(Duration::from_millis(50));
     }
+    then(&data.path().join("projects").join(PROJECT));
     let mut again = vec![Client::join(addr, PROJECT, READ, "bob", &base)];
     pump_until(&mut again, Duration::from_secs(10), |c| {
         c[0].stage
@@ -591,6 +599,31 @@ fn idle_projects_are_unloaded_and_reloaded() {
             .is_some_and(|v| v.includes_vv(&want))
     });
     assert_eq!(again[0].fingerprint(), expected);
+}
+
+#[test]
+fn idle_projects_are_unloaded_and_reloaded() {
+    reloaded_whole(|_| {});
+}
+
+/// Another program (a virus scanner, a backup) has the hub's log open when the
+/// project is loaded again, for longer than the hub waits at a time: who joins
+/// waits for it too, instead of getting the project without the edits in it.
+#[cfg(windows)]
+#[test]
+fn who_joins_waits_for_a_log_another_program_holds() {
+    use std::os::windows::fs::OpenOptionsExt;
+    reloaded_whole(|project| {
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(project.join("updates").join("root").join("hub.log"))
+            .unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            drop(held);
+        });
+    });
 }
 
 /// A drag by `clients[0]`: `steps` changes of one value, each sent at once,

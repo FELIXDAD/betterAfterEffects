@@ -162,9 +162,9 @@ impl super::ExecCtx<'_> {
         } else {
             BlendKind::Replace
         };
-        let Some(pipeline) = self
-            .pipelines
-            .composite(device, self.format, kind, Variant::Plain)
+        let Some(pipeline) =
+            self.pipelines
+                .composite(device, self.format, kind, Variant::Plain, None)
         else {
             self.incomplete = true;
             return;

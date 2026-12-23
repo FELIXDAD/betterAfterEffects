@@ -239,6 +239,9 @@ impl LayerFacts {
                 s.has_audio,
             )
                 .hash(h);
+            if let Some(sound) = &s.sound {
+                sound.hash_into(h);
+            }
         }
     }
 }
@@ -259,10 +262,14 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// What it sounds like, footage with sound.
+    pub sound: Option<SourceSound>,
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
 }
+
+pub use crate::source_sound::SourceSound;
 
 /// A layer property at the frame's time, before expressions (what AE's
 /// layer streams read).
@@ -1116,6 +1123,12 @@ pub trait Effect: Send + Sync {
     /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
     /// for those whose picture is the same either way.)
     fn gets_only_ink(&self) -> bool {
+        false
+    }
+
+    /// Asked for a part of its picture, it draws the same to the last bit as that part of
+    /// the whole: only what shows of it is drawn then (behind a track matte).
+    fn same_in_parts(&self) -> bool {
         false
     }
 

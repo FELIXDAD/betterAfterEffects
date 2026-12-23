@@ -66,6 +66,7 @@ impl Module {
             kept: kept.id,
             pre_renders: Vec::new(),
             asked_values: Vec::new(),
+            unheard: Vec::new(),
             times: Default::default(),
         })
     }
