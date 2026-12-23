@@ -477,6 +477,10 @@ fn radial_shadow(
 ) -> Result<GpuImage, RenderError> {
     let [x, y] = pos(p, 3, rect_point(layer(p.p, input.rect), 0.25));
     let sigma = shadow_sigma(p);
+    let sharp = blur::radius(sigma) == 0;
+    // Shadow Only: the last of these steps makes the result.
+    let only = p.b(8);
+    let how = |last: bool| if last { p.p.store() } else { Store::All };
     let projected = dispatch(
         target,
         "radial_shadow_project",
@@ -488,10 +492,16 @@ fn radial_shadow(
             color(p, 1),
             [if p.popup(6) == 2 { p.f(7) as f32 } else { 0. }, 0., 0., 0.],
         ],
-        Store::All,
+        how(only && sharp),
     )?;
-    let soft = blurred(target, &projected, [sigma; 2], Edge::Transparent, out)?;
-    if p.b(8) {
+    let soft = if sharp {
+        projected
+    } else {
+        blur::plan_gaussian(projected.rect, [sigma; 2], Edge::Transparent, out)
+            .stored(how(only))
+            .encode(target, &projected)?
+    };
+    if only {
         return Ok(soft);
     }
     dispatch(

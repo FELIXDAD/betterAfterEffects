@@ -80,7 +80,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         if flag(CHOKER) {
             let a = clamp(v.a * u.remap.x + u.remap.y, 0.0, 1.0);
             if flag(VIEW_MATTE) {
-                v = vec4f(vec3f(a), 1.0);
+                v = fx_stored(vec4f(vec3f(a), 1.0), u.flags >> 6u);
             } else {
                 // What it spreads over keeps its own colour: black where the
                 // layer has none (AE 26.2.1, text, shapes, past the edges).
