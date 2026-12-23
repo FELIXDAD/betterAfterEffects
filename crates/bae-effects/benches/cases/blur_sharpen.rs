@@ -10,7 +10,7 @@ pub(super) fn at_size(out: &mut Vec<Case>, size: [u32; 2], tag: &str) {
             size,
         });
     }
-    for (r, n) in [(5.0, 1), (10.0, 3), (20.0, 3), (100.0, 3)] {
+    for (r, n) in [(5.0, 1), (10.0, 3), (20.0, 3), (40.0, 3), (100.0, 3)] {
         out.push(Case {
             name: format!("{tag} fast box blur r{r} x{n}"),
             match_name: "ADBE Box Blur2",

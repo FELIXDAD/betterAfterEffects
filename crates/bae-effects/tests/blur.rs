@@ -193,15 +193,26 @@ fn gaussian_half_resolution() {
 }
 
 #[test]
-fn gaussian_roi_is_tile_independent() {
+fn a_tile_is_the_same_as_in_the_whole() {
     // A sub-rect render equals the same pixels of a full render (the pyramid
     // grid is anchored, ROI → input_roi covers every read).
     let Some(gpu) = context() else { return };
-    let fx = builtin("ADBE Gaussian Blur 2");
     let in_rect = IRect::new(0, 0, 320, 240);
     let input = sharp_image(in_rect);
-    for blurriness in [10.0, 45.0, 120.0] {
-        let params = vec![(1, Value::Float(blurriness)), (3, Value::Bool(false))];
+    let gaussian = [10.0, 45.0, 120.0].map(|b| {
+        let params = vec![(1, Value::Float(b)), (3, Value::Bool(false))];
+        ("ADBE Gaussian Blur 2", params)
+    });
+    let boxes = [(12.0, false), (33.0, false), (33.0, true), (90.0, true)].map(|(r, repeat)| {
+        let params = vec![
+            (1, Value::Float(r)),
+            (2, Value::Int(3)),
+            (4, Value::Bool(repeat)),
+        ];
+        ("ADBE Box Blur2", params)
+    });
+    for (name, params) in gaussian.into_iter().chain(boxes) {
+        let fx = builtin(name);
         let inst = instance(&fx.info.match_name, params.clone());
         let p = EffectParams {
             scale: 1.0,
@@ -213,8 +224,8 @@ fn gaussian_roi_is_tile_independent() {
         let roi = IRect::new(37, 61, 151, 133);
         let need = effect.input_roi(&p, roi).intersect(&in_rect);
         let cropped = Pixels::new(need, |x, y| input.get(x, y));
-        let tile = run(&gpu, F32, fx, params, &cropped, roi, 1.0);
-        assert_close(&tile, &full, roi, 1e-5, &format!("roi b={blurriness}"));
+        let tile = run(&gpu, F32, fx, params.clone(), &cropped, roi, 1.0);
+        assert_close(&tile, &full, roi, 1e-5, &format!("{name} {params:?}"));
     }
 }
 
@@ -285,15 +296,13 @@ fn box_reference(input: &Pixels, r: [f64; 2], iterations: u32, repeat: bool, out
 fn fast_box_blur() {
     let Some(gpu) = context() else { return };
     let fx = builtin("ADBE Box Blur2");
-    let in_rect = IRect::new(5, -7, 140, 100);
-    let input = sharp_image(in_rect);
     for (radius, iterations, dims, repeat) in [
         (4.0, 1, 1, false),
         (3.5, 3, 1, false),
         (6.0, 2, 2, true),
         (2.25, 3, 3, false),
         (20.0, 1, 1, true),
-        // All iterations in one pass, some, and a pass each.
+        // All iterations in one pass, some, and at a smaller level.
         (0.7, 3, 1, true),
         (3.5, 3, 1, true),
         (14.0, 3, 1, true),
@@ -302,7 +311,21 @@ fn fast_box_blur() {
         (40.0, 3, 1, false),
         (110.0, 3, 1, true),
         (2.0, 9, 1, true),
+        (25.0, 3, 1, true),
+        (33.0, 2, 3, true),
+        (52.5, 5, 1, true),
+        (70.0, 2, 2, false),
+        (130.0, 4, 1, false),
+        // A source of a pixel or two.
+        (50.0, 3, 1, true),
+        (50.0, 3, 1, false),
     ] {
+        let in_rect = if radius == 50.0 {
+            IRect::new(7, 2, 8, 4)
+        } else {
+            IRect::new(5, -7, 140, 100)
+        };
+        let input = sharp_image(in_rect);
         let params = vec![
             (1, Value::Float(radius)),
             (2, Value::Int(iterations)),
@@ -327,7 +350,12 @@ fn fast_box_blur() {
             &got,
             &want,
             bounds,
-            1e-4,
+            // Half a level of 255 at a smaller level (the spots are 3 times white).
+            if radius > 24.0 && iterations > 1 {
+                0.002
+            } else {
+                1e-4
+            },
             &format!("box r={radius} n={iterations} dims={dims} repeat={repeat}"),
         );
     }
