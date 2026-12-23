@@ -619,8 +619,7 @@ field	AEGP_SoundDataFormat		encoding	no
 field	AEGP_SoundDataFormat		bytes_per_sampleL	no	
 field	AEGP_SoundDataFormat		num_channelsL	no	
 suite	AE Plugin Helper Suite	1	PF_GetCurrentTool	yes	
-suite	AE Plugin Helper Suite	any other	*	yes	
-suite	AE Plugin Helper Suite2	any other	*	yes	
+suite	AE Plugin Helper Suite2	2	*	yes	
 suite	AEGP Artisan Util Suite	1	AEGP_GetGlobalContextFromInstanceContext	no suite	
 suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromRenderContext	no suite	
 suite	AEGP Artisan Util Suite	1	AEGP_GetInstanceContextFromQueryContext	no suite	
@@ -2749,7 +2748,6 @@ suite	AEGP PF Interface Suite	1	AEGP_GetNewEffectForEffect	yes
 suite	AEGP PF Interface Suite	1	AEGP_ConvertEffectToCompTime	yes	
 suite	AEGP PF Interface Suite	1	AEGP_GetEffectCamera	yes	
 suite	AEGP PF Interface Suite	1	AEGP_GetEffectCameraMatrix	yes	
-suite	AEGP PF Interface Suite	any other	*	yes	
 suite	AEGP Persistent Data Suite	3	AEGP_GetApplicationBlob	yes	
 suite	AEGP Persistent Data Suite	3	AEGP_GetNumSections	no	
 suite	AEGP Persistent Data Suite	3	AEGP_GetSectionKeyByIndex	no	
@@ -3403,12 +3401,7 @@ suite	AEGP World Suite	3	AEGP_FastBlur	no
 suite	AEGP World Suite	3	AEGP_NewPlatformWorld	no	
 suite	AEGP World Suite	3	AEGP_DisposePlatformWorld	no	
 suite	AEGP World Suite	3	AEGP_NewReferenceFromPlatformWorld	no	
-suite	DRAWBOT Draw Suite	any other	*	yes	
-suite	DRAWBOT Image Suite	any other	*	yes	
-suite	DRAWBOT Path Suite	any other	*	yes	
-suite	DRAWBOT Pen Suite	any other	*	yes	
-suite	DRAWBOT Supplier Suite	any other	*	yes	
-suite	DRAWBOT Surface Suite	any other	*	yes	
+suite	DRAWBOT Surface Suite	2	*	yes	
 suite	PF AE Adv App Suite	1	PF_SetProjectDirty	yes	
 suite	PF AE Adv App Suite	1	PF_SaveProject	yes	
 suite	PF AE Adv App Suite	1	PF_SaveBackgroundState	yes	
@@ -3490,7 +3483,6 @@ suite	PF AE App Suite	7	PF_GetMouse	yes
 suite	PF AE App Suite	7	PF_InvalidateRect	yes	
 suite	PF AE App Suite	7	PF_ConvertLocalToGlobal	yes	
 suite	PF AE App Suite	7	PF_GetColorAtGlobalPoint	no	
-suite	PF AE Channel Suite	any other	*	yes	
 suite	PF AngleParamSuite	1	PF_GetFloatingPointValueFromAngleDef	yes	
 suite	PF Background Frame Suite	1	AddSupportedBackgroundTransferMode	no suite	
 suite	PF Background Frame Suite	1	GetBackgroundFrame	no suite	
@@ -3587,14 +3579,13 @@ suite	PF ColorFloat Suite	1	Hue	yes
 suite	PF ColorFloat Suite	1	Lightness	yes	
 suite	PF ColorFloat Suite	1	Saturation	yes	
 suite	PF ColorParamSuite	1	PF_GetFloatingPointColorFromColorDef	yes	
+suite	PF Effect Custom UI Overlay Theme Suite	1	*	yes	
 suite	PF Effect Custom UI Suite	1	PF_GetDrawingReference	yes	
 suite	PF Effect Custom UI Suite	2	PF_GetDrawingReference	yes	
 suite	PF Effect Custom UI Suite	2	PF_GetContextAsyncManager	yes	
-suite	PF Effect Custom UI Suite	any other	*	yes	
 suite	PF Effect Sequence Data Suite	1	PF_GetConstSequenceData	yes	
-suite	PF Effect Sequence Data Suite	any other	*	yes	
 suite	PF Effect UI Suite	1	PF_SetOptionsButtonName	yes	
-suite	PF Effect UI Suite	any other	*	yes	
+suite	PF Fill Matte Suite	1	*	yes	
 suite	PF Fill Matte Suite	2	fill	yes	
 suite	PF Fill Matte Suite	2	fill16	yes	
 suite	PF Fill Matte Suite	2	fill_float	yes	
@@ -3602,7 +3593,6 @@ suite	PF Fill Matte Suite	2	premultiply	yes
 suite	PF Fill Matte Suite	2	premultiply_color	yes	
 suite	PF Fill Matte Suite	2	premultiply_color16	yes	
 suite	PF Fill Matte Suite	2	premultiply_color_float	yes	
-suite	PF Fill Matte Suite	any other	*	yes	
 suite	PF GPU Device Suite	1	GetDeviceCount	yes	
 suite	PF GPU Device Suite	1	GetDeviceInfo	yes	
 suite	PF GPU Device Suite	1	AcquireExclusiveDeviceAccess	yes	
@@ -3618,14 +3608,13 @@ suite	PF GPU Device Suite	1	DisposeGPUWorld	yes
 suite	PF GPU Device Suite	1	GetGPUWorldData	yes	
 suite	PF GPU Device Suite	1	GetGPUWorldSize	yes	
 suite	PF GPU Device Suite	1	GetGPUWorldDeviceIndex	yes	
+suite	PF Handle Suite	1	*	yes	
 suite	PF Handle Suite	2	host_new_handle	yes	
 suite	PF Handle Suite	2	host_lock_handle	yes	
 suite	PF Handle Suite	2	host_unlock_handle	yes	
 suite	PF Handle Suite	2	host_dispose_handle	yes	
 suite	PF Handle Suite	2	host_get_handle_size	yes	
 suite	PF Handle Suite	2	host_resize_handle	yes	
-suite	PF Handle Suite	any other	*	yes	
-suite	PF Iterate8 Suite	any other	*	yes	
 suite	PF Param Utils Suite	2	PF_UpdateParamUI	yes	
 suite	PF Param Utils Suite	2	PF_GetCurrentStateObsolete	yes	
 suite	PF Param Utils Suite	2	PF_HasParamChangedObsolete	yes	
@@ -3678,12 +3667,9 @@ suite	PF Pixel Format Suite	1	ConvertColorToPixelFormattedData	no suite
 suite	PF Pixel Format Suite	2	PF_AddSupportedPixelFormat	no suite	
 suite	PF Pixel Format Suite	2	PF_ClearSupportedPixelFormats	no suite	
 suite	PF PointParamSuite	1	PF_GetFloatingPointValueFromPointDef	yes	
-suite	PF Sampling16 Suite	any other	*	yes	
-suite	PF Sampling8 Suite	any other	*	yes	
 suite	PF SamplingFloat Suite	1	nn_sample_float	yes	
 suite	PF SamplingFloat Suite	1	subpixel_sample_float	yes	
 suite	PF SamplingFloat Suite	1	area_sample_float	yes	
-suite	PF SamplingFloat Suite	any other	*	yes	
 suite	PF Source Settings Suite	1	PerformSourceSettingsCommand	no suite	
 suite	PF Transition Suite	2	RegisterTransitionInputParam	no suite	
 suite	PF Transition Suite	2	RegisterTransitionStartParam	no suite	
@@ -3760,9 +3746,6 @@ suite	PF World Transform Suite	1	copy	yes
 suite	PF World Transform Suite	1	copy_hq	yes	
 suite	PF World Transform Suite	1	transfer_rect	yes	
 suite	PF World Transform Suite	1	transform_world	yes	
-suite	PF World Transform Suite	any other	*	yes	
-suite	PF iterate16 Suite	any other	*	yes	
-suite	PF iterateFloat Suite	any other	*	yes	
 suite	SP Basic Suite	4	AcquireSuite	no suite	
 suite	SP Basic Suite	4	ReleaseSuite	no suite	
 suite	SP Basic Suite	4	IsEqual	no suite	

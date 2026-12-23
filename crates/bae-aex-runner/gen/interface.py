@@ -123,14 +123,9 @@ given = set()
 for line in suites.splitlines():
     if line.startswith("suite\t"):
         _, suite, version, function, has = line.split("\t")
-        if version == "40":
-            # There is no such version: it is given at any.
-            given |= {(suite, v) for v in range(1, 40)}
-            version = "any other"
-        else:
-            given.add((suite, int(version)))
+        given.add((suite, int(version)))
         # A version the SDK's headers do not have.
-        if (suite, version) not in {(s, str(v)) for s, v in OTHERS}:
+        if (suite, int(version)) not in OTHERS:
             rows.append(("suite", suite, version, function, has))
 for (suite, version), struct in OTHERS.items():
     for name in fields(struct):

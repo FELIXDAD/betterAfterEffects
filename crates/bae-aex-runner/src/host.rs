@@ -436,8 +436,9 @@ unsafe extern "C" fn util_dispose_world(
 
 // ---------------------------------------------------------------- suites
 
-/// `kSPSuiteNotFoundError` ('S!Su'): no such suite.
-const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Su");
+/// AE's answer for a suite it does not have, or not at that version (AE
+/// 26.2.1).
+const SUITE_NOT_FOUND: ae::SPErr = i32::from_be_bytes(*b"S!Fd");
 
 unsafe extern "C" fn acquire_suite(
     name: *const c_char,
@@ -447,6 +448,7 @@ unsafe extern "C" fn acquire_suite(
     // SAFETY: suite names are NUL-terminated strings.
     let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
     let found: Option<*const c_void> = match name {
+        n if !crate::aegp::there_is(n, version) => None,
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -542,7 +544,10 @@ unsafe extern "C" fn acquire_suite(
         }
         _ => None,
     };
-    let found = found.or_else(|| crate::aegp::suite(name, version));
+    let found = found.or_else(|| {
+        let there = crate::aegp::there_is(name, version);
+        there.then(|| crate::aegp::suite(name, version)).flatten()
+    });
     match found {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.

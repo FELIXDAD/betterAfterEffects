@@ -4,31 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use after_effects_sys as ae;
-
+use crate::aegp::OTHER_SUITES;
 use crate::suite_table::{FUNS, SUITES};
-
-/// Suites `suite_table.rs` has no functions of: `gen/interface.py` knows them.
-const OTHERS: [&[u8]; 18] = [
-    ae::kPFChannelSuite1,
-    ae::kPFANSISuite,
-    ae::kPFColorCallbacks16Suite,
-    ae::kPFSampling8Suite,
-    ae::kPFSampling16Suite,
-    ae::kPFIterate8Suite,
-    ae::kPFIterate16Suite,
-    ae::kPFIterateFloatSuite,
-    ae::kPFHelperSuite2,
-    ae::kPF_MaskSuite,
-    ae::kAEGPSoundDataSuite,
-    ae::kDRAWBOT_DrawSuite,
-    ae::kDRAWBOT_SupplierSuite,
-    ae::kDRAWBOT_SurfaceSuite,
-    ae::kDRAWBOT_PathSuite,
-    ae::kDRAWBOT_PenSuite,
-    ae::kDRAWBOT_ImageSuite,
-    ae::kPrSDKStringSuite,
-];
 
 /// The newest version of a suite to ask for: none has come as far.
 const MOST_VERSIONS: i32 = 40;
@@ -48,7 +25,7 @@ enum Has {
 fn rows() -> Vec<(String, i32, Option<&'static str>, Has)> {
     let stubs = crate::aegp::stubs();
     let known: BTreeSet<&[u8]> = (SUITES.iter().map(|s| s.name))
-        .chain(OTHERS.iter().copied())
+        .chain(OTHER_SUITES.iter().map(|s| s.0))
         .collect();
     let mut rows = Vec::new();
     for name in known {
@@ -64,9 +41,7 @@ fn rows() -> Vec<(String, i32, Option<&'static str>, Has)> {
                     // SAFETY: every suite has a function.
                     !stubs.contains(&unsafe { *table.cast::<usize>() })
                 });
-                // One that is given at any version is one row.
-                let any = crate::host::acquired(name, MOST_VERSIONS).is_some();
-                if given && (!any || version == MOST_VERSIONS) {
+                if given {
                     rows.push((printable.clone(), version, None, Has::Yes));
                 }
                 continue;
@@ -121,4 +96,21 @@ fn the_list_is_of_this_runner() {
         .filter(|line| !line.contains("\t*\t") && !there.contains(line.as_str()))
         .collect();
     assert!(stale.is_empty(), "{stale:#?}");
+}
+
+/// AE 26.2.1 has "AEGP Mask Suite" 1 and not 2, "AEGP Layer Mask Suite" 2 to 7
+/// and not 1. No suite is given at a version there never was.
+#[test]
+fn a_version_ae_does_not_have_is_refused() {
+    let has = |name: &[u8], version| crate::host::acquired(name, version).is_some();
+    assert_eq!([1, 2].map(|v| has(b"AEGP Mask Suite\0", v)), [true, false]);
+    let masks = [1, 2, 7, 8].map(|v| has(b"AEGP Layer Mask Suite\0", v));
+    assert_eq!(masks, [false, true, true, false]);
+    let known = (SUITES.iter().map(|s| s.name)).chain(OTHER_SUITES.iter().map(|s| s.0));
+    for name in known {
+        for version in [-1, 0, MOST_VERSIONS] {
+            let name = String::from_utf8_lossy(name);
+            assert!(!has(name.as_bytes(), version), "{name} {version}");
+        }
+    }
 }
