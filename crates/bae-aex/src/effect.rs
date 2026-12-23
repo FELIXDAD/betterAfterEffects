@@ -1353,6 +1353,8 @@ pub struct AexEffect {
     listening: Mutex<crate::sound::Listening>,
     /// It asked for one ([`Effect::listens`]).
     listens: std::sync::atomic::AtomicBool,
+    /// The frames that were planned again for what a comp sounds like.
+    asked_comps: Mutex<std::collections::HashSet<(PrimPath, Time)>>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
 }
@@ -1456,6 +1458,7 @@ impl AexEffect {
             read_times: Default::default(),
             listening: Default::default(),
             listens: Default::default(),
+            asked_comps: Default::default(),
             values_tried: Default::default(),
         }
     }
@@ -1791,10 +1794,19 @@ impl AexEffect {
         params: &EffectParams<'_>,
         asks: &[SoundAsk],
     ) -> Result<Vec<Sound>, RunnerError> {
-        crate::sound::listen(params, asks, |index| {
+        let layer_of = |index| {
             let p = self.params.iter().find(|p| p.index == index)?;
             params.value(p.disk_id.0)?.as_prim_ref().cloned()
-        })
+        };
+        // Once for each frame.
+        let again = || {
+            let mut asked = self.asked_comps.lock();
+            if asked.len() >= 1024 {
+                asked.clear();
+            }
+            asked.insert((params.effect.path.clone(), params.comp_time))
+        };
+        crate::sound::listen(params, asks, layer_of, again)
     }
 
     fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {

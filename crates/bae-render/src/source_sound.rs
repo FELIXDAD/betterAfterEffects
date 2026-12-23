@@ -55,8 +55,10 @@ impl SourceSound {
 /// What the comp a layer shows sounds like, mixed: its layers' own places, levels and
 /// switches count.
 pub struct CompSound {
-    /// The state of the document it was read in.
+    /// The state of the document it was read in, by whoever read it.
     pub(crate) revision: u64,
+    /// Of what it sounds like: effect caches key on it.
+    pub(crate) content: u64,
     #[cfg(feature = "media")]
     pub(crate) mix: std::sync::Mutex<bae_media::mix::AudioMix>,
 }
@@ -64,14 +66,14 @@ pub struct CompSound {
 impl std::fmt::Debug for CompSound {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CompSound")
-            .field("revision", &self.revision)
+            .field("content", &self.content)
             .finish_non_exhaustive()
     }
 }
 
 impl PartialEq for CompSound {
     fn eq(&self, other: &Self) -> bool {
-        self.revision == other.revision
+        self.content == other.content
     }
 }
 
@@ -83,9 +85,11 @@ impl CompSound {
         comp: &bae_model::PrimPath,
         place: &dyn Fn(&bae_model::PrimView<'_>) -> Option<PathBuf>,
     ) -> Self {
+        let mix = bae_media::mix::AudioMix::with_files(stage, comp, place);
         CompSound {
             revision: stage.revision(),
-            mix: bae_media::mix::AudioMix::with_files(stage, comp, place).into(),
+            content: mix.content(),
+            mix: mix.into(),
         }
     }
 

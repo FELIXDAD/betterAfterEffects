@@ -891,7 +891,10 @@ fn layer_curves(
 }
 
 /// [`CompFrames::comp_sound`], read again when an edit may change it.
-fn comp_sound(frames: &dyn CompFrames, layer: &PrimPath) -> Option<Arc<crate::effect::CompSound>> {
+pub(crate) fn comp_sound(
+    frames: &dyn CompFrames,
+    layer: &PrimPath,
+) -> Option<Arc<crate::effect::CompSound>> {
     type Known = FxHashMap<PrimPath, Arc<crate::effect::CompSound>>;
     thread_local! {
         static KNOWN: std::cell::RefCell<Known> = Default::default();
@@ -1033,7 +1036,7 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
             f.hash_into(h);
         }
         l.curves.as_ref().map(|c| c.hash).hash(h);
-        l.comp_sound.as_ref().map(|c| c.revision).hash(h);
+        l.comp_sound.as_ref().map(|c| c.content).hash(h);
         if let Some(paths) = &l.text_outlines {
             for p in paths.iter() {
                 p.closed.hash(h);
