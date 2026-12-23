@@ -12,6 +12,7 @@ use crate::comp_effects::CompEffects;
 use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
+mod artwork;
 mod effects_in_use;
 mod footage_loops;
 mod frame_rates;
