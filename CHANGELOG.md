@@ -25,7 +25,7 @@
   - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（和 AE 平均差 78 级，现在 0.2）。
   - CC Plastic：“Cut Min”“Cut Max”之外的部分变透明；以前这两个参数不裁掉任何东西。
   - CC Plastic、CC Blobbylize、CC Glass：“Using”选“AE Lights”而合成里没有灯光时，用效果自己的光；以前整个变黑。
-- CC Glass、CC Blobbylize、CC Plastic 更接近 AE，用过它们的工程画面会变（#PRN）：
+- CC Glass、CC Blobbylize、CC Plastic 更接近 AE，用过它们的工程画面会变（#1990）：
   - CC Glass：玻璃下面的画面是一小块的平均，更柔和；图层边缘不再有透明的缺口；柔和度很小时纹理的位置对了。默认参数和 AE 差 5.5 级，现在 1 级以内。
   - CC Blobbylize：同样的平均；柔和度小、有硬边的凹凸图层，边缘和凹凸的位置和 AE 一样。
   - CC Plastic：柔和度小时凹凸的明暗对了；“Cut Min”“Cut Max”裁出来的边和 AE 一样。
