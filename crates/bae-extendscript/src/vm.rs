@@ -244,6 +244,9 @@ pub struct Vm {
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
     pub deadline: Option<Instant>,
+    /// Being stopped ([`Vm::halt`]): the script's own handlers do not get to
+    /// catch that.
+    halted: bool,
     ticks: u32,
     /// The file errors name.
     pub file: Rc<str>,
@@ -344,6 +347,7 @@ impl Vm {
             reentry: 0,
             interrupt: Arc::new(AtomicBool::new(false)),
             deadline: None,
+            halted: false,
             ticks: 0,
             pc: 0,
             regexps: None,
@@ -2075,7 +2079,38 @@ impl Vm {
         // (Strings go when nobody has them any more; objects have some, too.)
         self.heap.names = self.atoms.bytes();
         self.heap.requested |= self.heap.may_be_full();
+        let stops = self.stops();
+        if stops {
+            // It does until it has: host code may catch the error on its way.
+            self.ticks = self.ticks.wrapping_sub(1);
+        }
+        stops
+    }
+
+    /// Whether the script is to stop here: the host asked it to
+    /// ([`Vm::interrupt`]), or its time is up.
+    pub fn stops(&self) -> bool {
         self.interrupt.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
+    }
+
+    /// Stops the script: unlike what it throws itself, no `catch` or `finally`
+    /// of its own takes this (`while (true) try { … } catch (e) {}` ends).
+    /// The host's code may, to go on with the script's window.
+    pub fn halt<T>(&mut self) -> Result<T, Value> {
+        self.halted = true;
+        self.throw(ErrorKind::Internal, "Execution halted")
+    }
+
+    /// Whether the script was stopped ([`Vm::halt`]) since it began.
+    pub fn is_halted(&self) -> bool {
+        self.halted
+    }
+
+    /// A new run, or a new event of a running script: it may take until
+    /// `deadline`.
+    pub fn begin(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
+        self.halted = false;
     }
 
     /// Where objects may be collected: nothing but the script's own
@@ -2117,7 +2152,7 @@ impl Vm {
     /// In a long run of native code: whether to go on.
     pub(crate) fn goes_on(&mut self) -> Result<(), Value> {
         if self.interrupted() {
-            return self.throw(ErrorKind::Internal, "Execution halted");
+            return self.halt();
         }
         Ok(())
     }
@@ -2176,7 +2211,8 @@ impl Vm {
     }
 
     /// Finds a handler for `exception` from the innermost frame out to the
-    /// entry frame; `Err` when none takes it.
+    /// entry frame; `Err` when none takes it. A script that is stopped has
+    /// none ([`Vm::halt`]).
     fn unwind(&mut self, exception: Value) -> Result<Option<Value>, Value> {
         loop {
             let frame = self.frames.last_mut().expect("frame");
@@ -2188,6 +2224,7 @@ impl Vm {
                 // Inner handlers come after the ones around them.
                 .rev()
                 .find(|h| h.ranges.iter().any(|(s, e)| *s <= pc && pc < *e))
+                .filter(|_| !self.halted || frame.code.host)
                 .cloned();
             if let Some(h) = handler {
                 let base = frame.base as usize;
@@ -2292,7 +2329,7 @@ impl Vm {
                 let t = $t as usize;
                 if t < pc {
                     if self.interrupted() {
-                        return self.throw(ErrorKind::Internal, "Execution halted");
+                        return self.halt();
                     }
                     if self.heap.wants_gc() {
                         if self.reentry == 0 {
@@ -2700,7 +2737,7 @@ impl Vm {
                     argc,
                 } => {
                     if self.interrupted() {
-                        return self.throw(ErrorKind::Internal, "Execution halted");
+                        return self.halt();
                     }
                     self.safe_point()?;
                     let mut f = reg!(func).clone();
@@ -3095,7 +3132,7 @@ impl Vm {
                 Ok(Some(m))
             }
             Ok(None) => Ok(None),
-            Err(Failed::Stopped) => self.throw(ErrorKind::Internal, "Execution halted"),
+            Err(Failed::Stopped) => self.halt(),
             Err(Failed::OutOfMemory) => self.throw(ErrorKind::Internal, "Out of memory"),
         }
     }

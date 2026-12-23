@@ -344,8 +344,9 @@ fn blocker_layer(id: Id) -> egui::LayerId {
 
 /// An invisible layer over the whole window, below the dialog, that eats
 /// clicks and drags meant for the panels behind it (the workspace bar, the
-/// panels, the title bar's controls: AE's dialogs are modal).
-fn block_background(ctx: &egui::Context, id: Id) {
+/// panels, the title bar's controls: AE's dialogs are modal). Alone: BAE is at
+/// work, and nothing says so.
+pub fn block_background(ctx: &egui::Context, id: Id) {
     let rect = ctx.content_rect();
     egui::Area::new(blocker_layer(id).id)
         .order(Order::Foreground)
@@ -733,22 +734,28 @@ pub fn ask_name(
 /// and Cancel when `cancel`; whether it was cancelled.
 pub fn busy(ctx: &egui::Context, id: Id, title: &str, text: &str, cancel: bool) -> bool {
     let shown = window(ctx, id, title, |ui| {
-        tall(ui);
-        ui.set_width(ASK_NAME_W);
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(text);
-        });
-        if !cancel {
-            return false;
-        }
-        let mut cancelled = false;
+        let cancelled = busy_row(ui, text, cancel);
+        cancel && (cancelled || keys(ui.ctx(), false) == Outcome::Cancel)
+    });
+    shown.unwrap_or(cancel && closed_by_title_bar(ctx, id))
+}
+
+/// What [`busy`] shows, for a window that is not modal; whether Cancel was
+/// clicked.
+pub fn busy_row(ui: &mut Ui, text: &str, cancel: bool) -> bool {
+    tall(ui);
+    ui.set_width(ASK_NAME_W);
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(text);
+    });
+    let mut cancelled = false;
+    if cancel {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             cancelled = pill(ui, tr("Cancel"), false, true).clicked();
         });
-        cancelled || keys(ui.ctx(), false) == Outcome::Cancel
-    });
-    shown.unwrap_or(cancel && closed_by_title_bar(ctx, id))
+    }
+    cancelled
 }
 
 /// A label column of fixed width followed by the row's controls, the layout

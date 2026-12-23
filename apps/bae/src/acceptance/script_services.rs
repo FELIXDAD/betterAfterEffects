@@ -427,6 +427,134 @@ fn jsx_render_waits_for_all_output_modules() {
     }
 }
 
+/// The scripts that run or wait.
+fn scripts(h: &Ui) -> Vec<bae_script::ScriptWindow> {
+    let all = h.state().app.resource::<bae_script::ScriptWindows>();
+    all.unwrap().windows()
+}
+
+/// Draws until the script the user started is `there`.
+fn until_script(h: &mut Ui, what: &str, there: impl Fn(&[bae_script::ScriptWindow]) -> bool) {
+    let begun = std::time::Instant::now();
+    while !there(&scripts(h)) {
+        assert!(begun.elapsed().as_secs() < 60, "{what}: {:?}", scripts(h));
+        frame(h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn comp_names(h: &Ui) -> Vec<String> {
+    let stage = h.state().doc.stage();
+    let comps = query::comps(stage);
+    let name = |comp| query::display_name_of(stage, comp);
+    comps.iter().map(name).collect()
+}
+
+/// File ▸ Scripts: a script that takes long says that it runs, unless Show
+/// Scripts Progress Dialog is off; nothing else can be used meanwhile. Esc stops
+/// it, and what it did is one undo step.
+#[test]
+fn a_script_of_the_user_says_that_it_runs_and_escape_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let file = dir.path().join("Endless.jsx");
+    let source = "var n = 0; while (true) { try { \
+        if (++n < 4) app.project.items.addComp('C' + n, 64, 64, 1, 1, 24); $.sleep(20); \
+        } catch (e) {} }";
+    std::fs::write(&file, source).unwrap();
+    for shows in [true, false] {
+        let prefs = h.state().app.resource::<Arc<bae_prefs::PrefsStore>>();
+        let prefs = prefs.unwrap().clone();
+        let mut p = (*prefs.current()).clone();
+        p.set("scripting_expressions.show_scripts_progress_dialog", shows);
+        prefs.set(p).unwrap();
+        let run =
+            Invocation::with_params(bae_ui_motion::scripts::RUN_INSTALLED, json!({"path": file}));
+        h.state_mut().dispatch(run);
+        until_script(&mut h, "no script", |all| {
+            all.first().is_some_and(|w| w.is_running())
+        });
+        settle(&mut h);
+        assert_eq!(h.query_by_label("Endless.jsx").is_some(), shows);
+        assert_eq!(h.query_by_label("Running Script").is_some(), shows);
+        assert!(bae_ui::modal_open(&h.ctx));
+        key(&mut h, Modifiers::NONE, Key::Escape);
+        until_script(&mut h, "it goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!bae_ui::modal_open(&h.ctx));
+        assert_eq!(comp_names(&h), ["C1", "C2", "C3"]);
+        let undo = Invocation::new(bae_ui::action::ids::UNDO);
+        h.state_mut().dispatch(undo);
+        settle(&mut h);
+        assert_eq!(comp_names(&h), Vec::<String>::new());
+    }
+}
+
+/// `renderQueue.render()` in a script without a time limit: it goes on when the
+/// render has ended. Esc ends both, also a script that would go on.
+#[test]
+fn a_script_of_the_user_renders_and_escape_stops_both() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state_mut().app.insert_resource(gpu);
+    let queue = |h: &Ui| {
+        let queue = h.state().app.resource::<bae_ui_motion::SharedRenderQueue>();
+        queue.unwrap().clone()
+    };
+    for (seconds, after) in [(0.2, vec!["Render", "After"]), (400.0, vec!["Render"])] {
+        let begin = format!(
+            "var comp = app.project.items.addComp('Render', 320, 180, 1, {seconds}, 25); \
+             comp.layers.addSolid([1, 0, 0], 'S', 320, 180, 1); \
+             app.project.renderQueue.items.add(comp);"
+        );
+        run(&mut h, &begin);
+        {
+            let queue = queue(&h);
+            let mut queue = queue.lock();
+            let id = queue.items().last().unwrap().id;
+            let module = &mut queue.item_mut(id).unwrap().outputs[0];
+            module.set_format(bae_render::ExportFormat::Png);
+        }
+        let source = "var all = app.project.renderQueue, item = all.item(all.numItems); \
+            item.outputModule(1).file = new File('frames_####.png'); \
+            try { all.render(); } catch (e) {} \
+            app.project.items.addComp('After', 64, 64, 1, 1, 24);";
+        let params = json!({"source": source, "interactive": true, "by_user": true,
+            "name": "Render all.jsx"});
+        let run = Invocation::with_params(bae_script::RUN_SCRIPT, params);
+        h.state_mut().dispatch(run);
+        if seconds > 1.0 {
+            until_script(&mut h, "no render", |all| {
+                all.first().is_some_and(|w| {
+                    w.tree["op"] == "render" && w.since.elapsed().as_millis() > 1200
+                })
+            });
+            assert!(queue(&h).lock().is_running());
+            settle(&mut h);
+            assert!(h.query_by_label("Render all.jsx").is_some());
+            // The Render Queue can be used.
+            assert!(!bae_ui::modal_open(&h.ctx));
+            key(&mut h, Modifiers::NONE, Key::Escape);
+        }
+        until_script(&mut h, "the script goes on", |all| all.is_empty());
+        settle(&mut h);
+        assert!(!queue(&h).lock().is_running());
+        assert_eq!(comp_names(&h), after);
+        assert!(dir.path().join("frames_0000.png").exists());
+        let report = h.state().app.resource::<bae_script::ScriptConsole>();
+        assert_eq!(report.unwrap().take().and_then(|r| r.error), None);
+        for _ in 0..2 {
+            let undo = Invocation::new(bae_ui::action::ids::UNDO);
+            h.state_mut().dispatch(undo);
+            settle(&mut h);
+        }
+        assert_eq!(comp_names(&h), Vec::<String>::new());
+    }
+}
+
 /// A script that waits for another program on the network does not hold up the
 /// UI, and its palette stays. It goes on with the answer, and what it left open
 /// is closed when it ends.

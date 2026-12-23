@@ -23,6 +23,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub engine_name: Option<&'a str>,
     /// The interactive run ([`crate::ScriptWindows`]) this is a part of.
     pub window: Option<u64>,
+    /// The user started it ([`crate::RunScriptParams::by_user`]).
+    pub by_user: bool,
     pub application: Option<&'a dyn crate::ScriptApplication>,
     /// The engine's; that of the window or session the run goes on in.
     pub scope: std::sync::Arc<crate::RunScope>,
@@ -61,6 +63,14 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub undo: UndoRun,
     /// The script file (`$.fileName`), when it runs from one.
     pub file: Option<String>,
+}
+
+impl RunState<'_, '_, '_> {
+    /// How long the run may take; `None`: until the user stops it.
+    pub fn limit(&self) -> Option<std::time::Duration> {
+        let told = self.env.time_limit;
+        told.or_else(|| (!self.by_user).then_some(crate::TIME_LIMIT))
+    }
 }
 
 /// A run's undo groups.

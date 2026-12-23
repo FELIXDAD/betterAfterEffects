@@ -83,14 +83,68 @@ fn label(node: &Value) -> &str {
     }
 }
 
+/// AE's preference "Show Scripts Progress Dialog".
+const PROGRESS_PREF: &str = "scripting_expressions.show_scripts_progress_dialog";
+
 struct Host(ScriptWindows);
+
+impl Host {
+    /// Which script runs, and Cancel (Esc), once it has for a second. While it
+    /// is `rendering` the Render Queue can be used, as in AE; else nothing but
+    /// this can.
+    fn progress(
+        &self,
+        ctx: &egui::Context,
+        cx: &mut PanelContext<'_>,
+        window: &ScriptWindow,
+        rendering: bool,
+    ) {
+        let left = std::time::Duration::from_secs(1).saturating_sub(window.since.elapsed());
+        if rendering && !left.is_zero() {
+            return;
+        }
+        let shows = cx
+            .resources
+            .get::<Arc<bae_prefs::PrefsStore>>()
+            .is_none_or(|prefs| prefs.current().bool(PROGRESS_PREF));
+        let id = egui::Id::new(("running script", window.id));
+        let title = tr("Running Script");
+        let modal = !rendering || shown(window)["type"] == "dialog";
+        let escape = || bae_ui::dialog::keys(ctx, false) == bae_ui::dialog::Outcome::Cancel;
+        let stop = if modal && shows {
+            bae_ui::dialog::busy(ctx, id, title, &window.script, true)
+        } else if modal {
+            bae_ui::dialog::block_background(ctx, id);
+            escape()
+        } else {
+            let mut stop = false;
+            if shows {
+                egui::Window::new(title)
+                    .id(id)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(ctx, |ui| {
+                        stop = bae_ui::dialog::busy_row(ui, &window.script, true);
+                    });
+            }
+            let typing = ctx.memory(|m| m.focused()).is_some();
+            stop || (!typing && !bae_ui::modal_open(ctx) && escape())
+        };
+        if stop {
+            if rendering && let Some(queue) = cx.resources.get::<crate::SharedRenderQueue>() {
+                queue.lock().stop();
+            }
+            self.0.stop(window.id);
+        }
+    }
+}
 
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, _: &Resources) -> bool {
         self.0
             .windows()
             .iter()
-            .any(|w| shown(w)["type"] == "dialog")
+            .any(|w| w.is_running() || shown(w)["type"] == "dialog")
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         if let Some(sessions) = cx.resources.get::<bae_script::ScriptSessions>() {
@@ -116,19 +170,32 @@ impl bae_ui::DialogHost for Host {
                 }
             }
         }
+        for told in self.0.postponed() {
+            cx.invoke_with(RUN_SCRIPT, told);
+            cx.invoke(super::scripts::REPORT);
+        }
         for window in self.0.windows() {
-            let waits = window.tree["type"] == "application";
+            let waits = is_away(&window);
             // The script may wait for a render. The render queue wakes the UI
             // when it ends only once its panel was shown (or on macOS through
             // the Dock feedback), so look again soon.
-            if waits
-                && let Some(requests) = cx
+            let rendering = window.tree["type"] == "application"
+                && cx
                     .resources
                     .get::<super::script_services::Requests>()
                     .cloned()
-                && requests.draw(cx, &window)
-            {
+                    .is_some_and(|requests| requests.draw(cx, &window));
+            if rendering {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            if window.is_running() {
+                let id = window.id;
+                cx.invoke_with(
+                    RUN_SCRIPT,
+                    json!({"window":id, "event":bae_script::go_on(), "name":&*window.script}),
+                );
+                cx.invoke(super::scripts::REPORT);
+                ctx.request_repaint();
             }
             let root = shown(&window);
             let title = label(root);
@@ -153,6 +220,9 @@ impl bae_ui::DialogHost for Host {
                 }
                 _ => {}
             }
+            if rendering || window.is_running() {
+                self.progress(ctx, cx, &window, rendering);
+            }
         }
     }
 }
@@ -176,7 +246,7 @@ impl Panel for Dock {
             self.started = true;
             cx.invoke_with(
                 RUN_SCRIPT,
-                json!({"interactive":true, "name":cx.kind_title, "panel":self.panel, "file":self.file}),
+                json!({"interactive":true, "by_user":true, "name":cx.kind_title, "panel":self.panel, "file":self.file}),
             );
             cx.invoke(super::scripts::REPORT);
         }
@@ -196,20 +266,26 @@ impl Panel for Dock {
     }
 }
 
-/// The window's controls: those it had before its script began to wait for the
-/// application, while it does.
+/// The script is at work, or waits for the application: its window does not
+/// answer.
+fn is_away(w: &ScriptWindow) -> bool {
+    w.is_running() || w.tree["type"] == "application"
+}
+
+/// The window's controls: those it had before its script went to work, or
+/// began to wait for the application, while it does.
 fn shown(w: &ScriptWindow) -> &Value {
-    match w.tree["type"] == "application" {
+    match is_away(w) {
         true => w.behind.as_deref().unwrap_or(&Value::Null),
         false => &w.tree,
     }
 }
 
-/// Draws what [`shown`] says. While the script waits it looks as before, but
+/// Draws what [`shown`] says. While the script is away it looks as before, but
 /// does not answer: nobody hears the events.
 fn draw_window(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, w: &ScriptWindow) {
     ui.scope(|ui| {
-        if w.tree["type"] == "application" {
+        if is_away(w) {
             ui.visuals_mut().disabled_alpha = 1.0;
             ui.disable();
         }
@@ -220,7 +296,7 @@ fn draw_window(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, w: &ScriptWindow) {
 fn send(cx: &mut PanelContext<'_>, w: &ScriptWindow, event: Value) {
     cx.invoke_with(
         RUN_SCRIPT,
-        json!({"window":w.id,"event": event,"name": w.tree["text"]}),
+        json!({"window":w.id,"event": event,"name": w.tree["text"],"by_user":true}),
     );
     cx.invoke(super::scripts::REPORT);
 }

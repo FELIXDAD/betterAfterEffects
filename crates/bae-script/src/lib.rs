@@ -38,7 +38,7 @@ mod native;
 mod panel_program;
 mod sessions;
 mod text_ranges;
-pub use interactive::{ScriptWindow, ScriptWindows, TOO_MANY_TASKS};
+pub use interactive::{ScriptWindow, ScriptWindows, TOO_MANY_TASKS, go_on};
 #[doc(hidden)]
 pub use native::COLLECT_ALWAYS;
 pub use panel_program::PanelProgram;
@@ -310,6 +310,7 @@ fn new_state<'a, 'e, 't>(
         sessions: None,
         engine_name: None,
         window: None,
+        by_user: false,
         application: None,
         scope: Arc::default(),
         selected: env.selected_layers.clone(),
@@ -440,6 +441,12 @@ pub struct RunScriptParams {
     /// How long the run may take, in seconds (default [`TIME_LIMIT`]).
     #[serde(default)]
     pub time_limit: Option<f64>,
+    /// The user started it, in the application's window: it takes as long as it
+    /// takes, unless `time_limit` says more. The window tells which script runs
+    /// and lets the user stop it.
+    #[serde(default)]
+    #[schemars(skip)]
+    pub by_user: bool,
 }
 
 /// `script.run`: runs a script as one undo step. The report (log, alerts, the
@@ -546,6 +553,7 @@ impl bae_model::Command for RunScript {
         state.engine_name = p.session.as_deref();
         state.effect_defs = Some(self.defs.clone());
         state.file = p.file;
+        state.by_user = p.by_user;
         let result = if let Some(session) = &p.session {
             self.sessions.run(&mut state, session, p.source)
         } else if let Some(windows) = self
