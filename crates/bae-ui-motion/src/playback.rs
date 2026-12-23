@@ -2138,10 +2138,12 @@ fn render_worker(
             continue;
         }
         let started = Instant::now();
+        let stopped = bae_gpu::stopped_submissions();
         let content = graph.as_ref().and_then(|graph| graph.key);
         let same = last.as_ref().filter(|last| {
             Some(last.content) == content
                 && last.ram.get().is_none_or(Option::is_some)
+                && last.stopped == stopped
                 && last.view.same_view(&job.scene.key)
                 && last.view.float == job.scene.key.float
                 && last.slot.errors.is_empty()
@@ -2376,6 +2378,7 @@ fn render_worker(
                             view: scene.key.clone(),
                             slot: slot.clone(),
                             ram: ram.clone(),
+                            stopped,
                         });
                         let buffers = || buffers.try_recv().unwrap_or_default();
                         let started = capture.then(|| ram::Pending::start(&gpu, &slot, buffers()));
@@ -2394,6 +2397,7 @@ fn render_worker(
                     store,
                     frame,
                     cost,
+                    stopped,
                 };
                 if cache_tx.send(pending).is_err() {
                     return;
@@ -2411,6 +2415,8 @@ struct Drawn {
     view: SceneKey,
     slot: Arc<Slot>,
     ram: InRam,
+    /// [`CacheWrite::stopped`].
+    stopped: u64,
 }
 
 /// A frame's copy in RAM once it is there, `None` when it does not get one.
@@ -2437,6 +2443,8 @@ struct CacheWrite {
     cost: Arc<std::sync::OnceLock<Duration>>,
     copy: Copy,
     ram: InRam,
+    /// [`bae_gpu::stopped_submissions`] before the frame was drawn.
+    stopped: u64,
 }
 
 fn cache_worker(
@@ -2472,6 +2480,10 @@ fn cache_worker(
             }
             _ => None,
         };
+        // Cut short by the system, a frame is not kept: the viewer asks for it
+        // again (`GpuPreview::purge`).
+        let whole = || write.stopped == bae_gpu::stopped_submissions();
+        let ram = ram.filter(|_| whole());
         let _ = write.ram.set(ram.clone());
         if shutdown {
             return;
@@ -2484,6 +2496,7 @@ fn cache_worker(
         // frame's GPU work yet.
         if let Some((disk, key)) = write.store
             && gpu.wait_until(|| write.cost.get().is_some()).is_ok()
+            && whole()
         {
             let image = match &ram {
                 Some(frame) => SaveImage::Pixels(frame.pixels.share()),

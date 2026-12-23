@@ -736,7 +736,11 @@ impl crate::Queue for Queue {
 
             let extra_command_buffer = {
                 let fence_sync = Arc::clone(&signal_fence.sync);
+                let submitted = Arc::new(Submitted::default());
+                let done = Arc::clone(&submitted);
                 let block = block2::RcBlock::new(move |_cmd_buf| {
+                    // BAE: before anyone learns that the submission is done.
+                    done.look();
                     *fence_sync.0.lock() = signal_value;
                     fence_sync.1.notify_all();
                 });
@@ -752,6 +756,11 @@ impl crate::Queue for Queue {
                             .ok_or(crate::DeviceError::Lost)?
                     }
                 };
+                let rest = command_buffers.len().saturating_sub(1);
+                submitted.0.lock().extend(
+                    (command_buffers[..rest].iter().map(|c| c.raw.clone()))
+                        .chain([raw.clone()]),
+                );
                 raw.setLabel(Some(ns_string!("(wgpu internal) Signal")));
                 unsafe { raw.addCompletedHandler(block2::RcBlock::as_ptr(&block)) };
 
@@ -759,7 +768,7 @@ impl crate::Queue for Queue {
                 signal_fence
                     .pending_command_buffers
                     .write()
-                    .push((signal_value, raw.clone()));
+                    .push((signal_value, raw.clone(), submitted));
 
                 if let Some(shared_event) = &signal_fence.shared_event {
                     raw.encodeSignalEvent_value(shared_event.as_ref(), signal_value);
@@ -1261,7 +1270,55 @@ pub struct Fence {
 type PendingCommandBuffer = (
     crate::FenceValue,
     Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+    Arc<Submitted>,
 );
+
+/// BAE: the command buffers of a submission, until it was looked at whether the
+/// system stopped one of them ([`stopped_submissions`]).
+#[derive(Debug, Default)]
+struct Submitted(Mutex<Vec<Retained<ProtocolObject<dyn MTLCommandBuffer>>>>);
+
+unsafe impl Send for Submitted {}
+unsafe impl Sync for Submitted {}
+
+static STOPPED: atomic::AtomicU64 = atomic::AtomicU64::new(0);
+static ON_STOPPED: OnceLock<fn()> = OnceLock::new();
+
+/// BAE: how many submissions of this process the system stopped so far, because
+/// one of their command buffers (or another process's) hung or ran too long.
+/// Such a submission counts as done like any other, but what it was to do is
+/// missing in part. One is counted before anything reports it as done.
+pub fn stopped_submissions() -> u64 {
+    STOPPED.load(atomic::Ordering::Acquire)
+}
+
+/// BAE: calls `callback`, on a thread of Metal's or of who polls the device,
+/// each time [`stopped_submissions`] grows. The first callback set stays.
+pub fn on_stopped_submission(callback: fn()) {
+    let _ = ON_STOPPED.set(callback);
+}
+
+impl Submitted {
+    /// The submission is done: counts it when one of its command buffers failed.
+    /// Whoever finds it done calls this first; the others wait for that.
+    fn look(&self) {
+        let mut buffers = self.0.lock();
+        let mut stopped = false;
+        for buffer in buffers.drain(..) {
+            if buffer.status() == MTLCommandBufferStatus::Error {
+                stopped = true;
+                log::error!("the system stopped GPU commands: {:?}", buffer.error());
+            }
+        }
+        if stopped {
+            STOPPED.fetch_add(1, atomic::Ordering::Release);
+            drop(buffers);
+            if let Some(callback) = ON_STOPPED.get() {
+                callback();
+            }
+        }
+    }
+}
 
 impl crate::DynFence for Fence {}
 
@@ -1272,9 +1329,10 @@ impl Fence {
     fn get_latest(&self) -> crate::FenceValue {
         let mut max_value = *self.sync.0.lock();
         let pending_command_buffers = self.pending_command_buffers.read();
-        for &(value, ref cmd_buf) in pending_command_buffers.iter() {
+        for &(value, ref cmd_buf, ref submitted) in pending_command_buffers.iter() {
             match cmd_buf.status() {
                 MTLCommandBufferStatus::Completed | MTLCommandBufferStatus::Error => {
+                    submitted.look();
                     max_value = value;
                 }
                 _ => {}
@@ -1287,7 +1345,7 @@ impl Fence {
         let latest = self.get_latest();
         self.pending_command_buffers
             .write()
-            .retain(|&(value, _)| value > latest);
+            .retain(|&(value, ..)| value > latest);
     }
 
     pub fn raw_shared_event(&self) -> Option<&ProtocolObject<dyn MTLSharedEvent>> {

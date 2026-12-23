@@ -54,6 +54,8 @@ workspace = true
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2.workspace = true
 objc2-quartz-core = { workspace = true, features = ["CALayer", "CAMetalLayer"] }
+# stopped_submissions test: a command buffer that waits for good.
+objc2-metal = { workspace = true, features = ["MTLCommandBuffer", "MTLEvent"] }
 
 # shipped_shaders test.
 [target.'cfg(windows)'.dev-dependencies]

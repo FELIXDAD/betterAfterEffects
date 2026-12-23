@@ -424,30 +424,33 @@ impl Desktop {
         self.with_engine(stage, None, |engine| {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
-            let mut rc = engine.anim.evaluate(stage, &comp, time)?;
-            for _ in 0..bae_anim::SAMPLE_ROUNDS {
-                if !samples.has_requests() {
-                    break;
+            let image = bae_gpu::drawn_whole(|| {
+                samples.clear();
+                let mut rc = engine.anim.evaluate(stage, &comp, time)?;
+                for _ in 0..bae_anim::SAMPLE_ROUNDS {
+                    if !samples.has_requests() {
+                        break;
+                    }
+                    engine.read_samples(stage, &rc, &samples)?;
+                    engine.renderer.wait_samples(&samples)?;
+                    rc = engine.anim.evaluate(stage, &comp, time)?;
                 }
-                engine.read_samples(stage, &rc, &samples)?;
-                engine.renderer.wait_samples(&samples)?;
-                rc = engine.anim.evaluate(stage, &comp, time)?;
-            }
-            let request = bae_render::RenderRequest {
-                purpose: bae_render::RenderPurpose::Final,
-                depth: crate::project::render_depth(stage),
-                ..bae_render::RenderRequest::full()
-            };
-            let mut frames = bae_render::eval::EvaluatorFrames {
-                stage,
-                evaluator: &mut engine.anim,
-            };
-            let frame = engine
-                .renderer
-                .render_frame_with(&rc, &request, Some(&mut frames))?;
-            let image = engine
-                .renderer
-                .read_rgba8(&frame, bae_render::OutputAlpha::Straight)?;
+                let request = bae_render::RenderRequest {
+                    purpose: bae_render::RenderPurpose::Final,
+                    depth: crate::project::render_depth(stage),
+                    ..bae_render::RenderRequest::full()
+                };
+                let mut frames = bae_render::eval::EvaluatorFrames {
+                    stage,
+                    evaluator: &mut engine.anim,
+                };
+                let frame = engine
+                    .renderer
+                    .render_frame_with(&rc, &request, Some(&mut frames))?;
+                engine
+                    .renderer
+                    .read_rgba8(&frame, bae_render::OutputAlpha::Straight)
+            })?;
             bae_render::png_out::write_rgba8(&path, &image)
         })?;
         Ok(Value::Null)

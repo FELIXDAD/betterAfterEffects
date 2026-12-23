@@ -61,6 +61,17 @@ Windows 原生发布包还会在 `bae.exe` 同级的 `shaders/fxc/v1` 下携带�
 
 naga 支持 framebuffer fetch 后改用它的写法，删掉这处替换。
 
+## Metal：命令被系统中止不算画完（#1686）
+
+显卡卡死，或者一条命令跑太久，macOS 会中止它，还可能连同一时间排着的其他命令一起中止，不管是哪个程序的。被中止的 `MTLCommandBuffer` 状态是 `Error`，里面的内容没画（或只画了一部分）。上游把 `Completed` 和 `Error` 一样当成“完成”，画面缺一块，谁也不知道。
+
+`src/metal/mod.rs`：
+
+- 每次提交的全部命令缓冲都记在 `Submitted` 里。看到完成时先查一遍状态，有 `Error` 就写日志，`stopped_submissions()` 加一，然后才报告完成。所以谁等到了自己的画面，再比一次这个数，就知道中间有没有被中止的。
+- `on_stopped_submission` 登记一个回调，计数之后调用。BAE 用它请求重画。
+
+不报设备丢失：设备是好的，后面的命令照常执行，重画就行。`bae_gpu::stopped_submissions` 是给各处用的入口，测试在 `crates/bae-gpu/tests/stopped_submissions.rs`：一条命令等一个永远不来的 `MTLSharedEvent`，5 秒后系统中止它，不占显卡。
+
 ## 升级 wgpu 时
 
 wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` 和 `shader_compilation.rs` 的 `compile_fxc`：

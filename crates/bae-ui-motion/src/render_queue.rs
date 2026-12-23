@@ -1655,6 +1655,7 @@ pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'sta
         })
         .replace("{codec}", codec)
         .replace("{size}", &format!("{} × {}", size[0], size[1])),
+        RenderError::Gpu(bae_gpu::GpuError::Stopped) => tr(GPU_STOPPED).to_owned(),
         error => error.to_string(),
     }
 }
@@ -1977,11 +1978,10 @@ fn gpu_runs_work(gpu: &GpuContext) -> bool {
 
 /// The render's error when the GPU no longer draws ([`gpu_runs_work`]).
 fn gpu_stopped() -> RenderError {
-    RenderError::Other(
-        tr("The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.")
-            .to_owned(),
-    )
+    RenderError::Other(tr(GPU_STOPPED).to_owned())
 }
+
+const GPU_STOPPED: &str = "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.";
 
 /// The output file to write (AE rules):
 /// - an empty one is refused (it would land in the process's working
