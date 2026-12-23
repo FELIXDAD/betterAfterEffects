@@ -102,3 +102,16 @@ scene(52, [0.4], function (c, n) { var l = solid(c, "outside", 200, 120); l.prop
 }());
 scene(57, null, function (c, n) { var l = solid(c, "legacy draft", 200, 120); l.quality = LayerQuality.DRAFT; l.property("ADBE Transform Group").property("ADBE Position").setValue([10, 170]); probe(l, n, LEGACY); });
 scene(58, null, function (c, n) { probe(solid(c, "legacy half", 201, 121), n, LEGACY); c.resolutionFactor = [2, 2]; });
+// 60 on: effects without SmartFX: what they are told, a larger picture, a smaller one, none (groups/frames.rs).
+function moved(l, x, y) { l.property("ADBE Transform Group").property("ADBE Position").setValue([x, y]); return l; }
+scene(60, null, function (c, n) { probe(moved(solid(c, "legacy, half outside", 200, 100), 20, 30), n, LEGACY); });
+scene(61, null, function (c, n) { probe(solid(c, "larger", 100, 60), n, LEGACY); });
+scene(62, null, function (c, n) { probe(moved(solid(c, "larger, half outside", 200, 100), 20, 30), n, LEGACY); });
+scene(63, null, function (c, n) { probe(solid(c, "larger, half", 100, 60), n, LEGACY); c.resolutionFactor = [2, 2]; });
+scene(64, null, function (c, n) { probe(c.layers.addText("Larger"), n, LEGACY); });
+scene(65, null, function (c, n) {
+  var l = solid(c, "larger after a blur", 100, 60); l.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1).setValue(8);
+  probe(l, n, LEGACY);
+});
+scene(66, null, function (c, n) { probe(solid(c, "smaller", 100, 60), n, LEGACY); });
+scene(67, null, function (c, n) { probe(solid(c, "nothing", 100, 60), n, LEGACY); });

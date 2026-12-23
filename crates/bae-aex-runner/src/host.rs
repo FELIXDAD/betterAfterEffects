@@ -1344,7 +1344,8 @@ impl Part {
         }
         (part.origin_x, part.origin_y) = (rect.left, rect.top);
         part.pix_aspect_ratio = of.pix_aspect_ratio;
-        if !of.data.is_null() {
+        // (Nothing of it: where that lies may be outside.)
+        if !of.data.is_null() && w > 0 && h > 0 {
             let x = (rect.left - of.origin_x) as usize * pixel_bytes(format);
             for y in 0..h as usize {
                 let from = (y + (rect.top - of.origin_y) as usize) * of.rowbytes as usize + x;

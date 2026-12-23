@@ -70,6 +70,35 @@ pub fn add(m: &mut Moment<'_>) {
             (s.valid_min, s.valid_max, s.slider_min, s.slider_max) = (-1000.0, 1000.0, 0.0, 100.0);
             (s.dephault, s.value, s.precision) = (12.5, 12.5, 2);
         });
+        add("Fixed", ae::PF_Param_FIX_SLIDER as i64, &|p| {
+            let s = &mut p.u.fd;
+            (s.valid_min, s.valid_max, s.slider_min, s.slider_max) = (0, 100 << 16, 0, 50 << 16);
+            (s.dephault, s.value, s.precision, s.display_flags) = (5 << 15, 5 << 15, 1, 1);
+        });
+        add("Topic", ae::PF_Param_GROUP_START as i64, &|_| {});
+        add("Point 3D", ae::PF_Param_POINT_3D as i64, &|p| {
+            let t = &mut p.u.point3d_d;
+            (t.x_dephault, t.y_dephault, t.z_dephault) = (50.0, 25.0, 10.0);
+        });
+        add("Still", ae::PF_Param_SLIDER as i64, &|p| {
+            let s = &mut p.u.sd;
+            (s.valid_min, s.valid_max, s.slider_min, s.slider_max) = (-5, 5, -5, 5);
+            (s.dephault, s.value) = (3, 3);
+            p.flags = (ae::PF_ParamFlag_CANNOT_TIME_VARY | ae::PF_ParamFlag_SUPERVISE) as _;
+        });
+        add("", ae::PF_Param_GROUP_END as i64, &|_| {});
+        add("Path", ae::PF_Param_PATH as i64, &|p| {
+            p.u.path_d.dephault = 0
+        });
+        add("Button", ae::PF_Param_BUTTON as i64, &|p| {
+            p.u.button_d.u.namesptr = c"Press".as_ptr();
+            p.flags = ae::PF_ParamFlag_SUPERVISE as _;
+        });
+        add("Hidden", ae::PF_Param_SLIDER as i64, &|p| {
+            p.u.sd.valid_max = 9;
+            p.u.sd.slider_max = 9;
+            p.ui_flags = ae::PF_PUI_INVISIBLE as _;
+        });
     }
     m.o.num_params = count;
 }
