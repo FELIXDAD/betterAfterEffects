@@ -845,6 +845,9 @@ pub enum DialogAction {
     /// Only PF_Cmd_UPDATE_PARAMS_UI: which controls it shows with the values
     /// there are.
     Update,
+    /// Nothing but its sequence setup: what the plug-in keeps of a new one is in
+    /// [`DialogResult::kept`].
+    New,
     /// PF_Cmd_EVENT on a control the plug-in draws itself.
     Event(UiEvent),
     /// PF_Cmd_DO_DIALOG.
@@ -859,7 +862,10 @@ impl DialogAction {
     pub fn is_quiet(self) -> bool {
         matches!(
             self,
-            DialogAction::Changed(_) | DialogAction::Update | DialogAction::Event(_)
+            DialogAction::Changed(_)
+                | DialogAction::Update
+                | DialogAction::New
+                | DialogAction::Event(_)
         )
     }
 }
@@ -868,7 +874,7 @@ impl DialogAction {
     /// The user may do something in a window of the plug-in's until it answers.
     fn may_take_long(self) -> bool {
         match self {
-            DialogAction::Update => false,
+            DialogAction::Update | DialogAction::New => false,
             DialogAction::Event(event) => event.kind == UiEventKind::Click,
             // (It may say something about the value.)
             DialogAction::Changed(_) => true,
