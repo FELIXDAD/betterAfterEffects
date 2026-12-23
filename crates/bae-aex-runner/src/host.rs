@@ -32,6 +32,8 @@ use bae_aex_host::scan::ARCH;
 
 use crate::trace::{self, trace};
 
+#[cfg(test)]
+mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
@@ -2236,8 +2238,106 @@ fn whole(world: &ae::PF_EffectWorld) -> ae::PF_Rect {
     }
 }
 
-/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds
-/// when null), scaled to fit (nearest pixel, or bilinear when `smooth`).
+/// The channels of pixel (`x`, `y`) of `world`, ARGB, as the numbers they are
+/// kept as.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn channels(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f64; 4] {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        match format {
+            ARGB128 => std::array::from_fn(|k| p.cast::<f32>().add(k).read_unaligned().into()),
+            ARGB64 => std::array::from_fn(|k| p.cast::<u16>().add(k).read_unaligned().into()),
+            _ => std::array::from_fn(|k| (*p.add(k)).into()),
+        }
+    }
+}
+
+/// What a full channel of `world` is kept as.
+fn full(world: &ae::PF_EffectWorld) -> f64 {
+    match world_format(world) {
+        ARGB128 => 1.0,
+        ARGB64 => 32768.0,
+        _ => 255.0,
+    }
+}
+
+/// Sets pixel (`x`, `y`) of `world` to the ARGB numbers `v`, rounded for whole
+/// ones.
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn set_channels(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f64; 4]) {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        for (k, v) in v.into_iter().enumerate() {
+            match format {
+                ARGB128 => p.cast::<f32>().add(k).write_unaligned(v as f32),
+                ARGB64 => {
+                    let v = v.clamp(0.0, 32768.0).round() as u16;
+                    p.cast::<u16>().add(k).write_unaligned(v);
+                }
+                _ => *p.add(k) = v.clamp(0.0, 255.0).round() as u8,
+            }
+        }
+    }
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixels under it and how much of it each covers, of a source `of` long
+/// where `from` is stretched over `to`. A pixel that is smaller than the source's
+/// counts as one of those, so that a larger picture is a soft one. In 1/65536 as
+/// AE has it, which is not quite the ratio.
+fn shares(from: [i32; 2], of: i32, to: [i32; 2], size: i32) -> Vec<Vec<(i32, f64)>> {
+    const ONE: i64 = 1 << 16;
+    let ratio = i64::from(from[1] - from[0]) * ONE / i64::from(to[1] - to[0]);
+    let wide = ratio.max(ONE);
+    (to[0].max(0)..to[1].min(size))
+        .map(|at| {
+            let middle = i64::from(from[0]) * ONE + i64::from(at - to[0]) * ratio + ratio / 2;
+            // Twice as fine: the half of an odd width is a whole number.
+            let (first, last) = (2 * middle - wide, 2 * middle + wide);
+            let pixels = first.div_euclid(2 * ONE)..=(last - 1).div_euclid(2 * ONE);
+            pixels
+                .filter(|p| (0..i64::from(of)).contains(p))
+                .map(|p| {
+                    let covered = last.min(2 * ONE * (p + 1)) - first.max(2 * ONE * p);
+                    (p as i32, covered as f64 / (2 * wide) as f64)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Along one axis, for each pixel of `to` that is inside a world of `size`: the
+/// source pixel it takes of `from`. AE cuts `to` off at the world's edges first,
+/// and `from` with it, then each takes the last one it reaches into.
+fn nearest(from: [i32; 2], to: [i32; 2], size: i32) -> Vec<i32> {
+    let (long, over) = (from[1] - from[0], to[1] - to[0]);
+    let (first, last) = (to[0].max(0), to[1].min(size));
+    if first >= last {
+        return Vec::new();
+    }
+    let start = from[0] + (first - to[0]) * long / over;
+    let end = from[1] - (to[1] - last) * long / over;
+    let (long, over) = (end - start, last - first);
+    (1..=over)
+        .map(|i| start + (i * long + over - 1) / over - 1)
+        .collect()
+}
+
+/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds when
+/// null), scaled to fit. One of the same size goes pixel by pixel, and nothing is
+/// written where the source has none. Another takes the nearest pixel, or when
+/// `smooth` the average of what is under each, weighed by alpha: also what lies
+/// outside `src_r`, and past the source's edges nothing, as in AE.
 ///
 /// # Safety
 /// The worlds are valid; the rects null or rects.
@@ -2259,12 +2359,6 @@ unsafe fn copy_world(
             dst_r.as_ref().copied().unwrap_or(whole(dst)),
         )
     };
-    let s = ae::PF_Rect {
-        left: s.left.max(0),
-        top: s.top.max(0),
-        right: s.right.min(src.width),
-        bottom: s.bottom.min(src.height),
-    };
     let (sw, sh, dw, dh) = (
         s.right - s.left,
         s.bottom - s.top,
@@ -2274,20 +2368,23 @@ unsafe fn copy_world(
     if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (x0, x1) = (d.left.max(0), d.right.min(dst.width));
-    let (y0, y1) = (d.top.max(0), d.bottom.min(dst.height));
-    let format = world_format(src);
-    if (sw, sh) == (dw, dh) && format == world_format(dst) {
-        let px = pixel_bytes(format);
+    let (x0, y0) = (d.left.max(0), d.top.max(0));
+    let same_format = world_format(src) == world_format(dst);
+    if (sw, sh) == (dw, dh) && same_format {
+        let px = pixel_bytes(world_format(src));
+        let (by_x, by_y) = (s.left - d.left, s.top - d.top);
+        let (x0, y0) = (x0.max(-by_x), y0.max(-by_y));
+        let (x1, y1) = (
+            d.right.min(dst.width).min(src.width - by_x),
+            d.bottom.min(dst.height).min(src.height - by_y),
+        );
         for y in y0..y1 {
-            let sy = s.top + y - d.top;
-            let sx = s.left + x0 - d.left;
             // SAFETY: both spans are inside their worlds; `copy` allows overlap.
             unsafe {
                 std::ptr::copy(
-                    src.data
-                        .cast::<u8>()
-                        .add(sy as usize * src.rowbytes as usize + sx as usize * px),
+                    src.data.cast::<u8>().add(
+                        (y + by_y) as usize * src.rowbytes as usize + (x0 + by_x) as usize * px,
+                    ),
                     dst.data
                         .cast::<u8>()
                         .add(y as usize * dst.rowbytes as usize + x0 as usize * px),
@@ -2297,34 +2394,65 @@ unsafe fn copy_world(
         }
         return ae::PF_Err_NONE as ae::PF_Err;
     }
-    let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
-    for y in y0..y1 {
-        let v = s.top as f32 + (y - d.top) as f32 * fy + 0.5 * fy - 0.5;
-        for x in x0..x1 {
-            let u = s.left as f32 + (x - d.left) as f32 * fx + 0.5 * fx - 0.5;
-            let clamp_x = |x: f32| (x as i32).clamp(s.left, s.right - 1);
-            let clamp_y = |y: f32| (y as i32).clamp(s.top, s.bottom - 1);
-            // SAFETY: every sampled pixel is clamped into `s`, inside `src`;
-            // (x, y) is inside `dst`.
-            unsafe {
-                let p = if smooth {
-                    let (u0, v0) = (u.floor(), v.floor());
-                    let (tx, ty) = (u - u0, v - v0);
-                    let c = |du: f32, dv: f32| load_pixel(src, clamp_x(u0 + du), clamp_y(v0 + dv));
-                    let (a, b, c0, c1) = (c(0.0, 0.0), c(1.0, 0.0), c(0.0, 1.0), c(1.0, 1.0));
-                    std::array::from_fn(|k| {
-                        let top = a[k] + (b[k] - a[k]) * tx;
-                        let bottom = c0[k] + (c1[k] - c0[k]) * tx;
-                        top + (bottom - top) * ty
-                    })
-                } else {
-                    load_pixel(src, clamp_x(u.round()), clamp_y(v.round()))
-                };
-                store_pixel(dst, x, y, p);
+    let scale = full(dst) / full(src);
+    let (sp, dp) = (
+        Shared(std::ptr::from_ref(src)),
+        Shared(std::ptr::from_ref(dst)),
+    );
+    if (sw, sh) == (dw, dh) || !smooth {
+        let columns = nearest([s.left, s.right], [d.left, d.right], dst.width);
+        let lines = nearest([s.top, s.bottom], [d.top, d.bottom], dst.height);
+        let rows = |ya: i32, yb: i32| {
+            // SAFETY: the worlds outlive the call; each band writes its rows.
+            let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+            for y in ya..yb {
+                let v = lines[(y - y0) as usize];
+                for (x, &u) in (x0..).zip(&columns) {
+                    if (0..src.width).contains(&u) && (0..src.height).contains(&v) {
+                        // SAFETY: (u, v) is inside `src`, (x, y) inside `dst`.
+                        unsafe {
+                            set_channels(dst, x, y, channels(src, u, v).map(|c| c * scale));
+                        }
+                    }
+                }
+            }
+        };
+        in_bands(y0, y0 + lines.len() as i32, &rows);
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let columns = shares([s.left, s.right], src.width, [d.left, d.right], dst.width);
+    let lines = shares([s.top, s.bottom], src.height, [d.top, d.bottom], dst.height);
+    let rows = |ya: i32, yb: i32| {
+        // SAFETY: the worlds outlive the call; each band writes its rows.
+        let (src, dst) = unsafe { (&*sp.get(), &*dp.get()) };
+        for y in ya..yb {
+            for (x, across) in (x0..).zip(&columns) {
+                let mut sum = [0.0; 4];
+                for &(v, down) in &lines[(y - y0) as usize] {
+                    for &(u, part) in across {
+                        // SAFETY: `shares` keeps (u, v) inside `src`.
+                        let [a, r, g, b] = unsafe { channels(src, u, v) };
+                        let a = a * part * down;
+                        for (sum, c) in sum.iter_mut().zip([1.0, r, g, b]) {
+                            *sum += c * a;
+                        }
+                    }
+                }
+                // SAFETY: (x, y) is inside `dst`; bands do not overlap.
+                unsafe { set_channels(dst, x, y, over_alpha(sum).map(|c| c * scale)) };
             }
         }
-    }
+    };
+    in_bands(y0, y0 + lines.len() as i32, &rows);
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Alpha, and the colours that were summed times theirs; black where there is none.
+fn over_alpha([a, r, g, b]: [f64; 4]) -> [f64; 4] {
+    match a {
+        0.0 => [0.0; 4],
+        _ => [a, r / a, g / a, b / a],
+    }
 }
 
 unsafe extern "C" fn copy(
@@ -2363,7 +2491,8 @@ unsafe extern "C" fn copy_hq(
     unsafe { copy_world(src, dst, src_r, dst_r, true) }
 }
 
-/// Fills `rect` of `world` (all of it when null) with ARGB `color`.
+/// Fills `rect` of `world` (all of it when null) with ARGB `color`. One whose
+/// sides are the wrong way round is the same rect, as in AE.
 ///
 /// # Safety
 /// `world` is valid, `rect` null or a rect.
@@ -2378,8 +2507,10 @@ unsafe fn fill_world(
     };
     // SAFETY: as above.
     let r = unsafe { rect.as_ref() }.copied().unwrap_or(whole(world));
-    for y in r.top.max(0)..r.bottom.min(world.height) {
-        for x in r.left.max(0)..r.right.min(world.width) {
+    let (left, right) = (r.left.min(r.right), r.left.max(r.right));
+    let (top, bottom) = (r.top.min(r.bottom), r.top.max(r.bottom));
+    for y in top.max(0)..bottom.min(world.height) {
+        for x in left.max(0)..right.min(world.width) {
             // SAFETY: (x, y) is inside the world.
             unsafe { store_pixel(world, x, y, color) };
         }
@@ -2855,7 +2986,8 @@ unsafe extern "C" fn transform_world(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second.
+/// PF_BLEND: `src1` and `src2` mixed, `ratio` (0–1 fixed) of the second, each
+/// colour as much as it is seen. Two of different sizes are an error, as in AE.
 ///
 /// # Safety
 /// The worlds are valid.
@@ -2880,9 +3012,12 @@ unsafe extern "C" fn blend(
     else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let t = (f64::from(ratio) / 65536.0) as f32;
-    let w = dst.width.min(a.width).min(b.width);
-    let h = dst.height.min(a.height).min(b.height);
+    if (a.width, a.height) != (b.width, b.height) {
+        return crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err);
+    }
+    let t = (f64::from(ratio) / 65536.0).clamp(0.0, 1.0);
+    let (w, h) = (dst.width.min(a.width), dst.height.min(a.height));
+    let (from_a, from_b) = (full(dst) / full(a), full(dst) / full(b));
     let (ap, bp, dp) = (
         Shared(std::ptr::from_ref(a)),
         Shared(std::ptr::from_ref(b)),
@@ -2895,8 +3030,21 @@ unsafe extern "C" fn blend(
             for x in 0..w {
                 // SAFETY: (x, y) is inside all three worlds.
                 unsafe {
-                    let (p, q) = (load_pixel(a, x, y), load_pixel(b, x, y));
-                    store_pixel(dst, x, y, std::array::from_fn(|k| p[k] + (q[k] - p[k]) * t));
+                    let p = channels(a, x, y).map(|c| c * from_a);
+                    let q = channels(b, x, y).map(|c| c * from_b);
+                    let (pa, qa) = (p[0] * (1.0 - t), q[0] * t);
+                    let sum: [f64; 4] = std::array::from_fn(|k| match k {
+                        0 => pa + qa,
+                        _ => p[k] * pa + q[k] * qa,
+                    });
+                    // (What is not seen has a colour too: the second's, or the
+                    // first's when that is all there is.)
+                    let mixed = match sum[0] {
+                        _ if t == 0.0 => p,
+                        0.0 => q,
+                        _ => over_alpha(sum),
+                    };
+                    set_channels(dst, x, y, mixed);
                 }
             }
         }
@@ -4005,7 +4153,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.composite_rect = Some(composite_rect);
     u.blend = Some(blend);
     u.convolve = Some(convolve);
-    u.copy = Some(copy);
+    // As the layer's quality is, in AE; BAE draws every layer at its best.
+    u.copy = Some(copy_hq);
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = Some(premultiply);
