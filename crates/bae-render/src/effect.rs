@@ -1417,17 +1417,26 @@ fn pictures_room() -> u64 {
     const UNKNOWN: u64 = 1 << 30;
     #[cfg(feature = "media")]
     {
-        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-        let total = TOTAL.get().copied().or_else(|| {
-            let memory = bae_media::memory::gpu_memory()?;
-            Some(*TOTAL.get_or_init(|| memory.total))
-        });
-        total.map_or(UNKNOWN, |total| {
+        graphics_card_memory().map_or(UNKNOWN, |total| {
             total / 400 * u64::from(bae_media::memory::max_percent())
         })
     }
     #[cfg(not(feature = "media"))]
     UNKNOWN
+}
+
+/// The memory of the graphics card BAE renders on, where that is known.
+pub fn graphics_card_memory() -> Option<u64> {
+    #[cfg(feature = "media")]
+    {
+        static TOTAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+        TOTAL.get().copied().or_else(|| {
+            let memory = bae_media::memory::gpu_memory()?;
+            Some(*TOTAL.get_or_init(|| memory.total))
+        })
+    }
+    #[cfg(not(feature = "media"))]
+    None
 }
 
 /// The id of effect `match_name` in the app registries

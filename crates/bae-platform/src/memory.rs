@@ -10,6 +10,17 @@ pub fn total_bytes() -> Option<u64> {
 
 pub use platform::{available_bytes, resident_bytes, under_pressure};
 
+/// Memory of its own that all programs together hold of the graphics card, of the one
+/// that has most in use: Windows' counter, as the Task Manager shows it. (DXGI's
+/// budget does not say it: 15.2 GB of a card of 16 of which others held 12.5.)
+/// None where the system does not tell.
+pub fn graphics_card_used() -> Option<u64> {
+    #[cfg(windows)]
+    return platform::graphics_card_used();
+    #[cfg(not(windows))]
+    None
+}
+
 /// Minimum headroom shared by previews and movie decoders: 2 GiB, 4 GiB on a
 /// machine with 64 and more. Only a user-selected reserve asks for more: with
 /// a share of a large machine's memory kept free, another large program (a
@@ -122,6 +133,66 @@ mod platform {
     /// of the commit limit.
     pub fn under_pressure() -> bool {
         false
+    }
+
+    pub(super) fn graphics_card_used() -> Option<u64> {
+        use windows_sys::Win32::System::Performance::{
+            PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_MORE_DATA, PdhAddEnglishCounterW,
+            PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+        };
+        let path: Vec<u16> = "\\GPU Adapter Memory(*)\\Dedicated Usage\0"
+            .encode_utf16()
+            .collect();
+        let mut query = std::ptr::null_mut();
+        // SAFETY: `query` is writable; no data source means the live system.
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
+            return None;
+        }
+        let read = || {
+            let mut counter = std::ptr::null_mut();
+            let (mut bytes, mut count) = (0, 0);
+            // SAFETY: the query is open, the path ends in 0; asked with no room the
+            // last call only says how much it takes.
+            unsafe {
+                if PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) != 0
+                    || PdhCollectQueryData(query) != 0
+                    || PdhGetFormattedCounterArrayW(
+                        counter,
+                        PDH_FMT_LARGE,
+                        &mut bytes,
+                        &mut count,
+                        std::ptr::null_mut(),
+                    ) != PDH_MORE_DATA
+                {
+                    return None;
+                }
+            }
+            // Eight bytes at a time, as the items are aligned.
+            let mut room = vec![0_u64; (bytes as usize).div_ceil(8)];
+            let items = room.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+            // SAFETY: `items` has room for `bytes`; the call writes `count` of them, each
+            // with a large value as asked for.
+            unsafe {
+                if PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_LARGE,
+                    &mut bytes,
+                    &mut count,
+                    items,
+                ) != 0
+                {
+                    return None;
+                }
+                (0..count as usize)
+                    .map(|i| (*items.add(i)).FmtValue.Anonymous.largeValue)
+                    .max()
+                    .and_then(|v| u64::try_from(v).ok())
+            }
+        };
+        let used = read();
+        // SAFETY: the query is open, and nothing of it is used after.
+        unsafe { PdhCloseQuery(query) };
+        used
     }
 
     /// Current resident working set of the BAE process.
