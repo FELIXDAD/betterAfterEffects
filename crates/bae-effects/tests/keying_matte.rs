@@ -2,7 +2,7 @@
 mod common;
 use bae_gpu::wgpu::TextureFormat::{Rgba16Float, Rgba32Float};
 use bae_model::{ParamKind, Value};
-use bae_render::IRect;
+use bae_render::{EffectParams, IRect};
 use common::*;
 
 #[test]
@@ -99,6 +99,114 @@ fn blue_key_and_standard_spill_preserve_premultiplication() {
     );
     assert!(suppressed.get(10, 8)[1] < 0.5);
     assert_eq!(suppressed.get(10, 8)[3], 0.5);
+}
+
+/// Wide windows keep a histogram; the exact median of the window is the
+/// reference. The legacy effect takes the pixels inside the layer only.
+#[test]
+fn wide_medians_match_sorting_the_window() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-9, 4, 74, 55);
+    let roi = IRect::new(-2, 10, 71, 49);
+    // Levels of 8 bits, or anything; to 3 in 32 bpc.
+    for (levels, float) in [(true, false), (false, false), (false, true)] {
+        let input = Pixels::new(rect, |x, y| {
+            let n = (x * 7919 + y * 104_729 + x * y * 31) as u32;
+            let v = |factor: u32, shift: u32| {
+                let v = (n.wrapping_mul(factor) >> shift) % 256;
+                let v = if x < 20 { v / 9 } else { v };
+                if levels {
+                    v as f32 / 255.0
+                } else {
+                    (v as f32 + 0.37) / 256.3
+                }
+            };
+            let top = if float { 3.0 } else { 1.0 };
+            let a = [1.0, 0.5][(n >> 5) as usize % 2];
+            [
+                v(40_503, 7) * top * a,
+                v(30_011, 9) * a,
+                v(50_021, 11) * a,
+                a,
+            ]
+        });
+        for (name, inside) in [("ADBE PS Median", false), ("ADBE Median", true)] {
+            for r in [4, 6, 11, 60] {
+                let params = vec![(1, Value::Int(r.into())), (2, Value::Bool(true))];
+                let got = run_depth(
+                    &gpu,
+                    Rgba32Float,
+                    builtin(name),
+                    params,
+                    &input,
+                    roi,
+                    1.,
+                    float,
+                );
+                let expected = Pixels::new(roi, |x, y| {
+                    // Sorting is slow: some pixels, at every place in a tile.
+                    if (x + 5 * y).rem_euclid(17) != 0 {
+                        return got.get(x, y);
+                    }
+                    let c: [f32; 4] = std::array::from_fn(|ch| {
+                        let mut v = Vec::new();
+                        for y in y - r..=y + r {
+                            for x in x - r..=x + r {
+                                let in_layer =
+                                    x >= rect.x0 && y >= rect.y0 && x < rect.x1 && y < rect.y1;
+                                if !inside || in_layer {
+                                    v.push(unpremultiply(input.get_clamped(x, y))[ch]);
+                                }
+                            }
+                        }
+                        let middle = v.len() / 2;
+                        *v.select_nth_unstable_by(middle, f32::total_cmp).1
+                    });
+                    premultiply(c)
+                });
+                let tolerance = if levels {
+                    0.00001
+                } else {
+                    // Half a level.
+                    0.002
+                };
+                assert_close(
+                    &got,
+                    &expected,
+                    roi,
+                    tolerance,
+                    &format!("{name} {r} {levels} {float}"),
+                );
+            }
+        }
+    }
+}
+
+/// Tiles start at the first row of a band.
+#[test]
+fn a_wide_median_in_bands_is_the_same() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 400);
+    let input = test_image(rect).upload(&gpu, Rgba16Float);
+    let fx = builtin("ADBE Dust & Scratches");
+    let instance = instance("ADBE Dust & Scratches", vec![(1, Value::Int(255))]);
+    let p = EffectParams {
+        layer_bounds: rect,
+        ..EffectParams::new(&instance)
+    };
+    let effect = fx.effect();
+    let bands =
+        bae_render::testing::render_effect(&gpu, effect.as_ref(), &p, &input, rect).unwrap();
+    let mut target = bae_effects::Standalone::new(gpu.clone(), Rgba16Float);
+    let whole = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    assert_close(
+        &Pixels::download(&gpu, &bands),
+        &Pixels::download(&gpu, &whole),
+        rect,
+        0.,
+        "bands",
+    );
 }
 
 #[test]
