@@ -10,6 +10,8 @@ const N: usize = 4096;
 pub struct Buf(Retained<ProtocolObject<dyn MTLCounterSampleBuffer>>);
 unsafe impl Send for Buf {}
 unsafe impl Sync for Buf {}
+// (Given back when its commands were never submitted.)
+impl Drop for Buf { fn drop(&mut self) { *MADE.lock() -= 1; } }
 static FREE: Mutex<Vec<Buf>> = Mutex::new(Vec::new());
 static MADE: Mutex<usize> = Mutex::new(0);
 static LOG: Mutex<Option<std::io::BufWriter<std::fs::File>>> = Mutex::new(None);
