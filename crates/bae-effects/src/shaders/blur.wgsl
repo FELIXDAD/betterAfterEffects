@@ -163,6 +163,9 @@ const WPAD: i32 = 52;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
 
 var<workgroup> line_cache: array<Cached, LINES * LINE>;
 var<workgroup> line_weights: array<f32, 108>;   // 2 * WPAD + 1, rounded up
+// EVEN: whether all of a tile's texels are alike, from their least and most.
+var<workgroup> line_least: atomic<u32>;
+var<workgroup> line_most: atomic<u32>;
 
 fn emit(p: vec2<i32>, c: vec4<f32>, r: i32) {
     if (any(p >= u.dst_rect.zw)) {
@@ -195,8 +198,26 @@ fn conv_line(
         step = vec2<i32>(0, 1);
     }
     let row = lc * LINE;
+    if (EVEN) {
+        if (la + lc == 0) {
+            atomicStore(&line_least, 0xffffffffu);
+            atomicStore(&line_most, 0u);
+        }
+        workgroupBarrier();
+    }
+    var least = 0xffffffffu;
+    var most = 0u;
     for (var k = la; k < TA + 2 * r; k = k + ALONG) {
-        line_cache[row + k] = cached(load_src(origin + step * (k - r)));
+        let c = cached(load_src(origin + step * (k - r)));
+        line_cache[row + k] = c;
+        if (EVEN) {
+            least = min(least, even_bits(c));
+            most = max(most, even_bits(c));
+        }
+    }
+    if (EVEN) {
+        atomicMin(&line_least, least);
+        atomicMax(&line_most, most);
     }
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
@@ -206,6 +227,19 @@ fn conv_line(
     workgroupBarrier();
     let a0 = la * OUT;
     let p = origin + step * a0;
+    // Where all texels are alike all outputs are: summed up once, as below (the
+    // weights' sum is not quite 1).
+    if (EVEN && atomicLoad(&line_least) == atomicLoad(&line_most)) {
+        let v = uncached(line_cache[row]);
+        var alike = vec4<f32>(0.0);
+        for (var t = 0; t <= 2 * r; t = t + 1) {
+            alike = alike + v * line_weights[WPAD + t - r];
+        }
+        for (var j = 0; j < OUT; j = j + 1) {
+            emit(p + step * j, alike, r);
+        }
+        return;
+    }
     // Outputs a0 .. a0 + OUT - 1; output j reads cache entries base + j .. base + j + 2r.
     let base = row + a0;
     var acc0 = vec4<f32>(0.0);

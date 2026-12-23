@@ -35,6 +35,8 @@ const HAS_FIELD=4u;
 const MIX=8u;
 const KEEP_ALPHA=16u;
 const CROP=32u;
+const LIGHT_SHADOW=64u;
+const LIGHT_COLOR=128u;
 
 @group(0) @binding(0) var<uniform> u: Stack;
 @group(0) @binding(1) var input_tex: texture_2d<f32>;
@@ -78,12 +80,12 @@ fn offsets_at(p: vec2f, half: bool) -> vec4f {
 }
 fn soft_at(slot: u32, p: vec2f) -> vec4f {
     switch slot {
-        case 0u: {return fx_bilinear(soft_0,u.soft[0],p,false);}
-        case 1u: {return fx_bilinear(soft_1,u.soft[1],p,false);}
-        case 2u: {return fx_bilinear(soft_2,u.soft[2],p,false);}
-        case 3u: {return fx_bilinear(soft_3,u.soft[3],p,false);}
-        case 4u: {return fx_bilinear(soft_4,u.soft[4],p,false);}
-        default: {return fx_bilinear(soft_5,u.soft[5],p,false);}
+        case 0u: {return style_soft(soft_0,u.soft[0],p);}
+        case 1u: {return style_soft(soft_1,u.soft[1],p);}
+        case 2u: {return style_soft(soft_2,u.soft[2],p);}
+        case 3u: {return style_soft(soft_3,u.soft[3],p);}
+        case 4u: {return style_soft(soft_4,u.soft[4],p);}
+        default: {return style_soft(soft_5,u.soft[5],p);}
     }
 }
 fn soft_alpha(slot: u32, p: vec2f) -> f32 {return soft_at(slot,p).a;}
@@ -323,6 +325,11 @@ fn seed(at: vec2u, side: u32) -> vec2f {
     return nearest;
 }
 
+fn near_in_field(p: vec2f) -> vec3f {
+    let v=fx_sample(field_tex,u.field,p,false);
+    return vec3f(found(v),select(0.,1.,v.x>0.));
+}
+
 @compute @workgroup_size(16,16)
 fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u,
         @builtin(local_invocation_index) lane: u32) {
@@ -364,9 +371,61 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
             if d<best {best=d;near=vec3f(delta,1.);}
         }}
     }
-    if has(HAS_FIELD) {
-        let v=fx_sample(field_tex,u.field,p,false);
-        near=vec3f(found(v),select(0.,1.,v.x>0.));
+    if has(HAS_FIELD) {near=near_in_field(p);}
+    textureStore(out_tex,xy-u.roi.xy,stack(p,near));
+}
+
+// `stack` for what most layers have: a soft shadow under the layer (`LIGHT_SHADOW`)
+// and at most a colour over it (`LIGHT_COLOR`), at any opacity. Straight on: of
+// a program without the loop and what only other styles need, a GPU runs more
+// side by side.
+fn light_stack(p: vec2f) -> vec4f {
+    var back=vec4f(0);
+    if has(HAS_BACK) {back=fx_sample(back_tex,u.back,p,false);}
+    if has(CROP) && (any(p<u.work.xy) || any(p>=u.work.zw)) {return settle(back);}
+    let source=fx_sample(input_tex,u.input,p,false);
+    let shape=source.a;
+    var c=settle(back);
+    var i=0u;
+    if has(LIGHT_SHADOW) {
+        let support=select(1.,1.-shape,u.ops[0].paint.w!=0.);
+        if support>0. {
+            let density=saturate(soft_alpha(0u,p-u.ops[0].geometry.xy)*u.ops[0].geometry.z);
+            c=lay(c,Ink(u.ops[0].color.rgb,density*u.ops[0].color.a*support,u.ops[0].mode),p);
+        }
+        i=1u;
     }
+    if shape>0. {
+        var top=lay(c,Ink(fx_unpremult(source).rgb,u.ops[i].options.x,u.ops[i].mode),p);
+        if has(LIGHT_COLOR) {
+            let coverage=saturate(u.ops[i+1u].options.x*u.ops[i+1u].color.a);
+            top=lay(top,Ink(u.ops[i+1u].color.rgb,coverage,u.ops[i+1u].mode),p);
+        }
+        c=mix(c,top,shape);
+    }
+    if has(MIX) {c=settle(mix(back,c,u.opacity));}
+    return c;
+}
+fn lay(base: vec4f, ink: Ink, p: vec2f) -> vec4f {
+    if ink.alpha<=0. {return base;}
+    return settle(style_blend(base,ink.color,ink.alpha,ink.mode,p));
+}
+
+@compute @workgroup_size(16,16)
+fn light(@builtin(global_invocation_id) id: vec3u) {
+    let xy=u.roi.xy+vec2i(id.xy);
+    if any(xy>=u.roi.zw) {return;}
+    textureStore(out_tex,xy-u.roi.xy,light_stack(vec2f(xy)+0.5));
+}
+
+// `main` where no step looks for the outline here: without the memory for that,
+// which leaves a GPU core room for few of these groups at a time.
+@compute @workgroup_size(16,16)
+fn plain(@builtin(global_invocation_id) id: vec3u) {
+    let xy=u.roi.xy+vec2i(id.xy);
+    if any(xy>=u.roi.zw) {return;}
+    let p=vec2f(xy)+0.5;
+    var near=vec3f(0);
+    if has(HAS_FIELD) {near=near_in_field(p);}
     textureStore(out_tex,xy-u.roi.xy,stack(p,near));
 }
