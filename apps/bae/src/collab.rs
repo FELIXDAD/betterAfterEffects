@@ -1329,7 +1329,7 @@ pub fn failure_text(failure: Failure, hub: bool) -> &'static str {
         Failure::NoSuchProject => tr("The hub has no such project."),
         Failure::Refused(_) => tr("The hub refused the connection."),
         Failure::BadTarget if hub => tr("The hub address cannot be used."),
-        Failure::BadTarget => tr("The shared folder cannot be used."),
+        Failure::BadTarget | Failure::NotShared => tr("The shared folder cannot be used."),
         Failure::LimitTooSmall => tr(LIMIT_TOO_SMALL),
     }
 }
@@ -2184,13 +2184,13 @@ mod tests {
         let mut alice = Document::new(None);
         alice.open(&path).unwrap();
         assert!(join_team(&mut alice, ClientId::new("alice").unwrap(), wake.clone()).unwrap());
-        assert!(was_shared(&path), "upgraded on opening");
         let mut bob = Document::new(None);
         bob.open(&path).unwrap();
         assert!(join_team(&mut bob, ClientId::new("bob").unwrap(), wake.clone()).unwrap());
         // Already linked: nothing more.
         assert!(!join_team(&mut bob, ClientId::new("bob").unwrap(), wake.clone()).unwrap());
         pump_both(&mut alice, &mut bob, |a, b| online_doc(a) && online_doc(b));
+        assert!(was_shared(&path), "upgraded on opening");
         create(&mut alice, "/FromAlice");
         pump_both(&mut alice, &mut bob, |_, b| has(b, "/FromAlice"));
 

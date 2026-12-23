@@ -156,7 +156,7 @@ mod tests {
         };
         let streams: Arc<[StreamKeys]> = Arc::from([stream]);
         let one = |id: &u64| {
-            let mut layer = crate::ipc::tests::layer_of(*id as u32);
+            let mut layer = crate::ipc::layer_of(*id as u32);
             layer.keys = Some(KeySet {
                 id: *id,
                 streams: Some(streams.clone()),

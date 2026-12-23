@@ -55,7 +55,7 @@ use bae_model::{AuthorId, CommandError, CommandRegistry, Project, Stage, Sublaye
 use bae_package::{AssetLocator, OpenedProject};
 use bae_sync::{
     Access, ClientId, ConcurrentEdit, ConflictConfig, ConflictTracker, Connection,
-    ConnectionConfig, ConnectionOutcome, DetachedMerge, DocKey, Target,
+    ConnectionConfig, ConnectionOutcome, ConnectionState, DetachedMerge, DocKey, Failure, Target,
 };
 use bae_sync::{BranchId, CheckpointId, Line, Lines, ProjectDocs, RevertScope, VersionView};
 use bae_ui::Invocation;
@@ -481,6 +481,7 @@ fn connect(
     author: &AuthorId,
     activity: &bae_sync::Activity,
     cleanup: FolderCleanup,
+    first: bool,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client.clone(), wake);
     if matches!(target, Target::Folder(_)) {
@@ -502,9 +503,11 @@ fn connect(
     // A large compaction or takeover snapshot (exported on this, the UI,
     // thread) waits for a quiet moment (#1110).
     config.folder.activity = Some(activity.clone());
-    // share() creates updates/ before connecting. A remount must not silently
-    // turn an offline folder into a new local project.
+    // A remount must not silently turn an offline folder into a new local
+    // project: the first link makes updates/ in a project folder only, on its
+    // own thread (a NAS that stopped answering does not hold up the UI, #1056).
     config.folder.rejoin = true;
+    config.folder.first = first;
     // Who is here (names and colors come with the collaborator list).
     config.presence = Some(bae_sync::PresenceState {
         user: Some(author.clone()),
@@ -578,6 +581,47 @@ pub struct SyncPump {
     pub merge: Option<DetachedMerge>,
     /// Someone deleted the branch being edited: the main line is edited now.
     pub branch_gone: bool,
+}
+
+/// A project with everything of it on its disk that [`Document::replace`]
+/// needs. Open Project makes it on its worker: the UI thread does not wait for
+/// the file server the project is on.
+pub struct ReadProject {
+    opened: OpenedProject,
+    /// It is a `.bae` folder.
+    folder: bool,
+    /// The fonts packed with it.
+    fonts: Vec<Vec<u8>>,
+    history: Result<bae_sync::History, bae_agent::HistoryError>,
+    lines: Result<Lines, bae_sync::SyncError>,
+    /// What paths of footage in it start at.
+    place: Option<Place>,
+}
+
+impl ReadProject {
+    pub fn location(&self) -> Option<&Path> {
+        self.opened.project.location()
+    }
+}
+
+impl From<OpenedProject> for ReadProject {
+    /// Reads what is missing.
+    fn from(mut opened: OpenedProject) -> Self {
+        let dir = opened.project.location().map(Path::to_owned);
+        let history = bae_agent::load_named_versions(&opened.project);
+        let lines = match (&dir, &history) {
+            (Some(dir), Ok(history)) => Lines::load(dir, history, &mut opened.project.stage),
+            _ => Ok(Lines::new()),
+        };
+        ReadProject {
+            place: dir.as_deref().map(Place::of),
+            folder: dir.is_some_and(|d| d.is_dir()),
+            fonts: opened.font_data(),
+            history,
+            lines,
+            opened,
+        }
+    }
 }
 
 /// A version shown read-only (Version History ▸ View).
@@ -1867,7 +1911,7 @@ impl Document {
     }
 
     /// Adopt the exact bytes and model loaded by the Open Project worker.
-    pub fn replace_from_ae(&mut self, opened: OpenedProject, source: AepSource) {
+    pub fn replace_from_ae(&mut self, opened: impl Into<ReadProject>, source: AepSource) {
         self.replace(opened);
         self.aep = Some(source);
         // Every layer is a new operation to encode: do it before the user saves.
@@ -1880,12 +1924,21 @@ impl Document {
     }
 
     /// Replace the open project with a loaded one (unsaved changes are dropped:
-    /// ask first). A shared project stops being shared.
-    pub fn replace(&mut self, opened: OpenedProject) {
+    /// ask first). A shared project stops being shared. Given a [`ReadProject`],
+    /// it reads nothing from the project's disk.
+    pub fn replace(&mut self, opened: impl Into<ReadProject>) {
+        let ReadProject {
+            opened,
+            folder,
+            fonts,
+            history,
+            lines,
+            place,
+        } = opened.into();
         self.leave_saves();
         self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
-        bae_text::add_project_fonts(opened.font_data());
+        bae_text::add_project_fonts(fonts);
         self.aep = None;
         self.generation += 1;
         self.renamed_to = None;
@@ -1908,11 +1961,11 @@ impl Document {
         self.viewing = None;
         self.watching.clear();
         let dir = self.project.location().map(Path::to_owned);
-        self.folder = dir.as_deref().is_some_and(Path::is_dir);
+        self.folder = folder;
         // Versions or branches that cannot be read are not written over
         // while the project is open ([`stored`]).
         self.unread = stored::Unread::default();
-        let history = bae_agent::load_named_versions(&self.project).unwrap_or_else(|error| {
+        let history = history.unwrap_or_else(|error| {
             tracing::warn!("{error}");
             if let Some(dir) = &dir {
                 self.unread.history_unreadable(dir, &error);
@@ -1922,18 +1975,13 @@ impl Document {
         let mut versions = self.versions.lock();
         versions.reset(history);
         self.named_saved.replace(Named::of(&versions.history));
-        self.lines = match dir {
-            Some(dir) if self.unread.history.is_none() => {
-                Lines::load(&dir, &versions.history, &mut self.project.stage).unwrap_or_else(
-                    |error| {
-                        tracing::warn!("branches of {}: {error}", dir.display());
-                        self.unread.branches_unreadable(&dir, &error);
-                        Lines::new()
-                    },
-                )
+        self.lines = lines.unwrap_or_else(|error| {
+            if let Some(dir) = &dir {
+                tracing::warn!("branches of {}: {error}", dir.display());
+                self.unread.branches_unreadable(dir, &error);
             }
-            _ => Lines::new(),
-        };
+            Lines::new()
+        });
         drop(versions);
         self.unread.tell();
         self.mark_saved();
@@ -1941,7 +1989,7 @@ impl Document {
             log.clear();
         }
         self.watch_history();
-        self.note_footage(true, self.project.location().map(Place::of));
+        self.note_footage(true, place);
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -2181,19 +2229,6 @@ impl Document {
             self.share_later = Some((client, wake));
             return Ok(());
         }
-        if self.folder {
-            // The mark of a shared folder, made now (with the save before it)
-            // rather than by the connection's thread: quitting right after
-            // sharing still opens shared next time. On a helper thread, waited
-            // for briefly: a NAS that stopped answering does not hold up the UI
-            // (#1056); the link then retries until the mark is there. A
-            // project that is one file needs none: its link makes the team
-            // folder.
-            let marked = mark_shared(location.clone());
-            if let Ok(Err(error)) = marked.recv_timeout(MARK_WAIT) {
-                return Err(error).with_context(|| location.display().to_string());
-            }
-        }
         let target = Target::Folder(location.clone());
         self.start_sharing(SharedPlace::Folder(location), target, client, wake);
         Ok(())
@@ -2258,6 +2293,7 @@ impl Document {
             &self.author,
             &self.activity,
             self.cleanup,
+            true,
         );
         // Not shared at the moment (`share` stops sharing first): a project
         // as it was opened or saved has nothing of ours the others lack, as
@@ -2350,6 +2386,8 @@ impl Document {
                 &author,
                 &activity,
                 cleanup,
+                // Never linked before it went offline.
+                sharing.access == Access::Unknown,
             ));
         }
     }
@@ -2786,6 +2824,13 @@ impl Document {
             sharing.access = connection.access();
         }
         let online = connection.is_online();
+        let unshared = match (!online).then(|| connection.status().state) {
+            Some(ConnectionState::Failed {
+                failure: Failure::NotShared,
+                reason,
+            }) => Some(reason),
+            _ => None,
+        };
         let confirmed = online && has_all_of(connection.session().remote_versions(), &docs);
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
         let file = connection.link_notes().file.clone();
@@ -2874,12 +2919,24 @@ impl Document {
             self.notices.push(SharingNotice::Recovered);
         }
         self.follow_file(file);
+        if let Some(why) = unshared {
+            self.leave_unshared(&why);
+        }
         Some(SyncPump {
             outcome,
             notices,
             merge,
             branch_gone,
         })
+    }
+
+    /// Nobody shares the project's folder yet and this user may not write in it
+    /// ([`Failure::NotShared`]): the project is edited alone, as it was opened.
+    /// Nothing of it was sent, so the edits made since are unsaved changes.
+    fn leave_unshared(&mut self, why: &str) {
+        tracing::warn!("editing together: {why}");
+        self.sharing = None;
+        *self.local_events.lock().unwrap() = None;
     }
 
     /// What there is twice since two people made it at once
@@ -3521,40 +3578,6 @@ pub fn project_path(path: &Path) -> PathBuf {
 /// `.baez` extension; `files` lower-cases chosen extensions first).
 pub(crate) fn is_baez(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == BAEZ)
-}
-
-/// How long Share waits for the shared folder's mark ([`mark_shared`]).
-/// Longer in tests, which look at what it says: a busy test machine can take
-/// more than 200 ms to start the thread.
-const MARK_WAIT: std::time::Duration =
-    std::time::Duration::from_millis(if cfg!(test) { 10_000 } else { 200 });
-
-/// Make the mark of a shared folder (`updates/`) on a helper thread, in a
-/// project folder only (an empty mount point left by a share that went away
-/// has no `project.json`: nothing is made there, and the link, a rejoin,
-/// does not take it either).
-fn mark_shared(folder: PathBuf) -> std::sync::mpsc::Receiver<std::io::Result<()>> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("bae-share-mark".into())
-        .spawn({
-            let tx = tx.clone();
-            move || {
-                let made = if folder.join(MANIFEST).is_file() {
-                    fs::create_dir_all(folder.join("updates"))
-                } else {
-                    Err(std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        "not a project folder (no project.json)",
-                    ))
-                };
-                let _ = tx.send(made);
-            }
-        });
-    if let Err(error) = spawned {
-        let _ = tx.send(Err(error));
-    }
-    rx
 }
 
 /// Two paths name the same file or folder (symlinks and `..` resolved).
@@ -4366,41 +4389,6 @@ mod tests {
         stop(&mut doc);
     }
 
-    /// The mark of the shared folder was not there in time ([`MARK_WAIT`], a
-    /// NAS that does not answer): the link starts without it. In an empty mount
-    /// point that link makes nothing, also with an edit to send and when it
-    /// closes.
-    #[test]
-    fn a_link_without_its_mark_makes_nothing_in_an_empty_mount_point() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("Shared.bae");
-        let mut doc = Document::new(None);
-        doc.save_as_folder(&path).unwrap();
-        std::fs::remove_dir_all(&path).unwrap();
-        std::fs::create_dir(&path).unwrap();
-        // What `share` does once the wait is over.
-        doc.start_sharing(
-            SharedPlace::Folder(path.clone()),
-            Target::Folder(path.clone()),
-            ClientId::new("alice").unwrap(),
-            Arc::new(|| {}),
-        );
-        let mut other = Document::new(None);
-        let refused = |d: &Document, _: &Document| {
-            let state = d.sharing().unwrap().connection().unwrap().status().state;
-            assert!(!matches!(state, bae_sync::ConnectionState::Online { .. }));
-            matches!(state, bae_sync::ConnectionState::Offline { .. })
-        };
-        sync_until(&mut doc, &mut other, refused);
-        create(&mut doc, "/Comp");
-        doc.pump_sync();
-        sync_until(&mut doc, &mut other, refused);
-        assert!(doc.is_dirty(), "the edit is in no file");
-        assert!(std::fs::read_dir(&path).unwrap().next().is_none());
-        stop(&mut doc);
-        assert!(std::fs::read_dir(&path).unwrap().next().is_none());
-    }
-
     /// Work Offline, edit, Work Online: what merged meanwhile is
     /// summarized (Alice's offline rename kept, Bob's rename merged).
     #[test]
@@ -4779,6 +4767,36 @@ mod tests {
         assert_eq!(reopened.line(), Line::Main);
         reopened.save().unwrap();
         assert!(!path.join("branches").join(id.as_str()).exists());
+    }
+
+    /// What the Open Project worker read is all it takes: the share the project
+    /// is on may stop answering before the UI thread opens it.
+    #[test]
+    fn a_read_project_opens_without_its_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.create_version("Before notes", "").unwrap();
+        let line = doc.create_branch("B", "", None).unwrap();
+        create(&mut doc, "/OnBranch");
+        doc.save_as_folder(&path).unwrap();
+
+        let read = ReadProject::from(Document::load(&path).unwrap());
+        fs::rename(&path, dir.path().join("Away.bae")).unwrap();
+        let mut opened = Document::new(None);
+        opened.replace(read);
+        assert!(opened.location().unwrap().ends_with("Film.bae"));
+        assert!(opened.folder);
+        assert_eq!(opened.unread.message(), None);
+        let named = {
+            let versions = opened.versions().lock();
+            versions.history.named_checkpoints(&Line::Main)
+        };
+        assert_eq!(named.len(), 1);
+        assert!(has(&opened, "/Comp1") && !has(&opened, "/OnBranch"));
+        opened.switch_line(&line).unwrap();
+        assert!(has(&opened, "/OnBranch"));
     }
 
     /// A new project saved straight to a share without `F_FULLFSYNC` (macOS's

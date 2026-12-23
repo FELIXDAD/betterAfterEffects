@@ -334,6 +334,36 @@ fn an_empty_mount_point_is_not_joined_again() {
     });
 }
 
+/// [`DirConfig::first`] counts until the first link: a project folder without
+/// `updates/` where ours was is not the one we were linked to.
+#[cfg(unix)]
+#[test]
+fn only_the_first_link_shares_a_project_folder() {
+    let (tmp, dir) = project_dir();
+    let mut c = config("alice");
+    (c.folder.rejoin, c.folder.first) = (true, true);
+    let mut a = App::join(&dir, c);
+    wait("online", LONG, || {
+        a.pump();
+        a.conn.is_online()
+    });
+    assert!(dir.join("updates").is_dir());
+
+    std::fs::rename(&dir, tmp.path().join("Away.bae")).unwrap();
+    Project::new().save_as_folder(&dir).unwrap();
+    wait("offline", LONG, || {
+        a.conn.pump(&mut a.stage);
+        !a.conn.is_online()
+    });
+    let attempts = a.conn.connect_attempts();
+    wait("two attempts", LONG, || {
+        a.conn.pump(&mut a.stage);
+        assert!(!a.conn.is_online(), "online in another folder");
+        a.conn.connect_attempts() >= attempts + 3
+    });
+    assert!(!dir.join("updates").exists());
+}
+
 #[test]
 fn closing_writes_the_last_edits_to_the_folder() {
     let (_tmp, dir) = project_dir();

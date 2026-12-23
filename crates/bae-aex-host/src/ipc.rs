@@ -1268,8 +1268,8 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
-    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
-    /// these times ([`PreRendered::values_at`]): it got the nearest ones. Or it did not
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, and got the
+    /// nearest ones: all times it asked at ([`PreRendered::values_at`]). Or it did not
     /// ask for these of the sounds it was sent ([`FrameContext::sounds`]).
     RenderedAsking(Vec<f64>, Vec<SoundAsk>),
     /// [`Request::Bounds`].
@@ -2126,7 +2126,7 @@ impl Runner {
         }
     }
 
-    /// The times the last frame asked for values at that it did not get
+    /// The times the last frame asked for values at, if it did not get one of them
     /// ([`Reply::RenderedAsking`]).
     pub fn take_asked(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked)
@@ -2325,31 +2325,32 @@ mod ending_tests {
     }
 }
 
-#[cfg(all(test, unix))]
-pub(crate) mod tests {
-    use super::*;
-
-    /// A layer about which nothing is said.
-    pub(crate) fn layer_of(id: u32) -> CompLayer {
-        CompLayer {
-            id,
-            start: 0.0,
-            in_point: 0.0,
-            out_point: 1.0,
-            stretch: 1.0,
-            adjustment: false,
-            three_d: false,
-            kind: LayerKind::Av,
-            to_world: None,
-            effects: Vec::new(),
-            streams: Vec::new(),
-            facts: None,
-            tree: None,
-            text_outlines: Vec::new(),
-            nested: None,
-            keys: None,
-        }
+/// A layer about which nothing is said.
+#[cfg(test)]
+pub(crate) fn layer_of(id: u32) -> CompLayer {
+    CompLayer {
+        id,
+        start: 0.0,
+        in_point: 0.0,
+        out_point: 1.0,
+        stretch: 1.0,
+        adjustment: false,
+        three_d: false,
+        kind: LayerKind::Av,
+        to_world: None,
+        effects: Vec::new(),
+        streams: Vec::new(),
+        facts: None,
+        tree: None,
+        text_outlines: Vec::new(),
+        nested: None,
+        keys: None,
     }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
 
     /// Every region of a frame's memory has room after it, as AE's worlds
     /// have: also one exactly as long as the alignment (64 × 64, 8 bits).
