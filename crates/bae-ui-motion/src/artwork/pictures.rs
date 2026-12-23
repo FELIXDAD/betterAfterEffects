@@ -176,6 +176,7 @@ impl Job {
                 blend: bae_vector::BlendMode::Normal,
                 hidden: false,
                 clips: Vec::new(),
+                tile: None,
             });
         }
         self.step("draw");
@@ -183,6 +184,25 @@ impl Job {
             true => Err("there is nothing to see in it".into()),
             false => Ok(copied.with_images(images)),
         }
+    }
+
+    /// Has the pattern fills in `copied` drawn; on any thread.
+    pub fn with_patterns(&self, mut copied: Copied, target: &Target, draw: Draw<'_>) -> Copied {
+        if copied.has_patterns() {
+            copied.fill_patterns(&mut |tile, size| {
+                let drawn = (self.scratch(tile, size.map(f64::from), target))
+                    .and_then(|(stage, comp)| draw(&stage, &comp));
+                match drawn {
+                    Ok(drawn) => (drawn.size == size).then_some(drawn.pixels),
+                    Err(why) => {
+                        tracing::warn!("a pattern was not drawn: {why}");
+                        None
+                    }
+                }
+            });
+            self.step("patterns");
+        }
+        copied
     }
 
     /// A project with only `copied` in a comp of `size`.

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::{Artwork, Copied, artwork_layers};
+use bae_interop_ai::{Artwork, Copied, LAYERS_OF_ARTWORK, artwork_layers};
 use bae_model::{
     AttrSpec, FrameRate, PrimPath, PrimTree, Stage, Time, UNDO_GROUP, UndoGroup, Value,
 };
@@ -301,7 +301,7 @@ fn sheet(
         tracing::info!(%warning, "pasting artwork");
     }
     let files = super::pictures::files(job, &artwork.images, &target.pictures)?;
-    let folder = query::layers_folder(&target.comp);
+    let folder = PrimPath::new(LAYERS_OF_ARTWORK).map_err(|e| e.to_string())?;
     let mut layers: Vec<CopiedLayer> = Vec::with_capacity(artwork.layers.len());
     for tree in artwork.layers {
         layers.push(CopiedLayer {

@@ -11,6 +11,7 @@ use bae_vector::{
     Paint, PaintKind, StrokeStyle,
 };
 
+use super::pattern::Named;
 use crate::doc::AiPath;
 use crate::pdf::color::{bend, midway};
 use crate::pdf::icc::Cmyk;
@@ -54,9 +55,11 @@ pub(super) struct Setup {
 pub(super) struct Look {
     /// `None`: a pattern.
     fill: Option<Ink>,
+    /// The stroke's and the fill's.
+    patterns: [Option<Named>; 2],
     stroke: Option<Ink>,
     style: StrokeStyle,
-    even_odd: bool,
+    pub(super) even_odd: bool,
     pub opacity: f64,
     pub blend: BlendMode,
     pub hidden: bool,
@@ -81,6 +84,7 @@ impl Default for Look {
         let black = Some(Ink::Rgb([0.0; 3]));
         Look {
             fill: black,
+            patterns: [None, None],
             stroke: black,
             style: StrokeStyle {
                 width: 1.0,
@@ -186,8 +190,8 @@ impl Look {
                 self.stroke = ink(args, fill, setup.cmyk);
                 return self.stroke.is_some();
             }
-            "p" => self.fill = None,
-            "P" => self.stroke = None,
+            "p" => (self.fill, self.patterns[1]) = (None, Named::read(args)),
+            "P" => (self.stroke, self.patterns[0]) = (None, Named::read(args)),
             "XR" => self.even_odd = args == "1",
             "Xw" => self.hidden = args == "1",
             "Xy" => {
@@ -274,13 +278,17 @@ impl Look {
         }
     }
 
-    /// Whether what `op` paints has a pattern.
-    pub fn has_pattern(&self, op: &str) -> bool {
+    /// Whether the stroke and the fill that `op` paints are patterns, and which.
+    pub fn patterns(&self, op: &str) -> [Option<Option<&Named>>; 2] {
         let [fill, stroke] = &self.gradients;
         let plain =
             |ink: &Option<Ink>, gradient: &Option<Placed>| ink.is_none() && gradient.is_none();
-        (matches!(op, "f" | "F" | "b" | "B") && plain(&self.fill, fill))
-            || (matches!(op, "s" | "S" | "b" | "B") && plain(&self.stroke, stroke))
+        let filled = matches!(op, "f" | "F" | "b" | "B") && plain(&self.fill, fill);
+        let stroked = matches!(op, "s" | "S" | "b" | "B") && plain(&self.stroke, stroke);
+        [
+            stroked.then_some(self.patterns[0].as_ref()),
+            filled.then_some(self.patterns[1].as_ref()),
+        ]
     }
 
     /// `subpaths` with this look, for the painting operator `op`. `None`: something in it is

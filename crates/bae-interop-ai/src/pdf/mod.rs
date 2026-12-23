@@ -28,8 +28,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bae_model::BezierPath;
-use bae_vector::PaintKind;
 use bae_vector::kurbo::{Affine, Rect};
+use bae_vector::{FillRule, PaintKind};
 
 use crate::doc::{AiDocument, AiGroup, AiItem, AiLayer, Artboard, SourceFormat};
 use crate::error::Error;
@@ -450,7 +450,11 @@ fn clip_groups(items: Vec<Drawn>, level: usize) -> Vec<AiItem> {
         match clip {
             Some(c) => {
                 let mut g = AiGroup::new(None);
-                g.clip = Some(c.paths.clone());
+                let mut paths = c.paths.clone();
+                if c.rule == FillRule::EvenOdd {
+                    crate::clip::nonzero(&mut paths);
+                }
+                g.clip = Some(paths);
                 let mut inner = clip_groups(drained, level + 1);
                 inner.reverse();
                 g.items = inner;
@@ -481,7 +485,7 @@ fn clip_groups(items: Vec<Drawn>, level: usize) -> Vec<AiItem> {
 fn convert(d: Drawn) -> AiItem {
     match d.kind {
         DrawnKind::Path(p) => AiItem::Path(p),
-        DrawnKind::Text(t) => AiItem::Text(t),
+        DrawnKind::Text(t) => AiItem::Text(*t),
         DrawnKind::Group {
             opacity,
             blend,
