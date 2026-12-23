@@ -226,6 +226,100 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// `btdk` with a run of paragraph style for each paragraph, as AE has them:
+/// it takes a longer one, as BAE wrote until 0.2.0, for a single paragraph,
+/// whose text is on one line. `None`: they are so.
+pub(crate) fn with_paragraphs(btdk: &[u8]) -> Option<Vec<u8>> {
+    let parser = |at| Parser {
+        data: btdk,
+        at,
+        entries: Vec::new(),
+        items: Vec::new(),
+    };
+    // Where the value of `key` of the dictionary at `at` starts; 0: all of it.
+    let entry = |at: usize, key: &str| {
+        let mut p = parser(at);
+        if p.peek(b"<<") {
+            p.at += 2;
+        }
+        loop {
+            p.space();
+            let found = p.key()? == key;
+            p.space();
+            if found {
+                return Some(p.at);
+            }
+            p.value(0)?;
+        }
+    };
+    // Where each value of the array at `at` is.
+    let values = |at: usize| {
+        let mut p = parser(at);
+        let mut out = Vec::new();
+        p.at += p.peek(b"[").then_some(1)?;
+        loop {
+            p.space();
+            if p.peek(b"]") {
+                return Some(out);
+            }
+            let from = p.at;
+            p.value(0)?;
+            out.push(from..p.at);
+        }
+    };
+    let path = |at: usize, keys: &[&str]| keys.iter().try_fold(at, |at, key| entry(at, key));
+    let mut out = Vec::with_capacity(btdk.len());
+    let mut done = 0;
+    for doc in values(path(0, &["1", "1"])?)? {
+        let text = parser(path(doc.start, &["0", "0"])?).value(0)?;
+        let mut paragraphs = text
+            .text()?
+            .split_inclusive('\r')
+            .map(|p| p.encode_utf16().count())
+            .collect::<std::collections::VecDeque<_>>();
+        for run in values(path(doc.start, &["0", "5", "0"])?)? {
+            let length = entry(run.start, "1")?;
+            let mut p = parser(length);
+            let Some(Cos::Number(n)) = p.value(0) else {
+                return None;
+            };
+            let (mut n, length) = (n as usize, length..p.at);
+            let mut lengths = Vec::new();
+            while n > 0 {
+                let left = paragraphs.front_mut()?;
+                let part = n.min(*left);
+                lengths.push(part);
+                n -= part;
+                *left -= part;
+                if *left == 0 {
+                    paragraphs.pop_front();
+                }
+            }
+            if lengths.len() > 1 {
+                out.extend_from_slice(&btdk[done..run.start]);
+                for (i, n) in lengths.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(b' ');
+                    }
+                    out.extend_from_slice(&btdk[run.start..length.start]);
+                    out.extend_from_slice(n.to_string().as_bytes());
+                    out.extend_from_slice(&btdk[length.end..run.end]);
+                }
+                done = run.end;
+            }
+        }
+    }
+    if done == 0 {
+        return None;
+    }
+    out.extend_from_slice(&btdk[done..]);
+    // An even length stays one: what follows starts at one.
+    if out.len() % 2 != btdk.len() % 2 {
+        out.push(b' ');
+    }
+    Some(out)
+}
+
 const JUSTIFICATIONS: &[&str] = &[
     "left",
     "right",
