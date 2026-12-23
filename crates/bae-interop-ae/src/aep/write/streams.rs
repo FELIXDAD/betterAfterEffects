@@ -789,7 +789,7 @@ fn shape(
 ) -> Result<Chunks> {
     let empty = bae_model::BezierPath::default();
     let p = match v {
-        Some(Value::Bezier(p)) => p,
+        Some(Value::Bezier(p)) => &**p,
         None => &empty,
         _ => return Err(format_error("expected Bezier path")),
     };

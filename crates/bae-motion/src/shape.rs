@@ -408,7 +408,7 @@ impl Command for AddShape {
                 }
             }
         } else {
-            set(tx, &shape, "path", Value::Bezier(outline))?;
+            set(tx, &shape, "path", Value::Bezier(outline.into()))?;
         }
         if let Some(stroke) = &p.stroke {
             let name = format!("{} 1", names.stroke.as_deref().unwrap_or(local("Stroke")));
@@ -710,7 +710,7 @@ impl Command for CreateMask {
         create(tx, &mask, PrimType::MASK, None)?;
         set(tx, &mask, "name", Value::String(name))?;
         let closed = path.closed;
-        set(tx, &mask, "path", Value::Bezier(path))?;
+        set(tx, &mask, "path", Value::Bezier(path.into()))?;
         // An open path (the Pen's first clicks) is mode None; closed ones Add
         // (AE 26, R1).
         let mode = p
@@ -827,7 +827,7 @@ impl Command for ConvertToPath {
             )?;
             create(tx, &path, PrimType::PATH, index)?;
             set(tx, &path, "name", Value::String(name))?;
-            set(tx, &path, "path", Value::Bezier(outline))?;
+            set(tx, &path, "path", Value::Bezier(outline.into()))?;
             prims.push(path);
         }
         // A size or a corner radius published is gone with the shape.

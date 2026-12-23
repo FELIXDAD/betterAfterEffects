@@ -314,7 +314,7 @@ impl Curve {
                 let ho = path_handle(&a.ease_out, a.interp_out, dt);
                 let hi = path_handle(&b.ease_in, b.interp_in, dt);
                 let p = ease_1d(dt, x, 0.0, 1.0, ho, hi);
-                Value::Bezier(lerp_path(pa, pb, p))
+                Value::Bezier(lerp_path(pa, pb, p).into())
             }
             // Mismatched dimensions or discrete values hold.
             _ => a.value.clone(),
@@ -547,7 +547,7 @@ fn decompose(v: &Value) -> Comps {
         Value::FloatList(x) => Comps::Num(x.clone()),
         // Times (time remap) interpolate in seconds, so speeds are seconds per second.
         Value::Time(t) => Comps::Num(vec![t.as_seconds()]),
-        Value::Bezier(p) => Comps::Path(p.clone()),
+        Value::Bezier(p) => Comps::Path(BezierPath::clone(p)),
         _ => Comps::Discrete,
     }
 }
@@ -736,13 +736,16 @@ mod tests {
     #[test]
     fn a_paths_speed_is_of_the_segment() {
         let path = |y: f64| {
-            Value::Bezier(bae_model::BezierPath {
-                vertices: vec![[10., y], [60., y], [60., y + 50.]],
-                in_tangents: vec![[0.; 2]; 3],
-                out_tangents: vec![[0.; 2]; 3],
-                closed: true,
-                ..Default::default()
-            })
+            Value::Bezier(
+                bae_model::BezierPath {
+                    vertices: vec![[10., y], [60., y], [60., y + 50.]],
+                    in_tangents: vec![[0.; 2]; 3],
+                    out_tangents: vec![[0.; 2]; 3],
+                    closed: true,
+                    ..Default::default()
+                }
+                .into(),
+            )
         };
         for (out, inn, want) in [
             (

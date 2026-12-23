@@ -328,7 +328,7 @@ impl H {
 
     fn bezier(&self, prim: &PrimPath) -> BezierPath {
         match self.value(prim, "path") {
-            Some(Value::Bezier(b)) => b,
+            Some(Value::Bezier(b)) => std::sync::Arc::unwrap_or_clone(b),
             other => panic!("no path on {prim}: {other:?}"),
         }
     }

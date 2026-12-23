@@ -1482,7 +1482,7 @@ fn rect_path() -> Value {
         out_tangents: vec![[0.0; 2]; 4],
         closed: true,
         feather: Vec::new(),
-    })
+    }.into())
 }
 
 /// Path properties: points / tangents / isClosed, pointOnPath at an arc-length
@@ -1842,7 +1842,7 @@ fn camera_light_material_and_property_names() {
                     out_tangents: vec![[0.0; 2]; 3],
                     closed: true,
                     feather: Vec::new(),
-                }),
+                }.into()),
             );
         let t = b.layer(MAIN, "Names", "text");
         b.expr(

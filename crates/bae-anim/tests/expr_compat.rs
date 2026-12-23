@@ -332,7 +332,7 @@ fn scene() -> Stage {
                         out_tangents: vec![[0.0; 2]; 4],
                         closed: true,
                         feather: Vec::new(),
-                    }),
+                    }.into()),
                 )
                 .prim(&format!("{anim}/markers"), PrimType::FOLDER);
             b.marker(&anim, "m1", 0.5, "m1", 0.0);

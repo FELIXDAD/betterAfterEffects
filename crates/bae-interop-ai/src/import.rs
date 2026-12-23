@@ -871,7 +871,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                     closed: true,
                     ..moved_path(sub, to_layer)
                 };
-                self.set(&mask, "path", Value::Bezier(closed));
+                self.set(&mask, "path", Value::Bezier(closed.into()));
                 let mode = match (adds, i > 0 && k == 0) {
                     (true, false) => "add",
                     (true, true) => "intersect",
@@ -973,7 +973,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             let path = self.names.unique_child(&inner, &name)?;
             self.create(&path, PrimType::PATH);
             self.set(&path, "name", Value::String(name));
-            self.set(&path, "path", Value::Bezier(offset_path(sub, center)));
+            self.set(&path, "path", Value::Bezier(offset_path(sub, center).into()));
         }
         for paint in &p.paints {
             self.paint(&inner, paint, center, &mut c)?;
@@ -1303,7 +1303,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             let mask = self.names.unique_child(&folder, "Path")?;
             self.create(&mask, PrimType::MASK);
             self.set(&mask, "name", Value::String("Path".into()));
-            self.set(&mask, "path", Value::Bezier(on.path.clone()));
+            self.set(&mask, "path", Value::Bezier(on.path.clone().into()));
             self.set(&mask, "mode", Value::Enum("none".into()));
             self.set(&path, "text:path", Value::PrimRef(mask));
             let margins = ["text:first_margin", "text:last_margin"];

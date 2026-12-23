@@ -871,7 +871,7 @@ impl AnimEvaluator {
         {
             fx.params.push((
                 crate::effect::AUDIO_VISUAL_PATH,
-                Value::Bezier(mask.shape.clone()),
+                Value::Bezier(mask.shape.clone().into()),
             ));
         }
         let n = |id, default| fx.param(id).and_then(Value::as_f64).unwrap_or(default);
