@@ -70,6 +70,18 @@ fn thumbnail(path: &Path) -> Option<ColorImage> {
     let frame = source
         .decode_cpu(&bae_media::FrameRequest::new(0).straight())
         .ok()?;
+    // EXR and float TIFF hold linear light: shown as a new project draws them.
+    let info = source.info();
+    let float = (info.video.as_ref()).is_some_and(|v| v.sample_type != bae_media::SampleType::UInt);
+    let samples = bae_color::interpret::Samples::of(&info.format, float);
+    let color = bae_color::interpret::input_transform(
+        &Default::default(),
+        &Default::default(),
+        &bae_color::WorkingSpace::unmanaged(),
+        samples,
+        bae_color::ae_working_space,
+    )
+    .unwrap_or_default();
     let (w, h) = (frame.width, frame.height);
     if w == 0 || h == 0 {
         return None;
@@ -80,11 +92,9 @@ fn thumbnail(path: &Path) -> Option<ColorImage> {
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
         for x in 0..width {
-            rgba.extend(
-                frame
-                    .pixel_f32(x * w / width, y * h / height)
-                    .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
-            );
+            let [r, g, b, a] = frame.pixel_f32(x * w / width, y * h / height);
+            let [r, g, b] = color.apply([r, g, b]);
+            rgba.extend([r, g, b, a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
         }
     }
     Some(ColorImage::from_rgba_unmultiplied(

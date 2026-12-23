@@ -6262,8 +6262,8 @@ fn working_spaces_go_out() {
     assert!(aep::encode(&less, &defs).is_ok());
 }
 
-/// Comments of items and layers, Interpret Footage's alpha and loops, and
-/// the time display (build_notes.jsx): read, written, and changed in the
+/// Comments of items and layers, Interpret Footage's alpha, linear light and
+/// loops, and the time display (build_notes.jsx): read, written, and changed in the
 /// file they are from.
 #[test]
 fn comments_and_footage_settings_go_both_ways() {
@@ -6285,6 +6285,7 @@ fn comments_and_footage_settings_go_both_ways() {
                 "alpha_mode",
                 "premultiply_color",
                 "invert_alpha",
+                "linear_light",
                 "loop",
                 "comment",
                 "ae:comment",
@@ -6345,6 +6346,8 @@ fn comments_and_footage_settings_go_both_ways() {
         ("Premultiplied", "premultiply_color", None),
         ("Inverted", "invert_alpha", Some(Value::Bool(false))),
         ("Loop_300", "loop", Some(Value::Int(257))),
+        ("Loop_3", "linear_light", Some(Value::Enum("off".into()))),
+        ("Black", "linear_light", Some(Value::Enum("on".into()))),
         ("Camera", "comment", None),
         ("Plain", "comment", Some(Value::String("新的".into()))),
         ("project", "time_display", None),
@@ -6368,6 +6371,11 @@ fn comments_and_footage_settings_go_both_ways() {
     expected.extend(rows(&[
         ("As_it_is", "alpha_mode ignore"),
         ("Loop_300", "loop 257"),
+        ("Loop_3", "linear_light off, loop 3, ae:comment 三遍"),
+        (
+            "Black",
+            "alpha_mode premultiplied, premultiply_color [0.00, 0.00, 0.00], linear_light on",
+        ),
         ("Plain", "comment 新的"),
     ]));
     let after = export::export(&stage, &Default::default());
