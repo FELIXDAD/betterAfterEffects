@@ -15,6 +15,12 @@ pub fn ask(m: &mut Moment<'_>) {
     if m.kind == Kind::Legacy && m.is(ae::PF_Cmd_FRAME_SETUP as u32) {
         frame_setup(m);
     }
+    if m.kind == Kind::Legacy
+        && m.is(ae::PF_Cmd_RENDER as u32)
+        && m.case.is_some_and(|n| (61..=67).contains(&n))
+    {
+        draw(m);
+    }
     in_data(m);
     out_data(m);
     given(m);
@@ -54,6 +60,49 @@ fn frame_setup(m: &mut Moment<'_>) {
         }
         Some(NOTHING) => m.o.out_flags |= ae::PF_OutFlag_NOP_RENDER as ae::PF_OutFlags,
         _ => {}
+    }
+}
+
+/// The whole output magenta, and the input on it where the host says its corner is.
+fn draw(m: &mut Moment<'_>) {
+    // SAFETY: the host's worlds of RENDER, 8 or 16 bits a channel.
+    unsafe {
+        let (from, to) = (&(**m.params).u.ld, &*m.output);
+        if from.data.is_null() || to.data.is_null() {
+            return;
+        }
+        let deep = to.world_flags & ae::PF_WorldFlag_DEEP as i32 != 0;
+        let size = if deep { 8 } else { 4 };
+        let at = |w: &ae::PF_LayerDef, x: i32, y: i32| {
+            w.data
+                .cast::<u8>()
+                .offset(y as isize * w.rowbytes as isize + (x * size) as isize)
+        };
+        for y in 0..to.height {
+            for x in 0..to.width {
+                if deep {
+                    at(to, x, y)
+                        .cast::<[u16; 4]>()
+                        .write_unaligned([32768, 32768, 0, 32768]);
+                } else {
+                    at(to, x, y)
+                        .cast::<[u8; 4]>()
+                        .write_unaligned([255, 255, 0, 255]);
+                }
+            }
+        }
+        let (ox, oy) = (m.i.output_origin_x, m.i.output_origin_y);
+        for y in 0..from.height {
+            for x in 0..from.width {
+                if (0..to.width).contains(&(x + ox)) && (0..to.height).contains(&(y + oy)) {
+                    std::ptr::copy_nonoverlapping(
+                        at(from, x, y),
+                        at(to, x + ox, y + oy),
+                        size as usize,
+                    );
+                }
+            }
+        }
     }
 }
 
