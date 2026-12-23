@@ -192,14 +192,18 @@ pub struct Builtin {
 impl Builtin {
     /// The effect as the render graph sees it.
     pub fn effect(&self) -> Arc<dyn Effect> {
-        if let Some(alias) = &self.alias {
-            return alias.clone();
+        match &self.alias {
+            Some(alias) => alias.clone(),
+            None => ink::told(self.plain(), false),
         }
-        let effect: Arc<dyn Effect> = match &self.implementation {
+    }
+
+    /// What draws it, without what [`ink`] says of it.
+    fn plain(&self) -> Arc<dyn Effect> {
+        match &self.implementation {
             Implementation::Declarative(fx) => fx.clone(),
             Implementation::Rust(fx) => fx.clone(),
-        };
-        ink::told(effect)
+        }
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters

@@ -86,6 +86,6 @@ impl TargetEffect for Plane {
         if roi.is_empty() || (!wire && !v.b(4) && [1, 2, 3].iter().all(|id| v.f(*id) == 0.)) {
             return Ok(input.clone());
         }
-        SHADER.dispatch(t, v, roi, input, [], [u32::from(wire), 0])
+        SHADER.dispatch_last(t, v, roi, input, [], [u32::from(wire), 0])
     }
 }

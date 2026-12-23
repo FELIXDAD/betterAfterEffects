@@ -5,7 +5,7 @@ mod footage_tests;
 mod sockets;
 #[cfg(test)]
 pub(crate) mod test_app;
-pub use actions::Requests;
+pub use actions::{Requests, keep_project};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};

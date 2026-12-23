@@ -114,6 +114,9 @@ pub struct AnimEvaluator {
     customs: rustc_hash::FxHashMap<PrimPath, (CustomContent, bool)>,
     /// [`font_revision`] when `customs` were made.
     fonts: u64,
+    /// The layer that goes on outside its in and out points
+    /// ([`CompEvaluator::evaluate_beyond`]).
+    beyond: Option<PrimPath>,
 }
 
 /// Bumped when the fonts text can use change ([`fonts_changed`]).
@@ -127,6 +130,13 @@ pub fn fonts_changed() {
 
 fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::AssumedRate> {
     bae_model::asset::AssumedRate::of(&stage.prim(item)?)
+}
+
+/// How long `comp` is in whole frames, as AE's comps are.
+fn whole_frames(comp: &EvaluatedComp) -> Time {
+    let rate = comp.frame_rate;
+    let half = Time(rate.frame_duration().0 / 2);
+    rate.snap(comp.duration.saturating_add(half))
 }
 
 fn font_revision() -> u64 {
@@ -155,6 +165,7 @@ impl AnimEvaluator {
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
             fonts: font_revision(),
+            beyond: None,
         }
     }
 
@@ -397,6 +408,7 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            software: crate::input::project_software(stage),
             placed: false,
             merged: Vec::new(),
         };
@@ -665,6 +677,30 @@ impl AnimEvaluator {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
         };
+        out.pixel_aspect = match &l.source {
+            bae_anim::LayerSource::Asset { info, .. } => info.pixel_aspect,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } => nested.pixel_aspect,
+            _ => ec.pixel_aspect,
+        };
+        let remapped = || stage.prim(&l.path)?.value("time_remap_enabled")?.as_bool();
+        out.duration = match &l.source {
+            bae_anim::LayerSource::Asset {
+                info:
+                    bae_anim::AssetInfo {
+                        duration: Some(duration),
+                        ..
+                    },
+                ..
+            } if remapped() != Some(true) => *duration,
+            bae_anim::LayerSource::Comp {
+                nested: Some(nested),
+                ..
+            } if remapped() != Some(true) => whole_frames(nested),
+            _ => whole_frames(ec),
+        };
         out.bicubic = l.switches.bicubic;
         out.continuous = l.switches.collapse_transformation;
         out.time = l.layer_time;
@@ -672,7 +708,7 @@ impl AnimEvaluator {
         out.time_scale = l.timing.stretch_percent() / 100.;
         out.in_point = l.timing.in_point.min(l.timing.out_point);
         out.out_point = l.timing.out_point;
-        out.active = l.active && guide_ok;
+        out.active = (l.active || self.beyond.as_ref() == Some(&l.path)) && guide_ok;
         out.visible = l.visible;
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
         out.transform = transform_2d(l);
@@ -1183,6 +1219,19 @@ impl CompEvaluator for AnimEvaluator {
         time: Time,
     ) -> Result<RenderComp, RenderError> {
         self.eval(stage, comp, time, 0)
+    }
+
+    fn evaluate_beyond(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<RenderComp, RenderError> {
+        self.beyond = Some(layer.clone());
+        let out = self.eval(stage, comp, time, 0);
+        self.beyond = None;
+        out
     }
 
     fn attribute(

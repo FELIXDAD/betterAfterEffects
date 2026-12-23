@@ -428,7 +428,10 @@ fn source_channel_edges_match_ae_32bpc() {
         let out = testing::render_effect(
             &gpu,
             bae_effects::get(name).unwrap().effect().as_ref(),
-            &EffectParams::new(&inst),
+            &EffectParams {
+                float: true,
+                ..EffectParams::new(&inst)
+            },
             &im,
             roi,
         )

@@ -56,10 +56,11 @@ const SAMPLE_RATE: &str = "ae:audioSampleRate";
 /// Video Rendering and Effects, Use: AE has an id for each. AE's own is kept
 /// whatever it is.
 const GPU: &str = "ae:gpuAccelType";
-/// AE 26.2.1 on a Mac. One in a project saved on Windows is
-/// 7ee0ab59-822d-44cc-ac10-16279d041016: most likely CUDA, not checked.
-const GPUS: [(&str, &str); 2] = [
+/// As scripts of AE 26.2.1 on a Mac name them, the one of a project saved on
+/// Windows too.
+const GPUS: [(&str, &str); 3] = [
     ("metal", "6ed1497e-17ad-4a5b-846f-52bb81e20104"),
+    ("cuda", "7ee0ab59-822d-44cc-ac10-16279d041016"),
     ("software", "f33089e2-1ede-47c1-8a9e-b232bb1cc1a4"),
 ];
 
@@ -118,11 +119,15 @@ pub(super) fn project(root: &[Chunk<'_>]) -> Vec<(&'static str, Value)> {
         out.push((SAMPLE_RATE, Value::Float(rate)));
     }
     let gpu = root.iter().find(|c| c.is_list(b"gpuG"));
-    if let Some(id) = gpu.and_then(|g| g.utf8()) {
-        let known = GPUS.iter().find(|g| g.1 == id);
-        let name = known.map_or(id, |g| g.0.to_owned());
-        out.push((GPU, Value::String(name)));
-    }
+    let name = match gpu.and_then(|g| g.utf8()) {
+        // As After Effects opens it ([`gpu`]).
+        None => "software".to_owned(),
+        Some(id) => match GPUS.iter().find(|g| g.1 == id) {
+            Some(known) => known.0.to_owned(),
+            None => id,
+        },
+    };
+    out.push((GPU, Value::String(name)));
     out
 }
 
@@ -161,19 +166,15 @@ pub(super) fn sample_rate(project: Option<&PrimTree>) -> f64 {
 
 /// The id of the GPU to use. Without one a project is for Mercury Software
 /// Only, whatever the user has AE set to (AE 26.2.1): a new one is for Metal,
-/// on Windows, where AE has no Metal, without one until its id is known.
-pub(super) fn gpu(project: Option<&PrimTree>) -> Option<&str> {
+/// on Windows, where AE has no Metal, for CUDA.
+pub(super) fn gpu(project: Option<&PrimTree>) -> &str {
     gpu_on(project, cfg!(windows))
 }
 
-fn gpu_on(project: Option<&PrimTree>, windows: bool) -> Option<&str> {
-    let name = match project.and_then(|p| string(p, GPU)) {
-        None if windows => return None,
-        None => "metal",
-        Some(name) => name,
-    };
-    let known = GPUS.iter().find(|g| g.0 == name);
-    Some(known.map_or(name, |g| g.1))
+fn gpu_on(project: Option<&PrimTree>, windows: bool) -> &str {
+    let set = project.and_then(|p| string(p, GPU));
+    let name = set.unwrap_or(if windows { "cuda" } else { "metal" });
+    GPUS.iter().find(|g| g.0 == name).map_or(name, |g| g.1)
 }
 
 // ------------------------------------------------------------ footage
@@ -308,12 +309,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_project_is_for_metal_and_aes_own_for_what_it_was() {
+    fn a_project_without_the_id_of_a_gpu_does_without() {
+        let software = Value::String("software".into());
+        assert!(project(&[]).contains(&(GPU, software)));
+    }
+
+    #[test]
+    fn a_new_project_is_for_the_computers_gpu_and_aes_own_for_what_it_was() {
         let ids = |project: Option<&PrimTree>| {
-            [false, true].map(|windows| gpu_on(project, windows).map(str::to_owned))
+            [false, true].map(|windows| gpu_on(project, windows).to_owned())
         };
-        let metal = GPUS[0].1.to_owned();
-        assert_eq!(ids(None), [Some(metal.clone()), None]);
+        assert_eq!(ids(None), [GPUS[0].1, GPUS[1].1]);
         let kept = |name: &str| {
             let mut spec = bae_model::PrimSpec::def(bae_model::PrimType::PROJECT);
             super::super::set(&mut spec, GPU, Value::String(name.to_owned()));
@@ -325,11 +331,11 @@ mod tests {
         };
         for (name, id) in [
             ("metal", GPUS[0].1),
-            ("software", GPUS[1].1),
-            ("7ee0", "7ee0"),
+            ("cuda", GPUS[1].1),
+            ("software", GPUS[2].1),
+            ("another", "another"),
         ] {
-            let id = Some(id.to_owned());
-            assert_eq!(ids(Some(&kept(name))), [id.clone(), id]);
+            assert_eq!(ids(Some(&kept(name))), [id; 2]);
         }
     }
 }

@@ -386,8 +386,9 @@ fn sequential_movie_sizes_share_the_native_picture() {
     assert!(lib.cache().stats().bytes <= lib.cache().stats().budget);
 }
 
-/// Two layers showing one movie a second apart: each gets its own frame and
-/// its own decoder (reading on), instead of one decoder seeking between them.
+/// Nine layers showing one movie a third of a second apart: each gets its own
+/// frame and its own decoder (reading on), instead of some of them seeking the
+/// decoders of the others back and forth.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn staggered_playheads_get_their_own_decoders() {
@@ -398,12 +399,12 @@ fn staggered_playheads_get_their_own_decoders() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("staggered.mov");
     let rate = FrameRate::FPS_30;
-    write_movie(&path, Codec::H264 { gop: 30 }, 64, 16, rate, 60);
+    write_movie(&path, Codec::H264 { gop: 100 }, 64, 16, rate, 100);
     let library = library();
     let open = OpenOptions::default();
-    for frame in 30..40_i64 {
-        for start in [0, 30] {
-            let index = frame - start;
+    for frame in 80..90_i64 {
+        for layer in 0..9 {
+            let index = frame - layer * 10;
             let got = library
                 .frame_at_ahead(
                     &path,
@@ -414,10 +415,13 @@ fn staggered_playheads_get_their_own_decoders() {
                 )
                 .unwrap();
             let pixels = media.read_back(&got).unwrap();
-            assert_eq!(i64::from(frame_of(64, |x| pixels.pixel_f32(x, 8))), index);
+            assert_eq!(
+                i64::from(frame_of(64, |x| pixels.pixel_f32(x, 8))),
+                index % 64
+            );
         }
     }
-    assert_eq!(library.decoder_count(&path, &open), 2);
+    assert_eq!(library.decoder_count(&path, &open), 9);
 }
 
 /// Plays the frames `asked`, up to a file's last one, until reading ahead has

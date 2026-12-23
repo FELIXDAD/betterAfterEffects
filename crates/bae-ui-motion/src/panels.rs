@@ -66,7 +66,8 @@ fn prop_line(
         if let Some(v) = value {
             let id = ui.id().with(("prop", path.as_str(), attr));
             let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
-            let edit = common::value_editor(ui, id, attr, &v, dims, tr(label), expression);
+            let range = common::value_range(stage, path, attr);
+            let edit = common::value_editor(ui, id, attr, &v, dims, tr(label), expression, range);
             common::apply_edit(cx, session, path, attr, now, edit);
         }
     });
@@ -326,6 +327,7 @@ fn prop_row(
                     trim: true,
                     mixed,
                     unlinked: !query::constrained(stage, path, attr),
+                    range: common::value_range(stage, path, attr),
                 };
                 let right = left + size.x - PROP_MARGIN;
                 let edit = match choice(ui, id, stage, path, attr, &v, label, right) {

@@ -14,6 +14,7 @@ struct Key {
     below: u32,
     both: u32,
     luma: u32,
+    store: u32,
 }
 
 @group(0) @binding(0) var<uniform> u: Key;
@@ -56,7 +57,7 @@ fn stays(p: vec2<i32>) -> vec4<f32> {
 fn keyed(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = at(id);
     let c = picture(p);
-    put(p, c * key(c));
+    put(p, fx_stored(c * key(c), u.store));
 }
 
 // What stays, as alpha.
@@ -77,12 +78,12 @@ fn grey(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(8, 8)
 fn by_alpha(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = at(id);
-    put(p, picture(p) * stays(p).a);
+    put(p, fx_stored(picture(p) * stays(p).a, u.store));
 }
 
 @compute @workgroup_size(8, 8)
 fn by_grey(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = at(id);
     let s = stays(p);
-    put(p, picture(p) * clamp(s.r / max(s.a, 1e-6), 0.0, 1.0));
+    put(p, fx_stored(picture(p) * clamp(s.r / max(s.a, 1e-6), 0.0, 1.0), u.store));
 }

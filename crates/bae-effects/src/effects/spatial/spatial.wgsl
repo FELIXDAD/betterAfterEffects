@@ -37,12 +37,7 @@ fn src_at(pos: vec2<f32>, repeats: bool) -> vec4<f32> {
 }
 
 fn store(p: vec2<i32>, color: vec4<f32>) {
-    var c = color;
-    if f.flags.x == 0u {
-        let a = saturate(c.a);
-        c = vec4<f32>(clamp(c.rgb,vec3<f32>(0),vec3<f32>(a)),a);
-    }
-    textureStore(dst,p-f.out.xy,c);
+    textureStore(dst,p-f.out.xy,fx_stored(color,f.flags.x));
 }
 
 // The cardinal large-radius path runs in the shared Gaussian pyramid.

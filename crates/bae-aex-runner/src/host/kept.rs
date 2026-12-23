@@ -34,7 +34,7 @@ impl Module {
         if kept.data.is_some() {
             return Ok(instance);
         }
-        match self.pack(instance.sequence) {
+        match self.pack(when, input, instance.sequence) {
             Ok(flat) => {
                 let made = instance.sequence;
                 instance.sequence = std::ptr::null_mut();
@@ -66,16 +66,25 @@ impl Module {
             kept: kept.id,
             pre_renders: Vec::new(),
             asked_values: Vec::new(),
+            times: Default::default(),
         })
     }
 
     /// Has the plug-in pack up `sequence`, as a copy or else in place.
-    fn pack(&self, sequence: ae::PF_Handle) -> Result<ae::PF_Handle, Error> {
+    /// It is told about the layer as when it was set up (AE).
+    fn pack(
+        &self,
+        when: &When,
+        input: [i32; 2],
+        sequence: ae::PF_Handle,
+    ) -> Result<ae::PF_Handle, Error> {
         let mut call = Call {
+            setup_layer: Some(*when),
             sequence,
             ..Call::default()
         };
         let mut in_data = self.in_data(&mut call);
+        layer_in_data(&mut in_data, when, self.smart(), input);
         in_data.sequence_data = sequence;
         let (cmd, name) = if self.flattens_in_place() {
             (ae::PF_Cmd_SEQUENCE_FLATTEN as u32, "SEQUENCE_FLATTEN")
@@ -147,7 +156,8 @@ impl Module {
                 unsafe { std::slice::from_raw_parts(b.data.cast::<u8>(), b.size) }.to_vec()
             })
         };
-        let flat = self.pack(instance.sequence)?;
+        let (when, input) = instance.made_on;
+        let flat = self.pack(&when, input, instance.sequence)?;
         let bytes = bytes(flat);
         if !self.flattens_in_place() {
             if flat == instance.sequence {
@@ -159,7 +169,6 @@ impl Module {
         }
         // The one it worked with is gone.
         instance.sequence = std::ptr::null_mut();
-        let (when, input) = instance.made_on;
         let flat = Some(flat).filter(|flat| !flat.is_null());
         instance.sequence = self.sequence(&when, input, flat, instance.render_only)?;
         Ok(bytes)
@@ -427,6 +436,8 @@ mod tests {
             told(&nothing, &new, true),
             "setup 0 -, flatten 0 -, resetup 1 -, setdown 0 R"
         );
+        let new = nothing.answer(dialog(DialogAction::New, vec![]), Asks::none());
+        assert_eq!(bytes(&new.unwrap()), None);
     }
 
     /// The question of `action`, about an effect whose plug-in kept `kept`.
@@ -498,6 +509,10 @@ mod tests {
         };
         assert_eq!(change(50.0, b"F\x14").as_deref(), Some(&b"F\x32"[..]));
         assert_eq!(change(20.0, b"F\x14"), None);
+        // What an AE project has of a new one.
+        let new = question(DialogAction::New, 0.0, None);
+        let new = module.answer(new, Asks::none()).unwrap();
+        assert_eq!(bytes(&new), Some(&b"F\x01"[..]));
         // What it let go of is not looked at again.
         let none = change(0.0, b"F\x14");
         assert_eq!(none.as_deref(), COPIES.then_some(&b"F\0"[..]));

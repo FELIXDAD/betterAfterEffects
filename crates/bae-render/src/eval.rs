@@ -191,6 +191,17 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
         self.evaluator.evaluate(self.stage, comp, time).map(Some)
     }
+
+    fn comp_beyond(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        self.evaluator
+            .evaluate_beyond(self.stage, comp, time, layer)
+            .map(Some)
+    }
 }
 
 /// Produces evaluated comps. Implemented by [`MockEvaluator`] and by
@@ -212,6 +223,19 @@ pub trait CompEvaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<RenderComp, RenderError>;
+
+    /// [`Self::evaluate`] with `layer` going on before its in point and after its out
+    /// point ([`crate::graph::CompFrames::comp_beyond`]).
+    fn evaluate_beyond(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<RenderComp, RenderError> {
+        let _ = layer;
+        self.evaluate(stage, comp, time)
+    }
 
     /// Evaluate a single effect attribute at composition time.
     fn attribute(
@@ -357,6 +381,7 @@ impl<'a> MockPass<'a> {
             lights: Vec::new(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            software: crate::input::project_software(stage),
             placed: false,
             merged: Vec::new(),
         };
@@ -898,6 +923,7 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         draft_3d: boolean(&view, "draft_3d", t).unwrap_or(false),
         hide_shy_layers: boolean(&view, "hide_shy_layers", t).unwrap_or(false),
         preserve_resolution: boolean(&view, "preserve_resolution", t).unwrap_or(false),
+        preserve_frame_rate: boolean(&view, "preserve_frame_rate", t).unwrap_or(false),
     })
 }
 
@@ -1002,6 +1028,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
         kind: kind.clone(),
         parent: prim_ref("parent"),
         label: int(&view, "label", t).unwrap_or(0),
+        enabled: on("enabled", true),
         audio: on("audio_enabled", true),
         effects: on("effects_enabled", true),
         solo: on("solo", false),

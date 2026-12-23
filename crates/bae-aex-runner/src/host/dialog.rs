@@ -62,7 +62,12 @@ impl Session {
             time: ((layer.start + at.seconds() * layer.stretch) * f64::from(at.scale)).round() as _,
             ..at
         };
-        let ([width, height], mut pixels) = self.pixels(comp_time, 1)?;
+        let ([width, height], packed) = self.pixels(comp_time, 1)?;
+        let mut pixels = vec![0; Depth::Eight.world_bytes(width, height)];
+        let rows = pixels.chunks_exact_mut(Depth::Eight.row_bytes(width));
+        for (to, from) in rows.zip(packed.chunks_exact(width as usize * 4)) {
+            to[..from.len()].copy_from_slice(from);
+        }
         let world = World {
             width,
             height,
@@ -278,6 +283,14 @@ impl Module {
         }
         let (when, size) = Self::when_of(&dialog);
         let mut instance = self.instance(1, &when, size, &dialog.context.kept)?;
+        if dialog.action == DialogAction::New {
+            let kept = self.flattened(&mut instance);
+            self.forget(instance);
+            return Ok(DialogResult {
+                kept: kept?.map(bae_aex_host::ipc::KeptData),
+                ..Default::default()
+            });
+        }
         // Which controls to show is no change.
         let watched = dialog.action != DialogAction::Update;
         let before = watched.then(|| self.flattened(&mut instance));
@@ -394,7 +407,7 @@ impl Module {
             {
                 Some(changed(i))
             }
-            DialogAction::Update => None,
+            DialogAction::Update | DialogAction::New => None,
             DialogAction::Options if self.caps().has_dialog => Some((
                 ae::PF_Cmd_DO_DIALOG,
                 "DO_DIALOG",
@@ -564,6 +577,9 @@ pub(super) mod tests {
                 in_point: 0.0,
                 out_point: 5.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 32.0],

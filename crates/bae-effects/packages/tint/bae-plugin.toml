@@ -17,7 +17,7 @@ category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Tint"]
 keywords = ["tint", "colorize", "duotone", "map"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/tint.wgsl"
 identity_when = "params.amount == 0"
 

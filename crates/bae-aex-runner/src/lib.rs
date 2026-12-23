@@ -48,6 +48,8 @@ macro_rules! missing {
     }};
 }
 
+#[rustfmt::skip]
+mod ae_suites;
 mod aegp;
 mod color;
 mod crash;
@@ -57,8 +59,11 @@ mod gaps;
 pub mod gdiplus;
 mod gpu;
 pub mod host;
+#[cfg(test)]
+mod interface;
 mod param_utils;
 mod paths;
+mod sample;
 mod spy;
 #[rustfmt::skip]
 mod suite_table;

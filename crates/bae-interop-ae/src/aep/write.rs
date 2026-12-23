@@ -199,6 +199,23 @@ fn number(t: &PrimTree, k: &str, d: f64) -> f64 {
 pub(super) fn flag(t: &PrimTree, k: &str, d: bool) -> bool {
     value(t, k).and_then(Value::as_bool).unwrap_or(d)
 }
+/// What AE calls the numbered sequence `t` by itself.
+fn sequence_name(t: &PrimTree) -> Option<String> {
+    let pattern = string(t, "sequence:pattern").filter(|p| p.contains('#'))?;
+    let first = number(t, "sequence:first_frame", 0.) as i64;
+    let last = first + (sequence_length(t) - 1).max(0);
+    let part = flag(t, "sequence:part", false);
+    Some(bae_model::asset::sequence_name(
+        pattern,
+        (first, last),
+        part,
+    ))
+}
+/// How many frames the numbered sequence `t` has.
+fn sequence_length(t: &PrimTree) -> i64 {
+    let (_, rate) = timing_of(t);
+    (time(t, "duration", 0.) * rate.3).round() as i64
+}
 fn time(t: &PrimTree, k: &str, d: f64) -> f64 {
     value(t, k)
         .and_then(Value::as_time)
@@ -704,11 +721,9 @@ impl<'a> Index<'a> {
             // Footage named after its file has no name of its own in AE
             // (AE names a sequence after its frames: `frame_[0010-0019].png`).
             let file_name = string(t, "file:original").map(|p| split_path(p).1);
-            item.text(if ty == 7 && file_name == Some(name(t)) {
-                ""
-            } else {
-                name(t)
-            });
+            let frames = sequence_name(t);
+            let given = file_name == Some(name(t)) || frames.as_deref() == Some(name(t));
+            item.text(if ty == 7 && given { "" } else { name(t) });
             item.comment(t);
             match ty {
                 1 => {
@@ -2043,11 +2058,10 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             let suffix = rest.trim_start_matches('#');
             let first = number(t, "sequence:first_frame", 0.) as u32;
             let digits = pattern.matches('#').count() as u32;
-            let (_, rate) = timing_of(t);
-            let count = (time(t, "duration", 0.) * rate.3).round() as u32;
+            let more = (sequence_length(t) - 1).clamp(0, u32::MAX.into()) as u32;
             word(&mut s, 168, 2);
             word(&mut s, 172, first);
-            word(&mut s, 176, first.saturating_add(count.max(1) - 1));
+            word(&mut s, 176, first.saturating_add(more));
             word(&mut s, 180, digits);
             s[184] = 1;
             s[185] = u8::from(flag(t, "sequence:part", false));
@@ -2256,11 +2270,9 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     out.leaf(b"nnhd", &nnh);
     out.leaf(b"adfr", &settings::sample_rate(project).to_be_bytes());
     out.leaf(b"qtlg", &[0]);
-    if let Some(id) = settings::gpu(project) {
-        let mut gpu = Chunks::default();
-        gpu.text(id);
-        out.list(b"gpuG", gpu);
-    }
+    let mut gpu = Chunks::default();
+    gpu.text(settings::gpu(project));
+    out.list(b"gpuG", gpu);
     out.number(b"mrid", 0);
     out.leaf(b"acer", &[u8::from(settings::scene_referred(project))]);
     out.list(b"CPPl", Chunks::default());

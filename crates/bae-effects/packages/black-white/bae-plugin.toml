@@ -15,7 +15,7 @@ name = "Black & White"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Black&White"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/black_white.wgsl"
 includes = ["shaders/channel_math.wgsl"]
 

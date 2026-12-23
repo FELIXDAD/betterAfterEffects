@@ -16,6 +16,8 @@ use bae_render::{
 const SLOTS: usize = 233;
 const HEADER: usize = 224;
 const BYTES: u32 = (HEADER + SLOTS * 16) as u32;
+/// `store` in sampled.wgsl.
+pub(crate) const STORE: usize = 204;
 
 pub(crate) struct Shader {
     pub label: &'static str,
@@ -54,6 +56,21 @@ impl Shader {
         stage: [u32; 2],
     ) -> Result<GpuImage, RenderError> {
         self.dispatch_at("main", target, v, roi, input, aux, stage, |_, _| {})
+    }
+
+    /// [`Self::dispatch`] of an effect's result, not of a step on the way.
+    pub fn dispatch_last<const N: usize>(
+        &self,
+        target: &mut dyn EffectTarget,
+        v: Params<'_>,
+        roi: IRect,
+        input: &GpuImage,
+        aux: [Option<&GpuImage>; N],
+        stage: [u32; 2],
+    ) -> Result<GpuImage, RenderError> {
+        self.dispatch_at("main", target, v, roi, input, aux, stage, |u, _| {
+            u.u32(STORE, v.p.store() as u32);
+        })
     }
 
     /// [`Self::dispatch`] through entry point `entry`; `extra` writes uniforms
@@ -97,7 +114,7 @@ impl Shader {
             .u32(192, presence)
             .u32(196, stage[0])
             .u32(200, stage[1])
-            .u32(204, u32::from(v.p.float))
+            .u32(STORE, v.p.step() as u32)
             .f32(208, v.p.scale as f32)
             .f32(212, v.p.time.as_seconds() as f32)
             .f32(216, (1.0 / v.p.time_step.as_seconds()) as f32);
@@ -228,7 +245,7 @@ impl TargetEffect for Sampled {
             }
         }
         let aux = maps.each_ref().map(Option::as_ref);
-        self.shader.dispatch(
+        self.shader.dispatch_last(
             target,
             Params::new(&self.def, p),
             roi,
@@ -303,6 +320,6 @@ impl TargetEffect for Bumped {
             })
             .transpose()?;
         s.shader
-            .dispatch(target, v, roi, input, [bump.as_ref()], [s.mode, 0])
+            .dispatch_last(target, v, roi, input, [bump.as_ref()], [s.mode, 0])
     }
 }

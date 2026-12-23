@@ -1,6 +1,10 @@
 use crate::{
     Builtin, EffectTarget, TargetEffect,
-    effects::{image_grid, layer_input, sampled::Shader, temporal::before_effect},
+    effects::{
+        image_grid, layer_input,
+        sampled::{STORE, Shader},
+        temporal::before_effect,
+    },
     gpu,
     params::Params,
     rust_builtin,
@@ -241,6 +245,7 @@ impl TargetEffect for Warp {
             [0, 0],
             |w, header| {
                 write_grid(w, header);
+                w.u32(STORE, p.store() as u32);
                 for (i, dep) in deps.iter().enumerate().take(4) {
                     if let Some(other) = p
                         .history

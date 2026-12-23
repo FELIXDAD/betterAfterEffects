@@ -15,7 +15,7 @@ name = "Color Balance"
 category = "Color Correction"
 implementation = "wgsl"
 ae_match_names = ["ADBE Color Balance 2"]
-flags = ["pixel-independent"]
+flags = ["pixel-independent", "keeps-alpha"]
 shader = "shaders/color_balance.wgsl"
 includes = ["shaders/channel_math.wgsl"]
 

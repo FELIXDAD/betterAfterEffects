@@ -115,8 +115,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         case 4u: { result = base + paint * (1.0 - base.a); }
         default: { result = paint; }
     }
-    if (u.flags & 0x80000000u) == 0u {
-        result = clamp(result, vec4f(0.0), vec4f(1.0));
-    }
-    textureStore(dst, vec2i(id.xy), result);
+    textureStore(dst, vec2i(id.xy), fx_stored(result, u.flags >> 30u));
 }
