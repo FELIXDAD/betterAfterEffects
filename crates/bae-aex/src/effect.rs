@@ -265,6 +265,9 @@ fn default_warm_up(params: usize) -> WarmUp {
                 in_point: 0.0,
                 out_point: 1.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 1.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
@@ -284,7 +287,8 @@ fn default_warm_up(params: usize) -> WarmUp {
 /// `frame`'s size and depth: a frame most effects do some work on.
 fn ramp(frame: &Frame) -> Vec<u8> {
     let (w, h) = (frame.width as usize, frame.height as usize);
-    let mut row = Vec::with_capacity(w * frame.depth.pixel_bytes());
+    let bytes = frame.depth.row_bytes(frame.width);
+    let mut row = Vec::with_capacity(bytes);
     for x in 0..w {
         let v = x as f32 / (w.max(2) - 1) as f32;
         match frame.depth {
@@ -305,6 +309,7 @@ fn ramp(frame: &Frame) -> Vec<u8> {
             }
         }
     }
+    row.resize(bytes, 0);
     row.repeat(h)
 }
 
@@ -1248,6 +1253,19 @@ impl AexEffect {
         }
     }
 
+    /// Whether arbitrary data is between two keyframes now: the plug-in says
+    /// what it is there.
+    fn data_moves(&self, params: &EffectParams<'_>) -> bool {
+        let data = self.params.iter().filter(|p| {
+            matches!(p.kind, ParamKind::ArbitraryData { .. }) && !p.flags.cannot_interp
+        });
+        data.filter_map(|p| params.parameter_keys.iter().find(|k| k.id == p.disk_id.0))
+            .any(|k| {
+                let next = k.keys.partition_point(|key| key.time <= params.time);
+                next > 0 && next < k.keys.len() && !k.keys[next - 1].hold()
+            })
+    }
+
     /// What the plug-in keeps of the effect besides its parameters.
     fn kept(params: &EffectParams<'_>) -> Kept {
         match params.value(bae_model::effect::STATE_PARAM) {
@@ -1363,6 +1381,12 @@ impl AexEffect {
             in_point: params.layer_in.as_seconds(),
             out_point: params.layer_out.as_seconds(),
             stretch,
+            draft: params.layer_draft,
+            pixel_aspect: params.layer_pixel_aspect,
+            duration: match params.layer_duration.as_seconds() {
+                0.0 => (params.layer_out - params.layer_in).as_seconds() / stretch.abs(),
+                known => known,
+            },
             adjustment: params.layer_adjustment,
             three_d: params.layer_3d,
             bounds: [
@@ -1440,10 +1464,29 @@ impl AexEffect {
     }
 
     fn at(params: &EffectParams<'_>) -> FrameTime {
-        let [scale, step] = ae_time_base(params.frame_rate);
+        let ([scale, step], stretch) = (ae_time_base(params.frame_rate), params.layer_time_scale);
+        // A frame is `step`, whatever becomes of 1000/1001.
+        let rate = f64::from(params.frame_rate.num) / f64::from(params.frame_rate.den.max(1));
+        let mut seconds = params.time.as_seconds();
+        if stretch == 1.0 {
+            return FrameTime {
+                time: (seconds * rate * f64::from(step)).round() as i32,
+                step: step as i32,
+                scale,
+            };
+        }
+        let [scale, step] = stretched([scale, step], stretch);
+        if stretch < 0.0 {
+            // A layer played backwards is asked for a moment before.
+            seconds -= 1.0 / 3000.0;
+        }
         FrameTime {
-            time: (params.time.as_seconds() * f64::from(scale)).round() as i32,
-            step: step as i32,
+            time: (seconds * f64::from(scale)).round() as i32,
+            step: if stretch < 0.0 {
+                -(step as i32)
+            } else {
+                step as i32
+            },
             scale,
         }
     }
@@ -1791,6 +1834,7 @@ impl AexEffect {
                 },
                 layer: Self::layer(&p),
                 linear: p.linear,
+                asked: Self::asked(&p, s),
             };
             let values = self.values(&p, s);
             let Some((mut runner, mut memory)) = self.plugin.ahead_runner() else {
@@ -1990,7 +2034,7 @@ impl AexEffect {
             .allocate(space_rect(out, s), s)
             .map_err(|e| e.to_string())?;
         let size = image.texel_size();
-        let len = size[0] as usize * size[1] as usize * depth.pixel_bytes();
+        let len = depth.world_bytes(size[0], size[1]);
         frames.fetch(
             ctx.gpu,
             ctx.encoder(),
@@ -2067,6 +2111,7 @@ impl AexEffect {
             },
             layer: Self::layer(params),
             linear: params.linear,
+            asked: Self::asked(params, s),
         };
         let values = self.values(params, s);
         if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
@@ -2486,24 +2531,38 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
 }
 
 /// AE's units of time in a comp at `rate`: how many are a second, and how many
-/// a frame, as its projects have them (`cdta`). Plug-ins see them, and particles
-/// are born at random by them: CC Particle World's are AE's own with these, and
-/// others with one a frame.
+/// a frame, as its projects have them (`cdta`) and plug-ins see them (AE 26.2.1
+/// at eighteen rates). Particles are born at random by them: CC Particle World's
+/// are AE's own with these, and others with one a frame.
 fn ae_time_base(rate: bae_model::FrameRate) -> [u32; 2] {
-    let (num, den) = (rate.num, rate.den.max(1));
-    if num % den == 0
-        && let Some(second) = (num / den).checked_mul(1024)
-        // Comps of an hour and more.
-        && second < 1 << 19
-    {
-        return [second, 1024];
+    let (mut num, mut den) = (u64::from(rate.num.max(1)), u64::from(rate.den.max(1)));
+    if den % 1001 == 0 {
+        // 29.97 is just that in AE.
+        (num, den) = ((num * 1000 + den / 2) / den, 1000);
     }
-    // 23.976, 29.97 and 59.94.
-    let same = |frame: &u32| u64::from(num) * u64::from(*frame) == 23976 * u64::from(den);
-    match [1000, 800, 400].iter().find(|f| same(f)) {
-        Some(frame) => [23976, *frame],
-        None => [num, den],
+    let common = {
+        let (mut a, mut b) = (num, den);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    finest([(num / common) as u32, (den / common) as u32])
+}
+
+/// `[second, frame]`, doubled while a second fits 15 bits.
+fn finest([mut second, mut frame]: [u32; 2]) -> [u32; 2] {
+    while second > 0 && second * 2 <= i16::MAX as u32 {
+        (second, frame) = (second * 2, frame * 2);
     }
+    [second, frame]
+}
+
+/// `[second, frame]` on the clock of a layer that takes `stretch` times as long.
+fn stretched([second, frame]: [u32; 2], stretch: f64) -> [u32; 2] {
+    // (AE counts with 16 bits after the point: 120% of 25600 is 30719.)
+    let stretch = (stretch.abs() * 65536.0).round() / 65536.0;
+    finest([(f64::from(second) * stretch).max(1.0) as u32, frame])
 }
 
 /// A layer's AEGP id: its AE id when it has one (what scripts read as
@@ -2642,9 +2701,13 @@ impl Effect for AexEffect {
 
     /// AE's rule: a picture is reused across times unless the plug-in says
     /// its output varies with more than its parameters (`NON_PARAM_VARY`)
-    /// or it reads other times (`WIDE_TIME_INPUT`).
-    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
-        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    /// or it reads other times (`WIDE_TIME_INPUT`). Data of its own changes
+    /// between keyframes too, where BAE has only the first one's.
+    fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
+        self.caps.non_param_vary
+            || self.caps.wide_time_input
+            || self.caps.automatic_wide_time_input
+            || self.data_moves(params)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
@@ -3300,9 +3363,57 @@ mod tests {
         assert_eq!(base(2997, 125), [23976, 1000]);
         assert_eq!(base(2997, 100), [23976, 800]);
         assert_eq!(base(2997, 50), [23976, 400]);
-        // BAE's own rates and very high ones, for which whole frames matter more.
-        assert_eq!(base(30000, 1001), [30000, 1001]);
-        assert_eq!(base(960, 1), [960, 1]);
+        // BAE's own rates are AE's decimal ones.
+        assert_eq!(base(24000, 1001), [23976, 1000]);
+        assert_eq!(base(30000, 1001), [23976, 800]);
+        assert_eq!(base(60000, 1001), [23976, 400]);
+        // What plug-ins are told in comps of other rates.
+        for (rate, scale, step) in [
+            (6, 24576, 4096),
+            (10, 20480, 2048),
+            (12, 24576, 2048),
+            (15, 30720, 2048),
+            (48, 24576, 512),
+            (50, 25600, 512),
+            (60, 30720, 512),
+            (99, 25344, 256),
+            (100, 25600, 256),
+            (120, 30720, 256),
+        ] {
+            assert_eq!(base(rate, 1), [scale, step], "{rate} fps");
+        }
+        assert_eq!(base(12_500, 1000), [25600, 2048]);
+        assert_eq!(base(14_985, 1000), [23976, 1600]);
+    }
+
+    /// `in_data`'s clock on a layer that is stretched or played backwards, as AE
+    /// 26.2.1 told a plug-in.
+    #[test]
+    fn a_stretched_layers_clock_is_ae_s() {
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/blurs").unwrap(),
+            effect: "TEST Blurs".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let mut params = EffectParams::new(&instance);
+        let mut at = |rate: [u32; 2], stretch, seconds| {
+            params.frame_rate = bae_model::FrameRate::new(rate[0], rate[1]);
+            (params.layer_time_scale, params.time) = (stretch, Time::from_seconds(seconds));
+            let at = AexEffect::at(&params);
+            (at.time, at.step, at.scale)
+        };
+        assert_eq!(at([25, 1], 1.0, 0.4), (10240, 1024, 25600));
+        assert_eq!(at([25, 1], 2.0, 0.1), (5120, 1024, 51200));
+        assert_eq!(at([25, 1], 0.5, 0.8), (20480, 2048, 25600));
+        assert_eq!(at([25, 1], 1.2, 0.5 / 1.2), (12800, 1024, 30719));
+        assert_eq!(at([25, 1], -1.0, 2.6), (66551, -1024, 25600));
+        assert_eq!(at([25, 1], -2.0, 1.25), (63983, -1024, 51200));
+        assert_eq!(at([60, 1], 1.0, 0.5), (15360, 512, 30720));
+        // Whole frames of 29.97 stay whole for hours.
+        let frame = 200_000;
+        let seconds = f64::from(frame) * 1001.0 / 30000.0;
+        assert_eq!(at([30000, 1001], 1.0, seconds), (frame * 800, 800, 23976));
     }
 
     /// Frame memory for a frame with many layers does not stay for one with
@@ -3394,6 +3505,76 @@ mod tests {
         assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
         assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
         assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
+    }
+
+    /// Data only the plug-in can read changes between its keyframes: a frame
+    /// there is not the one of another time, unless it holds.
+    #[test]
+    fn data_between_keyframes_is_drawn_at_every_time() {
+        use bae_aex_host::params::{DiskId, ParamFlags, ParamName};
+        use bae_model::{Interpolation, Keyframe};
+        let def = EffectDef {
+            match_name: "TEST Data".into(),
+            name: "Data".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let param = |cannot_interp: bool| ParamDescriptor {
+            index: 1,
+            disk_id: DiskId(5),
+            former_id: None,
+            name: ParamName::new("Data".to_owned()).unwrap(),
+            kind: ParamKind::ArbitraryData {
+                arb_type: 1,
+                default_flat: vec![0],
+            },
+            flags: ParamFlags {
+                cannot_interp,
+                ..ParamFlags::default()
+            },
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/data").unwrap(),
+            effect: "TEST Data".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let keys = |hold: bool| {
+            let key = |time: f64, value: u8| {
+                let mut keyframe = Keyframe::linear(bae_model::Value::Bytes(vec![value]));
+                if hold {
+                    keyframe.interp_out = Interpolation::Hold;
+                }
+                let time = Time::from_seconds(time);
+                bae_render::effect::ParameterKey { time, keyframe }
+            };
+            [bae_render::effect::ParameterKeys {
+                id: 5,
+                keys: vec![key(1.0, 1), key(3.0, 2)],
+                spatial: false,
+                expression: None,
+            }]
+        };
+        let varies = |cannot: bool, hold: bool| {
+            let params = vec![param(cannot)];
+            let caps = EffectCaps::default();
+            let effect = AexEffect::new(def.clone(), unstartable("Data"), params, caps);
+            [0.5, 1.0, 2.0, 3.0].map(|at| {
+                effect.varies_with_time(&EffectParams {
+                    parameter_keys: &keys(hold),
+                    time: Time::from_seconds(at),
+                    ..EffectParams::new(&instance)
+                })
+            })
+        };
+        assert_eq!(varies(false, false), [false, true, true, false]);
+        assert_eq!(varies(false, true), [false; 4]);
+        assert_eq!(varies(true, false), [false; 4]);
     }
 
     /// A project saved with BAE up to 0.2.1 has the value of a parameter that
@@ -3611,6 +3792,9 @@ mod tests {
                 in_point: 0.0,
                 out_point: 1.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 1.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 3.0, 2.0],
@@ -3620,6 +3804,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let eight = ramp(&frame(Depth::Eight));
         assert_eq!(eight.len(), frame(Depth::Eight).input_len());
@@ -3627,7 +3812,8 @@ mod tests {
             &eight[..12],
             &[255, 0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255]
         );
-        assert_eq!(eight[..12], eight[12..]);
+        let row = Depth::Eight.row_bytes(3);
+        assert_eq!(eight[..12], eight[row..row + 12]);
         let sixteen = ramp(&frame(Depth::Sixteen));
         let px = |b: &[u8], i: usize| u16::from_ne_bytes([b[2 * i], b[2 * i + 1]]);
         assert_eq!(sixteen.len(), frame(Depth::Sixteen).input_len());

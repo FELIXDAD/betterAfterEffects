@@ -120,7 +120,21 @@ impl Depth {
             Depth::Float => 16,
         }
     }
+
+    /// Bytes from one row of a world `width` pixels wide to the next.
+    pub fn row_bytes(self, width: u32) -> usize {
+        (width as usize * self.pixel_bytes()).next_multiple_of(ROW_ALIGN)
+    }
+
+    /// Bytes of a world of `width` × `height` pixels.
+    pub fn world_bytes(self, width: u32, height: u32) -> usize {
+        self.row_bytes(width) * height as usize
+    }
 }
+
+/// AE's worlds have rows of whole multiples of this many bytes, and begin at
+/// one.
+pub const ROW_ALIGN: usize = 64;
 
 /// When a frame is: `time / scale` seconds, frames `step` apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +194,13 @@ pub struct LayerInfo {
     pub out_point: f64,
     /// Comp seconds per layer second (time stretch).
     pub stretch: f64,
+    /// Its Quality switch is at Draft (or Wireframe).
+    pub draft: bool,
+    /// How wide its pixels are to their height.
+    pub pixel_aspect: f64,
+    /// How long its source is, in layer seconds (its comp for one without an
+    /// end of its own).
+    pub duration: f64,
     /// An adjustment layer.
     pub adjustment: bool,
     /// A 3D layer.
@@ -286,7 +307,7 @@ impl OtherFrame {
 
     /// Bytes of its pixels at `depth`.
     pub fn len(&self, depth: Depth) -> usize {
-        self.width as usize * self.height as usize * depth.pixel_bytes()
+        depth.world_bytes(self.width, self.height)
     }
 }
 
@@ -748,12 +769,13 @@ pub struct Frame {
 impl Frame {
     /// Bytes of input pixels.
     pub fn input_len(&self) -> usize {
-        self.width as usize * self.height as usize * self.depth.pixel_bytes()
+        self.depth.world_bytes(self.width, self.height)
     }
 
     /// Bytes of output pixels.
     pub fn output_len(&self) -> usize {
-        self.output.width() as usize * self.output.height() as usize * self.depth.pixel_bytes()
+        self.depth
+            .world_bytes(self.output.width(), self.output.height())
     }
 }
 
@@ -2203,6 +2225,9 @@ done"#;
             in_point: 0.0,
             out_point: 1.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 1.0,
             adjustment: false,
             three_d: false,
             bounds: [0.0, 0.0, 8.0, 8.0],

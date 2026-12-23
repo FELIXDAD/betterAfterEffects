@@ -96,7 +96,7 @@ fn options(when: &When, input: &ae::PF_EffectWorld, layer: u32, effects: u32) ->
         effects,
         time: when.time(when.comp_seconds()),
         step: ae::A_Time {
-            value: when.at.step,
+            value: when.comp_step(),
             scale: when.at.scale,
         },
         world: world_type(world_format(input)),
@@ -802,6 +802,9 @@ mod tests {
             in_point: 0.0,
             out_point: 5.0,
             stretch: 1.0,
+            draft: false,
+            pixel_aspect: 1.0,
+            duration: 5.0,
             adjustment: false,
             three_d: false,
             bounds: [0.0, 0.0, 2.0, 1.0],

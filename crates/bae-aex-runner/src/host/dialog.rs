@@ -62,7 +62,12 @@ impl Session {
             time: ((layer.start + at.seconds() * layer.stretch) * f64::from(at.scale)).round() as _,
             ..at
         };
-        let ([width, height], mut pixels) = self.pixels(comp_time, 1)?;
+        let ([width, height], packed) = self.pixels(comp_time, 1)?;
+        let mut pixels = vec![0; Depth::Eight.world_bytes(width, height)];
+        let rows = pixels.chunks_exact_mut(Depth::Eight.row_bytes(width));
+        for (to, from) in rows.zip(packed.chunks_exact(width as usize * 4)) {
+            to[..from.len()].copy_from_slice(from);
+        }
         let world = World {
             width,
             height,
@@ -573,6 +578,9 @@ pub(super) mod tests {
                 in_point: 0.0,
                 out_point: 5.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 32.0],

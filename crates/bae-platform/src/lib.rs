@@ -27,6 +27,7 @@ pub mod disk;
 pub mod logging;
 pub mod memory;
 pub mod process;
+pub mod registry;
 pub mod settings;
 pub mod single_instance;
 mod stack;
