@@ -1,5 +1,6 @@
 use super::*;
 use bae_motion::query;
+use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
 #[test]
