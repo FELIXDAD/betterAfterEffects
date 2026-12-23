@@ -20,6 +20,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Illustrator 还没有复制完，这次没有传",
     ),
     ("Illustrator copied nothing", "Illustrator 没有复制出内容"),
+    ("another program", "别的程序"),
+    (
+        "{program} had the clipboard, and Illustrator could not copy",
+        "剪贴板被 {program} 占用，Illustrator 没能复制",
+    ),
     ("the layers were not made", "图层没有建成"),
     ("there is no comp to paste into", "没有可以放进去的合成"),
     ("the project is read-only", "工程是只读的"),

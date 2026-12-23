@@ -60,6 +60,20 @@ pub fn has_artwork() -> bool {
     imp::has_artwork()
 }
 
+/// Windows: Illustrator emptied the clipboard to copy, and put nothing there. It opens it twice, a
+/// millisecond apart, and gives up when one of the programs that watch the clipboard (remote
+/// desktops, clipboard histories, cloud drives) has it open the second time. Asked without
+/// opening it: BAE is not to be that program.
+pub fn interrupted() -> bool {
+    imp::interrupted()
+}
+
+/// Windows: the program that has the clipboard open right now, if it is neither Illustrator nor
+/// BAE and says who it is.
+pub fn holder() -> Option<String> {
+    imp::holder()
+}
+
 /// The PDF on the clipboard. Programs make each kind of what they copied when it is asked for,
 /// which takes Illustrator longer than [`illustrator`].
 pub fn pdf() -> Option<Vec<u8>> {
@@ -379,6 +393,14 @@ mod imp {
         })
     }
 
+    pub fn interrupted() -> bool {
+        false
+    }
+
+    pub fn holder() -> Option<String> {
+        None
+    }
+
     pub fn sequence() -> Option<u64> {
         watched(|_, changes| changes)
     }
@@ -417,19 +439,65 @@ mod imp {
     use super::Kind;
     use std::ptr::{null_mut, slice_from_raw_parts};
 
-    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND};
     use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-        GetClipboardFormatNameW, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
-        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
+        GetClipboardData, GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber,
+        GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
+        RegisterClipboardFormatW, SetClipboardData,
     };
     use windows_sys::Win32::System::Memory::{
         GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
     };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
     pub fn sequence() -> Option<u64> {
         // SAFETY: takes nothing and only reads a number.
         Some(u64::from(unsafe { GetClipboardSequenceNumber() }))
+    }
+
+    /// The name of the program `window` is of.
+    fn program(window: HWND) -> Option<String> {
+        let mut process = 0;
+        let mut name = [0_u16; 1024];
+        let mut length = name.len() as u32;
+        // SAFETY: a window that is gone gives no process; the handle is closed, and `name` is as
+        // long as said.
+        unsafe {
+            GetWindowThreadProcessId(window, &mut process);
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if process == 0 || process == std::process::id() || handle.is_null() {
+                return None;
+            }
+            let done = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut length);
+            CloseHandle(handle);
+            if done == 0 {
+                return None;
+            }
+        }
+        let path = String::from_utf16_lossy(&name[..length as usize]);
+        let file = std::path::Path::new(&path).file_stem()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
+    const ILLUSTRATOR: &str = "Illustrator";
+
+    pub fn interrupted() -> bool {
+        // SAFETY: both only read; no window owns a clipboard nobody copied to.
+        let (kinds, owner) = unsafe { (CountClipboardFormats(), GetClipboardOwner()) };
+        kinds == 0 && !owner.is_null() && program(owner).as_deref() == Some(ILLUSTRATOR)
+    }
+
+    pub fn holder() -> Option<String> {
+        // SAFETY: only reads; null where nobody has it open, or without a window.
+        let window = unsafe { GetOpenClipboardWindow() };
+        (!window.is_null())
+            .then(|| program(window))
+            .flatten()
+            .filter(|p| p != ILLUSTRATOR)
     }
 
     /// The number Windows gives the kind that Illustrator and Acrobat copy.
@@ -578,6 +646,12 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
+    pub fn interrupted() -> bool {
+        false
+    }
+    pub fn holder() -> Option<String> {
+        None
+    }
     pub fn sequence() -> Option<u64> {
         None
     }

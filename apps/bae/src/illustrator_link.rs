@@ -14,9 +14,11 @@
 //!   Illustrator for a picture of it, which takes half a second, and who comes later waits.
 //!   Answers when the layers are there;
 //! - `copying` every few seconds and `copied` at the end: while Illustrator copies, which takes
-//!   it long on a busy computer;
+//!   it long on a busy computer. The answer to `copied` may be `again`: another program got in its
+//!   way, and Illustrator is to copy once more;
 //! - `progress`, `cancel`: of the paste that runs.
 
+use std::collections::BTreeMap;
 use std::io::{self, BufReader, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -49,6 +51,11 @@ const IDLE: Duration = Duration::from_secs(600);
 const SILENCE: Duration = Duration::from_secs(120);
 /// The copy is made: it is on the clipboard by then.
 const ARRIVES: Duration = Duration::from_secs(3);
+/// How often Illustrator is asked to copy again where another program got in its way
+/// ([`clipboard::interrupted`]), and for how long. One time in five it gets through while a few
+/// such programs run: thirty times are enough for all but one paste in a thousand.
+const TRIES: u32 = 30;
+const TRYING: Duration = Duration::from_secs(4);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -93,6 +100,7 @@ struct Shared {
     /// user's clipboard back then.
     late: AtomicBool,
     copy: Mutex<Word>,
+    tries: Mutex<Tries>,
 }
 
 /// What the panel last said about Illustrator's copy, and when.
@@ -100,8 +108,18 @@ struct Shared {
 enum Word {
     Copying(Instant),
     Copied(Instant),
+    /// Other programs kept Illustrator from it each time.
+    Interrupted,
     /// There is none and there is not going to be one.
     Failed,
+}
+
+/// The copies that did not get through, since when, and who had the clipboard open.
+#[derive(Default)]
+struct Tries {
+    since: Option<Instant>,
+    count: u32,
+    holders: BTreeMap<String, u32>,
 }
 
 impl Word {
@@ -109,7 +127,7 @@ impl Word {
         match self {
             Word::Copying(at) => at.elapsed() < SILENCE,
             Word::Copied(at) => at.elapsed() < ARRIVES,
-            Word::Failed => false,
+            Word::Interrupted | Word::Failed => false,
         }
     }
 }
@@ -136,6 +154,7 @@ impl Link {
             job: Mutex::default(),
             late: AtomicBool::new(false),
             copy: Mutex::new(Word::Failed),
+            tries: Mutex::default(),
         });
         let info = EndpointFile {
             url: format!("http://127.0.0.1:{}/link", shared.port),
@@ -238,7 +257,17 @@ fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
             if let Word::Copying(at) = &mut *copy {
                 *at = Instant::now();
                 if asked.what == "copied" {
-                    *copy = Word::Copied(Instant::now());
+                    if clipboard::interrupted() {
+                        let mut tries = lock(&shared.tries);
+                        let since = *tries.since.get_or_insert_with(Instant::now);
+                        tries.count += 1;
+                        if tries.count < TRIES && since.elapsed() < TRYING {
+                            return json!({"again": true});
+                        }
+                        *copy = Word::Interrupted;
+                    } else {
+                        *copy = Word::Copied(Instant::now());
+                    }
                 }
             }
             json!({})
@@ -300,7 +329,7 @@ fn put_back(shared: &Shared) {
     let before = lock(&shared.before).take();
     if let Some((at, saved)) = before
         && clipboard::sequence() != at
-        && clipboard::has_artwork()
+        && (clipboard::has_artwork() || clipboard::interrupted())
         && !saved.is_empty()
         && !saved.put_back()
     {
@@ -349,6 +378,23 @@ fn put_back_late(shared: &Arc<Shared>) {
     }
 }
 
+/// Why Illustrator could not copy: the programs that had the clipboard open the most.
+fn in_the_way(holders: &BTreeMap<String, u32>) -> String {
+    let mut programs: Vec<_> = holders.iter().collect();
+    programs.sort_by_key(|(_, times)| std::cmp::Reverse(**times));
+    let names: Vec<_> = programs
+        .iter()
+        .take(3)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let names = match names.is_empty() {
+        true => bae_ui::tr("another program").to_owned(),
+        false => names.join(", "),
+    };
+    bae_ui::tr("{program} had the clipboard, and Illustrator could not copy")
+        .replace("{program}", &names)
+}
+
 fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let placing = Placing {
         fit: if asked.fit { Fit::Whole } else { Fit::Middle },
@@ -357,6 +403,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());
+    *lock(&shared.tries) = Tries::default();
     let last = lock(&shared.job).replace(job.clone());
     if let Some(last) = last.filter(|last| last.progress().steps.is_empty()) {
         // The panel was closed and opened again: the copy that comes is for the new paste.
@@ -367,18 +414,27 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         let word = *lock(&shared.copy);
         if job.cancelled() || !word.may_come() {
             let why = match word {
-                Word::Copying(_) if !job.cancelled() => "Illustrator has not finished copying",
-                Word::Copied(_) if !job.cancelled() => "Illustrator copied nothing",
-                _ => CANCELLED,
+                _ if job.cancelled() => CANCELLED.to_owned(),
+                Word::Copying(_) => "Illustrator has not finished copying".to_owned(),
+                Word::Copied(_) => "Illustrator copied nothing".to_owned(),
+                Word::Interrupted => in_the_way(&lock(&shared.tries).holders),
+                Word::Failed => CANCELLED.to_owned(),
             };
             let is_last = |last: &Arc<Job>| Arc::ptr_eq(last, &job);
             if lock(&shared.job).as_ref().is_some_and(is_last) {
                 put_back_late(shared);
             }
-            job.finish(Err(why.into()));
+            job.finish(Err(why));
             return job.progress();
         }
+        if let Some(program) = clipboard::holder() {
+            *lock(&shared.tries).holders.entry(program).or_default() += 1;
+        }
         std::thread::sleep(Duration::from_millis(1));
+    }
+    let tries = lock(&shared.tries).count;
+    if tries > 0 {
+        tracing::info!("Illustrator had to copy {} times", tries + 1);
     }
     job.step("wait");
     let source: &dyn Source = &System;
@@ -532,6 +588,17 @@ mod tests {
         assert_eq!(status("", "{}"), "400");
         drop(link);
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn who_was_in_the_way_is_said() {
+        let who = |times: &[(&str, u32)]| {
+            let times = times.iter().map(|(name, n)| ((*name).to_owned(), *n));
+            in_the_way(&times.collect())
+        };
+        assert!(who(&[]).contains(bae_ui::tr("another program")));
+        let some = who(&[("a", 1), ("b", 9), ("c", 4), ("d", 2)]);
+        assert!(some.contains("b, c, d"), "{some}");
     }
 
     /// Copies as a program does.
