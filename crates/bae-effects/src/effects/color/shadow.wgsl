@@ -226,13 +226,17 @@ fn shadow_highlight(@builtin(global_invocation_id) id:vec3<u32>) {
     // All of it only decides the brightness; the colour stays, fuller the more
     // that changed, and paler where it does not fit.
     let was=luma(inside);
+    let now=clamp(luma(v),0.,1.);
+    let changed=1.-min(was,now)/max(max(was,now),1e-6);
+    // What is above white in 32 bpc stays there (AE cuts it off).
     let above=max(luma(plain)-1.,0.);
-    let tone=clamp(luma(v),0.,1.)+above;
-    let changed=1.-min(was,tone)/max(max(was,tone),1e-6);
+    let tone=now+above;
     let chroma=(rgb-l)*(1.+u.colour*changed*(1.+changed*(0.3+0.6*changed)));
     let low=min(min(chroma.r,chroma.g),chroma.b);
     let high=highest(chroma);
     let limit=min(tone/max(-low,1e-6),max(1.-tone,0.)/max(high,1e-6));
     let correction=tone+chroma*select(clamp(limit,0.,1.),1.,above>0.);
-    textureStore(dst,vec2<i32>(id.xy),vec4<f32>(mix(correction,plain,u.blend)*c.a,c.a));
+    // No more than a half float holds: the clips stretch bright pixels too.
+    let most=vec3<f32>(65504.);
+    textureStore(dst,vec2<i32>(id.xy),vec4<f32>(clamp(mix(correction,plain,u.blend)*c.a,-most,most),c.a));
 }
