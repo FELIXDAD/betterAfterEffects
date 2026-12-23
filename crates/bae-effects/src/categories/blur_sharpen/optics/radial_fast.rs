@@ -104,12 +104,13 @@ pub(super) fn render(
             .i32s(24, &[width, height])
             .i32s(32, &place(roi))
             .i32s(40, &[roi.x1 - field.x0, roi.y1 - field.y0])
-            .f32s(48, &local.map(|c| c as f32))
+            .i32s(48, &local.map(|c| c.floor() as i32))
             .f32(56, keep as f32)
             .i32s(60, &[steps as i32, block, v.popup(3) as i32])
             .i32s(72, &[columns.0, rows.0])
             .u32(80, v.p.store() as u32)
-            .i32s(84, &[stride]);
+            .i32s(84, &[stride])
+            .f32s(88, &center.map(|c| c.rem_euclid(1.) as f32));
         let offset = gpu::push_uniform(&rt, &u);
         pass.set_bind_group(0, &group, &[offset]);
         pass.dispatch_workgroups(columns.1.max(rows.1) as u32, 4, 1);

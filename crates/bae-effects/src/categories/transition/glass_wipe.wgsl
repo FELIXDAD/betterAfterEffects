@@ -10,11 +10,11 @@ fn stretched(p: vec2f, img: FxImage) -> vec2f {
 fn within(p: vec2f) -> vec2f {
     return clamp(p, vec2f(u.layer.xy) + 0.5, vec2f(u.layer.zw) - 0.5);
 }
-// The mean of `t` around `p`, `side` to each side, both in this layer's pixels: of its
-// straight colours, as the plug-in mixes them.
+// The mean of `t`, which lies in `place`, around `p`, `side` to each side, both in this
+// layer's pixels: of its straight colours, as the plug-in mixes them.
 const TAPS = 16.0;
-fn mean(t: texture_2d<f32>, img: FxImage, p: vec2f, side: vec2f) -> vec4f {
-    let size = vec2f(img.size) / img.scale;
+fn mean(t: texture_2d<f32>, img: FxImage, place: vec4f, p: vec2f, side: vec2f) -> vec4f {
+    let size = place.zw - place.xy;
     let ratio = size / max(vec2f(u.layer.zw - u.layer.xy), vec2f(1.0));
     let reach = max(side * ratio, vec2f(0.5));
     var lo = (p - vec2f(u.layer.xy)) * ratio - reach;
@@ -39,7 +39,7 @@ fn mean(t: texture_2d<f32>, img: FxImage, p: vec2f, side: vec2f) -> vec4f {
             var q = floor(vec2f(left, top) + 0.5 * stride);
             q -= twice * floor(q / twice);
             q = select(q, twice - 1.0 - q, q >= size);
-            sum += w * fx_sample(t, img, img.origin + q + 0.5, true);
+            sum += w * fx_sample(t, img, place.xy + q + 0.5, true);
             all += w;
         }
     }
@@ -73,8 +73,12 @@ fn evaluate(p: vec2f) -> vec4f {
     let moved = n.xy * value(5u) * u.scale;
     let side = 0.25 * abs(moved);
     let at = p + moved + side;
-    var c = mean(input_tex, u.images[0], at, side + 0.5) * here;
-    if has(0u) { c += mean(map_a, u.images[1], at, side + 0.5) * (1.0 - here); }
+    var c = mean(input_tex, u.images[0], vec4f(u.layer), at, side + 0.5) * here;
+    if has(0u) {
+        let img = u.images[1];
+        let place = vec4f(img.origin, img.origin + vec2f(img.size) / img.scale);
+        c += mean(map_a, img, place, at, side + 0.5) * (1.0 - here);
+    }
     let light = normalize(vec3f(-1.0, -1.0, min(6.0, 0.5 + 0.2 * value(4u))));
     let shine = 0.93 * pow(max(0.0, 2.0 * dot(n, light) * n.z - light.z), 128.0);
     let alpha = min(c.a, 1.0);

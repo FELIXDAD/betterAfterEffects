@@ -23,9 +23,10 @@ fn sphere_reach(n:vec3f,object:vec3f,radius:f32)->vec2f{
     let around=1.5/(TAU*max(.001,length(object.xz)));
     return min(sqrt(vec2f(1.)+layer_size()/radius*(vec2f(around,0.)+.5*side)),vec2f(64.));
 }
-// The mean of the pixels within `reach`, each by 1 - (distance / reach)^2 in x and in y.
-fn sphere_sample(tex:texture_2d<f32>,image:FxImage,at:vec2f,reach:vec2f)->vec4f{
-    let size=vec2i(vec2f(image.size)/image.scale);
+// The mean of the layer's pixels within `reach`, each by 1 - (distance / reach)^2 in x
+// and in y.
+fn sphere_sample(at:vec2f,reach:vec2f)->vec4f{
+    let size=vec2i(layer_size());
     let round=max(1,size.x-1);
     let lo=vec2i(ceil(at-reach));let hi=vec2i(floor(at+reach));
     var sum=vec4f(0);var weight=0.;
@@ -35,7 +36,7 @@ fn sphere_sample(tex:texture_2d<f32>,image:FxImage,at:vec2f,reach:vec2f)->vec4f{
             let dx=(f32(x)-at.x)/reach.x;let w=wy*(1.-dx*dx);
             // It goes round without the last column: the first one takes its place.
             let q=vec2i(((x%round)+round)%round,clamp(y,0,size.y-1));
-            sum+=w*fx_sample(tex,image,image.origin+vec2f(q)+.5,false);weight+=w;
+            sum+=w*fx_sample(input_tex,u.images[0],vec2f(u.layer.xy+q)+.5,false);weight+=w;
         }
     }
     sum/=max(weight,.000001);
@@ -80,7 +81,7 @@ fn built_in_map(ray:vec3f)->f32{
 fn sphere_face(n:vec3f,view:vec3f,rot:mat3x3f,radius:f32,inside:bool)->vec4f{
     let object=transpose(rot)*n;
     let reach=sphere_reach(n,object,radius);
-    var c=sphere_sample(input_tex,u.images[0],sphere_place(object),reach);
+    var c=sphere_sample(sphere_place(object),reach);
     let normal=select(n,-n,inside);
     let surface=c;
     c=illumination(c,normal,-view,10u,16u);
@@ -90,7 +91,7 @@ fn sphere_face(n:vec3f,view:vec3f,rot:mat3x3f,radius:f32,inside:bool)->vec4f{
         let up=value(12)*.01;let dir=rotate_2d(vec2f(0,-1),radians(value(13)));
         let l=normalize(vec3f(dir*(1.-abs(up)),up));
         let leaves=transpose(rot)*(n-2.*dot(n,l)*l);
-        let shadow=sphere_sample(input_tex,u.images[0],sphere_place(leaves),vec2f(1.)).a;
+        let shadow=sphere_sample(sphere_place(leaves),vec2f(1.)).a;
         let ambient=surface.rgb*value(16)*.01;
         c=vec4f(ambient+(c.rgb-ambient)*(1.-shadow),c.a);
     }
@@ -124,5 +125,5 @@ fn shade(p:vec2f)->vec4f{
     if mode==3{return sphere_face(back,view,rot,radius,true)*edge;}
     var c=sphere_face(front,view,rot,radius,false);
     if mode==1 && c.a<1.{c+=(1.-c.a)*sphere_face(back,view,rot,radius,true);}
-    return c*edge;
+    return vec4f(c.rgb,min(c.a,1.))*edge;
 }

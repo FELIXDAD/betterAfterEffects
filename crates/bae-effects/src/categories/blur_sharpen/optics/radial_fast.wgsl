@@ -15,7 +15,9 @@ struct Fast {
     field: vec2i,
     // What is drawn of the field.
     out: vec4i,
-    center: vec2f,
+    // The centre's pixel, and how far past it the centre is (`past`): apart, for a part
+    // of the picture to come out as in the whole of it.
+    center: vec2i,
     // How much a pixel takes far from the centre, and the pixels of the layer in one.
     keep: f32,
     steps: i32,
@@ -25,6 +27,7 @@ struct Fast {
     first: vec2i,
     store: u32,
     stride: i32,
+    past: vec2f,
 }
 @group(0) @binding(0) var<uniform> u: Fast;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -64,13 +67,16 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) in
     let level = quarter < 2;
     let back = (quarter & 1) == 1;
     let middle = select(u.center.yx, u.center.xy, level);
+    let past = select(u.past.yx, u.past.xy, level);
     let span = select(u.field.yx, u.field.xy, level);
-    let start = select(floor(middle.x), ceil(middle.x), back);
-    let short = abs(middle.x - start);
+    // The lines start at the pixel before the centre or after it, `short` of it.
+    let after = back && past.x > 0.0;
+    let start = middle.x + select(0, 1, after);
+    let short = select(past.x, 1.0 - past.x, after);
     let tile = TILE * (select(u.first.x, u.first.y, level) + i32(group.x));
-    let low = select(tile, tile - TILE, f32(tile) > middle.y);
+    let low = select(tile, tile - TILE, tile > middle.y);
     let row = low + lane;
-    let off = f32(row) - middle.y;
+    let off = f32(row - middle.y) - past.y;
     let far = abs(off);
     let inward = clamp(lane - i32(sign(off)), 0, LANES - 1);
     let mine = row >= tile && row < tile + TILE && row < span.y;
@@ -81,7 +87,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) in
     ring[0][lane] = last;
     if u.block == 0 && quarter == 0 && mine && off == 0.0 && short == 0.0 {
         // The one in the middle is what is left of it and above it.
-        let p = vec2i(u.center);
+        let p = u.center;
         save(p, 0.5 * (load(p - vec2i(1, 0)) + load(p - vec2i(0, 1))));
     }
     workgroupBarrier();
@@ -90,7 +96,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) in
         let now = i & 1;
         let r = RINGS * u.block + i + 1;
         let m = f32(r) - short;
-        let x = i32(start) + select(r, -r, back);
+        let x = start + select(r, -r, back);
         let p = select(vec2i(row, x), vec2i(x, row), level);
         let c = load(p);
         let before = mix(ring[now][lane], ring[now][inward], min(1.0, far / m));
