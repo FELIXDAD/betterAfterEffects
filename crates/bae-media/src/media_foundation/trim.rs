@@ -12,8 +12,7 @@
 //! * **Re-encode:** exact frames, decoded with `Source` and written with the
 //!   Media Foundation encoder (H.264 unless the request names HEVC; Windows
 //!   has no ProRes encoder) at a bit rate high enough to stay visually
-//!   lossless. Audio is dropped, as on macOS: the project reads a clip's sound
-//!   from the original file.
+//!   lossless, with the sound of those frames as AAC.
 
 use std::path::Path;
 
@@ -23,7 +22,7 @@ use windows::core::GUID;
 use super::Source;
 use super::encode::{VideoInput, Writer};
 use super::platform::{Platform, frame_index, timestamp};
-use crate::trim::{TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
+use crate::trim::{PartSound, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 use crate::{
     EncodeSettings, Encoder, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource,
     VideoCodec,
@@ -104,6 +103,9 @@ fn prepare_output(source: &Path, output: &Path) -> Result<(), MediaError> {
     Ok(())
 }
 
+/// How much of the sound before the picture is copied, in 100 ns units.
+const SOUND_LEAD: i64 = 1_000_000;
+
 fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Result<(), MediaError> {
     let video = source.info.video.clone().expect("movies have a picture");
     let codec = request.reencode_codec.unwrap_or(VideoCodec::H264);
@@ -131,16 +133,21 @@ fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Resu
     } else {
         VideoInput::Bgra
     };
+    let mut sound = PartSound::of(&source.info, plan, source.rate, &request.output);
+    settings.audio = sound.as_ref().map(|s| s.settings().clone());
     let mut encoder = Box::new(Writer::new(&settings, input)?);
     for index in plan.first_frame..=plan.last_frame {
-        let result = match input {
+        let sent = sound
+            .as_mut()
+            .map_or(Ok(()), |s| s.send(&mut *encoder, index));
+        let result = sent.and_then(|()| match input {
             VideoInput::LimitedNv12 => source
                 .visible_nv12(index, video.width, video.height)
                 .and_then(|bytes| encoder.write_video(&bytes)),
             VideoInput::Bgra | VideoInput::P010 => source
                 .decode_cpu(&FrameRequest::new(index))
                 .and_then(|frame| encoder.push_frame(&frame)),
-        };
+        });
         if let Err(error) = result {
             encoder.abort();
             return Err(error);
@@ -195,24 +202,17 @@ impl Source {
         let reader: IMFSourceReader =
             self.platform
                 .open_url(&CLSID_MFSourceReader, path, &self.platform.attributes()?)?;
-        let [video, mut audio] = first_streams(&reader)?;
+        let [video, audio] = first_streams(&reader)?;
         let (video_index, video_type) = video.ok_or_else(|| unsure("no video stream"))?;
+        // (An audio format the MPEG-4 sink cannot store fails here, and the
+        // movie is packed whole: a clip is all the project has of its sound.)
         let (writer, video_out, audio_out) =
-            match open_writer(&self.platform, output, &video_type, audio.as_ref()) {
-                Ok(writer) => writer,
-                Err(error) if audio.is_some() => {
-                    // An audio format the MPEG-4 sink cannot store: copy the
-                    // picture alone.
-                    tracing::warn!(%error, "trim copies the video without its audio");
-                    let _ = std::fs::remove_file(output);
-                    audio = None;
-                    open_writer(&self.platform, output, &video_type, None)?
-                }
-                Err(error) => return Err(error.into()),
-            };
+            open_writer(&self.platform, output, &video_type, audio.as_ref())?;
         let audio_index = audio.map(|(index, _)| index);
 
         let mut frames = 0_u64;
+        // How long before the picture the copied sound starts.
+        let lead;
         // SAFETY: synchronous reads from this reader; every sample is a live
         // COM object handed to the writer, which retains it.
         unsafe {
@@ -220,8 +220,17 @@ impl Source {
             for index in std::iter::once(video_index).chain(audio_index) {
                 reader.SetStreamSelection(index, true)?;
             }
-            // MF starts the video at the keyframe at or before the position.
-            reader.SetCurrentPosition(&GUID::zeroed(), &zero.into())?;
+            // MF starts the video at the keyframe at or before the position. The
+            // sound starts earlier: its first packets are not right by
+            // themselves, and one rarely starts with the picture.
+            let sound_from = (zero - SOUND_LEAD).max(self.start);
+            let position = if audio_index.is_some() {
+                sound_from
+            } else {
+                zero
+            };
+            reader.SetCurrentPosition(&GUID::zeroed(), &position.into())?;
+            let mut first_sound = None;
             let mut video_done = false;
             let mut audio_done = audio_index.is_none();
             let mut anchored = false;
@@ -278,8 +287,9 @@ impl Source {
                 {
                     if time >= end {
                         done = true;
-                    } else if time >= zero {
-                        sample.SetSampleTime(time - zero)?;
+                    } else if time >= sound_from {
+                        let first = *first_sound.get_or_insert(time);
+                        sample.SetSampleTime(time - first)?;
                         writer.WriteSample(audio_out.expect("audio stream"), &sample)?;
                     }
                 }
@@ -301,10 +311,14 @@ impl Source {
                 )));
             }
             writer.Finalize()?;
+            lead = first_sound.map_or(0, |first| zero - first);
         }
         // Release the file before editing it.
         drop(writer);
-        crate::mp4::add_reorder_edit(output).map_err(|e| MediaError::write(output, e))?;
+        crate::mp4::add_reorder_edit(output)
+            .and_then(|_| crate::mp4::add_sound_edit(output, lead))
+            .map_err(|e| MediaError::write(output, e))?;
+        PartSound::check(&self.info, plan, self.rate, output)?;
         Ok(())
     }
 }

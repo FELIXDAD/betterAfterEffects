@@ -599,6 +599,19 @@ pub(crate) fn video_samples(moov: &[u8]) -> Option<impl Iterator<Item = SampleTi
 /// changed (`false`: no reordering, or the track has an edit list already).
 #[cfg(any(windows, test))]
 pub(crate) fn add_reorder_edit(path: &Path) -> std::io::Result<bool> {
+    edit_moov(path, with_reorder_edit)
+}
+
+/// Makes the sound of `path` start `lead` (100 ns units) into its first audio
+/// track, whose packets begin before the picture: an edit, as above.
+#[cfg(windows)]
+pub(crate) fn add_sound_edit(path: &Path, lead: i64) -> std::io::Result<bool> {
+    edit_moov(path, |moov| with_sound_edit(moov, lead))
+}
+
+/// Replaces the movie box of `path` by what `change` makes of it.
+#[cfg(any(windows, test))]
+fn edit_moov(path: &Path, change: impl Fn(&[u8]) -> Option<Vec<u8>>) -> std::io::Result<bool> {
     use std::io::Write;
     let invalid = |what: &str| {
         std::io::Error::new(
@@ -615,7 +628,7 @@ pub(crate) fn add_reorder_edit(path: &Path) -> std::io::Result<bool> {
     if moov.len() as u64 + 8 != size {
         return Err(invalid("movie box too large or with a 64-bit size"));
     }
-    let Some(patched) = with_reorder_edit(&moov) else {
+    let Some(patched) = change(&moov) else {
         return Ok(false);
     };
     if offset + size != len {
@@ -632,22 +645,47 @@ pub(crate) fn add_reorder_edit(path: &Path) -> std::io::Result<bool> {
 /// edit list. Every box on the way must use a 32-bit size.
 #[cfg(any(windows, test))]
 fn with_reorder_edit(moov: &[u8]) -> Option<Vec<u8>> {
-    let movie_scale = u128::from(find(moov, b"mvhd").and_then(mvhd_timescale)?);
-    let track = video_track(moov)?;
-    if find(track, b"edts").is_some() {
-        return None;
-    }
-    let mdia = find(track, b"mdia")?;
-    let media_scale = find(mdia, b"mdhd")
-        .and_then(mvhd_timescale)
-        .filter(|&s| s > 0)?;
+    let mdia = find(video_track(moov)?, b"mdia")?;
     let (first, duration) = sample_table(find_path(mdia, &[b"minf", b"stbl"])?)?
         .fold((i64::MAX, 0_i64), |(first, duration), s| {
             (first.min(s.composition), duration + s.duration)
         });
-    if first <= 0 || first == i64::MAX {
+    if first == i64::MAX {
         return None;
     }
+    with_edit(moov, is_video, first, duration)
+}
+
+#[cfg(any(windows, test))]
+fn with_sound_edit(moov: &[u8], lead: i64) -> Option<Vec<u8>> {
+    let mut tracks = children(moov).filter(|(kind, body)| kind == b"trak" && is_sound(body));
+    let mdia = find(tracks.next()?.1, b"mdia")?;
+    let scale = find(mdia, b"mdhd").and_then(mvhd_timescale)?;
+    let duration: i64 = sample_table(find_path(mdia, &[b"minf", b"stbl"])?)?
+        .map(|s| s.duration)
+        .sum();
+    let first = (i128::from(lead) * i128::from(scale) + 5_000_000) / 10_000_000;
+    let first = i64::try_from(first).ok()?;
+    with_edit(moov, is_sound, first, duration - first)
+}
+
+/// The `moov` body with an edit in the first track that `is` one: `duration` of
+/// its time from `first` on.
+#[cfg(any(windows, test))]
+fn with_edit(
+    moov: &[u8],
+    is: impl Fn(&[u8]) -> bool,
+    first: i64,
+    duration: i64,
+) -> Option<Vec<u8>> {
+    let movie_scale = u128::from(find(moov, b"mvhd").and_then(mvhd_timescale)?);
+    let (_, track) = children(moov).find(|(kind, body)| kind == b"trak" && is(body))?;
+    if first <= 0 || find(track, b"edts").is_some() {
+        return None;
+    }
+    let media_scale = find_path(track, &[b"mdia", b"mdhd"])
+        .and_then(mvhd_timescale)
+        .filter(|&s| s > 0)?;
     let segment = u128::try_from(duration).ok()? * movie_scale / u128::from(media_scale);
     let mut elst = Vec::with_capacity(28);
     match (u32::try_from(segment), i32::try_from(first)) {
@@ -669,7 +707,7 @@ fn with_reorder_edit(moov: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(moov.len() + edts.len());
     let mut patched = false;
     for (kind, body) in children(moov) {
-        if !patched && &kind == b"trak" && is_video(body) {
+        if !patched && &kind == b"trak" && is(body) {
             patched = true;
             let mut trak = Vec::with_capacity(body.len() + edts.len());
             for (kind, child) in children(body) {
@@ -1066,6 +1104,30 @@ mod tests {
         frames.sort_unstable();
         assert_eq!(frames, (0..48).collect::<Vec<_>>());
         assert!(samples.iter().all(|s| s.decode <= s.presentation));
+    }
+
+    #[test]
+    fn a_sound_edit_starts_where_the_picture_does() {
+        // Four packets of 1024 frames, the first one 16 ms before the picture.
+        let mut sound = sound_trak(None, 48_000)[8..].to_vec();
+        let mdia = find(&sound, b"mdia").unwrap();
+        let stbl = boxed(b"stbl", &table(b"stts", &[(4, 1024)]));
+        let mdia = [mdia, &boxed(b"minf", &stbl)].concat();
+        let tkhd = boxed(b"tkhd", &[0; 84]);
+        sound = boxed(b"trak", &[tkhd, boxed(b"mdia", &mdia)].concat());
+        let video = video_trak(&[], false, None);
+        let body = moov(&[video.clone(), sound]);
+        let edited = with_sound_edit(&body, 160_000).unwrap();
+        let (_, track) = children(&edited)
+            .find(|(kind, body)| kind == b"trak" && is_sound(body))
+            .unwrap();
+        assert_eq!(first_edit(track).map(|e| e.2), Some(768));
+        let trim = elst_trim(track, 1000, 48_000).unwrap();
+        assert_eq!(trim.priming, 768);
+        assert!(trim.valid.unwrap().abs_diff(4096 - 768) <= 48);
+        assert_eq!(find(&edited, b"trak"), Some(&video[8..]));
+        assert_eq!(with_sound_edit(&body, 0), None);
+        assert_eq!(with_sound_edit(&edited, 160_000), None);
     }
 
     #[test]
