@@ -2759,8 +2759,24 @@ impl Document {
         );
         // Hundreds of layers somebody pasted come in over several frames.
         let busy = bae_gpu::warm_up::user_is_busy();
-        connection.set_import_budget(Some(import_budget(busy, self.showing, self.refresh)));
+        let budget = import_budget(busy, self.showing, self.refresh);
+        connection.set_import_budget(Some(budget));
+        let began = Instant::now();
         let mut outcome = connection.pump(&mut docs);
+        if !outcome.events.is_empty() {
+            let ms = |d: std::time::Duration| d.as_secs_f32() * 1000.0;
+            // `BAE_LOG=bae_frame=debug`: each step, next to the time of the
+            // frame that shows it (the shell's).
+            tracing::debug!(
+                target: "bae_frame",
+                took = ms(began.elapsed()),
+                budget = ms(budget),
+                showing = ms(self.showing),
+                refresh = ms(self.refresh),
+                busy,
+                "took in"
+            );
+        }
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
         }
