@@ -150,7 +150,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Set Channels | `ADBE Set Channels` | Rust | 有实现，没对照 |
 | Set Matte | `ADBE Set Matte3` | Rust | 有对照 5 组，最大差 2 / 平均差 0.50（一致） |
 | Shift Channels | `ADBE Shift Channels` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
-| Solid Composite | `ADBE Solid Composite` | 声明式（逐像素） | 有实现，没对照 |
+| Solid Composite | `ADBE Solid Composite` | 声明式（逐像素） | 有对照 8 组，最大差 5 / 平均差 0.97（一致）。12-23 照 AE 26.2.1 实测改：相加、颜色减淡、颜色加深、差值、色相、饱和度、颜色、明度八种模式，两个不透明度各取五组值 |
 
 ### Cinema 4D
 
@@ -175,7 +175,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Change Color | `ADBE Change Color` | 声明式（逐像素） | 有对照 12 组，最大差 255 / 平均差 0.97（有偏差） |
 | Change to Color | `ADBE Change To Color` | 声明式（逐像素） | 有对照 17 组，最大差 1；8 位工程里结果舍去小数，和 AE 一样 |
 | Channel Mixer | `ADBE CHANNEL MIXER` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.12（一致） |
-| Color Balance | `ADBE Color Balance 2` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
+| Color Balance | `ADBE Color Balance 2` | 声明式（逐像素） | 有对照 6 组，最大差 1 / 平均差 0.02（一致）。12-23 照 AE 26.2.1 实测重写成每个通道一条色阶曲线（8 位和 16 位最暗的几级不同）；原来数值大时平均差 11–31 |
 | Color Balance (HLS) | `ADBE Color Balance (HLS)` | 声明式（逐像素） | 有对照 7 组，最大差 2 / 平均差 0.21（一致） |
 | Color Link | `ADBE Color Link` | Rust | 有实现，没对照 |
 | Color Stabilizer | `ADBE Deflicker` | Rust | 有实现，没对照 |
