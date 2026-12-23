@@ -70,7 +70,8 @@ fn displacement(c: vec4f, channel: u32) -> f32 {
     let mode = select(select(channel, channel + 1u, channel < 4u), 1u, channel == 4u);
     let v = fx_channel(c, mode);
     let coverage = select(c.a, 1.0, channel == 4u);
-    if u.secondary.y != 0.0 { return (2.0 * v - 1.0) * coverage; }
+    // Not further than the controls say, whatever a map of floats holds.
+    if u.secondary.y != 0.0 { return (2.0 * saturate(v) - 1.0) * coverage; }
     let half_level = select(128.0, 16384.0, u.secondary.z != 0.0);
     let white = select(255.0, 32768.0, u.secondary.z != 0.0);
     let level = round(saturate(v) * white) - half_level;

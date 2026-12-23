@@ -110,6 +110,7 @@ const ATTRS: &[&str] = &[
     "alpha_mode",
     "premultiply_color",
     "invert_alpha",
+    "linear_light",
     "has_video",
     "has_audio",
     "sequence:first_frame",
