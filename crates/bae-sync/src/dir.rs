@@ -597,6 +597,12 @@ pub struct DirTransport {
     /// either, or an update larger than a record comes (then the document
     /// is `too_large`).
     unsplittable: BTreeSet<DocKey>,
+    /// Our logs another program kept open at the last poll
+    /// ([`StillRefused`]): what is in them did not come yet. They are tried
+    /// again at `reread_at`, whatever the poll interval, and the first
+    /// `Hello` waits for them: it says that everything came.
+    unread: BTreeSet<DocKey>,
+    reread_at: Option<Instant>,
     inbox: VecDeque<Message>,
     scanned: bool,
     poll_now: bool,
@@ -901,6 +907,8 @@ impl DirTransport {
             same_files: BTreeMap::new(),
             too_large: BTreeMap::new(),
             unsplittable: BTreeSet::new(),
+            unread: BTreeSet::new(),
+            reread_at: None,
             inbox: VecDeque::new(),
             scanned: false,
             poll_now: true,
@@ -1254,6 +1262,7 @@ impl DirTransport {
                 walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT),
             )
         };
+        let mut unread = BTreeSet::new();
         for (dir_rel, stem, path) in found {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
@@ -1264,6 +1273,9 @@ impl DirTransport {
             if stem == self.client.as_str() && !self.is_read_only() {
                 if !self.has_own_log(&doc) {
                     let r = self.adopt_own(&doc, &path);
+                    if r.as_ref().is_err_and(still_refused) {
+                        unread.insert(doc);
+                    }
                     self.note(r);
                 }
                 continue;
@@ -1314,14 +1326,19 @@ impl DirTransport {
             let r = self.read_source(&history, full);
             self.note(r);
         }
-        if !self.scanned {
+        self.reread_at = (!unread.is_empty()).then(|| Instant::now() + REREAD);
+        if self.unread != unread {
+            self.unread = unread;
+            self.notes_changed();
+        }
+        if !self.scanned && self.unread.is_empty() {
             if let Some(live) = &self.live {
                 live.announce(self.own.keys().cloned());
             }
             self.scanned = true;
             self.last_cleanup = Some(Instant::now());
             self.inbox.push_back(self.hello());
-        } else {
+        } else if self.scanned {
             self.maybe_cleanup();
         }
     }
@@ -1729,8 +1746,7 @@ impl DirTransport {
     /// rewritten, and nothing is written for `doc` (see `newer`).
     ///
     /// A program that has the log open for a moment is waited for
-    /// ([`transient`]): the next poll, a minute later in the hub, is when it
-    /// would be read otherwise, and until then nobody gets what is in it.
+    /// ([`transient`]). One that keeps it: `unread`.
     fn adopt_own(&mut self, doc: &DocKey, path: &Path) -> Result<(), SyncError> {
         let mut f = transient(path, || File::open(path)).map_err(SyncError::io(path))?;
         let header = read_header_kind(&mut f).map_err(SyncError::io(path))?;
@@ -3043,6 +3059,7 @@ impl Transport for DirTransport {
             last_error: self.last_error.clone(),
             not_written: self.not_written(),
             not_compacted: self.not_compacted(),
+            unread: self.unread.iter().cloned().collect(),
             file: self
                 .file
                 .as_ref()
@@ -3245,6 +3262,7 @@ impl Transport for DirTransport {
                 && (std::mem::take(&mut self.poll_now)
                     | self.wake.swap(false, Ordering::Relaxed)
                     | heard
+                    | self.reread_at.is_some_and(|t| now >= t)
                     | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
                 self.heard.store(false, Ordering::Relaxed);
@@ -3425,6 +3443,19 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
 /// moment ([`transient`]).
 const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
 
+/// How long after that a log still refused is read again.
+const REREAD: Duration = Duration::from_secs(1);
+
+/// What [`transient`] gave up on: another program still has the file.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct StillRefused(String);
+
+fn still_refused(e: &SyncError) -> bool {
+    matches!(e, SyncError::Io { source, .. }
+        if source.get_ref().is_some_and(|e| e.is::<StillRefused>()))
+}
+
 /// `op` on our own log, tried again while Windows refuses it for a moment:
 /// a log deleted while someone has it open stays "delete pending" under its
 /// name until they close it (opening it, or renaming a file onto it, fails
@@ -3451,7 +3482,7 @@ fn transient<T>(path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Resul
                 if waited >= TRANSIENT_WAIT {
                     let message =
                         format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
-                    return Err(io::Error::new(e.kind(), message));
+                    return Err(io::Error::new(e.kind(), StillRefused(message)));
                 }
                 std::thread::sleep(LOCK_RETRY);
             }
@@ -4989,6 +5020,11 @@ mod tests {
     /// close it again after a moment.
     #[cfg(windows)]
     fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
+        hold_for(path, share, Duration::from_millis(300))
+    }
+
+    #[cfg(windows)]
+    fn hold_for(path: &Path, share: u32, time: Duration) -> std::thread::JoinHandle<()> {
         use std::os::windows::fs::OpenOptionsExt;
         let f = std::fs::OpenOptions::new()
             .read(true)
@@ -4996,14 +5032,16 @@ mod tests {
             .open(path)
             .unwrap();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
+            std::thread::sleep(time);
             drop(f);
         })
     }
 
     /// The same while the folder is opened again: our log is read then, and
     /// not at the next poll (a minute later in the hub, which served the
-    /// project without the last edits until then).
+    /// project without the last edits until then). Held for longer, the
+    /// folder does not say that everything came (`Hello`) before it was read,
+    /// and tries again soon.
     #[cfg(windows)]
     #[test]
     fn a_log_held_for_a_moment_is_read_when_the_folder_opens() {
@@ -5016,15 +5054,30 @@ mod tests {
         t.close().unwrap();
         drop(t);
 
-        let held = hold(&path, 0);
         let config = DirConfig {
             poll_interval: Duration::from_secs(60),
             ..quick()
         };
-        let got = drain(&mut transport(tmp.path(), "a", config));
-        held.join().unwrap();
         let ours = |m: &Message| matches!(m, Message::Updates { version, .. } if *version == b.v1);
+        let held = hold(&path, 0);
+        let got = drain(&mut transport(tmp.path(), "a", config.clone()));
+        held.join().unwrap();
         assert!(got.iter().any(ours), "{} messages", got.len());
+
+        let held = hold_for(&path, 0, TRANSIENT_WAIT + Duration::from_millis(500));
+        let mut t = transport(tmp.path(), "a", config);
+        assert_eq!(drain(&mut t).len(), 0);
+        assert_eq!(t.notes().unread, [root()]);
+        held.join().unwrap();
+        let started = Instant::now();
+        let mut got = Vec::new();
+        while !matches!(got.last(), Some(Message::Hello { .. })) {
+            assert!(started.elapsed() < Duration::from_secs(10), "never read");
+            got.extend(drain(&mut t));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(got.iter().any(ours), "{} messages", got.len());
+        assert!(t.notes().unread.is_empty());
     }
 
     /// Held for longer than that: the step fails as before, and its error
