@@ -214,7 +214,7 @@ impl Command for AddProperty {
             )));
         }
         let name = p.name.unwrap_or_else(|| {
-            let layer = layer_of(&p.path);
+            let layer = p.path.layer();
             let label = attr_label(&p.attr);
             match layer {
                 Some(l) if p.attr == essential::MEDIA => crate::query::display_name_of(stage, &l),
@@ -231,18 +231,6 @@ impl Command for AddProperty {
         set(tx, &path, "name", Value::String(name))?;
         Ok(EntryOutput { path })
     }
-}
-
-/// The layer `path` belongs to (itself when it is one).
-fn layer_of(path: &PrimPath) -> Option<PrimPath> {
-    let mut p = Some(path.clone());
-    while let Some(q) = p {
-        if q.parent().is_some_and(|f| f.name() == "layers") {
-            return Some(q);
-        }
-        p = q.parent();
-    }
-    None
 }
 
 pub struct AddGroup;

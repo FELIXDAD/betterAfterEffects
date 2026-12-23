@@ -74,9 +74,7 @@ pub fn group_id(prim: &PrimPath) -> Option<String> {
     if parent.parent().is_some_and(|p| p.name() == "animators") {
         return Some(format!("{prim}#selector"));
     }
-    let layer = prim
-        .ancestors()
-        .find(|a| a.parent().is_some_and(|p| p.name() == "layers"))?;
+    let layer = prim.layer()?;
     Some(format!("{layer}#{prim}"))
 }
 

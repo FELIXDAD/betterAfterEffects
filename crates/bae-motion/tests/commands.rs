@@ -3810,6 +3810,39 @@ fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
     assert_eq!(fx.stage.children(&parent).len(), 1);
 }
 
+/// A comp may be called "layers", as what holds the layers of a comp is: what
+/// is copied in it goes where it goes from any other.
+#[test]
+fn content_of_a_comp_called_layers_is_pasted_where_it_belongs() {
+    let mut fx = Fx::new();
+    let out = fx.run(
+        "comp.create",
+        json!({"name": "layers", "width": 100, "height": 100, "fps": 24, "duration": SEC}),
+    );
+    let comp = p(out["path"].as_str().unwrap());
+    assert_eq!(comp.name(), "layers");
+    let [from, to] = [0; 2].map(|_| fx.layer(&comp, "solid", json!({})));
+    let shapes = [0; 2].map(|_| fx.layer(&comp, "shape", json!({})));
+    let into = |layer: &PrimPath, copied: PrimPath| {
+        let into = bae_motion::content::content_container(&fx.stage, layer, &copied);
+        into.map(|p| p.to_string())
+    };
+    for folder in ["masks", "effects"] {
+        let copied = from.child(folder).unwrap().child("one").unwrap();
+        assert_eq!(into(&to, copied), Some(format!("{to}/{folder}")));
+    }
+    let group = shapes[0]
+        .child("contents")
+        .unwrap()
+        .child("layers")
+        .unwrap();
+    let expected = Some(format!("{}/contents", shapes[1]));
+    assert_eq!(into(&shapes[1], group.clone()), expected);
+    // What is in a group called so too.
+    let inside = group.child("layers").unwrap().child("Rect").unwrap();
+    assert_eq!(into(&shapes[1], inside), expected);
+}
+
 /// Moving a layer in time moves its out point with it, also a layer without
 /// an out point of its own (one that ends with its comp), past the comp's end
 /// if need be. AE 26.2.1 (`layer.startTime`, 4 s comp): a solid +1 s spans
