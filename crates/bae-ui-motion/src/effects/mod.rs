@@ -198,6 +198,10 @@ impl bae_anim::EffectParams for ParamNames {
             .collect()
     }
 
+    fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
+        self.0.def(match_name)?.param(id)?.kind.range()
+    }
+
     fn is_plugin(&self, match_name: &str) -> bool {
         let def = self.0.def(match_name);
         def.is_some_and(|def| def.plugin.is_some())
