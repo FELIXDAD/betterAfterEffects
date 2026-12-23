@@ -196,11 +196,17 @@ fn vs_full(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     return out;
 }
 
+// Windings are added up in half floats: where they cancel, or make 1, it can be
+// a few 1/2048 off, all along a row. (The least a mask covers of a texel is one
+// of its 256 cells.)
+const LEAST: f32 = 1.0 / 512.0;
+
 fn fill(w: f32, even_odd: bool) -> f32 {
+    var c = min(abs(w), 1.0);
     if even_odd {
-        return abs(w - 2.0 * round(0.5 * w));
+        c = abs(w - 2.0 * round(0.5 * w));
     }
-    return min(abs(w), 1.0);
+    return select(select(c, 0.0, c < LEAST), 1.0, c > 1.0 - LEAST);
 }
 
 // Coverage of texel `cell` of the whole source raster (0 outside its window).

@@ -197,6 +197,55 @@ fn ellipse_mask_coverage_matches_its_area() {
 /// A mask is merged where it is and nowhere else: small ones with feathers of
 /// their own (and rasters of their own scale), at the layer's edges and beyond,
 /// give what each of them alone gives, put together.
+/// Away from its edge a mask covers all or nothing, to the last bit: windings
+/// that nearly cancel left a trace of the layer along whole rows.
+#[test]
+fn a_mask_leaves_nothing_outside_its_path() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = uncached(&gpu);
+    let (w, h) = (240, 160);
+    let mut worst = [0.0_f32; 2];
+    for i in 0..40 {
+        let t = f64::from(i);
+        let (cx, cy) = (
+            118.0 + (t * 0.37).fract() * 5.0,
+            79.0 + (t * 0.71).fract() * 3.0,
+        );
+        let (rx, ry) = (
+            50.0 + (t * 0.19).fract() * 40.0,
+            35.0 + (t * 0.53).fract() * 30.0,
+        );
+        let path = ellipse_path(cx - rx, cy - ry, cx + rx, cy + ry);
+        for inverted in [false, true] {
+            let mut only = mask(MaskMode::Add, path.clone());
+            only.inverted = inverted;
+            let (texels, _) = texels(&mut r, &masked_comp(w, h, vec![only]));
+            for y in 0..h {
+                for x in 0..w {
+                    let (dx, dy) = (f64::from(x) + 0.5 - cx, f64::from(y) + 0.5 - cy);
+                    let away = (dx / rx).hypot(dy / ry);
+                    let edge = 3.0 / rx.min(ry);
+                    let full = match away {
+                        a if a > 1.0 + edge => inverted,
+                        a if a < 1.0 - edge => !inverted,
+                        _ => continue,
+                    };
+                    let alpha = f32::from_bits(texels[(y * w + x) as usize][3]);
+                    let off = (alpha - f32::from(u8::from(full))).abs();
+                    let end = &mut worst[usize::from(full)];
+                    *end = end.max(off);
+                }
+            }
+        }
+    }
+    println!(
+        "off by {worst:?}, or 1/{:.0} and 1/{:.0}",
+        1.0 / worst[0],
+        1.0 / worst[1]
+    );
+    assert_eq!(worst, [0.0; 2]);
+}
+
 #[test]
 fn small_masks_merge_as_each_of_them_is_alone() {
     let Some(gpu) = gpu() else { return };
