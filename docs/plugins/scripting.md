@@ -71,6 +71,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
 | `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
 | `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` |
+| `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。只在从「文件 ▸ 脚本」运行的脚本和 ScriptUI 面板里能用；CEP 面板和 MCP 里 `close` 在脚本结束后才关，另外三个会报错 |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
 ### Item、FolderItem、FootageItem、CompItem

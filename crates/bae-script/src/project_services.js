@@ -468,6 +468,27 @@
     }},
     revision:{configurable:true, enumerable:true, get:function () {return __lib.host("context").revision;}}
   });
+  // Another project in the open one's place; the script goes on with it. Null:
+  // the user kept the open one.
+  function replaceProject(args) { return desktop("replaceProject", args) === false ? null : g.app.project; }
+  function openProject(member, file) {
+    var refused = "After Effects error: Unable to call \u201c" + member + "\u201d because ";
+    if (!file && member === "openFast") throw new Error(refused + "the call requires 1 parameter.");
+    if (!file) return replaceProject({how:"open"});
+    if (!(file instanceof File)) throw new Error(refused + "of parameter 1. " + file + " is not a File or Folder object.");
+    if (!file.exists) throw new Error(refused + "of parameter 1. The path is not valid. Path: \u201c" + file.fsName + "\u201d");
+    return replaceProject({how:"open", path:file.fsName});
+  }
+  g.app.newProject = function () { return replaceProject({how:"new"}); };
+  g.app.open = function (file) { return openProject("open", file); };
+  g.app.openFast = function (file) { return openProject("openFast", file); };
+  // Without a window to wait in, the project closes after the script.
+  var closeAfter = project.close;
+  project.close = function (options) {
+    var changes = {1212:"discard",1213:"ask",1214:"save"}[options];
+    if (!changes || typeof __uiWait !== "function") return closeAfter.call(project, options);
+    return desktop("replaceProject", {how:"close", changes:changes}) !== false;
+  };
   project.save = function (file) { desktop("save",{path:file ? file.fsName : null}); };
   g.app.settings = {
     haveSetting:function(s,k) {return host("setting",{section:String(s),key:String(k)}) !== null;},
