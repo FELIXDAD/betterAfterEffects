@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use bae_model::effect::{EffectParamDef, ParamKind};
 use bae_model::{EffectDef, Value};
 use bae_motion::preset::read_preset;
 
@@ -250,6 +251,98 @@ fn ae_preset_points_are_pixels_of_the_layer_they_were_saved_from() {
         preset.effects[0].values["param:0001"],
         Value::Vec2([360.0, 121.5])
     );
+}
+
+/// Levels and Hue/Saturation keep their settings in custom data, which a
+/// preset has too: AE's own Invert Alpha, Magma and 24 others did nothing.
+#[test]
+fn ae_presets_bring_the_settings_of_levels() {
+    const LEVELS: &str = "ADBE Easy Levels2";
+    let id = |n: u32| format!("{LEVELS}-{n:04}");
+    let pard = |kind: u8| {
+        let mut pard = vec![0u8; 160];
+        pard[15] = kind;
+        leaf(b"pard", &pard)
+    };
+    // Alpha's output black and white swapped.
+    let mut settings = [[0.0f32, 1.0, 1.0, 0.0, 1.0]; 5];
+    settings[4] = [0.0, 1.0, 1.0, 1.0, 0.0];
+    let mut data = vec![0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1];
+    data.extend(settings.iter().flatten().flat_map(|v| v.to_be_bytes()));
+    let effect = list(
+        b"sspc",
+        &[
+            utf8_in(b"fnam", "Levels"),
+            list(
+                b"parT",
+                &[
+                    cstr(b"tdmn", &id(1)),
+                    pard(7),
+                    cstr(b"tdmn", &id(2)),
+                    pard(11),
+                    cstr(b"tdmn", &id(6)),
+                    pard(10),
+                ],
+            ),
+            list(
+                b"tdgp",
+                &[
+                    cstr(b"tdmn", &id(1)),
+                    tdbs(5.0),
+                    cstr(b"tdmn", &id(2)),
+                    tdbs(0.0),
+                    list(b"aRbs", &[leaf(b"aRbp", &data)]),
+                    cstr(b"tdmn", &id(6)),
+                    tdbs(0.0),
+                    cstr(b"tdmn", "ADBE Group End"),
+                ],
+            ),
+        ],
+    );
+    let bytes = ffx(
+        &[(&["ADBE Effect Parade", LEVELS], "Invert Alpha")],
+        &[effect],
+    );
+    let slider = || ParamKind::Slider {
+        valid_min: 0.0,
+        valid_max: 1.0,
+        slider_min: 0.0,
+        slider_max: 1.0,
+        precision: 0,
+        integer: false,
+        display: "none".into(),
+    };
+    let channel = ParamKind::Popup {
+        options: ["RGB", "Red", "Green", "Blue", "Alpha"]
+            .map(Into::into)
+            .into(),
+    };
+    let mut kinds = vec![channel, ParamKind::ArbitraryData];
+    kinds.extend(std::iter::repeat_with(slider).take(5));
+    let params = kinds.into_iter().zip(1..).map(|(kind, id)| EffectParamDef {
+        id,
+        name: format!("Setting {id}"),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    });
+    let levels = Arc::new(EffectDef {
+        match_name: LEVELS.into(),
+        name: "Levels".into(),
+        category: String::new(),
+        plugin: None,
+        params: params.collect(),
+        thread_safe: true,
+        gpu: false,
+    });
+    let preset = read_preset(&bytes, &|_| Some(levels.clone())).unwrap();
+    let values = &preset.effects[0].values;
+    let want = settings.iter().flatten().map(|v| f64::from(*v)).collect();
+    assert_eq!(values["param:0002"], Value::FloatList(want));
+    // The controls show the channel selected.
+    assert_eq!(values["param:0006"], Value::Float(1.0));
+    assert_eq!(values["param:0007"], Value::Float(0.0));
 }
 
 #[test]
