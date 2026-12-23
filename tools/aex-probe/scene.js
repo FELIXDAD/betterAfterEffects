@@ -233,6 +233,8 @@ scene(121, null, function (c, n) {
   heard(184, [0.4], function (s) { s.audioEnabled = false; });
   heard(185, [1], function (s, l) { l.startTime = 0.5; });
   heard(186, [0.4], function (s) { s.timeRemapEnabled = true; s.property("ADBE Time Remapping").setValueAtTime(0, 1); s.property("ADBE Time Remapping").setValueAtTime(3, 2); });
+  heard(187, [0.4], function (s) { s.stretch = 50; s.startTime = 0; });
+  heard(188, [0.4], function (s) { s.stretch = -100; s.startTime = 3; });
 }());
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });

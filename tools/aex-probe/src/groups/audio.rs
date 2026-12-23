@@ -63,6 +63,26 @@ pub fn ask(m: &mut Moment<'_>) {
     }
 }
 
+/// Far more than anything sounds, the least first: what it says, not what it sounds like.
+pub fn hours(m: &mut Moment<'_>) {
+    if !m.renders() || m.case != Some(180) || m.i.current_time != 0 {
+        return;
+    }
+    let small: Kind = (11_025, 1, 1, 1);
+    // SAFETY: the host's callbacks.
+    unsafe {
+        let (song, float): (Kind, Kind) = ((44_100, 2, 2, 1), (48_000, 4, 2, 2));
+        one_of(m, 2, "less than nothing", 0, -10, 30, small);
+        one_of(m, 2, "a minute", 0, 60, 1, song);
+        one_of(m, 2, "twenty minutes", 0, 1200, 1, small);
+        one_of(m, 2, "four minutes", 0, 240, 1, song);
+        one_of(m, 2, "four minutes", 0, 240, 1, float);
+        one_of(m, 2, "forty minutes", 0, 2400, 1, small);
+        one_of(m, 2, "fifty minutes", 0, 3000, 1, small);
+        one_of(m, 2, "ten minutes", 0, 600, 1, song);
+    }
+}
+
 unsafe fn one_of(
     m: &mut Moment<'_>,
     index: i32,
@@ -118,7 +138,7 @@ unsafe fn one_of(
             if data.is_null() { "null" } else { "given" }
         ),
     );
-    if !data.is_null() && n > 0 {
+    if !data.is_null() && n > 0 && n < 1_000_000 {
         let of = |frame: i32, channel: i32| -> f64 {
             let i = (frame * c + channel) as usize;
             match (b, s) {

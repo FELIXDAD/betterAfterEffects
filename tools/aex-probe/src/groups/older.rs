@@ -134,6 +134,72 @@ pub fn camera(m: &mut Moment<'_>) {
     unsafe { default_camera(m, true) }
 }
 
+/// Every layer stream of every layer.
+pub fn streams(m: &mut Moment<'_>) {
+    if !m.renders() || !matches!(m.case, Some(3 | 4 | 7 | 121)) || m.i.current_time == 0 {
+        return;
+    }
+    let (Ok(pf), Ok(l), Ok(s), Ok(k)) = (
+        m.suite::<ae::AEGP_PFInterfaceSuite1>(ae::kAEGPPFInterfaceSuite, 1),
+        m.suite::<ae::AEGP_LayerSuite9>(ae::kAEGPLayerSuite, 15),
+        m.suite::<ae::AEGP_StreamSuite6>(ae::kAEGPStreamSuite, 11),
+        m.suite::<ae::AEGP_KeyframeSuite5>(ae::kAEGPKeyframeSuite, 5),
+    ) else {
+        return;
+    };
+    // SAFETY: the host's suites and handles.
+    unsafe {
+        let mut now: ae::A_Time = zeroed();
+        let (t, scale) = (m.i.current_time, m.i.time_scale);
+        pf.AEGP_ConvertEffectToCompTime.unwrap()(m.i.effect_ref, t, scale, &mut now);
+        let (mut own, mut comp) = (std::ptr::null_mut(), std::ptr::null_mut());
+        pf.AEGP_GetEffectLayer.unwrap()(m.i.effect_ref, &mut own);
+        l.AEGP_GetLayerParentComp.unwrap()(own, &mut comp);
+        let mut count = 0;
+        l.AEGP_GetCompNumLayers.unwrap()(comp, &mut count);
+        for i in 0..count {
+            let mut layer: ae::AEGP_LayerH = std::ptr::null_mut();
+            l.AEGP_GetCompLayerByIndex.unwrap()(comp, i, &mut layer);
+            let mut kind: ae::AEGP_ObjectType = zeroed();
+            l.AEGP_GetLayerObjectType.unwrap()(layer, &mut kind);
+            for which in 0..ae::AEGP_LayerStream_NUMTYPES as i32 {
+                let at = format!("layer {i} kind {} stream {which:02}", kind as i32);
+                crate::log::at(&format!("{at} {}", m.condition()));
+                let mut h: ae::AEGP_StreamRefH = std::ptr::null_mut();
+                let which = which as ae::AEGP_LayerStream;
+                // (AE does not come back when it is asked for one the layer does not have.)
+                let mut legal: ae::A_Boolean = 0;
+                s.AEGP_IsStreamLegal.unwrap()(layer, which, &mut legal);
+                if legal == 0 {
+                    continue;
+                }
+                let err = s.AEGP_GetNewLayerStream.unwrap()(1, layer, which, &mut h);
+                m.note("AEGP Stream Suite.AEGP_GetNewLayerStream", &at, err, null(h));
+                let mode = ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode;
+                let (mut v, mut ty): (ae::AEGP_StreamVal2, ae::AEGP_StreamType) =
+                    (zeroed(), zeroed());
+                let err = s.AEGP_GetLayerStreamValue.unwrap()(
+                    layer, which, mode, &now, 0, &mut v, &mut ty,
+                );
+                m.note("AEGP Stream Suite.AEGP_GetLayerStreamValue", &at, err, ty as i32);
+                if h.is_null() {
+                    continue;
+                }
+                let mut ty: ae::AEGP_StreamType = zeroed();
+                let err = s.AEGP_GetStreamType.unwrap()(h, &mut ty);
+                m.note("AEGP Stream Suite.AEGP_GetStreamType", &at, err, ty as i32);
+                let mut n = -9;
+                let err = k.AEGP_GetStreamNumKFs.unwrap()(h, &mut n);
+                m.note("AEGP Keyframe Suite.AEGP_GetStreamNumKFs", &at, err, n);
+                let mut vary: ae::A_Boolean = 9;
+                let err = s.AEGP_CanVaryOverTime.unwrap()(h, &mut vary);
+                m.note("AEGP Stream Suite.AEGP_CanVaryOverTime", &at, err, vary);
+                s.AEGP_DisposeStream.unwrap()(h);
+            }
+        }
+    }
+}
+
 /// What `AEGP_GetEffectCamera` gives for a 3D layer in a comp without a camera.
 unsafe fn default_camera(m: &mut Moment<'_>, all: bool) {
     if !m.renders() || !matches!(m.case, Some(7 | 100..=103 | 116)) {
