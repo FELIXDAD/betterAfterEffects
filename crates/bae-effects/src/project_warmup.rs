@@ -101,17 +101,21 @@ fn prepare_projects(rx: mpsc::Receiver<Project>) {
             {
                 continue;
             }
-            let Some(fx) = prim
-                .value("match_name")
-                .and_then(|v| v.as_str())
-                .and_then(crate::get)
-            else {
-                continue;
-            };
-            if let Some(f) = fx.prepare {
+            let name = prim.value("match_name").and_then(|v| v.as_str());
+            let mut add = |f: Prewarm| {
                 if !native.iter().any(|&known| std::ptr::fn_addr_eq(known, f)) {
                     native.push(f);
                 }
+            };
+            // (Drawn here where that plug-in is installed.)
+            if name == Some("PEDG2") {
+                add(crate::effects::deep_glow::prewarm);
+            }
+            let Some(fx) = name.and_then(crate::get) else {
+                continue;
+            };
+            if let Some(f) = fx.prepare {
+                add(f);
             } else if let Implementation::Declarative(shader) = &fx.implementation
                 && !shaders.iter().any(|known| Arc::ptr_eq(known, shader))
             {

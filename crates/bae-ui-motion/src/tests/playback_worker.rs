@@ -379,6 +379,142 @@ fn other_frames_follow_an_edit() {
     );
 }
 
+/// Project Settings: a frame kept in memory is drawn again when one of those
+/// that change the picture does, with nothing else touched.
+#[test]
+fn a_project_setting_changes_the_frames_in_memory() {
+    use serde_json::json;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    h.resources
+        .insert(crate::gpu_preview::PreviewEffects(app.registry()));
+    h.resources
+        .insert(crate::gpu_preview::PreviewSources(app.registry()));
+    h.run("project.set_settings", json!({"bit_depth": "8"}));
+    let comp = h.run("comp.create", json!({"width": 64, "height": 64, "fps": 30}));
+    let comp = bae_model::PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
+    let mut solid = |x: f64, color: [f64; 4], effects: &[(&str, &str, f64)]| {
+        let layer = h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "solid", "color": color,
+                "size": [20, 64], "position": [x, 32]}),
+        )["path"]
+            .clone();
+        for (name, param, value) in effects {
+            let effect = h.run(
+                "effect.apply",
+                json!({"layers": [layer], "match_name": name}),
+            )["effects"][0]
+                .clone();
+            if !param.is_empty() {
+                h.run(
+                    "attr.set",
+                    json!({"path": effect, "attr": param,
+                        "value": {"type": "float", "value": value}}),
+                );
+            }
+        }
+        layer
+    };
+    // Whole numbers of 8 bpc between the effects, and what is cut off at white.
+    let small = ("ADBE Easy Levels2", "param:0007", 1. / 64.);
+    let big = ("ADBE Easy Levels2", "param:0004", 1. / 64.);
+    let mixer = ("ADBE CHANNEL MIXER", "", 0.);
+    solid(10., [0.2, 0.2, 0.2, 1.], &[small, mixer, big]);
+    let (up, down) = (
+        ("ADBE Exposure2", "param:0003", 1.),
+        ("ADBE Exposure2", "param:0003", -1.),
+    );
+    solid(32., [1.; 4], &[up, down]);
+    // How it is blended.
+    solid(54., [0., 0., 1., 1.], &[]);
+    let half = solid(54., [1., 0., 0., 1.], &[]);
+    h.run(
+        "attr.set",
+        json!({"path": half, "attr": "transform:opacity",
+            "value": {"type": "float", "value": 50.0}}),
+    );
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let viewer = || {
+        let worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+        worker.set_ram_budget(64 << 20);
+        worker
+    };
+    let rate = FrameRate::FPS_30;
+    let at = rate.frame_to_time(5);
+    let parked = TimeRange::new(at, rate.frame_to_time(6));
+    // Three pixels of the frame, once it is kept.
+    let picture = |worker: &mut PlaybackPreview, h: &super::Harness| {
+        let deadline = crate::tests::hang_deadline();
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let shown = worker
+                .poll(
+                    &h.stage,
+                    &h.resources,
+                    &comp,
+                    at,
+                    rate,
+                    parked,
+                    false,
+                    0,
+                    [1, 1],
+                    false,
+                    &h.ctx,
+                )
+                .is_some_and(|(_, actual, _)| actual == at);
+            if shown
+                && worker.saved_in_ram(at)
+                && let Some(frame) = worker.shown_texture()
+            {
+                let image = bae_gpu::transfer::read_texture(&gpu, &frame.texture).unwrap();
+                let row = (image.height / 2 * image.bytes_per_row) as usize;
+                return [10, 32, 54].map(|x| {
+                    let at = row + x * 4;
+                    [image.data[at], image.data[at + 1], image.data[at + 2]]
+                });
+            }
+            assert!(Instant::now() < deadline, "{}", worker.debug_state());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    // (The viewers' colors are everyone's: another test may change them.)
+    let colors = || crate::display_color::current().0;
+    let mut worker = viewer();
+    let mut before = picture(&mut worker, &h);
+    for (setting, changed) in [
+        (json!({"gpu_acceleration": false}), 1),
+        (json!({"gpu_acceleration": true}), 1),
+        (json!({"bit_depth": "16"}), 0),
+        (json!({"blend_colors_using_gamma_1": true}), 2),
+        (json!({"working_space": "ProPhoto RGB"}), 2),
+        (json!({"linearize": true}), 2),
+        (json!({"bit_depth": "8"}), 0),
+    ] {
+        h.run("project.set_settings", setting.clone());
+        let (now, new) = loop {
+            let color = colors();
+            let pictures = (picture(&mut worker, &h), picture(&mut viewer(), &h));
+            if colors() == color {
+                break pictures;
+            }
+        };
+        assert_eq!(now, new, "{setting}: as a new viewer draws it");
+        assert_ne!(now[changed], before[changed], "{setting}: another picture");
+        before = now;
+    }
+}
+
 /// The live renderer restores the project and renders a frame unseen
 /// before the first drag asks for one, and imports later edits instead of
 /// restoring again.

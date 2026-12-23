@@ -98,6 +98,10 @@ impl Builder<'_, '_> {
             },
             None => None,
         };
+        let through = matte.and_then(|m| self.shows_through(m));
+        if through.is_some_and(|r| r.intersect(&bounds).is_empty()) {
+            return Ok(());
+        }
         let rect = source.bounds;
         let layer_bounds = source
             .content
@@ -130,7 +134,8 @@ impl Builder<'_, '_> {
         // The native stack needs the actual backdrop for exterior blend modes.
         // Scene images and all intermediate shading stay on the GPU.
         let mut layers = Vec::new();
-        let output_rect = if below.is_empty() {
+        let alone = below.is_empty();
+        let output_rect = if alone {
             bounds
         } else {
             let mut key = FxHasher::default();
@@ -204,7 +209,10 @@ impl Builder<'_, '_> {
             key: key.finish(),
             cacheable: false,
         });
-        let bounds = output_rect;
+        let bounds = match through.filter(|_| alone) {
+            Some(through) => output_rect.intersect(&through),
+            None => output_rect,
+        };
         below.push(LayerOp {
             layer: layer.path.clone(),
             input: OpInput::Image(out),

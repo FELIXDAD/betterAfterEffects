@@ -1874,6 +1874,11 @@ impl Document {
         self.project.encode_ahead();
     }
 
+    /// Which project is open, counted: another one after Open or New Project.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first). A shared project stops being shared.
     pub fn replace(&mut self, opened: OpenedProject) {
