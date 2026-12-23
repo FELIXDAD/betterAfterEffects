@@ -264,6 +264,7 @@ mod tests {
             }),
             tree: None,
             text_outlines: Vec::new(),
+            nested: None,
         };
         let zoom = LayerStream {
             which: ae::AEGP_LayerStream_ZOOM as i32,

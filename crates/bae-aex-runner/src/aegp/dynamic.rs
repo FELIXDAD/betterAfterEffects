@@ -12,7 +12,7 @@ use std::ffi::{CStr, c_char};
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::StreamGroup;
+use bae_aex_host::ipc::{LayerDetail, StreamGroup};
 
 use super::streams::{StreamRef, new_stream, stream};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
@@ -27,11 +27,7 @@ unsafe fn frame<'a>() -> Option<&'a mut FrameCall> {
 
 /// The tree of layer `layer` in `frame`.
 pub(super) fn tree(frame: &FrameCall, layer: u32) -> Option<&[TreeEntry]> {
-    frame
-        .comp
-        .iter()
-        .find(|s| s.when.layer.id == layer)
-        .map(|s| s.tree.as_slice())
+    frame.slot(layer).map(|s| s.tree.as_slice())
 }
 
 /// Node `index` of layer `layer`'s tree.
@@ -81,7 +77,7 @@ unsafe extern "C" fn for_layer(
     };
     let id = when.layer.id;
     if tree(frame, id).is_none_or(<[TreeEntry]>::is_empty) {
-        frame.trees_wanted = true;
+        frame.want_layers(LayerDetail::Trees);
         return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the plug-in's out value.
@@ -536,6 +532,7 @@ mod tests {
             facts: None,
             tree,
             text_outlines: Vec::new(),
+            nested: None,
         }
     }
 
@@ -668,7 +665,8 @@ mod tests {
                 let mut none = std::ptr::null_mut();
                 assert_ne!(for_layer(0, two, &mut none), ok());
             }
-            assert!(call.frame.as_ref().unwrap().trees_wanted);
+            let wanted = call.frame.as_ref().unwrap().layers_wanted;
+            assert_eq!(wanted, Some(LayerDetail::Trees));
         });
     }
 }

@@ -446,7 +446,11 @@ pub fn run(
         stage,
         evaluator: &mut eval,
     };
-    let layers = bae_render::graph::scene_layers(&scene, Some(&frames), true);
+    let layers = bae_render::graph::scene_layers(
+        &scene,
+        Some(&frames),
+        bae_render::effect::LayerDetail::Trees,
+    );
     let facts = frames.comp_facts(&comp);
     let keys = frames.parameter_keys(&effect, &[]);
     // BeforeEffect already places text and shapes in the composition. Use

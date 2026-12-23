@@ -510,6 +510,20 @@ pub struct CompLayer {
     /// outlines; mode, opacity and feathers unused), sent with the tree.
     #[serde(default)]
     pub text_outlines: Vec<MaskPath>,
+    /// The comp it shows, sent with the tree.
+    #[serde(default)]
+    pub nested: Option<NestedComp>,
+}
+
+/// A comp in the effect's comp, for plug-ins that walk into it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NestedComp {
+    /// What it is.
+    pub info: CompInfo,
+    /// Its time then, seconds.
+    pub time: f64,
+    /// Its layers, top first.
+    pub layers: Vec<CompLayer>,
 }
 
 /// A property group or property of a layer as AE's Dynamic Stream suite
@@ -1051,15 +1065,28 @@ pub enum Reply {
     Done,
     /// The plug-in or the runner failed.
     Failed(String),
-    /// The plug-in walked a layer's properties BAE did not send (no
-    /// [`CompLayer::tree`]): render again with them.
-    NeedsLayerTrees,
+    /// The plug-in asked more about the comp's layers than BAE sent (no
+    /// [`CompLayer::facts`] or [`CompLayer::tree`]): render again with it.
+    NeedsLayers(LayerDetail),
+    /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
+    /// reason.
+    Cancelled,
     /// While a command runs: run this ExtendScript (AEGP_ExecuteScript) and
     /// answer [`Request::ScriptDone`].
     Script {
         /// The script.
         source: String,
     },
+}
+
+/// What a plug-in may ask about the comp's layers besides where they are:
+/// BAE sends it once it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum LayerDetail {
+    /// Their names, switches and sources ([`CompLayer::facts`]).
+    Facts,
+    /// Their properties too ([`CompLayer::tree`]), and nested comps.
+    Trees,
 }
 
 /// Why a call did not complete.
@@ -1072,9 +1099,11 @@ pub enum RunnerError {
     Crashed(String),
     /// The plug-in reported an error.
     Failed(String),
-    /// The plug-in walked layers' properties BAE did not send
-    /// ([`Reply::NeedsLayerTrees`]).
-    NeedsLayerTrees,
+    /// The plug-in asked more about layers than BAE sent
+    /// ([`Reply::NeedsLayers`]).
+    NeedsLayers(LayerDetail),
+    /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
+    Cancelled,
     /// The frame was no longer wanted past [`Patience::min`]
     /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
     /// fault.
@@ -1086,9 +1115,13 @@ impl std::fmt::Display for RunnerError {
         match self {
             RunnerError::Start(m) => write!(f, "cannot start the plug-in runner: {m}"),
             RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
-            RunnerError::NeedsLayerTrees => {
+            RunnerError::NeedsLayers(LayerDetail::Facts) => {
+                write!(f, "the plug-in asks about layers what BAE did not send")
+            }
+            RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
             RunnerError::Abandoned => write!(
                 f,
                 "the frame was no longer wanted; the plug-in working on it was stopped"
@@ -1633,6 +1666,7 @@ impl Runner {
         self.restores = None;
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
+            Reply::Cancelled => Err(RunnerError::Cancelled),
             r => Ok(r),
         }
     }
@@ -1693,7 +1727,7 @@ impl Runner {
         };
         match self.exchange_frame(&request)? {
             Reply::Bounds(p) => Ok(p),
-            Reply::NeedsLayerTrees => Err(RunnerError::NeedsLayerTrees),
+            Reply::NeedsLayers(what) => Err(RunnerError::NeedsLayers(what)),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
     }
@@ -1771,9 +1805,9 @@ impl Runner {
                 self.asked = times;
                 Ok(())
             }
-            Reply::NeedsLayerTrees => {
+            Reply::NeedsLayers(what) => {
                 self.mapped = true;
-                Err(RunnerError::NeedsLayerTrees)
+                Err(RunnerError::NeedsLayers(what))
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }

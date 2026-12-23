@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
-    FrameTime, IDENTITY, Kept, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
-    ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
+    FrameTime, IDENTITY, Kept, LayerDetail, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath,
+    NestedComp, OtherFrame, ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner,
+    RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_aex_host::turns::Turns;
@@ -57,9 +58,11 @@ pub struct Plugin {
     notices: Notices,
     state: Mutex<State>,
     ahead: Mutex<Ahead>,
-    /// The plug-in walks layers' properties (AE's Dynamic Stream suite):
-    /// learned the first time it asked for a tree BAE did not send, kept
-    /// for the next sessions.
+    /// The plug-in asks for layers' names, switches and sources (AE's Layer
+    /// suite), or walks their properties (the Dynamic Stream suite): learned
+    /// the first time it asked for what BAE did not send, kept for the next
+    /// sessions. The others' frames do not carry them.
+    asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
@@ -635,7 +638,8 @@ impl Plugin {
             notices,
             state: Mutex::default(),
             ahead: Mutex::default(),
-            walks_layers: std::sync::atomic::AtomicBool::new(learned.walks_layers(&match_name)),
+            asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
+            walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -727,12 +731,18 @@ impl Plugin {
             }
             // Effect caches key on the trees: the frame renders again
             // with them when asked for next.
-            Err(RunnerError::NeedsLayerTrees) => {
-                self.walks_layers
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                self.learned.learn_walks_layers(&self.match_name);
-                Err(RunnerError::NeedsLayerTrees.to_string())
+            Err(RunnerError::NeedsLayers(what)) => {
+                let seen = match what {
+                    LayerDetail::Facts => &self.asks_layers,
+                    LayerDetail::Trees => &self.walks_layers,
+                };
+                seen.store(true, std::sync::atomic::Ordering::Relaxed);
+                self.learned.learn_layers(&self.match_name, what);
+                Err(RunnerError::NeedsLayers(what).to_string())
             }
+            // No fault: FMT Metallic Paint does until its idle hook has made
+            // the layer it needs. The frame is without the effect all the same.
+            Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
             Err(e) => {
                 self.notice(NoticeKind::RenderFailed, e.to_string());
                 Err(e.to_string())
@@ -1301,7 +1311,7 @@ impl AexEffect {
     ) -> ParamValue {
         match (&p.kind, value) {
             (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
-                ParamValue::Layer(ae_layer_id(params, layer))
+                ParamValue::Layer(ae_layer_id(params.comp_layers, layer))
             }
             // Set to None: no layer (0), not the parameter's default.
             (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
@@ -1359,7 +1369,7 @@ impl AexEffect {
                 .parent()
                 .and_then(|p| p.parent())
                 .as_ref()
-                .map_or(0, |l| ae_layer_id(params, l)),
+                .map_or(0, |l| ae_layer_id(params.comp_layers, l)),
         }
     }
 
@@ -1463,8 +1473,16 @@ impl AexEffect {
     /// The layers of the effect's comp, as AEGP's layer queries see them;
     /// `placed`: with where they are (not for frames rendered ahead).
     fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
-        params
-            .comp_layers
+        Self::comp_layers(params, params.comp_layers, placed)
+    }
+
+    /// [`Self::comp`] of the `layers` of a comp.
+    fn comp_layers(
+        params: &EffectParams<'_>,
+        layers: &[bae_render::effect::SceneLayer],
+        placed: bool,
+    ) -> Vec<CompLayer> {
+        layers
             .iter()
             .map(|l| CompLayer {
                 id: l.ae_id.unwrap_or_else(|| layer_id(&l.path)),
@@ -1482,7 +1500,7 @@ impl AexEffect {
                 to_world: placed.then(|| l.world.to_cols_array_2d()),
                 effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
                 streams: l.properties.iter().filter_map(layer_stream).collect(),
-                facts: l.facts.as_deref().map(|f| layer_facts(params, l, f)),
+                facts: l.facts.as_deref().map(|f| layer_facts(layers, l, f)),
                 tree: l.tree.as_deref().map(|t| {
                     let kind = l.facts.as_deref().map_or("", |f| f.kind.as_str());
                     crate::tree::stream_tree(kind, t)
@@ -1492,12 +1510,18 @@ impl AexEffect {
                     .iter()
                     .flat_map(|paths| paths.iter().map(crate::tree::outline))
                     .collect(),
+                nested: l.nested.as_ref().map(|n| NestedComp {
+                    info: comp_info(&n.comp, params.scale),
+                    time: n.time.as_seconds(),
+                    layers: Self::comp_layers(params, &n.layers, placed),
+                }),
             })
             .collect()
     }
 
     /// What BAE renders for a layer render the plug-in asks for: the
-    /// layer with its masks and first effects at that comp time.
+    /// layer with its masks and first effects at that comp time. Nothing for a
+    /// collapsed comp without effects (AE 26.2.1 has no pixels for it).
     fn render_dependency(params: &EffectParams<'_>, r: LayerRender) -> Option<LayerDependency> {
         let layer = params
             .comp_layers
@@ -1508,7 +1532,15 @@ impl AexEffect {
                 effect: effect.clone(),
                 native_motion_blur: true,
             },
-            None => LayerStage::EffectsAndMasks,
+            None => {
+                let shows_comp = |f: &bae_render::effect::LayerFacts| {
+                    f.collapse && f.source.as_ref().is_some_and(|s| s.kind == "comp")
+                };
+                if layer.effects.is_empty() && layer.facts.as_deref().is_some_and(shows_comp) {
+                    return None;
+                }
+                LayerStage::Rendered
+            }
         };
         Some(LayerDependency {
             layer: layer.path.clone(),
@@ -2036,10 +2068,16 @@ impl AexEffect {
         if self.caps.smart_render {
             let pre = self.pre_render(params, input_rect, None)?;
             for r in pre.renders {
-                let image = Self::render_dependency(params, r)
-                    .and_then(|d| ctx.effect_layer(&d).cloned())
-                    .ok_or_else(|| format!("layer {} was not rendered", r.layer))?;
-                others.push(other(r.time, 0, Some(r), image));
+                let image =
+                    Self::render_dependency(params, r).and_then(|d| ctx.effect_layer(&d).cloned());
+                others.push(match image {
+                    Some(image) => other(r.time, 0, Some(r), image),
+                    None => {
+                        let mut empty = OtherFrame::empty(0, r.time);
+                        empty.render = Some(r);
+                        (empty, None)
+                    }
+                });
             }
             for (param, t) in pre.times {
                 let image = self
@@ -2425,18 +2463,27 @@ fn ae_time_base(rate: bae_model::FrameRate) -> [u32; 2] {
 
 /// A layer's AEGP id: its AE id when it has one (what scripts read as
 /// `Layer.id`), else its path's hash.
-fn ae_layer_id(params: &EffectParams<'_>, layer: &PrimPath) -> u32 {
-    params
-        .comp_layers
+fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u32 {
+    layers
         .iter()
         .find(|l| &l.path == layer)
         .and_then(|l| l.ae_id)
         .unwrap_or_else(|| layer_id(layer))
 }
 
+/// Whether the frame failed (`e`) only for what BAE did not say of its
+/// `layers`, and can: planned again, it comes with that.
+fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
+    let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
+    // Layers of a document have an id.
+    layers.iter().any(|l| l.ae_id.is_some())
+        && (asked(LayerDetail::Facts) && layers.iter().all(|l| l.facts.is_none())
+            || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none()))
+}
+
 /// What AE's Layer suite reports of comp layer `l` besides its pixels.
 fn layer_facts(
-    params: &EffectParams<'_>,
+    layers: &[bae_render::effect::SceneLayer],
     l: &bae_render::effect::SceneLayer,
     f: &bae_render::effect::LayerFacts,
 ) -> bae_aex_host::ipc::LayerFacts {
@@ -2447,8 +2494,8 @@ fn layer_facts(
         matte: l
             .track_matte
             .as_ref()
-            .map(|(path, mode)| (ae_layer_id(params, path), mode.token().to_owned())),
-        parent: f.parent.as_ref().map(|p| ae_layer_id(params, p)),
+            .map(|(path, mode)| (ae_layer_id(layers, path), mode.token().to_owned())),
+        parent: f.parent.as_ref().map(|p| ae_layer_id(layers, p)),
         enabled: l.visible,
         active: l.active,
         audio: f.audio,
@@ -2571,6 +2618,13 @@ impl Effect for AexEffect {
         }
     }
 
+    /// AE 26.2.1 asks a plug-in for what the comp shows of the layer and a
+    /// tenth of the comp around it, in the viewer and in the render queue.
+    /// Pixel Sorter sorts and S_FilmEffect grains just what it is asked for.
+    fn beyond_seen(&self) -> f64 {
+        0.1
+    }
+
     /// Plug-ins may ask where their layer is (AEGP_GetLayerToWorldXform):
     /// the scene carries its matrix.
     fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
@@ -2589,10 +2643,17 @@ impl Effect for AexEffect {
         true
     }
 
-    fn uses_layer_trees(&self) -> bool {
-        self.plugin
-            .walks_layers
-            .load(std::sync::atomic::Ordering::Relaxed)
+    fn layer_detail(&self) -> bae_render::effect::LayerDetail {
+        use bae_render::effect::LayerDetail as Detail;
+        let on =
+            |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
+        if on(&self.plugin.walks_layers) {
+            Detail::Trees
+        } else if on(&self.plugin.asks_layers) {
+            Detail::Facts
+        } else {
+            Detail::Placement
+        }
     }
 
     /// Plug-ins may read keyframes and ask whether their inputs changed
@@ -2706,6 +2767,12 @@ impl Effect for AexEffect {
         }
         match self.render_cpu(ctx, params, input, output_roi) {
             Ok(image) => Ok(image),
+            // From now on frames come with what it asked for: this one again,
+            // too, not without the effect.
+            Err(e) if asked_more(&e, params.comp_layers) => {
+                bae_gpu::warm_up::request_redraw();
+                Err(RenderError::Unfinished(e))
+            }
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);
                 // The frame shows the layer without the effect: an export
@@ -2715,7 +2782,9 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 }
                 let own = self.own.as_ref();
-                let own = own.filter(|_| e != RunnerError::NeedsLayerTrees.to_string());
+                let asks = [LayerDetail::Facts, LayerDetail::Trees];
+                let asks = asks.map(|what| RunnerError::NeedsLayers(what).to_string());
+                let own = own.filter(|_| !asks.contains(&e));
                 let Some(own) = own else {
                     bae_render::effect::effect_failed(&self.def.name, &e);
                     return Ok(input.clone());
@@ -2739,6 +2808,38 @@ impl Effect for AexEffect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first frame a plug-in reads layers' properties in is rendered again
+    /// with them, once: never without end when there are none to send.
+    #[test]
+    fn a_frame_is_planned_again_only_for_properties_that_exist() {
+        let main = PrimPath::new("/comps/main").unwrap();
+        let mut comp = bae_render::RenderComp::new(main, 8, 8);
+        let solid = bae_render::LayerContent::Solid {
+            color: [1.0; 4],
+            width: 8,
+            height: 8,
+        };
+        let path = PrimPath::new("/comps/main/layers/a").unwrap();
+        comp.layers = vec![bae_render::RenderLayer::new(path, solid)];
+        let detail = bae_render::effect::LayerDetail::Placement;
+        let mut layers = bae_render::graph::scene_layers(&comp, None, detail);
+        let [facts, trees] = [LayerDetail::Facts, LayerDetail::Trees]
+            .map(|what| RunnerError::NeedsLayers(what).to_string());
+        assert!(!asked_more(&facts, &layers), "nothing is known of them");
+        layers[0].ae_id = Some(7);
+        assert!(asked_more(&facts, &layers) && asked_more(&trees, &layers));
+        assert!(!asked_more("SMART_RENDER failed (512)", &layers));
+        layers[0].facts = Some(Arc::default());
+        assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
+        layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {
+            prim_type: "Layer".into(),
+            attrs: Vec::new(),
+            children: Vec::new(),
+        }));
+        assert!(!asked_more(&trees, &layers));
+        assert!(!asked_more(&trees, &[]));
+    }
 
     /// The requested region follows the input when the renderer hands it at
     /// another resolution than the frame's; at the frame's it is unchanged.
