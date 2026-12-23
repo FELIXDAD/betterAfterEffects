@@ -759,6 +759,7 @@ pub(crate) fn measure_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bae_anim::camera_points::Link;
     use bae_model::{AuthorId, CommandRegistry, Stage};
     use bae_motion::camera_track::{Frame, Pose, Recording, Solution};
     use bae_ui::{PanelId, PanelRequests};
@@ -863,6 +864,17 @@ mod tests {
             shown(&stage)[0],
             "New frames need analysis; click Analyze. [Analyze]"
         );
+        // The points are damaged: the camera is still there.
+        let prim = stage.prim(&effect).unwrap();
+        let mut link = Link::read(prim.value(LINK)).unwrap();
+        link.measured = Some("0-00000000".into());
+        let link = json!({"path": effect, "attr": LINK, "value": link.value()});
+        run(&mut stage, "attr.set", link);
+        shown(&stage);
+        let points = recorded_points(&stage.prim(&effect).unwrap()).unwrap();
+        assert!(points.points().is_none());
+        assert_eq!(shown(&stage)[0], format!("{LOST} [Analyze]"));
+        assert_eq!(shown(&stage)[2], " [Create Camera]");
         let failed = (Settings::read(&stage, &effect), camera_track::WIDE.into());
         let state = shared(&resources);
         state
