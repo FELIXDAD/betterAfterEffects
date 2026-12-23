@@ -9,5 +9,6 @@ struct Settings {
 fn main(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) {return;}
     let c = fx_sample(src,u.image,vec2f(u.origin)+vec2f(id.xy)+0.5,true);
-    textureStore(dst,id.xy,fx_output(mix(c.rgb, APPLY_LUT, u.intensity),c.a,u.floating!=0u));
+    let rgb = clamp(mix(c.rgb, APPLY_LUT, u.intensity), vec3f(-MOST), vec3f(MOST));
+    textureStore(dst,id.xy,fx_output(rgb,c.a,u.floating!=0u));
 }

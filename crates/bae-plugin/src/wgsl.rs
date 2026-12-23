@@ -281,16 +281,30 @@ fn bae_store(p: vec2<i32>, c: vec4<f32>) {
     textureStore(bae_out, p - frame.target_rect.min + vec2<i32>(0, frame.first_row), c);
 }
 
+",
+    );
+    // A 32 bpc project on a device that cannot blend 32-bit floats draws into
+    // half floats: more than they hold would be infinite there.
+    let kept = if target_format == WorkingFormat::Rgba16Float.wgsl() {
+        "clamp(c, vec4<f32>(-65504.0), vec4<f32>(65504.0))"
+    } else {
+        "c"
+    };
+    let _ = writeln!(
+        s,
+        "
 // 8 / 16 bpc: premultiplied colour clamped like an integer buffer (straight
-// values in [0, 1]); 32 bpc keeps it.
-fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {
-    if ((frame.flags & BAE_FRAME_FLOAT) != 0u) {
-        return c;
-    }
+// values in [0, 1]); 32 bpc keeps what the target can hold.
+fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
+    if ((frame.flags & BAE_FRAME_FLOAT) != 0u) {{
+        return {kept};
+    }}
     let a = clamp(c.a, 0.0, 1.0);
     return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
-}
-
+}}"
+    );
+    s.push_str(
+        "
 // Interpret a sample from the primary input texture as straight RGBA.
 fn bae_input_straight(c: vec4<f32>) -> vec4<f32> {
     if ((frame.flags & BAE_FRAME_INPUT_OPAQUE) != 0u) {
