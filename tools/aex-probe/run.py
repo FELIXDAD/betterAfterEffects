@@ -104,7 +104,9 @@ def script(project, source):
     """Runs `source` in a new BAE project through its MCP server."""
     env = dict(os.environ, BAE_AEX_ONLY="1", BAE_AEX_PLUGIN_PATH=str(work / "plug-ins"), BAE_AEX_RUNNER=str(root / "target/debug/bae-aex-runner"), BAE_PROBE_DIR=str(work))
     p = subprocess.Popen([root / "target/debug/bae", "mcp", "--permission", "any-layer", "--create", str(project)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "mcp.log", "w"), text=True, env=env)
-    threading.Timer(200, p.kill).start()
+    late = threading.Timer(200, p.kill)
+    late.daemon = True
+    late.start()
     sent = 0
 
     def call(method, params, wait=True):

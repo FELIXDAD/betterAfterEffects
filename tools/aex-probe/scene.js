@@ -149,5 +149,25 @@ scene(67, null, function (c, n) { probe(solid(c, "nothing", 100, 60), n, LEGACY)
 scene(83, [0.5], function (c, n) { c.duration = 7300; probe(solid(c, "long", 64, 40), n); });
 scene(84, [0.5], function (c, n) { var l = solid(c, "a bit slower", 64, 40); l.stretch = 120; l.startTime = 0; probe(l, n); });
 scene(85, [0.5], function (c, n) { var l = solid(c, "backwards slower", 64, 40); l.stretch = -200; l.startTime = 3; probe(l, n); });
+// 100 on: the area asked for in 3D and before a blur, masks without SmartFX, layers beside their time (groups/frames.rs).
+function deep(n, w, h, lw, lh, turn, x) {
+  var c = app.project.items.addComp("c" + n, w, h, 1, 4, 25), l = c.layers.addSolid([1, 0.6, 0.2], "deep", lw, lh, 1);
+  l.threeDLayer = true; l.property("ADBE Transform Group").property("ADBE Rotate Y").setValue(turn);
+  if (x !== undefined) l.property("ADBE Transform Group").property("ADBE Position").setValue([x, h / 2, 0]);
+  probe(l, n); scenes.push({ name: "c" + n, times: [0.4] });
+}
+deep(100, 640, 360, 400, 300, 30); deep(101, 320, 180, 200, 100, 0); deep(102, 320, 180, 200, 100, 0, 400); deep(103, 320, 180, 60, 300, 80);
+scene(104, null, function (c, n) {
+  var l = solid(c, "before a blur", 200, 100); probe(l, n);
+  l.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1).setValue(20);
+});
+scene(105, null, function (c, n) {
+  var l = solid(c, "legacy, masked", 200, 100), m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"), s = new Shape();
+  s.vertices = [[20, 30], [120, 30], [120, 80], [20, 80]]; s.closed = true; m.property("ADBE Mask Shape").setValue(s); probe(l, n, LEGACY);
+});
+scene(106, [0.4, 1.6], function (c, n) { var l = solid(c, "a while", 200, 100); l.inPoint = 0.2; l.outPoint = 0.48; if (n) probe(l, n); });
+scene(107, [0.4], function (c, n) {
+  var inner = comp("inner" + n, 200, 100, 0.6), l; solid(inner, "in", 80, 40); l = c.layers.add(inner); probe(l, n);
+});
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });

@@ -302,6 +302,24 @@ fn world(m: &mut Moment<'_>, whose: &str, w: &ae::PF_LayerDef) {
     );
 }
 
+/// The colour in the middle of a world.
+fn middle(w: &ae::PF_LayerDef, depth: i16) -> String {
+    if w.data.is_null() || w.width <= 0 || w.height <= 0 {
+        return "none".into();
+    }
+    let size = depth as isize / 2;
+    let at = w.height as isize / 2 * w.rowbytes as isize + w.width as isize / 2 * size;
+    // SAFETY: a pixel of the world.
+    unsafe {
+        let p = w.data.cast::<u8>().offset(at);
+        match depth {
+            8 => format!("{:?}", p.cast::<[u8; 4]>().read_unaligned()),
+            16 => format!("{:?}", p.cast::<[u16; 4]>().read_unaligned()),
+            _ => format!("{:.3?}", p.cast::<[f32; 4]>().read_unaligned()),
+        }
+    }
+}
+
 /// Every field of a definition the host hands out.
 fn definition(m: &mut Moment<'_>, whose: &str, k: usize, d: &ae::PF_ParamDef) {
     let how = format!("{whose} [{k}]");
@@ -764,6 +782,12 @@ fn smart_render(m: &mut Moment<'_>) {
             // SAFETY: a world the host gave.
             let got = unsafe { *w };
             world(m, &format!("checked out {what}"), &got);
+            m.note(
+                "smart_render.checkout_layer_pixels",
+                &format!("{what}, its middle"),
+                err,
+                middle(&got, m.depth.unwrap_or(8)),
+            );
             if n == 0 {
                 let mut again = mark;
                 // SAFETY: as above.
