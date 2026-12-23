@@ -46,7 +46,8 @@ pub fn install(vm: &mut Vm) {
         Ok(Value::Undefined)
     });
     method(vm, d, "sleep", 1, |vm, c| {
-        let ms = vm.to_number(&c.arg(0))?;
+        // (A year is as good as for ever.)
+        let ms = vm.to_number(&c.arg(0))?.clamp(0.0, 3e10);
         let until = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
         // In short naps, so stopping the script ends the sleep.
         while Instant::now() < until {

@@ -54,8 +54,15 @@ fn parse_here(src: &str, host: bool) -> R<Script> {
         directives: std::mem::take(&mut p.lx.directives),
         source: Some(Arc::from(src)),
         host,
+        deep: p.deepest > DEEP,
     })
 }
+
+/// Trees of more levels are taken care of on a large stack.
+pub(crate) const DEEP: u32 = 60;
+
+/// Operators in one chain (`a + b + c …`): each is a level of the tree.
+const MAX_CHAIN: u32 = 50_000;
 
 /// Nesting deeper than this is a syntax error, not a stack overflow.
 const MAX_DEPTH: u32 = 1000;
@@ -64,6 +71,8 @@ struct Parser<'s> {
     lx: Lexer<'s>,
     cur: Token,
     depth: u32,
+    /// The levels of the deepest part of the tree so far.
+    deepest: u32,
     /// Host code ([`parse_host`]).
     host: bool,
 }
@@ -76,6 +85,7 @@ impl<'s> Parser<'s> {
             lx,
             cur,
             depth: 0,
+            deepest: 0,
             host: false,
         })
     }
@@ -175,8 +185,19 @@ impl<'s> Parser<'s> {
 
     fn enter(&mut self) -> R<()> {
         self.depth += 1;
+        self.deepest = self.deepest.max(self.depth);
         if self.depth > MAX_DEPTH {
             return self.error("Syntax error: nested too deeply");
+        }
+        Ok(())
+    }
+
+    /// The `links`th operator, call or member of a chain.
+    fn link(&mut self, links: &mut u32) -> R<()> {
+        *links += 1;
+        self.deepest = self.deepest.max(self.depth + *links);
+        if *links > MAX_CHAIN {
+            return self.error("Syntax error: too long an expression");
         }
         Ok(())
     }
@@ -625,10 +646,12 @@ impl<'s> Parser<'s> {
     /// Operators binding tighter than `min`, left-associative.
     fn binary(&mut self, min: u8, no_in: bool) -> R<Expr> {
         let mut left = self.unary()?;
+        let mut links = 0;
         while let Some((prec, op)) = self.binary_op(no_in) {
             if prec <= min {
                 break;
             }
+            self.link(&mut links)?;
             self.advance()?;
             let right = self.binary(prec, no_in)?;
             left = match op {
@@ -718,7 +741,9 @@ impl<'s> Parser<'s> {
         } else {
             self.primary()?
         };
+        let mut links = 0;
         loop {
+            self.link(&mut links)?;
             if self.eat(".")? {
                 let name = self.property_name()?;
                 expr = Expr::Member(Box::new(expr), name);
@@ -749,7 +774,9 @@ impl<'s> Parser<'s> {
         } else {
             self.primary()?
         };
+        let mut links = 0;
         loop {
+            self.link(&mut links)?;
             if self.eat(".")? {
                 let name = self.property_name()?;
                 expr = Expr::Member(Box::new(expr), name);

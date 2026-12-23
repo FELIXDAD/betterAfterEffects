@@ -134,6 +134,8 @@ fn write(
     top: bool,
     seen: &mut Vec<Obj>,
 ) -> Result<(), Value> {
+    vm.goes_on()?;
+    vm.room(out.len())?;
     let o = match v {
         Value::Undefined | Value::Hole => {
             out.push_str("(void 0)");

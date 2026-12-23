@@ -36,6 +36,8 @@ mod native;
 mod panel_program;
 mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};
+#[doc(hidden)]
+pub use native::COLLECT_ALWAYS;
 pub use panel_program::PanelProgram;
 pub use sessions::{ScriptSessions, target_engine};
 
@@ -629,6 +631,9 @@ impl AppModule for ScriptModule {
         });
     }
 }
+
+#[cfg(test)]
+mod callbacks;
 
 #[cfg(test)]
 mod tests {
