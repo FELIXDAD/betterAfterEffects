@@ -1770,10 +1770,27 @@ pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
 /// while the plug-in runs a command.
 pub(crate) unsafe fn call<'a>(effect_ref: ae::PF_ProgPtr) -> &'a mut Call {
     // SAFETY: we put a `*mut Call` there for the duration of the command.
-    match unsafe { effect_ref.cast::<Call>().as_mut() } {
+    match unsafe { resolve(effect_ref).as_mut() } {
         Some(call) => call,
         // SAFETY: as the caller accepts.
         None => unsafe { running() }.expect("a command runs"),
+    }
+}
+
+/// Lab (`BAE_AEX_STABLE_REF=1`): the effect_ref plug-ins get is one address
+/// for the process, as AE's is for an instance; it stands for the running call.
+static STABLE_REF: AtomicPtr<Call> = AtomicPtr::new(std::ptr::null_mut());
+
+fn stable_cell() -> ae::PF_ProgPtr {
+    (&raw const STABLE_REF).cast_mut().cast()
+}
+
+/// The call an effect_ref stands for.
+pub(crate) fn resolve(effect_ref: ae::PF_ProgPtr) -> *mut Call {
+    if std::ptr::eq(effect_ref, stable_cell()) {
+        STABLE_REF.load(Ordering::Relaxed)
+    } else {
+        effect_ref.cast()
     }
 }
 
@@ -1857,7 +1874,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
 ) -> ae::PF_Err {
     // The native editor may request its own input from a worker thread.
     // SAFETY: the call and the input definition live for the entire command.
-    let current = unsafe { &*effect_ref.cast::<Call>() };
+    let current = unsafe { &*resolve(effect_ref) };
     if index == 0
         && let Some(dialog) = &current.dialog
         && let Some(frame) = &current.frame
@@ -1946,7 +1963,7 @@ pub(crate) unsafe extern "C" fn checkin_param(
         && def.param_type == ae::PF_Param_LAYER
     {
         // SAFETY: the callback and checked layer belong to this command.
-        let (call, data) = unsafe { (&*effect_ref.cast::<Call>(), def.u.ld.data) };
+        let (call, data) = unsafe { (&*resolve(effect_ref), def.u.ld.data) };
         if let Some(dialog) = &call.dialog {
             dialog.checkin(data as usize);
         }
@@ -5252,7 +5269,14 @@ impl Module {
             trace::in_data(in_data),
             trace::world(output)
         );
-        let outer = now_running(in_data.effect_ref.cast());
+        let real = resolve(in_data.effect_ref);
+        let stable = std::env::var_os("BAE_AEX_STABLE_REF").is_some();
+        let before = STABLE_REF.load(Ordering::Relaxed);
+        if stable {
+            STABLE_REF.store(real, Ordering::Relaxed);
+            in_data.effect_ref = stable_cell();
+        }
+        let outer = now_running(real);
         crate::opengl::before(cmd);
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
@@ -5267,6 +5291,10 @@ impl Module {
         }
         drop(doing);
         now_running(outer);
+        if stable {
+            in_data.effect_ref = real.cast();
+            STABLE_REF.store(before, Ordering::Relaxed);
+        }
         trace!(
             "{name} -> {code} out_flags={:#x} out_flags2={:#x} width={} height={} message={:?}",
             out.out_flags,
