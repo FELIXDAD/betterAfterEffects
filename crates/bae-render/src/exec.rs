@@ -305,8 +305,10 @@ pub(crate) fn execute(
         .nodes
         .iter()
         .map(|n| match &n.kind {
-            // Layer draws plus the shadow atlas copies.
-            NodeKind::Composite(c) => c.ops.len() + shadow::casters(c, |_| false).len(),
+            // Layer draws plus the shadow atlas copies: those of layers whose
+            // map is not drawn this time, too.
+            NodeKind::Composite(c) => c.ops.len() + shadow::casters(c, |_| true).len(),
+            NodeKind::ShadowMap(map) => map.lighting.caster_images().count(),
             NodeKind::Fill(_) => 1,
             _ => 0,
         })
