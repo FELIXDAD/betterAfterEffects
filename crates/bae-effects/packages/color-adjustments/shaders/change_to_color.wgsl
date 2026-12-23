@@ -1,8 +1,9 @@
 fn change_to_color(c: vec4<f32>, px: BaePixel) -> vec4<f32> {
     let rgb = bae_unpremultiply(c).rgb;
     let hls = cc_hls(rgb);
-    let from_hls = cc_hls(params.from_color.rgb);
-    let to_hls = cc_hls(params.to_color.rgb);
+    // In every project depth AE takes the chosen colours in 8 bits.
+    let from_hls = cc_hls(floor(params.from_color.rgb * 255.0 + 0.5) / 255.0);
+    let to_hls = cc_hls(floor(params.to_color.rgb * 255.0 + 0.5) / 255.0);
     let hue_delta = fract(hls.x - from_hls.x + 0.5) - 0.5;
     let distance = vec3<f32>(2.0 * abs(hue_delta), abs(hls.yz - from_hls.yz));
     let tolerance = vec3<f32>(params.hue, params.lightness, params.saturation);
