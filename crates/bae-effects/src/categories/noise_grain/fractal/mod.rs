@@ -417,6 +417,7 @@ impl Octaves {
         &mut self,
         second: Option<Second>,
         extra: Option<(f64, DVec2)>,
+        spline: bool,
         roi: IRect,
     ) -> Option<u64> {
         let subscale = second.is_some() && extra.is_some();
@@ -468,9 +469,10 @@ impl Octaves {
         if subscale {
             for o in &mut self.list {
                 let reach = 4.0 * (o.matrix.x_axis.abs() * w + o.matrix.y_axis.abs() * h);
-                // One pixel in eleven reads them, and works out up to eight values
-                // if they are not there.
-                if (2.0 * reach + 7.0).element_product() < roi.area() as f64 / 8.0 {
+                // One pixel in eleven reads them, and works out four values if they are
+                // not there, sixteen with Spline.
+                let few = roi.area() as f64 / if spline { 2.0 } else { 6.0 };
+                if (2.0 * reach + 7.0).element_product() < few {
                     let at = 4.0 * (o.matrix * center + o.origin) + 2.0 * FINER_APART - 1.5;
                     o.grids[2] = Some(add(at, reach)?);
                 }
@@ -517,7 +519,7 @@ impl TargetEffect for Fractal {
         let kind = p.popup(1).clamp(1, 20);
         let mut octaves = self.octaves(p, layer);
         let extra = extra(kind, self.turbulent);
-        let stored = octaves.lay_out(second(kind, self.turbulent), extra, roi);
+        let stored = octaves.lay_out(second(kind, self.turbulent), extra, p.popup(2) == 4, roi);
 
         let mut evolution = UniformWriter::with_size(CELLS_UNIFORM);
         self.write_evolution(p, &mut evolution, 0);
