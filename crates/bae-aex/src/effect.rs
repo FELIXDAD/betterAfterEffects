@@ -745,6 +745,8 @@ impl Plugin {
                 self.learned.learn_layers(&self.match_name, what);
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
+            // Nor is this one: its runner knows from now on.
+            Err(e @ RunnerError::NeedsTimes) => Err(e.to_string()),
             // No fault: FMT Metallic Paint does until its idle hook has made
             // the layer it needs. The frame is without the effect all the same.
             Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
@@ -1445,6 +1447,12 @@ impl AexEffect {
             .collect()
     }
 
+    /// Whether the plug-in says before it draws which layers it reads at other times:
+    /// with SmartFX, or without it when it declared that it reads some.
+    fn says_times(&self) -> bool {
+        self.caps.smart_render || self.caps.wide_time_input
+    }
+
     /// Whether the plug-in says how large its picture is: with SmartFX, or without it
     /// when it declared that it makes a larger or a smaller one.
     fn says_size(&self) -> bool {
@@ -2137,7 +2145,7 @@ impl AexEffect {
             };
             others.push(other(at, param, None, image));
         }
-        if self.caps.smart_render {
+        if self.says_times() {
             let pre = self.pre_render(params, input_rect, None)?;
             for r in pre.renders {
                 let image =
@@ -2560,6 +2568,9 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 /// Whether the frame failed (`e`) only for what BAE did not say of its
 /// `layers`, and can: planned again, it comes with that.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
+    if e == RunnerError::NeedsTimes.to_string() {
+        return true;
+    }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
@@ -2757,7 +2768,7 @@ impl Effect for AexEffect {
         Some(MaskSelect::All)
     }
 
-    /// The effect's layer at the other times a SmartFX plug-in checks it
+    /// The effect's layer at the other times a plug-in checks it
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -2766,7 +2777,7 @@ impl Effect for AexEffect {
         let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         let param_layers = param_layers.chain(own);
-        if !self.caps.smart_render {
+        if !self.says_times() {
             return param_layers.collect();
         }
         let input = Self::whole_input(params);
@@ -2920,6 +2931,7 @@ mod tests {
         layers[0].ae_id = Some(7);
         assert!(asked_more(&facts, &layers) && asked_more(&trees, &layers));
         assert!(!asked_more("SMART_RENDER failed (512)", &layers));
+        assert!(asked_more(&RunnerError::NeedsTimes.to_string(), &[]));
         layers[0].facts = Some(Arc::default());
         assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
         layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {
