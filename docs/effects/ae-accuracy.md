@@ -112,7 +112,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Bilateral Blur | `ADBE Bilateral` | Rust | 有实现，没对照 |
-| CC Cross Blur | `CS CrossBlur` | Rust | 两组参数各比一帧：平均差 3.21，3.0% 的像素差超过 16 级 |
+| CC Cross Blur | `CS CrossBlur` | Rust | 28 种设置（六种混合方式、有一个半径是 0、带透明、不重复边缘、很小和很大的半径）和 AE 的插件比，平均差 0.7 级以内（以前半径是 0 时最多差 75）。每帧 1080p 5 毫秒（插件 62–206），4K 7 毫秒（插件 245–875）（M6） |
 | CC Radial Blur | `CC Radial Blur` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.43，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 124 毫秒 |
 | CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 15 组参数和 AE 的插件比：16 位平均差 0.03 级以内，8 位 0.6 级以内。每帧 4K 2.7 毫秒（插件 340），1080p 2.1 毫秒（插件 33）（M6）。以前差 1.5 到 6.6 级 |
 | CC Vector Blur | `CC Vector Blur` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 8.44，8.7% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 41 毫秒，Rust 2 毫秒 |

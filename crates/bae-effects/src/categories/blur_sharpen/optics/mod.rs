@@ -112,6 +112,28 @@ pub(crate) fn builtins() -> [Builtin; 8] {
         )
     })
 }
+/// CC Cross Blur blurs with AE's own blur (AE 26.2.1, asked by a plug-in of our own):
+/// three boxes over each other, that reach this part of the Radius to each side.
+const CROSS_BOX: f64 = 2.71;
+
+/// How far its boxes reach across and down, in render pixels.
+fn cross_boxes(v: Params<'_>) -> [f64; 2] {
+    [1, 2].map(|id| v.f(id).max(0.) * v.p.scale / CROSS_BOX)
+}
+
+/// Where they would not reach the next pixel: how much that counts to the pixel itself,
+/// at a Radius below [`CROSS_BOX`].
+fn near(radius: f64) -> f64 {
+    #[rustfmt::skip]
+    const TENTHS: [u8; 28] = [
+        1, 13, 27, 42, 57, 71, 84, 97, 108, 119, 129, 137, 145, 153,
+        159, 166, 171, 176, 181, 185, 189, 193, 196, 199, 202, 205, 207, 210,
+    ];
+    let at = radius * 10.;
+    let [low, high] = [0, 1].map(|next| f64::from(TENTHS[(at as usize + next).min(27)]));
+    (low + (high - low) * at.fract()) / 255.
+}
+
 impl Optics {
     fn dependency(&self, p: &EffectParams<'_>) -> Option<LayerDependency> {
         match self.mode {
@@ -121,9 +143,12 @@ impl Optics {
         }
     }
     fn radius(&self, v: Params<'_>) -> f64 {
+        if self.mode == Mode::Cross {
+            let [x, y] = blur::box_reach(cross_boxes(v), 3);
+            return f64::from(x.max(y).max(5));
+        }
         (match self.mode {
             Mode::Lens => v.f(1) * v.f(5).max(1.) + 1.,
-            Mode::Cross => v.f(1).max(v.f(2)) * 3.,
             // Gaussian Blur's AE kernel reaches 7σ.
             Mode::Channel => {
                 (1..=4).map(|i| v.f(i)).fold(0., f64::max) * BLURRINESS_TO_SIGMA * 7. + 4.
@@ -290,22 +315,24 @@ impl Optics {
             }
             Mode::Channel => channels::render(target, v, &input, roi),
             Mode::Cross => {
+                let repeat = v.b(4);
                 let mut axes = Vec::with_capacity(2);
-                for (id, axis) in [(1, [1., 0.]), (2, [0., 1.])] {
-                    let sigma = (v.f(id) * p.scale * BLURRINESS_TO_SIGMA) as f32;
-                    let edge = f32::from(v.b(4));
-                    let image = if sigma <= 0. {
+                for (r, axis) in cross_boxes(v).into_iter().zip([[1., 0.], [0., 1.]]) {
+                    let image = if r <= 0. {
                         input.clone()
+                    } else if r < 1. {
+                        let sigma = (-0.5 / near(r * CROSS_BOX).ln()).sqrt() as f32;
+                        let args = [axis[0], axis[1], sigma, f32::from(repeat)];
+                        let step = p.step();
+                        dispatch(target, "directional", &input, &input, roi, &[args], step)?
                     } else {
-                        dispatch(
-                            target,
-                            "directional",
-                            &input,
-                            &input,
-                            roi,
-                            &[[axis[0], axis[1], sigma, edge]],
-                            p.step(),
-                        )?
+                        let along = axis.map(|on| f64::from(on) * r);
+                        let edge = if repeat {
+                            blur::Edge::Repeat
+                        } else {
+                            blur::Edge::Transparent
+                        };
+                        blur::plan_box(input.rect, along, 3, edge, roi).encode(target, &input)?
                     };
                     axes.push(image);
                 }

@@ -258,6 +258,13 @@ fn evaluate(pixel:vec2f)->vec4f {
     var inside = matte.g;
     let outside = matte.b;
     var screen = select(aux_b(p).a, clipped(raw), cropped);
+    // Once the matte is clipped and rolled back, shrunk, softened or despotted, the edge
+    // colour's grey is there as the matte outside of the crops (AE 26.2.1).
+    let rolled = value(14)!=0. && (value(12)>0. || value(13)<100.);
+    let processed = vec4f(value(15),value(16),value(17),value(18))!=vec4f(0.);
+    if cropped && (any(processed) || rolled) {
+        screen = dot(source.rgb, vec3f(1./3.));
+    }
     if has(2u) && !cropped {
         let blurred = aux_c(p).a;
         screen = mix(screen, raw, saturate(4. * blurred * (1. - blurred)));
