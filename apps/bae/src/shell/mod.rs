@@ -69,7 +69,7 @@ use bae_gpu::{
     SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
 use bae_platform::single_instance::SingleInstanceError;
-use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
+use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, clipboard, crash};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
@@ -3586,11 +3586,13 @@ impl Shell {
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
         }
+        let alone = copies(&output.platform_output).then(clipboard::alone);
         view.egui_state.handle_platform_output_with_event_loop(
             &view.window,
             event_loop,
             output.platform_output,
         );
+        drop(alone);
 
         // Root-viewport commands from the UI (custom title bar: drag, minimize,
         // maximize, close …).
@@ -3651,6 +3653,7 @@ impl Shell {
             for pass in float_passes {
                 if let Some(f) = floats.get_mut(pass.id) {
                     f.typing = pass.platform.ime.is_some();
+                    let _alone = copies(&pass.platform).then(clipboard::alone);
                     f.state.handle_platform_output_with_event_loop(
                         &f.window,
                         event_loop,
@@ -4033,6 +4036,28 @@ fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window
     floats.borrow_mut().focused().map(|f| f.window.clone())
 }
 
+/// Whether egui may read the clipboard for `event`: a pressed paste shortcut (Ctrl+V,
+/// Shift+Insert, a Paste key).
+fn may_paste(event: &WindowEvent, modifiers: egui::Modifiers) -> bool {
+    use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+    let WindowEvent::KeyboardInput { event: key, .. } = event else {
+        return false;
+    };
+    let pastes = match &key.logical_key {
+        Key::Named(NamedKey::Paste | NamedKey::Insert) => true,
+        Key::Character(c) if c.eq_ignore_ascii_case("v") => modifiers.command,
+        _ => key.physical_key == PhysicalKey::Code(KeyCode::KeyV) && modifiers.command,
+    };
+    key.state.is_pressed() && pastes
+}
+
+/// Whether egui writes to the clipboard when it is given `output`.
+fn copies(output: &egui::PlatformOutput) -> bool {
+    use egui::OutputCommand::{CopyImage, CopyText};
+    let mut commands = output.commands.iter();
+    commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -4052,7 +4077,10 @@ fn feed_event(
         shift.0 = held;
     }
     let before = state.egui_input().events.len();
+    // egui reads the clipboard itself when a paste shortcut is pressed.
+    let alone = may_paste(event, state.egui_input().modifiers).then(clipboard::alone);
     let response = state.on_window_event(window, event);
+    drop(alone);
     #[cfg(windows)]
     if typing
         && let WindowEvent::KeyboardInput {
@@ -4587,6 +4615,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
                     let event = menu::text_edit_event(&inv.id, || {
+                        let _alone = clipboard::alone();
                         view.egui_state.clipboard_text().unwrap_or_default()
                     });
                     // The text field's window: a floating one with the
