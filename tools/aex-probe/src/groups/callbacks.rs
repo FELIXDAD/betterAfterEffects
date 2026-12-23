@@ -34,7 +34,8 @@ macro_rules! have {
 const JUNK: i32 = -77_777;
 
 pub fn ask(m: &mut Moment<'_>) {
-    if m.renders() && !m.params.is_null() {
+    // (A SmartFX render has no list of parameters.)
+    if m.renders() {
         // SAFETY: the host's callbacks, during its command.
         unsafe { run(m) }
     }
@@ -673,8 +674,10 @@ unsafe fn worlds(cx: &Moment<'_>) {
             cx.note("PF World Suite.PF_DisposeWorld", &case, err, told(&world));
         }
     }
-    let input = &(**cx.params).u.ld;
-    cx.note("PF_LayerDef", "input of this command", 0, told(input));
+    if !cx.params.is_null() {
+        let input = told(&(**cx.params).u.ld);
+        cx.note("PF_LayerDef", "input of this command", 0, input);
+    }
 }
 
 // -------------------------------------------------------------- addresses
