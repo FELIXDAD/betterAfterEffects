@@ -88,6 +88,9 @@ struct Request {
     /// The artboard goes into a comp of its own.
     #[serde(default)]
     comp: bool,
+    /// `outlines`: texts become shapes.
+    #[serde(default)]
+    texts: Option<String>,
     /// `one`, `objects` or `board`: pictures instead of layers to edit.
     #[serde(default)]
     pictures: Option<String>,
@@ -317,7 +320,13 @@ fn said(progress: &Progress) -> Json {
         .collect();
     let error = progress.failed.as_deref().map(bae_ui::tr);
     let longest = progress.longest_frame.map(|ms| (ms * 10.0).round() / 10.0);
-    json!({"layers": progress.layers, "error": error, "steps": steps, "longest_frame": longest})
+    json!({
+        "layers": progress.layers,
+        "error": error,
+        "steps": steps,
+        "longest_frame": longest,
+        "missing_fonts": progress.missing_fonts,
+    })
 }
 
 /// Takes down what is on the clipboard, unless it is known.
@@ -450,6 +459,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         flat: asked.flat,
         centered: asked.centered,
         board: asked.comp,
+        outlines: asked.texts.as_deref() == Some("outlines"),
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());
@@ -564,13 +574,15 @@ impl Ask {
                 if target.is_none() {
                     let group = UndoGroup::new();
                     let [width, height] = size.map(|v| v.round().clamp(4.0, 30_000.0) as u32);
-                    let mut params = json!({"width": width, "height": height});
+                    let mut params =
+                        json!({"width": width, "height": height, "folder": artwork::COMPS});
                     params[UNDO_GROUP] = json!(group);
                     let new = Invocation::with_params("comp.create", params);
                     let (_, made) = document.run_with_output(&new);
                     if let Ok(comp) = serde_json::from_value::<PrimPath>(made["path"].clone()) {
                         session.lock().open_comp(&comp);
-                        target = Target::of(document.stage(), session);
+                        target =
+                            Target::of(document.stage(), session).map(|t| t.at_playhead(session));
                         if let Some(target) = &mut target {
                             target.undo_group = Some(group);
                         }
@@ -823,6 +835,13 @@ mod tests {
         let copied = bae_interop_ai::read_native(art.as_bytes());
         let job = Job::new(Placing::default());
         let comp = target.comp.clone();
+        let folder = |of: &PrimPath| {
+            let folder = of.parent().unwrap();
+            query::display_name_of(document.stage(), &folder)
+        };
+        // Filed as in After Effects.
+        assert_eq!(folder(&comp), "合成");
+        assert_eq!(folder(&comp.parent().unwrap()), "Vector Bridge");
         job.place(copied, target, |mut placement| {
             while work(&mut placement, &mut document, &session, Duration::ZERO) {}
         });

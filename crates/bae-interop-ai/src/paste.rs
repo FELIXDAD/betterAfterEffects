@@ -7,6 +7,7 @@
 //! (each object by its own artboard); else, and where another program copied, the whole keeps
 //! its arrangement around the middle of the comp, 1 pt = 1 px.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bae_model::{AttrSpec, PrimPath, PrimSpec, PrimTree, PrimType, Stage, Value};
@@ -116,6 +117,8 @@ pub struct Placing {
     /// All of it is one layer, a comp as large as the artboard and named after it: of several
     /// artboards each is one.
     pub board: bool,
+    /// Texts are to become shapes: by whoever puts the layers into a comp, who has the fonts.
+    pub outlines: bool,
 }
 
 /// What of the artboard there is in the comp.
@@ -136,6 +139,7 @@ impl Default for Placing {
             flat: false,
             centered: true,
             board: false,
+            outlines: false,
         }
     }
 }
@@ -276,6 +280,30 @@ impl Copied {
         };
         let layers = self.doc.artboards.iter_mut().flat_map(|a| &mut a.layers);
         each_image(layers.flat_map(|l| &mut l.items), &mut fill);
+    }
+}
+
+impl Copied {
+    /// The fonts of its texts.
+    pub fn fonts(&self) -> BTreeSet<String> {
+        fn add(items: &[AiItem], out: &mut BTreeSet<String>) {
+            for item in items {
+                match item {
+                    AiItem::Group(g) => add(&g.items, out),
+                    AiItem::Text(t) => match &t.document {
+                        Some(d) if !d.runs.is_empty() => {
+                            out.extend(d.runs.iter().map(|r| r.style.font.to_string()));
+                        }
+                        _ => _ = out.insert(t.font.clone()),
+                    },
+                    _ => {}
+                }
+            }
+        }
+        let mut out = BTreeSet::new();
+        let layers = self.doc.artboards.iter().flat_map(|a| &a.layers);
+        layers.for_each(|l| add(&l.items, &mut out));
+        out
     }
 }
 

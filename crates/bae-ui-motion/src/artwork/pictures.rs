@@ -231,11 +231,13 @@ impl Job {
             duration: Time::from_seconds(1.0),
             pictures: target.pictures.clone(),
             start: None,
+            filed: false,
             undo_group: None,
         };
         let job = Job::new(Placing {
             fit: Fit::Whole,
             board: false,
+            outlines: false,
             ..self.placing
         });
         let placement = Placement::new(&job, copied, inside)?;

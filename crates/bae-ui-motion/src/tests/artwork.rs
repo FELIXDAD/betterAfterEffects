@@ -116,10 +116,11 @@ fn a_large_drawing_arrives_whole() {
 }
 
 /// A text on a path still runs along it when it is in the comp: along the mask of its own layer.
+/// And its font is said to be missing.
 #[test]
 fn a_text_keeps_its_path() {
     use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, AiTextPath, Artboard, Copied};
-    let mut text = AiText::new("Along", "ArialMT", 24.0);
+    let mut text = AiText::new("Along", "NoSuchFont-Regular", 24.0);
     let path = kurbo::BezPath::from_svg("M0 0C10 40 60 40 90 0").unwrap();
     text.path = Some(Box::new(AiTextPath {
         path: bae_vector::path::from_bez_path(&path).remove(0),
@@ -141,8 +142,10 @@ fn a_text_keeps_its_path() {
     let (comp, ..) = h.comp_with_layers();
     let target = Target::of(&h.stage, &h.session()).unwrap();
     let mut placement = None;
-    Job::new(Default::default()).place(Ok(copied), target, |p| placement = Some(p));
+    let job = Job::new(Default::default());
+    job.place(Ok(copied), target, |p| placement = Some(p));
     place(&mut h, placement.unwrap());
+    assert_eq!(job.progress().missing_fonts, ["NoSuchFont-Regular"]);
     let layer = &query::comp_layers(&h.stage, &comp)[0];
     let on = query::attr_spec(&h.stage, layer, "text:path").and_then(|s| s.value.clone());
     let mask = on.as_ref().and_then(|v| v.as_prim_ref()).unwrap();
@@ -150,6 +153,49 @@ fn a_text_keeps_its_path() {
         h.stage.prim(mask).is_some() && layer.is_ancestor_of(mask),
         "{mask}"
     );
+}
+
+/// Texts that are to be shapes are shapes only: no text is left, and one step takes them back.
+#[test]
+fn texts_become_shapes_where_that_is_asked_for() {
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, Artboard, Copied, Placing};
+    let mut layer = AiLayer::new("Layer");
+    for (text, y) in [("Ab", 20.0), ("c", 60.0)] {
+        let mut text = AiText::new(text, "ArialMT", 24.0);
+        text.position = [10.0, y];
+        layer.items.push(AiItem::Text(text));
+    }
+    let mut board = Artboard::new("", [100.0, 100.0]);
+    board.layers.push(layer);
+    let copied = Copied {
+        doc: AiDocument {
+            artboards: vec![board],
+            ..AiDocument::default()
+        },
+        boards: Vec::new(),
+    };
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let mut placement = None;
+    let placing = Placing {
+        outlines: true,
+        ..Placing::default()
+    };
+    Job::new(placing).place(Ok(copied), target, |p| placement = Some(p));
+    place(&mut h, placement.unwrap());
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!(layers.len(), 4);
+    for layer in &layers[..2] {
+        let kind = query::attr_spec(&h.stage, layer, "kind").and_then(|s| s.value.clone());
+        assert_eq!(
+            kind,
+            Some(bae_model::Value::Enum("shape".into())),
+            "{layer}"
+        );
+    }
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
 }
 
 /// A group with a clip among other things is a comp of its own, and a layer shows it.
