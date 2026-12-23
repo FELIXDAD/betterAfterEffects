@@ -37,7 +37,7 @@
     // the program can do) or follows from the rest.
     var SKIP = {};
     (function () {
-        var names = ["__proto__", "active", "activeCamera", "activeItem", "audioActive", "containingComp", "dirty",
+        var names = ["__proto__", "active", "activeCamera", "activeItem", "audioActive", "containingComp", "counters", "dirty",
             "dynamicLinkGUID", "elided", "file", "frameDuration", "frameTime", "index", "isEffect", "isMask",
             "isModified", "items", "layers", "mainSource", "markerProperty", "matchName", "missingFootagePath",
             "numItems", "numLayers", "numProperties", "parentProperty", "propertyDepth", "propertyIndex",

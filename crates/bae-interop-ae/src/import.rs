@@ -1054,6 +1054,15 @@ impl Importer<'_> {
                     self.settings.push(((*attr).to_owned(), theirs.clone()));
                 }
             }
+            for (attr, a) in &project.spec.attrs {
+                if let Some(theirs) = a
+                    .value
+                    .clone()
+                    .filter(|_| crate::aep::is_kept_setting(attr))
+                {
+                    self.settings.push((attr.clone(), theirs));
+                }
+            }
             return;
         }
         let here = stage.prim(&PrimPath::new("/project").expect("valid"));

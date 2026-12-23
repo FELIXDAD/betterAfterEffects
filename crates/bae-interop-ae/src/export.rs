@@ -299,14 +299,13 @@ fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(String, AttrSpe
 }
 
 /// What BAE keeps for its own viewers and panels that has no place in an
-/// AE file: viewer guides (a comp's, a footage item's), the comp's and a
-/// layer's marker lock, the comp's poster frame, a layer's Hide Locked
-/// Masks. Left out without a report, which would stop "Save as AE project".
+/// AE file: the comp's and a layer's marker lock, the comp's poster frame, a
+/// layer's Hide Locked Masks. Left out without a report, which would stop
+/// "Save as AE project".
 fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
     matches!(
         (prim_type, attr),
-        ("Comp", "guides" | "markers_locked" | "poster_time")
-            | ("Asset", "guides")
+        ("Comp", "markers_locked" | "poster_time")
             | ("Layer", "markers_locked" | "hide_locked_masks")
             // The plug-in providing an effect: AE finds it by the effect's
             // matchName. And which controls it shows, which AE asks it.
@@ -342,6 +341,8 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "premultiply_color",
         "solid_color",
         "loop",
+        "guides",
+        "file:frame_rate",
         "sequence:first_frame",
         "sequence:pattern",
         "file:original",
@@ -373,6 +374,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "renderer",
         "preserve_frame_rate",
         "preserve_resolution",
+        "guides",
     ];
     const LAYER: &[&str] = &[
         "kind",
@@ -403,7 +405,9 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "quality",
         "sampling",
         "transform:separate_dimensions",
+        "environment_layer",
         "light:type",
+        "light:source",
         "mesh:shape",
     ];
     const MASK: &[&str] = &[
