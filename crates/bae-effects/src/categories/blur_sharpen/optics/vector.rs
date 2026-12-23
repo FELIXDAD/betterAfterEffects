@@ -84,7 +84,7 @@ pub(super) fn render(
     let ways = pass(target, &kernel, [&map, input], near, grid, u)?;
     let kernel = line_kernel(&rt, target.format())?;
     let stride = (v.f(2).abs() * p.scale / TAPS).ceil().max(1.) as u32;
-    let mut line = |target: &mut dyn EffectTarget, image: &GpuImage, short: bool, rect| {
+    let line = |target: &mut dyn EffectTarget, image: &GpuImage, short: bool, rect| {
         let mut u = UniformWriter::with_size(LINE_BYTES as usize);
         let store = if short { p.step() } else { p.store() };
         u.u32(80, v.popup(1) as u32)
