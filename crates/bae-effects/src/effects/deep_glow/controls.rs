@@ -243,6 +243,16 @@ fn holds_a_value(kind: &ParamKind) -> bool {
 impl Controls {
     /// Those of the effect `plugin`; `None` when it is no such glow.
     pub fn of(plugin: &EffectDef) -> Option<Self> {
+        // Deep Glow 2 1.0.2 has the switch for wider and narrower channels, but draws the
+        // same with it: it is BAE's to draw from 1.1 on.
+        // (It shows its version, as "Deep Glow 2 v1.0.2".)
+        let mut names = plugin.params.iter().map(|p| p.name.as_str());
+        let shown = names.find_map(|n| n.strip_prefix("Deep Glow")?.split_once(" v"));
+        let version = plugin.plugin.as_ref().map(|p| p.version.as_str());
+        let version = shown.map(|(_, version)| version).or(version);
+        let mut parts = version.unwrap_or_default().split('.');
+        let mut part = || parts.next().and_then(|n| n.parse::<u32>().ok());
+        let draws_widths = (part(), part()) >= (Some(1), Some(1));
         let mut found: Vec<Found> = Vec::new();
         let mut decide = Vec::new();
         // The groups a parameter is in; what the plug-in keeps for old projects only
@@ -294,6 +304,9 @@ impl Controls {
                 }
                 (Some((_, _, Layer)), _) if p.flags.default_ref != OWN_LAYER => {
                     decide.push((p.id, Decides::NoLayer));
+                }
+                (Some((Control::Widths, ..)), _) if !draws_widths => {
+                    decide.push((p.id, Decides::Stays(p.default.clone())));
                 }
                 (Some((_, _, Number | Switch | Kind::Color)), _) => {}
                 _ => decide.push((p.id, Decides::Stays(p.default.clone()))),
@@ -453,6 +466,30 @@ pub(super) mod tests {
             slider(32, "Old Sparkle", 1.0),
             param(33, "", ParamKind::GroupEnd, None),
         ])
+    }
+
+    #[test]
+    fn a_switch_that_does_nothing_in_an_older_version_is_the_plug_ins() {
+        let on = [(3, Value::Bool(true))];
+        let draws = |version: &str| {
+            let switch = param(
+                3,
+                "Enable Glow Aberration",
+                ParamKind::Checkbox,
+                Some(Value::Bool(false)),
+            );
+            let mut effect = plugin(vec![
+                slider(1, "Radius", 5.0),
+                slider(2, "Exposure", 1.0),
+                switch,
+            ]);
+            let shown = format!("Deep Glow 2 v{version}");
+            let shown = param(9, &shown, ParamKind::Button, None);
+            effect.params.push(shown);
+            Controls::of(&effect).unwrap().draws(&on, &[])
+        };
+        assert!(!draws("1.0.2") && !draws("1.0"));
+        assert!(draws("1.1") && draws("1.1.0") && draws("2.0"));
     }
 
     #[test]
