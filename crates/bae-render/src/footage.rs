@@ -43,6 +43,11 @@ pub struct FootageFailure {
     pub layer: Option<bae_model::PrimPath>,
     /// What went wrong (the decoder's reason).
     pub message: String,
+    /// There is nothing to read: the file is missing, or a sequence skips the
+    /// number. After Effects renders colour bars for those; a file that is
+    /// there and cannot be read stops its render
+    /// ([`crate::export::ExportSettings::stop_at_unreadable`]).
+    pub missing: bool,
 }
 
 /// More failures than this in one frame are dropped.
@@ -77,6 +82,15 @@ impl Drop for LayerGuard {
 /// ([`crate::RenderedFrame::footage_failures`]), so an export says which
 /// frames show bars instead of passing them as rendered.
 pub fn footage_failed(file: &str, message: &str) {
+    note_failure(file, message, false);
+}
+
+/// [`footage_failed`] for what is not there ([`FootageFailure::missing`]).
+pub fn footage_missing(file: &str, message: &str) {
+    note_failure(file, message, true);
+}
+
+fn note_failure(file: &str, message: &str, missing: bool) {
     let layer = LAYER.with(|l| l.borrow().clone());
     FAILURES.with(|f| {
         let mut f = f.borrow_mut();
@@ -84,6 +98,7 @@ pub fn footage_failed(file: &str, message: &str) {
             file: file.to_owned(),
             layer,
             message: message.to_owned(),
+            missing,
         };
         if f.len() < MAX_FAILURES && !f.contains(&failure) {
             f.push(failure);
@@ -147,8 +162,8 @@ mod imp {
     use std::hash::BuildHasher;
 
     use bae_media::{
-        AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaFormats, MediaGpu, MediaLibrary,
-        OpenOptions, SequenceMode,
+        AlphaMode, ColorInfo, FrameCache, FrameRequest, MediaError, MediaFormats, MediaGpu,
+        MediaLibrary, OpenOptions, SequenceMode,
     };
     use bae_model::{FrameRate, Time};
     use rustc_hash::FxHashMap;
@@ -416,7 +431,14 @@ mod imp {
                     if self.bars.get().is_none() {
                         tracing::warn!("{}: {error}; colour bars are drawn", self.path.display());
                     }
-                    super::footage_failed(&self.path.display().to_string(), &error.to_string());
+                    // A sequence's error names the frame's own file.
+                    let (file, reason) = match &error {
+                        MediaError::Decode { path, message } => (path, message.clone()),
+                        MediaError::Io { path, source } => (path, source.to_string()),
+                        error => (&self.path, error.to_string()),
+                    };
+                    let missing = matches!(error, MediaError::MissingFrame { .. });
+                    super::note_failure(&file.display().to_string(), &reason, missing);
                     return self
                         .bars
                         .get_or_init(|| crate::bars::ColorBars::new(self.size, None))

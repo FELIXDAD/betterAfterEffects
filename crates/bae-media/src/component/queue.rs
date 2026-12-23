@@ -31,6 +31,15 @@ impl State {
     }
 }
 
+/// The decoding thread is gone (it could not start, or panicked): unlike a
+/// read that was interrupted, the next one gets no further.
+fn stopped() -> MediaError {
+    MediaError::Platform {
+        framework: "FFmpeg",
+        message: "the decoder stopped".into(),
+    }
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
@@ -167,7 +176,7 @@ impl Queue {
             );
         }
         if self.worker.is_none() {
-            return Err(MediaError::Canceled);
+            return Err(stopped());
         }
         let mut state = self.shared.state.lock();
         // A late presentation may skip a few frames. Consume the queued
@@ -188,7 +197,7 @@ impl Queue {
             while state.ready.is_empty() && !state.stop {
                 self.shared.wake.wait(&mut state);
             }
-            let frame = state.ready.pop_front().ok_or(MediaError::Canceled)?;
+            let frame = state.ready.pop_front().ok_or_else(stopped)?;
             if frame.is_err() {
                 state.head = None;
                 return frame;

@@ -548,7 +548,7 @@ impl SourceResolver for Resolver<'_> {
                 "{}: the file of {} is missing; colour bars are drawn",
                 footage.asset, footage.name
             ));
-            crate::footage::footage_failed(&footage.name, "the file is missing");
+            crate::footage::footage_missing(&footage.name, "the file is missing");
             return self.placeholder(footage).map(Some);
         };
         match self.footage.get(file, footage, self.clips) {
@@ -560,7 +560,12 @@ impl SourceResolver for Resolver<'_> {
                     "{message}; colour bars are drawn for {}",
                     footage.name
                 ));
-                crate::footage::footage_failed(&file.display().to_string(), &message);
+                let note = if file.exists() {
+                    crate::footage::footage_failed
+                } else {
+                    crate::footage::footage_missing
+                };
+                note(&file.display().to_string(), &message);
                 self.placeholder(footage).map(Some)
             }
         }
