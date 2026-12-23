@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect,
+    ROW_ALIGN, Rect, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -388,7 +388,7 @@ pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
 /// A world's pixels, zeroed, as aligned as AE's: from a page for a world of a
 /// page or more, else from 128 bytes (AE 26.2.1 on macOS). Plug-ins load
 /// them with vector instructions that need it, and the system's allocator
-/// gives 16 bytes on Windows.
+/// gives 16 bytes on Windows. As in AE, [`WORLD_SLACK`] more bytes follow them.
 struct Pixels {
     data: std::ptr::NonNull<u8>,
     layout: std::alloc::Layout,
@@ -397,9 +397,9 @@ struct Pixels {
 impl Pixels {
     fn new(len: usize) -> Pixels {
         let align = if len >= 4096 { 4096 } else { 128 };
-        let layout = std::alloc::Layout::from_size_align(len.max(1), align)
+        let layout = std::alloc::Layout::from_size_align(len + WORLD_SLACK, align)
             .unwrap_or_else(|_| std::alloc::Layout::new::<u8>());
-        // SAFETY: the layout is not empty.
+        // SAFETY: the layout is not empty (the slack).
         let data = unsafe { std::alloc::alloc_zeroed(layout) };
         let data =
             std::ptr::NonNull::new(data).unwrap_or_else(|| std::alloc::handle_alloc_error(layout));
@@ -8208,6 +8208,27 @@ pub(crate) mod tests {
             assert!(deep.is_null() && float.is_null());
             assert_eq!(bytes.cast(), world.data);
             free_world(&mut world);
+        }
+    }
+
+    /// A world's memory goes on after its last row, as AE's does: plug-ins
+    /// write a little past it (Red Giant Universe).
+    #[test]
+    fn worlds_have_room_after_them() {
+        for (w, h, format) in [(64, 64, ARGB32), (3, 2, ARGB64), (0, 5, ARGB128)] {
+            // SAFETY: all-zero is a valid PF_EffectWorld.
+            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(w, h, format, &mut world);
+            // SAFETY: `make_world` hangs the pixels off `reserved0`.
+            let pixels = unsafe { &*world.reserved0.cast::<Pixels>() };
+            let used = world.rowbytes as usize * world.height as usize;
+            assert!(pixels.layout.size() >= used + WORLD_SLACK);
+            // SAFETY: inside the memory just measured.
+            unsafe {
+                let end = world.data.cast::<u8>().add(used);
+                std::ptr::write_bytes(end, 0xAB, WORLD_SLACK);
+                free_world(&mut world);
+            }
         }
     }
 
