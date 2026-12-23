@@ -64,6 +64,16 @@ fn hard(b: f32, s: f32) -> f32 {
     }
 }
 
+/// How light Darker and Lighter Color find a colour, in the project's integers.
+fn tone(c: [f32; 3], depth: bae_render::BitDepth) -> f32 {
+    let light = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    match depth {
+        bae_render::BitDepth::Bpc8 => (light * 255.).round(),
+        bae_render::BitDepth::Bpc16 => (light * 32768.).round(),
+        _ => light,
+    }
+}
+
 pub fn pixel(
     mode: BlendMode,
     src: [f32; 4],
@@ -113,8 +123,8 @@ pub fn pixel(
         return result;
     }
     let whole = match mode {
-        DarkerColor if front.iter().sum::<f32>() >= back.iter().sum() => back,
-        LighterColor if front.iter().sum::<f32>() <= back.iter().sum() => back,
+        DarkerColor if tone(front, depth) >= tone(back, depth) => back,
+        LighterColor if tone(front, depth) <= tone(back, depth) => back,
         _ => front,
     };
     let mut out = [0.; 4];
