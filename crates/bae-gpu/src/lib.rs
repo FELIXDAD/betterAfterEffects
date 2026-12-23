@@ -29,6 +29,7 @@ pub mod external;
 mod module;
 pub mod native;
 mod pace;
+mod stopped;
 pub mod surface;
 pub mod testing;
 pub mod timer;
@@ -48,6 +49,7 @@ pub use context::{
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
 pub use pace::Pace;
+pub use stopped::{DRAWN_AGAIN, drawn_whole, simulate_stopped_submission, stopped_submissions};
 pub use surface::{
     PresentModePreference, SurfaceColorInfo, SurfaceColorPreference, SurfaceFrame, SurfaceOptions,
     WindowSurface,

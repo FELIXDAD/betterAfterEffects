@@ -2976,6 +2976,69 @@ fn essential_graphics_list_and_overrides() {
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
 
+/// Pre-compose ▸ Leave All Attributes on a pre-comp layer: the values it gives
+/// the published properties of its comp go inside with the layer showing
+/// that comp, with their keys, and the picture stays.
+#[test]
+fn leaving_attributes_hands_published_values_over() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let inner = f.comp();
+    let card = f.layer(&inner, "solid", json!({}));
+    let main = f.comp();
+    let a = f.layer(&main, "pre_comp", json!({"source": inner}));
+    f.run("layer.shift_time", json!({"layers": [a], "delta": SEC}));
+    let mut attrs = Vec::new();
+    for attr in ["transform:opacity", "transform:rotation"] {
+        f.run("essential.add", json!({"path": card, "attr": attr}));
+        let listed = essential::properties(&f.stage, &inner);
+        let added = listed.iter().find(|p| p.attr == attr).unwrap();
+        attrs.push(added.override_attr());
+    }
+    let [opacity, rotation] = &attrs[..] else {
+        panic!()
+    };
+    let value = |v: f64| json!({"type": "float", "value": v});
+    f.run(
+        "attr.set_animated",
+        json!({"path": a, "attr": opacity, "animated": true, "time": 0}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": opacity, "time": SEC, "value": value(20.0)}),
+    );
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": rotation, "time": 0, "value": value(30.0)}),
+    );
+    // (Keys are in the layer's time.) The card's opacity as the comp shows it.
+    let shown = |f: &Fx, t: i64| {
+        let mut comp = bae_anim::evaluate_comp(&f.stage, &main, Time(t)).unwrap();
+        loop {
+            let layer = comp.layers.swap_remove(0);
+            let LayerSource::Comp { nested, .. } = layer.source else {
+                return layer.opacity;
+            };
+            comp = *nested.unwrap();
+        }
+    };
+    let times = [SEC, 3 * SEC / 2, 2 * SEC];
+    let before = times.map(|t| shown(&f, t));
+    assert!((before[1] - 0.6).abs() < 1e-6, "{before:?}");
+    let out = f.run("layer.precompose", json!({"layers": [a], "mode": "leave"}));
+    let new = p(out["comp"].as_str().unwrap());
+    let inside = query::comp_layers(&f.stage, &new).remove(0);
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&inside, rotation), Some(Value::Float(30.0)));
+    for attr in &attrs {
+        assert!(query::attr_spec(&f.stage, &a, attr).is_none(), "{attr}");
+    }
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(times.map(|t| shown(&f, t)), before);
+    assert_eq!(f.value(&a, rotation), Some(Value::Float(30.0)));
+}
+
 /// Deleting what a comp publishes takes the published properties with it, and
 /// the values pre-comp layers gave them; the others stay (AE 26.2.1).
 #[test]
@@ -3808,6 +3871,39 @@ fn a_presets_shapes_go_into_an_empty_shape_layer_or_a_new_one() {
         json!({"parent": parent, "items": [{"path": copied, "tree": group}]}),
     );
     assert_eq!(fx.stage.children(&parent).len(), 1);
+}
+
+/// A comp may be called "layers", as what holds the layers of a comp is: what
+/// is copied in it goes where it goes from any other.
+#[test]
+fn content_of_a_comp_called_layers_is_pasted_where_it_belongs() {
+    let mut fx = Fx::new();
+    let out = fx.run(
+        "comp.create",
+        json!({"name": "layers", "width": 100, "height": 100, "fps": 24, "duration": SEC}),
+    );
+    let comp = p(out["path"].as_str().unwrap());
+    assert_eq!(comp.name(), "layers");
+    let [from, to] = [0; 2].map(|_| fx.layer(&comp, "solid", json!({})));
+    let shapes = [0; 2].map(|_| fx.layer(&comp, "shape", json!({})));
+    let into = |layer: &PrimPath, copied: PrimPath| {
+        let into = bae_motion::content::content_container(&fx.stage, layer, &copied);
+        into.map(|p| p.to_string())
+    };
+    for folder in ["masks", "effects"] {
+        let copied = from.child(folder).unwrap().child("one").unwrap();
+        assert_eq!(into(&to, copied), Some(format!("{to}/{folder}")));
+    }
+    let group = shapes[0]
+        .child("contents")
+        .unwrap()
+        .child("layers")
+        .unwrap();
+    let expected = Some(format!("{}/contents", shapes[1]));
+    assert_eq!(into(&shapes[1], group.clone()), expected);
+    // What is in a group called so too.
+    let inside = group.child("layers").unwrap().child("Rect").unwrap();
+    assert_eq!(into(&shapes[1], inside), expected);
 }
 
 /// Moving a layer in time moves its out point with it, also a layer without

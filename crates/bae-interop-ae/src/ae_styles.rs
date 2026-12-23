@@ -26,6 +26,33 @@ pub(crate) struct TakenOver {
     pub pattern: bool,
 }
 
+/// The style property AE's words `attr` name on a layer.
+pub(crate) fn field_of(attr: &str) -> Option<&'static Field> {
+    let path = names::decode(attr)?;
+    let [root, group, .., property] = &path[..] else {
+        return None;
+    };
+    if root.match_name != LAYER_STYLES {
+        return None;
+    }
+    let group = match group.match_name.as_str() {
+        "ADBE Blend Options Group" => &GROUPS[0],
+        g => styles::group(g.strip_suffix("/enabled")?)?,
+    };
+    let mut fields = group.fields.iter();
+    fields.find(|f| f.match_name == property.match_name)
+}
+
+/// AE's values in `a` as BAE's field `f` keeps them.
+pub(crate) fn retype(f: &Field, a: &mut AttrSpec) {
+    if let Some(v) = &mut a.value {
+        *v = typed(f.kind, v);
+    }
+    for k in a.keyframes.values_mut() {
+        k.value = typed(f.kind, &k.value);
+    }
+}
+
 /// Takes a layer's AE layer styles (in `attrs`) over as BAE's own styles
 /// prim; what BAE has no place for (Pattern Overlay's properties) stays in
 /// `attrs`. `None` when `attrs` do not say whether the group is on: an
@@ -90,12 +117,7 @@ pub(crate) fn take_over(attrs: &mut BTreeMap<String, AttrSpec>) -> Option<TakenO
         match field {
             Some(f) => {
                 let mut a = attrs.remove(&key).expect("listed above");
-                if let Some(v) = &mut a.value {
-                    *v = typed(f.kind, v);
-                }
-                for k in a.keyframes.values_mut() {
-                    k.value = typed(f.kind, &k.value);
-                }
+                retype(f, &mut a);
                 params.insert(param_attr(f.id), a);
             }
             // A property of a style not added (a script export lists them

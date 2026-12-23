@@ -63,18 +63,6 @@ fn name_of(stage: &Stage, path: &PrimPath) -> String {
         .unwrap_or_else(|| path.name().to_owned())
 }
 
-/// The layer a property's prim belongs to.
-fn layer_of(path: &PrimPath) -> Option<PrimPath> {
-    let mut p = Some(path.clone());
-    while let Some(q) = p {
-        if q.parent().is_some_and(|f| f.name() == "layers") {
-            return Some(q);
-        }
-        p = q.parent();
-    }
-    None
-}
-
 /// Publishes `attr` of `path` in `comp`'s list (before `at` when given) and
 /// shows that comp in the panel.
 fn publish(
@@ -86,7 +74,7 @@ fn publish(
     label: &str,
     at: Option<(PrimPath, usize)>,
 ) {
-    let layer = layer_of(path).map(|l| query::display_name_of(cx.stage, &l));
+    let layer = path.layer().map(|l| query::display_name_of(cx.stage, &l));
     let name = match layer {
         Some(l) if attr == essential::MEDIA => l,
         Some(l) if !label.is_empty() => format!("{l} {label}"),
@@ -453,7 +441,7 @@ impl EssentialGraphicsPanel {
                         let dims = match &v {
                             Value::Vec2(_) => 2,
                             Value::Vec3(_) => {
-                                let layer = layer_of(target);
+                                let layer = target.layer();
                                 let flat = layer.is_some_and(|l| !common::is_3d(stage, &l))
                                     && matches!(
                                         attr.as_str(),
@@ -607,7 +595,7 @@ pub(crate) fn reveal(
     target: &PrimPath,
     attr: &str,
 ) {
-    let Some(layer) = layer_of(target) else {
+    let Some(layer) = target.layer() else {
         return;
     };
     let Some(comp) = layer.parent().and_then(|l| l.parent()) else {

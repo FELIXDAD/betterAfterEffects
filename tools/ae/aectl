@@ -45,12 +45,23 @@ nap() { perl -e "select(undef,undef,undef,$1)"; }
 # which serializes individual aectl calls, including calls made inside this scope.
 SHARED_LOCK="${BAE_AE_LOCK_DIR:-/private/tmp/bae-locks}/ae.lock"
 shared_owner=""
+closed_leftover=""
 
 release_shared_lock() {
+  # Nothing may end this before the lock is gone. With SIGPIPE a word written to a pipe that
+  # nobody reads any more (`aectl eval ... | head -1`) did, and everyone waited (2026-12-23).
+  trap '' PIPE HUP INT TERM
   [[ -z "$shared_owner" ]] || close_leftover
   if [[ -n "$shared_owner" && "$(cat "$SHARED_LOCK/owner" 2>/dev/null)" == "$shared_owner" ]]; then
     rm "$SHARED_LOCK/owner" && rmdir "$SHARED_LOCK"
   fi
+  [[ -z "$closed_leftover" ]] || log "closed the unsaved project the script built (to keep one between calls, run them in 'aectl lock -- ...')"
+}
+
+# Whether the process that took the shared lock is gone (killed: it could not release it).
+abandoned() {
+  local owner; owner=$(cat "$SHARED_LOCK/owner" 2>/dev/null)
+  [[ "$owner" =~ ^[0-9]+-[0-9]+$ ]] && ! kill -0 "${owner%-*}" 2>/dev/null
 }
 
 acquire_shared_lock() {
@@ -64,6 +75,11 @@ acquire_shared_lock() {
     if (( ! waiting )); then
       log "waiting for the shared After Effects lock ($SHARED_LOCK)"
       waiting=1
+    fi
+    # Its command may still use AE: a person decides, but does not have to find it out.
+    if (( waiting == 1 )) && abandoned; then
+      log "the process that holds it (pid $(cut -d- -f1 "$SHARED_LOCK/owner" 2>/dev/null)) is gone. When what it started has ended too: rm -r '$SHARED_LOCK'"
+      waiting=2
     fi
     sleep 1
   done
@@ -424,7 +440,7 @@ close_leftover() {
     "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 20 seconds' \
       -e "tell application id \"$BUNDLE_ID\" to DoScript \"(function () { var p = app.project; if (p.revision !== $revision || p.renderQueue.rendering) return; app.beginSuppressDialogs(); try { if (p.close(CloseOptions.DO_NOT_SAVE_CHANGES)) new File('$file').remove(); } finally { app.endSuppressDialogs(false); } })();\"" \
       -e 'end timeout' >/dev/null 2>&1
-    [[ -f "$file" ]] || log "closed the unsaved project the script built (to keep one between calls, run them in 'aectl lock -- ...')"
+    [[ -f "$file" ]] || closed_leftover=1
   fi
   rm -f "$file"
 }

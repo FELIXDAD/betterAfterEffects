@@ -128,6 +128,42 @@ impl PrimPath {
         std::iter::successors(self.parent(), PrimPath::parent)
     }
 
+    /// The layer this path is or is below, and the rest of the path from
+    /// there (`effects/Glow`; empty for the layer), by the places alone:
+    /// `<comp>/layers/<layer>` and below it its effects, masks … Anything may
+    /// be called "layers" itself: a comp, a layer, a group of shapes. For a
+    /// prim that is there its type tells (`bae_motion::query::owning_layer`).
+    pub fn layer_and_rest(&self) -> Option<(PrimPath, &str)> {
+        /// What a layer holds.
+        const PARTS: [&str; 8] = [
+            "effects",
+            "masks",
+            "contents",
+            "animators",
+            "markers",
+            "motion_trackers",
+            "layer_styles",
+            "essential",
+        ];
+        // Of each name: where it starts.
+        let names: Vec<(usize, &str)> = self
+            .segments()
+            .map(|s| (s.as_ptr() as usize - self.0.as_ptr() as usize, s))
+            .collect();
+        // `layers` with a comp before it and a layer after.
+        let mut places = (1..names.len().saturating_sub(1)).filter(|i| names[*i].1 == "layers");
+        let holds = |i: &usize| names.get(i + 2).is_none_or(|(_, n)| PARTS.contains(n));
+        let at = places.clone().find(holds).or(places.next_back())?;
+        let end = names[at + 1].0 + names[at + 1].1.len();
+        let rest = self.0[end..].trim_start_matches('/');
+        Some((Self::from_ancestor(&self.0[..end]), rest))
+    }
+
+    /// The layer this path is or is below ([`Self::layer_and_rest`]).
+    pub fn layer(&self) -> Option<PrimPath> {
+        self.layer_and_rest().map(|(layer, _)| layer)
+    }
+
     /// The child of `folder` that this path is or is below.
     pub fn child_of_holding(&self, folder: &PrimPath) -> Option<PrimPath> {
         if !folder.is_ancestor_of(self) {
@@ -259,6 +295,52 @@ impl std::borrow::Borrow<str> for PrimPath {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_path_says_which_layer_it_is_in() {
+        for (path, layer) in [
+            ("/comps/main", None),
+            ("/comps/main/layers", None),
+            (
+                "/comps/main/layers/Solid",
+                Some(("/comps/main/layers/Solid", "")),
+            ),
+            (
+                "/main/layers/Solid/masks/m",
+                Some(("/main/layers/Solid", "masks/m")),
+            ),
+            // A comp called so, also in a folder; a folder; a layer.
+            ("/layers", None),
+            ("/layers/layers", None),
+            ("/layers/layers/Solid", Some(("/layers/layers/Solid", ""))),
+            (
+                "/comps/layers/layers/Solid/effects/e",
+                Some(("/comps/layers/layers/Solid", "effects/e")),
+            ),
+            ("/layers/main", None),
+            ("/layers/main/layers/S", Some(("/layers/main/layers/S", ""))),
+            ("/main/layers/layers", Some(("/main/layers/layers", ""))),
+            (
+                "/main/layers/layers/effects/e",
+                Some(("/main/layers/layers", "effects/e")),
+            ),
+            // A group of shapes, and one in it.
+            (
+                "/main/layers/S/contents/layers/contents/layers/Rect",
+                Some(("/main/layers/S", "contents/layers/contents/layers/Rect")),
+            ),
+            // Something of a layer's that is not in the list.
+            (
+                "/main/layers/S/other/x",
+                Some(("/main/layers/S", "other/x")),
+            ),
+        ] {
+            let path = PrimPath::new(path).unwrap();
+            let found = path.layer_and_rest();
+            let found = found.as_ref().map(|(l, rest)| (l.as_str(), *rest));
+            assert_eq!(found, layer, "{path}");
+        }
+    }
 
     #[test]
     fn self_and_ancestors_are_prefixes_nearest_first() {

@@ -501,12 +501,9 @@ pub fn content_container(
     layer: &PrimPath,
     copied: &PrimPath,
 ) -> Option<PrimPath> {
-    let s = copied.as_str();
-    // `/comps/<comp>/layers/<layer>/<rest…>/<name>`
-    let after = s.find("/layers/")? + "/layers/".len();
-    let rest = &s[after..];
-    let rel = &rest[rest.find('/')? + 1..];
-    let rel = rel.rsplit_once('/').map(|(dir, _)| dir)?;
+    // `<layer>/<rest…>/<name>`; what was cut is not there anymore.
+    let (_, rest) = copied.layer_and_rest()?;
+    let rel = rest.rsplit_once('/').map(|(dir, _)| dir)?;
     let nested = PrimPath::new(&format!("{layer}/{rel}")).ok()?;
     if stage.has_prim(&nested) {
         return Some(nested);

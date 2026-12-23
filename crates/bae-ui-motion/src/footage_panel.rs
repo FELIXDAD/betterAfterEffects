@@ -101,7 +101,9 @@ struct Gpu {
     registry: Arc<ViewportTextureRegistry>,
     id: ViewportTextureId,
     renderer: Renderer,
-    last: Option<(PrimPath, Time, u64, u64)>,
+    /// What the published frame was drawn from, the last of it
+    /// [`bae_gpu::stopped_submissions`].
+    last: Option<(PrimPath, Time, u64, u64, u64)>,
 }
 
 impl Gpu {
@@ -145,6 +147,7 @@ impl Gpu {
             time,
             stage.revision(),
             snapshot.generation,
+            bae_gpu::stopped_submissions(),
         );
         if self.last.as_ref() != Some(&key) {
             let view = stage.prim(&footage.asset)?;

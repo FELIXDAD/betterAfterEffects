@@ -59,7 +59,7 @@ fn on(v: &Value) -> bool {
 /// `super::property`) and a slider's range. The ranges are AE's slider
 /// ranges: the valid range up to 100, but Bevel and Emboss' Depth and
 /// Size and Gradient Overlay's Scale go to their maximum.
-fn kind(f: &Field) -> (u8, Option<(f64, f64)>) {
+pub(super) fn kind(f: &Field) -> (u8, Option<(f64, f64)>) {
     let blending = f.id < 100;
     match f.kind {
         Control::Number(_, min, max) => {
@@ -83,6 +83,29 @@ fn kind(f: &Field) -> (u8, Option<(f64, f64)>) {
         // Never written (`Chunks::layer_styles`).
         Control::Gradient => (effects::NO_DATA, None),
     }
+}
+
+/// The style property `attr` (of a `layer_styles` prim) and its place under
+/// the layer; `None` for a gradient, which AE does not publish.
+pub(super) fn place(attr: &str) -> Option<(&'static Field, Vec<String>)> {
+    let id = bae_model::effect::param_id(attr)?;
+    let (group, f) = GROUPS
+        .iter()
+        .find_map(|g| Some((g, g.fields.iter().find(|f| f.id == id)?)))?;
+    if matches!(f.kind, Control::Gradient) {
+        return None;
+    }
+    let mut place = vec!["ADBE Layer Styles".to_owned()];
+    if std::ptr::eq(group, &GROUPS[0]) {
+        place.push("ADBE Blend Options Group".to_owned());
+        if !matches!(f.kind, Control::Angle(_)) {
+            place.push("ADBE Adv Blend Group".to_owned());
+        }
+    } else {
+        place.push(format!("{}/enabled", group.token));
+    }
+    place.push(f.match_name.to_owned());
+    Some((f, place))
 }
 
 /// Whether `a` (of field `f`) is at AE's default, which BAE's style

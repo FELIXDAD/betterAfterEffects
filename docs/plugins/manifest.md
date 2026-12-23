@@ -114,9 +114,11 @@ writes = "tmp"                      # output 或中间纹理名
 entry = "blur_vertical"
 reads = ["tmp"]
 writes = "output"                   # 最后一个 pass 必须写 output
+when = "params.radius > 5"          # 可选：成立时才执行这个 pass，只能用在写 output 的 pass 上
+zero_workgroup_memory = false       # 可选，默认 true：着色器自己先写后读 var<workgroup> 时，不再替它清零
 ```
 
-规则：pass 按顺序执行；中间纹理要先被写过才能被读；pass 不能读自己的目标；入口实际读到的源必须列在 `reads` 里（宿主在加载时检查）。
+规则：pass 按顺序执行；同一个输出有几种画法时，每种一个 pass，用 `when` 选一个（至少要有一个写 output 的成立）；中间纹理要先被写过才能被读；pass 不能读自己的目标；入口实际读到的源必须列在 `reads` 里（宿主在加载时检查）。`var<workgroup>` 有几千个数时最好自己清零并写上 `zero_workgroup_memory = false`：自动清零会让 Windows 的着色器编译多花一分钟以上。
 
 ## `[[effect.param]]`
 

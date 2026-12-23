@@ -208,7 +208,8 @@ impl GpuFrames {
         };
         let samples = Arc::new(bae_anim::ImageSamples::new());
         evaluator.set_image_samples(Some(samples.clone()));
-        let rendered = (|| {
+        let rendered = bae_gpu::drawn_whole(|| {
+            samples.clear();
             let mut rc = evaluator.evaluate(stage, &req.comp, req.time)?;
             for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
@@ -233,7 +234,7 @@ impl GpuFrames {
             let [r, g, b, _] = rc.background;
             renderer.set_display_transform(bae_render::export::output_color(stage, false).as_ref());
             renderer.read_rgba8(&frame, OutputAlpha::Over([r, g, b]))
-        })();
+        });
         evaluator.set_image_samples(None);
         let _ = evaluator.take_warnings();
         let image = rendered?;

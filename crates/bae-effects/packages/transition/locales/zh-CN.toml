@@ -1,16 +1,3 @@
-[effect.iris-wipe]
-name = "光圈擦除"
-keywords = ["光圈"]
-
-[effect.iris-wipe.params]
-iris_center = "光圈中心"
-iris_points = "点光圈"
-outer_radius = "外径"
-use_inner_radius = "使用内径"
-inner_radius = "内径"
-rotation = "旋转"
-feather = "羽化"
-
 [effect.cc-grid-wipe]
 name = "CC Grid Wipe"
 keywords = ["网格"]

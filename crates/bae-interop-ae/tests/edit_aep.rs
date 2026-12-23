@@ -1213,3 +1213,31 @@ fn published_properties_stay_over_saves() {
         assert_eq!(is.len(), want.len(), "save {round}");
     }
 }
+
+/// A comp that publishes nothing any more keeps the name its template had.
+#[test]
+fn a_templates_name_outlives_its_list() {
+    let original = fixtures()
+        .into_iter()
+        .find(|(n, _)| n == "essential_groups");
+    let Some((_, file)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&file).unwrap());
+    let mut project = Project::open(&file, &defs);
+    let before = project.export();
+    let author = project.author.clone();
+    let list = PrimPath::new("/Kinds/essential").unwrap();
+    let entries = project.stage.children(&list);
+    let clear = |tx: &mut bae_model::Transaction<'_>| {
+        let mut all = entries.into_iter();
+        all.try_for_each(|path| tx.apply(Op::DeletePrim { path }))
+    };
+    project.stage.transact(&author, "Clear", clear).unwrap();
+    let (file, _) = check("cleared", &file, &before, &project).unwrap().unwrap();
+    let back = Project::open(&file, &defs);
+    assert!(back.stage.children(&list).is_empty());
+    let kinds = back.stage.prim(&PrimPath::new("/Kinds").unwrap()).unwrap();
+    let name = kinds.value("essential_name");
+    assert_eq!(name, Some(&Value::String("All Kinds".into())));
+}

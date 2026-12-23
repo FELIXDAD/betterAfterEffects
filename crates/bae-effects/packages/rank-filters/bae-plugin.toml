@@ -18,6 +18,9 @@ ae_match_names = ["ADBE Dust & Scratches"]
 shader = "shaders/dust_scratches.wgsl"
 includes = ["shaders/rank.wgsl"]
 identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.27 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
 
 [effect.roi]
 read = "params.radius"
@@ -26,6 +29,14 @@ read = "params.radius"
 entry = "dust_scratches"
 reads = ["input"]
 writes = "output"
+when = "params.radius * frame.downsample_x < 5.5"
+
+[[effect.pass]]
+entry = "dust_scratches_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
 
 [[effect.param]]
 id = 1
@@ -59,6 +70,9 @@ ae_match_names = ["ADBE PS Median"]
 shader = "shaders/median.wgsl"
 includes = ["shaders/rank.wgsl"]
 identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.27 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
 
 [effect.roi]
 read = "params.radius"
@@ -67,6 +81,14 @@ read = "params.radius"
 entry = "median"
 reads = ["input"]
 writes = "output"
+when = "params.radius * frame.downsample_x < 5.5"
+
+[[effect.pass]]
+entry = "median_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
 
 [[effect.param]]
 id = 1
@@ -92,6 +114,9 @@ ae_match_names = ["ADBE Median"]
 shader = "shaders/median.wgsl"
 includes = ["shaders/rank.wgsl"]
 identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.27 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
 
 [effect.roi]
 read = "params.radius"
@@ -100,6 +125,14 @@ read = "params.radius"
 entry = "median_inside"
 reads = ["input"]
 writes = "output"
+when = "params.radius * frame.downsample_x < 5.5"
+
+[[effect.pass]]
+entry = "median_inside_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
 
 [[effect.param]]
 id = 1
