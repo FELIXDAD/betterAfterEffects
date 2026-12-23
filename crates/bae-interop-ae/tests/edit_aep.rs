@@ -889,6 +889,19 @@ fn comps_made_after_a_save_do_not_take_their_folders_place() {
     assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
 }
 
+/// A project nothing was changed in is the one it was read as, ids and all:
+/// saved, its file stays as it is.
+#[test]
+fn what_was_not_changed_is_the_same_with_its_ids() {
+    for (name, original) in fixtures() {
+        let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+        let before = Project::open(&original, &defs).export();
+        let again = Project::open(&original, &defs).export();
+        let again = aep::with_ids(again, Some((&before, &original)));
+        assert!(again.prims == before.prims, "{name}");
+    }
+}
+
 /// Each comp BAE writes takes ids of its own for its views, which the project
 /// does not know: of what was made after the save some got one of them. And
 /// what got another id for that keeps it, at every save.
@@ -970,8 +983,9 @@ fn comps_and_layers_after_saves(name: &str, original: Vec<u8>) {
         for comp in comps.flat_map(|c| &c.children) {
             let layers = comp.children.iter().filter(|c| c.name == "layers");
             for t in layers.flat_map(|l| &l.children).chain([comp]) {
-                let own = t.spec.attrs["ae:own_id"].value.clone();
                 let id = t.spec.attrs["ae:id"].value.clone();
+                let own = t.spec.attrs.get("ae:own_id");
+                let own = own.map_or(id.clone(), |a| a.value.clone());
                 let was = kept.entry(format!("{own:?}")).or_insert(id.clone());
                 assert_eq!(*was, id, "{name}: {}/{}", comp.name, t.name);
             }
