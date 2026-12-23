@@ -31,3 +31,4 @@ callback	in_data->utils->colorCB	*	aex-runner color.rs: AE's answers
 suite	PF Color Suite	*	aex-runner color.rs: AE's answers
 suite	PF Color16 Suite	*	aex-runner color.rs: AE's answers
 suite	PF ColorFloat Suite	*	aex-runner color.rs: AE's answers
+arbitrary data function	PF_Arbitrary	PF_Arbitrary_INTERP_FUNC	bae-anim curve.rs: AE's answers

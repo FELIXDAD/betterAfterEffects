@@ -146,7 +146,7 @@ arbitrary data function	PF_Arbitrary		PF_Arbitrary_COPY_FUNC	no
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_FLAT_SIZE_FUNC	yes	
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_FLATTEN_FUNC	yes	
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_UNFLATTEN_FUNC	yes	
-arbitrary data function	PF_Arbitrary		PF_Arbitrary_INTERP_FUNC	no	
+arbitrary data function	PF_Arbitrary		PF_Arbitrary_INTERP_FUNC	yes	bae-anim curve.rs: AE's answers
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_COMPARE_FUNC	no	
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_PRINT_SIZE_FUNC	no	
 arbitrary data function	PF_Arbitrary		PF_Arbitrary_PRINT_FUNC	no	
