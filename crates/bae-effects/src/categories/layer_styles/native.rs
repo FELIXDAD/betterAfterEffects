@@ -732,7 +732,8 @@ fn distance_field(
         [5, 0],
         |_, _| {},
     )?;
-    let mut step = (reach as u32).next_power_of_two();
+    // Every step half the one before: together they come as far as `reach`.
+    let mut step = (reach as u32 / 2 + 1).next_power_of_two();
     while step > 0 {
         field = SHADER.dispatch_at(
             "raw_values",
