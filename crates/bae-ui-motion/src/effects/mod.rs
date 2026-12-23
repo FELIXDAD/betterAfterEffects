@@ -865,6 +865,15 @@ pub(crate) fn remember_menu(path: &[&'static str], levels: &[MenuPos], category:
 }
 
 /// Menu ids of plug-in effects.
+/// The category an effect is listed under: a plug-in may name none.
+fn listed_category(category: &str) -> &str {
+    if category.trim().is_empty() {
+        "Uncategorized"
+    } else {
+        category
+    }
+}
+
 const PLUGIN_ITEM: &str = "motion.effect.plugin.";
 
 /// Plug-in effects (BAE plug-ins, AE plug-ins) not in AE's directory, in the
@@ -889,7 +898,7 @@ pub(crate) fn publish_plugin_menu(
             at.push(*category);
             at.push(MenuPos::new(1, 0).collated(menu_sort_key));
             let mut submenu: Vec<&str> = path.clone();
-            submenu.push(&def.category);
+            submenu.push(listed_category(&def.category));
             let match_name = def.match_name.clone();
             let check = match_name.clone();
             let spec = MenuItemSpec::new(&submenu, def.name.clone(), APPLY)

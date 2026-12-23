@@ -369,12 +369,24 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
 
 /// A preset marks the names of its own parts with a leading tab, in their
 /// names and in its expressions (`effect("\tFade Master Control")`); AE
-/// drops the marks when it applies the preset (measured in AE 26.2.1: the
-/// effect is "Fade Master Control", the expression reads it so).
+/// drops the marks when it applies the preset. In an expression a mark is a
+/// tab right after `("`, whatever is called; any other tab stays: after a
+/// closing quote, in a string that is no call's argument, after `('` or
+/// `( "` (AE 26.2.1, one crafted preset each; its own 621 presets have all
+/// their 2184 marks after `("`).
 fn untab(ffx: &mut Ffx) {
     let expression = |spec: &mut AttrSpec| {
         if let Some(x) = &mut spec.expression {
-            x.source = x.source.replace("\"\t", "\"").replace("'\t", "'");
+            // A lone tab (`split("\t")`) is no name: AE loses the whole
+            // expression there.
+            const MARK: &str = "(\"\t";
+            let mut parts = x.source.split(MARK);
+            let mut out = parts.next().unwrap_or_default().to_owned();
+            for part in parts {
+                out += if part.starts_with('"') { MARK } else { "(\"" };
+                out += part;
+            }
+            x.source = out;
         }
     };
     for e in &mut ffx.effects {
@@ -962,6 +974,81 @@ mod tests {
         let source = p.spec.expression.as_ref().map(|e| e.source.as_str());
         assert_eq!(source, Some("// \u{a9}\rtime * 10"));
         assert_eq!(p.spec.value, Some(Value::Float(50.0)));
+    }
+
+    /// A tab that marks a name goes from an expression, any other stays
+    /// (each line as AE 26.2.1 reads it from a preset; AE also writes the
+    /// names in its own language).
+    #[test]
+    fn only_the_tabs_that_mark_names_go() {
+        let read = |source: &str| {
+            let path: &[&str] = &["ADBE Transform Group", "ADBE Opacity"];
+            let bytes = preset(&[(path, "Opacity")], &[tdbs(0.5, Some(source))]);
+            let ffx = read_ffx(&bytes).unwrap();
+            let expression = ffx.properties[0].spec.expression.clone();
+            expression.unwrap().source
+        };
+        assert_eq!(
+            read("effect(\"\tFade\")(\"\tAmount\") + // effect(\"\tFade\")"),
+            "effect(\"Fade\")(\"Amount\") + // effect(\"Fade\")"
+        );
+        assert_eq!(
+            read("\"x\tfoo\".split(\"\tfoo\")"),
+            "\"x\tfoo\".split(\"foo\")"
+        );
+        for kept in [
+            "a = \"\tA B\"; b = '\tsingle'; [\"\tabc\"]",
+            "a = \"abc\"\t+ 'd'\t+ \"e\"",
+            "effect('\tFade')( \"\tAmount\" )",
+            "f(\"ab\", \"\tdef\")",
+            "// it's\t\"quoted\"\tcomment",
+            // AE drops this expression ("expected localizable name").
+            "\"x\ty\".split(\"\t\")",
+        ] {
+            assert_eq!(read(kept), kept);
+        }
+    }
+
+    /// A preset's Source Text replaces the layer's, unless it has an
+    /// expression: then the layer keeps its own text and style (AE 26.2.1).
+    #[test]
+    fn source_text_with_an_expression_leaves_the_layers_text() {
+        // The text AE wrote in t20.aep ("Hello").
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/aep/t20.aep.gz");
+        let mut aep = Vec::new();
+        let file = std::fs::File::open(path).unwrap();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(file), &mut aep).unwrap();
+        let at = aep.windows(4).position(|w| w == b"btds").unwrap();
+        let size = u32::from_be_bytes(aep[at - 4..at].try_into().unwrap()) as usize;
+        let text = &aep[at + 4..at + size];
+        let read = |expression: Option<&str>| {
+            let mut body = text.to_vec();
+            if let Some(e) = expression {
+                // Its first child holds the property (`tdbs`).
+                let len = u32::from_be_bytes(body[4..8].try_into().unwrap()) as usize;
+                assert_eq!(&body[8..12], b"tdbs");
+                let mut tdbs = vec![body[12..8 + len].to_vec()];
+                tdbs.push(leaf(b"Utf8", e.as_bytes()));
+                let rest = body.split_off(8 + len);
+                body = list(b"tdbs", &tdbs);
+                body.extend(rest);
+            }
+            let target: &[&str] = &["ADBE Text Properties", "ADBE Text Document"];
+            let bytes = preset(&[(target, "Source Text")], &[list(b"btds", &[body])]);
+            let ffx = read_ffx(&bytes).unwrap();
+            let [p] = ffx.properties.as_slice() else {
+                panic!("{ffx:?}")
+            };
+            p.spec.clone()
+        };
+        let plain = read(None);
+        let Some(Value::TextDocument(d)) = &plain.value else {
+            panic!("{plain:?}")
+        };
+        assert_eq!(d.text, "Hello");
+        let driven = read(Some("time"));
+        assert_eq!(driven.value, None);
+        assert_eq!(driven.expression.unwrap().source, "time");
     }
 
     #[test]
