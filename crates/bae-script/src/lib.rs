@@ -143,6 +143,8 @@ pub struct ScriptSelection {
     /// Properties selected in the Timeline (`path`, `attr`).
     pub props: Vec<(PrimPath, String)>,
     pub keys: Vec<bae_motion::keys::KeyRef>,
+    /// Items selected in the Project panel.
+    pub items: Vec<PrimPath>,
     pub time: Time,
 }
 
@@ -311,6 +313,7 @@ fn new_state<'a, 'e, 't>(
         selected_props: Vec::new(),
         selected_groups: Vec::new(),
         selected_keys: Vec::new(),
+        selected_items: Vec::new(),
         selection_changed: false,
         effect_defs: None,
         opened: None,
@@ -534,6 +537,7 @@ impl bae_model::Command for RunScript {
             state.selected_groups = selection.groups;
             state.selected_keys = selection.keys;
         }
+        state.selected_items = selection.items;
         state.application = self.application.as_deref();
         state.sessions = Some(&self.sessions);
         state.engine_name = p.session.as_deref();
@@ -568,6 +572,7 @@ impl bae_model::Command for RunScript {
                 props: state.selected_props,
                 groups: state.selected_groups,
                 keys: state.selected_keys,
+                items: state.selected_items,
                 time: env.time,
             });
         }

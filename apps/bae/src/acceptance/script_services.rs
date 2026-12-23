@@ -413,6 +413,13 @@ fn jsx_render_waits_for_all_output_modules() {
         if (item.numOutputModules !== 2) throw Error("output count");
         item.outputModule(1).file = new File("first_####.png");
         item.outputModule(2).file = new File("second_####.png");
+        // Settings without a result do not stop it, and read back as written.
+        item.comment = "night"; item.logType = LogType.ERRORS_AND_SETTINGS; item.queueItemNotify = true;
+        item.outputModule(2).includeSourceXMP = true;
+        item.outputModule(1).postRenderAction = PostRenderAction.NONE;
+        var again = queue.item(1);
+        if (again.comment !== "night" || again.logType !== LogType.ERRORS_AND_SETTINGS || !again.queueItemNotify ||
+            !again.outputModule(2).includeSourceXMP || again.outputModule(1).includeSourceXMP) throw Error("kept");
         queue.render();
         if (queue.rendering || !new File("second_0000.png").exists) throw Error("render incomplete");
     "#,
@@ -805,6 +812,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         o.setSelectedAtKey(2, false);
         if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
         l.selected = true;
+        c.selected = true;
         var r = l.sourceRectAtTime(0, false);
         if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
     "#,
@@ -815,6 +823,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         let session = h.state().session();
         let s = session.lock();
         assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(s.selected_items, vec![comp.clone()]);
         assert_eq!(
             s.selected_keys,
             vec![bae_motion::keys::KeyRef::new(
@@ -828,6 +837,7 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         &mut h,
         r#"
         if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        if (app.project.selection.length !== 1 || app.project.selection[0] !== app.project.activeItem) throw Error("project selection");
         var viewer = null;
         for (var i = 1; i <= app.project.numItems; i++)
             if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();
