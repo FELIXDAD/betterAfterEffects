@@ -1230,6 +1230,18 @@ pub trait CompFrames {
     /// `comp` evaluated at comp time `time` (`None`: not available).
     fn comp_at(&mut self, comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError>;
 
+    /// [`Self::comp_at`] for an effect of `layer` that reads its own layer: it goes on
+    /// before its in point and after its out point, as its source does (AE 26.2.1).
+    fn comp_beyond(
+        &mut self,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        let _ = layer;
+        self.comp_at(comp, time)
+    }
+
     /// Times of the rendered comp that come next, in order (export, RAM
     /// preview): effects of its layers may start on them now
     /// ([`EffectParams::ahead`]).
@@ -5034,7 +5046,7 @@ impl Builder<'_, '_> {
             comp
         } else {
             let found = match self.frames.as_mut() {
-                Some(frames) => frames.comp_at(&comp.path, dep.time)?,
+                Some(frames) => dep.comp_from(&mut **frames, &comp.path)?,
                 None => None,
             };
             let Some(found) = found else {
@@ -5078,7 +5090,11 @@ impl Builder<'_, '_> {
             let id = self.composite(nested, roi, scale, depth + 1, true)?;
             return Ok(Some((id, true)));
         }
-        if matches!(dep.stage, LayerStage::BeforeEffect { .. }) && !layer.active {
+        // (An adjustment layer is what is below it, while it is there.)
+        let there = layer.in_point <= at.time && at.time < layer.out_point;
+        if matches!(dep.stage, LayerStage::BeforeEffect { .. })
+            && (!layer.active || layer.adjustment && !there)
+        {
             return Ok(None);
         }
         let mut stage = dep.stage.clone();
