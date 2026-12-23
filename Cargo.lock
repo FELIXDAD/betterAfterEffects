@@ -632,6 +632,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-aex-probe"
+version = "0.2.2"
+dependencies = [
+ "after-effects-sys",
+]
+
+[[package]]
 name = "bae-aex-runner"
 version = "0.2.2"
 dependencies = [

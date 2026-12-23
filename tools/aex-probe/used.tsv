@@ -1,0 +1,135 @@
+# What the 375 plug-ins installed on a Mac (Sapphire 293, CycoreFX 78, others) use of their host when they are loaded, set up and draw one frame at each depth.
+kind	name	plug-ins	not Sapphire
+suite function	PF World Suite v2 PF_GetPixelFormat	349	56
+suite function	PF AE App Suite v6 PF_IsRenderEngine	295	2
+suite function	AEGP PF Interface Suite v1 AEGP_GetEffectLayer	294	1
+suite function	AEGP Comp Suite v21 AEGP_GetCompDisplayStartTime	293	0
+suite function	AEGP Layer Suite v11 AEGP_GetLayerDuration	293	0
+suite function	AEGP Layer Suite v11 AEGP_GetLayerInPoint	293	0
+suite function	AEGP Layer Suite v12 AEGP_GetLayerParentComp	293	0
+suite function	AEGP Comp Suite v14 AEGP_GetCompSuggestedMotionBlurSamples	17	0
+suite function	AEGP Layer Suite v11 AEGP_GetActiveLayer	17	0
+suite function	AEGP Layer Suite v11 AEGP_GetLayerParentComp	17	0
+suite function	PF ColorParamSuite v1 PF_GetFloatingPointColorFromColorDef	15	15
+suite function	PF Handle Suite v2 host_lock_handle	14	14
+suite function	PF Handle Suite v2 host_new_handle	14	14
+suite function	PF World Suite v2 PF_DisposeWorld	13	13
+suite function	PF World Suite v2 PF_NewWorld	13	13
+suite function	PF SamplingFloat Suite v1 subpixel_sample_float	10	10
+suite function	PF SamplingFloat Suite v1 area_sample_float	7	7
+suite function	AEGP PF Interface Suite v1 AEGP_ConvertEffectToCompTime	4	4
+suite function	AEGP PF Interface Suite v1 AEGP_GetEffectCamera	4	4
+suite function	PF Handle Suite v2 host_dispose_handle	4	4
+suite function	PF Handle Suite v2 host_unlock_handle	3	3
+suite function	PF AE Adv App Suite v1 PF_InfoDrawText3Plus	2	2
+suite function	PF Effect UI Suite v1 PF_SetOptionsButtonName	2	2
+suite function	AEGP Effect Suite v2 AEGP_DisposeEffect	1	1
+suite function	AEGP Layer Suite v11 AEGP_GetLayerObjectType	1	1
+suite function	AEGP Layer Suite v13 AEGP_ConvertLayerToCompTime	1	1
+suite function	AEGP Layer Suite v13 AEGP_GetLayerFlags	1	1
+suite function	AEGP Layer Suite v13 AEGP_GetLayerMaskedBounds	1	1
+suite function	AEGP Layer Suite v13 AEGP_GetLayerParentComp	1	1
+suite function	AEGP Layer Suite v13 AEGP_GetLayerToWorldXform	1	1
+suite function	AEGP PF Interface Suite v1 AEGP_GetNewEffectForEffect	1	1
+suite function	AEGP Persistent Data Suite v3 AEGP_GetApplicationBlob	1	1
+suite function	AEGP Persistent Data Suite v3 AEGP_GetString	1	1
+suite function	AEGP Stream Suite v7 AEGP_DisposeStream	1	1
+suite function	AEGP Stream Suite v7 AEGP_DisposeStreamValue	1	1
+suite function	AEGP Stream Suite v7 AEGP_GetNewEffectStreamByIndex	1	1
+suite function	AEGP Stream Suite v7 AEGP_GetNewStreamValue	1	1
+suite function	AEGP Utility Suite v11 AEGP_RegisterWithAEGP	1	1
+suite function	PF Color Settings Suite v3 AEGP_DisposeColorProfile	1	1
+suite function	PF Color Settings Suite v3 AEGP_GetColorProfileApproximateGamma	1	1
+suite function	PF Color Settings Suite v3 AEGP_GetNewWorkingSpaceColorProfile	1	1
+suite function	PF Handle Suite v2 host_get_handle_size	1	1
+suite function	PF Pixel Data Suite v1 get_pixel_data16	1	1
+suite function	PF Pixel Data Suite v1 get_pixel_data8	1	1
+suite function	PF Pixel Data Suite v1 get_pixel_data_float	1	1
+suite function	PF World Transform Suite v1 transfer_rect	1	1
+callback	extra.cb checkout_layer	344	51
+callback	extra.cb checkout_output	344	51
+callback	extra.cb checkout_layer_pixels	343	50
+callback	in_data.inter add_param	333	41
+callback	in_data.utils host_new_handle	306	13
+callback	in_data.utils host_dispose_handle	304	11
+callback	in_data.utils host_lock_handle	302	9
+callback	in_data.utils host_unlock_handle	301	8
+callback	extra.cb GuidMixInPtr	294	1
+callback	in_data.inter checkout_param	281	0
+callback	in_data.inter register_ui	144	8
+callback	in_data.utils copy	41	41
+callback	in_data.utils fill	18	18
+callback	in_data.inter progress	16	16
+callback	in_data.inter abort	9	7
+callback	extra.cb checkin_layer_pixels	7	5
+callback	in_data.utils area_sample	7	7
+callback	in_data.utils subpixel_sample	3	3
+callback	in_data.utils new_world	2	2
+callback	in_data.utils transfer_rect	2	2
+callback	in_data.utils ansi	1	1
+callback	in_data.utils blend	1	1
+callback	in_data.utils dispose_world	1	1
+callback	in_data.utils get_callback_addr	1	1
+command	GLOBAL_SETDOWN	375	82
+command	GLOBAL_SETUP	375	82
+command	PARAMS_SETUP	375	82
+command	SEQUENCE_RESETUP	375	82
+command	SEQUENCE_SETDOWN	375	82
+command	SEQUENCE_SETUP	375	82
+command	SMART_PRE_RENDER	344	51
+command	SMART_RENDER	344	51
+command	GET_FLATTENED_SEQUENCE_DATA	295	2
+command	ARBITRARY_CALLBACK	211	4
+command	SEQUENCE_FLATTEN	80	80
+command	FRAME_SETDOWN	31	31
+command	FRAME_SETUP	31	31
+command	RENDER	31	31
+suite asked for	PF World Suite v2	353	60
+suite asked for	PF Handle Suite v2	307	14
+suite asked for	AEGP PF Interface Suite v1	298	5
+suite asked for	PF AE App Suite v6	295	2
+suite asked for	AEGP Layer Suite v11	294	1
+suite asked for	AEGP Stream Suite v7	294	1
+suite asked for	PF Fill Matte Suite v2	294	1
+suite asked for	AEGP Camera Suite v2	293	0
+suite asked for	AEGP Comp Suite v14	293	0
+suite asked for	AEGP Comp Suite v21	293	0
+suite asked for	AEGP Dynamic Stream Suite v2	293	0
+suite asked for	AEGP Effect Suite v3	293	0
+suite asked for	AEGP Item Suite v10	293	0
+suite asked for	AEGP Keyframe Suite v3	293	0
+suite asked for	AEGP Layer Mask Suite v5	293	0
+suite asked for	AEGP Layer Render Options Suite v1	293	0
+suite asked for	AEGP Layer Suite v12	293	0
+suite asked for	AEGP Light Suite v2	293	0
+suite asked for	AEGP Mask Suite v1	293	0
+suite asked for	AEGP Render Suite v5	293	0
+suite asked for	AEGP Text Layer Suite v1	293	0
+suite asked for	AEGP World Suite v3	293	0
+suite asked for	PF ANSI Suite v1	293	0
+suite asked for	PF Batch Sampling Suite v1	293	0
+suite asked for	PF Effect Sequence Data Suite v1	293	0
+suite asked for	PF Param Utils Suite v2	293	0
+suite asked for	PF Path Data Suite v1	293	0
+suite asked for	PF Path Query Suite v1	293	0
+suite asked for	PF Iterate8 Suite v1	36	36
+suite asked for	PF iterate16 Suite v1	33	33
+suite asked for	PF iterateFloat Suite v1	25	25
+suite asked for	PF Sampling16 Suite v1	18	18
+suite asked for	PF Sampling8 Suite v1	18	18
+suite asked for	PF SamplingFloat Suite v1	18	18
+suite asked for	PF ColorParamSuite v1	15	15
+suite asked for	PF AE Channel Suite v1	3	3
+suite asked for	PF AE Adv App Suite v1	2	2
+suite asked for	PF Effect UI Suite v1	2	2
+suite asked for	AEGP Effect Suite v2	1	1
+suite asked for	AEGP Layer Suite v13	1	1
+suite asked for	AEGP Persistent Data Suite v3	1	1
+suite asked for	AEGP Utility Suite v11	1	1
+suite asked for	PF Color Settings Suite v3	1	1
+suite asked for	PF Pixel Data Suite v1	1	1
+suite asked for	PF World Transform Suite v1	1	1
+not given	suite ANonexistentSuite v1	293	0
+not given	suite PF Utility Suite v8	293	0
+not given	suite PF Transition Suite v2	67	0
+not given	refused host.rs:4068, error 516	1	1

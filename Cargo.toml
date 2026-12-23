@@ -17,7 +17,7 @@ resolver = "3"
 # treats the pattern as a literal path and fails. Each glob directory therefore
 # keeps a tracked README.md (files are ignored by cargo, directories must contain
 # a Cargo.toml).
-members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe"]
+members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe", "tools/aex-probe"]
 default-members = ["apps/bae"]
 # Vendored third-party crates are `[patch.crates-io]` targets, not BAE crates: they keep
 # their upstream lints and formatting (see the `[patch.crates-io]` section below).

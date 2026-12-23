@@ -1,0 +1,18 @@
+[package]
+name = "bae-aex-probe"
+description = "BAE's own AE effect that asks its host everything a plug-in can ask and writes the answers down: the same file runs in After Effects and in BAE, and compare.py says where they differ."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+after-effects-sys.workspace = true
+
+[lints]
+workspace = true
