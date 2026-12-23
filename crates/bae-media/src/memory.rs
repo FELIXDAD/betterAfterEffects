@@ -13,6 +13,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use bae_platform::memory::{self as system, Pressure};
+
 /// GPU memory as the platform reports it for this process, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuMemory {
@@ -207,6 +209,55 @@ pub fn under_pressure() -> bool {
     SCALE.load(Ordering::Relaxed) < FULL
 }
 
+/// The system's memory, shared with the GPU on Apple's machines, is short.
+pub fn system_pressure() -> Pressure {
+    let reserve = system::reserve(system::total_bytes(), 0);
+    system::pressure(system::available_bytes(), reserve)
+}
+
+/// Whether there is memory for another decoder of a movie that has one: with
+/// it, such decoders hold `extra` bytes; `filling` of them (or of others just
+/// opened) the system still counts as free.
+pub fn room_for_decoder(extra: u64, filling: u64) -> bool {
+    if under_pressure() || gpu_memory().is_some_and(|m| m.used + filling > m.limit()) {
+        return false;
+    }
+    let free = system::available_bytes();
+    let reserve = decoder_reserve(system::total_bytes());
+    let pressure = system::pressure(free, reserve);
+    // The preview gives its frames back when memory gets short.
+    let preview = preview_ram().bytes();
+    let room = free.is_none_or(|free| leaves_reserve(free, preview, reserve, extra, filling));
+    match pressure {
+        Pressure::Critical => false,
+        // A few small ones: less than the memory of a frame of a large comp.
+        _ if extra <= FEW_DECODERS => true,
+        Pressure::Warning => false,
+        Pressure::Normal => room,
+    }
+}
+
+/// Extra decoders of so many bytes open while the system is short, too: a
+/// second playhead of one 4K movie, four of HD ones.
+const FEW_DECODERS: u64 = 288 << 20;
+/// Those of so many bytes (five of a 4K 10-bit movie) need only half of the
+/// reserve: layers a little apart are common, and seeking costs them more than
+/// the memory costs the system.
+const SOME_DECODERS: u64 = 2 << 30;
+
+/// What decoders leave free for the system and other programs: a quarter of
+/// the memory installed, 2 to 4 GiB.
+fn decoder_reserve(installed: Option<u64>) -> u64 {
+    (installed.unwrap_or_default() / 4).clamp(2 << 30, 4 << 30)
+}
+
+/// Whether extra decoders of `extra` bytes, `filling` of them still counted as
+/// `free`, leave the reserve: half of it for [`SOME_DECODERS`] and in any case
+/// before the RAM preview gives back any of the `preview` bytes it holds.
+fn leaves_reserve(free: u64, preview: u64, reserve: u64, extra: u64, filling: u64) -> bool {
+    free >= reserve / 2 + filling && (extra <= SOME_DECODERS || free + preview >= reserve + filling)
+}
+
 /// A GPU allocation failed (wgpu reported out of memory): caches shrink at
 /// once, and [`take_notice`] tells the UI once.
 pub fn out_of_memory() {
@@ -326,6 +377,23 @@ impl Watcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoders_leave_the_system_its_memory() {
+        let gib = 1u64 << 30;
+        for (installed, kept) in [(8, 2), (16, 4), (32, 4), (128, 4)] {
+            assert_eq!(decoder_reserve(Some(installed * gib)), kept * gib);
+        }
+        let room = |free, preview, extra| leaves_reserve(free, preview, 4 * gib, extra, gib);
+        assert!(room(3 * gib, 0, 2 * gib));
+        assert!(!room(3 * gib - 1, 4 * gib, 2 * gib));
+        // More than five or so.
+        assert!(room(5 * gib, 0, 3 * gib));
+        assert!(!room(5 * gib - 1, 0, 3 * gib));
+        // What the preview holds counts, but not before it is given back.
+        assert!(room(3 * gib, 2 * gib, 3 * gib));
+        assert!(!room(3 * gib - 1, 4 * gib, 3 * gib));
+    }
 
     /// One test touches the process-wide state.
     #[test]
