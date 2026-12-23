@@ -50,7 +50,9 @@ impl Source for System {
         bae_platform::clipboard::pdf()
     }
     fn text(&self) -> Option<String> {
-        crate::text_outlines::clipboard_text()
+        // (Not through `arboard`: this is another thread than the interface's.)
+        let text = bae_platform::clipboard::text()?;
+        Some(text.replace("\r\n", "\n").replace('\r', "\n"))
     }
 }
 

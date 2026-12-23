@@ -8,25 +8,24 @@ pub fn sequence() -> Option<u64> {
 
 /// The clipboard for the caller's thread alone, while it uses it through another library
 /// (`arboard`, egui). Windows lets two threads of one program have it open at once, and one then
-/// frees what the other reads. What is in this module sees to that itself, and is not to be
-/// called meanwhile.
+/// frees what the other reads; what those libraries use on macOS is not for two threads either.
+/// What is in this module sees to that itself, and is not to be called meanwhile.
 pub fn alone() -> Alone {
-    Alone {
-        #[cfg(windows)]
-        _lock: imp::alone(),
-    }
+    #[cfg(windows)]
+    let lock = imp::alone();
+    #[cfg(not(windows))]
+    let lock = {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    Alone { _lock: lock }
 }
 
 /// See [`alone`]; ends when dropped.
 #[must_use]
 pub struct Alone {
-    #[cfg(windows)]
     _lock: std::sync::MutexGuard<'static, ()>,
-}
-
-impl Drop for Alone {
-    /// Something to end on every system, so that ending it early reads the same.
-    fn drop(&mut self) {}
 }
 
 /// Whether artwork is on the clipboard; asks for its kinds only, not for the data.
@@ -46,11 +45,27 @@ pub fn illustrator() -> Option<Vec<u8>> {
     imp::read(Kind::Illustrator)
 }
 
-/// A kind of artwork.
+/// The plain text on the clipboard.
+pub fn text() -> Option<String> {
+    let data = imp::read(Kind::Text)?;
+    // Windows has UTF-16 up to a zero.
+    let text = if cfg!(windows) {
+        let units = data
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]));
+        String::from_utf16_lossy(&units.take_while(|u| *u != 0).collect::<Vec<_>>())
+    } else {
+        String::from_utf8_lossy(&data).into_owned()
+    };
+    Some(text).filter(|t| !t.is_empty())
+}
+
+/// What can be read.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Pdf,
     Illustrator,
+    Text,
 }
 
 /// Everything on the clipboard, to put it back later: what another program had to copy for
@@ -137,65 +152,268 @@ impl Saved {
     }
 }
 
+/// `NSPasteboard` is one object for the whole program and not for two threads at once: BAE ended
+/// when one thread read what Illustrator copied while the interface looked whether there was
+/// something to paste. Pasteboard Manager gives everyone an object of their own.
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::Kind;
-    use objc2::runtime::ProtocolObject;
-    use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+    use std::sync::{Mutex, PoisonError};
+
+    use objc2::rc::{Retained, autoreleasepool};
     use objc2_foundation::{NSArray, NSData, NSString, ns_string};
 
+    use super::Kind;
+
+    type Status = i32;
+    /// `PasteboardSynchronize`: somebody changed it since the last time.
+    const MODIFIED: u32 = 1;
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn PasteboardCreate(name: *const NSString, out: *mut *mut c_void) -> Status;
+        fn PasteboardSynchronize(board: *mut c_void) -> u32;
+        fn PasteboardClear(board: *mut c_void) -> Status;
+        fn PasteboardGetItemCount(board: *mut c_void, out: *mut usize) -> Status;
+        fn PasteboardGetItemIdentifier(
+            board: *mut c_void,
+            index: isize,
+            out: *mut *mut c_void,
+        ) -> Status;
+        fn PasteboardCopyItemFlavors(
+            board: *mut c_void,
+            item: *mut c_void,
+            out: *mut *mut NSArray<NSString>,
+        ) -> Status;
+        fn PasteboardCopyItemFlavorData(
+            board: *mut c_void,
+            item: *mut c_void,
+            kind: *const NSString,
+            out: *mut *mut NSData,
+        ) -> Status;
+        fn PasteboardPutItemFlavor(
+            board: *mut c_void,
+            item: *mut c_void,
+            kind: *const NSString,
+            data: *const NSData,
+            flags: u32,
+        ) -> Status;
+        fn CFRelease(object: *const c_void);
+    }
+
+    /// The user's clipboard, for one thread at a time.
+    struct Board(*mut c_void);
+
+    // SAFETY: it is used through `&mut`; nothing in it belongs to a thread.
+    unsafe impl Send for Board {}
+
+    impl Drop for Board {
+        fn drop(&mut self) {
+            // SAFETY: made by `PasteboardCreate`, released once.
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    impl Board {
+        fn new() -> Option<Board> {
+            Board::named(ns_string!("com.apple.pasteboard.clipboard"))
+        }
+
+        fn named(name: &NSString) -> Option<Board> {
+            let mut board = null_mut();
+            // SAFETY: a string is a `CFString`; `board` is written on success.
+            let status = unsafe { PasteboardCreate(name, &mut board) };
+            (status == 0 && !board.is_null()).then_some(Board(board))
+        }
+
+        /// Takes notice of what others copied; whether anybody did since the last time.
+        fn look(&mut self) -> bool {
+            // SAFETY: a board of ours.
+            unsafe { PasteboardSynchronize(self.0) & MODIFIED != 0 }
+        }
+
+        fn items(&mut self) -> Vec<*mut c_void> {
+            let mut count = 0;
+            // SAFETY: as above; the items are numbered from 1.
+            unsafe {
+                if PasteboardGetItemCount(self.0, &mut count) != 0 {
+                    return Vec::new();
+                }
+                let item = |i: usize| {
+                    let mut item = null_mut();
+                    let status = PasteboardGetItemIdentifier(self.0, i as isize, &mut item);
+                    (status == 0).then_some(item)
+                };
+                (1..=count).filter_map(item).collect()
+            }
+        }
+
+        fn kinds(&mut self, item: *mut c_void) -> Vec<Retained<NSString>> {
+            let mut kinds = null_mut();
+            // SAFETY: `item` is of this board since it was last looked at; the array is ours
+            // to release.
+            let kinds = unsafe {
+                match PasteboardCopyItemFlavors(self.0, item, &mut kinds) {
+                    0 => Retained::from_raw(kinds),
+                    _ => None,
+                }
+            };
+            kinds.map_or(Vec::new(), |k| k.to_vec())
+        }
+
+        /// The program that copied it makes it now, if it has not yet.
+        fn data(&mut self, item: *mut c_void, kind: &NSString) -> Option<Vec<u8>> {
+            let mut data = null_mut();
+            // SAFETY: as above.
+            let data = unsafe {
+                match PasteboardCopyItemFlavorData(self.0, item, kind, &mut data) {
+                    0 => Retained::from_raw(data),
+                    _ => None,
+                }
+            };
+            data.map(|d| d.to_vec())
+        }
+    }
+
     pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
-        let items = NSPasteboard::generalPasteboard().pasteboardItems();
-        let item = |item: &NSPasteboardItem| {
-            let kinds = item.types();
-            let data = kinds.iter().filter_map(|kind| {
-                let data = item.dataForType(&kind)?;
-                Some((kind.to_string(), data.to_vec()))
-            });
-            data.collect()
-        };
-        items.into_iter().flatten().map(|i| item(&i)).collect()
+        autoreleasepool(|_| {
+            let Some(mut board) = Board::new() else {
+                return Vec::new();
+            };
+            board.look();
+            let mut out = Vec::new();
+            for item in board.items() {
+                let mut data = Vec::new();
+                for kind in board.kinds(item) {
+                    data.extend(board.data(item, &kind).map(|d| (kind.to_string(), d)));
+                }
+                out.push(data);
+            }
+            out
+        })
     }
 
     pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
-        let clipboard = NSPasteboard::generalPasteboard();
-        clipboard.clearContents();
-        let items: Vec<_> = (items.iter())
-            .map(|data| {
-                let item = NSPasteboardItem::new();
+        autoreleasepool(|_| {
+            let Some(mut board) = Board::new() else {
+                return false;
+            };
+            // SAFETY: a board of ours.
+            if unsafe { PasteboardClear(board.0) } != 0 {
+                return false;
+            }
+            board.look();
+            let mut done = true;
+            for (i, data) in items.iter().enumerate() {
+                // An item's identifier is any number but 0.
+                let item = std::ptr::without_provenance_mut(i + 1);
                 for (kind, data) in data {
-                    item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
+                    let (kind, data) = (NSString::from_str(kind), NSData::with_bytes(data));
+                    // SAFETY: the board keeps what it needs of both.
+                    done &=
+                        unsafe { PasteboardPutItemFlavor(board.0, item, &*kind, &*data, 0) } == 0;
                 }
-                ProtocolObject::<dyn NSPasteboardWriting>::from_retained(item)
-            })
-            .collect();
-        items.is_empty() || clipboard.writeObjects(&NSArray::from_retained_slice(&items))
+            }
+            done
+        })
+    }
+
+    /// The board that is only looked at, and how often it had changed.
+    fn watched<T>(f: impl FnOnce(&mut Board, u64) -> T) -> Option<T> {
+        static WATCHED: Mutex<Option<(Board, u64)>> = Mutex::new(None);
+        autoreleasepool(|_| {
+            let mut watched = WATCHED.lock().unwrap_or_else(PoisonError::into_inner);
+            if watched.is_none() {
+                *watched = Board::new().map(|b| (b, 0));
+            }
+            let (board, changes) = watched.as_mut()?;
+            if board.look() {
+                *changes += 1;
+            }
+            Some(f(board, *changes))
+        })
     }
 
     pub fn sequence() -> Option<u64> {
-        let count = NSPasteboard::generalPasteboard().changeCount();
-        u64::try_from(count).ok()
+        watched(|_, changes| changes)
     }
 
     pub fn has_artwork() -> bool {
-        let kinds = NSArray::from_slice(&[ns_string!("com.adobe.pdf")]);
-        NSPasteboard::generalPasteboard()
-            .availableTypeFromArray(&kinds)
-            .is_some()
+        let artwork = |board: &mut Board, _| {
+            let items = board.items();
+            let mut kinds = items.into_iter().flat_map(|i| board.kinds(i));
+            kinds.any(|k| k.isEqualToString(ns_string!("com.adobe.pdf")))
+        };
+        watched(artwork).unwrap_or(false)
     }
 
     pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        let clipboard = NSPasteboard::generalPasteboard();
-        let data = match kind {
-            Kind::Pdf => clipboard.dataForType(ns_string!("com.adobe.pdf")),
+        let wanted = |k: &str| match kind {
+            Kind::Pdf => k == "com.adobe.pdf",
             // (`….pgf.14.0`: the number is the format's, the same since Illustrator CS4.)
-            Kind::Illustrator => {
-                let own = |kind: &str| kind.starts_with("com.adobe.illustrator.pgf");
-                let kind = (clipboard.types()?.iter()).find(|kind| own(&kind.to_string()))?;
-                clipboard.dataForType(&kind)
-            }
+            Kind::Illustrator => k.starts_with("com.adobe.illustrator.pgf"),
+            Kind::Text => k == "public.utf8-plain-text",
         };
-        data.map(|d| d.to_vec())
+        autoreleasepool(|_| {
+            // One of its own: it may wait long for the program that copied.
+            let mut board = Board::new()?;
+            board.look();
+            board.items().into_iter().find_map(|item| {
+                let kinds = board.kinds(item);
+                let kind = kinds.iter().find(|k| wanted(&k.to_string()))?;
+                board.data(item, kind)
+            })
+        })
+    }
+
+    /// What ended BAE before: one thread reads while another looks, and others copy.
+    #[test]
+    fn threads_do_not_get_in_each_others_way() {
+        use std::time::{Duration, Instant};
+        let end = Instant::now() + Duration::from_secs(2);
+        // Not the user's.
+        let name = format!("org.bae.test.{}", std::process::id());
+        let board = || Board::named(&NSString::from_str(&name)).unwrap();
+        let read = |board: &mut Board| {
+            board.look();
+            let items = board.items();
+            let all = |item| {
+                let kinds = board.kinds(item);
+                let data = kinds.iter().filter_map(|k| board.data(item, k));
+                data.count()
+            };
+            items.into_iter().map(all).sum::<usize>()
+        };
+        let read_any = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for round in (0_usize..).take_while(|_| Instant::now() < end) {
+                    let mut board = board();
+                    // SAFETY: a board of ours.
+                    unsafe { PasteboardClear(board.0) };
+                    board.look();
+                    for i in 0..1 + round % 7 {
+                        let kind = NSString::from_str(&format!("org.bae.kind{i}"));
+                        let data = NSData::with_bytes(&[i as u8; 500]);
+                        let item = std::ptr::without_provenance_mut(1);
+                        // SAFETY: as in `replace`.
+                        unsafe { PasteboardPutItemFlavor(board.0, item, &*kind, &*data, 0) };
+                    }
+                }
+            });
+            let readers = [(); 3].map(|()| {
+                scope.spawn(|| {
+                    let mut board = board();
+                    let mut sum = 0;
+                    while Instant::now() < end {
+                        sum += autoreleasepool(|_| read(&mut board));
+                    }
+                    sum
+                })
+            });
+            readers.map(|r| r.join().unwrap())
+        });
+        assert!(read_any.iter().all(|n| *n > 0), "{read_any:?}");
     }
 }
 
@@ -357,6 +575,8 @@ mod imp {
         let open = Open::new()?;
         let format = match kind {
             Kind::Pdf => pdf(),
+            // `CF_UNICODETEXT`.
+            Kind::Text => 13,
             // (`Adobe Illustrator PGF 14.0`.)
             Kind::Illustrator => {
                 kinds()
