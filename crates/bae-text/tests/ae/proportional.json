@@ -141,5 +141,19 @@
 {"font": "HiraginoSans-W4", "text": "あ\rい", "where": "line", "settings": {"auto_kern": "metrics", "kerning": [2, 3, 0]}, "lines": [[-3.6, 92.7], [0, 100]]},
 {"font": "HiraginoSans-W4", "text": "「あ」", "where": "line", "settings": {"auto_kern": "metrics", "justification": "center"}, "lines": [[-146.35, 96.35]]},
 {"font": "HiraginoSans-W4", "text": "「あ」", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-242.7, 0]]},
-{"font": "HiraginoSans-W4", "text": "あいうえおあいうえお", "where": "box", "settings": {"auto_kern": "metrics"}, "lines": [[-203.6, 67.9], [-203, 74.2], [-204.6, -13.4]]}
+{"font": "HiraginoSans-W4", "text": "あいうえおあいうえお", "where": "box", "settings": {"auto_kern": "metrics"}, "lines": [[-203.6, 67.9], [-203, 74.2], [-204.6, -13.4]]},
+{"font": "ArialMT", "text": "HA", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-133.398, 0]]},
+{"font": "ArialMT", "text": "HA", "where": "line", "settings": {"auto_kern": "metrics", "justification": "center"}, "lines": [[-66.699, 66.699]]},
+{"font": "ArialMT", "text": "HA\rLAVA", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-133.398, 0], [-235.352, 0]]},
+{"font": "ArialMT", "text": "HAH", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-211.133, 0]]},
+{"font": "ArialMT", "text": "HA", "where": "box", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[66.602, 200]]},
+{"font": "ArialMT", "text": "HA", "where": "box", "settings": {"auto_kern": "metrics", "justification": "center"}, "lines": [[-66.699, 66.699]]},
+{"font": "ArialMT", "text": "HHHHA HA", "where": "box", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-150.049, 200], [66.602, 200]]},
+{"font": "ArialMT", "text": "HA HA", "where": "box", "settings": {"auto_kern": "metrics", "justification": "justify_last_right"}, "lines": [[-94.58, 200]]},
+{"font": "ArialMT", "text": "HA", "where": "column", "settings": {"auto_kern": "metrics", "justification": "right"}, "lines": [[-133.398, 0]]},
+{"font": "ArialMT", "text": "HA", "where": "column", "settings": {"auto_kern": "metrics", "justification": "center"}, "lines": [[-66.699, 66.699]]},
+{"font": "ArialMT", "text": "HA", "where": "line", "settings": {"auto_kern": "none", "justification": "right"}, "lines": [[-138.916, 0]]},
+{"font": "ArialMT", "text": "HA", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right", "kerning": [1, 2, 0]}, "lines": [[-138.916, 0]]},
+{"font": "ArialMT", "text": "HA", "where": "line", "settings": {"auto_kern": "metrics", "justification": "right", "part_size": [1, 2, 50]}, "lines": [[-102.808, 0]]},
+{"font": "TimesNewRomanPSMT", "text": "HY", "where": "line", "settings": {"auto_kern": "metrics", "justification": "center"}, "lines": [[-71.289, 69.434]]}
 ]

@@ -28,7 +28,7 @@ use parley::{
     Alignment, AlignmentOptions, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
     FontWidth, GenericFamily, StyleProperty,
 };
-use rustc_hash::FxHasher;
+use rustc_hash::{FxHashMap, FxHasher};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
@@ -1239,6 +1239,47 @@ pub fn pair_kerning(fonts: &mut FontSystem, doc: &TextDocument, at: usize) -> f6
     (advance(pair) - advance(first)).round()
 }
 
+/// What the font kerns the last letter of `line` with the end of its
+/// paragraph: as with a space.
+fn line_end<B: parley::Brush>(
+    known: &mut FxHashMap<u64, f64>,
+    line: &parley::Line<'_, B>,
+    doc: &TextDocument,
+    display: &DisplayText,
+) -> f64 {
+    let bytes = line.text_range();
+    let is_end = |c: char| matches!(c, '\n' | '\r' | '\u{3}');
+    let text = &display.text[bytes.clone()];
+    let letters = text.trim_end_matches(is_end);
+    let Some((at, c)) = letters.char_indices().next_back() else {
+        return 0.;
+    };
+    let (at, whole) = (bytes.start + at, bytes.end == display.text.len());
+    let style = doc.style_at(display.source_at(at));
+    if !(whole || letters.len() < text.len())
+        || style.auto_kern != bae_model::AutoKern::Metrics
+        || style.kerning != 0.
+    {
+        return 0.;
+    }
+    let mut runs = line.runs();
+    let Some(run) = runs.find(|run| !run.is_rtl() && run.text_range().contains(&at)) else {
+        return 0.;
+    };
+    let coords = run.normalized_coords().iter().map(|c| c.to_bits());
+    let coords: Vec<_> = coords.map(NormalizedCoord::from_bits).collect();
+    let font = run.font();
+    let mut key = FxHasher::default();
+    (font.data.id(), font.index, c).hash(&mut key);
+    coords.iter().for_each(|c| c.to_bits().hash(&mut key));
+    if known.len() > 4096 {
+        known.clear();
+    }
+    let kerned = known.entry(key.finish());
+    let kerned = kerned.or_insert_with(|| proportional::before_space(font, &coords, c));
+    *kerned * f64::from(run.font_size())
+}
+
 /// The box `b` without the room its text leaves at each edge; less than none
 /// lets the text out of it (AE).
 fn within(b: Rect, settings: &bae_model::TextBox) -> Rect {
@@ -1489,7 +1530,7 @@ fn shape_paragraph(
         })
         .collect();
     let locale = fonts.locale().to_owned();
-    let FontSystem { fcx, lcx, .. } = fonts;
+    let FontSystem { fcx, lcx, ends, .. } = fonts;
     let tags = |style: &TextStyle, proportional: bool| {
         let mut tags: Vec<&str> = Vec::new();
         if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
@@ -1843,8 +1884,14 @@ fn shape_paragraph(
         } else {
             (0., 0.)
         };
+        // The end of a paragraph kerns as a space does (AE).
+        let end = if justification.simple() == Justification::Left {
+            0.
+        } else {
+            line_end(ends, &line, doc, display)
+        };
         let width = if has_glyphs {
-            (visible - letter_spacing - left_hang - right_hang).max(0.0)
+            (visible - letter_spacing - left_hang - right_hang + end).max(0.0)
         } else {
             0.0
         };
@@ -1855,7 +1902,12 @@ fn shape_paragraph(
             _ => (0., 0.),
         };
         let x = if justified_line {
-            paragraph.map_or(0.0, |b| b.x0) + p.left_indent + f64::from(m.offset)
+            let aligned = match justification.simple() {
+                Justification::Center => end / 2.,
+                Justification::Right => end,
+                _ => 0.,
+            };
+            paragraph.map_or(0.0, |b| b.x0) + p.left_indent + f64::from(m.offset) - aligned
         } else {
             let (start, avail) = match paragraph {
                 Some(b) => (

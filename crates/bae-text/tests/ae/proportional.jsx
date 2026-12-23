@@ -9,7 +9,7 @@
     var comp = app.project.items.addComp("Proportional", 1200, 1200, 1, 1, 25);
     var line = comp.layers.addText("x"), column = comp.layers.addVerticalText("x"), box = comp.layers.addBoxText([400, 600], "x"), rows = [];
     var kinds = { none: AutoKernType.NO_AUTO_KERN, metrics: AutoKernType.METRIC_KERN, optical: AutoKernType.OPTICAL_KERN };
-    var sides = { center: ParagraphJustification.CENTER_JUSTIFY, right: ParagraphJustification.RIGHT_JUSTIFY };
+    var sides = { center: ParagraphJustification.CENTER_JUSTIFY, right: ParagraphJustification.RIGHT_JUSTIFY, justify_last_right: ParagraphJustification.FULL_JUSTIFY_LASTLINE_RIGHT };
     // What is set of a document: by BAE's names, and in AE. Of a part: [from, to, value].
     var set = {
         auto_kern: function (d, v) { if (v instanceof Array) d.characterRange(v[0], v[1]).autoKernType = kinds[v[2]]; else d.autoKernType = kinds[v]; },
@@ -71,6 +71,13 @@
     add(fonts[0], "「あ」", "line", { auto_kern: "metrics", justification: "center" });
     add(fonts[0], "「あ」", "line", { auto_kern: "metrics", justification: "right" });
     add(fonts[0], "あいうえおあいうえお", "box", { auto_kern: "metrics" });
+    // The last letter of a paragraph kerns with its end.
+    var ends = [["HA", "line", "right"], ["HA", "line", "center"], ["HA\rLAVA", "line", "right"], ["HAH", "line", "right"], ["HA", "box", "right"], ["HA", "box", "center"], ["HHHHA HA", "box", "right"], ["HA HA", "box", "justify_last_right"], ["HA", "column", "right"], ["HA", "column", "center"]];
+    for (i = 0; i < ends.length; i++) add("ArialMT", ends[i][0], ends[i][1], { auto_kern: "metrics", justification: ends[i][2] });
+    add("ArialMT", "HA", "line", { auto_kern: "none", justification: "right" });
+    add("ArialMT", "HA", "line", { auto_kern: "metrics", justification: "right", kerning: [1, 2, 0] });
+    add("ArialMT", "HA", "line", { auto_kern: "metrics", justification: "right", part_size: [1, 2, 50] });
+    add("TimesNewRomanPSMT", "HY", "line", { auto_kern: "metrics", justification: "center" });
     var file = new File(Folder.temp.fsName + "/bae-text-proportional.json");
     file.encoding = "UTF-8";
     file.lineFeed = "Unix";
