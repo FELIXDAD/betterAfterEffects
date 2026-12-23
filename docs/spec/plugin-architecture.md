@@ -390,6 +390,7 @@ features = []                            # optional WGSL features: ["f16"] (§11
 style = "pixel"                          # "pixel" | "compute" (§11.4); default: "compute" iff [[effect.pass]] exists
 entry = "vignette"                       # pixel style: name of the pixel function; default = id with '-' → '_'
 identity_when = "params.amount == 0"     # optional expression (§11.7): node is skipped when true
+cost = "2 * params.samples"              # optional expression (§11.7): GPU nanoseconds a pixel takes an Apple M4 in each pass; heavy pictures are drawn in bands
 [effect.roi]                             # optional (§11.6)
 extent = "input"                         # "input" (default for filter/transition) | "layer" (default for generator) | "infinite"
 read = "0"                               # expression, full-res layer px, all sides; or read_left/read_right/read_top/read_bottom
@@ -1261,6 +1262,7 @@ struct BaeFrame {
   seed: u32,                // stable per effect instance: noise seeds
   frame_index: i32,
   pass_index: u32,
+  first_row: i32,           // the target's row target_rect starts at (not 0 in a band)
 }
 const BAE_FRAME_LINEAR: u32 = 1u;        // working space is linearized
 const BAE_FRAME_FINAL: u32 = 2u;         // render queue / bae render

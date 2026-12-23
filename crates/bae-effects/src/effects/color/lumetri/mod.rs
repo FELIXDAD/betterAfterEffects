@@ -725,6 +725,10 @@ impl TargetEffect for Lumetri {
         let y = correction[0] * 0.2126 + correction[1] * 0.7152 + correction[2] * 0.0722;
         u.f32s(CORRECTION_OFFSET, &correction.map(|c| c - y));
         u.u32(44, flags);
+        // Large pictures: no submission may take a slow GPU long.
+        if (refine || sharpen) && roi.area() > 4_000_000 {
+            target.flush();
+        }
         render_pass(target, &image, roi, grid, false, u, mask.as_ref())
     }
 }

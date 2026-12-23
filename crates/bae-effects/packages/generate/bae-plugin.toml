@@ -473,6 +473,7 @@ category = "Generate"
 implementation = "wgsl"
 ae_match_names = ["ADBE Fractal"]
 shader = "shaders/fractal.wgsl"
+cost = "0.02 * min(65536, max(params.mandelbrot_escape_limit, params.julia_escape_limit) * (1 + params.oversample_factor * params.oversample_factor * (0.96 * params.oversample_method - 0.92)))"
 
 [[effect.param]]
 id = 2

@@ -6,6 +6,9 @@ use crate::{
 use bae_render::{GpuImage, IRect, RenderError};
 use std::sync::Arc;
 
+/// `Frame` in `shared.wgsl`.
+pub(super) const FRAME_BYTES: usize = 352;
+
 pub(super) fn frame(
     kind: Kind,
     scene: &Scene<'_>,
@@ -14,7 +17,7 @@ pub(super) fn frame(
     maps: &[Option<GpuImage>],
 ) -> UniformWriter {
     let scale = scene.p.p.scale as f32;
-    let mut u = UniformWriter::with_size(272);
+    let mut u = UniformWriter::with_size(FRAME_BYTES);
     u.f32s(0, &[scene.p.p.time.as_seconds().max(0.) as f32, scale]);
     u.f32s(
         16,
@@ -52,6 +55,10 @@ pub(super) fn frame(
     }
     let side = maps.get(4).and_then(Option::as_ref).unwrap_or(input).rect;
     u.f32s(208, &[side.width() as f32, side.height() as f32]);
+    for i in 0..5 {
+        let select = maps.get(5 + i).and_then(Option::as_ref).unwrap_or(input);
+        u.f32s(272 + 16 * i, &select.texel_size().map(|v| v as f32));
+    }
     let origin = glam::DVec2::from_array(scene.origin.map(f64::from));
     let view = scene.p.p.scene;
     let projection = view

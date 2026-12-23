@@ -11,9 +11,10 @@ fn age_weight(age:f32, threshold:f32, feather:f32)->f32{
     if feather<=0.{return select(0.,1.,delta>=0.);}
     return clamp(.5+delta/feather,0.,1.);
 }
-fn selection(tex:texture_2d<f32>,present:f32,p:vec2f)->f32{
+// `map`: which of `select_sizes` is the image's in `tex`, which can be larger.
+fn selection(tex:texture_2d<f32>,map:u32,present:f32,p:vec2f)->f32{
     if present==0.{return 1.;}
-    let xy=vec2i(clamp(p/cfg.size,vec2f(0.),vec2f(.999999))*vec2f(textureDimensions(tex)));
+    let xy=vec2i(clamp(p/cfg.size,vec2f(0.),vec2f(.999999))*frame.select_sizes[map].xy);
     let c=textureLoad(tex,xy,0);return lum(c.rgb);
 }
 fn op(a:f32,b:f32,operation:u32)->f32{
@@ -100,20 +101,20 @@ fn playground(b:Birth,t:f32)->Sprite{
         p.vel=dir(f(P105)+q.y*f(P106))*(f(P107)+q.z*f(P108));
     }
     if child!=0u{
-        if !source_matches(kind,u32(f(P252))) || age_weight(age,f(P255),f(P256))*selection(select_explosion,f(P253),p.pos)<=0.{return Sprite();}
+        if !source_matches(kind,u32(f(P252))) || age_weight(age,f(P255),f(P256))*selection(select_explosion,0u,f(P253),p.pos)<=0.{return Sprite();}
         kind=3u;p.size=vec2f(abs(f(P231)));p.vel+=(noise3(hash(id+13u)).xy*2.-1.)*f(P233);
     }
     let birth=p.pos;
     apply_play_map(&p,kind,age,false);
     var accel=vec2f(0.);
     if source_matches(kind,u32(f(P352))){
-        accel+=dir(f(P333))*(f(P331)+q.z*f(P332))*age_weight(age,f(P355),f(P356))*selection(select_gravity,f(P353),p.pos)/p.mass;
+        accel+=dir(f(P333))*(f(P331)+q.z*f(P332))*age_weight(age,f(P355),f(P356))*selection(select_gravity,2u,f(P353),p.pos)/p.mass;
     }
     if source_matches(kind,u32(f(P422))) && source_matches(kind,u32(f(P402))){
         let delta=p.pos-pt(P101);
         let reach=max(.001,abs(f(P381)));
         accel+=normalize(delta+.00001)*f(P382)*exp(-length(delta)/reach)*age_weight(age,f(P425),f(P426))
-            *selection(select_repeller,f(P403),p.pos)*selection(select_repelled,f(P423),p.pos);
+            *selection(select_repeller,3u,f(P403),p.pos)*selection(select_repelled,4u,f(P423),p.pos);
     }
     p.pos+=age*(p.vel+.5*accel*age);
     apply_play_map(&p,kind,age,true);
@@ -130,7 +131,7 @@ fn playground(b:Birth,t:f32)->Sprite{
     }
     if age>p.life {return Sprite();}
     var s=sprite(p.pos,p.size,p.angle,DISC,p.color);
-    if f(P281)>0. && source_matches(kind,u32(f(P302))) && age_weight(age,f(P305),f(P306))*selection(select_sprite,f(P303),p.pos)>0.{
+    if f(P281)>0. && source_matches(kind,u32(f(P302))) && age_weight(age,f(P305),f(P306))*selection(select_sprite,1u,f(P303),p.pos)>0.{
         s.y=vec4f(s.y.xy,.5,.5);s.brush=vec4f(.5,.5,TILE,3.);
     }
     return s;

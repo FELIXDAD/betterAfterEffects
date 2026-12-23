@@ -9,7 +9,7 @@ use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
 
-pub(super) const UNIFORM_BYTES: usize = 96;
+pub(super) const UNIFORM_BYTES: usize = 112;
 
 /// Blur of the brightness around a pixel for each pixel of radius.
 const SIGMA: f64 = 0.6;
@@ -260,7 +260,10 @@ fn statistics(
     // Three histograms side by side (`shadow.wgsl`).
     let bins = target.allocate(IRect::from_size(192, 256), 1.)?;
     let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
-    super::dispatch(target, "histogram", u, &[input], &bins, [128, 128])?;
-    super::dispatch(target, "percentiles", u, &[&bins], &stats, [8, 8])?;
+    let [width, height] = input.texel_size();
+    let mut u = u.clone();
+    u.u32(96, width).u32(100, height);
+    super::dispatch(target, "histogram", &u, &[input], &bins, [128, 128])?;
+    super::dispatch(target, "percentiles", &u, &[&bins], &stats, [8, 8])?;
     Ok(stats)
 }
