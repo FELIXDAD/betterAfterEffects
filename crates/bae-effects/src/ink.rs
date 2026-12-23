@@ -267,7 +267,7 @@ const ALPHA_ONLY: &[&str] = &[
 /// What passes between two effects in 8 and 16 bpc ([`Range`]), for those that
 /// After Effects 26.2.1 runs on the GPU (GPU acceleration on, as it is by
 /// default). All others read and write whole numbers from black to white.
-/// Measured with 213 effects: docs/effects/value-range.md.
+/// Measured with 218 effects: docs/effects/value-range.md.
 const RANGES: &[(Range, &[&str])] = &[
     (
         Range {
@@ -280,10 +280,15 @@ const RANGES: &[(Range, &[&str])] = &[
             "ADBE Cineon Converter2",
             "ADBE Drop Shadow",
             "ADBE Exposure2",
+            "ADBE Fill",
             "ADBE GROW BOUNDS",
             "ADBE Linear Wipe",
             "ADBE Minimax",
             "ADBE Noise2",
+            "ADBE OCIO Color Space Transform",
+            "ADBE OCIO Display Transform",
+            "ADBE OCIO FILE Transform",
+            "ADBE OCIO Look Transform",
             "ADBE Posterize",
             "ADBE Ramp",
             "ADBE Roughen Edges",

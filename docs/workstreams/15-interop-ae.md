@@ -175,7 +175,7 @@ AE 不打开编号重复的工程，也不打开引用了别的合成里图层�
 
 对照工程 `tests/aep/settings.aep.gz`（`build_settings.py`、`build_settings.jsx`）把脚本能改的这四类设置逐项改过，一项占一个素材、合成或图层。以前改动存回原文件时，这些设置留在原文件里；另存成新文件或整份重写时就丢了，没有提示。在 BAE 里改了的（解释素材的帧率、参考线、环境图层、环境光）存回原文件也没有。现在都读、都写：
 
-- **GPU**：工程头里的 `gpuG` 是一个编号。没有它，AE 不看用户自己的设置，一律按“仅 Mercury 软件”打开（AE 26.2.1），BAE 读的时候也一样。以前 BAE 新写的工程没有编号，在 AE 里都不用 GPU。现在从 AE 来的照原样写；新工程在 Mac 上写 Metal 的编号，在 Windows 上先不写（编号还没量过，那边的 AE 不认 Metal）。
+- **GPU**：工程头里的 `gpuG` 是一个编号。没有它，AE 不看用户自己的设置，一律按“仅 Mercury 软件”打开（AE 26.2.1），BAE 读的时候也一样。以前 BAE 新写的工程没有编号，在 AE 里都不用 GPU。现在从 AE 来的照原样写；新工程在 Mac 上写 Metal 的编号，在 Windows 上写 CUDA 的（`7ee0ab59-…`，AE 的脚本读作 `GpuAccelType.CUDA`）；不认识的编号，AE 当作这台电脑默认的显卡。
 - **工程设置**（`aep/settings.rs`，都以 `ae:` 加 AE 脚本里的名字留在 `/project`，只记和 AE 新工程不同的）：时间显示的几项在 `nhed`/`nnhd`；工作灰度系数 `dwga`（0 是 2.2）；场景参考配置文件补偿 `acer`；音频采样率 `adfr`；色彩管理（OCIO 配置、LUT 插值）是 `pcms` 后面的 JSON，显示空间在 `pdvc` 后面。导入到已有的 BAE 工程时不带这些。
 - **解释素材**（`sspc`）：148 是假定的帧率、152 是显示的帧率（都是 16.16）；场在 83、87，“保留边缘”是 159 的 0 位，“移除 Pulldown”是 144（1–10）。假定的帧率读成 `frame_rate`，文件自己的留在 `file:frame_rate`，和 BAE 的“解释素材”一样。BAE 不分离场，也不移除 Pulldown，只保留设置。影片按假定的帧率变慢变快，声音不变（`bae_model::asset::AssumedRate`）。
 - **参考线**：素材、合成、图层里 `Gide` 的记录，每条 16 字节：方向、单位（像素或百分比）、位置。素材和合成的读成 BAE 的 `guides`；图层的 BAE 没有，留在 `ae:guides`。
