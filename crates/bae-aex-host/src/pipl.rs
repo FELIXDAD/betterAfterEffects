@@ -176,6 +176,33 @@ pub struct PluginDescriptor {
     pub source: DescriptorSource,
 }
 
+impl PluginDescriptor {
+    /// An effect that a plug-in file says itself it has, for this machine: only
+    /// its match name so far.
+    pub fn registered(match_name: MatchName) -> Self {
+        PluginDescriptor {
+            kind: PluginKind::Effect,
+            name: String::new(),
+            category: String::new(),
+            match_name,
+            version: EffectVersion {
+                major: 0,
+                minor: 0,
+                bug: 0,
+                stage: VersionStage::Release,
+                build: 0,
+            },
+            spec_version: SpecVersion { major: 0, minor: 0 },
+            entry_points: Vec::new(),
+            declared_flags: RawOutFlags::default(),
+            support_url: None,
+            search_keywords_json: None,
+            description: None,
+            source: DescriptorSource::RegistrationCallback,
+        }
+    }
+}
+
 /// On-disk packaging of a plug-in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginPackage {
