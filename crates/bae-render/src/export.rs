@@ -1334,6 +1334,11 @@ pub struct ExportSettings {
     /// (AE's names: `name.mov`, `name (2).mov`, `name (3).mov` …). Movies
     /// with sound are not split (AE).
     pub segment_bytes: Option<u64>,
+    /// Stop with an error at a frame whose footage is there but cannot be
+    /// read ([`RenderError::UnreadableFootage`]). Off, its colour bars are
+    /// written and [`ExportReport::failed_footage`] says so, as it always
+    /// does for footage that is missing.
+    pub stop_at_unreadable: bool,
 }
 
 impl ExportSettings {
@@ -1363,6 +1368,7 @@ impl ExportSettings {
             audio_block: Time::ONE_SECOND,
             hardware_prores: false,
             segment_bytes: None,
+            stop_at_unreadable: false,
         }
     }
 
@@ -2308,6 +2314,10 @@ struct Pending {
     draw_calls: usize,
 }
 
+/// Footage drawn as colour bars: by file and reason, the layers and the
+/// frames.
+type Bars = std::collections::BTreeMap<(String, String), (Vec<PrimPath>, Vec<i64>)>;
+
 struct Run<'f> {
     /// [`ExportSettings::start_number`].
     start_number: Option<i64>,
@@ -2319,12 +2329,46 @@ struct Run<'f> {
     stopped: bool,
     /// How often in a row that was.
     stops: u32,
+    bars: Bars,
     stats: ExportStats,
     frames: Vec<ExportedFrame>,
     on_frame: &'f mut dyn FnMut(&ExportedFrame),
 }
 
 impl Run<'_> {
+    /// Notes the footage of `rendered`, frame `number`, that is colour bars;
+    /// an error where the export is to stop at it.
+    fn note_bars(
+        &mut self,
+        rendered: &RenderedFrame,
+        number: i64,
+        settings: &ExportSettings,
+    ) -> Result<(), RenderError> {
+        for f in &rendered.footage_failures {
+            if settings.stop_at_unreadable && !f.missing {
+                return Err(RenderError::UnreadableFootage {
+                    file: f.file.clone(),
+                    frame: number,
+                    message: f.message.clone(),
+                });
+            }
+            let (layers, frames) = self
+                .bars
+                .entry((f.file.clone(), f.message.clone()))
+                .or_default();
+            if let Some(layer) = &f.layer
+                && !layers.contains(layer)
+            {
+                layers.push(layer.clone());
+            }
+            // A frame drawn again comes after later ones.
+            if let Err(at) = frames.binary_search(&number) {
+                frames.insert(at, number);
+            }
+        }
+        Ok(())
+    }
+
     /// Hands a read-back frame to the sink.
     fn collect(&mut self, done: MappedFrame) -> Result<(), RenderError> {
         let pending = self
@@ -2458,6 +2502,8 @@ fn redraw(
     for mut pending in std::mem::take(&mut run.pending) {
         pending.stopped = bae_gpu::stopped_submissions();
         let rendered = render_frame(renderer, evaluator, job, &pending.comp, pending.index)?;
+        let number = pending.frame.unwrap_or(pending.index as i64);
+        run.note_bars(&rendered, number, job.settings)?;
         run.submit(renderer, &rendered, pending);
     }
     Ok(())
@@ -2571,7 +2617,13 @@ pub fn export_frames(
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     renderer.set_continuous(true);
-    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    let mut export = || export_continuous(renderer, evaluator, job, cancel, on_frame);
+    // What macOS' decoders and encoders leave with this thread goes with the
+    // export: a render queue makes all of its movies on one (#1787).
+    #[cfg(all(target_vendor = "apple", feature = "media"))]
+    let report = bae_media::apple::autoreleasepool(|_| export());
+    #[cfg(not(all(target_vendor = "apple", feature = "media")))]
+    let report = export();
     renderer.set_continuous(false);
     report
 }
@@ -2609,6 +2661,7 @@ fn export_continuous(
         pending: VecDeque::with_capacity(depth + 1),
         stopped: false,
         stops: 0,
+        bars: Bars::new(),
         stats: ExportStats::default(),
         frames: Vec::with_capacity(job.times.len()),
         on_frame,
@@ -2617,11 +2670,6 @@ fn export_continuous(
     let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
         std::collections::BTreeMap::new();
     let mut short_effects: Vec<ShortEffect> = Vec::new();
-    // By file and reason: the layers and the frames.
-    let mut footage_failures: std::collections::BTreeMap<
-        (String, String),
-        (Vec<PrimPath>, Vec<i64>),
-    > = std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
     let mut samples = Arc::new(bae_anim::ImageSamples::new());
@@ -2717,19 +2765,7 @@ fn export_continuous(
                     }),
                 }
             }
-            for f in &rendered.footage_failures {
-                let (layers, frames) = footage_failures
-                    .entry((f.file.clone(), f.message.clone()))
-                    .or_default();
-                if let Some(layer) = &f.layer
-                    && !layers.contains(layer)
-                {
-                    layers.push(layer.clone());
-                }
-                if frames.last() != Some(&number) {
-                    frames.push(number);
-                }
-            }
+            run.note_bars(&rendered, number, job.settings)?;
             let render = t1.elapsed();
             run.stats.eval += eval;
             run.stats.render += render;
@@ -2822,7 +2858,8 @@ fn export_continuous(
         .collect();
     warnings.extend(failed_effects.iter().map(FailedEffect::warning));
     warnings.extend(short_effects.iter().map(ShortEffect::warning));
-    let failed_footage: Vec<FailedFootage> = footage_failures
+    let failed_footage: Vec<FailedFootage> = run
+        .bars
         .into_iter()
         .map(|((file, message), (layers, frames))| FailedFootage {
             file,

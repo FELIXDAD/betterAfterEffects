@@ -41,6 +41,7 @@ impl bae_script::ScriptView for crate::SharedSession {
                 .filter_map(|g| crate::session::group_prim(g))
                 .collect(),
             keys: session.selected_keys.clone(),
+            items: session.selected_items.clone(),
             time: session.active_time(),
         }
     }
@@ -51,6 +52,7 @@ impl bae_script::ScriptView for crate::SharedSession {
 
     fn set_selection(&self, selection: bae_script::ScriptSelection) {
         let mut session = self.lock();
+        session.selected_items = selection.items;
         if session.active_comp == selection.comp {
             session.selected_layers = selection.layers;
             session.selected_props = selection.props;

@@ -33,7 +33,7 @@
 | `ADBE Change Color` | 更改颜色 | 已实现 | `bae.effects/change-color` | 柔化与色度蒙版的边缘有舍入差异。 |
 | `ADBE Change To Color` | 更改为颜色 | 已实现 | `bae.effects/change-to-color` | 支持四种分量组合及两种替换方式。 |
 | `ADBE CHANNEL MIXER` | 通道混合器 | 已实现 | `bae.effects/channel-mixer` | 支持单色和浮点超白。 |
-| `ADBE ShadowHighlight` | 阴影/高光 | 已实现 | `bae.effects/shadow-highlight`（Rust） | 本帧自动及手动数量、局部半径。瞬时平滑及场景检测待跨帧输入。 |
+| `ADBE ShadowHighlight` | 阴影/高光 | 已实现 | `bae.effects/shadow-highlight`（Rust） | 全部参数；算法照 AE 26.2.1 量出来的，见 `crates/bae-effects/tests/ae/categories/color.md`。 |
 | `ADBE Fill` | 填充 | 计划 | | |
 | `ADBE Ramp` | 梯度渐变 | 计划 | | |
 | `ADBE 4ColorGradient` | 四色渐变 | 计划 | | |

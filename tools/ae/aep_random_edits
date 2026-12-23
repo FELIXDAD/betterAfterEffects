@@ -14,6 +14,7 @@
 2. After Effects opens all of them, one right after the other, and reads back all that scripts can see.
 3. Both files of a project have to be the same to After Effects. What differs is listed once for each kind, with
    where it was found first.
+4. tools/ae/aep_pictures: After Effects draws every kind of layer BAE makes, and it is BAE's picture.
 
 Prints what is wrong and how to get it again; exit code 1 if anything is. See tools/ae/README.md.
 """
@@ -48,6 +49,7 @@ def arguments():
     p.add_argument("--out", default=os.path.join(REPO, "target", "aep-random-edits"), help="where the files go")
     p.add_argument("--jobs", type=int, default=min(4, max(1, (os.cpu_count() or 2) // 2)), help="tests at a time (4)")
     p.add_argument("--no-ae", action="store_true", help="only the changes and BAE's own checks")
+    p.add_argument("--no-pictures", action="store_true", help="without the last step (it compiles the whole app)")
     p.add_argument("--read-again", action="store_true", help="only After Effects, on the files of the last run")
     p.add_argument("--cargo", default=os.environ.get("BAE_CARGO", "cargo"), help="cargo or a wrapper (BAE_CARGO)")
     a = p.parse_args()
@@ -206,6 +208,10 @@ def main():
     if wrong and not a.read_again:
         print(f"the same again: tools/ae/aep_random_edits --seeds {a.seeds.start}..{a.seeds.stop} --steps {a.steps} --each {a.each}"
               + (f" --only {a.only}" if a.only else "") + (f" --projects {a.projects}" if a.projects else ""))
+    if not (a.no_ae or a.no_pictures or a.read_again or a.only or a.projects):
+        print("\nEvery kind of layer, drawn by After Effects:", flush=True)
+        drawn = subprocess.run([os.path.join(HERE, "aep_pictures"), "--cargo", a.cargo])
+        wrong += [] if drawn.returncode == 0 else ["pictures"]
     sys.exit(1 if wrong else 0)
 
 

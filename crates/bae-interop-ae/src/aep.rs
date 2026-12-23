@@ -55,7 +55,7 @@ use crate::names;
 pub use ffx::{
     Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
 };
-pub use font_records::{FontRecord, with_font_records};
+pub use font_records::{FontRecord, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, missing};

@@ -9,10 +9,17 @@ struct Uniforms {
     blur_count: u32, blur: array<Blur, 16>,
     // Wave Warp's noise over a cycle.
     noise: array<vec4<f32>, 64>,
+    // Its place in the cycle, in 1/65536 step: a sample to the right, a sample
+    // down, at the first sample. Samples along a pixel's side.
+    wave: vec4<i32>,
+    // `coarse`: the source averaged over blocks `coarse_block` pixels wide (0:
+    // there is none), and the blocks in it.
+    coarse_rect: vec4<i32>, coarse_block: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<WORKING_FORMAT, write>;
+@group(0) @binding(3) var coarse: texture_2d<f32>;
 const TAU = 6.28318530718;
 fn val(i: u32) -> f32 {
     return u.params[i].x;
@@ -60,9 +67,28 @@ fn box_sample(p: vec2<f32>, footprint: vec2<f32>) -> vec4<f32> {
     return c / (w.x * w.y);
 }
 
+// Source pixels a side `box_sample` reads itself (distort/mod.rs has it too).
+const AVERAGED = 16.;
+
+// `box_sample` of the coarse copy, in its blocks.
+fn coarse_sample(p: vec2<f32>, w: vec2<f32>) -> vec4<f32> {
+    let lo = max(p - 0.5 * w, vec2<f32>(u.coarse_rect.xy));
+    let hi = min(p + 0.5 * w, vec2<f32>(u.coarse_rect.zw));
+    var c = vec4(0.);
+    for (var y = i32(floor(lo.y)); y < i32(ceil(hi.y)); y++) {
+        let wy = min(hi.y, f32(y) + 1.) - max(lo.y, f32(y));
+        for (var x = i32(floor(lo.x)); x < i32(ceil(hi.x)); x++) {
+            let wx = min(hi.x, f32(x) + 1.) - max(lo.x, f32(x));
+            c += textureLoad(coarse, vec2(x, y) - u.coarse_rect.xy, 0) * wx * wy;
+        }
+    }
+    return c / (w.x * w.y);
+}
+
 fn area(p: vec2<f32>, footprint: vec2<f32>) -> vec4<f32> {
     let w = max(footprint, vec2(1.));
-    if all(w <= vec2(12.)) { return box_sample(p, w); }
+    if all(w <= vec2(AVERAGED)) { return box_sample(p, w); }
+    if u.coarse_block > 0. { return coarse_sample(p / u.coarse_block, w / u.coarse_block); }
     // Bound the cost of near-singular corner pins and extreme twist angles.
     let lo = p - 0.5 * w;
     if any(p + 0.5 * w <= vec2<f32>(u.src.xy)) || any(lo >= vec2<f32>(u.src.zw)) {
@@ -77,10 +103,11 @@ fn area(p: vec2<f32>, footprint: vec2<f32>) -> vec4<f32> {
     return c / 16.;
 }
 
+// AE's Bicubic (26.2.1, single pixels moved, turned and enlarged): -0.6.
 fn cubic_weights(t: f32) -> vec4<f32> {
     let t2 = t * t;
     let t3 = t2 * t;
-    return 0.5 * vec4(-t + 2. * t2 - t3, 2. - 5. * t2 + 3. * t3, t + 4. * t2 - 3. * t3, -t2 + t3);
+    return vec4(-0.6 * t + 1.2 * t2 - 0.6 * t3, 1. - 2.4 * t2 + 1.4 * t3, 0.6 * t + 1.8 * t2 - 1.4 * t3, -0.6 * t2 + 0.6 * t3);
 }
 
 fn cubic(p: vec2<f32>) -> vec4<f32> {
@@ -275,40 +302,22 @@ fn waveform(step: i32, mode: i32) -> f32 {
     return -sin(TAU * t);
 }
 
-// `gap`: how far apart the samples are.
-fn wave_displacement(p: vec2<f32>, gap: f32) -> vec2<f32> {
-    let a = radians(val(4));
-    let axis = vec2(sin(a), -cos(a));
-    let cardinal = round(axis);
-    let dir = select(axis, cardinal, abs(axis - cardinal) < vec2(1e-6));
-    let perp = vec2(-dir.y, dir.x);
-    let xy = p - u.layer.xy;
-    // A pixel's part of the cycle is rounded to 1/65536 step (`params[3].y`),
-    // and a degree of Phase is one step. The wave takes the sample's top edge
-    // (AE, eight directions), pinning its bottom.
-    let step = i32(floor(dot(xy - vec2(0., gap), dir) * u.params[3].y - fract(val(5) * u.time) * 2048. + val(7)));
-    let n = clamp((xy - 0.75) / (u.layer.zw - vec2(0.5)), vec2(0.), vec2(1.));
-    let e = min(4. * min(n, 1. - n), vec2(1.));
-    var weight = 1.;
-    let pin = i32(val(6));
-    if pin == 2 {
-        weight = e.x * e.y;
-    } else if pin == 3 {
-        weight = 1. - min(e.x, e.y);
-    } else if pin == 5 {
-        weight = min(4. * n.x, 1.);
-    } else if pin == 6 {
-        weight = min(4. * n.y, 1.);
-    } else if pin == 7 {
-        weight = min(4. * (1. - n.x), 1.);
-    } else if pin == 8 {
-        weight = min(4. * (1. - n.y), 1.);
-    } else if pin == 10 {
-        weight = e.y;
-    } else if pin == 11 {
-        weight = e.x;
+// How much of the wave there is `at` a sample, of `size` of them.
+fn wave_pinning(at: vec2<f32>, size: vec2<f32>) -> f32 {
+    let lo = min(4. * at / size, vec2(1.));
+    let hi = min(4. * (size - 1. - at) / size, vec2(1.));
+    let center = 4. * (at - 0.5 * size) / size.x;
+    switch i32(val(6)) {
+        case 2: { return lo.x * lo.y * hi.x * hi.y; }
+        case 3: { return min(dot(center, center), 1.); }
+        case 5: { return lo.x; }
+        case 6: { return lo.y; }
+        case 7: { return hi.x; }
+        case 8: { return hi.y; }
+        case 10: { return lo.y * hi.y; }
+        case 11: { return lo.x * hi.x; }
+        default: { return 1.; }
     }
-    return perp * val(2) * u.scale * waveform(step, i32(val(1))) * weight;
 }
 
 // Measured on the pin, taper and wave amplitude ramps.
@@ -382,19 +391,29 @@ fn polar(p: vec2<f32>) -> vec2<f32> {
     return mix(p, u.layer.xy + 0.5 + s, val(1));
 }
 
-// AE Low quality averages a 2 × 2 grid of displaced nearest texels.
+// AE (26.2.1, pixel for pixel): every sample is moved by whole samples and
+// takes the source pixel it comes to.
 fn wave_color(p: vec2<f32>) -> vec4<f32> {
+    let a = radians(val(4));
+    let axis = vec2(cos(a), sin(a));
+    let cardinal = round(axis);
+    let across = select(axis, cardinal, abs(axis - cardinal) < vec2(1e-6));
+    let count = f32(u.wave.w);
+    let height = val(2) * u.scale * count * across;
+    let first = vec2<i32>(floor(p - u.layer.xy)) * u.wave.w;
     var c = vec4(0.);
-    let count = 2 * i32(val(8));
-    for (var y = 0; y < count; y++) {
-        for (var x = 0; x < count; x++) {
-            let sub = p - 0.5 + (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(count);
-            let probe = sub + 0.5 / f32(count);
-            let displacement = floor(wave_displacement(probe, 1. / f32(count)) * f32(count) + 0.0001) / f32(count);
-            c += texel(vec2<i32>(floor(sub + displacement)), false);
+    for (var y = 0; y < u.wave.w; y++) {
+        for (var x = 0; x < u.wave.w; x++) {
+            let at = first + vec2(x, y);
+            // From the sample's top right. The number wraps past 32768 steps,
+            // and loses its fraction towards 0.
+            let step = (u.wave.z + (at.x + 1) * u.wave.x + at.y * u.wave.y) / 65536;
+            let wave = waveform(step, i32(val(1))) * wave_pinning(vec2<f32>(at), u.layer.zw * count);
+            let to = vec2<f32>(vec2(x, y)) + 0.5 + floor(height * wave + 0.0001);
+            c += texel(vec2<i32>(floor(p - 0.5 + to / count)), false);
         }
     }
-    return c / f32(count * count);
+    return c / (count * count);
 }
 
 fn projective(p: vec2<f32>, corner: bool) -> vec4<f32> {
@@ -419,17 +438,25 @@ fn projected(p: vec2<f32>, corner: bool, inverse: mat3x3<f32>, look: vec4<f32>) 
     let footprint = abs(dx) + abs(dy);
     if !corner {
         let opacity = look.x * 0.01;
-        if val(12) == 2. {
-            return cubic(q) * opacity;
-        }
-        // Pure rotations and skews preserve AE's bilinear sampling.
+        // Pure rotations and skews preserve AE's sampling. Below 100 % it
+        // averages, Bicubic or not.
         if min(abs(look.y), select(abs(look.z), abs(look.y), look.w > 0.)) < 100. {
             let width = vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)));
             return area(q, 0.992 * width) * opacity;
         }
+        if val(12) == 2. {
+            return cubic(q) * opacity;
+        }
         return linear(q, false) * opacity;
     }
     return area(q, footprint);
+}
+
+// What a pixel can hold: Bicubic goes past it on both sides of an edge.
+fn within_range(c: vec4<f32>) -> vec4<f32> {
+    let alpha = saturate(c.a);
+    if u.hdr != 0u { return vec4(c.rgb * select(1., alpha / c.a, c.a > 1.), alpha); }
+    return vec4(clamp(c.rgb, vec3(0.), vec3(alpha)), alpha);
 }
 
 // Motion blur: the mean of the shutter samples, premultiplied.
@@ -439,7 +466,7 @@ fn transform_color(p: vec2<f32>) -> vec4<f32> {
     }
     var c = vec4(0.);
     for (var i = 0u; i < u.blur_count; i++) {
-        c += projected(p, false, u.blur[i].inverse, u.blur[i].look);
+        c += within_range(projected(p, false, u.blur[i].inverse, u.blur[i].look));
     }
     return c / f32(u.blur_count);
 }

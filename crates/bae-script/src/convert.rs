@@ -3,8 +3,9 @@
 //! times, layer/item paths for references, `{text, fontSize, …}` for a
 //! `TextDocument` and `{vertices, inTangents, outTangents, closed}` for a Shape.
 
-use bae_model::{AutoKern, BaselineDirection, TextJoin};
-use bae_model::{BezierPath, PrimPath, Time, Value, ValueType};
+use bae_model::{AutoKern, BaselineDirection, BaselineOption, LineOrientation, TextJoin};
+use bae_model::{BezierPath, FeatherPoint, PrimPath, TextDocument, Time, Value, ValueType};
+use bae_motion::text::TextStyleChange;
 use serde_json::{Value as Json, json};
 
 /// A model value as the script sees it.
@@ -26,29 +27,212 @@ pub fn to_js(v: &Value) -> Json {
             "inTangents": b.in_tangents,
             "outTangents": b.out_tangents,
             "closed": b.closed,
+            "featherSegLocs": b.feather.iter().map(|f| f.segment).collect::<Vec<_>>(),
+            "featherRelSegLocs": b.feather.iter().map(|f| f.t).collect::<Vec<_>>(),
+            // Inner points have a negative radius (AE).
+            "featherRadii": b.feather.iter()
+                .map(|f| if f.inner { -f.radius } else { f.radius }).collect::<Vec<_>>(),
+            "featherInterps": b.feather.iter().map(|f| u8::from(f.hold)).collect::<Vec<_>>(),
+            "featherTensions": b.feather.iter().map(|f| f.tension).collect::<Vec<_>>(),
+            "featherTypes": b.feather.iter().map(|f| u8::from(f.inner)).collect::<Vec<_>>(),
+            "featherRelCornerAngles": b.feather.iter().map(|f| f.corner_angle).collect::<Vec<_>>(),
         }),
-        Value::TextDocument(d) => json!({
-            "text": d.text,
-            "font": d.style.font,
-            "fontSize": d.style.font_size,
-            "fillColor": &d.style.fill_color[..3],
-            "strokeColor": d.style.stroke_color.map(|c| [c[0], c[1], c[2]]),
-            "strokeWidth": d.style.stroke_width,
-            "justification": JUSTIFICATIONS.iter().find(|(v, _)| *v == d.paragraph.justification).map(|(_, n)| *n),
-            "boxText": d.box_size.is_some(),
-            "pointText": d.box_size.is_none(),
-            "boxTextSize": d.box_size,
-            "boxTextPos": d.box_size.map(|_| d.box_position.unwrap_or_default()),
-            "applyFill": true,
-            "applyStroke": d.style.stroke_color.is_some(),
-            "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
-            "lineJoinType": LINE_JOINS.iter().find(|(v, _)| *v == d.style.line_join).map(|(_, n)| *n),
-            "autoKernType": AUTO_KERNS.iter().find(|(v, _)| *v == d.style.auto_kern).map(|(_, n)| *n),
-        }),
+        Value::TextDocument(d) => text_to_js(d),
         Value::Bytes(_) => Json::Null,
     }
 }
 
+/// The [`TextDocument`] as a script reads it: its fields as the first
+/// character has them, and the whole document (`_doc`), which comes back with
+/// the script's changes ([`text_from_js`]).
+pub fn text_to_js(d: &TextDocument) -> Json {
+    let (s, p) = (&d.style, &d.paragraph);
+    let mut o = json!({
+        "_doc": serde_json::to_string(d).unwrap_or_default(),
+        "text": d.text,
+        "font": s.font,
+        "fontSize": s.font_size,
+        "applyFill": s.fill_color[3] > 0.0,
+        "fillColor": &s.fill_color[..3],
+        "applyStroke": s.stroke_color.is_some(),
+        "strokeColor": s.stroke_color.or(s.stroke_off_color).map(|c| [c[0], c[1], c[2]]),
+        "strokeWidth": s.stroke_width,
+        "strokeOverFill": s.stroke_over_fill,
+        "tracking": s.tracking,
+        "leading": s.leading.unwrap_or(s.font_size * 1.2),
+        "autoLeading": s.leading.is_none(),
+        "baselineShift": s.baseline_shift,
+        "horizontalScale": s.horizontal_scale / 100.0,
+        "verticalScale": s.vertical_scale / 100.0,
+        "tsume": s.tsume / 100.0,
+        "fauxBold": s.faux_bold,
+        "fauxItalic": s.faux_italic,
+        "allCaps": s.all_caps,
+        "smallCaps": s.small_caps,
+        "superscript": s.baseline_option == BaselineOption::Superscript,
+        "subscript": s.baseline_option == BaselineOption::Subscript,
+        "fontCapsOption": if s.all_caps { ALL_CAPS } else if s.small_caps { SMALL_CAPS } else { 11012 },
+        "fontBaselineOption": ae_number(&BASELINE_OPTIONS, s.baseline_option),
+        "kerning": 0,
+        "autoKernType": ae_number(&AUTO_KERNS, s.auto_kern),
+        "ligature": s.ligatures,
+        "digitSet": if s.hindi_digits { HINDI_DIGITS } else { 12012 },
+        "noBreak": s.no_break,
+        "lineJoinType": ae_number(&LINE_JOINS, s.line_join),
+        "baselineDirection": ae_number(&BASELINE_DIRECTIONS, s.baseline_direction),
+    });
+    let more = json!({
+        "justification": JUSTIFICATIONS.iter().find(|(v, _)| *v == p.justification).map(|(_, n)| *n),
+        "startIndent": p.left_indent,
+        "endIndent": p.right_indent,
+        "firstLineIndent": p.first_line_indent,
+        "spaceBefore": p.space_before,
+        "spaceAfter": p.space_after,
+        "leadingType": if p.top_leading { TOP_LEADING } else { 10812 },
+        "everyLineComposer": p.every_line,
+        "hangingRoman": p.hanging_punctuation,
+        "direction": 10212,
+        "composerEngine": 10413,
+        "autoHyphenate": false,
+        "lineOrientation": if d.line_orientation == LineOrientation::Vertical { VERTICAL } else { 13212 },
+        "paragraphCount": d.paragraph_starts().len(),
+        "boxText": d.box_size.is_some(),
+        "pointText": d.box_size.is_none(),
+        "boxTextSize": d.box_size,
+        "boxTextPos": d.box_size.map(|_| d.box_position.unwrap_or_default()),
+    });
+    if let (Json::Object(o), Json::Object(more)) = (&mut o, more) {
+        o.extend(more);
+    }
+    o
+}
+
+/// `doc`, the text now, as a script's TextDocument leaves it: the text the
+/// script read, when it read one, with the fields it wrote over all of it.
+fn text_from_js(doc: &TextDocument, o: &serde_json::Map<String, Json>) -> TextDocument {
+    let mut doc = o
+        .get("_doc")
+        .and_then(Json::as_str)
+        .and_then(|d| serde_json::from_str(d).ok())
+        .unwrap_or_else(|| doc.clone());
+    let number = |key: &str| o.get(key).and_then(Json::as_f64);
+    let flag = |key: &str| o.get(key).and_then(Json::as_bool);
+    let is = |key: &str, v: u32| number(key).map(|n| n == f64::from(v));
+    if let Some(t) = o.get("text").and_then(Json::as_str)
+        && t != doc.text
+    {
+        // New text is all in the first character's style (AE).
+        doc.set_text(t);
+        let first = doc.style.clone();
+        doc.edit_styles(0..usize::MAX, |s| s.clone_from(&first));
+    }
+    if let Some(vertical) = is("lineOrientation", VERTICAL) {
+        doc.line_orientation = if vertical {
+            LineOrientation::Vertical
+        } else {
+            LineOrientation::Horizontal
+        };
+    }
+    let pair = |key: &str| match o.get(key).and_then(numbers).as_deref() {
+        Some([x, y]) => Some([*x, *y]),
+        _ => None,
+    };
+    if doc.box_size.is_some() || flag("boxText") == Some(true) {
+        doc.box_size = pair("boxTextSize").or(doc.box_size);
+        doc.box_position = pair("boxTextPos").or(doc.box_position);
+    }
+    let caps = number("fontCapsOption");
+    TextStyleChange {
+        reset_character: flag("resetCharStyle") == Some(true),
+        reset_paragraph: flag("resetParagraphStyle") == Some(true),
+        font: o.get("font").and_then(Json::as_str).map(str::to_owned),
+        font_size: number("fontSize"),
+        leading: number("leading"),
+        auto_leading: flag("autoLeading"),
+        tracking: number("tracking"),
+        baseline_shift: number("baselineShift"),
+        vertical_scale: number("verticalScale").map(|v| v * 100.0),
+        horizontal_scale: number("horizontalScale").map(|v| v * 100.0),
+        tsume: number("tsume").map(|v| v * 100.0),
+        fill: flag("applyFill"),
+        stroke: flag("applyStroke"),
+        stroke_width: number("strokeWidth"),
+        stroke_over_fill: flag("strokeOverFill"),
+        faux_bold: flag("fauxBold"),
+        faux_italic: flag("fauxItalic"),
+        all_caps: caps.map(|n| n == f64::from(ALL_CAPS)),
+        small_caps: caps.map(|n| n == f64::from(SMALL_CAPS)),
+        baseline_direction: number("baselineDirection")
+            .and_then(|n| of_ae_number(&BASELINE_DIRECTIONS, n)),
+        baseline_option: number("fontBaselineOption")
+            .and_then(|n| of_ae_number(&BASELINE_OPTIONS, n)),
+        ligatures: flag("ligature"),
+        hindi_digits: is("digitSet", HINDI_DIGITS),
+        no_break: flag("noBreak"),
+        line_join: number("lineJoinType").and_then(|n| of_ae_number(&LINE_JOINS, n)),
+        hanging_punctuation: flag("hangingRoman"),
+        top_leading: is("leadingType", TOP_LEADING),
+        every_line: flag("everyLineComposer"),
+        left_indent: number("startIndent"),
+        right_indent: number("endIndent"),
+        first_line_indent: number("firstLineIndent"),
+        space_before: number("spaceBefore"),
+        space_after: number("spaceAfter"),
+        justification: number("justification")
+            .and_then(|n| of_ae_number(&JUSTIFICATIONS, n))
+            .map(str::to_owned),
+        ..TextStyleChange::default()
+    }
+    .apply(&mut doc, 0..usize::MAX);
+    let color = |key: &str| match o.get(key).and_then(numbers).as_deref() {
+        Some([r, g, b, ..]) => Some([*r, *g, *b]),
+        _ => None,
+    };
+    let (fill, stroke) = (color("fillColor"), color("strokeColor"));
+    let kern = number("autoKernType").and_then(|n| of_ae_number(&AUTO_KERNS, n));
+    doc.edit_styles(0..usize::MAX, |style| {
+        if let Some([r, g, b]) = fill {
+            style.fill_color = [r, g, b, style.fill_color[3]];
+        }
+        // The color of a stroke that is off is kept for when it is on (AE).
+        if let Some([r, g, b]) = stroke {
+            let c = Some([r, g, b, 1.0]);
+            if style.stroke_color.is_some() {
+                style.stroke_color = c;
+            } else {
+                style.stroke_off_color = c;
+            }
+        }
+        if let Some(kern) = kern {
+            style.auto_kern = kern;
+        }
+    });
+    doc
+}
+
+/// AE's number of `v` in one of the tables below, and the other way round.
+fn ae_number<T: PartialEq>(table: &[(T, u32)], v: T) -> Option<u32> {
+    table.iter().find(|(x, _)| *x == v).map(|(_, n)| *n)
+}
+fn of_ae_number<T: Copy>(table: &[(T, u32)], n: f64) -> Option<T> {
+    table
+        .iter()
+        .find(|(_, x)| f64::from(*x) == n)
+        .map(|(v, _)| *v)
+}
+
+/// `FontCapsOption`, `DigitSet`, `LeadingType` and `LineOrientation` values
+/// other than the first of each (AE 26.2).
+const SMALL_CAPS: u32 = 11013;
+const ALL_CAPS: u32 = 11014;
+const HINDI_DIGITS: u32 = 12014;
+const TOP_LEADING: u32 = 10813;
+const VERTICAL: u32 = 13213;
+const BASELINE_OPTIONS: [(BaselineOption, u32); 3] = [
+    (BaselineOption::Normal, 11212),
+    (BaselineOption::Superscript, 11213),
+    (BaselineOption::Subscript, 11214),
+];
 /// AE's `BaselineDirection` numbers (AE 26.2): `BASELINE_WITH_STREAM` stands
 /// Latin letters upright; `BASELINE_VERTICAL_ROTATED`, on their side, is what
 /// `resetCharStyle` sets. New text: [`bae_motion::text::new_document`].
@@ -156,69 +340,7 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
             let mut doc = doc.clone();
             match js {
                 Json::String(s) => doc.set_text(s),
-                Json::Object(o) => {
-                    if let Some(t) = o.get("text").and_then(Json::as_str) {
-                        doc.set_text(t);
-                    }
-                    let pair = |key: &str| match o.get(key).and_then(numbers).as_deref() {
-                        Some([x, y]) => Some([*x, *y]),
-                        _ => None,
-                    };
-                    if o.get("boxText") == Some(&Json::Bool(true))
-                        && let Some(size) = pair("boxTextSize")
-                    {
-                        doc.box_size = Some(size);
-                        if let Some(position) = pair("boxTextPos") {
-                            doc.box_position = Some(position);
-                        }
-                    }
-                    if let Some((v, _)) = o
-                        .get("justification")
-                        .and_then(Json::as_f64)
-                        .and_then(|n| JUSTIFICATIONS.iter().find(|(_, x)| f64::from(*x) == n))
-                    {
-                        doc.edit_paragraphs(0..usize::MAX, |p| p.justification = (*v).to_owned());
-                    }
-                    doc.edit_styles(0..usize::MAX, |style| {
-                        if let Some(f) = o.get("font").and_then(Json::as_str) {
-                            style.font = f.to_owned();
-                        }
-                        if let Some(s) = o.get("fontSize").and_then(Json::as_f64) {
-                            style.font_size = s;
-                        }
-                        if let Some([r, g, b, ..]) = o.get("fillColor").and_then(numbers).as_deref()
-                        {
-                            style.fill_color = [*r, *g, *b, style.fill_color[3]];
-                        }
-                        if let Some([r, g, b, ..]) =
-                            o.get("strokeColor").and_then(numbers).as_deref()
-                        {
-                            style.stroke_color = Some([*r, *g, *b, 1.0]);
-                        }
-                        if let Some(w) = o.get("strokeWidth").and_then(Json::as_f64) {
-                            style.stroke_width = w;
-                        }
-                        if o.get("applyStroke") == Some(&Json::Bool(false)) {
-                            style.stroke_color = None;
-                        }
-                        let number = |key: &str| o.get(key).and_then(Json::as_f64);
-                        if let Some((v, _)) = number("baselineDirection").and_then(|n| {
-                            BASELINE_DIRECTIONS.iter().find(|(_, x)| f64::from(*x) == n)
-                        }) {
-                            style.baseline_direction = *v;
-                        }
-                        if let Some((v, _)) = number("lineJoinType")
-                            .and_then(|n| LINE_JOINS.iter().find(|(_, x)| f64::from(*x) == n))
-                        {
-                            style.line_join = *v;
-                        }
-                        if let Some((v, _)) = number("autoKernType")
-                            .and_then(|n| AUTO_KERNS.iter().find(|(_, x)| f64::from(*x) == n))
-                        {
-                            style.auto_kern = *v;
-                        }
-                    });
-                }
+                Json::Object(o) => *doc = text_from_js(&doc, o),
                 _ => return Err(expected("a string or a TextDocument", js)),
             }
             Value::TextDocument(doc)
@@ -254,8 +376,8 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                 in_tangents: tangents("inTangents")?,
                 out_tangents: tangents("outTangents")?,
                 closed: js.get("closed").and_then(Json::as_bool).unwrap_or(true),
+                feather: feather_from_js(js, vertices.len())?,
                 vertices,
-                feather: Vec::new(),
             })
         }
         Some(Value::FrameRate(_) | Value::Bytes(_)) => {
@@ -274,6 +396,43 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
             _ => return Err(expected("a value", js)),
         },
     })
+}
+
+/// A Shape's feather points: as many as it has `featherSegLocs`, what a
+/// shorter list leaves out at AE's defaults (AE 26.2.1).
+fn feather_from_js(js: &Json, vertices: usize) -> Result<Vec<FeatherPoint>, String> {
+    let list = |k: &str| match js.get(k) {
+        None | Some(Json::Null) => Ok(Vec::new()),
+        Some(v) => numbers(v).ok_or_else(|| expected("an array of numbers", v)),
+    };
+    let (segments, places) = (list("featherSegLocs")?, list("featherRelSegLocs")?);
+    let (radii, holds) = (list("featherRadii")?, list("featherInterps")?);
+    let (tensions, types) = (list("featherTensions")?, list("featherTypes")?);
+    let angles = list("featherRelCornerAngles")?;
+    let at = |l: &[f64], i: usize, or: f64| l.get(i).copied().unwrap_or(or);
+    let mut points = Vec::with_capacity(segments.len());
+    for (i, segment) in segments.iter().enumerate() {
+        if !(0.0..vertices as f64).contains(segment) {
+            return Err(format!("featherSegLocs: the path has no segment {segment}"));
+        }
+        let (inner, radius) = (at(&types, i, 0.0) == 1.0, at(&radii, i, 0.0));
+        if (inner && radius > 0.0) || (!inner && radius < 0.0) {
+            return Err(format!(
+                "featherRadii: {radius} is not the radius of an {} feather point",
+                if inner { "inner" } else { "outer" }
+            ));
+        }
+        points.push(FeatherPoint {
+            segment: *segment as u32,
+            t: at(&places, i, 0.5).clamp(0.0, 1.0),
+            radius: radius.abs(),
+            tension: at(&tensions, i, 0.0),
+            hold: at(&holds, i, 0.0) == 1.0,
+            inner,
+            corner_angle: at(&angles, i, 0.0),
+        });
+    }
+    Ok(points)
 }
 
 fn path_of(js: &Json) -> Result<PrimPath, String> {

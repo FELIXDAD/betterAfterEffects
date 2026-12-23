@@ -128,7 +128,7 @@ impl Effect for Compound {
             Mode::Displacement => {
                 bounds_padding(roi, [v.f(3) * p.scale, v.f(5) * p.scale]).inflate(1)
             }
-            Mode::Blur => blur_map::input_roi(v.f(2), p.scale, roi),
+            Mode::Blur => blur_map::input_roi(v.f(2) * p.scale, image_grid::layer_rect(p), roi),
             _ => roi,
         }
     }
