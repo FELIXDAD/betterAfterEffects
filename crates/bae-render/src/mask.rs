@@ -1118,13 +1118,32 @@ fn plan_raster(
             // The expansion outline: of the frame's path only.
             if m.expansion.abs() > 1e-6 && k == 0 {
                 let mut segments: Vec<[f64; 4]> = Vec::new();
-                // The fill closes open sub-paths: so does the outline.
-                for points in polygons(&path, fine) {
-                    for (i, a) in points.iter().enumerate() {
-                        let b = points[(i + 1) % points.len()];
+                let (mut start, mut last) = (Point::ZERO, Point::ZERO);
+                let mut segment = |a: Point, b: Point| {
+                    if a != b {
                         segments.push([a.x - ox, a.y - oy, b.x - ox, b.y - oy]);
                     }
-                }
+                };
+                // In few lines: every texel near it looks for the nearest, and
+                // AE's own outline is no closer to the curve (AE-CMP-044).
+                let tolerance = (0.05 * ps[0].min(ps[1])).max(1e-4);
+                flatten(path.iter(), tolerance, |el| match el {
+                    PathEl::MoveTo(p) => {
+                        segment(last, start);
+                        (start, last) = (p, p);
+                    }
+                    PathEl::LineTo(p) => {
+                        segment(last, p);
+                        last = p;
+                    }
+                    PathEl::ClosePath => {
+                        segment(last, start);
+                        last = start;
+                    }
+                    PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+                });
+                // The fill closes open sub-paths: so does the outline.
+                segment(last, start);
                 expansion_outline = outline(&segments, f64::from(m.expansion.abs()), ps, [tw, th]);
                 if m.expansion < 0.0 {
                     // Taken away: its cells are the ones the rest leaves.

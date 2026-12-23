@@ -26,21 +26,21 @@ cp /private/tmp/bae-04-ae/ae/*.png crates/bae-render/tests/ae/golden/
 - **保留基础透明度**：与 AE-CMP-032 的 source-atop 公式一致。
 - **采样**：图层的栅格按"边缘过渡宽度 = max(1 个目标像素, 1 个源像素)"处理：原尺寸、旋转、缩小时是像素框滤波（与 AE 完全一致，差 0）；放大时等于双线性插值且栅格外透明（纯色和预合成放大 200%/250% 的边缘与 AE 一致）。缩小的纹理在像素覆盖范围内做框滤波超采样；软边纹理缩到 40% 时仍有最大 10 的差（2048 个像素里 43 个差 > 1），AE 的缩小滤波核还没完全对上。
 
-## 蒙版用例（2026-11-21，待 AE 出 golden）
+## 蒙版用例（AE 26.2.1，2026-12-23）
 
-`cases.json` 里 `mask_` 开头的 8 个用例标了 `"pending_golden": true`：这台机器没有 AE，golden 还没生成，`ae_golden` 测试遇到没有 golden 的待定用例会跳过并打印。**需要在装了 AE 的机器上跑**上面"重新生成 golden"的四步（`render_cases.jsx` 已经会按用例里的 `masks` 建蒙版：`ADBE Mask Atom` 的路径、模式、反转、`ADBE Mask Opacity`、`ADBE Mask Feather`、`ADBE Mask Offset`），把 `mask_*.png` 拷进 `golden/`，再删掉这几个用例的 `pending_golden`。用 `ae_compare -- compare` 的表格对照下面的待核项，有差异就改 `crates/bae-render/src/mask.rs`。
+`mask_` 开头的 14 个用例。规律写在 `docs/spec/ae/compositing-3d-color.md` 的 AE-CMP-038、041、045，实现在 `crates/bae-render/src/mask.rs`。`mean` 是允许的平均差：个别像素可以差得多的用例，用它看整体。
 
-| 用例 | 核对什么（docs/spec/ae/compositing-3d-color.md） |
-|---|---|
-| `mask_modes` | 每种模式单独用（50%）时的起始值：相减 / 交集 / 变暗从 1 开始；在一个 60% 相加蒙版下面再叠 50% 的各模式：相加是 `a + m − a·m` 还是 `min(1, a + m)`，差值是 `a + m − 2am` 还是 `|a − m|`（AE-CMP-038） |
-| `mask_invert_opacity` | 蒙版不透明度在反转之后乘（反转 40% → 外面 40%，里面 0），三个蒙版组合（AE-CMP-039/040） |
-| `mask_feather` | 羽化 0 的半像素边缘覆盖率；羽化 10 / 40 的宽度（σ = 0.38 × 羽化，来自 Skottie 的经验值）；X/Y 不同的羽化（AE-CMP-041） |
-| `mask_feather_large` | 200 px 羽化的完整剖面，直接拟合 σ 和羽化值的比例 |
-| `mask_feather_frame` | 蒙版比图层大时，羽化在图层边界按"外面是透明"处理（图层自身边缘变软） |
-| `mask_expansion` | 扩大时外角是圆的，收缩时内角是尖的；星形收缩（AE-CMP-044） |
-| `mask_fill_rule` | 自相交路径（五角星）中间填不填：填 = 非零环绕，空 = 奇偶（AE-CMP-045） |
-| `mask_scaled_matte` | 放大 250% 的纯色上的蒙版边缘（BAE 按屏幕分辨率栅格化，边缘是锐的；AE 的纯色是栅格图层，可能是先栅格化再放大）；带羽化蒙版的图层当轨道遮罩 |
-
+| 用例 | AE 的结果 | 最大差 / 平均差 |
+|---|---|---:|
+| `mask_modes` | 第一个蒙版是“相减”时，等于反转后相加：50% 时外面留一半，里面全空；“相交”“变暗”从 1 开始；相加是 `a + m − a·m` | 见测试输出 |
+| `mask_difference` | 两个都不到 100% 时，差值是 `|a − m|`；BAE 还是 `a + m − 2am`，**没有对上**。要改合并蒙版的那一步 | 103 / 6.6 |
+| `mask_invert_opacity` | 不透明度在反转之后乘 | 2 / 0.01 |
+| `mask_feather`、`mask_feather_large` | 三个方框连着模糊，标准差 `0.3694 × 羽化 + 0.533` 像素；X、Y 各算各的 | 4 / 0.6，3 / 0.7 |
+| `mask_feather_frame` | 蒙版比图层大时，图层自己的边不变虚 | 1 / 0.01 |
+| `mask_expansion` | 扩大时外角是圆的，收缩时内角是尖的；AE 用几段曲线近似扩展后的边，和准确的边最多差 0.35 像素 | 25 / 0.05 |
+| `mask_fill_rule` | 自相交的路径按奇偶填，五角星中间是空的；差的是线交叉处的单个像素 | 98 / 0.2 |
+| `mask_scaled_matte` | 纯色的蒙版画在图层自己的像素上再放大；带羽化的图层当轨道遮罩 | 4 / 0.2 |
+| `mask_at_25` 到 `mask_at_200` | 图层缩放、旋转后的蒙版边缘：放大是双线性，缩小取平均 | 4–14 / 0.1 |
 
 ## 图层混合模式（AE 26.2.1，2026-11-24）
 

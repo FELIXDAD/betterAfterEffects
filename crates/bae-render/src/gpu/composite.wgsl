@@ -379,27 +379,25 @@ fn mask_sample(m: vec2<f32>, region: vec4<f32>) -> f32 {
     return mix(mix(t.x, t.y, f.x), mix(t.z, t.w, f.x), f.y);
 }
 
-// The average of a mask region under a box `w` texels wide (1 to 2) centred
+// The average of a mask region under a box `w` texels wide (1 to 4) centred
 // on region texel `m`: what a pixel shows of a mask drawn on smaller ones.
 fn mask_area(m: vec2<f32>, w: vec2<f32>, region: vec4<f32>) -> f32 {
     let a = clamp(m - 0.5 * w, vec2<f32>(0.0), region.zw);
     let b = clamp(m + 0.5 * w, a, region.zw);
-    let i = floor(a);
-    // Of the three texels it can lie on, along each axis.
-    let first = min(b, i + 1.0) - a;
-    let next = clamp(b - i - 1.0, vec2<f32>(0.0), vec2<f32>(1.0));
-    let last = clamp(b - i - 2.0, vec2<f32>(0.0), vec2<f32>(1.0));
-    let t = mask_four(i + 1.0, region);
-    let right = mask_four(i + vec2<f32>(3.0, 1.0), region);
-    let below = mask_four(i + vec2<f32>(1.0, 3.0), region);
-    let corner = mask_four(i + 3.0, region).x;
-    let x = vec2<f32>(first.x, next.x);
-    let rows = vec3<f32>(
-        dot(t.xy, x) + right.x * last.x,
-        dot(t.zw, x) + right.z * last.x,
-        dot(below.xy, x) + corner * last.x,
-    );
-    return dot(rows, vec3<f32>(first.y, next.y, last.y)) / (w.x * w.y);
+    let first = floor(a);
+    // It lies on three texels or five along an axis: two or three fours.
+    let n = select(2, 3, any(w > vec2<f32>(2.0)));
+    var sum = 0.0;
+    for (var y = 0; y < n; y++) {
+        for (var x = 0; x < n; x++) {
+            let c = first + 2.0 * vec2<f32>(f32(x), f32(y));
+            let in_x = min(b.xx, vec2<f32>(c.x + 1.0, c.x + 2.0)) - max(a.xx, vec2<f32>(c.x, c.x + 1.0));
+            let in_y = min(b.yy, vec2<f32>(c.y + 1.0, c.y + 2.0)) - max(a.yy, vec2<f32>(c.y, c.y + 1.0));
+            let share = max(in_x, vec2<f32>(0.0)).xyxy * max(in_y, vec2<f32>(0.0)).xxyy;
+            sum += dot(mask_four(c + 1.0, region), share);
+        }
+    }
+    return sum / (w.x * w.y);
 }
 
 fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
@@ -681,7 +679,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         let w = abs(d.mask_uv.xy) / kxy;
         var mv: f32;
         if any(w > vec2<f32>(1.001)) {
-            mv = mask_area(m, clamp(w, vec2<f32>(1.0), vec2<f32>(2.0)), d.mask_clip);
+            mv = mask_area(m, clamp(w, vec2<f32>(1.0), vec2<f32>(4.0)), d.mask_clip);
         } else {
             mv = mask_sample(m, d.mask_clip);
         }

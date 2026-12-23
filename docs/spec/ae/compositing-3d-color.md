@@ -788,6 +788,7 @@
   - `e` in layer pixels; `e > 0` expands outward, `e < 0` contracts; scrub range −32,000 … 32,000 (Adobe help; earlier versions scrubbed only to ±1,000, larger values had to be typed).
   - Applied before feather: the feather is centred on the expanded edge.
   - Offset geometry: a morphological dilation/erosion of the filled path, not a miter offset: growing covers every pixel within `e` of the path (rounded outer corners; the whole layer once `e` reaches everywhere), shrinking keeps the interior pixels farther than `e` from the path (sharp inner corners; nothing once `e` passes the shape's inner radius), whatever the path's curvature. Measured in AE (2026-12-20) on a 1920×1080 white solid with a centred 400×200 ellipse mask (Add, no feather), white share in %: `e` = 0 → 3.02, 300 → 30.7, 600 → 74.5, 1000 → 100, 2000 → 100, −50 → 1.07, −150 → 0, −300 → 0; the area formulas `A + P·e + π·e²` (dilation, clipped to the frame) and `A − P·e + π·e²` (erosion while `e` stays below the smallest curvature radius) give the same. BAE: `crates/bae-render/src/mask.rs` (Outline) takes the distance to the path per pixel.
+  - AE approximates the outline of a curve with a few curves: on a 331 x 211 ellipse, at expansions of -20 to 45, it is up to 0.35 px from the exact one (26.2.1, #1148). BAE's is exact.
   - Inverted masks: expansion is applied to the path's interior first, then inverted (UNVERIFIED).
   - Large negative values may remove the mask area completely (coverage 0 → for Add mode the layer becomes invisible).
 - **Priority:** P0

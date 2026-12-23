@@ -3810,11 +3810,11 @@ impl Builder<'_, '_> {
             (on_grid(density), 1.0 / density)
         } else {
             // Of the resolution shown. A layer scaled down shows the average of
-            // its pixels: so many of them to a texel that it averages one to
-            // two texels.
+            // its pixels; below a quarter of its size, of squares of them, two
+            // to four across a pixel: coarser ones would blur the edges.
             let shown = density * scale;
-            let texel = if shown < 1.0 {
-                (1.0 / shown + 1e-6).log2().floor().exp2()
+            let texel = if shown < 0.25 {
+                (0.25 / shown - 1e-6).log2().ceil().exp2()
             } else {
                 1.0
             };
