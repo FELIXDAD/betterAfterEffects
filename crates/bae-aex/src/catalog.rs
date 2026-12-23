@@ -281,7 +281,7 @@ pub fn register_installed(
         registering,
         Box::new(move |path, wanted| {
             let start = std::time::Instant::now();
-            let result = Runner::start(&runner).and_then(|mut r| {
+            let result = Runner::start_for(&runner, path).and_then(|mut r| {
                 if background && !wanted {
                     r.stay_in_background(bae_platform::process::lower_priority);
                 }
@@ -513,6 +513,7 @@ impl Scan {
                             );
                             (self.describe)(&path, wanted)
                         }
+                        (Err(RunnerError::CudaCrashed), _) => (self.describe)(&path, wanted),
                         _ => first,
                     }
                 });

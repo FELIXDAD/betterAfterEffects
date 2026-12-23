@@ -661,7 +661,7 @@ impl Plugin {
         // fourth takes 2 s more (on Windows 30 s were seen); with 100 ms
         // between them none does.
         static SAPPHIRE: Turns = Turns::new(Duration::from_millis(100));
-        let mut runner = Runner::start(&self.runner_exe)?;
+        let mut runner = Runner::start_for(&self.runner_exe, &self.path)?;
         if self.match_name.starts_with("S_") {
             runner.starts_alone(&SAPPHIRE);
         }
@@ -714,11 +714,11 @@ impl Plugin {
         match result {
             Ok(v) => Ok(v),
             // Not the plug-in's fault: no crash counted, nobody told.
-            Err(RunnerError::Abandoned) => {
-                tracing::debug!("{}: {}", self.name, RunnerError::Abandoned);
+            Err(e @ (RunnerError::Abandoned | RunnerError::CudaCrashed)) => {
+                tracing::debug!("{}: {e}", self.name);
                 state.runner = None;
                 state.memory = None;
-                Err(RunnerError::Abandoned.to_string())
+                Err(e.to_string())
             }
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
@@ -767,8 +767,13 @@ impl Plugin {
         }
         let started = Instant::now();
         let mut runner = self.start_runner().map_err(|e| e.to_string())?;
+        let mut loaded = runner.load(&self.path, self.effect);
+        if matches!(loaded, Err(RunnerError::CudaCrashed)) {
+            runner = self.start_runner().map_err(|e| e.to_string())?;
+            loaded = runner.load(&self.path, self.effect);
+        }
         runner.watch_cpu(bae_platform::process::cpu_time);
-        match runner.load(&self.path, self.effect) {
+        match loaded {
             Ok(info) => {
                 (state.idle, state.idled) = (info.idle, None);
                 timing!(
@@ -2600,9 +2605,10 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 }
 
 /// Whether the frame failed (`e`) only for what BAE did not say of its
-/// `layers`, and can: planned again, it comes with that.
+/// `layers`, and can, or because CUDA crashed: planned again, it comes.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
-    if e == RunnerError::NeedsTimes.to_string() {
+    let again = [RunnerError::NeedsTimes, RunnerError::CudaCrashed];
+    if again.iter().any(|a| e == a.to_string()) {
         return true;
     }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
