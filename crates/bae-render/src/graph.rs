@@ -64,7 +64,9 @@ use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::blend::{BlendMode, TrackMatteMode};
 use crate::camera::NEAR;
-use crate::effect::{Effect, EffectLibrary, EffectParams, LayerDependency, LayerStage, MaskSelect};
+use crate::effect::{
+    Colors, Effect, EffectLibrary, EffectParams, LayerDependency, LayerStage, MaskSelect,
+};
 use crate::error::RenderError;
 use crate::frame_blend;
 use crate::geom::{IRect, Rect, is_invertible, scale_affine};
@@ -3344,10 +3346,13 @@ impl Builder<'_, '_> {
             motion_blur: !layer.motion_samples.is_empty(),
         };
         // Masks only remove pixels: where they can leave any bounds the layer,
-        // unless an effect looks at where its input ends.
-        let whole = effects
-            .iter()
-            .any(|(fx, instance)| fx.repeats_edges(instance));
+        // unless an effect looks at where its input ends, or brings back what
+        // they removed.
+        let mut kept = KeptColors::new(&effects, &frame);
+        let whole = kept.last.is_some()
+            || effects
+                .iter()
+                .any(|(fx, instance)| fx.repeats_edges(instance));
         let masks = if surface {
             None
         } else {
@@ -3553,22 +3558,7 @@ impl Builder<'_, '_> {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
             Content::Fill { color, rect } if mask.is_some() => OpInput::Solid { color, rect },
-            Content::Fill { color, rect } => {
-                let key = hash_of(&(
-                    "fill",
-                    color.map(f32::to_bits),
-                    rect_bits(&rect),
-                    roi,
-                    scale.to_bits(),
-                ));
-                OpInput::Image(self.push(Node {
-                    kind: NodeKind::Fill(FillNode { color, rect }),
-                    rect: roi,
-                    pixel_scale: scale,
-                    key,
-                    cacheable: false,
-                }))
-            }
+            Content::Fill { color, rect } => OpInput::Image(self.fill(color, rect, roi, scale)),
             Content::VectorSurface => {
                 OpInput::Image(self.vector_input(comp, index, roi, scale, depth)?)
             }
@@ -3625,9 +3615,16 @@ impl Builder<'_, '_> {
             }),
         };
         let mut op_mask = mask;
+        kept.masked(mask.is_some());
         if let Some(m) = mask
             && has_effects
         {
+            if kept.left > 0 {
+                kept.colors = Some(match input {
+                    OpInput::Image(id) => id,
+                    OpInput::Solid { color, rect } => self.fill(color, rect, roi, scale),
+                });
+            }
             input = self.masked(layer, input, m, roi, scale, content_rect);
             op_mask = None;
         }
@@ -3636,7 +3633,8 @@ impl Builder<'_, '_> {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
             };
-            let node = self.effect_node(
+            let node = self.next_effect(
+                &mut kept,
                 comp,
                 layer,
                 effect,
@@ -4280,8 +4278,10 @@ impl Builder<'_, '_> {
             cacheable: false,
         });
         let mut over = base;
+        let mut kept = KeptColors::new(&effects, &frame);
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
-            over = self.effect_node(
+            over = self.next_effect(
+                &mut kept,
                 comp,
                 layer,
                 effect,
@@ -4341,6 +4341,123 @@ impl Builder<'_, '_> {
             canvas,
             scale,
         )])
+    }
+
+    /// A solid as an image of `roi`.
+    fn fill(&mut self, color: [f32; 4], rect: Rect, roi: IRect, scale: f64) -> NodeId {
+        let key = hash_of(&(
+            "fill",
+            color.map(f32::to_bits),
+            rect_bits(&rect),
+            roi,
+            scale.to_bits(),
+        ));
+        self.push(Node {
+            kind: NodeKind::Fill(FillNode { color, rect }),
+            rect: roi,
+            pixel_scale: scale,
+            key,
+            cacheable: false,
+        })
+    }
+
+    /// [`Self::effect_node`] of the next effect of a layer, whose input has the
+    /// colours an effect before it made transparent if it reveals them.
+    #[allow(clippy::too_many_arguments)]
+    fn next_effect(
+        &mut self,
+        kept: &mut KeptColors,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        effect: Arc<dyn Effect>,
+        instance: RenderEffect,
+        frame: EffectFrame,
+        input: NodeId,
+        rect: IRect,
+        scale: f64,
+        depth: usize,
+    ) -> Result<NodeId, RenderError> {
+        if kept.left == 0 {
+            return self.effect_node(
+                comp, layer, effect, instance, frame, input, rect, scale, depth,
+            );
+        }
+        kept.left -= 1;
+        let transparency = effect.transparency(&frame.params(&instance));
+        let seen = match (transparency.reveals, kept.colors) {
+            (Some(put_back), Some(colors)) => {
+                self.with_colors(layer, put_back, frame, input, colors, scale)
+            }
+            _ => input,
+        };
+        let mut apply = |on| {
+            self.effect_node(
+                comp,
+                layer,
+                effect.clone(),
+                instance.clone(),
+                frame,
+                on,
+                rect,
+                scale,
+                depth,
+            )
+        };
+        let node = apply(seen)?;
+        kept.colors = match (transparency.colors, kept.colors) {
+            (Colors::Kept, colors) => Some(colors.unwrap_or(input)),
+            (Colors::PerPixel, Some(colors)) => Some(apply(colors)?),
+            _ => None,
+        };
+        Ok(node)
+    }
+
+    /// `input` with the colours of `colors` where it is transparent.
+    fn with_colors(
+        &mut self,
+        layer: &RenderLayer,
+        put_back: Arc<dyn Effect>,
+        frame: EffectFrame,
+        input: NodeId,
+        colors: NodeId,
+        scale: f64,
+    ) -> NodeId {
+        let rect = self.nodes[input.index()].rect;
+        let settings = hash_of(&("kept colours", rect, scale.to_bits()));
+        let node = |id: NodeId| self.nodes[id.index()].key;
+        let key = hash_of(&(settings, node(input), node(colors)));
+        let instance = RenderEffect {
+            path: layer.path.clone(),
+            effect: put_back.def().match_name.clone(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        self.push(Node {
+            kind: NodeKind::Effect(Box::new(EffectNode {
+                settings,
+                aligned_layer_roi: false,
+                feedback: None,
+                layer: layer.path.clone(),
+                effect: put_back,
+                instance,
+                scene: None,
+                comp_layers: None,
+                comp_facts: None,
+                frame,
+                input,
+                layers: vec![(
+                    LayerDependency::source(layer.path.clone(), layer.time),
+                    colors,
+                )],
+                masks: Vec::new(),
+                samples: None,
+                pictures: usize::MAX,
+            })),
+            rect,
+            pixel_scale: scale,
+            key,
+            cacheable: false,
+        })
     }
 
     /// One effect of `layer` applied to `input`, covering `rect`, with the
@@ -4911,6 +5028,7 @@ impl Builder<'_, '_> {
             };
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
+            let mut kept = KeptColors::new(&effects, &frame);
             for (effect, instance) in effects {
                 let table = effect
                     .uses_comp_layers()
@@ -4930,8 +5048,8 @@ impl Builder<'_, '_> {
                     ..params
                 };
                 rect = effect.output_bounds(&params, rect);
-                let next = self.effect_node(
-                    comp, layer, effect, instance, frame, node, rect, scale, depth,
+                let next = self.next_effect(
+                    &mut kept, comp, layer, effect, instance, frame, node, rect, scale, depth,
                 );
                 match next {
                     Ok(next) => node = next,
@@ -5268,6 +5386,44 @@ impl Builder<'_, '_> {
             }
         }
         out
+    }
+}
+
+/// The colours of a layer under what its masks and effects made transparent, as
+/// far as an effect after them reveals them ([`crate::effect::Transparency`]).
+struct KeptColors {
+    /// The last effect that reveals some.
+    last: Option<usize>,
+    /// An effect before it leaves some under transparent pixels.
+    hidden: bool,
+    /// How many effects there are up to it: after that, and in nearly every
+    /// layer from the start, there is nothing to keep.
+    left: usize,
+    /// The image that has them, where it is not the effects' own.
+    colors: Option<NodeId>,
+}
+
+impl KeptColors {
+    fn new(effects: &[(Arc<dyn Effect>, RenderEffect)], frame: &EffectFrame) -> Self {
+        let of = |(effect, instance): &(Arc<dyn Effect>, RenderEffect)| {
+            effect.transparency(&frame.params(instance))
+        };
+        let last = effects.iter().rposition(|e| of(e).reveals.is_some());
+        let before = &effects[..last.unwrap_or(0)];
+        let mut kept = Self {
+            last,
+            hidden: before.iter().any(|e| of(e).colors == Colors::Kept),
+            left: 0,
+            colors: None,
+        };
+        kept.masked(false);
+        kept
+    }
+
+    /// Whether masks have left some under transparent pixels too.
+    fn masked(&mut self, masked: bool) {
+        let last = self.last.filter(|_| masked || self.hidden);
+        self.left = last.map_or(0, |last| last + 1);
     }
 }
 
