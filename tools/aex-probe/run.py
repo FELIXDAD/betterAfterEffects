@@ -91,6 +91,17 @@ def build(crates=("bae", "bae-aex-runner", "bae-aex-probe")):
     return bundle
 
 
+def wave():
+    """A sound of three seconds: the left channel counts its samples, the right one
+    their hundreds."""
+    path = work / "ramp.wav"
+    n = 3 * 44100
+    data = b"".join(struct.pack("<hh", i % 30000 - 15000, i // 100) for i in range(n))
+    head = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 2, 44100, 44100 * 4, 4, 16, b"data", len(data))
+    path.write_bytes(head + data)
+    return f"var WAVE = {json.dumps(str(path))};\n"
+
+
 def fresh(host):
     for end in ("txt", "at"):
         (work / f"{host}.{end}").unlink(missing_ok=True)
@@ -143,7 +154,7 @@ def bae():
         project = work / f"probe{depth}.bae"
         project.unlink(missing_ok=True)
         listed = "var said = []; for (var i = 0; i < scenes.length; i += 1) { var every = 1; for (var n = 1; n <= app.project.numItems; n += 1) if (app.project.item(n).name === scenes[i].name) every = app.project.item(n).resolutionFactor[0]; said.push(scenes[i].name + ' ' + every + ' ' + scenes[i].times.join(' ')); } said.join('|');"
-        said, env = script(project, f"app.project.bitsPerChannel = {depth};\n{scene}\n{listed}")
+        said, env = script(project, f"app.project.bitsPerChannel = {depth};\n{wave()}{scene}\n{listed}")
         for line in said.split("|"):
             name, every, *times = line.split()
             jobs += [(project, depth, name, every, time) for time in times]
@@ -179,7 +190,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 """
     jsx = work / "ae.jsx"
     (work / "data.txt").unlink(missing_ok=True)
-    data = f"var DATA = {json.dumps(str(work / 'data.txt'))};\n"
+    data = f"var DATA = {json.dumps(str(work / 'data.txt'))};\n" + wave()
     body = "(function () { app.beginSuppressDialogs(); var all = [];\n" + data
     for depth in DEPTHS:
         body += f"(function () {{ app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.purge(PurgeTarget.ALL_CACHES); app.project.bitsPerChannel = {depth}; var DEPTH = {depth}, OUT = {json.dumps(str(pictures) + '/')};\n{scene}\n{draw}\nall.push(DEPTH + ': ' + scenes.length + ' scenes ' + bad.join('; ')); }}());\n"
@@ -208,7 +219,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 
 AECTL = str(root / "tools/ae/aectl")
 # The order they are asked in: what could stop AE comes last.
-ORDER = ["suites", "events", "frames", "masks", "callbacks", "aegp", "older", "pixels", "blur"]
+ORDER = ["suites", "events", "frames", "masks", "callbacks", "aegp", "older", "pixels", "blur", "audio"]
 
 
 def aectl(*args, **more):

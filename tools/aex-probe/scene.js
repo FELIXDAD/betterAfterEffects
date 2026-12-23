@@ -217,6 +217,23 @@ scene(120, null, function (c, n) {
 scene(121, null, function (c, n) {
   var l = solid(c, "lit", 64, 40), t; l.threeDLayer = true; t = c.layers.addLight("light", [60, 20]); if (t) probe(l, n);
 });
+// 160 on: what a layer sounds like (groups/audio.rs).
+(function () {
+  if (typeof WAVE === "undefined") return;
+  function heard(n, times, change) {
+    scene(n, times, function (c, n) {
+      var l = solid(c, "listens", 64, 40), fx = probe(l, n), s = c.layers.add(app.project.importFile(new ImportOptions(new File(WAVE))));
+      s.moveToEnd(); change(s, l); fx.property("Layer").setValue(s.index);
+    });
+  }
+  heard(160, [0, 0.4, 1], function () {});
+  heard(161, [0.4, 1], function (s) { s.startTime = 0.5; s.inPoint = 0.7; });
+  heard(162, [0.4], function (s) { s.stretch = 200; s.startTime = 0; });
+  heard(163, [0.4], function (s) { s.property("ADBE Audio Group").property("ADBE Audio Levels").setValue([-6, 0]); });
+  heard(164, [0.4], function (s) { s.audioEnabled = false; });
+  heard(165, [1], function (s, l) { l.startTime = 0.5; });
+  heard(166, [0.4], function (s) { s.timeRemapEnabled = true; s.property("ADBE Time Remapping").setValueAtTime(0, 1); s.property("ADBE Time Remapping").setValueAtTime(3, 2); });
+}());
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
 // 130 on: the first frame of layers that are trimmed, or start late: what there is of them a frame before it.

@@ -6,6 +6,7 @@ use after_effects_sys as ae;
 use crate::{Kind, Moment, log, params};
 
 mod aegp;
+mod audio;
 mod blur;
 mod callbacks;
 pub mod events;
@@ -26,6 +27,7 @@ const GROUPS: &[Group] = &[
     ("aegp", aegp::ask),
     ("older", older::ask),
     ("blur", blur::ask),
+    ("audio", audio::ask),
     ("masks", masks::ask),
 ];
 
