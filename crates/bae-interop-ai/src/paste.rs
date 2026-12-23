@@ -38,6 +38,33 @@ pub struct Copied {
     pub boards: Vec<kurbo::Rect>,
 }
 
+impl Copied {
+    /// The size of the artboard most of the artwork is on.
+    pub fn board_size(&self) -> Option<[f64; 2]> {
+        let [w, h] = self.doc.artboards.first()?.size;
+        let page = kurbo::Rect::new(0.0, 0.0, w, h);
+        let on = |b: &&kurbo::Rect| {
+            let common = b.intersect(page);
+            common.width().max(0.0) * common.height().max(0.0)
+        };
+        let board = self.boards.iter().max_by(|a, b| on(a).total_cmp(&on(b)));
+        board.map(|b| [b.width(), b.height()])
+    }
+}
+
+/// Reads the artwork out of Illustrator's own data alone, which it gives many times faster
+/// than the PDF. `Err`: what is in it that only the PDF has, for [`read_clipboard`].
+pub fn read_native(native: &[u8]) -> Result<Copied, String> {
+    let native = crate::native::read(native).ok_or("another format")?;
+    let lacks = || native.lacks().unwrap_or("nothing to see").to_owned();
+    let (mut doc, boards) = native.document().ok_or_else(lacks)?;
+    doc.source = SourceFormat::Clipboard;
+    Ok(Copied {
+        doc,
+        boards: boards.into_iter().map(|b| b.rect).collect(),
+    })
+}
+
 /// Reads the PDF Illustrator (or another vector program) copied. `native`: Illustrator's own
 /// data copied with it, for the groups, the names and the artboards. `text`: the plain text,
 /// for what the PDF has no characters of (glyphs of a fallback font).
@@ -61,8 +88,43 @@ pub fn read_clipboard(
     })
 }
 
+/// How artwork goes into a comp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placing {
+    pub fit: Fit,
+    /// Groups are taken apart: every path is a layer.
+    pub flat: bool,
+    /// A layer's anchor point is in its middle, not at the artboard's corner.
+    pub centered: bool,
+}
+
+/// What of the artboard there is in the comp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    /// All of it, where both have the same shape; else the artwork alone goes to the middle.
+    SameShape,
+    /// All of it, as large as goes into the comp.
+    Whole,
+    /// Its middle, 1 pt = 1 px.
+    Middle,
+}
+
+impl Default for Placing {
+    fn default() -> Self {
+        Placing {
+            fit: Fit::SameShape,
+            flat: false,
+            centered: true,
+        }
+    }
+}
+
 /// The layers `copied` is in a comp of `size`.
-pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error> {
+pub fn artwork_layers(
+    copied: &Copied,
+    size: [f64; 2],
+    placing: &Placing,
+) -> Result<Artwork, Error> {
     let doc = &copied.doc;
     let board = doc.artboards.first().ok_or(Error::NoArtboards)?;
     let options = ImportOptions {
@@ -72,17 +134,22 @@ pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error>
     let stage = Stage::default();
     let mut plan = Planner::new(&stage, &options);
     let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
-    plan.own_layers = objects <= OWN_LAYERS;
-    plan.recentre = true;
+    plan.own_layers = placing.flat || objects <= OWN_LAYERS;
+    plan.recentre = placing.centered;
     let folder = PrimPath::new("/artwork").expect("valid path");
     let around = [0, 1].map(|i| ((size[i] - board.size[i]) / 2.0).round());
     let fits = |b: &kurbo::Rect| {
         let (x, y) = (size[0] / b.width(), size[1] / b.height());
-        x.is_finite() && (x - y).abs() <= 0.005 * x.min(y)
+        x.is_finite()
+            && match placing.fit {
+                Fit::SameShape => (x - y).abs() <= 0.005 * x.min(y),
+                Fit::Whole | Fit::Middle => true,
+            }
     };
     plan.place = Place {
         around,
         size,
+        fit: placing.fit != Fit::Middle,
         boards: (copied.boards.iter())
             .filter(|b| fits(b))
             .copied()
@@ -90,7 +157,8 @@ pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error>
     };
     for layer in board.layers.iter().filter(|l| l.visible) {
         let mut layer = layer.clone();
-        layer.items = layer.items.into_iter().flat_map(apart).collect();
+        let items = layer.items.into_iter();
+        layer.items = items.flat_map(|i| apart(i, placing.flat)).collect();
         plan.ai_layer(&folder, &layer, [0.0; 2])?;
     }
     let warnings = [&doc.warnings[..], &plan.report.warnings].concat();
@@ -102,14 +170,16 @@ pub fn artwork_layers(copied: &Copied, size: [f64; 2]) -> Result<Artwork, Error>
 
 /// The objects of a group that cannot be one shape layer, for a clip in it or a text: each is
 /// a layer then, in the same order, and has the group's opacity, blending mode and clip.
-fn apart(item: AiItem) -> Vec<AiItem> {
+///
+/// `all`: and those of every other group.
+fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
     let special = |i: &AiItem| match i {
         AiItem::Group(g) => g.clip.is_some(),
         AiItem::Text(_) => true,
         AiItem::Path(_) => false,
     };
     let group = match item {
-        AiItem::Group(g) if contains(&g.items, &special) => g,
+        AiItem::Group(g) if all || contains(&g.items, &special) => g,
         item => return vec![item],
     };
     let clips: Vec<_> = group.clip.iter().chain(&group.clips).cloned().collect();
@@ -144,7 +214,7 @@ fn apart(item: AiItem) -> Vec<AiItem> {
         AiItem::Group(g)
     };
     let items = group.items.into_iter().map(through);
-    items.flat_map(apart).collect()
+    items.flat_map(|i| apart(i, all)).collect()
 }
 
 fn contains(items: &[AiItem], what: &dyn Fn(&AiItem) -> bool) -> bool {

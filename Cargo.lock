@@ -1214,6 +1214,7 @@ dependencies = [
  "flate2",
  "half",
  "kurbo",
+ "parking_lot",
  "png",
  "roxmltree",
  "serde",

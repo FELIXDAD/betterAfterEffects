@@ -11,23 +11,23 @@ pub fn has_artwork() -> bool {
     imp::has_artwork()
 }
 
-/// The artwork on the clipboard.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Artwork {
-    /// How it looks.
-    pub pdf: Vec<u8>,
-    /// Illustrator's own data (its groups and names), where that copied it.
-    pub native: Option<Vec<u8>>,
+/// The PDF on the clipboard. Programs make each kind of what they copied when it is asked for,
+/// which takes Illustrator longer than [`illustrator`].
+pub fn pdf() -> Option<Vec<u8>> {
+    let head = |d: &Vec<u8>| d[..d.len().min(1024)].windows(5).any(|w| w == b"%PDF-");
+    imp::read(Kind::Pdf).filter(head)
 }
 
-/// The artwork on the clipboard.
-pub fn artwork() -> Option<Artwork> {
-    let head = |d: &Artwork| {
-        d.pdf[..d.pdf.len().min(1024)]
-            .windows(5)
-            .any(|w| w == b"%PDF-")
-    };
-    imp::artwork().filter(head)
+/// Illustrator's own data on the clipboard.
+pub fn illustrator() -> Option<Vec<u8>> {
+    imp::read(Kind::Illustrator)
+}
+
+/// A kind of artwork.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Pdf,
+    Illustrator,
 }
 
 /// Everything on the clipboard, to put it back later: what another program had to copy for
@@ -48,6 +48,18 @@ impl Saved {
 
     pub fn is_empty(&self) -> bool {
         self.items.iter().all(Vec::is_empty)
+    }
+
+    /// Whether the program that copied it asks others not to keep it (password managers).
+    pub fn is_secret(&self) -> bool {
+        const MARKS: [&str; 4] = [
+            "org.nspasteboard.ConcealedType",
+            "org.nspasteboard.TransientType",
+            "ExcludeClipboardContentFromMonitorProcessing",
+            "Clipboard Viewer Ignore",
+        ];
+        let kinds = self.items.iter().flatten();
+        kinds.into_iter().any(|(kind, _)| MARKS.contains(&&**kind))
     }
 
     /// Puts it back in place of what is there. False: another program keeps the clipboard.
@@ -104,6 +116,7 @@ impl Saved {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use super::Kind;
     use objc2::runtime::ProtocolObject;
     use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
     use objc2_foundation::{NSArray, NSData, NSString, ns_string};
@@ -148,23 +161,24 @@ mod imp {
             .is_some()
     }
 
-    pub fn artwork() -> Option<super::Artwork> {
+    pub fn read(kind: Kind) -> Option<Vec<u8>> {
         let clipboard = NSPasteboard::generalPasteboard();
-        let pdf = clipboard.dataForType(ns_string!("com.adobe.pdf"))?.to_vec();
-        // (`….pgf.14.0`: the number is the format's, the same since Illustrator CS4.)
-        let own = |kind: &str| kind.starts_with("com.adobe.illustrator.pgf");
-        let native = (clipboard.types().into_iter().flatten())
-            .find(|kind| own(&kind.to_string()))
-            .and_then(|kind| clipboard.dataForType(&kind));
-        Some(super::Artwork {
-            pdf,
-            native: native.map(|d| d.to_vec()),
-        })
+        let data = match kind {
+            Kind::Pdf => clipboard.dataForType(ns_string!("com.adobe.pdf")),
+            // (`….pgf.14.0`: the number is the format's, the same since Illustrator CS4.)
+            Kind::Illustrator => {
+                let own = |kind: &str| kind.starts_with("com.adobe.illustrator.pgf");
+                let kind = (clipboard.types()?.iter()).find(|kind| own(&kind.to_string()))?;
+                clipboard.dataForType(&kind)
+            }
+        };
+        data.map(|d| d.to_vec())
     }
 }
 
 #[cfg(windows)]
 mod imp {
+    use super::Kind;
     use std::ptr::{null_mut, slice_from_raw_parts};
 
     use windows_sys::Win32::Foundation::GlobalFree;
@@ -307,13 +321,18 @@ mod imp {
         true
     }
 
-    pub fn artwork() -> Option<super::Artwork> {
+    pub fn read(kind: Kind) -> Option<Vec<u8>> {
         let open = Open::new()?;
-        let pdf = open.read(pdf())?;
-        // (`Adobe Illustrator PGF 14.0`.)
-        let native = kinds().find(|(_, name)| name.starts_with("Adobe Illustrator PGF"));
-        let native = native.and_then(|(format, _)| open.read(format));
-        Some(super::Artwork { pdf, native })
+        let format = match kind {
+            Kind::Pdf => pdf(),
+            // (`Adobe Illustrator PGF 14.0`.)
+            Kind::Illustrator => {
+                kinds()
+                    .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
+                    .0
+            }
+        };
+        open.read(format)
     }
 }
 
@@ -325,7 +344,7 @@ mod imp {
     pub fn has_artwork() -> bool {
         false
     }
-    pub fn artwork() -> Option<super::Artwork> {
+    pub fn read(_: super::Kind) -> Option<Vec<u8>> {
         None
     }
     pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
@@ -427,9 +446,9 @@ mod tests {
         copy(b"%PDF-1.6 artwork");
         assert_ne!(sequence(), before);
         assert!(has_artwork());
-        let read = artwork().unwrap();
-        assert!(read.pdf.starts_with(b"%PDF-1.6 artwork"));
+        assert!(pdf().unwrap().starts_with(b"%PDF-1.6 artwork"));
+        assert_eq!(illustrator(), None);
         copy(b"no PDF at all");
-        assert_eq!(artwork(), None);
+        assert_eq!(pdf(), None);
     }
 }

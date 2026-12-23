@@ -1470,10 +1470,13 @@ impl Session {
                     .filter(|l| !before.contains(l))
                     .collect();
                 if !added.is_empty() {
+                    self.artwork.placed(added.len());
                     self.selected_layers = added;
                     self.selected_keys.clear();
                 } else if age < PENDING_FRAMES {
                     self.pending.push((what, age + 1));
+                } else {
+                    self.artwork.placed(0);
                 }
                 continue;
             }
@@ -2334,6 +2337,7 @@ impl Session {
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
+        self.artwork.seen();
         let skip = self.preview_options().skip;
         let Some(pb) = self.playback.as_mut() else {
             return;

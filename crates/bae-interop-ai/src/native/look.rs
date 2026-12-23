@@ -1,0 +1,491 @@
+//! How the paths of Illustrator's own data are painted: fill and stroke, gradients,
+//! transparency. The data only say what changes from one object to the next.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use bae_model::BezierPath;
+use bae_vector::kurbo::{Affine, Point, Vec2};
+use bae_vector::{
+    BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
+    Paint, PaintKind, StrokeStyle,
+};
+
+use crate::doc::AiPath;
+use crate::pdf::color::{bend, midway};
+use crate::pdf::icc::Cmyk;
+
+/// A colour in the document's own colours: gradients run straight between these.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Ink {
+    Rgb([f64; 3]),
+    Cmyk([f64; 4]),
+}
+
+#[derive(Debug)]
+struct Stop {
+    /// 0 to 1.
+    at: f64,
+    ink: Ink,
+    opacity: f64,
+    /// Where between this stop and the next the colour is half of each.
+    middle: f64,
+}
+
+/// A gradient of the document's list.
+#[derive(Debug, Default)]
+struct Ramp {
+    radial: bool,
+    stops: Vec<Stop>,
+}
+
+/// What the document says before its first layer: colours and gradients.
+#[derive(Default)]
+pub(super) struct Setup {
+    /// A CMYK document's profile.
+    profile: Option<Cmyk>,
+    cmyk: bool,
+    ramps: HashMap<String, Option<Ramp>>,
+    reading: Option<(String, Option<Ramp>)>,
+}
+
+/// How the next path is painted.
+#[derive(Clone, Debug)]
+pub(super) struct Look {
+    /// `None`: nothing this module reads (a pattern).
+    fill: Option<Ink>,
+    stroke: Option<Ink>,
+    style: StrokeStyle,
+    even_odd: bool,
+    pub opacity: f64,
+    pub blend: BlendMode,
+    pub hidden: bool,
+    /// Between `Bb` and `BB`: the fill's and (`1 Bb`) the stroke's.
+    gradients: [Option<Placed>; 2],
+    on_stroke: bool,
+}
+
+/// A gradient on a path.
+#[derive(Clone, Debug, Default)]
+struct Placed {
+    name: String,
+    /// From the unit vector (or circle) to the page, y down.
+    to_page: Option<Affine>,
+    highlight: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        let black = Some(Ink::Rgb([0.0; 3]));
+        Look {
+            fill: black,
+            stroke: black,
+            style: StrokeStyle {
+                width: 1.0,
+                miter_limit: 10.0,
+                ..StrokeStyle::default()
+            },
+            even_odd: false,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            hidden: false,
+            gradients: [None, None],
+            on_stroke: false,
+        }
+    }
+}
+
+const BLENDS: [BlendMode; 16] = [
+    BlendMode::Normal,
+    BlendMode::Multiply,
+    BlendMode::Screen,
+    BlendMode::Overlay,
+    BlendMode::SoftLight,
+    BlendMode::HardLight,
+    BlendMode::ColorDodge,
+    BlendMode::ColorBurn,
+    BlendMode::Darken,
+    BlendMode::Lighten,
+    BlendMode::Difference,
+    BlendMode::Exclusion,
+    BlendMode::Hue,
+    BlendMode::Saturation,
+    BlendMode::Color,
+    BlendMode::Luminosity,
+];
+
+pub(super) fn numbers(args: &str) -> impl Iterator<Item = f64> {
+    args.split(' ').filter_map(|a| a.parse().ok())
+}
+
+fn list<const N: usize>(args: &str) -> Option<[f64; N]> {
+    let mut n = numbers(args);
+    let mut out = [0.0; N];
+    for v in &mut out {
+        *v = n.next()?;
+    }
+    Some(out)
+}
+
+/// The colour an operator sets, `op` being the one for fills.
+fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
+    let spot = |tint: f64, all: Ink| {
+        // 0 is the full colour.
+        let part = 1.0 - tint;
+        match all {
+            Ink::Rgb(c) => Ink::Rgb(c.map(|v| 1.0 - (1.0 - v) * part)),
+            Ink::Cmyk(c) => Ink::Cmyk(c.map(|v| v * part)),
+        }
+    };
+    match op {
+        "g" => list(args).map(|[v]: [f64; 1]| {
+            if cmyk {
+                Ink::Cmyk([0.0, 0.0, 0.0, 1.0 - v])
+            } else {
+                Ink::Rgb([v; 3])
+            }
+        }),
+        "k" => list(args).map(Ink::Cmyk),
+        "Xa" => list(args).map(|[_, _, _, _, r, g, b]: [f64; 7]| Ink::Rgb([r, g, b])),
+        // `… (name) tint` and, of the second, its kind (1: RGB).
+        "x" => {
+            let (color, rest) = args.split_once('(')?;
+            let tint = numbers(rest.rsplit_once(')')?.1).next()?;
+            Some(spot(tint, Ink::Cmyk(list(color)?)))
+        }
+        "Xk" => {
+            let (color, rest) = args.split_once('(')?;
+            let mut rest = numbers(rest.rsplit_once(')')?.1);
+            let (tint, kind) = (rest.next()?, rest.next()?);
+            let [_, _, _, _, r, g, b] = list(color)?;
+            (kind == 1.0).then(|| spot(tint, Ink::Rgb([r, g, b])))
+        }
+        _ => None,
+    }
+}
+
+impl Look {
+    /// Applies a line of the data. `false`: it says something this module does not know.
+    pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
+        let args = args.trim();
+        match op {
+            "g" | "k" | "Xa" | "x" | "Xk" => self.fill = ink(args, op, setup.cmyk),
+            "G" | "K" | "XA" | "X" | "XK" => {
+                let fill = match op {
+                    "XA" => "Xa",
+                    "XK" => "Xk",
+                    "G" => "g",
+                    "K" => "k",
+                    _ => "x",
+                };
+                self.stroke = ink(args, fill, setup.cmyk);
+            }
+            "p" => self.fill = None,
+            "P" => self.stroke = None,
+            "XR" => self.even_odd = args == "1",
+            "Xw" => self.hidden = args == "1",
+            "Xy" => {
+                let mut n = numbers(args);
+                let (blend, opacity) = (n.next().unwrap_or(0.0), n.next().unwrap_or(1.0));
+                self.opacity = opacity;
+                self.blend = *BLENDS.get(blend as usize).unwrap_or(&BlendMode::Normal);
+            }
+            "J" | "j" | "w" | "M" | "d" => self.stroke_line(args, op),
+            "Bb" => {
+                self.on_stroke = args == "1";
+                self.gradients[usize::from(self.on_stroke)] = Some(Placed::default());
+            }
+            "BB" => self.gradients = [None, None],
+            "Bg" | "Bm" | "Bh" => {
+                let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {
+                    return true;
+                };
+                match op {
+                    "Bg" => {
+                        let name = args.split_once('(').and_then(|(_, r)| r.rsplit_once(')'));
+                        placed.name = name.map_or("", |(n, _)| n).to_owned();
+                    }
+                    "Bh" => placed.highlight = numbers(args).any(|v| v != 0.0),
+                    _ => {
+                        let flip = Affine::scale_non_uniform(1.0, -1.0);
+                        placed.to_page = list(args).map(|m| flip * Affine::new(m));
+                    }
+                }
+            }
+            // The kind of points, locks, overprinting, winding, the style's name, a gradient's
+            // place in other words, a brush's name.
+            "As" | "A" | "AE" | "Ae" | "Ap" | "O" | "R" | "D" | "Xd" | "XW" | "Xm" | "Bc"
+            | "Lb" | "Ln" | "LB" | "XP" | "X=" | "X+" | "h" | "" => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// `0 J 0 j 1 w 10 M [6 3 ]2 d`, or some of these.
+    fn stroke_line(&mut self, args: &str, op: &str) {
+        let mut value = 0.0;
+        let mut dashes = None;
+        let mut rest = args;
+        loop {
+            rest = rest.trim_start();
+            if let Some((inside, after)) = rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+                dashes = Some(numbers(inside).collect::<Vec<_>>());
+                rest = after;
+                continue;
+            }
+            let (word, after) = rest.split_once(' ').unwrap_or((rest, ""));
+            let word = if word.is_empty() { op } else { word };
+            match (word, value) {
+                ("J", v) => {
+                    self.style.cap = match v as i64 {
+                        1 => LineCap::Round,
+                        2 => LineCap::Projecting,
+                        _ => LineCap::Butt,
+                    }
+                }
+                ("j", v) => {
+                    self.style.join = match v as i64 {
+                        1 => LineJoin::Round,
+                        2 => LineJoin::Bevel,
+                        _ => LineJoin::Miter,
+                    }
+                }
+                ("w", v) => self.style.width = v,
+                ("M", v) => self.style.miter_limit = v,
+                ("d", v) => {
+                    self.style.dashes = dashes.take().unwrap_or_default();
+                    self.style.dash_offset = v;
+                }
+                (number, _) => value = number.parse().unwrap_or(0.0),
+            }
+            if rest.is_empty() {
+                return;
+            }
+            rest = after;
+        }
+    }
+
+    /// `subpaths` with this look, for the painting operator `op`. `None`: something in it is
+    /// not known.
+    pub fn paint(&self, subpaths: Vec<BezierPath>, op: &str, setup: &Setup) -> Option<AiPath> {
+        let mut out = AiPath::new(subpaths);
+        out.opacity = self.opacity;
+        out.blend = self.blend;
+        out.hidden = self.hidden;
+        let paint = |kind, brush| Paint {
+            kind,
+            brush,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            composite: Composite::Below,
+        };
+        let brush = |ink: Option<Ink>, gradient: &Option<Placed>| match gradient {
+            Some(placed) => setup.gradient(placed).map(Brush::Gradient),
+            None => {
+                let [r, g, b] = setup.rgb(ink?);
+                Some(Brush::Solid([r as f32, g as f32, b as f32, 1.0]))
+            }
+        };
+        let [fill, stroke] = &self.gradients;
+        if matches!(op, "s" | "S" | "b" | "B") {
+            let kind = PaintKind::Stroke(self.style.clone());
+            out.paints.push(paint(kind, brush(self.stroke, stroke)?));
+        }
+        if matches!(op, "f" | "F" | "b" | "B") {
+            let kind = PaintKind::Fill(match self.even_odd {
+                true => FillRule::EvenOdd,
+                false => FillRule::NonZero,
+            });
+            out.paints.push(paint(kind, brush(self.fill, fill)?));
+        }
+        Some(out)
+    }
+}
+
+impl Setup {
+    /// A line before the first layer that is no comment.
+    pub fn line(&mut self, args: &str, op: &str) {
+        let Some((_, ramp)) = &mut self.reading else {
+            return;
+        };
+        match op {
+            "Bd" => {
+                let kind = args.rsplit_once(')').and_then(|(_, r)| numbers(r).next());
+                *ramp = match kind {
+                    Some(0.0) => Some(Ramp::default()),
+                    Some(1.0) => Some(Ramp {
+                        radial: true,
+                        ..Ramp::default()
+                    }),
+                    _ => None,
+                };
+            }
+            "%_BS" | "Bs" => {
+                if let Some(r) = ramp {
+                    match stop(args, self.cmyk) {
+                        Some(s) => r.stops.push(s),
+                        None => *ramp = None,
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A comment before the first layer, without its `%`.
+    pub fn comment(&mut self, line: &str) {
+        if let Some(name) = line.strip_prefix("AI5_BeginGradient: (") {
+            let name = name.strip_suffix(')').unwrap_or(name).to_owned();
+            self.reading = Some((name, None));
+        } else if line == "AI5_EndGradient" {
+            if let Some((name, mut ramp)) = self.reading.take() {
+                if let Some(r) = &mut ramp {
+                    r.stops.sort_by(|a, b| a.at.total_cmp(&b.at));
+                }
+                self.ramps.insert(name, ramp);
+            }
+        } else if line == "AI9_ColorModel: 2" {
+            self.cmyk = true;
+        }
+    }
+
+    /// Reads a CMYK document's profile out of its data, `text`.
+    pub fn read_profile(&mut self, text: &str) {
+        if !self.cmyk {
+            return;
+        }
+        let packed = text
+            .find("(AI12 Document Profile Data)")
+            .and_then(|end| Some(&text[text[..end].rfind("/ASCII85Decode ,")? + 16..end]));
+        self.profile = packed.and_then(profile);
+    }
+
+    /// Whether colours of the document can be converted as Illustrator does.
+    pub fn colors_known(&self) -> bool {
+        !self.cmyk || self.profile.is_some()
+    }
+
+    fn rgb(&self, ink: Ink) -> [f64; 3] {
+        match (ink, &self.profile) {
+            (Ink::Rgb(c), _) => c,
+            (Ink::Cmyk(c), Some(profile)) => profile.to_rgb(c),
+            (Ink::Cmyk([c, m, y, k]), None) => [c, m, y].map(|v| (1.0 - v) * (1.0 - k)),
+        }
+    }
+
+    fn gradient(&self, placed: &Placed) -> Option<Gradient> {
+        let ramp = self.ramps.get(&placed.name)?.as_ref()?;
+        let m = placed.to_page?;
+        if placed.highlight || ramp.stops.is_empty() {
+            return None;
+        }
+        let stops = self.stops(ramp);
+        if ramp.radial {
+            return crate::pdf::content::radial(m, [0.0, 0.0, 1.0], Point::ZERO, stops);
+        }
+        // Across its lines of one colour, which need not stand square on its vector.
+        let [a, b, c, d, ..] = m.as_coeffs();
+        let start = m * Point::ZERO;
+        let speed = Vec2::new(d, -c) / (a * d - b * c);
+        let end = match speed.is_finite() && speed.hypot2() > 0.0 {
+            true => start + speed / speed.hypot2(),
+            false => start + Vec2::new(a, b),
+        };
+        Some(Gradient {
+            kind: GradientKind::Linear,
+            start,
+            end,
+            stops,
+            transform: Affine::IDENTITY,
+        })
+    }
+
+    /// The colours of `ramp`, with more stops where they do not run straight.
+    fn stops(&self, ramp: &Ramp) -> Vec<GradientStop> {
+        let color = |ink: Ink, opacity: f64| {
+            let [r, g, b] = self.rgb(ink);
+            [r, g, b, opacity].map(|v| v as f32)
+        };
+        let mut out = Vec::new();
+        let mut add = |at: f64, color| {
+            out.push(GradientStop {
+                offset: at.clamp(0.0, 1.0) as f32,
+                color,
+            });
+        };
+        for pair in ramp.stops.windows(2) {
+            let [a, b] = pair else { continue };
+            add(a.at, color(a.ink, a.opacity));
+            if b.at <= a.at {
+                continue;
+            }
+            let between = |t: f64| {
+                let t = midway(t, a.middle);
+                let mix = |a: f64, b: f64| a + (b - a) * t;
+                let ink = match (a.ink, b.ink) {
+                    (Ink::Rgb(a), Ink::Rgb(b)) => {
+                        Ink::Rgb(std::array::from_fn(|i| mix(a[i], b[i])))
+                    }
+                    (Ink::Cmyk(a), Ink::Cmyk(b)) => {
+                        Ink::Cmyk(std::array::from_fn(|i| mix(a[i], b[i])))
+                    }
+                    (a, b) => {
+                        let (a, b) = (self.rgb(a), self.rgb(b));
+                        Ink::Rgb(std::array::from_fn(|i| mix(a[i], b[i])))
+                    }
+                };
+                color(ink, mix(a.opacity, b.opacity))
+            };
+            let mut more = Vec::new();
+            if a.middle != 0.5 || matches!(a.ink, Ink::Cmyk(_)) {
+                bend(&between, [0.0, 1.0], 4, &mut more);
+                more.sort_by(f64::total_cmp);
+            }
+            for t in more {
+                add(a.at + (b.at - a.at) * t, between(t));
+            }
+        }
+        if let Some(last) = ramp.stops.last() {
+            add(last.at, color(last.ink, last.opacity));
+        }
+        out
+    }
+}
+
+/// `color… kind opacity 6 midpoint position`: kind 0 grey, 1 CMYK, 2 RGB (its CMYK first).
+fn stop(args: &str, cmyk: bool) -> Option<Stop> {
+    let n: Option<Vec<f64>> = args.split_whitespace().map(|v| v.parse().ok()).collect();
+    let n = n?;
+    let (color, [kind, opacity, _, middle, at]) = n.split_last_chunk::<5>()?;
+    let ink = match (*kind as i64, color) {
+        (0, &[v]) if cmyk => Ink::Cmyk([0.0, 0.0, 0.0, 1.0 - v]),
+        (0, &[v]) => Ink::Rgb([v; 3]),
+        (1, &[c, m, y, k]) => Ink::Cmyk([c, m, y, k]),
+        (2, &[_, _, _, _, r, g, b]) => Ink::Rgb([r, g, b]),
+        _ => return None,
+    };
+    Some(Stop {
+        at: at / 100.0,
+        ink,
+        opacity: *opacity,
+        middle: middle / 100.0,
+    })
+}
+
+/// The profile in `packed` (ASCII85 in comment lines). The last one is kept: every copy out of
+/// a document brings its profile, half a megabyte.
+fn profile(packed: &str) -> Option<Cmyk> {
+    static LAST: Mutex<Option<(String, Option<Cmyk>)>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((known, profile)) = &*last
+        && known == packed
+    {
+        return profile.clone();
+    }
+    let lines = packed.split(['\r', '\n']);
+    let data: String = lines.map(|l| l.strip_prefix('%').unwrap_or(l)).collect();
+    let read = || Cmyk::read(&crate::pdf::file::ascii85(data.trim().as_bytes()).ok()?);
+    let profile = read();
+    *last = Some((packed.to_owned(), profile.clone()));
+    profile
+}

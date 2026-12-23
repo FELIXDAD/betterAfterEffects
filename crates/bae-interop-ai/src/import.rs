@@ -389,8 +389,10 @@ pub(crate) struct Place {
     pub around: [f64; 2],
     /// The comp's.
     pub size: [f64; 2],
-    /// Artboards that the comp is one of.
+    /// The artboards; what is on one is where it is on that, in the middle of the comp.
     pub boards: Vec<kurbo::Rect>,
+    /// Scales each artboard to the size of the comp.
+    pub fit: bool,
 }
 
 impl Place {
@@ -405,8 +407,16 @@ impl Place {
         let area = |b: &&kurbo::Rect| (on(b) * 1e3) as u64;
         match self.boards.iter().max_by_key(area).filter(|b| on(b) > 0.0) {
             Some(b) => {
-                let scale = self.size[0] / b.width();
-                ([(at[0] - b.x0) * scale, (at[1] - b.y0) * scale], scale)
+                let [w, h] = self.size;
+                let scale = if self.fit {
+                    (w / b.width()).min(h / b.height())
+                } else {
+                    1.0
+                };
+                let from = b.center();
+                let x = (at[0] - from.x) * scale + w / 2.0;
+                let y = (at[1] - from.y) * scale + h / 2.0;
+                ([x, y], scale)
             }
             None => ([at[0] + self.around[0], at[1] + self.around[1]], 1.0),
         }
