@@ -6,6 +6,20 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 /// One thread at a time uses the clipboard: neither system's is for two.
 static ONE: Mutex<()> = Mutex::new(());
 
+/// macOS: the user's clipboard, or one of its own for tests and measurements, which are not to
+/// replace what the user copied (`BAE_CLIPBOARD` is its name).
+#[cfg(target_os = "macos")]
+fn name() -> &'static str {
+    static NAME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        if cfg!(test) {
+            return format!("org.bae.tests.{}", std::process::id());
+        }
+        let own = std::env::var("BAE_CLIPBOARD").ok();
+        own.unwrap_or_else(|| "com.apple.pasteboard.clipboard".into())
+    });
+    &NAME
+}
+
 /// The clipboard for the caller's thread alone, while it uses it through another library
 /// (`arboard`, egui). Windows lets two threads of one program have it open at once, and one then
 /// frees what the other reads; on macOS the program ends. What is in this module sees to that
@@ -249,9 +263,9 @@ mod imp {
     impl Board {
         fn new() -> Option<Board> {
             let mut board = null_mut();
-            let name = ns_string!("com.apple.pasteboard.clipboard");
+            let name = NSString::from_str(super::name());
             // SAFETY: a string is a `CFString`; `board` is written on success.
-            let status = unsafe { PasteboardCreate(name, &mut board) };
+            let status = unsafe { PasteboardCreate(&*name, &mut board) };
             (status == 0 && !board.is_null()).then_some(Board(board))
         }
 
@@ -583,6 +597,12 @@ mod imp {
     }
 }
 
+/// Whether a test may change the clipboard. (Not the user's: on macOS tests have one of their own.)
+#[cfg(test)]
+fn may_change() -> bool {
+    cfg!(target_os = "macos") || std::env::var_os("CI").is_some()
+}
+
 /// The tests that use the clipboard take turns.
 #[cfg(test)]
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -611,11 +631,11 @@ mod saved_tests {
     }
 
     /// What ended BAE before: one thread reads while the interface looks, and something is
-    /// copied. Only where nobody is at work, too.
+    /// copied.
     #[test]
     fn threads_do_not_get_in_each_others_way() {
         use std::time::{Duration, Instant};
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();
@@ -661,10 +681,9 @@ mod saved_tests {
         assert_eq!(saved(&windows), ["#13", "Adobe Illustrator PGF 14.0"]);
     }
 
-    /// Only where nobody is at work: it uses the clipboard.
     #[test]
     fn what_was_copied_is_put_back() {
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();
@@ -724,7 +743,7 @@ mod tests {
     /// Only where nobody is at work: it replaces what the user copied.
     #[test]
     fn a_copied_pdf_is_read_back() {
-        if std::env::var_os("CI").is_none() {
+        if !may_change() {
             return;
         }
         let _turn = TURN.lock();

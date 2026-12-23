@@ -505,10 +505,13 @@ mod tests {
 
     /// Whatever the user copied last comes back, also when it came between the pointer over the
     /// panel and the click, and when the paste was cancelled before Illustrator had copied. Only
-    /// where nobody is at work: it uses the clipboard.
+    /// where nobody is at work, or with a clipboard of its own: it uses the clipboard.
     #[test]
     fn the_user_gets_back_what_they_copied_last() {
-        if std::env::var_os("CI").is_none() {
+        if ["CI", "BAE_CLIPBOARD"]
+            .iter()
+            .all(|v| std::env::var_os(v).is_none())
+        {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
