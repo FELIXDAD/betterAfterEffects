@@ -135,6 +135,8 @@ pub struct AiGroup {
     /// Clipping path of a clip group (Ai "Make Clipping Mask"); the sub-paths
     /// are combined with the non-zero rule.
     pub clip: Option<Vec<BezierPath>>,
+    /// More clipping paths that cut it: of the clip groups it was in.
+    pub clips: Vec<Vec<BezierPath>>,
     /// Topmost item first.
     pub items: Vec<AiItem>,
 }
@@ -148,6 +150,7 @@ impl AiGroup {
             blend: BlendMode::Normal,
             hidden: false,
             clip: None,
+            clips: Vec::new(),
             items: Vec::new(),
         }
     }

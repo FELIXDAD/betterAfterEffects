@@ -1,8 +1,9 @@
 //! Prints what the importer reads from an Illustrator / PDF file.
 //!
-//! `cargo run -p bae-interop-ai --example ai_dump -- file.ai`
+//! `cargo run -p bae-interop-ai --example ai_dump -- file.ai`; what was copied:
+//! `… -- copied.pdf native.bin`.
 
-use bae_interop_ai::{AiItem, read_document};
+use bae_interop_ai::{AiItem, read_clipboard, read_document};
 use bae_vector::{Brush, PaintKind};
 
 fn item(i: &AiItem, depth: usize) {
@@ -48,7 +49,8 @@ fn item(i: &AiItem, depth: usize) {
                 .collect();
             let first = p.subpaths.first().map(|s| s.vertices.first().copied());
             println!(
-                "{pad}path {} sub, {} verts, first {:?}, opacity {} {:?} {}",
+                "{pad}path {:?} {} sub, {} verts, first {:?}, opacity {} {:?} {}",
+                p.name.as_deref().unwrap_or(""),
                 p.subpaths.len(),
                 p.subpaths.iter().map(|s| s.vertices.len()).sum::<usize>(),
                 first.flatten(),
@@ -58,15 +60,31 @@ fn item(i: &AiItem, depth: usize) {
             );
         }
         AiItem::Text(t) => println!(
-            "{pad}text {:?} font {} size {} at {:?} rot {} fill {:?}",
-            t.text, t.font, t.size, t.position, t.rotation, t.fill
+            "{pad}text {:?} {:?} font {} size {} at {:?} rot {} fill {:?}",
+            t.name.as_deref().unwrap_or(""),
+            t.text,
+            t.font,
+            t.size,
+            t.position,
+            t.rotation,
+            t.fill
         ),
     }
 }
 
 fn main() {
     let path = std::env::args().nth(1).expect("usage: ai_dump <file>");
-    let doc = read_document(std::path::Path::new(&path)).unwrap_or_else(|e| panic!("{e}"));
+    let doc = match std::env::args().nth(2) {
+        None => read_document(std::path::Path::new(&path)),
+        Some(native) => {
+            let read = |p: &str| std::fs::read(p).unwrap_or_else(|e| panic!("{p}: {e}"));
+            read_clipboard(&read(&path), Some(&read(&native)), None).map(|c| {
+                println!("artboards on the page: {:?}", c.boards);
+                c.doc
+            })
+        }
+    }
+    .unwrap_or_else(|e| panic!("{e}"));
     println!("{} ({:?})", doc.name, doc.source);
     for a in &doc.artboards {
         println!(
