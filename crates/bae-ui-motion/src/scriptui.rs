@@ -95,7 +95,7 @@ impl Host {
     fn progress(
         &self,
         ctx: &egui::Context,
-        cx: &mut PanelContext<'_>,
+        cx: &PanelContext<'_>,
         window: &ScriptWindow,
         rendering: bool,
     ) {
