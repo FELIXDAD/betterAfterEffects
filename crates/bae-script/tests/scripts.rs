@@ -1319,6 +1319,60 @@ fn layer_styles_come_from_presets_and_switch_on_and_off() {
     );
 }
 
+/// Kerning by hand and a text box's settings, read and written as in AE 26.2.1:
+/// the last of `kerning` and `autoKernType` counts, and a text without a box has
+/// none of the box's.
+#[test]
+fn kerning_and_box_settings_of_text_documents() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("c", 800, 450, 1, 4, 25);
+        var b = c.layers.addBoxText([300, 200], "AVAVAV box text").text.sourceText, p = c.layers.addText("AVAVAV").text.sourceText;
+        function write(s, name, v, other) { var d = s.value; d[name] = v; s.setValue(d); d = s.value; return other ? [d[name], d[other]] : d[name]; }
+        function refused(s, name, v) { try { if (v === undefined) return s.value[name]; write(s, name, v); return "taken"; } catch (e) { return e.message; } }
+        [
+            [p.value.kerning, p.value.autoKernType === AutoKernType.METRIC_KERN],
+            write(p, "kerning", 50, "autoKernType"), write(p, "kerning", 0, "autoKernType"), write(p, "kerning", -1000, "autoKernType"),
+            write(p, "autoKernType", AutoKernType.METRIC_KERN, "kerning"), write(p, "kerning", 40), write(p, "autoKernType", AutoKernType.NO_AUTO_KERN, "kerning"),
+            [b.value.boxInsetSpacing, b.value.boxVerticalAlignment === BoxVerticalAlignment.TOP, b.value.boxFirstBaselineAlignment === BoxFirstBaselineAlignment.ASCENT,
+                b.value.boxFirstBaselineAlignmentMinimum, b.value.boxAutoFitPolicy === BoxAutoFitPolicy.NONE],
+            write(b, "boxInsetSpacing", 12.5), write(b, "boxVerticalAlignment", BoxVerticalAlignment.JUSTIFY),
+            write(b, "boxFirstBaselineAlignment", BoxFirstBaselineAlignment.X_HEIGHT), write(b, "boxFirstBaselineAlignmentMinimum", 30, "boxFirstBaselineAlignment"),
+            [refused(p, "kerning", 33.6), refused(p, "boxInsetSpacing"), refused(p, "boxInsetSpacing", 5), refused(b, "boxVerticalAlignment", 5),
+                refused(b, "boxAutoFitPolicy", BoxAutoFitPolicy.HEIGHT_CURSOR)],
+            write(b, "boxInsetSpacing", -5)
+        ]
+    "#,
+    );
+    let no_box = "After Effects error: text document not of box type.";
+    assert_eq!(
+        out,
+        json!([
+            [0.0, true],
+            [50.0, 11412.0],
+            [0.0, 11412.0],
+            [-1000.0, 11412.0],
+            [11413.0, 0.0],
+            40.0,
+            [11412.0, 0.0],
+            [0.0, true, true, 0.0, true],
+            12.5,
+            12815.0,
+            13016.0,
+            [30.0, 13016.0],
+            [
+                "After Effects error: Unable to set “kerning”. 33.6 is not an integer.",
+                no_box,
+                no_box,
+                "After Effects error: Unable to set “boxVerticalAlignment”. The enum is of the incorrect type.",
+                "TextDocument.boxAutoFitPolicy = 13413 is not supported by BAE scripting yet",
+            ],
+            -5.0
+        ])
+    );
+}
+
 /// AE scripts set any `autoKernType`: None turns kerning off, Optical is
 /// kept (laid out as Metrics for now).
 #[test]
@@ -1905,7 +1959,7 @@ fn text_documents_take_every_setting() {
         var reset = [d.text, d.tracking, d.fontSize, d.applyFill, d.applyStroke, d.justification === ParagraphJustification.LEFT_JUSTIFY, d.spaceAfter];
         var no = [refused("tracking", 50.5), refused("tracking", -2000), refused("fontSize", 0), refused("leading", 6000),
             refused("horizontalScale", 150), refused("fillColor", [2, 0, 0]), refused("fontCapsOption", 5), refused("fontCapsOption", 11015),
-            refused("kerning", 100), refused("kerning", 0), refused("direction", 10213), refused("boxTextSize", [9, 9]), refused("allCaps", true),
+            refused("kerning", 1001), refused("kerning", 0), refused("direction", 10213), refused("boxTextSize", [9, 9]), refused("allCaps", true),
             refused("fontObject", 1)];
         [was, took, other, flags, stroke, reset, no]
     "#,
@@ -1919,7 +1973,7 @@ fn text_documents_take_every_setting() {
         "After Effects error: Unable to set “fillColor”. Value “2” of element 0 of the color array is not between 0 and 1.",
         "After Effects error: Unable to set “fontCapsOption”. The enum is of the incorrect type.",
         "TextDocument.fontCapsOption = 11015 is not supported by BAE scripting yet",
-        "TextDocument.kerning = 100 is not supported by BAE scripting yet",
+        "After Effects error: Unable to set “kerning”. Value 1001 out of range -1000 to 1000.",
         "taken",
         "TextDocument.direction = 10213 is not supported by BAE scripting yet",
         "After Effects error: Unable to set “boxTextSize”. The text is not box text.",

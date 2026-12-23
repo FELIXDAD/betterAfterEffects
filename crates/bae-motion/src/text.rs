@@ -522,6 +522,14 @@ pub struct TextStyleChange {
     pub auto_leading: Option<bool>,
     /// Tracking in 1/1000 em.
     pub tracking: Option<f64>,
+    /// Kerning by the font (`metrics`), by eye (`optical`) or `none`; what was
+    /// set by hand goes.
+    pub auto_kern: Option<bae_model::AutoKern>,
+    /// Kerning by hand: the space after each character, in whole 1/1000 em. Its
+    /// automatic kerning goes off, also with 0.
+    pub kerning: Option<f64>,
+    /// The same before the first character.
+    pub first_kerning: Option<f64>,
     pub baseline_shift: Option<f64>,
     /// Vertical / horizontal scale in percent.
     pub vertical_scale: Option<f64>,
@@ -573,6 +581,14 @@ pub struct TextStyleChange {
     pub space_after: Option<f64>,
     /// Paragraph alignment (`left`, `center`, `right`, `justify_last_left`, …).
     pub justification: Option<String>,
+    /// Paragraph (box) text: the room left inside each edge of the box, in pixels.
+    pub box_inset: Option<f64>,
+    /// Where the box has its lines when there is more room than they need.
+    pub box_align: Option<bae_model::BoxAlign>,
+    /// How far the first baseline is from the top of the box.
+    pub first_baseline: Option<bae_model::FirstBaseline>,
+    /// The least it is from there, in pixels; 0: anywhere.
+    pub first_baseline_min: Option<f64>,
 }
 
 impl TextStyleChange {
@@ -608,6 +624,12 @@ impl TextStyleChange {
             }
             if let Some(v) = self.tracking {
                 doc.tracking = v;
+            }
+            if let Some(kern) = self.auto_kern {
+                (doc.auto_kern, doc.kerning) = (kern, 0.0);
+            }
+            if let Some(v) = self.kerning {
+                (doc.auto_kern, doc.kerning) = (bae_model::AutoKern::None, whole_kerning(v));
             }
             if let Some(v) = self.baseline_shift {
                 doc.baseline_shift = v;
@@ -682,6 +704,24 @@ impl TextStyleChange {
                 doc.line_join = v;
             }
         });
+        if let Some(v) = self.first_kerning {
+            doc.first_kerning = whole_kerning(v);
+        }
+        if doc.box_size.is_some() {
+            let settings = &mut doc.text_box;
+            if let Some(v) = self.box_inset {
+                settings.inset = v;
+            }
+            if let Some(v) = self.box_align {
+                settings.align = v;
+            }
+            if let Some(v) = self.first_baseline {
+                settings.first_baseline = v;
+            }
+            if let Some(v) = self.first_baseline_min {
+                settings.first_baseline_min = v;
+            }
+        }
         doc.edit_paragraphs(range, |p| {
             if self.reset_paragraph {
                 *p = bae_model::ParagraphStyle::default();
@@ -715,6 +755,11 @@ impl TextStyleChange {
             }
         });
     }
+}
+
+/// Kerning as AE keeps it: whole, −1000 to 1000.
+fn whole_kerning(v: f64) -> f64 {
+    v.round().clamp(-1000.0, 1000.0)
 }
 
 pub struct SetTextStyle;
@@ -802,6 +847,53 @@ impl Command for SetTextStyle {
 #[cfg(test)]
 mod style_tests {
     use super::*;
+
+    /// Kerning by hand puts the automatic one out, and the other way round (AE
+    /// 26.2.1), for the characters it is said for; a box's settings are its own,
+    /// and text without a box has none.
+    #[test]
+    fn kerning_and_box_settings() {
+        use bae_model::{AutoKern, BoxAlign, FirstBaseline};
+        let change = |json| serde_json::from_value::<TextStyleChange>(json).unwrap();
+        let mut doc = TextDocument::new("AVAV", "ArialMT", 72.0);
+        change(serde_json::json!({"kerning": 40.4})).apply(&mut doc, 1..2);
+        let kern = |doc: &TextDocument| -> Vec<(f64, AutoKern)> {
+            (0..4)
+                .map(|i| (doc.style_at(i).kerning, doc.style_at(i).auto_kern))
+                .collect()
+        };
+        let own = (0.0, AutoKern::Metrics);
+        assert_eq!(kern(&doc), [own, (40.0, AutoKern::None), own, own]);
+        change(serde_json::json!({"first_kerning": -5000.0})).apply(&mut doc, 0..1);
+        assert_eq!(doc.first_kerning, -1000.0);
+        change(serde_json::json!({"auto_kern": "optical"})).apply(&mut doc, 0..usize::MAX);
+        assert_eq!(kern(&doc), [(0.0, AutoKern::Optical); 4]);
+        change(serde_json::json!({"kerning": 0.0})).apply(&mut doc, 0..usize::MAX);
+        assert_eq!(kern(&doc), [(0.0, AutoKern::None); 4]);
+
+        let settings = serde_json::json!({
+            "box_inset": 12.5, "box_align": "center", "first_baseline": "leading",
+            "first_baseline_min": 30.0
+        });
+        change(settings.clone()).apply(&mut doc, 0..usize::MAX);
+        assert_eq!(doc.text_box, Default::default(), "no box");
+        doc.box_size = Some([300.0, 200.0]);
+        change(settings).apply(&mut doc, 0..usize::MAX);
+        assert_eq!(
+            doc.text_box,
+            bae_model::TextBox {
+                inset: 12.5,
+                align: BoxAlign::Center,
+                first_baseline: FirstBaseline::Leading,
+                first_baseline_min: 30.0,
+            }
+        );
+        change(serde_json::json!({"box_align": "top"})).apply(&mut doc, 0..usize::MAX);
+        assert_eq!(
+            (doc.text_box.align, doc.text_box.inset),
+            (BoxAlign::Top, 12.5)
+        );
+    }
 
     #[test]
     fn style_changes_touch_only_what_they_name() {

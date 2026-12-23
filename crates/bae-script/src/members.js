@@ -114,8 +114,7 @@
     ],
     MaskPropertyGroup: ["enabled", ""],
     TextDocument: [
-      "boxAutoFitPolicy boxFirstBaselineAlignment boxFirstBaselineAlignmentMinimum boxInsetSpacing " +
-        "boxOverflow boxVerticalAlignment fontObject",
+      "boxOverflow fontObject",
       "allCaps baselineLocs boxText composedLineCount fontFamily fontLocation fontStyle paragraphCount " +
         "pointText smallCaps subscript superscript",
     ],

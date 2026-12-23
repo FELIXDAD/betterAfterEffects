@@ -24,6 +24,8 @@ pub(crate) struct Selection {
     pub time: Time,
     /// The selected characters of the one layer being edited.
     pub range: Option<Range<usize>>,
+    /// Or where the insertion point is in it.
+    pub caret: Option<usize>,
     /// The first layer's text (or the settings for new text) the panels show.
     pub doc: TextDocument,
 }
@@ -45,10 +47,12 @@ impl Selection {
             .or_else(|| s.text_defaults.clone())
             .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = s.text_range(layers.first());
+        let caret = s.caret(layers.first());
         Self {
             layers,
             time,
             range,
+            caret,
             doc,
         }
     }
