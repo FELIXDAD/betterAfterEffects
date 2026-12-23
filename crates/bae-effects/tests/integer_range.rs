@@ -231,6 +231,11 @@ fn levels_are_rounded_where_after_effects_rounds_them() {
     draw(BitDepth::Bpc8, &straight, 51., "both on the GPU");
     let between = comp(gray(51.), &[SMALL, MIX, BIG]);
     draw(BitDepth::Bpc8, &between, 64., "one between that is not");
+    // Half a level is a whole one.
+    for (level, whole) in [(32., 64.), (96., 128.), (160., 192.), (224., 255.)] {
+        let half = comp(gray(level), &[SMALL, MIX, BIG]);
+        draw(BitDepth::Bpc8, &half, whole, "half a level");
+    }
     let old = comp(gray(51.), &[SMALL, OLD, BIG]);
     draw(BitDepth::Bpc8, &old, 64., "an obsolete one between");
     // Nothing to blur: the picture goes on as it is, but whole.
