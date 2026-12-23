@@ -112,42 +112,7 @@ pub struct SoloView {
 /// The hint for an AE project opened from a network volume.
 pub const SAVE_AS_FOLDER_TO_SHARE: &str = "Save it as .bae or .baez to edit it together with others at the same time; when it is done, save it as an AE project for those who use AE.";
 
-/// Whether `path` is on a network volume (SMB, AFP, NFS, WebDAV; a UNC path
-/// on Windows). Touches the disk: not on the UI thread.
-pub fn on_network_volume(path: &Path) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-            return false;
-        };
-        // SAFETY: a zeroed statfs is a valid out parameter; `c` outlives the call.
-        let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
-        // SAFETY: `c` is a NUL-terminated path, `fs` a valid buffer.
-        if unsafe { libc::statfs(c.as_ptr(), &mut fs) } != 0 {
-            return false;
-        }
-        let name: Vec<u8> = fs
-            .f_fstypename
-            .iter()
-            .take_while(|b| **b != 0)
-            .map(|b| *b as u8)
-            .collect();
-        matches!(
-            name.as_slice(),
-            b"smbfs" | b"afpfs" | b"nfs" | b"webdav" | b"cifs"
-        )
-    }
-    #[cfg(windows)]
-    {
-        path.as_os_str().to_string_lossy().starts_with(r"\\")
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = path;
-        false
-    }
-}
+pub use bae_platform::disk::on_network_volume;
 
 /// Merge into `stage` (and `history`) the edits of everyone sharing the
 /// project at `path` since its last save: they are in the logs next to it
