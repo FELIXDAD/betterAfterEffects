@@ -4,9 +4,10 @@
 //! bae-model's specs use them) exports a snapshot and updates whose hashes were
 //! taken with the unpatched crate, and reads back. Encoding ahead in steps
 //! (`flush_for_export_step`) between and after edits changes none of it, nor does
-//! writing the tables with the document free (`export_snapshot_aside`).
+//! letting go of what was encoded (`drop_decoded_step`) or writing the tables with the
+//! document free (`export_snapshot_aside`).
 
-use loro::{ExportMode, LoroDoc, LoroValue};
+use loro::{ExportMode, LoroDoc, LoroValue, TreeID};
 use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
 
 fn edits() -> LoroDoc {
@@ -128,6 +129,117 @@ fn encoding_ahead_in_steps_changes_no_bytes() {
         hash(&ahead.export(ExportMode::Snapshot).unwrap()),
         hash(&plain.export(ExportMode::Snapshot).unwrap())
     );
+}
+
+/// One edit of a project: the same for the same document and `seed`. `nodes`: those made so far.
+fn random_edit(doc: &LoroDoc, seed: u32, nodes: &mut Vec<TreeID>) {
+    let mut dice = seed.wrapping_mul(2_654_435_761) | 1;
+    let mut roll = |n: usize| {
+        dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+        (dice / 65_536) as usize % n
+    };
+    let tree = doc.get_tree("prims");
+    let what = roll(20);
+    if nodes.is_empty() || what < 4 {
+        let parent = (!nodes.is_empty() && roll(3) > 0).then(|| nodes[roll(nodes.len())]);
+        let parent = parent.filter(|p| !tree.is_node_deleted(p).unwrap());
+        let node = tree.create(parent).unwrap();
+        let meta = tree.get_meta(node).unwrap();
+        meta.insert("name", format!("n{seed}")).unwrap();
+        nodes.push(node);
+        return;
+    }
+    let node = nodes[roll(nodes.len())];
+    if tree.is_node_deleted(&node).unwrap() {
+        return;
+    }
+    let meta = tree.get_meta(node).unwrap();
+    let attr = ["position", "opacity", "a>b", "path"][roll(4)];
+    match what {
+        4..=15 => {
+            let attrs = meta.ensure_mergeable_map("attrs").unwrap();
+            let attr = attrs.ensure_mergeable_map(attr).unwrap();
+            attr.insert("value", f64::from(seed)).unwrap();
+            if roll(4) == 0 {
+                let keys = attr.ensure_mergeable_map("keys").unwrap();
+                keys.insert(&roll(5).to_string(), "k").unwrap();
+            }
+        }
+        16 => {
+            let attrs = meta.ensure_mergeable_map("attrs").unwrap();
+            _ = attrs.delete(attr);
+        }
+        17 => tree.delete(node).unwrap(),
+        // (Not into itself.)
+        _ => _ = tree.mov(node, nodes[roll(nodes.len())]),
+    }
+}
+
+/// Steps until done, at most `steps`, letting go of what is encoded.
+fn let_go(doc: &LoroDoc, steps: usize) {
+    let mut cursor = ExportFlushCursor::default();
+    for _ in 0..steps {
+        if doc.inner().drop_decoded_step(&mut cursor, 1, 3) != ExportFlushStep::More {
+            break;
+        }
+    }
+}
+
+/// A document that lets go of what is encoded, now and then and only partly, while it is edited
+/// and others' changes come in, is the one that never does: what it says and every byte.
+#[test]
+fn letting_go_of_what_is_encoded_changes_nothing() {
+    let docs = [LoroDoc::new(), LoroDoc::new()];
+    docs.each_ref().map(|d| d.set_peer_id(7).unwrap());
+    let mut nodes: [Vec<TreeID>; 2] = Default::default();
+    // Somebody else, who gets everything now and then.
+    let other = LoroDoc::new();
+    other.set_peer_id(9).unwrap();
+    for step in 0..3000_u32 {
+        for (doc, nodes) in docs.iter().zip(&mut nodes) {
+            random_edit(doc, step, nodes);
+            if step % 5 == 0 {
+                doc.commit();
+            }
+        }
+        assert_eq!(nodes[0], nodes[1]);
+        let turn = step.wrapping_mul(2_654_435_761) >> 20;
+        if turn.is_multiple_of(17) {
+            docs[1].commit();
+            docs[0].commit();
+            flush(&docs[1], &mut ExportFlushCursor::default(), usize::MAX);
+            let_go(
+                &docs[1],
+                if turn.is_multiple_of(2) {
+                    9
+                } else {
+                    usize::MAX
+                },
+            );
+        }
+        if turn.is_multiple_of(101) {
+            let news = docs[0].export(ExportMode::updates(&other.oplog_vv()));
+            other.import(&news.unwrap()).unwrap();
+            let mut theirs = nodes[0].clone();
+            for more in 0..20 {
+                random_edit(&other, step * 31 + more, &mut theirs);
+            }
+            other.commit();
+            let news = other
+                .export(ExportMode::updates(&docs[0].oplog_vv()))
+                .unwrap();
+            docs.each_ref().map(|d| _ = d.import(&news).unwrap());
+        }
+        if step % 700 == 699 {
+            for mode in [ExportMode::Snapshot, ExportMode::all_updates()] {
+                let [plain, lets_go] = docs.each_ref().map(|d| d.export(mode.clone()).unwrap());
+                assert!(plain == lets_go, "step {step}");
+            }
+            assert_eq!(docs[0].get_deep_value(), docs[1].get_deep_value());
+        }
+    }
+    let versions = docs[0].oplog_vv();
+    assert!(versions.len() == 2, "others' changes are in it");
 }
 
 /// A step never commits an open edit (an export would, splitting it in two).

@@ -1595,6 +1595,38 @@ mod mut_external_kv {
             }
             None
         }
+
+        /// BAE patch: forgets what at most `limit` blocks were parsed to, from block `from` on,
+        /// where their bytes are in the kv store ([`Self::flush_some`]): whoever reads them
+        /// parses them again. Not the last one of a peer, which the next change goes to.
+        /// Returns the block to go on from, or `None` once every block was looked at.
+        pub(crate) fn drop_parsed_some(&self, from: Option<ID>, limit: usize) -> Option<ID> {
+            let mut inner = self.inner.lock();
+            let external_vv = self.external_vv.lock();
+            let blocks = match from {
+                Some(from) => inner.mem_parsed_kv.range_mut(from..),
+                None => inner.mem_parsed_kv.range_mut(..),
+            };
+            let (mut dropped, mut next) = (0, None);
+            for (id, block) in blocks {
+                let is_last = external_vv.get(&id.peer) == Some(&block.counter_range.1);
+                let ChangesBlockContent::Both(_, bytes) = &block.content else {
+                    continue;
+                };
+                if !block.flushed || is_last {
+                    continue;
+                }
+                if dropped == limit {
+                    next = Some(*id);
+                    break;
+                }
+                let bytes = bytes.clone();
+                Arc::make_mut(block).content = ChangesBlockContent::Bytes(bytes);
+                dropped += 1;
+            }
+            inner.may_have_unparsed_bodies |= dropped > 0;
+            next
+        }
     }
 }
 

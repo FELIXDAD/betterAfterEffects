@@ -1784,6 +1784,11 @@ impl OpLog {
         self.change_store.flush_some(from, limit)
     }
 
+    /// BAE patch: see `ChangeStore::drop_parsed_some`.
+    pub(crate) fn drop_parsed_blocks(&self, from: Option<ID>, limit: usize) -> Option<ID> {
+        self.change_store.drop_parsed_some(from, limit)
+    }
+
     #[inline]
     pub fn change_store_kv_size(&self) -> usize {
         self.change_store.kv_size()

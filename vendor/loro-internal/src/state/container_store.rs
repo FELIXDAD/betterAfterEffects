@@ -253,6 +253,11 @@ impl ContainerStore {
         self.store.flush_some(from, limit)
     }
 
+    /// BAE patch: see [`InnerStore::drop_encoded_some`].
+    pub(crate) fn drop_encoded_some(&mut self, from: usize, limit: usize) -> Option<usize> {
+        self.store.drop_encoded_some(from, limit)
+    }
+
     pub fn shallow_root_frontiers(&self) -> Option<&Frontiers> {
         self.shallow_root_store
             .as_ref()

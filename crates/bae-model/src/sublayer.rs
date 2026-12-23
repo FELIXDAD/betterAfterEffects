@@ -482,13 +482,17 @@ impl Sublayer {
     /// first export otherwise encodes everything (about 110 ms for 1040 layers,
     /// which an edit made meanwhile would wait for). Each step holds the
     /// document for well under a millisecond and none runs while an edit is
-    /// open (the vendored Loro's `flush_for_export_step`).
+    /// open (the vendored Loro's `flush_for_export_step`). What it has encoded
+    /// it does not keep decoded as well (half as much again; `drop_decoded_step`).
     pub fn encode_ahead(&self) {
         let doc = self.doc.clone();
         // Without a thread the next save simply encodes it.
         let _ = std::thread::Builder::new()
             .name("bae-model-encode".into())
-            .spawn(move || encode_in_steps(&doc));
+            .spawn(move || {
+                encode_in_steps(&doc);
+                let_go_in_steps(&doc);
+            });
     }
 
     /// Reads the document's history for merging, on a thread of its own, a
@@ -2124,6 +2128,18 @@ fn encode_in_steps(doc: &LoroDoc) {
     in_steps(|| {
         doc.inner()
             .flush_for_export_step(&mut cursor, BLOCKS, CONTAINERS)
+    });
+}
+
+/// The second half of [`Sublayer::encode_ahead`].
+fn let_go_in_steps(doc: &LoroDoc) {
+    /// Per step (each about 0.1 ms).
+    const BLOCKS: usize = 1;
+    const CONTAINERS: usize = 1024;
+    let mut cursor = ExportFlushCursor::default();
+    in_steps(|| {
+        doc.inner()
+            .drop_decoded_step(&mut cursor, BLOCKS, CONTAINERS)
     });
 }
 
