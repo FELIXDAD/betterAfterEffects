@@ -330,6 +330,15 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
         if caps.float_color && caps.smart_render {
             depths.push(Depth::Float);
         }
+        // BAE_AEX_TRY_DEPTHS=16,32: only those of them (lab).
+        if let Ok(only) = std::env::var("BAE_AEX_TRY_DEPTHS") {
+            let bits = |d: &Depth| match d {
+                Depth::Eight => "8",
+                Depth::Sixteen => "16",
+                Depth::Float => "32",
+            };
+            depths.retain(|d| only.split(',').any(|o| o.trim() == bits(d)));
+        }
         for depth in depths {
             let input_rect = Rect::sized(w, h);
             // The frame, and how long the plug-in took for it.
