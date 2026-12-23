@@ -2051,7 +2051,7 @@
   | Preserve RGB (保留 RGB) | bool | off | — | — | AE-CMP-455 |
   | Interpret As Linear Light (解释为线性光) | enum | On for 32 bpc (measured: every item, PNG and solids too) | Off, On, On for 32 bpc | — | AE-CMP-455; `.aep`: `Pin ` / `CLRS` / `linl`, first byte 0 off, 1 on, 2 on for 32 bpc |
   - Profile precedence: Override > interpretation-rules file (`interpretation rules.txt`) > embedded profile/metadata > for images sRGB (measured, AE 26.2.1: a PNG and a 16-bit TIFF without a profile in a Rec.2020 project; not measured for movies, which BAE still assumes to be in the working space).
-  - Projects of 8 and 16 bpc clip footage to 0–1 after this conversion (measured, AE 26.2.1): with a Rec.2020 working space 4, 0.1, 0.1 enters as 1, 0.66, 0.47. 32 bpc never clips, and solids, text and what effects draw are not clipped here.
+  - Projects of 8 and 16 bpc clip footage to 0–1 after this conversion (measured, AE 26.2.1): with a Rec.2020 working space 4, 0.1, 0.1 enters as 1, 0.66, 0.47. 32 bpc never clips, and solids, text and what effects draw are not clipped here. The picture of an environment light is not clipped either: it lights a model alike in 8 and 32 bpc (an EXR of 40 at its brightest, 2026-12-23); inside a precomp it is, in 8 bpc. AE ignores effects on the layer that is the light's source.
   - Embedded profiles are read for PSD, TIFF, PNG, JPEG; CICP (ITU-T H.273) codes for PNG, MOV, and in ICC; colour-managed video formats: QuickTime ProRes, H.264/HEVC, MXF (XAVC/AVC), camera RAW (ARRI, Sony, RED, ProRes RAW, Canon).
   - Non-RGB sources (CMYK, Y'CbCr, camera raw) are converted to RGB by the decoder; no profile assignable before that.
   - Cineon/DPX log: use Cineon Settings or film profiles (see project-comp-layers.md, Interpret Footage).

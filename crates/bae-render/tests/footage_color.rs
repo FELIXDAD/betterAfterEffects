@@ -11,7 +11,8 @@ use bae_media::{AlphaMode, ColorInfo, CpuFrame, PixelAspect, PixelFormat};
 use bae_model::{FrameRate, PrimPath, Value};
 use bae_render::fixture::SceneBuilder;
 use bae_render::{
-    AnimEvaluator, BitDepth, CompEvaluator, RenderRequest, Renderer, testing::read_pixels,
+    AnimEvaluator, BitDepth, CompEvaluator, LayerContent, RenderLayer, RenderRequest, Renderer,
+    testing::read_pixels,
 };
 
 /// Straight colours, the last at half alpha.
@@ -208,5 +209,94 @@ fn linear_light_enters_a_comp_as_in_ae() {
                 "{case}, 32 bits, patch {i}: {written}, AE {ae}"
             );
         }
+    }
+}
+
+/// An environment light's picture is not clipped: After Effects 26.2.1 lights a
+/// model alike in projects of 8 and 32 bits.
+#[test]
+fn an_environment_light_keeps_what_is_above_white() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("sky.exr");
+    image(&file, VideoCodec::Exr(ExrCompression::None), 16);
+    let mut scene = SceneBuilder::new();
+    let rate = FrameRate::FPS_30;
+    let comp = scene.comp("main", 64, 64, rate, rate.frame_to_time(1));
+    let comp = comp.unwrap();
+    let size = Some([PATCHES.len() as u32, 1]);
+    let asset = scene.footage_asset("sky", &file, None, size).unwrap();
+    let light = scene.layer(&comp, "light", "light", None).unwrap();
+    let sky = scene.layer(&comp, "sky", "footage", Some(&asset)).unwrap();
+    for (prim, attr, value) in [
+        (&light, "light:type", Value::Enum("environment".into())),
+        (&light, "light:source", Value::PrimRef(sky.clone())),
+        (&light, "light:intensity", Value::Float(20.0)),
+        (&sky, "enabled", Value::Bool(false)),
+    ] {
+        scene.set(prim, attr, value).unwrap();
+    }
+    let mut eval = AnimEvaluator::new(None);
+    let mut comp = eval
+        .evaluate(scene.stage(), &comp, bae_model::Time::ZERO)
+        .unwrap();
+    let mut ball = RenderLayer::new(
+        PrimPath::new("/comps/main/layers/ball").unwrap(),
+        LayerContent::Mesh(Box::new(bae_anim::MeshState {
+            shape: "sphere".into(),
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+            length: 200.0,
+            radius: 24.0,
+            sides: 48.0,
+            ring_radius: 100.0,
+            pipe_radius: 20.0,
+            ring_sides: 48.0,
+            pipe_sides: 48.0,
+            top_radius: 0.0,
+            bottom_radius: 100.0,
+            top_cap: true,
+            bottom_cap: true,
+            slice_start: 0.0,
+            slice_end: 360.0,
+            invert_slice: false,
+            smoothing_angle: 40.0,
+            slice_caps: true,
+            caps: true,
+            bevel_radius: 0.0,
+            bevel_sides: 20.0,
+            bevel_top_radius: 0.0,
+            bevel_top_sides: 20.0,
+            bevel_bottom_radius: 0.0,
+            bevel_bottom_sides: 20.0,
+            corner_radius: 1.0,
+            corner_sides: 20.0,
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 30.0,
+            metallic: 30.0,
+            emission_color: [1.0; 4],
+            emission_intensity: 0.0,
+        })),
+    );
+    ball.matrix_3d = Some(glam::DMat4::from_translation(glam::DVec3::new(
+        32., 32., 0.,
+    )));
+    comp.layers.push(ball);
+    let mut renderer = Renderer::new(gpu);
+    let [eight, sixteen, float] =
+        [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32].map(|depth| {
+            let request = RenderRequest {
+                depth,
+                ..RenderRequest::full()
+            };
+            let frame = renderer.render_frame(&comp, &request).unwrap();
+            read_pixels(renderer.gpu(), &frame.image).unwrap()[32 * 64 + 32]
+        });
+    assert!(float[0] > 0.1 && float[0] < 1.0, "{float:?}");
+    for got in [eight, sixteen] {
+        assert!((got[0] - float[0]).abs() < 0.005, "{got:?}, not {float:?}");
     }
 }
