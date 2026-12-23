@@ -18,7 +18,7 @@
 - 脚本读这些属性的 `minValue`、`maxValue` 和 AE 一样。
 - “卡片擦除”的位置抖动、旋转抖动改成和 AE 一样，用过它的工程，卡片移动、转动的幅度会小很多：每张卡片各有自己的幅度、快慢和起点，最多移动半张卡片；以前所有卡片都按最大幅度、同一快慢摆。
 - 蒙版路径、形状路径的关键帧缓动改成和 AE 一样：缓动里的速度按一段算（1 就是匀速），不按秒算。以前两个关键帧隔得越远错得越多，路径会冲过头再甩回来。手动调过路径缓动、套过带路径动画的预设或打开过这样的 AE 工程的，中间帧会变；没调过缓动的不变。
-- 装了 AE 的电脑上，下面 15 个效果改由 AE 自己的插件画，画面和 AE 一样（平均差 1 级以内），用过它们的工程画面会变：CC Tiler、CC Time Blend、CC Time Blend FX、CC Threshold、CC Color Offset、CC RepeTile、CC Radial Fast Blur、CC Ripple Pulse、CC Sphere、CC Force Motion Blur、CC Power Pin、CC Wide Time、CC Glass Wipe、CC Mr. Mercury、EXtractoR。以前用 BAE 自己的算法，有些参数下和 AE 差得很多（CC Tiler、CC Time Blend FX、CC Ripple Pulse 平均差过百级）。没装 AE 的电脑不变，还是 BAE 自己的（#PRN）。
+- 装了 AE 的电脑上，下面 15 个效果改由 AE 自己的插件画，画面和 AE 一样（平均差 1 级以内），用过它们的工程画面会变：CC Tiler、CC Time Blend、CC Time Blend FX、CC Threshold、CC Color Offset、CC RepeTile、CC Radial Fast Blur、CC Ripple Pulse、CC Sphere、CC Force Motion Blur、CC Power Pin、CC Wide Time、CC Glass Wipe、CC Mr. Mercury、EXtractoR。以前用 BAE 自己的算法，有些参数下和 AE 差得很多（CC Tiler、CC Time Blend FX、CC Ripple Pulse 平均差过百级）。没装 AE 的电脑不变，还是 BAE 自己的（#1927）。
 
 ### 新增
 

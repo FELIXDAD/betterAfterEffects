@@ -443,6 +443,8 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | CC Force Motion Blur | `CC Force Motion Blur` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、8.6；插件都在 0.1 以内。1080p 每帧：插件约 15、13、5 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 1.41，0.0% 的像素差超过 16 级 |
+| CC Time Blend | `CC Time Blend` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 19.7，两组随机参数 0、30；插件都在 1 以内。1080p 每帧：插件约 9、10、9 毫秒（M6，三组参数） |
+| CC Time Blend FX | `CC Time Blend FX` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 0，两组随机参数 0、128.7；插件都在 0.1 以内。1080p 每帧：插件约 3、2、9 毫秒（M6，三组参数） |
 | CC Wide Time | `CC Wide Time` | 装了 AE 用 AE 的插件，没装用 Rust | 我们自己的和 AE 平均差：默认 3，两组随机参数 3、21.1；插件都在 0.8 以内。1080p 每帧：插件约 9、8、26 毫秒（M6，三组参数）。以前：两组参数各比一帧：平均差 2.87，0.0% 的像素差超过 16 级 |
 | Echo | `ADBE Echo` | Rust | 有对照 14 组，最大差 2 / 平均差 1.15（一致） |
 | Pixel Motion Blur | `ADBE OFMotionBlur` | Rust | 有实现，没对照 |
