@@ -179,7 +179,7 @@ fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
         AiItem::Path(_) => false,
     };
     let group = match item {
-        AiItem::Group(g) if all || contains(&g.items, &special) => g,
+        AiItem::Group(g) if (all && !is_clipped_path(&g)) || contains(&g.items, &special) => g,
         item => return vec![item],
     };
     let clips: Vec<_> = group.clip.iter().chain(&group.clips).cloned().collect();
@@ -215,6 +215,11 @@ fn apart(item: AiItem, all: bool) -> Vec<AiItem> {
     };
     let items = group.items.into_iter().map(through);
     items.flat_map(|i| apart(i, all)).collect()
+}
+
+/// A path with its clips, which are on a group around it: nothing to take apart.
+fn is_clipped_path(group: &AiGroup) -> bool {
+    group.clip.is_some() && matches!(group.items.as_slice(), [AiItem::Path(_)])
 }
 
 fn contains(items: &[AiItem], what: &dyn Fn(&AiItem) -> bool) -> bool {

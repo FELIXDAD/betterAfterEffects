@@ -542,3 +542,28 @@ fn artwork_is_placed_as_the_panel_says() {
     assert_eq!(place(Fit::Whole, true), [[760.0, 560.0], [40.0, 240.0]]);
     assert_eq!(place(Fit::Middle, true), [[490.0, 440.0], [310.0, 360.0]]);
 }
+
+/// Taken apart, every path is a layer with the clips of the groups it was in.
+#[test]
+fn clips_stay_when_groups_are_taken_apart() {
+    let clip = |x: u32| format!("{x} 0 m|{x} 90 L|90 90 L|90 0 L|h|W|n|Q|9 () XW|");
+    let art = format!(
+        "0 0 0 0 1 0 0 Xa|q|{SQUARE}|f|q|{SQUARE}|f|{SQUARE}|f|{}{}q|{SQUARE}|f|{}",
+        clip(10),
+        clip(20),
+        clip(30)
+    );
+    let copied = read_native(native("", &art).as_bytes()).unwrap();
+    let flat = Placing {
+        flat: true,
+        ..Placing::default()
+    };
+    let art = artwork_layers(&copied, [100.0, 100.0], &flat).unwrap();
+    let masks: Vec<_> = (art.layers.iter())
+        .map(|l| {
+            let masks = l.children.iter().find(|c| c.name == "masks");
+            masks.map_or(0, |m| m.children.len())
+        })
+        .collect();
+    assert_eq!(masks, [1, 2, 2, 1]);
+}
