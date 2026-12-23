@@ -34,6 +34,7 @@ pub mod project;
 pub mod proposal_meta;
 pub mod psd;
 pub mod schema;
+mod shared_map;
 mod stage;
 pub mod stroke;
 mod sublayer;
