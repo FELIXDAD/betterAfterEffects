@@ -39,7 +39,7 @@ pub fn update_auto_values(
             out = rove(&out);
         }
         CurveKind::PerDimension => auto_bezier_temporal(&mut out),
-        CurveKind::Turn => auto_bezier_turn(&mut out),
+        CurveKind::Turn => auto_bezier_of_the_segment(&mut out),
     }
     out
 }
@@ -57,6 +57,9 @@ fn comps(v: &Value) -> Option<Vec<f64>> {
 
 /// Temporal auto-Bezier eases of non-spatial curves (see the module docs).
 pub fn auto_bezier_temporal(keys: &mut BTreeMap<Time, Keyframe>) {
+    if keys.values().all(|k| matches!(k.value, Value::Bezier(_))) {
+        return auto_bezier_of_the_segment(keys);
+    }
     let list: Vec<(f64, Vec<f64>)> = keys
         .iter()
         .filter_map(|(t, k)| Some((t.as_seconds(), comps(&k.value)?)))
@@ -107,9 +110,9 @@ pub fn auto_bezier_temporal(keys: &mut BTreeMap<Time, Keyframe>) {
     }
 }
 
-/// Temporal auto-Bezier eases of an orientation: AE keeps it at the speed of
-/// each segment (26.2).
-fn auto_bezier_turn(keys: &mut BTreeMap<Time, Keyframe>) {
+/// Temporal auto-Bezier eases of an orientation or a path: AE keeps it at the
+/// speed of each segment (26.2).
+fn auto_bezier_of_the_segment(keys: &mut BTreeMap<Time, Keyframe>) {
     let last = keys.len().saturating_sub(1);
     for (i, k) in keys.values_mut().enumerate() {
         if !k.flags.temporal_auto_bezier {

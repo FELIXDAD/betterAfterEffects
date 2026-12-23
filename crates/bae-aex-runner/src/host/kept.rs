@@ -427,6 +427,8 @@ mod tests {
             told(&nothing, &new, true),
             "setup 0 -, flatten 0 -, resetup 1 -, setdown 0 R"
         );
+        let new = nothing.answer(dialog(DialogAction::New, vec![]), Asks::none());
+        assert_eq!(bytes(&new.unwrap()), None);
     }
 
     /// The question of `action`, about an effect whose plug-in kept `kept`.
@@ -498,6 +500,10 @@ mod tests {
         };
         assert_eq!(change(50.0, b"F\x14").as_deref(), Some(&b"F\x32"[..]));
         assert_eq!(change(20.0, b"F\x14"), None);
+        // What an AE project has of a new one.
+        let new = question(DialogAction::New, 0.0, None);
+        let new = module.answer(new, Asks::none()).unwrap();
+        assert_eq!(bytes(&new), Some(&b"F\x01"[..]));
         // What it let go of is not looked at again.
         let none = change(0.0, b"F\x14");
         assert_eq!(none.as_deref(), COPIES.then_some(&b"F\0"[..]));

@@ -27,6 +27,8 @@ use glam::{DAffine2, DVec2};
 use crate::blend::BlendMode;
 use crate::error::RenderError;
 use crate::geom::IRect;
+#[cfg(target_os = "macos")]
+use crate::gpu::OneImage;
 use crate::gpu::{BlendKind, DrawData, Pipelines, SampleData, Variant, flags};
 use crate::graph::{CompositeNode, LayerOp, Node, NodeId, NodeKind, OpInput, RenderGraph};
 use rustc_hash::FxHashMap;
@@ -218,8 +220,11 @@ impl GrowBuffer {
 /// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
-    edges: GrowBuffer,
-    passes: GrowBuffer,
+    /// Edges and pass records of each batch of masks: one, or one for each
+    /// part of a frame with many.
+    records: Vec<[GrowBuffer; 2]>,
+    /// Batches drawn of the current frame.
+    batches: usize,
     /// Kept for the next frame: a raster with the same inputs in the same
     /// place is not drawn again.
     kept: Option<masks::Kept>,
@@ -233,6 +238,15 @@ pub(crate) struct MaskBuffers {
 }
 
 impl MaskBuffers {
+    /// A new frame. `stay`: [`masks::stay`]; else nothing is kept from it.
+    fn begin(&mut self, stay: bool) {
+        self.records.truncate(self.batches.max(1));
+        (self.batches, self.drawn, self.reused) = (0, 0, 0);
+        if !stay {
+            self.kept = None;
+        }
+    }
+
     /// Gives the kept pages back to the pool and the GPU memory budget (the
     /// renders stopped, or memory is short).
     pub fn release(&mut self) {
@@ -450,13 +464,22 @@ pub(crate) fn execute(
         blendable,
         draw_calls: 0,
         passes: 0,
-        mask_outs: Vec::new(),
+        mask_outs: vec![None; graph.nodes.len()],
         incomplete: false,
         mesh_depths: Default::default(),
         skipped_maps: Default::default(),
     };
-    // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
+    // Every mask of the frame at once, in shared atlases (they have no inputs),
+    // or each part's with that part.
+    let masks_stay = masks::stay(graph, &needed);
+    mask_buffers.begin(masks_stay);
+    if masks_stay {
+        let all = (0..graph.nodes.len()).filter(|&i| needed[i]);
+        masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, all, true)?;
+        if mask_buffers.batches == 0 {
+            mask_buffers.kept = None;
+        }
+    }
 
     let mut incomplete = false;
     let mut unfinished = false;
@@ -473,11 +496,17 @@ pub(crate) fn execute(
     let may_wait = paced || pool.is_output();
     let spare = pool.spare(steps::gpu_limit(), may_wait);
     let budget = steps::budget(gpu, spare);
-    let plan = steps::plan(graph, &needed, &drawn, format, budget, &|c, op| {
-        ctx.needs_backdrop(c, &c.ops[op])
-    });
+    let plan = steps::plan(
+        graph,
+        &needed,
+        &drawn,
+        format,
+        budget,
+        !masks_stay,
+        &|c, op| ctx.needs_backdrop(c, &c.ops[op]),
+    );
     let steps = &plan.steps;
-    // Besides what is in use already: caches, masks, vectors.
+    // Besides what is in use already: caches, vectors, masks that stay.
     let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
     pool.set_most(None);
     pool.take_dropped();
@@ -550,6 +579,20 @@ pub(crate) fn execute(
                         .flatten()
                 })
         });
+        // A part's masks, one after the other in its steps, are drawn together.
+        if matches!(node.kind, NodeKind::Mask(_)) && ctx.mask_outs[index].is_none() {
+            let nodes = steps[position..].iter().map(|step| step.node);
+            let masks = nodes.take_while(|&n| matches!(graph.nodes[n].kind, NodeKind::Mask(_)));
+            masks::encode(
+                &mut ctx,
+                &mut encoder,
+                pool,
+                mask_buffers,
+                graph,
+                masks,
+                false,
+            )?;
+        }
         // Effects and sources run code outside the executor that may submit
         // the frame's encoder (an effect flushing its work to read it back):
         // what is recorded so far needs its records uploaded first.
@@ -1203,6 +1246,7 @@ pub(crate) fn execute(
             *u = u.saturating_sub(1);
             if *u == 0 {
                 outputs[id.index()] = None;
+                ctx.mask_outs[id.index()] = None;
                 ctx.mesh_depths.remove(&id.index());
             }
         });
@@ -1610,6 +1654,11 @@ enum Below {
     /// [`ExecCtx::copies_whole`]).
     Layers,
 }
+
+/// Layers of one image are drawn one by one from this many pixels each: their
+/// fragments take a third less time, more than a draw call each costs.
+#[cfg(target_os = "macos")]
+const ONE_IMAGE_PIXELS: u64 = 256 * 256;
 
 /// A planned draw of one op.
 struct Planned {
@@ -2037,6 +2086,9 @@ impl ExecCtx<'_> {
                 && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
                     == flags::TEXTURE
                 && data.extra[0] == 0
+                // Their edge ramps are those of images at least a texel wide.
+                && data.rect[2] - data.rect[0] >= 1.0
+                && data.rect[3] - data.rect[1] >= 1.0
             {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
@@ -2188,19 +2240,6 @@ impl ExecCtx<'_> {
                 if i >= seg_end {
                     break;
                 }
-                if current != Some((p.kind, p.variant)) {
-                    let Some(pipeline) =
-                        self.pipelines.composite(device, format, p.kind, p.variant)
-                    else {
-                        // Still compiling for the UI thread: incomplete frame.
-                        self.incomplete = true;
-                        current = None;
-                        i += 1;
-                        continue;
-                    };
-                    pass.set_pipeline(pipeline);
-                    current = Some((p.kind, p.variant));
-                }
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
                 let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
@@ -2224,9 +2263,50 @@ impl ExecCtx<'_> {
                         end += 1;
                     }
                 }
+                let variant = p.variant;
+                #[cfg(target_os = "macos")]
+                let one_by_one = variant.batches_images() && {
+                    let pixels =
+                        |p: &Planned| u64::from(p.bounds.width()) * u64::from(p.bounds.height());
+                    let count = (end - i) as u64;
+                    count == 1
+                        || planned[i..end].iter().map(pixels).sum::<u64>()
+                            >= ONE_IMAGE_PIXELS * count
+                };
+                #[cfg(target_os = "macos")]
+                let variant = if one_by_one {
+                    variant.of_one()
+                } else {
+                    variant
+                };
+                if current != Some((p.kind, variant)) {
+                    let Some(pipeline) = self.pipelines.composite(device, format, p.kind, variant)
+                    else {
+                        // Still compiling for the UI thread: incomplete frame.
+                        self.incomplete = true;
+                        current = None;
+                        i = end;
+                        continue;
+                    };
+                    pass.set_pipeline(pipeline);
+                    current = Some((p.kind, variant));
+                }
                 match &p.textures {
                     Some(group) => pass.set_bind_group(1, group, &[]),
                     None => pass.set_bind_group(1, &self.pipelines.empty_textures, &[]),
+                }
+                #[cfg(target_os = "macos")]
+                if one_by_one {
+                    for (at, p) in planned[i..end].iter().enumerate() {
+                        let b = p.bounds;
+                        let draw = first + (i + at) as u32;
+                        pass.set_scissor_rect(b.x0 as u32, b.y0 as u32, b.width(), b.height());
+                        pass.set_immediates(0, bytemuck::bytes_of(&OneImage::of(&p.data)));
+                        pass.draw(0..6, draw..draw + 1);
+                    }
+                    self.draw_calls += end - i;
+                    i = end;
+                    continue;
                 }
                 let scissor = if end == i + 1 {
                     p.bounds

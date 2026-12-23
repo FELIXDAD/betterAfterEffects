@@ -152,6 +152,22 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 源文本的值是 `TextDocument`：`text`、`font`、`fontSize`、`fillColor`、`strokeColor`、`strokeWidth`。`setValue("新文字")` 只改字符；`setValue(doc)` 可以同时改字号、颜色等。`new TextDocument("文字")` 可以新建。
 
+只改一部分文字时，用 AE 24.3 起的三种范围（规则按 AE 26.2.1 实测）：
+
+```js
+var p = layer.sourceText, d = p.value;
+d.characterRange(0, 5).fillColor = [1, 0, 0];      // 前 5 个字变红
+d.characterRange(6, -1).text = "world";            // -1 是文字末尾
+d.paragraphRange(1, 2).characterRange().justification = ParagraphJustification.CENTER_JUSTIFY;
+p.setValue(d);                                     // 到这里才写进工程
+```
+
+- `characterRange(开始, 结束)`：能读写所有字符属性和段落属性、`text`，还有 `pasteFrom(另一个范围)`、`resetCharStyle()`、`resetParagraphStyle()`。范围里不一致的属性读到 `undefined`；自动的字偶间距和行距也是 `undefined`。段落属性写到范围碰到的每一段。
+- `paragraphRange`、`composedLineRange`：按段、按排好的行取，只有 `characterStart`、`characterEnd`、`isRangeValid` 和 `characterRange()`。行是读出文字那一刻排的，`composedLineCount` 也是。
+- `paragraphCharacterIndexesAt(第几个字)`、`composedLineCharacterIndexesAt(第几个字)`：这个字所在的段、行的开始和结束。
+- 范围记的是位置，文字变长变短它不跟着动；位置超出文字时 `isRangeValid` 是 `false`，读写都报错。位置按 JavaScript 字符串算，一个表情符号占 2。
+- 各段不一致的段落属性，`TextDocument` 自己也读到 `undefined`（`justification` 是 `MULTIPLE_JUSTIFICATIONS`）。
+
 字偶间距和文本框也能读写，规则和 AE 26.2.1 一样：
 
 - `kerning` 是 −1000 到 1000 的整数；写了它，`autoKernType` 就变成 `NO_AUTO_KERN`，反过来写 `autoKernType`，`kerning` 回到 0。

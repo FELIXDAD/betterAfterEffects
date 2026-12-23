@@ -5533,6 +5533,36 @@ fn a_plug_in_that_is_not_installed_is_told_before_it_is_written() {
     // The layer, the parameters, Compositing Options.
     let count = list.windows(4).position(|w| w == b"parn").unwrap() + 8;
     assert_eq!(list[count..count + 4], [0, 0, 0, 5]);
+
+    // What the plug-in keeps of a new one is in it, as in AE's own; what the
+    // project has of the effect is written as it is.
+    struct Keeps<F>(F);
+    impl<F: Fn(&str) -> Option<EffectDef>> aep::EffectDefs for Keeps<F> {
+        fn def(&self, name: &str) -> Option<EffectDef> {
+            (self.0)(name)
+        }
+        fn new_state(&self, name: &str) -> Option<Vec<u8>> {
+            (name == "BAE test plug-in").then(|| b"new".to_vec())
+        }
+    }
+    let own = |bytes: &[u8]| -> Vec<Vec<u8>> {
+        // (Other effects have some too, not of this length.)
+        let chunks = bytes.windows(8 + 3);
+        let ours = chunks.filter(|c| c[..8] == *b"sdat\0\0\0\x03");
+        ours.map(|c| c[8..].to_vec()).collect()
+    };
+    assert_eq!(own(&bytes), Vec::<Vec<u8>>::new());
+    let defs = Keeps(defs);
+    assert_eq!(own(&aep::encode(&doc, &defs).unwrap()), [b"new"]);
+    let kept = set(
+        bae_model::effect::STATE_ATTR,
+        Some(Value::Bytes(b"old".to_vec())),
+    );
+    r.stage
+        .transact(&r.author, "Kept", |tx| tx.apply(kept))
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    assert_eq!(own(&aep::encode(&doc, &defs).unwrap()), [b"old"]);
 }
 
 /// t4 with its Dropdown Menu Control as a plug-in's effect: AE defines both

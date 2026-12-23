@@ -874,6 +874,7 @@ struct WindowView {
     control_click: bool,
     gpu: Arc<GpuContext>,
     surface: WindowSurface,
+    /// [`Self::refresh_rate`], and when it was asked for.
     refresh: Option<(Instant, Option<u32>)>,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
@@ -892,6 +893,28 @@ struct WindowView {
     /// Floating windows on: the window was covered as of the last event about
     /// it; the floating windows still ask for frames.
     hidden: bool,
+}
+
+impl WindowView {
+    /// The refresh rate of the window's screen in millihertz. It is asked again
+    /// after a while: the window may have been moved to another one.
+    fn refresh_rate(&mut self) -> Option<u32> {
+        if let Some((at, rate)) = self.refresh
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return rate;
+        }
+        let monitor = self.window.current_monitor();
+        let rate = monitor.and_then(|m| m.refresh_rate_millihertz());
+        self.refresh = Some((Instant::now(), rate));
+        rate
+    }
+}
+
+/// The time between two pictures of a screen with this refresh rate; of a usual
+/// one if it does not say.
+fn refresh_interval(millihertz: Option<u32>) -> Duration {
+    Duration::from_secs_f64(1000.0 / f64::from(millihertz.unwrap_or(60_000).max(1)))
 }
 
 impl Drop for WindowView {
@@ -2586,10 +2609,8 @@ impl Shell {
         let millihertz = view
             .window
             .current_monitor()
-            .and_then(|m| m.refresh_rate_millihertz())
-            .unwrap_or(60_000)
-            .max(1);
-        let interval = Duration::from_secs_f64(1000.0 / f64::from(millihertz));
+            .and_then(|m| m.refresh_rate_millihertz());
+        let interval = refresh_interval(millihertz);
         (last + interval).saturating_duration_since(Instant::now())
     }
 
@@ -3473,18 +3494,7 @@ impl Shell {
             let refresh = if ordered {
                 view.surface
                     .set_present_mode(PresentModePreference::Ordered);
-                if view
-                    .refresh
-                    .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2))
-                {
-                    view.refresh = Some((
-                        frame_start,
-                        view.window
-                            .current_monitor()
-                            .and_then(|m| m.refresh_rate_millihertz()),
-                    ));
-                }
-                view.refresh.and_then(|(_, refresh)| refresh)
+                view.refresh_rate()
             } else {
                 view.surface
                     .set_present_mode(PresentModePreference::LowLatency);
@@ -3784,8 +3794,10 @@ impl Shell {
             self.last_present = Some(Instant::now());
             let took = frame_start.elapsed();
             if let Some((_, busy)) = self.to_show {
-                self.document
-                    .took_to_show(busy + took.saturating_sub(waited));
+                self.document.took_to_show(
+                    busy + took.saturating_sub(waited),
+                    refresh_interval(view.refresh_rate()),
+                );
             }
             let ms = took.as_secs_f32() * 1000.0;
             // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
