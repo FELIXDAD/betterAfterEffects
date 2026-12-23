@@ -7,13 +7,16 @@
 #   aectl run file.jsx [opts]    run an ExtendScript file in AE; result JSON on stdout
 #   aectl stop                   close the project without saving and quit (force-kill if stuck)
 #   aectl diagnose               main-thread stack, last error-dialog text, crash flags
+#   aectl free                   may files be opened in it? 0 when AE is not running, or was started by
+#                                aectl and has no dialog, no running script and no unsaved changes;
+#                                else 6, and what is on the screen
 #   aectl clean                  clear crash / force-quit flags (AE must not be running)
 #   aectl install                install the startup "ready" script and enable script file access
 #   aectl lock [--lock-timeout <s>] -- command [args...]
 #                                reserve the shared AE session for a command or batch
 #
 # Exit codes of eval/run: 0 ok, 1 script error, 3 dialog recovered, 4 timeout,
-# 5 osascript failed before the script ran.
+# 5 osascript failed before the script ran, 6 (free) someone has to look at After Effects first.
 # Options for eval/run: --timeout <s> (default 300), --force (also recover an AE instance
 # that aectl did not start; that may discard someone's unsaved work), --lock-timeout <s>
 # (default 1800: how long to wait while another caller is using After Effects).
@@ -153,13 +156,13 @@ main_stack() {
 # producer under pipefail — the producer gets SIGPIPE and the pipeline reports failure.
 # runModalSession is NOT here: AE pumps a modal *session* (returns every iteration) while a
 # long script or operation runs; only the blocking loops below mean "waiting for a click".
-MODAL_RE='OS_Dialog::ModalLoop|runModalForWindow|_doModalLoop|NSAlert runModal'
+# Nor is _doModalLoop, which both kinds go through: a script that kept AE busy while the
+# session was pumped (Puppet meshes made again) was taken for a dialog, 2026-12-23.
+MODAL_RE='OS_Dialog::ModalLoop|runModalForWindow|NSAlert runModal'
 # Main thread only. Busy operations open short-lived modal sessions (progress bars), so
 # callers treat a process as stuck only after several consecutive positive samples.
 is_modal() {
-  [[ -n "$1" ]] && sample "$1" 1 -mayDie 2>/dev/null \
-    | awk '/com.apple.main-thread/ {m=1; next} m && /^    [0-9]+ Thread_/ {m=0} m' \
-    | grep -E "$MODAL_RE" >/dev/null
+  [[ -n "$1" ]] && main_thread "$1" | grep -E "$MODAL_RE" >/dev/null
 }
 MODAL_CONFIRMATIONS=3
 # A pending script whose main thread sits on the same non-script stack this many checks
@@ -182,6 +185,18 @@ stuck() {
   done
   return 0
 }
+
+# What AE process `pid` is doing: "modal", "script" (one that was sent still runs: another
+# one sent now ends in an error dialog; a caller that gave up leaves one behind) or "idle".
+doing() {
+  local text; text=$(main_thread "$1")
+  if grep -E "$MODAL_RE" >/dev/null <<<"$text"; then echo modal
+  elif grep -E 'AEDoScript(File)?Command' >/dev/null <<<"$text"; then echo script
+  else echo idle; fi
+}
+
+# The open project and what AE's dialogs say, a line each (nothing without Accessibility).
+ae_windows() { /usr/bin/osascript -l JavaScript "$HERE/ae_windows.js" "$1" 2>/dev/null; }
 
 last_dialog_text() {
   local db="$HOME/Library/Caches/Adobe/After Effects/${MAJMIN%.*}.0/SentryIO-db" run
@@ -296,7 +311,8 @@ save_evidence() {
 recover() {
   local pid="$1" force="$2" why="$3" evidence
   if ! owned "$pid" && [[ "$force" != 1 ]]; then
-    die "After Effects (pid $pid, not started by aectl) is stuck: $why. Re-run with --force to kill it."
+    ae_windows "$pid" >&2
+    die "After Effects (pid $pid, not started by aectl) is stuck: $why. Answer the dialog in After Effects; --force kills it with the project that is open."
   fi
   evidence=$(save_evidence "$pid" "$why")
   log "recovering from: $why (evidence: $evidence)"
@@ -349,7 +365,12 @@ start() {
   for gone in $(ae_exiting); do wait_gone "$gone"; done
   pid=$(ae_pid)
   if [[ -n "$pid" ]]; then
-    if stuck "$pid" && { ! dismiss_disk_cache_warning "$pid" || stuck "$pid"; }; then
+    local now limit=$((SECONDS + 60)); now=$(doing "$pid")
+    while [[ "$now" == script ]]; do
+      (( SECONDS < limit )) || die "After Effects still runs another script; nothing was sent to it"
+      nap 1; now=$(doing "$pid")
+    done
+    if [[ "$now" == modal ]] && stuck "$pid" && { ! dismiss_disk_cache_warning "$pid" || stuck "$pid"; }; then
       restart_after_startup_modal "$pid" "$force"
     elif [[ -f "$STATE/ready.json" ]]; then
       return 0
@@ -483,6 +504,31 @@ EOF
   python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["ok"] else 1)' "$out"
 }
 
+# Whether AE may be used to open files: that closes the project someone may be working on.
+free() {
+  local pid why="" windows now; pid=$(ae_pid)
+  [[ -n "$pid" ]] || return 0
+  now=$(doing "$pid")
+  windows=$(ae_windows "$pid")
+  if ! owned "$pid"; then
+    why="was not started by aectl: someone may be working in it"
+  elif [[ "$now" == modal ]] && stuck "$pid"; then
+    why="waits for an answer to a dialog"
+  elif [[ "$now" == script ]]; then
+    why="still runs another script"
+  elif grep -q '^open: .*\*$' <<<"$windows"; then
+    why="has a project open with changes that are not saved"
+  fi
+  [[ -n "$why" ]] || return 0
+  log "After Effects (pid $pid) $why"
+  if [[ -n "$windows" ]]; then
+    sed 's/^/  /' <<<"$windows" >&2
+  else
+    echo "  its windows cannot be read (no Accessibility permission); last error dialog: $(last_dialog_text)" >&2
+  fi
+  return 6
+}
+
 stop() {
   local force="${1:-0}" pid; pid=$(ae_pid)
   [[ -n "$pid" ]] || { log "not running"; return 0; }
@@ -555,6 +601,7 @@ case "$cmd" in
 esac
 case "$cmd" in
   status) status ;;
+  free) free ;;
   start) start "$force" ;;
   stop) stop "$force" ;;
   eval) [[ ${#args[@]} -ge 1 ]] || die "usage: aectl eval '<jsx>'"; run_script source "${args[0]}" "$timeout" "$force" ;;
@@ -562,5 +609,5 @@ case "$cmd" in
   diagnose) diagnose ;;
   clean) clean_flags ;;
   install) install ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac
