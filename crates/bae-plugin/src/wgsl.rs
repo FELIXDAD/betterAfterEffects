@@ -165,9 +165,22 @@ pub fn pass_target_formats(effect: &EffectDecl, working: WorkingFormat) -> Vec<&
         .collect()
 }
 
-/// Generates the prelude for `effect` with `bae_out` in `target_format`
-/// (a WGSL storage texel format such as `rgba16float`).
-pub fn prelude(effect: &EffectDecl, target_format: &str) -> String {
+/// Whether the shaders look at the input as it is stored (straight, opaque or
+/// premultiplied, `bae_input_straight`). Any others get it premultiplied.
+fn reads_stored_input(files: &[SourceFile]) -> bool {
+    let names = [
+        "bae_input_straight",
+        "BAE_FRAME_INPUT_STRAIGHT",
+        "BAE_FRAME_INPUT_OPAQUE",
+    ];
+    files
+        .iter()
+        .any(|file| names.iter().any(|name| file.text.contains(name)))
+}
+
+/// Generates the prelude for `effect` of the author's `files`, with `bae_out`
+/// in `target_format` (a WGSL storage texel format such as `rgba16float`).
+pub fn prelude(effect: &EffectDecl, files: &[SourceFile], target_format: &str) -> String {
     let mut s = String::with_capacity(8 * 1024);
     let f16 = effect.features.iter().any(|f| f == "f16");
     if f16 {
@@ -289,6 +302,16 @@ fn bae_input_straight(c: vec4<f32>) -> vec4<f32> {
     return bae_unpremultiply(c);
 }
 
+fn bae_input_premultiplied(c: vec4<f32>) -> vec4<f32> {
+    if ((frame.flags & BAE_FRAME_INPUT_OPAQUE) != 0u) {
+        return vec4<f32>(c.rgb, 1.0);
+    }
+    if ((frame.flags & BAE_FRAME_INPUT_STRAIGHT) != 0u) {
+        return bae_premultiply(c);
+    }
+    return c;
+}
+
 // Full-resolution distance → render pixels.
 fn bae_scale(x: f32) -> f32 {
     return x * frame.downsample.x;
@@ -376,6 +399,12 @@ fn bae_hash(seed: u32, p: vec2<i32>) -> f32 {
     // Per-source helpers.
     for src in &srcs {
         let n = src.name();
+        let texel = format!("textureLoad(bae_tex_{n}, texel, 0)");
+        let texel = if *src == Source::Input && !reads_stored_input(files) {
+            format!("bae_input_premultiplied({texel})")
+        } else {
+            texel
+        };
         let _ = write!(
             s,
             "
@@ -394,7 +423,7 @@ fn bae_load_{n}(p: vec2<i32>) -> vec4<f32> {{
     let source = bae_sources.{n};
     let coord = vec2<i32>(floor((vec2f(p) + 0.5 - source.texel_map.xy) * source.texel_map.z));
     let texel = clamp(coord, vec2i(0), vec2i(source.size.xy) - 1);
-    return textureLoad(bae_tex_{n}, texel, 0);
+    return {texel};
 }}
 
 fn bae_sample_{n}(p: vec2<f32>) -> vec4<f32> {{
@@ -604,7 +633,7 @@ pub fn compile_effect(
 
     // 1. Author code alone (better messages than through the kernel).
     let base = compile(
-        Assembled::new(prelude(effect, formats[0]), files, None),
+        Assembled::new(prelude(effect, files, formats[0]), files, None),
         f16,
     )?;
     let mut errors = check_author_rules(effect, &base);
@@ -618,7 +647,7 @@ pub fn compile_effect(
         ShaderStyle::Pixel => {
             let kernel = pixel_kernel(&effect.pixel_entry());
             let m = compile(
-                Assembled::new(prelude(effect, formats[0]), files, Some(kernel)),
+                Assembled::new(prelude(effect, files, formats[0]), files, Some(kernel)),
                 f16,
             )?;
             modules.push(m);
@@ -628,7 +657,10 @@ pub fn compile_effect(
             errors.extend(check_pass_uses(effect, 0, &base));
             modules.push(base);
             for (i, format) in formats.iter().enumerate().skip(1) {
-                let m = compile(Assembled::new(prelude(effect, format), files, None), f16)?;
+                let m = compile(
+                    Assembled::new(prelude(effect, files, format), files, None),
+                    f16,
+                )?;
                 errors.extend(check_pass_uses(effect, i, &m));
                 modules.push(m);
             }

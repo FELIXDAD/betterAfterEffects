@@ -1,0 +1,67 @@
+//! Vector files that are not continuously rasterized (.ai, .pdf) reach effects
+//! with straight alpha: an effect draws them as it draws the same picture
+//! premultiplied, as everything else arrives.
+
+mod common;
+
+use bae_effects::Standalone;
+use bae_render::{EffectParams, IRect, ImageAlpha};
+use common::{F32, Pixels, Rng, context, instance, values};
+
+// The shaders are the same everywhere, and one platform is enough.
+#[cfg_attr(windows, ignore = "compiles every effect for 25 minutes")]
+#[test]
+fn every_effect_reads_straight_pictures() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(64, 48);
+    let straight = Pixels::new(rect, |x, y| {
+        let v = x as f32 / 64.0;
+        [
+            0.9 * v,
+            0.5,
+            0.8 - 0.7 * v,
+            [1., 0.75, 0.25][y as usize / 16],
+        ]
+    });
+    let premultiplied = straight.map(|[r, g, b, a]| [r * a, g * a, b * a, a]);
+    let premultiplied = premultiplied.upload(&gpu, F32);
+    let mut straight = straight.upload(&gpu, F32);
+    straight.alpha = ImageAlpha::Straight;
+    let mut wrong = Vec::new();
+    for fx in bae_effects::builtins() {
+        if !fx.effect().renders_pixels() {
+            continue;
+        }
+        let mut rng = Rng::of(&fx.info.match_name);
+        for _ in 0..2 {
+            let inst = instance(&fx.info.match_name, values(fx, &mut rng, [64., 48.]));
+            let p = EffectParams {
+                layer_bounds: rect,
+                ..EffectParams::new(&inst)
+            };
+            let draw = |input| {
+                let mut target = Standalone::new(gpu.clone(), F32);
+                let out = fx.render(&mut target, &p, input, rect).ok()?;
+                target.finish().unwrap();
+                Some((out.alpha, Pixels::download(&gpu, &out)))
+            };
+            // (Some colour profiles are not supported.)
+            let (Some((_, a)), Some((alpha, mut b))) = (draw(&premultiplied), draw(&straight))
+            else {
+                continue;
+            };
+            if alpha == ImageAlpha::Straight {
+                // Handed back unchanged.
+                b = b.map(|[r, g, b, a]| [r * a, g * a, b * a, a]);
+            }
+            let most = (a.data.iter().zip(&b.data))
+                .flat_map(|(a, b)| (0..4).map(move |k| (a[k] - b[k]).abs() / a[k].abs().max(1.)))
+                .fold(0f32, f32::max);
+            if most > 0.004 {
+                wrong.push(format!("{}: {most:.3}", fx.info.match_name));
+                break;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
