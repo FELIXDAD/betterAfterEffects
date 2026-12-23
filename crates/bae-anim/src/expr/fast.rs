@@ -1112,6 +1112,8 @@ impl Fast {
             made: Vec::new(),
             objects: Vec::new(),
             lists: Vec::new(),
+            turns: std::cell::Cell::new(0),
+            room: std::cell::Cell::new(ROOM),
         };
         run.enter(&self.cells, &self.hoisted)?;
         run.block(&self.stmts)?;
@@ -3530,7 +3532,16 @@ struct Run<'a> {
     made: Vec<Shared>,
     objects: Vec<Obj>,
     lists: Vec<List>,
+    /// Turns of loops and calls.
+    turns: std::cell::Cell<u64>,
+    /// Bytes that may still be taken for strings, lists and cells: there is
+    /// no limit but this one, and most of them are kept until the end.
+    room: std::cell::Cell<usize>,
 }
+
+/// More memory than this only QuickJS gives an expression, which has a limit
+/// of its own and frees what is not used any more.
+const ROOM: usize = 128 << 20;
 
 impl Drop for Run<'_> {
     fn drop(&mut self) {
@@ -3559,6 +3570,27 @@ struct Rng {
 }
 
 impl Run<'_> {
+    /// One more turn of a loop, or call. `None`: it does not come to an end
+    /// ([`super::limit`]).
+    fn turn(&self) -> Option<()> {
+        const LOOK: u64 = 4096;
+        let turns = self.turns.get() + 1;
+        self.turns.set(turns);
+        (self.room.get() > 0 && (!turns.is_multiple_of(LOOK) || !super::limit::spend(LOOK)))
+            .then_some(())
+    }
+
+    /// Takes `bytes` of the memory there is for it.
+    fn take(&self, bytes: usize) -> Option<()> {
+        self.room.set(self.room.get().checked_sub(bytes)?);
+        Some(())
+    }
+
+    /// Takes the memory for a list of `len`.
+    fn take_list(&self, len: usize) -> Option<()> {
+        self.take(len.checked_mul(size_of::<V>())?)
+    }
+
     /// Runs `stmts`: how they ended (a `break` or `continue` leaves them).
     fn block(&mut self, stmts: &[Stmt]) -> Option<Flow> {
         for s in stmts {
@@ -3647,6 +3679,7 @@ impl Run<'_> {
                             Flow::Return => return Some(Flow::Return),
                             Flow::Normal | Flow::Continue => {}
                         }
+                        self.turn()?;
                         self.next_turn(per_turn);
                         if let Some(u) = update {
                             self.eval(u)?;
@@ -3840,7 +3873,15 @@ impl Run<'_> {
                     .iter()
                     .map(|a| self.eval(a))
                     .collect::<Option<Vec<V>>>()?;
-                string_method(*f, obj, &args)?
+                let made = string_method(*f, obj, &args)?;
+                match &made {
+                    V::S(s) => self.take(s.len())?,
+                    V::A(a) => self.take_list(a.len())?,
+                    V::Args(a) => self.take_list(a.len())?,
+                    V::Strings(a) => self.take_list(a.len())?,
+                    _ => {}
+                }
+                made
             }
             (Method::ValueAtTime, p @ (V::Prop(_) | V::Own)) => {
                 let [t] = &self.nums(args)?[..] else {
@@ -3870,6 +3911,9 @@ impl Run<'_> {
     fn cell(&mut self, v: V) -> Shared {
         let c = Shared::new(v);
         self.made.push(c.clone());
+        // (Too many: the next turn is the last.)
+        self.room
+            .set(self.room.get().saturating_sub(4 * size_of::<V>()));
         c
     }
 
@@ -3881,11 +3925,9 @@ impl Run<'_> {
             if op != Op::Add {
                 return None;
             }
-            return Some(V::S(Arc::from(format!(
-                "{}{}",
-                js_string(&a)?,
-                js_string(&b)?
-            ))));
+            let (a, b) = (js_string(&a)?, js_string(&b)?);
+            self.take(a.len() + b.len())?;
+            return Some(V::S(Arc::from(format!("{a}{b}"))));
         }
         bin(op, self.operand(a)?, self.operand(b)?)
     }
@@ -4051,6 +4093,7 @@ impl Run<'_> {
 
     /// `push`, `pop`, `sort` … of a list.
     fn mutate(&mut self, f: MutFn, l: &List, args: Vec<V>) -> Option<V> {
+        self.take_list(args.len())?;
         let len = l.0.borrow().len();
         let rel = |x: f64| {
             if x < 0.0 {
@@ -4170,6 +4213,7 @@ impl Run<'_> {
         {
             return None;
         }
+        self.turn()?;
         let def = &f.def;
         let mut frame: SmallVec<[V; 8]> = smallvec![V::Undef; def.slots];
         for (slot, a) in frame.iter_mut().zip(&args).take(def.params) {
@@ -4376,6 +4420,7 @@ impl Run<'_> {
                 Expr::Spread(e) => {
                     let v = self.eval(e)?;
                     out.extend(spread(v)?);
+                    self.take_list(out.len())?;
                 }
                 a => out.push(self.eval(a)?),
             }
@@ -4435,6 +4480,7 @@ impl Run<'_> {
             Expr::Undefined => V::Undef,
             Expr::Null => V::Null,
             Expr::Object(props) => {
+                self.take_list(4 + 2 * props.len())?;
                 let o = Obj(Rc::new(RefCell::new(Vec::with_capacity(props.len()))));
                 self.objects.push(o.clone());
                 for (k, e) in props {
@@ -4547,7 +4593,9 @@ impl Run<'_> {
             },
             Expr::ToList(e) => match self.eval(e)? {
                 v @ (V::A(_) | V::Strings(_) | V::Args(_)) => {
-                    let l = List(Rc::new(RefCell::new(spread(v)?)));
+                    let items = spread(v)?;
+                    self.take_list(items.len())?;
+                    let l = List(Rc::new(RefCell::new(items)));
                     self.lists.push(l.clone());
                     V::List(l)
                 }
@@ -5233,6 +5281,13 @@ fn clamp(v: V, lo: V, hi: V) -> Option<V> {
     ))
 }
 
+fn text_len(v: &V) -> usize {
+    match v {
+        V::S(s) => s.len(),
+        _ => 0,
+    }
+}
+
 /// `ToString` of a primitive as JavaScript writes it (`None`: an object or
 /// vector, which the engines write differently).
 fn js_string(v: &V) -> Option<String> {
@@ -5472,6 +5527,10 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             }
         }
         (StrFn::Split, V::S(s)) => {
+            // (Each part is kept in memory of its own.)
+            if s.len() > 1 << 20 {
+                return None;
+            }
             let limit = match args.get(1) {
                 None | Some(V::Undef) => usize::MAX,
                 Some(V::N(x)) => to_uint32(*x) as usize,
@@ -5513,6 +5572,15 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
                 Some(V::S(sep)) => sep.clone(),
                 Some(_) => return None,
             };
+            let length: usize = match &v {
+                V::Strings(a) => a.iter().map(|s| s.len() + sep.len()).sum(),
+                V::Args(a) => a.iter().map(|v| text_len(v) + sep.len()).sum(),
+                V::A(a) => a.len() * sep.len(),
+                _ => 0,
+            };
+            if length as f64 > BUILT_MAX {
+                return None;
+            }
             let items: Vec<String> = match v {
                 V::Strings(a) => a.iter().map(|s| s.to_string()).collect(),
                 V::A(a) => a.iter().map(|x| number_to_string(*x)).collect(),
@@ -5586,6 +5654,9 @@ fn string_method(f: StrFn, obj: V, args: &[V]) -> Option<V> {
             })
         }
         (StrFn::Concat, V::S(s)) => {
+            if args.iter().map(text_len).sum::<usize>() as f64 > BUILT_MAX {
+                return None;
+            }
             let mut out = s.to_string();
             for a in args {
                 out.push_str(&js_string(a)?);
