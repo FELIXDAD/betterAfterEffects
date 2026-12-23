@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bae_model::{BezierPath, PrimPath, Time, Value};
 use bae_render::light::{Falloff, Light, LightKind, ShadowMode};
-use bae_render::testing::{last_frame_plan, with_frame_budget, with_leftovers};
+use bae_render::testing::{last_frame_plan, with_few_records, with_frame_budget, with_leftovers};
 use bae_render::{
     BlendMode, Camera, CompMotionBlur, LayerContent, LayerSample, MaskMode, RenderComp,
     RenderEffect, RenderLayer, RenderMask, RenderRequest, Renderer, RendererConfig, TrackMatte,
@@ -171,7 +171,14 @@ fn scene(r: &mut Random, name: &str, depth: usize) -> RenderComp {
             let aim = DVec3::new(100.0, 65.0, 0.0);
             comp.lights.push(shining(at, aim, shadows && r.chance(70)));
         }
-        comp.camera = Some(Camera::default_for(W, H, 1.0));
+        let mut camera = Camera::default_for(W, H, 1.0);
+        if r.chance(40) {
+            camera.depth_of_field = true;
+            camera.focus_distance = camera.zoom;
+            camera.aperture = 60.0;
+            camera.blur_level = 100.0;
+        }
+        comp.camera = Some(camera);
     }
     // One pre-comp several layers may show.
     let shared = (depth < 2 && r.chance(60))
@@ -285,14 +292,17 @@ fn three_d(comp: &RenderComp) -> bool {
 /// Drawn in one go and in parts of every size: the same bits, in new
 /// renderers with the same rubbish in all textures, and in ones that go on
 /// drawing (shadows are drawn another way from the second frame on). The most
-/// parts, or what differs.
+/// parts, or what differs. So has a frame whose draws and other records find no
+/// room: larger buffers take the place of the full ones.
 fn compare(comp: &RenderComp) -> Result<usize, String> {
     let gpu = common::context().unwrap();
     let (mut whole, mut used) = (renderer().unwrap(), renderer().unwrap());
     let reuse = !three_d(comp);
     let image = u64::from(W.next_multiple_of(64)) * u64::from(H.next_multiple_of(64)) * 8;
     let mut parts = 0;
-    for budget in [0, image * 5 / 2, image * 6] {
+    // The smallest first: every layer is a part of its own.
+    let budgets = [0, image * 5 / 2, image * 6];
+    for &budget in &budgets[..if software() { 1 } else { 3 }] {
         let one = |r: &mut Renderer| with_frame_budget(u64::MAX, || frame(r, comp));
         let draw = |r: &mut Renderer| with_frame_budget(budget, || frame(r, comp));
         let rubbish = with_leftovers(&gpu, true, || {
@@ -300,6 +310,11 @@ fn compare(comp: &RenderComp) -> Result<usize, String> {
             assert_eq!(last_frame_plan().parts, 0);
             (one, draw(&mut renderer().unwrap()))
         });
+        // As if most of what it draws had not been counted beforehand.
+        let few = with_leftovers(&gpu, true, || {
+            with_few_records(|| draw(&mut renderer().unwrap()))
+        });
+        let few = (rubbish.0.clone(), few);
         parts = parts.max(last_frame_plan().parts);
         let mut on = || (one(&mut whole), draw(&mut used));
         let on = if reuse {
@@ -307,7 +322,7 @@ fn compare(comp: &RenderComp) -> Result<usize, String> {
         } else {
             with_leftovers(&gpu, false, on)
         };
-        for (how, (a, b)) in [("rubbish", rubbish), ("going on", on)] {
+        for (how, (a, b)) in [("rubbish", rubbish), ("few records", few), ("going on", on)] {
             let count = a.iter().zip(&b).filter(|(a, b)| a != b).count();
             if count > 0 {
                 let at = a.iter().zip(&b).position(|(a, b)| a != b).unwrap();
@@ -322,13 +337,21 @@ fn compare(comp: &RenderComp) -> Result<usize, String> {
     Ok(parts)
 }
 
-/// [`compare`], and what is left of the scene when it differs without its
-/// other layers.
+/// The GPU is a program (CI): everything takes a hundred times as long.
+fn software() -> bool {
+    common::tolerance_scale(&common::context().unwrap()) > 1.0
+}
+
+/// [`compare`]. With `BAE_FRAME_PARTS`, what is left of the scene when it
+/// differs without its other layers (drawn many times).
 fn check(comp: &RenderComp, what: &str) -> usize {
     let mut why = match compare(comp) {
         Ok(parts) => return parts,
         Err(why) => why,
     };
+    if std::env::var_os("BAE_FRAME_PARTS").is_none() {
+        panic!("{what}: {why}");
+    }
     let mut comp = comp.clone();
     let mut i = 0;
     while i < comp.layers.len() {
@@ -349,9 +372,6 @@ fn check(comp: &RenderComp, what: &str) -> usize {
 }
 
 fn random_scenes(seeds: std::ops::Range<u64>) {
-    if common::context().is_none() {
-        return;
-    }
     let next = std::sync::atomic::AtomicU64::new(seeds.start);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
     let parts: usize = std::thread::scope(|scope| {
@@ -372,16 +392,26 @@ fn random_scenes(seeds: std::ops::Range<u64>) {
     });
     println!("scenes {seeds:?}: {parts} parts");
     assert!(parts > 0, "nothing was drawn in parts");
+    // Every kind has run out in one of them.
+    let kinds = bae_render::testing::records_without_room();
+    assert_eq!(
+        kinds,
+        ["depth of field", "draws", "lighting", "motion blur samples"]
+    );
 }
 
 /// `BAE_FRAME_PARTS=a..b`: other scenes, or more of them.
 #[test]
 fn random_scenes_have_the_same_bits_in_parts() {
+    if common::context().is_none() {
+        return;
+    }
     let seeds = std::env::var("BAE_FRAME_PARTS").ok().and_then(|v| {
         let (a, b) = v.split_once("..")?;
         Some(a.parse().ok()?..b.parse().ok()?)
     });
-    random_scenes(seeds.unwrap_or(1..13));
+    // Scene 7 runs out of room for every kind of record.
+    random_scenes(seeds.unwrap_or(if software() { 7..9 } else { 1..13 }));
 }
 
 /// Every blend mode where one part ends and the next begins.

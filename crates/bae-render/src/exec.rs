@@ -65,6 +65,7 @@ pub(crate) struct DrawBuffer {
     dof: Option<(wgpu::Buffer, u64)>,
 }
 
+#[derive(Clone)]
 struct DrawBuffers {
     draws: wgpu::Buffer,
     samples: wgpu::Buffer,
@@ -94,29 +95,21 @@ fn filled(
     buffer
 }
 
-impl DrawBuffer {
-    fn ensure(
-        &mut self,
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        draws: u64,
-        samples: u64,
-        lighting: u64,
-    ) {
-        let needed = [
-            draws.max(64) * std::mem::size_of::<DrawData>() as u64,
-            samples.max(16) * std::mem::size_of::<SampleData>() as u64,
-            lighting.max(16) * 16,
-        ];
-        if self
-            .buffer
-            .as_ref()
-            .is_some_and(|b| b.capacity.iter().zip(&needed).all(|(c, n)| c >= n))
-        {
-            return;
-        }
+impl DrawBuffers {
+    /// Bytes of so many draws, samples and lighting records.
+    fn sizes([draws, samples, lighting]: [usize; 3]) -> [u64; 3] {
+        [
+            draws * std::mem::size_of::<DrawData>(),
+            samples * std::mem::size_of::<SampleData>(),
+            lighting * 16,
+        ]
+        .map(|v| v as u64)
+    }
+
+    /// Buffers of at least `sizes` bytes.
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sizes: [u64; 3]) -> Self {
         let create = |label, size| filled(device, label, size, wgpu::BufferUsages::STORAGE);
-        let capacity = needed.map(u64::next_power_of_two);
+        let capacity = sizes.map(u64::next_power_of_two);
         let draws = create("bae-render.draws", capacity[0]);
         let samples = create("bae-render.samples", capacity[1]);
         let lighting = create("bae-render.lighting", capacity[2]);
@@ -138,29 +131,67 @@ impl DrawBuffer {
                 },
             ],
         });
-        self.buffer = Some(DrawBuffers {
+        Self {
             draws,
             samples,
             lighting,
             group,
             capacity,
-        });
+        }
+    }
+}
+
+/// A frame needs more of its records than were counted for it: larger buffers
+/// take the place of the full ones, and the frame is drawn as ever. Someone
+/// forgot to count something, which a test must not hide.
+fn uncounted(what: &'static str, needed: u64, capacity: u64) {
+    if crate::testing::few_records() {
+        return crate::testing::note_without_room(what);
+    }
+    tracing::warn!("{what}: {needed} bytes, only {capacity} were counted; more are made");
+    debug_assert!(
+        false,
+        "{what}: {needed} bytes, only {capacity} were counted"
+    );
+}
+
+impl DrawBuffer {
+    fn ensure(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        draws: u64,
+        samples: u64,
+        lighting: u64,
+    ) {
+        let mut needed = [
+            draws.max(64) * std::mem::size_of::<DrawData>() as u64,
+            samples.max(16) * std::mem::size_of::<SampleData>() as u64,
+            lighting.max(16) * 16,
+        ];
+        if crate::testing::few_records() {
+            needed = DrawBuffers::sizes([1; 3]);
+        }
+        if self
+            .buffer
+            .as_ref()
+            .is_some_and(|b| b.capacity.iter().zip(&needed).all(|(c, n)| c >= n))
+        {
+            return;
+        }
+        self.buffer = Some(DrawBuffers::new(device, layout, needed));
     }
 
     /// Grows the depth-of-field uniform buffer to at least `bytes`.
     fn ensure_dof(&mut self, device: &wgpu::Device, bytes: u64) {
-        let needed = bytes.max(1024);
+        let needed = match crate::testing::few_records() {
+            true => 256,
+            false => bytes.max(1024),
+        };
         if self.dof.as_ref().is_some_and(|(_, c)| *c >= needed) {
             return;
         }
-        let capacity = needed.next_power_of_two();
-        let buffer = filled(
-            device,
-            "bae-render.dof",
-            capacity,
-            wgpu::BufferUsages::UNIFORM,
-        );
-        self.dof = Some((buffer, capacity));
+        self.dof = Some(dof::buffer(device, needed));
     }
 }
 
@@ -353,8 +384,8 @@ pub(crate) fn execute(
         .filter(|n| matches!(n.kind, NodeKind::DepthBlur(_)))
         .count() as u64;
     draw_buffer.ensure_dof(device, dof_nodes * 3 * dof_slot);
-    let buffers = draw_buffer.buffer.as_ref().expect("ensured");
-    let dof_uniforms = &draw_buffer.dof.as_ref().expect("ensured").0;
+    let buffers = draw_buffer.buffer.clone().expect("ensured");
+    let (dof_buffer, dof_capacity) = draw_buffer.dof.clone().expect("ensured");
     let blendable = format != wgpu::TextureFormat::Rgba32Float
         || gpu.features().contains(wgpu::Features::FLOAT32_BLENDABLE);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -401,16 +432,12 @@ pub(crate) fn execute(
     let mut ctx = ExecCtx {
         gpu,
         pipelines,
-        buffer: &buffers.draws,
-        samples_buffer: &buffers.samples,
-        lighting_buffer: &buffers.lighting,
-        draws_group: &buffers.group,
+        buffers,
         next_draw: 0,
         next_sample: 0,
         next_lighting: 0,
         pending: Pending::default(),
-        dof_uniforms,
-        dof_slot,
+        dof_records: dof::Records::new(dof_buffer, dof_capacity, dof_slot),
         dof_batch: dof::Batch::default(),
         dof_waiting: vec![false; graph.nodes.len()],
         dof_compute: dof::batches(device, format),
@@ -983,9 +1010,9 @@ pub(crate) fn execute(
                         &mut dof.lock(),
                         device,
                         dof::Uniforms {
-                            buffer: ctx.dof_uniforms,
-                            slot: ctx.dof_slot,
-                            data: &mut ctx.pending.dof,
+                            device,
+                            later: gpu.later_writes(),
+                            records: &mut ctx.dof_records,
                         },
                         &mut encoder,
                         pool,
@@ -1165,6 +1192,21 @@ pub(crate) fn execute(
         gpu.queue().submit([encoder.finish()]);
     }
     ctx.pipelines.end_frame();
+    // Buffers are larger than asked for: a test shall not miss what would not
+    // fit in a larger frame.
+    if cfg!(debug_assertions) && !crate::testing::few_records() {
+        let used = [ctx.next_draw, ctx.next_sample, ctx.next_lighting].map(|n| n as usize);
+        let counted = [total_draws, total_samples, total_lighting];
+        assert!(
+            used.iter()
+                .zip(&counted)
+                .all(|(used, counted)| used <= counted),
+            "draws, samples, lighting: {used:?} used, {counted:?} counted"
+        );
+    }
+    // For the next frame, if they were not enough.
+    draw_buffer.buffer = Some(ctx.buffers);
+    draw_buffer.dof = Some(ctx.dof_records.into_buffer());
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
     }
@@ -1450,20 +1492,16 @@ fn needed_nodes(
 struct ExecCtx<'a> {
     gpu: &'a Arc<GpuContext>,
     pipelines: &'a mut Pipelines,
-    buffer: &'a wgpu::Buffer,
-    samples_buffer: &'a wgpu::Buffer,
-    lighting_buffer: &'a wgpu::Buffer,
-    draws_group: &'a wgpu::BindGroup,
+    /// Those the next records go to; passes recorded before may read others.
+    buffers: DrawBuffers,
     next_draw: u32,
     next_sample: u32,
     next_lighting: u32,
     /// Records written since the last submission, uploaded in one write per
     /// buffer just before it ([`ExecCtx::flush_writes`]).
     pending: Pending,
-    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]),
-    /// filled in `pending.dof`.
-    dof_uniforms: &'a wgpu::Buffer,
-    dof_slot: u64,
+    /// The depth-of-field passes' uniform slots ([`DrawBuffer::ensure_dof`]).
+    dof_records: dof::Records,
     /// Depth-of-field nodes not encoded yet (by node index), run together
     /// before the first node reading one of them ([`dof::Batch`]).
     dof_batch: dof::Batch,
@@ -1495,10 +1533,6 @@ struct Pending {
     draws: Vec<DrawData>,
     samples: Vec<SampleData>,
     lighting: Vec<[f32; 4]>,
-    /// Depth-of-field uniform slots from the start of the buffer, and how
-    /// many bytes of them are uploaded.
-    dof: Vec<u8>,
-    dof_flushed: usize,
 }
 
 /// What a composite's target holds before some of its layers are drawn.
@@ -1516,6 +1550,9 @@ enum Below {
 /// A planned draw of one op.
 struct Planned {
     data: DrawData,
+    /// It reads motion blur samples, lighting records: `data` has where they
+    /// start among the composite's until those have their place.
+    records: [bool; 2],
     kind: BlendKind,
     /// `None`: the shared empty texture group (batchable).
     textures: Option<wgpu::BindGroup>,
@@ -1639,6 +1676,33 @@ impl ExecCtx<'_> {
         }
     }
 
+    /// Makes room for so many more draws, samples and lighting records, which
+    /// one pass reads together: what does not fit beside those before goes to
+    /// new buffers, from their start.
+    fn reserve(&mut self, draws: usize, samples: usize, lighting: usize) {
+        let counts = [
+            (self.next_draw, draws),
+            (self.next_sample, samples),
+            (self.next_lighting, lighting),
+        ];
+        let needed = DrawBuffers::sizes(counts.map(|(next, more)| next as usize + more));
+        let capacity = self.buffers.capacity;
+        let over = |i: &usize| needed[*i] > capacity[*i];
+        if !(0..3).any(|i| over(&i)) {
+            return;
+        }
+        for i in (0..3).filter(over) {
+            let what = ["draws", "motion blur samples", "lighting"][i];
+            uncounted(what, needed[i], capacity[i]);
+        }
+        self.flush_draws();
+        // As much again, or a frame far off would do this for every pass.
+        let sizes = [0, 1, 2].map(|i| needed[i].max(2 * capacity[i]));
+        self.buffers = DrawBuffers::new(self.gpu.device(), &self.pipelines.draws_layout, sizes);
+        (self.next_draw, self.next_sample, self.next_lighting) = (0, 0, 0);
+    }
+
+    /// Records `draws` ([`Self::reserve`]d); the number of the first.
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
         let first = self.next_draw;
         self.pending.draws.extend_from_slice(draws);
@@ -1654,9 +1718,9 @@ impl ExecCtx<'_> {
             &mut dof.lock(),
             &device,
             dof::Uniforms {
-                buffer: self.dof_uniforms,
-                slot: self.dof_slot,
-                data: &mut self.pending.dof,
+                device: &device,
+                later: self.gpu.later_writes(),
+                records: &mut self.dof_records,
             },
             encoder,
             format,
@@ -1668,19 +1732,24 @@ impl ExecCtx<'_> {
     /// buffer instead of one per composite and per depth-of-field pass (each
     /// write stages its own buffer).
     fn flush_writes(&mut self) {
+        self.flush_draws();
+        self.dof_records.flush(self.gpu.later_writes());
+    }
+
+    fn flush_draws(&mut self) {
         let later = self.gpu.later_writes();
         let p = &mut self.pending;
         if !p.draws.is_empty() {
             let first = u64::from(self.next_draw) - p.draws.len() as u64;
             let offset = first * std::mem::size_of::<DrawData>() as u64;
-            later.push(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            later.push(&self.buffers.draws, offset, bytemuck::cast_slice(&p.draws));
             p.draws.clear();
         }
         if !p.samples.is_empty() {
             let first = u64::from(self.next_sample) - p.samples.len() as u64;
             let offset = first * std::mem::size_of::<SampleData>() as u64;
             later.push(
-                self.samples_buffer,
+                &self.buffers.samples,
                 offset,
                 bytemuck::cast_slice(&p.samples),
             );
@@ -1689,19 +1758,11 @@ impl ExecCtx<'_> {
         if !p.lighting.is_empty() {
             let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
             later.push(
-                self.lighting_buffer,
+                &self.buffers.lighting,
                 first * 16,
                 bytemuck::cast_slice(&p.lighting),
             );
             p.lighting.clear();
-        }
-        if p.dof.len() > p.dof_flushed {
-            later.push(
-                self.dof_uniforms,
-                p.dof_flushed as u64,
-                &p.dof[p.dof_flushed..],
-            );
-            p.dof_flushed = p.dof.len();
         }
     }
 
@@ -1751,12 +1812,6 @@ impl ExecCtx<'_> {
             else {
                 continue;
             };
-            if op.motion.is_some() {
-                data.extra[1] += self.next_sample;
-            }
-            if op.lighting.is_some() {
-                data.extra[3] += self.next_lighting;
-            }
             let mut fl = data.mode[1];
             if reads {
                 fl |= flags::DST;
@@ -1935,6 +1990,7 @@ impl ExecCtx<'_> {
                 variant
             };
             planned.push(Planned {
+                records: [op.motion.is_some(), op.lighting.is_some()],
                 data,
                 kind,
                 textures,
@@ -1946,6 +2002,11 @@ impl ExecCtx<'_> {
         }
         if planned.is_empty() && below != Below::Unset {
             return Ok(drawn_any);
+        }
+        self.reserve(planned.len(), samples.len(), lighting.len());
+        for Planned { data, records, .. } in &mut planned {
+            data.extra[1] += if records[0] { self.next_sample } else { 0 };
+            data.extra[3] += if records[1] { self.next_lighting } else { 0 };
         }
         let datas: Vec<DrawData> = planned.iter().map(|p| p.data).collect();
         let first = self.write_draws(&datas);
@@ -2049,7 +2110,7 @@ impl ExecCtx<'_> {
             });
             self.passes += 1;
             load = wgpu::LoadOp::Load;
-            pass.set_bind_group(0, self.draws_group, &[]);
+            pass.set_bind_group(0, &self.buffers.group, &[]);
             let mut current = None;
             while i < planned.len() {
                 let p = &planned[i];
@@ -2137,6 +2198,7 @@ impl ExecCtx<'_> {
             .ok_or_else(|| RenderError::Other("degenerate fill".into()))?;
         data.color = color;
         data.mode = [BlendMode::Normal.index(), 0, 0, 0];
+        self.reserve(1, 0, 0);
         let first = self.write_draws(&[data]);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bae-render.fill"),
@@ -2168,7 +2230,7 @@ impl ExecCtx<'_> {
             return Ok(());
         };
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, self.draws_group, &[]);
+        pass.set_bind_group(0, &self.buffers.group, &[]);
         pass.set_bind_group(1, &self.pipelines.empty_textures, &[]);
         pass.draw(0..6, first..first + 1);
         self.draw_calls += 1;
