@@ -115,6 +115,30 @@ fn a_large_drawing_arrives_whole() {
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
 }
 
+/// A group with a clip among other things is a comp of its own, and a layer shows it.
+#[test]
+fn a_group_that_is_a_comp_is_shown() {
+    let square = "0 0 m\r0 9 L\r9 9 L\r9 0 L\r0 0 L\rf\r";
+    let art = format!(
+        "%!PS-Adobe-3.0\r%AI5_BeginLayer\r(L) Ln\r0 0 0 0 1 0 0 Xa\ru\r{square}q\r{square}\
+         1 1 m\r1 5 L\r5 5 L\rh\rW\rn\rQ\r9 () XW\rU\r%_/XMLUID : (Card) ; (AI10_ArtUID) ,\r\
+         9 () XW\rLB\r%AI5_EndLayer--\r"
+    );
+    let copied = bae_interop_ai::read_native(art.as_bytes());
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let target = Target::of(&h.stage, &h.session()).unwrap();
+    let mut placement = None;
+    Job::new(Default::default()).place(copied, target, |p| placement = Some(p));
+    place(&mut h, placement.unwrap());
+    let layers = query::comp_layers(&h.stage, &comp);
+    let source = query::attr_spec(&h.stage, &layers[0], "source").and_then(|s| s.value.clone());
+    let shown = source.as_ref().and_then(|v| v.as_prim_ref()).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, shown).len(), 2);
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 2, "one step");
+}
+
 /// Edit ▸ Paste pastes whatever was copied last: artwork of another program (a layer for
 /// each object, above the selected layer, selected, one undo step) or BAE's own layers.
 #[test]

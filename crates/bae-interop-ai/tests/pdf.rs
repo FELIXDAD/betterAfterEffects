@@ -531,7 +531,7 @@ fn all_paths(items: &[AiItem]) -> usize {
         .map(|i| match i {
             AiItem::Path(_) => 1,
             AiItem::Group(g) => all_paths(&g.items),
-            AiItem::Text(_) => 0,
+            AiItem::Text(_) | AiItem::Image(_) => 0,
         })
         .sum()
 }

@@ -7,7 +7,7 @@ use bae_model::{Command, CommandError, CommandRegistry, Transaction};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::import::{ImportOptions, ImportReport, plan_writes};
+use crate::import::{ImportOptions, ImportReport, apply_all, plan_writes};
 
 /// Register the Illustrator interchange commands.
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
@@ -38,9 +38,7 @@ impl Command for ImportAi {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ImportReport, CommandError> {
         let doc = crate::read_document(Path::new(&p.file))?;
         let (writes, report) = plan_writes(&doc, tx.stage(), &p.options)?;
-        for w in writes {
-            w.apply(tx)?;
-        }
+        apply_all(writes, tx)?;
         Ok(report)
     }
 }
