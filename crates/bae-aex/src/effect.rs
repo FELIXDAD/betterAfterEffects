@@ -2754,6 +2754,12 @@ impl Effect for AexEffect {
         }
     }
 
+    /// With SmartFX the input of a shape or text is where that has pixels; its size and
+    /// place on the comp are told beside it (AE 26.2.1).
+    fn gets_only_ink(&self) -> bool {
+        self.caps.smart_render
+    }
+
     /// AE 26.2.1 asks a plug-in for what the comp shows of the layer and a
     /// tenth of the comp around it, in the viewer and in the render queue.
     /// Pixel Sorter sorts and S_FilmEffect grains just what it is asked for.

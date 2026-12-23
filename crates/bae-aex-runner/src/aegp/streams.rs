@@ -965,13 +965,6 @@ unsafe extern "C" fn new_value(
     pre_expression: ae::A_Boolean,
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
-    // A value that is not filled is empty: plug-ins dispose of it all the
-    // same.
-    // SAFETY: the plug-in's out value, or null.
-    if let Some(out) = unsafe { value.as_mut() } {
-        // SAFETY: all-zero is a valid AEGP_StreamValue2.
-        *out = unsafe { std::mem::zeroed() };
-    }
     // SAFETY: called in a command or idle hook; the plug-in's handle, time
     // and out value.
     let (frame, Some(s), Some(t), Some(out)) = (
@@ -994,26 +987,18 @@ unsafe extern "C" fn new_value(
             Err(e) => e,
         };
     };
-    // Arbitrary data: a copy, which the plug-in disposes of (AE).
+    // Arbitrary data: AE 26.2.1 answers with an empty value (no handle), at
+    // any time, keyframed or not; disposing of it does nothing.
     if let StreamRef::Param(i) = s
-        && let Some(def) = frame.defs.get(i)
-        && def.param_type == ae::PF_Param_ARBITRARY_DATA
+        && frame
+            .defs
+            .get(i)
+            .is_some_and(|d| d.param_type == ae::PF_Param_ARBITRARY_DATA)
     {
-        let later = (!is_now(&frame.when, mode, t))
-            .then(|| frame.data_at(i, param_seconds(frame, mode, t)))
-            .flatten();
-        // SAFETY: an arbitrary definition's member is `arb_d`; the handles are
-        // ours.
-        let arb = unsafe {
-            let copy = crate::host::copy_handle(later.unwrap_or(def.u.arb_d.value));
-            if let Some(made) = later {
-                crate::host::dispose_handle(made);
-            }
-            copy
-        };
         *out = ae::AEGP_StreamValue2 {
             streamH: h,
-            val: ae::AEGP_StreamVal2 { arbH: arb.cast() },
+            // SAFETY: all-zero is a valid AEGP_StreamVal2 (a null handle).
+            val: unsafe { std::mem::zeroed() },
         };
         return ok();
     }
@@ -1023,20 +1008,6 @@ unsafe extern "C" fn new_value(
             ok()
         }
         Err(what) => not_given(what),
-    }
-}
-
-/// The layer seconds of time `t` in `mode`.
-fn param_seconds(frame: &FrameCall, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> f64 {
-    let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
-    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-        seconds
-    } else {
-        layer_seconds(
-            &frame.when,
-            ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode,
-            seconds,
-        )
     }
 }
 
@@ -1057,11 +1028,7 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         _ => false,
     };
     if arbitrary {
-        // SAFETY: an arbitrary value's member is `arbH`, from `new_value`.
-        unsafe {
-            crate::host::dispose_handle(v.val.arbH.cast());
-            v.val.arbH = std::ptr::null_mut();
-        }
+        // (Empty, as `new_value` gives it.)
         return ok();
     }
     let kind = match s {
@@ -1654,9 +1621,11 @@ pub(super) mod tests {
         })
     }
 
-    /// Arbitrary data is a copy the plug-in disposes of; a value no call
-    /// filled, or a handle that is not one, is passed over (Trapcode
-    /// Particular disposes of a value whose call failed).
+    /// As AE 26.2.1 answers (the probe's arbitrary data, 8 to 32 bits, keyframed
+    /// or not): arbitrary data is an empty value of the stream, and disposing of
+    /// it does nothing. A call that fails leaves the value as it was, and a
+    /// value with a handle that was never given out is passed over (Trapcode
+    /// Particular disposes of what a failed call left).
     #[test]
     fn arbitrary_data_and_values_left_unfilled() {
         with_frame(|frame| {
@@ -1672,28 +1641,26 @@ pub(super) mod tests {
             };
             let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
             let h = new_stream(StreamRef::Param(2));
+            let stale = 0x7274_5320_5047_4541_usize;
             // SAFETY: a stream of the running frame; out values are locals.
             unsafe {
                 let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                v.val.arbH = stale as _;
                 assert_eq!(new_value(0, h, layer_time, &now, 0, &mut v), ok());
-                let copy: ae::PF_Handle = v.val.arbH.cast();
-                assert!(!copy.is_null() && copy != data);
-                assert_eq!(crate::host::handle_bytes(copy), [1, 2, 3, 4]);
+                assert_eq!(v.streamH, h);
+                assert!(v.val.arbH.is_null());
                 assert_eq!(dispose_value(&mut v), ok());
                 assert!(v.val.arbH.is_null());
-                assert_eq!(crate::host::handle_bytes(data), [1, 2, 3, 4]);
-                // A value whose call failed is empty; stale bytes are not a
-                // stream.
-                let mut stale: ae::AEGP_StreamValue2 = std::mem::zeroed();
-                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
+                // What a failed call leaves is what was there.
+                let mut left: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                left.streamH = stale as ae::AEGP_StreamRefH;
                 assert_ne!(
-                    new_value(0, stale.streamH, layer_time, &now, 0, &mut stale),
+                    new_value(0, left.streamH, layer_time, &now, 0, &mut left),
                     ok()
                 );
-                assert!(stale.streamH.is_null());
-                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
-                assert_eq!(dispose_value(&mut stale), ok());
-                assert_ne!(dispose_stream(stale.streamH), ok());
+                assert_eq!(left.streamH as usize, stale);
+                assert_eq!(dispose_value(&mut left), ok());
+                assert_ne!(dispose_stream(left.streamH), ok());
                 assert_eq!(dispose_stream(h), ok());
                 assert_ne!(dispose_stream(h), ok(), "once");
                 crate::host::dispose_handle(data);
