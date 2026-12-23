@@ -12,7 +12,7 @@ use crate::Moment;
 use crate::moment::null;
 
 /// Our plug-in ID, once registered.
-static ID: AtomicI32 = AtomicI32::new(0);
+pub static ID: AtomicI32 = AtomicI32::new(0);
 
 /// The suites asked, at their newest versions.
 pub struct Suites {
@@ -86,16 +86,16 @@ impl Suites {
     }
 }
 
-fn time(t: &ae::A_Time) -> String {
+pub fn time(t: &ae::A_Time) -> String {
     format!("{}/{}", t.value, t.scale)
 }
 
-fn matrix(x: &ae::A_Matrix4) -> String {
+pub fn matrix(x: &ae::A_Matrix4) -> String {
     let row = |r: &[f64; 4]| r.map(|v| format!("{v:.4}")).join(" ");
     x.mat.iter().map(row).collect::<Vec<_>>().join(", ")
 }
 
-fn numbers(v: &[f64]) -> String {
+pub fn numbers(v: &[f64]) -> String {
     v.iter()
         .map(|v| format!("{v:.4}"))
         .collect::<Vec<_>>()
@@ -119,6 +119,7 @@ macro_rules! get {
         v
     }};
 }
+pub(super) use get;
 
 const BAE: &[u8] = b"BAE Probe\0";
 
@@ -643,8 +644,8 @@ unsafe fn layer(
                 u8,
                 flag
             );
-            // (AE does not come back from it while it asks what a 3D layer needs.)
-            if m.renders() {
+            // (AE does not come back from it for the 3D layer, now and then.)
+            if m.renders() && m.case != Some(7) {
                 get!(
                     m,
                     "AEGP Layer Suite",

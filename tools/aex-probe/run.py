@@ -134,6 +134,7 @@ def script(project, source):
 def bae():
     build()
     pictures = fresh("bae")
+    (work / "bae.only").write_text(" ".join(sys.argv[2:]))
     scene = (here / "scene.js").read_text()
     jobs = []
     for depth in DEPTHS:
@@ -169,6 +170,8 @@ var bad = [], i, t, f, w, n, c;
 for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t += 1) {
   c = null; for (n = 1; n <= app.project.numItems; n += 1) if (app.project.item(n).name === scenes[i].name) c = app.project.item(n);
   f = new File(OUT + scenes[i].name + "-" + DEPTH + "-" + scenes[i].times[t] + ".png");
+  // (It is drawn later: only a file that was not there says when.)
+  if (f.exists) f.remove();
   try { c.saveFrameToPng(scenes[i].times[t], f); w = 0; while (!f.exists && w < 80) { $.sleep(50); w += 1; } if (!f.exists) bad.push("no " + f.name); } catch (e) { bad.push(f.name + ": " + e.message); }
 }
 """
@@ -203,7 +206,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 
 AECTL = str(root / "tools/ae/aectl")
 # The order they are asked in: what could stop AE comes last.
-ORDER = ["suites", "frames", "callbacks", "pixels", "aegp", "events"]
+ORDER = ["suites", "events", "frames", "callbacks", "aegp", "older", "pixels"]
 
 
 def aectl(*args, **more):
@@ -237,7 +240,8 @@ def ask_group(group):
             at = work / "ae.at"
             # A question AE does not come back from (its own thread waits for the
             # render's), or it is gone.
-            if at.exists() and time.time() - at.stat().st_mtime > 30:
+            # (After "done" AE is on its own: it clears its memory, it closes.)
+            if at.exists() and time.time() - at.stat().st_mtime > (120 if at.read_text().startswith("done") else 30):
                 stopped = at.read_text()
                 (work / f"ae.{group}.stopped").write_text(stopped + "\n" + aectl("diagnose").stdout)
                 p.terminate()
