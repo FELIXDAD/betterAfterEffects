@@ -574,88 +574,108 @@ mod imp {
         matches!(format, 2 | 3 | 9 | 14 | 0x80..=0x8F | 0x200..=0x3FF)
     }
 
-    pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
-        let Some(open) = Open::new(400) else {
-            return Vec::new();
-        };
-        // A kind of Windows itself has a number, a program's a name.
-        let named = |(format, name): (u32, String)| match name.is_empty() {
-            true => (format, format!("#{format}")),
-            false => (format, name),
-        };
-        let kinds: Vec<_> = kinds()
-            .filter(|(format, _)| !is_drawing(*format))
-            .map(named)
-            .collect();
-        let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
-        let worth = kinds.into_iter().filter(|(_, n)| super::worth(n, &names));
-        let data = worth.filter_map(|(format, name)| Some((name, open.read(format)?)));
-        vec![data.collect()]
-    }
-
-    pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
-        let Some(_open) = Open::new(20) else {
-            return false;
-        };
-        // SAFETY: opened above.
-        if unsafe { EmptyClipboard() } == 0 {
-            return false;
-        }
-        for (name, data) in items.iter().flatten() {
-            let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
-                Some(number) => number,
-                None => {
-                    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-                    // SAFETY: `name` ends in a NUL and lives through the call.
-                    unsafe { RegisterClipboardFormatW(name.as_ptr()) }
-                }
-            };
-            // SAFETY: the memory is as long as `data`, filled while locked, then the
-            // clipboard's, or freed where that does not take it.
-            unsafe {
-                let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
-                let bytes = GlobalLock(memory).cast::<u8>();
-                if bytes.is_null() {
-                    continue;
-                }
-                bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
-                GlobalUnlock(memory);
-                if SetClipboardData(format, memory).is_null() {
-                    GlobalFree(memory);
-                }
-            }
-        }
-        true
-    }
-
-    pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        // Illustrator makes a kind when it is asked for it, and refuses for a moment after it
-        // has copied (one time in twelve, where it is asked at once).
+    /// `work` on the open clipboard, again where it says `None`: for a moment after another
+    /// program had it open it can be that nothing is there although it is ours, and that every
+    /// kind is refused.
+    fn with<T>(tries: u32, mut work: impl FnMut(&Open) -> Option<T>) -> Option<T> {
         for _ in 0..100 {
-            // (Seconds where a program has Illustrator make every kind for it.)
-            let open = Open::new(2000)?;
-            let format = match kind {
-                Kind::Pdf => pdf(),
-                // `CF_UNICODETEXT`.
-                Kind::Text => 13,
-                // (`Adobe Illustrator PGF 14.0`.)
-                Kind::Illustrator => {
-                    kinds()
-                        .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
-                        .0
-                }
-            };
-            if let Some(data) = open.read(format) {
-                return Some(data);
-            }
-            // SAFETY: takes a format number only.
-            if unsafe { IsClipboardFormatAvailable(format) } == 0 {
-                return None;
+            let open = Open::new(tries)?;
+            if let Some(done) = work(&open) {
+                return Some(done);
             }
             drop(open);
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         None
+    }
+
+    pub fn all() -> Vec<Vec<(String, Vec<u8>)>> {
+        // A kind of Windows itself has a number, a program's a name.
+        let named = |(format, name): (u32, String)| match name.is_empty() {
+            true => (format, format!("#{format}")),
+            false => (format, name),
+        };
+        let saved = with(400, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
+            }
+            let kinds = there.into_iter().filter(|(f, _)| !is_drawing(*f));
+            let kinds: Vec<_> = kinds.map(named).collect();
+            let names: Vec<String> = kinds.iter().map(|(_, name)| name.clone()).collect();
+            let worth: Vec<_> = (kinds.into_iter())
+                .filter(|(_, n)| super::worth(n, &names))
+                .collect();
+            let wanted = worth.len();
+            let data = worth
+                .into_iter()
+                .filter_map(|(format, name)| Some((name, open.read(format)?)));
+            let data: Vec<_> = data.collect();
+            (wanted == 0 || !data.is_empty()).then_some(data)
+        });
+        saved.into_iter().collect()
+    }
+
+    pub fn replace(items: &[Vec<(String, Vec<u8>)>]) -> bool {
+        let put = with(20, |_| {
+            // SAFETY: the clipboard is open.
+            if unsafe { EmptyClipboard() } == 0 {
+                return None;
+            }
+            let put = items.iter().flatten().filter(|(name, data)| {
+                let format = match name.strip_prefix('#').and_then(|n| n.parse().ok()) {
+                    Some(number) => number,
+                    None => {
+                        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                        // SAFETY: `name` ends in a NUL and lives through the call.
+                        unsafe { RegisterClipboardFormatW(name.as_ptr()) }
+                    }
+                };
+                // SAFETY: the memory is as long as `data`, filled while locked, then the
+                // clipboard's, or freed where that does not take it.
+                unsafe {
+                    let memory = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
+                    let bytes = GlobalLock(memory).cast::<u8>();
+                    if bytes.is_null() {
+                        return false;
+                    }
+                    bytes.copy_from_nonoverlapping(data.as_ptr(), data.len());
+                    GlobalUnlock(memory);
+                    let taken = !SetClipboardData(format, memory).is_null();
+                    if !taken {
+                        GlobalFree(memory);
+                    }
+                    taken
+                }
+            });
+            (put.count() > 0 || items.iter().all(Vec::is_empty)).then_some(())
+        });
+        put.is_some()
+    }
+
+    pub fn read(kind: Kind) -> Option<Vec<u8>> {
+        // (Seconds where a program has Illustrator make every kind for it. And Illustrator
+        // refuses for a moment after it has copied.)
+        let read = with(2000, |open| {
+            let there: Vec<_> = kinds().collect();
+            // SAFETY: only reads a number.
+            if there.is_empty() && unsafe { CountClipboardFormats() } > 0 {
+                return None;
+            }
+            let is_it = |(format, name): &(u32, String)| match kind {
+                Kind::Pdf => *format == pdf(),
+                // `CF_UNICODETEXT`.
+                Kind::Text => *format == 13,
+                // (`Adobe Illustrator PGF 14.0`.)
+                Kind::Illustrator => name.starts_with("Adobe Illustrator PGF"),
+            };
+            match there.iter().find(|k| is_it(k)) {
+                Some((format, _)) => open.read(*format).map(Some),
+                None => Some(None),
+            }
+        });
+        read.flatten()
     }
 }
 
