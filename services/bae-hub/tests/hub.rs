@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use bae_hub::{Access, Anonymous, HubConfig};
 use bae_model::loro::VersionVector;
 use bae_model::{Op, SublayerId, Value};
-use bae_sync::{DocKey, DocSet, PresenceState};
+use bae_sync::{DocKey, DocSet, PresenceState, Transport};
 use common::*;
 
 const PROJECT: &str = "film";
@@ -576,6 +576,10 @@ fn reloaded_whole(then: impl FnOnce(&std::path::Path)) {
         c[0].session.unsynced(&c[0].stage).is_empty()
     });
     let expected = clients[0].fingerprint();
+    // Sent is not received: a link that is only dropped can lose what the hub
+    // did not read yet (Windows throws it away if one of the hub's messages is
+    // still unread here). Closing waits for the hub, as the app does.
+    clients[0].link.close().unwrap();
     drop(clients);
 
     let start = Instant::now();
