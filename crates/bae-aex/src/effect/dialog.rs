@@ -823,6 +823,7 @@ mod tests {
         let param = |index: u32, id: u32, supervise: bool| ParamDescriptor {
             index,
             disk_id: bae_aex_host::params::DiskId(id),
+            former_id: None,
             name: bae_aex_host::params::ParamName::new(format!("p{index}")).unwrap(),
             kind: ParamKind::NoData,
             flags: bae_aex_host::params::ParamFlags {

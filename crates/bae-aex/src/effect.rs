@@ -1215,8 +1215,20 @@ impl AexEffect {
     fn values(&self, params: &EffectParams<'_>, s: f64) -> Vec<ParamValue> {
         self.params
             .iter()
-            .map(|p| Self::value(params, p, params.value(p.disk_id.0), s))
+            .map(|p| Self::value(params, p, self.stored(params, p), s))
             .collect()
+    }
+
+    /// What the project has for `p`: an old one under the id BAE gave it
+    /// before, until `effect.renumber_params` has run (never on a project
+    /// that is only linked to).
+    fn stored<'a>(&self, params: &'a EffectParams<'_>, p: &ParamDescriptor) -> Option<&'a Value> {
+        let former = p
+            .former_id
+            .filter(|id| self.params.iter().all(|q| q.disk_id != *id));
+        former
+            .and_then(|id| params.value(id.0))
+            .or_else(|| params.value(p.disk_id.0))
     }
 
     /// What the plug-in is told besides values and pixels: its parameters
@@ -3349,6 +3361,64 @@ mod tests {
         assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
         assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
         assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
+    }
+
+    /// A project saved with BAE up to 0.2.1 has the value of a parameter that
+    /// repeats an id under BAE's own number; an id another parameter has is
+    /// that one's.
+    #[test]
+    fn an_old_projects_value_is_found_under_the_former_id() {
+        use bae_aex_host::params::{DiskId, ParamName};
+        let param = |index: u32, id: u32, former: Option<u32>| ParamDescriptor {
+            index,
+            disk_id: DiskId(id),
+            former_id: former.map(DiskId),
+            name: ParamName::new(format!("p{index}")).unwrap(),
+            kind: ParamKind::Checkbox {
+                default: false,
+                label: String::new(),
+            },
+            flags: Default::default(),
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let def = EffectDef {
+            match_name: "TEST Twice".into(),
+            name: "Twice".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let params = vec![
+            param(1, 36, None),
+            param(2, 1036, Some(160)),
+            param(3, 1048, Some(36)),
+        ];
+        let effect = AexEffect::new(def, unstartable("Twice"), params, EffectCaps::default());
+        let values = |params: &[(u32, bool)]| {
+            let instance = bae_render::RenderEffect {
+                path: PrimPath::new("/comp/layers/solid/effects/twice").unwrap(),
+                effect: "TEST Twice".into(),
+                enabled: true,
+                params: params
+                    .iter()
+                    .map(|&(id, on)| (id, Value::Bool(on)))
+                    .collect(),
+            };
+            effect.values(&EffectParams::new(&instance), 1.0)
+        };
+        let none = ParamValue::None;
+        let on = |on| ParamValue::Bool(on);
+        assert_eq!(
+            values(&[(36, true), (160, true)]),
+            [on(true), on(true), none.clone()]
+        );
+        assert_eq!(
+            values(&[(1036, true), (1048, false)]),
+            [none, on(true), on(false)]
+        );
     }
 
     /// A plug-in whose runner cannot start (its files are not there).

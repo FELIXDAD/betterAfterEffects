@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use bae_app::{Owner, Registry};
-use bae_model::{AuthorId, CommandRegistry, EffectDef, PrimPath, Stage, Time, Value};
+use bae_model::effect::OWN_LAYER;
+use bae_model::{AuthorId, CommandRegistry, EffectDef, ParamKind, PrimPath, Stage, Time, Value};
 use bae_motion::query;
 use bae_script::{RUN_SCRIPT, RunScript, ScriptEnv, ScriptReport};
 use serde_json::{Value as Json, json};
@@ -1424,6 +1425,63 @@ fn layer_controls_take_layer_indices() {
         read
     "#);
     assert_eq!(out, norm(json!([0, 1, 1, true, 40, 0])));
+}
+
+/// AE 26.2.1: a layer parameter that starts on the effect's own layer says so
+/// (Deep Glow 2's Iris Layer), a path parameter is a mask by its index, 0 for
+/// none (Sapphire's Mask from Path), and both take 0.
+#[test]
+fn layer_and_path_parameters_are_indices() {
+    let mut fx = Fx::new();
+    let param = |id: u32, name: &str, kind, default_ref| bae_model::EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: Some(format!("PEDG2-{id:04}")),
+        kind,
+        default: None,
+        flags: bae_model::effect::ParamFlags {
+            default_ref,
+            ..Default::default()
+        },
+    };
+    let glow = EffectDef {
+        match_name: "PEDG2".into(),
+        name: "Deep Glow 2".into(),
+        category: "Plugin Everything".into(),
+        plugin: None,
+        params: vec![
+            param(1, "Iris Layer", ParamKind::Layer, OWN_LAYER),
+            param(2, "Dirt Layer", ParamKind::Layer, 0),
+            param(3, "Mask from Path", ParamKind::Path, 0),
+        ],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs.register(Owner::Core, "PEDG2", glow).unwrap();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 2, 25);
+        c.layers.addSolid([0, 0, 0], "Below", 200, 100, 1);
+        var l = c.layers.addSolid([1, 1, 1], "R", 200, 100, 1); c.layers.addNull(2);
+        var mask = new Shape(); mask.vertices = [[0, 0], [9, 0], [9, 9]]; mask.closed = true;
+        for (var i = 0; i < 2; i++) l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").property("ADBE Mask Shape").setValue(mask);
+        var e = l.property("ADBE Effect Parade").addProperty("PEDG2");
+        function all() { return [e.property(1).value, e.property(2).value, e.property(3).value]; }
+        function set(a, b, c) { e.property(1).setValue(a); e.property(2).setValue(b); e.property(3).setValue(c); return all(); }
+        var types = [e.property(1).propertyValueType === PropertyValueType.LAYER_INDEX, e.property(3).propertyValueType === PropertyValueType.MASK_INDEX];
+        var wrong; try { e.property(3).setValue(3); wrong = "taken"; } catch (x) { wrong = x.message.indexOf("not a mask") >= 0; }
+        [all(), set(0, 3, 2), set(3, 0, 0), set(2, 2, 1), types, wrong]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [2, 0, 0],
+            [0, 3, 2],
+            [3, 0, 0],
+            [2, 2, 1],
+            [true, true],
+            true
+        ]))
+    );
 }
 
 /// A solid's mainSource is a SolidSource (FMT's Glyph Flow tells solids

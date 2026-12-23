@@ -216,6 +216,11 @@ pub struct ParamFlags {
     /// n-th mask (n from 1: Stroke's Path on the first). 0: on nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub default_ref: i32,
+    /// The id BAE knew the parameter by before it had the one AE gives it:
+    /// an old project's effect has its value there until
+    /// `effect.renumber_params` has moved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub former_id: Option<u32>,
 }
 
 /// [`ParamFlags::default_ref`] of a layer parameter that starts on the
