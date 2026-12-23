@@ -2927,7 +2927,8 @@ impl Builder<'_, '_> {
     }
 
     /// The picture of environment light `light` (AE's Source) as a node
-    /// input: its source layer's pixels with masks and effects. The map is
+    /// input: what its source layer shows, without the layer's masks, effects
+    /// and opacity (AE 26.2.1). The map is
     /// 512 texels wide for lighting, 2048 when it also shows as the
     /// background (never more than the layer has).
     fn environment_input(
@@ -2962,9 +2963,7 @@ impl Builder<'_, '_> {
             });
         }
         let layer = whole.as_ref().unwrap_or(layer);
-        let Some(input) =
-            self.layer_image(comp, layer, LayerStage::EffectsAndMasks, scale, depth)?
-        else {
+        let Some(input) = self.layer_image(comp, layer, LayerStage::Source, scale, depth)? else {
             return Ok(None);
         };
         let k = light.intensity / 100.0;

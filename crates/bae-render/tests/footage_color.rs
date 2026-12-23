@@ -299,4 +299,26 @@ fn an_environment_light_keeps_what_is_above_white() {
     for got in [eight, sixteen] {
         assert!((got[0] - float[0]).abs() < 0.005, "{got:?}, not {float:?}");
     }
+    // Nor does the light see what is done to the layer.
+    let sky = PrimPath::new("/comps/main/layers/sky").unwrap();
+    let sky = comp.layers.iter_mut().find(|l| l.path == sky).unwrap();
+    sky.masks.push(bae_render::RenderMask {
+        path: PrimPath::new("/comps/main/layers/sky/masks/m").unwrap(),
+        shape: bae_render::fixture::rect_path(0., 0., 3., 1.),
+        mode: bae_render::MaskMode::Add,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: Vec::new(),
+    });
+    let frame = renderer
+        .render_frame(&comp, &RenderRequest::full())
+        .unwrap();
+    let got = read_pixels(renderer.gpu(), &frame.image).unwrap()[32 * 64 + 32];
+    assert!(
+        (got[0] - float[0]).abs() < 0.005,
+        "masked: {got:?}, not {float:?}"
+    );
 }
