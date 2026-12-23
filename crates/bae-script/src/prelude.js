@@ -1062,7 +1062,7 @@
     set expressionEnabled(on) {
       H("setExpression", { path: this._p, attr: this._a, source: this.expression, enabled: !!on });
     },
-    get expressionError() { return ""; },
+    get expressionError() { return propInfo(this).expression ? H("expressionError", { path: this._p, attr: this._a }) : ""; },
     toJSON: function () { return { property: this._n, value: this.value }; },
   };
 

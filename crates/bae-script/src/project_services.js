@@ -380,6 +380,8 @@
   Object.defineProperty(project,"file",{get:function () {
     var path = host("projectFile");return path ? new File(path) : null;
   }});
+  // Names in expressions that give an error (as when a layer is renamed).
+  project.autoFixExpressions = function (old, now) {__lib.host("fixExpressions", {old:String(old), "new":String(now)});};
   // File > Dependencies: how many items went.
   function cleanUp(id, params) { return g.bae.commands.invoke(id, params).removed; }
   project.consolidateFootage = function () { return cleanUp("item.consolidate"); };
