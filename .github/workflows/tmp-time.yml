@@ -1,0 +1,41 @@
+name: tmp win time
+on:
+  push:
+    branches: ['tmp/win-time-*']
+permissions: { contents: read }
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  shard:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 0, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 1, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 2, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 3, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 4, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 5, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 6, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 7, shards: 8, threads: 1, limit: 1200 }
+          - { shard: 0, shards: 1, threads: 4, limit: 1800 }
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    env:
+      SHARD: '${{ matrix.shard }}'
+      SHARDS: '${{ matrix.shards }}'
+      DRAW_THREADS: '${{ matrix.threads }}'
+      LIMIT_S: '${{ matrix.limit }}'
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: x86_64-pc-windows-msvc-build, save-if: false }
+      - run: cargo test --locked -p bae-effects --test pool_reuse -- --nocapture no_effect_shows_what_textures_held

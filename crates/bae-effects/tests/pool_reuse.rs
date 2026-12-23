@@ -340,21 +340,47 @@ fn no_effect_shows_what_textures_held() {
         let detect = (detect, Value::Bool(true));
         cases.push((name, "scenes", vec![smooth, detect]));
     }
+    // Shard k of n, `threads` threads.
+    let var = |n: &str, d: usize| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (k, n, threads) = (var("SHARD", 0), var("SHARDS", 1), var("DRAW_THREADS", 4));
+    let cases: Vec<_> = cases.into_iter().enumerate().filter(|(i, _)| i % n == k).map(|(_, c)| c).collect();
+    eprintln!("CASES {} threads {threads}", cases.len());
+    let all = std::time::Instant::now();
+    let running = std::sync::Mutex::new(std::collections::BTreeMap::<String, std::time::Instant>::new());
     // Software adapters round sample positions more.
     let most = common::tolerance_scale(&gpu) / 255.0;
     let next = std::sync::atomic::AtomicUsize::new(0);
     let wrong = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
-        for _ in 0..4 {
+        scope.spawn(|| {
+            // Ends the run (the logs of a job that is cut off come late).
+            let limit = var("LIMIT_S", 1500) as u64;
+            while !cases.is_empty() && next.load(std::sync::atomic::Ordering::Relaxed) < cases.len() + threads {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if all.elapsed().as_secs() > limit {
+                    for (name, at) in running.lock().unwrap().iter() {
+                        eprintln!("STUCK {:.0} s {name}", at.elapsed().as_secs_f64());
+                    }
+                    std::process::exit(3);
+                }
+            }
+        });
+        for _ in 0..threads {
             scope.spawn(|| {
                 let mut renderer = renderer().unwrap();
                 while let Some((name, what, params)) =
                     cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                 {
+                    let label = format!("{name}, {what}");
+                    eprintln!("{:.1} BEGIN {label}", all.elapsed().as_secs_f64());
+                    let began = std::time::Instant::now();
+                    running.lock().unwrap().insert(label.clone(), began);
                     let effect = effect("fx", name, params.clone());
                     let mut frames = Moving(&effect);
                     let comp = frames.at(Time::from_seconds(1.0));
                     let mut draw = |larger, garbage| {
+                        let t = std::time::Instant::now();
+                        let out =
                         renderer.set_continuous_preview(larger);
                         bae_render::testing::with_leftovers(&gpu, garbage, || {
                             let request = RenderRequest::full();
@@ -363,10 +389,14 @@ fn no_effect_shows_what_textures_held() {
                                 .render_frame_with(&comp, &request, Some(&mut frames))
                                 .map(|frame| texels(&gpu, &frame.image))
                                 .unwrap_or_default()
-                        })
+                        });
+                        eprintln!("  DRAW {label} larger {larger} garbage {garbage} {:.2}", t.elapsed().as_secs_f64());
+                        out
                     };
                     let exact = draw(false, false);
                     let (clean, garbage) = (draw(true, false), draw(true, true));
+                    running.lock().unwrap().remove(&label);
+                    eprintln!("{:.1} END {:.2} {label}", all.elapsed().as_secs_f64(), began.elapsed().as_secs_f64());
                     let off = max_difference(&exact, &clean);
                     if off.is_nan() || off > most {
                         let line = format!("{name}, {what}: {off} with larger textures");
