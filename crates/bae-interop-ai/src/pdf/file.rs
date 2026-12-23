@@ -24,6 +24,8 @@ pub(crate) struct PdfFile<'a> {
     cache: RefCell<HashMap<u32, Obj>>,
     /// Decoded object streams: (object number, offset in the decoded data).
     obj_streams: RefCell<HashMap<u32, Rc<ObjStream>>>,
+    /// CMYK profiles by object number, read once (every colour operator names one).
+    profiles: RefCell<HashMap<u32, Option<super::icc::Cmyk>>>,
 }
 
 const MAX_RESOLVE: usize = 32;
@@ -32,6 +34,18 @@ const MAX_RESOLVE: usize = 32;
 type ObjStream = (Vec<u8>, Vec<(u32, usize)>);
 
 impl<'a> PdfFile<'a> {
+    /// The CMYK profile `obj` refers to.
+    pub fn cmyk_profile(&self, obj: &Obj) -> Option<super::icc::Cmyk> {
+        let read = || super::icc::Cmyk::read(&self.stream_data(obj).ok()?);
+        let Obj::Ref(n, _) = obj else { return read() };
+        if let Some(known) = self.profiles.borrow().get(n) {
+            return known.clone();
+        }
+        let profile = read();
+        self.profiles.borrow_mut().insert(*n, profile.clone());
+        profile
+    }
+
     pub fn open(data: &'a [u8]) -> Result<Self, Error> {
         let mut file = PdfFile {
             data,
@@ -39,6 +53,7 @@ impl<'a> PdfFile<'a> {
             trailer: Dict::default(),
             cache: RefCell::new(HashMap::new()),
             obj_streams: RefCell::new(HashMap::new()),
+            profiles: RefCell::default(),
         };
         let parsed = file.read_xref_chain();
         if !parsed || file.root().is_none() {

@@ -8,12 +8,18 @@ use bae_model::{PrimTree, PrimType, Value};
 /// A page of `size` with one layer, `content`, and the fonts L (Latin) and F (a fallback
 /// font whose glyphs have no Unicode).
 fn pdf(size: [u32; 2], content: &str) -> Vec<u8> {
+    pdf_with(size, content, "")
+}
+
+/// [`pdf`] with a transparency group G that draws `group`.
+fn pdf_with(size: [u32; 2], content: &str, group: &str) -> Vec<u8> {
     let objects = [
         "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[7 0 R]/D<</Order[7 0 R]>>>>>>".into(),
         "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
         format!(
             "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {} {}]/Contents 4 0 R/Resources<<\
-             /Font<</L 5 0 R/F 6 0 R>>/Properties<</MC0 7 0 R>>/ExtGState<</Half<</ca 0.5>>>>>>>>",
+             /Font<</L 5 0 R/F 6 0 R>>/Properties<</MC0 7 0 R>>/ExtGState<</Half<</ca 0.5>>>>\
+             /XObject<</G 8 0 R>>>>>>",
             size[0], size[1]
         ),
         format!("<</Length {}>>stream\n{content}\nendstream", content.len()),
@@ -23,6 +29,13 @@ fn pdf(size: [u32; 2], content: &str) -> Vec<u8> {
          /CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>>>]>>"
             .into(),
         "<</Type/OCG/Name(Art)>>".into(),
+        format!(
+            "<</Type/XObject/Subtype/Form/BBox[0 0 {} {}]/Group<</S/Transparency>>/Length {}>>\
+             stream\n{group}\nendstream",
+            size[0],
+            size[1],
+            group.len()
+        ),
     ];
     let mut out = b"%PDF-1.6\n".to_vec();
     let mut at = Vec::new();
@@ -101,6 +114,52 @@ fn a_fill_and_its_stroke_are_one_object() {
         .map(|c| c.spec.prim_type.clone().unwrap()))
     .collect();
     assert_eq!(kinds, [PrimType::PATH, PrimType::STROKE, PrimType::FILL]);
+}
+
+/// A gradient's opacity, which Illustrator writes as a grey gradient in a soft mask, and one
+/// stretched to an ellipse, which is the gradient's own Scale.
+#[test]
+fn gradients_keep_their_opacity_and_their_shape() {
+    let shading = |kind: u32, space: &str, coords: &str, c0: &str, c1: &str| {
+        format!(
+            "<</ShadingType {kind}/ColorSpace/{space}/Coords[{coords}]/Extend[true true]\
+             /Function<</FunctionType 2/Domain[0 1]/C0[{c0}]/C1[{c1}]/N 1>>>>"
+        )
+    };
+    let line = "0 0 100 0";
+    let content = "/OC /MC0 BDC q /Fade gs 0 0 100 40 re W n /Line sh Q \
+        q 0 60 100 40 re W n 1 0 0 0.5 50 80 cm /Round sh Q EMC";
+    let bytes = String::from_utf8(pdf_with([100, 100], content, "/Grey sh")).unwrap();
+    let resources = format!(
+        "/Shading<</Line {}/Round {}>>/ExtGState<</Fade<</SMask<</S/Luminosity/G 8 0 R>>>>",
+        shading(2, "DeviceRGB", line, "1 0 0", "0 0 1"),
+        shading(3, "DeviceRGB", "0 0 0 0 0 40", "1 1 0", "0 1 0"),
+    );
+    let bytes = bytes.replace("/ExtGState<<", &resources).replace(
+        "/Group<</S/Transparency>>",
+        &format!(
+            "/Group<</S/Transparency>>/Resources<</Shading<</Grey {}>>>>",
+            shading(2, "DeviceGray", line, "0.25", "1")
+        ),
+    );
+    let copied = read_clipboard(bytes.as_bytes(), None).unwrap();
+    assert!(copied.warnings.is_empty(), "{:?}", copied.warnings);
+    let art = artwork_layers(&copied, [100., 100.]).unwrap();
+    let [round, faded] = art.layers.as_slice() else {
+        panic!("{:?}", art.layers)
+    };
+    let paint = |l: &PrimTree| l.children[0].children[0].children[0].children[1].clone();
+    let Value::FloatList(colors) = value(&paint(faded), "colors").clone() else {
+        panic!()
+    };
+    assert_eq!(colors, [0., 1., 0., 0., 1., 0., 0., 1., 0., 0.25, 1., 1.]);
+    let round = paint(round);
+    assert_eq!(value(&round, "gradient_scale"), &Value::Vec2([100., 50.]));
+    assert_eq!(value(&round, "start_point"), &Value::Vec2([0., 0.]));
+    let Value::Vec2(end) = value(&round, "end_point") else {
+        panic!()
+    };
+    assert!((end[0].hypot(end[1]) - 40.).abs() < 1e-6, "{end:?}");
 }
 
 /// Text frames side by side in one text object stay apart, lines of one frame together,
