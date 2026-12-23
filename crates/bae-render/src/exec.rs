@@ -758,6 +758,11 @@ pub(crate) fn execute(
                         unfinished |= matches!(e, RenderError::Unfinished(_));
                         input
                     }
+                    Err(RenderError::Pipeline(why)) => {
+                        let name = &fx.effect.def().name;
+                        crate::effect::no_pipeline(&params.effect.path, name, &why);
+                        input
+                    }
                     Err(e) => return Err(e),
                 };
                 // An input it may overwrite can come back changed: what it

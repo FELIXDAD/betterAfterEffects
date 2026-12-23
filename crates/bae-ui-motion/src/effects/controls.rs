@@ -198,9 +198,9 @@ fn shown_value(
         })
 }
 
-/// The warning for an effect that drew with fewer pictures than its settings
-/// ask for: only while they still ask for more (frames in the cache do not
-/// render again when the settings go back).
+/// The warning for an effect the graphics driver takes no shader of, or that drew
+/// with fewer pictures than its settings ask for: only while they still ask for more
+/// (frames in the cache do not render again when the settings go back).
 pub(super) fn short_of_memory(
     session: &SharedSession,
     eval: &mut EvalCache,
@@ -209,6 +209,12 @@ pub(super) fn short_of_memory(
     def: &EffectDef,
     now: Time,
 ) -> Option<String> {
+    if bae_render::effect::without_pipeline(effect) {
+        return Some(
+            tr("This graphics driver cannot draw this effect: the layer is shown without it")
+                .into(),
+        );
+    }
     let used = bae_render::effect::pictures_used(effect)?;
     let eval = std::cell::RefCell::new(eval);
     let value = |id| {
