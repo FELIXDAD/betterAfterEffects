@@ -1256,6 +1256,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 &["straight", "premultiplied", "ignore"],
             ),
             color("premultiply_color", BLACK).fixed(),
+            boolean("invert_alpha", false).doc("Interpret Footage: Invert Alpha."),
             string("color_space"),
             boolean("has_video", true),
             boolean("has_audio", false),
