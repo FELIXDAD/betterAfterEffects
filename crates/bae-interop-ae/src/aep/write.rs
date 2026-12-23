@@ -335,17 +335,28 @@ fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
     paths
 }
 
+/// The kinds of the items and layers a file has, by their ids.
+type Kinds<'a> = HashMap<u32, Option<&'a PrimType>>;
+
 /// AE's id of each: its own (of two with the same, a copy, the one `known`
 /// to have it), the one its path is `known` by, or a new one from `free` on.
 /// Then the next free one.
+///
+/// Folders BAE keeps comps and footage in have none of their own, and the
+/// project does not count the ones they got in the file: something made since
+/// may have the same. The folder keeps it; what the file has by an id is never
+/// taken for something of another kind (`were`).
 fn assign(
     paths: &[(String, &PrimTree)],
     known: &HashMap<String, u32>,
+    were: &Kinds<'_>,
     free: u32,
 ) -> (HashMap<String, u32>, u32) {
     let own = |t: &PrimTree| {
         let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
-        (1..i32::MAX as u32).contains(&id).then_some(id)
+        let kind = t.spec.prim_type.as_ref();
+        ((1..i32::MAX as u32).contains(&id) && were.get(&id).is_none_or(|k| *k == kind))
+            .then_some(id)
     };
     let mut ids: HashMap<String, u32> = HashMap::new();
     let mut used = std::collections::HashSet::new();
@@ -361,10 +372,13 @@ fn assign(
         take(path, own(t).filter(|id| known.get(path) == Some(id)));
     }
     for (path, t) in paths {
-        take(path, own(t));
+        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
     }
     for (path, t) in paths {
-        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
+        take(path, own(t));
+    }
+    for (path, _) in paths {
+        take(path, known.get(path).copied());
     }
     let mut next = used.iter().max().map_or(1, |id| id + 1).max(free);
     for (path, _) in paths {
@@ -380,15 +394,20 @@ fn assign(
 /// written with them can be found in the file again ([`encode_edits`]).
 /// `before`: the project as it was written or read last, and that file.
 pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> Interchange {
-    let (known, free) = before.map_or_else(
-        || (HashMap::new(), 1),
+    let (known, were, free) = before.map_or_else(
+        || (HashMap::new(), Kinds::new(), 1),
         |(before, file)| {
-            let (known, _) = assign(&numbered_prims(before), &HashMap::new(), 1);
-            (known, super::update::last_id(file).saturating_add(1))
+            let prims = numbered_prims(before);
+            let (known, _) = assign(&prims, &HashMap::new(), &Kinds::new(), 1);
+            let kinds = prims
+                .iter()
+                .filter_map(|(path, t)| Some((*known.get(path)?, t.spec.prim_type.as_ref())))
+                .collect();
+            (known, kinds, super::update::last_id(file).saturating_add(1))
         },
     );
     show_missing(&mut doc);
-    let (ids, _) = assign(&numbered_prims(&doc), &known, free);
+    let (ids, _) = assign(&numbered_prims(&doc), &known, &were, free);
     let set = |t: &mut PrimTree, path: &str| {
         if let Some(id) = ids.get(path) {
             let id = AttrSpec::with_value(Value::Int(i64::from(*id)));
@@ -481,7 +500,7 @@ impl<'a> Index<'a> {
             top.push(missing_path.clone());
             paths.push((missing_path.clone(), missing));
         }
-        (index.ids, index.next) = assign(&paths, known, free);
+        (index.ids, index.next) = assign(&paths, known, &Kinds::new(), free);
         index.trees = paths.into_iter().collect();
         index.missing = index.ids.get(&missing_path).copied();
         index
