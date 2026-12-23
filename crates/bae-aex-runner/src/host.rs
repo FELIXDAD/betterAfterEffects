@@ -690,6 +690,7 @@ impl Call {
                 curves: std::sync::OnceLock::new(),
                 values: Vec::new(),
                 comp_info: None,
+                shutter: None,
                 masks: Vec::new(),
                 defs: Vec::new(),
                 input: input.layer(),
@@ -857,6 +858,8 @@ pub(crate) struct FrameCall {
     pub(crate) values: Vec<ParamValue>,
     /// The effect's comp, as BAE sent it.
     pub(crate) comp_info: Option<CompInfo>,
+    /// See [`FrameContext::shutter`].
+    shutter: Option<[f64; 2]>,
     /// The masks of the effect's layer.
     pub(crate) masks: Vec<MaskPath>,
     /// Parameter definitions with the frame's values, the input layer first.
@@ -4533,6 +4536,7 @@ impl Module {
                 curves: std::sync::OnceLock::new(),
                 values: values.to_vec(),
                 comp_info: context.comp.clone(),
+                shutter: context.shutter,
                 masks: context.masks.clone(),
                 defs,
                 input: input.layer(),
@@ -4599,7 +4603,10 @@ impl Module {
         let (at, scale) = (when.at, when.scale);
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
-        let input = unsafe { (*call).frame.as_ref().unwrap().input };
+        let (input, shutter) = unsafe {
+            let frame = (*call).frame.as_ref().unwrap();
+            (frame.input, frame.shutter)
+        };
         layer_in_data(
             &mut in_data,
             &when,
@@ -4613,6 +4620,12 @@ impl Module {
         };
         in_data.downsample_x = downsample;
         in_data.downsample_y = downsample;
+        // Parts of a turn, and of a frame; nothing without motion blur (AE's
+        // plug-in guide, and AE 26.2.1).
+        if let Some([angle, phase]) = shutter {
+            let part = |degrees: f64| (degrees / 360.0 * 65536.0).round() as ae::PF_Fixed;
+            (in_data.shutter_angle, in_data.shutter_phase) = (part(angle), part(phase));
+        }
         // Where the layer's corner is in the input.
         in_data.pre_effect_source_origin_x = -input.origin_x;
         in_data.pre_effect_source_origin_y = -input.origin_y;
@@ -6013,6 +6026,52 @@ pub(crate) mod tests {
             },
             linear: false,
         }
+    }
+
+    /// The shutter an effect is told, in 1/65536 of a turn and of a frame.
+    static SHUTTER: std::sync::Mutex<[i32; 2]> = std::sync::Mutex::new([1; 2]);
+
+    unsafe extern "C" fn blurs(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        let (i, o) = unsafe { (&*in_data, &mut *out_data) };
+        if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+            o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+        }
+        if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+            *SHUTTER.lock().unwrap() = [i.shutter_angle, i.shutter_phase];
+        }
+        0
+    }
+
+    /// Nothing without motion blur. With it S_WarpTransform, S_Grid and others
+    /// draw as in AE 26.2.1 by these numbers.
+    #[test]
+    fn an_effect_is_told_the_shutter_of_a_blurred_layer() {
+        let module = super::dialog::tests::set_up("Blurs", blurs);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let mut told = |shutter| {
+            let context = FrameContext {
+                shutter,
+                ..Default::default()
+            };
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(&mut instance, &when, &[], all, None, eight, &[], &context);
+            asked.unwrap();
+            *SHUTTER.lock().unwrap()
+        };
+        assert_eq!(told(None), [0, 0]);
+        assert_eq!(told(Some([180.0, -90.0])), [32768, -16384]);
+        assert_eq!(told(Some([720.0, 360.0])), [131072, 65536]);
+        module.forget(instance);
     }
 
     /// An 8-bit SmartFX effect that works like a simulation: parameter 1's

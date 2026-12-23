@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 修复
+
+- 自己画运动的第三方插件（蓝宝石的 S_WarpTransform、S_Grid、S_Zap、S_LensFlare，CC Bubbles 等），图层开了运动模糊时会按合成的快门模糊了，和 AE 一样；以前没有模糊（#PRNUM）。
+
 ## [0.2.2] - 2026-12-23
 
 先看哪些、旧工程会怎么变，见[发布说明](docs/releases/0.2.2.md)。
