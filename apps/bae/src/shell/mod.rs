@@ -3997,17 +3997,17 @@ fn key_window(view: &WindowView, floats: &floating::Shared) -> Option<Arc<Window
     floats.borrow_mut().focused().map(|f| f.window.clone())
 }
 
-/// Whether egui may read the clipboard for `event`: a pressed paste shortcut (Ctrl+V,
-/// Shift+Insert, a Paste key).
-fn may_paste(event: &WindowEvent, modifiers: egui::Modifiers) -> bool {
+/// Whether egui may read the clipboard for `event`: a key of its paste shortcuts (Ctrl+V,
+/// Shift+Insert, Paste) was pressed.
+fn may_paste(event: &WindowEvent) -> bool {
     use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
     let WindowEvent::KeyboardInput { event: key, .. } = event else {
         return false;
     };
     let pastes = match &key.logical_key {
         Key::Named(NamedKey::Paste | NamedKey::Insert) => true,
-        Key::Character(c) if c.eq_ignore_ascii_case("v") => modifiers.command,
-        _ => key.physical_key == PhysicalKey::Code(KeyCode::KeyV) && modifiers.command,
+        Key::Character(c) if c.eq_ignore_ascii_case("v") => true,
+        _ => key.physical_key == PhysicalKey::Code(KeyCode::KeyV),
     };
     key.state.is_pressed() && pastes
 }
@@ -4039,7 +4039,7 @@ fn feed_event(
     }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
-    let alone = may_paste(event, state.egui_input().modifiers).then(clipboard::alone);
+    let alone = may_paste(event).then(clipboard::alone);
     let response = state.on_window_event(window, event);
     drop(alone);
     #[cfg(windows)]
