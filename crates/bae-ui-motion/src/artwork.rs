@@ -4,9 +4,11 @@
 //! It is read and turned into layers on a thread of its own: Illustrator makes what it copied
 //! only when asked for it, and takes half a second for that when it is busy.
 
+mod pictures;
 mod placement;
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -17,6 +19,7 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
+pub use pictures::{Draw, Drawn};
 pub use placement::{Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
@@ -150,6 +153,10 @@ pub struct Job {
     progress: Mutex<Progress>,
     changed: Condvar,
     started: Instant,
+    /// The pictures it wrote; deleted if it comes to nothing.
+    written: Mutex<Vec<PathBuf>>,
+    /// Files only its own pictures were made of; deleted in any case.
+    scraps: Mutex<Vec<PathBuf>>,
 }
 
 /// What has become of a [`Job`].
@@ -183,6 +190,8 @@ impl Job {
             progress: Mutex::default(),
             changed: Condvar::new(),
             started: Instant::now(),
+            written: Mutex::default(),
+            scraps: Mutex::default(),
         })
     }
 
@@ -216,10 +225,18 @@ impl Job {
     }
 
     pub fn finish(&self, result: Result<usize, String>) {
+        for file in self.scraps.lock().drain(..) {
+            let _ = std::fs::remove_file(file);
+        }
         let mut progress = self.progress.lock();
         match result {
             Ok(count) => progress.layers = Some(count),
-            Err(why) => progress.failed = Some(why),
+            Err(why) => {
+                progress.failed = Some(why);
+                for file in self.written.lock().drain(..) {
+                    let _ = std::fs::remove_file(file);
+                }
+            }
         }
         self.changed.notify_all();
         let steps: Vec<_> = (progress.steps.iter())
@@ -309,8 +326,10 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         return false;
     };
     let job = Job::new(Placing::default());
-    // (Without a window there is nobody to press it.)
     let resources = cx.resources;
+    let project = resources.get::<bae_ui::files::ProjectFile>();
+    let target = target.beside(project.and_then(|p| p.get()).as_deref());
+    // (Without a window there is nobody to press it.)
     let window = resources.get::<Paster>().zip(resources.get::<Actions>());
     let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
         return false;

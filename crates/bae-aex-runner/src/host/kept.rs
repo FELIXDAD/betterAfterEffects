@@ -67,6 +67,7 @@ impl Module {
             pre_renders: Vec::new(),
             asked_values: Vec::new(),
             unheard: Vec::new(),
+            handed: Vec::new(),
             times: Default::default(),
         })
     }

@@ -15,7 +15,12 @@
 //! **Order** is the Layers panel order: index 0 is the topmost item, the same
 //! convention as AE's timeline and bae-vector's shape tree.
 
-use bae_model::BezierPath;
+use std::fmt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bae_model::{BezierPath, TextDocument};
+use bae_vector::kurbo::Affine;
 use bae_vector::{
     BlendMode, Composite, GroupTransform, Paint, PathItem, PathSource, ShapeGroup, ShapeItem,
 };
@@ -122,6 +127,18 @@ pub enum AiItem {
     Group(AiGroup),
     Path(AiPath),
     Text(AiText),
+    Image(AiImage),
+}
+
+impl AiItem {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            AiItem::Group(g) => g.name.as_deref(),
+            AiItem::Path(p) => p.name.as_deref(),
+            AiItem::Text(t) => t.name.as_deref(),
+            AiItem::Image(i) => i.name.as_deref(),
+        }
+    }
 }
 
 /// A group (or clip group).
@@ -193,6 +210,37 @@ impl AiPath {
     }
 }
 
+/// An image: embedded ones with their pixels, linked ones with their file.
+#[derive(Clone, PartialEq)]
+pub struct AiImage {
+    pub name: Option<String>,
+    pub size: [u32; 2],
+    /// Straight RGBA, 8 bits a channel, from the top left.
+    pub pixels: Option<Arc<Vec<u8>>>,
+    pub file: Option<PathBuf>,
+    /// From the image's pixels to the artboard.
+    pub to_board: Affine,
+    /// `[0, 1]`.
+    pub opacity: f64,
+    pub blend: BlendMode,
+    pub hidden: bool,
+    /// Clipping paths that cut it, on the artboard.
+    pub clips: Vec<Vec<BezierPath>>,
+}
+
+impl fmt::Debug for AiImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AiImage")
+            .field("name", &self.name)
+            .field("size", &self.size)
+            .field("embedded", &self.pixels.is_some())
+            .field("to_board", &self.to_board)
+            .field("opacity", &self.opacity)
+            .field("clips", &self.clips.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Point text. Until text import lands (bae-text, workstream 05) it becomes a
 /// text layer with a single-style text document.
 #[derive(Clone, Debug, PartialEq)]
@@ -220,6 +268,10 @@ pub struct AiText {
     pub opacity: f64,
     pub blend: BlendMode,
     pub hidden: bool,
+    /// All its settings, where they are known: every run of characters and paragraph, the box.
+    pub document: Option<Box<TextDocument>>,
+    /// Clipping paths that cut it, on the artboard.
+    pub clips: Vec<Vec<BezierPath>>,
 }
 
 impl AiText {
@@ -236,6 +288,8 @@ impl AiText {
             fill: Some([0.0, 0.0, 0.0, 1.0]),
             stroke: None,
             justification: "left".to_owned(),
+            document: None,
+            clips: Vec::new(),
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,

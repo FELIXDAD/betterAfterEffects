@@ -72,10 +72,17 @@ fn run(h: &mut Ui, source: &str) {
     run_with(h, json!({"source":source,"interactive":true}));
 }
 
-fn run_with(h: &mut Ui, params: serde_json::Value) {
+/// So many seconds a script here may take: Windows' software adapter prepares a
+/// large shader for half a minute the first time, whoever asked for it, and a
+/// script that draws waits as long.
+const PATIENCE: u64 = 180;
+
+fn run_with(h: &mut Ui, mut params: serde_json::Value) {
+    let limits = params.as_object_mut().expect("script.run's parameters");
+    limits.entry("time_limit").or_insert(json!(PATIENCE));
     h.state_mut()
         .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(PATIENCE);
     loop {
         frame(h);
         if h.state()
@@ -1189,7 +1196,11 @@ fn a_script_goes_on_in_the_project_it_opens() {
     );
     assert!(h.state().dialogs.unexpected.is_empty() && h.state().dialogs.errors.is_empty());
     assert_eq!(query::comps(h.state().doc.stage()).len(), 1);
-    // After Effects' projects too.
+    // After Effects' projects too. (This one has a font of the Mac's: elsewhere
+    // the warning opens, as soon as the computer's fonts are listed.)
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("type.do_not_warn_missing_fonts", true);
+    h.state().prefs.set(prefs).unwrap();
     ae_pictures::from_ae("eyes", dir.path());
     run(
         &mut h,

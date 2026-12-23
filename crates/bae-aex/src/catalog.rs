@@ -694,8 +694,12 @@ pub fn draw_glows(on: bool) {
 /// An effect of the project uses what only its plug-in has: it is called where `effect`
 /// is, and has to be waited for ([`Ours::plugin_too`]).
 pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
-    // (Not when Preferences just changed that.)
-    if *DRAWS_GLOWS.lock() {
+    // (Not when Preferences just changed that, nor once more for each frame of an export,
+    // which goes on with the effects it began with.)
+    let draws = DRAWS_GLOWS.lock();
+    let now = crate::effect::dialog::find(&effect.def.match_name);
+    let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
+    if *draws && !known {
         effect.again(Some(Ours {
             plugin_too: true,
             ..ours.clone()

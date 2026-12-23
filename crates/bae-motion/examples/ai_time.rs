@@ -112,7 +112,7 @@ fn main() {
             let mut pasted = Vec::new();
             for lot in layers.rchunks(100 / layers[0].tree.len().min(100)) {
                 let params = serde_json::json!({"comp": comp, "layers": lot, "above": above});
-                let made = timed("layer.paste", params)["paths"].take();
+                let made = timed("layer.paste_artwork", params)["paths"].take();
                 above = made[0].clone();
                 pasted.splice(0..0, made.as_array().unwrap().clone());
             }
