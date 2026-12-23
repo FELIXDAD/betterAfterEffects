@@ -12,6 +12,8 @@ pub(crate) fn register(registry: &mut Registry) {
     );
     cc::register(registry);
     registry.native(filters::prewarm, filters::entries());
+    // (It stands in for a plug-in's effect and is none of the built-in ones.)
+    registry.native(crate::effects::deep_glow::prewarm, []);
     registry.native(
         crate::effects::compound::prewarm,
         [crate::effects::compound::texturize()],

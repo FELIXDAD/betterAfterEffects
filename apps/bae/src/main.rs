@@ -29,6 +29,7 @@ mod file_error;
 mod files;
 mod headless;
 mod i18n;
+mod illustrator_link;
 mod last_line;
 mod mcp_cli;
 mod model_cli;

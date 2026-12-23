@@ -83,6 +83,10 @@ impl AppModule for RenderModule {
                 crate::CompositorWarmUp::Basic,
             ),
             ("bae.render.compositor", crate::CompositorWarmUp::Full),
+            (
+                "bae.render.compositor.modes",
+                crate::CompositorWarmUp::Modes,
+            ),
         ] {
             if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>(id, std::sync::Arc::new(task)) {
                 tracing::warn!("compositor warm-up not registered: {e}");

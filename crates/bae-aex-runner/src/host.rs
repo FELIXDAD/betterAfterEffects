@@ -21,7 +21,7 @@ use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered,
-    ROW_ALIGN, Rect, WORLD_SLACK,
+    ROW_ALIGN, Rect, Sound, SoundAsk, WORLD_SLACK,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -41,6 +41,7 @@ mod copy_test;
 pub(crate) mod dialog;
 pub(crate) mod events;
 mod kept;
+mod sound;
 mod times;
 #[cfg(test)]
 mod transfer_test;
@@ -65,6 +66,8 @@ pub enum Error {
     NeedsLayers(LayerDetail),
     /// The plug-in asked for a layer at another time only when it rendered.
     NeedsTimes,
+    /// The plug-in asked for sounds BAE did not send.
+    NeedsSounds(Vec<SoundAsk>),
 }
 
 impl fmt::Display for Error {
@@ -85,6 +88,7 @@ impl fmt::Display for Error {
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
             Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
+            Error::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
         }
     }
 }
@@ -913,6 +917,10 @@ impl Call {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: Vec::new(),
+                heard: Vec::new(),
+                handed: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering,
                 rehearsing: false,
@@ -1187,6 +1195,13 @@ pub(crate) struct FrameCall {
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The sounds BAE sent, and what the plug-in asked for besides.
+    pub(crate) sounds: Vec<Sound>,
+    /// Which of them it asked for.
+    pub(crate) heard: Vec<bool>,
+    /// The ones it has and did not give back (BCC+ effects never do).
+    pub(crate) handed: Vec<sound::Given>,
+    pub(crate) sounds_wanted: Vec<SoundAsk>,
     /// What the plug-in asked about the comp's layers and BAE did not send.
     pub(crate) layers_wanted: Option<LayerDetail>,
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
@@ -1988,6 +2003,53 @@ pub(crate) unsafe extern "C" fn checkout_param(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     what_time: ae::A_long,
+    time_step: ae::A_long,
+    time_scale: ae::A_u_long,
+    param: *mut ae::PF_ParamDef,
+) -> ae::PF_Err {
+    // SAFETY: as the plug-in's call.
+    let err = unsafe { checkout(effect_ref, index, what_time, time_step, time_scale, param) };
+    if err != ae::PF_Err_NONE as ae::PF_Err {
+        if trace::on() {
+            // SAFETY: called while the plug-in runs a command.
+            let defs = unsafe { running() }
+                .and_then(|c| c.frame.as_ref())
+                .map(|f| f.defs.len());
+            trace!(
+                "checkout_param {index} at {what_time}/{time_scale} refused ({err}), definitions {defs:?}"
+            );
+        }
+        // A definition the host did not fill is empty: plug-ins keep and free
+        // what they find there (Red Giant Universe).
+        // SAFETY: the plug-in's definition, or null; all-zero is a valid one.
+        if let Some(param) = unsafe { param.as_mut() } {
+            // SAFETY: all-zero is a valid PF_ParamDef.
+            *param = unsafe { std::mem::zeroed() };
+        }
+    }
+    err
+}
+
+/// What AE checks out for parameter `index` of an effect that has `count`
+/// (the input layer one of them) and not that one: all zero, but for the one
+/// right after them, which has no data.
+fn no_parameter(index: ae::PF_ParamIndex, count: usize) -> ae::PF_ParamDef {
+    // SAFETY: all-zero is a valid PF_ParamDef.
+    let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+    if usize::try_from(index).is_ok_and(|i| i == count) {
+        def.param_type = ae::PF_Param_NO_DATA;
+    }
+    def
+}
+
+/// PF_CHECKOUT_PARAM's answer; what it fails leaves `param` to the caller.
+///
+/// # Safety
+/// As `checkout_param`.
+unsafe fn checkout(
+    effect_ref: ae::PF_ProgPtr,
+    index: ae::PF_ParamIndex,
+    what_time: ae::A_long,
     _time_step: ae::A_long,
     time_scale: ae::A_u_long,
     param: *mut ae::PF_ParamDef,
@@ -2017,6 +2079,17 @@ pub(crate) unsafe extern "C" fn checkout_param(
     let Some(frame) = call.frame.as_mut() else {
         return unsupported(call, "parameters outside a render");
     };
+    // A parameter the effect does not have is checked out all the same, empty;
+    // the one right after its own has no data (AE 26.2.1, at every command:
+    // Red Giant Universe asks for it).
+    if usize::try_from(index).map_or(true, |i| i >= frame.defs.len()) {
+        // SAFETY: the plug-in's out definition, or null.
+        let Some(out) = (unsafe { param.as_mut() }) else {
+            return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+        };
+        *out = no_parameter(index, frame.defs.len());
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
     let index = index as usize;
     let def = if frame.is_now(what_time, time_scale) {
         frame.defs.get(index).copied()
@@ -5276,9 +5349,9 @@ impl Module {
         d.inter.checkout_param = Some(checkout_param);
         d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
-        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
-        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
-        d.inter.get_audio_data = missing!(inter.get_audio_data);
+        d.inter.checkout_layer_audio = Some(sound::checkout);
+        d.inter.checkin_layer_audio = Some(sound::checkin);
+        d.inter.get_audio_data = Some(sound::data);
         d.utils = (&raw const *self.utils).cast_mut();
         if crate::spy::on() {
             // SAFETY: both are pointers only (and a reserved zero).
@@ -5553,6 +5626,10 @@ impl Module {
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                sounds: context.sounds.clone(),
+                heard: vec![false; context.sounds.len()],
+                handed: Vec::new(),
+                sounds_wanted: Vec::new(),
                 layers_wanted: None,
                 rendering: false,
                 rehearsing: false,
@@ -5722,6 +5799,8 @@ impl Module {
             _ => false,
         };
         // SAFETY: the pre-render is over; `call` is live.
+        let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
+        // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
@@ -5776,6 +5855,10 @@ impl Module {
             output: pre,
             checkouts: own.then_some(checkouts),
         });
+        if deaf {
+            // The frame's pre-render hears what BAE sends then.
+            instance.forget_pre_renders(when.at, values);
+        }
         Ok(rendered)
     }
 
@@ -5807,7 +5890,7 @@ impl Module {
         let kept = instance.take_pre_render(&PreRenderKey {
             when: *when,
             values: values.to_vec(),
-            context: context.clone(),
+            context: context.silent(),
             input: world_rect(input),
             request: when.request(Some(world_rect(output))).unwrap(),
             depth: input.depth,
@@ -5856,15 +5939,25 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        let (read, late) = unsafe {
+        let (read, late, sounds) = unsafe {
             instance.asked_values = (*frame).take_asked_values();
-            (std::mem::take(&mut (*frame).read), (*frame).late)
+            let sounds = std::mem::take(&mut (*frame).sounds_wanted);
+            let sent = (*frame).sounds.iter().zip(&(*frame).heard);
+            instance.unheard = sent.filter(|s| !s.1).map(|s| s.0.ask).collect();
+            // (Those of the frame before go now.)
+            instance.handed = std::mem::take(&mut (*frame).handed);
+            (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
         let ended = self.end_frame(call, rendered);
         if instance.times.drawn(when.at, read, late) {
             // What was said of this frame before is without them.
             instance.forget_pre_renders(when.at, values);
             return Err(Error::NeedsTimes);
+        }
+        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+            // It drew with silence.
+            instance.forget_pre_renders(when.at, values);
+            return Err(Error::NeedsSounds(sounds));
         }
         if late {
             crate::gaps::as_now("a layer");
@@ -6667,6 +6760,10 @@ pub struct Instance {
     pre_renders: Vec<LastPreRender>,
     /// [`Self::take_asked_values`].
     asked_values: Vec<f64>,
+    /// [`Self::take_unheard`].
+    unheard: Vec<SoundAsk>,
+    /// Sounds the last frame did not give back.
+    handed: Vec<sound::Given>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
 }
@@ -6679,6 +6776,11 @@ impl Instance {
     /// [`PreRendered::values_at`] of the last frame rendered.
     pub fn take_asked_values(&mut self) -> Vec<f64> {
         std::mem::take(&mut self.asked_values)
+    }
+
+    /// The sounds of the last frame rendered that it did not ask for.
+    pub fn take_unheard(&mut self) -> Vec<SoundAsk> {
+        std::mem::take(&mut self.unheard)
     }
 
     fn keep_pre_render(&mut self, last: LastPreRender) {
@@ -6923,6 +7025,16 @@ fn as_checked_out(def: &ae::PF_ParamDef) -> ae::PF_ParamDef {
     out
 }
 
+/// A slider's number as BAE is told it: one without end is the largest there is (some
+/// plug-ins say so of a range with no limit), and what is not a number is 0. The
+/// messages have neither.
+fn number(v: f32) -> f64 {
+    if v.is_nan() {
+        return 0.0;
+    }
+    f64::from(v.clamp(f32::MIN, f32::MAX))
+}
+
 /// A parameter definition in BAE's words.
 fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let t = def.param_type;
@@ -6951,13 +7063,13 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
                 display: display(u.fd.display_flags),
             },
             x if x == ae::PF_Param_FLOAT_SLIDER => ParamKind::FloatSlider {
-                valid: (f64::from(u.fs_d.valid_min), f64::from(u.fs_d.valid_max)),
-                slider: (f64::from(u.fs_d.slider_min), f64::from(u.fs_d.slider_max)),
-                default: f64::from(u.fs_d.dephault),
+                valid: (number(u.fs_d.valid_min), number(u.fs_d.valid_max)),
+                slider: (number(u.fs_d.slider_min), number(u.fs_d.slider_max)),
+                default: number(u.fs_d.dephault),
                 precision: u.fs_d.precision as u16,
                 display: display(u.fs_d.display_flags),
                 want_phase: u.fs_d.fs_flags as i32 & ae::PF_FSliderFlag_WANT_PHASE as i32 != 0,
-                curve_tolerance: u.fs_d.curve_tolerance,
+                curve_tolerance: number(u.fs_d.curve_tolerance) as f32,
             },
             x if x == ae::PF_Param_ANGLE => ParamKind::Angle {
                 default: Fixed(u.ad.dephault),
@@ -7054,6 +7166,14 @@ pub(crate) mod tests {
     /// The second parameter of an id has 1000 more, as in AE's projects, and
     /// says which id BAE gave it before; ids that nobody repeats stay, and so
     /// does one a parameter has of its own.
+    #[test]
+    fn a_slider_without_end_has_numbers() {
+        assert_eq!(number(0.25), 0.25);
+        assert_eq!(number(f32::INFINITY), f64::from(f32::MAX));
+        assert_eq!(number(f32::NEG_INFINITY), f64::from(f32::MIN));
+        assert_eq!(number(f32::NAN), 0.0);
+    }
+
     #[test]
     fn a_repeated_id_is_told_apart_as_ae_does() {
         let numbered = |ids: &[u32]| {
@@ -8774,6 +8894,47 @@ pub(crate) mod tests {
                 };
                 let rows = [0, 1].map(|y| [0, 1, 2, 3].map(|x| red(x, y)));
                 assert_eq!(rows, [[0; 4], [0, 7, 7, 0]]);
+            }
+        });
+    }
+
+    /// Parameters an effect does not have, as AE 26.2.1 checks them out (the
+    /// probe, every command and depth): no error, an empty definition, and
+    /// one without data right after the effect's own. What the plug-in had
+    /// there is gone (Red Giant Universe kept and freed it).
+    #[test]
+    fn parameters_there_are_not() {
+        let mut pixels = [0u8; 32];
+        let mut input = World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            let count = call.frame.as_ref().unwrap().defs.len() as ae::PF_ParamIndex;
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            for (index, kind) in [
+                (count, ae::PF_Param_NO_DATA),
+                (count + 1, 0),
+                (1000, 0),
+                (-1, 0),
+            ] {
+                // SAFETY: a definition of ours, painted; a running frame's call.
+                unsafe {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    std::ptr::write_bytes(&raw mut def, 0xCD, 1);
+                    assert_eq!(checkout_param(effect, index, 0, 1, 30, &mut def), 0);
+                    assert_eq!(def.param_type, kind as ae::PF_ParamType, "{index}");
+                    def.param_type = 0;
+                    let bytes = std::slice::from_raw_parts(
+                        (&raw const def).cast::<u8>(),
+                        size_of::<ae::PF_ParamDef>(),
+                    );
+                    assert!(bytes.iter().all(|b| *b == 0), "{index}");
+                    assert_eq!(checkin_param(effect, &mut def), 0);
+                }
             }
         });
     }

@@ -198,27 +198,29 @@ impl Endpoint {
     }
 }
 
-struct Request {
-    method: String,
-    path: String,
-    headers: HashMap<String, String>,
-    body: Vec<u8>,
+/// A request, for other local servers of the app too.
+pub struct Request {
+    pub method: String,
+    pub path: String,
+    /// By name in lower case.
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
 }
 
 impl Request {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).map(String::as_str)
     }
 }
 
-struct Response {
-    status: u16,
-    headers: Vec<(&'static str, String)>,
-    body: Vec<u8>,
+pub struct Response {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
 }
 
 impl Response {
-    fn empty(status: u16) -> Self {
+    pub fn empty(status: u16) -> Self {
         Response {
             status,
             headers: Vec::new(),
@@ -226,7 +228,7 @@ impl Response {
         }
     }
 
-    fn text(status: u16, text: &str) -> Self {
+    pub fn text(status: u16, text: &str) -> Self {
         Response {
             status,
             headers: vec![("Content-Type", "text/plain; charset=utf-8".into())],
@@ -234,7 +236,7 @@ impl Response {
         }
     }
 
-    fn json(value: &Json) -> Self {
+    pub fn json(value: &Json) -> Self {
         Response {
             status: 200,
             headers: vec![("Content-Type", "application/json".into())],
@@ -337,7 +339,7 @@ fn bad(message: &str) -> io::Error {
 }
 
 /// One HTTP/1.1 request; `None` at a clean end of the connection.
-fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
+pub fn read_request(reader: &mut impl BufRead) -> io::Result<Option<Request>> {
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
         return Ok(None);
@@ -419,7 +421,7 @@ fn read_chunked(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
     }
 }
 
-fn write_response(w: &mut impl Write, r: &Response, close: bool) -> io::Result<()> {
+pub fn write_response(w: &mut impl Write, r: &Response, close: bool) -> io::Result<()> {
     let mut head = format!("HTTP/1.1 {} {}\r\n", r.status, reason(r.status));
     for (name, value) in &r.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
@@ -436,7 +438,7 @@ fn write_response(w: &mut impl Write, r: &Response, close: bool) -> io::Result<(
 
 /// Whether `host` (a `Host` header, or an `Origin` without its scheme) names
 /// this endpoint on the loopback interface.
-fn loopback(host: &str, port: u16) -> bool {
+pub fn loopback(host: &str, port: u16) -> bool {
     let Some((name, p)) = host.rsplit_once(':') else {
         return false;
     };
@@ -444,7 +446,7 @@ fn loopback(host: &str, port: u16) -> bool {
 }
 
 /// Constant-time comparison (the token must not leak through timing).
-fn same(a: &str, b: &str) -> bool {
+pub fn same(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())

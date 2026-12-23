@@ -868,12 +868,13 @@ mod iterate;
 mod keyframes;
 mod layers;
 mod masks;
+mod project;
 pub(crate) mod render;
 mod script;
 mod streams;
 mod text;
 
-pub use script::{Script, has_idle_hooks, idle, set_idle_stamp};
+pub use script::{Script, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 
 /// Function `name` of `suite` at `version`, as a plug-in gets it.
 #[cfg(test)]
@@ -986,6 +987,7 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const *script::MEMORY_SUITE1).cast()
         }
         n if n == ae::kAEGPItemSuite => items::suite(version)?,
+        n if n == ae::kAEGPProjSuite => project::suite(version)?,
         n if n == ae::kAEGPTextLayerSuite && v(ae::kAEGPTextLayerSuiteVersion1) => {
             (&raw const text::TEXT_LAYER_SUITE1).cast()
         }

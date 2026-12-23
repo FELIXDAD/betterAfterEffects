@@ -71,6 +71,6 @@ mod spy;
 mod suite_table;
 mod trace;
 
-pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp};
+pub use aegp::{Script, discover, discovered, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 pub use crash::{ending, report_crashes};
 pub use trace::timing_on;

@@ -20,7 +20,7 @@ use bae_render::effect::registry_id;
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
-use crate::effect::{AexEffect, Plugin};
+use crate::effect::{AexEffect, Ours, Plugin};
 
 /// Owner and plug-in id of every AE effect in the registries.
 pub const OWNER: &str = bae_aex_host::model::COMPAT_PLUGIN_ID;
@@ -664,6 +664,65 @@ const PLUGIN_FIRST: &[&str] = &[
     "EXtractoR",
 ];
 
+/// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
+/// Everything's Deep Glow 2 and Deep Glow, in any version.
+fn is_deep_glow(effect: &bae_model::EffectDef) -> bool {
+    // (The first one's match name is not known here for sure; its name is.)
+    effect.match_name == "PEDG2"
+        || (effect.category == "Plugin Everything" && effect.name.starts_with("Deep Glow"))
+}
+
+/// Whether it does so ([`draw_glows`]).
+static DRAWS_GLOWS: Mutex<bool> = Mutex::new(true);
+
+/// Whether BAE draws the glow of Deep Glow itself where that is installed (Preferences
+/// > Previews), or the plug-in does. Also while they are being used.
+pub fn draw_glows(on: bool) {
+    let mut now = DRAWS_GLOWS.lock();
+    if std::mem::replace(&mut *now, on) == on {
+        return;
+    }
+    for effect in crate::effect::dialog::all() {
+        if is_deep_glow(&effect.def)
+            && let Some(registries) = &effect.registries
+        {
+            effect.again(drawn_by_bae(registries, &effect.def, on));
+        }
+    }
+}
+
+/// An effect of the project uses what only its plug-in has: it is called where `effect`
+/// is, and has to be waited for ([`Ours::plugin_too`]).
+pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
+    // (Not when Preferences just changed that, nor once more for each frame of an export,
+    // which goes on with the effects it began with.)
+    let draws = DRAWS_GLOWS.lock();
+    let now = crate::effect::dialog::find(&effect.def.match_name);
+    let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
+    if *draws && !known {
+        effect.again(Some(Ours {
+            plugin_too: true,
+            ..ours.clone()
+        }));
+    }
+}
+
+/// What BAE draws in the place of `effect`, if it does.
+pub(crate) fn drawn_by_bae(
+    registries: &AppEffectRegistries,
+    effect: &bae_model::EffectDef,
+    on: bool,
+) -> Option<Ours> {
+    if !on || !is_deep_glow(effect) {
+        return None;
+    }
+    let glow = registries.effects.get(bae_render::effect::DEEP_GLOW_ID)?;
+    Some(Ours {
+        effect: glow.stand_in(effect)?,
+        plugin_too: false,
+    })
+}
+
 /// Registers one effect; `false` when BAE has its own.
 fn register(
     registries: &AppEffectRegistries,
@@ -699,6 +758,10 @@ fn register(
     let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
     effect.options_button = info.options_button.clone();
     effect.own = own;
+    effect.registries = Some(registries.clone());
+    // (Not changed until it is registered.)
+    let draws = DRAWS_GLOWS.lock();
+    effect.ours = drawn_by_bae(registries, &def, *draws);
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

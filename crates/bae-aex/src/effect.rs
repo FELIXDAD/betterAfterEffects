@@ -16,7 +16,7 @@ use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
     FrameTime, IDENTITY, Kept, LayerDetail, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath,
     NestedComp, OtherFrame, ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner,
-    RunnerError,
+    RunnerError, Sound, SoundAsk,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_aex_host::turns::Turns;
@@ -33,6 +33,7 @@ use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 pub mod dialog;
 pub mod drawn;
+pub mod scripts;
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
@@ -134,12 +135,14 @@ static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
 /// they last had it. A plug-in busy rendering gets it on a later call, so
 /// this never waits for a render. `script` runs the scripts their hooks ask
 /// for (AEGP_ExecuteScript): the plug-in's name and the source, giving the
-/// result as text or the error, and the project's stamp after it.
+/// result as text or the error, and the project's stamp after it. The scripts plug-ins
+/// run while they are used ([`scripts`]) run here too.
 pub fn idle(
     active_comp: Option<&bae_render::effect::CompFacts>,
     stamp: u64,
     script: &mut dyn FnMut(&str, &str) -> bae_aex_host::ipc::ScriptOutcome,
 ) {
+    scripts::serve(script);
     let info = active_comp.map(|c| comp_info(c, 1.0));
     let comp = info.as_ref().map(|c| c.id);
     let plugins: Vec<Arc<Plugin>> = PLUGINS
@@ -1277,13 +1280,17 @@ impl Plugin {
 
 /// An AE effect in BAE's render graph.
 pub struct AexEffect {
-    def: EffectDef,
+    pub(crate) def: EffectDef,
     plugin: std::sync::Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
     /// BAE's own of it.
     pub(crate) own: Option<Own>,
+    /// What BAE draws in its place.
+    pub(crate) ours: Option<Ours>,
+    /// Where it is registered.
+    pub(crate) registries: Option<bae_plugin::AppEffectRegistries>,
     /// It is what renders the effect now: the plug-in failed.
     gave_up: std::sync::atomic::AtomicBool,
     /// What the plug-in keeps of a new one, once asked ([`dialog::new_state`]).
@@ -1295,8 +1302,40 @@ pub struct AexEffect {
     /// It read a layer at another time while it drew, without SmartFX and without having
     /// declared that it does.
     read_times: std::sync::atomic::AtomicBool,
+    /// The sounds it asked for.
+    listening: Mutex<crate::sound::Listening>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
+}
+
+/// What BAE draws in the place of a plug-in's effect, for the effects that use
+/// nothing only the plug-in has (it says which: [`Effect::resolve_alias_by_keys`]).
+#[derive(Clone)]
+pub(crate) struct Ours {
+    pub effect: Arc<dyn Effect>,
+    /// An effect of the project has used something of that.
+    pub plugin_too: bool,
+}
+
+/// The plug-in draws after all, but not on the UI thread, which would wait for it: a
+/// frame without the effect, and then the next one elsewhere ([`Effect::may_wait`]).
+struct Elsewhere(EffectDef);
+
+impl Effect for Elsewhere {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        _input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        bae_gpu::warm_up::request_redraw();
+        Err(bae_render::warming_up(&self.0.name))
+    }
 }
 
 /// An effect of BAE's that a plug-in takes the place of, for when that fails.
@@ -1358,11 +1397,39 @@ impl AexEffect {
             caps,
             options_button: None,
             own: None,
+            ours: None,
+            registries: None,
             gave_up: Default::default(),
             new_state: Default::default(),
             values_off: Mutex::default(),
             read_times: Default::default(),
+            listening: Default::default(),
             values_tried: Default::default(),
+        }
+    }
+
+    /// It again in the registry, with `ours` in its place (`None`: the plug-in draws
+    /// everything): viewers take it for another effect and draw their frames anew.
+    pub(crate) fn again(&self, ours: Option<Ours>) {
+        let Some(registries) = &self.registries else {
+            return;
+        };
+        let mut effect = Self::new(
+            self.def.clone(),
+            self.plugin.clone(),
+            self.params.clone(),
+            self.caps,
+        );
+        effect.options_button = self.options_button.clone();
+        effect.own = self.own.clone();
+        effect.ours = ours;
+        effect.registries = Some(registries.clone());
+        let effect = Arc::new(effect);
+        Self::track(&effect);
+        let id = bae_render::effect::registry_id(&self.def.match_name);
+        let owner = bae_app::Owner::plugin(crate::catalog::OWNER);
+        if let Err(e) = registries.effects.replace(owner, id.as_ref(), effect) {
+            tracing::warn!("{id}: {e}");
         }
     }
 
@@ -1435,6 +1502,7 @@ impl AexEffect {
             same: Vec::new(),
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
+            sounds: Vec::new(),
         }
     }
 
@@ -1620,6 +1688,18 @@ impl AexEffect {
                 }
                 _ => None,
             })
+    }
+
+    /// What the layers sound like that the plug-in asks for.
+    fn listen(
+        &self,
+        params: &EffectParams<'_>,
+        asks: &[SoundAsk],
+    ) -> Result<Vec<Sound>, RunnerError> {
+        crate::sound::listen(params, asks, |index| {
+            let p = self.params.iter().find(|p| p.index == index)?;
+            params.value(p.disk_id.0)?.as_prim_ref().cloned()
+        })
     }
 
     fn param_layers(&self, params: &EffectParams<'_>) -> Vec<(u32, LayerDependency)> {
@@ -1895,6 +1975,7 @@ impl AexEffect {
             && bae_aex_host::gpu_enabled();
         self.caps.threaded_rendering
             && !on_gpu
+            && !self.listening.lock().any(&params.effect.path)
             && !params.ahead.is_empty()
             && params.translated_values.is_none()
             && self.layer_inputs(params.effect).next().is_none()
@@ -2392,6 +2473,10 @@ impl AexEffect {
         }
         let mut context = self.context(params);
         context.same = same;
+        let expected = self.listening.lock().at(&params.effect.path, now);
+        if !expected.is_empty() {
+            context.sounds = self.listen(params, &expected).map_err(|e| e.to_string())?;
+        }
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
@@ -2431,8 +2516,27 @@ impl AexEffect {
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
             steps[1] = Instant::now();
-            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
+            let mut rounds = 0;
+            while let Err(e) =
+                runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)
+            {
+                // It drew with silence: again, with what it listens to.
+                let RunnerError::NeedsSounds(asks) = &e else {
+                    return Err(e);
+                };
+                rounds += 1;
+                if rounds > crate::sound::MOST_ROUNDS {
+                    return Err(e);
+                }
+                self.listening.lock().note(&params.effect.path, asks, now);
+                context.sounds.extend(self.listen(params, asks)?);
+            }
             self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            let unheard = runner.take_unheard();
+            if !unheard.is_empty() {
+                let mut listening = self.listening.lock();
+                listening.unheard(&params.effect.path, &unheard, now);
+            }
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
@@ -2898,14 +3002,43 @@ impl Effect for AexEffect {
         gave_up.then(|| (own.effect.item().clone(), instance.clone()))
     }
 
+    /// What BAE draws in its place, where it does.
+    fn resolve_alias_by_keys(
+        &self,
+        instance: &bae_render::RenderEffect,
+        keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        if let Some(ours) = &self.ours {
+            let drawn = ours.effect.resolve_alias_by_keys(instance, keys);
+            if drawn.is_some() {
+                return drawn;
+            }
+            if !ours.plugin_too {
+                crate::catalog::plugin_draws_too(self, ours);
+                if bae_render::is_interactive_thread() {
+                    return Some((Arc::new(Elsewhere(self.def.clone())), instance.clone()));
+                }
+            }
+        }
+        self.resolve_alias(instance)
+    }
+
+    /// The frames BAE draws are other ones.
+    fn variant(&self) -> u64 {
+        u64::from(self.ours.is_some())
+    }
+
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
+        if self.ours.as_ref().is_some_and(|ours| !ours.plugin_too) {
+            return;
+        }
         self.plugin.prepare(|| default_warm_up(self.params.len()));
     }
 
     /// Its frames wait on its runner for as long as the plug-in works.
     fn may_wait(&self) -> bool {
-        true
+        self.ours.as_ref().is_none_or(|ours| ours.plugin_too)
     }
 
     /// AE's rule: a picture is reused across times unless the plug-in says
@@ -2917,6 +3050,7 @@ impl Effect for AexEffect {
             || self.caps.wide_time_input
             || self.caps.automatic_wide_time_input
             || self.data_moves(params)
+            || self.listening.lock().any(&params.effect.path)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
@@ -3599,6 +3733,115 @@ mod tests {
         // Whoever has the plug-in's still, gets it too.
         let (now, same) = effect.resolve_alias(&instance).unwrap();
         assert!(now.def().plugin.is_none() && same == instance);
+    }
+
+    /// Where Deep Glow is installed BAE draws it, but not an effect with something
+    /// only the plug-in has, and not once the user turned that off. Each time it is
+    /// another effect in the registry: viewers draw their frames anew.
+    #[test]
+    fn baes_glow_stands_in_for_the_installed_one() {
+        use bae_render::effect::{DEEP_GLOW_ID, ParameterKeys};
+        struct Glow(EffectDef);
+        impl Effect for Glow {
+            fn def(&self) -> &EffectDef {
+                &self.0
+            }
+            fn stand_in(&self, plugin: &EffectDef) -> Option<Arc<dyn Effect>> {
+                Some(Arc::new(Glow(plugin.clone())))
+            }
+            /// It draws what has no parameter 9.
+            fn resolve_alias_by_keys(
+                &self,
+                instance: &bae_render::RenderEffect,
+                keys: &mut dyn FnMut(&[u32]) -> Vec<ParameterKeys>,
+            ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+                let draws = instance.param(9).is_none() && keys(&[9]).is_empty();
+                let glow: Arc<dyn Effect> = Arc::new(Glow(self.0.clone()));
+                draws.then(|| (glow, instance.clone()))
+            }
+            fn render(
+                &self,
+                _: &mut EncodeContext<'_>,
+                _: &EffectParams<'_>,
+                input: &GpuImage,
+                _: IRect,
+            ) -> Result<GpuImage, RenderError> {
+                Ok(input.clone())
+            }
+        }
+        let def = |name: &str| EffectDef {
+            match_name: format!("TEST {name}"),
+            name: name.into(),
+            category: "Plugin Everything".into(),
+            plugin: Some(bae_model::effect::PluginRef {
+                id: crate::catalog::OWNER.into(),
+                version: "1".into(),
+            }),
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let registries = bae_plugin::AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let effects = &registries.effects;
+        effects
+            .register_arc(bae_app::Owner::Core, DEEP_GLOW_ID, Arc::new(Glow(def(""))))
+            .unwrap();
+        let theirs = def("Deep Glow");
+        let plugin = unstartable("Deep Glow");
+        let mut first = AexEffect::new(theirs.clone(), plugin, Vec::new(), EffectCaps::default());
+        first.registries = Some(registries.clone());
+        let ours = crate::catalog::drawn_by_bae(&registries, &theirs, true);
+        assert!(ours.is_some());
+        assert!(crate::catalog::drawn_by_bae(&registries, &def("Other"), true).is_none());
+        first.again(ours);
+
+        let id = bae_render::effect::registry_id("TEST Deep Glow").into_owned();
+        let now = || effects.get(&id).unwrap();
+        let instance = |params| bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/glow").unwrap(),
+            effect: "TEST Deep Glow".into(),
+            enabled: true,
+            params,
+        };
+        let plain = instance(Vec::new());
+        let other = instance(vec![(9, Value::Int(2))]);
+        let draws = |e: &bae_render::RenderEffect| {
+            now()
+                .resolve_alias_by_keys(e, &mut |_| Vec::new())
+                .is_some()
+        };
+        assert!(draws(&plain));
+        assert!(!now().may_wait() && now().variant() == 1);
+
+        // The plug-in is needed too now, and viewers have to wait for it elsewhere.
+        let export = now();
+        assert!(!draws(&other));
+        assert!(!Arc::ptr_eq(&export, &now()) && now().may_wait());
+        assert!(draws(&plain) && !draws(&other));
+        let before = now();
+        assert!(!draws(&other) && Arc::ptr_eq(&before, &now()), "once");
+        // An export that began before goes on with what it has.
+        let exported = export.resolve_alias_by_keys(&other, &mut |_| Vec::new());
+        assert!(exported.is_none() && Arc::ptr_eq(&before, &now()));
+        // Its value at another time counts.
+        let keyed = now().resolve_alias_by_keys(&plain, &mut |ids| {
+            let keys = |id: &u32| ParameterKeys {
+                id: *id,
+                keys: Vec::new(),
+                spatial: false,
+                expression: None,
+            };
+            ids.iter().map(keys).collect()
+        });
+        assert!(keyed.is_none());
+
+        crate::catalog::draw_glows(false);
+        assert!(!draws(&plain) && now().may_wait() && now().variant() == 0);
+        crate::catalog::draw_glows(true);
+        assert!(draws(&plain) && now().variant() == 1);
     }
 
     /// The time units of AE's projects (`cdta` of comps at these rates).
