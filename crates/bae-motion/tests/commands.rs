@@ -3822,7 +3822,7 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     };
     spec.attrs.insert(
         "path".into(),
-        bae_model::AttrSpec::with_value(Value::Bezier(square)),
+        bae_model::AttrSpec::with_value(Value::Bezier(square.into())),
     );
     let mask = PrimTree {
         name: "Circle".into(),

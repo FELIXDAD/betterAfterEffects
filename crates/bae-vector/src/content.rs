@@ -5,6 +5,8 @@
 //! directly in code (Ai import, design workspace). [`crate::scene`] turns the
 //! tree into a draw list following AE's order of operations.
 
+use std::sync::Arc;
+
 use bae_anim::EvaluatedPrim;
 use bae_model::{BezierPath, PrimPath, PrimType, Value};
 use kurbo::{Affine, BezPath};
@@ -76,7 +78,7 @@ pub enum PathSource {
     Ellipse(EllipseShape),
     Star(StarShape),
     /// Freeform path (AE "Path", AE-SHP-013).
-    Bezier(BezierPath),
+    Bezier(Arc<BezierPath>),
 }
 
 /// A path item: generates geometry, invisible on its own.
@@ -94,7 +96,7 @@ impl PathItem {
             PathSource::Ellipse(e) => e.to_path(self.direction),
             PathSource::Star(s) => s.to_path(self.direction),
             PathSource::Bezier(b) => match self.direction {
-                Direction::Normal => b.clone(),
+                Direction::Normal => BezierPath::clone(b),
                 Direction::Reversed => reversed(b),
             },
         }
@@ -102,7 +104,10 @@ impl PathItem {
 
     /// The generated path as a kurbo path in group space.
     pub fn to_bez_path(&self) -> BezPath {
-        to_bez_path(&self.to_bezier())
+        match (&self.source, self.direction) {
+            (PathSource::Bezier(b), Direction::Normal) => to_bez_path(b),
+            _ => to_bez_path(&self.to_bezier()),
+        }
     }
 }
 
@@ -288,7 +293,7 @@ fn parse_items(
         } else if *ty == PrimType::PATH {
             let source = match prim.get("path") {
                 Some(Value::Bezier(b)) => b.clone(),
-                _ => BezierPath::default(),
+                _ => Arc::default(),
             };
             path_item(&a, PathSource::Bezier(source))
         } else if *ty == PrimType::RECT {
@@ -668,8 +673,6 @@ impl Attrs<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use kurbo::Point;
 
     use super::*;
@@ -678,12 +681,10 @@ mod tests {
         EvaluatedPrim {
             path: PrimPath::new(path).unwrap(),
             prim_type: Some(ty),
-            attrs: std::sync::Arc::new(
-                attrs
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
-                    .collect::<BTreeMap<_, _>>(),
-            ),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
             children: Vec::new().into(),
         }
     }

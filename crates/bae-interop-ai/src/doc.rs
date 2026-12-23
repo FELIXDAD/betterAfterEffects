@@ -361,7 +361,7 @@ fn path_group(p: &AiPath) -> ShapeGroup {
     };
     for sub in &p.subpaths {
         group.items.push(ShapeItem::Path(PathItem {
-            source: PathSource::Bezier(sub.clone()),
+            source: PathSource::Bezier(sub.clone().into()),
             direction: bae_vector::Direction::Normal,
         }));
     }

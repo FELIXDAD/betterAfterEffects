@@ -3019,7 +3019,7 @@ fn shape_property(
             o.children
                 .iter()
                 .filter(|c| c.is_list(b"shap"))
-                .map(|c| bezier(c, units).map(Value::Bezier))
+                .map(|c| bezier(c, units).map(|path| Value::Bezier(path.into())))
                 .collect()
         })
         .unwrap_or_default();

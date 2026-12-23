@@ -19,9 +19,9 @@ use crate::curve::Curve;
 use crate::effect_params::Share;
 use crate::error::EvalError;
 use crate::evaluated::{
-    AssetInfo, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
+    AssetInfo, Attrs, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer, EvaluatedMask,
     EvaluatedPrim, FrameBlending, LayerSource, LayerSwitches, LightFalloff, LightState, LightType,
-    ReadPrecomp, TrackMatte,
+    ReadPrecomp, TrackMatte, shared_name,
 };
 use crate::expr;
 use crate::schema::{
@@ -459,7 +459,10 @@ pub(crate) struct CompiledComp {
     pub(crate) motion_blur: MotionBlur,
     pub(crate) frame_blending: bool,
     pub(crate) advanced_3d: bool,
-    /// (Boxed: when some come, the others only move along.)
+    #[expect(
+        clippy::vec_box,
+        reason = "each is thousands of bytes: when some come, the others only move along"
+    )]
     pub(crate) layers: Vec<Box<CompiledLayer>>,
     /// Where each layer is in `layers`.
     places: Places,
@@ -625,7 +628,7 @@ pub(crate) struct CompiledEffect {
 pub(crate) struct CompiledPrim {
     pub(crate) path: PrimPath,
     pub(crate) prim_type: Option<PrimType>,
-    pub(crate) attrs: Vec<(String, Prop)>,
+    pub(crate) attrs: Vec<(Arc<str>, Prop)>,
     pub(crate) children: Vec<CompiledPrim>,
     /// Its evaluated form when nothing in it animates: every frame shares it
     /// (1000 shape layers used to rebuild every fill and path each frame).
@@ -1488,7 +1491,12 @@ fn compile_layer(
                     .to_owned(),
                 mode: setting_str(&mv, mt, mk::MODE).unwrap_or_else(|| "add".into()),
                 inverted: setting_bool(&mv, mt, mk::INVERTED),
-                shape: Prop::read(&mv, mty, mk::PATH, Value::Bezier(BezierPath::default())),
+                shape: Prop::read(
+                    &mv,
+                    mty,
+                    mk::PATH,
+                    Value::Bezier(BezierPath::default().into()),
+                ),
                 feather: Prop::read(&mv, mty, mk::FEATHER, Value::Vec2([0.0; 2])),
                 opacity: Prop::read(&mv, mty, mk::OPACITY, Value::Float(100.0)),
                 expansion: Prop::read(&mv, mty, mk::EXPANSION, Value::Float(0.0)),
@@ -1856,7 +1864,7 @@ fn compile_generic(
                 Prop::Curve(c) if holds(name) => Prop::Curve(Box::new(c.held())),
                 prop => prop,
             };
-            Some((name.to_owned(), prop))
+            Some((shared_name(name), prop))
         })
         .collect();
     let known = before.map(|(prim, changed)| (prim.children, changed));
@@ -1881,7 +1889,29 @@ fn compile_prims(
     before: Option<(Vec<CompiledPrim>, &Changed<'_>)>,
 ) -> Vec<CompiledPrim> {
     let (known, changed) = before.unzip();
-    let known = known.unwrap_or_default().into_iter();
+    let mut known = known.unwrap_or_default();
+    // The same ones, as while something in one of thousands is dragged: the others stay where
+    // they are.
+    if let Some(changed) = changed
+        && known.iter().map(|p| &p.path).eq(&paths)
+    {
+        known.retain_mut(|prim| {
+            if !changed.holds.contains(prim.path.as_str()) {
+                return true;
+            }
+            let path = prim.path.clone();
+            let before = std::mem::replace(prim, CompiledPrim::nothing(path.clone()));
+            match compile_generic(stage, &path, depth, Some((before, changed))) {
+                Some(new) => {
+                    *prim = new;
+                    true
+                }
+                None => false,
+            }
+        });
+        return known;
+    }
+    let known = known.into_iter();
     let mut known: FxHashMap<PrimPath, CompiledPrim> = known.map(|p| (p.path.clone(), p)).collect();
     let paths = paths.iter();
     paths
@@ -1909,7 +1939,7 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
     for animator in animators {
         let mut live = false;
         for s in &mut animator.children {
-            let kind = s.attrs.iter().find_map(|(n, p)| match (n.as_str(), p) {
+            let kind = s.attrs.iter().find_map(|(n, p)| match (&**n, p) {
                 ("selector_type", Prop::Static(Value::Enum(k))) => Some(k.clone()),
                 _ => None,
             });
@@ -1921,7 +1951,7 @@ fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
                     let expression = |s: &CompiledPrim, attr: &str| {
                         s.attrs
                             .iter()
-                            .position(|(n, p)| n == attr && matches!(p, Prop::Expr(_)))
+                            .position(|(n, p)| **n == *attr && matches!(p, Prop::Expr(_)))
                     };
                     if let Some(i) =
                         expression(s, "expression_amount").or_else(|| expression(s, "amount"))
@@ -1965,9 +1995,8 @@ fn finish_selectors(
                 let mut s = s.clone();
                 match ts::selector_type(&s) {
                     "wiggly" => {
-                        let mut attrs = (*s.attrs).clone();
-                        attrs.insert("time".into(), Value::Float(cx.lt.as_seconds()));
-                        s.attrs = Arc::new(attrs);
+                        let now = Value::Float(cx.lt.as_seconds());
+                        s.attrs.insert("time", now);
                     }
                     "expression" => {
                         let count = ts::unit_count(text, ts::based_on(&s));
@@ -2007,9 +2036,7 @@ fn finish_selectors(
                             .unwrap_or([100.0; 3]);
                             values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));
                         }
-                        let mut attrs = (*s.attrs).clone();
-                        attrs.insert("values".into(), Value::FloatList(values));
-                        s.attrs = Arc::new(attrs);
+                        s.attrs.insert("values", Value::FloatList(values));
                     }
                     _ => {}
                 }
@@ -2727,7 +2754,7 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
         mode: m.mode.clone(),
         inverted: m.inverted,
         shape: match m.shape.sample(cx) {
-            Value::Bezier(b) => b,
+            Value::Bezier(b) => Arc::unwrap_or_clone(b),
             _ => BezierPath::default(),
         },
         feather: match m.feather.sample(cx) {
@@ -2769,11 +2796,11 @@ fn sample_generic(p: &CompiledPrim, cx: &Cx<'_, '_>) -> EvaluatedPrim {
     EvaluatedPrim {
         path: p.path.clone(),
         prim_type: p.prim_type.clone(),
-        attrs: Arc::new(
+        attrs: Attrs::new(
             p.attrs
                 .iter()
                 .map(|(n, v)| (n.clone(), v.sample(cx)))
-                .collect::<BTreeMap<_, _>>(),
+                .collect(),
         ),
         children: p.children.iter().map(|c| sample_generic(c, cx)).collect(),
     }
@@ -3779,6 +3806,18 @@ impl crate::FrameReads {
 // ---------------------------------------------------------------------------
 
 impl CompiledPrim {
+    /// In place of one that is being compiled again.
+    fn nothing(path: PrimPath) -> Self {
+        CompiledPrim {
+            path,
+            prim_type: None,
+            attrs: Vec::new(),
+            children: Vec::new(),
+            fixed: None,
+            selector_expr: None,
+        }
+    }
+
     /// The prim at `path` (this one or one below it).
     pub(crate) fn find_prim(&self, path: &str) -> Option<&CompiledPrim> {
         if self.path.as_str() == path {
@@ -3791,7 +3830,7 @@ impl CompiledPrim {
     pub(crate) fn static_str(&self, attr: &str) -> Option<&str> {
         self.attrs
             .iter()
-            .find(|(n, _)| n == attr)
+            .find(|(n, _)| **n == *attr)
             .and_then(|(_, p)| match p {
                 Prop::Static(Value::String(s) | Value::Enum(s)) => Some(s.as_str()),
                 _ => None,
@@ -3800,7 +3839,8 @@ impl CompiledPrim {
 
     fn find(&self, prim: &str, attr: &str) -> Option<&Prop> {
         if self.path.as_str() == prim {
-            return self.attrs.iter().find(|(n, _)| n == attr).map(|(_, p)| p);
+            let mut attrs = self.attrs.iter();
+            return attrs.find(|(n, _)| **n == *attr).map(|(_, p)| p);
         }
         self.children.iter().find_map(|c| c.find(prim, attr))
     }
@@ -3824,11 +3864,11 @@ impl CompiledPrim {
                 Prop::Static(v) => Some((n.clone(), v.clone())),
                 _ => None,
             })
-            .collect::<Option<BTreeMap<_, _>>>()?;
+            .collect::<Option<Vec<_>>>()?;
         Some(EvaluatedPrim {
             path: self.path.clone(),
             prim_type: self.prim_type.clone(),
-            attrs: Arc::new(attrs),
+            attrs: Attrs::new(attrs),
             children: fixed_list(&self.children)?,
         })
     }
@@ -3912,7 +3952,7 @@ impl CompiledLayer {
                     .or_else(|| {
                         self.essential
                             .iter()
-                            .find(|(n, _)| n == attr)
+                            .find(|(n, _)| **n == *attr)
                             .map(|(_, p)| p)
                     }),
             };

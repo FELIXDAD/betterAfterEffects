@@ -293,7 +293,7 @@ fn start_mask_track(
     for m in masks {
         let key = query::to_key_time(cx.stage, m, now);
         if let Some(Value::Bezier(path)) = query::sample_attr(cx.stage, m, "path", key) {
-            paths.push((m.clone(), path));
+            paths.push((m.clone(), std::sync::Arc::unwrap_or_clone(path)));
         }
     }
     if paths.is_empty() {
@@ -323,7 +323,7 @@ fn mask_keys(
         .flat_map(|(t, paths)| {
             paths.iter().map(move |(m, path)| {
                 json!({"path": m, "attr": "path", "time": query::to_key_time(stage, m, *t),
-                       "value": Value::Bezier(path.clone())})
+                       "value": Value::Bezier(path.clone().into())})
             })
         })
         .collect()

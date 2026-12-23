@@ -117,7 +117,7 @@ impl MaskValue {
             Kind::Shape | Kind::ShapePath => [0.0, 0.0],
         };
         let path = match sample("path") {
-            Some(Value::Bezier(p)) => Some(p),
+            Some(Value::Bezier(p)) => Some(std::sync::Arc::unwrap_or_clone(p)),
             _ => None,
         };
         let layer = query::owning_layer(stage, first)?;
@@ -364,7 +364,7 @@ impl MaskValue {
             Kind::Opacity => ("opacity", Value::Float(self.values[0].clamp(0.0, 100.0))),
             Kind::Expansion => ("expansion", Value::Float(self.values[0])),
             Kind::Shape | Kind::ShapePath => match self.shape_path() {
-                Some(p) => ("path", Value::Bezier(p)),
+                Some(p) => ("path", Value::Bezier(p.into())),
                 None => return Vec::new(),
             },
         };

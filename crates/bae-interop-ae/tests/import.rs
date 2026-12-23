@@ -5346,7 +5346,7 @@ fn empty_paths_and_variable_feather_round_trip() {
                 let keys = spec.keyframes.values().map(|k| &k.value);
                 let values = keys.chain(spec.value.as_ref());
                 out.extend(values.filter_map(|v| match v {
-                    Value::Bezier(p) => Some(p.clone()),
+                    Value::Bezier(p) => Some(bae_model::BezierPath::clone(p)),
                     _ => None,
                 }));
             }
@@ -5431,14 +5431,14 @@ fn empty_paths_and_variable_feather_round_trip() {
     };
     let ops = [
         // A path is read with whether it is a RotoBezier's.
-        set("path", Value::Bezier(closed.clone())),
+        set("path", Value::Bezier(closed.clone().into())),
         set("roto_bezier", Value::Bool(false)),
         bae_model::Op::SetKeyframe {
             path: keyed.clone(),
             attr: "path".into(),
             time: *time,
             keyframe: bae_model::Keyframe {
-                value: Value::Bezier(closed),
+                value: Value::Bezier(closed.into()),
                 ..first.clone()
             },
         },
