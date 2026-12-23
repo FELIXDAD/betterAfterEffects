@@ -1232,6 +1232,7 @@ ae_match_names = ["Mettle SkyBox Blur"]
 shader = "shaders/vr_blur.wgsl"
 includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl", "shaders/cascade.wgsl"]
 identity_when = "params.blurriness == 0"
+cost = "24"
 
 [effect.roi]
 whole_input = true
@@ -1376,6 +1377,7 @@ ae_match_names = ["Mettle SkyBox Glow"]
 shader = "shaders/vr_glow.wgsl"
 includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl", "shaders/cascade.wgsl"]
 identity_when = "params.glow_brightness == 0"
+cost = "24"
 
 [effect.roi]
 whole_input = true
