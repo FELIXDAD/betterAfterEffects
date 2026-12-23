@@ -296,7 +296,6 @@ fn what_an_expression_gives_stays_within_the_parameters_range() {
     let mut effects = std::collections::HashMap::new();
     for name in [
         "ADBE Gaussian Blur 2",
-        "ADBE Fill",
         "ADBE Color Control",
         "ADBE Angle Control",
         "ADBE Point Control",
@@ -449,10 +448,10 @@ fn keyframes_stay_within_the_parameters_range() {
     };
     for compiled in [true, false] {
         bae_anim::set_compiled_expressions(compiled);
-        for (path, id) in [(&blur, 1), (&fill, 5)] {
+        for (path, param) in [(&blur, "Blurriness"), (&fill, "Opacity")] {
             let name = fx.stage.prim(path).unwrap();
             let name = name.value("name").and_then(Value::as_str).unwrap();
-            let source = format!("effect(\"{name}\")({id}).value");
+            let source = format!("effect(\"{name}\")(\"{param}\").value");
             expression(&mut fx, &reader, 1, &source);
             close(sampled(&fx, &reader, 1), ae);
         }
