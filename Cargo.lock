@@ -827,6 +827,7 @@ name = "bae-interop-ae"
 version = "0.2.0"
 dependencies = [
  "bae-anim",
+ "bae-color",
  "bae-interop-psd",
  "bae-model",
  "effectcraft-psd",

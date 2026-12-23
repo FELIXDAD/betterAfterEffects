@@ -529,6 +529,7 @@ const ZH: &[(&str, &str)] = &[
         "a working gamma other than 2.2 and 2.4",
         "2.2 和 2.4 以外的工作伽马",
     ),
+    ("the working space {name}", "工作空间“{name}”"),
     ("content of kind {kind}", "{kind} 类型的内容"),
     (
         "layer styles read from an AE project (BAE does not take them over yet)",
