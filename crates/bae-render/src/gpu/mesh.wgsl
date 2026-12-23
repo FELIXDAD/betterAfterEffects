@@ -230,7 +230,7 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     let f0 = mix(vec3<f32>(dielectric * dielectric), base.rgb, metallic);
     let nv = max(dot(n, v), 1e-4);
     // After Effects 26.2.1's material, from its pictures of spheres of 14
-    // materials under a lamp (mean difference below half an 8-bit level). What
+    // materials under a lamp (mean difference at most one 8-bit level). What
     // is not a metal mirrors less the rougher it is; of what a surface mirrors,
     // the square of the roughness goes everywhere, as from a matt one.
     let rough2 = rough * rough;
