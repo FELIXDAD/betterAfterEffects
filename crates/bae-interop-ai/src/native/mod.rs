@@ -72,6 +72,8 @@ struct Node {
     opacity: f64,
     blend: BlendMode,
     hidden: bool,
+    /// It has an opacity mask.
+    masked: bool,
     children: Vec<Node>,
 }
 
@@ -179,6 +181,7 @@ impl Default for Node {
             opacity: 1.0,
             blend: BlendMode::Normal,
             hidden: false,
+            masked: false,
             children: Vec::new(),
         }
     }
@@ -391,6 +394,18 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                     setup.comment(rest);
                     boards.line(rest, &mut out.boards);
                 }
+                // Of the object just ended, or of the layer.
+                "_/Mask :" => {
+                    let mut settings = lines.by_ref().take(3);
+                    if !settings.any(|l| l == "%_1 /Bool (Disabled) ,") {
+                        let top = open.last_mut().expect("the layer at least");
+                        let of = match top.children.is_empty() {
+                            true => top,
+                            false => top.children.last_mut().expect("there is one"),
+                        };
+                        of.masked = true;
+                    }
+                }
                 // The name of the object just ended; a layer's own is in its `Ln`.
                 _ => {
                     if unnamed
@@ -471,7 +486,7 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
                 add(&mut open, Kind::Group);
                 let new = open.last_mut().and_then(|n| n.children.last_mut());
                 let new = new.expect("just added");
-                new.hidden = look.hidden;
+                (new.hidden, new.masked) = (look.hidden, drawing.masked);
                 new.children.clone_from(&drawing.children);
                 new.children.iter_mut().for_each(|c| c.place(place));
                 (unnamed, unpainted) = (true, true);
@@ -592,6 +607,10 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
         out.lack("the colour profile");
     }
     out.layers = open.pop()?.children;
+    // The PDF has what a mask makes of the picture, but no images.
+    if out.masked() && !out.any(&|n| n.image.is_some()) {
+        out.lack("an opacity mask");
+    }
     (!out.layers.is_empty()).then_some(out)
 }
 
@@ -643,6 +662,18 @@ fn union(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
 }
 
 impl Native {
+    /// Whether something in it is as `what` says.
+    fn any(&self, what: &impl Fn(&Node) -> bool) -> bool {
+        fn within(node: &Node, what: &impl Fn(&Node) -> bool) -> bool {
+            what(node) || node.children.iter().any(|n| within(n, what))
+        }
+        self.layers.iter().any(|n| within(n, what))
+    }
+
+    fn masked(&self) -> bool {
+        self.any(&|n| n.masked)
+    }
+
     fn lack(&mut self, what: &str) {
         self.lacks.get_or_insert_with(|| what.to_owned());
     }
@@ -683,6 +714,10 @@ impl Native {
         if let Some(why) = &self.pattern {
             let text = format!("a pattern is shown grey: {why}");
             doc.warnings.push(text);
+        }
+        if self.masked() {
+            let text = "an opacity mask is left out: with images the PDF does not do";
+            doc.warnings.push(text.into());
         }
         let boards = self.boards.iter().map(|b| Board {
             name: b.name.clone(),
