@@ -718,6 +718,8 @@ struct Pixels {
     twice: bool,
     /// The types of layered.wgsl.
     layered: bool,
+    /// Of those, Subscale.
+    subscale: bool,
     /// Octaves are the noise itself and add up (Basic).
     plain: bool,
     /// The first pass has the lattice values.
@@ -730,12 +732,14 @@ impl Pixels {
         lookup: 0,
         twice: true,
         layered: true,
+        subscale: true,
         plain: false,
         stored: false,
     };
 
     fn new(noise: i64, turbulent: bool, kind: i64, stored: bool) -> Self {
         let layered = layered(kind, turbulent);
+        let subscale = layered && kind == 17;
         let twice = second(kind, turbulent).is_some() && !layered;
         let plain = kind == 1 && stored;
         if turbulent {
@@ -744,6 +748,7 @@ impl Pixels {
                 lookup: GRADIENT,
                 twice: twice || !stored,
                 layered,
+                subscale,
                 plain,
                 stored,
             };
@@ -760,6 +765,7 @@ impl Pixels {
             },
             twice,
             layered,
+            subscale,
             plain,
             stored,
         }
@@ -772,17 +778,22 @@ impl Pixels {
                 lookup,
                 twice,
                 layered: false,
+                subscale: false,
                 plain,
                 stored: true,
             })
         });
-        let stored = stored.chain([BLOCK, LINEAR, SPLINE].map(|lookup| Self {
-            lookup,
-            twice: false,
-            layered: true,
-            plain: false,
-            stored: true,
-        }));
+        let layered = [BLOCK, LINEAR, SPLINE].into_iter().flat_map(|lookup| {
+            [false, true].map(|subscale| Self {
+                lookup,
+                twice: false,
+                layered: true,
+                subscale,
+                plain: false,
+                stored: true,
+            })
+        });
+        let stored = stored.chain(layered);
         stored.chain([Self::DIRECT, Self::new(0, true, 1, false)])
     }
 }
@@ -801,6 +812,7 @@ fn pixel_kernel(
         lookup,
         twice,
         layered,
+        subscale,
         plain,
         stored,
     } = pixels;
@@ -809,7 +821,8 @@ fn pixel_kernel(
         entry: "main".into(),
         variant: gpu::format_key(format)
             ^ u64::from(
-                lookup << 4
+                lookup << 5
+                    | u32::from(subscale) << 4
                     | u32::from(layered) << 3
                     | u32::from(plain) << 2
                     | u32::from(twice) << 1
@@ -839,8 +852,13 @@ fn pixel_kernel(
                 } else {
                     "fn layered(pixel: vec2<f32>) -> f32 { return 0.0; }\n"
                 },
+                &if subscale {
+                    [bae_gpu::wgsl!("subscale.wgsl"), &own_values()].concat()
+                } else {
+                    "fn subscale(pixel: vec2<f32>, f: f32) -> f32 { return 0.0; }\n".into()
+                },
                 &format!(
-                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst LAYERED = {layered};\nconst PLAIN = {plain};\nconst STORED = {stored};\n"
+                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst LAYERED = {layered};\nconst SUBSCALE = {subscale};\nconst PLAIN = {plain};\nconst STORED = {stored};\n"
                 ),
             ]
             .concat()
@@ -855,6 +873,18 @@ fn pixel_kernel(
             workgroup: [8, 8, 1],
         })
     })
+}
+
+/// values.wgsl once more for pixels that work out the values they read
+/// themselves: `own_noise_at`. A choice at every read made all of them slower.
+fn own_values() -> String {
+    let mut own = bae_gpu::wgsl!("values.wgsl").replace("if STORED {", "if false {");
+    let first = own.find("fn value(").expect("the first function");
+    own.drain(..first);
+    for name in ["value(", "corners(", "block_at(", "spline_at(", "noise_at("] {
+        own = own.replace(name, &format!("own_{name}"));
+    }
+    own
 }
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
