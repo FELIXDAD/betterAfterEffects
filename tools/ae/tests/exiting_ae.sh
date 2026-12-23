@@ -69,4 +69,22 @@ log=$(BAE_AE_SOURCE_ONLY=1 BAE_AE_EXIT_WAIT=1 bash -c 'source "$0" status && kil
   && fail "kill_ae succeeded while AE stayed in the process table"
 grep -q "still exiting after 1s (ps state UE)" <<<"$log" || fail "wrong reason: $log"
 (( $(date +%s) - t0 < 5 )) || fail "kill_ae waited past its limit"
+rm "$dir/stuck"
+
+# 4. AE crashes while it starts and the reporter holds it: `start` ends the reporter
+# and says so at once instead of waiting for AE to be ready.
+export NEW_AE=$(spawn) NEW_REPORTER=$(spawn); pids+=("$NEW_AE" "$NEW_REPORTER")
+: > "$dir/ae"; : > "$dir/reporter"
+t0=$(date +%s)
+log=$(BAE_AE_SOURCE_ONLY=1 bash -c '
+  source "$0" status
+  install() { :; }
+  open() {
+    echo "$NEW_AE" > "$FAKE_DIR/ae"; echo "$NEW_REPORTER" > "$FAKE_DIR/reporter"
+    (sleep 0.8; kill -9 "$NEW_AE") >/dev/null 2>&1 &
+  }
+  start' "$AECTL" 2>&1) && fail "start succeeded with an AE that crashed"
+grep -q "crashed while starting (pid $NEW_AE)" <<<"$log" || fail "wrong reason: $log"
+kill -0 "$NEW_REPORTER" 2>/dev/null && fail "the crash reporter was not ended"
+(( $(date +%s) - t0 < 10 )) || fail "start waited for an AE that had crashed"
 echo PASS
