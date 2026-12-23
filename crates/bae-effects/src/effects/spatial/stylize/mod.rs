@@ -9,7 +9,7 @@ use crate::{
     params::Params,
 };
 use bae_model::EffectDef;
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, Store};
 
 pub(in crate::effects::spatial) use definitions::options_zh;
 
@@ -240,7 +240,7 @@ impl Stylize {
                             0.,
                         ],
                     ],
-                    params.float,
+                    params.store(),
                 )
             }
             Kind::Cartoon => cartoon(target, &input, out, p),
@@ -279,7 +279,7 @@ fn motion_tile(
             &sampled,
             shape,
             &[[layer.x0 as f32, w as f32, width as f32, 1.]],
-            true,
+            Store::All,
         )?;
     }
     if height < h {
@@ -291,7 +291,7 @@ fn motion_tile(
             &sampled,
             shape,
             &[[layer.y0 as f32, h as f32, height as f32, 0.]],
-            true,
+            Store::All,
         )?;
     }
     dispatch(
@@ -316,7 +316,7 @@ fn motion_tile(
             ],
             [cx - hw, cy - hh, cx + hw, cy + hh],
         ],
-        p.p.float,
+        p.p.store(),
     )
 }
 
@@ -344,7 +344,7 @@ fn cartoon(
             input,
             field.inflate(radius.ceil() as i32).intersect(&input.rect),
             &[[1., 0., radius, threshold]],
-            true,
+            Store::All,
         )?;
         dispatch(
             target,
@@ -353,7 +353,7 @@ fn cartoon(
             &wide,
             field,
             &[[0., 1., radius, threshold]],
-            true,
+            Store::All,
         )?
     } else {
         input.clone()
@@ -373,13 +373,13 @@ fn cartoon(
                 width as f32,
                 (p.f(15).clamp(-100., 100.) * 0.01) as f32,
             ]],
-            p.p.float || mode == 3,
+            if mode == 3 { Store::All } else { p.p.store() },
         )?
     };
     if mode == 1 {
         return Ok(fill);
     }
-    let luma = dispatch(target, "cartoon_luma", &soft, &soft, field, &[], true)?;
+    let luma = dispatch(target, "cartoon_luma", &soft, &soft, field, &[], Store::All)?;
     let [narrow, wide] = cartoon_sigmas(width);
     let edge_roi = cartoon_edge_roi(p, out).intersect(&input.rect);
     let narrow = blurred(target, &luma, narrow, Edge::Repeat, edge_roi)?;
@@ -399,7 +399,7 @@ fn cartoon(
             ],
             [cartoon_edge_shift(p) as f32, 0., 0., 0.],
         ],
-        true,
+        Store::All,
     )?;
     dispatch(
         target,
@@ -408,7 +408,7 @@ fn cartoon(
         &stroke,
         out,
         &[[flag(mode == 2), 0., 0., 0.]],
-        p.p.float,
+        p.p.store(),
     )
 }
 
@@ -465,7 +465,7 @@ fn roughen(
             [p.f(8) as f32, phase as f32, period as f32, p.f(14) as f32],
             color(p, 10),
         ],
-        p.p.float,
+        p.p.store(),
     )
 }
 
@@ -488,7 +488,7 @@ fn radial_shadow(
             color(p, 1),
             [if p.popup(6) == 2 { p.f(7) as f32 } else { 0. }, 0., 0., 0.],
         ],
-        true,
+        Store::All,
     )?;
     let soft = blurred(target, &projected, [sigma; 2], Edge::Transparent, out)?;
     if p.b(8) {
@@ -501,6 +501,6 @@ fn radial_shadow(
         &soft,
         out,
         &[],
-        p.p.float,
+        p.p.store(),
     )
 }

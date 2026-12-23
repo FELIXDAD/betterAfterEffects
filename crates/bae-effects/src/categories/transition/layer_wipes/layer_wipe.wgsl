@@ -144,6 +144,5 @@ fn main(@builtin(global_invocation_id) id:vec3u){
     let size=max(vec2f(1),vec2f(u.rect.zw-u.rect.xy));let pos=vec2f(p)+0.5;
     var c=vec4f(0);
     if u.frame.w>0.5{c=card_wipe(pos,size);}else{c=image_wipe(pos);}
-    if u.frame.z==0.0{c=vec4f(clamp(c.rgb,vec3f(0),vec3f(saturate(c.a))),saturate(c.a));}
-    textureStore(out,vec2i(id.xy),c);
+    textureStore(out,vec2i(id.xy),fx_stored(c,u32(u.frame.z)));
 }

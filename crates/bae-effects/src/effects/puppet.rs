@@ -541,7 +541,8 @@ impl TargetEffect for Puppet {
         image_grid::image_coords(&mut u, 0, input, grid);
         u.i32s(32, &image_grid::rect4(roi))
             .u32(48, columns)
-            .u32(52, mesh.tris.len() as u32);
+            .u32(52, mesh.tris.len() as u32)
+            .u32(56, p.store() as u32);
         let offset = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
             &pipeline,
@@ -692,6 +693,7 @@ fn trace_kernel(
                 label: TRACE_LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("puppet_trace.wgsl"),
                 ]
@@ -726,6 +728,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
                 label: LABEL,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("puppet.wgsl"),
                 ]

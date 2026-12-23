@@ -6,6 +6,7 @@ use std::sync::Arc;
 use super::BLURRINESS_TO_SIGMA;
 use crate::{
     EffectTarget, blur,
+    common::STORED,
     effects::image_grid,
     gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter},
     params::Params,
@@ -42,7 +43,9 @@ fn pipeline(
         }
         Ok(KernelSource {
             label: "bae.effects.channel-blur",
-            wgsl: SOURCE.replace("WORKING_FORMAT", blur::format_name(format)?),
+            wgsl: [STORED, SOURCE]
+                .concat()
+                .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
             bindings,
             workgroup: [8, 8, 1],
@@ -175,7 +178,7 @@ pub(super) fn render(
         .u32(224, u32::from(axes[0]))
         .u32(228, u32::from(axes[1]))
         .u32(232, u32::from(repeat))
-        .u32(236, u32::from(v.p.float))
+        .u32(236, v.p.store() as u32)
         .f32(240, native as f32)
         .u32(244, u32::from(same_level))
         .i32(248, halo)

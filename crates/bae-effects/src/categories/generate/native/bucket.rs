@@ -23,6 +23,7 @@ fn kernel(
         || {
             let wgsl = [
                 image_grid::CHANNEL_MATH,
+                crate::common::STORED,
                 bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                 bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl"),
                 bae_gpu::wgsl!("bucket.wgsl"),
@@ -122,8 +123,8 @@ impl TargetEffect for PaintBucket {
                 108,
                 u32::from(v.b(9))
                     | u32::from(v.b(7)) << 1
-                    | u32::from(p.float) << 2
-                    | u32::from(distance) << 3,
+                    | u32::from(distance) << 3
+                    | (p.store() as u32) << 4,
             )
             .f32(112, v.f(10) as f32 * 0.01);
         let format = target.format();

@@ -24,7 +24,7 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
@@ -32,7 +32,7 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16;
+const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16 + 16;
 /// `args` of [`Pixels`].
 const ARGS: u32 = 5;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
@@ -356,17 +356,12 @@ const PLAIN: &str = "
 fn first(c: vec4<f32>) -> vec4<f32> { return c; }
 fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
 ";
-/// The blur's input, for `last`, and what it returns below 32 bpc.
+/// The blur's input, for `last`.
 const ORIGINAL: &str = "
 @group(0) @binding(3) var original: texture_2d<f32>;
 fn original_at(p: vec2<i32>) -> vec4<f32> {
     if any(p < u.original_rect.xy) || any(p >= u.original_rect.zw) { return vec4<f32>(0.0); }
     return premultiplied(textureLoad(original, p - u.original_origin, 0), u.original_alpha);
-}
-fn in_range(c: vec4<f32>, float: bool) -> vec4<f32> {
-    if float { return c; }
-    let a = saturate(c.a);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
 }
 ";
 
@@ -402,7 +397,7 @@ fn kernel(
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
-        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt);
+        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED;
         let lines = lines(format);
         wgsl += &format!(
             "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
@@ -644,6 +639,8 @@ pub struct Plan {
     pub output: IRect,
     /// Input region read (before clamping to the input rect).
     pub read: IRect,
+    /// How the output is written ([`Self::stored`]).
+    store: Store,
 }
 
 fn inflate_xy(r: IRect, x: i32, y: i32) -> IRect {
@@ -765,6 +762,7 @@ fn plan_levels(
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -830,6 +828,7 @@ pub(crate) fn reduce_level(
         steps: vec![step],
         output,
         read: r,
+        store: Store::All,
     }
     .encode(target, input)
 }
@@ -866,6 +865,7 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -1083,6 +1083,7 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         steps,
         output,
         read: inflate_xy(output, x, y),
+        store: Store::All,
     }
 }
 
@@ -1182,6 +1183,7 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -1201,18 +1203,26 @@ impl Plan {
 
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
-    /// `float`: the kernel's negative lobe stays below black (32 bpc, measured
-    /// in AE 26.2.1) instead of stopping there.
+    /// The kernel's negative lobe stays below black (32 bpc, measured in AE
+    /// 26.2.1), or stops there: [`Self::stored`].
     #[must_use]
-    pub fn in_linear_light(mut self, gamma: f64, float: bool) -> Self {
+    pub fn in_linear_light(mut self, gamma: f64) -> Self {
         for s in &mut self.steps {
             if s.src == 0 {
                 s.load_gamma = gamma as f32;
             }
             if s.dst.is_none() {
-                s.store_gamma = (1.0 / gamma) as f32 * if float { -1.0 } else { 1.0 };
+                s.store_gamma = (1.0 / gamma) as f32;
             }
         }
+        self
+    }
+
+    /// Its output is an effect's result ([`bae_render::EffectParams::store`]);
+    /// otherwise it is written as it is.
+    #[must_use]
+    pub fn stored(mut self, how: Store) -> Self {
+        self.store = how;
         self
     }
 
@@ -1346,7 +1356,8 @@ impl Plan {
                 .f32(560, s.ends[0])
                 .f32(564, s.ends[1])
                 .u32(568, s.ends_from)
-                .f32(572, givers.map_or(0.0, |givers| givers.step));
+                .f32(572, givers.map_or(0.0, |givers| givers.step))
+                .u32(656, s.dst.map_or(self.store, |_| Store::All) as u32);
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
                     w.f32(576 + i * 16 + j * 4, *v);

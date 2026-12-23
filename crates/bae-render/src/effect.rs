@@ -636,8 +636,11 @@ pub struct EffectParams<'a> {
     /// for 32 bpc Color" clip.
     pub float: bool,
     /// `input` can hold values outside `[0, 1]` though `float` is off: the
-    /// effect before left them ([`Effect::keeps_range`]).
+    /// effect before left them ([`Effect::range`]).
     pub open_input: bool,
+    /// The result is whole numbers in After Effects, 0 to 255 or 32768
+    /// ([`Self::store`]): not between two effects it runs on the GPU.
+    pub whole: bool,
     /// 16-bpc integer project (AE uses 32768 for white).
     pub sixteen_bpc: bool,
     /// Comp shutter angle in degrees (AE default 180).
@@ -705,6 +708,7 @@ impl<'a> EffectParams<'a> {
             purpose: RenderPurpose::Preview,
             float: false,
             open_input: false,
+            whole: false,
             sixteen_bpc: false,
             shutter_angle: 180.0,
             shutter_phase: -90.0,
@@ -718,7 +722,55 @@ impl<'a> EffectParams<'a> {
     }
 }
 
+/// How After Effects hands pictures from one effect to the next in 8 and 16
+/// bpc, with GPU acceleration on (its default): effects on the GPU work with
+/// floats and leave them to the next one there; everything else reads and
+/// writes whole numbers from black to white, and so do layers, compositions
+/// and adjustment layers after the last effect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Range {
+    /// After Effects runs it on the GPU: nothing is rounded between two of
+    /// these.
+    pub gpu: bool,
+    /// Works with the values outside `[0, 1]` that the effect before left.
+    pub takes: bool,
+    /// Leaves such values to the next effect, where that one takes them.
+    pub gives: bool,
+}
+
+/// How a shader writes an effect's result (`fx_stored` in WGSL).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Store {
+    /// Cut off below black and above white.
+    #[default]
+    Cut = 0,
+    /// As it is.
+    All = 1,
+    /// Cut off and rounded to 255 steps.
+    Whole8 = 2,
+    /// Cut off and rounded to 32768 steps.
+    Whole16 = 3,
+}
+
 impl EffectParams<'_> {
+    /// How the result is written.
+    pub fn store(&self) -> Store {
+        match (self.float, self.whole, self.sixteen_bpc) {
+            (true, ..) => Store::All,
+            (_, false, _) => Store::Cut,
+            (_, _, false) => Store::Whole8,
+            (_, _, true) => Store::Whole16,
+        }
+    }
+
+    /// How a step on the way to the result is written.
+    pub fn step(&self) -> Store {
+        match self.float {
+            true => Store::All,
+            false => Store::Cut,
+        }
+    }
+
     /// Raw value of parameter `id`.
     pub fn value(&self, id: u32) -> Option<&Value> {
         match self.translated_values {
@@ -891,12 +943,10 @@ pub trait Effect: Send + Sync {
     /// The parameter definition (same object as in `bae_model::EffectRegistry`).
     fn def(&self) -> &EffectDef;
 
-    /// In 8 and 16 bpc, whether what it makes below black and above white
-    /// reaches the next effect, where that one says so too: AE's effects that
-    /// run on the GPU without limiting themselves. Every other result is cut
-    /// off, and so is that of a layer's last effect.
-    fn keeps_range(&self) -> bool {
-        false
+    /// What becomes of values outside black and white, and of fractions of a
+    /// level, next to this effect in 8 and 16 bpc.
+    fn range(&self) -> Range {
+        Range::default()
     }
 
     /// Whether this effect contributes a render node. Parameter-only controls

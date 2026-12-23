@@ -63,6 +63,9 @@ pub const FRAME_INPUT_OPAQUE: u32 = 32;
 
 /// 16 bits per channel, with integer quantization.
 pub const FRAME_16_BPC: u32 = 64;
+/// The pass writes the effect's result and After Effects has whole numbers
+/// there (`EffectParams::whole`): `bae_depth_clamp` rounds as well.
+pub const FRAME_WHOLE: u32 = 128;
 
 /// Summary of what the prelude provides, for documentation and error messages.
 pub const PRELUDE_DOC: &str = "\
@@ -219,6 +222,7 @@ const BAE_FRAME_INPUT_STRAIGHT: u32 = 16u;
 const BAE_FRAME_INPUT_OPAQUE: u32 = 32u;
 
 const BAE_FRAME_16_BPC: u32 = 64u;
+const BAE_FRAME_WHOLE: u32 = 128u;
 const BAE_FRAME_HIGH_QUALITY: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> frame: BaeFrame;
@@ -293,14 +297,21 @@ fn bae_store(p: vec2<i32>, c: vec4<f32>) {
     let _ = writeln!(
         s,
         "
-// 8 / 16 bpc: premultiplied colour clamped like an integer buffer (straight
-// values in [0, 1]); 32 bpc keeps what the target can hold.
+// 8 / 16 bpc: premultiplied colour as an integer buffer holds it (straight
+// values in [0, 1], the result rounded where After Effects has one); 32 bpc
+// keeps what the target can hold.
 fn bae_depth_clamp(c: vec4<f32>) -> vec4<f32> {{
     if ((frame.flags & BAE_FRAME_FLOAT) != 0u) {{
         return {kept};
     }}
     let a = clamp(c.a, 0.0, 1.0);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
+    let rgb = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a));
+    if ((frame.flags & BAE_FRAME_WHOLE) == 0u || a == 0.0) {{
+        return vec4<f32>(rgb, a);
+    }}
+    let steps = select(255.0, 32768.0, (frame.flags & BAE_FRAME_16_BPC) != 0u);
+    let alpha = round(a * steps) / steps;
+    return vec4<f32>(round(rgb / a * steps) / steps * alpha, alpha);
 }}"
     );
     s.push_str(

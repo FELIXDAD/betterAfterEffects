@@ -337,7 +337,7 @@ fn warp(
         .transpose()?;
     let aux = [second.as_ref(), Some(&own), soft.as_ref()];
     s.shader
-        .dispatch(target, v, roi, input, aux, [s.mode, far as u32])
+        .dispatch_last(target, v, roi, input, aux, [s.mode, far as u32])
 }
 
 /// CC Glass Wipe's border is cut first, then softened.
@@ -353,7 +353,7 @@ fn glass(
     if !(v.f(1) > 0.0 && v.f(1) < 100.0) {
         return s
             .shader
-            .dispatch(target, v, roi, input, [second.as_ref()], [s.mode, 0]);
+            .dispatch_last(target, v, roi, input, [second.as_ref()], [s.mode, 0]);
     }
     let gradient = other(target, p, input, 3);
     let all = layer(v, roi);
@@ -368,5 +368,6 @@ fn glass(
         })?;
     }
     let aux = [second.as_ref(), Some(&soft)];
-    s.shader.dispatch(target, v, roi, input, aux, [s.mode, 2])
+    s.shader
+        .dispatch_last(target, v, roi, input, aux, [s.mode, 2])
 }

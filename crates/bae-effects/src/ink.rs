@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::DVec2;
 
 use bae_model::{EffectDef, PrimPath, Time};
-use bae_render::effect::{Colors, LayerDependency, MaskSelect, Transparency};
+use bae_render::effect::{Colors, LayerDependency, MaskSelect, Range, Transparency};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
 use crate::categories::distort;
@@ -264,24 +264,92 @@ const ALPHA_ONLY: &[&str] = &[
     "CS LineSweep",
 ];
 
-/// Effects that After Effects runs on the GPU without limiting what they make:
-/// in 8 and 16 bpc, values outside black and white pass from one of these to
-/// the next, and nowhere else (26.2.1, GPU acceleration on as it is by
-/// default; each effect between two Exposures, 153 effects).
-const KEEPS_RANGE: &[&str] = &[
-    "ADBE Drop Shadow",
-    "ADBE Exposure2",
-    "ADBE GROW BOUNDS",
-    "ADBE Linear Wipe",
-    "ADBE Minimax",
-    "ADBE Posterize",
-    "ADBE Roughen Edges",
-    "ADBE Set Channels",
-    "ADBE Set Matte3",
-    "ADBE Shift Channels",
-    "ADBE Tritone",
-    "ADBE Venetian Blinds",
+/// What passes between two effects in 8 and 16 bpc ([`Range`]), for those that
+/// After Effects 26.2.1 runs on the GPU (GPU acceleration on, as it is by
+/// default). All others read and write whole numbers from black to white.
+/// Measured with 213 effects: docs/effects/value-range.md.
+const RANGES: &[(Range, &[&str])] = &[
+    (
+        Range {
+            gpu: true,
+            takes: true,
+            gives: true,
+        },
+        &[
+            "ADBE Box Blur2",
+            "ADBE Cineon Converter2",
+            "ADBE Drop Shadow",
+            "ADBE Exposure2",
+            "ADBE GROW BOUNDS",
+            "ADBE Linear Wipe",
+            "ADBE Minimax",
+            "ADBE Noise2",
+            "ADBE Posterize",
+            "ADBE Ramp",
+            "ADBE Roughen Edges",
+            "ADBE Set Channels",
+            "ADBE Set Matte3",
+            "ADBE Shift Channels",
+            "ADBE Tritone",
+            "ADBE Venetian Blinds",
+            "Mettle SkyBox Blur",
+            "Mettle SkyBox Chromatic Aberrat",
+            "Mettle SkyBox Color Gradients",
+            "Mettle SkyBox Converter",
+            "Mettle SkyBox Denoise",
+            "Mettle SkyBox Digital Glitch",
+            "Mettle SkyBox Fractal Noise",
+            "Mettle SkyBox Glow",
+            "Mettle SkyBox Project 2D",
+            "Mettle SkyBox Rotate Sphere",
+            "Mettle SkyBox Sharpen",
+            "Mettle SkyBox Viewer",
+        ],
+    ),
+    // Their result is cut off.
+    (
+        Range {
+            gpu: true,
+            takes: true,
+            gives: false,
+        },
+        &[
+            "ADBE Brightness & Contrast 2",
+            "ADBE Easy Levels2",
+            "ADBE Fractal Noise",
+            "ADBE Gaussian Blur 2",
+            "ADBE HUE SATURATION",
+            "ADBE Invert",
+            "ADBE Lumetri",
+            "ADBE Motion Blur",
+            "ADBE Pro Levels2",
+            "ADBE Sharpen",
+        ],
+    ),
+    // So is what they read, but nothing is rounded.
+    (
+        Range {
+            gpu: true,
+            takes: false,
+            gives: false,
+        },
+        &[
+            "ADBE Change Color",
+            "ADBE Channel Combiner",
+            "ADBE Color Balance (HLS)",
+            "ADBE DigitalVideoLimiter",
+            "ADBE Find Edges",
+            "ADBE Geometry2",
+            "ADBE Glo2",
+            "ADBE Offset",
+        ],
+    ),
 ];
+
+fn range(name: &str) -> Range {
+    let of = RANGES.iter().find(|(_, names)| names.contains(&name));
+    of.map(|(range, _)| *range).unwrap_or_default()
+}
 
 /// Those whose controls tell what they do to alpha and colours.
 const BY_CONTROLS: &[&str] = &[
@@ -332,8 +400,9 @@ fn transparency(def: &EffectDef, params: &EffectParams<'_>) -> Transparency {
     }
 }
 
-/// `effect` with what the lists above say of it, where they do.
-pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
+/// `effect` with what the lists above say of it, where they do. `obsolete`: it
+/// draws for one of AE's obsolete effects, none of which runs on the GPU.
+pub(crate) fn told(effect: Arc<dyn Effect>, obsolete: bool) -> Arc<dyn Effect> {
     let name = effect.def().match_name.as_str();
     let ink = FROM_INK.contains(&name);
     let colors = match name {
@@ -342,20 +411,24 @@ pub(crate) fn told(effect: Arc<dyn Effect>) -> Arc<dyn Effect> {
         _ if BY_CONTROLS.contains(&name) => None,
         _ => Some(Colors::Lost),
     };
-    let range = KEEPS_RANGE.contains(&name);
-    if !ink && !range && colors == Some(Colors::Lost) {
+    let range = if obsolete {
+        Range::default()
+    } else {
+        range(name)
+    };
+    if !ink && range == Range::default() && colors == Some(Colors::Lost) {
         return effect;
     }
     Arc::new(Told(effect, ink, colors, range))
 }
 
 /// An effect, whether it is one of [`FROM_INK`], what it does to the colours
-/// under transparent pixels (`None`: its controls tell), and whether it is one
-/// of [`KEEPS_RANGE`].
-struct Told(Arc<dyn Effect>, bool, Option<Colors>, bool);
+/// under transparent pixels (`None`: its controls tell), and what [`RANGES`]
+/// says.
+struct Told(Arc<dyn Effect>, bool, Option<Colors>, Range);
 
 impl Effect for Told {
-    fn keeps_range(&self) -> bool {
+    fn range(&self) -> Range {
         self.3
     }
 
@@ -499,7 +572,7 @@ impl Effect for Told {
         let out = self.0.render(ctx, params, input, output_roi)?;
         // Settings that change nothing hand the input on as it is.
         if params.open_input && !params.float && out.texture == input.texture {
-            return crate::common::in_range(ctx, &out);
+            return crate::common::stored(ctx, &out, params.store());
         }
         Ok(out)
     }

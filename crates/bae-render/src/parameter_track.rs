@@ -288,6 +288,7 @@ mod tests {
             purpose: crate::RenderPurpose::Preview,
             float: false,
             open_input: false,
+            whole: false,
             sixteen_bpc: false,
             shutter: [0.; 2],
             motion_blur: false,

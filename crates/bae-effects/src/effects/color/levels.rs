@@ -18,7 +18,7 @@ use crate::target::{EffectTarget, TargetEffect};
 use bae_model::{EffectDef, ParamKind, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
-pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16;
+pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16 + 16;
 
 pub(crate) const DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
 /// Where the channels' settings start in the Histogram data.
@@ -184,7 +184,7 @@ impl Levels {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
-        let float = p.float;
+        let (float, how) = (p.float, p.store());
         let p = Params::new(&self.0, p);
         let c = at(&p);
         if roi.is_empty() || c.iter().all(|v| *v == DEFAULT) {
@@ -197,7 +197,8 @@ impl Levels {
         let mut u = UniformWriter::with_size(UNIFORM_BYTES);
         u.i32s(0, &[roi.x0 - input.rect.x0, roi.y0 - input.rect.y0])
             .u32(8, clips(8))
-            .u32(12, clips(9) | (u32::from(!float) << 1));
+            .u32(12, clips(9))
+            .u32(176, how as u32);
         for (ch, v) in c.iter().enumerate() {
             let v = v.map(|x| x as f32);
             u.f32s(16 + ch * 32, &v[..4]).f32(32 + ch * 32, v[4]);

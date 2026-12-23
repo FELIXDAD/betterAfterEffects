@@ -187,7 +187,8 @@ impl TargetEffect for Compound {
         let pass = Pass { roi, layer, grid };
         let mut flags = [self.mode as u32, 0, 0, 0];
         let data;
-        let mut secondary = [0.; 4];
+        let store = p.store() as u32 as f32;
+        let mut secondary = [0., 0., 0., store];
         let mut map = map;
         match self.mode {
             Mode::Gradient => {
@@ -211,13 +212,13 @@ impl TargetEffect for Compound {
                     f32::from(v.b(7)),
                     f32::from(p.float),
                     f32::from(p.sixteen_bpc),
-                    0.,
+                    store,
                 ];
             }
             Mode::Texturize => {
                 let angle = v.f(2).to_radians();
                 flags[1] = v.popup(4) as u32;
-                flags[2] = u32::from(p.float);
+                flags[2] = p.step() as u32;
                 data = [
                     (angle.sin() * p.scale) as f32,
                     (-angle.cos() * p.scale) as f32,
@@ -234,7 +235,7 @@ impl TargetEffect for Compound {
                         .encode(target, &map)?;
                 }
                 flags[1] = u32::from(v.b(6));
-                flags[2] = u32::from(p.float);
+                flags[2] = p.step() as u32;
                 flags[3] = u32::from(has_mask);
                 let rgb = p.color(2).unwrap_or([1., 0., 0., 1.]);
                 data = [rgb[0] as f32, rgb[1] as f32, rgb[2] as f32, v.f(5) as f32];

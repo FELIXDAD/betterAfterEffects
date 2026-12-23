@@ -1,6 +1,6 @@
 //! In 8 and 16 bpc projects an effect's result holds nothing below black or
-//! above white, as in AE, whose pictures are whole numbers there: the next
-//! effect does not see what was cut off.
+//! above white, and nothing between two levels, as in AE, whose pictures are
+//! whole numbers there: the next effect does not see what was cut off.
 mod common;
 
 use bae_gpu::wgpu::TextureFormat::Rgba32Float;
@@ -23,6 +23,15 @@ fn outside(out: &Pixels) -> f32 {
         } else {
             worst.max(off)
         }
+    })
+}
+
+/// How far the straight colour and alpha of `out` are from 8 bpc levels.
+fn between_levels(out: &Pixels) -> f32 {
+    let off = |level: f32| (level - level.round()).abs();
+    (out.data.iter().filter(|c| c[3] > 0.)).fold(0f32, |worst, c| {
+        let worst = worst.max(off(c[3] * 255.));
+        (c[..3].iter()).fold(worst, |worst, v| worst.max(off(v / c[3] * 255.)))
     })
 }
 
@@ -51,6 +60,7 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                     let name = fx.info.match_name.as_str();
                     let mut rng = Rng::of(name);
                     let mut worst = (0f32, 0);
+                    let mut fraction = 0f32;
                     for k in 0..=settings {
                         let params = if k == 0 {
                             Vec::new()
@@ -69,6 +79,7 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                             let image = input.upload(&gpu, Rgba32Float);
                             let p = EffectParams {
                                 open_input,
+                                whole: true,
                                 ..EffectParams::new(&inst)
                             };
                             // (Some colour profiles are not supported.)
@@ -77,12 +88,19 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
                             // (The render graph sees to an input handed on.)
                             (out.texture != image.texture).then(|| Pixels::download(&gpu, &out))
                         };
-                        let kept = fx.effect().keeps_range().then(|| draw(&open, true));
+                        let kept = fx.effect().range().takes.then(|| draw(&open, true));
                         let drawn = [draw(&input, false), kept.flatten()];
                         let off = drawn.iter().flatten().map(outside).fold(0., f32::max);
                         if off > worst.0 {
                             worst = (off, k);
                         }
+                        let off = drawn.iter().flatten().map(between_levels);
+                        fraction = off.fold(fraction, f32::max);
+                    }
+                    // (Layer styles are drawn after a layer's effects.)
+                    if fraction > 0.02 && name != "bae.effects/layer-styles" {
+                        let line = format!("{name}: {fraction} between two levels");
+                        wrong.lock().unwrap().push(line);
                     }
                     if worst.0 > 0.5 / 255. {
                         let line = format!("{name}: {} (setting {})", worst.0, worst.1);
@@ -97,21 +115,15 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// An 8 bpc level after `effects`, one after the other, on a gray of `level`.
-fn after(
-    renderer: &mut Renderer,
-    depth: BitDepth,
-    level: f32,
-    effects: &[(&str, &[(u32, f64)])],
-) -> f32 {
-    let path = |s: &str| PrimPath::new(s).unwrap();
+type Applied<'a> = (&'a str, &'a [(u32, f64)]);
+
+fn path(s: &str) -> PrimPath {
+    PrimPath::new(s).unwrap()
+}
+
+/// `content` with `effects`, one after the other, alone in a composition.
+fn comp(content: LayerContent, effects: &[Applied<'_>]) -> RenderComp {
     let mut comp = RenderComp::new(path("/comps/main"), 16, 16);
-    let color = [level / 255., level / 255., level / 255., 1.];
-    let content = LayerContent::Solid {
-        color,
-        width: 16,
-        height: 16,
-    };
     let mut layer = RenderLayer::new(path("/comps/main/layers/a"), content);
     layer.effects = (effects.iter().enumerate())
         .map(|(i, (name, params))| RenderEffect {
@@ -125,28 +137,51 @@ fn after(
         })
         .collect();
     comp.layers.push(layer);
+    comp
+}
+
+fn gray(level: f32) -> LayerContent {
+    LayerContent::Solid {
+        color: [level / 255., level / 255., level / 255., 1.],
+        width: 16,
+        height: 16,
+    }
+}
+
+/// The 8 bpc level in the middle of `comp`.
+fn shown(renderer: &mut Renderer, depth: BitDepth, comp: &RenderComp) -> f32 {
     let mut request = RenderRequest::full();
     request.depth = depth;
-    let frame = renderer.render_frame(&comp, &request).unwrap();
+    let frame = renderer.render_frame(comp, &request).unwrap();
     let gpu = context().unwrap();
     Pixels::download(&gpu, &frame.image).get(8, 8)[0] * 255.
 }
 
-/// Levels read off After Effects 26.2.1 (8 and 16 bpc, GPU acceleration on).
-#[test]
-fn values_above_white_pass_between_the_effects_they_do_in_after_effects() {
-    let Some(gpu) = context() else { return };
+fn renderer(gpu: &std::sync::Arc<bae_gpu::GpuContext>) -> Renderer {
     let mut renderer = Renderer::new(gpu.clone());
     bae_effects::register(
         &mut bae_model::EffectRegistry::new(),
         renderer.effects_mut(),
     );
-    const UP: (&str, &[(u32, f64)]) = ("ADBE Exposure2", &[(3, 1.)]);
-    const DOWN: (&str, &[(u32, f64)]) = ("ADBE Exposure2", &[(3, -1.)]);
-    const SAME: (&str, &[(u32, f64)]) = ("ADBE Exposure2", &[(3, 0.)]);
-    const HALF: (&str, &[(u32, f64)]) = ("ADBE CHANNEL MIXER", &[(1, 50.), (6, 50.), (11, 50.)]);
-    const DOUBLE: (&str, &[(u32, f64)]) =
-        ("ADBE CHANNEL MIXER", &[(1, 200.), (6, 200.), (11, 200.)]);
+    renderer
+}
+
+const UP: Applied<'_> = ("ADBE Exposure2", &[(3, 1.)]);
+const DOWN: Applied<'_> = ("ADBE Exposure2", &[(3, -1.)]);
+
+/// Levels read off After Effects 26.2.1 (8 and 16 bpc, GPU acceleration on).
+#[test]
+fn values_above_white_pass_between_the_effects_they_do_in_after_effects() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    const SAME: Applied<'_> = ("ADBE Exposure2", &[(3, 0.)]);
+    const HALF: Applied<'_> = ("ADBE CHANNEL MIXER", &[(1, 50.), (6, 50.), (11, 50.)]);
+    const DOUBLE: Applied<'_> = ("ADBE CHANNEL MIXER", &[(1, 200.), (6, 200.), (11, 200.)]);
+    // Clipping off, which 8 and 16 bpc do not mind.
+    const LEVELS: Applied<'_> = ("ADBE Easy Levels2", &[(7, 0.5), (8, 2.), (9, 2.)]);
+    const BOX: Applied<'_> = ("ADBE Box Blur2", &[(1, 2.), (4, 1.)]);
+    const GAUSS: Applied<'_> = ("ADBE Gaussian Blur 2", &[(1, 2.), (3, 1.)]);
+    const GLOW: Applied<'_> = ("ADBE Glo2", &[(4, 0.)]);
     let most = tolerance_scale(&gpu);
     for depth in [BitDepth::Bpc8, BitDepth::Bpc16] {
         for (effects, want) in [
@@ -156,14 +191,59 @@ fn values_above_white_pass_between_the_effects_they_do_in_after_effects() {
             (&[UP, SAME, DOWN], 220.),
             (&[DOUBLE, DOWN], 191.),
             (&[UP, SAME], 255.),
+            // Takes them, but cuts its own.
+            (&[UP, LEVELS], 146.8),
+            (&[UP, GAUSS, DOWN], 191.),
+            (&[UP, BOX, LEVELS], 146.8),
+            (&[UP, BOX, DOWN], 220.),
+            // On the GPU as well, but takes none.
+            (&[UP, GLOW, LEVELS], 127.5),
         ] {
-            let got = after(&mut renderer, depth, 220., effects);
+            let got = shown(&mut renderer, depth, &comp(gray(220.), effects));
             assert!(
                 (got - want).abs() <= most,
                 "{effects:?} {depth:?}: {got}, not {want}"
             );
         }
     }
-    let got = after(&mut renderer, BitDepth::Float32, 220., &[DOUBLE, HALF]);
+    let got = comp(gray(220.), &[DOUBLE, HALF]);
+    let got = shown(&mut renderer, BitDepth::Float32, &got);
     assert!((got - 220.).abs() <= most, "32 bpc: {got}");
+}
+
+/// Whether a level is a whole number between two effects, in After Effects
+/// 26.2.1 (8 bpc; a 64th of it, times 64).
+#[test]
+fn levels_are_rounded_where_after_effects_rounds_them() {
+    let Some(gpu) = context() else { return };
+    let mut renderer = renderer(&gpu);
+    const SMALL: Applied<'_> = ("ADBE Easy Levels2", &[(7, 1. / 64.)]);
+    const BIG: Applied<'_> = ("ADBE Easy Levels2", &[(4, 1. / 64.)]);
+    const MIX: Applied<'_> = ("ADBE CHANNEL MIXER", &[]);
+    // (The newer Exposure draws for it, which passes everything on.)
+    const OLD: Applied<'_> = ("ADBE Exposure", &[]);
+    let most = tolerance_scale(&gpu);
+    let mut draw = |depth, comp: &RenderComp, want: f32, what: &str| {
+        let got = shown(&mut renderer, depth, comp);
+        assert!((got - want).abs() <= most, "{what}: {got}, not {want}");
+    };
+    let straight = comp(gray(51.), &[SMALL, BIG]);
+    draw(BitDepth::Bpc8, &straight, 51., "both on the GPU");
+    let between = comp(gray(51.), &[SMALL, MIX, BIG]);
+    draw(BitDepth::Bpc8, &between, 64., "one between that is not");
+    let old = comp(gray(51.), &[SMALL, OLD, BIG]);
+    draw(BitDepth::Bpc8, &old, 64., "an obsolete one between");
+    draw(BitDepth::Bpc16, &between, 50.75, "the same in 16 bpc");
+    draw(BitDepth::Float32, &between, 51., "the same in 32 bpc");
+    let inside = std::sync::Arc::new(comp(gray(51.), &[SMALL]));
+    let outside = comp(LayerContent::Comp(inside), &[BIG]);
+    draw(BitDepth::Bpc8, &outside, 64., "a composition between");
+    // Project Settings > Mercury Software Only.
+    let mut software = straight;
+    software.software = true;
+    draw(BitDepth::Bpc8, &software, 64., "without GPU acceleration");
+    let mut software = comp(gray(255.), &[UP, DOWN]);
+    draw(BitDepth::Bpc8, &software, 255., "above white, on the GPU");
+    software.software = true;
+    draw(BitDepth::Bpc8, &software, 191., "above white, without it");
 }
