@@ -140,6 +140,43 @@ fn a_part_is_that_part_of_the_whole_3() {
     check_parts(2);
 }
 
+/// The tilings of CC RepeTile that turn tiles, and its blended borders, read other pixels
+/// of the layer within the layer too. (By chance alone [`check_parts`] may miss them.)
+#[test]
+fn a_part_of_turned_tiles_and_blended_borders_is_that_of_the_whole() {
+    let Some(gpu) = context() else { return };
+    let photo = common::test_image(COMP);
+    let photo = |r: IRect| Pixels::new(r, |x, y| photo.get(x, y));
+    let name = "CC RepeTile";
+    // Tiles that turn are 140 pixels large: this lies in the second one.
+    let second = IRect::new(150, 10, 190, 50);
+    let mut cases: Vec<_> = [6, 7, 8, 9, 10, 13, 14, 15]
+        .map(|tiling| (tiling, 0.0, second))
+        .into();
+    // At the layer's left edge, and before that of the second tile.
+    cases.push((1, 0.6, IRect::new(0, 50, 28, 80)));
+    cases.push((7, 0.6, IRect::new(121, 60, 139, 80)));
+    let mut wrong = Vec::new();
+    for (tiling, blend, asked) in cases {
+        let values = vec![(5, Value::Int(tiling)), (6, Value::Float(blend))];
+        let instance = instance(name, values);
+        let params = EffectParams {
+            layer_bounds: COMP,
+            ..EffectParams::new(&instance)
+        };
+        let fx = common::builtin(name);
+        let draw = |output| draw(&gpu, fx, &params, &photo, COMP, output);
+        let (whole, part) = (draw(COMP), draw(asked));
+        assert_eq!(part.rect, asked);
+        let whole = Pixels::new(asked, |x, y| whole.get(x, y));
+        let bits = |p: &Pixels| -> Vec<_> { p.data.iter().map(|p| p.map(f32::to_bits)).collect() };
+        if bits(&whole) != bits(&part) {
+            wrong.push((tiling, blend));
+        }
+    }
+    assert!(wrong.is_empty(), "tiling, Blend Borders: {wrong:?}");
+}
+
 /// What says so ([`bae_render::Effect::same_in_parts`]) draws a part of its picture the
 /// same to the last bit as it draws that part of the whole: every third from the one at
 /// `first`.

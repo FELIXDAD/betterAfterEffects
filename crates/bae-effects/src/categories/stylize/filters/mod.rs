@@ -59,7 +59,15 @@ fn source_bounds(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_re
 
 fn repeat_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_render::IRect {
     let bounds = source_bounds(v, roi);
-    if bounds.contains(&roi) { roi } else { bounds }
+    // Where nothing is repeated the layer is itself, but two kinds read other pixels
+    // of it there too: those that turn tiles, which are squares (`turned` in
+    // cc_repetile.wgsl), and borders that blend with what lies beyond them.
+    let elsewhere = matches!(v.popup(5), 6..=10 | 12..=15) || v.f(6) > 0.0;
+    if bounds.contains(&roi) && !elsewhere {
+        roi
+    } else {
+        bounds
+    }
 }
 
 fn glass_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_render::IRect {
