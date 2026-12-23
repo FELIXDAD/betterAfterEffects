@@ -10,11 +10,14 @@ use super::*;
 use bae_model::EffectDef;
 use bae_model::effect::{DEFINITION_ATTR, param_id};
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 pub(super) struct Definitions<'a> {
     app: &'a dyn EffectDefs,
     /// The AE project's own, by matchName.
     kept: HashMap<String, pard::Kept>,
+    /// What the project's expressions have between quotes.
+    quoted: HashSet<&'a str>,
 }
 
 /// An effect's definition, and its parameter list (`parT`) where the AE
@@ -25,7 +28,7 @@ pub(super) struct Definition<'d> {
 }
 
 impl<'a> Definitions<'a> {
-    pub(super) fn new(doc: &Interchange, app: &'a dyn EffectDefs) -> Self {
+    pub(super) fn new(doc: &'a Interchange, app: &'a dyn EffectDefs) -> Self {
         let project = doc.prims.iter().find(|t| t.name == "project");
         let attrs = project.into_iter().flat_map(|p| &p.spec.attrs);
         let kept = attrs
@@ -38,7 +41,9 @@ impl<'a> Definitions<'a> {
                 Some((mn, kept))
             })
             .collect();
-        Definitions { app, kept }
+        let mut quoted = HashSet::new();
+        doc.prims.iter().for_each(|t| quotes(t, &mut quoted));
+        Definitions { app, kept, quoted }
     }
 
     pub(super) fn of(&self, effect: &PrimTree) -> Definition<'_> {
@@ -73,6 +78,28 @@ impl<'a> Definitions<'a> {
     pub(super) fn default_names(&self, mn: &str) -> Vec<String> {
         self.app.default_names(mn)
     }
+
+    /// Whether an expression may find an effect by this name: any that has it
+    /// between quotes, whichever effect it means.
+    pub(super) fn is_quoted(&self, name: &str) -> bool {
+        self.quoted.contains(name)
+    }
+}
+
+/// What the expressions of `tree` and its children have between two quotes
+/// of a kind, and what is between those (a quote in a comment shifts them).
+fn quotes<'a>(tree: &'a PrimTree, out: &mut HashSet<&'a str>) {
+    for x in tree
+        .spec
+        .attrs
+        .values()
+        .filter_map(|a| a.expression.as_ref())
+    {
+        for quote in ['"', '\'', '`'] {
+            out.extend(x.source.split(quote));
+        }
+    }
+    tree.children.iter().for_each(|c| quotes(c, out));
 }
 
 /// Whether `def` has each parameter `effect` has a value of, as a kind the
