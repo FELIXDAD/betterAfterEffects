@@ -734,7 +734,8 @@ mod tests {
             // SAFETY: a float slider's member.
             let value = unsafe { slider.u.fs_d.value };
             assert_eq!(value, 1.0);
-            assert_eq!(at(2, 3).0, bad);
+            // A layer, too: what the frame has when BAE did not send that time.
+            assert_eq!(at(2, 3).0, 0);
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();

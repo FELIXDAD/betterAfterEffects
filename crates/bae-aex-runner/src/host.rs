@@ -7122,7 +7122,7 @@ pub(crate) mod tests {
             .unwrap();
         let before = LayerTime { time: 8, scale: 30 };
         let context = FrameContext::default();
-        let mut bounds = |instance: &mut Instance, slider: i32, time: i32| {
+        let bounds = |instance: &mut Instance, slider: i32, time: i32| {
             let mut when = when;
             when.at.time = time;
             let values = [ParamValue::Layer(9), ParamValue::Int(slider)];
