@@ -320,6 +320,8 @@ struct Index<'a> {
     next: u32,
     /// What effects are written from.
     defs: &'a Definitions<'a>,
+    /// What the ids of published properties are made with ([`essential`]).
+    salt: u64,
 }
 /// The items and layers of `doc` by path: what has an id of AE's.
 fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
@@ -547,6 +549,7 @@ impl<'a> Index<'a> {
             folders: HashMap::new(),
             next: free,
             defs,
+            salt: 0,
         };
         let mut paths = numbered_prims(doc);
         for (path, t) in paths.iter().filter(|(p, _)| !p.contains("/layers/")) {
@@ -2135,6 +2138,12 @@ pub fn encode_edits(
     let mut old = Index::new(before, &was, &missing, &HashMap::new(), 1);
     let mut new = Index::new(after, &is, &missing, &old.ids, free);
     (old.marks, new.marks) = (true, true);
+    // Ids of published properties the file does not have yet. Those it has are
+    // put back after (`update::patch_filled`), one for one: were they made as
+    // these are, from the entries' names at an earlier save, one could stand
+    // for two.
+    let salt = super::update::controllers_hash(original);
+    (old.salt, new.salt) = (salt, salt);
     let effects = new.effect_definitions()?;
     // What is in other surroundings than it was: what AE left out of it is
     // something else now.
