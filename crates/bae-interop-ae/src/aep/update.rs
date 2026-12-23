@@ -207,7 +207,7 @@ fn ends_whole(chunks: &[u8]) -> bool {
 fn number_by_content(text: &[u8], numbers: &mut [u8]) -> bool {
     let content = super::write::fingerprint(text).to_be_bytes();
     let mut any = false;
-    for number in numbers.chunks_exact_mut(24) {
+    for number in numbers.as_chunks_mut::<24>().0 {
         let (head, number) = number.split_at_mut(8);
         if head == b"pgui\0\0\0\x10" && number[..8] == [0; 8] && number[8..] != [0; 8] {
             number[..8].copy_from_slice(&content);
