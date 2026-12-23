@@ -3519,7 +3519,10 @@ pub(crate) fn is_baez(path: &Path) -> bool {
 }
 
 /// How long Share waits for the shared folder's mark ([`mark_shared`]).
-const MARK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
+/// Longer in tests, which look at what it says: a busy test machine can take
+/// more than 200 ms to start the thread.
+const MARK_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 10_000 } else { 200 });
 
 /// Make the mark of a shared folder (`updates/`) on a helper thread, in a
 /// project folder only (an empty mount point left by a share that went away
