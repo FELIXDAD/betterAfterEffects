@@ -1786,6 +1786,18 @@ fn stable_cell() -> ae::PF_ProgPtr {
 }
 
 static mut STABLE_IN: std::mem::MaybeUninit<ae::PF_InData> = std::mem::MaybeUninit::uninit();
+#[repr(C, align(16))]
+struct ExtraRoom([u8; 64]);
+static mut S_EXTRA: ExtraRoom = ExtraRoom([0; 64]);
+static mut S_PRE_IN: std::mem::MaybeUninit<ae::PF_PreRenderInput> = std::mem::MaybeUninit::uninit();
+static mut S_PRE_OUT: std::mem::MaybeUninit<ae::PF_PreRenderOutput> =
+    std::mem::MaybeUninit::uninit();
+static mut S_PRE_CB: std::mem::MaybeUninit<ae::PF_PreRenderCallbacks> =
+    std::mem::MaybeUninit::uninit();
+static mut S_SMART_IN: std::mem::MaybeUninit<ae::PF_SmartRenderInput> =
+    std::mem::MaybeUninit::uninit();
+static mut S_SMART_CB: std::mem::MaybeUninit<ae::PF_SmartRenderCallbacks> =
+    std::mem::MaybeUninit::uninit();
 static mut STABLE_OUT: std::mem::MaybeUninit<ae::PF_OutData> = std::mem::MaybeUninit::uninit();
 
 /// The call an effect_ref stands for.
@@ -5286,6 +5298,53 @@ impl Module {
         // Lab (`BAE_AEX_STABLE_IN=1`): one in_data and out_data for the process,
         // as AE may have one for an instance.
         let stable_in = std::env::var_os("BAE_AEX_STABLE_IN").is_some();
+        let pre = cmd == ae::PF_Cmd_SMART_PRE_RENDER as u32;
+        let smart = cmd == ae::PF_Cmd_SMART_RENDER as u32;
+        let stable_extra = std::env::var_os("BAE_AEX_STABLE_EXTRA").is_some()
+            && (pre || smart)
+            && !extra.is_null();
+        let given = extra;
+        // SAFETY: the extra of that command; commands run on one thread.
+        let extra: *mut c_void = if stable_extra {
+            unsafe {
+                if pre {
+                    let e = &*given.cast::<ae::PF_PreRenderExtra>();
+                    (&raw mut S_PRE_IN)
+                        .cast::<ae::PF_PreRenderInput>()
+                        .write(*e.input);
+                    (&raw mut S_PRE_OUT)
+                        .cast::<ae::PF_PreRenderOutput>()
+                        .write(*e.output);
+                    (&raw mut S_PRE_CB)
+                        .cast::<ae::PF_PreRenderCallbacks>()
+                        .write(*e.cb);
+                    (&raw mut S_EXTRA).cast::<ae::PF_PreRenderExtra>().write(
+                        ae::PF_PreRenderExtra {
+                            input: (&raw mut S_PRE_IN).cast(),
+                            output: (&raw mut S_PRE_OUT).cast(),
+                            cb: (&raw mut S_PRE_CB).cast(),
+                        },
+                    );
+                } else {
+                    let e = &*given.cast::<ae::PF_SmartRenderExtra>();
+                    (&raw mut S_SMART_IN)
+                        .cast::<ae::PF_SmartRenderInput>()
+                        .write(*e.input);
+                    (&raw mut S_SMART_CB)
+                        .cast::<ae::PF_SmartRenderCallbacks>()
+                        .write(*e.cb);
+                    (&raw mut S_EXTRA).cast::<ae::PF_SmartRenderExtra>().write(
+                        ae::PF_SmartRenderExtra {
+                            input: (&raw mut S_SMART_IN).cast(),
+                            cb: (&raw mut S_SMART_CB).cast(),
+                        },
+                    );
+                }
+                (&raw mut S_EXTRA).cast()
+            }
+        } else {
+            given
+        };
         // SAFETY: the protocol call; every pointer is valid for its duration.
         let code = if stable_in {
             // SAFETY: commands run on one thread; the statics are copied in and out.
@@ -5302,6 +5361,18 @@ impl Module {
         } else {
             unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) }
         };
+        if stable_extra {
+            // SAFETY: as above; what the plug-in wrote goes back.
+            unsafe {
+                if pre {
+                    let e = &*given.cast::<ae::PF_PreRenderExtra>();
+                    *e.output = *(&raw const S_PRE_OUT).cast::<ae::PF_PreRenderOutput>();
+                } else {
+                    let e = &*given.cast::<ae::PF_SmartRenderExtra>();
+                    *e.input = *(&raw const S_SMART_IN).cast::<ae::PF_SmartRenderInput>();
+                }
+            }
+        }
         if let Some(began) = began {
             eprintln!(
                 "bae-aex-runner timing: {name} {:.2} ms",
