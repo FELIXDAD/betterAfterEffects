@@ -1581,3 +1581,80 @@ fn a_project_item_dropped_on_a_media_property_is_shown_there() {
     let r = drop(&mut h, &main);
     assert!(r.invocations.is_empty(), "{:?}", r.invocations);
 }
+
+/// The eye on the rows of a shape group, an item in it, a text animator and
+/// its selector (AE): a click turns it off and on again, one undo step each;
+/// a property row has none.
+#[test]
+fn shape_items_and_text_animators_have_an_eye() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let shape = path(&h.run("layer.create", json!({"comp": comp, "kind": "shape"}))["path"]);
+    h.run(
+        "shape.add_item",
+        json!({"targets": [shape], "item": "group"}),
+    );
+    let group = h
+        .stage
+        .children(&shape.child("contents").unwrap())
+        .remove(0);
+    h.run(
+        "shape.add_item",
+        json!({"targets": [group], "item": "fill"}),
+    );
+    let fill = h
+        .stage
+        .children(&group.child("contents").unwrap())
+        .remove(0);
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp": comp, "text": "Hi", "position": [10, 50]}),
+        )["path"],
+    );
+    h.run(
+        "text.animate",
+        json!({"layers": [text], "property": "opacity"}),
+    );
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text).remove(0);
+    let selector = bae_motion::text_animators::selectors_of(&h.stage, &animator).remove(0);
+    let mut tl = TimelinePanel::default();
+    let rows = [&group, &fill, &animator, &selector].map(|p| crate::session::group_id(p).unwrap());
+    for id in [
+        shape.to_string(),
+        format!("{shape}#contents"),
+        format!("{}#contents", rows[0]),
+        text.to_string(),
+        format!("{text}#text"),
+    ]
+    .into_iter()
+    .chain(rows.clone())
+    {
+        tl.expanded.insert(id);
+    }
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let on = |h: &H, p: &PrimPath| {
+        h.stage.prim(p).unwrap().value("enabled") != Some(&Value::Bool(false))
+    };
+    for (id, prim) in rows.iter().zip([&group, &fill, &animator, &selector]) {
+        let eye = |tl: &TimelinePanel| {
+            let row = tl.last_groups.iter().find(|(g, ..)| g == id);
+            let at = row.unwrap_or_else(|| panic!("{id} not drawn: {:?}", tl.last_groups));
+            pos2(5.0 + 15.0 * 0.5, at.1.y)
+        };
+        for want in [false, true] {
+            let p = eye(&tl);
+            let r = h.click(&mut tl, p, Modifiers::NONE);
+            assert_eq!(r.invocations.len(), 1, "{id}");
+            h.apply(&r);
+            assert_eq!(on(&h, prim), want, "{id}");
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        }
+        h.undo();
+        assert!(!on(&h, prim));
+        h.undo();
+        assert!(on(&h, prim));
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    }
+}

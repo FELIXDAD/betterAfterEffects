@@ -2373,3 +2373,76 @@ fn layers_and_comps_know_what_is_active() {
         ])
     );
 }
+
+/// A script edits a locked layer as in AE 26.2.1: its properties, effects,
+/// masks, text, shapes, markers and some switches; its name, time, parent,
+/// place and the others are refused. An assistant's script finds it locked.
+#[test]
+fn scripts_edit_locked_layers_as_ae_does() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), d = app.project.items.addComp("D", 50, 50, 1, 2, 24);
+        var b = c.layers.addSolid([0, 1, 0], "B", 100, 80, 1), s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1), t = c.layers.addText("Hi"), h = c.layers.addShape(), p = c.layers.add(d);
+        s.locked = t.locked = h.locked = p.locked = true;
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        s.opacity.setValue(50); s.opacity.setValueAtTime(0, 10); s.opacity.setValueAtTime(1, 20); s.opacity.removeKey(1); s.rotation.expression = "5";
+        var fxs = s.property("ADBE Effect Parade"); fxs.addProperty("ADBE Gaussian Blur 2"); fxs.property(1).property(1).setValue(3); fxs.property(1).duplicate(); fxs.property(2).enabled = false; fxs.property(1).remove();
+        s.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").maskMode = MaskMode.SUBTRACT;
+        t.sourceText.setValue("New"); t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator");
+        h.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
+        s.marker.setValueAtTime(2, new MarkerValue("m")); s.setTrackMatte(b, TrackMatteType.ALPHA); s.removeTrackMatte(); p.replaceSource(b.source, false); p.replaceSource(d, false);
+        s.enabled = false; s.enabled = true; s.motionBlur = true; s.shy = true; s.quality = LayerQuality.DRAFT; s.label = 3; s.autoOrient = AutoOrientType.ALONG_PATH; s.selected = true;
+        b.parent = t; var parent = b.parent === t; b.parent = null;
+        var done = [s.opacity.numKeys, s.rotation.value, fxs.numProperties, s.property("ADBE Mask Parade").numProperties, t.sourceText.value.text,
+            h.property("ADBE Root Vectors Group").numProperties, s.marker.numKeys, p.source.name, s.motionBlur, s.label, parent, s.locked];
+        var set = { name: "x", comment: "x", startTime: 1, inPoint: 1, outPoint: 2, stretch: 50, parent: b, threeDLayer: true, adjustmentLayer: true, guideLayer: true,
+            blendingMode: BlendingMode.ADD, preserveTransparency: true, effectsActive: false, collapseTransformation: true, trackMatteType: TrackMatteType.LUMA }, refused = 0;
+        for (var k in set) if (no(function () { s[k] = set[k]; }).indexOf("Unable to set property \u201c" + k + "\u201d on layer \u201cS\u201d, because the layer is locked") === 0) refused++;
+        var calls = [function () { s.remove(); }, function () { s.moveToEnd(); }, function () { s.moveBefore(b); }, function () { s.setParentWithJump(b); }], called = 0;
+        for (var i = 0; i < calls.length; i++) if (no(calls[i]).indexOf("Unable to call method") === 0) called++;
+        var copy = s.duplicate(), part = p.splitLayer(1); b.moveToBeginning();
+        [done, refused, called, no(function () { p.timeRemapEnabled = true; }), [copy.locked, copy.name, part.locked, p.outPoint, b.index],
+         no(function () { bae.commands.invoke("layer.set_attr", { layers: [s.primPath], attr: "blend_mode", value: { type: "enum", value: "add" } }); }).indexOf("is locked") > 0]
+    "#,
+    );
+    assert_eq!(
+        out,
+        json!([
+            [
+                1.0, 5.0, 1.0, 1.0, "New", 1.0, 1.0, "D", true, 3.0, true, true
+            ],
+            15.0,
+            4.0,
+            "Unable to set property “timeRemapEnabled” on layer “D”, because the layer is locked.",
+            [true, "S", true, 1.0, 1.0],
+            true
+        ])
+    );
+    fx.author = AuthorId::new("agent:helper").unwrap();
+    let r = fx.script(
+        "app.project.item(1).layer('S').opacity.setValueAtTime(3, 5); 1",
+        json!({}),
+    );
+    assert!(r.error.is_some_and(|e| e.contains("is locked")));
+}
+
+/// The eye of a shape group or item, a text animator and a selector: off and
+/// on again (AE 26.2.1), but a mask and a property have none.
+#[test]
+fn scripts_turn_shape_items_and_animators_off() {
+    let out = Fx::new().ok(
+        r#"
+        var c = app.project.items.addComp("C", 100, 80, 1, 4, 24), h = c.layers.addShape(), t = c.layers.addText("Hi");
+        var root = h.property("ADBE Root Vectors Group"), g = root.addProperty("ADBE Vector Group"), f = g.property("ADBE Vectors Group").addProperty("ADBE Vector Graphic - Fill");
+        var a = t.property("ADBE Text Properties").property("ADBE Text Animators").addProperty("ADBE Text Animator"), s = a.property("ADBE Text Selectors").addProperty("ADBE Text Selector");
+        var r = [], all = [g, f, a, s];
+        for (var i = 0; i < all.length; i++) {
+            var was = [all[i].enabled, all[i].canSetEnabled]; all[i].enabled = false; was.push(all[i].enabled, all[i].active); all[i].enabled = true; was.push(all[i].enabled); r.push(was);
+        }
+        f.enabled = false; [r, root.property(1).property("ADBE Vectors Group").property(1).enabled, root.canSetEnabled, a.property("ADBE Text Animator Properties").canSetEnabled]
+    "#,
+    );
+    let each = json!([true, true, false, false, true]);
+    assert_eq!(out, json!([[each, each, each, each], false, false, false]));
+}

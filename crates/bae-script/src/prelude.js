@@ -1294,6 +1294,11 @@
     moveTo: function () { g.__notIndexed("moveTo"); },
     remove: function () { g.__notIndexed("remove"); },
   };
+  // The eye of a shape item, a text animator or a selector.
+  function eyeOf(path) { return H("sample", { path: path, attr: "enabled" }) !== false; }
+  function setEye(path, v) {
+    H("invoke", { id: "attr.set", params: { path: path, attr: "enabled", value: { type: "bool", value: !!v } } });
+  }
   // AE keeps a name when it is given an empty one.
   function rename(path, v) {
     if (String(v) === "") return;
@@ -1569,6 +1574,9 @@
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
       set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "content.delete", params: { prims: [it.path] } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1628,6 +1636,9 @@
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
       set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1713,6 +1724,9 @@
       return props;
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -2089,6 +2103,35 @@
       get: function () { return this.lightOption[d[3]]; },
     });
   });
+  // What AE 26.2.1 refuses on a locked layer; a script changes everything
+  // else of it: properties, keyframes, effects, masks, text, shapes, markers,
+  // the other switches.
+  function refuseLocked(proto, members, methods) {
+    var locked = function (layer, what, name) {
+      if (layer.locked)
+        throw new Error("After Effects error: Unable to " + what + " \u201c" + name + "\u201d on layer \u201c" + layer.name + "\u201d, because the layer is locked.");
+    };
+    members.split(" ").forEach(function (name) {
+      var d = Object.getOwnPropertyDescriptor(proto, name), set = d.set;
+      d.set = function (v) {
+        locked(this, "set property", name);
+        set.call(this, v);
+      };
+      Object.defineProperty(proto, name, d);
+    });
+    methods.split(" ").forEach(function (name) {
+      var method = proto[name];
+      if (method) proto[name] = function () {
+        locked(this, "call method", name);
+        return method.apply(this, arguments);
+      };
+    });
+  }
+  refuseLocked(Layer.prototype, "name comment startTime inPoint outPoint stretch parent",
+    "remove moveToBeginning moveToEnd moveBefore moveAfter setParentWithJump");
+  refuseLocked(AVLayer.prototype, "threeDLayer adjustmentLayer guideLayer blendingMode preserveTransparency " +
+    "effectsActive collapseTransformation environmentLayer timeRemapEnabled trackMatteType", "");
+  refuseLocked(TextLayer.prototype, "threeDPerChar", "");
   // Layer.matchName (AE 26.2.1: solids, nulls and pre-comps are AV layers).
   [[AVLayer, "ADBE AV Layer"], [TextLayer, "ADBE Text Layer"], [ShapeLayer, "ADBE Vector Layer"],
    [CameraLayer, "ADBE Camera Layer"], [LightLayer, "ADBE Light Layer"]].forEach(function (c) {
@@ -2406,7 +2449,8 @@
     },
     commands: {
       // Runs any registered BAE command (the same ones MCP tools and menus run).
-      invoke: function (id, params) { return H("invoke", { id: String(id), params: params || {} }); },
+      // Locks hold, as they do there.
+      invoke: function (id, params) { return H("invoke", { id: String(id), params: params || {}, own: true }); },
     },
   };
 })(globalThis);

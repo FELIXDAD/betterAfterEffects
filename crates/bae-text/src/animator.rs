@@ -278,9 +278,10 @@ pub fn layout_anchored(
     groups: &[EvaluatedPrim],
     anchor: TextAnchor,
 ) -> TextLayout {
-    let individual_chars = groups.iter().any(|g| {
+    let individual_chars = groups.iter().filter(|g| shown(g)).any(|g| {
         g.children.iter().any(|s| {
             s.prim_type == Some(PrimType::TEXT_SELECTOR)
+                && shown(s)
                 && matches!(
                     token(s, "based_on", "characters"),
                     "characters" | "characters_excluding_spaces"
@@ -418,6 +419,12 @@ fn pivots(layout: &TextLayout, anchor: TextAnchor, kerns: &[f64]) -> Vec<Vec2> {
     out
 }
 
+/// The eye of an animator or a selector is on: off, it is as if it were not
+/// there (AE 26.2.1), but for the numbering of the others.
+fn shown(prim: &EvaluatedPrim) -> bool {
+    prim.get("enabled") != Some(&Value::Bool(false))
+}
+
 /// Each animated axis and its offset per source character, by the animators'
 /// selection.
 fn axis_offsets(
@@ -429,6 +436,7 @@ fn axis_offsets(
         .iter()
         .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
         .enumerate()
+        .filter(|(_, g)| shown(g))
     {
         let axes: Vec<([u8; 4], f64)> = g
             .attrs
@@ -471,7 +479,7 @@ fn text_weights(group: &EvaluatedPrim, animator: usize, text: &str) -> Vec<f64> 
         .children
         .iter()
         .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR));
-    for (selector, s) in selectors.enumerate() {
+    for (selector, s) in selectors.enumerate().filter(|(_, s)| shown(s)) {
         let (units, count) = text_select::char_units(text, text_select::based_on(s));
         let place = Place { animator, selector };
         let Some(values) = text_select::unit_values(s, place, count) else {
@@ -526,6 +534,7 @@ fn replace_characters(doc: &bae_model::TextDocument, groups: &[EvaluatedPrim]) -
         .iter()
         .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
         .enumerate()
+        .filter(|(_, g)| shown(g))
     {
         let offset = g.f64("animator:character_offset").unwrap_or(0.0);
         let value = g.f64("animator:character_value").unwrap_or(0.0).max(0.0) as u32;
@@ -706,13 +715,14 @@ fn apply_kerned(
         .iter()
         .filter(|p| p.prim_type == Some(PrimType::TEXT_ANIMATOR))
         .enumerate()
+        .filter(|(_, g)| shown(g))
     {
         let selectors = group
             .children
             .iter()
             .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR));
         let mut weights = vec![None; order.len()];
-        for (selector, s) in selectors.enumerate() {
+        for (selector, s) in selectors.enumerate().filter(|(_, s)| shown(s)) {
             let place = Place { animator, selector };
             select(layout, &order, s, place, &mut weights);
         }
@@ -920,6 +930,32 @@ mod tests {
             ),
             children: children.into(),
         }
+    }
+
+    /// The eye of an animator and of a selector (AE 26.2.1): an animator that
+    /// is off changes nothing; of one whose only selector is off, all text is
+    /// selected, as if it had none.
+    #[test]
+    fn what_is_off_is_as_if_it_were_not_there() {
+        let off = ("enabled", Value::Bool(false));
+        let half = [("start", Value::Float(0.0)), ("end", Value::Float(50.0))];
+        let text = |animator_on: bool, selector_on: bool| {
+            let doc = bae_model::TextDocument::new("abcd", "ArialMT", 20.0);
+            let mut selector = half.to_vec();
+            if !selector_on {
+                selector.push(off.clone());
+            }
+            let mut animator = vec![("animator:character_offset", Value::Float(1.0))];
+            if !animator_on {
+                animator.push(off.clone());
+            }
+            let selector = prim(PrimType::TEXT_SELECTOR, &selector, Vec::new());
+            let group = prim(PrimType::TEXT_ANIMATOR, &animator, vec![selector]);
+            replace_characters(&doc, &[group]).map(|r| r.doc.text)
+        };
+        assert_eq!(text(true, true).as_deref(), Some("bccd"));
+        assert_eq!(text(true, false).as_deref(), Some("bcde"));
+        assert_eq!(text(false, true), None);
     }
 
     /// Adobe's examples (AE-TXT-066): Character Offset 5 turns "offset" into
