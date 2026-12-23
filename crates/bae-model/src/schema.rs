@@ -68,6 +68,11 @@ pub struct AttrDef {
     pub options: &'static [&'static str],
     /// For `Layer` attributes: only these layer kinds have it (empty = all kinds).
     pub kinds: &'static [&'static str],
+    /// The least and greatest number (seconds for a time) AE lets its values
+    /// be, infinite where it has no such limit (`None`: any number, or no
+    /// number at all). Keyframes that ease past it and expressions are brought
+    /// back into it.
+    pub range: Option<[f64; 2]>,
     pub doc: &'static str,
 }
 
@@ -85,6 +90,7 @@ impl AttrDef {
             animatable,
             options: &[],
             kinds: &[],
+            range: None,
             doc: "",
         }
     }
@@ -95,6 +101,13 @@ impl AttrDef {
     const fn kinds(mut self, kinds: &'static [&'static str]) -> Self {
         self.kinds = kinds;
         self
+    }
+    const fn within(mut self, min: f64, max: f64) -> Self {
+        self.range = Some([min, max]);
+        self
+    }
+    const fn at_least(self, min: f64) -> Self {
+        self.within(min, f64::INFINITY)
     }
     /// A switch, menu or whole number AE animates too, with keys that hold.
     const fn animated(mut self) -> Self {
@@ -275,19 +288,31 @@ macro_rules! stroke_attrs {
             float("dash_offset", 0.0),
             choice("taper:units", "percent", &["percent", "pixels"])
                 .doc("Which start and end lengths the taper has: percent of the path, or pixels."),
-            float("taper:start_length", 0.0),
-            float("taper:end_length", 0.0),
-            float("taper:start_length_px", 0.0),
-            float("taper:end_length_px", 0.0),
-            float("taper:start_width", 0.0).doc("Percent of the stroke's width at the start."),
-            float("taper:end_width", 0.0).doc("Percent of the stroke's width at the end."),
-            float("taper:start_ease", 0.0).doc("-100 to 100: pointier to rounder."),
-            float("taper:end_ease", 0.0).doc("-100 to 100: pointier to rounder."),
-            float("wave:amount", 0.0).doc("Percent of the width the wave takes off."),
+            float("taper:start_length", 0.0).within(0.0, 100.0),
+            float("taper:end_length", 0.0).within(0.0, 100.0),
+            float("taper:start_length_px", 0.0).at_least(0.0),
+            float("taper:end_length_px", 0.0).at_least(0.0),
+            float("taper:start_width", 0.0)
+                .within(0.0, 100.0)
+                .doc("Percent of the stroke's width at the start."),
+            float("taper:end_width", 0.0)
+                .within(0.0, 100.0)
+                .doc("Percent of the stroke's width at the end."),
+            float("taper:start_ease", 0.0)
+                .within(-100.0, 100.0)
+                .doc("-100 to 100: pointier to rounder."),
+            float("taper:end_ease", 0.0)
+                .within(-100.0, 100.0)
+                .doc("-100 to 100: pointier to rounder."),
+            float("wave:amount", 0.0)
+                .within(0.0, 100.0)
+                .doc("Percent of the width the wave takes off."),
             choice("wave:units", "pixels", &["pixels", "cycles"])
                 .doc("Whether the wave has a length (wavelength) or a number (cycles)."),
-            float("wave:wavelength", 100.0),
-            float("wave:cycles", 10.0).doc("Waves along the path."),
+            float("wave:wavelength", 100.0).at_least(0.0),
+            float("wave:cycles", 10.0)
+                .at_least(0.0)
+                .doc("Waves along the path."),
             float("wave:phase", 0.0).doc("Degrees; 360 moves the wave by the whole path."),
             $($last,)*
         ]
@@ -296,7 +321,9 @@ macro_rules! stroke_attrs {
 
 /// One entry of a stroke's dash pattern: absent until it is added.
 const fn dash(n: &'static str, doc: &'static str) -> AttrDef {
-    AttrDef::new(n, ValueType::Float, DefaultValue::None, true).doc(doc)
+    AttrDef::new(n, ValueType::Float, DefaultValue::None, true)
+        .at_least(0.0)
+        .doc(doc)
 }
 
 /// Attributes of a built-in prim type.
@@ -330,7 +357,9 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
     float("transform:rotation_x", 0.0),
     float("transform:rotation_y", 0.0),
     float("transform:rotation", 0.0).doc("Degrees (Z rotation for 3D layers)."),
-    float("transform:opacity", 100.0).doc("Percent."),
+    float("transform:opacity", 100.0)
+        .within(0.0, 100.0)
+        .doc("Percent."),
     vec3("transform:point_of_interest", [0.0, 0.0, 0.0]).kinds(&["camera", "light"]),
 ];
 
@@ -390,8 +419,9 @@ const LAYER: &[AttrDef] = &[
     ),
     boolean("time_remap_enabled", false),
     AttrDef::new("time_remap", ValueType::Time, DefaultValue::None, true)
+        .at_least(0.0)
         .doc("Source time; animatable."),
-    vec2("audio:levels", [0.0, 0.0])
+    vec2("audio:levels", [0.0, 0.0]).within(-192.0, 24.0)
         .kinds(&["audio", "footage", "pre_comp"])
         .doc("dB, left/right."),
     AttrDef::new(
@@ -438,30 +468,30 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["text"])
         .doc("Text > More Options > Inter-Character Blending: how each character blends with those drawn before it (Fill & Stroke per character, not in per-character 3D)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
-    float("camera:zoom", 1777.8)
+    float("camera:zoom", 1777.8).at_least(1.0)
         .kinds(&["camera"])
         .doc("Pixels."),
     boolean("camera:depth_of_field", false).kinds(&["camera"]).animated(),
-    float("camera:focus_distance", 1777.8).kinds(&["camera"]),
-    float("camera:aperture", 25.3).kinds(&["camera"]),
-    float("camera:blur_level", 100.0).kinds(&["camera"]),
-    int("camera:iris_shape", 1)
+    float("camera:focus_distance", 1777.8).at_least(0.0).kinds(&["camera"]),
+    float("camera:aperture", 25.3).at_least(0.0).kinds(&["camera"]),
+    float("camera:blur_level", 100.0).at_least(0.0).kinds(&["camera"]),
+    int("camera:iris_shape", 1).within(1.0, 10.0)
         .kinds(&["camera"])
         .animated()
         .doc("AE's Iris Shape: 1 Fast Rectangle, 3–10 the polygon's blade count."),
     float("camera:iris_rotation", 0.0)
         .kinds(&["camera"])
         .doc("Degrees."),
-    float("camera:iris_roundness", 0.0)
+    float("camera:iris_roundness", 0.0).within(0.0, 100.0)
         .kinds(&["camera"])
         .doc("Percent."),
-    float("camera:iris_aspect_ratio", 1.0).kinds(&["camera"]),
-    float("camera:iris_diffraction_fringe", 0.0).kinds(&["camera"]),
-    float("camera:highlight_gain", 0.0).kinds(&["camera"]),
-    float("camera:highlight_threshold", 1.0)
+    float("camera:iris_aspect_ratio", 1.0).within(0.01, 100.0).kinds(&["camera"]),
+    float("camera:iris_diffraction_fringe", 0.0).within(0.0, 500.0).kinds(&["camera"]),
+    float("camera:highlight_gain", 0.0).within(0.0, 100.0).kinds(&["camera"]),
+    float("camera:highlight_threshold", 1.0).within(0.0, 1.0)
         .kinds(&["camera"])
         .doc("0–1."),
-    float("camera:highlight_saturation", 0.0).kinds(&["camera"]),
+    float("camera:highlight_saturation", 0.0).within(0.0, 100.0).kinds(&["camera"]),
     choice(
         "light:type",
         "spot",
@@ -470,8 +500,8 @@ const LAYER: &[AttrDef] = &[
     .kinds(&["light"]),
     float("light:intensity", 100.0).kinds(&["light"]),
     color("light:color", WHITE).kinds(&["light"]),
-    float("light:cone_angle", 90.0).kinds(&["light"]),
-    float("light:cone_feather", 50.0).kinds(&["light"]),
+    float("light:cone_angle", 90.0).within(0.0, 180.0).kinds(&["light"]),
+    float("light:cone_feather", 50.0).within(0.0, 100.0).kinds(&["light"]),
     choice(
         "light:falloff",
         "none",
@@ -479,17 +509,17 @@ const LAYER: &[AttrDef] = &[
     )
     .kinds(&["light"])
     .animated(),
-    float("light:radius", 500.0).kinds(&["light"]),
-    float("light:falloff_distance", 500.0).kinds(&["light"]),
+    float("light:radius", 500.0).at_least(0.0).kinds(&["light"]),
+    float("light:falloff_distance", 500.0).at_least(0.0).kinds(&["light"]),
     boolean("light:casts_shadows", false).kinds(&["light"]),
-    float("light:shadow_darkness", 100.0).kinds(&["light"]),
-    float("light:shadow_diffusion", 0.0).kinds(&["light"]),
+    float("light:shadow_darkness", 100.0).at_least(0.0).kinds(&["light"]),
+    float("light:shadow_diffusion", 0.0).at_least(0.0).kinds(&["light"]),
     prim_ref("light:source")
         .kinds(&["light"])
         .doc("Environment light: the layer whose image (an HDRI, equirectangular) lights the scene."),
     boolean("light:background_visible", false).kinds(&["light"]),
-    float("light:background_opacity", 100.0).kinds(&["light"]),
-    float("light:background_blur", 0.0).kinds(&["light"]),
+    float("light:background_opacity", 100.0).within(0.0, 100.0).kinds(&["light"]),
+    float("light:background_blur", 0.0).within(0.0, 100.0).kinds(&["light"]),
     // AE 26 parametric mesh layers' Mesh Options (defaults as AE 26.2 creates
     // them; comp pixels, the shape centred on the layer's origin).
     choice(
@@ -498,24 +528,24 @@ const LAYER: &[AttrDef] = &[
         &["cube", "sphere", "plane", "torus", "cone", "cylinder"],
     )
     .kinds(&["mesh"]),
-    float("mesh:width", 200.0).kinds(&["mesh"]),
-    float("mesh:height", 200.0).kinds(&["mesh"]),
-    float("mesh:depth", 200.0).kinds(&["mesh"]),
-    float("mesh:length", 200.0).kinds(&["mesh"]),
-    float("mesh:radius", 100.0).kinds(&["mesh"]),
-    float("mesh:sides", 48.0).kinds(&["mesh"]),
-    float("mesh:ring_radius", 100.0).kinds(&["mesh"]),
-    float("mesh:pipe_radius", 20.0).kinds(&["mesh"]),
-    float("mesh:ring_sides", 48.0).kinds(&["mesh"]),
-    float("mesh:pipe_sides", 48.0).kinds(&["mesh"]),
-    float("mesh:top_radius", 0.0).kinds(&["mesh"]),
-    float("mesh:bottom_radius", 100.0).kinds(&["mesh"]),
+    float("mesh:width", 200.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:height", 200.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:depth", 200.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:length", 200.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:radius", 100.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:sides", 48.0).within(3.0, 100.0).kinds(&["mesh"]),
+    float("mesh:ring_radius", 100.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:pipe_radius", 20.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:ring_sides", 48.0).within(3.0, 100.0).kinds(&["mesh"]),
+    float("mesh:pipe_sides", 48.0).within(3.0, 100.0).kinds(&["mesh"]),
+    float("mesh:top_radius", 0.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:bottom_radius", 100.0).at_least(0.0).kinds(&["mesh"]),
     float("mesh:slice_start", 0.0)
         .kinds(&["mesh"])
         .doc("Degrees around the shape's axis."),
     float("mesh:slice_end", 360.0).kinds(&["mesh"]),
     boolean("mesh:invert_slice", false).kinds(&["mesh"]),
-    float("mesh:smoothing_angle", 40.0)
+    float("mesh:smoothing_angle", 40.0).within(0.0, 180.0)
         .kinds(&["mesh"])
         .doc("Degrees: edges sharper than this are drawn hard."),
     boolean("mesh:slice_caps", true).kinds(&["mesh"]),
@@ -523,28 +553,28 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["mesh"])
         .doc("The torus' ends when it is sliced."),
     // Bevel Options: the cube's edges, the cylinder's and cone's rims.
-    float("mesh:bevel_radius", 0.0).kinds(&["mesh"]),
-    float("mesh:bevel_sides", 20.0).kinds(&["mesh"]),
-    float("mesh:bevel_top_radius", 0.0).kinds(&["mesh"]),
-    float("mesh:bevel_top_sides", 20.0).kinds(&["mesh"]),
-    float("mesh:bevel_bottom_radius", 0.0).kinds(&["mesh"]),
-    float("mesh:bevel_bottom_sides", 20.0).kinds(&["mesh"]),
-    float("mesh:corner_radius", 1.0).kinds(&["mesh"]),
-    float("mesh:corner_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:bevel_radius", 0.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:bevel_sides", 20.0).within(1.0, 100.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_radius", 0.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_sides", 20.0).within(1.0, 100.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_radius", 0.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_sides", 20.0).within(1.0, 100.0).kinds(&["mesh"]),
+    float("mesh:corner_radius", 1.0).at_least(0.0).kinds(&["mesh"]),
+    float("mesh:corner_sides", 20.0).within(1.0, 100.0).kinds(&["mesh"]),
     boolean("mesh:top_cap", true).kinds(&["mesh"]),
     boolean("mesh:bottom_cap", true).kinds(&["mesh"]),
     color("mesh:base_color", [0.8, 0.8, 0.8, 1.0])
         .kinds(&["mesh"])
         .doc("Material Assignment > Base Color."),
-    float("mesh:roughness", 30.0)
+    float("mesh:roughness", 30.0).within(0.0, 100.0)
         .kinds(&["mesh"])
         .doc("Material Assignment > Roughness, percent."),
-    float("mesh:metallic", 30.0)
+    float("mesh:metallic", 30.0).within(0.0, 100.0)
         .kinds(&["mesh"])
         .doc("Material Assignment > Metallic, percent."),
     color("mesh:emission_color", [0.996_078_431_372_55, 0.996_078_431_372_55, 0.996_078_431_372_55, 1.0])
         .kinds(&["mesh"]),
-    float("mesh:emission_intensity", 0.0)
+    float("mesh:emission_intensity", 0.0).within(0.0, 100.0)
         .kinds(&["mesh"])
         .doc("Material Assignment > Emission Intensity, percent."),
     int("material:casts_shadows", 0)
@@ -555,31 +585,32 @@ const LAYER: &[AttrDef] = &[
         .doc("AE's Accepts Shadows: 0 Off, 1 On, 2 Only (shows only the shadows on it)."),
     boolean("material:accepts_lights", true).kinds(VISUAL),
     // Material Options reflectance (AE-CMP-441), percent.
-    float("material:ambient", 100.0).kinds(VISUAL),
-    float("material:diffuse", 50.0).kinds(VISUAL),
-    float("material:specular_intensity", 50.0).kinds(VISUAL),
-    float("material:specular_shininess", 5.0).kinds(VISUAL),
-    float("material:metal", 100.0).kinds(VISUAL),
-    float("material:light_transmission", 0.0).kinds(VISUAL),
+    float("material:ambient", 100.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:diffuse", 50.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:specular_intensity", 50.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:specular_shininess", 5.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:metal", 100.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:light_transmission", 0.0).within(0.0, 100.0).kinds(VISUAL),
     // Advanced 3D's extra Material Options (AE shows them with that renderer).
     color("material:shadow_color", [0.0, 0.0, 0.0, 1.0]).kinds(VISUAL),
     int("material:appears_in_reflections", 1)
         .kinds(VISUAL)
         .doc("AE's Appears in Reflections: 0 Off, 1 On, 2 Only."),
-    float("material:reflection_intensity", 0.0).kinds(VISUAL),
-    float("material:reflection_sharpness", 100.0).kinds(VISUAL),
-    float("material:reflection_rolloff", 0.0).kinds(VISUAL),
-    float("material:transparency", 0.0).kinds(VISUAL),
-    float("material:transparency_rolloff", 0.0).kinds(VISUAL),
-    float("material:index_of_refraction", 1.0).kinds(VISUAL),
+    float("material:reflection_intensity", 0.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:reflection_sharpness", 100.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:reflection_rolloff", 0.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:transparency", 0.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:transparency_rolloff", 0.0).within(0.0, 100.0).kinds(VISUAL),
+    float("material:index_of_refraction", 1.0).within(1.0, 5.0).kinds(VISUAL),
     // Advanced 3D Geometry Options of text and shape layers.
     int("geometry:bevel_style", 1)
+        .within(1.0, 4.0)
         .kinds(&["text", "shape"])
         .doc("AE's Bevel Style: 1 None, 2 Angular, 3 Concave, 4 Convex."),
-    int("geometry:bevel_direction", 1).kinds(&["text", "shape"]),
-    float("geometry:bevel_depth", 2.0).kinds(&["text", "shape"]),
-    float("geometry:hole_bevel_depth", 100.0).kinds(&["text", "shape"]),
-    float("geometry:extrusion_depth", 0.0)
+    int("geometry:bevel_direction", 1).within(1.0, 2.0).kinds(&["text", "shape"]),
+    float("geometry:bevel_depth", 2.0).within(0.0, 100.0).kinds(&["text", "shape"]),
+    float("geometry:hole_bevel_depth", 100.0).within(0.0, 100.0).kinds(&["text", "shape"]),
+    float("geometry:extrusion_depth", 0.0).within(0.0, 10000.0)
         .kinds(&["text", "shape"])
         .doc("Pixels (0–10000) the layer is extruded behind its plane."),
 ];
@@ -589,10 +620,10 @@ const SHAPE_GROUP: &[AttrDef] = &[
     vec2("transform:position", [0.0, 0.0]),
     vec2("transform:scale", [100.0, 100.0]),
     boolean("transform:scale_unlinked", false),
-    float("transform:skew", 0.0),
+    float("transform:skew", 0.0).within(-85.0, 85.0),
     float("transform:skew_axis", 0.0),
     float("transform:rotation", 0.0),
-    float("transform:opacity", 100.0),
+    float("transform:opacity", 100.0).within(0.0, 100.0),
     choice("blend_mode", "normal", SHAPE_BLEND)
         .doc("How the group blends with the items below it in the layer."),
 ];
@@ -706,10 +737,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
         prim_type: PrimType::RECT,
         doc: "Rectangle path.",
         attrs: &[
-            vec2("size", [100.0, 100.0]),
+            vec2("size", [100.0, 100.0]).at_least(0.0),
             boolean("size_unlinked", false),
             vec2("position", [0.0, 0.0]),
-            float("roundness", 0.0),
+            float("roundness", 0.0).at_least(0.0),
             choice("direction", "normal", DIRECTION),
         ],
     },
@@ -717,7 +748,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         prim_type: PrimType::ELLIPSE,
         doc: "Ellipse path.",
         attrs: &[
-            vec2("size", [100.0, 100.0]),
+            vec2("size", [100.0, 100.0]).at_least(0.0),
             boolean("size_unlinked", false),
             vec2("position", [0.0, 0.0]),
             choice("direction", "normal", DIRECTION),
@@ -728,11 +759,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Polystar path.",
         attrs: &[
             choice("star_type", "star", &["star", "polygon"]),
-            float("points", 5.0),
+            float("points", 5.0).at_least(3.0),
             vec2("position", [0.0, 0.0]),
             float("rotation", 0.0),
-            float("inner_radius", 50.0),
-            float("outer_radius", 100.0),
+            float("inner_radius", 50.0).at_least(0.0),
+            float("outer_radius", 100.0).at_least(0.0),
             float("inner_roundness", 0.0),
             float("outer_roundness", 0.0),
             choice("direction", "normal", DIRECTION),
@@ -743,7 +774,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Solid fill of the paths above it in the group.",
         attrs: &[
             color("color", [1.0, 0.0, 0.0, 1.0]),
-            float("opacity", 100.0),
+            float("opacity", 100.0).within(0.0, 100.0),
             choice("fill_rule", "non_zero", &["non_zero", "even_odd"]),
             choice("blend_mode", "normal", SHAPE_BLEND),
             choice("composite", "below", COMPOSITE),
@@ -755,11 +786,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
         attrs: stroke_attrs!(
             [
                 color("color", WHITE),
-                float("opacity", 100.0),
-                float("width", 2.0),
+                float("opacity", 100.0).within(0.0, 100.0),
+                float("width", 2.0).at_least(0.0),
                 choice("line_cap", "butt", &["butt", "round", "projecting"]),
                 choice("line_join", "miter", &["miter", "round", "bevel"]),
-                float("miter_limit", 4.0),
+                float("miter_limit", 4.0).at_least(1.0),
                 AttrDef::new("dashes", ValueType::FloatList, DefaultValue::None, true).doc(
                     "dash, gap, dash, gap …: a pattern longer than dash_1 to gap_3 hold; those \
                      win when set."
@@ -778,7 +809,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice("gradient_type", "linear", &["linear", "radial"]),
             vec2("start_point", [0.0, 0.0]),
             vec2("end_point", [100.0, 0.0]),
-            float("highlight_length", 0.0),
+            float("highlight_length", 0.0).within(-100.0, 100.0),
             float("highlight_angle", 0.0),
             vec2("gradient_scale", [100.0, 100.0])
                 .doc("Percent, about the group's origin; after it the rotation."),
@@ -792,7 +823,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("opacity_stops", 0).doc(
                 "Opacity stops in colors when midpoints follow them; 0: all the rest, no midpoints.",
             ),
-            float("opacity", 100.0),
+            float("opacity", 100.0).within(0.0, 100.0),
             choice("fill_rule", "non_zero", &["non_zero", "even_odd"]),
             choice("blend_mode", "normal", SHAPE_BLEND),
             choice("composite", "below", COMPOSITE),
@@ -806,18 +837,18 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 choice("gradient_type", "linear", &["linear", "radial"]),
                 vec2("start_point", [0.0, 0.0]),
                 vec2("end_point", [100.0, 0.0]),
-                float("highlight_length", 0.0),
+                float("highlight_length", 0.0).within(-100.0, 100.0),
                 float("highlight_angle", 0.0),
                 vec2("gradient_scale", [100.0, 100.0]),
                 float("gradient_rotation", 0.0),
                 AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
                 int("color_stops", 2),
                 int("opacity_stops", 0),
-                float("opacity", 100.0),
-                float("width", 2.0),
+                float("opacity", 100.0).within(0.0, 100.0),
+                float("width", 2.0).at_least(0.0),
                 choice("line_cap", "butt", &["butt", "round", "projecting"]),
                 choice("line_join", "miter", &["miter", "round", "bevel"]),
-                float("miter_limit", 4.0),
+                float("miter_limit", 4.0).at_least(1.0),
             ],
             [
                 choice("blend_mode", "normal", SHAPE_BLEND),
@@ -850,52 +881,52 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "merge",
                 &["merge", "add", "subtract", "intersect", "exclude"],
             ),
-            float("trim:start", 0.0),
-            float("trim:end", 100.0),
+            float("trim:start", 0.0).within(0.0, 100.0),
+            float("trim:end", 100.0).within(0.0, 100.0),
             float("trim:offset", 0.0),
             choice(
                 "trim:mode",
                 "simultaneously",
                 &["simultaneously", "individually"],
             ),
-            float("repeater:copies", 1.0),
+            float("repeater:copies", 1.0).at_least(0.0),
             float("repeater:offset", 0.0),
             choice("repeater:composite", "below", COMPOSITE),
             vec2("repeater:position", [0.0, 0.0]),
             vec2("repeater:scale", [100.0, 100.0]),
             boolean("repeater:scale_unlinked", false),
             float("repeater:rotation", 0.0),
-            float("repeater:start_opacity", 100.0),
-            float("repeater:end_opacity", 100.0),
+            float("repeater:start_opacity", 100.0).within(0.0, 100.0),
+            float("repeater:end_opacity", 100.0).within(0.0, 100.0),
             float("offset:amount", 10.0),
-            float("round_corners:radius", 10.0),
+            float("round_corners:radius", 10.0).at_least(0.0),
             float("twist:angle", 10.0),
             float("pucker_bloat:amount", 10.0),
-            float("offset:line_join", 1.0),
-            float("offset:miter_limit", 4.0),
-            float("offset:copies", 1.0),
+            float("offset:line_join", 1.0).within(1.0, 3.0),
+            float("offset:miter_limit", 4.0).at_least(1.0),
+            float("offset:copies", 1.0).at_least(0.0),
             float("offset:copy_offset", 1.0),
-            float("wiggle_paths:size", 10.0),
-            float("wiggle_paths:detail", 10.0),
-            float("wiggle_paths:points", 1.0),
+            float("wiggle_paths:size", 10.0).at_least(0.0),
+            float("wiggle_paths:detail", 10.0).within(0.0, 100.0),
+            float("wiggle_paths:points", 1.0).within(1.0, 2.0),
             float("wiggle_paths:frequency", 2.0),
-            float("wiggle_paths:correlation", 50.0),
+            float("wiggle_paths:correlation", 50.0).within(0.0, 100.0),
             float("wiggle_paths:temporal_phase", 0.0),
             float("wiggle_paths:spatial_phase", 0.0),
-            float("wiggle_paths:seed", 0.0),
+            float("wiggle_paths:seed", 0.0).within(0.0, 10000.0),
             float("wiggle_transform:frequency", 2.0),
-            float("wiggle_transform:correlation", 50.0),
+            float("wiggle_transform:correlation", 50.0).within(0.0, 100.0),
             float("wiggle_transform:temporal_phase", 0.0),
             float("wiggle_transform:spatial_phase", 0.0),
-            float("wiggle_transform:seed", 0.0),
+            float("wiggle_transform:seed", 0.0).within(0.0, 10000.0),
             // How far each goes at the noise's 1 (AE-SHP-039).
             vec2("wiggle_transform:anchor_point", [0.0; 2]),
             vec2("wiggle_transform:position", [0.0; 2]),
             vec2("wiggle_transform:scale", [0.0; 2]),
             float("wiggle_transform:rotation", 0.0),
-            float("zig_zag:size", 5.0),
-            float("zig_zag:detail", 10.0),
-            float("zig_zag:points", 1.0),
+            float("zig_zag:size", 5.0).at_least(0.0),
+            float("zig_zag:detail", 10.0).within(0.0, 100.0),
+            float("zig_zag:points", 1.0).within(1.0, 2.0),
             vec2("twist:center", [0.0; 2]),
             vec2("repeater:anchor_point", [0.0; 2]),
         ],
@@ -920,15 +951,15 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 ],
             ),
             boolean("inverted", false),
-            vec2("feather", [0.0, 0.0]),
+            vec2("feather", [0.0, 0.0]).within(0.0, 32000.0),
             choice("motion_blur", "same_as_layer", &["same_as_layer", "on", "off"])
                 .fixed()
                 .doc("Layer > Mask > Motion Blur: blur the mask's own animation with the layer's switch, always (with the comp's), or never."),
             choice("feather_falloff", "smooth", &["smooth", "linear"])
                 .fixed()
                 .doc("Layer > Mask > Feather Falloff: the ramp of variable-width feather points."),
-            float("opacity", 100.0),
-            float("expansion", 0.0),
+            float("opacity", 100.0).within(0.0, 100.0),
+            float("expansion", 0.0).within(-32000.0, 32000.0),
             color("color", [1.0, 1.0, 0.0, 1.0]).fixed(),
             boolean("locked", false),
             boolean("roto_bezier", false)
@@ -994,7 +1025,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec2("feature_size", [16.0; 2]),
             vec2("search_offset", [0.0; 2]),
             vec2("search_size", [64.0; 2]),
-            float("confidence", 100.0),
+            float("confidence", 100.0).within(0.0, 100.0),
             vec2("attach_point", [0.0; 2]),
             vec2("attach_offset", [0.0; 2]),
         ],
@@ -1008,17 +1039,17 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("enabled", true).fixed(),
             choice("tool", "brush", &["brush", "clone", "eraser"]).fixed(),
             bezier("path").doc("The stroke's path in composition pixels for shapes and text, layer pixels otherwise."),
-            float("start", 0.0).doc("Percent of the path drawn from."),
-            float("end", 100.0).doc("Percent of the path drawn to (Write On animates it)."),
+            float("start", 0.0).within(0.0, 100.0).doc("Percent of the path drawn from."),
+            float("end", 100.0).within(0.0, 100.0).doc("Percent of the path drawn to (Write On animates it)."),
             color("color", [1.0, 1.0, 1.0, 1.0]),
-            float("diameter", 10.0),
+            float("diameter", 10.0).within(1.0, 2500.0),
             float("angle", 0.0),
-            float("hardness", 100.0),
-            float("roundness", 100.0),
-            float("spacing", 25.0),
+            float("hardness", 100.0).within(0.0, 100.0),
+            float("roundness", 100.0).within(0.0, 100.0),
+            float("spacing", 25.0).within(1.0, 1000.0),
             choice("channels", "rgba", &["rgba", "rgb", "alpha"]),
-            float("opacity", 100.0),
-            float("flow", 100.0),
+            float("opacity", 100.0).within(0.0, 100.0),
+            float("flow", 100.0).within(0.0, 100.0),
             choice("mode", "normal", BLEND_MODES),
             choice(
                 "erase",
@@ -1028,8 +1059,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             .fixed(),
             prim_ref("clone:source").doc("Clone Stamp: the source layer (none = this layer)."),
             vec2("clone:offset", [0.0, 0.0]).doc("Clone Stamp: where the source is sampled, relative to the path (AE's Clone Position)."),
-            time("clone:time", 0).doc("Clone Stamp: the source time (Lock Source Time)."),
-            time("clone:time_shift", 0).doc("Clone Stamp: source time offset."),
+            time("clone:time", 0).within(-10_800.0, 10_800.0).doc("Clone Stamp: the source time (Lock Source Time)."),
+            time("clone:time_shift", 0).within(-10_800.0, 10_800.0).doc("Clone Stamp: source time offset."),
             boolean("clone:lock_time", false).fixed(),
             vec2("transform:anchor_point", [0.0, 0.0]),
             vec2("transform:position", [0.0, 0.0]),
@@ -1062,10 +1093,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 .fixed()
                 .doc("Where the pin was placed in composition pixels for shapes and text, layer pixels otherwise."),
             vec2("position", [0.0, 0.0]).doc("Where the pin pulls its point, in the same coordinates as rest."),
-            float("scale", 100.0),
+            float("scale", 100.0).within(-10_000.0, 10_000.0),
             float("rotation", 0.0),
             float("amount", 0.3).doc("Starch: how stiff the mesh is around the pin."),
-            float("extent", 15.0).doc("Starch and Overlap: reach in pixels."),
+            float("extent", 15.0).at_least(0.0).doc("Starch and Overlap: reach in pixels."),
             float("in_front", 0.0).doc("Overlap: higher draws in front."),
             string("mesh").fixed().doc("The name of the mesh the pin is on in the After Effects project it is from (none: Mesh 1)."),
         ],
@@ -1115,25 +1146,25 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec3("animator:position", [0.0, 0.0, 0.0]),
             vec3("animator:scale", [100.0, 100.0, 100.0]),
             boolean("animator:scale_unlinked", false),
-            float("animator:skew", 0.0),
+            float("animator:skew", 0.0).within(-70.0, 70.0),
             float("animator:skew_axis", 0.0),
             // Per-character 3D: X and Y Rotation; Rotation is then Z (AE).
             float("animator:rotation_x", 0.0),
             float("animator:rotation_y", 0.0),
             float("animator:rotation", 0.0),
-            float("animator:opacity", 100.0),
+            float("animator:opacity", 100.0).within(0.0, 100.0),
             color("animator:fill_color", WHITE),
             // Degrees; saturation and brightness in percent (AE-TXT-062).
             float("animator:fill_hue", 0.0),
-            float("animator:fill_saturation", 0.0),
-            float("animator:fill_brightness", 0.0),
-            float("animator:fill_opacity", 100.0),
+            float("animator:fill_saturation", 0.0).within(-100.0, 100.0),
+            float("animator:fill_brightness", 0.0).within(-100.0, 100.0),
+            float("animator:fill_opacity", 100.0).within(0.0, 100.0),
             color("animator:stroke_color", WHITE),
             float("animator:stroke_hue", 0.0),
-            float("animator:stroke_saturation", 0.0),
-            float("animator:stroke_brightness", 0.0),
-            float("animator:stroke_opacity", 100.0),
-            float("animator:stroke_width", 0.0),
+            float("animator:stroke_saturation", 0.0).within(-100.0, 100.0),
+            float("animator:stroke_brightness", 0.0).within(-100.0, 100.0),
+            float("animator:stroke_opacity", 100.0).within(0.0, 100.0),
+            float("animator:stroke_width", 0.0).within(-1000.0, 1000.0),
             // On which sides of a character its tracking goes (AE-TXT-064).
             choice(
                 "animator:tracking_type",
@@ -1144,7 +1175,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:tracking", 0.0),
             // Percent of the line kept in place as tracking grows (AE-TXT-064).
             // Unset, the side the text is aligned to stays.
-            float("animator:line_anchor", 0.0),
+            float("animator:line_anchor", 0.0).within(0.0, 100.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),
             // AE-TXT-066: wrap within letters / digits, or across Unicode.
@@ -1160,10 +1191,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "left_or_top",
                 &["left_or_top", "center", "right_or_bottom", "adjust_kerning"],
             ),
-            float("animator:character_value", 0.0),
-            float("animator:character_offset", 0.0),
+            float("animator:character_value", 0.0).within(0.0, 65535.0),
+            float("animator:character_offset", 0.0).within(-65535.0, 65535.0),
             // Horizontal and vertical blur radius, pixels (AE: Blur).
-            vec2("animator:blur", [0.0, 0.0]),
+            vec2("animator:blur", [0.0, 0.0]).within(0.0, 10000.0),
         ],
     },
     PrimSchema {
@@ -1171,9 +1202,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Text selector of an animator.",
         attrs: &[
             choice("selector_type", "range", &["range", "wiggly", "expression"]),
-            float("start", 0.0),
-            float("end", 100.0),
-            float("offset", 0.0),
+            float("start", 0.0).within(-100.0, 100.0),
+            float("end", 100.0).within(-100.0, 100.0),
+            float("offset", 0.0).within(-100.0, 100.0),
             choice("units", "percentage", &["percentage", "index"]),
             choice(
                 "based_on",
@@ -1191,10 +1222,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 &["add", "subtract", "intersect", "min", "max", "difference"],
             )
             .animated(),
-            float("amount", 100.0),
+            float("amount", 100.0).within(-100.0, 100.0),
             // Expression Selector: the Amount its expression drives, per axis
             // (AE's three values; `amount` holds it in older projects).
-            vec3("expression_amount", [100.0, 100.0, 100.0]),
+            vec3("expression_amount", [100.0, 100.0, 100.0]).within(-100.0, 100.0),
             choice(
                 "shape",
                 "square",
@@ -1207,16 +1238,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
                     "smooth",
                 ],
             ),
-            float("smoothness", 100.0),
-            float("ease_high", 0.0),
-            float("ease_low", 0.0),
+            float("smoothness", 100.0).within(0.0, 100.0),
+            float("ease_high", 0.0).within(-100.0, 100.0),
+            float("ease_low", 0.0).within(-100.0, 100.0),
             boolean("randomize_order", false),
-            int("random_seed", 0).animated(),
+            int("random_seed", 0).within(0.0, 10000.0).animated(),
             // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
-            float("max_amount", 100.0),
-            float("min_amount", -100.0),
+            float("max_amount", 100.0).within(-100.0, 100.0),
+            float("min_amount", -100.0).within(-100.0, 100.0),
             float("wiggles_per_second", 2.0),
-            float("correlation", 50.0),
+            float("correlation", 50.0).within(0.0, 100.0),
             float("temporal_phase", 0.0),
             float("spatial_phase", 0.0),
             boolean("lock_dimensions", false).animated(),
@@ -1435,6 +1466,9 @@ struct AttrJson {
     options: &'static [&'static str],
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     kinds: &'static [&'static str],
+    /// `null`: no limit on that side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    range: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "str::is_empty")]
     doc: &'static str,
 }
@@ -1453,6 +1487,7 @@ pub fn to_json() -> serde_json::Value {
                     animatable: a.animatable,
                     options: a.options,
                     kinds: a.kinds,
+                    range: a.range,
                     doc: a.doc,
                 })
                 .collect();
