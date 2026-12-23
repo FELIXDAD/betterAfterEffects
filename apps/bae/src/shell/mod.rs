@@ -227,9 +227,11 @@ enum UserEvent {
     ),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
-    /// The recent projects that exist, for File ▸ Open Recent, and the one
-    /// opened or saved now, if any.
-    Recent(Vec<std::path::PathBuf>, Option<std::path::PathBuf>),
+    /// The recent projects that exist, for File ▸ Open Recent.
+    Recent(Vec<std::path::PathBuf>),
+    /// The project opened or saved now, for macOS's own list.
+    #[cfg(target_os = "macos")]
+    NoteRecent(open_documents::Recent),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -492,7 +494,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                         crate::recent::note(dirs, path);
                     }
                     #[cfg(target_os = "macos")]
-                    open_documents::note_recent(path);
+                    if let Some(project) = open_documents::recent(path) {
+                        open_documents::note_recent(&project);
+                    }
                 }
                 tracing::info!("opened {}", path.display());
                 crate::view_state::restore(&mut app, &document);
@@ -1350,18 +1354,20 @@ impl Shell {
     }
 
     /// Has File ▸ Open Recent list the recent projects, `opened` on top
-    /// ([`UserEvent::Recent`]), and macOS its own list. macOS looks into the
-    /// project for that, on this, the UI, thread: only after the list's thread
-    /// found the project there, so not on a NAS that stopped answering.
+    /// ([`UserEvent::Recent`]), and macOS its own ([`UserEvent::NoteRecent`]).
     fn list_recent(&self, opened: Option<&std::path::Path>) {
         let Some(dirs) = self.app.resource::<AppDirs>() else {
             return;
         };
         let proxy = self.proxy.clone();
+        #[cfg(target_os = "macos")]
         let noted = opened.map(std::path::Path::to_owned);
         crate::recent::note_aside(dirs, opened, move |paths| {
-            let noted = noted.filter(|n| paths.contains(n));
-            let _ = proxy.send_event(UserEvent::Recent(paths, noted));
+            let _ = proxy.send_event(UserEvent::Recent(paths));
+            #[cfg(target_os = "macos")]
+            if let Some(project) = noted.as_deref().and_then(open_documents::recent) {
+                let _ = proxy.send_event(UserEvent::NoteRecent(project));
+            }
         });
     }
 
@@ -4519,13 +4525,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
             }
-            UserEvent::Recent(paths, noted) => {
-                #[cfg(target_os = "macos")]
-                if let Some(path) = &noted {
-                    open_documents::note_recent(path);
-                }
-                #[cfg(not(target_os = "macos"))]
-                let _ = noted;
+            #[cfg(target_os = "macos")]
+            UserEvent::NoteRecent(project) => open_documents::note_recent(&project),
+            UserEvent::Recent(paths) => {
                 if let Some(menu) = &mut self.menu {
                     menu.set_recent(paths);
                 }
