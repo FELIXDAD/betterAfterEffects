@@ -488,6 +488,8 @@ mod tests {
         {
             return;
         }
+        // (A new one of its own forgets what is put on it until somebody looks at it.)
+        let _ = clipboard::sequence();
         let dir = tempfile::tempdir().unwrap();
         let link = Link::start(dir.path(), |ask| {
             if let Ask::Target { reply, .. } = ask {

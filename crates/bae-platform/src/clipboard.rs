@@ -600,6 +600,8 @@ mod imp {
 /// Whether a test may change the clipboard. (Not the user's: on macOS tests have one of their own.)
 #[cfg(test)]
 fn may_change() -> bool {
+    // (A new one forgets what is put on it until somebody looks at it.)
+    let _ = sequence();
     cfg!(target_os = "macos") || std::env::var_os("CI").is_some()
 }
 
