@@ -12,13 +12,11 @@ fn lightness_bin(rgb: vec3u) -> u32 {
 }
 
 var<workgroup> counts: array<atomic<u32>, 1024>;
-// Auto Color's fourth histogram: the pixels of the 30 dark groups, 4 levels of
-// the strongest channel to each (below 120), then of the 30 light ones, by the
-// weakest (from 136); for each group 255 times how many there are and the sums
-// of their channels.
-const END_GROUPS: u32 = 16u;
+// Auto Color's fourth histogram: the pixels of the 32 dark groups, 4 levels of
+// the strongest channel to each, then of the 32 light ones, by the weakest; for
+// each group 255 times how many there are and the sums of their channels.
 fn add_end(group: u32, rgb: vec3u) {
-    let slot = 768u + END_GROUPS + 4u * group;
+    let slot = 768u + 4u * group;
     atomicAdd(&counts[slot], 255u);
     atomicAdd(&counts[slot + 1u], rgb.r);
     atomicAdd(&counts[slot + 2u], rgb.g);
@@ -59,8 +57,8 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
             if u.mode == 2u {
                 let low = min(rgb.r, min(rgb.g, rgb.b));
                 let high = max(rgb.r, max(rgb.g, rgb.b));
-                if high < 120u { add_end(high / 4u, rgb); }
-                if low >= 136u { add_end(30u + (low - 136u) / 4u, rgb); }
+                if high < 128u { add_end(high / 4u, rgb); }
+                if low >= 128u { add_end(low / 4u, rgb); }
             } else {
                 let bin = select(select(y8, lightness_bin(rgb), u.mode == 3u),u32(round(saturate(c.a)*255.0)),u.mode==4u);
                 atomicAdd(&counts[768u + bin], 1u);
@@ -73,7 +71,7 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                       atomicLoad(&counts[512u + k]), atomicLoad(&counts[768u + k]));
         var partial = vec4f(v) / 1024.0;
         if u.mode==5u { partial=vec4f(partial.rgb/255.0,partial.a); }
-        if u.mode == 2u && k >= END_GROUPS {
+        if u.mode == 2u {
             partial.w /= 128.;
         }
         textureStore(dst, vec2u(k, group.y*16u + group.x), partial);
@@ -89,16 +87,22 @@ fn store_histogram(lane: u32, at: u32, total: vec4f) {
         textureStore(dst, vec2u(at + k, 0u), vec4f(select(part.rgb, part.www, u.mode == 1u), 1.0));
     }
 }
-// The colour of the darkest pixels (`start` 0) or of the lightest (59), 0-255,
-// as AE 26.2.1 finds them: whole groups from that end until they have a
-// twentieth of all pixels. `neutral` where that many are not dark, or light.
+// The colour of the darkest pixels (`start` 0) or of the lightest (63), 0-255,
+// much as AE 26.2.1 finds them (its black points to within 3 levels): the 6 %
+// of all pixels nearest to that end. `neutral` where those are not all dark, or
+// light.
 fn end_color(start: u32, pixels: f32, neutral: f32) -> vec3f {
+    // (255 to a pixel, on a 128th of the other histograms' scale.)
+    let wanted = 0.06 * pixels * 255.0 / 128.0;
     var sum = vec4f(0.0);
-    for (var k = 0u; k < 30u; k++) {
-        let at = END_GROUPS + 4u * select(start + k, start - k, start > 0u);
-        sum += vec4f(density[at + 1u].w, density[at + 2u].w, density[at + 3u].w, density[at].w);
-        // (255 to a pixel, on a 128th of the other histograms' scale.)
-        if sum.w * 128.0 / 255.0 >= 0.05 * pixels { return 255.0 * sum.rgb / sum.w; }
+    for (var k = 0u; k < 32u; k++) {
+        let at = 4u * select(start + k, start - k, start > 0u);
+        let group = vec4f(density[at + 1u].w, density[at + 2u].w, density[at + 3u].w, density[at].w);
+        if sum.w + group.w >= wanted {
+            sum += group * (wanted - sum.w) / max(group.w, 1e-12);
+            return 255.0 * sum.rgb / max(sum.w, 1e-12);
+        }
+        sum += group;
     }
     return vec3f(neutral);
 }
@@ -161,7 +165,7 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
         // Black moves from the dark colour, and white from the light one, along
         // gray to where the first channel reaches its own end.
         let dark = end_color(0u, total.r, 0.0);
-        let light = end_color(59u, total.r, 255.0);
+        let light = end_color(63u, total.r, 255.0);
         let down = lo.rgb - dark;
         let up = hi.rgb - light;
         lo = vec4f(dark + min(down.r, min(down.g, down.b)), 0.);
