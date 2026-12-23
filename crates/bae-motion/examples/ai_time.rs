@@ -91,13 +91,44 @@ fn main() {
                     parent: None,
                 })
                 .collect();
-            let params = serde_json::json!({"comp": comp, "layers": layers});
-            step("json");
-            run(&mut stage, "layer.paste", params);
-            step("command");
+            // As the app does it: a part each frame.
+            let (mut layers, mut parts) = (layers, Vec::new());
+            for l in &mut layers {
+                let rest = bae_motion::split_tree(&mut l.tree, 100);
+                parts.push(rest);
+            }
+            step("split");
+            let mut longest = 0.0;
+            let mut count = 0;
+            let mut timed = |id: &str, params: serde_json::Value| {
+                let begin = Instant::now();
+                let made = run(&mut stage, id, params);
+                longest = f64::max(longest, begin.elapsed().as_secs_f64() * 1e3);
+                count += 1;
+                made
+            };
+            // About a hundred prims at a time, each lot above the one before.
+            let mut above = serde_json::Value::Null;
+            let mut pasted = Vec::new();
+            for lot in layers.rchunks(100 / layers[0].tree.len().min(100)) {
+                let params = serde_json::json!({"comp": comp, "layers": lot, "above": above});
+                let made = timed("layer.paste", params)["paths"].take();
+                above = made[0].clone();
+                pasted.splice(0..0, made.as_array().unwrap().clone());
+            }
+            for (path, rest) in pasted.into_iter().zip(parts) {
+                let layer: PrimPath = serde_json::from_value(path).unwrap();
+                for (at, prims) in rest {
+                    let into = at.iter().fold(layer.clone(), |p, n| p.child(n).unwrap());
+                    let part = serde_json::json!({"parts": [{"into": into, "prims": prims}]});
+                    timed("layer.add_artwork", part);
+                }
+            }
+            step("commands");
             let at = bae_anim::evaluate_comp(&stage, &comp, bae_model::Time::ZERO).unwrap();
             step("evaluate");
-            println!("  {line} ({} layers)", at.layers.len());
+            let parts = format!("{count} parts, the longest {longest:.1}");
+            println!("  {line} ({} layers; {parts})", at.layers.len());
         }
     }
 }

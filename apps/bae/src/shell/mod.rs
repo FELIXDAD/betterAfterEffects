@@ -624,6 +624,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         emergency: None,
         agents: None,
         illustrator: None,
+        pasting: Default::default(),
+        turned: None,
+        covered: false,
+        drawing: Duration::ZERO,
         reading: None,
         join_read: false,
         merging: None,
@@ -857,6 +861,14 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// Where Illustrator's transfer panel connects (not for smoke tests).
     illustrator: Option<crate::illustrator_link::Link>,
+    /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
+    pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
+    /// When that was last worked on, since it began.
+    turned: Option<Instant>,
+    /// No frame followed: the window is covered, and none is waited for.
+    covered: bool,
+    /// How long the last frame took, without waiting for the screen.
+    drawing: Duration,
     /// The project Open Project is reading.
     reading: Option<project_read::ProjectRead>,
     /// The WebViews of open CEP panels (`crate::cep`).
@@ -1090,6 +1102,15 @@ impl Shell {
                 let _ = proxy.lock().unwrap().send_event(UserEvent::Invoke(inv));
             });
             self.app.insert_resource(actions.clone());
+            let proxy = std::sync::Mutex::new(self.proxy.clone());
+            let paster = bae_ui_motion::artwork::Paster::new(move |placement| {
+                let ask = crate::illustrator_link::Ask::Paste(Box::new(placement));
+                let _ = proxy
+                    .lock()
+                    .unwrap()
+                    .send_event(UserEvent::Illustrator(ask));
+            });
+            self.app.insert_resource(paster);
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -2195,9 +2216,50 @@ impl Shell {
         let Some(session) = session.cloned() else {
             return;
         };
-        ask.run(&mut self.document, &session);
-        if let Some(menu) = &mut self.menu {
-            menu.set_undo_state(self.document.undo_state());
+        let paste = ask.answer(&mut self.document, &session);
+        let project = self.document.generation();
+        self.pasting.extend(paste.map(|p| (project, p)));
+        self.request_redraw();
+    }
+
+    /// With no frame for this long the window is taken for covered.
+    const UNDRAWN: Duration = Duration::from_millis(50);
+
+    /// Goes on putting artwork into its comp, a few milliseconds before each frame.
+    fn work_on_pastes(&mut self) {
+        let project = self.document.generation();
+        self.pasting.retain(|(of, placement)| {
+            if *of != project {
+                placement.give_up();
+            }
+            *of == project
+        });
+        if self.pasting.is_empty() {
+            (self.turned, self.covered) = (None, false);
+            return;
+        }
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let (Some(session), Some((_, placement))) = (session.cloned(), self.pasting.front_mut())
+        else {
+            return;
+        };
+        // One turn for each frame. A window that is covered draws none: then without them.
+        let drawn = session.lock().artwork.frame_since_turn();
+        if let Some(turned) = self.turned {
+            self.covered = !drawn && (self.covered || turned.elapsed() >= Self::UNDRAWN);
+            if !drawn && !self.covered {
+                return;
+            }
+        }
+        self.turned = Some(Instant::now());
+        let frame = self.drawing;
+        if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
+            self.pasting.pop_front();
+            self.turned = None;
+            self.covered = false;
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
         }
         self.request_redraw();
     }
@@ -3835,6 +3897,7 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let took = frame_start.elapsed();
+            self.drawing = took.saturating_sub(waited);
             if let Some((_, busy)) = self.to_show {
                 self.document.took_to_show(
                     busy + took.saturating_sub(waited),
@@ -4758,6 +4821,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.run_aex_idle();
         }
         self.run_pending(event_loop);
+        self.work_on_pastes();
         self.finish_read();
         self.sync_prefs();
         self.sync_menus();
@@ -4813,6 +4877,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
         }
         if let Some(at) = self.gate_deadline {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if !self.pasting.is_empty() {
+            let turned = self.turned.filter(|_| !self.covered);
+            let at = turned.map_or(now, |t| t + Self::UNDRAWN);
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         for at in autosave_at.into_iter().chain(save_at) {
