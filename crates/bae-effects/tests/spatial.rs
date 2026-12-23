@@ -1,5 +1,6 @@
 //! Registration, geometry and GPU pixel contracts for blur, perspective and stylize effects.
 mod common;
+use bae_effects::Standalone;
 use bae_model::Value;
 use bae_render::{EffectParams, IRect};
 use common::*;
@@ -330,6 +331,46 @@ fn unsharp_retains_hdr_only_in_float_projects() {
         let bounded = run_depth(&gpu, format, fx, params, &input, rect, 1., false);
         assert!(hdr.get(16, 4)[0] > 1.2);
         assert!((bounded.get(16, 4)[0] - 0.8).abs() < 0.001);
+    }
+}
+
+/// It does not look for the colours under transparent pixels where there are none.
+#[test]
+fn unsharp_of_an_opaque_picture_has_the_same_bits() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(96, 40);
+    let test = test_image(rect);
+    let fx = builtin("ADBE Unsharp Mask2");
+    // (Layers drawn over an opaque one can leave the last bit out of a half: that is
+    // 255 in 8 bpc.)
+    for (format, float, alpha) in [(F16, false, 1.0), (F16, false, 0.9995), (F32, true, 1.0)] {
+        let input = Pixels::new(rect, |x, y| {
+            let [r, g, b, _] = test.get(x, y);
+            [1.3 * r, g, b, alpha]
+        });
+        for radius in [0.4, 1.0, 5.0, 60.0] {
+            let params = vec![(1, Value::Float(150.)), (2, Value::Float(radius))];
+            let inst = instance(&fx.info.match_name, params);
+            let render = |input_opaque: bool| {
+                let p = EffectParams {
+                    float,
+                    input_opaque,
+                    ..EffectParams::new(&inst)
+                };
+                let mut target = Standalone::new(gpu.clone(), format);
+                let image = input.upload(&gpu, format);
+                let out = fx.render(&mut target, &p, &image, rect).unwrap();
+                target.finish().unwrap();
+                Pixels::download(&gpu, &out).data
+            };
+            let bits = |data: Vec<[f32; 4]>| -> Vec<_> {
+                data.iter().map(|p| p.map(f32::to_bits)).collect()
+            };
+            assert!(
+                bits(render(true)) == bits(render(false)),
+                "{format:?} {alpha} {radius}"
+            );
+        }
     }
 }
 

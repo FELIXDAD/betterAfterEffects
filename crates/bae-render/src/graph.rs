@@ -756,6 +756,8 @@ pub struct EffectFrame {
     /// The effect that gets a solid's one colour all over, the hash of its path: the
     /// first, without masks.
     pub first_of_solid: Option<u64>,
+    /// See [`crate::EffectParams::input_opaque`]. (The pixels are the same.)
+    pub input_opaque: bool,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1146,6 +1148,7 @@ impl EffectFrame {
             layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
             layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
+            input_opaque: self.input_opaque,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -2303,7 +2306,7 @@ impl Builder<'_, '_> {
         let mut ops = Vec::new();
         let region = self.adjusted_region(comp, first_layer, rect, scale);
         let cover = self.cover(comp, first_layer, region, scale);
-        if !cover.all
+        if cover.all.is_none()
             && let Some(sky) = self.sky_op(comp, region, scale, depth)?
         {
             ops.push(sky);
@@ -2330,6 +2333,9 @@ impl Builder<'_, '_> {
                 }
                 if grouped {
                     self.expose_group(comp, indices, region, scale, depth, &mut ops)?;
+                } else if comp.layers[indices[0]].adjustment {
+                    let opaque = self.drawn_opaque(comp, cover.all, &ops, region, scale);
+                    ops = self.adjustment(comp, indices[0], region, scale, depth, ops, opaque)?;
                 } else {
                     self.plan_flat(comp, indices[0], region, scale, depth, &mut ops)?;
                 }
@@ -2379,7 +2385,7 @@ impl Builder<'_, '_> {
         }))
     }
 
-    /// Plans the 2D layer `index` of `comp` over `ops`.
+    /// Plans the 2D layer `index` of `comp`, no adjustment layer, over `ops`.
     fn plan_flat(
         &mut self,
         comp: &RenderComp,
@@ -2390,11 +2396,6 @@ impl Builder<'_, '_> {
         ops: &mut Vec<LayerOp>,
     ) -> Result<(), RenderError> {
         let layer = &comp.layers[index];
-        if layer.adjustment {
-            let below = std::mem::take(ops);
-            *ops = self.adjustment(comp, index, region, scale, depth, below)?;
-            return Ok(());
-        }
         let mut visiting = vec![index];
         if let Some(styles) = &layer.layer_styles
             && styles.enabled
@@ -3770,6 +3771,7 @@ impl Builder<'_, '_> {
                         && !layer.adjustment
                 })
                 .map(|(_, first)| hash_of(&first.path)),
+            input_opaque: false,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -4053,6 +4055,14 @@ impl Builder<'_, '_> {
                 })
         };
 
+        // (One that starts or ends inside a texel leaves it partly transparent.)
+        let mut opaque = has_effects
+            && mask.is_none()
+            && layer.effect_masks.is_empty()
+            && matches!((&content, &layer.content), (Content::Source(s, _), LayerContent::Footage(f))
+                if f.proxy_of.is_none()
+                    && s.size().iter().all(|&s| f64::from(s) % scale == 0.0)
+                    && s.opaque());
         let mut input = match content {
             Content::Solid { color, rect } => OpInput::Solid { color, rect },
             // The masked layer-space composite draws the solid itself.
@@ -4135,13 +4145,18 @@ impl Builder<'_, '_> {
             let OpInput::Image(input_id) = input else {
                 unreachable!("solids with effects are planned as fills")
             };
+            let frame = EffectFrame {
+                input_opaque: opaque,
+                ..frames[i]
+            };
+            opaque = opaque && effect.keeps_opaque(&instance);
             let node = self.next_effect(
                 &mut kept,
                 comp,
                 layer,
                 effect,
                 instance,
-                frames[i],
+                frame,
                 input_id,
                 rois[i + 1],
                 scale,
@@ -4685,6 +4700,8 @@ impl Builder<'_, '_> {
     /// The effects see the backdrop in comp space (AE renders adjustment
     /// effects on the comp-sized composite below; outside the comp it is
     /// transparent). Without enabled effects the layer changes nothing.
+    /// `opaque`: all of the canvas has an alpha of 1 in `below`.
+    #[allow(clippy::too_many_arguments)]
     fn adjustment(
         &mut self,
         comp: &RenderComp,
@@ -4693,9 +4710,10 @@ impl Builder<'_, '_> {
         scale: f64,
         depth: usize,
         below: Vec<LayerOp>,
+        opaque: bool,
     ) -> Result<Vec<LayerOp>, RenderError> {
         self.owned(comp, index, depth, |b| {
-            b.plan_adjustment(comp, index, canvas, scale, depth, below)
+            b.plan_adjustment(comp, index, canvas, scale, depth, below, opaque)
         })
     }
 
@@ -4751,6 +4769,7 @@ impl Builder<'_, '_> {
             layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             first_of_solid: None,
+            input_opaque: false,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -4795,6 +4814,7 @@ impl Builder<'_, '_> {
         (frame, rois)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn plan_adjustment(
         &mut self,
         comp: &RenderComp,
@@ -4803,6 +4823,7 @@ impl Builder<'_, '_> {
         scale: f64,
         depth: usize,
         below: Vec<LayerOp>,
+        opaque: bool,
     ) -> Result<Vec<LayerOp>, RenderError> {
         let layer = &comp.layers[index];
         let effects = self.plan_effects(layer);
@@ -4869,18 +4890,24 @@ impl Builder<'_, '_> {
             cacheable: false,
         });
         let mut over = base;
+        let mut opaque = opaque && layer.effect_masks.is_empty() && canvas.contains(&base_rect);
         let mut kept = KeptColors::new(&effects, &frame);
         let frames = frame.along(&effects, self.software, |e| {
             layer.effect_masks.iter().any(|(on, _)| on == e)
         });
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
+            let frame = EffectFrame {
+                input_opaque: opaque,
+                ..frames[i]
+            };
+            opaque = opaque && effect.keeps_opaque(&instance);
             over = self.next_effect(
                 &mut kept,
                 comp,
                 layer,
                 effect,
                 instance,
-                frames[i],
+                frame,
                 over,
                 rois[i + 1],
                 scale,
@@ -5630,6 +5657,7 @@ impl Builder<'_, '_> {
                 layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
                 first_of_solid: None,
+                input_opaque: false,
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
                 scale: 1.0 / scale,

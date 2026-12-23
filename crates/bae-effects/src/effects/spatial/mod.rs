@@ -257,9 +257,15 @@ impl TargetEffect for Spatial {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Resampled, a picture can have a soft edge.
+        let aligned = crate::target::texel_aligned(params, input);
+        let params = EffectParams {
+            input_opaque: params.input_opaque && aligned,
+            ..*params
+        };
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
-            self.encode_texels(target, params, input, roi)
+        crate::target::in_texel_space(target, &params, input, roi, |target, input, roi| {
+            self.encode_texels(target, &params, input, roi)
         })
     }
 }
