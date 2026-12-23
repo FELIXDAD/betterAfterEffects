@@ -189,8 +189,8 @@ pub struct GlyphRun {
     pub em: f32,
     /// Variable font instance: normalized design coordinates as F2Dot14 bits.
     pub normalized_coords: Vec<i16>,
-    /// Outline expansion per side in pixels as drawn (faux bold or synthesized
-    /// bold); the box grows by twice that ([`FAUX_BOLD_EM`]).
+    /// Outline expansion per side in pixels as drawn (faux bold); the box
+    /// grows by twice that ([`FAUX_BOLD_EM`]).
     pub embolden: f32,
     /// Shear angle in degrees (faux italic or synthesized oblique); positive leans right.
     pub skew_degrees: f32,
@@ -371,6 +371,18 @@ pub struct TextLayout {
     pub fill_and_stroke: FillAndStroke,
     /// The layer's More Options > Inter-Character Blending.
     pub blend: bae_vector::BlendMode,
+    /// Which characters are bold or slanted without a font for it: their own
+    /// has no glyph for them, and the one that does is neither.
+    pub(crate) faux: Vec<Faux>,
+}
+
+/// Characters of the document and the faux styles they are drawn with though
+/// their style does not say so.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Faux {
+    pub source: Range<usize>,
+    pub bold: bool,
+    pub italic: bool,
 }
 
 impl TextLayout {
@@ -388,6 +400,7 @@ impl TextLayout {
             overset: false,
             fill_and_stroke: FillAndStroke::PerCharacter,
             blend: bae_vector::BlendMode::Normal,
+            faux: Vec::new(),
         }
     }
 
@@ -1097,6 +1110,31 @@ pub(crate) fn shape_text(
 /// [`shape_text`] with font variation settings per source character (an
 /// empty list leaves the character's instance as its face makes it).
 pub(crate) fn shape_text_varied(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+) -> TextLayout {
+    let out = shape_as_styled(fonts, doc, individual_chars, variations);
+    if out.faux.is_empty() {
+        return out;
+    }
+    // A Chinese character in Arial Bold: as if it were set in the font that has
+    // it with Faux Bold, which is how After Effects is told of it.
+    let mut doc = doc.clone();
+    for faux in &out.faux {
+        doc.edit_styles(faux.source.clone(), |style| {
+            style.faux_bold |= faux.bold;
+            style.faux_italic |= faux.italic;
+        });
+    }
+    TextLayout {
+        faux: out.faux,
+        ..shape_as_styled(fonts, &doc, individual_chars, variations)
+    }
+}
+
+fn shape_as_styled(
     fonts: &mut FontSystem,
     doc: &TextDocument,
     individual_chars: bool,
@@ -1830,20 +1868,19 @@ fn shape_paragraph(
                         .iter()
                         .map(|c| c.to_bits())
                         .collect(),
-                    embolden: ((f64::from(style.faux_bold) + f64::from(synthesis.embolden()))
-                        * FAUX_BOLD_EM
-                        / 2.0
+                    embolden: (f64::from(style.faux_bold) * FAUX_BOLD_EM / 2.0
                         * h_scale(style)
                         * part
                         * size(style)) as f32,
-                    skew_degrees: (if style.faux_italic {
-                        FAUX_ITALIC_DEGREES
+                    skew_degrees: if style.faux_italic {
+                        FAUX_ITALIC_DEGREES as f32
                     } else {
                         0.
-                    }) as f32
-                        + synthesis.skew().unwrap_or(0.),
+                    },
                     glyphs: Vec::new(),
                 };
+                let bold = synthesis.embolden() && !style.faux_bold;
+                let italic = synthesis.skew().is_some() && !style.faux_italic;
                 let nominal = size(style) * part;
                 let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
                 let rise =
@@ -1889,6 +1926,13 @@ fn shape_paragraph(
                         gx += f64::from(g.advance);
                     }
                     pen += f64::from(cluster.advance());
+                    if (bold || italic) && kind == CharKind::Glyph {
+                        out.faux.push(Faux {
+                            source: src.clone(),
+                            bold,
+                            italic,
+                        });
+                    }
                     out.chars.push(TextChar {
                         right_to_left: run.is_rtl(),
                         combined_em: None,

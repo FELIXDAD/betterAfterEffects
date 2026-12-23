@@ -10,6 +10,14 @@ const FAR=4096.;
 const FOUND=1024.;
 fn found(v: vec4f) -> vec2f {return v.xy-vec2f(FOUND,0)+v.zw;}
 
+// A blurred image at `p`. Coverage alone (`alpha_mode` 3) is in its red
+// channel.
+fn style_soft(t: texture_2d<f32>, image: FxImage, p: vec2f) -> vec4f {
+    let c=fx_bilinear(t,image,p,false);
+    if image.alpha_mode==3u {return vec4f(0.,0.,0.,c.r);}
+    return c;
+}
+
 // AE's distance between two texels: 12 for a step along an axis, 17 along a
 // diagonal and 27 for a knight's move, in twelfths.
 fn chamfer(d: vec2f) -> f32 {

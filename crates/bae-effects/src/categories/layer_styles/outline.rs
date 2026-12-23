@@ -15,6 +15,7 @@ use crate::{
     EffectTarget,
     blur::{self, Edge},
     effects::image_grid,
+    gpu::UniformWriter,
     params::Params,
 };
 use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
@@ -171,7 +172,7 @@ impl Outline {
                     },
                 )?;
             }
-            image = tent(target, image, grid, self.blur, sample)?;
+            image = tent(target, image, grid, self.blur, sample, true)?;
         }
         if soften <= 0. {
             return Ok(image);
@@ -187,12 +188,13 @@ impl Outline {
             [Some(&image), offsets],
             [11, 0],
             |w, h| {
+                soft_coords(w, 32, &image, grid);
                 for (i, v) in [geometry, light, options].iter().enumerate() {
                     w.f32s(h + i * 16, v);
                 }
             },
         )?;
-        tent(target, lit, grid, soften, roi)
+        tent(target, lit, grid, soften, roi, false)
     }
 
     /// `color` to `paint` of the stack's `Op`.
@@ -230,6 +232,15 @@ impl Outline {
 #[derive(Default)]
 pub(super) struct Tents(Vec<(f64, IRect, Option<GpuImage>)>);
 
+/// The coordinates of an image of [`Outline::soft`] for `fx_sample` and its
+/// like, also where it is coverage alone.
+pub(super) fn soft_coords(u: &mut UniformWriter, at: usize, image: &GpuImage, grid: f64) {
+    image_grid::image_coords(u, at, image, grid);
+    if image.texture.format() == blur::COVERAGE {
+        u.u32(at + 12, 3);
+    }
+}
+
 impl Tents {
     /// A style needs the layer under a tent `width` wide in `region`.
     pub fn need(&mut self, width: f64, region: IRect) {
@@ -255,7 +266,7 @@ impl Tents {
         let grid = image_grid::grid_scale(params.p, source);
         let read = region.inflate(blur::tent_margin(width));
         let layer = coverage(target, params, source, grid, read)?;
-        let blurred = tent(target, layer, grid, width, *region)?;
+        let blurred = tent(target, layer, grid, width, *region, true)?;
         Ok(image.insert(blurred).clone())
     }
 }
@@ -288,13 +299,15 @@ fn coverage(
     )
 }
 
-/// `image` (of the render grid) under two box filters `width` wide.
+/// `image` (of the render grid) under two box filters `width` wide; `alpha`:
+/// only its coverage matters.
 fn tent(
     target: &mut dyn EffectTarget,
     mut image: GpuImage,
     grid: f64,
     width: f64,
     roi: IRect,
+    alpha: bool,
 ) -> Result<GpuImage, RenderError> {
     if width <= 1. {
         return Ok(image);
@@ -303,8 +316,11 @@ fn tent(
     // result before sampling it alongside the original image.
     image.rect = image_grid::pixel_rect(image.rect, 1. / grid);
     image.pixel_scale = 1.;
-    let mut soft =
-        blur::plan_tent(image.rect, width, Edge::Transparent, roi).encode(target, &image)?;
+    let plan = blur::plan_tent(image.rect, width, Edge::Transparent, roi);
+    let coverage = alpha
+        .then(|| plan.encode_coverage(target, &image))
+        .flatten();
+    let mut soft = coverage.unwrap_or_else(|| plan.encode(target, &image))?;
     soft.rect = image_grid::pixel_rect(soft.rect, grid);
     soft.pixel_scale *= grid;
     Ok(soft)

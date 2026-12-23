@@ -47,6 +47,7 @@ mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
 
@@ -278,7 +279,8 @@ impl ImageAllocator for PoolAllocator<'_> {
         pixel_scale: f64,
         format: wgpu::TextureFormat,
     ) -> Result<GpuImage, RenderError> {
-        self.pool.acquire(self.device, format, rect, pixel_scale)
+        self.pool
+            .acquire_written(self.device, format, rect, pixel_scale)
     }
 }
 
@@ -425,6 +427,7 @@ pub(crate) fn execute(
     // keys the layer cache would have kept.
     let candidates = overwrite_candidates(graph);
     let onto_reader = onto_readers(graph);
+    let passes_on = passed_on(graph, &candidates);
     let writable_inputs = crate::testing::writable_inputs_allowed();
     let mut own = vec![false; graph.nodes.len()];
     let mut overwritable = Vec::new();
@@ -814,7 +817,14 @@ pub(crate) fn execute(
             (NodeKind::Mesh(mesh), None) => {
                 let px = node_pixels(node);
                 let target = pool.acquire(device, format, px, node.pixel_scale)?;
-                let depth_out = pool.acquire_beside(device, mesh::DEPTH_OUT, &target)?;
+                // Only planes that pass behind a model read its depth.
+                let read = |op: &LayerOp| op.occlusion.is_some_and(|o| o.mesh.index() == index);
+                let depth_out = (mesh::samples(mesh, format) == 1
+                    || graph.nodes.iter().any(
+                        |n| matches!(&n.kind, NodeKind::Composite(c) if c.ops.iter().any(read)),
+                    ))
+                .then(|| pool.acquire_beside(device, mesh::DEPTH_OUT, &target))
+                .transpose()?;
                 let environments: Vec<_> = mesh
                     .models
                     .iter()
@@ -846,9 +856,9 @@ pub(crate) fn execute(
                     &environments,
                     &planes,
                     &target,
-                    &depth_out,
+                    depth_out.as_ref(),
                 );
-                ctx.mesh_depths.insert(index, depth_out);
+                ctx.mesh_depths.extend(depth_out.map(|d| (index, d)));
                 ctx.passes += 1;
                 target
             }
@@ -1036,6 +1046,8 @@ pub(crate) fn execute(
                 .map(|m| m.image.clone())
                 .ok_or_else(|| RenderError::Other("mask not encoded".into()))?,
         };
+        // Nothing but this node's output has its texture.
+        let sole = matches!(node.kind, NodeKind::Effect(_)) && image.is_sole();
         // The rest of its layers come later.
         let image = if step.last { Some(image) } else { None };
         late[index] |= image.is_none() && (incomplete | ctx.incomplete);
@@ -1053,10 +1065,24 @@ pub(crate) fn execute(
             }
             // Read by one effect as a layer it may overwrite, or as the first
             // op of one composite that then draws onto it.
+            // Handed on by a composite that only copies it (a styled layer right
+            // over another one's result): still its reader's to overwrite.
+            let handed_on = match &node.kind {
+                NodeKind::Composite(c) if !fresh_composite && drawn[index] => {
+                    matches!(c.ops[..], [LayerOp { input: OpInput::Image(id), .. }] if own[id.index()])
+                }
+                _ => false,
+            };
             let candidate = writable_inputs
                 && !image.is_part()
                 && index != graph.output.index()
-                && ((candidates[index] && fresh_composite)
+                && ((candidates[index] && (fresh_composite || handed_on))
+                    || ((sole || effect_owned)
+                        && passes_on[index].is_some_and(|c| {
+                            let reader = &graph.nodes[c];
+                            matches!(&reader.kind, NodeKind::Composite(rc)
+                            if ctx.copies_whole(reader, rc, &rc.ops[0], &image))
+                        }))
                     || ((fresh_composite || effect_owned)
                         && onto_reader[index].is_some_and(|c| {
                             let reader = &graph.nodes[c];
@@ -1269,6 +1295,24 @@ fn onto_readers(graph: &RenderGraph) -> Vec<Option<usize>> {
         }
     }
     onto
+}
+
+/// For each node read by nothing but one composite, as its only op, that is
+/// itself one of `candidates`: that composite (which may hand the image on).
+fn passed_on(graph: &RenderGraph, candidates: &[bool]) -> Vec<Option<usize>> {
+    let readers = graph.use_counts();
+    let mut passed = vec![None; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        if candidates[index]
+            && let NodeKind::Composite(c) = &node.kind
+            && let [op] = &c.ops[..]
+            && let OpInput::Image(id) = op.input
+            && readers[id.index()] == 1
+        {
+            passed[id.index()] = Some(index);
+        }
+    }
+    passed
 }
 
 /// Nodes whose only reader in the graph is one effect reading them as a
@@ -1788,6 +1832,10 @@ impl ExecCtx<'_> {
     ) -> Result<bool, RenderError> {
         let device = self.gpu.device();
         let tsize = target.texture_size();
+        // The part of the texture that is the node's image.
+        #[cfg(target_os = "macos")]
+        let canvas = IRect::from_size(node.rect.width(), node.rect.height())
+            .intersect(&IRect::from_size(tsize[0], tsize[1]));
         let mut planned: Vec<Planned> = Vec::with_capacity(ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
@@ -1963,8 +2011,7 @@ impl ExecCtx<'_> {
             } else {
                 Variant::Plain
             };
-            // Metal can supply the affine image parameters from the vertex
-            // stage rather than fetching the full draw record for each fragment.
+            // Metal has shorter shaders for affine images.
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
@@ -1981,7 +2028,11 @@ impl ExecCtx<'_> {
                 // Batching uses one hardware scissor. Keep each instance's
                 // original region in the unused matte slot.
                 data.matte = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32);
-                Variant::AffineImage
+                if data.src[2] >= 1.0 && data.src[3] >= 1.0 && data.stays_within(&bounds, &canvas) {
+                    Variant::WholeImage
+                } else {
+                    Variant::AffineImage
+                }
             } else if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Motion
                 && kind == BlendKind::Normal
@@ -2141,10 +2192,10 @@ impl ExecCtx<'_> {
                 // in painter's order, just as solids share the dummy texture.
                 let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
                 #[cfg(target_os = "macos")]
-                let batchable = batchable || p.variant == Variant::AffineImage;
+                let batchable = batchable || p.variant.batches_images();
                 let same_textures = |next: &Planned| {
                     #[cfg(target_os = "macos")]
-                    if p.variant == Variant::AffineImage {
+                    if p.variant.batches_images() {
                         return next.textures == p.textures;
                     }
                     next.textures.is_none()
@@ -2168,6 +2219,13 @@ impl ExecCtx<'_> {
                     p.bounds
                 } else {
                     IRect::from_size(tsize[0], tsize[1])
+                };
+                // These do not clip themselves.
+                #[cfg(target_os = "macos")]
+                let scissor = if p.variant == Variant::WholeImage {
+                    canvas.intersect(&scissor)
+                } else {
+                    scissor
                 };
                 pass.set_scissor_rect(
                     scissor.x0 as u32,

@@ -2264,3 +2264,36 @@ fn mesh_layers_are_laid_out_as_ae() {
     }
     assert_eq!(seen, 6);
 }
+
+/// An image sequence is the frames AE recorded: all there were, or a part that
+/// was asked for, also at another frame rate; written where AE has them.
+#[test]
+fn sequences_keep_their_frames() {
+    let ae = fixture("sequence_range");
+    let ranges = |bytes: &[u8]| {
+        let file = Path::new("/nonexistent/sequence_range.aep");
+        let doc = bae_interop_ae::read_project_bytes(file, bytes).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, file, &mut stage, &|_| None).unwrap();
+        let mut out: Vec<_> = stage
+            .traverse()
+            .iter()
+            .filter_map(|p| {
+                let view = stage.prim(p)?;
+                let range = bae_model::asset::sequence_range(&view)?;
+                Some((range, bae_model::asset::sequence_part(&view).is_some()))
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    };
+    let want = [
+        ((1, 8), false),
+        ((1, 8), false),
+        ((3, 6), true),
+        ((5, 8), true),
+    ];
+    assert_eq!(ranges(&ae), want);
+    assert_eq!(ranges(&written_by_bae("sequence_range", &ae)), want);
+    compare("sequence_range");
+}

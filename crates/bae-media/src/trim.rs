@@ -299,6 +299,7 @@ mod tests {
                 suffix: String::new(),
                 padding: 0,
                 frames: vec![0, frames as i64 - 1],
+                range: None,
             },
             FrameRate::FPS_25,
         );

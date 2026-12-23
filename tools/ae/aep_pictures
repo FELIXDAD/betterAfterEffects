@@ -42,10 +42,6 @@ BLOCK = 4
 WORST, MEAN = 64, 12
 # Comps that are known to look different, and why: After Effects only has to draw something.
 KNOWN = {
-    "BAE mesh": "in a comp without lights After Effects lights 3D models with a hidden environment light, BAE from the "
-                "camera",
-    "BAE mesh and light": "the same faces are lit, BAE's brighter: After Effects multiplies a light's strength and angle "
-                          "as display values, BAE in linear light",
     "BAE PDF in a space": "After Effects converts a PDF's colours to the working space, BAE does not yet",
     "BAE emoji": "After Effects has emoji of its own",
 }

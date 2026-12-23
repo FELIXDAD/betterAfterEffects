@@ -293,7 +293,7 @@ impl Maker {
         let c = self.comp("text in many scripts");
         let made = self.run(
             "text.create",
-            json!({"comp": c, "text": "中Ab文かな\n한국 ไทย é，\n粗体 Bold", "position": [10, 40], "font_size": 34,
+            json!({"comp": c, "text": "中Ab文かな\n한국 ไทย é，\n粗体 Bold斜", "position": [10, 40], "font_size": 34,
                 "fill_color": [1.0, 1.0, 1.0, 1.0]}),
         );
         let l = made["path"].as_str().unwrap().to_owned();
@@ -309,6 +309,7 @@ impl Maker {
                 json!({"stroke_color": [0.1, 0.5, 1.0, 1.0], "stroke_width": 3, "stroke": true}),
             ),
             (18, 24, json!({"font": "Arial-BoldMT", "baseline_shift": 6})),
+            (24, 25, json!({"font": "Arial-BoldItalicMT"})),
         ] {
             self.run(
                 "text.set_style",

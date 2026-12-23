@@ -627,6 +627,63 @@ fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
+/// The first and the last frame number the numbered image sequence `item` is
+/// made of: what was there when it was imported or AE saved it, whatever files
+/// are in its folder now. `None`: no such sequence, or not known.
+pub fn sequence_range(item: &PrimView<'_>) -> Option<(i64, i64)> {
+    if item.value("kind")?.as_str()? != "sequence"
+        || item.value("sequence:pattern")?.as_str()?.starts_with("*.")
+    {
+        return None;
+    }
+    let Value::Int(first) = item.value("sequence:first_frame")? else {
+        return None;
+    };
+    // (The item's length is that of the file, at the file's own rate.)
+    let rate = item.value(attrs::FRAME_RATE);
+    let Value::FrameRate(rate) = rate.or_else(|| item.value("frame_rate"))? else {
+        return None;
+    };
+    let length = item.value("duration")?.as_time()?;
+    let count = (length.as_seconds() * rate.as_f64()).round() as i64;
+    (count > 0).then(|| (*first, first.saturating_add(count - 1)))
+}
+
+/// AE's name for a numbered sequence: its frames in brackets (`shot_####.png`,
+/// 1 to 24: `shot_[0001-0024].png`), those of a part of one in braces.
+pub fn sequence_name(pattern: &str, (first, last): (i64, i64), part: bool) -> String {
+    let Some(start) = pattern.find('#') else {
+        return pattern.to_owned();
+    };
+    let width = pattern[start..].chars().take_while(|c| *c == '#').count();
+    let [open, close] = if part { ["{", "}"] } else { ["[", "]"] };
+    format!(
+        "{}{open}{first:0width$}-{last:0width$}{close}{}",
+        &pattern[..start],
+        &pattern[start + width..],
+    )
+}
+
+/// Whether the sequence `item` has the name it came with: read again, it is
+/// named after the frames it then has (AE).
+pub fn has_sequence_name(item: &PrimView<'_>, name: &str) -> bool {
+    let Some(range) = sequence_range(item) else {
+        return false;
+    };
+    let pattern = item.value("sequence:pattern").and_then(Value::as_str);
+    let own = pattern.map(|p| sequence_name(p, range, sequence_part(item).is_some()));
+    let file = AssetFile::from_prim(item).map(|f| f.original);
+    let file = file.as_deref().and_then(|f| f.rsplit(['/', '\\']).next());
+    own.as_deref() == Some(name) || file == Some(name)
+}
+
+/// [`sequence_range`] when only that part of the sequence was asked for: its
+/// files read again are that part, not what else is there.
+pub fn sequence_part(item: &PrimView<'_>) -> Option<(i64, i64)> {
+    let part = item.value("sequence:part")?.as_bool()?;
+    part.then(|| sequence_range(item)).flatten()
+}
+
 /// Files in the selected image's directory with the same extension, in filename order.
 pub fn alphabetical_frames(file: &Path) -> std::io::Result<Vec<PathBuf>> {
     let dir = file

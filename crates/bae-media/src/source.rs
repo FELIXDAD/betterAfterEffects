@@ -245,6 +245,9 @@ pub struct OpenOptions {
     /// Frame rate assigned to image sequences (AE preference "Sequence Footage
     /// frames per second", default 30).
     pub sequence_frame_rate: FrameRate,
+    /// The first and the last frame of a numbered sequence that are used
+    /// ([`sequence::ImageSequence::within`]); `None`: all there are.
+    pub sequence_range: Option<(i64, i64)>,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
 }
 
@@ -253,6 +256,7 @@ impl Default for OpenOptions {
         OpenOptions {
             sequence: SequenceMode::Single,
             sequence_frame_rate: DEFAULT_SEQUENCE_RATE,
+            sequence_range: None,
             psd_layer: None,
         }
     }
@@ -418,7 +422,10 @@ impl MediaFormats {
                 SequenceMode::Sequence => sequence::detect_sequence(path)?,
                 SequenceMode::Single => None,
             };
-            if let Some(sequence) = sequence {
+            if let Some(mut sequence) = sequence {
+                if let Some((first, last)) = options.sequence_range {
+                    sequence = sequence.within(first, last);
+                }
                 let source =
                     ImageSequenceSource::open(format, sequence, options.sequence_frame_rate)?;
                 return Ok((Box::new(source.clone()), Some(source)));

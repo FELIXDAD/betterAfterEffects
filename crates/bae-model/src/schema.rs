@@ -1267,6 +1267,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("loop", 1),
             int("sequence:first_frame", 0),
             string("sequence:pattern").doc("e.g. name_####.png"),
+            boolean("sequence:part", false).doc(
+                "Only the frames from the first one on, as many as the item is long, were asked for: read again it stays that part.",
+            ),
             int("label", 4),
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
