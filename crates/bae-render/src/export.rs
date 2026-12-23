@@ -446,7 +446,12 @@ impl ExportReadback {
     /// to the output's (`None`: written as they are).
     pub fn set_output_color(&mut self, transform: Option<&bae_color::ColorTransform>) {
         self.color = transform.map(|t| OutputColor {
-            prepared: crate::color_pass::Prepared::new(self.gpu.device(), self.gpu.queue(), t),
+            prepared: crate::color_pass::Prepared::new(
+                self.gpu.device(),
+                self.gpu.queue(),
+                t,
+                crate::color_pass::Limit::None,
+            ),
             passes: crate::gpu::Shared::get(&self.gpu).input_color.clone(),
             target: None,
         });

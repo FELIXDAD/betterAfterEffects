@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bae_gpu::{GpuContext, wgpu};
 
-use crate::color_pass::{ColorPasses, Prepared, common_transforms};
+use crate::color_pass::{ColorPasses, Limit, Prepared, common_transforms};
 use crate::error::RenderError;
 use crate::geom::IRect;
 use crate::source::{EncodeContext, GpuImage};
@@ -87,7 +87,7 @@ fn colour_conversion_and_frame_blend_after_dispatches_follow_them() {
     let pipeline = fill_pipeline(&gpu);
     let passes = Arc::new(ColorPasses::default());
     let transform = &common_transforms()[0];
-    let prepared = Prepared::new(gpu.device(), gpu.queue(), transform);
+    let prepared = Prepared::new(gpu.device(), gpu.queue(), transform, Limit::None);
 
     // One encoder: dispatch, convert; dispatch, convert in a nested context
     // (the way frame blending runs its effect).

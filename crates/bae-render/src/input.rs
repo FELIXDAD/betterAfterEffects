@@ -90,6 +90,15 @@ pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpac
     )
 }
 
+/// Whether the project of `stage` is in 32 bpc.
+fn floating(stage: &bae_model::Stage) -> bool {
+    let project = PrimPath::new("/project").ok().and_then(|p| stage.prim(&p));
+    matches!(
+        project.and_then(|v| v.value("bit_depth").cloned()),
+        Some(Value::Enum(s) | Value::String(s)) if s == "32"
+    )
+}
+
 impl RenderComp {
     /// An empty comp (no layers, black background, 30 fps).
     pub fn new(path: PrimPath, width: u32, height: u32) -> Self {
@@ -870,6 +879,9 @@ pub struct FootageColor {
     /// Interpret Footage ▸ Premultiplied – Matted With Color: the matte
     /// (16-bit straight RGB) when it is not black.
     pub matte: Option<[u16; 3]>,
+    /// An 8 or 16 bpc project: what a file has above white and below black is
+    /// cut off before anything sees it (AE 26.2.1).
+    pub limited: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -913,6 +925,7 @@ impl FootageColor {
             alpha,
             invert_alpha,
             matte,
+            limited: !floating(stage),
         })
     }
 }
@@ -1118,6 +1131,8 @@ mod tests {
         assert_eq!(color.matte, Some([65535, 0, 0]));
         let plain = FootageColor::of(&stage, &p("/none"));
         assert_eq!((plain.alpha, plain.invert_alpha), (None, false));
+        // 16 bpc, a new project's depth, holds nothing above white.
+        assert!(plain.limited);
     }
 
     fn solid(path: &str, color: [f32; 4]) -> RenderLayer {

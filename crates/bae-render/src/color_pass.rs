@@ -29,17 +29,42 @@ struct Compiled {
     pipeline: wgpu::RenderPipeline,
 }
 
+/// Where the result of a conversion ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Limit {
+    /// Nowhere.
+    None = 0,
+    /// At black and white: straight and opaque colour in an 8 or 16 bpc project.
+    White = 1,
+    /// The same for premultiplied colour.
+    Alpha = 2,
+}
+
+/// Its binding, past those of the LUTs.
+const LIMIT_BINDING: u32 = 63;
+
 /// A transform ready to apply: its snippet, uniform and LUTs.
 pub(crate) struct Prepared {
     snippet: GpuSnippet,
     uniform: wgpu::Buffer,
+    limit: wgpu::Buffer,
     luts: Vec<wgpu::TextureView>,
 }
 
 impl Prepared {
-    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, t: &ColorTransform) -> Self {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        t: &ColorTransform,
+        limit: Limit,
+    ) -> Self {
         let snippet = t.to_wgsl(PREFIX);
         Prepared {
+            limit: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("bae-render.input-color.limit"),
+                contents: &[limit as u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                usage: wgpu::BufferUsages::UNIFORM,
+            }),
             uniform: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.input-color"),
                 contents: &snippet.params_bytes(),
@@ -71,6 +96,14 @@ fn source(snippet: &GpuSnippet, format: wgpu::TextureFormat, premul: bool) -> St
         "\n@group(0) @binding(1) var<uniform> ic_params: {};\n",
         snippet.params_type()
     ));
+    s.push_str(&format!(
+        "@group(0) @binding({LIMIT_BINDING}) var<uniform> ic_limit: vec4<u32>;\n\
+         fn limited(c: vec4<f32>) -> vec4<f32> {{\n\
+         \x20   if ic_limit.x == 0u {{ return c; }}\n\
+         \x20   let most = select(1.0, saturate(c.a), ic_limit.x == 2u);\n\
+         \x20   return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(most)), saturate(c.a));\n\
+         }}\n"
+    ));
     let (luts, names) = crate::display_color::lut_declarations(snippet, 0, 2);
     s.push_str(&luts);
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -92,7 +125,7 @@ fn source(snippet: &GpuSnippet, format: wgpu::TextureFormat, premul: bool) -> St
     s.push_str(&format!(
         "@fragment\nfn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {{\n\
          \x20   let c = textureLoad(t_in, vec2<i32>(floor(pos.xy)), 0);\n\
-         \x20   return {apply};\n}}\n"
+         \x20   return limited({apply});\n}}\n"
     ));
     s
 }
@@ -120,6 +153,10 @@ fn compile(device: &wgpu::Device, snippet: &GpuSnippet, (_, format, premul): Key
             count: None,
         },
     ];
+    entries.push(wgpu::BindGroupLayoutEntry {
+        binding: LIMIT_BINDING,
+        ..entries[1]
+    });
     entries.extend(crate::display_color::lut_layout_entries(snippet, 2));
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("bae-render.input-color"),
@@ -288,6 +325,10 @@ fn draw(
             binding: 1,
             resource: prepared.uniform.as_entire_binding(),
         },
+        wgpu::BindGroupEntry {
+            binding: LIMIT_BINDING,
+            resource: prepared.limit.as_entire_binding(),
+        },
     ];
     for (i, view) in prepared.luts.iter().enumerate() {
         entries.push(wgpu::BindGroupEntry {
@@ -373,12 +414,44 @@ mod tests {
         })]);
         let pixels = [[65504.0, -65504.0, 1.0, 1.0], [0.5; 4]];
         let image = testing::upload(&gpu, IRect::from_size(2, 1), 1.0, &pixels).unwrap();
-        let prepared = Prepared::new(gpu.device(), gpu.queue(), &brighter);
+        let prepared = Prepared::new(gpu.device(), gpu.queue(), &brighter, Limit::None);
         let passes = Arc::new(ColorPasses::default());
         let out = testing::with_encode_context(&gpu, |ctx| passes.convert(ctx, &image, &prepared));
         assert_eq!(
             testing::read_pixels(&gpu, &out.unwrap()).unwrap(),
             [[65504.0, -65504.0, 1.5, 1.0], [0.75, 0.75, 0.75, 0.5]]
         );
+    }
+
+    /// What AE does to an EXR in an 8 or 16 bpc project.
+    #[test]
+    fn a_limit_cuts_at_black_and_white() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let passes = Arc::new(ColorPasses::default());
+        let pixels = [[4.0, -1.0, 0.25, 1.0], [0.75, 0.125, -2.0, 0.5]];
+        for (limit, want) in [
+            (Limit::None, pixels),
+            (
+                Limit::White,
+                [[1.0, 0.0, 0.25, 1.0], [0.75, 0.125, 0.0, 0.5]],
+            ),
+            (
+                Limit::Alpha,
+                [[1.0, 0.0, 0.25, 1.0], [0.5, 0.125, 0.0, 0.5]],
+            ),
+        ] {
+            let mut image = testing::upload(&gpu, IRect::from_size(2, 1), 1.0, &pixels).unwrap();
+            if limit == Limit::White {
+                image.alpha = ImageAlpha::Straight;
+            }
+            let same = ColorTransform::identity();
+            let prepared = Prepared::new(gpu.device(), gpu.queue(), &same, limit);
+            let out =
+                testing::with_encode_context(&gpu, |ctx| passes.convert(ctx, &image, &prepared));
+            let got = testing::read_pixels(&gpu, &out.unwrap()).unwrap();
+            assert_eq!(got, want, "{limit:?}");
+        }
     }
 }

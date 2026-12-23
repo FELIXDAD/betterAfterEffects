@@ -152,7 +152,7 @@ mod imp {
     use bae_model::{FrameRate, Time};
     use rustc_hash::FxHashMap;
 
-    use crate::color_pass::Prepared;
+    use crate::color_pass::{Limit, Prepared};
     use crate::error::RenderError;
     use crate::geom::IRect;
     use crate::input::FootageColor;
@@ -184,6 +184,8 @@ mod imp {
         /// How frames enter the buffers, and its hash (part of the content).
         color: Arc<FootageColor>,
         color_hash: u64,
+        /// The file has floats, which an 8 or 16 bpc project cuts off.
+        cut: bool,
         /// The conversion for the last frame tags seen (`None`: identity).
         prepared: Mutex<Option<(ColorInfo, Option<Arc<Prepared>>)>>,
     }
@@ -239,6 +241,7 @@ mod imp {
                     info.kind,
                     bae_media::MediaKind::Movie | bae_media::MediaKind::ImageSequence
                 ),
+                cut: color.limited && video.sample_type != bae_media::SampleType::UInt,
                 source,
                 library,
                 gpu,
@@ -283,8 +286,17 @@ mod imp {
                         )
                         .map_err(|e| tracing::warn!("{}: {e}", self.path.display()))
                         .ok()
-                        .filter(|t| !t.is_identity())
-                        .map(|t| Arc::new(Prepared::new(ctx.gpu.device(), ctx.gpu.queue(), &t)));
+                        .or_else(|| self.cut.then(bae_color::ColorTransform::identity))
+                        .filter(|t| self.cut || !t.is_identity())
+                        .map(|t| {
+                            let limit = match image.alpha {
+                                _ if !self.color.limited => Limit::None,
+                                ImageAlpha::Premultiplied => Limit::Alpha,
+                                ImageAlpha::Straight | ImageAlpha::Opaque => Limit::White,
+                            };
+                            let (device, queue) = (ctx.gpu.device(), ctx.gpu.queue());
+                            Arc::new(Prepared::new(device, queue, &t, limit))
+                        });
                         *cell = Some((tags.clone(), prepared.clone()));
                         prepared
                     }
