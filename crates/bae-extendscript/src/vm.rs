@@ -2138,6 +2138,7 @@ impl Vm {
             self.realm.date_proto,
             self.realm.object_to_source,
             self.realm.dollar,
+            self.realm.function_call,
             self.realm.unit_value_ctor,
             self.realm.unit_value_proto,
         ];

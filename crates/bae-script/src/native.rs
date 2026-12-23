@@ -274,6 +274,12 @@ fn refresh_locale(vm: &mut Vm) -> Result<(), String> {
 }
 
 /// An engine with the host code loaded.
+/// Tests: engines made from now on collect objects wherever they may, not
+/// only when there are many.
+#[doc(hidden)]
+pub static COLLECT_ALWAYS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     let interactive = matches!(
         &bridge,
@@ -284,6 +290,7 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     );
     let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
+    e.vm.heap.always = COLLECT_ALWAYS.load(std::sync::atomic::Ordering::Relaxed);
     e.vm.host = Some(Box::new(bridge));
     e.define_function("__host", 2, host_function);
     e.define_function("__hostValue", 2, host_value_function);
