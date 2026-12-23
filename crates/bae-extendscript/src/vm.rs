@@ -1125,6 +1125,7 @@ impl Vm {
 
     fn put_plain(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         let length = self.names.length;
+        let mut grew = 0;
         let object = self.heap.get_mut(o);
         match (&mut object.kind, key) {
             (
@@ -1141,6 +1142,7 @@ impl Vm {
                         if i < elems.len() {
                             elems[i] = v;
                         } else if i <= elems.len() + 1024 || i <= elems.len() * 2 {
+                            grew = i + 1 - elems.len();
                             elems.resize(i, Value::Hole);
                             elems.push(v);
                         } else {
@@ -1164,6 +1166,7 @@ impl Vm {
                     if i >= *len {
                         *len = i + 1;
                     }
+                    self.heap.grew(grew);
                     return Ok(());
                 }
                 Key::Atom(a) if a == length => {
@@ -1331,6 +1334,7 @@ impl Vm {
         if matches!(pa, Value::String(_)) || matches!(pb, Value::String(_)) {
             let sa = self.to_str(&pa)?;
             let sb = self.to_str(&pb)?;
+            self.room(2 * (sa.units.len() + sb.units.len()))?;
             let mut units = Vec::with_capacity(sa.units.len() + sb.units.len());
             units.extend_from_slice(&sa.units);
             units.extend_from_slice(&sb.units);
@@ -2068,13 +2072,54 @@ impl Vm {
         if !self.ticks.is_multiple_of(1024) {
             return false;
         }
+        // (Strings go when nobody has them any more; objects have some, too.)
+        self.heap.names = self.atoms.bytes();
+        self.heap.requested |= self.heap.may_be_full();
         self.interrupt.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
-    fn safe_point(&mut self) {
-        if self.reentry == 0 && self.heap.wants_gc() {
-            self.collect();
+    /// Where objects may be collected: nothing but the script's own
+    /// registers holds one.
+    #[inline(always)]
+    fn safe_point(&mut self) -> Result<(), Value> {
+        if self.heap.wants_gc() {
+            return self.tidy();
         }
+        Ok(())
+    }
+
+    #[cold]
+    fn tidy(&mut self) -> Result<(), Value> {
+        // (In a function that native code called: it may hold others.)
+        if self.reentry == 0 {
+            self.collect();
+            if self.heap.is_full() {
+                return self.out_of_memory();
+            }
+        } else if self.heap.may_be_full() {
+            return self.out_of_memory();
+        }
+        Ok(())
+    }
+
+    fn out_of_memory<T>(&mut self) -> Result<T, Value> {
+        self.throw(ErrorKind::Internal, "Out of memory")
+    }
+
+    /// Before a string or list of `bytes` is made at once.
+    pub(crate) fn room(&mut self, bytes: usize) -> Result<(), Value> {
+        if bytes > self.heap.most / 4 {
+            return self.out_of_memory();
+        }
+        Ok(())
+    }
+
+    /// In a long run of native code: whether to go on.
+    pub(crate) fn goes_on(&mut self) -> Result<(), Value> {
+        if self.interrupted() {
+            return self.throw(ErrorKind::Internal, "Execution halted");
+        }
+        Ok(())
     }
 
     /// Collects unreachable objects now.
@@ -2248,10 +2293,14 @@ impl Vm {
                     if self.interrupted() {
                         return self.throw(ErrorKind::Internal, "Execution halted");
                     }
-                    if self.reentry == 0 && self.heap.wants_gc() {
-                        self.pc = t;
-                        self.collect();
-                        return Ok(None);
+                    if self.heap.wants_gc() {
+                        if self.reentry == 0 {
+                            self.pc = t;
+                        }
+                        self.tidy()?;
+                        if self.reentry == 0 {
+                            return Ok(None);
+                        }
                     }
                 }
                 pc = t;
@@ -2342,9 +2391,15 @@ impl Vm {
                         && let (Value::String(_), Value::String(t)) = (&reg!(x), &reg!(y))
                     {
                         let t = t.clone();
+                        let most = self.heap.most / 8;
                         reg!(x) = Value::Undefined;
                         if let Some(s) = self.global_string_mut(&code.cache[pc - 1], a) {
-                            s.units.extend_from_slice(&t.units);
+                            let length = s.units.len() + t.units.len();
+                            if length <= most {
+                                s.append(&t.units);
+                            } else {
+                                return self.out_of_memory();
+                            }
                             let v = self.get_global(&code.cache[pc - 1], a, false)?;
                             reg!(x) = v;
                             continue;
@@ -2519,10 +2574,12 @@ impl Vm {
                         && let Value::String(t) = &reg!(b)
                     {
                         let t = t.clone();
+                        let most = self.heap.most / 8;
                         if let Value::String(s) = &mut reg!(a)
                             && let Some(s) = Rc::get_mut(s)
+                            && s.units.len() + t.units.len() <= most
                         {
-                            s.units.extend_from_slice(&t.units);
+                            s.append(&t.units);
                             continue;
                         }
                     }
@@ -2644,7 +2701,7 @@ impl Vm {
                     if self.interrupted() {
                         return self.throw(ErrorKind::Internal, "Execution halted");
                     }
-                    self.safe_point();
+                    self.safe_point()?;
                     let mut f = reg!(func).clone();
                     let mut this_v = if this == crate::compile::NO_THIS {
                         Value::Undefined
@@ -2749,7 +2806,7 @@ impl Vm {
                     args,
                     argc,
                 } => {
-                    self.safe_point();
+                    self.safe_point()?;
                     let f = reg!(func).clone();
                     let mut argv = self.arg_pool.pop().unwrap_or_default();
                     argv.extend((0..argc).map(|i| reg!(args + i).clone()));

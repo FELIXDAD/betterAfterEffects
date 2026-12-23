@@ -373,7 +373,10 @@ pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<
     refresh_locale(&mut e.vm)?;
     let r = e.run(source, &file);
     let result = finish(&mut e, r, limit, true);
-    MAIN.with(|m| *m.borrow_mut() = Some(e));
+    // What filled the memory may be in a global variable: that goes.
+    if !matches!(&result, Err(error) if error.contains("Out of memory")) {
+        MAIN.with(|m| *m.borrow_mut() = Some(e));
+    }
     result
 }
 
