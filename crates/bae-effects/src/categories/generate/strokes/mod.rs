@@ -194,9 +194,9 @@ impl TargetEffect for PaintEffect {
                 let clear = paint_strokes::on_transparent(v);
                 return paint_strokes::render(ctx, p, &self.laid, clear, input, roi);
             }
-            Generator::Stroke => stroke::paint(v),
+            Generator::Stroke => stroke::paint(v, &paint::Seen::new(p, input, roi)),
             Generator::WriteOn => write_on::paint(v, input),
-            Generator::Scribble => scribble::paint(v, input),
+            Generator::Scribble => scribble::paint(v, input, &paint::Seen::new(p, input, roi)),
             Generator::Vegas if v.popup(52) == 1 => {
                 return vegas::render_contours(ctx, v, input, roi);
             }
