@@ -539,10 +539,6 @@ unsafe fn functions(in_data: *mut ae::PF_InData, say: Say<'_>) {
         transfer(in_data, say);
         log::at("pixels: callbacks");
         callbacks(in_data, say);
-        log::at("pixels: transform");
-        transform(in_data, say);
-        log::at("pixels: convolve");
-        convolve(in_data, say);
     }
 }
 
@@ -1150,39 +1146,48 @@ unsafe fn sample(i: *mut ae::PF_InData, say: Say<'_>) {
                         "{e}"
                     );
                 }
-                log::at(&format!("utils.get_callback_addr|{id} quality {quality}"));
-                let mut f: ae::PF_CallbackFunc = zero();
-                let err = (utils.get_callback_addr.unwrap())(
-                    (*i).effect_ref,
-                    quality as _,
-                    0,
-                    id as _,
-                    &mut f,
-                );
-                let mut line = format!("{err}");
-                if err == 0 {
-                    type Sample = unsafe extern "C" fn(
-                        ae::PF_ProgPtr,
-                        ae::PF_Fixed,
-                        ae::PF_Fixed,
-                        *const ae::PF_SampPB,
-                        *mut ae::PF_Pixel,
-                    ) -> ae::PF_Err;
-                    let given: Option<Sample> = std::mem::transmute_copy(&f);
-                    for f in [given, own].into_iter().flatten() {
-                        for (x, y) in [(0.5, 0.5), (1.25, 2.75)] {
-                            let mut out: ae::PF_Pixel = zero();
-                            let e = f((*i).effect_ref, fixed(x), fixed(y), &params, &mut out);
-                            line +=
-                                &format!(" {e}:{}", pixel_text(std::ptr::from_ref(&out).cast(), 0));
+                for (mode, area) in [(0, 0.0), (0, 4.0), (1, 0.0), (1, 4.0)] {
+                    params.area = fixed(area);
+                    log::at(&format!(
+                        "utils.get_callback_addr|{id} quality {quality} mode {mode}"
+                    ));
+                    let mut f: ae::PF_CallbackFunc = zero();
+                    let err = (utils.get_callback_addr.unwrap())(
+                        (*i).effect_ref,
+                        quality as _,
+                        mode as _,
+                        id as _,
+                        &mut f,
+                    );
+                    let mut line = format!("{err}");
+                    if err == 0 {
+                        type Sample = unsafe extern "C" fn(
+                            ae::PF_ProgPtr,
+                            ae::PF_Fixed,
+                            ae::PF_Fixed,
+                            *const ae::PF_SampPB,
+                            *mut ae::PF_Pixel,
+                        ) -> ae::PF_Err;
+                        let given: Option<Sample> = std::mem::transmute_copy(&f);
+                        for f in [given, own].into_iter().flatten() {
+                            for (x, y) in [(0.5, 0.5), (1.25, 2.75), (0.0, 0.0)] {
+                                let mut out: ae::PF_Pixel = zero();
+                                let e = f((*i).effect_ref, fixed(x), fixed(y), &params, &mut out);
+                                line += &format!(
+                                    " {e}:{}",
+                                    pixel_text(std::ptr::from_ref(&out).cast(), 0)
+                                );
+                            }
                         }
                     }
+                    say!(
+                        say,
+                        format!(
+                            "utils.{what}|by number, quality {quality} mode {mode} area {area}"
+                        ),
+                        "{line}"
+                    );
                 }
-                say!(
-                    say,
-                    format!("utils.{what}|by number, quality {quality}"),
-                    "{line}"
-                );
                 if let Some(f) = utils.end_sampling {
                     let e = f((*i).effect_ref, quality as _, 0, &mut params);
                     say!(say, format!("utils.end_sampling|quality {quality}"), "{e}");
@@ -1656,354 +1661,6 @@ unsafe fn transfer(i: *mut ae::PF_InData, say: Say<'_>) {
                         to.all()
                     );
                 }
-            }
-        }
-    }
-}
-
-unsafe fn transform(i: *mut ae::PF_InData, say: Say<'_>) {
-    // SAFETY: the host's suite, worlds of our own.
-    unsafe {
-        let Some(s) = transforms(i) else {
-            return;
-        };
-        let (sin, cos) = 0.5f64.sin_cos();
-        let to_dst = [
-            ("same", [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
-            ("moved", [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 1.0]]),
-            ("part", [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.5, 0.25, 1.0]]),
-            ("twice", [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]]),
-            ("half", [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0], [1.0, 1.0, 1.0]]),
-            (
-                "quarter",
-                [[0.25, 0.0, 0.0], [0.0, 0.25, 0.0], [2.0, 2.0, 1.0]],
-            ),
-            (
-                "turned",
-                [[cos, sin, 0.0], [-sin, cos, 0.0], [2.0, 0.5, 1.0]],
-            ),
-            (
-                "perspective",
-                [[1.0, 0.0, 0.1], [0.0, 1.0, 0.05], [0.5, 0.5, 1.0]],
-            ),
-            ("flat", [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]),
-        ];
-        for (format, (name, ..)) in FORMATS.iter().enumerate() {
-            let (Some(mut from), Some(mut to)) =
-                (Made::new(i, 5, 4, format), Made::new(i, 6, 5, format))
-            else {
-                continue;
-            };
-            let mut run = |key: String,
-                           colours: fn(i32, i32) -> [f64; 4],
-                           m: &[ae::PF_FloatMatrix],
-                           quality: i32,
-                           flags: i32,
-                           src2dst: u8,
-                           area: Option<ae::PF_Rect>,
-                           xfer: i32,
-                           opacity: f64,
-                           say: &mut dyn FnMut(String, String)| {
-                from.fill(colours);
-                to.fill(|x, y| pattern(x + 1, y * 3 + 1));
-                let mode = ae::PF_CompositeMode {
-                    xfer: xfer as _,
-                    rand_seed: 0,
-                    opacity: (opacity * 255.0).round() as u8,
-                    rgb_only: 0,
-                    opacitySu: (opacity * 32768.0).round() as u16,
-                };
-                let area = area.as_ref().map_or(std::ptr::null(), |a| a as *const _);
-                log::at(&format!(
-                    "PF World Transform Suite.transform_world|{name} {key}"
-                ));
-                let err = (s.transform_world.unwrap())(
-                    (*i).effect_ref,
-                    quality as _,
-                    flags as _,
-                    ae::PF_Field_FRAME as _,
-                    from.ptr(),
-                    &mode,
-                    std::ptr::null(),
-                    m.as_ptr(),
-                    m.len() as _,
-                    src2dst as _,
-                    area,
-                    to.ptr(),
-                );
-                say!(
-                    say,
-                    format!("PF World Transform Suite.transform_world|{name} {key}"),
-                    "{err} {}",
-                    to.all()
-                );
-            };
-            let (hi, lo) = (ae::PF_Quality_HI as i32, ae::PF_Quality_LO as i32);
-            let (copy, front) = (ae::PF_Xfer_COPY as i32, ae::PF_Xfer_IN_FRONT as i32);
-            for (what, mat) in to_dst {
-                let m = [ae::PF_FloatMatrix { mat }];
-                for (kind, colours) in [
-                    ("opaque", opaque as fn(i32, i32) -> [f64; 4]),
-                    ("alpha", pattern),
-                ] {
-                    run(
-                        format!("{what}.{kind}.copy"),
-                        colours,
-                        &m,
-                        hi,
-                        0,
-                        1,
-                        None,
-                        copy,
-                        1.0,
-                        say,
-                    );
-                    run(
-                        format!("{what}.{kind}.front"),
-                        colours,
-                        &m,
-                        hi,
-                        0,
-                        1,
-                        None,
-                        front,
-                        1.0,
-                        say,
-                    );
-                }
-                run(
-                    format!("{what}.low"),
-                    pattern,
-                    &m,
-                    lo,
-                    0,
-                    1,
-                    None,
-                    copy,
-                    1.0,
-                    say,
-                );
-                run(
-                    format!("{what}.from_dst"),
-                    opaque,
-                    &m,
-                    hi,
-                    0,
-                    0,
-                    None,
-                    copy,
-                    1.0,
-                    say,
-                );
-                run(
-                    format!("{what}.straight"),
-                    pattern,
-                    &m,
-                    hi,
-                    ae::PF_MF_Alpha_STRAIGHT as i32,
-                    1,
-                    None,
-                    front,
-                    1.0,
-                    say,
-                );
-            }
-            let m = |x: f64| ae::PF_FloatMatrix {
-                mat: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [x, 0.0, 1.0]],
-            };
-            run(
-                "area".into(),
-                opaque,
-                &[m(0.0)],
-                hi,
-                0,
-                1,
-                Some(rect(1, 1, 3, 3)),
-                copy,
-                1.0,
-                say,
-            );
-            run(
-                "area_past".into(),
-                opaque,
-                &[m(0.0)],
-                hi,
-                0,
-                1,
-                Some(rect(-4, -4, 30, 30)),
-                copy,
-                1.0,
-                say,
-            );
-            run(
-                "half_opacity".into(),
-                opaque,
-                &[m(0.0)],
-                hi,
-                0,
-                1,
-                None,
-                front,
-                0.5,
-                say,
-            );
-            for n in [2, 3, 8] {
-                let steps: Vec<_> = (0..n).map(|k| m(f64::from(k) * 0.5)).collect();
-                run(
-                    format!("blur{n}"),
-                    opaque,
-                    &steps,
-                    hi,
-                    0,
-                    1,
-                    None,
-                    copy,
-                    1.0,
-                    say,
-                );
-            }
-        }
-    }
-}
-
-unsafe fn convolve(i: *mut ae::PF_InData, say: Say<'_>) {
-    // SAFETY: the host's suite and callbacks, worlds of our own.
-    unsafe {
-        let Some(s) = transforms(i) else {
-            return;
-        };
-        let r = (*i).effect_ref;
-        for (format, (name, ..)) in FORMATS.iter().enumerate() {
-            let (Some(mut from), Some(mut to)) =
-                (Made::new(i, 5, 4, format), Made::new(i, 5, 4, format))
-            else {
-                continue;
-            };
-            // Longs: one unit in the middle, a box, an uneven one.
-            let mut one = [0i32, 0, 0, 0, 255, 0, 0, 0, 0];
-            let mut boxed = [28i32; 9];
-            let mut uneven = [1i32, 2, 3, 4, 5, 6, 7, 8, 9];
-            let mut fixed = [0i32, 0, 0, 0, 65536, 0, 0, 0, 0];
-            let mut bytes = [0u8, 0, 0, 0, 255, 0, 0, 0, 0];
-            let mut line = [64i32, 128, 63, 0, 0, 0, 0, 0, 0];
-            let [f1, fn_, fc, fx, fv, fr, fa, fu] = [
-                ae::PF_KernelFlag_1D,
-                ae::PF_KernelFlag_NORMALIZED,
-                ae::PF_KernelFlag_USE_CHAR,
-                ae::PF_KernelFlag_USE_FIXED,
-                ae::PF_KernelFlag_VERTICAL,
-                ae::PF_KernelFlag_REPLICATE_BORDERS,
-                ae::PF_KernelFlag_ALPHA_WEIGHT_CONVOLVE,
-                ae::PF_KernelFlag_NO_CLAMP,
-            ];
-            let cases: Vec<(&str, *mut c_void, i32, u32)> = vec![
-                ("one", one.as_mut_ptr().cast(), 3, 0),
-                ("one.normalized", one.as_mut_ptr().cast(), 3, fn_),
-                ("box", boxed.as_mut_ptr().cast(), 3, 0),
-                ("box.normalized", boxed.as_mut_ptr().cast(), 3, fn_),
-                ("uneven", uneven.as_mut_ptr().cast(), 3, 0),
-                ("uneven.normalized", uneven.as_mut_ptr().cast(), 3, fn_),
-                ("uneven.no_clamp", uneven.as_mut_ptr().cast(), 3, fu),
-                ("fixed", fixed.as_mut_ptr().cast(), 3, fx),
-                ("fixed.normalized", fixed.as_mut_ptr().cast(), 3, fx | fn_),
-                ("bytes", bytes.as_mut_ptr().cast(), 3, fc),
-                ("bytes.normalized", bytes.as_mut_ptr().cast(), 3, fc | fn_),
-                ("across", line.as_mut_ptr().cast(), 3, f1),
-                ("across.normalized", line.as_mut_ptr().cast(), 3, f1 | fn_),
-                ("down", line.as_mut_ptr().cast(), 3, f1 | fv),
-                (
-                    "down.normalized",
-                    line.as_mut_ptr().cast(),
-                    3,
-                    f1 | fv | fn_,
-                ),
-                ("box.replicate", boxed.as_mut_ptr().cast(), 3, fr | fn_),
-                ("box.weighed", boxed.as_mut_ptr().cast(), 3, fa | fn_),
-                ("across.two", line.as_mut_ptr().cast(), 2, f1 | fn_),
-            ];
-            for (kind, colours) in [
-                ("opaque", opaque as fn(i32, i32) -> [f64; 4]),
-                ("alpha", pattern),
-            ] {
-                from.fill(colours);
-                for (what, k, size, flags) in &cases {
-                    to.fill(|_, _| [0.2; 4]);
-                    log::at(&format!(
-                        "PF World Transform Suite.convolve|{name} {kind}.{what}"
-                    ));
-                    let err = (s.convolve.unwrap())(
-                        r,
-                        from.ptr(),
-                        std::ptr::null(),
-                        *flags as _,
-                        *size,
-                        *k,
-                        *k,
-                        *k,
-                        *k,
-                        to.ptr(),
-                    );
-                    say!(
-                        say,
-                        format!("PF World Transform Suite.convolve|{name} {kind}.{what}"),
-                        "{err} {}",
-                        to.all()
-                    );
-                }
-                let part = rect(1, 1, 3, 3);
-                to.fill(|_, _| [0.2; 4]);
-                let k = boxed.as_mut_ptr().cast();
-                log::at(&format!(
-                    "PF World Transform Suite.convolve|{name} {kind}.part"
-                ));
-                let err =
-                    (s.convolve.unwrap())(r, from.ptr(), &part, fn_ as _, 3, k, k, k, k, to.ptr());
-                say!(
-                    say,
-                    format!("PF World Transform Suite.convolve|{name} {kind}.part"),
-                    "{err} {}",
-                    to.all()
-                );
-            }
-        }
-        let utils = &*(*i).utils;
-        let Some(gaussian) = utils.gaussian_kernel else {
-            say!(say, "utils.gaussian_kernel", "none");
-            return;
-        };
-        for radius in [0.0, 0.5, 1.0, 2.5] {
-            for (what, flags) in [
-                ("2d", 0),
-                ("1d", ae::PF_KernelFlag_1D),
-                (
-                    "1d.normalized",
-                    ae::PF_KernelFlag_1D | ae::PF_KernelFlag_NORMALIZED,
-                ),
-                (
-                    "1d.fixed",
-                    ae::PF_KernelFlag_1D | ae::PF_KernelFlag_USE_FIXED,
-                ),
-            ] {
-                let mut kernel = [0i32; 256];
-                let mut diameter = 0;
-                let err = gaussian(
-                    r,
-                    radius,
-                    flags as _,
-                    1.0,
-                    &mut diameter,
-                    kernel.as_mut_ptr().cast(),
-                );
-                let n = match flags & ae::PF_KernelFlag_1D {
-                    0 => diameter * diameter,
-                    _ => diameter,
-                };
-                say!(
-                    say,
-                    format!("utils.gaussian_kernel|{radius} {what}"),
-                    "{err} {diameter} {:?}",
-                    &kernel[..n.clamp(0, 256) as usize]
-                );
             }
         }
     }

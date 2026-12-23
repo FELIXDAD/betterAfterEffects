@@ -104,7 +104,9 @@ def script(project, source):
     """Runs `source` in a new BAE project through its MCP server."""
     env = dict(os.environ, BAE_AEX_ONLY="1", BAE_AEX_PLUGIN_PATH=str(work / "plug-ins"), BAE_AEX_RUNNER=str(root / "target/debug/bae-aex-runner"), BAE_PROBE_DIR=str(work))
     p = subprocess.Popen([root / "target/debug/bae", "mcp", "--permission", "any-layer", "--create", str(project)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "mcp.log", "w"), text=True, env=env)
-    threading.Timer(200, p.kill).start()
+    late = threading.Timer(200, p.kill)
+    late.daemon = True
+    late.start()
     sent = 0
 
     def call(method, params, wait=True):
@@ -140,16 +142,16 @@ def bae():
     for depth in DEPTHS:
         project = work / f"probe{depth}.bae"
         project.unlink(missing_ok=True)
-        listed = "var said = []; for (var i = 0; i < scenes.length; i += 1) said.push(scenes[i].name + ' ' + scenes[i].times.join(' ')); said.join('|');"
+        listed = "var said = []; for (var i = 0; i < scenes.length; i += 1) { var every = 1; for (var n = 1; n <= app.project.numItems; n += 1) if (app.project.item(n).name === scenes[i].name) every = app.project.item(n).resolutionFactor[0]; said.push(scenes[i].name + ' ' + every + ' ' + scenes[i].times.join(' ')); } said.join('|');"
         said, env = script(project, f"app.project.bitsPerChannel = {depth};\n{scene}\n{listed}")
         for line in said.split("|"):
-            name, *times = line.split()
-            jobs += [(project, depth, name, time) for time in times]
+            name, every, *times = line.split()
+            jobs += [(project, depth, name, every, time) for time in times]
 
     def frame(job):
-        project, depth, name, time = job
+        project, depth, name, every, time = job
         out = pictures / f"{name}-{depth}-{time}.png"
-        q = subprocess.run([root / "target/debug/bae", "render", project, "--comp", name, "--time", time, "-o", out, "--json", "--log", "error"], capture_output=True, text=True, env=env)
+        q = subprocess.run([root / "target/debug/bae", "render", project, "--comp", name, "--time", time, "--depth", str(depth), "--resolution", every, "-o", out, "--json", "--log", "error"], capture_output=True, text=True, env=env)
         return f"{out.name}: {q.stderr[-200:]}" if q.returncode else None
 
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
