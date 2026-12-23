@@ -56,10 +56,13 @@ fn box_sample(p: vec2<f32>, footprint: vec2<f32>) -> vec4<f32> {
     let lo = max(p - 0.5 * w, vec2<f32>(u.src.xy));
     let hi = min(p + 0.5 * w, vec2<f32>(u.src.zw));
     if any(hi <= lo) { return vec4(0.); }
+    // (Whole numbers within the picture: these loops end whatever `p` is.)
+    let first = max(vec2<i32>(floor(lo)), u.src.xy);
+    let end = min(vec2<i32>(ceil(hi)), u.src.zw);
     var c = vec4(0.);
-    for (var y = i32(floor(lo.y)); y < i32(ceil(hi.y)); y++) {
+    for (var y = first.y; y < end.y; y++) {
         let wy = min(hi.y, f32(y) + 1.) - max(lo.y, f32(y));
-        for (var x = i32(floor(lo.x)); x < i32(ceil(hi.x)); x++) {
+        for (var x = first.x; x < end.x; x++) {
             let wx = min(hi.x, f32(x) + 1.) - max(lo.x, f32(x));
             c += textureLoad(src, vec2(x, y) - u.src.xy, 0) * wx * wy;
         }
@@ -74,10 +77,13 @@ const AVERAGED = 16.;
 fn coarse_sample(p: vec2<f32>, w: vec2<f32>) -> vec4<f32> {
     let lo = max(p - 0.5 * w, vec2<f32>(u.coarse_rect.xy));
     let hi = min(p + 0.5 * w, vec2<f32>(u.coarse_rect.zw));
+    // (Whole numbers within the picture: these loops end whatever `p` is.)
+    let first = max(vec2<i32>(floor(lo)), u.coarse_rect.xy);
+    let end = min(vec2<i32>(ceil(hi)), u.coarse_rect.zw);
     var c = vec4(0.);
-    for (var y = i32(floor(lo.y)); y < i32(ceil(hi.y)); y++) {
+    for (var y = first.y; y < end.y; y++) {
         let wy = min(hi.y, f32(y) + 1.) - max(lo.y, f32(y));
-        for (var x = i32(floor(lo.x)); x < i32(ceil(hi.x)); x++) {
+        for (var x = first.x; x < end.x; x++) {
             let wx = min(hi.x, f32(x) + 1.) - max(lo.x, f32(x));
             c += textureLoad(coarse, vec2(x, y) - u.coarse_rect.xy, 0) * wx * wy;
         }
