@@ -607,9 +607,11 @@ unsafe extern "C" fn acquire_suite(
 /// The table of suite `name` at `version`, as a plug-in gets it.
 #[cfg(test)]
 pub(crate) fn acquired(name: &[u8], version: i32) -> Option<*const c_void> {
+    let _alone = crate::gaps::alone();
     let mut suite = std::ptr::null();
     // SAFETY: a NUL-terminated name and an out pointer.
     let err = unsafe { acquire_suite(name.as_ptr().cast(), version, &mut suite) };
+    crate::gaps::take_missed();
     (err == ae::kSPNoError as ae::SPErr).then_some(suite)
 }
 
@@ -731,6 +733,7 @@ impl Call {
         let _one = ONE_CALL.lock().unwrap_or_else(|e| e.into_inner());
         let mut call = Call {
             frame: Some(FrameCall {
+                module: std::ptr::null(),
                 when,
                 instance: 0,
                 animation: Animation::default(),
@@ -893,6 +896,8 @@ impl When {
 
 /// A frame being rendered: what the checkout callbacks hand out.
 pub(crate) struct FrameCall {
+    /// Whose frame it is.
+    module: *const Module,
     pub(crate) when: When,
     /// BAE's id for the instance (`Instance::id`).
     pub(crate) instance: u64,
@@ -1097,6 +1102,15 @@ fn comp_slot_at(frame: &When, comp_seconds: f64, layer: &CompLayer) -> CompSlot 
     }
 }
 
+/// How far `t` is from keyframe `i` to the next, 0 to 1, eased as they say.
+fn between(keys: &ParamKeys, i: usize, t: f64) -> f64 {
+    let (a, b) = (keys.keys[i].time, keys.keys[i + 1].time);
+    match keys.curve.as_ref().and_then(|c| c.keys.get(i..i + 2)) {
+        Some([(_, left), (_, right)]) => bae_anim::progress(left, right, b - a, t - a),
+        _ => ((t - a) / (b - a)).clamp(0.0, 1.0),
+    }
+}
+
 impl FrameCall {
     /// The project's revision the frame is of.
     pub(crate) fn document(&self) -> u64 {
@@ -1161,6 +1175,18 @@ impl FrameCall {
             }
             _ => def,
         }
+    }
+
+    /// Arbitrary data `index` at layer seconds `t`, if it is animated.
+    fn data_at(&self, index: usize, t: f64) -> Option<ae::PF_ArbitraryH> {
+        let mut keys = self.animation.params.iter();
+        let keys = keys.find(|k| k.param as usize + 1 == index)?;
+        let Some(ParamValue::Arbitrary(now)) = self.values.get(index - 1) else {
+            return None;
+        };
+        // SAFETY: null, or the module that made this and outlives it.
+        let module = unsafe { self.module.as_ref() }?;
+        module.data_at(index, Some(keys), t, now).ok()
     }
 
     /// The frame's layer seconds.
@@ -1604,6 +1630,20 @@ pub(crate) unsafe extern "C" fn checkout_param(
             return unsupported(call, "a layer parameter at another time");
         }
         let scale = f64::from(time_scale.max(1));
+        if now.param_type == ae::PF_Param_ARBITRARY_DATA {
+            let made = frame.data_at(index, f64::from(what_time) / scale);
+            let mut def = now;
+            if let (Some(handle), Some(frame)) = (made, call.frame.as_mut()) {
+                def.u.arb_d.value = handle;
+                frame.arbitrary.push((index, handle));
+            }
+            // SAFETY: `param` is the plug-in's out definition.
+            let Some(out) = (unsafe { param.as_mut() }) else {
+                return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+            };
+            *out = def;
+            return ae::PF_Err_NONE as ae::PF_Err;
+        }
         match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
             Some(def) => Some(def),
             None => return unsupported(call, "a parameter's value at another time"),
@@ -4692,6 +4732,55 @@ impl Module {
         Ok(handle)
     }
 
+    /// Parameter `index`'s data at layer seconds `t`, in a new handle: between
+    /// two keyframes what the plug-in makes of them, as in AE, which knows
+    /// nothing of what is in it; else theirs, or `now` where it has none.
+    fn data_at(
+        &self,
+        index: usize,
+        keys: Option<&ParamKeys>,
+        t: f64,
+        now: &[u8],
+    ) -> Result<ae::PF_ArbitraryH, Error> {
+        let Some(keys) = keys.filter(|k| k.expression.is_none() && !k.keys.is_empty()) else {
+            return self.unflatten(index, now);
+        };
+        let next = keys.keys.partition_point(|k| k.time <= t);
+        let flat = |i: usize| match &keys.keys.get(i)?.value {
+            ParamValue::Arbitrary(flat) => Some(flat.as_slice()),
+            _ => None,
+        };
+        let before = flat(next.saturating_sub(1)).unwrap_or(now);
+        let cannot = self.params[index].flags & ae::PF_ParamFlag_CANNOT_INTERP as i32 != 0;
+        let after = flat(next).filter(|_| next > 0 && !cannot && !keys.keys[next - 1].hold);
+        let Some(after) = after else {
+            return self.unflatten(index, before);
+        };
+        let left = self.unflatten(index, before)?;
+        let right = match self.unflatten(index, after) {
+            Ok(right) => right,
+            Err(e) => {
+                self.dispose_arbitrary(vec![(index, left)]);
+                return Err(e);
+            }
+        };
+        let mut made: ae::PF_ArbitraryH = std::ptr::null_mut();
+        let done = self.arbitrary(index, ae::PF_Arbitrary_INTERP_FUNC as u32, |e, refcon| {
+            e.u.interp_func_params.refconPV = refcon;
+            e.u.interp_func_params.left_arbH = left;
+            e.u.interp_func_params.right_arbH = right;
+            e.u.interp_func_params.tF = between(keys, next - 1, t);
+            e.u.interp_func_params.interpPH = &mut made;
+        });
+        // One that cannot has the first until the second.
+        let (kept, over) = match done.is_ok() && !made.is_null() {
+            true => (made, vec![(index, left), (index, right)]),
+            false => (left, vec![(index, right)]),
+        };
+        self.dispose_arbitrary(over);
+        Ok(kept)
+    }
+
     /// Lets the plug-in dispose the data the frame made.
     fn dispose_arbitrary(&self, made: Vec<(usize, ae::PF_ArbitraryH)>) {
         for (index, handle) in made {
@@ -4865,7 +4954,10 @@ impl Module {
                     }
                 }
                 ParamValue::Arbitrary(flat) if def.param_type == ae::PF_Param_ARBITRARY_DATA => {
-                    match self.unflatten(i, flat) {
+                    let mut keys = context.animation.params.iter();
+                    let keys = keys.find(|k| k.param as usize + 1 == i);
+                    let t = f64::from(when.at.time) / f64::from(when.at.scale.max(1));
+                    match self.data_at(i, keys, t, flat) {
                         Ok(handle) => {
                             def.u.arb_d.value = handle;
                             arbitrary.push((i, handle));
@@ -4911,6 +5003,7 @@ impl Module {
         Ok(Call {
             sequence: instance.sequence,
             frame: Some(FrameCall {
+                module: self,
                 when,
                 instance: instance.id,
                 animation: context.animation.clone(),
@@ -6402,6 +6495,7 @@ pub(crate) mod tests {
     /// it did not get.
     #[test]
     fn an_effect_that_did_not_start_is_not_set_down() {
+        let _alone = crate::gaps::alone();
         let dir = std::env::temp_dir().join(format!("bae-aex-setup-{}", std::process::id()));
         let path = dir.join("Movie.plugin");
         bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
@@ -6501,6 +6595,161 @@ pub(crate) mod tests {
         assert_eq!(told(None), [0, 0]);
         assert_eq!(told(Some([180.0, -90.0])), [32768, -16384]);
         assert_eq!(told(Some([720.0, 360.0])), [131072, 65536]);
+        module.forget(instance);
+    }
+
+    /// What [`own_data`] saw: its data now and a second later; then how many
+    /// handles it made and gave back.
+    static DATA: std::sync::Mutex<([f64; 2], [i32; 2])> = std::sync::Mutex::new(([0.0; 2], [0; 2]));
+
+    /// An effect with one number of its own that only it can read: arbitrary
+    /// data, a handle at the number, kept as its bytes.
+    unsafe extern "C" fn own_data(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        fn made(value: f64) -> ae::PF_ArbitraryH {
+            DATA.lock().unwrap().1[0] += 1;
+            Box::into_raw(Box::new(value)).cast()
+        }
+        // SAFETY: the host's structs of each command, and this effect's data.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let of = |h: ae::PF_ArbitraryH| *h.cast::<f64>();
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    def.param_type = ae::PF_Param_ARBITRARY_DATA;
+                    def.u.arb_d.dephault = made(1.0);
+                    i.inter.add_param.unwrap()(i.effect_ref, -1, &mut def);
+                    o.num_params = 2;
+                }
+                c if c == ae::PF_Cmd_ARBITRARY_CALLBACK as u32 => {
+                    let e = &mut *extra.cast::<ae::PF_ArbParamsExtra>();
+                    match e.which_function as u32 {
+                        f if f == ae::PF_Arbitrary_FLAT_SIZE_FUNC as u32 => {
+                            *e.u.flat_size_func_params.flat_data_sizePLu = 8;
+                        }
+                        f if f == ae::PF_Arbitrary_FLATTEN_FUNC as u32 => {
+                            let to = &e.u.flatten_func_params;
+                            to.flat_dataPV.cast::<f64>().write_unaligned(of(to.arbH));
+                        }
+                        f if f == ae::PF_Arbitrary_UNFLATTEN_FUNC as u32 => {
+                            let from = &e.u.unflatten_func_params;
+                            *from.arbPH = made(from.flat_dataPV.cast::<f64>().read_unaligned());
+                        }
+                        f if f == ae::PF_Arbitrary_INTERP_FUNC as u32 => {
+                            let p = &e.u.interp_func_params;
+                            let (a, b) = (of(p.left_arbH), of(p.right_arbH));
+                            *p.interpPH = made(a + (b - a) * p.tF);
+                        }
+                        f if f == ae::PF_Arbitrary_DISPOSE_FUNC as u32 => {
+                            drop(Box::from_raw(e.u.dispose_func_params.arbH.cast::<f64>()));
+                            DATA.lock().unwrap().1[1] += 1;
+                        }
+                        _ => return ae::PF_Err_BAD_CALLBACK_PARAM as _,
+                    }
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let checkout = i.inter.checkout_param.unwrap();
+                    let seen = [0, 30].map(|later| {
+                        let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                        let time = i.current_time + later;
+                        checkout(i.effect_ref, 1, time, 1, i.time_scale, &mut def);
+                        let value = of(def.u.arb_d.value);
+                        i.inter.checkin_param.unwrap()(i.effect_ref, &mut def);
+                        value
+                    });
+                    DATA.lock().unwrap().0 = seen;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// Between two keyframes of data BAE cannot read, the plug-in says what it
+    /// is, eased as the keyframes are; at them, before, after and on hold it is
+    /// theirs. The same for a time it asks for. It gets back all it made.
+    #[test]
+    fn a_plugin_says_what_its_data_is_between_keyframes() {
+        use bae_model::{Interpolation, Keyframe, Time, Value};
+        let module = super::dialog::tests::set_up("OwnData", own_data);
+        let flat = |v: f64| v.to_ne_bytes().to_vec();
+        let key = |time: i64, v: f64, hold: bool| {
+            let mut key = Keyframe::linear(Value::Bytes(flat(v)));
+            if hold {
+                key.interp_out = Interpolation::Hold;
+            }
+            let of = ParamKey {
+                time: time as f64,
+                value: ParamValue::Arbitrary(flat(v)),
+                hold,
+            };
+            (of, (Time::from_seconds(time as f64), key))
+        };
+        let (keys, curve): (Vec<_>, Vec<_>) =
+            [key(1, 10.0, false), key(3, 20.0, true), key(5, 90.0, false)]
+                .into_iter()
+                .unzip();
+        let context = FrameContext {
+            animation: Animation {
+                document: 1,
+                params: vec![ParamKeys {
+                    param: 0,
+                    keys,
+                    expression: None,
+                    samples: Vec::new(),
+                    curve: Some(bae_aex_host::ipc::ParamCurve {
+                        keys: curve,
+                        spatial: false,
+                        s: 1.0,
+                    }),
+                }],
+            },
+            ..FrameContext::default()
+        };
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &still_frame(), [4, 2], &kept).unwrap();
+        let mut told = |time: i32| {
+            let mut when = still_frame();
+            when.at.time = time;
+            // BAE's own value: the last keyframe's, held.
+            let values = [ParamValue::Arbitrary(flat(10.0))];
+            let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+            let asked = module.bounds(
+                &mut instance,
+                &when,
+                &values,
+                all,
+                None,
+                eight,
+                &[],
+                &context,
+            );
+            asked.unwrap();
+            DATA.lock().unwrap().0
+        };
+        let near = |a: [f64; 2], b: [f64; 2]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        for (time, want) in [
+            (0, [10.0, 10.0]),
+            (30, [10.0, 15.0]),
+            (45, [12.5, 17.5]),
+            (90, [20.0, 20.0]),
+            (150, [90.0, 90.0]),
+        ] {
+            let got = told(time);
+            assert!(near(got, want), "at frame {time}: {got:?}, not {want:?}");
+        }
+        let [made, back] = DATA.lock().unwrap().1;
+        assert_eq!(made - back, 1, "all but the default, of {made}");
         module.forget(instance);
     }
 

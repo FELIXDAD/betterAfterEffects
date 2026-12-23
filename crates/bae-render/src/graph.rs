@@ -4629,10 +4629,15 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
-        frame.hash_into(effect.varies_with_time(&frame.params(&instance)), &mut h);
+        let varies = effect.varies_with_time(&EffectParams {
+            parameter_keys: &parameter_keys,
+            ..frame.params(&instance)
+        });
+        frame.hash_into(varies, &mut h);
         instance.path.hash(&mut h);
         crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
         for (id, value) in &instance.params {
@@ -4647,7 +4652,6 @@ impl Builder<'_, '_> {
             Some((path, time, next)) if *path == comp.path && *time == comp.time => next.clone(),
             _ => Vec::new(),
         };
-        let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         for keys in parameter_keys.iter() {
             keys.hash_into(&mut h);
         }

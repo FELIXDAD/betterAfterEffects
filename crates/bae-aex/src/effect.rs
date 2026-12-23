@@ -1247,6 +1247,19 @@ impl AexEffect {
         }
     }
 
+    /// Whether arbitrary data is between two keyframes now: the plug-in says
+    /// what it is there.
+    fn data_moves(&self, params: &EffectParams<'_>) -> bool {
+        let data = self.params.iter().filter(|p| {
+            matches!(p.kind, ParamKind::ArbitraryData { .. }) && !p.flags.cannot_interp
+        });
+        data.filter_map(|p| params.parameter_keys.iter().find(|k| k.id == p.disk_id.0))
+            .any(|k| {
+                let next = k.keys.partition_point(|key| key.time <= params.time);
+                next > 0 && next < k.keys.len() && !k.keys[next - 1].hold()
+            })
+    }
+
     /// What the plug-in keeps of the effect besides its parameters.
     fn kept(params: &EffectParams<'_>) -> Kept {
         match params.value(bae_model::effect::STATE_PARAM) {
@@ -2626,9 +2639,13 @@ impl Effect for AexEffect {
 
     /// AE's rule: a picture is reused across times unless the plug-in says
     /// its output varies with more than its parameters (`NON_PARAM_VARY`)
-    /// or it reads other times (`WIDE_TIME_INPUT`).
-    fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
-        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    /// or it reads other times (`WIDE_TIME_INPUT`). Data of its own changes
+    /// between keyframes too, where BAE has only the first one's.
+    fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
+        self.caps.non_param_vary
+            || self.caps.wide_time_input
+            || self.caps.automatic_wide_time_input
+            || self.data_moves(params)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
@@ -3378,6 +3395,76 @@ mod tests {
         assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
         assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
         assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
+    }
+
+    /// Data only the plug-in can read changes between its keyframes: a frame
+    /// there is not the one of another time, unless it holds.
+    #[test]
+    fn data_between_keyframes_is_drawn_at_every_time() {
+        use bae_aex_host::params::{DiskId, ParamFlags, ParamName};
+        use bae_model::{Interpolation, Keyframe};
+        let def = EffectDef {
+            match_name: "TEST Data".into(),
+            name: "Data".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let param = |cannot_interp: bool| ParamDescriptor {
+            index: 1,
+            disk_id: DiskId(5),
+            former_id: None,
+            name: ParamName::new("Data".to_owned()).unwrap(),
+            kind: ParamKind::ArbitraryData {
+                arb_type: 1,
+                default_flat: vec![0],
+            },
+            flags: ParamFlags {
+                cannot_interp,
+                ..ParamFlags::default()
+            },
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/data").unwrap(),
+            effect: "TEST Data".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let keys = |hold: bool| {
+            let key = |time: f64, value: u8| {
+                let mut keyframe = Keyframe::linear(bae_model::Value::Bytes(vec![value]));
+                if hold {
+                    keyframe.interp_out = Interpolation::Hold;
+                }
+                let time = Time::from_seconds(time);
+                bae_render::effect::ParameterKey { time, keyframe }
+            };
+            [bae_render::effect::ParameterKeys {
+                id: 5,
+                keys: vec![key(1.0, 1), key(3.0, 2)],
+                spatial: false,
+                expression: None,
+            }]
+        };
+        let varies = |cannot: bool, hold: bool| {
+            let params = vec![param(cannot)];
+            let caps = EffectCaps::default();
+            let effect = AexEffect::new(def.clone(), unstartable("Data"), params, caps);
+            [0.5, 1.0, 2.0, 3.0].map(|at| {
+                effect.varies_with_time(&EffectParams {
+                    parameter_keys: &keys(hold),
+                    time: Time::from_seconds(at),
+                    ..EffectParams::new(&instance)
+                })
+            })
+        };
+        assert_eq!(varies(false, false), [false, true, true, false]);
+        assert_eq!(varies(false, true), [false; 4]);
+        assert_eq!(varies(true, false), [false; 4]);
     }
 
     /// A project saved with BAE up to 0.2.1 has the value of a parameter that
