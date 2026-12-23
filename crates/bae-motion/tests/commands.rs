@@ -4505,3 +4505,71 @@ fn footage_with_sound_only_is_an_audio_layer() {
     assert_eq!(kind("beat.wav", false), Some(Value::Enum("audio".into())));
     assert_eq!(kind("take.mov", true), Some(Value::Enum("footage".into())));
 }
+
+/// An AE preset's points and positions are as wide on the screen in a layer or
+/// comp of other pixels, a point with an expression a fraction of the layer,
+/// and only a 3D layer turns about X (AE 26.2.1).
+#[test]
+fn applying_a_preset_fits_its_points_to_the_layer() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs.clone());
+    let comp = fx.comp();
+    let color = json!([1.0, 0.0, 0.0, 1.0]);
+    let solid = fx.layer(&comp, "solid", json!({"color": color, "size": [400, 220]}));
+    let point = |id| EffectParamDef {
+        id,
+        name: format!("Point {id}"),
+        match_name: None,
+        kind: ParamKind::Point,
+        default: None,
+        flags: Default::default(),
+    };
+    let def = EffectDef {
+        match_name: "Pseudo/points".into(),
+        name: "Points".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![point(1), point(2)],
+        thread_safe: true,
+        gpu: false,
+    };
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid],
+            "effects": [{
+                "match_name": "Pseudo/points",
+                "definition": def,
+                "values": {"param:0001": Value::Vec2([360.0, 121.5]), "param:0002": Value::Vec2([0.5, 0.25])},
+                "expressions": {"param:0002": "value"},
+                "fractions": ["param:0002"],
+                "pixel_aspect": 0.9,
+            }],
+            "properties": [
+                {"attr": "transform:position", "value": Value::Vec3([528.0, 130.0, 0.0]), "pixel_aspect": 0.9},
+                {"attr": "transform:rotation_x", "value": Value::Float(-90.0)},
+                {"attr": "text:per_char_3d", "value": Value::Bool(true)},
+            ],
+        }),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(
+        fx.value(&effect, "param:0001"),
+        Some(Value::Vec2([324.0, 121.5]))
+    );
+    assert_eq!(
+        fx.value(&effect, "param:0002"),
+        Some(Value::Vec2([200.0, 55.0]))
+    );
+    assert_eq!(
+        fx.value(&solid, "transform:position"),
+        Some(Value::Vec3([475.2, 130.0, 0.0]))
+    );
+    assert_eq!(
+        fx.value(&solid, "transform:rotation_x"),
+        Some(Value::Float(0.0))
+    );
+    assert_ne!(fx.value(&solid, "three_d"), Some(Value::Bool(true)));
+}

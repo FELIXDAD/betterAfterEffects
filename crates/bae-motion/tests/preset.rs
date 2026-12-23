@@ -104,6 +104,10 @@ fn effect(match_name: &str, value: f64) -> Vec<u8> {
 
 /// A pseudo effect whose parameter 1 is a point at `value`.
 fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
+    point_effect_with(match_name, value, None)
+}
+
+fn point_effect_with(match_name: &str, value: [f64; 2], expression: Option<&str>) -> Vec<u8> {
     let mut pard = vec![0u8; 160];
     pard[15] = 6;
     let param = format!("{match_name}-0001");
@@ -113,6 +117,10 @@ fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
         .iter()
         .flat_map(|v| v.to_be_bytes())
         .collect();
+    let mut property = vec![leaf(b"tdb4", &tdb4), leaf(b"cdat", &cdat)];
+    if let Some(expression) = expression {
+        property.push(leaf(b"Utf8", expression.as_bytes()));
+    }
     list(
         b"sspc",
         &[
@@ -122,7 +130,7 @@ fn point_effect(match_name: &str, value: [f64; 2]) -> Vec<u8> {
                 b"tdgp",
                 &[
                     cstr(b"tdmn", &param),
-                    list(b"tdbs", &[leaf(b"tdb4", &tdb4), leaf(b"cdat", &cdat)]),
+                    list(b"tdbs", &property),
                     cstr(b"tdmn", "ADBE Group End"),
                 ],
             ),
@@ -136,6 +144,17 @@ fn ffx(targets: &[(&[&str], &str)], parts: &[Vec<u8>]) -> Vec<u8> {
 
 /// A preset saved from a layer of `size`.
 fn ffx_saved_at(targets: &[(&[&str], &str)], parts: &[Vec<u8>], size: [u16; 2]) -> Vec<u8> {
+    ffx_saved_in(targets, parts, size, [1.0; 2])
+}
+
+/// A preset saved from a layer of `size`, with the pixel aspect ratios of the
+/// layer and its comp.
+fn ffx_saved_in(
+    targets: &[(&[&str], &str)],
+    parts: &[Vec<u8>],
+    size: [u16; 2],
+    aspect: [f64; 2],
+) -> Vec<u8> {
     let tdsp = |path: &[&str]| {
         let items: Vec<_> = path
             .iter()
@@ -146,6 +165,8 @@ fn ffx_saved_at(targets: &[(&[&str], &str)], parts: &[Vec<u8>], size: [u16; 2]) 
     let mut beso = vec![0u8; 56];
     beso[28..30].copy_from_slice(&size[0].to_be_bytes());
     beso[30..32].copy_from_slice(&size[1].to_be_bytes());
+    beso[32..40].copy_from_slice(&aspect[0].to_be_bytes());
+    beso[40..48].copy_from_slice(&aspect[1].to_be_bytes());
     let mut body = vec![leaf(b"beso", &beso)];
     for (path, name) in targets {
         body.push(tdsp(path));
@@ -588,4 +609,42 @@ fn ae_preset_paths_are_in_pixels() {
     assert_eq!(path.vertices, corners.map(|c| c.map(f64::from)));
     let straight = [&path.in_tangents, &path.out_tangents];
     assert!(straight.iter().all(|t| t.iter().all(|h| *h == [0.0; 2])));
+}
+
+/// A property a preset only has an expression for keeps the layer's own value,
+/// and a point with one is a fraction of the layer it goes on, which `value`
+/// reads (AE 26.2.1: Separate XYZ Position, Chip Foil).
+#[test]
+fn ae_presets_leave_the_value_under_an_expression_to_the_layer() {
+    let bytes = ffx_saved_in(
+        &[
+            (&["ADBE Transform Group", "ADBE Rotate Z"], "Rotation"),
+            (&["ADBE Transform Group", "ADBE Opacity"], "Opacity"),
+            (&["ADBE Effect Parade", "Pseudo/where"], "Where"),
+            (&["ADBE Effect Parade", "Pseudo/where"], "Where 2"),
+        ],
+        &[
+            tdbs_with(15.0, 1, "value + 1"),
+            tdbs(0.5),
+            point_effect_with("Pseudo/where", [0.5, 0.25], Some("value")),
+            point_effect("Pseudo/where", [0.5, 0.25]),
+        ],
+        [720, 486],
+        [0.9, 0.9],
+    );
+    let preset = read_preset(&bytes, &|_| None).unwrap();
+    let [rotation, opacity] = preset.properties.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert_eq!(rotation.value, None);
+    assert_eq!(rotation.expression.as_deref(), Some("value + 1"));
+    assert_eq!(opacity.value, Some(Value::Float(50.0)));
+    let [with, without] = preset.effects.as_slice() else {
+        panic!("{preset:?}")
+    };
+    assert_eq!(with.values["param:0001"], Value::Vec2([0.5, 0.25]));
+    assert_eq!(with.fractions, ["param:0001"]);
+    assert_eq!(without.values["param:0001"], Value::Vec2([360.0, 121.5]));
+    assert_eq!(without.pixel_aspect, Some(0.9));
+    assert!(without.fractions.is_empty());
 }
