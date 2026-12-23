@@ -16,9 +16,6 @@ struct HueSat {
     pad: vec4<f32>,
     ranges: array<Range, 6>,
 }
-@group(0) @binding(0) var<uniform> u: HueSat;
-@group(0) @binding(1) var dst: texture_storage_2d<WORKING_FORMAT,write>;
-@group(0) @binding(2) var src: texture_2d<f32>;
 
 fn hs_hue_to_rgb(h: f32) -> vec3<f32> {
     let r = abs(h * 6.0 - 3.0) - 1.0;
@@ -71,10 +68,7 @@ fn hs_lightness(c: vec3<f32>, l: f32) -> vec3<f32> {
     return c * (1.0 - l) + vec3<f32>(l);
 }
 
-@compute @workgroup_size(8,8)
-fn hue_saturation(@builtin(global_invocation_id) id: vec3<u32>) {
-    if any(id.xy >= textureDimensions(dst)) { return; }
-    let c = textureLoad(src, vec2<i32>(id.xy) + u.origin, 0);
+fn hue_saturation(c: vec4<f32>) -> vec4<f32> {
     var rgb = select(vec3<f32>(0.0), c.rgb / max(c.a, 1e-12), c.a > 0.0);
     if u.colorize != 0u {
         let mx = max(rgb.r, max(rgb.g, rgb.b));
@@ -88,6 +82,8 @@ fn hue_saturation(@builtin(global_invocation_id) id: vec3<u32>) {
         var light = 0.0;
         var gain = 1.0;
         for (var i = 0u; i < 6u; i = i + 1u) {
+            // Most are left alone, and their weights are most of the work.
+            if all(u.ranges[i].values.xyz == vec3<f32>(0.0)) { continue; }
             // AE measures the hue on a 0..359 scale.
             let w = hs_weight(h * 359.0, u.ranges[i].points);
             turns = turns + w * u.ranges[i].values.x;
@@ -119,5 +115,5 @@ fn hue_saturation(@builtin(global_invocation_id) id: vec3<u32>) {
             rgb = vec3<f32>(mid) + (rgb - vec3<f32>(mid)) * k;
         }
     }
-    textureStore(dst, vec2<i32>(id.xy), vec4<f32>(rgb * c.a, c.a));
+    return vec4<f32>(rgb * c.a, c.a);
 }

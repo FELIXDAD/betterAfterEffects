@@ -24,6 +24,9 @@ use crate::manifest::{EffectDecl, ParamType, ShaderStyle, TextureFormat, Texture
 use crate::package::{EffectPackage, Package, PackageSource};
 use crate::wgsl::{self, Source, SourceFile, UniformLayout, WorkingFormat};
 
+mod chain;
+pub use chain::{PixelFunction, render as render_chain};
+
 /// One numeric parameter as the effect packs it.
 #[derive(Clone, Debug)]
 struct Slot {
@@ -54,6 +57,8 @@ pub struct DeclarativeEffect {
     grows: bool,
     /// Its shaders read the frame's time (`frame.time`, `frame.frame_index`).
     timed: bool,
+    /// Can be drawn in one pass with others ([`chain`]).
+    joins: bool,
     programs: Mutex<Vec<Arc<ProgramSlot>>>,
 }
 
@@ -153,14 +158,16 @@ impl DeclarativeEffect {
             .as_ref()
             .and_then(|r| r.size.as_ref())
             .map(|[w, h]| [parse(w), parse(h)]);
+        let shader = Shader {
+            sources: wgsl::sources(&decl),
+            decl,
+            files: effect.shader_files.clone(),
+        };
         Self {
             def: effect.def.clone(),
             timed: effect.shader_files.iter().any(|f| reads_time(&f.text)),
-            shader: Arc::new(Shader {
-                sources: wgsl::sources(&decl),
-                decl,
-                files: effect.shader_files.clone(),
-            }),
+            joins: Self::joins(&shader),
+            shader: Arc::new(shader),
             slots,
             scalar_slots,
             canvas_size,
@@ -371,6 +378,7 @@ impl DeclarativeEffect {
         }
         Values {
             slots,
+            own: Vec::new(),
             scale,
             aspect: f64::from(layer.width()) / f64::from(layer.height().max(1)),
         }
@@ -490,6 +498,11 @@ impl DeclarativeEffect {
                 .zip(&program.param_offsets)
             {
                 pack_param(&mut bytes, offset as usize, slot.ty, v);
+            }
+            for (own, &offset) in values.own.iter().zip(&program.own_offsets) {
+                let field = &mut bytes[offset as usize..];
+                let size = own.len().min(field.len());
+                field[..size].copy_from_slice(&own[..size]);
             }
             gpu.queue().write_buffer(&buffer, pool.params_at, &bytes);
         }
@@ -685,6 +698,20 @@ impl Effect for DeclarativeEffect {
         self.timed
     }
 
+    fn per_pixel(&self, _params: &EffectParams<'_>) -> Option<&dyn std::any::Any> {
+        self.joins.then_some(self)
+    }
+
+    fn render_chain(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        chain: &[(&dyn std::any::Any, EffectParams<'_>)],
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        chain::render(ctx, chain, input, output_roi)
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         let values = self.evaluate(params, input);
         if self.is_identity(&values) {
@@ -813,6 +840,8 @@ impl Work for wgpu::CommandEncoder {
 struct Values {
     aspect: f64,
     slots: Vec<[f64; 4]>,
+    /// The bytes of [`EffectDecl::own_params`].
+    own: Vec<Vec<u8>>,
     scale: f64,
 }
 
@@ -1070,6 +1099,7 @@ struct GpuProgram {
     frame: UniformLayout,
     params: Option<UniformLayout>,
     param_offsets: Vec<u32>,
+    own_offsets: Vec<u32>,
     sources: UniformLayout,
     source_offsets: Vec<u32>,
     uniforms: UniformPool,
@@ -1147,6 +1177,18 @@ impl GpuProgram {
                     .expect("prelude")
             })
             .collect();
+        let own_offsets = (effect.decl.own_params.iter())
+            .map(|(key, _)| {
+                params
+                    .as_ref()
+                    .and_then(|l| l.offset(key))
+                    .expect("prelude")
+            })
+            .collect();
+        let most = device.limits().max_uniform_buffer_binding_size;
+        if params.as_ref().is_some_and(|p| p.buffer_size() > most) {
+            return Err(format!("{name}: too many parameters"));
+        }
         let source_offsets = effect
             .sources
             .iter()
@@ -1287,6 +1329,7 @@ impl GpuProgram {
             frame,
             params,
             param_offsets,
+            own_offsets,
             sources,
             source_offsets,
             placeholder,

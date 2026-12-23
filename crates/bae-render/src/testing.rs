@@ -232,6 +232,19 @@ impl Leftovers {
     }
 }
 
+thread_local! {
+    static CHAINS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Chains of per-pixel effects this thread drew in one pass since the last call.
+pub fn take_chains() -> u32 {
+    CHAINS.with(|n| n.replace(0))
+}
+
+pub(crate) fn count_chain() {
+    CHAINS.with(|n| n.set(n.get() + 1));
+}
+
 struct Allocator {
     pool: TexturePool,
     gpu: Arc<GpuContext>,
