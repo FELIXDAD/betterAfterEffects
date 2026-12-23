@@ -1294,6 +1294,11 @@
     moveTo: function () { g.__notIndexed("moveTo"); },
     remove: function () { g.__notIndexed("remove"); },
   };
+  // The eye of a shape item, a text animator or a selector.
+  function eyeOf(path) { return H("sample", { path: path, attr: "enabled" }) !== false; }
+  function setEye(path, v) {
+    H("invoke", { id: "attr.set", params: { path: path, attr: "enabled", value: { type: "bool", value: !!v } } });
+  }
   // AE keeps a name when it is given an empty one.
   function rename(path, v) {
     if (String(v) === "") return;
@@ -1569,6 +1574,9 @@
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
       set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "content.delete", params: { prims: [it.path] } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1628,6 +1636,9 @@
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
       get name() { return aeItem(folder, it.path).name; },
       set name(v) { rename(it.path, v); },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });
@@ -1713,6 +1724,9 @@
       return props;
     }, {
       get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      get enabled() { return eyeOf(it.path); },
+      set enabled(v) { setEye(it.path, v); },
+      _canSetEnabled: true,
       remove: function () { H("invoke", { id: "prim.delete", params: { path: it.path } }); },
       moveTo: mover("content.reorder", "prims", it.path),
     });

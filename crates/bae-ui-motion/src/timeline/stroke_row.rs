@@ -14,7 +14,64 @@ enum Grab {
 /// How near an end takes the end.
 const EDGE: f32 = 5.0;
 
+/// Whether AE's Timeline has an eye on the row of `prim`: a shape group or
+/// item, a text animator or one of its selectors.
+pub(super) fn has_eye(stage: &Stage, prim: &PrimPath) -> bool {
+    let animator = stage.prim(prim).is_some_and(|v| {
+        v.is_a(&bae_model::PrimType::TEXT_ANIMATOR) || v.is_a(&bae_model::PrimType::TEXT_SELECTOR)
+    });
+    animator || prim.parent().is_some_and(|p| p.name() == query::CONTENTS)
+}
+
 impl TimelinePanel {
+    /// The eye of the layer content `prim`, on its row `rect`: off, it is not
+    /// drawn. That of a locked layer is refused, and the status bar says why.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn eye(
+        &self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        cols: &Cols,
+        rect: Rect,
+        base: Id,
+        label: &str,
+        prim: &PrimPath,
+    ) {
+        if !cols.visible(Column::Av) {
+            return;
+        }
+        let view = cx.stage.prim(prim);
+        let on = view
+            .and_then(|v| query::static_value(&v, "enabled"))
+            .and_then(|v| v.as_bool())
+            != Some(false);
+        let eye = Rect::from_min_size(
+            pos2(rect.left() + cols.x(Column::Av), rect.top()),
+            vec2(SW, ROW_H),
+        );
+        let resp = ui
+            .interact(eye, base.with("eye"), Sense::click())
+            .labeled_toggle(
+                egui::WidgetType::Checkbox,
+                &bae_ui::a11y::context(&[label, tr("Video")]),
+                on,
+            );
+        if on {
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(eye.center(), vec2(12.0, 12.0)),
+                Icon::Eye,
+                color::ICON,
+            );
+        }
+        if resp.clicked() {
+            cx.invoke_with(
+                "attr.set",
+                json!({"path": prim, "attr": "enabled", "value": {"type": "bool", "value": !on}}),
+            );
+        }
+    }
+
     /// The eye and the blend mode of `stroke`, on its row `rect`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn stroke_switches(
@@ -29,38 +86,7 @@ impl TimelinePanel {
     ) {
         let stage = cx.stage;
         let locked = query::locked_layer_of(stage, stroke).is_some();
-        if cols.visible(Column::Av) {
-            let on = stage
-                .prim(stroke)
-                .and_then(|v| query::static_value(&v, "enabled"))
-                .and_then(|v| v.as_bool())
-                != Some(false);
-            let eye = Rect::from_min_size(
-                pos2(rect.left() + cols.x(Column::Av), rect.top()),
-                vec2(SW, ROW_H),
-            );
-            let resp = ui
-                .interact(eye, base.with("stroke_eye"), Sense::click())
-                .labeled_toggle(
-                    egui::WidgetType::Checkbox,
-                    &bae_ui::a11y::context(&[label, tr("Video")]),
-                    on,
-                );
-            if on {
-                icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(eye.center(), vec2(12.0, 12.0)),
-                    Icon::Eye,
-                    color::ICON,
-                );
-            }
-            if resp.clicked() && !locked {
-                cx.invoke_with(
-                    "attr.set",
-                    json!({"path": stroke, "attr": "enabled", "value": {"type": "bool", "value": !on}}),
-                );
-            }
-        }
+        self.eye(ui, cx, cols, rect, base, label, stroke);
         // An Eraser takes away: it has no mode.
         let token = |attr: &str| {
             let view = stage.prim(stroke)?;

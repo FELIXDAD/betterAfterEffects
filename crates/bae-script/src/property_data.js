@@ -155,8 +155,7 @@
     canSetExpression: function () { return known(this).expression; },
     active: yes, elided: no, isEffect: no, isMask: no, canSetEnabled: no
   });
-  // A name and the eye switch: what AE says of a property that has neither;
-  // BAE has no eye for shape items and animators yet.
+  // A name and the eye switch: what AE says of a property that has neither.
   function named(proto) {
     var name = Object.getOwnPropertyDescriptor(proto, "name").get;
     Object.defineProperty(proto, "name", {
@@ -167,14 +166,13 @@
       configurable: true, enumerable: true, get: yes,
       set: function (v) {
         if (v) return;
-        if (this.moveTo._moves && !this.isMask) throw new Error("Setting PropertyGroup.enabled is not supported by BAE scripting yet");
         throw new Error("After Effects error: Can not set enabled on this property, because canSetEnabled is false.");
       },
     });
   }
   named(g.Property.prototype);
   named(g.PropertyGroup.prototype);
-  // BAE turns effects and layer styles off, not shape items or animators.
+  // Effects, layer styles, shape items and text animators have an eye.
   getters(g.PropertyGroup.prototype, {
     active: function () { return this.enabled; },
     canSetEnabled: function () { return this._canSetEnabled === true; },
