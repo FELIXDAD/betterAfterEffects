@@ -1746,9 +1746,16 @@ impl DirTransport {
     /// rewritten, and nothing is written for `doc` (see `newer`).
     ///
     /// A program that has the log open for a moment is waited for
-    /// ([`transient`]). One that keeps it: `unread`.
+    /// ([`transient`]). One that keeps it: `unread`, and from then on only
+    /// one try per poll, so that the other documents' edits do not wait each
+    /// time.
     fn adopt_own(&mut self, doc: &DocKey, path: &Path) -> Result<(), SyncError> {
-        let mut f = transient(path, || File::open(path)).map_err(SyncError::io(path))?;
+        let wait = match self.unread.contains(doc) {
+            true => Duration::ZERO,
+            false => TRANSIENT_WAIT,
+        };
+        let open = transient_for(wait, path, || File::open(path));
+        let mut f = open.map_err(SyncError::io(path))?;
         let header = read_header_kind(&mut f).map_err(SyncError::io(path))?;
         let mut doc = doc.clone();
         let doc = &mut doc;
@@ -3473,13 +3480,22 @@ fn still_refused(e: &SyncError) -> bool {
 /// The wait blocks the caller: `DirTransport` runs on a thread of its own
 /// in the app and in the hub (`ThreadedTransport`), never on the UI's or
 /// the relay's.
-fn transient<T>(path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+fn transient<T>(path: &Path, op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    transient_for(TRANSIENT_WAIT, path, op)
+}
+
+/// [`transient`], giving up after `wait`.
+fn transient_for<T>(
+    wait: Duration,
+    path: &Path,
+    mut op: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
     let start = Instant::now();
     loop {
         match op() {
             Err(e) if is_transient(&e, path) => {
                 let waited = start.elapsed();
-                if waited >= TRANSIENT_WAIT {
+                if waited >= wait {
                     let message =
                         format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
                     return Err(io::Error::new(e.kind(), StillRefused(message)));
@@ -5064,9 +5080,14 @@ mod tests {
         held.join().unwrap();
         assert!(got.iter().any(ours), "{} messages", got.len());
 
-        let held = hold_for(&path, 0, TRANSIENT_WAIT + Duration::from_millis(500));
+        let held = hold_for(&path, 0, TRANSIENT_WAIT + Duration::from_secs(2));
         let mut t = transport(tmp.path(), "a", config);
         assert_eq!(drain(&mut t).len(), 0);
+        assert_eq!(t.notes().unread, [root()]);
+        // Tried again without the wait.
+        let started = Instant::now();
+        t.poll();
+        assert!(started.elapsed() < TRANSIENT_WAIT / 4);
         assert_eq!(t.notes().unread, [root()]);
         held.join().unwrap();
         let started = Instant::now();
