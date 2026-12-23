@@ -1,6 +1,8 @@
 //! How a project keeps what the 3D Camera Tracker found: projects of 0.2.3 and
 //! older, new ones, and new ones an older version changed.
-use bae_anim::camera_points::{LINK, MEASURED, Marks, Samples, check, marks, measured_attr};
+use bae_anim::camera_points::{
+    LINK, MEASURED, Marks, Samples, check, marks, measured_attr, recorded,
+};
 use bae_anim::glam::{DAffine2, DVec2};
 use bae_model::effect::camera_tracks::{self, DISPLAY_POINTS, Shot, TrackPoint};
 use bae_model::{
@@ -97,6 +99,9 @@ impl Shown {
     }
     /// The marks of `effect` at `time`, as rows of the old form.
     fn marks_of(&self, layer: &PrimPath, time: Time) -> Option<Vec<u8>> {
+        // As the window holds what it shows; other tests read others meanwhile.
+        let effects = bae_motion::effect::effects_of(&self.stage, layer);
+        let _held = recorded(&self.stage.prim(&effects[0]).unwrap());
         let comp = bae_anim::evaluate_comp(&self.stage, &self.comp, time).unwrap();
         let effect = &comp.layer(layer).unwrap().effects[0];
         let Marks { shot, points } = marks(effect.param(DISPLAY_POINTS), true).unwrap()?;
@@ -538,7 +543,8 @@ fn two_analyses_at_once_leave_one() {
 /// are not, and nothing fails.
 #[test]
 fn damaged_measurements_leave_the_cameras() {
-    let solution = solution(0.);
+    // Of its own: what is read whole once is known by its name.
+    let solution = solution(0.3);
     let mut s = Shown::filmed();
     s.record(&solution);
     let names = s.attributes();
@@ -621,54 +627,4 @@ fn packed_samples_come_back_bit_for_bit() {
     assert!(Samples::unpack(b"").is_none());
     assert!(measured_attr("1-2").starts_with(MEASURED));
     assert!(AttrSpec::default().is_empty() && camera_tracks::bytes(1) == 48);
-}
-
-#[test]
-fn zz_diagnose() {
-    use bae_anim::camera_points::{Link, recorded};
-    let first = solution(0.);
-    for old in [true, false] {
-        let mut s = Shown::filmed();
-        if old {
-            s.record_as_before(&first);
-        } else {
-            s.record(&first);
-        }
-        let prim = s.stage.prim(&s.effect).unwrap();
-        let link = Link::read(prim.value(LINK));
-        println!("old {old} names {:?}", s.attributes());
-        println!("link {link:?}");
-        for n in s.attributes() {
-            if let Some(Value::Bytes(b)) = prim.value(&n) {
-                println!("  {n}: {} bytes {}", b.len(), check(b));
-                println!("  unpacks {:?}", Samples::unpack(b).map(|s| s.frames()));
-            }
-        }
-        let r = recorded(&prim);
-        println!(
-            "recorded {r:?} points {:?}",
-            r.as_ref().map(|r| r.points().is_some())
-        );
-        let comp = bae_anim::evaluate_comp(&s.stage, &s.comp, at(0)).unwrap();
-        let effect = &comp.layer(&s.layer).unwrap().effects[0];
-        println!(
-            "{} {} {:?}",
-            effect.match_name,
-            effect.enabled,
-            effect.params.keys()
-        );
-        let shown = effect
-            .param(DISPLAY_POINTS)
-            .map(|v| format!("{v:?}")[..60].to_owned());
-        println!("param {shown:?}");
-        let (a, b) = (s.marks(at(0)), rows(&first).remove(0).1);
-        let a = a.unwrap_or_default();
-        println!(
-            "rows {} {} differ first at {:?}",
-            a.len(),
-            b.len(),
-            a.iter().zip(&b).position(|(a, b)| a != b)
-        );
-    }
-    panic!("look");
 }

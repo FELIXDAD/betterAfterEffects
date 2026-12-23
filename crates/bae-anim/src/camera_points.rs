@@ -525,7 +525,10 @@ impl Points {
 
 /// A recording, read once on a thread of its own.
 pub struct Recorded {
+    /// Of the link and the positions it was read from.
     key: u64,
+    /// Of the link alone, which names the positions by their check.
+    named: u64,
     link: Link,
     sources: Mutex<(Vec<u8>, Option<Vec<u8>>)>,
     points: OnceLock<Option<Points>>,
@@ -554,6 +557,9 @@ impl Recorded {
     /// Whether they turned out damaged; false while they are being read.
     pub fn damaged(&self) -> bool {
         matches!(self.points.get(), Some(None))
+    }
+    fn whole(&self) -> bool {
+        matches!(self.points.get(), Some(Some(_)))
     }
     pub fn link(&self) -> &Link {
         &self.link
@@ -585,6 +591,11 @@ static KNOWN: Mutex<Vec<Arc<Recorded>>> = Mutex::new(Vec::new());
 /// Kept though nothing shows them: a frame may still be on its way to be drawn.
 const SPARE: usize = 4;
 
+fn hashed(of: &(impl Hash + ?Sized)) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    of.hash(&mut hasher);
+    hasher.finish()
+}
 /// The recording of an effect: None when there is none, or when it is not of
 /// the solution the effect has (an older version analyzed it again and keeps
 /// its measurements in the solution).
@@ -593,8 +604,7 @@ pub fn recorded(effect: &PrimView<'_>) -> Option<Arc<Recorded>> {
     let Some(Value::Bytes(solution)) = effect.value(SOLUTION) else {
         return None;
     };
-    let mut hasher = std::hash::DefaultHasher::new();
-    text.hash(&mut hasher);
+    let named = hashed(text);
     let link = Link::read(effect.value(LINK))?;
     if link.solution != check(solution) {
         return None;
@@ -604,20 +614,33 @@ pub fn recorded(effect: &PrimView<'_>) -> Option<Arc<Recorded>> {
         Some(Value::Bytes(packed)) => Some(packed),
         _ => None,
     };
-    // Positions that arrive later (someone else's) are another recording.
-    measured.map(Vec::len).hash(&mut hasher);
-    let key = hasher.finish();
-    let mut known = KNOWN.lock().unwrap();
-    if let Some(i) = known.iter().position(|r| r.key == key) {
+    let find = |fits: &dyn Fn(&Recorded) -> bool| {
+        let mut known = KNOWN.lock().unwrap();
+        let i = known.iter().position(|r| fits(r))?;
         known[..=i].rotate_right(1);
-        return Some(known[0].clone());
+        Some(known[0].clone())
+    };
+    // Read and found whole: these are the positions the link names. (Checking
+    // them takes milliseconds for a long shot, too long for each edit.)
+    if measured.is_some()
+        && let Some(whole) = find(&|r| r.named == named && r.whole())
+    {
+        return Some(whole);
+    }
+    // Positions that arrive later (someone else's), or damaged ones, are another
+    // recording.
+    let key = hashed(&(named, measured.map(|m| check(m))));
+    if let Some(same) = find(&|r| r.key == key) {
+        return Some(same);
     }
     let recorded = Arc::new(Recorded {
         key,
+        named,
         link,
         sources: Mutex::new((solution.clone(), measured.cloned())),
         points: OnceLock::new(),
     });
+    let mut known = KNOWN.lock().unwrap();
     let mut spare = 0;
     known.retain(|r| {
         spare += usize::from(Arc::strong_count(r) == 1);
