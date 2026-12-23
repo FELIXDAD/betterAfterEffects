@@ -188,12 +188,16 @@ pub(super) fn plan(
     let all: Vec<usize> = order.into_iter().filter(|&n| needed[n]).collect();
     let largest = all.iter().map(|&n| planner.bytes(planner.kind(n))).max();
     let (whole, part) = budget.for_images(largest.unwrap_or(0));
-    planner.budget = whole;
-    if let Some(memory) = planner.fits(&planner.memory, &all, None) {
-        planner.plan.most = memory.most;
-        planner.plan.steps = all.iter().map(|&n| planner.whole(n)).collect();
-        return planner.plan;
+    let steps: Vec<Step> = all.iter().map(|&n| planner.whole(n)).collect();
+    let in_one_go = planner.most(&steps);
+    if in_one_go <= whole {
+        return Plan {
+            steps,
+            most: in_one_go,
+            ..Plan::default()
+        };
     }
+    let start = planner.memory.clone();
     planner.budget = part;
     planner.plan.budget = part;
     // Nodes drawn though nothing here reads them.
@@ -204,6 +208,24 @@ pub(super) fn plan(
         planner.draw(&[node]);
     }
     planner.draw(&[graph.output.index()]);
+    // Parts cost a little time each. They have to give something for it: where
+    // many layers show the same few images, or each part needs textures of
+    // other sizes and the pool keeps them all, they do not.
+    planner.memory = start;
+    let kept = planner.most(&planner.plan.steps);
+    let (part_most, spare) = (planner.plan.most.max(part), budget.spare);
+    let takes = kept.min(part_most.saturating_add(spare));
+    let enough = match in_one_go > budget.too_much {
+        true => in_one_go,
+        false => in_one_go / 4 * 3,
+    };
+    if budget.must_save && takes >= enough {
+        return Plan {
+            steps,
+            most: in_one_go,
+            ..Plan::default()
+        };
+    }
     planner.plan
 }
 
@@ -326,16 +348,33 @@ impl Planner<'_> {
         }
     }
 
-    /// Memory after `nodes` and then `step`, if they never take more than the
-    /// budget. (What earlier parts left free does not count: the pool gives it
-    /// up when it is of no use.)
+    /// The most `steps` take with every texture kept for the later ones.
+    fn most(&self, steps: &[Step]) -> u64 {
+        let mut memory = self.memory.clone();
+        for step in steps {
+            self.run(&mut memory, step);
+        }
+        memory.most
+    }
+
+    /// What the next part may take, with what is held through it: at least half
+    /// a part's worth of its own, or images that many layers show would leave
+    /// room for one layer at a time.
+    fn room(&self) -> u64 {
+        self.budget.max(self.memory.used + self.budget / 2)
+    }
+
+    /// Memory after `nodes` and then `step`, if they never take more than there
+    /// is [`Self::room`] for. (What earlier parts left free does not count: the
+    /// pool gives it up when it is of no use.)
     fn fits(&self, before: &Memory, nodes: &[usize], step: Option<&Step>) -> Option<Memory> {
         let mut memory = before.clone();
         memory.forget_free();
         let steps = nodes.iter().map(|&n| self.whole(n));
+        let room = self.room();
         for step in steps.chain(step.cloned()) {
             self.run(&mut memory, &step);
-            if memory.most > self.budget {
+            if memory.most > room {
                 return None;
             }
         }
@@ -510,6 +549,13 @@ pub(super) struct Budget {
     part: u64,
     /// Whether they are never less than a few of the frame's largest images.
     least: bool,
+    /// Parts are drawn only where they save memory.
+    must_save: bool,
+    /// What the pool keeps besides between frames ([`crate::pool::TexturePool::spare`]).
+    spare: u64,
+    /// A frame that takes more in one go is drawn in parts if that saves
+    /// anything.
+    too_much: u64,
 }
 
 impl Budget {
@@ -518,13 +564,16 @@ impl Budget {
             whole: bytes,
             part: bytes,
             least: false,
+            must_save: false,
+            spare: 0,
+            too_much: u64::MAX,
         }
     }
 
     /// An eighth of the GPU memory BAE may use (`limit`), but 512 MiB at most
     /// where the GPU shares its memory with everything else. A card with
     /// memory of its own draws in one go what fits there.
-    fn of(limit: u64, own_memory: bool) -> Self {
+    fn of(limit: u64, own_memory: bool, spare: u64) -> Self {
         let whole = match own_memory {
             true => limit / 8,
             false => (limit / 8).min(512 << 20),
@@ -538,6 +587,9 @@ impl Budget {
                 false => whole.min(256 << 20),
             },
             least: true,
+            must_save: true,
+            spare,
+            too_much: limit / 4 * 3,
         }
     }
 
@@ -555,14 +607,19 @@ impl Budget {
 
 /// What a frame on `gpu` may take before it is drawn in parts.
 /// `BAE_FRAME_MEMORY`: MiB instead, or `off` to draw every frame in one go.
-pub(super) fn budget(gpu: &bae_gpu::GpuContext) -> Budget {
+/// `spare`: what the pool keeps of them besides between frames.
+pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| set_budget(&std::env::var("BAE_FRAME_MEMORY").ok()?));
     match crate::testing::frame_budget().or(*set) {
-        Some(bytes) => Budget::exactly(bytes),
+        Some(bytes) => Budget {
+            must_save: crate::testing::parts_must_save(),
+            ..Budget::exactly(bytes)
+        },
         None => Budget::of(
             gpu_limit(),
             gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
+            spare,
         ),
     }
 }
@@ -574,13 +631,24 @@ fn set_budget(value: &str) -> Option<u64> {
     }
 }
 
-/// Bytes of GPU memory BAE may use.
+/// Bytes of GPU memory BAE may use. Asking the system takes as long as drawing
+/// a few layers, so it is asked once a second.
 pub(super) fn gpu_limit() -> u64 {
-    #[cfg(feature = "media")]
-    if let Some(memory) = bae_media::memory::gpu_memory() {
-        return memory.limit();
+    use std::time::{Duration, Instant};
+    static LAST: parking_lot::Mutex<Option<(Instant, u64)>> = parking_lot::Mutex::new(None);
+    let mut last = LAST.lock();
+    if let Some((at, limit)) = *last
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return limit;
     }
-    4 << 30
+    #[cfg(feature = "media")]
+    let limit = bae_media::memory::gpu_memory().map(|memory| memory.limit());
+    #[cfg(not(feature = "media"))]
+    let limit = None;
+    let limit = limit.unwrap_or(4 << 30);
+    *last = Some((Instant::now(), limit));
+    limit
 }
 
 #[cfg(test)]
@@ -593,14 +661,20 @@ mod tests {
     fn a_card_with_its_own_memory_draws_more_in_one_go() {
         // A 4K image, a 1080p one.
         let (large, small) = (64 * MIB, 16 * MIB);
-        let shared = Budget::of(9700 * MIB, false);
+        let shared = Budget::of(9700 * MIB, false, 0);
         assert_eq!(shared.for_images(large), (512 * MIB, 512 * MIB));
         assert_eq!(shared.for_images(small), (512 * MIB, 256 * MIB));
-        let card = Budget::of(28 * 1024 * MIB, true);
+        let card = Budget::of(28 * 1024 * MIB, true, 0);
         assert_eq!(card.for_images(large), (3584 * MIB, 3584 * MIB));
         // Little memory: never less than four images.
-        assert_eq!(Budget::of(1024 * MIB, false).for_images(large).1, 256 * MIB);
-        assert_eq!(Budget::of(800 * MIB, true).for_images(large).0, 256 * MIB);
+        assert_eq!(
+            Budget::of(1024 * MIB, false, 0).for_images(large).1,
+            256 * MIB
+        );
+        assert_eq!(
+            Budget::of(800 * MIB, true, 0).for_images(large).0,
+            256 * MIB
+        );
     }
 
     #[test]
