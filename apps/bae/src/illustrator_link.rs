@@ -46,8 +46,6 @@ const IDLE: Duration = Duration::from_secs(600);
 const COPY: Duration = Duration::from_secs(20);
 /// And after a paste was cancelled.
 const LATE: Duration = Duration::from_secs(5);
-/// Unchanged for this long, what is on the clipboard is whole.
-const SETTLED: Duration = Duration::from_millis(100);
 
 /// What only the document's thread can do.
 #[derive(Debug)]
@@ -253,18 +251,14 @@ fn keep(shared: &Shared) {
     if before.as_ref().is_some_and(|(at, _)| *at == now) {
         return;
     }
-    remember(shared, &mut before, (now, Saved::take()));
-}
-
-fn remember(shared: &Shared, before: &mut Option<(Option<u64>, Saved)>, now: (Option<u64>, Saved)) {
-    let saved = &now.1;
+    let saved = Saved::take();
     // A password manager's copy is not for a file.
     let file = shared.dir.join(BEFORE);
     let _ = match saved.is_secret() {
         true => std::fs::remove_file(&file),
         false => write_own(&file, &saved.to_bytes()),
     };
-    *before = Some(now);
+    *before = Some((now, saved));
 }
 
 fn write_own(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -332,33 +326,13 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let job = Job::new(placing);
     shared.no_copy.store(false, Ordering::Relaxed);
     *lock(&shared.job) = Some(job.clone());
-    let mut old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
+    let old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
     let end = Instant::now() + COPY;
-    let mut other: Option<(Option<u64>, Instant)> = None;
-    loop {
-        let now = clipboard::sequence();
-        if now != old && clipboard::has_artwork() {
-            break;
-        }
+    while clipboard::sequence() == old || !clipboard::has_artwork() {
         if job.cancelled() || Instant::now() > end {
             put_back_late(shared);
             job.finish(Err(CANCELLED.into()));
             return job.progress();
-        }
-        // The user has copied something else since `prepare`: that is what they get back. (Not
-        // at once: Illustrator empties the clipboard before it says what it has.)
-        match other {
-            Some((at, since)) if at == now && now != old => {
-                if since.elapsed() > SETTLED {
-                    let saved = Saved::take();
-                    if !saved.is_empty() && clipboard::sequence() == now {
-                        remember(shared, &mut lock(&shared.before), (now, saved));
-                        old = now;
-                    }
-                    other = None;
-                }
-            }
-            _ => other = Some((now, Instant::now())),
         }
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -536,12 +510,14 @@ mod tests {
             true => copy("Portable Document Format", b"%PDF-1.6"),
             false => copy("com.adobe.pdf", b"%PDF-1.6"),
         };
-        let a_moment = || std::thread::sleep(SETTLED * 3);
+        let a_moment = || std::thread::sleep(Duration::from_millis(100));
         for (since, cancelled) in [(false, false), (true, false), (false, true)] {
             user_copies("first");
             ask("prepare");
             if since {
+                // The panel asks once more at the click.
                 user_copies("second");
+                ask("prepare");
             }
             std::thread::scope(|scope| {
                 let pasted = scope.spawn(|| ask("paste"));
