@@ -7,9 +7,10 @@
 struct Params {
     rect: vec4<i32>,
     // 0 = straight → premultiplied, 1 = opaque (alpha forced to 1),
-    // 2 = premultiplied, and only what 8 and 16 bpc can hold.
+    // 2 = premultiplied.
     mode: u32,
-    _pad0: u32,
+    // `fx_stored`
+    how: u32,
     // Where the source's texel (0, 0) is in its texture (a part of a shared
     // texture, e.g. the frame's vector atlas).
     origin: vec2<u32>,
@@ -26,8 +27,7 @@ fn to_premultiplied(@builtin(global_invocation_id) id: vec3<u32>) {
     if (u.mode == 1u) {
         o = vec4<f32>(c.rgb, 1.0);
     } else if (u.mode == 2u) {
-        let a = saturate(c.a);
-        o = vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
+        o = c;
     }
-    textureStore(dst, t, o);
+    textureStore(dst, t, fx_stored(o, u.how));
 }

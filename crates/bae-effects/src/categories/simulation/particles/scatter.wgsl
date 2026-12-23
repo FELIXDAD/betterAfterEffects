@@ -1,6 +1,7 @@
 struct Scatter {
     input: FxImage, roi: vec4i, layer: vec4i,
     amount: f32, right: f32, left: f32, mode: u32,
+    store: u32,
 }
 @group(0) @binding(0) var<uniform> u: Scatter;
 @group(0) @binding(1) var source: texture_2d<f32>;
@@ -63,5 +64,5 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         }
     }
     if coverage < 1. { scattered = mix(untwist(p), scattered, coverage); }
-    textureStore(output_tex, xy, scattered);
+    textureStore(output_tex, xy, fx_stored(scattered, u.store));
 }

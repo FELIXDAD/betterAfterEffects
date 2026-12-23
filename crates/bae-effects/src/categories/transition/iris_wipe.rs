@@ -17,7 +17,7 @@ use glam::DVec2;
 
 use crate::blur::{self, Edge};
 use crate::catalog::DefBuilder;
-use crate::common::premultiplied;
+use crate::common::{STORED, premultiplied};
 use crate::effects::image_grid;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
 use crate::params::Params;
@@ -194,7 +194,8 @@ impl IrisWipe {
                 .i32s(32, &image_grid::rect4(rect))
                 .f32s(48, &iris.center.to_array().map(|v| v as f32))
                 .f32s(56, &iris.sure().map(|v| v as f32))
-                .u32(64, iris.corners.len() as u32);
+                .u32(64, iris.corners.len() as u32)
+                .u32(68, params.store() as u32);
             for (i, c) in iris.corners.iter().enumerate() {
                 u.f32s(CORNERS_AT + 8 * i, &c.to_array().map(|v| v as f32));
             }
@@ -249,7 +250,8 @@ fn kernel(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: LABEL,
-            wgsl: bae_gpu::wgsl!("iris_wipe.wgsl")
+            wgsl: [STORED, bae_gpu::wgsl!("iris_wipe.wgsl")]
+                .concat()
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
             bindings: vec![

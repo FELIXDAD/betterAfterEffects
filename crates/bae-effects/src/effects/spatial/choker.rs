@@ -198,11 +198,12 @@ impl MatteChoker {
         let mut horizontal = target.allocate(read, input.pixel_scale)?;
         let mut vertical = target.allocate(read, input.pixel_scale)?;
         let mut started = false;
-        for _ in 0..iterations {
-            for stage in stages {
-                if stage == Stage::NONE {
-                    continue;
-                }
+        let stages = stages.into_iter().filter(|stage| *stage != Stage::NONE);
+        for left in (0..iterations).rev() {
+            let mut stages = stages.clone().peekable();
+            while let Some(stage) = stages.next() {
+                let last = left == 0 && stages.peek().is_none();
+                let how = if last { p.store() } else { p.step() };
                 let mut current = if started { &vertical } else { &input };
                 let in_place = started && stage.soft <= 0.;
                 started = true;
@@ -224,7 +225,7 @@ impl MatteChoker {
                     args[1].copy_from_slice(&w[..4]);
                     args[2].copy_from_slice(&w[4..]);
                     let entry = "matte_choke";
-                    dispatch_to(target, entry, current, &input, &horizontal, &args, p.float)?;
+                    dispatch_to(target, entry, current, &input, &horizontal, &args, p.step())?;
                     current = &horizontal;
                 }
                 args[0][1] = 1.;
@@ -236,7 +237,7 @@ impl MatteChoker {
                     &input,
                     if in_place { &horizontal } else { &vertical },
                     &args,
-                    p.float,
+                    how,
                 )?;
                 if in_place {
                     std::mem::swap(&mut horizontal, &mut vertical);

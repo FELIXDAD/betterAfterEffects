@@ -854,6 +854,7 @@ dependencies = [
  "flate2",
  "glam",
  "kurbo",
+ "md5",
  "parking_lot",
  "rustc-hash 2.1.3",
  "ruzstd",

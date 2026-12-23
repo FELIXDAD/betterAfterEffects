@@ -4,7 +4,8 @@ struct Params {
     // Tiles per row of `bins`.
     columns: u32,
     count: u32,
-    pad: vec2u,
+    store: u32,
+    pad: u32,
 }
 
 // A triangle: per corner, where it is (xy) and where it rested (zw), in
@@ -58,5 +59,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         // What lies behind shows through what is clear.
         if color.a > 0.999 { break; }
     }
-    textureStore(dst, vec2i(id.xy), color);
+    textureStore(dst, vec2i(id.xy), fx_stored(color, u.store));
 }

@@ -2,7 +2,7 @@ struct Overlay {
     image: FxImage,
     origin: vec2i,
     count: u32,
-    pad: u32,
+    store: u32,
     // Position, color bits, size.
     points: array<vec4f, 1024>,
 }
@@ -57,5 +57,5 @@ fn main(
             color = mix(color, vec4f(tint, 1.0), covered(BAR, p.w, along, across));
         }
     }
-    textureStore(dest, vec2i(gid.xy), color);
+    textureStore(dest, vec2i(gid.xy), fx_stored(color, settings.store));
 }

@@ -119,5 +119,5 @@ fn colorama(@builtin(global_invocation_id) id:vec3u) {
     let input=vec4f(c.rgb*c.a,c.a);
     var result=vec4f(rgb*alpha,alpha)*w;
     if (u.flags&8u)!=0u {result=result+input*(1.-result.a);}
-    textureStore(dst,id.xy,mix(result,input,u.blend));
+    textureStore(dst,id.xy,fx_stored(mix(result,input,u.blend),u.flags>>5u));
 }

@@ -65,6 +65,7 @@ fn kernel(
                 workgroup,
                 wgsl: [
                     image_grid::CHANNEL_MATH,
+                    crate::common::STORED,
                     bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
                     bae_gpu::wgsl!("dash.wgsl"),
                     bae_gpu::wgsl!("contour.wgsl"),
@@ -127,8 +128,7 @@ pub(super) fn render(
     let gradient = [a, (a + (b - a) * mid + v.f(38)).clamp(0., 1.), b, mid].map(|x| x as f32);
     let flags = u32::from(v.popup(26) == 1)
         | (u32::from(v.popup(48) == 2) << 1)
-        | (u32::from(v.b(32)) << 2)
-        | (u32::from(v.p.float) << 3);
+        | (u32::from(v.b(32)) << 2);
     u.i32s(48, &[rect.x0, rect.y0])
         .u32(56, size[0])
         .u32(60, size[1])
@@ -152,6 +152,7 @@ pub(super) fn render(
         .u32(136, if v.popup(44) == 2 { v.f(46) as u32 } else { 0 })
         .u32(140, v.f(34) as u32)
         .u32(144, blocks)
+        .u32(148, v.p.store() as u32)
         .i32s(152, &[roi.x0, roi.y0]);
     let field_resources = [
         Resource::Uniform,

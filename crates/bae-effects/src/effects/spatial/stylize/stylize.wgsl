@@ -288,7 +288,7 @@ fn tile_resize(@builtin(global_invocation_id) id: vec3<u32>) {
 fn tile_texel(p: vec2<i32>, origin: vec2<i32>, size: vec2<i32>, mirror: bool) -> vec4<f32> {
     let q = select(((p % size) + size) % size, clamp(p, vec2<i32>(0), size - 1), mirror);
     let c = load(src, f.src, origin + q);
-    if f.flags.x == 0u {
+    if f.flags.x != 1u {
         return floor(saturate(c) * 255.0 + 0.5) / 255.0;
     }
     return c;

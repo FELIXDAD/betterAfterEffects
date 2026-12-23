@@ -556,7 +556,7 @@ impl ParamValue {
                 ParamValue::Point([x / s, y / s])
             }
             (ParamKind::Point3D { .. }, Value::Vec3([x, y, z])) => {
-                ParamValue::Point3([x / s, y / s, *z])
+                ParamValue::Point3([x / s, y / s, z / s])
             }
             // Empty: the plug-in's own default (it was not flattened).
             (ParamKind::ArbitraryData { .. }, Value::Bytes(flat)) if !flat.is_empty() => {
@@ -567,7 +567,7 @@ impl ParamValue {
     }
 
     /// An unset point's value as the plug-in gets it: its default (percent
-    /// of the layer size, AE's `PF_ADD_POINT`; a 3D point's z in pixels) on
+    /// of the layer size, AE's `PF_ADD_POINT`; a 3D point's z of its height) on
     /// the layer whose full-resolution pixels span `bounds` (left, top,
     /// right, bottom), `s` as in [`Self::of`]. `None` for other kinds.
     pub fn default_point(kind: &ParamKind, bounds: [f64; 4], s: f64) -> Option<ParamValue> {
@@ -585,7 +585,7 @@ impl ParamValue {
             } => ParamValue::Point(at(*x, *y)),
             ParamKind::Point3D { default: [x, y, z] } => {
                 let [x, y] = at(*x, *y);
-                ParamValue::Point3([x, y, *z])
+                ParamValue::Point3([x, y, z / 100.0 * (y1 - y0) / s])
             }
             _ => return None,
         })
@@ -788,7 +788,7 @@ mod tests {
         };
         assert_eq!(
             ParamValue::default_point(&three_d, layer, 2.0),
-            Some(ParamValue::Point3([250.0, 125.0, 10.0]))
+            Some(ParamValue::Point3([250.0, 125.0, 25.0]))
         );
         assert_eq!(
             ParamValue::default_point(&ParamKind::Angle { default: Fixed(0) }, layer, 1.0),

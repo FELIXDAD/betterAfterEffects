@@ -18,6 +18,7 @@
 
 pub(crate) mod color;
 pub(crate) mod content;
+mod crypt;
 pub(crate) mod file;
 mod font;
 pub(crate) mod icc;

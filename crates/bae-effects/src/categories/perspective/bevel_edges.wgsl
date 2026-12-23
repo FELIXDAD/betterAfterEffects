@@ -71,6 +71,6 @@ fn evaluate(p:vec2f)->vec4f {
     let angle=radians(value(2u));
     let light=dot(normals[side],vec2f(sin(angle),-cos(angle)))*value(4u);
     var lit=(c.rgb+light)*u.values[3].rgb;
-    if u.float_depth==0u {lit=clamp(lit,vec3f(0),vec3f(1));}
+    if u.store!=1u {lit=clamp(lit,vec3f(0),vec3f(1));}
     return output(mix(c.rgb,lit,border),c.a);
 }

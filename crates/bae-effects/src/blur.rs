@@ -24,7 +24,7 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{GpuImage, IRect, ImageAlpha, RenderError, Store};
 
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
@@ -32,7 +32,7 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16;
+const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16 + 16;
 /// `args` of [`Pixels`].
 const ARGS: u32 = 5;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
@@ -356,17 +356,12 @@ const PLAIN: &str = "
 fn first(c: vec4<f32>) -> vec4<f32> { return c; }
 fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
 ";
-/// The blur's input, for `last`, and what it returns below 32 bpc.
+/// The blur's input, for `last`.
 const ORIGINAL: &str = "
 @group(0) @binding(3) var original: texture_2d<f32>;
 fn original_at(p: vec2<i32>) -> vec4<f32> {
     if any(p < u.original_rect.xy) || any(p >= u.original_rect.zw) { return vec4<f32>(0.0); }
     return premultiplied(textureLoad(original, p - u.original_origin, 0), u.original_alpha);
-}
-fn in_range(c: vec4<f32>, float: bool) -> vec4<f32> {
-    if float { return c; }
-    let a = saturate(c.a);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
 }
 ";
 
@@ -402,7 +397,7 @@ fn kernel(
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
-        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt);
+        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt) + crate::common::STORED;
         let lines = lines(format);
         wgsl += &format!(
             "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
@@ -644,6 +639,8 @@ pub struct Plan {
     pub output: IRect,
     /// Input region read (before clamping to the input rect).
     pub read: IRect,
+    /// How the output is written ([`Self::stored`]).
+    store: Store,
 }
 
 fn inflate_xy(r: IRect, x: i32, y: i32) -> IRect {
@@ -710,14 +707,26 @@ fn plan_levels(
     let r = lsigma.map(|s| shape.radius(s));
     let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    let level_tmp = inflate_xy(level_out, 0, r[1]);
-    let level_down = inflate_xy(level_out, r[0], r[1]);
+    let [rx, ry] = r;
+    let all = inflate_xy(level_out, rx, ry);
     let read = IRect::new(
-        base[0] + level_down.x0 * fx,
-        base[1] + level_down.y0 * fy,
-        base[0] + level_down.x1 * fx,
-        base[1] + level_down.y1 * fy,
+        base[0] + all.x0 * fx,
+        base[1] + all.y0 * fy,
+        base[0] + all.x1 * fx,
+        base[1] + all.y1 * fy,
     );
+    // Each blur reads its source along its own axis, beyond which it goes on by
+    // itself: with nothing, or with the outermost texel. The upsample does not,
+    // so what is not blurred along an axis covers all it reads.
+    let held = held_at_level(input, base, factor, clamp);
+    let source = |from: i32, to: i32, r: i32, held: [i32; 2]| match r {
+        0 => [from, to],
+        _ => shared([from - r, to + r], held),
+    };
+    let [x0, x1] = source(level_out.x0, level_out.x1, rx, [held.x0, held.x1]);
+    let [y0, y1] = source(level_out.y0, level_out.y1, ry, [held.y0, held.y1]);
+    let level_down = IRect::new(x0, y0, x1, y1);
+    let level_tmp = IRect::new(level_out.x0, y0, level_out.x1, y1);
     let mut images: Vec<IRect> = Vec::new();
     let mut steps = Vec::new();
     for (stage, region) in downsamples(factor, level_down) {
@@ -741,18 +750,18 @@ fn plan_levels(
     if r[0] > 0 {
         images.push(level_tmp);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_tmp, 0, lsigma[0]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_tmp;
     }
     if r[1] > 0 {
         images.push(level_out);
         let dst = Some(images.len() - 1);
-        steps.push(Step::conv(
-            shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1],
-        ));
+        let mut s = Step::conv(shape, cur_src, dst, cur_rect, level_out, 1, lsigma[1]);
+        s.clamp = clamp;
+        steps.push(s);
         cur_src = images.len();
         cur_rect = level_out;
     }
@@ -765,6 +774,7 @@ fn plan_levels(
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -784,6 +794,25 @@ fn level_grid(factor: [i32; 2], output: IRect) -> ([i32; 2], IRect) {
         lo(output.y1 - 1, base[1], fy) + 2,
     );
     (base, read)
+}
+
+/// The texels of a level with something of `input` in them. With repeated edges
+/// one more around: that has the edge pixels' values, also where a block lies
+/// across the edge.
+fn held_at_level(input: IRect, base: [i32; 2], factor: [i32; 2], repeat: bool) -> IRect {
+    let held = IRect::new(
+        floor_div(input.x0 - base[0], factor[0]),
+        floor_div(input.y0 - base[1], factor[1]),
+        -floor_div(base[0] - input.x1, factor[0]),
+        -floor_div(base[1] - input.y1, factor[1]),
+    );
+    if repeat { held.inflate(1) } else { held }
+}
+
+/// What two spans share, or all of the first when that is nothing.
+fn shared(a: [i32; 2], b: [i32; 2]) -> [i32; 2] {
+    let both = [a[0].max(b[0]), a[1].min(b[1])];
+    if both[0] < both[1] { both } else { a }
 }
 
 /// The stages of a downsample by `factor` to `region` of the level, at most 8×
@@ -830,6 +859,7 @@ pub(crate) fn reduce_level(
         steps: vec![step],
         output,
         read: r,
+        store: Store::All,
     }
     .encode(target, input)
 }
@@ -866,6 +896,7 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -974,19 +1005,8 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
     let clamp = edge == Edge::Repeat;
     let level = r.map(|r| box_level(r, iterations));
     let factor = level.map(|(factor, _)| factor);
-    let [fx, fy] = factor;
     let (base, level_out) = level_grid(factor, output);
-    // The source at the level. With repeated edges a texel more around it:
-    // that has the edge pixels' values, also where a block lies across.
-    let mut held = IRect::new(
-        floor_div(input.x0 - base[0], fx),
-        floor_div(input.y0 - base[1], fy),
-        -floor_div(base[0] - input.x1, fx),
-        -floor_div(base[1] - input.y1, fy),
-    );
-    if clamp {
-        held = held.inflate(1);
-    }
+    let mut held = held_at_level(input, base, factor, clamp);
     let ends = |a: usize| {
         let (from, to) = if a == 0 {
             (input.x0, input.x1)
@@ -1083,6 +1103,7 @@ fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output
         steps,
         output,
         read: inflate_xy(output, x, y),
+        store: Store::All,
     }
 }
 
@@ -1182,6 +1203,7 @@ fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, outpu
         steps,
         output,
         read,
+        store: Store::All,
     }
 }
 
@@ -1201,18 +1223,26 @@ impl Plan {
 
     /// Filters in linear light: what the plan reads from the input is raised
     /// to `gamma` (straight colour), its output to `1 / gamma`. No extra passes.
-    /// `float`: the kernel's negative lobe stays below black (32 bpc, measured
-    /// in AE 26.2.1) instead of stopping there.
+    /// The kernel's negative lobe stays below black (32 bpc, measured in AE
+    /// 26.2.1), or stops there: [`Self::stored`].
     #[must_use]
-    pub fn in_linear_light(mut self, gamma: f64, float: bool) -> Self {
+    pub fn in_linear_light(mut self, gamma: f64) -> Self {
         for s in &mut self.steps {
             if s.src == 0 {
                 s.load_gamma = gamma as f32;
             }
             if s.dst.is_none() {
-                s.store_gamma = (1.0 / gamma) as f32 * if float { -1.0 } else { 1.0 };
+                s.store_gamma = (1.0 / gamma) as f32;
             }
         }
+        self
+    }
+
+    /// Its output is an effect's result ([`bae_render::EffectParams::store`]);
+    /// otherwise it is written as it is.
+    #[must_use]
+    pub fn stored(mut self, how: Store) -> Self {
+        self.store = how;
         self
     }
 
@@ -1346,7 +1376,8 @@ impl Plan {
                 .f32(560, s.ends[0])
                 .f32(564, s.ends[1])
                 .u32(568, s.ends_from)
-                .f32(572, givers.map_or(0.0, |givers| givers.step));
+                .f32(572, givers.map_or(0.0, |givers| givers.step))
+                .u32(656, s.dst.map_or(self.store, |_| Store::All) as u32);
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
                     w.f32(576 + i * 16 + j * 4, *v);
@@ -1554,6 +1585,25 @@ mod tests {
             let f = level_factor(s);
             let ls = Shape::Gaussian.level_sigma(s, f);
             assert!((2.5..6.5).contains(&ls), "sigma {s}: level sigma {ls}");
+        }
+    }
+
+    #[test]
+    fn levels_hold_no_more_than_the_picture() {
+        let input = IRect::new(-7, 5, 1913, 1085);
+        let shapes = [Shape::AeGaussianBlur, Shape::Gaussian];
+        for (shape, sigma) in shapes.into_iter().flat_map(|s| [(s, 40.0), (s, 8640.0)]) {
+            for edge in [Edge::Repeat, Edge::Transparent] {
+                let plan = plan_shape(shape, input, [sigma; 2], edge, input);
+                let [w, h] = plan.images[0].size().map(|n| n as i32);
+                // Blocks of the level: what the picture lies across, and one around.
+                let f = level_factor(sigma);
+                let most = |n: i32| (n / f + 4) * f / 8;
+                assert!(
+                    w <= most(1920) && h <= most(1080),
+                    "{shape:?} {sigma}: {w} x {h}"
+                );
+            }
         }
     }
 

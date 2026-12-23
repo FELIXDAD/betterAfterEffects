@@ -18,5 +18,5 @@ fn vr_plane_to_sphere(@builtin(global_invocation_id) id: vec3u) {
     let uv = 0.5+vec2f(hit.x,-hit.y*size.x/size.y)/(2.0*half_width);
     let edge = min(uv,1.0-uv);
     let feather = smoothstep(0.0,max(0.000001,params.feather*0.005),min(edge.x,edge.y));
-    bae_store(p,sample_uv(uv,frame.layer_bounds,vec2f(0))*feather);
+    bae_store(p,bae_depth_clamp(sample_uv(uv,frame.layer_bounds,vec2f(0))*feather));
 }

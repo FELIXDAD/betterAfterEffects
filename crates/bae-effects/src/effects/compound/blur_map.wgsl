@@ -15,7 +15,7 @@ struct CompoundBlur {
     deepest: u32,
     placement: u32,
     invert: u32,
-    is_float: u32,
+    store: u32,
     levels: array<Level, 12>,
 }
 
@@ -75,5 +75,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             c += share * between(even_levels, u.levels[even], px);
         }
     }
-    textureStore(output_tex, id.xy, select(saturate(c), c, u.is_float != 0u));
+    textureStore(output_tex, id.xy, fx_stored(c, u.store));
 }
