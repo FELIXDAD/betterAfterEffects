@@ -94,8 +94,7 @@ impl Effect for Warp {
         let (origin, size) = layer(p, ink);
         let center = point(p, 1, origin, size);
         let magnification = p.f(3) * 0.01;
-        let linked = if p.popup(11) > 1 { magnification } else { 1. };
-        let lens = DVec2::splat(p.f(2) * params.scale * linked);
+        let lens = DVec2::splat(lens_reach(p) * params.scale);
         let ink = Area::of(ink).grown(DVec2::splat(0.5));
         // Soft and Scatter read up to 2 px away.
         let read = ink.grown(DVec2::splat(2.));
@@ -124,11 +123,14 @@ impl Effect for Warp {
             }
             Kind::Magnify if p.b(9) => {
                 let c = point(p, 1, origin, size);
-                let r = DVec2::splat(
-                    (p.f(2) * if p.popup(11) > 1 { p.f(3) * 0.01 } else { 1. } + p.f(4))
-                        * params.scale,
-                );
+                let r = DVec2::splat(lens_reach(p) * params.scale);
                 input.union(&rect(c - r, c + r))
+            }
+            // Only what is in the lens is drawn, also past the layer's edges (AE 26.2.1).
+            Kind::CcLens => {
+                let c = point(p, 1, origin, size) + 0.5;
+                let r = DVec2::splat(size.length() * p.f(2) * 0.005 + 1.);
+                rect(c - r, c + r)
             }
             Kind::BezierWarp => {
                 let (lo, hi) = (1..=12)
@@ -161,6 +163,18 @@ impl Effect for Warp {
     ) -> Result<GpuImage, RenderError> {
         self.encode(ctx, p, input, roi)
     }
+}
+
+/// How far from its center Magnify's lens goes, its feather with it, in layer pixels.
+fn lens_reach(p: Params<'_>) -> f64 {
+    let grown = |from: usize| {
+        if p.popup(11) as usize >= from {
+            p.f(3) * 0.01
+        } else {
+            1.
+        }
+    };
+    p.f(2) * grown(2) + p.f(4) * grown(3) + 1.
 }
 
 const HEADER: usize = 368;
