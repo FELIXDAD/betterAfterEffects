@@ -124,7 +124,8 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     // In linear light the kernel's negative lobe stops at black in 8 and 16
     // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
-    // Next to hard edges the lobe overshoots too: nor above white there.
+    // Next to hard edges the lobe overshoots too: no colour above white there,
+    // and no alpha outside 0 to 1.
     var v = c;
     let limited = u.store_gamma > 0.0 && u.store_gamma != 1.0;
     if (limited) {
@@ -132,7 +133,8 @@ fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     }
     v = regamma(v, abs(u.store_gamma));
     if (limited) {
-        v = min(v, vec4<f32>(vec3<f32>(saturate(v.a)), 1.0));
+        let a = saturate(v.a);
+        v = vec4<f32>(min(v.rgb, vec3<f32>(a)), a);
     }
     textureStore(dst, p - u.dst_origin, last(p, v));
 }
