@@ -15,6 +15,7 @@ use std::sync::Arc;
 use half::f16;
 
 mod dpx;
+pub(crate) mod finite;
 mod hdr;
 mod openexr;
 
@@ -792,7 +793,7 @@ fn decode_tiff(path: &Path) -> Result<Decoded, MediaError> {
             check(buf.len())?;
             let mut data = Vec::with_capacity(pixels * 16);
             for px in buf.chunks_exact(channels).take(pixels) {
-                for v in expand_to_rgba(channels, |i| px[i], 1.0) {
+                for v in finite::floats(expand_to_rgba(channels, |i| px[i], 1.0)) {
                     data.extend_from_slice(&v.to_ne_bytes());
                 }
             }
@@ -803,7 +804,7 @@ fn decode_tiff(path: &Path) -> Result<Decoded, MediaError> {
             let mut data = Vec::with_capacity(pixels * 8);
             for px in buf.chunks_exact(channels).take(pixels) {
                 for v in expand_to_rgba(channels, |i| px[i], f16::ONE) {
-                    data.extend_from_slice(&v.to_ne_bytes());
+                    data.extend_from_slice(&finite::tiff_half(v).to_ne_bytes());
                 }
             }
             (PixelFormat::Rgba16Float, data)

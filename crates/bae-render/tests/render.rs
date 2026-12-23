@@ -268,6 +268,54 @@ fn blend_modes_match_the_reference() {
     }
 }
 
+/// AE 26.2.1 (measured, 8 bpc): Darker and Lighter Color compare how light the
+/// colours are, rounded, not the sums of their channels; as light as what is
+/// below, that stays. The layer, what is below it, and whether the layer shows.
+#[test]
+fn darker_and_lighter_color_compare_light_as_ae() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    #[rustfmt::skip]
+    let pairs: [([u8; 3], [u8; 3], bool, bool); 14] = [
+        ([57, 190, 240], [126, 194, 52], true, false),
+        ([188, 151, 18], [221, 46, 106], false, true),
+        ([215, 150, 72], [232, 86, 232], false, true),
+        ([0, 195, 55], [166, 72, 166], false, true),
+        ([194, 196, 81], [133, 154, 254], false, true),
+        ([73, 244, 12], [62, 227, 125], false, false),
+        ([64, 153, 144], [172, 151, 13], true, false),
+        ([42, 251, 108], [71, 192, 181], false, true),
+        ([73, 244, 12], [62, 227, 125], false, false),
+        ([205, 186, 159], [94, 239, 185], false, false),
+        ([210, 86, 23], [17, 179, 48], false, false),
+        ([130, 183, 14], [238, 127, 26], true, false),
+        ([57, 190, 240], [126, 194, 52], true, false),
+        ([238, 104, 10], [227, 103, 33], false, true),
+    ];
+    for (top, below, darker, lighter) in pairs {
+        for (mode, shows) in [
+            (BlendMode::DarkerColor, darker),
+            (BlendMode::LighterColor, lighter),
+        ] {
+            let color = |c: [u8; 3]| {
+                let [r, g, b] = c.map(|v| f32::from(v) / 255.);
+                [r, g, b, 1.]
+            };
+            let mut comp = RenderComp::new(p("/comps/main"), 4, 4);
+            let mut layer = solid("top", color(top), [4, 4], [0., 0.]);
+            layer.blend_mode = mode;
+            comp.layers = vec![layer, solid("bottom", color(below), [4, 4], [0., 0.])];
+            let image = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+            let [r, g, b] = if shows { top } else { below };
+            let got = image.px(1, 1);
+            assert!(
+                close(got, [r, g, b, 255], 1),
+                "{mode} {top:?} over {below:?}: {got:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn clamped_add_differs_from_float_add() {
     let Some(gpu) = gpu() else { return };

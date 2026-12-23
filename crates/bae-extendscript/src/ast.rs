@@ -28,6 +28,18 @@ pub struct Script {
     pub source: Option<Arc<str>>,
     /// BAE's own host code: its lookups also reach the host library.
     pub host: bool,
+    /// Nested deeply, or with a long chain of operators: compiling, copying
+    /// and freeing it needs a large stack (`with_stack`).
+    pub deep: bool,
+}
+
+impl Drop for Script {
+    fn drop(&mut self) {
+        if self.deep {
+            let body = std::mem::take(&mut self.body);
+            crate::with_stack(move || drop(body));
+        }
+    }
 }
 
 /// A preprocessor directive: `#name argument` or `//@name argument`.

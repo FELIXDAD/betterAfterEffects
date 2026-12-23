@@ -159,6 +159,93 @@ fn gradient_stops_and_precise_glow_use_the_original_shape() {
     assert!(out.get(25, 16)[3] > 0. && out.get(0, 0)[3] == 0.);
 }
 
+/// A part of the picture drawn alone is that part of the whole: far from the
+/// outline the distance to it must not depend on how it was found.
+#[test]
+fn a_part_of_a_wide_stroke_is_that_part() {
+    use bae_model::{PrimPath, Value, layer_styles::RENDER_ID};
+    use bae_render::{
+        LayerContent, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
+        RendererConfig,
+    };
+    use glam::{DAffine2, DVec2};
+    let Some(gpu) = context() else { return };
+    let config = RendererConfig {
+        frame_cache_bytes: 0,
+        ..Default::default()
+    };
+    let mut renderer = Renderer::with_config(gpu, config);
+    renderer
+        .effects_mut()
+        .register(get(RENDER_ID).unwrap().effect());
+    // The comp, the layer with its scale and place, the stroke, the part.
+    let cases = [
+        (
+            [17, 90],
+            [69, 2],
+            0.876,
+            [9.786, 58.315],
+            250.,
+            [11, 44, 17, 62],
+        ),
+        (
+            [300, 200],
+            [80, 27],
+            1.511,
+            [142.908, 92.066],
+            211.2,
+            [227, 97, 255, 132],
+        ),
+        (
+            [64, 48],
+            [16, 42],
+            1.384,
+            [56.055, 7.554],
+            50.94,
+            [41, 35, 57, 48],
+        ),
+    ];
+    for (size, layer, scale, at, width, [x0, y0, x1, y1]) in cases {
+        let path = PrimPath::new("/comps/C").unwrap();
+        let mut comp = RenderComp::new(path.clone(), size[0], size[1]);
+        let content = LayerContent::Solid {
+            color: [0.6, 0.4, 0.2, 1.],
+            width: layer[0],
+            height: layer[1],
+        };
+        let mut layer = RenderLayer::new(path.child("a").unwrap(), content);
+        layer.transform =
+            DAffine2::from_scale_angle_translation(DVec2::splat(scale), 0.4, DVec2::from(at));
+        layer.layer_styles = Some(RenderEffect {
+            path: layer.path.child("layer_styles").unwrap(),
+            effect: RENDER_ID.into(),
+            enabled: true,
+            params: vec![(900, Value::Bool(true)), (903, Value::Float(width))],
+        });
+        comp.layers.push(layer);
+        let mut draw = |roi| {
+            let request = RenderRequest {
+                roi,
+                ..RenderRequest::full()
+            };
+            let frame = renderer.render_frame(&comp, &request).unwrap();
+            bae_render::testing::read_pixels(renderer.gpu(), &frame.image).unwrap()
+        };
+        let whole = draw(None);
+        let part = draw(Some(IRect::new(x0, y0, x1, y1)));
+        let row = (x1 - x0) as usize;
+        for (i, px) in part.iter().enumerate() {
+            let (x, y) = (x0 as usize + i % row, y0 as usize + i / row);
+            let all = whole[y * size[0] as usize + x];
+            let off = px.iter().zip(all).map(|(a, b)| (a - b).abs());
+            assert!(
+                off.fold(0., f32::max) < 0.004,
+                "stroke {width} at {x}, {y}: {px:?} for {all:?}"
+            );
+        }
+    }
+}
+
 /// AE 26.2.1's own values, measured with one style at a time on an 80 × 50
 /// layer in the middle of a 200 × 140 comp: a channel along the row at 78, at
 /// every `step`th pixel from `x`.

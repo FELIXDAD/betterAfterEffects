@@ -498,6 +498,68 @@ fn a_script_waits_for_the_network_beside_the_ui() {
     assert_eq!(companion.join().unwrap(), "ping\n");
 }
 
+/// `app.scheduleTask` in a script with a palette and in one without: the UI runs
+/// the tasks, which call the scripts' own functions, but none while a dialog
+/// is open.
+#[test]
+fn scheduled_tasks_call_the_functions_of_their_script() {
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let start = |h: &mut Ui, params| {
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
+    };
+    let names = |h: &Ui| -> Vec<String> {
+        let stage = h.state().doc.stage();
+        let comps = query::comps(stage);
+        let name = |comp| query::display_name_of(stage, comp);
+        comps.iter().map(name).collect()
+    };
+    let until = |h: &mut Ui, wanted: &[&str]| {
+        let begun = Instant::now();
+        while names(h) != wanted {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{:?}", names(h));
+            frame(h);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let task = r#"var n = 0;
+        function make() { app.project.items.addComp(NAME + (++n), 64, 64, 1, 1, 24); }
+        app.scheduleTask("make()", 10, false);"#;
+    let alone = task.replace("NAME", "'Alone '");
+    start(&mut h, json!({"source": alone, "interactive": true}));
+    until(&mut h, &["Alone 1"]);
+    let palette = task.replace("NAME", "'Palette '")
+        + r#"var w = new Window("palette", "T");
+        w.add("button", undefined, "Ask").onClick = function () {
+            app.scheduleTask("make()", 10, false);
+            confirm("Go on?");
+        };
+        w.show();"#;
+    start(&mut h, json!({"source": palette, "interactive": true}));
+    until(&mut h, &["Alone 1", "Palette 1"]);
+
+    let windows = h.state().app.resource::<bae_script::ScriptWindows>();
+    let windows = windows.unwrap().clone();
+    let palette = windows.windows().remove(0);
+    let click = |button: &serde_json::Value| json!({"id": button["id"], "kind": "onClick"});
+    let ask = click(&palette.tree["children"][0]);
+    start(&mut h, json!({"window": palette.id, "event": ask}));
+    let dialog = windows.windows().remove(0);
+    assert_eq!(dialog.tree["type"], "dialog");
+    let begun = Instant::now();
+    while begun.elapsed() < Duration::from_millis(400) {
+        frame(&mut h);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(names(&h), ["Alone 1", "Palette 1"]);
+    let ok = click(&dialog.tree["children"][1]["children"][0]);
+    start(&mut h, json!({"window": dialog.id, "event": ok}));
+    until(&mut h, &["Alone 1", "Palette 1", "Palette 2"]);
+}
+
 #[test]
 fn jsx_import_and_save_use_the_active_document() {
     // A generated 2-by-1 opaque white RGBA PNG.

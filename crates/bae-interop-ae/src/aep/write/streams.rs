@@ -62,6 +62,8 @@ pub(super) fn custom_data(param: &str, v: &Value) -> Result<Vec<u8>> {
         ),
         ("ADBE Easy Levels2-0002", Value::FloatList(n)) => levels_data(n),
         ("ADBE CurvesCustom-0001", Value::FloatList(n)) => curves_data(n),
+        // As BAE 0.2.0 kept a palette.
+        ("APC Colorama-0012", Value::Bytes(b)) if b.first() == Some(&b'[') => colorama_data(b),
         ("ADBE MESH WARP-0004" | "Cryptomatte-0001" | "EXtractoR-0013", _) => None,
         (_, Value::Bytes(b)) => Some(b.clone()),
         _ => None,
@@ -77,6 +79,26 @@ pub(super) fn custom_default(param: &str) -> Option<Vec<u8>> {
         "ADBE CurvesCustom-0001" => curves_data(&[]),
         _ => None,
     }
+}
+
+/// Colorama's Output Cycle from the JSON BAE 0.2.0 kept it as, a list of
+/// `[phase, r, g, b, a]` (0 to 1): AE has room for 64 stops, each a phase
+/// (65536 a turn) and the colour's bytes (ARGB), then how many there are and
+/// which one is selected.
+fn colorama_data(json: &[u8]) -> Option<Vec<u8>> {
+    const STOPS: usize = 64;
+    let mut stops: Vec<[f64; 5]> = serde_json::from_slice(json).ok()?;
+    stops.truncate(STOPS);
+    let mut out = Vec::with_capacity(8 * STOPS + 8);
+    for [phase, r, g, b, a] in &stops {
+        let phase = (phase * 65536.).round().clamp(0., 65535.) as u32;
+        out.extend(phase.to_be_bytes());
+        out.extend([a, r, g, b].map(|v| (v.clamp(0., 1.) * 255.).round() as u8));
+    }
+    out.resize(8 * STOPS, 0);
+    out.extend((stops.len() as u32).to_be_bytes());
+    out.extend([0; 4]);
+    Some(out)
 }
 
 /// Levels' data (`super::super::levels`): AE's header, then per channel
@@ -920,6 +942,21 @@ mod tests {
         let read = super::super::super::levels(&data).unwrap();
         assert_eq!(read.concat(), n);
         assert_eq!(levels_data(&n[..20]), None);
+    }
+
+    /// A palette BAE 0.2.0 kept as JSON is written as AE's data; AE's own as it
+    /// is.
+    #[test]
+    fn a_palette_kept_as_json_is_written_as_ae_keeps_it() {
+        let json = b"[[0.25,0.2,0.0,0.4,1.0],[0.5,1.0,1.0,0.0,0.5]]".to_vec();
+        let data = custom_data("APC Colorama-0012", &Value::Bytes(json)).unwrap();
+        assert_eq!(data.len(), 520);
+        assert_eq!(data[..8], [0, 0, 0x40, 0, 0xff, 0x33, 0, 0x66]);
+        assert_eq!(data[8..16], [0, 0, 0x80, 0, 0x80, 0xff, 0xff, 0]);
+        assert_eq!(data[16..512], [0; 496]);
+        assert_eq!(data[512..], [0, 0, 0, 2, 0, 0, 0, 0]);
+        let own = Value::Bytes(data.clone());
+        assert_eq!(custom_data("APC Colorama-0012", &own).unwrap(), data);
     }
 
     #[test]

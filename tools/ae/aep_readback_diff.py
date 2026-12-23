@@ -8,7 +8,7 @@ Items are matched by AE's id and name, else by name (BAE may wrap them in a
 folder, so the item count is not compared), layers by index, properties by
 their matchName path. The settings of the project, of items, their sources,
 layers and masks are compared one by one, as far as both readbacks have them.
-Numbers are equal within 0.001; an expression's error (one that names an
+Fractions are equal within 0.001; an expression's error (one that names an
 effect AE does not find, say) is compared too. A property read as null with no keys and no
 expression (AE marks a text path set and then cleared as modified, with no
 value) counts as absent. Prints each difference; exit code 1 if any.
@@ -22,7 +22,11 @@ PARTS = ("layers", "properties", "unset", "settings", "source", "markers", "inde
 
 
 def same(a, b):
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+    # Whole numbers are counts, sizes and AE's constants (2412 is another film
+    # type than 2413): the same or not.
+    if isinstance(a, int) and isinstance(b, int):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return abs(a - b) <= TOLERANCE * max(1.0, abs(a))
     if isinstance(a, list) and isinstance(b, list):
         return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
