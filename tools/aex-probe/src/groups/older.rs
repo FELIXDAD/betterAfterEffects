@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 
 use after_effects_sys as ae;
 
-use super::aegp::{ID, get, matrix, numbers, time};
+use super::aegp::{ID, deep, get, matrix, numbers, time};
 use crate::Moment;
 use crate::moment::null;
 
@@ -84,7 +84,7 @@ unsafe fn layers(m: &mut Moment<'_>) {
                     get!(m, "AEGP Layer Suite", at, s, AEGP_ConvertLayerToCompTime(l, &now), ae::A_Time, time);
                     get!(m, "AEGP Layer Suite", at, s, AEGP_ConvertCompToLayerTime(l, &now), ae::A_Time, time);
                     get!(m, "AEGP Layer Suite", at, s, AEGP_GetLayerToWorldXform(l, &now), ae::A_Matrix4, matrix);
-                    if m.renders() && m.case != Some(7) {
+                    if m.renders() && !deep(m) {
                         get!(m, "AEGP Layer Suite", at, s, AEGP_GetLayerMaskedBounds(l, own, &now), ae::A_FloatRect,
                             |r: &ae::A_FloatRect| numbers(&[r.left, r.top, r.right, r.bottom]));
                     }
@@ -315,6 +315,31 @@ unsafe fn persistent(m: &mut Moment<'_>) {
         crate::log::at(&format!("older {} line {}", m.condition(), line!()));
         let err = s.AEGP_SetString.unwrap()(b, section, text, c"kept text".as_ptr());
         m.note(&format!("{N}.AEGP_SetString"), "v3 again", err, "");
+        // Every kind asked as every other.
+        for (at, kept) in [
+            ("12abc", c"12abc"),
+            ("-7.9", c"-7.9"),
+            ("0x1F", c"0x1F"),
+            ("ABC1", c"ABC1"),
+            ("empty", c""),
+        ] {
+            let _ = s.AEGP_SetString.unwrap()(b, section, text, kept.as_ptr());
+            others(m, s, b, text, &format!("v3 text {at}"));
+        }
+        for n in [42, -3, 1_000_000] {
+            let _ = s.AEGP_SetLong.unwrap()(b, section, text, n);
+            others(m, s, b, text, &format!("v3 long {n}"));
+        }
+        for n in [0.1, 2.0, -1234567.891] {
+            let _ = s.AEGP_SetFpLong.unwrap()(b, section, text, n);
+            others(m, s, b, text, &format!("v3 float {n}"));
+        }
+        for d in [&[1u8, 0, 255, 65][..], b"text", b"\n\"\\"] {
+            let _ = s.AEGP_SetData.unwrap()(b, section, text, d.len() as _, d.as_ptr().cast());
+            others(m, s, b, text, &format!("v3 data {d:?}"));
+        }
+        let err = s.AEGP_SetString.unwrap()(b, section, text, c"kept text".as_ptr());
+        m.note(&format!("{N}.AEGP_SetString"), "v3 again", err, "");
         let data = [1u8, 0, 255, 65];
         crate::log::at(&format!("older {} line {}", m.condition(), line!()));
         let err = s.AEGP_SetData.unwrap()(b, section, bytes, 4, data.as_ptr().cast());
@@ -370,6 +395,43 @@ unsafe fn persistent(m: &mut Moment<'_>) {
             m.note(&format!("{N}.AEGP_DeleteEntry"), at, err, "");
         }
         exists(m, number, "v3 deleted");
+    }
+}
+
+/// What is at `key` asked as each kind.
+unsafe fn others(
+    m: &mut Moment<'_>,
+    s: &ae::AEGP_PersistentDataSuite3,
+    b: ae::AEGP_PersistentBlobH,
+    key: *const c_char,
+    at: &str,
+) {
+    let section = c"BAE Probe".as_ptr();
+    // SAFETY: NUL-terminated names, places for the values.
+    unsafe {
+        string(m, s, b, key, at, 32);
+        let mut long = 77;
+        let err = s.AEGP_GetLong.unwrap()(b, section, key, 41, &mut long);
+        m.note("AEGP Persistent Data Suite.AEGP_GetLong", at, err, long);
+        let mut float = 77.0;
+        let err = s.AEGP_GetFpLong.unwrap()(b, section, key, 9.0, &mut float);
+        m.note("AEGP Persistent Data Suite.AEGP_GetFpLong", at, err, float);
+        let (other, mut got) = ([9u8; 4], [7u8; 4]);
+        let err = s.AEGP_GetData.unwrap()(
+            b,
+            section,
+            key,
+            4,
+            other.as_ptr().cast(),
+            got.as_mut_ptr().cast(),
+        );
+        m.note(
+            "AEGP Persistent Data Suite.AEGP_GetData",
+            at,
+            err,
+            format!("{got:?}"),
+        );
+        string(m, s, b, key, &format!("{at}, afterwards"), 32);
     }
 }
 
@@ -575,7 +637,8 @@ unsafe fn sequence(m: &mut Moment<'_>) {
         // (AE ends when it is asked before there is an instance.)
         let drawn = m.renders() || m.is(ae::PF_Cmd_SMART_PRE_RENDER as u32);
         if drawn
-            && let Ok(s) = m.suite::<ae::PF_EffectSequenceDataSuite1>(ae::kPFEffectSequenceDataSuite, 1)
+            && let Ok(s) =
+                m.suite::<ae::PF_EffectSequenceDataSuite1>(ae::kPFEffectSequenceDataSuite, 1)
         {
             let mut h: ae::PF_ConstHandle = zeroed();
             crate::log::at(&format!("older {} line {}", m.condition(), line!()));

@@ -102,6 +102,12 @@ pub fn numbers(v: &[f64]) -> String {
         .join(" ")
 }
 
+/// Whether this is a scene with a 3D layer: AE does not always come back from
+/// `AEGP_GetLayerMaskedBounds` there.
+pub fn deep(m: &Moment<'_>) -> bool {
+    matches!(m.case, Some(7 | 100..=103 | 116))
+}
+
 /// Calls `$suite.$f(args…, &mut value)`, notes it, gives the value.
 macro_rules! get {
     ($m:ident, $names:literal, $at:expr, $s:expr, $f:ident($($arg:expr),*), $ty:ty, $show:expr) => {{
@@ -645,7 +651,7 @@ unsafe fn layer(
                 flag
             );
             // (AE does not come back from it for the 3D layer, now and then.)
-            if m.renders() && m.case != Some(7) {
+            if m.renders() && !deep(m) {
                 get!(
                     m,
                     "AEGP Layer Suite",

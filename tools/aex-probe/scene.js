@@ -169,5 +169,41 @@ scene(106, [0.4, 1.6], function (c, n) { var l = solid(c, "a while", 200, 100); 
 scene(107, [0.4], function (c, n) {
   var inner = comp("inner" + n, 200, 100, 0.6), l; solid(inner, "in", 80, 40); l = c.layers.add(inner); probe(l, n);
 });
+// 110 on: the switches of a comp and of its layers, cameras, masks of every kind (groups/aegp.rs).
+scene(110, null, function (c, n) { c.hideShyLayers = true; probe(solid(c, "shy hidden", 64, 40), n); });
+scene(111, null, function (c, n) { c.frameBlending = true; probe(solid(c, "frames blended", 64, 40), n); });
+scene(112, null, function (c, n) { c.preserveNestedResolution = true; probe(solid(c, "own resolution", 64, 40), n); });
+scene(113, null, function (c, n) { c.preserveNestedFrameRate = true; probe(solid(c, "own rate", 64, 40), n); });
+scene(114, [1.2], function (c, n) {
+  c.displayStartTime = 2; c.workAreaStart = 1; c.workAreaDuration = 2; c.motionBlur = true; c.shutterAngle = 90; c.shutterPhase = 30;
+  probe(solid(c, "started later", 64, 40), n);
+});
+scene(115, null, function (c, n) {
+  var a = solid(c, "locked guide", 64, 40), b = solid(c, "solo shy blur", 64, 40), d = solid(c, "draft adjust", 64, 40);
+  probe(b, n); a.guideLayer = true; a.locked = true; b.shy = true; b.solo = true; b.motionBlur = true; d.adjustmentLayer = true; d.quality = LayerQuality.DRAFT; d.effectsActive = false;
+});
+scene(116, null, function (c, n) {
+  var l = solid(c, "deep", 200, 100), k; l.threeDLayer = true; l.property("ADBE Transform Group").property("ADBE Position").setValue([200, 60, 80]);
+  k = c.layers.addCamera("camera", [160, 90]); k.property("ADBE Transform Group").property("ADBE Position").setValue([100, 50, -300]); probe(l, n);
+  k.autoOrient = AutoOrientType.NO_AUTO_ORIENT; k.property("ADBE Transform Group").property("ADBE Rotate Y").setValue(10);
+});
+scene(117, null, function (c, n) {
+  var l = solid(c, "masks", 200, 100), i, m, s, modes = [MaskMode.ADD, MaskMode.SUBTRACT, MaskMode.INTERSECT];
+  for (i = 0; i < 3; i += 1) {
+    m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"); s = new Shape();
+    s.vertices = [[20 + 20 * i, 10], [120 + 20 * i, 10], [120 + 20 * i, 80], [20 + 20 * i, 80]]; s.closed = true;
+    m.property("ADBE Mask Shape").setValue(s); m.maskMode = modes[i];
+  }
+  probe(l, n);
+});
+scene(118, null, function (c, n) {
+  var l = solid(c, "soft mask", 200, 100), m = l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"), s = new Shape();
+  s.vertices = [[50, 30], [120, 30], [120, 60], [50, 60]]; s.closed = true;
+  m.property("ADBE Mask Shape").setValue(s); m.property("ADBE Mask Feather").setValue([10, 6]); m.property("ADBE Mask Offset").setValue(4); probe(l, n);
+});
+scene(119, null, function (c, n) {
+  var l = solid(c, "turned", 200, 100), t = l.property("ADBE Transform Group"), p = solid(c, "parent", 40, 40);
+  p.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30); l.parent = p; t.property("ADBE Scale").setValue([50, 80]); t.property("ADBE Anchor Point").setValue([20, 30]); probe(l, n);
+});
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
