@@ -2278,6 +2278,8 @@ fn an_in_point_takes_the_out_point_along() {
     "#,
     );
     assert_eq!(out, json!([[0.5, 2.0], [1.0, 2.0]]));
+}
+
 /// Values past a property's limits, as AE 26.2.1 takes them: one number is
 /// refused with AE's words and nothing changes, those of a list are brought back
 /// to the limit, and a refused `setValueAtTime` leaves the key AE has set by then.
