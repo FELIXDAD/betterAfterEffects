@@ -53,12 +53,15 @@ const TEXTS: [(&str, &[u8; 4], &str); 2] = [
 const GAMMA: &str = "ae:workingGamma";
 const REFERRED: &str = "ae:compensateForSceneReferredProfiles";
 const SAMPLE_RATE: &str = "ae:audioSampleRate";
-/// Video Rendering and Effects, Use: AE has an id for each.
+/// Video Rendering and Effects, Use: AE has an id for each. AE's own is kept
+/// whatever it is.
 const GPU: &str = "ae:gpuAccelType";
-/// Mercury GPU Acceleration (Metal). Without an id a project is one for
-/// Mercury Software Only, whatever the user has AE set to (AE 26.2.1).
-const METAL: &str = "6ed1497e-17ad-4a5b-846f-52bb81e20104";
-const SOFTWARE: &str = "f33089e2-1ede-47c1-8a9e-b232bb1cc1a4";
+/// AE 26.2.1 on a Mac. One in a project saved on Windows is
+/// 7ee0ab59-822d-44cc-ac10-16279d041016: most likely CUDA, not checked.
+const GPUS: [(&str, &str); 2] = [
+    ("metal", "6ed1497e-17ad-4a5b-846f-52bb81e20104"),
+    ("software", "f33089e2-1ede-47c1-8a9e-b232bb1cc1a4"),
+];
 
 /// Whether `attr` of `/project` is one of these.
 pub(crate) fn is_kept(attr: &str) -> bool {
@@ -83,7 +86,7 @@ fn byte_of(v: &Value, names: Names) -> Option<u8> {
     Some(names.iter().find(|(_, n)| *n == name)?.0)
 }
 
-/// What a project has that is not as AE sets it at first.
+/// What a project has that is not as AE sets it at first, and its GPU.
 pub(super) fn project(root: &[Chunk<'_>]) -> Vec<(&'static str, Value)> {
     let mut out = Vec::new();
     let leaf = |id: &[u8; 4]| root.iter().find(|c| c.is(id)).map(|c| Fields(c.data));
@@ -115,12 +118,9 @@ pub(super) fn project(root: &[Chunk<'_>]) -> Vec<(&'static str, Value)> {
         out.push((SAMPLE_RATE, Value::Float(rate)));
     }
     let gpu = root.iter().find(|c| c.is_list(b"gpuG"));
-    if let Some(id) = gpu.and_then(|g| g.utf8()).filter(|id| id != METAL) {
-        let name = if id == SOFTWARE {
-            "software".to_owned()
-        } else {
-            id
-        };
+    if let Some(id) = gpu.and_then(|g| g.utf8()) {
+        let known = GPUS.iter().find(|g| g.1 == id);
+        let name = known.map_or(id, |g| g.0.to_owned());
         out.push((GPU, Value::String(name)));
     }
     out
@@ -159,12 +159,21 @@ pub(super) fn sample_rate(project: Option<&PrimTree>) -> f64 {
     rate.unwrap_or(48000.)
 }
 
-pub(super) fn gpu(project: Option<&PrimTree>) -> &str {
-    match project.and_then(|p| string(p, GPU)) {
-        None => METAL,
-        Some("software") => SOFTWARE,
-        Some(id) => id,
-    }
+/// The id of the GPU to use. Without one a project is for Mercury Software
+/// Only, whatever the user has AE set to (AE 26.2.1): a new one is for Metal,
+/// on Windows, where AE has no Metal, without one until its id is known.
+pub(super) fn gpu(project: Option<&PrimTree>) -> Option<&str> {
+    gpu_on(project, cfg!(windows))
+}
+
+fn gpu_on(project: Option<&PrimTree>, windows: bool) -> Option<&str> {
+    let name = match project.and_then(|p| string(p, GPU)) {
+        None if windows => return None,
+        None => "metal",
+        Some(name) => name,
+    };
+    let known = GPUS.iter().find(|g| g.0 == name);
+    Some(known.map_or(name, |g| g.1))
 }
 
 // ------------------------------------------------------------ footage
@@ -292,4 +301,35 @@ pub(super) fn guide_records(guides: Option<&Value>) -> Vec<u8> {
         [&vertical[..], &[0; 4], &g[1].to_be_bytes()].concat()
     };
     list.as_chunks().0.iter().flat_map(record).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_project_is_for_metal_and_aes_own_for_what_it_was() {
+        let ids = |project: Option<&PrimTree>| {
+            [false, true].map(|windows| gpu_on(project, windows).map(str::to_owned))
+        };
+        let metal = GPUS[0].1.to_owned();
+        assert_eq!(ids(None), [Some(metal.clone()), None]);
+        let kept = |name: &str| {
+            let mut spec = bae_model::PrimSpec::def(bae_model::PrimType::PROJECT);
+            super::super::set(&mut spec, GPU, Value::String(name.to_owned()));
+            PrimTree {
+                name: "project".into(),
+                spec,
+                children: Vec::new(),
+            }
+        };
+        for (name, id) in [
+            ("metal", GPUS[0].1),
+            ("software", GPUS[1].1),
+            ("7ee0", "7ee0"),
+        ] {
+            let id = Some(id.to_owned());
+            assert_eq!(ids(Some(&kept(name))), [id.clone(), id]);
+        }
+    }
 }
