@@ -333,6 +333,11 @@ mod imp {
             self.rate
         }
 
+        /// Its frames' colours are converted (known after the first).
+        fn takes_texture(&self) -> bool {
+            matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
+        }
+
         fn batch(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
             let groups = &mut batches.get::<FootageBatch>().0;
             let index = groups
