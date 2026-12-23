@@ -258,7 +258,8 @@ impl ApplyPresetParams {
 }
 
 /// The layer [`ApplyPreset`] makes for a preset applied with no layer: a
-/// text layer for a preset with text properties (AE), else a comp-size solid.
+/// text layer for a preset with text properties, a shape layer for one with
+/// shapes (AE), else a comp-size solid.
 #[derive(Deserialize, JsonSchema)]
 pub struct NewPresetLayer {
     pub comp: PrimPath,
@@ -293,6 +294,8 @@ impl bae_model::Command for ApplyPreset {
             };
             let kind = if new.text || p.has_text() {
                 "text"
+            } else if p.contents.iter().any(|c| c.container == query::CONTENTS) {
+                "shape"
             } else {
                 "solid"
             };
