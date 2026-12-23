@@ -218,8 +218,11 @@ impl GrowBuffer {
 /// feathered mask pages of the frame before.
 #[derive(Default)]
 pub(crate) struct MaskBuffers {
-    edges: GrowBuffer,
-    passes: GrowBuffer,
+    /// Edges and pass records of each batch of masks: one, or one for each
+    /// part of a frame with many.
+    records: Vec<[GrowBuffer; 2]>,
+    /// Batches drawn of the current frame.
+    batches: usize,
     /// Kept for the next frame: a raster with the same inputs in the same
     /// place is not drawn again.
     kept: Option<masks::Kept>,
@@ -233,6 +236,15 @@ pub(crate) struct MaskBuffers {
 }
 
 impl MaskBuffers {
+    /// A new frame. `stay`: [`masks::stay`]; else nothing is kept from it.
+    fn begin(&mut self, stay: bool) {
+        self.records.truncate(self.batches.max(1));
+        (self.batches, self.drawn, self.reused) = (0, 0, 0);
+        if !stay {
+            self.kept = None;
+        }
+    }
+
     /// Gives the kept pages back to the pool and the GPU memory budget (the
     /// renders stopped, or memory is short).
     pub fn release(&mut self) {
@@ -450,13 +462,22 @@ pub(crate) fn execute(
         blendable,
         draw_calls: 0,
         passes: 0,
-        mask_outs: Vec::new(),
+        mask_outs: vec![None; graph.nodes.len()],
         incomplete: false,
         mesh_depths: Default::default(),
         skipped_maps: Default::default(),
     };
-    // Every mask of the frame at once, in shared atlases (they have no inputs).
-    ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
+    // Every mask of the frame at once, in shared atlases (they have no inputs),
+    // or each part's with that part.
+    let masks_stay = masks::stay(graph, &needed);
+    mask_buffers.begin(masks_stay);
+    if masks_stay {
+        let all = (0..graph.nodes.len()).filter(|&i| needed[i]);
+        masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, all, true)?;
+        if mask_buffers.batches == 0 {
+            mask_buffers.kept = None;
+        }
+    }
 
     let mut incomplete = false;
     let mut unfinished = false;
@@ -473,11 +494,17 @@ pub(crate) fn execute(
     let may_wait = paced || pool.is_output();
     let spare = pool.spare(steps::gpu_limit(), may_wait);
     let budget = steps::budget(gpu, spare);
-    let plan = steps::plan(graph, &needed, &drawn, format, budget, &|c, op| {
-        ctx.needs_backdrop(c, &c.ops[op])
-    });
+    let plan = steps::plan(
+        graph,
+        &needed,
+        &drawn,
+        format,
+        budget,
+        !masks_stay,
+        &|c, op| ctx.needs_backdrop(c, &c.ops[op]),
+    );
     let steps = &plan.steps;
-    // Besides what is in use already: caches, masks, vectors.
+    // Besides what is in use already: caches, vectors, masks that stay.
     let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
     pool.set_most(None);
     pool.take_dropped();
@@ -550,6 +577,20 @@ pub(crate) fn execute(
                         .flatten()
                 })
         });
+        // A part's masks, one after the other in its steps, are drawn together.
+        if matches!(node.kind, NodeKind::Mask(_)) && ctx.mask_outs[index].is_none() {
+            let nodes = steps[position..].iter().map(|step| step.node);
+            let masks = nodes.take_while(|&n| matches!(graph.nodes[n].kind, NodeKind::Mask(_)));
+            masks::encode(
+                &mut ctx,
+                &mut encoder,
+                pool,
+                mask_buffers,
+                graph,
+                masks,
+                false,
+            )?;
+        }
         // Effects and sources run code outside the executor that may submit
         // the frame's encoder (an effect flushing its work to read it back):
         // what is recorded so far needs its records uploaded first.
@@ -1203,6 +1244,7 @@ pub(crate) fn execute(
             *u = u.saturating_sub(1);
             if *u == 0 {
                 outputs[id.index()] = None;
+                ctx.mask_outs[id.index()] = None;
                 ctx.mesh_depths.remove(&id.index());
             }
         });
