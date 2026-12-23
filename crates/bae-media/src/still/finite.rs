@@ -10,8 +10,25 @@ use half::f16;
 /// The largest half float.
 const MOST: f32 = 65504.0;
 
+/// Whether the high bytes of half floats, stored apart from the low ones, hold
+/// an exponent of all ones: a value that is not finite.
+pub(super) fn broken(high: &[u8]) -> bool {
+    // Eight bytes at a time: an exponent of all ones carries into the top bit
+    // of its byte. (The compiler vectorizes no loop in the released program.)
+    let word = |bytes: [u8; 8]| {
+        (u64::from_ne_bytes(bytes) & 0x7C7C_7C7C_7C7C_7C7C) + 0x0404_0404_0404_0404
+    };
+    let (words, tail) = high.as_chunks::<8>();
+    let mut last = [0; 8];
+    last[..tail.len()].copy_from_slice(tail);
+    let all = words
+        .iter()
+        .fold(word(last), |all, bytes| all | word(*bytes));
+    all & 0x8080_8080_8080_8080 != 0
+}
+
 /// Half floats of a row, RGBA in the machine's byte order, with every value
-/// finite afterwards. Nearly free where all of them are.
+/// finite afterwards.
 pub(super) fn halves(row: &mut [[u8; 8]]) {
     // A lane's exponent of all ones carries into its sign bit.
     const EXPONENT: u64 = 0x7C00_7C00_7C00_7C00;
@@ -115,6 +132,14 @@ mod tests {
             .map(|(file, shown)| (bytes(file), bytes(shown)))
             .into_iter()
             .unzip();
+        for (px, (file, _)) in row.iter().zip(cases) {
+            let high = [px[1], px[3], px[5], px[7]];
+            assert_eq!(
+                broken(&high),
+                file.iter().any(|v| !v.is_finite()),
+                "{file:?}"
+            );
+        }
         halves(&mut row);
         for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
             assert_eq!(*px, shown, "{file:?}");

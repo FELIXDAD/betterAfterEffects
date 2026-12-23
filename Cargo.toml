@@ -321,12 +321,15 @@ incremental = false
 # runtime, JSON and schemas, archives and hashing, menus/clipboard, URL/Unicode tables,
 # image codecs used at import time, and BAE's own UI/agent/platform glue. Per-frame paths (wgpu, naga, vello, egui painting,
 # loro, bae-render/bae-anim, the png export encoder) keep opt-level 3. Measured in the PR that added this.
-# The application crate itself (apps/bae): the shell, panels' glue and the frame
-# loop's bookkeeping; the per-frame work is in bae-render, bae-anim and the GPU.
+# The application crate itself (apps/bae). Its level is also the level of the last
+# step of the whole program: with `lto = "fat"` the crates come unvectorized and
+# the link optimizes all of them together, as the binary's package says. At "s"
+# (0.2.0) no loop of any crate was vectorized: decoding, evaluation, encoding. 2 has
+# all of what 3 gains here and is 1 MiB smaller; crates with "s" below stay small.
 # `strip = true` again: an override of the binary's own package resets `strip`, and
 # the release bae came out unstripped (+10 MB). (2026-12-20 size cleanup.)
 [profile.release.package.bae]
-opt-level = "s"
+opt-level = 2
 strip = true
 [profile.release.package.bae-ui]
 opt-level = "s"
@@ -384,10 +387,8 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.zip]
 opt-level = "s"
-[profile.release.package.flate2]
-opt-level = "s"
-[profile.release.package.zlib-rs]
-opt-level = "s"
+# flate2 and zlib-rs stay at 3: they inflate every frame of an EXR sequence
+# (a 4K frame in 31 ms against 41 at "s", at the same size).
 [profile.release.package.blake3]
 opt-level = "s"
 # CEP panels: the bridge answers a page's calls, the system WebView renders;

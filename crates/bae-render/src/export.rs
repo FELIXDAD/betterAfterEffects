@@ -312,20 +312,16 @@ struct Target {
 /// Convert To Linear Light "On for 32 bpc"): files with integer channels get
 /// the working space's curve (a linearized project's linear 0.5 is written
 /// as 188 of 255 in sRGB), `float` ones (EXR, 32-bit TIFF) its linear form
-/// (sRGB 0.5 is written as 0.2140). `None` when unmanaged or the buffers
-/// already hold the output's values.
+/// (sRGB 0.5 is written as 0.2140; with no working space 0.5 to the working
+/// gamma, 0.1895). `None` when the buffers already hold the output's values.
 pub fn output_color(stage: &Stage, float: bool) -> Option<bae_color::ColorTransform> {
     let context = bae_color::ColorContext::new(crate::input::project_working_space(stage));
-    let space = context.default_output_space()?;
-    let output = if float {
-        space.linearized().unwrap_or(space)
+    let transform = if float {
+        context.linear_output_transform()
     } else {
-        space
+        context.output_transform(&context.default_output_space()?)
     };
-    context
-        .output_transform(&output)
-        .ok()
-        .filter(|t| !t.is_identity())
+    transform.ok().filter(|t| !t.is_identity())
 }
 
 /// Asynchronous readback of rendered frames for export, with reused output
@@ -358,14 +354,21 @@ struct OutputColor {
 }
 
 impl OutputColor {
+    /// `image` in the output's colour space, for a file of `output` pixels.
     fn convert(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         image: &GpuImage,
+        output: wgpu::TextureFormat,
     ) -> GpuImage {
+        use wgpu::TextureFormat::{Rgba8Unorm, Rgba16Float, Rgba32Float};
         let [w, h] = image.texel_size();
-        let format = image.texture.format();
+        // Linear light in whole numbers would lose the dark colours.
+        let format = match image.texture.format() {
+            Rgba8Unorm if matches!(output, Rgba16Float | Rgba32Float) => Rgba16Float,
+            format => format,
+        };
         if !self
             .target
             .as_ref()
@@ -569,7 +572,7 @@ impl ExportReadback {
             None => frame.image.clone(),
         };
         let image = match &mut self.color {
-            Some(color) => color.convert(device, &mut encoder, &image),
+            Some(color) => color.convert(device, &mut encoder, &image, format.texture_format()),
             None => image,
         };
         let target = self.target.as_ref().expect("just ensured");
@@ -2617,7 +2620,13 @@ pub fn export_frames(
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     renderer.set_continuous(true);
-    let report = export_continuous(renderer, evaluator, job, cancel, on_frame);
+    let mut export = || export_continuous(renderer, evaluator, job, cancel, on_frame);
+    // What macOS' decoders and encoders leave with this thread goes with the
+    // export: a render queue makes all of its movies on one (#1787).
+    #[cfg(all(target_vendor = "apple", feature = "media"))]
+    let report = bae_media::apple::autoreleasepool(|_| export());
+    #[cfg(not(all(target_vendor = "apple", feature = "media")))]
+    let report = export();
     renderer.set_continuous(false);
     report
 }

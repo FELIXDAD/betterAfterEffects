@@ -122,13 +122,13 @@ fn inside_weight(p: vec2<i32>, r: i32) -> f32 {
 }
 
 fn store_dst(p: vec2<i32>, c: vec4<f32>) {
-    // In linear light AE stops the kernel's negative lobe at black (ringing
-    // next to hard edges stays 0 in 32 bpc, AE 26.2).
+    // In linear light the kernel's negative lobe stops at black in 8 and 16
+    // bpc; in 32 bpc (`store_gamma` below 0) AE writes the negative numbers.
     var v = c;
-    if (u.store_gamma != 1.0) {
+    if (u.store_gamma > 0.0 && u.store_gamma != 1.0) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    textureStore(dst, p - u.dst_origin, last(p, regamma(v, u.store_gamma)));
+    textureStore(dst, p - u.dst_origin, last(p, regamma(v, abs(u.store_gamma))));
 }
 
 fn axis_step() -> vec2<i32> {

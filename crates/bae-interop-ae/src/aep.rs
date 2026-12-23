@@ -55,7 +55,7 @@ use crate::names;
 pub use ffx::{
     Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
 };
-pub use font_records::{FontRecord, with_font_records};
+pub use font_records::{FontRecord, plainly_named_texts, with_font_records};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, missing};
@@ -395,6 +395,9 @@ struct Footage {
     /// for ([`alpha_mode`]), whether it is inverted, and the times it loops.
     alpha: Option<(&'static str, [f64; 3])>,
     inverted: bool,
+    /// Interpret As Linear Light, where it is not "On for 32 bpc", as AE
+    /// gives every item.
+    linear_light: Option<&'static str>,
     loops: u32,
     /// The file's rate, where it is shown at another.
     file_fps: Option<f64>,
@@ -547,6 +550,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             kept: None,
             alpha: None,
             inverted: false,
+            linear_light: None,
             loops: 1,
             file_fps: None,
             settings: Vec::new(),
@@ -584,6 +588,11 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
     Some(Footage {
         alpha,
         inverted: sspc.bit(69, 1),
+        linear_light: match pin.list_child(b"CLRS").and_then(|c| c.child(b"linl")) {
+            Some(l) if l.data.first() == Some(&0) => Some("off"),
+            Some(l) if l.data.first() == Some(&1) => Some("on"),
+            _ => None,
+        },
         loops: sspc.u32(126).unwrap_or(1),
         solid: None,
         placeholder,
@@ -1033,6 +1042,9 @@ impl<'a> Reader<'a> {
                         }
                         if f.inverted {
                             set(&mut t.spec, "ae:invertAlpha", Value::Bool(true));
+                        }
+                        if let Some(mode) = f.linear_light {
+                            set(&mut t.spec, "linear_light", Value::Enum(mode.into()));
                         }
                         if f.loops > 1 {
                             set(&mut t.spec, "loop", Value::Int(i64::from(f.loops)));
