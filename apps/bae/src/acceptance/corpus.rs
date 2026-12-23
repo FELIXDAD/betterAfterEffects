@@ -8,6 +8,9 @@
 //!
 //! `list.txt`: a path per line. Prints a line per project; what went wrong is
 //! marked `!!`. `BAE_CORPUS_PART=2/6`: the second of six parts.
+//! `BAE_CORPUS_PLUGINS=1`: with the AE plug-ins installed here, as in the app
+//! (their list of parameters goes into an `.aep`); the runner is
+//! `BAE_AEX_RUNNER`, or next to the test program.
 //! `BAE_CORPUS_KEEP=<folder>`: keeps each `.aep` BAE wrote there, named by its
 //! line, to open in After Effects (`tools/ae/open_all.jsx`): BAE reads its own
 //! files even where AE says that they are damaged.
@@ -64,6 +67,12 @@ pub(super) fn counts(stage: &Stage) -> Counts {
 fn open(file: &Path, notes: &mut Vec<String>) -> Ui {
     let mut gui = Gui::new();
     gui.with_gpu();
+    if std::env::var_os("BAE_CORPUS_PLUGINS").is_some() {
+        let dirs = bae_platform::AppDirs::resolve().unwrap();
+        gui.app.insert_resource(dirs);
+        assert!(bae_aex::runner_exe().is_some(), "no bae-aex-runner");
+        bae_aex::load_installed(&mut gui.app, true);
+    }
     let mut h = gui_with(gui);
     h.state_mut().dialogs.open.push_back(Some(file.to_owned()));
     h.state_mut().invoke(Invocation::new(ids::OPEN_PROJECT));

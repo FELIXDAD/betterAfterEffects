@@ -5460,11 +5460,12 @@ fn empty_paths_and_variable_feather_round_trip() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// An effect nothing defines (its plug-in is not installed): each number is
-/// written as a slider with its range. AE 26.2.1 does not open a file with
-/// one that has none ("the file's data is missing").
+/// An effect nothing defines (its plug-in is not installed): its values do not
+/// make the list of parameters AE has of the plug-in. AE 26.2.1 resets controls
+/// of such a file, or ends (L3tt3rM4pp3r2): it is told before a byte is written.
 #[test]
-fn sliders_of_an_unknown_plug_in_have_a_range() {
+fn a_plug_in_that_is_not_installed_is_told_before_it_is_written() {
+    use bae_interop_ae::aep::{self, Unwritable};
     let mut r = Run::new();
     let report = import_aep(&mut r, "t4");
     let effects = PrimPath::new(&format!("{}/layers/controls/effects", report.comps[0])).unwrap();
@@ -5483,12 +5484,9 @@ fn sliders_of_an_unknown_plug_in_have_a_range() {
         .collect();
     let values = [
         ("match_name", Value::String("BAE test plug-in".into())),
+        ("name", Value::String("Sorter".into())),
         ("param:0001", Value::Float(12.25)),
-        ("param:0002", Value::Float(-250.0)),
-        ("param:0003", Value::Int(3000)),
-        ("param:0004", Value::Bool(true)),
         ("param:0005", Value::Color([0.0, 0.2, 1.0, 1.0])),
-        ("param:0006", Value::Vec2([10.0, 20.0])),
     ];
     ops.extend(values.iter().map(|(a, v)| set(a, Some(v.clone()))));
     r.stage
@@ -5497,45 +5495,44 @@ fn sliders_of_an_unknown_plug_in_have_a_range() {
         })
         .unwrap();
     let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t4"))).unwrap();
-    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
-        std::fs::write(Path::new(&out).join("plugin_bae.aep"), &bytes).unwrap();
-    }
-    let range = |id: &str| {
-        let at = |from: usize, what: &[u8]| {
-            let found = bytes[from..].windows(what.len()).position(|w| w == what);
-            from + found.unwrap_or_else(|| panic!("{id}: no {what:?}"))
-        };
-        // The stream, after the definition.
-        let name = format!("BAE test plug-in-{id}\0");
-        let start = at(at(0, name.as_bytes()) + 1, name.as_bytes());
-        let number = |at: usize| f64::from_be_bytes(bytes[at + 8..at + 16].try_into().unwrap());
-        let (min, max) = (at(start, b"tdum"), at(start, b"tduM"));
-        assert!(max < at(start + 1, b"tdmn"), "{id}: another's range");
-        (number(min), number(max))
+    let aes = ae_defs(&fixture_bytes("t4"));
+    let listed = aep::unwritable(&doc, &aes);
+    let what: Vec<_> = listed.iter().map(|l| l.what.clone()).collect();
+    assert_eq!(what, [Unwritable::NoPlugIn("Sorter".into())]);
+    assert!(aep::encode(&doc, &aes).is_err());
+    let rest = aep::without_unwritable(&doc, &aes);
+    assert!(aep::encode(&rest, &aes).is_ok());
+
+    // Installed, with all its parameters.
+    let slider = ParamKind::Slider {
+        valid_min: 0.0,
+        valid_max: 100.0,
+        slider_min: 0.0,
+        slider_max: 100.0,
+        precision: 1,
+        integer: false,
+        display: "none".into(),
     };
-    assert_eq!(range("0001"), (0.0, 100.0));
-    assert_eq!(range("0002"), (-250.0, 100.0));
-    assert_eq!(range("0003"), (0.0, 3000.0));
-    let dir = tempdir();
-    let file = dir.join("plugin.aep");
-    std::fs::write(&file, bytes).unwrap();
-    let mut back = Run::new();
-    let again = back.import(&file);
-    let layer = format!("{}/layers/controls/effects", again.comps[0]);
-    let read = &back.stage.prim(&PrimPath::new(&layer).unwrap()).unwrap();
-    let read = read.children()[0].clone();
-    for (attr, value) in &values[1..] {
-        let got = back.value(read.as_str(), attr);
-        let same = match (&got, value) {
-            // Without a definition a number is all that is known.
-            (Some(Value::Float(a)), Value::Int(b)) => *a == *b as f64,
-            (Some(Value::Float(a)), Value::Bool(b)) => *a == f64::from(u8::from(*b)),
-            (a, b) => a.as_ref() == Some(b),
-        };
-        assert!(same, "{attr}: {got:?}");
-    }
-    std::fs::remove_dir_all(&dir).ok();
+    let installed = EffectDef {
+        params: vec![
+            param(1, "Amount", slider),
+            param(5, "Tint", ParamKind::Color),
+            param(6, "Reverse", ParamKind::Checkbox),
+        ],
+        ..aes("ADBE Slider Control").unwrap()
+    };
+    let defs = |m: &str| match m {
+        "BAE test plug-in" => Some(installed.clone()),
+        m => aes(m),
+    };
+    assert_eq!(aep::unwritable(&doc, &defs), []);
+    let bytes = aep::encode(&doc, &defs).unwrap();
+    let [list] = part_lists(&bytes, "BAE test plug-in-0006")[..] else {
+        panic!("one list");
+    };
+    // The layer, the parameters, Compositing Options.
+    let count = list.windows(4).position(|w| w == b"parn").unwrap() + 8;
+    assert_eq!(list[count..count + 4], [0, 0, 0, 5]);
 }
 
 /// t4 with its Dropdown Menu Control as a plug-in's effect: AE defines both
@@ -5615,7 +5612,19 @@ fn a_plug_ins_definition_is_written_as_the_project_had_it() {
         let defs = |m: &str| if m == mn { installed.clone() } else { aes(m) };
         bae_interop_ae::aep::encode(&doc, &defs).unwrap()
     };
+    // What a new file cannot carry, and whether the effect is left out of one.
+    let lacks = |r: &Run, installed: Option<EffectDef>| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let defs = |m: &str| if m == mn { installed.clone() } else { aes(m) };
+        let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+        let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+        assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+        let bytes = bae_interop_ae::aep::encode(&rest, &defs).unwrap();
+        let what: Vec<_> = listed.into_iter().map(|l| l.what).collect();
+        (what, part_lists(&bytes, &menu).is_empty())
+    };
     for installed in [None, Some(other(&[(1, false)]))] {
+        assert_eq!(lacks(&r, installed.clone()), (vec![], false));
         let ours = write(&r, installed);
         let written = part_lists(&ours, &menu);
         // In the effect alone, not in the project's list of definitions.
@@ -5638,14 +5647,23 @@ fn a_plug_ins_definition_is_written_as_the_project_had_it() {
             })
         })
         .unwrap();
-    let ours = write(&r, Some(other(&[(1, true), (2, false)])));
+    let newer = other(&[(1, true), (2, false)]);
+    assert_eq!(lacks(&r, Some(newer.clone())), (vec![], false));
+    let ours = write(&r, Some(newer));
     let [written] = part_lists(&ours, &menu)[..] else {
         panic!("one list");
     };
     assert!(written.windows(5).any(|w| w == b"Other"));
-    // Nothing installed that has it: as the values are.
-    let ours = write(&r, None);
-    assert_eq!(part_lists(&ours, &menu).len(), 1);
+    // Nothing installed that has it: told before anything is written.
+    let effect_name = r.value(effect.as_str(), "name").unwrap();
+    let effect_name = effect_name.as_str().unwrap().to_owned();
+    use bae_interop_ae::aep::Unwritable;
+    let told = vec![Unwritable::NoPlugIn(effect_name.clone())];
+    assert_eq!(lacks(&r, None), (told, true));
+    // The version installed lacks it: written without that parameter.
+    let older = other(&[(1, true)]);
+    let told = vec![Unwritable::EffectParameter(effect_name)];
+    assert_eq!(lacks(&r, Some(older)), (told, false));
     std::fs::remove_dir_all(&dir).ok();
 }
 
