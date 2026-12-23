@@ -2023,6 +2023,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
         // what they find there (Red Giant Universe).
         // SAFETY: the plug-in's definition, or null; all-zero is a valid one.
         if let Some(param) = unsafe { param.as_mut() } {
+            // SAFETY: all-zero is a valid PF_ParamDef.
             *param = unsafe { std::mem::zeroed() };
         }
     }
