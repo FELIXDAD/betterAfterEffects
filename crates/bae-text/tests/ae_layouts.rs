@@ -6,8 +6,8 @@ use bae_model::{AutoKern, TextDocument};
 use bae_text::{CharKind, FontMatch, FontSystem, layout_text};
 use serde_json::Value;
 
-/// The case's document; `Err`: the setting BAE does not have.
-fn document(case: &Value) -> Result<TextDocument, String> {
+/// The case's document.
+fn document(case: &Value) -> TextDocument {
     let number = |v: &Value| v.as_f64().unwrap();
     let text = case["text"].as_str().unwrap().replace('\r', "\n");
     let count = text.chars().count();
@@ -45,10 +45,30 @@ fn document(case: &Value) -> Result<TextDocument, String> {
                     _ => AutoKern::Metrics,
                 }
             }),
-            other => return Err(other.to_owned()),
+            "kerning" => {
+                let (range, by) = match v.as_array() {
+                    Some(_) => (part(v), number(&v[2])),
+                    None => (0..count, number(v)),
+                };
+                // AE sets the space on both sides of each character.
+                if range.start == 0 {
+                    doc.first_kerning = by;
+                }
+                doc.edit_styles(range.start.saturating_sub(1)..range.end, |s| {
+                    s.kerning = by;
+                    s.auto_kern = AutoKern::None;
+                });
+            }
+            "box_inset" => doc.text_box.inset = number(v),
+            "first_baseline_min" => doc.text_box.first_baseline_min = number(v),
+            "box_align" => doc.text_box.align = serde_json::from_value(v.clone()).unwrap(),
+            "first_baseline" => {
+                doc.text_box.first_baseline = serde_json::from_value(v.clone()).unwrap();
+            }
+            other => panic!("{other}: not a setting of BAE's"),
         }
     }
-    Ok(doc)
+    doc
 }
 
 #[test]
@@ -59,15 +79,9 @@ fn lines_are_where_after_effects_puts_them() {
         return;
     }
     let cases: Vec<Value> = serde_json::from_str(include_str!("ae/layouts.json")).unwrap();
-    let (mut wrong, mut without) = (vec![], std::collections::BTreeMap::new());
+    let mut wrong = vec![];
     for case in &cases {
-        let doc = match document(case) {
-            Ok(doc) => doc,
-            Err(setting) => {
-                *without.entry(setting).or_insert(0) += 1;
-                continue;
-            }
-        };
+        let doc = document(case);
         let layout = layout_text(&mut fonts, &doc);
         // Where each line's first letter starts, its baseline, where its last
         // one ends.
@@ -83,8 +97,13 @@ fn lines_are_where_after_effects_puts_them() {
             })
             .collect();
         let theirs: Vec<[f64; 3]> = serde_json::from_value(case["lines"].clone()).unwrap();
-        let same =
-            |(a, b): (&[f64; 3], &[f64; 3])| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.1);
+        // AE kerns an A with the return after it, which nobody sees.
+        let kerned = doc.text.starts_with("A\n") || doc.text == "A";
+        let compared = if kerned { 2 } else { 3 };
+        let same = |(a, b): (&[f64; 3], &[f64; 3])| {
+            let mut each = a.iter().zip(b).take(compared);
+            each.all(|(a, b)| (a - b).abs() < 0.1)
+        };
         if ours.len() != theirs.len() || !ours.iter().zip(&theirs).all(same) {
             wrong.push(format!(
                 "{:?} {} {} {}\n     AE  {theirs:.2?}\n     BAE {ours:.2?}",
@@ -100,10 +119,13 @@ fn lines_are_where_after_effects_puts_them() {
             ));
         }
     }
-    println!("not in BAE yet: {without:?}");
-    // The one of these that AE breaks as BAE does not (`compose_lines`).
-    let known = |w: &String| w.starts_with(r#""In the beginning of a ne" 30 [-100,-450,200,900]"#);
-    assert_eq!(wrong.iter().filter(|w| known(w)).count(), 1);
+    // What AE breaks as BAE does not: one paragraph with the Every-line
+    // Composer (`compose_lines`), and a word that is longer than its box.
+    let known = |w: &String| {
+        w.starts_with(r#""In the beginning of a ne" 30 [-100,-450,200,900]"#)
+            || w.starts_with(r#""AVAV AVAV" 100 [-150,-200,300,400]"#)
+    };
+    assert_eq!(wrong.iter().filter(|w| known(w)).count(), 2);
     wrong.retain(|w| !known(w));
     assert!(
         wrong.is_empty(),

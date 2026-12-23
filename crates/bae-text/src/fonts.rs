@@ -125,11 +125,13 @@ pub fn system_fonts() -> SharedFonts {
     FONTS.clone()
 }
 
-/// Glyphs a font may have of its own: small capitals, Arabic-Indic digits.
+/// Glyphs a font may have of its own: small capitals, Arabic-Indic digits,
+/// Persian ones.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct OwnGlyphs {
     pub(crate) small_caps: bool,
     pub(crate) hindi_digits: bool,
+    pub(crate) farsi_digits: bool,
 }
 
 /// Font database plus the reusable layout scratch space.
@@ -662,7 +664,10 @@ impl FontSystem {
                     let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
                     tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
                 }),
-                hindi_digits: font.is_some_and(|f| f.charmap().map('\u{660}').is_some()),
+                hindi_digits: font
+                    .as_ref()
+                    .is_some_and(|f| f.charmap().map('\u{660}').is_some()),
+                farsi_digits: font.is_some_and(|f| f.charmap().map('\u{6f0}').is_some()),
             };
         }
         OwnGlyphs::default()
