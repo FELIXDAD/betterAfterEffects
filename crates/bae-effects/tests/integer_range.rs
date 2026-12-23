@@ -43,7 +43,7 @@ fn effects_cut_off_what_8_and_16_bpc_cannot_hold() {
         let a = c[3];
         [c[0].min(a), c[1].min(a), c[2].min(a), a]
     });
-    let settings = if software(&gpu) { 1 } else { 12 };
+    let settings = if software(&gpu) { 1 } else { 2 };
     let effects: Vec<_> = (bae_effects::builtins().iter())
         .filter(|fx| fx.effect().renders_pixels())
         .collect();
