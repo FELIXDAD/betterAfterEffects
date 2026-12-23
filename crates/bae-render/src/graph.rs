@@ -3312,13 +3312,15 @@ impl Builder<'_, '_> {
     }
 
     /// Where `layer`, a shape or text with effects, can have pixels on the
-    /// composition-sized surface they run on.
+    /// composition-sized surface they run on. `told`: an effect is told so and has no
+    /// room around them, as in AE.
     fn surface_ink(
         &mut self,
         comp: &RenderComp,
         layer: &RenderLayer,
         motion_samples: &[crate::LayerSample],
         scale: f64,
+        told: bool,
     ) -> Result<IRect, RenderError> {
         let surface = units(&comp.rect(), scale);
         // An extruded one is drawn as a solid.
@@ -3329,14 +3331,22 @@ impl Builder<'_, '_> {
             return Ok(surface);
         };
         let rect = source.bounds().to_rect();
-        let visible = match MaskStack::new(&layer.masks)
-            .and_then(|masks| masks.support(mask_unit(layer, scale)))
-        {
+        let support = MaskStack::new(&layer.masks)
+            .and_then(|masks| masks.support(mask_unit(layer, scale)));
+        let visible = match support {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
         };
         if visible.is_empty() {
             return Ok(IRect::EMPTY);
+        }
+        if told && layer.matrix_3d.is_none() && motion_samples.is_empty() {
+            let mut ink = source.effect_box(layer.transform.to_cols_array());
+            if let Some(support) = support {
+                let support = support.transformed_bounds(&layer.transform);
+                ink = crate::mask::intersect(&ink, &support);
+            }
+            return Ok(units(&ink, scale).intersect(&surface));
         }
         let placement = placement(comp, layer, motion_samples, &rect, scale);
         Ok(
@@ -3627,7 +3637,8 @@ impl Builder<'_, '_> {
         // (`uncropped`: the bounds without that).
         let mut uncropped = units(&visible, scale);
         let mut bounds_chain = vec![if surface {
-            self.surface_ink(comp, layer, motion_samples, scale)?
+            let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
+            self.surface_ink(comp, layer, motion_samples, scale, told)?
         } else {
             uncropped
         }];
