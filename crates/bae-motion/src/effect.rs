@@ -201,8 +201,7 @@ pub struct PresetStyle {
 
 /// Layer contents an animation preset adds (AE presets: masks, shape items,
 /// text animators): a tree for the layer's `container` folder. Mask paths
-/// are fractions of a sourced layer's size, pixels on others (as AE keeps
-/// them).
+/// are pixels from the middle of the layer (as AE keeps them).
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PresetLayerContent {
     /// `masks`, `contents` or `animators`.
@@ -407,10 +406,11 @@ impl bae_model::Command for ApplyPreset {
                     .stage()
                     .prim(layer)
                     .is_some_and(|v| v.value("source").is_some());
-                // AE's fractions of the layer's size.
-                if item.container == "masks" && sourced {
-                    let size = layer_size(tx.stage(), layer).unwrap_or([1.0, 1.0]);
-                    scale_paths(&mut tree, size);
+                // AE 26.2.1: a text or shape layer's middle is that of one
+                // pixel.
+                if item.container == "masks" {
+                    let size = layer_size(tx.stage(), layer).filter(|_| sourced);
+                    move_paths(&mut tree, size.unwrap_or([1.0, 1.0]).map(|v| v / 2.0));
                 }
                 let out = crate::content::PasteContent.run(
                     tx,
@@ -496,30 +496,22 @@ impl bae_model::Command for ApplyPreset {
     }
 }
 
-/// Mask paths in fractions of a layer's size (`tree` and its children), in
-/// its pixels.
-fn scale_paths(tree: &mut bae_model::PrimTree, size: [f64; 2]) {
-    let scale = |v: &mut Value| {
+/// Moves the paths of `tree` and its children `by` pixels.
+fn move_paths(tree: &mut bae_model::PrimTree, by: [f64; 2]) {
+    let shift = |v: &mut Value| {
         if let Value::Bezier(b) = v {
-            for p in b
-                .vertices
-                .iter_mut()
-                .chain(b.in_tangents.iter_mut())
-                .chain(b.out_tangents.iter_mut())
-            {
-                *p = [p[0] * size[0], p[1] * size[1]];
+            for p in &mut b.vertices {
+                *p = [p[0] + by[0], p[1] + by[1]];
             }
         }
     };
     for spec in tree.spec.attrs.values_mut() {
-        if let Some(v) = spec.value.as_mut() {
-            scale(v);
-        }
+        spec.value.iter_mut().for_each(shift);
         for k in spec.keyframes.values_mut() {
-            scale(&mut k.value);
+            shift(&mut k.value);
         }
     }
-    tree.children.iter_mut().for_each(|c| scale_paths(c, size));
+    tree.children.iter_mut().for_each(|c| move_paths(c, by));
 }
 
 /// The value a new (or reset) instance of `param` starts with on `layer`.

@@ -50,8 +50,8 @@ pub struct Ffx {
 }
 
 /// Layer contents a preset adds (masks, shape items, text animators), with
-/// BAE's attributes. Mask paths are as AE keeps them: fractions of a
-/// sourced layer's size, pixels on text and shape layers.
+/// BAE's attributes. Mask paths are as AE keeps them: pixels from the middle
+/// of the layer.
 #[derive(Clone, Debug)]
 pub struct FfxContent {
     /// The layer's folder they go in: `masks`, `contents` or `animators`.
