@@ -2,8 +2,13 @@
 // JSON: every footage item (its file, size, timing), every comp with its
 // layers, and on each layer every property that
 // has keyframes, an expression or a value other than its default (with
-// the keys' times and values; a layer or mask reference as its index). Run by tools/ae/aep_check, which sets the
-// global first; the project is closed without saving afterwards.
+// the keys' times and values; a layer or mask reference as its index).
+// `settings` of the project, an item, its source, a layer and a mask are all
+// that scripts can read of it (File › Project Settings, Interpret Footage,
+// Composition Settings, the layer's switches and columns), by the names AE's
+// scripting has for them. Run by tools/ae/aep_check and
+// tools/ae/aep_random_edits, which set the global first; the project is closed
+// without saving afterwards.
 (function () {
     function num(v) {
         return Math.round(v * 10000) / 10000;
@@ -27,16 +32,71 @@
         }
         return "{" + o.join(",") + "}";
     }
+    // What is read elsewhere, says nothing of the file (what is selected, what
+    // the program can do) or follows from the rest.
+    var SKIP = {};
+    (function () {
+        var names = ["__proto__", "active", "activeCamera", "activeItem", "audioActive", "containingComp", "dirty",
+            "dynamicLinkGUID", "elided", "file", "frameDuration", "frameTime", "index", "isEffect", "isMask",
+            "isModified", "items", "layers", "mainSource", "markerProperty", "matchName", "missingFootagePath",
+            "numItems", "numLayers", "numProperties", "parentProperty", "propertyDepth", "propertyIndex",
+            "propertyType", "renderers", "renderQueue", "revision", "rootFolder", "selected", "selectedLayers",
+            "selectedProperties", "selection", "toolType", "typeName", "usedFonts", "usedIn", "xmpPacket"];
+        for (var i = 0; i < names.length; i++) SKIP[names[i]] = true;
+    })();
+    // Everything scripts can read of `o`: another item, layer or property as
+    // its name and place.
+    function settings(o) {
+        var out = {}, all = o.reflect.properties;
+        for (var i = 0; i < all.length; i++) {
+            var k = all[i].name;
+            if (SKIP[k] || k.indexOf("canSet") === 0) continue;
+            try {
+                var v = plain(o[k], 0);
+                if (v !== undefined) out[k] = v;
+            } catch (e) {
+                // Not of this kind of thing (the light type of a solid).
+            }
+        }
+        return out;
+    }
+    function plain(v, depth) {
+        if (v === null || v === undefined || typeof v === "function") return v === null ? null : undefined;
+        if (typeof v !== "object") return v;
+        if (v instanceof Array) {
+            var a = [];
+            for (var i = 0; i < v.length; i++) a.push(plain(v[i], depth + 1));
+            return a;
+        }
+        if (v instanceof CompItem || v instanceof FootageItem || v instanceof FolderItem) {
+            // The root folder has the project's file name in some languages.
+            return v === app.project.rootFolder ? "" : v.name;
+        }
+        if (v.containingComp) return v.index + " " + v.name;
+        if (depth > 2) return undefined;
+        var o = {};
+        for (var k in v) {
+            if (v.hasOwnProperty(k) && typeof v[k] !== "function") o[k] = plain(v[k], depth + 1);
+        }
+        return o;
+    }
+    function markerValue(m) {
+        var out = settings(m), parameters = m.getParameters();
+        for (var k in parameters) {
+            if (parameters.hasOwnProperty(k)) out["parameter " + k] = String(parameters[k]);
+        }
+        return out;
+    }
     // A property value as numbers or text (paths: their vertices and
-    // tangents; text: the string).
+    // tangents; text: the string and what the text has all through).
     function value(p, v) {
         switch (p.propertyValueType) {
             case PropertyValueType.SHAPE:
                 return { closed: v.closed, vertices: v.vertices, inTangents: v.inTangents, outTangents: v.outTangents };
             case PropertyValueType.TEXT_DOCUMENT:
-                return v.text;
+                return settings(v);
             case PropertyValueType.MARKER:
-                return v.comment;
+                return markerValue(v);
             case PropertyValueType.NO_VALUE:
             case PropertyValueType.CUSTOM_VALUE:
                 return null;
@@ -60,15 +120,22 @@
         }
         return { enabled: group.enabled, styles: styles };
     }
+    function eases(list) {
+        var out = [];
+        for (var i = 0; i < list.length; i++) out.push([list[i].speed, list[i].influence]);
+        return out;
+    }
     function walk(group, path, out) {
         for (var i = 1; i <= group.numProperties; i++) {
             var p = group.property(i);
             var label = p.matchName;
             if (p.parentProperty && p.parentProperty.propertyType === PropertyType.INDEXED_GROUP) {
-                label += "[" + p.name + "]";
+                label += "[" + i + " " + p.name + "]";
             }
             var at = path === "" ? label : path + "/" + label;
             if (p.propertyType !== PropertyType.PROPERTY) {
+                if (p.isMask) out.push({ path: at, value: settings(p) });
+                else if (p.canSetEnabled && !p.enabled) out.push({ path: at + " off", value: true });
                 walk(p, at, out);
                 continue;
             }
@@ -97,6 +164,16 @@
                     }
                     key["in"] = p.keyInInterpolationType(k);
                     key.out = p.keyOutInterpolationType(k);
+                    if (key["in"] === KeyframeInterpolationType.BEZIER || key.out === KeyframeInterpolationType.BEZIER) {
+                        key.eases = [eases(p.keyInTemporalEase(k)), eases(p.keyOutTemporalEase(k))];
+                        key.auto = [p.keyTemporalContinuous(k), p.keyTemporalAutoBezier(k)];
+                    }
+                    if (p.propertyValueType === PropertyValueType.TwoD_SPATIAL ||
+                        p.propertyValueType === PropertyValueType.ThreeD_SPATIAL) {
+                        key.tangents = [p.keyInSpatialTangent(k), p.keyOutSpatialTangent(k)];
+                        key.path = [p.keySpatialContinuous(k), p.keySpatialAutoBezier(k), p.keyRoving(k)];
+                    }
+                    key.label = p.keyLabel(k);
                     e.keys.push(key);
                 }
             }
@@ -107,13 +184,19 @@
     if (!file.exists) throw new Error("no such file: " + BAE_AEP_CHECK_FILE);
     if (app.project) app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     app.open(file);
-    var result = { items: app.project.numItems, comps: [], footage: [] };
+    var result = {
+        items: app.project.numItems, settings: settings(app.project), folders: [], comps: [], footage: []
+    };
     for (var n = 1; n <= app.project.numItems; n++) {
         var it = app.project.item(n);
+        if (it instanceof FolderItem) result.folders.push({ name: it.name, id: it.id, settings: settings(it) });
         if (!(it instanceof FootageItem)) continue;
         var src = it.mainSource;
         var f = {
             name: it.name,
+            id: it.id,
+            settings: settings(it),
+            source: settings(src),
             width: it.width,
             height: it.height,
             duration: it.duration,
@@ -134,6 +217,8 @@
         if (!(item instanceof CompItem)) continue;
         var comp = {
             name: item.name,
+            id: item.id,
+            settings: settings(item),
             width: item.width,
             height: item.height,
             duration: item.duration,
@@ -141,8 +226,13 @@
             dropFrame: item.dropFrame,
             resolutionFactor: item.resolutionFactor,
             displayStartTime: item.displayStartTime,
+            markers: [],
             layers: []
         };
+        var marks = item.markerProperty;
+        for (var m = 1; m <= marks.numKeys; m++) {
+            comp.markers.push({ time: marks.keyTime(m), value: markerValue(marks.keyValue(m)) });
+        }
         for (var l = 1; l <= item.numLayers; l++) {
             var layer = item.layer(l);
             var props = [];
@@ -150,6 +240,7 @@
             var entry = {
                 index: l,
                 name: layer.name,
+                settings: settings(layer),
                 matchName: layer.matchName,
                 inPoint: layer.inPoint,
                 outPoint: layer.outPoint,

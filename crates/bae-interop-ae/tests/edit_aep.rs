@@ -8,8 +8,9 @@
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
 //! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
 //! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
-//! it instead; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
-//! for After Effects to open.
+//! it instead, `BAE_EDIT_PART=2/4` for the second of four parts of them;
+//! `BAE_NEW_AEP_OUT=<folder>` keeps the files, for After Effects to open.
+//! `tools/ae/aep_random_edits` does all of it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -746,6 +747,17 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
 }
 
 fn fixtures() -> Vec<(String, Vec<u8>)> {
+    let mut all = all_fixtures();
+    all.sort();
+    if let Ok(part) = std::env::var("BAE_EDIT_PART") {
+        let (part, of) = part.split_once('/').expect("BAE_EDIT_PART=2/4");
+        let (part, of): (usize, usize) = (part.parse().unwrap(), of.parse().unwrap());
+        all = all.into_iter().skip(part - 1).step_by(of).collect();
+    }
+    all
+}
+
+fn all_fixtures() -> Vec<(String, Vec<u8>)> {
     // Projects that are not in the repository.
     if let Some(dir) = std::env::var_os("BAE_EDIT_DIR") {
         let files = std::fs::read_dir(dir).unwrap().filter_map(|e| {
@@ -757,7 +769,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let only = std::env::var("BAE_EDIT_ONLY").unwrap_or_default();
-    let mut out: Vec<_> = std::fs::read_dir(dir)
+    std::fs::read_dir(dir)
         .unwrap()
         .filter_map(|e| {
             let e = e.ok()?;
@@ -771,9 +783,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
             std::io::Read::read_to_end(&mut gz, &mut bytes).ok()?;
             Some((name, bytes))
         })
-        .collect();
-    out.sort();
-    out
+        .collect()
 }
 
 #[test]
