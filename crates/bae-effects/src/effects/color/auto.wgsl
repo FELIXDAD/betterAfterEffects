@@ -153,10 +153,13 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
     var hi = vec4f(0);
     var cumulative = vec4f(0);
     for (var k = 0u; k < 256u; k++) {
-        let next = cumulative + density[k];
-        lo = select(lo, min(lo, vec4f(f32(k))), next > total*u.black);
-        hi = select(hi, max(hi, vec4f(f32(k))), cumulative < total*(1.0-u.white));
-        cumulative = next;
+        // AE 26.2.1 clips a level once that takes less than half of its pixels
+        // too many, and only levels that have some count.
+        let middle = cumulative + 0.5 * density[k];
+        let used = density[k] > vec4f(0.0);
+        lo = select(lo, min(lo, vec4f(f32(k))), (middle > total*u.black) & used);
+        hi = select(hi, max(hi, vec4f(f32(k))), (middle < total*(1.0-u.white)) & used);
+        cumulative += density[k];
     }
     if u.mode == 1u {
         lo = lo.wwww;
