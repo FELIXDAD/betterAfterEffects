@@ -93,7 +93,7 @@ struct State {
     /// When the runner last rendered or answered (it is stopped after
     /// [`OWN_IDLE`] without).
     used: Option<Instant>,
-    /// How long the last calls came after the ones before them.
+    /// How long after the ones before them the last frames came.
     gaps: [Duration; 8],
     /// When a frame that failed was last asked for again ([`ONCE_MORE`]).
     once_more: Option<Instant>,
@@ -103,9 +103,12 @@ struct State {
 
 impl State {
     fn note_use(&mut self, now: Instant) {
-        if let Some(before) = self.used {
+        let gap = self.used.map(|t| now.saturating_duration_since(t));
+        // (Less is another call for the same frame; after more, a start is no matter.)
+        let frame = Duration::from_millis(50)..Duration::from_secs(60);
+        if let Some(gap) = gap.filter(|gap| frame.contains(gap)) {
             self.gaps.rotate_right(1);
-            self.gaps[0] = now.saturating_duration_since(before);
+            self.gaps[0] = gap;
         }
         self.used = Some(now);
     }
@@ -114,9 +117,8 @@ impl State {
     /// after another) and not later than usual: it would only have to start again.
     fn in_use(&self, now: Instant) -> bool {
         let usual = self.gaps.iter().max().copied().unwrap_or_default();
-        let usual = 2 * usual.min(Duration::from_secs(60));
         self.used
-            .is_some_and(|t| now.saturating_duration_since(t) < usual)
+            .is_some_and(|t| now.saturating_duration_since(t) < 2 * usual)
     }
 }
 
@@ -596,24 +598,46 @@ fn start_reclaimer() {
 /// Stops the registered plug-ins' runners idle too long
 /// ([`Plugin::reclaim`]).
 fn reclaim_idle(now: Instant) {
-    let plugins: Vec<Arc<Plugin>> = PLUGINS
+    let room = room_for_runner();
+    // Dropped here, off the plug-ins' locks.
+    drop(idle_runners(
+        &plugins_open(),
+        now,
+        &AHEAD_SLOTS,
+        room,
+        card_left(),
+        cfg!(windows),
+    ));
+}
+
+fn plugins_open() -> Vec<Arc<Plugin>> {
+    PLUGINS
         .lock()
         .iter()
         .filter_map(std::sync::Weak::upgrade)
         .map(|effect| effect.plugin.clone())
-        .collect();
-    let room = room_for_runner();
-    let crowded = match card_left() {
+        .collect()
+}
+
+/// The runners of `plugins` that are to stop, with `left` of the graphics card's memory;
+/// where that is not known, those beyond the [`FEW_OWN`] if they `count`.
+fn idle_runners(
+    plugins: &[Arc<Plugin>],
+    now: Instant,
+    slots: &Slots,
+    room: bool,
+    left: Option<u64>,
+    count: bool,
+) -> Vec<Runner> {
+    let crowded = match left {
         Some(left) => (left < CARD_ROOM).then_some(now),
-        None if cfg!(windows) => {
-            used_before(plugins.iter().filter_map(|p| p.last_used()).collect())
-        }
+        None if count => used_before(plugins.iter().filter_map(|p| p.last_used()).collect()),
         None => None,
     };
-    for plugin in plugins {
-        // Dropped here, off the plug-in's locks.
-        drop(plugin.reclaim(now, &AHEAD_SLOTS, room, crowded));
-    }
+    plugins
+        .iter()
+        .flat_map(|p| p.reclaim(now, slots, room, crowded))
+        .collect()
 }
 
 /// Of effects' own runners last used at `used`: the time before which they are more
@@ -629,20 +653,7 @@ fn used_before(mut used: Vec<Instant>) -> Option<Instant> {
 /// graphics card's, which no plug-in says). Returns once they ended; whether there were
 /// any. They start again when their effects are next asked for.
 fn make_room(but: &Plugin) -> bool {
-    let plugins: Vec<Arc<Plugin>> = PLUGINS
-        .lock()
-        .iter()
-        .filter_map(std::sync::Weak::upgrade)
-        .map(|effect| effect.plugin.clone())
-        .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
-        .collect();
-    let idle: Vec<Runner> = plugins
-        .iter()
-        .flat_map(|p| {
-            let idle = OWN_IDLE_NEEDED;
-            p.stop_idle(Instant::now(), &AHEAD_SLOTS, idle, idle)
-        })
-        .collect();
+    let idle = in_the_way(&plugins_open(), but, Instant::now(), &AHEAD_SLOTS);
     let any = !idle.is_empty();
     if any {
         tracing::info!(
@@ -658,6 +669,16 @@ fn make_room(but: &Plugin) -> bool {
         }
     });
     any
+}
+
+/// The runners of `plugins` but one that nothing uses at the moment.
+fn in_the_way(plugins: &[Arc<Plugin>], but: &Plugin, now: Instant, slots: &Slots) -> Vec<Runner> {
+    let idle = OWN_IDLE_NEEDED;
+    plugins
+        .iter()
+        .filter(|plugin| !std::ptr::eq(Arc::as_ptr(plugin), but))
+        .flat_map(|p| p.stop_idle(now, slots, idle, idle))
+        .collect()
 }
 
 /// Environment variable setting how many runners an MFR-safe plug-in
@@ -1134,7 +1155,6 @@ impl Plugin {
             && let Some(runner) = state.runner.take()
         {
             state.memory = None;
-            state.used = None;
             self.holds.store(0, std::sync::atomic::Ordering::Relaxed);
             stopped.push(runner);
             bae_render::effect::readiness_lost();
@@ -3445,6 +3465,96 @@ mod tests {
         }
         assert!(playing.in_use(at(24)));
         assert!(!playing.in_use(at(40)));
+    }
+
+    /// `n` plug-ins with a runner each, the first used last at `t0`, the others a second
+    /// after each other.
+    fn opened(n: u64, t0: Instant) -> Vec<Arc<Plugin>> {
+        let one = |i| {
+            let plugin = unstartable(&format!("Open {i}"));
+            let mut state = plugin.state.lock();
+            state.runner = Some(stand_in());
+            state.note_use(t0 + Duration::from_secs(i));
+            drop(state);
+            plugin
+        };
+        (0..n).map(one).collect()
+    }
+
+    fn running(plugins: &[Arc<Plugin>]) -> Vec<bool> {
+        let runs = |p: &Arc<Plugin>| p.state.lock().runner.is_some();
+        plugins.iter().map(runs).collect()
+    }
+
+    /// Of a card nearly full the runners unused for 10 s go, those used since and one
+    /// that renders a frame every 15 s stay; with room on it none goes.
+    #[test]
+    fn a_card_nearly_full_gets_room() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let slots = Slots::default();
+        let plugins = opened(6, t0);
+        plugins[0].state.lock().note_use(at(15));
+        let stop = |now, left| idle_runners(&plugins, now, &slots, true, Some(left), true).len();
+        assert_eq!(stop(at(30), CARD_ROOM), 0);
+        assert_eq!(stop(at(13), CARD_ROOM - 1), 3);
+        assert_eq!(running(&plugins), [true, false, false, false, true, true]);
+        assert_eq!(stop(at(29), CARD_ROOM - 1), 2);
+        assert_eq!(running(&plugins), [true, false, false, false, false, false]);
+        // One that needs room at once does not stop itself.
+        assert!(in_the_way(&plugins, &plugins[0], at(90), &slots).is_empty());
+        assert_eq!(in_the_way(&plugins, &plugins[1], at(90), &slots).len(), 1);
+    }
+
+    /// Where the card's memory is not known the [`FEW_OWN`] used last stay.
+    #[test]
+    fn of_many_runners_a_few_stay() {
+        let t0 = Instant::now();
+        let slots = Slots::default();
+        let few = FEW_OWN as u64;
+        let plugins = opened(few + 4, t0);
+        let now = t0 + Duration::from_secs(few + 60);
+        let stop = |count| idle_runners(&plugins, now, &slots, true, None, count).len();
+        assert_eq!(stop(false), 0);
+        assert_eq!(stop(true), 4);
+        assert_eq!(stop(true), 0);
+        let stay = running(&plugins);
+        assert!(!stay[..4].contains(&true) && !stay[4..].contains(&false));
+    }
+
+    /// A frame that needs more plug-ins than there is room for: every one starts at
+    /// most once more, none in the frames after, whichever rule applies and however
+    /// long a frame takes.
+    #[test]
+    fn plugins_of_every_frame_stay_whatever_the_room() {
+        let slots = Slots::default();
+        for (left, frame) in [(Some(CARD_ROOM / 3), 30), (None, 30), (Some(0), 4)] {
+            let plugins: Vec<_> = (0..FEW_OWN + 6)
+                .map(|i| unstartable(&format!("Frame {i}")))
+                .collect();
+            let t0 = Instant::now();
+            let mut starts = [0; 5];
+            for (n, started) in starts.iter_mut().enumerate() {
+                for (i, plugin) in plugins.iter().enumerate() {
+                    let part = Duration::from_secs(frame) * i as u32 / plugins.len() as u32;
+                    let now = t0 + Duration::from_secs(frame) * n as u32 + part;
+                    if plugin.state.lock().runner.is_none() {
+                        drop(in_the_way(&plugins, plugin, now, &slots));
+                        plugin.state.lock().runner = Some(stand_in());
+                        *started += 1;
+                    }
+                    // Some call a plug-in ten times for a frame.
+                    for call in 0..10 {
+                        let call = now + Duration::from_millis(call);
+                        plugin.state.lock().note_use(call);
+                    }
+                    drop(idle_runners(&plugins, now, &slots, true, left, true));
+                }
+            }
+            assert_eq!(starts[0], plugins.len());
+            assert!(starts[1] <= plugins.len(), "{starts:?}");
+            assert_eq!(starts[2..], [0; 3], "{left:?}, a frame in {frame} s");
+        }
     }
 
     /// Runners rendering ahead idle for 30 s (also those holding a frame
