@@ -807,6 +807,7 @@ mod tests {
             duration: 5.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             bounds: [0.0, 0.0, 2.0, 1.0],
             comp_background: [0.0; 3],
             to_world: Some(IDENTITY),
@@ -814,6 +815,7 @@ mod tests {
             id: 7,
         },
         linear: false,
+        asked: None,
     };
 
     fn layer(id: u32, effects: &[&str]) -> CompLayer {

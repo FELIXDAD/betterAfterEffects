@@ -26,7 +26,13 @@ struct Facts {
     pixel_aspect: f64,
     has_video: bool,
     has_audio: bool,
+    label: i32,
+    comment: String,
+    folder: bool,
 }
+
+/// The item id of the project's root folder: no other item's.
+const ROOT: u32 = u32::MAX;
 
 impl Facts {
     fn of_comp(c: &CompInfo) -> Self {
@@ -40,6 +46,9 @@ impl Facts {
             pixel_aspect: c.pixel_aspect,
             has_video: true,
             has_audio: false,
+            label: c.label,
+            comment: c.comment.clone(),
+            folder: false,
         }
     }
 
@@ -54,6 +63,27 @@ impl Facts {
             pixel_aspect: s.pixel_aspect,
             has_video: s.has_video,
             has_audio: s.has_audio,
+            label: s.label,
+            comment: s.comment.clone(),
+            folder: false,
+        }
+    }
+
+    fn root() -> Self {
+        Facts {
+            id: 0,
+            comp: false,
+            // (AE's own name of it goes by its language.)
+            name: "Root".into(),
+            size: [0, 0],
+            duration: 0.0,
+            frame_rate: [1, 1],
+            pixel_aspect: 1.0,
+            has_video: false,
+            has_audio: false,
+            label: 2,
+            comment: String::new(),
+            folder: true,
         }
     }
 }
@@ -62,6 +92,9 @@ impl Facts {
 /// rendering effect's comp, or a comp in idle time.
 fn facts(item: ae::AEGP_ItemH) -> Option<Facts> {
     let (id, source) = item_of(item)?;
+    if id == ROOT {
+        return Some(Facts::root());
+    }
     if let Some(s) = source {
         return Some(Facts::of_source(&s));
     }
@@ -105,12 +138,40 @@ unsafe extern "C" fn active_item(item: *mut ae::AEGP_ItemH) -> ae::A_Err {
     ok()
 }
 
+/// AEGP_GetItemParentFolder: the root folder (BAE says of no other).
+unsafe extern "C" fn item_folder(item: ae::AEGP_ItemH, folder: *mut ae::AEGP_ItemH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe {
+        answer(item, folder, |f| match f.folder {
+            true => std::ptr::null_mut(),
+            false => item_handle(ROOT),
+        })
+    }
+}
+
+/// AEGP_GetItemLabel.
+unsafe extern "C" fn item_label(item: ae::AEGP_ItemH, label: *mut ae::AEGP_LabelID) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe { answer(item, label, |f| f.label as ae::AEGP_LabelID) }
+}
+
+/// AEGP_GetItemComment (since AEGP_ItemSuite8).
+unsafe extern "C" fn item_comment(
+    item: ae::AEGP_ItemH,
+    comment: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe { answer(item, comment, |f| utf16_handle(&f.comment)) }
+}
+
 /// AEGP_GetItemType: comps, and footage (solids too, as in AE).
 unsafe extern "C" fn item_type(item: ae::AEGP_ItemH, ty: *mut ae::AEGP_ItemType) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     unsafe {
         answer(item, ty, |f| {
-            if f.comp {
+            if f.folder {
+                ae::AEGP_ItemType_FOLDER as ae::AEGP_ItemType
+            } else if f.comp {
                 ae::AEGP_ItemType_COMP as ae::AEGP_ItemType
             } else {
                 ae::AEGP_ItemType_FOOTAGE as ae::AEGP_ItemType
@@ -259,8 +320,23 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(I, *mut ae::A_Time) -> E
         ),
     ];
-    // Names became UTF-16 handles in AEGP_ItemSuite8.
+    fns.push(f!(
+        "AEGP_GetItemParentFolder",
+        item_folder,
+        unsafe extern "C" fn(I, *mut I) -> E
+    ));
+    fns.push(f!(
+        "AEGP_GetItemLabel",
+        item_label,
+        unsafe extern "C" fn(I, *mut ae::AEGP_LabelID) -> E
+    ));
+    // Names and comments became UTF-16 handles in AEGP_ItemSuite8.
     if version >= ae::kAEGPItemSuiteVersion8 as i32 {
+        fns.push(f!(
+            "AEGP_GetItemComment",
+            item_comment,
+            unsafe extern "C" fn(I, *mut ae::AEGP_MemHandle) -> E
+        ));
         fns.push(f!(
             "AEGP_GetItemName",
             item_name,

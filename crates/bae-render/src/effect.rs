@@ -259,6 +259,9 @@ pub struct SourceFacts {
     pub pixel_aspect: f64,
     pub has_video: bool,
     pub has_audio: bool,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
 }
 
 /// A layer property at the frame's time, before expressions (what AE's
@@ -511,6 +514,9 @@ pub struct CompFacts {
     pub preserve_resolution: bool,
     /// Preserve frame rate when nested or in the render queue.
     pub preserve_frame_rate: bool,
+    /// Label colour, 0 none.
+    pub label: i64,
+    pub comment: String,
 }
 
 impl NestedScene {
@@ -596,6 +602,10 @@ pub struct EffectParams<'a> {
     pub layer_out: Time,
     /// The effect's layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// What the effect is asked for: what the comp shows of the layer and some of it
+    /// around ([`Effect::beyond_seen`]), in the layer's pixels at the render scale; the
+    /// layer need not reach that far. `None`: just what is needed of its output.
+    pub asked: Option<IRect>,
     /// The layer's Quality switch is at Draft (or Wireframe).
     pub layer_draft: bool,
     /// How wide the layer's pixels are to their height (its source's; the
@@ -605,6 +615,8 @@ pub struct EffectParams<'a> {
     pub layer_duration: Time,
     /// The effect's layer is 3D.
     pub layer_3d: bool,
+    /// It gets one colour all over: a solid's, without masks or effects before it.
+    pub layer_solid: bool,
     /// What the effect's layer holds.
     pub layer_kind: LayerKind,
     /// The background colour of the comp the layer is in (straight RGBA).
@@ -702,10 +714,12 @@ impl<'a> EffectParams<'a> {
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
             layer_adjustment: false,
+            asked: None,
             layer_draft: false,
             layer_pixel_aspect: 1.0,
             layer_duration: Time::ZERO,
             layer_3d: false,
+            layer_solid: false,
             layer_kind: LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
@@ -1096,6 +1110,13 @@ pub trait Effect: Send + Sync {
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
         (self.filters_transformed_vectors(params.effect) && !self.repeats_edges(params.effect))
             .then(|| self.output_bounds(params, ink))
+    }
+
+    /// On a shape or text the effect gets where that has pixels and nothing around it,
+    /// whatever its picture is then: an AE plug-in, as in AE. ([`Self::ink_output`] is
+    /// for those whose picture is the same either way.)
+    fn gets_only_ink(&self) -> bool {
+        false
     }
 
     /// Whether drawing this effect needs the whole output surface at once.

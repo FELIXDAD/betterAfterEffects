@@ -259,6 +259,7 @@ fn default_warm_up(params: usize) -> WarmUp {
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::sized(side, side),
+            asked: None,
             layer: LayerInfo {
                 start: 0.0,
                 in_point: 0.0,
@@ -269,6 +270,7 @@ fn default_warm_up(params: usize) -> WarmUp {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, f64::from(side), f64::from(side)],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -1251,7 +1253,7 @@ impl AexEffect {
         FrameContext {
             animation: self.animation(params),
             comp: params.comp.map(|c| comp_info(c, params.scale)),
-            masks: params.mask_paths.iter().map(mask_path).collect(),
+            masks: (1..).zip(params.mask_paths).map(mask_path).collect(),
             same: Vec::new(),
             kept: Self::kept(params),
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
@@ -1355,6 +1357,11 @@ impl AexEffect {
             }
             // Set to None: no layer (0), not the parameter's default.
             (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
+            (ParamKind::Path { .. }, Some(Value::PrimRef(mask))) => {
+                let at = params.mask_paths.iter().position(|m| m.path == *mask);
+                ParamValue::Mask(at.map_or(0, |at| at as u32 + 1))
+            }
+            (ParamKind::Path { .. }, _) => ParamValue::Mask(0),
             (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
             // A point without a stored value (an instance from before its
             // default was stored): its default on the layer, as AE places it.
@@ -1394,6 +1401,7 @@ impl AexEffect {
             },
             adjustment: params.layer_adjustment,
             three_d: params.layer_3d,
+            solid: params.layer_solid,
             bounds: [
                 f64::from(params.layer_bounds.x0),
                 f64::from(params.layer_bounds.y0),
@@ -1465,6 +1473,17 @@ impl AexEffect {
         self.caps.smart_render || self.caps.expands_buffer || self.caps.shrinks_buffer
     }
 
+    /// [`EffectParams::asked`], `s` layer pixels to a texel.
+    fn asked(params: &EffectParams<'_>, s: f64) -> Option<Rect> {
+        let a = roi_at_input_scale(params.asked?, params.scale, s);
+        Some(Rect {
+            left: a.x0,
+            top: a.y0,
+            right: a.x1,
+            bottom: a.y1,
+        })
+    }
+
     fn at(params: &EffectParams<'_>) -> FrameTime {
         let ([scale, step], stretch) = (ae_time_base(params.frame_rate), params.layer_time_scale);
         // A frame is `step`, whatever becomes of 1000/1001.
@@ -1524,6 +1543,7 @@ impl AexEffect {
                 right: r.x1,
                 bottom: r.y1,
             }),
+            asked: Self::asked(params, 1.0 / params.scale),
             layer: Self::layer(params),
             linear: params.linear,
         };
@@ -1718,6 +1738,7 @@ impl AexEffect {
                 depth,
                 scale: params.scale,
                 output: Rect::sized(side, side),
+                asked: None,
                 layer: Self::layer(params),
                 linear: params.linear,
             },
@@ -1833,6 +1854,7 @@ impl AexEffect {
                 },
                 layer: Self::layer(&p),
                 linear: p.linear,
+                asked: Self::asked(&p, s),
             };
             let values = self.values(&p, s);
             let Some((mut runner, mut memory)) = self.plugin.ahead_runner() else {
@@ -1944,6 +1966,7 @@ impl AexEffect {
             .unwrap_or_else(|_| (None, Err("its thread panicked".into())));
         let expected = Frame {
             output: f.frame.output,
+            asked: f.frame.asked,
             ..*frame
         };
         let why = match &result {
@@ -2084,6 +2107,7 @@ impl AexEffect {
         } else if self.says_size() {
             let at_input = EffectParams {
                 scale: 1.0 / s,
+                asked: params.asked.map(|a| roi_at_input_scale(a, params.scale, s)),
                 ..*params
             };
             let b = self.pre_render(&at_input, input_rect, None)?.bounds;
@@ -2107,6 +2131,7 @@ impl AexEffect {
             },
             layer: Self::layer(params),
             linear: params.linear,
+            asked: Self::asked(params, s),
         };
         let values = self.values(params, s);
         if let Some(image) = self.take_ahead(ctx, params, &values, &frame, out)? {
@@ -2452,12 +2477,13 @@ fn layer_stream(p: &bae_render::effect::LayerProperty) -> Option<bae_aex_host::i
 }
 
 /// A mask as the PF Path suites see it: AE's mode numbers, vertices with
-/// their tangents (relative, as BAE keeps them), named as its prim.
-fn mask_path(m: &bae_render::RenderMask) -> MaskPath {
+/// their tangents (relative, as BAE keeps them), named as its prim. Its number: AE's
+/// are 1, 2, … on every layer, and plug-ins keep them in 16 bits (Sapphire).
+fn mask_path((id, m): (u32, &bae_render::RenderMask)) -> MaskPath {
     let shape = &m.shape;
     let at = |v: &[[f64; 2]], i: usize| v.get(i).copied().unwrap_or([0.0; 2]);
     MaskPath {
-        id: layer_id(&m.path),
+        id,
         name: m.path.name().to_owned(),
         closed: shape.closed,
         inverted: m.inverted,
@@ -2522,6 +2548,8 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
         preserve_frame_rate: c.preserve_frame_rate,
+        label: c.label as i32,
+        comment: c.comment.clone(),
         downsample: (1.0 / scale).round().max(1.0) as u32,
     }
 }
@@ -2630,6 +2658,8 @@ fn layer_facts(
             pixel_aspect: s.pixel_aspect,
             has_video: s.has_video,
             has_audio: s.has_audio,
+            label: s.label as i32,
+            comment: s.comment.clone(),
         }),
     }
 }
@@ -2724,6 +2754,12 @@ impl Effect for AexEffect {
                 input
             }
         }
+    }
+
+    /// With SmartFX the input of a shape or text is where that has pixels; its size and
+    /// place on the comp are told beside it (AE 26.2.1).
+    fn gets_only_ink(&self) -> bool {
+        self.caps.smart_render
     }
 
     /// AE 26.2.1 asks a plug-in for what the comp shows of the layer and a
@@ -3512,6 +3548,60 @@ mod tests {
         assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
     }
 
+    /// A path parameter is the mask the user chose, by the id the plug-in finds it by
+    /// among the layer's masks; none chosen, or one that is gone, is none.
+    #[test]
+    fn a_path_parameter_is_the_chosen_mask() {
+        let path = |name: &str| {
+            let mask = format!("/comp/layers/solid/masks/{name}");
+            PrimPath::new(&mask).unwrap()
+        };
+        let mask = |name: &str| bae_render::RenderMask {
+            path: path(name),
+            shape: Default::default(),
+            mode: bae_render::MaskMode::Add,
+            inverted: false,
+            opacity: 1.0,
+            feather: [0.0; 2],
+            expansion: 0.0,
+            linear_falloff: false,
+            motion: Vec::new(),
+        };
+        let masks = [mask("a"), mask("b")];
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/along").unwrap(),
+            effect: "TEST Along".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let params = EffectParams {
+            mask_paths: &masks,
+            ..EffectParams::new(&instance)
+        };
+        let param = bae_aex_host::params::ParamDescriptor {
+            index: 1,
+            disk_id: bae_aex_host::params::DiskId(5),
+            former_id: None,
+            name: bae_aex_host::params::ParamName::new("Path".to_owned()).unwrap(),
+            kind: ParamKind::Path { default_mask: 0 },
+            flags: Default::default(),
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let told = |value: Option<Value>| AexEffect::value(&params, &param, value.as_ref(), 1.0);
+        let sent: Vec<_> = (1..).zip(params.mask_paths).map(mask_path).collect();
+        let sent: Vec<_> = sent.iter().map(|m| (m.name.as_str(), m.id)).collect();
+        assert_eq!(sent, [("a", 1), ("b", 2)], "as in AE");
+        assert_eq!(told(Some(Value::PrimRef(path("b")))), ParamValue::Mask(2));
+        for none in [
+            None,
+            Some(Value::String(String::new())),
+            Some(Value::PrimRef(path("gone"))),
+        ] {
+            assert_eq!(told(none), ParamValue::Mask(0));
+        }
+    }
+
     /// Data only the plug-in can read changes between its keyframes: a frame
     /// there is not the one of another time, unless it holds.
     #[test]
@@ -3802,6 +3892,7 @@ mod tests {
                 duration: 1.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 3.0, 2.0],
                 comp_background: [0.0; 3],
                 to_world: None,
@@ -3809,6 +3900,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let eight = ramp(&frame(Depth::Eight));
         assert_eq!(eight.len(), frame(Depth::Eight).input_len());

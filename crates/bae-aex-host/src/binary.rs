@@ -361,17 +361,8 @@ fn bundle_executable(plist: &str) -> Option<&str> {
 pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let mut effects = Vec::new();
-    let library = if path.is_dir() {
-        // macOS bundle: the executable its Info.plist names (else one named
-        // like the bundle); its PiPLs are in the resource files.
-        let plist = std::fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default();
-        let name = match bundle_executable(&plist) {
-            Some(n) => n.into(),
-            None => path
-                .file_stem()
-                .ok_or_else(|| fail(&"no bundle name"))?
-                .to_owned(),
-        };
+    let library = library(path).ok_or_else(|| fail(&"no bundle name"))?;
+    if path.is_dir() {
         // A bundle without resource files has no PiPL.
         let resources = std::fs::read_dir(path.join("Contents/Resources"))
             .into_iter()
@@ -386,16 +377,44 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
                 }
             }
         }
-        path.join("Contents/MacOS").join(name)
     } else {
         let bytes = std::fs::read(path).map_err(|e| fail(&e))?;
         for (_, pipl) in pe_resources(&bytes, "PiPL").map_err(|e| fail(&e))? {
             let props = properties(pipl, Order::Little).map_err(|e| fail(&e))?;
             effects.push(descriptor(&props, Order::Little).map_err(|e| fail(&e))?);
         }
-        path.to_owned()
-    };
+    }
     Ok(PluginFile { library, effects })
+}
+
+/// The code of plug-in `path`: the executable a macOS bundle's Info.plist names
+/// (else one named like the bundle), or the `.aex` itself. Its PiPLs are in the
+/// bundle's resource files, or in the `.aex`.
+fn library(path: &Path) -> Option<PathBuf> {
+    if !path.is_dir() {
+        return Some(path.to_owned());
+    }
+    let plist = std::fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default();
+    let name = match bundle_executable(&plist) {
+        Some(n) => n.into(),
+        None => path.file_stem()?.to_owned(),
+    };
+    Some(path.join("Contents/MacOS").join(name))
+}
+
+/// The functions a plug-in file can have to say itself which effects it has (AE
+/// calls one, and goes by what it says: also of a file whose PiPL is broken).
+pub const REGISTRATIONS: [&str; 2] = ["PluginDataEntryFunction2", "PluginDataEntryFunction"];
+
+/// The library of plug-in `path` if it has one of [`REGISTRATIONS`]. Only the
+/// plug-in process may call it.
+pub fn registers_itself(path: &Path) -> Option<PathBuf> {
+    let library = library(path)?;
+    let bytes = std::fs::read(&library).ok()?;
+    // (Names of exports are kept as they are.)
+    let name = REGISTRATIONS[1].as_bytes();
+    let has = bytes.windows(name.len()).any(|w| w == name);
+    has.then_some(library)
 }
 
 #[cfg(test)]

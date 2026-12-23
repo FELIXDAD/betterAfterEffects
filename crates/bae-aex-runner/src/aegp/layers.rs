@@ -185,9 +185,14 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 /// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
     // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
+    if let Some(call) = unsafe { running() } {
+        // While the user works at an effect's controls they are at its layer (AE
+        // 26.2.1 gives it then); while frames render nobody is at one.
+        let at_controls = call.dialog.is_some();
+        let own = call.frame.as_mut().filter(|_| at_controls);
+        let own = own.map_or(std::ptr::null_mut(), |f| (&raw mut f.when).cast());
         // SAFETY: the plug-in's out value.
-        return unsafe { give(Ok(std::ptr::null_mut()), out) };
+        return unsafe { give(Ok(own), out) };
     }
     let expr = "(function (c) { if (!(c instanceof CompItem)) return null; \
                 var s = c.selectedLayers; return s.length === 1 ? s[0] : null; })\
@@ -592,6 +597,28 @@ unsafe extern "C" fn add_layer(
         (made, false) => unsafe { give(made, out) },
         (Err(e), true) => e,
     }
+}
+
+/// AEGP_IsLayerAudioReallyOn: its switch is on, and there is something to hear.
+unsafe extern "C" fn audio_really_on(layer: ae::AEGP_LayerH, on: *mut ae::A_Boolean) -> ae::A_Err {
+    let Some((_, f)) = sent(layer) else {
+        return not_while_rendering("whether a layer is heard in idle time");
+    };
+    let heard = f.audio && f.active && f.source.is_some_and(|s| s.has_audio);
+    // SAFETY: the plug-in's out value.
+    unsafe { put(on, ae::A_Boolean::from(heard)) }
+}
+
+/// AEGP_GetLayerToWorldXformFromView: as AEGP_GetLayerToWorldXform (AE 26.2.1
+/// gives the same for every layer, cameras too).
+unsafe extern "C" fn to_world_from_view(
+    layer: ae::AEGP_LayerH,
+    _view_time: *const ae::A_Time,
+    comp_time: *const ae::A_Time,
+    transform: *mut ae::A_Matrix4,
+) -> ae::A_Err {
+    // SAFETY: as the plug-in's call of the other.
+    unsafe { super::layer_to_world(layer, comp_time, transform) }
 }
 
 /// AEGP_IsLayerVideoReallyOn: on, and not hidden by another layer's solo.
@@ -1080,6 +1107,16 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(L, *const T, *mut ae::A_Matrix4) -> E
         ),
         f!(
+            "AEGP_GetLayerToWorldXformFromView",
+            to_world_from_view,
+            unsafe extern "C" fn(L, *const T, *const T, *mut ae::A_Matrix4) -> E
+        ),
+        f!(
+            "AEGP_IsLayerAudioReallyOn",
+            audio_really_on,
+            unsafe extern "C" fn(L, *mut B) -> E
+        ),
+        f!(
             "AEGP_GetLayerParent",
             parent,
             unsafe extern "C" fn(L, *mut L) -> E
@@ -1223,6 +1260,7 @@ mod tests {
                         pixel_aspect: 1.0,
                         has_video: true,
                         has_audio: false,
+                        ..SourceItem::default()
                     }),
                     ..base.clone()
                 },
@@ -1345,6 +1383,7 @@ mod tests {
                 duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -1352,6 +1391,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {
@@ -1456,6 +1496,8 @@ mod tests {
             preserve_resolution: false,
             preserve_frame_rate: false,
             downsample: 1,
+            label: 15,
+            comment: String::new(),
         }
     }
 

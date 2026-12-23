@@ -10,6 +10,7 @@
 // SDK constants are u32 on macOS and i32 on Windows: casts are uniform.
 #![allow(clippy::unnecessary_cast)]
 
+use std::borrow::Cow;
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
@@ -238,7 +239,7 @@ fn layer_hold_only(which: i32) -> bool {
     [22, 23, 28, 32, 56].contains(&which)
 }
 
-fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
+pub(super) fn param_stream_type(def: &ae::PF_ParamDef) -> ae::AEGP_StreamType {
     let t = def.param_type;
     let one_d = [
         ae::PF_Param_SLIDER,
@@ -333,6 +334,9 @@ pub(super) fn param_value(
                     None => 0,
                 },
             },
+            x if x == ae::PF_Param_PATH => ae::AEGP_StreamVal2 {
+                mask_id: u.path_d.path_id as ae::AEGP_MaskIDVal,
+            },
             x if x == ae::PF_Param_POINT_3D => ae::AEGP_StreamVal2 {
                 three_d: ae::AEGP_ThreeDVal {
                     x: u.point3d_d.x_value / when.scale,
@@ -346,7 +350,11 @@ pub(super) fn param_value(
 }
 
 /// Parameter `index`'s value at layer seconds `t` (`None`: not known).
-fn param_value_at(frame: &FrameCall, index: usize, t: f64) -> Option<ae::AEGP_StreamVal2> {
+pub(super) fn param_value_at(
+    frame: &FrameCall,
+    index: usize,
+    t: f64,
+) -> Option<ae::AEGP_StreamVal2> {
     let eps = 0.5 * f64::from(frame.when.at.step.abs()) / f64::from(frame.when.at.scale.max(1));
     let def = frame.def_at(index, t, eps)?;
     param_value(&def, &frame.when, frame.layer_id(index))
@@ -377,13 +385,19 @@ fn layer_value(which: i32, v: &[f64; 4]) -> ae::AEGP_StreamVal2 {
     }
 }
 
+/// What BAE did not say of layer `id`, for people.
+fn missing(id: u32, which: i32) -> Cow<'static, str> {
+    let name = layer_stream_name(which);
+    format!("stream {which} ({name}) of layer {id}").into()
+}
+
 /// A stream's value at `t` (in `mode`), or why not.
 fn value_at(
     frame: &FrameCall,
     s: StreamRef,
     mode: ae::AEGP_LTimeMode,
     t: &ae::A_Time,
-) -> Result<ae::AEGP_StreamVal2, &'static str> {
+) -> Result<ae::AEGP_StreamVal2, Cow<'static, str>> {
     let now = is_now(&frame.when, mode, t);
     match s {
         StreamRef::Param(i) => {
@@ -405,7 +419,7 @@ fn value_at(
             } else {
                 param_value_at(frame, i, layer_t)
             };
-            value.ok_or("a parameter's value at another time")
+            Ok(value.ok_or("a parameter's value at another time")?)
         }
         StreamRef::Layer { layer, which } => {
             let streams =
@@ -413,7 +427,7 @@ fn value_at(
             let st = streams
                 .iter()
                 .find(|x| x.which == which)
-                .ok_or("that layer stream")?;
+                .ok_or_else(|| missing(layer, which))?;
             if !now && st.animated {
                 crate::gaps::as_now("an animated layer stream");
             }
@@ -424,7 +438,7 @@ fn value_at(
             if !now && e.node.animated {
                 crate::gaps::as_now("an animated property");
             }
-            tree_value(&e.node)
+            Ok(tree_value(&e.node)?)
         }
         StreamRef::Mask { index, which } => {
             if !now {
@@ -582,7 +596,7 @@ unsafe extern "C" fn new_layer_stream(
         None => super::idle::layer(layer).is_some() && idle_property(which).is_some(),
     };
     if !has {
-        return not_given("that layer stream");
+        return not_given(&missing(id, which));
     }
     *out = new_stream(StreamRef::Layer { layer: id, which });
     ok()
@@ -958,13 +972,6 @@ unsafe extern "C" fn new_value(
     pre_expression: ae::A_Boolean,
     value: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
-    // A value that is not filled is empty: plug-ins dispose of it all the
-    // same.
-    // SAFETY: the plug-in's out value, or null.
-    if let Some(out) = unsafe { value.as_mut() } {
-        // SAFETY: all-zero is a valid AEGP_StreamValue2.
-        *out = unsafe { std::mem::zeroed() };
-    }
     // SAFETY: called in a command or idle hook; the plug-in's handle, time
     // and out value.
     let (frame, Some(s), Some(t), Some(out)) = (
@@ -987,26 +994,18 @@ unsafe extern "C" fn new_value(
             Err(e) => e,
         };
     };
-    // Arbitrary data: a copy, which the plug-in disposes of (AE).
+    // Arbitrary data: AE 26.2.1 answers with an empty value (no handle), at
+    // any time, keyframed or not; disposing of it does nothing.
     if let StreamRef::Param(i) = s
-        && let Some(def) = frame.defs.get(i)
-        && def.param_type == ae::PF_Param_ARBITRARY_DATA
+        && frame
+            .defs
+            .get(i)
+            .is_some_and(|d| d.param_type == ae::PF_Param_ARBITRARY_DATA)
     {
-        let later = (!is_now(&frame.when, mode, t))
-            .then(|| frame.data_at(i, param_seconds(frame, mode, t)))
-            .flatten();
-        // SAFETY: an arbitrary definition's member is `arb_d`; the handles are
-        // ours.
-        let arb = unsafe {
-            let copy = crate::host::copy_handle(later.unwrap_or(def.u.arb_d.value));
-            if let Some(made) = later {
-                crate::host::dispose_handle(made);
-            }
-            copy
-        };
         *out = ae::AEGP_StreamValue2 {
             streamH: h,
-            val: ae::AEGP_StreamVal2 { arbH: arb.cast() },
+            // SAFETY: all-zero is a valid AEGP_StreamVal2 (a null handle).
+            val: unsafe { std::mem::zeroed() },
         };
         return ok();
     }
@@ -1015,21 +1014,7 @@ unsafe extern "C" fn new_value(
             *out = ae::AEGP_StreamValue2 { streamH: h, val };
             ok()
         }
-        Err(what) => not_given(what),
-    }
-}
-
-/// The layer seconds of time `t` in `mode`.
-fn param_seconds(frame: &FrameCall, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> f64 {
-    let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
-    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
-        seconds
-    } else {
-        layer_seconds(
-            &frame.when,
-            ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode,
-            seconds,
-        )
+        Err(what) => not_given(&what),
     }
 }
 
@@ -1050,11 +1035,7 @@ unsafe extern "C" fn dispose_value(value: *mut ae::AEGP_StreamValue2) -> ae::A_E
         _ => false,
     };
     if arbitrary {
-        // SAFETY: an arbitrary value's member is `arbH`, from `new_value`.
-        unsafe {
-            crate::host::dispose_handle(v.val.arbH.cast());
-            v.val.arbH = std::ptr::null_mut();
-        }
+        // (Empty, as `new_value` gives it.)
         return ok();
     }
     let kind = match s {
@@ -1109,7 +1090,7 @@ unsafe extern "C" fn layer_stream_value(
         which: which as i32,
     };
     let value = match frame {
-        Some(frame) => value_at(frame, s, mode, t).map_err(not_given),
+        Some(frame) => value_at(frame, s, mode, t).map_err(|what| not_given(&what)),
         None if super::idle::layer(layer).is_some() => {
             idle_value(id, which as i32, mode, t, pre_expression)
         }
@@ -1515,7 +1496,7 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::{Call, World};
     use bae_aex_host::ipc::{
@@ -1542,6 +1523,7 @@ mod tests {
                 duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -1549,12 +1531,13 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         }
     }
 
     /// A frame of an effect on layer 1 (whose position is (10, 20), keyed)
     /// with a slider keyed at 0 s (hold) and 1 s, and one closed mask.
-    fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
+    pub(in crate::aegp) fn with_frame<T>(f: impl FnOnce(&mut FrameCall) -> T) -> T {
         let comp = [CompLayer {
             id: 1,
             start: 0.0,
@@ -1646,9 +1629,11 @@ mod tests {
         })
     }
 
-    /// Arbitrary data is a copy the plug-in disposes of; a value no call
-    /// filled, or a handle that is not one, is passed over (Trapcode
-    /// Particular disposes of a value whose call failed).
+    /// As AE 26.2.1 answers (the probe's arbitrary data, 8 to 32 bits, keyframed
+    /// or not): arbitrary data is an empty value of the stream, and disposing of
+    /// it does nothing. A call that fails leaves the value as it was, and a
+    /// value with a handle that was never given out is passed over (Trapcode
+    /// Particular disposes of what a failed call left).
     #[test]
     fn arbitrary_data_and_values_left_unfilled() {
         with_frame(|frame| {
@@ -1664,28 +1649,26 @@ mod tests {
             };
             let layer_time = ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode;
             let h = new_stream(StreamRef::Param(2));
+            let stale = 0x7274_5320_5047_4541_usize;
             // SAFETY: a stream of the running frame; out values are locals.
             unsafe {
                 let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                v.val.arbH = stale as _;
                 assert_eq!(new_value(0, h, layer_time, &now, 0, &mut v), ok());
-                let copy: ae::PF_Handle = v.val.arbH.cast();
-                assert!(!copy.is_null() && copy != data);
-                assert_eq!(crate::host::handle_bytes(copy), [1, 2, 3, 4]);
+                assert_eq!(v.streamH, h);
+                assert!(v.val.arbH.is_null());
                 assert_eq!(dispose_value(&mut v), ok());
                 assert!(v.val.arbH.is_null());
-                assert_eq!(crate::host::handle_bytes(data), [1, 2, 3, 4]);
-                // A value whose call failed is empty; stale bytes are not a
-                // stream.
-                let mut stale: ae::AEGP_StreamValue2 = std::mem::zeroed();
-                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
+                // What a failed call leaves is what was there.
+                let mut left: ae::AEGP_StreamValue2 = std::mem::zeroed();
+                left.streamH = stale as ae::AEGP_StreamRefH;
                 assert_ne!(
-                    new_value(0, stale.streamH, layer_time, &now, 0, &mut stale),
+                    new_value(0, left.streamH, layer_time, &now, 0, &mut left),
                     ok()
                 );
-                assert!(stale.streamH.is_null());
-                stale.streamH = 0x7274_5320_5047_4541_usize as ae::AEGP_StreamRefH;
-                assert_eq!(dispose_value(&mut stale), ok());
-                assert_ne!(dispose_stream(stale.streamH), ok());
+                assert_eq!(left.streamH as usize, stale);
+                assert_eq!(dispose_value(&mut left), ok());
+                assert_ne!(dispose_stream(left.streamH), ok());
                 assert_eq!(dispose_stream(h), ok());
                 assert_ne!(dispose_stream(h), ok(), "once");
                 crate::host::dispose_handle(data);

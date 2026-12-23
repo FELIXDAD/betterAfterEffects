@@ -313,6 +313,7 @@ impl Module {
             layer: dialog.layer,
             scale: 1.0,
             linear: false,
+            asked: None,
         };
         (when, layer_size(when.layer.bounds, false, [1, 1], 1.0))
     }
@@ -579,6 +580,7 @@ pub(super) mod tests {
                 duration: 5.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 64.0, 32.0],
                 comp_background: [0.0; 3],
                 to_world: None,

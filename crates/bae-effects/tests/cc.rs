@@ -48,6 +48,152 @@ fn b(id: u32, v: bool) -> (u32, Value) {
     (id, Value::Bool(v))
 }
 
+/// CC Light Burst 2.5 with its light in the middle of `input` (641 × 361): red and
+/// alpha at `x`, `y`.
+fn burst(input: &Pixels, length: f64, kind: i64, more: &[(u32, Value)]) -> Option<Pixels> {
+    let gpu = context()?;
+    let mut params = vec![p(1, 320., 180.), f(2, 100.), f(3, length), i(4, kind)];
+    params.extend_from_slice(more);
+    let fx = builtin("CC Light Burst 2.5");
+    Some(run(&gpu, F32, fx, params, input, input.rect, 1.))
+}
+
+#[test]
+fn light_burst_draws_what_ae_does() {
+    let rect = IRect::from_size(641, 361);
+    let dot = Pixels::new(rect, |x, y| {
+        let v = f32::from(u8::from((x, y) == (420, 120)));
+        [v, v, v, 1.]
+    });
+    let white = Pixels::new(rect, |_, _| [1.; 4]);
+    // What the dot leaves at four places of its ray; an even picture's red at two
+    // places, and alpha at the second (After Effects 26.2.1's plug-in, 32 bpc).
+    for (length, kind, along, even, alpha) in [
+        (50., 1, [0., 0.058, 0.0337, 0.0287], [1.2756, 1.143], 1.),
+        (-50., 1, [0.0523, 0.058, 0., 0.], [1.2756, 0.1629], 0.1425),
+        (50., 2, [0., 0.1109, 0.0408, 0.0187], [1.2756, 1.143], 1.),
+        (
+            50.,
+            3,
+            [0.0523, 0.058, 0.0337, 0.],
+            [1.2756, 0.7179],
+            0.6281,
+        ),
+        (100., 1, [0., 0.0315, 0.0153, 0.0257], [1.3535, 1.1615], 1.),
+    ] {
+        let Some(got) = burst(&dot, length, kind, &[]) else {
+            return;
+        };
+        for ((x, y), want) in [(410, 126), (420, 120), (430, 114), (440, 108)]
+            .into_iter()
+            .zip(along)
+        {
+            // (Two passes leave a single pixel softer.)
+            if length == 100. {
+                break;
+            }
+            let red = got.get(x, y)[0];
+            assert!(
+                (red - want).abs() < 0.001,
+                "{length} {kind}: {red}, AE {want}"
+            );
+        }
+        let got = burst(&white, length, kind, &[]).unwrap();
+        let (near, far) = (got.get(420, 120), got.get(630, 180));
+        for (red, want) in [(near[0], even[0]), (far[0], even[1]), (far[3], alpha)] {
+            assert!(
+                (red - want).abs() < 0.002,
+                "{length} {kind}: {red}, AE {want}"
+            );
+        }
+    }
+    // Set Color: its color as bright as the light. Halo Alpha: nothing of what is
+    // opaque, all of what is half transparent.
+    let blue = (7, Value::Color([0.2, 0.4, 1., 1.]));
+    let got = burst(&white, 50., 1, &[b(6, true), blue]).unwrap();
+    let c = got.get(420, 120);
+    assert!((c[0] - 0.2551).abs() < 0.002 && (c[2] - 1.2756).abs() < 0.002);
+    assert_eq!(
+        burst(&white, 50., 1, &[b(5, true)]).unwrap().get(420, 120),
+        [0.; 4]
+    );
+    let half = Pixels::new(rect, |_, _| [0.5; 4]);
+    let c = burst(&half, 50., 1, &[b(5, true)]).unwrap().get(420, 120);
+    assert!((c[0] - 1.2756).abs() < 0.002 && (c[3] - 1.).abs() < 0.002);
+}
+
+/// Long rays go in two passes: a ramp's average is what it is in the middle of the way.
+#[test]
+fn a_long_light_burst_is_as_a_short_one() {
+    let Some(gpu) = context() else { return };
+    let (width, height) = (1281, 721);
+    let rect = IRect::from_size(width, height);
+    let ramp = Pixels::new(rect, |x, y| [x as f32 / 1280., y as f32 / 720., 0., 1.]);
+    let fx = builtin("CC Light Burst 2.5");
+    for (length, kind) in [(50., 1), (100., 1), (100., 2), (100., 3), (60., 2)] {
+        let params = vec![p(1, 200., 100.), f(2, 0.), f(3, length), i(4, kind)];
+        let got = run(&gpu, F32, fx, params, &ramp, rect, 1.);
+        for (x, y) in [(1200, 600), (700, 500), (300, 700), (210, 105)] {
+            // (From there a ray leaves the picture.)
+            if kind == 3 && (x == 1200 || y == 700) {
+                continue;
+            }
+            let [dx, dy] = [x - 200, y - 100].map(|d| d as f32);
+            let span = length as f32 / 200.;
+            let count = (0.71 * dx.hypot(dy) * span).floor() + 2.;
+            let mean = match kind {
+                1 => 1. - span * 0.5 * (count - 1.) / count,
+                2 => 1. - span * (count - 1.) / (3. * count),
+                _ => 1. + span * 0.5 / count,
+            };
+            let want = [(200. + dx * mean) / 1280., (100. + dy * mean) / 720.];
+            let c = got.get(x, y);
+            for k in 0..2 {
+                let off = (c[k] - want[k]).abs();
+                assert!(off < 0.0015, "{length} {kind} at {x}, {y}: {c:?}, {want:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn plastic_leaves_out_what_its_cuts_say() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(501, 20);
+    let ramp = Pixels::new(rect, |x, _| {
+        let v = x as f32 / 500.;
+        [v, v, v, 1.]
+    });
+    let draw = |params: Vec<(u32, Value)>| {
+        let mut all = vec![f(4, 0.)];
+        all.extend(params);
+        run(&gpu, F32, builtin("CC Plastic"), all, &ramp, rect, 1.)
+    };
+    // Where Cut Min and Cut Max fall between two pixels their edge is as wide as one;
+    // which of the two is larger does not matter.
+    for cuts in [[f(6, 30.05), f(7, 60.05)], [f(6, 60.05), f(7, 30.05)]] {
+        let got = draw(cuts.to_vec());
+        for (x, want) in [
+            (100, 0.),
+            (150, 0.),
+            (151, 0.75),
+            (152, 1.),
+            (300, 1.),
+            (301, 0.25),
+            (302, 0.),
+        ] {
+            let alpha = got.get(x, 10)[3];
+            assert!((alpha - want).abs() < 0.02, "at {x}: {alpha}, AE {want}");
+        }
+        // The surface is steep where it begins.
+        let (plain, cut) = (draw(vec![]).get(156, 10)[0], got.get(156, 10)[0]);
+        assert!((cut / plain - 0.982).abs() < 0.01, "{cut} {plain}");
+    }
+    // AE Lights in a comp without any: the effect's own light.
+    let (own, none) = (draw(vec![]), draw(vec![i(26, 2)]));
+    assert_eq!(own.get(250, 10), none.get(250, 10));
+}
+
 #[test]
 fn lens_and_smear_read_where_ae_does() {
     check(

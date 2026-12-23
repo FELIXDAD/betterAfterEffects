@@ -7,7 +7,7 @@ fn shade(p:vec2f)->vec4f {
     let normal=normalize(vec3f(-slope,1.));
     let moved=-normal.xy*value(5)*value(6)*0.01*u.scale;
     let c=sample_source(p+moved*select(vec2f(0.75),vec2f(1.25),moved>vec2f(0.)));
-    if value(23)==2. {
+    if value(23)==2. && value(64)>0. {
         return vec4f(surface_lights(p,normal,fx_unpremult(c).rgb,value(17)*0.01,value(18)*0.01,value(19)*0.01,value(20),value(21)*0.01)*c.a,c.a);
     }
     let up=value(12)*0.01;

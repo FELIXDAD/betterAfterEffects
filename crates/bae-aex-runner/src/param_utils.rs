@@ -141,7 +141,9 @@ unsafe extern "C" fn update_param_ui(
     ok()
 }
 
-/// PF_GetCurrentState.
+/// PF_GetCurrentState. An effect may ask as soon as it has its own data, before
+/// there is a frame (AE 26.2.1 answers): a state that no frame has. A parameter
+/// there is not is error 3.
 unsafe extern "C" fn current_state(
     effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
@@ -157,10 +159,20 @@ unsafe extern "C" fn current_state(
             out.as_mut(),
         )
     };
-    match (frame.and_then(|f| state(f, index, span)), out) {
+    let state = match frame {
+        Some(f) => state(f, index, span),
+        None if effect_ref.is_null() => None,
+        None => Some(ae::PF_State {
+            reservedAL: [1, 0, 0, 0],
+        }),
+    };
+    match (state, out) {
         (Some(state), Some(out)) => {
             *out = state;
             ok()
+        }
+        (None, Some(_)) if !effect_ref.is_null() => {
+            crate::gaps::refused(ae::A_Err_PARAMETER as ae::PF_Err)
         }
         _ => bad(),
     }
@@ -634,6 +646,7 @@ mod tests {
                 duration: 10.0,
                 adjustment: false,
                 three_d: false,
+                solid: false,
                 bounds: [0.0, 0.0, 4.0, 4.0],
                 comp_background: [0.0; 3],
                 to_world: Some(IDENTITY),
@@ -641,6 +654,7 @@ mod tests {
                 id: 1,
             },
             linear: false,
+            asked: None,
         };
         let mut pixels = [0u8; 64];
         let mut input = World {

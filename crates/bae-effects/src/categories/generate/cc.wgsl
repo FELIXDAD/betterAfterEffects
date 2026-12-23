@@ -35,7 +35,7 @@ fn evaluate(p:vec2f)->vec4f {
     let lit=u.values[15].rgb*value(14u)*0.01;
     let shine=pow(max(0.0,reflect(-l,n).z),1.0/max(0.001,value(25u)))*value(24u)*0.01;
     var rgb=pigment*(value(22u)*0.01+lit*max(0.0,dot(l,n))*value(23u)*0.01)+lit*shine*mix(vec3f(1),pigment,value(26u)*0.01);
-    if value(28u)==2.0 { rgb=surface_lights(p,n,pigment,value(22u)*0.01,value(23u)*0.01,value(24u)*0.01,value(25u),value(26u)*0.01); }
+    if lit_by_scene(28u) { rgb=surface_lights(p,n,pigment,value(22u)*0.01,value(23u)*0.01,value(24u)*0.01,value(25u),value(26u)*0.01); }
     let out_alpha=alpha+base.a*(1.0-alpha);
     return output((rgb*alpha+base.rgb*base.a*(1.0-alpha))/max(0.00001,out_alpha),out_alpha);
 }

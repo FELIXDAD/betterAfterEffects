@@ -113,7 +113,7 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
          c.duration, c.bgColor, c.workAreaStart, c.workAreaDuration, c.displayStartTime, \
          c.shutterAngle, c.shutterPhase, c.motionBlur, c.motionBlurSamplesPerFrame, \
          c.motionBlurAdaptiveSampleLimit, c.frameBlending, c.draft3d, c.hideShyLayers, \
-         c.preserveNestedResolution, c.resolutionFactor[0], c.preserveNestedFrameRate]); }})()",
+         c.preserveNestedResolution, c.resolutionFactor[0], c.preserveNestedFrameRate, c.label, c.comment]); }})()",
         comp_expr(id)
     );
     let facts: Vec<Json> = serde_json::from_str(&run(&source).ok()?).ok()?;
@@ -142,6 +142,12 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
         preserve_resolution: on(18),
         downsample: f(19).max(1.0) as u32,
         preserve_frame_rate: on(20),
+        label: f(21) as i32,
+        comment: facts
+            .get(22)
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_owned(),
     };
     cache.push((stamp.now, info.clone()));
     Some(info)
@@ -245,6 +251,7 @@ fn read(f: &[Json]) -> Option<IdleLayer> {
                 duration: (num(5)? - num(4)?) / stretch.abs(),
                 adjustment: on(7),
                 three_d: on(8),
+                solid: false,
                 bounds: [0.0, 0.0, num(9)?, num(10)?],
                 comp_background: [0, 1, 2].map(channel),
                 to_world: None,
@@ -252,6 +259,7 @@ fn read(f: &[Json]) -> Option<IdleLayer> {
                 id: num(0)? as u32,
             },
             linear: false,
+            asked: None,
         },
         comp: num(1)? as u32,
         index: num(2)? as i32 - 1,
@@ -374,7 +382,7 @@ pub(super) fn source_of(l: &IdleLayer) -> Result<Option<bae_aex_host::ipc::Sourc
          var kind = s instanceof CompItem ? 'comp' : \
          (s.mainSource instanceof SolidSource ? 'solid' : 'footage'); \
          return j([s.id, kind, s.name, s.width, s.height, s.duration, s.frameRate, \
-         s.pixelAspect, !!s.hasVideo, !!s.hasAudio]);"
+         s.pixelAspect, !!s.hasVideo, !!s.hasAudio, s.label, s.comment]);"
     );
     let text = ask_layer(l, &body)?;
     let facts: Option<Vec<Json>> = serde_json::from_str(&text)
@@ -399,5 +407,7 @@ pub(super) fn source_of(l: &IdleLayer) -> Result<Option<bae_aex_host::ipc::Sourc
         pixel_aspect: num(7),
         has_video: f.get(8).and_then(Json::as_bool).unwrap_or(false),
         has_audio: f.get(9).and_then(Json::as_bool).unwrap_or(false),
+        label: num(10) as i32,
+        comment: text_at(11),
     }))
 }

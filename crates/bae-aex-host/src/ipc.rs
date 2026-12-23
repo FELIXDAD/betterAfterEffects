@@ -205,6 +205,9 @@ pub struct LayerInfo {
     pub adjustment: bool,
     /// A 3D layer.
     pub three_d: bool,
+    /// The effect gets one colour all over: a solid's, without masks or other effects
+    /// before it.
+    pub solid: bool,
     /// Its content's bounds in its pixels at full resolution (left, top,
     /// right, bottom), before effects.
     pub bounds: [f64; 4],
@@ -477,6 +480,12 @@ pub struct CompInfo {
     pub preserve_frame_rate: bool,
     /// The render's resolution as AE's downsample factor (1 full, 2 half).
     pub downsample: u32,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -727,6 +736,12 @@ pub struct SourceItem {
     pub has_video: bool,
     /// It has audio.
     pub has_audio: bool,
+    /// Its label colour, 0 none.
+    #[serde(default)]
+    pub label: i32,
+    /// Its comment in the Project panel.
+    #[serde(default)]
+    pub comment: String,
 }
 
 /// A layer stream's value (AEGP_LayerStream `which`), its components in
@@ -792,6 +807,10 @@ pub struct Frame {
     pub scale: f64,
     /// The output: it may reach outside the input (a glow).
     pub output: Rect,
+    /// What the plug-in is asked for, wherever its layer ends: AE asks for the same
+    /// all through a frame. `None`: for the output.
+    #[serde(default)]
+    pub asked: Option<Rect>,
     /// Where the effect's layer is in its comp.
     pub layer: LayerInfo,
     /// The working colour space is linear (else gamma-encoded).
@@ -816,11 +835,19 @@ impl Frame {
 /// region (and wrap it as a buffer of its own).
 pub const REGION_ALIGN: usize = 16384;
 
+/// Bytes after every world's pixels that are still its memory. AE 26.2.1
+/// leaves at least this many after the last row of every world it gives or
+/// makes (4 KiB more than the pixels, then rounded up by the allocator: measured
+/// on macOS): a plug-in that writes a little past the end (a vector's width) does
+/// no harm there.
+pub const WORLD_SLACK: usize = 4096;
+
 /// Bytes of frame memory that stay when later frames need less.
 const KEPT_FRAME_MEMORY: usize = 512 << 20;
 
 /// Where a frame's pixels are in the frame memory: the input, the other
-/// frames in their order, the output; each region aligned.
+/// frames in their order, the output; each region aligned, with at least
+/// [`WORLD_SLACK`] bytes after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameLayout {
     /// The input.
@@ -839,7 +866,7 @@ impl FrameLayout {
         let mut at = 0;
         let mut region = |len: usize| {
             let start = at;
-            at = (start + len).next_multiple_of(REGION_ALIGN);
+            at = (start + len + WORLD_SLACK).next_multiple_of(REGION_ALIGN);
             start..start + len
         };
         let input = region(frame.input_len());
@@ -2091,6 +2118,33 @@ mod ending_tests {
 mod tests {
     use super::*;
 
+    /// Every region of a frame's memory has room after it, as AE's worlds
+    /// have: also one exactly as long as the alignment (64 × 64, 8 bits).
+    #[test]
+    fn frame_regions_have_room_after_them() {
+        let frame = Frame {
+            width: 64,
+            height: 64,
+            origin: [0; 2],
+            depth: Depth::Eight,
+            scale: 1.0,
+            output: Rect {
+                left: 0,
+                top: 0,
+                right: 64,
+                bottom: 64,
+            },
+            asked: None,
+            layer: layer(),
+            linear: false,
+        };
+        let layout = FrameLayout::new(&frame, &[]);
+        assert_eq!(layout.input, 0..16384);
+        assert!(layout.output.start >= layout.input.end + WORLD_SLACK);
+        assert_eq!(layout.output.start % REGION_ALIGN, 0);
+        assert!(layout.len >= layout.output.end + WORLD_SLACK);
+    }
+
     /// A runner that writes much more than a pipe holds to its error output
     /// is not held up by it: the output is read as it comes.
     #[test]
@@ -2216,6 +2270,7 @@ done"#;
             depth: Depth::Eight,
             scale: 1.0,
             output: Rect::default(),
+            asked: None,
             layer: layer(),
             linear: false,
         };
@@ -2274,6 +2329,7 @@ done"#;
             duration: 1.0,
             adjustment: false,
             three_d: false,
+            solid: false,
             bounds: [0.0, 0.0, 8.0, 8.0],
             comp_background: [0.0; 3],
             to_world: None,
