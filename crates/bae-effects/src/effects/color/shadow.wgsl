@@ -85,6 +85,10 @@ fn doublings(amount:f32)->f32 {
     return line(amount,n[i],n[i+1u]);
 }
 var<workgroup> sums:array<vec4<f32>,256>;
+// Of each histogram: the level below which it has Black Clip's share of the
+// pixels, the one above which it has White Clip's, and how many there are.
+var<workgroup> ends:array<vec3<f32>,4>;
+var<workgroup> asked:array<vec2<f32>,64>;
 @compute @workgroup_size(8,8)
 fn percentiles(@builtin(local_invocation_index) lane:u32) {
     for(var part=0u;part<4u;part++) {
@@ -93,38 +97,42 @@ fn percentiles(@builtin(local_invocation_index) lane:u32) {
         sums[lane+64u*part]=sum;
     }
     workgroupBarrier();
-    if lane==0u {
+    if lane<4u {
+        let first=lane*64u;
         var all=0.;
-        for(var i=0u;i<64u;i++) { all+=dot(sums[192u+i],vec4<f32>(1)); }
+        for(var i=0u;i<64u;i++) { all+=dot(sums[first+i],vec4<f32>(1)); }
+        let black=all*u.black; let white=all*(1.-u.white);
+        var below=0.; var low=0.; var high=0.;
+        for(var i=0u;i<64u;i++) {
+            // The counts up to and with each of four levels.
+            let n=sums[first+i];
+            let upto=below+vec4<f32>(n.x,n.x+n.y,n.x+n.y+n.z,dot(n,vec4<f32>(1)));
+            low+=dot(select(vec4<f32>(0),vec4<f32>(1),upto<vec4<f32>(black)),vec4<f32>(1));
+            high+=dot(select(vec4<f32>(0),vec4<f32>(1),upto<vec4<f32>(white)),vec4<f32>(1));
+            below=upto.w;
+        }
+        ends[lane]=vec3<f32>(low,high,all);
+    }
+    workgroupBarrier();
+    // The automatic amounts go by the brightness, black where the clip would
+    // have it.
+    let least=min(ends[3].x,254.);
+    var partial=vec2<f32>(0);
+    for(var k=0u;k<4u;k++) {
+        let v=max(f32(lane*4u+k)-least,0.)*255./(255.-least);
+        partial+=sums[192u+lane][k]*asks(v);
+    }
+    asked[lane]=partial;
+    workgroupBarrier();
+    if lane==0u {
+        var sum=vec2<f32>(0);
+        for(var i=0u;i<64u;i++) { sum+=asked[i]; }
+        let amount=amounts(sum/max(ends[3].z,1e-8));
         // The clips stretch all channels alike. Black Clip: the lowest of the
-        // levels below which each has that share of the pixels. White Clip:
-        // the highest of those above, and at least the share itself.
-        var lo=1.; var hi=1.-u.white;
-        for(var part=0u;part<3u;part++) {
-            var below=0.; var low=0.; var high=0.;
-            for(var i=0u;i<256u;i++) {
-                let n=sums[part*64u+i/4u][i%4u];
-                below+=n;
-                if u.black>0. && below<all*u.black { low=f32(i+1u)/255.; }
-                if below<all*(1.-u.white) { high=f32(i+1u)/255.; }
-            }
-            lo=min(lo,low);
-            hi=max(hi,min(high,1.));
-        }
+        // three levels. White Clip: the highest, and at least the share itself.
+        var lo=min(ends[0].x,min(ends[1].x,ends[2].x))/255.;
+        var hi=max(1.-u.white,min(max(ends[0].y,max(ends[1].y,ends[2].y))/255.,1.));
         if hi<=lo { lo=0.; hi=1.; }
-        // The amounts go by the brightness, black where the clip would have it.
-        var least=0.; var below=0.;
-        for(var i=0u;i<256u;i++) {
-            below+=sums[192u+i/4u][i%4u];
-            if u.black>0. && below<all*u.black { least=f32(i+1u); }
-        }
-        least=min(least,254.);
-        var asked=vec2<f32>(0);
-        for(var i=0u;i<256u;i++) {
-            asked+=sums[192u+i/4u][i%4u]*asks(max(f32(i)-least,0.)*255./(255.-least));
-        }
-        asked/=max(all,1e-8);
-        let amount=amounts(asked);
         textureStore(dst,vec2<i32>(0),vec4<f32>(lo,hi,doublings(amount.x),doublings(amount.y)));
     }
 }
