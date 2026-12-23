@@ -192,8 +192,8 @@ fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
     let out = run(&gpu, F32, fx, vec![(2, Value::Float(-0.5))], &input, r, 1.0);
     let spread = out.get(2, 2);
     assert!(spread[3] > 0.1 && spread[3] < 0.5);
-    assert!((spread[0] - spread[3]).abs() < 1e-6);
-    assert!((spread[1] - 0.5 * spread[3]).abs() < 1e-6);
+    // Black: nothing is there, as beside a letter (AE 26.2.1).
+    assert_eq!(spread[..3], [0.0; 3]);
     // AE 26.2 at 0.5: about 3 of 255 two pixels out from a hard edge, less
     // from a one-pixel line.
     assert!(out.get(1, 2)[3] < 0.015, "{:?}", out.get(1, 2));
@@ -404,6 +404,115 @@ fn fill_uses_one_mask_or_both_through_the_render_graph() {
         assert_eq!(alpha(14), 1.);
         let green = half::f16::from_le_bytes(raw.pixel(14, 4)[2..4].try_into().unwrap()).to_f32();
         assert_eq!(green, if all { 0. } else { 0.75 });
+    }
+}
+
+/// What a wipe or a key takes away comes back with its colours when a later
+/// effect makes it visible, changed by the colour corrections in between; a blur
+/// loses them (AE 26.2.1: its presets Barn Doors and Clam Shell wipe the whole
+/// picture away and invert the alpha).
+#[test]
+fn revealed_pixels_have_the_colours_they_had() {
+    let Some(gpu) = context() else { return };
+    let mut comp = RenderComp::new(PrimPath::new("/comps/main").unwrap(), 32, 16);
+    comp.layers.push(RenderLayer::new(
+        PrimPath::new("/comps/main/layers/a").unwrap(),
+        LayerContent::Solid {
+            color: [0.75, 0.5, 0.25, 1.],
+            width: 32,
+            height: 16,
+        },
+    ));
+    let mut renderer = Renderer::new(gpu.clone());
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    let float = |v: f64| Value::Float(v);
+    let wipe = |amount: f64, angle: f64| {
+        let params = vec![(1, float(amount)), (2, float(angle))];
+        instance("ADBE Linear Wipe", params)
+    };
+    let invert = |channel| instance("ADBE Invert", vec![(1, Value::Int(channel))]);
+    let shown = instance("ADBE Shift Channels", vec![(1, Value::Int(9))]);
+    let mut levels = [0., 1., 1., 0., 1.].repeat(5);
+    (levels[23], levels[24]) = (1., 0.);
+    let levels = vec![
+        (1, Value::Int(5)),
+        (2, Value::FloatList(levels)),
+        (6, float(1.)),
+        (7, float(0.)),
+    ];
+    let levels = instance("ADBE Easy Levels2", levels);
+    let fill = vec![(2, Value::Color([0., 1., 0., 1.]))];
+    let fill = instance("ADBE Fill", fill);
+    let blur = instance("ADBE Gaussian Blur 2", vec![(1, float(4.))]);
+    let red = [0.75, 0.5, 0.25, 1.];
+    let none = [0.; 4];
+    // The left and the right half: the wipe takes the left first.
+    let spread = instance("ADBE Simple Choker", vec![(2, float(-30.))]);
+    let grown = vec![(1, Value::Int(2)), (2, float(20.)), (3, Value::Int(6))];
+    let grown = instance("ADBE Minimax", grown);
+    let cases = [
+        // First with a mask over the left.
+        (vec![invert(16)], none, red),
+        (vec![invert(1), invert(16)], none, [0.25, 0.5, 0.75, 1.]),
+        (vec![spread], red, red),
+        (vec![grown], red, red),
+        (vec![wipe(100., 90.), invert(16)], red, red),
+        (vec![wipe(50., 90.), wipe(50., -90.), invert(16)], red, red),
+        (vec![wipe(50., 90.), invert(16)], red, none),
+        (vec![wipe(50., 90.), levels], red, none),
+        (vec![wipe(50., 90.), shown], red, red),
+        (
+            vec![wipe(50., 90.), invert(1), invert(16)],
+            [0.25, 0.5, 0.75, 1.],
+            none,
+        ),
+        (
+            vec![wipe(50., 90.), fill, invert(16)],
+            [0., 1., 0., 1.],
+            none,
+        ),
+        // Twice inverted: the second reveals the right half.
+        (vec![wipe(50., 90.), invert(16), invert(16)], none, red),
+        (
+            vec![wipe(100., 90.), blur, invert(16)],
+            [0., 0., 0., 1.],
+            [0., 0., 0., 1.],
+        ),
+    ];
+    for (i, (effects, left, right)) in cases.into_iter().enumerate() {
+        let layer = &mut comp.layers[0];
+        layer.masks = match i {
+            0..4 => vec![rectangle_mask(&layer.path, "left", [0., 0., 20., 16.])],
+            _ => Vec::new(),
+        };
+        comp.layers[0].effects = effects;
+        for (k, effect) in comp.layers[0].effects.iter_mut().enumerate() {
+            effect.path = PrimPath::new(&format!("/comps/main/layers/a/effects/e{k}")).unwrap();
+        }
+        for resolution in [Resolution::Full, Resolution::Half] {
+            let request = RenderRequest {
+                resolution,
+                ..RenderRequest::full()
+            };
+            let frame = renderer.render_frame(&comp, &request).unwrap();
+            let raw = bae_gpu::transfer::read_texture(&gpu, &frame.image.texture).unwrap();
+            for (x, want) in [(4, left), (24, right)] {
+                let factor = resolution.factor();
+                let pixel = raw.pixel(x / factor, 8 / factor);
+                let got: [f32; 4] = std::array::from_fn(|c| {
+                    let at = pixel[2 * c..2 * c + 2].try_into().unwrap();
+                    half::f16::from_le_bytes(at).to_f32()
+                });
+                let close = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.004);
+                assert!(
+                    close,
+                    "case {i} at {x}, {resolution:?}: {got:?}, not {want:?}"
+                );
+            }
+        }
     }
 }
 

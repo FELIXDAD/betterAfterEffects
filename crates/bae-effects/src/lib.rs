@@ -44,6 +44,7 @@ pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
 mod gpu;
 mod ink;
+mod kept_colors;
 mod module;
 mod obsolete;
 mod params;
@@ -198,11 +199,7 @@ impl Builtin {
             Implementation::Declarative(fx) => fx.clone(),
             Implementation::Rust(fx) => fx.clone(),
         };
-        if ink::draws_from_ink(&self.info.match_name) {
-            Arc::new(ink::FromInk(effect))
-        } else {
-            effect
-        }
+        ink::told(effect)
     }
 
     /// The definition the app registers: [`Self::def`] with the parameters
