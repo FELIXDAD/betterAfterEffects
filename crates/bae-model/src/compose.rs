@@ -13,6 +13,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rustc_hash::FxHashSet;
+
 use crate::attr::AttrSpec;
 use crate::error::{ModelError, Result};
 use crate::event::{Change, EventOrigin, StageEvent};
@@ -91,8 +93,26 @@ impl Stage {
 
     // ---- composed queries ----
 
+    /// Whether a prim may have references. Without any a prim is what its
+    /// specs in the stack say, and nothing else is looked for.
+    pub(crate) fn may_refer(&self) -> bool {
+        self.sublayers().any(Sublayer::may_refer)
+    }
+
     /// All opinions about `path`, strongest first.
     pub fn opinions(&self, path: &PrimPath) -> Vec<Opinion<'_>> {
+        if !self.may_refer() {
+            let mut out = Vec::with_capacity(1);
+            out.extend(self.sublayers().filter_map(|layer| {
+                Some(Opinion {
+                    project: None,
+                    layer,
+                    path: path.clone(),
+                    spec: layer.spec(path)?,
+                })
+            }));
+            return out;
+        }
         let mut walk = Walk {
             out: Vec::new(),
             visited: Vec::new(),
@@ -173,7 +193,7 @@ impl Stage {
                 self.sublayers[id]
                     .spec_at(p)
                     .is_some_and(|s| s.specifier == Specifier::Def)
-            }) || self.is_defined_here(&PrimPath::from_ancestor(p))
+            }) || self.may_refer() && self.is_defined_here(&PrimPath::from_ancestor(p))
         })
     }
 
@@ -217,6 +237,32 @@ impl Stage {
         self.composed_children(path, None)
     }
 
+    /// [`Stage::children`] of type `t`; none when `path` is no prim.
+    pub fn children_of_type(&self, path: &PrimPath, t: &PrimType) -> Vec<PrimPath> {
+        if !self.has_prim(path) {
+            return Vec::new();
+        }
+        if let [only] = &self.stack[..]
+            && !self.may_refer()
+        {
+            let layer = &self.sublayers[only];
+            let out = layer.defined_children(path, Some(t)).cloned();
+            let mut out: Vec<PrimPath> = out.collect();
+            layer.orders.compose(path, &mut out);
+            return out;
+        }
+        let mut out = self.children(path);
+        out.retain(|c| self.type_of(c) == Some(t));
+        out
+    }
+
+    /// The strongest type opinion about `path`.
+    pub(crate) fn type_of(&self, path: &PrimPath) -> Option<&PrimType> {
+        self.opinions(path)
+            .into_iter()
+            .find_map(|o| o.spec.prim_type.as_ref())
+    }
+
     pub(crate) fn children_without_order(
         &self,
         path: &PrimPath,
@@ -226,6 +272,9 @@ impl Stage {
     }
 
     fn composed_children(&self, path: &PrimPath, skip: Option<&SublayerId>) -> Vec<PrimPath> {
+        if !self.may_refer() {
+            return self.stacked_children(path, skip);
+        }
         let mut out: Vec<PrimPath> = Vec::new();
         let opinions = self.opinions(path);
         let mut sources = opinions.len();
@@ -262,10 +311,56 @@ impl Stage {
         out
     }
 
+    /// [`Self::composed_children`] without references: the prims are their
+    /// specs, so nothing is composed and no path is made.
+    fn stacked_children(&self, path: &PrimPath, skip: Option<&SublayerId>) -> Vec<PrimPath> {
+        let layers = || self.stack.iter().rev().map(|id| &self.sublayers[id]);
+        if self.stack.len() == 1 {
+            let mut out: Vec<PrimPath> = layers()
+                .flat_map(|l| l.defined_children(path, None))
+                .cloned()
+                .collect();
+            if out.len() > 1 && Some(&self.stack[0]) != skip {
+                self.sublayers[&self.stack[0]]
+                    .orders
+                    .compose(path, &mut out);
+            }
+            return out;
+        }
+        // A child is where the weakest that says something about it has it,
+        // also when only a stronger one has a `def` for it.
+        let mut out: Vec<PrimPath> = layers().flat_map(|l| l.children(path)).collect();
+        let mut seen = FxHashSet::default();
+        out.retain(|c| seen.insert(c.clone()));
+        let defined = |c: &PrimPath| {
+            layers().any(|l| l.spec(c).is_some_and(|s| s.specifier == Specifier::Def))
+        };
+        out.retain(defined);
+        if out.len() > 1 {
+            let says = |l: &&Sublayer| path.is_root() || l.spec(path).is_some();
+            for layer in layers().filter(|l| Some(l.id()) != skip).filter(says) {
+                layer.orders.compose(path, &mut out);
+            }
+        }
+        out
+    }
+
     /// All prims, depth-first pre-order (excluding the pseudo-root).
     pub fn traverse(&self) -> Vec<PrimPath> {
+        self.walk(self.children(&PrimPath::root()))
+    }
+
+    /// The prim at `path` and all below it, as [`Stage::traverse`] has them.
+    pub(crate) fn subtree(&self, path: &PrimPath) -> Vec<PrimPath> {
+        match path.is_root() {
+            true => self.traverse(),
+            false if self.has_prim(path) => self.walk(vec![path.clone()]),
+            false => Vec::new(),
+        }
+    }
+
+    fn walk(&self, mut stack: Vec<PrimPath>) -> Vec<PrimPath> {
         let mut out = Vec::new();
-        let mut stack = self.children(&PrimPath::root());
         stack.reverse();
         while let Some(p) = stack.pop() {
             let mut kids = self.children(&p);
@@ -280,7 +375,7 @@ impl Stage {
     /// all of them, as [`Stage::traverse`] does, unless there are references.
     pub fn prims_with(&self, attr: &str) -> Vec<PrimPath> {
         let layers = || self.stack.iter().map(|id| &self.sublayers[id]);
-        let mut found: Vec<PrimPath> = if layers().any(Sublayer::has_references) {
+        let mut found: Vec<PrimPath> = if layers().any(Sublayer::may_refer) {
             let says = |p: &PrimPath| self.attr_opinion(p, attr).is_some();
             self.traverse().into_iter().filter(says).collect()
         } else {
@@ -360,6 +455,9 @@ impl Stage {
 
     /// Add the changes that referencing prims see (same-project references, nested).
     pub(crate) fn expand_through_references(&mut self, event: &mut StageEvent) {
+        if !self.may_refer() {
+            return;
+        }
         let index = self.ref_index.get_or_insert_with(|| {
             let mut index = Vec::new();
             for layer in self.sublayers.values() {

@@ -8,6 +8,7 @@ use bae_ui::{Invocation, Panel, PanelContext, PanelId, PanelKind, PanelRequests}
 use egui::{Event, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use serde_json::json;
 
+use crate::comp_effects::CompEffects;
 use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
@@ -7787,8 +7788,11 @@ fn the_effects_that_render_in_a_comp_are_found_once() {
             json!({"path": p, "attr": attr, "value": {"type": "bool", "value": false}}),
         );
     };
+    // What it keeps from look to look is what there is.
+    let kept = std::cell::RefCell::new(CompEffects::default());
     let found = |h: &Harness, comp: &PrimPath| {
-        let mut f = crate::gpu_preview::comp_effects(&h.stage, comp);
+        let mut f = CompEffects::default().of(&h.stage, comp);
+        assert_eq!(kept.borrow_mut().of(&h.stage, comp), f);
         f.sort();
         f
     };
@@ -7893,18 +7897,18 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
             .clone()
     };
     apply(&mut h, "ADBE Gaussian Blur 2");
-    assert!(!crate::gpu_preview::comp_may_wait(
-        &h.stage, &comp, &effects
-    ));
+    let may_wait = |h: &Harness| {
+        let names = CompEffects::default().of(&h.stage, &comp);
+        crate::comp_effects::may_wait(&names, &effects)
+    };
+    assert!(!may_wait(&h));
     let fx = apply(&mut h, "ADBE Fill");
-    assert!(crate::gpu_preview::comp_may_wait(&h.stage, &comp, &effects));
+    assert!(may_wait(&h));
     h.run(
         "attr.set",
         json!({"path": fx, "attr": "enabled", "value": {"type": "bool", "value": false}}),
     );
-    assert!(!crate::gpu_preview::comp_may_wait(
-        &h.stage, &comp, &effects
-    ));
+    assert!(!may_wait(&h));
 }
 
 /// GPU work the system stopped is drawn again, but not for ever: a frame it
@@ -8002,7 +8006,8 @@ fn the_comp_shown_is_looked_at_once_per_change_and_not_while_busy() {
 /// finds is the same as a new look's either way.
 #[test]
 fn edits_that_change_no_effect_do_not_look_at_the_comp_again() {
-    use crate::gpu_preview::{PrepareKey, comp_effects, effects_may_differ};
+    use crate::{comp_effects::may_differ, gpu_preview::PrepareKey};
+    let comp_effects = |stage: &Stage, comp| CompEffects::default().of(stage, comp);
     let mut h = Harness::new();
     let mut modules = bae_app::AppBuilder::new();
     modules.add_module(bae_effects::EffectsModule);
@@ -8043,8 +8048,8 @@ fn edits_that_change_no_effect_do_not_look_at_the_comp_again() {
         let since = seen.1;
         h.run("attr.set", edit);
         let now = at(&h);
-        assert_eq!(effects_may_differ(&h.stage, since), again, "{what}");
-        key.carry_over(&now, |since| !effects_may_differ(&h.stage, since));
+        assert_eq!(may_differ(&h.stage, since), again, "{what}");
+        key.carry_over(&now, |since| !may_differ(&h.stage, since));
         assert_eq!(key.due(now.clone(), false), again, "{what}");
         if !again {
             assert_eq!(comp_effects(&h.stage, &comp), found, "{what}: nothing new");
@@ -8057,7 +8062,7 @@ fn edits_that_change_no_effect_do_not_look_at_the_comp_again() {
         "effect.apply",
         json!({"layers": [solid], "match_name": "ADBE Fill"}),
     );
-    assert!(effects_may_differ(&h.stage, since), "an effect added");
+    assert!(may_differ(&h.stage, since), "an effect added");
 }
 
 /// Properties marks the transform properties a sublayer above the edit
@@ -8245,19 +8250,37 @@ fn footage_is_rechecked_after_footage_edits_only() {
     // frame).
     let before = h.stage.revision();
     let _ = h.stage.changes_since(before);
+    let items = h.stage.prims_of(&bae_model::PrimType::ASSET);
     h.run(
         "attr.set",
         json!({"path": solid, "attr": "transform:position",
                "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
     );
-    assert!(!footage_changed(&h.stage, before));
+    assert!(!footage_changed(&h.stage, before, &items));
+    // A layer of no item of its own, or of one that is there.
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "text", "text": "a"}),
+    );
+    h.run("layer.duplicate", json!({"layers": [solid]}));
+    assert!(!footage_changed(&h.stage, before, &items));
+    let named = |h: &mut Harness, name: &str| {
+        let item = items[0].clone();
+        let value = json!({"type": "string", "value": name});
+        h.run(
+            "attr.set",
+            json!({"path": item, "attr": "name", "value": value}),
+        );
+    };
+    named(&mut h, "Another");
+    assert!(footage_changed(&h.stage, before, &items));
     let before = h.stage.revision();
-    // Prims created (a footage item, or anything else): checked again.
+    // A new item.
     h.run(
         "layer.create",
         json!({"comp": comp, "kind": "solid", "color": [0.0, 1.0, 0.0, 1.0]}),
     );
-    assert!(footage_changed(&h.stage, before));
+    assert!(footage_changed(&h.stage, before, &items));
 }
 
 /// The selected layers a viewer loop goes through are the same, in the same
