@@ -3667,9 +3667,9 @@ fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
     assert!(err.unwrap_err().contains("unknown effect"));
 }
 
-/// An AE preset's contents: a mask (in fractions of a sourced layer's size)
-/// and a text path naming it. On a text layer the path follows the pasted
-/// mask; a solid takes the mask scaled to its size and has no text path.
+/// An AE preset's contents: a mask (in pixels from the layer's middle) and a
+/// text path naming it. On a text layer the path follows the pasted mask; a
+/// solid takes the mask around its middle and has no text path.
 #[test]
 fn preset_contents_paste_into_each_layer_and_references_follow() {
     use bae_model::{BezierPath, PrimSpec, PrimTree, PrimType};
@@ -3685,9 +3685,9 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
         bae_model::AttrSpec::with_value(Value::String("Circle".into())),
     );
     let square = BezierPath {
-        vertices: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+        vertices: vec![[-30.0, -40.0], [30.0, -40.0], [30.0, 40.0], [-30.0, 40.0]],
         in_tangents: vec![[0.0, 0.0]; 4],
-        out_tangents: vec![[0.0, 0.0]; 4],
+        out_tangents: vec![[5.0, 0.0]; 4],
         closed: true,
         ..Default::default()
     };
@@ -3716,13 +3716,16 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     let [solid_mask] = &masks(&solid)[..] else {
         panic!("{:?}", masks(&solid))
     };
-    match fx.value(solid_mask, "path") {
-        Some(Value::Bezier(b)) => assert_eq!(b.vertices[2], [200.0, 100.0]),
+    let corner = |mask: &PrimPath| match fx.value(mask, "path") {
+        Some(Value::Bezier(b)) => (b.vertices[2], b.out_tangents[2]),
         other => panic!("{other:?}"),
-    }
+    };
+    assert_eq!(corner(solid_mask), ([130.0, 90.0], [5.0, 0.0]));
     let [text_mask] = &masks(&text)[..] else {
         panic!("{:?}", masks(&text))
     };
+    // AE 26.2.1: half a pixel on text and shape layers.
+    assert_eq!(corner(text_mask), ([30.5, 40.5], [5.0, 0.0]));
     assert_eq!(
         fx.value(&text, "text:path"),
         Some(Value::PrimRef(text_mask.clone()))
