@@ -1775,6 +1775,15 @@ unsafe extern "C" fn checkout_layer(
     let Some(result) = (unsafe { result.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
+    // The input, or a layer parameter: AE refuses others.
+    let of_a_layer = index == 0
+        || usize::try_from(index)
+            .ok()
+            .and_then(|i| frame.defs.get(i))
+            .is_some_and(|def| def.param_type == ae::PF_Param_LAYER);
+    if !of_a_layer {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
     let asked_time = LayerTime {
         time: what_time,
         scale: time_scale,
@@ -1824,7 +1833,10 @@ unsafe extern "C" fn checkout_layer(
     // What it asked for of the layer (AE), the picture it gets.
     result.result_rect = asked;
     result.max_result_rect = bounds;
-    result.par = ae::PF_RationalScale { num: 1, den: 1 };
+    // (AE has no shape for what is not there.)
+    if checkout != Checkout::Nothing {
+        result.par = ae::PF_RationalScale { num: 1, den: 1 };
+    }
     result.ref_width = bounds.right - bounds.left;
     result.ref_height = bounds.bottom - bounds.top;
     frame.checkouts.push((checkout_id, checkout, asked));
@@ -4385,7 +4397,9 @@ impl Module {
             minor: ae::PF_PLUG_IN_SUBVERS as _,
         };
         d.appl_id = i32::from_be_bytes(*b"FXTC");
-        d.num_params = self.params.len().max(1) as _;
+        // (`num_params` stays 0, as in AE 26.2.1 at every command but PARAMS_SETUP.)
+        d.serial_num = i32::MIN;
+        d.what_cpu = 3;
         d.time_scale = 1;
         d.time_step = 1;
         d.local_time_step = 1;
@@ -4404,6 +4418,9 @@ impl Module {
         call: &mut Call,
     ) -> Result<ae::PF_OutData, Error> {
         let mut in_data = self.in_data(call);
+        if cmd == ae::PF_Cmd_PARAMS_SETUP as u32 {
+            in_data.num_params = 1;
+        }
         self.run(
             cmd,
             name,
@@ -6543,6 +6560,8 @@ pub(crate) mod tests {
             &[],
             false,
             |call| {
+                // SAFETY: all-zero is a valid PF_ParamDef: a layer.
+                call.frame.as_mut().unwrap().defs = vec![unsafe { std::mem::zeroed() }; 5];
                 let frame = call.frame.as_mut().unwrap();
                 frame.others.push((0, at(-1), empty.layer()));
                 frame.layer_ids.push((3, 9));
@@ -6585,6 +6604,42 @@ pub(crate) mod tests {
                 assert_eq!(*wanted, [(0, at(-2)), (3, at(-2))]);
             },
         );
+    }
+
+    /// AE 26.2.1 refuses to check out what is not a layer.
+    #[test]
+    fn only_layers_are_checked_out() {
+        let mut pixels = [0u8; 4 * 2 * 4];
+        let mut input = World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels[..],
+        };
+        // SAFETY: all-zero is a valid PF_ParamDef: a layer.
+        let mut defs: [ae::PF_ParamDef; 3] = unsafe { std::mem::zeroed() };
+        defs[2].param_type = ae::PF_Param_FLOAT_SLIDER;
+        Call::running_frame(still_frame(), &mut input, &mut [], &[], false, |call| {
+            call.frame.as_mut().unwrap().defs = defs.to_vec();
+            let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+            let checkout = |index| {
+                // SAFETY: all-zero is a valid request and result; a running frame.
+                unsafe {
+                    let request: ae::PF_RenderRequest = std::mem::zeroed();
+                    let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                    result.ref_width = 77;
+                    let err = checkout_layer(effect, index, 5, &request, 0, 1, 30, &mut result);
+                    (err, result.ref_width, result.par.num)
+                }
+            };
+            let refused = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            assert_eq!(checkout(0), (0, 4, 1));
+            // A layer parameter without a layer: there, and nothing.
+            assert_eq!(checkout(1), (0, 0, 0));
+            assert_eq!(checkout(2), (refused, 77, 0));
+            assert_eq!(checkout(9), (refused, 77, 0));
+        });
     }
 
     /// AE 26.2.1: a plug-in gets the part of its layer it asks for, as big as
