@@ -33,6 +33,8 @@
     app.project.bitsPerChannel = 8;
     app.project.linearBlending = false;
     try { app.project.workingSpace = ""; } catch (ignored) {}
+    // A new project keeps what the last script chose.
+    try { app.project.linearizeWorkingSpace = false; } catch (ignored) {}
 
     var footage = {};
     function input(name) {
