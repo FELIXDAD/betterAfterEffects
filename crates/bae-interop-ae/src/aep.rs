@@ -3013,8 +3013,11 @@ fn gradient(xml: &str) -> Option<GradientColors> {
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box
-/// (a fraction of the layer's size, or pixels), and per vertex three points
-/// inside the box: the vertex, its out handle, the next vertex's in handle.
+/// (a fraction of the layer's size, or pixels), and per vertex three points:
+/// the vertex, its out handle, the next vertex's in handle. A project keeps
+/// their places in the box (0 to 1), a preset (.ffx) the points themselves:
+/// their bounds are the box then (all 256 paths of the presets AE 26.2.1
+/// ships with).
 fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
     let head = Fields(shap.child(b"shph")?.data);
     let closed = head.u8(3)? & 0x08 == 0;
@@ -3026,12 +3029,26 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
     if size != 8 || n % 3 != 0 || data.len() < n * 8 {
         return None;
     }
-    let point = |i: usize| -> [f64; 2] {
+    let stored = |i: usize| -> [f64; 2] {
         let f = Fields(&data[i * 8..]);
-        let (u, v) = (
-            f.f32(0).map_or(0.0, f64::from),
-            f.f32(4).map_or(0.0, f64::from),
-        );
+        [0, 4].map(|o| f.f32(o).map_or(0.0, f64::from))
+    };
+    let bounds = |axis: usize| {
+        let all = (0..n).map(|i| stored(i)[axis]);
+        all.fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], x| {
+            [lo.min(x), hi.max(x)]
+        })
+    };
+    let same = |[lo, hi]: [f64; 2], from: f64, to: f64| {
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-3;
+        near(lo, from) && near(hi, to)
+    };
+    let own = same(bounds(0), left, right) && same(bounds(1), top, bottom);
+    let point = |i: usize| -> [f64; 2] {
+        let [u, v] = stored(i);
+        if own {
+            return [u * w, v * h];
+        }
         [
             (left + u * (right - left)) * w,
             (top + v * (bottom - top)) * h,
