@@ -120,3 +120,13 @@ scene(65, null, function (c, n) {
 });
 scene(66, null, function (c, n) { probe(solid(c, "smaller", 100, 60), n, LEGACY); });
 scene(67, null, function (c, n) { probe(solid(c, "nothing", 100, 60), n, LEGACY); });
+(function () {
+  var rates = [6, 10, 12, 15, 24, 30, 48, 50, 59.94, 100, 120, 14.985, 99], i, c, l;
+  for (i = 0; i < rates.length; i += 1) {
+    c = comp("c" + (70 + i), 64, 40, 4, rates[i]); l = solid(c, "rate", 64, 40); probe(l, 70 + i);
+    scenes.push({ name: "c" + (70 + i), times: [0.5] });
+  }
+}());
+scene(83, [0.5], function (c, n) { c.duration = 7300; probe(solid(c, "long", 64, 40), n); });
+scene(84, [0.5], function (c, n) { var l = solid(c, "a bit slower", 64, 40); l.stretch = 120; l.startTime = 0; probe(l, n); });
+scene(85, [0.5], function (c, n) { var l = solid(c, "backwards slower", 64, 40); l.stretch = -200; l.startTime = 3; probe(l, n); });

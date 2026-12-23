@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use after_effects_sys as ae;
 
-use crate::Moment;
+use crate::{Moment, log};
 
 macro_rules! say {
     ($say:expr, $key:expr, $($value:tt)*) => {
@@ -32,8 +32,17 @@ const PARTS: [(i32, &str, [i32; 4]); 6] = [
 ];
 
 pub fn ask(m: &mut Moment<'_>) {
-    let mut lines = Vec::new();
-    let mut say = |key: String, value: String| lines.push((key, value));
+    // Written at once: where a host stops is after the last answer.
+    let condition = m.condition();
+    let mut say = |key: String, value: String| {
+        let (name, situation) = key.split_once('|').unwrap_or((&key, ""));
+        let under = match situation {
+            "" => condition.clone(),
+            s => format!("{s} | {condition}"),
+        };
+        log::note(name, &under, "", &value);
+        log::at(&format!("pixels, after {name} {situation}: {condition}"));
+    };
     // SAFETY: the host's structs of this command.
     unsafe {
         let i: *mut ae::PF_InData = &mut *m.i;
@@ -56,21 +65,13 @@ pub fn ask(m: &mut Moment<'_>) {
                 );
                 seen.push((name.to_string(), w));
             }
-            let mut w = std::ptr::null_mut();
-            let err = pixels((*i).effect_ref, 499, &mut w);
-            say!(
-                say,
-                "PF_SmartRenderExtra.checkout_layer_pixels|never asked for",
-                "{err} {}",
-                crate::moment::null(w)
-            );
             for _ in 0..2 {
                 let mut w = std::ptr::null_mut();
                 let err = (*x.cb).checkout_output.unwrap()((*i).effect_ref, &mut w);
                 say!(say, "PF_SmartRenderExtra.checkout_output", "{err}");
                 seen.push(("output".into(), w));
             }
-            for id in [401, 499] {
+            for id in [401] {
                 let err = (*x.cb).checkin_layer_pixels.unwrap()((*i).effect_ref, id);
                 say!(
                     say,
@@ -94,10 +95,6 @@ pub fn ask(m: &mut Moment<'_>) {
             }
             _ => {}
         }
-    }
-    for (key, value) in lines {
-        let (name, situation) = key.split_once('|').unwrap_or((&key, ""));
-        m.note(name, situation, "", value);
     }
 }
 
@@ -151,13 +148,9 @@ unsafe fn pre_render(m: &mut Moment<'_>, say: Say<'_>) {
             );
             checkout(name, err as i32, &result, say);
         }
-        // The same id again; no such parameter; one that is no layer.
-        for (name, index, id) in [
-            ("id_again", 0, 401),
-            ("no_parameter", 99, 498),
-            ("no_layer", 1, 497),
-            ("layer_parameter", 2, 496),
-        ] {
+        // (An id again, a parameter there is not, one that is no layer: AE 26.2.1
+        // does not come back from one of them.)
+        for (name, index, id) in [("layer_parameter", 2, 496)] {
             let mut result = zero();
             let err = checkout_layer(
                 i.effect_ref,
