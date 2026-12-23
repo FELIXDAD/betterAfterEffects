@@ -34,6 +34,8 @@ enum Shared {
 pub fn shared_context() -> Option<Arc<GpuContext>> {
     static SHARED: OnceLock<Shared> = OnceLock::new();
     let shared = SHARED.get_or_init(|| {
+        #[cfg(windows)]
+        keep_compiled_shaders();
         match GpuContext::new_headless(GpuContextDescriptor::default().with_env()) {
             Ok(ctx) => Shared::Ready(ctx),
             Err(error @ GpuError::NoAdapter { .. }) => Shared::NoAdapter(error.to_string()),
@@ -50,6 +52,17 @@ pub fn shared_context() -> Option<Arc<GpuContext>> {
             None
         }
         Shared::Failed(error) => panic!("GPU context creation failed: {error}"),
+    }
+}
+
+/// Keeps the shaders FXC compiles in the build's target directory: those of
+/// all effects take minutes, and most test programs draw with the same ones.
+#[cfg(windows)]
+fn keep_compiled_shaders() {
+    let exe = std::env::current_exe().unwrap_or_default();
+    // Cargo marks its target directory with this file.
+    if let Some(target) = (exe.ancestors()).find(|dir| dir.join("CACHEDIR.TAG").is_file()) {
+        crate::set_fxc_cache_directory(target.join("fxc"), None);
     }
 }
 

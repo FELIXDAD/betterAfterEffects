@@ -406,6 +406,46 @@ fn light_and_vignette_shade_as_in_ae() {
 }
 
 #[test]
+fn flo_motion_reads_where_ae_does() {
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 6.),
+            p(4, 320., 180.),
+            f(5, -4.),
+            b(6, false),
+            f(8, 1.),
+        ],
+        [
+            at(62.5, 59.0),
+            at(279.8, 122.5),
+            at(305.4, 188.4),
+            at(350.4, 76.9),
+            at(334.2, 197.0),
+        ],
+    );
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 20.),
+            p(4, 320., 180.),
+            f(5, 0.),
+            b(6, false),
+            f(8, 1.5),
+        ],
+        [
+            at(72.0, 61.0),
+            at(235.4, 105.5),
+            at(284.8, 187.5),
+            at(378.3, 52.0),
+            at(326.5, 243.4),
+        ],
+    );
+}
+
+#[test]
 fn spheres_and_cylinders_show_what_ae_does() {
     // Only ambient light: the picture as it lies on them.
     let sphere = |more: &[(u32, Value)]| {
@@ -517,6 +557,9 @@ fn extreme_controls_draw_finite_pixels() {
         "CC Cylinder",
         "CC Glass",
         "CC Plastic",
+        "CC Flo Motion",
+        "CC Light Wipe",
+        "CC Mr. Smoothie",
     ] {
         let fx = builtin(name);
         let mut rng = Rng::of(name);

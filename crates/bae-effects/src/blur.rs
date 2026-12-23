@@ -14,8 +14,9 @@
 //! **Box** ([`plan_box`], [`encode_box`]): AE Fast Box Blur, iterated
 //! horizontal/vertical box filters of width 2r+1 (fractional r weights the two
 //! outer taps). Iterations of an axis share a pass as far as their reach fits
-//! its lines in workgroup memory ([`BOX_REACH`]); wide boxes are
-//! sliding-window passes each.
+//! its lines in workgroup memory ([`BOX_REACH`]). Two or more wide boxes over
+//! each other run at 1/2ⁿ resolution like a Gaussian ([`box_level`]); a wide box
+//! by itself, whose result has corners, is a sliding-window pass.
 //!
 //! Addressing follows AE: transparent outside the input, or clamped to the
 //! input rect with Repeat Edge Pixels (the output then stays inside it).
@@ -31,7 +32,7 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 27 * 16 + 32 + ARGS * 16;
+const PARAMS_SIZE: u32 = 96 + 27 * 16 + 48 + ARGS * 16;
 /// `args` of [`Pixels`].
 const ARGS: u32 = 5;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
@@ -42,7 +43,7 @@ const TILE_ALONG: u32 = 128;
 /// run as `box_line` (running sums).
 const BOX_TAPS: i32 = 24;
 /// Boxes of up to this many taps per side share a pass (`box_rounds`); wider
-/// ones are faster with a pass each (`box_line`).
+/// ones go to a smaller level, or take a pass each (`box_line`).
 const BOX_SHARED: i32 = 32;
 /// A line of `box_rounds` in workgroup memory (`SPAN` in blur.wgsl), and how
 /// far its iterations reach together at most: the rest of the line are outputs.
@@ -313,7 +314,7 @@ fn kernel(
     };
     let workgroup = match entry {
         "conv_line" => [TILE_ALONG / 8, lines(format), 1],
-        "box_rounds" => [64, lines(format) / 4, 1],
+        "box_rounds" | "box_level" => [64, lines(format) / 4, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
@@ -392,6 +393,11 @@ struct Step {
     radius: i32,
     /// `box_rounds`: boxes over each other.
     rounds: u32,
+    /// `box_level` with Repeat Edge Pixels: where the source's first and last
+    /// pixel have their centres, in texels of the level along the axis, and
+    /// the round from which on those pixels' values are repeated.
+    ends: [f32; 2],
+    ends_from: u32,
     frac: f32,
     seg: i32,
     /// Power applied to the straight colour of what the step reads / writes
@@ -423,6 +429,8 @@ impl Step {
             inside: false,
             radius: 0,
             rounds: 1,
+            ends: [0.0; 2],
+            ends_from: 0,
             frac: 0.0,
             seg: 1,
             load_gamma: 1.0,
@@ -597,17 +605,7 @@ fn plan_levels(
     ];
     let r = lsigma.map(|s| shape.radius(s));
     let [fx, fy] = factor;
-    // Grid anchored to multiples of the factor (ROI-independent results).
-    let base = [floor_div(output.x0, fx) * fx, floor_div(output.y0, fy) * fy];
-    // Level texels the upsample reads (bilinear footprint of every output pixel).
-    let lo =
-        |o: i32, b: i32, f: i32| ((f64::from(o - b) + 0.5) / f64::from(f) - 0.5).floor() as i32;
-    let level_out = IRect::new(
-        lo(output.x0, base[0], fx),
-        lo(output.y0, base[1], fy),
-        lo(output.x1 - 1, base[0], fx) + 2,
-        lo(output.y1 - 1, base[1], fy) + 2,
-    );
+    let (base, level_out) = level_grid(factor, output);
     let level_tmp = inflate_xy(level_out, 0, r[1]);
     let level_down = inflate_xy(level_out, r[0], r[1]);
     let read = IRect::new(
@@ -616,38 +614,20 @@ fn plan_levels(
         base[0] + level_down.x1 * fx,
         base[1] + level_down.y1 * fy,
     );
-    let mut images = Vec::new();
+    let mut images: Vec<IRect> = Vec::new();
     let mut steps = Vec::new();
-
-    // Downsample in stages of at most 8× per axis (≤ 64 loads per texel).
-    let mut stages = Vec::new();
-    let (mut ax, mut ay) = (fx, fy);
-    while ax > 1 || ay > 1 {
-        let sx = ax.min(8);
-        let sy = ay.min(8);
-        stages.push([sx, sy]);
-        ax /= sx;
-        ay /= sy;
-    }
-    // Region of each stage's level, from the last (= level_down) backwards.
-    let mut regions = vec![level_down; stages.len()];
-    for k in (0..stages.len().saturating_sub(1)).rev() {
-        let [sx, sy] = stages[k + 1];
-        let n = regions[k + 1];
-        regions[k] = IRect::new(n.x0 * sx, n.y0 * sy, n.x1 * sx, n.y1 * sy);
-    }
-    for (k, &[sx, sy]) in stages.iter().enumerate() {
-        images.push(regions[k]);
+    for (stage, region) in downsamples(factor, level_down) {
+        images.push(region);
         let dst = images.len() - 1;
-        let mut s = if k == 0 {
-            let mut s = Step::new("downsample", 0, Some(dst), input, regions[0]);
+        let mut s = if dst == 0 {
+            let mut s = Step::new("downsample", 0, Some(dst), input, region);
             s.base = base;
             s.clamp = clamp;
             s
         } else {
-            Step::new("downsample", dst, Some(dst), regions[k - 1], regions[k])
+            Step::new("downsample", dst, Some(dst), images[dst - 1], region)
         };
-        s.factor = [sx, sy];
+        s.factor = stage;
         steps.push(s);
     }
     let down = images.len(); // 1-based source index of the last level
@@ -682,6 +662,42 @@ fn plan_levels(
         output,
         read,
     }
+}
+
+/// A pyramid level's grid, its texel (0, 0)'s first pixel, and the texels the
+/// upsample to `output` reads. The grid is anchored to multiples of the factor,
+/// whatever the output.
+fn level_grid(factor: [i32; 2], output: IRect) -> ([i32; 2], IRect) {
+    let [fx, fy] = factor;
+    let base = [floor_div(output.x0, fx) * fx, floor_div(output.y0, fy) * fy];
+    // Level texels the upsample reads (bilinear footprint of every output pixel).
+    let lo =
+        |o: i32, b: i32, f: i32| ((f64::from(o - b) + 0.5) / f64::from(f) - 0.5).floor() as i32;
+    let read = IRect::new(
+        lo(output.x0, base[0], fx),
+        lo(output.y0, base[1], fy),
+        lo(output.x1 - 1, base[0], fx) + 2,
+        lo(output.y1 - 1, base[1], fy) + 2,
+    );
+    (base, read)
+}
+
+/// The stages of a downsample by `factor` to `region` of the level, at most 8×
+/// per axis each (≤ 64 loads per texel): their factors and regions.
+fn downsamples(factor: [i32; 2], region: IRect) -> Vec<([i32; 2], IRect)> {
+    let mut stages = Vec::new();
+    let mut left = factor;
+    while left != [1, 1] {
+        let stage = left.map(|f| f.min(8));
+        stages.push((stage, region));
+        left = [left[0] / stage[0], left[1] / stage[1]];
+    }
+    // Region of each stage's level, from the last backwards.
+    for k in (0..stages.len().saturating_sub(1)).rev() {
+        let ([sx, sy], n) = stages[k + 1];
+        stages[k].1 = IRect::new(n.x0 * sx, n.y0 * sy, n.x1 * sx, n.y1 * sy);
+    }
+    stages
 }
 
 /// Box-average aligned source texels into the next Gaussian pyramid level.
@@ -785,9 +801,189 @@ pub(crate) fn plan_tent(input: IRect, width: f64, edge: Edge, output: IRect) -> 
     plan_levels(Shape::Tent, input, [sigma; 2], [factor; 2], edge, output)
 }
 
+/// Variance of a box of radius `r` ([`box_weights`]).
+fn box_variance(r: f64) -> f64 {
+    let n = r.floor();
+    let frac = r - n;
+    let inner = n * (n + 1.0) * (2.0 * n + 1.0) / 3.0;
+    (inner + 2.0 * frac * (n + 1.0) * (n + 1.0)) / (2.0 * r + 1.0)
+}
+
+/// Where `iterations` boxes of radius `r` run: the pyramid level's factor (1 =
+/// the image itself) and their radius there. One box has a result with corners,
+/// which the upsample would cut. Of more, the level's boxes stay so wide that
+/// the result is within 0.1 of 255 next to hard edges, and within 1 where the
+/// edges are repeated and every line is black or white at random.
+fn box_level(r: f64, iterations: u32) -> (i32, f64) {
+    let widest = match iterations {
+        0 | 1 => return (1, r),
+        2 => 32.0,
+        _ => 24.0,
+    };
+    if r <= widest {
+        return (1, r);
+    }
+    let mut factor = 2;
+    while r / f64::from(factor) > widest {
+        factor *= 2;
+    }
+    // The downsample and the upsample add to the variance, as in `level_sigma`.
+    let f = f64::from(factor);
+    let added = (f * f - 1.0) / 12.0 + f * f / 6.0;
+    let variance = (box_variance(r) - added / f64::from(iterations)) / (f * f);
+    let (mut lo, mut hi) = (0.0, r);
+    for _ in 0..48 {
+        let mid = (lo + hi) / 2.0;
+        if box_variance(mid) < variance {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (factor, lo)
+}
+
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
+    if edge == Edge::Inside || r.iter().all(|&r| box_level(r, iterations).0 == 1) {
+        return plan_box_passes(input, r, iterations, edge, output);
+    }
+    plan_box_level(input, r, iterations, edge, output)
+}
+
+/// How far around an output pixel [`plan_box`] reads.
+pub(crate) fn box_reach(r: [f64; 2], iterations: u32) -> [i32; 2] {
+    let n = iterations.max(1) as i32;
+    r.map(|r| {
+        let direct = box_weights(r).0 * n;
+        match box_level(r, iterations) {
+            (1, _) => direct,
+            // The blocks of the level, and what the upsample reads around.
+            (factor, r) => direct.max(factor * (box_weights(r).0 * n + 2)),
+        }
+    })
+}
+
+/// [`plan_box`] of wide boxes, at each axis' [`box_level`].
+fn plan_box_level(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
+    let clamp = edge == Edge::Repeat;
+    let level = r.map(|r| box_level(r, iterations));
+    let factor = level.map(|(factor, _)| factor);
+    let [fx, fy] = factor;
+    let (base, level_out) = level_grid(factor, output);
+    // The source at the level. With repeated edges a texel more around it:
+    // that has the edge pixels' values, also where a block lies across.
+    let mut held = IRect::new(
+        floor_div(input.x0 - base[0], fx),
+        floor_div(input.y0 - base[1], fy),
+        -floor_div(base[0] - input.x1, fx),
+        -floor_div(base[1] - input.y1, fy),
+    );
+    if clamp {
+        held = held.inflate(1);
+    }
+    let ends = |a: usize| {
+        let (from, to) = if a == 0 {
+            (input.x0, input.x1)
+        } else {
+            (input.y0, input.y1)
+        };
+        [from, to - 1].map(|p| ((f64::from(p - base[a]) + 0.5) / f64::from(factor[a]) - 0.5) as f32)
+    };
+    // The passes, and what holds something of the source after each.
+    let mut left = level.map(|(_, r)| if r > 0.0 { iterations } else { 0 });
+    let mut passes = Vec::new();
+    let mut holds = vec![held];
+    while left != [0, 0] {
+        for (a, left) in left.iter_mut().enumerate() {
+            let taps = box_weights(level[a].1).0;
+            let rounds = (*left).min((BOX_REACH / taps.max(1)) as u32);
+            if rounds == 0 {
+                continue;
+            }
+            passes.push((a, taps, rounds, *left == iterations));
+            *left -= rounds;
+            if !clamp {
+                let reach = taps * rounds as i32;
+                held = inflate_xy(held, [reach, 0][a], [0, reach][a]);
+            }
+            holds.push(held);
+        }
+    }
+    // Regions backwards from what the upsample reads, without what is empty
+    // anyway (unless that is all).
+    let within = |region: IRect, held: &IRect| {
+        let part = region.intersect(held);
+        if part.is_empty() { region } else { part }
+    };
+    let mut regions = vec![within(level_out, &held)];
+    for (&(a, taps, rounds, _), held) in passes.iter().zip(&holds).rev() {
+        let reach = taps * rounds as i32;
+        let after = regions[regions.len() - 1];
+        regions.push(within(
+            inflate_xy(after, [reach, 0][a], [0, reach][a]),
+            held,
+        ));
+    }
+    regions.reverse();
+    let mut images = Vec::new();
+    let mut steps = Vec::new();
+    let mut src_rect = input;
+    for (stage, dst_rect) in downsamples(factor, regions[0]) {
+        images.push(dst_rect);
+        let mut s = Step::new(
+            "downsample",
+            images.len() - 1,
+            Some(images.len() - 1),
+            src_rect,
+            dst_rect,
+        );
+        if images.len() == 1 {
+            s.base = base;
+            s.clamp = clamp;
+        }
+        s.factor = stage;
+        steps.push(s);
+        src_rect = dst_rect;
+    }
+    for (&(a, taps, rounds, first), &dst_rect) in passes.iter().zip(&regions[1..]) {
+        images.push(dst_rect);
+        let mut s = Step::new(
+            "box_level",
+            images.len() - 1,
+            Some(images.len() - 1),
+            src_rect,
+            dst_rect,
+        );
+        s.axis = a as u32;
+        s.clamp = clamp;
+        s.radius = taps;
+        s.rounds = rounds;
+        let frac = level[a].1.fract() as f32;
+        s.frac = if frac > 0.0 { frac } else { 1.0 };
+        s.seg = BOX_SPAN - 2 * taps * rounds as i32;
+        s.ends = ends(a);
+        // The first box repeats the edges by the source's texels around it.
+        s.ends_from = if first { 2 } else { 1 };
+        steps.push(s);
+        src_rect = dst_rect;
+    }
+    let mut s = Step::new("upsample", images.len(), None, src_rect, output);
+    s.base = base;
+    s.factor = factor;
+    steps.push(s);
+    let [x, y] = box_reach(r, iterations);
+    Plan {
+        images,
+        steps,
+        output,
+        read: inflate_xy(output, x, y),
+    }
+}
+
+/// [`plan_box`] at full resolution.
+fn plan_box_passes(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
     let clamp = edge != Edge::Transparent;
     let taps = r.map(|ra| box_weights(ra).0);
     // The iterations of an axis that go into one step. The order of the axes
@@ -1028,10 +1224,13 @@ impl Plan {
             w.u32(528, alpha_mode(src.alpha))
                 .u32(532, alpha_mode(input.alpha))
                 .i32s(536, &texture_origin(input))
-                .i32s(544, &rect4(input.rect));
+                .i32s(544, &rect4(input.rect))
+                .f32(560, s.ends[0])
+                .f32(564, s.ends[1])
+                .u32(568, s.ends_from);
             for (i, row) in args.iter().enumerate() {
                 for (j, v) in row.iter().enumerate() {
-                    w.f32(560 + i * 16 + j * 4, *v);
+                    w.f32(576 + i * 16 + j * 4, *v);
                 }
             }
             let offset = gpu::push_uniform(&rt, &w);
@@ -1052,7 +1251,7 @@ impl Plan {
                         1,
                     ]
                 }
-                "box_rounds" => {
+                "box_rounds" | "box_level" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
                     let lines = lines(format) / 4;
                     [along.div_ceil(s.seg as u32), across.div_ceil(lines), 1]
@@ -1114,6 +1313,7 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
         "downsample",
         "upsample",
         "box_rounds",
+        "box_level",
         "box_line",
     ] {
         kernel(rt, format, entry, None)?;
@@ -1133,6 +1333,7 @@ pub(crate) fn prewarm_between(
             ("still", true, true),
             ("box_rounds", false, true),
             ("box_line", false, true),
+            ("upsample", false, true),
         ]
     } else {
         &[
@@ -1168,7 +1369,9 @@ mod tests {
                     let reach = s.radius * s.rounds as i32;
                     match s.entry {
                         "conv_line" => assert!(reach <= MAX_TAPS, "width {w}: {reach} taps"),
-                        "box_rounds" => assert!(reach <= BOX_REACH, "width {w}: {reach} taps"),
+                        "box_rounds" | "box_level" => {
+                            assert!(reach <= BOX_REACH, "width {w}: {reach} taps")
+                        }
                         _ => {}
                     }
                 }

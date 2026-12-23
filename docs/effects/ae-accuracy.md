@@ -210,7 +210,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Bend It | `CC Bend It` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.13，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.14，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
 | CC Bender | `CC Bender` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.91，0.2% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.96，0.2%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Blobbylize | `CC Blobbylize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 40.07，56.7% 的像素差超过 16 级；插件平均差 1.75，1.7%。1080p 每帧：插件约 144 毫秒，Rust 21 毫秒 |
-| CC Flo Motion | `CC Flo Motion` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 68.64，81.7% 的像素差超过 16 级；插件平均差 1.16，0.3%。1080p 每帧：插件约 4 毫秒，Rust 1 毫秒 |
+| CC Flo Motion | `CC Flo Motion` | Rust | 7 组参数，平均差 0.3–3，差在边缘的像素上；不再走 AE 的插件 |
 | CC Griddler | `CC Griddler` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.59，1.8% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.75，1.7%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Lens | `CC Lens` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.73，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.76，0.0%。1080p 每帧约 1 毫秒，插件约 28 毫秒 |
 | CC Page Turn | `CC Page Turn` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.03，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 33 毫秒 |
@@ -409,7 +409,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Glass | `CC Glass` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 2.52，2.2% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 110 毫秒 |
 | CC HexTile | `CS HexTile` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.87，0.0%。1080p 每帧约 1 毫秒，插件约 131 毫秒 |
 | CC Kaleida | `CC Kaleida` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.88，0.0%。1080p 每帧约 1 毫秒，插件约 74 毫秒 |
-| CC Mr. Smoothie | `CC Mr. Smoothie` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 13.04，22.0% 的像素差超过 16 级；插件平均差 1.16，0.6%。1080p 每帧：插件约 23 毫秒，Rust 10 毫秒 |
+| CC Mr. Smoothie | `CC Mr. Smoothie` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 10 组参数，平均差 1.9–22；流动图层大小不同时 AE 会拉伸，Rust 没有，差 67–124 |
 | CC Plastic | `CC Plastic` | Rust | 按 AE 插件读到的位置和亮度重写（2026-12-22）：两组参数各比一帧，平均差 1.52，0.6% 的像素差超过 16 级。1080p 每帧约 1 毫秒，插件约 53 毫秒 |
 | CC RepeTile | `CC RepeTile` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Threshold | `CC Threshold` | 声明式（逐像素） | 两组参数各比一帧：平均差 6.62，2.6% 的像素差超过 16 级 |
@@ -454,16 +454,16 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | Block Dissolve | `ADBE Block Dissolve` | Rust | 有对照 11 组，块消失的顺序和 AE 一样：硬边和柔化边缘逐像素一致，羽化最大差 9 / 平均差 1.06 |
-| CC Glass Wipe | `CC Glass Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 6.68，6.7% 的像素差超过 16 级；插件平均差 1.02，0.2%。1080p 每帧：插件约 65 毫秒，Rust 11 毫秒 |
-| CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Glass Wipe | `CC Glass Wipe` | Rust | 44 组参数，平均差 ≤ 1.2，渐变图大小不同时 2.6； 不再走 AE 的插件 |
+| CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 98 组参数，平均差 ≤ 0.4，25 格时 1.9（格线交叉处的边缘像素） |
 | CC Image Wipe | `CC Image Wipe` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Jaws | `CC Jaws` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Light Wipe | `CC Light Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 122.21，69.7% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 59 毫秒，Rust 11 毫秒 |
+| CC Jaws | `CC Jaws` | 声明式（逐像素） | 99 组参数：Spikes 一致，另外三种平均差多在 5 以内（边缘像素），齿只有几个像素宽时到 14 |
+| CC Light Wipe | `CC Light Wipe` | 声明式（计算） | 19 组参数，平均差 ≤ 1；不再走 AE 的插件 |
 | CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
-| CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
+| CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 32 组参数，平均差 ≤ 0.9 |
 | CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC WarpoMatic | `CC WarpoMatic` | Rust | 两组参数各比一帧：平均差 3.06，4.0% 的像素差超过 16 级 |
+| CC WarpoMatic | `CC WarpoMatic` | Rust | 149 组参数，平均差 ≤ 0.3；两个图层大小不同时按 AE 拉伸 |
 | Card Wipe | `APC CardWipeCam` | Rust | 有实现，没对照 |
 | Gradient Wipe | `ADBE Gradient Wipe` | Rust | 有对照 6 组，最大差 5 / 平均差 0.50（有偏差） |
 | Iris Wipe | `ADBE IRIS_WIPE` | Rust | 有对照 86 组，羽化最大差 3；不羽化只有边缘像素的抗锯齿不同 |

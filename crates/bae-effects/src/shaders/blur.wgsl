@@ -54,6 +54,10 @@ struct Params {
     original_alpha: u32,
     original_origin: vec2<i32>,
     original_rect: vec4<i32>,
+    // box_level: the centres of the source's first and last pixel along the
+    // axis, in texels, and the round from which on they are what is repeated.
+    ends: vec2<f32>,
+    ends_from: u32,
     args: array<vec4<f32>, 5>,
 }
 
@@ -337,6 +341,11 @@ fn still(@builtin(global_invocation_id) id: vec3<u32>) {
 // each invocation a running sum over its part of the line (two reads per
 // output, whatever the radius). With Repeat Edge Pixels every round repeats
 // the edge of what the one before made.
+//
+// `box_level` does so at a pyramid level, whose texels do not end where the
+// source does: what is repeated is the value where its outermost pixels have
+// their centres (`ends`), between two texels: a round goes on smoothly in the
+// texel beyond.
 
 const SPAN: i32 = 512; // seg + 2 * radius * rounds, at most
 const RUNS: i32 = 64;  // invocations along a line
@@ -348,6 +357,40 @@ fn box_rounds(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
+    rounds_of(wg, lid, false);
+}
+
+@compute @workgroup_size(RUNS, BOX_LINES, 1)
+fn box_level(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    rounds_of(wg, lid, true);
+}
+
+// What a round reads: the entries lo to hi of a line that starts at `at`, and
+// beyond them `before` and `after`, or (not `ends`) the outermost entries.
+struct Line {
+    at: i32,
+    lo: i32,
+    hi: i32,
+    ends: bool,
+    before: vec4<f32>,
+    after: vec4<f32>,
+}
+
+fn entry(l: Line, k: i32) -> vec4<f32> {
+    if (l.ends && k < l.lo) {
+        return l.before;
+    }
+    if (l.ends && k > l.hi) {
+        return l.after;
+    }
+    return uncached(round_cache[l.at + clamp(k, l.lo, l.hi)]);
+}
+
+// `level`: a constant, `box_level`.
+fn rounds_of(wg: vec3<u32>, lid: vec3<u32>, level: bool) {
     let r = u.radius;
     let reach = r * i32(u.rounds);
     let n = min(u.seg + 2 * reach, SPAN);
@@ -368,28 +411,40 @@ fn box_rounds(
         u.axis == 0u,
     );
     // The two halves of the cache: what a round reads and what it makes.
-    var reads = i32(lid.y) * SPAN;
-    var makes = reads + BOX_LINES * SPAN;
+    var line = Line(i32(lid.y) * SPAN, lo, hi, false, vec4<f32>(0.0), vec4<f32>(0.0));
+    var makes = line.at + BOX_LINES * SPAN;
     for (var k = la; k < n; k = k + RUNS) {
-        round_cache[reads + k] = cached(load_src(origin + step * k));
+        round_cache[line.at + k] = cached(load_src(origin + step * k));
     }
     let norm = 1.0 / (f32(2 * r - 1) + 2.0 * u.frac);
     for (var round = 1; round <= i32(u.rounds); round = round + 1) {
         workgroupBarrier();
         // The entries this round has all the taps of, a run for each invocation.
         let first = r * round;
+        if (level && u.clamp_mode == 1u && round >= i32(u.ends_from)) {
+            let ends = u.ends - vec2<f32>(f32(start));
+            // An end that is not in the line: no entry beyond it is read.
+            let at = clamp(vec2<i32>(floor(ends)), vec2<i32>(-1), vec2<i32>(n - 1));
+            let a = line.at + clamp(at, vec2<i32>(0), vec2<i32>(n - 2));
+            let w = saturate(ends - vec2<f32>(at));
+            line.before = mix(uncached(round_cache[a.x]), uncached(round_cache[a.x + 1]), w.x);
+            line.after = mix(uncached(round_cache[a.y]), uncached(round_cache[a.y + 1]), w.y);
+            line.lo = at.x + 1;
+            line.hi = at.y;
+            line.ends = true;
+        }
         let run = (n - 2 * first + RUNS - 1) / RUNS;
         let begin = first + la * run;
         let end = min(begin + run, n - first);
         var sum = vec4<f32>(0.0);
         if (begin < end) {
             for (var k = begin - r + 1; k < begin + r; k = k + 1) {
-                sum = sum + uncached(round_cache[reads + clamp(k, lo, hi)]);
+                sum = sum + entry(line, k);
             }
         }
-        var before = uncached(round_cache[reads + clamp(begin - r, lo, hi)]);
+        var before = entry(line, begin - r);
         for (var k = begin; k < end; k = k + 1) {
-            let next = uncached(round_cache[reads + clamp(k + r, lo, hi)]);
+            let next = entry(line, k + r);
             let made = (sum + (before + next) * u.frac) * norm;
             if (round == i32(u.rounds)) {
                 let p = origin + step * k;
@@ -399,12 +454,12 @@ fn box_rounds(
             } else {
                 round_cache[makes + k] = cached(made);
             }
-            before = uncached(round_cache[reads + clamp(k - r + 1, lo, hi)]);
+            before = entry(line, k - r + 1);
             sum = sum + next - before;
         }
         let made_at = makes;
-        makes = reads;
-        reads = made_at;
+        makes = line.at;
+        line.at = made_at;
     }
 }
 
