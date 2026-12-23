@@ -4253,29 +4253,7 @@ impl Module {
                 d
             })
             .collect();
-        // Ids AE accepts twice (a group's end often has its start's) keep
-        // the first; a later one gets a key no parameter has.
-        let mut used = std::collections::HashSet::new();
-        let mut next = params
-            .iter()
-            .map(|d| d.disk_id.0)
-            .filter(|&k| k < 1 << 30)
-            .max()
-            .unwrap_or(0);
-        for d in &mut params {
-            if !used.insert(d.disk_id) {
-                next += 1;
-                eprintln!(
-                    "bae-aex-runner: {}: parameter {} ({}) has the id {} of an earlier one; kept as {next}",
-                    self.descriptor.match_name.as_str(),
-                    d.index,
-                    d.name.as_str(),
-                    d.disk_id.0 as i32
-                );
-                d.disk_id = DiskId(next);
-                used.insert(d.disk_id);
-            }
-        }
+        tell_apart(&mut params);
         params
     }
 
@@ -5740,6 +5718,30 @@ pub(crate) fn c_str(p: *const c_char) -> String {
     text(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
+/// Gives every parameter an id of its own. A plug-in can give an id twice
+/// (Deep Glow 2 does, three times): the first parameter keeps it, the next one
+/// has 1000 more in AE's projects (AE 26.2.1). What AE does with a third, or
+/// where that id is taken, is not known; they get the next free thousand.
+fn tell_apart(params: &mut [ParamDescriptor]) {
+    let own: std::collections::HashSet<_> = params.iter().map(|d| d.disk_id).collect();
+    let mut used = std::collections::HashSet::new();
+    // BAE up to 0.2.1 numbered them on from the largest id.
+    let mut former = own.iter().map(|d| d.0).filter(|&k| k < 1 << 30).max();
+    for d in params {
+        if used.insert(d.disk_id) {
+            continue;
+        }
+        let given = d.disk_id.0;
+        let mut id = given.wrapping_add(1000);
+        while own.contains(&DiskId(id)) || !used.insert(DiskId(id)) {
+            id = id.wrapping_add(1000);
+        }
+        former = former.map(|k| k + 1).or(Some(1));
+        d.former_id = former.map(DiskId);
+        d.disk_id = DiskId(id);
+    }
+}
+
 /// A parameter definition in BAE's words.
 fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let t = def.param_type;
@@ -5830,6 +5832,7 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
         } else {
             DiskId(index)
         },
+        former_id: None,
         name: ParamName::new(name).unwrap_or_else(|_| ParamName::new(format!("{index}")).unwrap()),
         kind,
         flags: ParamFlags {
@@ -5866,6 +5869,51 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The second parameter of an id has 1000 more, as in AE's projects, and
+    /// says which id BAE gave it before; ids that nobody repeats stay, and so
+    /// does one a parameter has of its own.
+    #[test]
+    fn a_repeated_id_is_told_apart_as_ae_does() {
+        let numbered = |ids: &[u32]| {
+            // SAFETY: an all-zero definition is a layer parameter.
+            let def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            let given = ids.iter().zip(1..).map(|(&id, index)| ParamDescriptor {
+                disk_id: DiskId(id),
+                ..descriptor(index, &def)
+            });
+            let mut params: Vec<_> = given.collect();
+            tell_apart(&mut params);
+            let ids = |p: &ParamDescriptor| (p.disk_id.0, p.former_id.map(|d| d.0));
+            params.iter().map(ids).collect::<Vec<_>>()
+        };
+        // Deep Glow 2's three.
+        assert_eq!(
+            numbered(&[36, 48, 107, 36, 159, 48, 107]),
+            [
+                (36, None),
+                (48, None),
+                (107, None),
+                (1036, Some(160)),
+                (159, None),
+                (1048, Some(161)),
+                (1107, Some(162))
+            ]
+        );
+        assert_eq!(
+            numbered(&[1, 2, u32::MAX - 5]).last(),
+            Some(&(u32::MAX - 5, None))
+        );
+        assert_eq!(
+            numbered(&[5, 5, 5, 1005]),
+            [
+                (5, None),
+                (2005, Some(1006)),
+                (3005, Some(1007)),
+                (1005, None)
+            ]
+        );
+    }
 
     /// A suite of `name` at `version`, as a plug-in acquires it.
     fn acquired(name: &[u8], version: u32) -> Option<*const c_void> {
