@@ -9,7 +9,7 @@ use icu_properties::{
 use crate::fonts::{FontSystem, postscript_name};
 use crate::layout_text;
 
-/// After Effects' own colour font, where it puts emoji (26.2.1): it draws
+/// After Effects' own font, where it puts emoji (26.2.1): it draws
 /// nothing of the systems'.
 pub(crate) const EMOJI: &str = "EmojiOneColor";
 
