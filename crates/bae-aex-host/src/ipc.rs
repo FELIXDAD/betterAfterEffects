@@ -1078,6 +1078,9 @@ pub enum Reply {
     /// The plug-in asked more about the comp's layers than BAE sent (no
     /// [`CompLayer::facts`] or [`CompLayer::tree`]): render again with it.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered: from now
+    /// on [`Request::Bounds`] says so before. Render again.
+    NeedsTimes,
     /// The plug-in cancelled the frame (`PF_Interrupt_CANCEL`) and gave no
     /// reason.
     Cancelled,
@@ -1112,6 +1115,9 @@ pub enum RunnerError {
     /// The plug-in asked more about layers than BAE sent
     /// ([`Reply::NeedsLayers`]).
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for layers at other times than BAE knew of
+    /// ([`Reply::NeedsTimes`]).
+    NeedsTimes,
     /// The plug-in cancelled the frame ([`Reply::Cancelled`]).
     Cancelled,
     /// The frame was no longer wanted past [`Patience::min`]
@@ -1130,6 +1136,9 @@ impl std::fmt::Display for RunnerError {
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
+            RunnerError::NeedsTimes => {
+                write!(f, "the plug-in asks for a layer at a time BAE did not send")
             }
             RunnerError::Cancelled => write!(f, "the plug-in cancelled the frame"),
             RunnerError::Abandoned => write!(
@@ -1818,6 +1827,10 @@ impl Runner {
             Reply::NeedsLayers(what) => {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayers(what))
+            }
+            Reply::NeedsTimes => {
+                self.mapped = true;
+                Err(RunnerError::NeedsTimes)
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }

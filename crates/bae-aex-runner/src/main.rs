@@ -31,6 +31,7 @@ use bae_ipc::{protocol_output, read_message, write_message};
 fn failure(e: bae_aex_runner::host::Error) -> Reply {
     match e {
         bae_aex_runner::host::Error::NeedsLayers(what) => Reply::NeedsLayers(what),
+        bae_aex_runner::host::Error::NeedsTimes => Reply::NeedsTimes,
         e if e.cancelled() => Reply::Cancelled,
         e => Reply::Failed(e.to_string()),
     }

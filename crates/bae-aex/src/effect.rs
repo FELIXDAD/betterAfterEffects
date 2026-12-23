@@ -740,6 +740,8 @@ impl Plugin {
                 self.learned.learn_layers(&self.match_name, what);
                 Err(RunnerError::NeedsLayers(what).to_string())
             }
+            // Nor is this one: its runner knows from now on.
+            Err(e @ RunnerError::NeedsTimes) => Err(e.to_string()),
             // No fault: FMT Metallic Paint does until its idle hook has made
             // the layer it needs. The frame is without the effect all the same.
             Err(e @ RunnerError::Cancelled) => Err(e.to_string()),
@@ -2522,6 +2524,9 @@ fn ae_layer_id(layers: &[bae_render::effect::SceneLayer], layer: &PrimPath) -> u
 /// Whether the frame failed (`e`) only for what BAE did not say of its
 /// `layers`, and can: planned again, it comes with that.
 fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
+    if e == RunnerError::NeedsTimes.to_string() {
+        return true;
+    }
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
@@ -2882,6 +2887,7 @@ mod tests {
         layers[0].ae_id = Some(7);
         assert!(asked_more(&facts, &layers) && asked_more(&trees, &layers));
         assert!(!asked_more("SMART_RENDER failed (512)", &layers));
+        assert!(asked_more(&RunnerError::NeedsTimes.to_string(), &[]));
         layers[0].facts = Some(Arc::default());
         assert!(!asked_more(&facts, &layers) && asked_more(&trees, &layers));
         layers[0].tree = Some(Arc::new(bae_render::effect::TreeNode {

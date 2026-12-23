@@ -58,6 +58,8 @@ pub enum Error {
     Lacks { why: Box<Error>, suites: String },
     /// The plug-in asked more about the comp's layers than BAE sent.
     NeedsLayers(LayerDetail),
+    /// The plug-in asked for a layer at another time only when it rendered.
+    NeedsTimes,
 }
 
 impl fmt::Display for Error {
@@ -77,6 +79,7 @@ impl fmt::Display for Error {
             }
             Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayers(_) => write!(f, "the plug-in asks about the comp's layers"),
+            Error::NeedsTimes => write!(f, "the plug-in asks for a layer at another time"),
         }
     }
 }
@@ -732,6 +735,7 @@ impl Call {
                 layers_wanted: None,
                 rendering,
                 rehearsing: false,
+                late: false,
             }),
             ..Call::default()
         };
@@ -928,6 +932,8 @@ pub(crate) struct FrameCall {
     /// The plug-in renders empty pixels, for what it asks for then
     /// ([`Module::rehearse`]).
     rehearsing: bool,
+    /// It asked for a layer at a time BAE did not send, too late to get it.
+    late: bool,
 }
 
 /// A layer of the comp: AEGP layer handles point to its `when`.
@@ -1357,7 +1363,7 @@ impl FrameCall {
             Checkout::Nothing => unsafe { std::mem::zeroed() },
             Checkout::Missing | Checkout::Input => {
                 if !self.rehearsing && self.rendering {
-                    crate::gaps::as_now("a layer");
+                    self.late = true;
                 }
                 // SAFETY: a layer definition's member is `ld`.
                 unsafe { self.defs[index].u.ld }
@@ -4512,6 +4518,9 @@ pub struct Module {
     /// other's, some of which are gone by then (Sapphire). The process ends
     /// without them.
     _library: std::mem::ManuallyDrop<libloading::Library>,
+    /// It asked for layers at other times when it rendered, and not before: with what,
+    /// it says when it draws a frame nobody sees ([`Self::rehearse`]).
+    late: std::sync::atomic::AtomicBool,
 }
 
 impl Module {
@@ -4570,6 +4579,7 @@ impl Module {
             gpu: std::sync::OnceLock::new(),
             ui_events: 0,
             set_up: false,
+            late: false.into(),
             _library: std::mem::ManuallyDrop::new(library),
         };
         let lacks = |why| match crate::gaps::take_missed() {
@@ -5059,6 +5069,7 @@ impl Module {
                 layers_wanted: None,
                 rendering: false,
                 rehearsing: false,
+                late: false,
             }),
             ..Call::default()
         })
@@ -5146,7 +5157,7 @@ impl Module {
         context: &FrameContext,
     ) -> Result<PreRendered, Error> {
         let asks =
-            !self.smart() && self.other_times() && instance.reads_none.as_deref() != Some(values);
+            !self.smart() && self.reads_times() && instance.reads_none.as_deref() != Some(values);
         if !self.smart() && !self.sizes() && !asks {
             return Ok(PreRendered {
                 bounds: input,
@@ -5372,8 +5383,24 @@ impl Module {
             );
         }
         // SAFETY: `frame` is the live call's frame.
-        instance.asked_values = unsafe { (*frame).take_asked_values() };
-        self.end_frame(call, rendered)
+        let late = unsafe {
+            instance.asked_values = (*frame).take_asked_values();
+            (*frame).late
+        };
+        let ended = self.end_frame(call, rendered);
+        if late {
+            if !self.late.swap(true, Ordering::Relaxed) {
+                // What it said before it rendered is without them.
+                for kept in instance.pre_renders.drain(..) {
+                    delete_pre_render(&kept.output);
+                }
+                instance.reads_none = None;
+                return Err(Error::NeedsTimes);
+            }
+            // (Other ones every time.)
+            crate::gaps::as_now("a layer");
+        }
+        ended
     }
 
     /// Whether a plug-in without SmartFX may say at FRAME_SETUP that its picture is
@@ -5385,8 +5412,9 @@ impl Module {
 
     /// Whether a plug-in without SmartFX may read its layers at other times than the
     /// frame's (an echo, a motion analysis).
-    fn other_times(&self) -> bool {
+    fn reads_times(&self) -> bool {
         self.out_flags & ae::PF_OutFlag_WIDE_TIME_INPUT as u32 != 0
+            || self.late.load(Ordering::Relaxed)
     }
 
     /// Has a plug-in without SmartFX draw `made` from empty pixels: only then it says
@@ -5723,7 +5751,12 @@ impl Module {
     ) -> bool {
         // SAFETY: as the caller accepts.
         let frame: *mut FrameCall = match unsafe { (*call).frame.as_mut() } {
-            Some(f) if f.renders_wanted.is_empty() && crate::aegp::render::renders_layers() => f,
+            Some(f)
+                if f.renders_wanted.is_empty() && crate::aegp::render::renders_layers()
+                    || self.late.load(Ordering::Relaxed) =>
+            {
+                f
+            }
             _ => return false,
         };
         let result = rendered_rect(pre, wanted);
@@ -6898,6 +6931,117 @@ pub(crate) mod tests {
             }
         }
         0
+    }
+
+    /// A SmartFX echo that asks for its layer one step before only when it renders: 10
+    /// times its red then, and its red now.
+    unsafe extern "C" fn late_echo(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            let (now, step, scale) = (i.current_time, i.time_step, i.time_scale);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let x = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                    let request = (*x.input).output_request;
+                    let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                    let checkout = (*x.cb).checkout_layer.unwrap();
+                    checkout(i.effect_ref, 0, 0, &request, now, step, scale, &mut result);
+                    (*x.output).result_rect = result.result_rect;
+                    (*x.output).max_result_rect = result.max_result_rect;
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    let cb = &*(*extra.cast::<ae::PF_SmartRenderExtra>()).cb;
+                    let (mut input, mut output) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    cb.checkout_layer_pixels.unwrap()(i.effect_ref, 0, &mut input);
+                    cb.checkout_output.unwrap()(i.effect_ref, &mut output);
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    let checkout = i.inter.checkout_param.unwrap();
+                    let e = checkout(i.effect_ref, 0, now - step, step, scale, &mut def);
+                    if e != 0 {
+                        return e;
+                    }
+                    let red = |w: &ae::PF_LayerDef| (*w.data).red;
+                    (*(*output).data).red = 10 * red(&def.u.ld) + red(&*input);
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// BorisFX's plug-ins ask so: the first frame is drawn again with the layer at that
+    /// time, and later ones have it from the start.
+    #[test]
+    fn a_layer_at_another_time_asked_for_when_rendering() {
+        let module = super::dialog::tests::set_up("Late", late_echo);
+        let (at, depth) = (still_frame().at, Depth::Eight);
+        let when = |time| When {
+            at: FrameTime { time, ..at },
+            ..still_frame()
+        };
+        let mut instance = module
+            .instance(1, &when(9), [4, 2], &Default::default())
+            .unwrap();
+        let context = FrameContext::default();
+        let bounds = |instance: &mut Instance, time| {
+            let (input, when) = (Rect::sized(4, 2), when(time));
+            let pre = module.bounds(instance, &when, &[], input, None, depth, &[], &context);
+            pre.unwrap().times
+        };
+        let before = |time| LayerTime {
+            time: time - 1,
+            scale: at.scale,
+        };
+        let render = |instance: &mut Instance, time, sent: bool| {
+            let layer = |red: u8| [255, red, 0, 0].repeat(8);
+            let (mut now, mut then, mut out) = (layer(1), layer(2), layer(0));
+            fn world(pixels: &mut [u8]) -> World<'_> {
+                World {
+                    width: 4,
+                    height: 2,
+                    depth: Depth::Eight,
+                    origin: [0, 0],
+                    pixels,
+                }
+            }
+            let mut others = match sent {
+                true => vec![(0, before(time), world(&mut then))],
+                false => Vec::new(),
+            };
+            let drawn = module.render(
+                instance,
+                &when(time),
+                &[],
+                &mut world(&mut now),
+                &mut others,
+                &mut [],
+                &[],
+                &context,
+                &mut world(&mut out),
+            );
+            drawn.map(|()| out[1])
+        };
+        assert_eq!(bounds(&mut instance, 9), []);
+        let first = render(&mut instance, 9, false);
+        assert!(matches!(first, Err(Error::NeedsTimes)), "{first:?}");
+        assert_eq!(bounds(&mut instance, 9), [(0, before(9))]);
+        assert_eq!(render(&mut instance, 9, true).unwrap(), 21);
+        assert_eq!(bounds(&mut instance, 10), [(0, before(10))]);
+        assert_eq!(render(&mut instance, 10, true).unwrap(), 21);
+        // Not sent after all (its layer cannot be drawn there): the frame's own.
+        assert_eq!(render(&mut instance, 11, false).unwrap(), 11);
+        module.forget(instance);
     }
 
     /// How often [`echoes`] drew.
