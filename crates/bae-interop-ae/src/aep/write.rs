@@ -1694,11 +1694,18 @@ fn timing_of(t: &PrimTree) -> (u32, (u32, u32, u32, f64)) {
         .unwrap_or(FrameRate::from_fps(30.));
     let fps = rate.as_f64();
     let duration = length_of(t);
-    // AE's decimal rates: 30000/1001 is 2997/100.
+    // AE's decimal rates: 30000/1001 is 2997/100, 24000/1001 is 2997/125.
     let (num, den) = if rate.den == 1 {
         (rate.num, 1)
-    } else {
+    } else if (fps * 100. - (fps * 100.).round()).abs() < 0.02 {
         ((fps * 100.).round() as u32, 100)
+    } else {
+        let n = (fps * 1000.).round() as u32;
+        let (mut a, mut b) = (n, 1000);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        (n / a, 1000 / a)
     };
     let frames = (duration * fps).round() as u32;
     (

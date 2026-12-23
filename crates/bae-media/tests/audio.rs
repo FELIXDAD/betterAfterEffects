@@ -293,3 +293,203 @@ fn decode_throughput() {
         seconds / median
     );
 }
+
+/// A project with the sound file `file` as footage of `attrs` in one layer.
+fn footage_comp(
+    file: &Path,
+    attrs: &[(&str, bae_model::Value)],
+    layer: &[(&str, bae_model::Value)],
+) -> (bae_model::Stage, bae_model::PrimPath) {
+    use bae_model::{PrimPath, Value};
+    let mut stage = bae_model::Stage::new();
+    let reg = bae_model::CommandRegistry::with_builtins();
+    let user = bae_model::AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, params| {
+        reg.execute(&mut stage, &user, id, params).unwrap();
+    };
+    for (path, ty) in [
+        ("/clip", "Asset"),
+        ("/comp", "Comp"),
+        ("/comp/layers", "Folder"),
+        ("/comp/layers/l", "Layer"),
+    ] {
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": ty}),
+        );
+    }
+    let asset = [
+        ("kind", Value::Enum("footage".into())),
+        ("has_audio", Value::Bool(true)),
+        (
+            "file:original",
+            Value::String(file.to_string_lossy().into_owned()),
+        ),
+    ];
+    let second = |t| Value::Time(Time::from_seconds(t));
+    let own = [
+        ("source", Value::PrimRef(PrimPath::new("/clip").unwrap())),
+        ("out_point", second(60.0)),
+    ];
+    let comp = [("duration", second(60.0))];
+    for (path, values) in [
+        ("/clip", &asset[..]),
+        ("/clip", attrs),
+        ("/comp", &comp),
+        ("/comp/layers/l", &own),
+        ("/comp/layers/l", layer),
+    ] {
+        for (attr, value) in values {
+            run(
+                "attr.set",
+                serde_json::json!({"path": path, "attr": attr, "value": value}),
+            );
+        }
+    }
+    (stage, PrimPath::new("/comp").unwrap())
+}
+
+/// Footage that loops is heard without a gap, a click or a sample too many: the
+/// samples AE 26.2.1 renders at 48 kHz around each seam (each says where in the
+/// file it is from).
+#[test]
+fn sound_that_loops_goes_on_at_the_next_sample() {
+    use bae_model::{FrameRate, Value};
+    let dir = tempfile::tempdir().unwrap();
+    let ramp = dir.path().join("ramp.wav");
+    let of = |i: usize| (3000 + 20_000 * i / RATE as usize) as f32 / 32767.0;
+    write_wav(&ramp, 1, &(0..RATE as usize).map(of).collect::<Vec<_>>());
+    let half = dir.path().join("half.wav");
+    write_wav(&half, 1, &(0..24_000).map(of).collect::<Vec<_>>());
+
+    let time = |t: f64| Value::Time(Time::from_seconds(t));
+    let rate = |fps: f64| Value::FrameRate(FrameRate::from_fps(fps));
+    let three = ("loop", Value::Int(3));
+    let sound = vec![("duration", time(1.0)), three.clone()];
+    // A movie of 8 frames at 24 fps with half a second of sound.
+    let movie = |fps: f64| {
+        let frames = Value::Time(FrameRate::FPS_24.frame_to_time(8));
+        let mut attrs = vec![
+            ("duration", frames),
+            three.clone(),
+            ("frame_rate", rate(fps)),
+        ];
+        if fps != 24.0 {
+            attrs.push(("file:frame_rate", rate(24.0)));
+        }
+        attrs
+    };
+    let remap = [
+        ("time_remap_enabled", Value::Bool(true)),
+        ("time_remap", time(0.0)),
+    ];
+    let end = [22_999, 22_999, 3000, 3000, 3000];
+    for (what, file, attrs, layer, seams) in [
+        (
+            "sound",
+            &ramp,
+            sound.clone(),
+            vec![],
+            vec![
+                (48_000, end),
+                (96_000, end),
+                (144_000, [22_999, 22_999, 0, 0, 0]),
+            ],
+        ),
+        (
+            "movie",
+            &half,
+            movie(24.0),
+            vec![],
+            vec![
+                (16_000, [9665, 9666, 3000, 3000, 3000]),
+                (32_000, [9665, 9666, 3000, 3000, 3000]),
+                (48_000, [9665, 9666, 0, 0, 0]),
+            ],
+        ),
+        (
+            "movie at 12 fps",
+            &half,
+            movie(12.0),
+            vec![],
+            vec![
+                (24_000, [12_999, 12_999, 0, 0, 0]),
+                (32_000, [0, 0, 3000, 3000, 3000]),
+                (64_000, [0, 0, 3000, 3000, 3000]),
+            ],
+        ),
+        (
+            "movie at 48 fps",
+            &half,
+            movie(48.0),
+            vec![],
+            vec![
+                (8000, [6332, 6332, 3000, 3000, 3000]),
+                (24_000, [6332, 6332, 0, 0, 0]),
+            ],
+        ),
+        (
+            "movie at 29.97 fps",
+            &half,
+            movie(29.97),
+            vec![],
+            vec![
+                (12_813, [8337, 8338, 3000, 3000, 3000]),
+                (25_626, [8337, 8338, 3000, 3000, 3000]),
+            ],
+        ),
+        (
+            "backwards",
+            &ramp,
+            sound.clone(),
+            vec![("stretch", Value::Float(-100.0)), ("start_time", time(3.0))],
+            // (One sample after AE's, as all sound that plays backwards is.)
+            vec![(48_001, [3000, 3000, 22_999, 22_999, 22_998])],
+        ),
+        ("held", &ramp, sound, remap.to_vec(), vec![(48_000, [0; 5])]),
+    ] {
+        let (stage, comp) = footage_comp(file, &attrs, &layer);
+        let mut mix = bae_media::mix::AudioMix::from_stage(&stage, &comp);
+        // As playback asks for it, in blocks that meet the seams anywhere.
+        let mut heard = vec![[0.0_f32; 2]; 150_000];
+        let mut at = 0;
+        for block in heard.chunks_mut(1111) {
+            mix.render(at, RATE, block).unwrap();
+            at += block.len() as i64;
+        }
+        for (seam, want) in seams {
+            let got: Vec<i32> = heard[seam - 2..seam + 3]
+                .iter()
+                .map(|s| (s[0] * 32_768.0).round() as i32)
+                .collect();
+            let close = got.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1);
+            assert!(close, "{what} at {seam}: {got:?}, not {want:?}");
+        }
+        // Another block, asked for first.
+        let mut late = [[0.0; 2]; 64];
+        let mut mix = bae_media::mix::AudioMix::from_stage(&stage, &comp);
+        mix.render(95_980, RATE, &mut late).unwrap();
+        assert_eq!(late[..], heard[95_980..96_044], "{what}");
+    }
+
+    // A tone of whole waves: no step at a seam is larger than those in it, at
+    // half and at one and a half times the speed too.
+    let tone = dir.path().join("tone.wav");
+    let wave = |i: usize| (i as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin() * 0.5;
+    write_wav(&tone, 1, &(0..RATE as usize).map(wave).collect::<Vec<_>>());
+    for stretch in [100.0, 200.0, 66.0] {
+        let attrs = [("duration", time(1.0)), three.clone()];
+        let layer = [("stretch", Value::Float(stretch))];
+        let (stage, comp) = footage_comp(&tone, &attrs, &layer);
+        let mut heard = vec![[0.0_f32; 2]; (3.0 * stretch / 100.0 * 48_000.0) as usize - 100];
+        let mut mix = bae_media::mix::AudioMix::from_stage(&stage, &comp);
+        mix.render(0, RATE, &mut heard).unwrap();
+        let steps = |range: std::ops::Range<usize>| {
+            let pairs = heard[range].windows(2).map(|p| (p[1][0] - p[0][0]).abs());
+            pairs.fold(0.0_f32, f32::max)
+        };
+        let usual = steps(2000..10_000);
+        assert!(usual > 0.01);
+        assert!(steps(10_000..heard.len()) < usual * 1.01, "{stretch}");
+    }
+}

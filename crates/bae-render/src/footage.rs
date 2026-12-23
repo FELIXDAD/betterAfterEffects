@@ -637,6 +637,9 @@ mod imp {
                 self.library.invalidate(path);
             }
             let options = options_of(footage);
+            if footage.pass.is_some() {
+                self.library.looped(path, &options);
+            }
             let key = (path.to_path_buf(), options, footage.color.clone(), clips);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| Some(s as Arc<dyn LayerSource>));

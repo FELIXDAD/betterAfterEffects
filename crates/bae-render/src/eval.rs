@@ -565,6 +565,7 @@ impl<'a> MockPass<'a> {
                         .is_some_and(|s| s.starts_with("*.")),
                     range: bae_model::asset::sequence_range(&src),
                     blend: None,
+                    pass: crate::input::InPass::of(&src, local),
                     proxy_of: None,
                 }))
             }

@@ -55,6 +55,7 @@ pub mod export;
 mod frame;
 mod gpu;
 mod library;
+mod looped;
 #[cfg(windows)]
 pub mod media_foundation;
 pub mod memory;

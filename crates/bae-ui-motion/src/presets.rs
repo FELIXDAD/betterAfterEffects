@@ -402,6 +402,8 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
                 .and_then(|v| v.as_str().map(str::to_owned))?;
             let mut preset = PresetEffect {
                 match_name,
+                disabled: query::static_value(&view, "enabled").and_then(|v| v.as_bool())
+                    == Some(false),
                 ..Default::default()
             };
             for a in params(e) {

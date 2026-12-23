@@ -3796,6 +3796,67 @@ fn preset_contents_paste_into_each_layer_and_references_follow() {
     assert_eq!(fx.value(&solid, "text:path"), None);
 }
 
+/// An effect of a preset comes switched off where the preset has it off, with its
+/// parameters, and one limited to the preset's mask is limited to the mask each layer gets.
+#[test]
+fn preset_effects_come_with_their_switch_and_mask() {
+    use bae_model::effect::{EffectParamDef, MASK_ATTR, ParamKind, param_attr};
+    use bae_model::{PrimSpec, PrimTree, PrimType};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    let def = bae_model::EffectDef {
+        match_name: "ADBE Magnify".into(),
+        name: "Magnify".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![EffectParamDef {
+            id: 3,
+            name: "Angle".into(),
+            match_name: None,
+            kind: ParamKind::Angle,
+            default: Some(Value::Float(0.0)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    let owner = bae_app::Owner::plugin("test");
+    defs.register(owner, "magnify".to_owned(), def).unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layers = [(); 2].map(|()| fx.layer(&comp, "solid", json!({"size": [200, 100]})));
+    let mask = PrimTree {
+        name: "Circle".into(),
+        spec: PrimSpec::def(PrimType::MASK),
+        children: Vec::new(),
+    };
+    let preset_mask = p(&format!(
+        "{}/masks/Circle",
+        bae_interop_ae::aep::PRESET_LAYER
+    ));
+    let angle = param_attr(3);
+    fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": layers,
+            "contents": [{"container": "masks", "tree": mask}],
+            "effects": [
+                {"match_name": "ADBE Magnify", "values": {MASK_ATTR: Value::PrimRef(preset_mask)}},
+                {"match_name": "ADBE Magnify", "disabled": true, "values": {&angle: Value::Float(400.0)}},
+            ],
+        }),
+    );
+    for layer in &layers {
+        let effects = bae_motion::effect::effects_of(&fx.stage, layer);
+        let mask = fx.stage.children(&layer.child("masks").unwrap())[0].clone();
+        assert_eq!(fx.value(&effects[0], MASK_ATTR), Some(Value::PrimRef(mask)));
+        assert_eq!(fx.value(&effects[1], MASK_ATTR), None);
+        assert_eq!(fx.value(&effects[1], &angle), Some(Value::Float(400.0)));
+        let on = |e: &PrimPath| fx.value(e, "enabled") != Some(Value::Bool(false));
+        assert_eq!([on(&effects[0]), on(&effects[1])], [true, false]);
+    }
+}
+
 #[test]
 fn a_preset_with_text_properties_and_no_layer_goes_on_a_new_text_layer() {
     let mut fx = Fx::new();
